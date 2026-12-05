@@ -21,9 +21,11 @@ import { blenderSeries, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js'
 import { ServerError } from '../lib/errorHandler.js';
 import { createSoftwareJobLog } from '../lib/softwareJobLog.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
+import { verifyMacAppSignature } from '../lib/macCodesign.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
 
 const runFile = promisify(execFile);
+const BLENDER_TEAM_ID = '68UA947AUU'; // Developer ID Application: Stichting Blender Foundation
 const RELEASE_ROOT = 'https://download.blender.org/release';
 const OFFER_TTL_MS = 6 * 60 * 60 * 1000;
 const OFFER_ERROR_TTL_MS = 15 * 60 * 1000;
@@ -146,6 +148,7 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
     home = homedir(),
     download = downloadVerified,
     run = command,
+    verifySignature = verifyMacAppSignature,
   } = deps;
   if (platform !== 'darwin') {
     throw new ServerError('PortOS installs Blender on macOS. Install it from blender.org, then select it in Code Animation.', { status: 409, code: 'BLENDER_INSTALL_UNSUPPORTED' });
@@ -178,21 +181,28 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
         await download(offer.url, dmg, offer.sha256, emit);
         emit('download', 'done', 'Download verified against Blender\'s SHA-256');
 
-        emit('install', 'running', 'Copying Blender.app…');
         await mkdir(mount);
         await run('/usr/bin/hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, dmg]);
         mounted = true;
         const app = (await readdir(mount)).find((name) => /^Blender.*\.app$/.test(name));
         if (!app) throw new ServerError('The Blender disk image has no Blender.app.', { status: 502, code: 'BLENDER_IMAGE_INVALID' });
+        const mountedApp = join(mount, app);
+        emit('install', 'running', 'Verifying Blender code signature…');
+        const sigError = await verifySignature(mountedApp, BLENDER_TEAM_ID);
+        if (sigError) {
+          throw new ServerError(`Downloaded Blender.app failed signature verification (${sigError}).`, { status: 502, code: 'BLENDER_SIGNATURE_INVALID' });
+        }
+
         if (await stat(destination).catch(() => null)) {
           throw new ServerError(`${destination} already exists without a Blender executable; move it aside and try again.`, { status: 409, code: 'BLENDER_DESTINATION_EXISTS' });
         }
+        emit('install', 'running', 'Copying Blender.app…');
         // Copied to a uniquely named sibling this job owns, then renamed into place in
         // one step, so the trusted path only ever holds a complete app.
         await mkdir(join(home, 'Applications'), { recursive: true });
         const partial = `${destination}.partial-${process.pid}-${Date.now()}`;
         try {
-          await run('/usr/bin/ditto', [join(mount, app), partial]);
+          await run('/usr/bin/ditto', [mountedApp, partial]);
           await rename(partial, destination);
         } catch (error) {
           await rm(partial, { recursive: true, force: true }).catch(() => null);
