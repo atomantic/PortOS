@@ -15,6 +15,12 @@
  * across each federation surface, so a future `jevHead`, `jevCorpus` or
  * `trainedHead` kind trips it whatever it ends up being called.
  *
+ * The Laya-MLX worker and the per-engine agreement counters (#21694) are under
+ * the same rule: `data/local-llm/jev-shadow.json` counts this install's own
+ * decisions, and the engine pin is a machine-local setting. So `laya` and
+ * `decision classifier|engine` names trip it too, as does a federated
+ * `data/local-llm/` or `data/python/` directory.
+ *
  * Every filter is paired with a floor on the list it filters. A federation
  * surface that collapsed to `[]` — a renamed export, a registry read too early
  * — would satisfy a bare `.filter(...).toEqual([])` while guarding nothing.
@@ -27,7 +33,7 @@ import { NON_RECORD_SCHEMA_CATEGORIES, PORTOS_SCHEMA_VERSIONS } from '../../lib/
 
 // `jev` alone would miss a kind called `trainedHead`; `head` alone would fire
 // on an unrelated `headshot`. Both, anchored on a word-ish boundary.
-const JEV_TERMS = /jev|trained_?head|head_?weights|scope_?adherence/i;
+const JEV_TERMS = /jev|laya|decision_?(?:classifier|engine)|trained_?head|head_?weights|scope_?adherence/i;
 const mentionsJev = (value) => JEV_TERMS.test(String(value));
 
 /**
@@ -37,7 +43,7 @@ const mentionsJev = (value) => JEV_TERMS.test(String(value));
  * are always `<installRoot>/data/<kind>`, so matching any path segment would
  * also fire on an ancestor directory that merely happens to be called `jev`.
  */
-const namesJevMedia = ({ kind, dir }) => mentionsJev(kind) || /^jev/i.test(basename(String(dir)));
+const namesJevMedia = ({ kind, dir }) => mentionsJev(kind) || /^(?:jev|laya|local-llm|python)/i.test(basename(String(dir)));
 
 describe('trained jev heads and their corpora never federate (#7689)', () => {
   it('exposes no jev kind to peer-sync subscriptions', () => {
@@ -97,7 +103,8 @@ describe('trained jev heads and their corpora never federate (#7689)', () => {
 
   // Bypass probe — proves the assertions above actually fire.
   it('the guard predicates reject a planted violation', () => {
-    expect(['universe', 'jevHead', 'trainedHead'].filter(mentionsJev)).toEqual(['jevHead', 'trainedHead']);
+    expect(['universe', 'jevHead', 'trainedHead', 'layaWorker', 'decisionClassifiers', 'decision_engine', 'decisions'].filter(mentionsJev))
+      .toEqual(['jevHead', 'trainedHead', 'layaWorker', 'decisionClassifiers', 'decision_engine']);
     // The planted dir entry carries a NON-jev kind, so only the basename branch
     // can catch it; the trailing entry pins that an ancestor named `jev` is not
     // itself a violation.
@@ -105,8 +112,10 @@ describe('trained jev heads and their corpora never federate (#7689)', () => {
       [
         { kind: 'image', dir: '/data/images' },
         { kind: 'weights', dir: '/data/jev' },
+        { kind: 'counters', dir: '/data/local-llm' },
+        { kind: 'runtime', dir: '/data/python' },
         { kind: 'image', dir: '/jev/checkout/data/images' },
       ].filter(namesJevMedia),
-    ).toEqual([{ kind: 'weights', dir: '/data/jev' }]);
+    ).toEqual([{ kind: 'weights', dir: '/data/jev' }, { kind: 'counters', dir: '/data/local-llm' }, { kind: 'runtime', dir: '/data/python' }]);
   });
 });

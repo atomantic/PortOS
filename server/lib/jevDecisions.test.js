@@ -4,12 +4,15 @@ import { JEV_MAX_HYPOTHESES, JEV_MAX_HYPOTHESIS_CHARS } from './jev.js';
 import {
   JEV_DECISIONS,
   JEV_DECISION_IDS,
+  JEV_MAX_CHOICE_WORDS,
   getJevDecision,
   isValidJevDecision,
   jevHypotheses,
+  jevLayaWording,
   jevMinMarginFor,
   jevValueForHypothesis,
 } from './jevDecisions.js';
+import { layaQuestionsRequestSchema, layaScoreRequestSchema } from './layaMlx.js';
 import { untrustedContentPolicySchema } from './untrustedContent.js';
 import { UNTRUSTED_CONTENT_SOURCES } from './untrustedContentSources.js';
 
@@ -34,11 +37,59 @@ describe('shipped jev decisions', () => {
       if (decision.source !== null) expect(UNTRUSTED_CONTENT_SOURCES, id).toContain(decision.source);
       expect(typeof decision.label, id).toBe('string');
     }
-    expect(isValidJevDecision({ minMargin: 0.2, options: [{ value: 'a', hypothesis: 'a'.repeat(JEV_MAX_HYPOTHESIS_CHARS + 1) }, { value: 'b', hypothesis: 'b' }] })).toBe(false);
+    // Each broken shape carries a valid Laya half, so it fails for the reason it names.
+    const shape = (options) => ({ minMargin: 0.2, profile: 'accurate', question: 'Which one?', options: options.map((option) => ({ choice: `choice ${option.value}`, ...option })) });
+    expect(isValidJevDecision(shape([{ value: 'a', hypothesis: 'a' }, { value: 'b', hypothesis: 'b' }]))).toBe(true);
+    expect(isValidJevDecision(shape([{ value: 'a', hypothesis: 'a'.repeat(JEV_MAX_HYPOTHESIS_CHARS + 1) }, { value: 'b', hypothesis: 'b' }]))).toBe(false);
     // One option is a yes/no question, not a closed set: there is no runner-up
     // to measure a margin against.
-    expect(isValidJevDecision({ minMargin: 0.2, options: [{ value: 'a', hypothesis: 'a' }] })).toBe(false);
-    expect(isValidJevDecision({ minMargin: 0.2, options: [{ value: 'a', hypothesis: 'same' }, { value: 'b', hypothesis: 'same' }] })).toBe(false);
+    expect(isValidJevDecision(shape([{ value: 'a', hypothesis: 'a' }]))).toBe(false);
+    expect(isValidJevDecision(shape([{ value: 'a', hypothesis: 'same' }, { value: 'b', hypothesis: 'same' }]))).toBe(false);
+  });
+
+  // The same silent failure on the other engine: Laya refuses a question it would
+  // have to truncate, so over-long wording retires it for that decision for good.
+  it('every descriptor is scorable on Laya: an accurate profile, one question and a short choice per option', () => {
+    for (const id of JEV_DECISION_IDS) {
+      const decision = JEV_DECISIONS[id];
+      expect(decision.profile, id).toBe('accurate');
+      const wording = jevLayaWording(id);
+      expect(wording, id).toEqual({ question: decision.question, choices: decision.options.map((option) => option.choice) });
+      // The exact request the engine seam builds has to pass the worker's own schema.
+      expect(layaScoreRequestSchema.safeParse({ premise: 'Synthetic premise.', instructions: wording.question, options: wording.choices }).success, id).toBe(true);
+      const parsed = layaQuestionsRequestSchema.parse({ premise: 'Synthetic premise.', questions: [{ id: 'decision', instructions: wording.question, options: wording.choices }] });
+      // Validation trims: wording that changed here would not match the labels in the reply.
+      expect(parsed.questions[0], id).toMatchObject({ instructions: wording.question, options: wording.choices });
+      for (const choice of wording.choices) {
+        expect(choice.split(/\s+/).length, `${id}: ${choice}`).toBeLessThanOrEqual(JEV_MAX_CHOICE_WORDS);
+        expect(choice.length, `${id}: ${choice}`).toBeLessThanOrEqual(200);
+      }
+      expect(wording.question.length, id).toBeLessThanOrEqual(1000);
+    }
+    expect(jevLayaWording('no-such-decision')).toBeNull();
+  });
+
+  it('rejects a descriptor whose Laya half is missing, padded, duplicated, over-long or on an undeclared profile', () => {
+    const valid = {
+      minMargin: 0.2, profile: 'fast', question: 'Which one?',
+      options: [{ value: 'a', hypothesis: 'It is a.', choice: 'a: the first' }, { value: 'b', hypothesis: 'It is b.', choice: 'b: the second' }],
+    };
+    const withChoice = (choice) => ({ ...valid, options: [{ ...valid.options[0], choice }, valid.options[1]] });
+    expect(isValidJevDecision(valid)).toBe(true);
+    for (const [label, broken] of [
+      ['no profile', { ...valid, profile: undefined }],
+      ['unknown profile', { ...valid, profile: 'thorough' }],
+      ['no question', { ...valid, question: undefined }],
+      ['empty question', { ...valid, question: '' }],
+      ['padded question', { ...valid, question: ' Which one? ' }],
+      ['over-long question', { ...valid, question: 'q'.repeat(1001) }],
+      ['no choice', withChoice(undefined)],
+      ['padded choice', withChoice('a: the first ')],
+      ['duplicate choice', withChoice('b: the second')],
+      ['over-long choice', withChoice('c'.repeat(201))],
+      ['wordy choice', withChoice(Array.from({ length: JEV_MAX_CHOICE_WORDS + 1 }, () => 'word').join(' '))],
+      ['too many options for Laya', { ...valid, options: Array.from({ length: 13 }, (_, index) => ({ value: `v${index}`, hypothesis: `It is ${index}.`, choice: `choice ${index}` })) }],
+    ]) expect(isValidJevDecision(broken), label).toBe(false);
   });
 
   it('round-trips a hypothesis back to the enum value it stands for', () => {

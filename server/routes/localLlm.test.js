@@ -12,6 +12,7 @@ import { adoptJevHead } from '../services/jevHeads.js';
 import { describeLocalPersistentMindSetup } from '../services/localPersistentMindSetup.js';
 import { decide } from '../services/jev.js';
 import { installLaya, scoreLaya } from '../services/layaMlx.js';
+import { stopLayaWorker } from '../services/layaMlxWorker.js';
 import { runLocalLlmTest, compareLocalLlmModels } from '../services/localLlmPlayground.js';
 import { listModels, listVisionModels, listToolUseModels, listContextPlans, installModel, cancelModelInstall, switchBackend, migrateBackend, controlOllamaServer, upgradeBackend } from '../services/localLlm.js';
 import { enrichCatalogWithVariants, applyMeasuredFit, searchHuggingFaceModels } from '../services/huggingFaceCatalog.js';
@@ -74,6 +75,8 @@ vi.mock('../services/localPersistentMindSetup.js', () => ({
   describeLocalPersistentMindSetup: vi.fn(),
   applyLocalPersistentMindSetup: vi.fn(),
 }));
+
+vi.mock('../services/layaMlxWorker.js', () => ({ stopLayaWorker: vi.fn() }));
 
 vi.mock('../services/layaMlx.js', () => ({
   installLaya: vi.fn(),
@@ -218,6 +221,7 @@ describe('managed scorer routes', () => {
     decide.mockReset();
     installLaya.mockReset();
     scoreLaya.mockReset();
+    stopLayaWorker.mockReset();
   });
 
   it('accepts a Laya install with HTTP 202', async () => {
@@ -244,13 +248,27 @@ describe('managed scorer routes', () => {
     ['laya-context-too-long', 400],
     ['laya-busy', 409],
     ['laya-not-ready', 503],
+    ['laya-unavailable', 503],
+    ['laya-start-failed', 503],
+    ['laya-queue-full', 503],
+    ['laya-timeout', 504],
     ['laya-response-invalid', 502],
     ['laya-scoring-failed', 502],
   ])('returns %s as a Laya scoring failure', async (code, status) => {
-    scoreLaya.mockResolvedValueOnce({ ok: false, code });
+    scoreLaya.mockResolvedValueOnce({ ok: false, code, reason: 'service detail' });
     const res = await post('laya-mlx/score', layaRequest);
     expect(res.status).toBe(status);
     expect(res.body).toMatchObject({ error: expect.any(String), code });
+    expect(JSON.stringify(res.body)).not.toContain('service detail');
+  });
+
+  it('unloads the Laya worker on request and reports whether one was running', async () => {
+    stopLayaWorker.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    const first = await post('laya-mlx/unload');
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ unloaded: true });
+    expect((await post('laya-mlx/unload')).body).toEqual({ unloaded: false });
+    expect(stopLayaWorker).toHaveBeenCalledTimes(2);
   });
 
   it.each([
