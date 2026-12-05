@@ -363,7 +363,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
     const byName = new Map((status.packages || []).map((pkg) => [pkg.name, pkg]));
     const unknown = names.filter((name) => !byName.has(name));
     if (unknown.length) throw new ServerError(`Not outdated: ${unknown.join(', ')}. Check again and retry.`, { status: 400, code: 'HOMEBREW_NOT_OUTDATED' });
-    selected = names.map((name) => byName.get(name));
+    selected = [...new Set(names)].map((name) => byName.get(name));
     orderUpgrades(selected, postgresFormula);
     const pinned = selected.filter((pkg) => pkg.risk === 'pinned');
     if (pinned.length) throw new ServerError(`Held: ${pinned.map((pkg) => pkg.name).join(', ')}. Release them first.`, { status: 409, code: 'HOMEBREW_PINNED' });

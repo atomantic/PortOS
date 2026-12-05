@@ -105,7 +105,10 @@ describe('startHomebrewJob', () => {
     const query = async (sql) => { if (sql === 'SELECT 1') operations.push('database ready'); return { rows: [] }; };
     const deps = baseDeps({ readStatus: async () => databasePackages, query, stream });
     const { io, frames } = makeIo();
-    await startHomebrewJob({ kind: 'upgrade', names: databaseNames, io, deps });
+    const names = [...databaseNames, 'postgresql@17', 'pgvector'];
+    await expect(startHomebrewJob({ kind: 'upgrade', names, io, deps })).resolves.toMatchObject({
+      names: ['postgresql@17', 'pgvector', 'wget'],
+    });
     await settled(frames);
     expect(operations).toEqual([
       'upgrade --formula postgresql@17', 'services restart postgresql@17', 'database ready',
