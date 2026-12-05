@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { getPeerAdminSetup, savePeerAdminGrant, previewPeerAdministration, savePeerExecutionGrant, previewPeerExecution, dispatchPeerExecution, getPeerExecutionStatus } from '../../services/apiInstances.js';
 import { ChevronDown, ChevronRight, Shield } from '../icons';
-import {
-  getPeerAdminSetup,
-  savePeerAdminGrant,
-  previewPeerAdministration,
-  savePeerExecutionGrant,
-  previewPeerExecution,
-  dispatchPeerExecution,
-  getPeerExecutionStatus,
-} from '../../services/apiSystem.js';
+
 import { safeReadJsonStorage, safeWriteJsonStorage, safeReadStorage } from '../../lib/safeStorage';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import PeerCatalogControls from './PeerCatalogControls';

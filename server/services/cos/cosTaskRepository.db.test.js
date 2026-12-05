@@ -7,7 +7,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query, withTransaction } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { __makePgCosTaskBackend } from './cosTaskRepository.js';
-import { __runCosTaskRepositoryContract } from '../_cosTaskRepositoryContract.js';
+import { __runCosTaskRepositoryContract } from '../_cosTaskRepositoryContract.testFixtures.js';
 import { planListSave } from '../../lib/cos/cosTaskRows.js';
 
 const health = await checkHealth().catch(() => ({ connected: false }));

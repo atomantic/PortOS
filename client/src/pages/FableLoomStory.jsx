@@ -66,8 +66,8 @@ import {
   cancelLoomFalVideo,
   weaveLoomEpisode,
 } from '../services/apiFableLoom.js';
-import { generateImage } from '../services/apiSystem.js';
-import { generateVideo } from '../services/apiImageVideo.js';
+
+import { generateVideo, generateImage } from '../services/apiImageVideo.js';
 import { getPipelineSeries } from '../services/apiPipeline.js';
 import { getUniverse } from '../services/apiUniverseBuilder.js';
 

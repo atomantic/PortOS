@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { provisionTailnetCert } from '../services/apiInstances.js';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -13,7 +14,7 @@ import toast from './ui/Toast';
 import { PORTS } from '../lib/ports.js';
 import { handleSelfRestart, restartApp } from '../services/apiApps.js';
 import { PORTOS_APP_ID } from '../services/apiCore.js';
-import { provisionTailnetCert } from '../services/apiSystem.js';
+
 import { copyToClipboard } from '../lib/clipboard.js';
 
 const STATUS = {

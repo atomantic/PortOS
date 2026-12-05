@@ -1,11 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-import { listImageGalleryPage } from '../../services/apiImageVideo';
-import { generateImage } from '../../services/apiSystem.js';
+import { listImageGalleryPage, generateImage } from '../../services/apiImageVideo';
 import AvatarCreator from './AvatarCreator';
 
 vi.mock('../../services/apiImageVideo', () => ({
+  generateImage: vi.fn(),
+  uploadGalleryImage: vi.fn(),
   listImageGalleryPage: vi.fn(),
   listImageGalleryFacets: vi.fn().mockResolvedValue({ universes: [], categories: [], kinds: [], collections: [] }),
 }));
@@ -13,7 +14,6 @@ vi.mock('../../services/apiUniverseBuilder', async (importOriginal) => ({
   ...(await importOriginal()),
   listUniverseNames: vi.fn().mockResolvedValue([]),
 }));
-vi.mock('../../services/apiSystem.js', () => ({ generateImage: vi.fn(), uploadGalleryImage: vi.fn() }));
 vi.mock('../pipeline/MediaJobThumb', () => ({ default: () => null }));
 
 const historyImage = { filename: 'archived-face.png', prompt: 'Amber studio portrait' };

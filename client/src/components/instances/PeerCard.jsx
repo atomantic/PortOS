@@ -1,19 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
+import { updatePeer, removePeer, connectPeer, probePeer, syncPeer, retryTailcatForward, forgetTailcatForward } from '../../services/apiInstances.js';
 import { Trash2, RefreshCw, Edit3, Check, X, Wifi, WifiOff, CircleDot, Cpu, HardDrive, Activity, Bot, MonitorSmartphone, Tag, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, RefreshCcw, Timer } from '../icons';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
-import {
-  updatePeer,
-  removePeer,
-  connectPeer,
-  probePeer,
-  syncPeer,
-  retryTailcatForward,
-  forgetTailcatForward,
-} from '../../services/apiSystem.js';
+
 import { listPeerSubscriptions } from '../../services/apiPeerSync.js';
 import PeerSyncSecretEditor from './PeerSyncSecretEditor';
 import PeerAppsList from './PeerAppsList';

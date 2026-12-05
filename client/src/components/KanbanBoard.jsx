@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
+import { getJiraBoardColumns, getJiraTicketTransitions, transitionJiraTicket } from '../services/apiJira.js';
 import {
   DndContext,
   DragOverlay,
@@ -14,7 +15,7 @@ import {
 import { GripVertical, Play } from './icons';
 import toast from './ui/Toast';
 import { createJiraTicketTask } from '../services/apiAgents.js';
-import { getJiraBoardColumns, getJiraTicketTransitions, transitionJiraTicket } from '../services/apiSystem.js';
+
 import { FALLBACK_COLUMNS, ticketInColumn, bucketTickets } from '../lib/kanbanColumns.js';
 
 const TICKET_DROP_PREFIX = 'ticket:';

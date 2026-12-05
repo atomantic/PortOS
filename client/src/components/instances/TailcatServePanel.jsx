@@ -7,8 +7,9 @@
  */
 
 import { RefreshCw, Square, Play, CheckCircle2, AlertCircle, Clock } from '../icons';
+import { startTailcatServe, retryTailcatServe, stopTailcatServe } from '../../services/apiInstances.js';
 import Pill from '../ui/Pill';
-import { startTailcatServe, retryTailcatServe, stopTailcatServe } from '../../services/apiSystem.js';
+
 import { useTailcatServe } from './TailcatServeProvider';
 import TailcatAddress from './TailcatAddress';
 import TailcatDevicesPanel from './TailcatDevicesPanel';

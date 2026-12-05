@@ -1,18 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { generateImage } from '../../services/apiImageVideo';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import CatalogCard from './CatalogCard';
 import { getCatalogType } from '../../lib/catalogTypes';
 import { getCatalogIngredientDetails, attachCatalogIngredientGeneratedImage, getCatalogFamilyContext } from '../../services/apiCatalog';
 import { getUniverse } from '../../services/apiUniverseBuilder';
-import { generateImage } from '../../services/apiSystem';
 
 vi.mock('../../services/apiCatalog', () => ({ getCatalogIngredientDetails: vi.fn(),
   getCatalogFamilyContext: vi.fn(async () => ({ additions: [], images: [], imagesAddition: null })),
   attachCatalogIngredientGeneratedImage: vi.fn(async () => ({ kind: 'portrait', attached: true })) }));
 vi.mock('../../services/apiUniverseBuilder', () => ({ getUniverse: vi.fn() }));
-vi.mock('../../services/apiSystem', () => ({ generateImage: vi.fn() }));
-vi.mock('../../services/apiImageVideo', () => ({ previewImagePrompt: vi.fn(async body => ({
+vi.mock('../../services/apiImageVideo', () => ({ generateImage: vi.fn(), previewImagePrompt: vi.fn(async body => ({
   sentPrompt: body.prompt, sentNegativePrompt: body.negativePrompt, promptAdditions: body.promptAdditions,
 })) }));
 vi.mock('../pipeline/MediaJobThumb', () => ({ default: ({ jobId }) => <span>Job {jobId}</span> }));

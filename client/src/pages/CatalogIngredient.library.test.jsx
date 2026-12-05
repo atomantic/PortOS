@@ -863,7 +863,7 @@ describe('CatalogIngredient — tabbed library record pages', () => {
 });
 
 it('adds a card with rendering animation placeholder when editing an image from the casting catalog and live updates when completed', async () => {
-  const { generateImage } = await import('../services/apiSystem');
+  const { generateImage } = await import('../services/apiImageVideo');
   const { attachCatalogIngredientGeneratedImage } = await import('../services/apiCatalog');
   generateImage.mockResolvedValue({ jobId: 'manual-edit-1', status: 'queued', position: 1 });
   attachCatalogIngredientGeneratedImage.mockResolvedValue({ kind: 'reference', attached: true });

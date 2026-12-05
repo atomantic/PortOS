@@ -8,8 +8,7 @@
  * re-exports these.
  */
 
-import { uploadGalleryImage } from './apiSystem.js';
-import { uploadGalleryVideo } from './apiImageVideo.js';
+import { uploadGalleryVideo, uploadGalleryImage } from './apiImageVideo.js';
 import { uploadBody, request, API_BASE, throwApiError } from './apiCore.js';
 import { formatBytes } from '../lib/formatters.js';
 import {

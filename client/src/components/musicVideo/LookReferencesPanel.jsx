@@ -1,4 +1,5 @@
 import MediaImage from '../MediaImage.jsx';
+import { uploadGalleryImage } from '../../services/apiImageVideo.js';
 import { useEffect, useRef, useState } from 'react';
 import { Bookmark, ImagePlus, Trash2, Sparkles, Download } from '../icons';
 import { findCapturedMakingOfItem, useMakingOfCapture } from './MakingOfCaptureContext.js';
@@ -7,7 +8,7 @@ import { isOutsideReference } from '../../hooks/useMusicVideoSceneMedia.js';
 import { getMoodBoard } from '../../services/apiMoodBoard.js';
 import { getUniverse } from '../../services/apiUniverseBuilder.js';
 import { labelMusicVideoReferencesFromCatalog } from '../../services/apiMusicVideo.js';
-import { uploadGalleryImage } from '../../services/apiSystem.js';
+
 import { IMAGE_ACCEPT, readFileAsBase64, validateImageFile } from '../../lib/fileUpload.js';
 import { moodBoardItemAnalysisSource } from '../../lib/moodBoardItemSrc.js';
 import { MUSIC_VIDEO_MAX_REFERENCES, pullUniverseCanonReferences } from '../../lib/musicVideoUniverseRefs.js';

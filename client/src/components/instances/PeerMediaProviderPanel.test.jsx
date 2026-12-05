@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { probePeer, updatePeer } from '../../services/apiInstances.js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-vi.mock('../../services/apiSystem.js', () => ({
+vi.mock('../../services/apiInstances.js', () => ({
   probePeer: vi.fn(),
   updatePeer: vi.fn(),
 }));
 
-import { probePeer, updatePeer } from '../../services/apiSystem.js';
 import PeerMediaProviderPanel from './PeerMediaProviderPanel';
 
 const basePeer = {

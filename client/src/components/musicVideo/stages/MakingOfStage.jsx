@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from 'react';
+import { uploadGalleryImage } from '../../../services/apiImageVideo.js';
 import {
   Bookmark, Download, Film, Image as ImageIcon, ImagePlus, Pencil, Plus, Search, StickyNote, Trash2, Upload,
 } from '../../icons';
@@ -15,7 +16,7 @@ import { shotNumbers as numberShots } from '../shot/ShotStepper.jsx';
 import { itemMediaHref, itemMediaThumb } from '../makingOfMedia.js';
 import { IMAGE_ACCEPT, readFileAsBase64, validateImageFile } from '../../../lib/fileUpload.js';
 import { formatCount, formatDateTime } from '../../../lib/formatters.js';
-import { uploadGalleryImage } from '../../../services/apiSystem.js';
+
 import {
   createMusicVideoMakingOfPost,
   deleteMusicVideoMakingOfItem,

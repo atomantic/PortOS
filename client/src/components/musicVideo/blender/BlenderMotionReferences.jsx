@@ -1,9 +1,10 @@
 import { memo, useState } from 'react';
+import { uploadGalleryImage } from '../../../services/apiImageVideo.js';
 import { useNavigate } from '../../../lib/router/index.js';
 import { Film, Plus, RefreshCw, Trash2, Video } from '../../icons';
 import GalleryVideoPicker from '../../videoGen/GalleryVideoPicker';
 import toast from '../../ui/Toast';
-import { uploadGalleryImage } from '../../../services/apiSystem.js';
+
 import { blenderMotionReferenceLimits } from '../../../lib/musicVideoBlender.js';
 import { useFilmApi } from './FilmApiContext.jsx';
 import { buttonCls, inputCls, labelCls, primaryCls } from './blenderStyles.js';

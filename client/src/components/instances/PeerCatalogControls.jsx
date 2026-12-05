@@ -1,6 +1,7 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
+import { getPeerCatalogReview, getPeerCatalogReviews, savePeerCatalogReview } from '../../services/apiInstances.js';
 import { useEffect, useId, useRef, useState } from 'react';
-import { getPeerCatalogReview, getPeerCatalogReviews, savePeerCatalogReview } from '../../services/apiSystem.js';
+
 import useMounted from '../../hooks/useMounted';
 import { formatBytes } from '../../lib/formatters';
 

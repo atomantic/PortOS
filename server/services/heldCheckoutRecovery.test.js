@@ -34,7 +34,7 @@ vi.mock('./apps.js', () => ({ getAppById: async (id) => (injected.app?.id === id
 // lsof is absent on some CI hosts and fails closed there; no process sits in these checkouts.
 vi.mock('../lib/processCwdProbe.js', () => ({ probeProcessCwdInside: async () => false, hasProcessCwdInside: async () => false }));
 
-import { describeHeldCheckoutRecovery, it, beforeEach, scratch, repo, external, noOwners, heldCheckout, mergedCheckout, registered, lockText, retire, makeClean } from './_heldCheckoutRecoveryFixture.js';
+import { describeHeldCheckoutRecovery, it, beforeEach, scratch, repo, external, noOwners, heldCheckout, mergedCheckout, registered, lockText, retire, makeClean } from './_heldCheckoutRecoveryFixture.testFixtures.js';
 const { retireInventoriedCheckout, retirePendingMergeCheckout, retireCompletedCheckouts } = await import('./heldCheckoutRecovery.js');
 const { recordBranchReconcileOutcome, getBranchReconcileOutcome, getBranchReconcileInventory } = await import('./branchReconcileOutcome.js');
 

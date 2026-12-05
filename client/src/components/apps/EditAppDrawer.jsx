@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
+import { getDatadogInstances } from '../../services/apiDatadog.js';
 import { Link, useNavigate } from '../../lib/router/index.js';
 import { BarChart3, BookOpen, Brain, GitBranch, GitMerge, GitPullRequest, Info, Lock, Copy, Network, ShieldCheck, SquareTerminal, ToggleLeft } from '../icons';
 import IconPicker from '../IconPicker';
-import { getDatadogInstances } from '../../services/apiSystem.js';
+
 import {
   upgradeAppTls,
   getAppWorkTracker,

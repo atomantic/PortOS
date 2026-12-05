@@ -10,6 +10,7 @@
  */
 
 import MediaImage from '../MediaImage.jsx';
+import { generateImage } from '../../services/apiImageVideo.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from '../../lib/router/index.js';
 import { Plus, Loader2, Trash2, Save, ImageIcon, Sparkles, X, ArrowUp, ArrowDown } from '../icons';
@@ -36,7 +37,6 @@ import {
   ALBUM_RELEASE_YEAR_MAX,
 } from '../../services/apiAlbums.js';
 import { listTracks } from '../../services/apiTracks.js';
-import { generateImage } from '../../services/apiSystem.js';
 
 // Cap cover uploads so the base64 round-trip stays small. Enforced by
 // GalleryImagePicker's `maxBytes`.

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Images, Pencil, Plus, X } from '../icons';
 import toast from '../ui/Toast';
-import { generateImage } from '../../services/apiSystem.js';
-import { previewImagePrompt } from '../../services/apiImageVideo.js';
+
+import { previewImagePrompt, generateImage } from '../../services/apiImageVideo.js';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import { formatCount } from '../../lib/formatters';
 import ModelInputPreview from './ModelInputPreview';

@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
+import { generateImage } from '../services/apiImageVideo.js';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { Sparkles, Pencil, ChevronDown, ChevronRight } from './icons';
-import { generateImage } from '../services/apiSystem.js';
+
 import { listUniverseStyles } from '../services/apiUniverseBuilder.js';
 import { RESOLUTIONS, MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../lib/imageGenResolutions';
 import { composeStyledPrompt } from '../lib/composeStyledPrompt';
