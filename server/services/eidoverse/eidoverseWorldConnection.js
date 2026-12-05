@@ -3,7 +3,7 @@
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { WebSocket } from 'ws';
 import { createMutex } from '../../lib/asyncMutex.js';
-import { createEidoverseSceneView, updateEidoverseSceneView } from '../../lib/eidoverseSceneInspection.js';
+import { createEidoverseSceneView, updateEidoverseSceneView } from '../../lib/eidoverse/eidoverseSceneInspection.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { EIDOVERSE_PORT, getEidoverseStatus } from './eidoverse.js';
 import { adoptV4Snapshot, ingestV4Log, V4_HELLO, v4Component, v4StateError } from './eidoverseWorldV4Replica.js';

@@ -31,6 +31,13 @@ it('scores only on explicit action and clears stale results when input changes',
   fireEvent.change(screen.getByLabelText('Premise'), { target: { value: 'Another input' } });
   expect(screen.queryByText('Choice: billing')).not.toBeInTheDocument();
 });
+it('fills a sample without scoring until the operator runs it', async () => {
+  render(<LayaMlxPanel />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Use a sample' }));
+  expect(screen.getByLabelText('Premise')).toHaveValue('A customer was charged twice for the same invoice.');
+  expect(mocks.score).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
+});
 it('explains an HTTP refusal when starting an install', async () => {
   mocks.status.mockResolvedValue({ supported: true, ready: false });
   mocks.install.mockRejectedValueOnce(Object.assign(new Error('Installation could not start.'), { code: 'laya-unsupported' }));
@@ -59,7 +66,7 @@ it('explains unsupported hardware without offering installation or scoring', asy
   render(<LayaMlxPanel />);
   await screen.findByText(/Jev remains available on other platforms/);
   expect(screen.queryByRole('button', { name: /install|repair laya/i })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Run' })).not.toBeInTheDocument();
 });
 
 it('updates from status events without polling and reconciles once on reconnect and tab show', async () => {

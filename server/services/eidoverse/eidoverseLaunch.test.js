@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { EIDOVERSE_LOOPBACK_PRELOAD, eidoverseStartCommand } from '../../lib/eidoverseStartCommand.js';
+import { EIDOVERSE_LOOPBACK_PRELOAD, eidoverseStartCommand } from '../../lib/eidoverse/eidoverseStartCommand.js';
 
 const mock = vi.hoisted(() => ({ apps: [], bun: { command: '/example/bun' }, status: null }));
 vi.mock('../apps.js', () => ({

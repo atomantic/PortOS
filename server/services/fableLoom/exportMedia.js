@@ -8,8 +8,8 @@ import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { findFfmpeg, findFfprobe, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { isPathInsideDir } from '../../lib/pathSafety.js';
-import { FABLELOOM_EXPORT_LIMITS } from '../../lib/fableLoomExport.js';
-import { FABLELOOM_MEDIA_PROFILES } from '../../lib/fableLoomMediaProfiles.js';
+import { FABLELOOM_EXPORT_LIMITS } from '../../lib/fableLoom/fableLoomExport.js';
+import { FABLELOOM_MEDIA_PROFILES } from '../../lib/fableLoom/fableLoomMediaProfiles.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
 const execFileAsync = promisify(execFile);

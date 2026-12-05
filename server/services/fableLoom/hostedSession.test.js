@@ -27,7 +27,7 @@ import {
   verifyHostedHostToken,
   verifyHostedToken,
 } from './hostedSession.js';
-import { FABLELOOM_RUNTIME_VERSION } from '../../lib/fableLoomPlayback.js';
+import { FABLELOOM_RUNTIME_VERSION } from '../../lib/fableLoom/fableLoomPlayback.js';
 import * as records from './records.js';
 import * as weave from './weave.js';
 import * as networkExposure from '../../lib/networkExposure.js';

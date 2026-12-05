@@ -7,10 +7,10 @@ import {
   analyzeStoryOutlineTeleplaySync,
   fableLoomEpisodeChallenges,
   fableLoomPlotPointKind,
-} from '../../lib/fableLoomOutline.js';
-import { participationContractForPrompt } from '../../lib/fableLoomParticipation.js';
+} from '../../lib/fableLoom/fableLoomOutline.js';
+import { participationContractForPrompt } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { getUniverse } from '../universeBuilder.js';
-import { loomFormatLabel } from '../../lib/fableLoomFormats.js';
+import { loomFormatLabel } from '../../lib/fableLoom/fableLoomFormats.js';
 import { trimTo } from '../../lib/textUtils.js';
 
 /**

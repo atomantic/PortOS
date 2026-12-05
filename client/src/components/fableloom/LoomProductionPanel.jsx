@@ -14,7 +14,7 @@ import {
 } from '../../services/apiFableLoom.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
 import { fableLoomStoryReadiness } from '../../lib/fableLoomReadiness';
-import { asFableLoomRenderPreferences, asFableLoomRenderSettings } from '../../../../server/lib/fableLoomProduction.js';
+import { asFableLoomRenderPreferences, asFableLoomRenderSettings } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
 import LoomRenderFormatControls from './LoomRenderFormatControls';
 import { LoomAssetProgressList, LoomAssetProvenanceList } from './LoomAssetProgressList';
 

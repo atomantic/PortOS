@@ -284,10 +284,11 @@ export default function JevPanel() {
             </div>
           )}
           {status?.runtimeIssue && <p className="text-xs text-port-warning">{status.runtimeIssue.message} {status.runtimeIssue.action}</p>}
-          <p className="text-xs text-gray-400">
-            Install downloads Python packages and the pinned 4B weights only — the repository&rsquo;s larger variants are never fetched.
-            The scorer loads on the first question and unloads itself after ten idle minutes.
-          </p>
+          {ready ? (
+            <button type="button" onClick={() => openView('try')} className="min-h-11 rounded border border-port-border px-3 text-sm text-port-accent">
+              Next: try a decision
+            </button>
+          ) : <p className="text-xs text-gray-400">Install downloads the pinned 4B model and its runtime.</p>}
         </div>
 
       </div>
@@ -451,7 +452,6 @@ export default function JevPanel() {
               <option value="linear">Linear</option>
               <option value="mlp1">One hidden layer</option>
             </select>
-            {!ready && <span className="text-xs text-gray-500">Install jev first.</span>}
             {trainingActive && (
               <>
                 <span className="flex items-center gap-1.5 text-xs text-gray-300">
@@ -476,12 +476,19 @@ export default function JevPanel() {
       <div hidden={activeView !== 'try'} id="jev-task-try" role="tabpanel" aria-labelledby="tab-try">
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Try a decision</h3>
-          <p className="text-xs text-gray-400 max-w-2xl">
-            Paste the text to reason over, then one option per line. At least two options: the confidence margin is the gap
-            between the best two, so a single option has nothing to be measured against.
-          </p>
-          {!ready && <button type="button" onClick={() => openView('setup')} className="text-sm text-port-accent underline">Open Setup to prepare the scorer</button>}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+          <p className="text-xs text-gray-400">Give Jev a text and at least two possible answers.</p>
+          {ready ? (
+            <button type="button" disabled={scoring} onClick={() => {
+              setPremise('A customer was charged twice for the same invoice.');
+              setHypothesesText('This is a billing question.\nThis is a request for a product demo.');
+              setDecision(null);
+            }} className="min-h-11 rounded border border-port-border px-3 text-sm text-port-accent">
+              Use a sample
+            </button>
+          ) : (
+            <button type="button" onClick={() => openView('setup')} className="min-h-11 text-sm text-port-accent underline">Open Setup to prepare the scorer</button>
+          )}
+          {ready && <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
           <div className="min-w-0 space-y-3">
           <div>
             <label htmlFor="jev-premise" className="block text-xs text-gray-400 mb-1">Premise</label>
@@ -514,7 +521,6 @@ export default function JevPanel() {
             >
               {scoring ? 'Scoring…' : 'Score'}
             </button>
-            {!ready && <span className="text-xs text-gray-500">Install jev first.</span>}
             {ready && hypotheses.length < 2 && <span className="text-xs text-gray-500">Add at least two options.</span>}
             {scoring && <span className="flex items-center gap-1.5 text-xs text-gray-300"><BrailleSpinner /> The first question loads the model, which can take a minute.</span>}
           </div>
@@ -540,7 +546,7 @@ export default function JevPanel() {
             </div>
           )}
           </div>
-          </div>
+          </div>}
         </div>
       </div>
     </section>

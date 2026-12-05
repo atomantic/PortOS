@@ -37,7 +37,7 @@ vi.mock('../auth.js', async () => {
 });
 
 import router from '../../routes/eidoverseTravelRoutes.js';
-import { eidoversePeerId } from '../../lib/eidoverseWorldSignals.js';
+import { eidoversePeerId } from '../../lib/eidoverse/eidoverseWorldSignals.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { eidoverseVisitChat, getEidoverseGuestDescriptor, leaveEidoversePeer, listEidoverseDestinations, receiveEidoverseChat, receiveEidoverseLeave, visitEidoversePeer } from './eidoverseTravel.js';
 import { authGate } from '../authGate.js';
@@ -46,7 +46,7 @@ import { markRemoteServer } from '../../lib/requestOrigin.js';
 import { createTailcatIngressServer } from '../tailcatIngress.js';
 import { createEidoverseExpressMiddleware, mountEidoverseWebSocket } from './eidoverseProxy.js';
 import { instanceEvents } from '../instanceEvents.js';
-import { EIDOVERSE_MANAGED_PREFIX } from '../../lib/eidoverseWorldDesign.js';
+import { EIDOVERSE_MANAGED_PREFIX } from '../../lib/eidoverse/eidoverseWorldDesign.js';
 
 let server;
 let base;

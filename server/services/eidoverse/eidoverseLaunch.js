@@ -7,7 +7,7 @@
 import { isAbsolute, normalize } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { parseCommandArgs } from '../../lib/commandSecurity.js';
-import { eidoverseStartCommand, hasLoopbackPreload, withLoopbackPreload } from '../../lib/eidoverseStartCommand.js';
+import { eidoverseStartCommand, hasLoopbackPreload, withLoopbackPreload } from '../../lib/eidoverse/eidoverseStartCommand.js';
 import { getAllApps, notifyAppsChanged, updateApp } from '../apps.js';
 import {
   EIDOVERSE_MAX_MEMORY_RESTART,

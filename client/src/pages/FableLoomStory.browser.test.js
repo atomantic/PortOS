@@ -64,7 +64,7 @@ describe('FableLoomStory browser dependency boundary', () => {
     expect(findings).toEqual([]);
     const reached = [...visited].map((file) => relative(REPO_ROOT, file));
     expect(reached).toEqual(expect.arrayContaining([
-      'server/lib/fableLoomOutline.js',
+      'server/lib/fableLoom/fableLoomOutline.js',
       'server/lib/textUtils.js',
     ]));
   });

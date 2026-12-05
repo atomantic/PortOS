@@ -1,6 +1,6 @@
 /** Relay a federated renderer connection under the visitor identity granted by its host. */
 import { WebSocket, WebSocketServer } from 'ws';
-import { EIDOVERSE_PORT } from '../../lib/eidoversePort.js';
+import { EIDOVERSE_PORT } from '../../lib/eidoverse/eidoversePort.js';
 
 const guests = new WebSocketServer({ noServer: true, clientTracking: false, maxPayload: 1024 * 1024 });
 

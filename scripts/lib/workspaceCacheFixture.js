@@ -211,7 +211,7 @@ export async function checkDevCacheIsolation(expect, signal) {
           copyFileSync(join(REPO, 'client', file), join(root, file));
         }
         put(join(parent, 'package.json'), '{"type":"module","version":"0.0.0"}');
-        for (const file of ['lib/portosAuthCore.js', 'lib/viteBuildEnv.js', 'server/lib/eidoverseProxyRoutes.js']) link(join(REPO, file), join(parent, file));
+        for (const file of ['lib/portosAuthCore.js', 'lib/viteBuildEnv.js', 'server/lib/eidoverse/eidoverseProxyRoutes.js']) link(join(REPO, file), join(parent, file));
         const cache = join(realpathSync(root), '.cache/vite').replaceAll('\\', '/');
         const script = join(root, 'inspect-dev.mjs');
         put(script, `import { resolveConfig } from 'vite';
