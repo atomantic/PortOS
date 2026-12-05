@@ -6,13 +6,13 @@
  */
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
 const RUNTIMES = {
-  grok: { id: 'grok', label: 'Grok Build CLI', command: 'grok', selfUpdate: ['update'] },
+  grok: { id: 'grok', vendor: 'grok', label: 'Grok Build CLI', command: 'grok', selfUpdate: ['update'] },
   opencode: { id: 'opencode', label: 'OpenCode CLI', command: 'opencode', install: { kind: 'npm', package: 'opencode-ai@latest' }, selfUpdate: ['upgrade'] },
   agy: { id: 'agy', label: 'Antigravity CLI', command: 'agy', install: { kind: 'script', url: 'https://example.invalid/i.sh' }, selfUpdate: ['update'] },
 };
@@ -44,6 +44,13 @@ const reference = vi.hoisted(() => ({ matchesHarnessUpdateTicket: vi.fn() }));
 vi.mock('./harnessUpdateReference.js', () => reference);
 const review = vi.hoisted(() => ({ getRuntimeUpdateReviewSnapshot: vi.fn() }));
 vi.mock('./runtimeUpdateReview.js', () => review);
+const snitch = vi.hoisted(() => ({
+  snapshotManagedGrokForLittleSnitch: vi.fn(),
+  publishGrokLittleSnitchReview: vi.fn(),
+}));
+vi.mock('./grokLittleSnitchReview.js', () => snitch);
+afterEach(() => vi.unstubAllEnvs());
+
 
 import { streamHarnessAction, __resetHarnessActionGuard } from './harnessActionStream.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
@@ -114,6 +121,33 @@ beforeEach(() => {
 });
 
 describe('streamHarnessAction — update', () => {
+  it.skipIf(process.platform !== 'darwin')('checks the Grok identity before and after a successful managed update', async () => {
+    vi.stubEnv('PORTOS_LITTLE_SNITCH_REVIEW', '1');
+    installer.getProviderRuntimeStatus.mockResolvedValueOnce(statusOf('grok', { managedGrok: true, version: '2.0.9' }))
+      .mockResolvedValueOnce(statusOf('grok', { managedGrok: true, version: '2.0.13' }));
+    snitch.snapshotManagedGrokForLittleSnitch.mockResolvedValueOnce('old-id').mockResolvedValueOnce('new-id');
+    snitch.publishGrokLittleSnitchReview.mockResolvedValueOnce(true);
+    const response = await runAction('runtime=grok&action=update');
+    expect(response.text).toContain('updated: 2.0.9 → 2.0.13');
+    expect(snitch.snapshotManagedGrokForLittleSnitch).toHaveBeenCalledTimes(2);
+    expect(snitch.snapshotManagedGrokForLittleSnitch.mock.invocationCallOrder[0]).toBeLessThan(launch.mock.invocationCallOrder[0]);
+    expect(snitch.snapshotManagedGrokForLittleSnitch.mock.invocationCallOrder[1]).toBeLessThan(gate.harnessActions.finish.mock.invocationCallOrder[0]);
+    expect(snitch.publishGrokLittleSnitchReview).toHaveBeenCalledWith('old-id', 'new-id');
+  });
+
+  it.skipIf(process.platform !== 'darwin')('does not propose firewall changes for a failed update or by default', async () => {
+    vi.stubEnv('PORTOS_LITTLE_SNITCH_REVIEW', '1');
+    installer.getProviderRuntimeStatus.mockResolvedValue(statusOf('grok', { managedGrok: true }));
+    snitch.snapshotManagedGrokForLittleSnitch.mockResolvedValueOnce('old-id');
+    await runAction('runtime=grok&action=update', { code: 1 });
+    expect(snitch.snapshotManagedGrokForLittleSnitch).toHaveBeenCalledTimes(1);
+    expect(snitch.publishGrokLittleSnitchReview).not.toHaveBeenCalled();
+    vi.stubEnv('PORTOS_LITTLE_SNITCH_REVIEW', '');
+    launch.mockClear();
+    await runAction('runtime=grok&action=update');
+    expect(snitch.snapshotManagedGrokForLittleSnitch).toHaveBeenCalledTimes(1);
+  });
+
   it('reports the version transition the update actually produced', async () => {
     const changed = vi.fn();
     runtimeUpdateEvents.once('changed', changed);
