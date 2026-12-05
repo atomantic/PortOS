@@ -510,11 +510,12 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
       // remote (`null`) yields false — "we could not ask" must not read as
       // "the remote branch is gone". See the SHIPPED_CLAIM note on cleanupMerged.
       upstreamGone: Boolean(remoteHeads) && upstreamName !== null && !remoteHeads.has(upstreamName),
-      // Origin lists this branch (or the one it tracks): merged retirement holds
-      // a published branch with no PR merged at its head as a claim (#16625).
-      // False here only means this read did not see it; retirement still reads
-      // the local remote-tracking refs.
-      published: Boolean(remoteHeads) && (remoteHeads.has(b.name) || (upstreamName !== null && remoteHeads.has(upstreamName))),
+      // A feature ref on origin establishes publication. Tracking the default
+      // is only a starting point (e.g. worktree add -b feature … origin/main),
+      // not a published claim. Match the retirement reader's default-ref rule.
+      // False here still allows retirement to check local remote-tracking refs.
+      published: Boolean(remoteHeads) && (remoteHeads.has(b.name)
+        || (upstreamName !== null && upstreamName !== defaultBranch && remoteHeads.has(upstreamName))),
       isMerged: hasMergeEvidence,
       hasWorktree: Boolean(worktreePath),
       worktreePath,

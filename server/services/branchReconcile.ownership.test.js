@@ -481,7 +481,9 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch-reconcile worktree ownership (re
     const path = await addMergedTree(join(external, 'tracking'), 'claim/issue-9', 'squash');
     await execGit(['branch', '--set-upstream-to=origin/main', 'claim/issue-9'], repo);
 
-    const result = await cleanupMerged(repo, 'main', [{ branch: 'claim/issue-9' }], { activeAgentIds: new Set() });
+    // Go through the scan as well as retirement: the fresh remote head list
+    // contains main, but no published branch for this checkout.
+    const result = await reconcileWithoutOwners();
 
     expect(result).toMatchObject({ cleaned: ['claim/issue-9'], skipped: [] });
     expect(existsSync(path)).toBe(false);
