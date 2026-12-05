@@ -4,10 +4,9 @@
 import { execGit } from '../lib/execGit.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { parsePullRequestUrl } from '../lib/gitForge.js';
+import { isSafeGitRef } from '../lib/gitArgs.js';
 
 const oid = value => typeof value === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(value);
-const validBranchName = value => typeof value === 'string' && value.length > 0 && !value.startsWith('-')
-  && !/[\x00-\x20~^:?*[\\]/.test(value) && !value.includes('..') && !value.includes('@{');
 
 /** Whether the forge reports `head` as a strict descendant of `tip`. A tip the
  * forge does not know (never pushed, or collected) is not contained. */
@@ -73,6 +72,40 @@ export async function findMergedPullRequest(repoPath, branch, tip, { forgeAccoun
   return { url: historical[0].url, mergedAt: null };
 }
 
+/** Read the default, target and claim refs together without spending GitHub API
+ * quota. Only a readable advertisement for the exact refs can prove absence.
+ */
+async function readDeliveryRefs(repoPath, branch, targetBranch, prHead) {
+  const claimRef = `refs/heads/${branch}`;
+  const targetRef = `refs/heads/${targetBranch}`;
+  const requested = [...new Set(['HEAD', targetRef, claimRef])];
+  const advertisement = await execGit(['ls-remote', '--symref', '--', 'origin', ...requested], repoPath,
+    { env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' } })
+    .catch(() => null);
+  if (advertisement?.exitCode !== 0 || typeof advertisement.stdout !== 'string') throw new Error('merged-pr-remote-ref-unreadable');
+  let defaultBranch = null;
+  const tips = new Map();
+  for (const line of advertisement.stdout.trim().split(/\r?\n/).filter(Boolean)) {
+    const match = /^ref: refs\/heads\/(.+)\tHEAD$/.exec(line);
+    if (match && defaultBranch === null && isSafeGitRef(match[1])) {
+      defaultBranch = match[1];
+      continue;
+    }
+    const [sha, ref, ...extra] = line.split('\t');
+    if (extra.length || !oid(sha) || !requested.includes(ref) || tips.has(ref)) throw new Error('merged-pr-remote-ref-unreadable');
+    tips.set(ref, sha);
+  }
+  const defaultHead = tips.get('HEAD');
+  if (!defaultBranch || !defaultHead) throw new Error('merged-pr-default-unreadable');
+  const targetHead = tips.get(targetRef);
+  if (!targetHead || (targetBranch === defaultBranch && targetHead !== defaultHead)) throw new Error('merged-pr-target-unreadable');
+  const claimHead = tips.get(claimRef);
+  if (claimHead && claimHead !== prHead) throw new Error('merged-pr-remote-head-changed');
+  return { defaultBranch, defaultHead,
+    ...(targetBranch !== defaultBranch && { targetBranch, targetHead }),
+    remoteHead: claimHead ? `${claimHead}\t${claimRef}` : null };
+}
+
 /**
  * Proves that `prUrl` is this repository's merged, same-repository PR for
  * `branch`, and returns its merged head and actual target. With
@@ -87,42 +120,30 @@ export async function readMergedPrDelivery(repoPath, branch, prUrl, { forgeAccou
   if (!origin || !parsed || parsed.host !== origin.host || `${parsed.owner}/${parsed.repo}` !== origin.fullName) {
     throw new Error('merged-pr-repository-mismatch');
   }
-  const [{ execGh }, { resolveForgeExecOptions }, { readPullRequest }] = await Promise.all([import('./github/github.js'), import('./forgeExecOptions.js'), import('./prProbe.js')]);
+  const [{ execGh }, { resolveForgeExecOptions }, { githubRepoSpec }] = await Promise.all([
+    import('./github/github.js'), import('./forgeExecOptions.js'), import('../lib/workTracker.js'),
+  ]);
+  if (!githubRepoSpec(origin)) throw new Error('merged-pr-forge-unsupported');
   const options = await resolveForgeExecOptions(repoPath, { forgeAccount });
-  const read = args => execGh(args, undefined, options).then(JSON.parse).catch(() => { throw new Error('merged-pr-forge-unavailable'); });
-  const api = path => read(['api', '--hostname', origin.host, path]);
-  const remote = await readPullRequest(prUrl, 'url,state,headRefName,headRefOid,isCrossRepository,mergeCommit,baseRefName', { cwd: options.cwd, env: options.env });
-  if (!remote) throw new Error('merged-pr-forge-unavailable');
-  // The merged PR records its delivery target; the default branch is repository
-  // metadata, not a requirement that release work also landed on main.
-  const targetBranch = remote.baseRefName;
-  if (remote.url !== prUrl || remote.state !== 'MERGED' || remote.headRefName !== branch || remote.isCrossRepository !== false
-    || !validBranchName(targetBranch) || !oid(remote.headRefOid) || !oid(remote.mergeCommit?.oid)) {
+  // One fresh by-number response supplies both sides' repository identities
+  // and the exact merged head; there is no need to read the same PR via GraphQL.
+  const detail = await execGh(['api', '--hostname', origin.host, `repos/${origin.fullName}/pulls/${parsed.number}`], undefined, options)
+    .then(JSON.parse).catch(() => { throw new Error('merged-pr-forge-unavailable'); });
+  const { head, base, merge_commit_sha: mergeCommit } = detail ?? {};
+  const targetBranch = base?.ref;
+  const prHead = head?.sha;
+  if (detail?.number !== parsed.number || detail.html_url !== prUrl || detail.state !== 'closed' || detail.merged !== true
+    || head?.repo?.full_name !== origin.fullName || base?.repo?.full_name !== origin.fullName
+    || head?.ref !== branch || !isSafeGitRef(branch) || !isSafeGitRef(targetBranch) || !oid(prHead) || !oid(mergeCommit)) {
     throw new Error('merged-pr-not-matching');
   }
-  const detail = await api(`repos/${origin.fullName}/pulls/${parsed.number}`);
-  if (detail.head?.sha !== remote.headRefOid || detail.base?.ref !== targetBranch || detail.merged !== true
-    || detail.merge_commit_sha !== remote.mergeCommit.oid) throw new Error('merged-pr-not-matching');
-  const exact = oid(exactDeliveredHead) && exactDeliveredHead === remote.headRefOid;
+  const exact = oid(exactDeliveredHead) && exactDeliveredHead === prHead;
   // A PR head rewritten after this checkout last pushed can still contain every
   // local commit. Those exact commits stay in the merged PR's own history.
   const ancestor = !exact && oid(exactDeliveredHead)
-    && await forgeContainsTip(origin, options, execGh, exactDeliveredHead, remote.headRefOid);
-  const repository = await api(`repos/${origin.fullName}`);
-  const defaultBranch = repository.default_branch;
-  const target = await api(`repos/${origin.fullName}/git/ref/heads/${encodeURIComponent(defaultBranch)}`);
-  if (!oid(target.object?.sha)) throw new Error('merged-pr-default-unreadable');
-  const delivery = targetBranch === defaultBranch ? target
-    : await api(`repos/${origin.fullName}/git/ref/heads/${encodeURIComponent(targetBranch)}`);
-  if (!oid(delivery.object?.sha)) throw new Error('merged-pr-target-unreadable');
-  // ls-remote returns an empty successful result only for actual ref absence.
-  const remoteHead = (await execGit(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], repoPath,
-    { env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' } })
-    .catch(() => { throw new Error('merged-pr-remote-ref-unreadable'); })).stdout.trim();
-  if (remoteHead && remoteHead !== `${remote.headRefOid}\trefs/heads/${branch}`) throw new Error('merged-pr-remote-head-changed');
-  return { repository: `${origin.host}/${origin.fullName}`, prUrl, prHead: remote.headRefOid,
-    mergeCommit: remote.mergeCommit.oid, defaultBranch, defaultHead: target.object.sha,
-    ...(targetBranch !== defaultBranch && { targetBranch, targetHead: delivery.object.sha }), remoteHead: remoteHead || null,
+    && await forgeContainsTip(origin, options, execGh, exactDeliveredHead, prHead);
+  const refs = await readDeliveryRefs(repoPath, branch, targetBranch, prHead);
+  return { repository: `${origin.host}/${origin.fullName}`, prUrl, prHead, mergeCommit, ...refs,
     ...(exact && { scopeProof: 'exact-delivered-head' }),
     ...(ancestor && { scopeProof: 'ancestor-of-delivered-head', deliveredAncestorHead: exactDeliveredHead }) };
 }
