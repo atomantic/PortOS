@@ -37,8 +37,12 @@ function validateAgainstContract(responseSchema, value) {
  * stops being available partway through a plan and the second answers the rest,
  * the plan is not answered. `engine` is the one engine that answered every
  * decision of the plan, or null.
+ *
+ * `measureOnly` marks a run whose outcome is only compared with the chat
+ * model's answer. Every other run is acting, and the router then asks only the
+ * engines that may act on each decision.
  */
-async function runJevPlan(plan, config) {
+async function runJevPlan(plan, config, { measureOnly = false } = {}) {
   const { runJevDecision } = await import('./jevRouter.js');
   const results = [];
   for (const decision of plan.decisions) {
@@ -46,6 +50,7 @@ async function runJevPlan(plan, config) {
       decisionId: decision.id,
       premise: decision.premise,
       policyMinMargin: config.jevMinMargin,
+      measureOnly,
     });
     results.push({ id: decision.id, result });
     // Stop at the first non-answer: the remaining forward passes cannot rescue
@@ -60,6 +65,20 @@ async function runJevPlan(plan, config) {
     choices: answered ? Object.fromEntries(results.map(entry => [entry.id, entry.result.value])) : null,
     engine: answered ? results[0].result.engine : null,
   };
+}
+
+/**
+ * The outcome to measure against the chat model's answer, given the acting
+ * outcome the gate already has (or none, in shadow mode).
+ *
+ * An abstention or a verdict is reused as it is: no second forward pass. A plan
+ * that stopped on an unavailable result the router marked `measurable` is run
+ * again as a measurement, so an engine that may not act on the decision is
+ * still compared with the chat model.
+ */
+async function measuredOutcome(plan, config, acting) {
+  if (acting && !acting.results.at(-1)?.result.measurable) return acting;
+  return runJevPlan(plan, config, { measureOnly: true });
 }
 
 /** Counter rows for a jev plan run, optionally compared against the LLM's answer. */
@@ -195,7 +214,7 @@ async function measureBatch({ rows, config, outcomes, actualByKey }) {
     // In shadow mode the gate scored nothing, so this is where the scorer
     // actually runs. Otherwise the gate's own outcomes are reused, and no
     // second forward pass is paid for.
-    const outcome = outcomes.get(item.key) || await runJevPlan(plan, config);
+    const outcome = await measuredOutcome(plan, config, outcomes.get(item.key));
     observations.push(...jevObservations(plan, outcome, actualByKey?.[item.key]));
   }
   return recordJevObservations(observations);
@@ -313,10 +332,11 @@ export async function runUntrustedContentAnalysis({ provider, model, content, pr
   const value = analysis.value;
   // Measurement, never behavior. In `shadow` mode this is the only time jev
   // runs at all; in `prefer` mode it is the plan that already abstained, now
-  // scored against the answer the chat model gave — either way the value
-  // returned below is the chat model's, byte for byte.
+  // scored against the answer the chat model gave, or a measuring run when the
+  // acting one had no engine allowed to answer — either way the value returned
+  // below is the chat model's, byte for byte.
   if (plan && (jevMode === 'shadow' || jevOutcome)) {
-    const measured = jevOutcome || await runJevPlan(plan, config);
+    const measured = await measuredOutcome(plan, config, jevOutcome);
     await jevRouter.recordJevObservations(jevObservations(plan, measured, value));
   }
   return analysis;
@@ -521,8 +541,8 @@ export async function classifyManagedReply({ source, text, options } = {}) {
   const policy = screened.policy;
   const jevRouter = await import('./jevRouter.js');
   const mode = await jevRouter.resolveJevMode(policy);
-  const runJev = () => jevRouter.runJevTemplateDecision({
-    templateId: MANAGED_REPLY_TEMPLATE_DECISION, options, premise: text, policyMinMargin: policy.jevMinMargin,
+  const runJev = ({ measureOnly = false } = {}) => jevRouter.runJevTemplateDecision({
+    templateId: MANAGED_REPLY_TEMPLATE_DECISION, options, premise: text, policyMinMargin: policy.jevMinMargin, measureOnly,
   }).catch(() => ({ ok: false, kind: 'unavailable', code: 'jev-unavailable' }));
   // Counters are keyed by the template id (and engine), never by caller option text.
   const record = (jev, agreed) => jevRouter.recordJevObservations([{
@@ -550,7 +570,8 @@ export async function classifyManagedReply({ source, text, options } = {}) {
     responseSchema: z.object({ choice: z.enum(ids) }).strict(),
   }).catch(() => failure('untrusted-content-reasoner-failed', 'The analysis failed.'));
   const choice = analysis.ok ? analysis.value.choice : null;
-  if (mode === 'shadow') jev = await runJev();
+  // Shadow scoring changes no outcome, so it is a measurement.
+  if (mode === 'shadow') jev = await runJev({ measureOnly: true });
   if (jev) await record(jev, jev.kind === 'decided' && choice !== null ? jev.value === choice : undefined);
   return { choice, screened: 'passed', abstained: jev?.kind === 'abstained', via: 'analysis', ...(analysis.ok ? {} : { code: analysis.code }) };
 }

@@ -2,13 +2,19 @@
  * The one scoring seam under the classifier rung: a closed-set question goes to
  * Jev, to Laya-MLX, or to one and then the other.
  *
- *     scoreClosedSet({ decisionKey, profile, premise, jev: { hypotheses, head }, laya: { question, choices }, minMargin })
+ *     scoreClosedSet({ decisionKey, profile, premise, jev: { hypotheses, head }, laya: { question, choices }, minMargin, measureOnly })
  *       → { ok: true,  kind: 'decided',   index, margin, confidence, engine }
  *         { ok: true,  kind: 'abstained', margin, engine }
- *         { ok: false, kind: 'unavailable', code }
+ *         { ok: false, kind: 'unavailable', code, measurable? }
  *
  * `index` is the position in the option list, which is the same position in
  * `jev.hypotheses` and `laya.choices`.
+ *
+ * LAYA-MLX ACTS ONLY ON `fast` DECISIONS. A run whose verdict can change an
+ * outcome asks only the engines that may act on the decision's profile; a
+ * `measureOnly` run, whose verdict is only compared with the chat model's, may
+ * ask either. `decisionEngineOrder` holds the rule and this module only follows
+ * the order it returns.
  *
  * AN ABSTENTION NEVER CASCADES. An engine that could not separate the options
  * has answered: asking the other one until something clears a floor would turn
@@ -37,6 +43,9 @@ const PASSES_TO_NEXT_ENGINE = new Set([
   'jev-not-installed', 'jev-start-failed', 'jev-unavailable', 'jev-premise-too-large',
   'laya-unsupported', 'laya-not-ready', 'laya-busy', 'laya-start-failed', 'laya-unavailable', 'laya-context-too-long',
 ]);
+
+/** No engine that may act on this decision is in the order: the pinned engine is one that is only measured on it. */
+const MEASURE_ONLY_CODE = 'laya-measure-only';
 
 const WORDING_MISSING = { [DECISION_ENGINE_JEV]: 'jev-wording-missing', [DECISION_ENGINE_LAYA]: 'laya-wording-missing' };
 
@@ -93,9 +102,14 @@ async function askLaya({ premise, laya, minMargin }) {
  * wording for this decision is skipped. `jev.head` applies only when Jev answers.
  * `minMargin` is the decision's floor; Laya never goes below its own floor.
  *
+ * `measureOnly` says the verdict will only be compared with the chat model's.
+ * Without it the verdict acts, and an engine that may not act on this profile is
+ * not asked. An unavailable result then carries `measurable: true` when such an
+ * engine was left out and a `measureOnly` run could still reach it.
+ *
  * A caller MUST treat `abstained` and `ok: false` alike as "no answer".
  */
-export async function scoreClosedSet({ decisionKey, profile, premise, jev = null, laya = null, minMargin } = {}) {
+export async function scoreClosedSet({ decisionKey, profile, premise, jev = null, laya = null, minMargin, measureOnly = false } = {}) {
   if (typeof decisionKey !== 'string' || !decisionKey) return unavailable('jev-request-invalid');
   if (typeof premise !== 'string' || !premise.trim()) return unavailable('jev-request-invalid');
   const wording = { [DECISION_ENGINE_JEV]: hasJevWording(jev), [DECISION_ENGINE_LAYA]: hasLayaWording(laya) };
@@ -103,10 +117,15 @@ export async function scoreClosedSet({ decisionKey, profile, premise, jev = null
   if (wording[DECISION_ENGINE_JEV] && wording[DECISION_ENGINE_LAYA] && jev.hypotheses.length !== laya.choices.length) {
     return unavailable('jev-request-invalid');
   }
-  const order = decisionEngineOrder(profile, await readEnginePin());
+  const pin = await readEnginePin();
+  const order = decisionEngineOrder(profile, pin, { measureOnly });
   if (!order) return unavailable('jev-request-invalid');
+  // Engines a measuring run would ask that this acting run may not.
+  const heldBack = measureOnly ? [] : decisionEngineOrder(profile, pin, { measureOnly: true }).filter((engine) => !order.includes(engine) && wording[engine]);
+  const measurable = heldBack.length ? { measurable: true } : {};
+  if (!order.length) return { ...unavailable(MEASURE_ONLY_CODE), ...measurable };
   const engines = order.filter((engine) => wording[engine]);
-  if (!engines.length) return unavailable(WORDING_MISSING[order[0]]);
+  if (!engines.length) return { ...unavailable(WORDING_MISSING[order[0]]), ...measurable };
   let firstRefusal = null;
   for (const engine of engines) {
     const result = engine === DECISION_ENGINE_JEV
@@ -116,7 +135,7 @@ export async function scoreClosedSet({ decisionKey, profile, premise, jev = null
     // The preferred engine's reason is the one an operator can act on.
     firstRefusal ??= result;
   }
-  return firstRefusal;
+  return { ...firstRefusal, ...measurable };
 }
 
 const ENGINE_READY = {
@@ -128,8 +147,9 @@ const ENGINE_READY = {
 };
 
 /**
- * Whether some engine that `scoreClosedSet` would try for this profile is installed and ready.
- * Reads status only: it never installs, loads a model or scores. A status read that fails counts as not ready.
+ * Whether some engine that may ACT on this profile is installed and ready: an engine that is
+ * only measured on it does not count. Reads status only: it never installs, loads a model or
+ * scores. A status read that fails counts as not ready.
  */
 export async function isClosedSetEngineReady(profile) {
   const order = decisionEngineOrder(profile, await readEnginePin());

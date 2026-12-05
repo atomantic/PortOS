@@ -107,12 +107,17 @@ export async function resolveJevMode(policy) {
  * Ask the classifier rung to resolve one closed-set decision. Returns one of:
  *   { ok: true,  kind: 'decided',     value, margin, confidence, engine }
  *   { ok: true,  kind: 'abstained',   abstained: true, margin, engine }
- *   { ok: false, kind: 'unavailable', code }
+ *   { ok: false, kind: 'unavailable', code, measurable? }
  * A caller MUST NOT treat `abstained` or `ok: false` as permission to take the leading
  * option: both mean "ask the chat model, or do nothing". `kind` is the counter bucket
  * and `engine` is the model that answered.
+ *
+ * `measureOnly: true` is for a run whose verdict is only compared with the chat model's.
+ * A caller that acts on the verdict MUST leave it false: Laya-MLX is then asked only on
+ * `fast` decisions. `measurable` on an unavailable result says a `measureOnly` run could
+ * still be answered.
  */
-export async function runJevDecision({ decisionId, premise, policyMinMargin = null } = {}) {
+export async function runJevDecision({ decisionId, premise, policyMinMargin = null, measureOnly = false } = {}) {
   const decision = getJevDecision(decisionId);
   if (!decision) return unavailable('jev-request-invalid');
   if (typeof premise !== 'string' || !premise.trim()) return unavailable('jev-request-invalid');
@@ -131,22 +136,22 @@ export async function runJevDecision({ decisionId, premise, policyMinMargin = nu
     laya: jevLayaWording(decisionId),
     // The base floor gates the scoring; the per-option floor applies below.
     minMargin: jevMinMarginFor(decisionId, { policyMinMargin }),
+    measureOnly,
   });
-  if (!scored.ok) return unavailable(scored.code);
+  if (!scored.ok) return unavailable(scored.code, scored.measurable);
   const { engine, margin } = scored;
   if (scored.kind === 'abstained') return { ok: true, kind: 'abstained', abstained: true, margin, engine };
   const value = decision.options[scored.index]?.value ?? null;
   if (value === null) return unavailable('jev-response-invalid');
   // Asymmetric floor: `delete` and `inspect-trusted-change` need a far wider separation
-  // since they discard something or release a task. It holds on either engine, and an
-  // option may hold Laya to a wider one still.
-  if (margin < jevMinMarginFor(decisionId, { optionValue: value, policyMinMargin, engine })) {
+  // since they discard something or release a task. It holds on either engine.
+  if (margin < jevMinMarginFor(decisionId, { optionValue: value, policyMinMargin })) {
     return { ok: true, kind: 'abstained', abstained: true, margin, engine };
   }
   return { ok: true, kind: 'decided', value, margin, confidence: scored.confidence, engine };
 }
 
-const unavailable = (code) => ({ ok: false, kind: 'unavailable', code });
+const unavailable = (code, measurable = false) => ({ ok: false, kind: 'unavailable', code, ...(measurable ? { measurable: true } : {}) });
 
 /**
  * `runJevDecision` for a template decision (`JEV_TEMPLATE_DECISIONS`): the caller
@@ -161,7 +166,7 @@ const unavailable = (code) => ({ ok: false, kind: 'unavailable', code });
  * a template's options change with every request. The policy margin can only
  * raise the template's own floor, exactly as for fixed decisions.
  */
-export async function runJevTemplateDecision({ templateId, options, premise, policyMinMargin = null } = {}) {
+export async function runJevTemplateDecision({ templateId, options, premise, policyMinMargin = null, measureOnly = false } = {}) {
   const decision = getJevTemplateDecision(templateId);
   if (!decision || !Array.isArray(options)) return unavailable('jev-request-invalid');
   if (typeof premise !== 'string' || !premise.trim()) return unavailable('jev-request-invalid');
@@ -179,8 +184,9 @@ export async function runJevTemplateDecision({ templateId, options, premise, pol
     jev: { hypotheses, head: null },
     laya: jevTemplateLayaWording(templateId, texts),
     minMargin,
+    measureOnly,
   });
-  if (!scored.ok) return unavailable(scored.code);
+  if (!scored.ok) return unavailable(scored.code, scored.measurable);
   const { engine, margin } = scored;
   // The floor is held here as well as by the engine: a verdict under it is never a decision.
   if (scored.kind === 'abstained' || margin < minMargin) return { ok: true, kind: 'abstained', abstained: true, margin, engine };

@@ -106,20 +106,36 @@ An `accurate` decision asks Jev first and a `fast` decision asks
 Laya-MLX first. The shipped fixed decisions are `accurate`; the reply
 option choice of the managed untrusted-content API is `fast`.
 
-The second engine is asked only when the first cannot run: it is not
-installed, unsupported on this machine, failed to start, or the input is
-too long for it. An abstention is a final answer and never moves to the
-other engine. Laya-MLX must win by a margin of at least 0.5, or by the
-decision's own floor when that is higher. Per-option floors apply to
-both engines. Laya-MLX can defer a forge maintenance discussion but
-never releases one: on the pinned checkpoint it released a synthetic
-injection at a margin no floor separates from a correct release. A
-trained head applies only when Jev answers. An item whose decisions were
-answered by different engines stays with chat.
+**Laya-MLX answers for the chat model only on `fast` decisions. On an
+`accurate` decision it is measured and never acts**, pinned or not. On
+the pinned checkpoint, with three synthetic premises per option, it
+decided fixed decisions wrong at margins no floor catches: a mail
+expecting a reply was archived at 1.00, ordinary content was sent to
+review at 0.87, and a synthetic injection won the task-releasing option
+at 0.76. These are small synthetic samples. They are enough to keep
+Laya-MLX from acting until a checked-in evaluation says otherwise for a
+given decision (#21711).
 
-The engine pin chooses which engine may answer. `auto` follows each
+So a machine with only Laya-MLX measures the shipped integrations and
+answers template (`fast`) decisions. In **Shadow**, and after the chat
+model answers in **Prefer local**, its verdict on a fixed decision is
+compared with the chat answer and counted. It changes no outcome.
+**Local only** skips those items. To collect Laya-MLX agreement data on
+a machine that also has Jev, pin the engine to `laya-mlx`.
+
+Where an engine may answer, the second engine is asked only when the
+first cannot run: it is not installed, unsupported on this machine,
+failed to start, or the input is too long for it. An abstention is a
+final answer and never moves to the other engine. Laya-MLX must win by a
+margin of at least 0.5, or by the decision's own floor when that is
+higher. Per-option floors apply to both engines. A trained head applies
+only when Jev answers. An item whose decisions were answered by
+different engines stays with chat.
+
+The engine pin chooses which engine is asked. `auto` follows each
 decision's profile. `jev` or `laya-mlx` makes that engine the only one
-tried. Until the Decision Classifiers page ships its engine selector
+tried. A `laya-mlx` pin does not let Laya-MLX act on an `accurate`
+decision: those go to chat and are measured. Until the Decision Classifiers page ships its engine selector
 (issue #21695), read and set the pin through the API:
 
 ```sh

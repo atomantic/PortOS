@@ -2,6 +2,12 @@
  * Decision-classifier engine ids, each profile's engine order, the Laya margin floor and the `decisionClassifiers` engine-pin settings schema.
  *
  * Pure: no I/O, no settings read, no scorer. `services/decisionEngines.js` owns the scoring.
+ *
+ * LAYA-MLX ANSWERS FOR THE CHAT MODEL ONLY ON `fast` DECISIONS. On an `accurate`
+ * decision it is measured and never acts, pinned or not. On the pinned
+ * checkpoint it decided synthetic premises of the fixed decisions wrong at
+ * margins up to 1.00, which no floor can catch. `decisionEngineOrder` is the one
+ * place that rule lives.
  */
 
 import { DECISION_CLASSIFIER_ENGINES, DECISION_CLASSIFIER_ENGINE_IDS } from './decisionClassifiers.js';
@@ -44,10 +50,20 @@ export function resolveDecisionEnginePin(slice) {
   return DECISION_ENGINE_IDS.includes(slice?.engine) ? slice.engine : DECISION_ENGINE_AUTO;
 }
 
-/** The engines to try, in order, or null for an unknown profile. A pinned engine is the only engine tried. */
-export function decisionEngineOrder(profile, pin = DECISION_ENGINE_AUTO) {
+/** Whether a verdict from this engine may stand in for the chat model's on a decision of this profile. */
+const mayAct = (engine, profile) => engine !== DECISION_ENGINE_LAYA || profile === 'fast';
+
+/**
+ * The engines to try, in order, or null for an unknown profile. A pinned engine is the only engine tried.
+ *
+ * `measureOnly` is a run whose verdict is only compared with the chat model's and
+ * changes no outcome: every engine may take part. Otherwise the verdict acts, and
+ * an engine that may not act on this profile is left out. The order can then be
+ * empty: a Laya pin on an `accurate` decision.
+ */
+export function decisionEngineOrder(profile, pin = DECISION_ENGINE_AUTO, { measureOnly = false } = {}) {
   if (!DECISION_PROFILES.includes(profile)) return null;
-  if (DECISION_ENGINE_IDS.includes(pin)) return [pin];
   const first = DECISION_CLASSIFIER_ENGINES.find((engine) => engine.role === profile).id;
-  return [first, ...DECISION_ENGINE_IDS.filter((id) => id !== first)];
+  const order = DECISION_ENGINE_IDS.includes(pin) ? [pin] : [first, ...DECISION_ENGINE_IDS.filter((id) => id !== first)];
+  return measureOnly ? order : order.filter((engine) => mayAct(engine, profile));
 }

@@ -16,7 +16,7 @@ vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../l
 
 import { JEV_DECISIONS, jevHypotheses } from '../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
-const { readJevDecisionStats, recordJevObservations, resetJevShadowCache, runJevDecision } = await import('./jevRouter.js');
+const { readJevDecisionStats, recordJevObservations, resetJevShadowCache, runJevDecision, runJevTemplateDecision } = await import('./jevRouter.js');
 
 const shadowFile = join(tempRoot, 'local-llm', 'jev-shadow.json');
 const readShadow = async () => JSON.parse(await readFile(shadowFile, 'utf8'));
@@ -51,6 +51,8 @@ describe('runJevDecision', () => {
       laya: { question: decision.question, choices: decision.options.map((option) => option.choice) },
       // The operator setting can only raise the decision floor.
       minMargin: 0.4,
+      // A caller that does not say otherwise acts on the verdict.
+      measureOnly: false,
     });
   });
 
@@ -76,16 +78,25 @@ describe('runJevDecision', () => {
     expect(await runJevDecision({ decisionId: 'stacker-news-classification', premise: 'p' })).toMatchObject({ kind: 'abstained', engine });
   });
 
-  it('never releases a maintenance task on Laya, however wide its margin, while Jev still can', async () => {
-    const release = (engine, margin) => decided('forge-maintenance-disposition', 'inspect-trusted-change', margin, engine);
-    mocks.score.mockResolvedValue(release('laya-mlx', 0.99));
-    expect(await runJevDecision({ decisionId: 'forge-maintenance-disposition', premise: 'p' }))
-      .toEqual({ ok: true, kind: 'abstained', abstained: true, margin: 0.99, engine: 'laya-mlx' });
-    mocks.score.mockResolvedValue(release('jev', 0.7));
-    expect(await runJevDecision({ decisionId: 'forge-maintenance-disposition', premise: 'p' })).toMatchObject({ kind: 'decided', value: 'inspect-trusted-change', engine: 'jev' });
-    // Deferring is the safe direction, so Laya may still answer it.
-    mocks.score.mockResolvedValue(decided('forge-maintenance-disposition', 'defer', 0.6, 'laya-mlx'));
-    expect(await runJevDecision({ decisionId: 'forge-maintenance-disposition', premise: 'p' })).toMatchObject({ kind: 'decided', value: 'defer', engine: 'laya-mlx' });
+  it('tells the seam whether the verdict acts or is only measured, for fixed and template decisions', async () => {
+    mocks.score.mockResolvedValue({ ok: true, kind: 'abstained', margin: 0.1, engine: 'jev' });
+    const options = [{ id: 'yes', text: 'Send the schedule' }, { id: 'no', text: 'Cancel the meeting' }];
+    await runJevDecision({ decisionId: 'message-triage', premise: 'p' });
+    await runJevDecision({ decisionId: 'message-triage', premise: 'p', measureOnly: true });
+    await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'p' });
+    await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'p', measureOnly: true });
+    expect(mocks.score.mock.calls.map(([request]) => [request.decisionKey, request.profile, request.measureOnly])).toEqual([
+      ['message-triage', 'accurate', false], ['message-triage', 'accurate', true],
+      ['reply-option-choice', 'fast', false], ['reply-option-choice', 'fast', true],
+    ]);
+  });
+
+  it('carries the seam\'s measurable mark on an unavailable result, and adds none of its own', async () => {
+    mocks.score.mockResolvedValue({ ok: false, kind: 'unavailable', code: 'jev-not-installed', measurable: true });
+    expect(await runJevDecision({ decisionId: 'message-triage', premise: 'p' }))
+      .toEqual({ ok: false, kind: 'unavailable', code: 'jev-not-installed', measurable: true });
+    mocks.score.mockResolvedValue({ ok: false, kind: 'unavailable', code: 'jev-timeout' });
+    expect(await runJevDecision({ decisionId: 'message-triage', premise: 'p' })).toEqual({ ok: false, kind: 'unavailable', code: 'jev-timeout' });
   });
 
   it('passes an unavailable result through as a code with no engine, and refuses bad input before scoring', async () => {

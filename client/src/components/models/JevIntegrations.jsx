@@ -71,17 +71,18 @@ export default function JevIntegrations({ registry, status }) {
       <details className="text-xs text-gray-300 border border-port-border rounded p-3">
         <summary className="cursor-pointer text-port-accent">Questions, answer options, and decision formula</summary>
         <p className="my-3">Each option receives an entailment probability. Winner = highest entailment; margin = winner minus runner-up. Accept only when margin ≥ max(decision floor, winning option floor, source override); otherwise abstain. Agreement with chat measures consistency, not correctness. Scope adherence has no chat comparison.</p>
-        <p className="my-3">Laya-MLX reads one question and a short choice per option instead of a sentence per option. Its margin is the gap between the top two choice probabilities, and its floor is never below 0.5.</p>
+        <p className="my-3">Laya-MLX reads one question and a short choice per option instead of a sentence per option. Its margin is the gap between the top two choice probabilities, and its floor is never below 0.5. On the decisions below it is compared with the chat model and never answers in its place.</p>
         {!registry && <p>Decision definitions unavailable. Refresh the page to retry.</p>}
         {Object.entries(registry || {}).map(([id, definition]) => (
           <div key={id} className="border-t border-port-border py-3 space-y-2">
             <h4 className="font-medium text-white">{definition.label}</h4>
             <p>Decision margin floor: {definition.minMargin}</p>
             {definition.question && <p>Laya-MLX question: {definition.question}</p>}
+            {definition.question && definition.profile !== 'fast' && <p className="text-gray-400">Laya-MLX is measured on this decision and does not answer it.</p>}
             <ul className="space-y-2">{definition.options.map(option => (
               <li key={option.value}>
                 <strong>{option.value}</strong>: {option.hypothesis} <span className="text-gray-500">(floor {Math.max(definition.minMargin, option.minMargin || 0)})</span>
-                {option.choice && <span className="block text-gray-400">Laya-MLX choice: {option.choice}{option.layaMinMargin !== undefined && ` (Laya-MLX floor ${option.layaMinMargin})`}</span>}
+                {option.choice && <span className="block text-gray-400">Laya-MLX choice: {option.choice}</span>}
               </li>
             ))}</ul>
           </div>

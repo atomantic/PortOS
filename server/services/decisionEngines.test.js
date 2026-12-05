@@ -61,11 +61,27 @@ describe('engine order', () => {
   });
 
   it.each(['jev-not-installed', 'jev-start-failed', 'jev-unavailable', 'jev-premise-too-large'])(
-    'answers an accurate decision on Laya when Jev reports %s', async (code) => {
+    'measures an accurate decision on Laya when Jev reports %s, and does not let Laya act on it', async (code) => {
       mocks.decide.mockResolvedValue(jevFailed(code));
-      expect(await scoreClosedSet(request())).toMatchObject({ ok: true, kind: 'decided', index: 1, engine: 'laya-mlx' });
+      expect(await scoreClosedSet(request({ measureOnly: true }))).toMatchObject({ ok: true, kind: 'decided', index: 1, engine: 'laya-mlx' });
+      mocks.laya.mockClear();
+      // Acting: Jev's reason comes back, marked as something a measuring run could still answer.
+      expect(await scoreClosedSet(request())).toEqual({ ok: false, kind: 'unavailable', code, measurable: true });
+      expect(mocks.laya).not.toHaveBeenCalled();
     },
   );
+
+  it('does not mark a fault as measurable: a measuring run would hit the same engine again', async () => {
+    mocks.decide.mockResolvedValue(jevFailed('jev-timeout'));
+    expect(await scoreClosedSet(request())).toEqual({ ok: false, kind: 'unavailable', code: 'jev-timeout' });
+    expect(await scoreClosedSet(request({ laya: null, measureOnly: false }))).toEqual({ ok: false, kind: 'unavailable', code: 'jev-timeout' });
+    // Nothing is held back on a fast decision, so nothing is measurable there either.
+    mocks.decide.mockResolvedValue(jevFailed('jev-not-installed'));
+    mocks.laya.mockResolvedValue(layaFailed('laya-not-ready'));
+    expect(await scoreClosedSet(request({ profile: 'fast' }))).toEqual({ ok: false, kind: 'unavailable', code: 'laya-not-ready' });
+    // No Laya wording: a measuring run has no second engine to ask.
+    expect(await scoreClosedSet(request({ laya: null }))).toEqual({ ok: false, kind: 'unavailable', code: 'jev-not-installed' });
+  });
 
   it.each(['laya-unsupported', 'laya-not-ready', 'laya-busy', 'laya-start-failed', 'laya-unavailable', 'laya-context-too-long'])(
     'falls through to Jev on a fast decision when Laya reports %s', async (code) => {
@@ -88,7 +104,7 @@ describe('engine order', () => {
   it('reports the preferred engine\'s reason when neither engine can run', async () => {
     mocks.decide.mockResolvedValue(jevFailed('jev-not-installed'));
     mocks.laya.mockResolvedValue(layaFailed('laya-unsupported'));
-    expect(await scoreClosedSet(request())).toEqual({ ok: false, kind: 'unavailable', code: 'jev-not-installed' });
+    expect(await scoreClosedSet(request({ measureOnly: true }))).toEqual({ ok: false, kind: 'unavailable', code: 'jev-not-installed' });
     expect(await scoreClosedSet(request({ profile: 'fast' }))).toEqual({ ok: false, kind: 'unavailable', code: 'laya-unsupported' });
   });
 });
@@ -146,7 +162,9 @@ describe('wording and heads', () => {
   });
 
   it('skips an engine that has no wording for the decision', async () => {
-    expect(await scoreClosedSet(request({ jev: null }))).toMatchObject({ kind: 'decided', engine: 'laya-mlx' });
+    expect(await scoreClosedSet(request({ jev: null, measureOnly: true }))).toMatchObject({ kind: 'decided', engine: 'laya-mlx' });
+    // Acting on an accurate decision with only Laya wording: no engine may answer.
+    expect(await scoreClosedSet(request({ jev: null }))).toEqual({ ok: false, kind: 'unavailable', code: 'jev-wording-missing', measurable: true });
     expect(mocks.decide).not.toHaveBeenCalled();
     expect(await scoreClosedSet(request({ profile: 'fast', laya: { question: '', choices } }))).toMatchObject({ kind: 'decided', engine: 'jev' });
     expect(await scoreClosedSet(request({ profile: 'fast', laya: { question: 'Which?', choices: ['only one'] } }))).toMatchObject({ engine: 'jev' });
@@ -179,11 +197,20 @@ describe('wording and heads', () => {
 });
 
 describe('operator engine pin', () => {
-  it('tries only Laya when pinned to it, even on an accurate decision that Laya cannot take', async () => {
+  it('never lets a Laya pin act on an accurate decision, and still measures on it', async () => {
     pin('laya-mlx');
-    expect(await scoreClosedSet(request())).toMatchObject({ kind: 'decided', engine: 'laya-mlx' });
+    expect(await scoreClosedSet(request())).toEqual({ ok: false, kind: 'unavailable', code: 'laya-measure-only', measurable: true });
+    expect(mocks.laya).not.toHaveBeenCalled();
+    expect(await scoreClosedSet(request({ measureOnly: true }))).toMatchObject({ kind: 'decided', engine: 'laya-mlx' });
     mocks.laya.mockResolvedValue(layaFailed('laya-not-ready'));
-    expect(await scoreClosedSet(request())).toEqual({ ok: false, kind: 'unavailable', code: 'laya-not-ready' });
+    expect(await scoreClosedSet(request({ measureOnly: true }))).toEqual({ ok: false, kind: 'unavailable', code: 'laya-not-ready' });
+    // The pin holds: Jev is never the fallback.
+    expect(mocks.decide).not.toHaveBeenCalled();
+  });
+
+  it('lets a Laya pin act on a fast decision', async () => {
+    pin('laya-mlx');
+    expect(await scoreClosedSet(request({ profile: 'fast' }))).toMatchObject({ kind: 'decided', engine: 'laya-mlx' });
     expect(mocks.decide).not.toHaveBeenCalled();
   });
 
@@ -196,7 +223,10 @@ describe('operator engine pin', () => {
 
   it('is unavailable when the pinned engine has no wording for the decision', async () => {
     pin('laya-mlx');
-    expect(await scoreClosedSet(request({ laya: null }))).toEqual({ ok: false, kind: 'unavailable', code: 'laya-wording-missing' });
+    expect(await scoreClosedSet(request({ profile: 'fast', laya: null }))).toEqual({ ok: false, kind: 'unavailable', code: 'laya-wording-missing' });
+    expect(await scoreClosedSet(request({ laya: null, measureOnly: true }))).toEqual({ ok: false, kind: 'unavailable', code: 'laya-wording-missing' });
+    // Acting on an accurate decision the pin already rules out, with nothing left to measure either.
+    expect(await scoreClosedSet(request({ laya: null }))).toEqual({ ok: false, kind: 'unavailable', code: 'laya-measure-only' });
     expect(mocks.decide).not.toHaveBeenCalled();
   });
 
@@ -214,20 +244,25 @@ describe('engine readiness for a profile', () => {
     mocks.layaStatus.mockResolvedValue({ supported: true, ready: laya });
   };
 
-  it('is ready when any engine in the order is installed, and reads status without scoring', async () => {
-    for (const [jev, laya, expected] of [[true, false, true], [false, true, true], [true, true, true], [false, false, false]]) {
+  it('is ready when an engine that may act on the profile is installed, and reads status without scoring', async () => {
+    for (const [jev, laya, fast, accurate] of [[true, false, true, true], [false, true, true, false], [true, true, true, true], [false, false, false, false]]) {
       engines(jev, laya);
-      expect(await isClosedSetEngineReady('fast'), `${jev}/${laya}`).toBe(expected);
-      expect(await isClosedSetEngineReady('accurate'), `${jev}/${laya}`).toBe(expected);
+      expect(await isClosedSetEngineReady('fast'), `${jev}/${laya}`).toBe(fast);
+      // Laya alone cannot act on an accurate decision, so it does not make one ready.
+      expect(await isClosedSetEngineReady('accurate'), `${jev}/${laya}`).toBe(accurate);
     }
     expect(mocks.decide).not.toHaveBeenCalled();
     expect(mocks.laya).not.toHaveBeenCalled();
   });
 
   it('counts only the pinned engine, and an unsupported, isolated or unreadable engine as not ready', async () => {
-    engines(true, false);
+    engines(true, true);
     pin('laya-mlx');
+    // A Laya pin leaves nothing that may act on an accurate decision, however ready both engines are.
     expect(await isClosedSetEngineReady('accurate')).toBe(false);
+    expect(await isClosedSetEngineReady('fast')).toBe(true);
+    engines(true, false);
+    expect(await isClosedSetEngineReady('fast')).toBe(false);
     pin('jev');
     expect(await isClosedSetEngineReady('fast')).toBe(true);
     pin('auto');
