@@ -452,6 +452,7 @@ describe('planTestMemo and recordTestMemo', () => {
     writeRepo(root, FILES);
     const guard = 'server/lib/layering.guard.test.js';
     const source = 'server/lib/unrelated.js';
+    const rootSource = 'lib/unrelated.js';
     // Keep the real scanner and assertions; this standalone Vitest fixture
     // supplies globals instead of resolving its intentionally stubbed package,
     // and roots the check at the fixture instead of at this repository.
@@ -459,20 +460,28 @@ describe('planTestMemo and recordTestMemo', () => {
     const scanner = original.replace(/^import \{ describe, it, expect \} from 'vitest';\n/m, '')
       .replace(/^import \{[^}]*\} from '[^']*guardCorpus\.js';\n/m, [
         "import { readFileSync as readFixtureText } from 'node:fs';",
+        "import { createGuardCorpus } from '../../lib/guardCorpus.js';",
         `const REPO_ROOT = ${JSON.stringify(root)};`,
         "const readText = (path) => readFixtureText(path, 'utf8');",
+        "const guardCorpus = () => createGuardCorpus(REPO_ROOT);",
         '',
       ].join('\n'))
       .replace('../../../../scripts/lib/sourceTokens.js', '../../scripts/lib/sourceTokens.js');
     writeRepo(root, {
       [guard]: scanner,
       [source]: 'export const unrelated = true;\n',
+      [rootSource]: 'export const unrelated = true;\n',
       'scripts/lib/sourceTokens.js': readFileSync(new URL('./sourceTokens.js', import.meta.url), 'utf8'),
     });
+    for (const file of ['lib/guardCorpus.js', 'lib/gitWorktree.js', 'lib/trackedFiles.js']) {
+      writeFileSync(join(root, file), readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'));
+    }
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', '--', 'lib'], { cwd: root });
     const config = join(root, 'vitest.config.mjs');
     writeFileSync(config, 'export default { test: { globals: true, include: ["server/lib/layering.guard.test.js"], maxWorkers: 1 } };\n');
-    const planned = () => {
-      const impact = buildCiTestPlan([source], { trackedFiles: [guard, source] });
+    const planned = (changed = source) => {
+      const impact = buildCiTestPlan([changed], { trackedFiles: [guard, source, rootSource] });
       expect(impact.full).toBe(false);
       const memo = plan({ mode: impact.server.mode, repoFiles: impact.server.files, repoSources: impact.server.sources,
         listTests: () => ['lib/layering.guard.test.js'], readRecord: () => ({ modules: [guard], digests: null }), readEntry: () => true });
@@ -494,6 +503,15 @@ describe('planTestMemo and recordTestMemo', () => {
       expect(dirty.status, statement).toBe(1);
       expect(`${dirty.stdout}\n${dirty.stderr}`).toContain('unrelated.js');
       expect(`${dirty.stdout}\n${dirty.stderr}`).toContain('server/lib modules importing upward into services');
+    }
+
+    writeFileSync(join(root, source), 'export const unrelated = true;\n');
+    const forbidden = ['server', 'client', 'scripts', 'autofixer', 'browser'];
+    writeFileSync(join(root, rootSource), forbidden.map(layer => `import '../${layer}/feature.js';`).join('\n'));
+    const dirty = run(planned(rootSource));
+    expect(dirty.status, dirty.stderr).toBe(1);
+    for (const layer of forbidden) {
+      expect(`${dirty.stdout}\n${dirty.stderr}`).toContain(`${rootSource} imports '../${layer}/feature.js'`);
     }
   }, 120000);
 
