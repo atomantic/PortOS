@@ -26,7 +26,7 @@ const { askOwnTextDecision, measureOwnTextDecision, resolveOwnTextMode } = await
 const { resetJevShadowCache } = await import('./jevRouter.js');
 const { resetDecisionEngineStates } = await import('./decisionEngines.js');
 
-const DECISIONS = ['brain-destination', 'importer-content-type', 'agent-failure-class'];
+const DECISIONS = ['brain-destination', 'importer-content-type', 'agent-failure-class', 'post-item-validity'];
 // Synthetic. It must reach the engine and nothing else.
 const PREMISE = 'Synthetic own-text premise';
 const shadowFile = join(tempRoot, 'local-llm', 'jev-shadow.json');

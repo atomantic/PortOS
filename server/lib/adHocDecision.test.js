@@ -145,7 +145,7 @@ describe('the tool description', () => {
       /Laya-MLX first: it is quicker and less accurate/,
       /weaker signal than Jev's/,
       /screened by the abuse guard .* unless you set untrusted to false/,
-      /decisionId \(brain-destination, importer-content-type, memory-worth-extracting, agent-failure-class\)/,
+      /decisionId \(brain-destination, importer-content-type, memory-worth-extracting, agent-failure-class, post-item-validity\)/,
       /answered only while the operator has set that decision to prefer/,
     ]) {
       expect(AD_HOC_DECISION_TOOL_DESCRIPTION).toMatch(clause);

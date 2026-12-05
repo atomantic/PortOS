@@ -8763,7 +8763,8 @@
        "brain-destination",
        "importer-content-type",
        "memory-worth-extracting",
-       "agent-failure-class"
+       "agent-failure-class",
+       "post-item-validity"
       ]
      },
      "minMargin": {
