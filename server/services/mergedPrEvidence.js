@@ -92,7 +92,13 @@ async function readDeliveryRefs(repoPath, branch, targetBranch, prHead) {
       continue;
     }
     const [sha, ref, ...extra] = line.split('\t');
-    if (extra.length || !oid(sha) || !requested.includes(ref) || tips.has(ref)) throw new Error('merged-pr-remote-ref-unreadable');
+    if (extra.length || !oid(sha) || (ref !== 'HEAD' && (!ref?.startsWith('refs/') || !isSafeGitRef(ref)))) {
+      throw new Error('merged-pr-remote-ref-unreadable');
+    }
+    // ls-remote tail-matches patterns even when they look fully qualified.
+    // Ignore unrelated well-formed refs; they cannot prove any requested tip.
+    if (!requested.includes(ref)) continue;
+    if (tips.has(ref)) throw new Error('merged-pr-remote-ref-unreadable');
     tips.set(ref, sha);
   }
   const defaultHead = tips.get('HEAD');

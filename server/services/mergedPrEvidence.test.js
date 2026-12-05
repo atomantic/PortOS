@@ -106,6 +106,23 @@ describe('merged PR delivery evidence', () => {
     expect(await readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).toMatchObject({ remoteHead: `${head}\trefs/heads/claim/42` });
   });
 
+  it('ignores unrelated refs that git tail-matches against the exact request', async () => {
+    const unrelatedHead = 'd'.repeat(40);
+    const advertised = [
+      'ref: refs/heads/main\tHEAD',
+      `${defaultHead}\tHEAD`,
+      `${unrelatedHead}\trefs/heads/foo/HEAD`,
+      `${defaultHead}\trefs/heads/main`,
+      `${unrelatedHead}\trefs/heads/x/refs/heads/claim/42`,
+      `${unrelatedHead}\trefs/heads/x/refs/heads/main`,
+    ];
+    mock.git.mockResolvedValueOnce({ stdout: advertised.join('\n'), exitCode: 0 });
+    expect(await readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl))
+      .toMatchObject({ defaultHead, remoteHead: null });
+    mock.git.mockResolvedValueOnce({ stdout: advertised.filter(line => !line.endsWith('\trefs/heads/main')).join('\n'), exitCode: 0 });
+    await expect(readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).rejects.toThrow('merged-pr-target-unreadable');
+  });
+
   it.each([
     ['', 'default-unreadable'],
     [advertisedMain.replace(/^ref: .+\n/, ''), 'default-unreadable'],
@@ -113,6 +130,8 @@ describe('merged PR delivery evidence', () => {
     [advertisedMain.replace(`${defaultHead}\trefs/heads/main`, `${head}\trefs/heads/main`), 'target-unreadable'],
     [`${advertisedMain}${head}\trefs/heads/claim/42\n${head}\trefs/heads/claim/42\n`, 'remote-ref-unreadable'],
     [`${advertisedMain}unreadable\trefs/heads/claim/42\n`, 'remote-ref-unreadable'],
+    [`${advertisedMain}unreadable\trefs/heads/foo/HEAD\n`, 'remote-ref-unreadable'],
+    [`${advertisedMain}${head}\tnot-a-ref\n`, 'remote-ref-unreadable'],
   ])('holds cleanup when the ref advertisement is missing or inconsistent (%s)', async (stdout, reason) => {
     mock.git.mockResolvedValueOnce({ stdout, exitCode: 0 });
     await expect(readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).rejects.toThrow(`merged-pr-${reason}`);
