@@ -23,7 +23,7 @@ import { createHash } from 'crypto';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { redactOutput } from '../../lib/commandSecurity.js';
-import { detectDeterministicModelAbuseSignals } from '../../lib/modelAbuseGuard.js';
+import { detectDeterministicModelAbuseSignals, READER_INSTRUCTION_CATEGORIES } from '../../lib/modelAbuseGuard.js';
 import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { redactPii } from '../../lib/piiRedactionPatterns.js';
 import { scrubSecretTokens } from '../../lib/secretText.js';
@@ -79,6 +79,8 @@ export function scanSkillFiles(files) {
   for (const file of files) {
     if (file.content === null) continue;
     for (const finding of detectDeterministicModelAbuseSignals(file.content)) {
+      // A skill is written to a model: telling it what to answer is its purpose.
+      if (READER_INSTRUCTION_CATEGORIES.includes(finding.category)) continue;
       findings.push({ file: file.path, category: finding.category, reason: finding.reason });
     }
   }
