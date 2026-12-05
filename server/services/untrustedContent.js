@@ -8,7 +8,7 @@ import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { getAllProviders } from './provider/providers.js';
 import { modelAbuseContentFingerprint } from '../lib/modelAbuseGuard.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
-import { formatUntrustedContent, resolveActorPreset, resolveUntrustedContentPolicy, selectUntrustedContentProvider, UNTRUSTED_CONTENT_INSTRUCTIONS } from '../lib/untrustedContent.js';
+import { formatUntrustedContent, resolveActorPreset, resolveUntrustedContentDefaults, resolveUntrustedContentPolicy, selectUntrustedContentProvider, UNTRUSTED_CONTENT_INSTRUCTIONS } from '../lib/untrustedContent.js';
 import { z } from '../lib/schema/index.js';
 import { resolveUntrustedContentWindow } from '../lib/untrustedContentWindow.js';
 import { ollamaNativeChatUrl } from '../lib/aiToolkit/internal/ollamaNativeChat.js';
@@ -121,6 +121,22 @@ export async function screenForScopeAdvisory({ content, source } = {}) {
   if (result.ok) return { ok: true };
   return { ok: false, code: result.screening?.ok === true
     ? 'scope-adherence-abuse-blocked' : 'scope-adherence-screening-unavailable' };
+}
+
+/**
+ * For the generic decide call only (`services/adHocDecision.js`): caller text that arrived on no ingress channel.
+ * The install-wide default threshold applies and the classifier is always required, since no source policy
+ * exists to make it optional. `blocked` separates a completed guard verdict from a guard that could not run.
+ * A pass never authorizes anything.
+ */
+export async function screenForAdHocDecision({ content } = {}) {
+  const state = await readSettingsStrict();
+  const policy = state.corrupt ? null : resolveUntrustedContentDefaults(state.settings.untrustedContent);
+  if (!policy) return { ok: false, blocked: false };
+  const { runModelAbuseScan } = await import('./modelAbuseGuard.js');
+  const screening = await runModelAbuseScan({ content, minBenignScore: policy.minBenignScore });
+  if (screening.ok === true && screening.safe === true) return { ok: true };
+  return { ok: false, blocked: screening.ok === true };
 }
 
 /** Screen for contribution automation and other conversational analysis. */

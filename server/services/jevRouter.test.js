@@ -179,7 +179,7 @@ describe('per-engine agreement counters', () => {
     expect(stats.registry).toBe(JEV_DECISIONS);
     expect(stats.decisions).toEqual([
       {
-        decisionId: 'message-triage', label: 'Message triage action',
+        decisionId: 'message-triage', label: 'Message triage action', profile: 'accurate',
         observed: 3, decided: 2, abstained: 1, unavailable: 0, compared: 2, agreed: 1,
         agreementRate: 0.5, abstentionRate: 1 / 3,
         engines: {
@@ -188,7 +188,7 @@ describe('per-engine agreement counters', () => {
         },
       },
       {
-        decisionId: 'scope-adherence', label: 'Product scope adherence',
+        decisionId: 'scope-adherence', label: 'Product scope adherence', profile: 'accurate',
         observed: 1, decided: 0, abstained: 1, unavailable: 0, compared: 0, agreed: 0,
         // No comparison yet is no evidence, not 0% agreement.
         agreementRate: null, abstentionRate: 1,

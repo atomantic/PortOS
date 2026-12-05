@@ -197,6 +197,9 @@ vi.mock('../services/ollamaManager.js', () => ({
   getLoadedModels: vi.fn(),
   unloadModel: vi.fn(),
 }));
+vi.mock('../services/adHocDecision.js', () => ({
+  decideAdHoc: vi.fn(async () => ({ ok: true, kind: 'abstained', choice: null, index: null, margin: 0.1, confidence: null, engine: 'jev' })),
+}));
 vi.mock('../services/lmStudioManager.js', () => ({
   controlLmStudioServer: vi.fn(),
   getLastLoadedModelsError: vi.fn(),
@@ -217,6 +220,7 @@ import { cancelOpenCodeAgentBenchmark, runOpenCodeAgentBenchmark } from '../serv
 import { cancelJevTraining } from '../services/jevTraining.js';
 import { updateSettingsWith } from '../services/settings.js';
 import { stopLayaWorker } from '../services/layaMlxWorker.js';
+import { decideAdHoc } from '../services/adHocDecision.js';
 import { runLocalLlmTest } from '../services/localLlmPlayground.js';
 import { runCapabilityTest } from '../services/modelCapabilityTests.js';
 import { cancelCodingTrials, startCodingTrials } from '../services/codingTrials.js';
@@ -237,9 +241,11 @@ const codingTrialsStart = ['post', '/api/local-llm/coding-trials', { presets: ['
 const codingTrialsCancel = ['post', '/api/local-llm/coding-trials/cancel', { id: CODING_TRIAL_ID }, cancelCodingTrials];
 const enginePin = ['put', '/api/local-llm/decision-classifiers/engine', { engine: 'laya-mlx' }, updateSettingsWith];
 const layaUnload = ['post', '/api/local-llm/laya-mlx/unload', undefined, stopLayaWorker];
+const decide = ['post', '/api/local-llm/decide', { premise: 'Synthetic text.', question: 'Is this a question?', options: ['yes', 'no'] }, decideAdHoc];
 const writes = [
   enginePin,
   layaUnload,
+  decide,
   benchmarkCancel,
   trainingCancel,
   codingTrialsCancel,
@@ -285,6 +291,8 @@ describe('operator authority for browser, harness and local-runtime management',
     // Which model answers automated decisions, and whether it stays in memory, are host decisions.
     await expectRemoteRefusal(mounts, enginePin);
     await expectRemoteRefusal(mounts, layaUnload);
+    // Scoring loads a model on the host and reads the caller's text: an operator or a delegated agent only.
+    await expectRemoteRefusal(mounts, decide);
   });
 
   it('preserves local and delegated-agent runtime management and inference', async () => {
