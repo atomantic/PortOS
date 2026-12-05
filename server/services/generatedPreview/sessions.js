@@ -459,7 +459,7 @@ async function startMusicVideo(session, input) {
   const pointer = note ? { directory: note.directory, updatedAt: note.createdAt, source: { kind: 'generated' } } : input.draft ? draft : null;
   const source = pointer ? { ...project, composition: { ...project.composition, document: pointer } } : project;
   if (input.lyrics) {
-    const { buildLyricPlaythroughPreview } = await import('../musicVideo/lyricPlaythrough.js');
+    const { buildLyricPlaythroughPreview } = await import('../musicVideo/lyrics/lyricPlaythrough.js');
     const { PREVIEW_CSP } = await import('../musicVideo/documentPreview.js');
     const preview = await buildLyricPlaythroughPreview(source);
     const written = await writeComposition(session.id, preview.html);

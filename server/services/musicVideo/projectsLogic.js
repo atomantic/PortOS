@@ -13,7 +13,7 @@ export {
   toStored,
   mirrorTimestamp,
   mergeProjectRecord,
-} from './projectRecordLogic.js';
+} from './projects/projectRecordLogic.js';
 export {
   addScene,
   addScenes,

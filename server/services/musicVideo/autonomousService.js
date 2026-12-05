@@ -61,8 +61,8 @@ import { MUSIC_VIDEO_AUTOMATION_TOOL_IDS, normalizeMusicVideoLlmStages } from '.
 import { castSetsVisionOutage } from '../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { randomUUID } from 'crypto';
 import { trimTo } from '../../lib/textUtils.js';
-import { assertFootageVideoModelsCapable, loadPoolEnv } from './productionPool.js';
-import { PRODUCTION_RESUMABLE_STATUSES } from './production.js';
+import { assertFootageVideoModelsCapable, loadPoolEnv } from './production/productionPool.js';
+import { PRODUCTION_RESUMABLE_STATUSES } from './production/production.js';
 import {
   AUTONOMOUS_LIVE_STATUSES,
   AUTONOMOUS_STAGE_IDS,

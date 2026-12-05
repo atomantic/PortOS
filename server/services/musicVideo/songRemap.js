@@ -11,7 +11,7 @@
 
 import { randomUUID } from 'crypto';
 import { lyricTokens } from './timedText.js';
-import { DEFAULT_MAX_SHOT_SEC } from './shotPlan.js';
+import { DEFAULT_MAX_SHOT_SEC } from './shots/shotPlan.js';
 
 const EPS = 1e-6;
 const round3 = (n) => Math.round(n * 1000) / 1000;

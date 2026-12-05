@@ -55,8 +55,8 @@ vi.mock('../../lib/pathSafety.js', async (importOriginal) => {
 
 const projects = await import('./projects.js');
 const { musicVideoEvents } = await import('./events.js');
-const boardEdits = await import('./projectBoardEdits.js');
-const filmActions = await import('./projectFilmActions.js');
+const boardEdits = await import('./projects/projectBoardEdits.js');
+const filmActions = await import('./projects/projectFilmActions.js');
 
 function reset() {
   rmSync(join(TEST_DATA_ROOT, 'music-video-projects.json'), { force: true });
@@ -674,7 +674,7 @@ describe('take decisions', () => {
 // Hold a public mutation immediately before the real backend acquires its write
 // queue, allowing another request to commit first.
 async function pauseSceneWrite(start) {
-  const backend = await import('./projectsFile.js');
+  const backend = await import('./projects/projectsFile.js');
   let entered;
   let resume;
   const reached = new Promise(resolve => { entered = resolve; });
@@ -788,7 +788,7 @@ describe('moving the cut before a shot', () => {
 describe('anchoring shots to the sung lyrics', () => {
   // Both shots follow the sung lyric even if an old video lock exists.
   it('re-anchors the named shots and refreshes their lyrics despite legacy locks', async () => {
-    const { syncLyricAnchors } = await import('./productionReviewService.js');
+    const { syncLyricAnchors } = await import('./production/productionReviewService.js');
     const p = await projects.createProject({ name: 'Anchor lyrics' });
     const { scenes: [a, b] } = await projects.addProjectScenes(p.id, [
       { startSec: 0, endSec: 2, prompt: 'First', lyricText: 'old line' },
@@ -815,7 +815,7 @@ describe('board time order (#16117)', () => {
       { startSec: 2, endSec: 4, prompt: 'Second' },
       { startSec: 4, endSec: 6, prompt: 'Third' },
     ]);
-    const file = await import('./projectsFile.js');
+    const file = await import('./projects/projectsFile.js');
     const all = await file.loadAll();
     const saved = all.find((record) => record.id === p.id);
     saved.scenes = [saved.scenes[2], saved.scenes[0], saved.scenes[1]].map((scene, order) => ({ ...scene, order }));

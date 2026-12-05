@@ -28,21 +28,21 @@ import {
   musicVideoVaryWipesSchema,
   musicVideoColorMatchBasisSchema,
 } from '../lib/musicVideo/routeValidation/scenes.js';
-import { renderShotDownload } from '../services/musicVideo/shotDownload.js';
+import { renderShotDownload } from '../services/musicVideo/shots/shotDownload.js';
 import { Router } from '../lib/http/index.js';
 import { musicVideoImageTreatmentQuerySchema } from '../lib/musicVideo/musicVideoImageTreatmentValidation.js';
 import { shotImageTreatmentAspect, shotTreatmentImages } from '../lib/musicVideo/musicVideoImageTreatments.js';
 import { resolveGalleryImage } from '../lib/pathSafety.js';
 import { readFile } from 'node:fs/promises';
 import { getStoredProjectRecord } from '../services/musicVideo/projects.js';
-import { requireProductionReviewer } from '../services/musicVideo/productionReviewService.js';
+import { requireProductionReviewer } from '../services/musicVideo/production/productionReviewService.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { greyboxMotionRequestSchema } from '../lib/musicVideo/routeValidation/greyboxMotion.js';
 import { clipRefinementBodySchema, clipRefinementSourceIdSchema } from '../lib/musicVideo/routeValidation/clipRefinement.js';
-import { addProjectScene, updateScene, deleteScene, reorderProjectScenes, varyProjectWipes, splitProjectScene, cutProjectScenesOnLyrics, mergeProjectNextScene, mergeProjectPreviousScene, moveProjectSceneStart, moveProjectSceneEnd, undoProjectBoardEdit, appendSceneTakes, selectSceneTake, placeMediaPoolItem, reviewSceneTake, checkSceneTakePlate, rejectUnusedSceneTakes, swapProjectSceneFrames, moveSceneTake } from '../services/musicVideo/projectBoardEdits.js';
+import { addProjectScene, updateScene, deleteScene, reorderProjectScenes, varyProjectWipes, splitProjectScene, cutProjectScenesOnLyrics, mergeProjectNextScene, mergeProjectPreviousScene, moveProjectSceneStart, moveProjectSceneEnd, undoProjectBoardEdit, appendSceneTakes, selectSceneTake, placeMediaPoolItem, reviewSceneTake, checkSceneTakePlate, rejectUnusedSceneTakes, swapProjectSceneFrames, moveSceneTake } from '../services/musicVideo/projects/projectBoardEdits.js';
 import { requireProject } from '../services/musicVideo/requireProject.js';
 import { approveFinal, upgradeApproved } from '../services/musicVideo/finalUpgrade.js';
 import { renderSceneClips, renderSceneFrames } from '../services/musicVideo/sceneCardRender.js';
@@ -97,7 +97,7 @@ router.post('/:id/scenes/:sceneId/clips/:sourceId/refine', asyncHandler(async (r
 router.post('/:id/scenes/:sceneId/clips/:sourceId/trim-to-shot', asyncHandler(async (req, res) => {
   const sourceId = validateRequest(clipRefinementSourceIdSchema, req.params.sourceId);
   validateRequest(musicVideoTrimToShotSchema, req.body ?? {});
-  const { trimShotClipToSpan } = await import('../services/musicVideo/shotClipTrim.js');
+  const { trimShotClipToSpan } = await import('../services/musicVideo/shots/shotClipTrim.js');
   res.json(await trimShotClipToSpan(req.params.id, req.params.sceneId, sourceId));
 }));
 
@@ -117,14 +117,14 @@ router.post('/:id/scenes/:sceneId/download', asyncHandler(async (req, res, next)
 
 router.get('/:id/scenes/:sceneId/final-preview', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
-  const { getShotFinalPreview } = await import('../services/musicVideo/shotFinalPreview.js');
+  const { getShotFinalPreview } = await import('../services/musicVideo/shots/shotFinalPreview.js');
   res.json(await getShotFinalPreview(req.params.id, req.params.sceneId));
 }));
 
 router.post('/:id/scenes/:sceneId/final-preview', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   validateRequest(emptyQuerySchema, req.body ?? {});
-  const { renderShotFinalPreview } = await import('../services/musicVideo/shotFinalPreview.js');
+  const { renderShotFinalPreview } = await import('../services/musicVideo/shots/shotFinalPreview.js');
   res.json(await renderShotFinalPreview(req.params.id, req.params.sceneId));
 }));
 
@@ -328,7 +328,7 @@ router.post('/:id/scenes/:sceneId/takes/:takeId/check', asyncHandler(async (req,
 
 router.patch('/:id/scenes/:sceneId/takes/:takeId/color-match', asyncHandler(async (req, res) => {
   const patch = validateRequest(musicVideoColorMatchTakePatchSchema, req.body ?? {});
-  const { updateTakeColorMatch } = await import('../services/musicVideo/shotColorMatch.js');
+  const { updateTakeColorMatch } = await import('../services/musicVideo/shots/shotColorMatch.js');
   res.json(await updateTakeColorMatch(req.params.id, req.params.sceneId, req.params.takeId, patch));
 }));
 

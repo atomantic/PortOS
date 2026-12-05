@@ -6,7 +6,7 @@ import {
   addProductionFeedback,
   closeProductionFeedback,
   reviseProductionFromFeedback,
-} from '../productionReviewService.js';
+} from '../production/productionReviewService.js';
 import { join } from 'path';
 import {
   AUTONOMOUS_PROCESS_ID as PROCESS_ID,
@@ -52,14 +52,14 @@ const defaults = {
   attachAudio: async (trackId, filename, take) => (await import('../../trackAudioAttach.js')).attachAudioAsRender(trackId, filename, take),
   probeDuration: (filename) => probeVideoDuration(join(PATHS.music, filename)).catch(() => null),
   analyzeSong: async (projectId) => (await import('../projectAudio.js')).analyzeProjectSong(projectId),
-  transcribeMidi: async (project) => (await import('../projectMidi.js')).transcribeProjectMidi(project),
+  transcribeMidi: async (project) => (await import('../projects/projectMidi.js')).transcribeProjectMidi(project),
   designCoverArt: async (projectId, input) => (await import('../coverArt.js')).designCoverArt(projectId, input),
   compileTreatment: async (...args) => (await import('../treatmentService.js')).compileTreatment(...args),
-  assertReviewerEligible: async (reviewer) => (await import('../productionService.js')).assertReviewerEligible(reviewer),
-  startProduction: async (...args) => (await import('../productionService.js')).startProduction(...args),
-  resumeProduction: async (...args) => (await import('../productionService.js')).resumeProduction(...args),
-  stopProduction: async (...args) => (await import('../productionService.js')).stopProduction(...args),
-  cancelProduction: async (...args) => (await import('../productionService.js')).cancelProduction(...args),
+  assertReviewerEligible: async (reviewer) => (await import('../production/productionService.js')).assertReviewerEligible(reviewer),
+  startProduction: async (...args) => (await import('../production/productionService.js')).startProduction(...args),
+  resumeProduction: async (...args) => (await import('../production/productionService.js')).resumeProduction(...args),
+  stopProduction: async (...args) => (await import('../production/productionService.js')).stopProduction(...args),
+  cancelProduction: async (...args) => (await import('../production/productionService.js')).cancelProduction(...args),
   generateDocument: async (...args) => (await import('../documentGeneration.js')).generateMixedMediaDocument(...args),
   acceptDocument: async (...args) => (await import('../documentGeneration.js')).acceptMixedMediaDocument(...args),
   generateCode: async (...args) => (await import('../codeGeneration.js')).generateMusicVideoCode(...args),
@@ -68,7 +68,7 @@ const defaults = {
   cancelRender: async (jobId) => (await import('../render.js')).cancelRender(jobId),
   // An interrupted (previous process) Cast & Sets stage re-pins to this one; true when it did.
   resumeInterruptedCastAndSets: async (project) => {
-    const { presentProjectCastAndSets, resumeCastAndSets } = await import('../castAndSetsService.js');
+    const { presentProjectCastAndSets, resumeCastAndSets } = await import('../cast/castAndSetsService.js');
     if (!presentProjectCastAndSets(project).castAndSets?.interrupted) return false;
     await resumeCastAndSets(project.id);
     return true;
@@ -80,7 +80,7 @@ const defaults = {
   // Time the words against the isolated vocal (separating first), as the prepared path does; a
   // host the forced aligner cannot run on keeps the full-mix speech-to-text alignment.
   alignLyrics: async (projectId, { isCancelled } = {}) => {
-    const { alignProjectLyrics } = await import('../lyricAlign.js');
+    const { alignProjectLyrics } = await import('../lyrics/lyricAlign.js');
     try {
       return await alignProjectLyrics(projectId, { separateVocals: true, isCancelled });
     } catch (err) {

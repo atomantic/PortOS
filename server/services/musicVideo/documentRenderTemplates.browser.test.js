@@ -13,7 +13,7 @@ import {
 } from './documentRender.browser.test.fixture.js';
 
 // The planner prunes sealed mocks declared by the suite itself.
-vi.mock('./projects.js', async () => import('./projectsFile.js'));
+vi.mock('./projects.js', async () => import('./projects/projectsFile.js'));
 vi.mock('../instances.js', () => mockNoPeers());
 vi.mock('../mediaCollectionRules.js', () => ({ fileCompositionVideos: refuseCompositionVideoPublication }));
 vi.mock('../browserService.js', () => mockCaptureBrowserService());

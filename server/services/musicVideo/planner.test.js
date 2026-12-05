@@ -24,7 +24,7 @@ import {
   planProject,
   proposeShotRevisions,
 } from './planner.js';
-import { planShots } from './shotPlan.js';
+import { planShots } from './shots/shotPlan.js';
 import { FRAME_PROMPT_WRITING, CLIP_PROMPT_WRITING } from '../../lib/musicVideo/musicVideoShotPrompt.js';
 
 const SECTIONS = [
