@@ -9,12 +9,12 @@ import { detachCatalogIngredientMedia, listCatalogIngredientMedia } from '../../
 vi.mock('../../services/apiMusicVideo.js', () => ({ getMusicVideoCastAndSets: vi.fn() }));
 vi.mock('../../services/socket.js', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 vi.mock('../../services/apiCatalog.js', () => ({ listCatalogIngredientMedia: vi.fn(), detachCatalogIngredientMedia: vi.fn() }));
-vi.mock('./CastAndSetsCheckin.jsx', () => ({ default: () => <p>Approved sheet</p> }));
+vi.mock('./cast/CastAndSetsCheckin.jsx', () => ({ default: () => <p>Approved sheet</p> }));
 vi.mock('./DevArtifactsPanel.jsx', () => ({ default: () => null }));
 vi.mock('./LookReferencesPanel.jsx', () => ({ default: () => null }));
 vi.mock('./VisualSpecPanel.jsx', () => ({ default: () => null }));
 vi.mock('./CameoRosterPanel.jsx', () => ({ default: () => null }));
-vi.mock('./VideoCastLinks.jsx', () => ({ VideoCastLinksDisclosure: () => null }));
+vi.mock('./cast/VideoCastLinks.jsx', () => ({ VideoCastLinksDisclosure: () => null }));
 vi.mock('./stages/useMusicVideoCastingChanges.js', () => ({ default: () => ({}) }));
 
 const makeProject = () => ({

@@ -1,10 +1,10 @@
-import PublishFramePicker from './PublishFramePicker.jsx';
+import PublishFramePicker from './publish/PublishFramePicker.jsx';
 import { useEffect, useState } from 'react';
 import { Download, Image as ImageIcon, Images, Sparkles } from '../icons';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import useMusicVideoCoverLettering from '../../hooks/useMusicVideoCoverLettering.js';
 import CoverLetteringPanel from './CoverLetteringPanel.jsx';
-import PublishCard from './PublishCard.jsx';
+import PublishCard from './publish/PublishCard.jsx';
 
 const MAX_SOURCES = 24;
 

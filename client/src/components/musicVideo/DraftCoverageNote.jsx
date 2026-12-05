@@ -2,7 +2,7 @@ import { finalTierCounts } from '../../../../server/lib/musicVideo/musicVideoFin
 import { scenePlayableClipId } from '../../../../server/lib/musicVideo/musicVideoSourceTake.js';
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { sceneShotName } from '../../lib/musicVideoStages.js';
-import { shotNumbers } from './ShotStepper.jsx';
+import { shotNumbers } from './shot/ShotStepper.jsx';
 
 /** Footage shots with no clip to play yet (a return playing another shot's clip has one). */
 function shotsWithoutClip(project) {

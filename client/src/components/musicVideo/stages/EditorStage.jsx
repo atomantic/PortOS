@@ -2,8 +2,8 @@ import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.
 import { useEffect, useMemo, useState } from 'react';
 import useMediaQuery from '../../../hooks/useMediaQuery.js';
 import Drawer from '../../Drawer';
-import ShotTimeline from '../ShotTimeline.jsx';
-import ShotCardHost, { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../ShotCardHost.jsx';
+import ShotTimeline from '../shot/ShotTimeline.jsx';
+import ShotCardHost, { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../shot/ShotCardHost.jsx';
 import { reorderedSceneIds, timelineShots } from '../../../lib/musicVideoTimeline.js';
 import { plannedTransitions } from '../../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { isLayeredComposition } from '../../../lib/musicVideoLayers.js';
