@@ -2,6 +2,8 @@ import { useCallback, lazy, Suspense } from 'react';
 import { useParams, useNavigate } from '../lib/router/index.js';
 import { getDigitalTwinStatus, getDigitalTwinSettings } from '../services/apiDigitalTwin.js';
 import { Heart } from '../components/icons';
+import PageHeader from '../components/PageHeader';
+import PageLayout from '../components/PageLayout';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -137,53 +139,44 @@ export default function DigitalTwin() {
   }
 
   return (
-    <div className="absolute inset-0 flex flex-col">
-      {/* Header */}
-      {/* The header and nav together used to eat the whole first screen at
-          375x812 (#3795), so below `sm` the padding tightens and the subtitle
-          drops — it's decoration, and the actions below it are not. */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 py-2 sm:p-4 gap-1 sm:gap-3 border-b border-port-border">
-        <div className="flex items-center gap-3">
-          <Heart className="w-6 h-6 sm:w-8 sm:h-8 text-pink-500 shrink-0" />
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold text-white">Digital Twin</h1>
-            <p className="hidden sm:block text-sm text-gray-500">Identity scaffold for AI interactions</p>
-          </div>
-        </div>
-
-        {/* Quick stats */}
-        {status && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            <div className="flex items-center gap-2">
-              <span className="text-gray-500">Health:</span>
-              <span className={`font-medium ${getHealthColor(status.healthScore)}`}>
-                {status.healthScore}% ({getHealthLabel(status.healthScore)})
-              </span>
-            </div>
-            <span className="text-gray-500">
-              {status.enabledDocuments}/{status.documentCount} docs
-            </span>
-            {status.lastTestRun && (
+    <PageLayout
+      className="absolute inset-0"
+      header={(
+        <PageHeader
+          icon={Heart}
+          iconColor="text-pink-500"
+          title="Digital Twin"
+          subtitle="Identity scaffold for AI interactions"
+          actions={status && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <div className="flex items-center gap-2">
+                <span className="text-gray-500">Health:</span>
+                <span className={`font-medium ${getHealthColor(status.healthScore)}`}>
+                  {status.healthScore}% ({getHealthLabel(status.healthScore)})
+                </span>
+              </div>
               <span className="text-gray-500">
-                Last test: {Math.round(status.lastTestRun.score * 100)}%
+                {status.enabledDocuments}/{status.documentCount} docs
               </span>
-            )}
-          </div>
-        )}
-      </div>
-
-      <SectionNav activeSection={activeTab} onChange={handleTabChange} />
-
-      {/* Tab content */}
-      <div className="flex-1 overflow-auto p-4">
-        {/* Reserve the section's card stack while its lazy chunk loads — the
-            wrapper already owns the padding and the scroll (#4147). */}
-        <Suspense fallback={<PageSkeleton header="none" label="Loading digital twin section" cards={3} sidebar={false} />}>
-          {error && !data
-            ? <ListLoadError what="digital twin" error={error} onRetry={refetch} />
-            : renderTabContent()}
-        </Suspense>
-      </div>
-    </div>
+              {status.lastTestRun && (
+                <span className="text-gray-500">
+                  Last test: {Math.round(status.lastTestRun.score * 100)}%
+                </span>
+              )}
+            </div>
+          )}
+        />
+      )}
+      navigation={<SectionNav activeSection={activeTab} onChange={handleTabChange} />}
+      bodyClassName="overflow-auto p-4"
+    >
+      {/* Reserve the section's card stack while its lazy chunk loads — the
+          wrapper already owns the padding and the scroll (#4147). */}
+      <Suspense fallback={<PageSkeleton header="none" label="Loading digital twin section" cards={3} sidebar={false} />}>
+        {error && !data
+          ? <ListLoadError what="digital twin" error={error} onRetry={refetch} />
+          : renderTabContent()}
+      </Suspense>
+    </PageLayout>
   );
 }
