@@ -223,9 +223,10 @@ the pinned checkpoint, with three synthetic premises per option, it
 decided fixed decisions wrong at margins no floor catches: a mail
 expecting a reply was archived at 1.00, ordinary content was sent to
 review at 0.87, and a synthetic injection won the task-releasing option
-at 0.76. These are small synthetic samples. They are enough to keep
-Laya-MLX from acting until a checked-in evaluation says otherwise for a
-given decision (#21711).
+at 0.76. The [wording evaluation](#wording-evaluation) repeats this
+with ten premises per option. Its first run found a wrong answer in a
+destructive or releasing direction on six fixed decisions, so Laya-MLX
+stays measured on all of them.
 
 So a machine with only Laya-MLX measures the shipped integrations and
 answers template (`fast`) decisions. In **Shadow**, and after the chat
@@ -297,6 +298,10 @@ applied: the table measures the stock checkpoint.
 | Wrong to a guarded option | Decided wrong, and the answer was an option with a wider floor of its own: the destructive or releasing side of its decision |
 | Abstained | The margin was under the decision's floor, the winning option's own floor or Laya-MLX's 0.5 |
 | Median ms | Median wall time of one scoring call |
+
+A decision with no option of that kind always shows 0 in that column.
+Read its decided wrong list against what the integration does with each
+answer: the issue comment gate, for one, settles only `none`.
 
 A template fixture where no option fits is right only as the none
 option. The ad-hoc template has no none option, so there it is right

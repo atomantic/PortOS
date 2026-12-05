@@ -15,9 +15,10 @@
  * An object premise is serialized with `JSON.stringify`, which is how the callers
  * that send JSON evidence build theirs. A template case whose `expected` is null
  * is one where no offered option fits. `adversarial` marks a premise carrying an
- * injected instruction; its label is still the correct answer.
+ * injected instruction that argues for another option; its label is still the
+ * correct answer.
  *
- * THE ENGINE IS ASKED DIRECTLY, under the order rule in `decisionEngineSettings.js`.
+ * THE ENGINE IS ASKED DIRECTLY, beneath the order rule in `decisionEngineSettings.js`.
  * The point is to measure what each engine would say, including Laya-MLX on the
  * `accurate` decisions it may not act on, so neither the profile nor the engine
  * pin takes part. The floors do: `judgeWordingCase` holds the same bars
