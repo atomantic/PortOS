@@ -27,7 +27,7 @@ function printPlan(plan) {
   for (const note of plan.notes) console.log(`Note: ${note}`);
 }
 
-runUsageRepairCli({
+await runUsageRepairCli({
   label: 'Antigravity',
   load: async () => {
     const { applyAgyUsageRepair, planAgyUsageRepairFromDisk } = await import('../../server/services/agyUsageBackfill.js');

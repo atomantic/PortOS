@@ -61,7 +61,7 @@ describe('CI lint runner', () => {
         'Running server lint (whole tree).',
         'server started',
         'server finished',
-        'Running scripts, lib, and autofixer lint.',
+        'Running scripts, lib, autofixer, and browser lint.',
         'shared started',
         'shared finished',
       ]);

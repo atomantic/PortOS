@@ -35,7 +35,7 @@ function printPlan(plan) {
   console.log('Cache rates re-price themselves when you reload the Usage page. This script does not rewrite those tokens.');
 }
 
-runUsageRepairCli({
+await runUsageRepairCli({
   label: 'Grok',
   load: async () => {
     const { applyGrokUsageRepair, planGrokUsageRepairFromDisk } = await import('../../server/services/grokUsageBackfill.js');
