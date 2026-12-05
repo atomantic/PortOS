@@ -150,8 +150,11 @@ describe('ChiefOfStaff Learning card skipped label', () => {
     api.getCosLearningSummary.mockResolvedValue({ ...summaryWithSkipped, skipped: 0, status: 'good' });
     await renderSettledAt('config');
 
-    expect(await screen.findAllByText('84%')).not.toHaveLength(0);
-    expect(screen.queryByText(/low success/)).not.toBeInTheDocument();
+    // Scoped to the cards: the Config tab's own copy also mentions low success.
+    for (const card of await learningCards()) {
+      expect(within(card).getByText('84%')).toBeInTheDocument();
+      expect(within(card).queryByText(/low success/)).not.toBeInTheDocument();
+    }
   });
 });
 
