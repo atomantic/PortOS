@@ -16,7 +16,7 @@ import { assertRunwayCatalogModel } from './runwayModelCatalog.js';
  */
 
 import { maintenance } from '../lib/maintenanceAdmission.js';
-import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/remoteMediaJobPoll.js';
+import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { openAsBlob } from 'node:fs';

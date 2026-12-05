@@ -20,7 +20,7 @@ import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
 import { randomUUID } from 'crypto';
 import { readFile } from 'fs/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
-import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/remoteMediaJobPoll.js';
+import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { stripImageMetadataPreservingOrientation } from '../lib/imageClean.js';

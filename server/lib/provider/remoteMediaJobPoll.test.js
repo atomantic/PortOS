@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { maintenance } from './maintenanceAdmission.js';
+import { maintenance } from '../maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from './remoteMediaJobPoll.js';
 
-vi.mock('./maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));
+vi.mock('../maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));
 
 afterEach(() => {
   vi.useRealTimers();

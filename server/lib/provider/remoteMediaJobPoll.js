@@ -1,5 +1,5 @@
 // Shared polling, cancellation and unsettled billing bookkeeping for paid remote media jobs.
-import { maintenance } from './maintenanceAdmission.js';
+import { maintenance } from '../maintenanceAdmission.js';
 
 export const createRemoteJobEntry = (meta) => ({
   ...meta,
