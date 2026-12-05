@@ -27,6 +27,8 @@ vi.mock('../lib/windowsGitProcess.js', async importOriginal => ({
   ...await importOriginal(), startGit: (args, options, wire) => wire(spawn('git', args, { ...options, cwd: options.cwd })),
 }));
 import { resolveForgeTokenEnv } from './forgeAuth.js';
+import { __resetGhCallBackoff } from './github/github.js';
+beforeEach(() => __resetGhCallBackoff());
 import {
   isActionableIssue,
   titleMarksEpic,
@@ -635,6 +637,15 @@ describe('perpetualWork', () => {
       const out = await detectGithubIssues(app, { issueAuthorFilter: 'any' });
       expect(out).toMatchObject({ actionable: false, reason: 'gh-unavailable', transient: true });
       expect(out.inFlightCount).toBeUndefined();
+    });
+
+    it('does not spawn another claim probe during a GitHub quota wait', async () => {
+      routeSpawn({ 'gh issue': { code: 1, stderr: 'HTTP 429: secondary rate limit. Retry after 120' } });
+      for (let i = 0; i < 2; i++) {
+        const result = await detectGithubIssues(app, { issueAuthorFilter: 'any' });
+        expect(result).toMatchObject({ actionable: false, transient: true, detail: expect.stringContaining('Waiting for GitHub quota') });
+      }
+      expect(spawn.mock.calls.filter(([cmd, args]) => cmd === 'gh' && args[0] === 'issue')).toHaveLength(1);
     });
 
     it('counts a live run\'s claim binding in flight before its branch, PR or markers exist', async () => {
