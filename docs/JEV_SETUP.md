@@ -137,7 +137,7 @@ only** it stays with you.
 On-demand scope adherence produces issue and PR advisories. Completion
 goal fidelity stays with the separate Code Reviewers setting.
 
-Three decisions have no source policy. Each has its own mode,
+Four decisions have no source policy. Each has its own mode,
 **Shadow** by default, and **Disabled** asks no engine. All are
 `accurate`: only Jev's verdict can change an outcome, and Laya-MLX is
 only measured.
@@ -164,9 +164,28 @@ only measured.
   memory. `skip` needs a margin of 0.6, twice the decision's 0.3 floor,
   because a skipped run is never retried and a memory it missed is
   lost. Any other answer extracts.
+- **Unrecognized agent failures.** The failure rules answer first and a
+  category they name is never changed. Only a failure they leave
+  `unknown` is scored, over the last 4,000 characters of the run's
+  output, after Prompt Guard clears that text. A tail that Prompt Guard
+  flags or cannot screen is not scored. In **Shadow** the task is
+  retried as before and the verdict is compared with that retry.
+  **Block instead of retrying** is the opt-in: a failure read as waiting
+  on a person blocks the task and files an investigation, and one read
+  as a task that cannot be done as written blocks it with no retry. A
+  failure read as temporary, an abstention, a fault or a verdict later
+  than 60 seconds keeps the retry. The failure category stays `unknown`.
+  A private security assessment's output is never scored.
 
-None sends text anywhere but the local engine. Counters hold the
-decision, the engine and whether the two agreed.
+One more decision is measured and has no mode. When the approval
+keywords find no public action in a generated task, the classifier reads
+the task type's own prompt and is counted against the keywords' answer.
+It never holds or releases a task, under any setting: the counts are
+there to decide later whether it should.
+
+None of these sends text anywhere but the local engine and, for failure
+output, the local Prompt Guard. Counters hold the decision, the engine
+and whether the two agreed.
 
 The memory gate reads the task description first and whole, then the
 agent's closing report, or the end of its output when the run left
