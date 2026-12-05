@@ -507,12 +507,61 @@ adopts and discards heads.
   is used only when the provider's endpoint is a loopback address. A LAN,
   tailnet or hosted endpoint makes it **unsupported**, and it is never
   called for a premise.
-- A corpus for the decision under `data/jev/corpora/`, in the format the
-  [Jev head](#jev) uses. Scope adherence is rebuilt from the repository's
-  history on each run. Every option needs at least 20 examples (the Jev
-  head's 60-example minimum spread over its three labels), every option
-  must appear in the training split, and the held-out split needs 20
-  rows.
+- A corpus for the decision, in the format the [Jev head](#jev) uses:
+  one under `data/jev/corpora/`, or the
+  [examples collected](#collected-examples) for it. The newest wins.
+  Scope adherence is rebuilt from the repository's history on each run.
+  Every option needs at least 20 examples (the Jev head's 60-example
+  minimum spread over its three labels), every option must appear in the
+  training split, and the held-out split needs 20 rows.
+
+### Collected examples
+
+While the decision-classifiers feature is on, PortOS keeps a labelled
+example from each comparison it already makes, so a head can be trained
+for any fixed decision, not only scope adherence:
+
+- **A comparison with a chat label.** A shadow run, or a prefer run that
+  fell through to the chat model, keeps the premise exactly as the engine
+  read it, the decision's hypotheses in order and the chat model's answer.
+  A prefer run the classifier answered has no chat label and keeps
+  nothing; the classifier's own verdict is never a label.
+- **An operator correction.** Filing a Brain capture from review, or
+  correcting a filed one, makes the chosen destination the label of the
+  capture's text and replaces any earlier label. Reopening or
+  resubscribing a GitHub notification that Assist sorted into `done` or
+  `suggest-mute` relabels the example kept from that sort as `surface`.
+- **Nothing else.** A premise the abuse guard blocked never reaches a chat
+  model, so it never becomes a row. The [decide call](#ad-hoc-decisions)
+  keeps nothing. A comparison against a rule's fixed answer
+  (`agent-failure-class`, `task-acts-in-public`) is counted, never kept.
+  Template decisions (`reply-option-choice`, `ad-hoc-choice`) are asked
+  over options their caller supplies, so they collect nothing. A premise
+  longer than 5,000 characters, which a head would not read, is not kept.
+
+Rows live in `data/jev/decision-corpora/<decisionId>/` as `train.jsonl`,
+`gold.jsonl` (the content-hash split) and `manifest.json`. A premise is
+kept once: a second chat label for it is dropped, and only a correction
+replaces it. Each decision keeps at most 2,000 rows, oldest out first.
+Writes are serialized per decision and atomic, start after the agreement
+counters are written, and never delay the caller; a failed write is
+logged once per decision with its error code only.
+
+The rows are copies of text the source stores already keep. They never
+federate, are never logged and never appear in an API response, which
+reports counts only, and backups exclude the directory. The heads
+trained from them are backed up.
+
+**Models → Decision Classifiers → Embedding head** shows each decision's
+collected count beside **Train a head**, with **Delete examples**, and a
+**Keep labelled examples from comparisons** checkbox
+(`decisionClassifiers.collectExamples`, on by default). Turning it off
+stops new rows and leaves the kept ones until they are deleted. The
+routes are
+`PUT /api/local-llm/decision-classifiers/embedding-heads/examples/collect`
+with `{ collect }` and
+`POST /api/local-llm/decision-classifiers/embedding-heads/examples/delete`
+with `{ decisionId }`.
 
 ### Training and adoption
 
