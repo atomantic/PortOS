@@ -27,8 +27,8 @@ const FLAT_LIMITS = {
     clusters: { brain: 16, catalog: 10, cos: 14, meatspace: 10, media: 8, music: 19, video: 11 },
   },
   'client/src/components/musicVideo': {
-    ceiling: 303,
-    clusters: { cast: 9, project: 8, publish: 10, scene: 56, shot: 24, use: 24 },
+    ceiling: 180,
+    clusters: { project: 8, use: 11 },
   },
   'server/services/musicVideo': {
     ceiling: 249,
