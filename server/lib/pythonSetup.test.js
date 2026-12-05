@@ -547,6 +547,34 @@ describe('detectVenvBasePythonSync', () => {
     expect(posixPath(detectVenvBasePythonSync())).toContain('cpython-3.13.12');
   });
 
+  it('never bases a venv on a uv pre-release build, whose final-ABI wheels crash at import', async () => {
+    mockState.platform = 'win32';
+    mockState.homedir = 'C:/Users/example';
+    mockState.uvPythonDirs = [
+      'cpython-3.13.2-windows-x86_64-none',
+      'cpython-3.14.0a5-windows-x86_64-none',
+      'cpython-3.14.0b2-windows-x86_64-none',
+      'cpython-3.14.0rc1-windows-x86_64-none',
+    ];
+    for (const d of mockState.uvPythonDirs) mockState.presentPaths.add(`${WIN_UV}/${d}/python.exe`);
+    const { detectVenvBasePythonSync, venvBaseCandidatesSync } = await loadModule();
+    expect(posixPath(detectVenvBasePythonSync())).toContain('cpython-3.13.2');
+    expect(venvBaseCandidatesSync().map(posixPath).filter((p) => p.includes('cpython-3.14'))).toEqual([]);
+  });
+
+  it('still prefers a stable release of the newest minor version over an older one', async () => {
+    mockState.platform = 'win32';
+    mockState.homedir = 'C:/Users/example';
+    mockState.uvPythonDirs = [
+      'cpython-3.13.2-windows-x86_64-none',
+      'cpython-3.14.1-windows-x86_64-none',
+      'cpython-3.14.0a5-windows-x86_64-none',
+    ];
+    for (const d of mockState.uvPythonDirs) mockState.presentPaths.add(`${WIN_UV}/${d}/python.exe`);
+    const { detectVenvBasePythonSync } = await loadModule();
+    expect(posixPath(detectVenvBasePythonSync())).toContain('cpython-3.14.1');
+  });
+
   it('ignores non-cpython entries under the uv root and falls through to python.org', async () => {
     mockState.platform = 'win32';
     mockState.homedir = 'C:/Users/example';

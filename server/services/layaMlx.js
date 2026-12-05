@@ -20,6 +20,14 @@ let stage = null;
 let installError = null;
 let scoring = false;
 const failure = code => ({ ok: false, code });
+// A signal or exit code only: an exec error's message carries argv and local paths.
+// It separates an interpreter crash (a signal) from a network or disk failure (an exit).
+const failureReason = (error) => {
+  if (typeof error?.signal === 'string' && error.signal) return `signal ${error.signal}`;
+  if (Number.isInteger(error?.code)) return `exit ${error.code}`;
+  if (typeof error?.code === 'string' && /^[A-Z_]{1,48}$/.test(error.code)) return error.code;
+  return 'no exit detail';
+};
 
 // These processes receive neither provider credentials nor arbitrary Python paths.
 function environment(offline = true) {
@@ -88,7 +96,10 @@ export async function installLaya() {
   if (scoring) return failure('laya-busy');
   if (!installation) {
     installError = null;
-    installation = performInstall().catch(() => { installError = `laya-install-${stage}-failed`; })
+    installation = performInstall().catch((error) => {
+      installError = `laya-install-${stage}-failed`;
+      console.error(`❌ Laya-MLX install failed at the ${stage} stage (${failureReason(error)})`);
+    })
       .finally(() => { installation = null; stage = null; notifyLayaStatus(); });
     notifyLayaStatus();
   }
