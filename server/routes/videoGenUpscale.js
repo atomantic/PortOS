@@ -17,7 +17,7 @@ const router = Router();
 
 async function upscaleShot(historyId, { musicVideoProjectId, sceneId, ...options }) {
   if (!musicVideoProjectId) throw new ServerError('A Music Video project is required for a shot upscale.', { status: 400, code: 'VALIDATION_ERROR' });
-  const { submitShotUpscale } = await import('../services/musicVideo/shotUpscale.js');
+  const { submitShotUpscale } = await import('../services/musicVideo/shots/shotUpscale.js');
   return submitShotUpscale(musicVideoProjectId, sceneId, historyId, options);
 }
 

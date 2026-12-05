@@ -18,7 +18,7 @@ import toast from '../components/ui/Toast';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import ListLoadError from '../components/ui/ListLoadError';
 import EmptyState from '../components/EmptyState';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import { DECK_KIND, DECK_KINDS, DECK_KIND_LABELS } from '../lib/decks';
 import useListResource from '../hooks/useListResource';
 import Pill from '../components/ui/Pill';

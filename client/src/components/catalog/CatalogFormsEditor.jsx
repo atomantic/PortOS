@@ -2,7 +2,7 @@ import { Plus, Trash2, UserRound } from '../icons';
 import { newFormId, formAgeField, formAgeLabel } from '../../lib/catalogForms';
 import { BIBLE_LIMITS } from '../../lib/bibleLimits';
 import { formatHeight, typicalHeightCm } from '../../../../server/lib/characterHeight.js';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 const { FORM_LABEL_MAX: LABEL_MAX, FORM_AGE_MAX: AGE_MAX, FORM_DESCRIPTION_MAX: DESCRIPTION_MAX, FORM_HEIGHT_MAX: HEIGHT_MAX, FORMS_PER_ENTRY_MAX: FORMS_MAX } = BIBLE_LIMITS;
 

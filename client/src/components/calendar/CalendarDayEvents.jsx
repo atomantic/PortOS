@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import Drawer from '../Drawer';
 import CalendarWindowStatus from './CalendarWindowStatus';
 import { eventChipStyle, eventOccursOnDay } from './calendarUtils';
-import { formatCount, formatDateFull, formatTimeOfDay } from '../../utils/formatters';
+import { formatCount, formatDateFull, formatTimeOfDay } from '../../lib/formatters';
 
 // One selection path for sparse month cells and tightly packed time grids.
 // Details replace this drawer while the URL retains the day and view context.

@@ -11,7 +11,7 @@ import PersistentMindMaintainerControls from './PersistentMindMaintainerControls
 import PersistentMindContextBreakdown from './PersistentMindContextBreakdown';
 import { Link } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 
 const promptDraft = (data) => ({
   schemaVersion: data?.prompt?.schemaVersion || 1,

@@ -19,7 +19,7 @@ import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 

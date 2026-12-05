@@ -40,8 +40,8 @@ const upscale = (extra = {}) => ({
 });
 
 describe('buildLtxUpscaleArgs (#6511)', () => {
-  it('builds the exact MLX argv, with the reference bounds passed explicitly', () => {
-    expect(buildLtxUpscaleArgs({ ...upscale(), outputPath: '/fixture/out.mp4' })).toEqual({
+  it('builds the exact MLX argv, with the reference bounds passed explicitly', async () => {
+    expect(await buildLtxUpscaleArgs({ ...upscale(), outputPath: '/fixture/out.mp4' })).toEqual({
       bin: '/fixture/ltx-2.5-mlx/.venv/bin/python3',
       args: [
         '/fixture/scripts/ml/upscale_ltx25.py',
@@ -60,8 +60,8 @@ describe('buildLtxUpscaleArgs (#6511)', () => {
     });
   });
 
-  it('routes the CUDA runtime to its own interpreter and helper', () => {
-    const { bin, args } = buildLtxUpscaleArgs({ ...upscale({ runtime: 'ltx25_cuda' }), outputPath: '/fixture/out.mp4' });
+  it('routes the CUDA runtime to its own interpreter and helper', async () => {
+    const { bin, args } = await buildLtxUpscaleArgs({ ...upscale({ runtime: 'ltx25_cuda' }), outputPath: '/fixture/out.mp4' });
     expect(bin).toBe('/fixture/ltx-2.5-cuda/.venv/bin/python3');
     expect(args[0]).toBe('/fixture/scripts/ml/upscale_ltx25_cuda.py');
   });
@@ -74,42 +74,42 @@ describe('buildLtxUpscaleArgs (#6511)', () => {
     ['icMinReferences', { icMinReferences: undefined }],
     ['icMaxReferences', { icMaxReferences: null }],
     ['a non-integer bound', { icMinReferences: 1.5 }],
-  ])('refuses to render when %s is missing', (_label, extra) => {
-    expect(() => buildLtxUpscaleArgs({ ...upscale(extra), outputPath: '/fixture/out.mp4' }))
-      .toThrow(expect.objectContaining({ code: 'IC_LORA_REFERENCE_BOUNDS_MISSING' }));
+  ])('refuses to render when %s is missing', async (_label, extra) => {
+    await expect(buildLtxUpscaleArgs({ ...upscale(extra), outputPath: '/fixture/out.mp4' }))
+      .rejects.toThrow(expect.objectContaining({ code: 'IC_LORA_REFERENCE_BOUNDS_MISSING' }));
   });
 
   // Same reason as the adapter refusal below, one layer up: the runner is handed
   // a RESOLVED snapshot dir, and every LTX loader turns an unstattable path into
   // `snapshot_download` — a ~68 GB pull nobody announced (#6512).
-  it('refuses an un-cached base checkpoint rather than letting the runner resolve one', () => {
-    expect(() => buildLtxUpscaleArgs({ ...upscale({ baseModelPath: null }), outputPath: '/fixture/out.mp4' }))
-      .toThrow(expect.objectContaining({ code: 'UPSCALE_BASE_MODEL_UNRESOLVED' }));
+  it('refuses an un-cached base checkpoint rather than letting the runner resolve one', async () => {
+    await expect(buildLtxUpscaleArgs({ ...upscale({ baseModelPath: null }), outputPath: '/fixture/out.mp4' }))
+      .rejects.toThrow(expect.objectContaining({ code: 'UPSCALE_BASE_MODEL_UNRESOLVED' }));
   });
 
-  it('refuses an un-downloaded adapter rather than handing the pipeline a repo id', () => {
-    expect(() => buildLtxUpscaleArgs({ ...upscale({ icLoraWeightPath: null }), outputPath: '/fixture/out.mp4' }))
-      .toThrow(expect.objectContaining({ code: 'IC_LORA_WEIGHT_UNRESOLVED' }));
+  it('refuses an un-downloaded adapter rather than handing the pipeline a repo id', async () => {
+    await expect(buildLtxUpscaleArgs({ ...upscale({ icLoraWeightPath: null }), outputPath: '/fixture/out.mp4' }))
+      .rejects.toThrow(expect.objectContaining({ code: 'IC_LORA_WEIGHT_UNRESOLVED' }));
   });
 
-  it('refuses a source clip that is not on disk', () => {
-    expect(() => buildLtxUpscaleArgs({ ...upscale({ sourceVideoPath: '/fixture/gone.mp4' }), outputPath: '/fixture/out.mp4' }))
-      .toThrow(expect.objectContaining({ code: 'IC_LORA_REFERENCE_MISSING' }));
+  it('refuses a source clip that is not on disk', async () => {
+    await expect(buildLtxUpscaleArgs({ ...upscale({ sourceVideoPath: '/fixture/gone.mp4' }), outputPath: '/fixture/out.mp4' }))
+      .rejects.toThrow(expect.objectContaining({ code: 'IC_LORA_REFERENCE_MISSING' }));
   });
 
-  it('refuses a runtime with no upscale runner', () => {
-    expect(() => buildLtxUpscaleArgs({ ...upscale({ runtime: 'ltx2' }), outputPath: '/fixture/out.mp4' }))
-      .toThrow(expect.objectContaining({ code: 'UPSCALE_RUNTIME_UNSUPPORTED' }));
+  it('refuses a runtime with no upscale runner', async () => {
+    await expect(buildLtxUpscaleArgs({ ...upscale({ runtime: 'ltx2' }), outputPath: '/fixture/out.mp4' }))
+      .rejects.toThrow(expect.objectContaining({ code: 'UPSCALE_RUNTIME_UNSUPPORTED' }));
   });
 
   // The capability gate #6511 ships behind: with no venv installed there is no
   // generative upscale on this machine, whatever else the request carries.
-  it('asserts the BYOV runtime is installed before building anything', () => {
+  it('asserts the BYOV runtime is installed before building anything', async () => {
     runtimes.assertByovRuntimeInstalled.mockImplementationOnce(() => {
       throw Object.assign(new Error('LTX-2.5 MLX runtime is not installed.'), { code: 'LTX25_VENV_MISSING' });
     });
-    expect(() => buildLtxUpscaleArgs({ ...upscale(), outputPath: '/fixture/out.mp4' }))
-      .toThrow(expect.objectContaining({ code: 'LTX25_VENV_MISSING' }));
+    await expect(buildLtxUpscaleArgs({ ...upscale(), outputPath: '/fixture/out.mp4' }))
+      .rejects.toThrow(expect.objectContaining({ code: 'LTX25_VENV_MISSING' }));
   });
 });
 
@@ -127,8 +127,8 @@ describe('generative-upscale helper scripts', () => {
 describe('buildArgs upscale dispatch', () => {
   // The upscale carries no video model, no prompt and no reference mode, so it
   // has to decline before any of buildArgs' render guards dereference one.
-  it('routes an upscale request without a model or prompt', () => {
-    expect(buildArgs({ upscale: upscale(), outputPath: '/fixture/out.mp4' }))
-      .toEqual(buildLtxUpscaleArgs({ ...upscale(), outputPath: '/fixture/out.mp4' }));
+  it('routes an upscale request without a model or prompt', async () => {
+    expect(await buildArgs({ upscale: upscale(), outputPath: '/fixture/out.mp4' }))
+      .toEqual(await buildLtxUpscaleArgs({ ...upscale(), outputPath: '/fixture/out.mp4' }));
   });
 });

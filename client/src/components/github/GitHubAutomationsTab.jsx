@@ -6,7 +6,7 @@ import Pill from '../ui/Pill';
 import ListLoadError from '../ui/ListLoadError';
 import LoadFailedState from '../ui/LoadFailedState';
 import PageSkeleton from '../ui/PageSkeleton';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import {
   deleteGitHubLearnedRule,

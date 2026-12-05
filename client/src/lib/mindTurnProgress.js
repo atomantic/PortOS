@@ -23,7 +23,7 @@
  * put it.
  */
 
-import { formatDurationMs } from '../utils/formatters.js';
+import { formatDurationMs } from './formatters.js';
 
 /** Turn stages the trajectory can pin, newest event wins. */
 const STAGE_LABELS = {

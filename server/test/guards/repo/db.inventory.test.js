@@ -4,83 +4,87 @@
  * db.guards.test.js covers db.js's test-runner write guards.
  */
 import { describe, it, expect } from 'vitest';
-import { readdirSync, openSync, readSync, closeSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { readdirSync, openSync, readSync, closeSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readWorktreeGit } from '../../../../lib/gitWorktree.js';
 import { resolveDbTestFiles } from '../../../../scripts/lib/dbTestFiles.js';
 import { REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
-// Drift guard: a DB-backed suite skips on a non-test DB (correct), so if a new
-// one is left out of vitest.config.db.js it would simply NEVER run — silently
-// losing coverage with a green board. This asserts every real DB-backed suite
-// (identified by the checkHealth + dbReady gating pattern those suites share) is
-// matched by the db-config include set. Suites that MOCK checkHealth (no dbReady
-// gate, e.g. memoryBackend.test.js) are not DB-backed and are correctly excluded.
+const SKIP_DIRS = new Set(['node_modules', 'slashdo', 'coverage', '.git']);
+const INVENTORY_SUITE = 'server/test/guards/repo/db.inventory.test.js';
+
+function collectTests(root, dir, files) {
+  let entries;
+  try {
+    entries = readdirSync(join(root, dir), { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return;
+    throw error;
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      if (!SKIP_DIRS.has(entry.name)) collectTests(root, `${dir}/${entry.name}`, files);
+    } else if (entry.name.endsWith('.test.js') && entry.name !== 'db.guards.test.js') {
+      const file = `${dir}/${entry.name}`;
+      if (file !== INVENTORY_SUITE) files.push(file);
+    }
+  }
+}
+
+function isDbBacked(path, header) {
+  const fd = openSync(path, 'r');
+  try {
+    const bytes = header.subarray(0, readSync(fd, header, 0, header.length, 0));
+    // Only candidates containing the ASCII marker need to be decoded.
+    if (!bytes.includes('checkHealth')) return false;
+    const head = bytes.toString('utf8');
+    return /\bcheckHealth\b/.test(head) && /\b(dbReady|requireDbOrSkip)\b/.test(head);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function unconfiguredDbSuites(root) {
+  const files = [];
+  // Walk the two runner roots directly so new suites are visible even when
+  // ignored by Git. Prune dependency and generated directories before descent.
+  collectTests(root, 'server', files);
+  collectTests(root, 'scripts', files);
+  const covered = new Set(resolveDbTestFiles(files));
+  // The gate is in the suite header. Reuse one bounded buffer across candidates.
+  const header = Buffer.alloc(8192);
+  return files.filter((file) => !covered.has(file) && isDbBacked(join(root, file), header));
+}
+
 describe('DB-backed test files are covered by vitest.config.db.js', () => {
   it('every checkHealth+dbReady suite is in the db-config include set', () => {
-    const SERVER = join(REPO_ROOT, 'server'); // vitest root for the db config
-    const REPO_SCRIPTS = join(SERVER, '..', 'scripts');
-
-    // The checkHealth + dbReady gating always sits in a suite's first ~40 lines,
-    // so read only the file header instead of slurping every test file whole.
-    // 8 KB leaves generous margin past the gating block (routes/catalog.db.test.js
-    // already reaches ~1.8 KB) without slurping large suites whole.
-    const readHead = (path, bytes = 8192) => {
-      const fd = openSync(path, 'r');
-      try {
-        const buf = Buffer.alloc(bytes);
-        return buf.toString('utf8', 0, readSync(fd, buf, 0, bytes, 0));
-      } finally {
-        closeSync(fd);
-      }
-    };
-
-    const SKIP_DIRS = new Set(['node_modules', 'slashdo', 'coverage', '.git']);
-    // Prune the skipped directories DURING the walk, not after it. A
-    // `readdirSync(root, { recursive: true })` enumerates every entry under
-    // `server/node_modules` — hundreds of thousands of files — before the
-    // filter ever runs, which pushed this single test past a minute on Windows
-    // and timed the suite out under full-suite load.
-    const collect = (root, rel = '') => {
-      let entries;
-      try {
-        entries = readdirSync(join(root, rel), { withFileTypes: true });
-      } catch {
-        return [];
-      }
-      return entries.flatMap((entry) => {
-        const next = rel ? join(rel, entry.name) : entry.name;
-        if (entry.isDirectory()) {
-          return SKIP_DIRS.has(entry.name) ? [] : collect(root, next);
-        }
-        return entry.name.endsWith('.test.js') ? [next] : [];
-      });
-    };
-
-    const offenders = [];
-    for (const [root, prefix] of [[SERVER, 'server/'], [REPO_SCRIPTS, 'scripts/']]) {
-      const files = collect(root);
-      const covered = new Set(resolveDbTestFiles(files.map((rel) => prefix + rel.split(sep).join('/'))));
-      for (const rel of files) {
-        const relativePath = prefix + rel.split(sep).join('/');
-        if (covered.has(relativePath)) continue;
-        const base = rel.split(sep).pop();
-        // This check itself references checkHealth/dbReady (the detector
-        // regex), and so does the db.js guard suite it was split from (imports);
-        // neither is a DB-backed suite — exclude both.
-        if ((prefix === 'server/' && rel === join('test', 'guards', 'repo', 'db.inventory.test.js')) || base === 'db.guards.test.js') continue;
-        const head = readHead(join(root, rel));
-        // A real DB-backed suite gates on checkHealth() and either exposes dbReady or
-        // gates through requireDbOrSkip (the cos_tasks suites slipped past a
-        // dbReady-only detector and never ran).
-        if (!(/\bcheckHealth\b/.test(head) && /\b(dbReady|requireDbOrSkip)\b/.test(head))) continue;
-        offenders.push(relativePath);
-      }
-    }
-
+    const offenders = unconfiguredDbSuites(REPO_ROOT);
     expect(
       offenders,
       `These DB-backed suites use checkHealth()+dbReady but are missing from ` +
         `the DB run. Rename each file to end in .db.test.js:\n  ${offenders.join('\n  ')}`,
     ).toEqual([]);
+  });
+
+  it('detects new DB-backed suites and honors the runner-specific include patterns', () => {
+    const root = mkdtempSync(join(tmpdir(), 'portos-db-inventory-'));
+    try {
+      mkdirSync(join(root, 'server', 'node_modules'), { recursive: true });
+      mkdirSync(join(root, 'scripts'));
+      const gate = 'const dbReady = await checkHealth();';
+      readWorktreeGit(root, ['init', '-q']);
+      writeFileSync(join(root, '.gitignore'), 'server/missed.test.js\n');
+      writeFileSync(join(root, 'server/missed.test.js'), gate);
+      writeFileSync(join(root, 'server/db.test.js'), gate);
+      writeFileSync(join(root, 'scripts/valid.db.test.js'), gate);
+      writeFileSync(join(root, 'scripts/db.test.js'), 'await requireDbOrSkip(checkHealth);');
+      writeFileSync(join(root, 'server/mock.test.js'), 'const mockcheckHealth = dbReady;');
+      writeFileSync(join(root, 'server/node_modules/skip.test.js'), gate);
+
+      expect(unconfiguredDbSuites(root)).toEqual(['server/missed.test.js', 'scripts/db.test.js']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

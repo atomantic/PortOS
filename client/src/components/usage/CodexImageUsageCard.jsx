@@ -1,4 +1,4 @@
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 export default function CodexImageUsageCard({ imageRenders }) {
   if (!imageRenders) return null;

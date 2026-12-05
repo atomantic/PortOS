@@ -10,7 +10,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import useChartColors from '../../hooks/useChartColors.js';
-import { formatMonthDay, localDateKey } from '../../utils/formatters.js';
+import { formatMonthDay, localDateKey } from '../../lib/formatters.js';
 import { classifyBP, bpLongevityImpact, BP_CATEGORIES } from './bpClassification';
 
 // Stage 1 hypertension reference line sits between the warning (elevated) and

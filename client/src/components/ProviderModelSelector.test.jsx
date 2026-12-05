@@ -13,8 +13,8 @@ import ProviderModelSelector from './ProviderModelSelector';
 import { __resetToolUseModelIdsCache } from '../hooks/useToolUseModelIds.js';
 import { __resetProviderCatalogCache } from '../hooks/useProviderCatalog.js';
 import SHIPPED_PROVIDERS from '../../../data.reference/providers.json';
-import { selectableModelsForProvider } from '../utils/providerModels.js';
-import { COMPOSE_OPTION_VALUE, providerModeSelectionPolicy } from '../utils/providerSelection.js';
+import { selectableModelsForProvider } from '../lib/providers/providerModels.js';
+import { COMPOSE_OPTION_VALUE, providerModeSelectionPolicy } from '../lib/providers/providerSelection.js';
 
 // The preset-first select ends in a "Custom combination…" action entry
 // (#7566); these assertions are about the PRESET rows, so drop it.

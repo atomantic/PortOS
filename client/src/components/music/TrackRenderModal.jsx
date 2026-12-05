@@ -11,7 +11,7 @@
 import { Sparkles, CheckCircle2, Download, Trash2, X, Film } from '../icons';
 import Modal from '../ui/Modal';
 import SentPromptPanel from '../media/SentPromptPanel';
-import { formatTimecode, timeAgo } from '../../utils/formatters';
+import { formatTimecode, timeAgo } from '../../lib/formatters';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { renderSourceLabel, sunoRenderHref } from '../../lib/trackProvenance';
 

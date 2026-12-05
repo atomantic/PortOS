@@ -7,7 +7,7 @@ import {
 import { listTracks } from '../../../services/apiTracks.js';
 import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';
-import { trackOptionLabels } from '../../../utils/trackOptionLabels.js';
+import { trackOptionLabels } from '../../../lib/trackOptionLabels.js';
 
 // Sliders and times move a frame at a time on the render's 24 fps grid.
 const STEP_SEC = 1 / 24;

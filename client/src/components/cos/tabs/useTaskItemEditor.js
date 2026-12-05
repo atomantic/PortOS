@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import toast from '../../ui/Toast';
 import { updateCosTask } from '../../../services/apiAgents.js';
-import { seedModelEffort } from '../../../utils/providerModels';
+import { seedModelEffort } from '../../../lib/providers/providerModels';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 
 const getTaskEditData = (task, providers) => {

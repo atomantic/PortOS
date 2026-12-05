@@ -7,7 +7,7 @@ import {
 import useClickOutside from '../../hooks/useClickOutside';
 import useMounted from '../../hooks/useMounted';
 import { promoteWritersRoomWorkToPipeline } from '../../services/apiWritersRoom';
-import { modKey } from '../../utils/platform';
+import { modKey } from '../../lib/platform';
 import toast from '../ui/Toast';
 import { STATUS_LABELS } from './labels';
 import { ANALYSIS_KIND } from './useWorkAnalysisPipeline';

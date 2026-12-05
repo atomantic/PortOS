@@ -24,7 +24,7 @@ import {
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import { useCooldownTick } from '../../../hooks/useCooldownTick';
-import { formatCooldown, formatDateTime } from '../../../utils/formatters';
+import { formatCooldown, formatDateTime } from '../../../lib/formatters';
 import { clickableProps, onActivateKeyDown } from '../../../lib/a11yKeyboard.js';
 
 export default function ToolsTab({ agentId, agent }) {

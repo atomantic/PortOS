@@ -4,7 +4,7 @@ import { Trash2, ExternalLink, Sparkles, Activity } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import { isVideoLoraFamily } from '../../lib/runnerFamilies';
 import { LORA_EFFECT_STATUSES, loraEffectDetail, loraEffectBadge } from '../../lib/loraEffect';
 import { probeLoraEffect } from '../../services/apiImageVideo.js';

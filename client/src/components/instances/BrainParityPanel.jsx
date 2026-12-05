@@ -16,7 +16,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, ScanSearch, RefreshCw } from '../icons';
 import Pill from '../ui/Pill';
 import { runBrainParityCheck } from '../../services/apiBrain.js';
-import { formatCount, timeAgo } from '../../utils/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 
 // Statuses in the order they're worth reading: what we hold and they don't,
 // what they hold and we don't, then same-id-different-clock drift.

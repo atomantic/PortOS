@@ -18,6 +18,7 @@ import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
 import { readFile } from 'fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { describeFetchError } from '../lib/fetchErrorChain.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
@@ -154,32 +155,11 @@ export async function hostFalDataUri({ apiKey, dataUri, fileName, signal, maxRet
   }
 }
 
-/**
- * The per-request bookkeeping `cancelFalRequest` and `awaitFalCompletion`
- * share. `cancelUrl` is filled in once the submit returns.
- */
-export const createFalRequestEntry = (apiKey) => ({
-  apiKey, controller: new AbortController(), aborted: false, cancelUrl: null, canceledRemote: false, remoteTerminal: false,
-});
+export const createFalRequestEntry = (apiKey) => createRemoteJobEntry({ apiKey, cancelUrl: null, canceledRemote: false });
 
-// Best-effort, idempotent cancellation of the remote fal.ai request — shared
-// by explicit user cancellation (cancel()/cancelAll()) and every local
-// abandonment path (exhausted status retries, the render deadline) so an
-// already-known cancel_url is never left unsent (#8340). A caught failure is
-// logged for diagnosis but never rethrown: the local job still finalizes as
-// failed/canceled either way. Guarded so it never re-sends once fired, and
-// never fires once the remote request already reached a fal-reported
-// terminal state (COMPLETED/ERROR) — there is nothing left to cancel there.
 export async function cancelFalRequest(entry) {
-  if (!entry) return;
-  if (entry.cancelPromise) await entry.cancelPromise;
-  else {
-    if (entry.remoteTerminal || !entry.cancelUrl || !entry.apiKey) return;
-    entry.cancelPromise = sendFalCancel(entry);
-    await entry.cancelPromise;
-  }
-  // An accepted cancel request does not prove the paid remote render stopped.
-  if (!entry.remoteTerminal) maintenance.markCurrentUnsettled();
+  if (!entry?.cancelUrl || !entry.apiKey) return;
+  return cancelRemoteJobOnce(entry, () => sendFalCancel(entry));
 }
 
 async function sendFalCancel(entry) {
@@ -279,63 +259,35 @@ export async function awaitFalCompletion({
   onPoll = () => {}, onStatus = () => {},
 }) {
   let waitingForRender = queueTimeoutMs !== undefined;
-  let deadline = waitingForRender ? Date.now() + queueTimeoutMs : singleDeadline;
-  let statusFailures = 0;
-  while (Date.now() < deadline) {
-    if (entry.aborted) {
-      // The cancel may have landed while submit was in flight, before the
-      // receipt's cancel_url existed — send it now rather than leave a paid render running.
-      await cancelFalRequest(entry);
-      return { outcome: 'canceled' };
-    }
-    onPoll();
-    let status;
-    try {
-      status = await pollFalStatus({ statusUrl, apiKey });
-    } catch (err) {
-      statusFailures += 1;
-      if (statusFailures > FAL_MAX_STATUS_RETRIES) {
-        await cancelFalRequest(entry);
-        return { outcome: 'failed', reason: `fal.ai status checks failed ${statusFailures} times in a row: ${err?.message || err}` };
-      }
-      await new Promise((r) => setTimeout(r, FAL_POLL_INTERVAL_MS));
-      continue;
-    }
-    statusFailures = 0;
-    if (status.status === 'COMPLETED') {
-      // A poll that started inside the budget and returned COMPLETED is a
-      // finished paid render. `remoteTerminal` is set before the break so the
-      // post-loop deadline check cannot discard it when the round trip
-      // straddles `deadline` (#12053). Cancel still wins if the caller aborted
-      // while this read was in flight.
-      entry.remoteTerminal = true;
-      break;
-    }
-    if (status.status === 'ERROR') {
-      entry.remoteTerminal = true;
-      await cancelFalRequest(entry);
-      return { outcome: 'failed', reason: `fal.ai render failed: ${status.error || 'unknown error'}` };
-    }
-    if (waitingForRender && status.status === 'IN_PROGRESS') {
+  return pollRemoteJob({
+    entry, timeoutMs, deadline: waitingForRender ? Date.now() + queueTimeoutMs : singleDeadline,
+    providerName: 'fal.ai', pollIntervalMs: FAL_POLL_INTERVAL_MS, maxStatusRetries: FAL_MAX_STATUS_RETRIES,
+    fetchStatus: () => pollFalStatus({ statusUrl, apiKey }),
+    interpretStatus: status => {
+      if (status.status === 'COMPLETED') return { outcome: 'completed' };
+      if (status.status === 'ERROR') return { outcome: 'failed', reason: `fal.ai render failed: ${status.error || 'unknown error'}` };
+    },
+    onRunning: status => {
+      if (!waitingForRender || status.status !== 'IN_PROGRESS') return;
       waitingForRender = false;
-      deadline = Date.now() + timeoutMs;
-    }
-    onStatus(status.status);
-    await new Promise((r) => setTimeout(r, FAL_POLL_INTERVAL_MS));
-  }
-  if (entry.aborted) {
-    await cancelFalRequest(entry);
-    return { outcome: 'canceled' };
-  }
-  // Reaching here with remoteTerminal means the COMPLETED branch broke out.
-  // ERROR returns inside the loop, so this is not a failed render.
-  if (entry.remoteTerminal) return { outcome: 'completed' };
-  await cancelFalRequest(entry);
-  const budgetSeconds = Math.round((waitingForRender ? queueTimeoutMs : timeoutMs) / 1000);
-  const reason = waitingForRender
-    ? `still queued on fal.ai after ${budgetSeconds}s`
-    : `fal.ai did not finish${queueTimeoutMs === undefined ? '' : ' rendering'} within ${budgetSeconds}s`;
-  return { outcome: 'failed', reason };
+      return Date.now() + timeoutMs;
+    },
+    onAbandon: cancelFalRequest,
+    onTerminal: async result => {
+      // Wait for any in-flight cancel. A provider error still owns the outcome.
+      const aborted = entry.aborted;
+      if (aborted || result.outcome === 'failed') await cancelFalRequest(entry);
+      return aborted && result.outcome === 'completed' ? { outcome: 'canceled' } : result;
+    },
+    onPoll,
+    onStatus: status => onStatus(status.status),
+    timeoutReason: () => {
+      const budgetSeconds = Math.round((waitingForRender ? queueTimeoutMs : timeoutMs) / 1000);
+      return waitingForRender
+        ? `still queued on fal.ai after ${budgetSeconds}s`
+        : `fal.ai did not finish${queueTimeoutMs === undefined ? '' : ' rendering'} within ${budgetSeconds}s`;
+    },
+  });
 }
 
 /** A short, single-line reason from a fal error response body (`detail` string or validation list), or ''. */

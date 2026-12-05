@@ -1,5 +1,5 @@
 import { AudioLines, ExternalLink } from '../icons';
-import { isHttpUrl, tiktokEmbedSrc, tiktokVideoId } from '../../utils/urlNormalize';
+import { isHttpUrl, tiktokEmbedSrc, tiktokVideoId } from '../../lib/urlNormalize';
 
 // One reference: a TikTok video renders as the official embed iframe; any other
 // URL renders as a link card (label + note + the raw URL). A reference with

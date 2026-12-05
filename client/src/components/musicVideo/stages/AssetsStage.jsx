@@ -10,7 +10,7 @@ import { DeleteConfirm, applyPoolDelete, filterPool, poolKey, settlePoolDelete, 
 import { shotNumbers as numberShots } from '../shot/ShotStepper.jsx';
 import { addMusicVideoLibraryMedia, deleteMusicVideoPoolAssets, getMusicVideoMediaPool, importMusicVideoPool, listMusicVideoProjectPicker, markMusicVideoPoolAssets, searchMusicVideoLibrary, searchMusicVideoMediaPool, selectMusicVideoSceneTake } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 
 const PAGE = 60;
 const KINDS = { stills: 'image', clips: 'video' };

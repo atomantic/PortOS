@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Navigation, Plus, Trash2 } from '../icons';
 import StageSection from './StageSection.jsx';
 import { uuidv4 } from '../../lib/uuid.js';
 import { ingredientPath } from '../../lib/creativeLibraries.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import useMusicVideoGreyboxPlaces from '../../hooks/useMusicVideoGreyboxPlaces.js';
 import {
   ROUTE_MAP_FEATURE_LABEL_MAX, ROUTE_MAP_FEATURES_MAX, ROUTE_MAP_HEADINGS, ROUTE_MAP_MAX, ROUTE_MAP_NAME_MAX, ROUTE_MAP_NOTE_MAX, ROUTE_MAP_STOPS_MAX, ROUTE_MAP_TRAVEL_MAX,

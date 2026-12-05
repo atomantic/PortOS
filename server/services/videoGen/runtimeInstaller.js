@@ -38,7 +38,7 @@ export async function getVideoRuntimeStatus(runtime) {
     );
   }
 
-  const binaryPresent = isByovRuntimeInstalled(info.id);
+  const binaryPresent = await isByovRuntimeInstalled(info.id);
   // Source-only runtimes execute checkout code during the import probe, so an
   // outdated or dirty checkout must be rejected before anything imports it.
   const current = binaryPresent ? await isByovRuntimeCurrent(info.id) : false;
@@ -109,7 +109,7 @@ export async function streamVideoRuntimeInstall({
   });
 
   try {
-    const alreadyInstalled = isByovRuntimeInstalled(info.id);
+    const alreadyInstalled = await isByovRuntimeInstalled(info.id);
     const alreadyCurrent = alreadyInstalled && await isByovRuntimeCurrent(info.id);
     if (aborted) return;
     const alreadyReady = alreadyCurrent && await isByovRuntimeReady(info.id);
@@ -205,7 +205,8 @@ export async function streamVideoRuntimeInstall({
       if (aborted) return;
       // Exit 0 is not proof of a usable install: network failures and partial
       // package writes can still leave a binary with a broken import surface.
-      const binaryPresent = isByovRuntimeInstalled(info.id);
+      const binaryPresent = await isByovRuntimeInstalled(info.id);
+      if (aborted) return;
       const current = binaryPresent && await isByovRuntimeCurrent(info.id);
       if (aborted) return;
       const packagesReady = current && await isByovRuntimeReady(info.id);

@@ -4,7 +4,7 @@ import LoadFailedState from '../components/ui/LoadFailedState';
 import Pill from '../components/ui/Pill';
 import { usePagedCollection } from '../hooks/usePagedCollection.js';
 import { getUserActions } from '../services/apiHistory.js';
-import { formatDateTime } from '../utils/formatters';
+import { formatDateTime } from '../lib/formatters';
 
 const PAGE_SIZE = 50;
 const EMPTY_FILTERS = { type: '', actor: '', success: '', target: '', range: '' };

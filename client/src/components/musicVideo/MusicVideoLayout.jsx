@@ -4,7 +4,7 @@ import { useLocalStorageBool } from '../../hooks/useLocalStorageBool.js';
 import CancelRenderButton from './CancelRenderButton.jsx';
 import TabPills from '../ui/TabPills.jsx';
 import Pill from '../ui/Pill.jsx';
-import { formatUsd } from '../../utils/formatters.js';
+import { formatUsd } from '../../lib/formatters.js';
 import { MUSIC_VIDEO_PAGES } from '../../lib/musicVideoStages.js';
 
 // One icon per step: the phone's bottom bar collapses to icons, and a repeated

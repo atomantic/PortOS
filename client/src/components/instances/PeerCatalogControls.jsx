@@ -3,7 +3,7 @@ import { getPeerCatalogReview, getPeerCatalogReviews, savePeerCatalogReview } fr
 import { useEffect, useId, useRef, useState } from 'react';
 
 import useMounted from '../../hooks/useMounted';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 
 const FIELDS = [
   { key: 'sourceRevision', label: 'Pinned source commit', pattern: '[a-f0-9]{40}', hint: 'Full 40-character commit SHA from the source repository.' },

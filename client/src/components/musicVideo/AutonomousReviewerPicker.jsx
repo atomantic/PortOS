@@ -1,7 +1,7 @@
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import useProviderModels from '../../hooks/useProviderModels.js';
-import { strictToolFreeOneShotSelectionPolicy } from '../../utils/providerSelection.js';
-import { filterSelectableModels, providerModelList } from '../../utils/providerModels.js';
+import { strictToolFreeOneShotSelectionPolicy } from '../../lib/providers/providerSelection.js';
+import { filterSelectableModels, providerModelList } from '../../lib/providers/providerModels.js';
 
 export default function AutonomousReviewerPicker({ value, onChange, orchestrated, disabled }) {
   const { providers, loading } = useProviderModels({ allowDefault: true, silent: true, filter: Boolean });

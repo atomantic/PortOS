@@ -142,7 +142,7 @@ async function callReviewer(run, prompt, screenshots, projectId) {
   if (run.productionRunId) {
     if (!isToolFreeOneShotProvider(provider)) throw new Error('Production review requires a tool-free provider');
     if (run.reviewer.model && selectedModel !== run.reviewer.model) throw new Error('The selected production reviewer is unavailable');
-    const { assertProductionContinuation, chargeProductionReview } = await import('./productionService.js');
+    const { assertProductionContinuation, chargeProductionReview } = await import('./production/productionService.js');
     let charge = null;
     beforeExecute = async () => {
       await assertProductionContinuation(projectId, run.productionRunId);
@@ -259,7 +259,7 @@ async function takeSteps(projectId, runId) {
     const project = await requireProject(projectId);
     const run = findRun(project, runId);
     if (run.productionRunId) {
-      const { assertProductionContinuation } = await import('./productionService.js');
+      const { assertProductionContinuation } = await import('./production/productionService.js');
       const permitted = await assertProductionContinuation(projectId, run.productionRunId).then(() => true, () => false);
       if (!permitted) return { project, run, action: { type: 'idle', interrupted: true } };
     }
@@ -279,7 +279,7 @@ async function takeSteps(projectId, runId) {
       const render = await startExcerptRender(projectId, { startSec: run.startSec, endSec: run.endSec }, {
         ...(run.productionPilotSceneId ? { pilotSceneId: run.productionPilotSceneId } : {}),
         ...(run.productionRunId ? { verifyCurrent: async () => {
-          const { assertProductionContinuation } = await import('./productionService.js');
+          const { assertProductionContinuation } = await import('./production/productionService.js');
           await assertProductionContinuation(projectId, run.productionRunId);
         } } : {}),
       }).catch((err) => ({ error: err }));
@@ -431,8 +431,8 @@ function advanceInBackground(projectId, runId) {
 
 /** Start a run (explicit director request with limits). Returns `{ project, run }`. */
 export async function startAutoReview(projectId, input) {
-  const production = input.productionRunId ? await import('./production.js') : null;
-  const owner = production ? await (await import('./productionService.js')).assertProductionContinuation(projectId, input.productionRunId) : null;
+  const production = input.productionRunId ? await import('./production/production.js') : null;
+  const owner = production ? await (await import('./production/productionService.js')).assertProductionContinuation(projectId, input.productionRunId) : null;
   const out = await mutateProjectRecord(projectId, (current) => {
     if (owner) production.assertProductionActive(current, owner.id, owner.processId);
     const started = startAutoReviewOnProject(current, input);

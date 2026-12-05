@@ -10,14 +10,13 @@
  * to draw over the look (blenderTitleCardPlan).
  */
 import { normalizeBlenderRecord } from '../../../lib/musicVideo/musicVideoBlender.js';
-import { blenderScratchDir } from './workspace.js';
+import { announceBlenderState, blenderScratchDir } from './filmAdapter.js';
 import { blenderNotSynced, planBlenderFinal, planBlenderWindow, readBlenderFilm } from './film.js';
 import { blenderFinishFilter } from './finishFilter.js';
 import { blenderLeadAudio } from './leadAudio.js';
 import { blenderLeadSec, blenderSongEndSec } from '../../film/manifest.js';
 import { assembleBlenderVideo } from '../../film/assemble.js';
 import { blenderTitleCardPlan, withBlenderTitleCard } from './titleCard.js';
-import { announceBlenderState } from './record.js';
 
 import { mutateProjectRecord } from '../projects.js';
 /** The final render's plan; refuses (409) until every shot has a complete, current final render. */

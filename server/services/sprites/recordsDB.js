@@ -6,7 +6,7 @@
  * JSONB. Mutators run inside withTransaction + `SELECT … FOR UPDATE` so two
  * write paths against the same record serialize instead of losing an update.
  * Mutation semantics live in recordsLogic.js (shared with recordsFile.js) so
- * the two backends can't drift. Mirrors musicVideo/projectsDB.js — minus
+ * the two backends can't drift. Mirrors musicVideo/projects/projectsDB.js — minus
  * federation (sprite records are machine-local in phase 1; the tombstone trio
  * is present so peer-sync later is additive).
  */

@@ -10,7 +10,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import SpritePreview from './SpritePreview.jsx';
 import { PublishBindingFields, RuntimeContractEditor } from './PublishWorkflowFields.jsx';
 import { usePublishBindingDraft } from './usePublishBindingDraft.js';
-import { timeAgo } from '../../utils/formatters.js';
+import { timeAgo } from '../../lib/formatters.js';
 
 // Publish workflow (issue #2898): compile the immutable runtime atlas from the
 // record kind's finalized primary animation set, bind a managed app +

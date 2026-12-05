@@ -1,4 +1,4 @@
-import { formatDurationSec } from '../../utils/formatters.js';
+import { formatDurationSec } from '../../lib/formatters.js';
 import SectionEditor from './SectionEditor.jsx';
 
 /**

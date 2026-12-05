@@ -23,7 +23,7 @@ import { controlManagedInklingRuntime, upgradeLocalLlmBackend } from '../../serv
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { usePortosRestartWatch } from '../../hooks/usePortosRestartWatch';
 import { appendSoftwareJobLine, mergeSoftwareJobLines } from '../../lib/softwareJobLines.js';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 
 const EVENTS = ['portos:node-runtime:changed', 'review:queue:changed', 'software:changed'];
 const readInventory = () => getSoftwareInventory({ silent: true });

@@ -9,7 +9,7 @@ import {
 } from '../../lib/usdzExport.js';
 import { generateQrCodeSvg } from '../../lib/qrCode';
 import useMounted from '../../hooks/useMounted';
-import { formatBytes, formatCount } from '../../utils/formatters';
+import { formatBytes, formatCount } from '../../lib/formatters';
 import toast from '../ui/Toast';
 
 /**

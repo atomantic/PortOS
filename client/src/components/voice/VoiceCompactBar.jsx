@@ -1,4 +1,5 @@
 import { Link } from '../../lib/router/index.js';
+import './satphone.css';
 import {
   ChevronDown,
   ChevronUp,

@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from '../icons';
 import toast from '../ui/Toast';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import { useSseProgress } from '../../hooks/useSseProgress';
 import { realesrganInstallUrl } from '../../services/apiImageVideo';
 

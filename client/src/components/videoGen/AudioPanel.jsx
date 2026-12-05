@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Upload, Music } from '../icons';
-import { formatBytes, formatDurationSec } from '../../utils/formatters';
+import { formatBytes, formatDurationSec } from '../../lib/formatters';
 import FilePickerButton from '../ui/FilePickerButton';
 
 export default function AudioPanel({

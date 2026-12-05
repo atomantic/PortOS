@@ -17,7 +17,7 @@ import toast from '../../ui/Toast';
 import { sameJsonShape } from '../../../lib/sameJsonShape';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { reorderLinksInBucket } from './bucketReorder';
-import { normalizeUrl as normalizeUrlShared } from '../../../utils/urlNormalize';
+import { normalizeUrl as normalizeUrlShared } from '../../../lib/urlNormalize';
 
 /**
  * True once a link has a malware-scan report that can actually be opened. A

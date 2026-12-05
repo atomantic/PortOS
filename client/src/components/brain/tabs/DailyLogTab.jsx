@@ -29,9 +29,9 @@ import { onVoiceEvent, sendText, setDictation as setVoiceDictation } from '../..
 import BrailleSpinner from '../../BrailleSpinner';
 import useMounted from '../../../hooks/useMounted';
 import { useVisibilityEvent } from '../../../hooks/useVisibilityEvent';
-import { formatDateFull, localDateKey, shiftISODate } from '../../../utils/formatters';
+import { formatDateFull, localDateKey, shiftISODate } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
-import { strictToolFreeOneShotSelectionPolicy, supportsStrictToolFreeOneShot } from '../../../utils/providerSelection';
+import { strictToolFreeOneShotSelectionPolicy, supportsStrictToolFreeOneShot } from '../../../lib/providers/providerSelection';
 
 // Autosave cadence. The debounce keeps us from PUTting on every keystroke;
 // the max-wait ceiling exists because a pure debounce never fires at all

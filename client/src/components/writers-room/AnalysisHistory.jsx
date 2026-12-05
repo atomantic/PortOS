@@ -4,7 +4,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import { listWritersRoomAnalyses, getWritersRoomAnalysis } from '../../services/apiWritersRoom';
-import { timeAgo, formatCount } from '../../utils/formatters';
+import { timeAgo, formatCount } from '../../lib/formatters';
 import useListResource from '../../hooks/useListResource';
 import useMounted from '../../hooks/useMounted';
 

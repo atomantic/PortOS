@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Check, Square, CheckSquare } from '../icons';
 import { FormField } from '../ui/FormField';
-import { formatCount } from '../../utils/formatters';
-import { sortProviderModels } from '../../utils/providerModels.js';
+import { formatCount } from '../../lib/formatters';
+import { sortProviderModels } from '../../lib/providers/providerModels.js';
 import {
   MODEL_ACCESS_MODES,
   MODEL_ACCESS_MODE_LABELS,
@@ -10,7 +10,7 @@ import {
   NO_MODEL_ACCESS,
   modelMatchesAccessPatterns,
   previewModelAccess,
-} from '../../utils/providerModelAccess';
+} from '../../lib/providers/providerModelAccess';
 
 /**
  * Editor for a provider's MODEL ACCESS policy — which of the catalog its

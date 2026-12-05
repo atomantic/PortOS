@@ -10,7 +10,7 @@ import { threadRefUrl } from '../../lib/threadRefKinds';
 import ThreadRefChip from '../brain/ThreadRefChip';
 import toast from '../ui/Toast';
 import { uuidv4 } from '../../lib/uuid';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import useMounted from '../../hooks/useMounted';
 import CatalogForkSeedPicker from './CatalogForkSeedPicker';
 import Modal from '../ui/Modal';

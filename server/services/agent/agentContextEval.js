@@ -195,8 +195,12 @@ const evaluateExpectations = ({ evalCase, manifest, toolResult, suite }) => {
   }
   if (expect.contentParity) {
     const text = toolResult?.content?.[0]?.text;
-    const parsed = typeof text === 'string' ? JSON.parse(text) : undefined;
-    if (!sameValue(parsed, output)) findings.push('Text and structured tool outputs differ');
+    try {
+      const parsed = typeof text === 'string' ? JSON.parse(text) : undefined;
+      if (!sameValue(parsed, output)) findings.push('Text and structured tool outputs differ');
+    } catch {
+      findings.push('Text tool output is invalid JSON');
+    }
   }
   if (expect.advertisedToolsCovered) {
     const advertised = manifest.tools.map((tool) => tool.name).sort();

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { musicVideoToolPolicyConflict } from '../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX as SUBJECT_DESCRIPTION_MAX } from '../../../../server/lib/musicVideo/musicVideoSubjectLimits.js';
 import { universeStyleRefusal } from '../../../../server/lib/universeVisualStyle.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import { Link } from '../../lib/router/index.js';
 import { listUniverseNames, getUniverse } from '../../services/apiUniverseBuilder.js';
 import { uuidv4 } from '../../lib/uuid.js';

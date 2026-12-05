@@ -1,5 +1,5 @@
 import { AlertTriangle, ChevronDown, ChevronRight } from '../../../icons';
-import { formatDateNumeric } from '../../../../utils/formatters';
+import { formatDateNumeric } from '../../../../lib/formatters';
 
 export default function LearningErrorsSection({ insights, expanded, onToggle }) {
   if (!insights?.commonErrors?.length) return null;

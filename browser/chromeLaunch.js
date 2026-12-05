@@ -222,11 +222,7 @@ export function createChromeLauncher(deps, {
       // from here; the next attempt is the recovery.
       await closeBrowserViaCdp().catch(() => {});
       if (isShuttingDown() || (chromeProcess && !chromeProcess.killed)) return;
-      // windowsHide is a no-op on POSIX and this branch is darwin-only, but every
-      // spawn in this package carries it: portos-browser is a PM2 fork, so the
-      // guard holds the whole tree to one rule rather than reasoning about which
-      // branch runs where. See docs/WINDOWS_CONSOLE.md.
-      child = deps.spawn('/usr/bin/open', ['-na', macAppBundle, '--args', ...args], { stdio: 'ignore', windowsHide: true });
+      child = deps.spawn('/usr/bin/open', ['-na', macAppBundle, '--args', ...args], { stdio: 'ignore' });
       child.on('exit', () => {
         // `open` returns ~immediately once Chrome is handed off to launchd; that
         // exit is not Chrome's death. Chrome-exit detection happens via the
@@ -249,7 +245,7 @@ export function createChromeLauncher(deps, {
         try { signalChrome(); } catch { /* already gone */ }
         chromeProcess = null;
       }
-      child = deps.spawn(chromePath, args, { stdio: 'ignore', windowsHide: true });
+      child = deps.spawn(chromePath, args, { stdio: 'ignore' });
       child.on('exit', (code) => {
         console.log(`⚠️ Chrome exited with code ${code}`);
         if (chromeProcess === child) chromeProcess = null;

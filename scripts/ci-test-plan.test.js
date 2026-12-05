@@ -667,7 +667,7 @@ describe('cross-workspace browser suites (#10312)', () => {
       'server/services/musicVideo/animaticCaptureOverlays.browser.test.js',
       'server/services/musicVideo/documentTemplateParity.browser.test.js',
       'server/services/musicVideo/documentFilmLook.browser.test.js',
-      'server/services/musicVideo/lyricPlaythrough.browser.test.js',
+      'server/services/musicVideo/lyrics/lyricPlaythrough.browser.test.js',
     ];
     const catalogFiles = [
       'server/lib/localLlmCatalog.js', 'server/lib/aiToolkit/internal/providerCatalogService.js',

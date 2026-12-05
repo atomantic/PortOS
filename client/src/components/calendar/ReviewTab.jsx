@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import {Check, X, ChevronLeft, ChevronRight, Clock, Target, AlertTriangle, CalendarDays} from '../icons';
 import toast from '../ui/Toast';
 import { getDailyReview, confirmDailyReviewEvent } from '../../services/apiCalendar.js';
-import { formatCount, formatDurationMin, formatTimeOfDay, localDateKey } from '../../utils/formatters';
+import { formatCount, formatDurationMin, formatTimeOfDay, localDateKey } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
 import { calendarDateFromParam } from './calendarUtils';

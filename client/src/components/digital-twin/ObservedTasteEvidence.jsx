@@ -7,7 +7,7 @@ import useProviderList from '../../hooks/useProviderList';
 import BrailleSpinner from '../BrailleSpinner';
 import TwinProviderPicker from './TwinProviderPicker.jsx';
 import MarkdownOutput from '../cos/MarkdownOutput';
-import { formatDateTime, formatHourOfDay } from '../../utils/formatters';
+import { formatDateTime, formatHourOfDay } from '../../lib/formatters';
 
 // Divergence badge: divergence is SIGNAL, not error — stated and observed
 // chronotypes differing is a legitimate insight, so we frame it neutrally.

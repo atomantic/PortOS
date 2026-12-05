@@ -18,7 +18,7 @@ import { useSocketSubscription } from '../../../hooks/useSocketSubscription';
 import ListLoadError from '../../ui/ListLoadError';
 import LoadFailedState from '../../ui/LoadFailedState';
 import ReviewerVerdictSummary from './ReviewerVerdictSummary';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 import LearningRecommendations from './learning/LearningRecommendations';
 import LearningConfidenceSection from './learning/LearningConfidenceSection';
 import LearningTaskTypesSection from './learning/LearningTaskTypesSection';

@@ -11,7 +11,7 @@ import VideoUpscaleDrawer from '../../media/VideoUpscaleDrawer.jsx';
 import toast from '../../ui/Toast';
 import { shotDownloadBasis } from '../../../../../server/lib/musicVideo/musicVideoShotDownloadBasis.js';
 import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { formatUsd } from '../../../utils/formatters.js';
+import { formatUsd } from '../../../lib/formatters.js';
 import { grokSceneRequestDuration } from '../../../lib/musicVideoShotTiming.js';
 import { LTX_REFERENCES_MIN_FRAMES } from '../../../lib/musicVideoLtxReferences.js';
 import { isLowResVideo } from '../../../lib/videoResolution.js';

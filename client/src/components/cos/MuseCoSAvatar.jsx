@@ -18,8 +18,8 @@ import CoSBackgroundCamera from './CoSBackgroundCamera';
 import CoSCanvasGuard from './CoSCanvasGuard';
 import CoSInvalidateOnStateChange from './CoSInvalidateOnStateChange';
 import CoSLoadingPlaceholder from './CoSLoadingPlaceholder';
-import { withInPlaceClips } from '../../utils/animationClips';
-import { fitModelToHeight } from '../../utils/modelFit';
+import { withInPlaceClips } from '../../lib/animationClips';
+import { fitModelToHeight } from '../../lib/modelFit';
 import { graphMotionSettings } from '../graph3d/GraphScene';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 

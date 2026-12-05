@@ -9,7 +9,7 @@ import {
   updateSubcalendars,
   apiDiscoverCalendars,
 } from '../../services/apiCalendar.js';
-import { formatDateTime, formatDateNumeric } from '../../utils/formatters';
+import { formatDateTime, formatDateNumeric } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';

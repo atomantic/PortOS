@@ -6,7 +6,7 @@ Root instructions also apply. Client routing (`client/src/lib/router/`) and icon
 
 - **Actions look like buttons**: a border, padding and hover/focus treatment; plain text links are for navigation and references. Keep controls usable on touch.
 - **Fix missing prerequisites in place.** Name the missing tool or setting beside the blocked action. Link to the exact setup or record and offer retry after external setup.
-- **Timestamps display in browser-local time** via the shared formatters in `utils/formatters.js`; never render an ISO/UTC string. ISO stays for transport and persistence; explicit schedule timezones and date-keyed reporting keep their semantics.
+- **Timestamps display in browser-local time** via the shared formatters in `lib/formatters.js`; never render an ISO/UTC string. ISO stays for transport and persistence; explicit schedule timezones and date-keyed reporting keep their semantics.
 - **Admin workspace design**: new or redesigned admin pages follow [the workspace design guide](../../docs/UX_DESIGN_GUIDE.md), incrementally; it does not authorize unrelated behavior changes or a global CSS rewrite.
 - Use inline confirmations and toasts in place of browser dialogs.
 - Pair form labels and input IDs.

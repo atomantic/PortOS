@@ -4,7 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import useUrlParams from '../../hooks/useUrlParams';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import Drawer from '../Drawer';
 import { FormField } from '../ui/FormField';
 import {

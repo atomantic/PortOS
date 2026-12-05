@@ -20,12 +20,12 @@ import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
-import { modKey } from '../utils/platform';
+import { modKey } from '../lib/platform';
 import AskScope, { askScopePayload, validAskScope } from './AskScope.jsx';
 import MarkdownOutput from '../components/cos/MarkdownOutput.jsx';
 import { taskPath } from '../components/cos/crossLinks.js';
 import { copyToClipboard } from '../lib/clipboard.js';
-import { openExternalUrl } from '../utils/openExternalUrl.js';
+import { openExternalUrl } from '../lib/openExternalUrl.js';
 
 import { ID_RE as CONV_ID_RE, formatAskId } from '../../../server/lib/askConversationIds.js';
 import { uuidv4 } from '../lib/uuid.js';

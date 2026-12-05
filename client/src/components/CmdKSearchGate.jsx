@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react';
 import { useCmdKSearch } from '../hooks/useCmdKSearch';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 // Keep CmdKSearch (700+ lines, catalog/dashboard/palette APIs, highlight/search
 // helpers) out of the cold-load bundle until the user first invokes ⌘K / Ctrl+K

@@ -4,7 +4,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 
 const USAGE_EVENTS = ['fleet-host:usage:changed', 'fleet-host:changed'];
 const readUsage = () => getFleetLlmHostUsage({ silent: true });
-import { formatCount, formatDurationMs, timeAgo } from '../../utils/formatters';
+import { formatCount, formatDurationMs, timeAgo } from '../../lib/formatters';
 import Banner from '../ui/Banner';
 
 /**

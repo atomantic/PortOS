@@ -5,7 +5,7 @@
  * cache/cookie profile, never federated, and a non-overridable backup exclude.
  */
 import { probeCdpVersion } from './cdpProbe.js';
-import { spawn } from 'child_process';
+import { spawn } from '../server/lib/childProcess.js';
 import { readFile, mkdir } from 'fs/promises';
 import { resolve, dirname, join } from 'path';
 import { fileURLToPath } from 'url';

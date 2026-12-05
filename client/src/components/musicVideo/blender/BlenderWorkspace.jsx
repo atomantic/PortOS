@@ -1,7 +1,7 @@
 import { ClipboardCopy, FolderPlus } from '../../icons';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import { blenderAgentBrief } from '../../../lib/musicVideoBlender.js';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import { buttonCls, primaryCls } from './blenderStyles.js';
 
 /**

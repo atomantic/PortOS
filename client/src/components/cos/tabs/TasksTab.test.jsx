@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
-import { formatDateTime } from '../../../utils/formatters.js';
+import { formatDateTime } from '../../../lib/formatters.js';
 
 vi.mock('../../../hooks/useAssignableInstances', () => ({ default: () => ({ instances: [{ instanceId: 'self', isSelf: true }], isFederated: false }) }));
 vi.mock('../../../hooks/useToolUseModelIds.js', () => ({

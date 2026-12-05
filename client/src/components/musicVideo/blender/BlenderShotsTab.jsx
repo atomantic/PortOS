@@ -8,7 +8,7 @@ import BlenderSyncControl from './BlenderSyncControl.jsx';
 import BlenderReadiness from './BlenderReadiness.jsx';
 import BlenderWorkspace from './BlenderWorkspace.jsx';
 import { blenderSongDuration } from '../../../lib/musicVideoBlender.js';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import { buttonCls, noticeCls } from './blenderStyles.js';
 
 export const BLENDER_SHOT_PARAM = 'bshot';

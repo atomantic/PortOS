@@ -12,7 +12,7 @@ import GitHubAgentPinForm from './GitHubAgentPinForm';
 import GitHubIssueClaim from './GitHubIssueClaim';
 import GitHubPullRequestActions from './GitHubPullRequestActions';
 import { AGENT_REFUSED_LABELS, AGENT_RULE_KINDS, DECISION_ACTIONS, DECISION_VIEW, REASON_LABELS, REASON_WHY, TONE_EDGE, TRUST_VIEW, notificationAudienceLabel, subjectStatusChip } from './githubTriageLabels';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 import { applyGitHubNotificationAction, resolveGitHubNotificationWithAgent, setGitHubNotificationMute } from '../../services/apiGithub.js';
 
 // The generic agent lane (GENERIC_AGENT_LANE on the server): on your own PR it

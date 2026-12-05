@@ -5,7 +5,7 @@ import { CalendarClock, Sparkles } from '../../icons';
 import useProviderModels from '../../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../../ProviderModelSelector.jsx';
 import { getMusicVideoPromotionPlan, planMusicVideoPromotion } from '../../../services/apiMusicVideo.js';
-import { formatWeekdayTime } from '../../../utils/formatters.js';
+import { formatWeekdayTime } from '../../../lib/formatters.js';
 import useListResource from '../../../hooks/useListResource.js';
 import ListLoadError from '../../ui/ListLoadError.jsx';
 import PublishCard from './PublishCard.jsx';

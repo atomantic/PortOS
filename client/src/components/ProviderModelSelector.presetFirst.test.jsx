@@ -14,7 +14,7 @@ vi.mock('../services/apiLocalLlm', () => ({ getToolUseModels: (...a) => api.getT
 
 import ProviderModelSelector from './ProviderModelSelector';
 import { __resetProviderCatalogCache } from '../hooks/useProviderCatalog.js';
-import { COMPOSE_OPTION_VALUE, providerModeSelectionPolicy } from '../utils/providerSelection.js';
+import { COMPOSE_OPTION_VALUE, providerModeSelectionPolicy } from '../lib/providers/providerSelection.js';
 
 const PRESETS = [
   { id: 'lmstudio', name: 'LM Studio', type: 'api', enabled: true, models: ['qwen'] },

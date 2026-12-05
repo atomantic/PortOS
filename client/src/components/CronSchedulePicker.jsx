@@ -9,8 +9,8 @@ import {
   buildCronFromRecurrence,
   describeRecurrence,
   parseCronToRecurrence,
-} from '../utils/cronHelpers';
-import { shiftDayKey, todayKeyInTimezone } from '../utils/timezone.js';
+} from '../lib/cronHelpers';
+import { shiftDayKey, todayKeyInTimezone } from '../lib/timezone.js';
 import DraftNumber from './ui/DraftNumber';
 
 const WEEKDAY_SET = WEEKDAYS.filter(day => day.value >= 1 && day.value <= 5).map(day => day.value);

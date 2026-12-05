@@ -12,7 +12,7 @@ import CollapsibleSection from '../components/ui/CollapsibleSection';
 import TabPills from '../components/ui/TabPills';
 import toast from '../components/ui/Toast';
 import { localLlmTargetKey } from '../lib/localLlmTargetKey';
-import { filterHardwareCompatibleModels } from '../utils/systemCapabilities';
+import { filterHardwareCompatibleModels } from '../lib/systemCapabilities';
 import {
   compareLocalLlmModels,
   getLoadedLlmModels,

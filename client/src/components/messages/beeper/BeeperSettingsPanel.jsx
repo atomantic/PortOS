@@ -1,5 +1,5 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { openExternalUrl } from '../../../utils/openExternalUrl.js';
+import { openExternalUrl } from '../../../lib/openExternalUrl.js';
 import { useCallback, useEffect, useState } from 'react';
 import { Save, Loader2, MessageCircle, ShieldCheck, ShieldAlert, RefreshCw, Clock, Link2, Unlink, HardDrive, Download, CheckCheck } from '../../icons';
 import toast from '../../ui/Toast';
@@ -9,7 +9,7 @@ import { useBeeperSettings } from './useBeeperSettings';
 import useMounted from '../../../hooks/useMounted';
 import ConnectionStatusDot from '../../ui/ConnectionStatusDot';
 import BeeperOutboxBreakerBanner from './BeeperOutboxBreakerBanner';
-import { formatBytes, formatClockTime } from '../../../utils/formatters';
+import { formatBytes, formatClockTime } from '../../../lib/formatters';
 import {
   getBeeperStatus,
   checkBeeperConnection,

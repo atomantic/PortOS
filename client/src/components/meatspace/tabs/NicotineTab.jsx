@@ -19,7 +19,7 @@ import { FormField } from '../../ui/FormField';
 import NicotineChart from '../NicotineChart';
 import NicotineHealthCorrelation from '../NicotineHealthCorrelation';
 import { dayOfWeek } from '../constants';
-import { localDateKey } from '../../../utils/formatters';
+import { localDateKey } from '../../../lib/formatters';
 import DraftNumber from '../../ui/DraftNumber';
 import useSubstanceLog from '../useSubstanceLog';
 

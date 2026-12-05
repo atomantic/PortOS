@@ -24,7 +24,7 @@ import SyncBadge from '../components/sync/SyncBadge';
 import DuplicateGroup from '../components/sharing/DuplicateGroup';
 import ListLoadError from '../components/ui/ListLoadError';
 import MergeModal from '../components/sharing/MergeModal';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import { listUniverseSummaries, deleteUniverse } from '../services/apiUniverseBuilder.js';
 import { listPipelineSeriesSummaries } from '../services/apiPipeline.js';
 import { listUniverseDuplicates } from '../services/apiSyncReview.js';

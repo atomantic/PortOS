@@ -19,12 +19,12 @@ const IMAGE_LIST = [
 ];
 vi.mock('../lib/mediaModels.js', () => ({
   loadMediaModels: vi.fn(() => ({ video: { macos: VIDEO_LIST, windows: [] }, image: IMAGE_LIST })),
-  setMediaModelEnabled: vi.fn((id, enabled) => ({ id, enabled })),
+  setMediaModelEnabled: vi.fn(async (id, enabled) => ({ id, enabled })),
   getVideoModels: vi.fn(() => VIDEO_LIST),
   getImageModels: vi.fn(() => IMAGE_LIST),
   isUserModelEntry: (e) => e?.source === 'user',
-  patchUserModelEntry: vi.fn((id, patch) => ({ id, ...patch, source: 'user' })),
-  removeUserModelEntry: vi.fn((id) => ({ ok: true, id })),
+  patchUserModelEntry: vi.fn(async (id, patch) => ({ id, ...patch, source: 'user' })),
+  removeUserModelEntry: vi.fn(async (id) => ({ ok: true, id })),
 }));
 
 vi.mock('../lib/huggingfaceModel.js', () => ({

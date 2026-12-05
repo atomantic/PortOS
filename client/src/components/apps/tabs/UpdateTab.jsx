@@ -16,7 +16,7 @@ import {
   clearIgnoredVersions,
 } from '../../../services/apiSystem.js';
 import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
-import { formatDateTime, formatDateNumeric, formatTimeOfDaySeconds } from '../../../utils/formatters';
+import { formatDateTime, formatDateNumeric, formatTimeOfDaySeconds } from '../../../lib/formatters';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { usePortosRestartWatch } from '../../../hooks/usePortosRestartWatch';
 

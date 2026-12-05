@@ -14,7 +14,7 @@ import {
   listCodeAnimationJobPage,
   requestCodeAnimationPoster,
 } from '../../services/apiCodeAnimation.js';
-import { formatCount, timeAgo } from '../../utils/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';

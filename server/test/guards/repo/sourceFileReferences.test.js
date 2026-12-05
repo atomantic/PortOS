@@ -7,8 +7,8 @@
  * the comments that named the old path went stale with nothing to catch them.
  *
  * Scanned (comment lines only): git-tracked non-test .js/.jsx/.mjs/.cjs under server/, client/src/
- * and scripts/. Referenced: paths anchored at `server/`, `client/src/`,
- * `scripts/` or `docs/decisions/` ending in a file extension.
+ * scripts/, lib/, autofixer/ and browser/. Referenced: paths anchored at `server/`, `client/src/`,
+ * `scripts/`, `autofixer/`, `browser/` or `docs/` ending in a file extension.
  * Placeholder examples (stem of one character, or foo|bar|baz|example) are
  * skipped. There is no allowlist: fix the path or drop the citation.
  */
@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest';
 import { join } from 'path';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
-const REFERENCE = /(?<![\w./-])((?:server|client\/src|scripts|docs\/decisions)\/[\w./-]*[\w-]\.[A-Za-z][A-Za-z0-9]*)(?![\w-])/g;
+const REFERENCE = /(?<![\w./-])((?:server|client\/src|scripts|autofixer|browser|docs)\/[\w./-]*[\w-]\.[A-Za-z][A-Za-z0-9]*)(?![\w-])/g;
 const PLACEHOLDER_STEM = /^(?:.|foo|bar|baz|example)$/;
 const SOURCE = /\.(?:jsx?|mjs|cjs)$/;
 // Comment text only: a path in a string literal is runtime data (a spawn arg, a
@@ -49,7 +49,7 @@ describe('source file references (#12408)', () => {
     const tracked = new Set(['server/services/tuiPromptRunner.js']);
     expect(findBrokenReferences('// see server/lib/tuiPromptRunner.js\n// server/services/tuiPromptRunner.js', tracked))
       .toEqual([{ line: 1, ref: 'server/lib/tuiPromptRunner.js' }]);
-    expect(findBrokenReferences('// `docs/decisions/x.md` and docs/a/b.md and server/lib/foo.js', tracked)).toEqual([]);
+    expect(findBrokenReferences('// `docs/decisions/x.md` and server/lib/foo.js', tracked)).toEqual([]);
   });
 
   it('every cited repo path in production sources exists', () => {
@@ -59,7 +59,7 @@ describe('source file references (#12408)', () => {
     const offenders = [];
     for (const file of files) {
       if (!SOURCE.test(file) || TEST_FILE.test(file)) continue;
-      if (!/^(?:server|client\/src|scripts)\//.test(file)) continue;
+      if (!/^(?:server|client\/src|scripts|lib|autofixer|browser)\//.test(file)) continue;
       for (const { line, ref } of findBrokenReferences(readText(join(REPO_ROOT, file)), tracked)) {
         offenders.push(`${file}:${line} -> ${ref}`);
       }

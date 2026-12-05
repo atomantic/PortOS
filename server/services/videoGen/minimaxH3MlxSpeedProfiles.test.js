@@ -19,7 +19,7 @@ vi.mock('fs', async (original) => ({ ...(await original()), existsSync: vi.fn(()
 vi.mock('node:fs/promises', async (original) => ({ ...(await original()), stat: vi.fn(async () => ({ size: profile.adapter.sizeBytes, isFile: () => true })) }));
 vi.mock('../../lib/fileUtils.js', async (original) => ({ ...(await original()), sha256File: vi.fn() }));
 vi.mock('../../lib/hfCache.js', async (original) => ({ ...(await original()), findCachedRepoFile: vi.fn() }));
-vi.mock('./runtimes.js', async (original) => ({ ...(await original()), resolveByovRuntimeLoraCapable: vi.fn(), resolveMiniMaxH3MlxSpeedCapable: vi.fn(), BYOV_VIDEO_RUNTIMES: new Set(['minimax_h3']) }));
+vi.mock('./runtimes.js', async (original) => ({ ...(await original()), assertByovRuntimeInstalled: vi.fn(), resolveByovRuntimeLoraCapable: vi.fn(), resolveMiniMaxH3MlxSpeedCapable: vi.fn(), BYOV_VIDEO_RUNTIMES: new Set(['minimax_h3']) }));
 vi.mock('./modelCatalog.js', () => ({ listVideoModels: vi.fn(), defaultVideoModelId: vi.fn() }));
 vi.mock('./history.js', async (importOriginal) => ({ ...(await importOriginal()), loadHistory: vi.fn() }));
 vi.mock('./renderArgs.js', async (importOriginal) => ({ ...(await importOriginal()), DEFAULT_NUM_FRAMES: 124 }));
@@ -52,7 +52,7 @@ beforeEach(() => {
 describe('H3 MLX LightX2V request admission', () => {
   it('keeps the stock argv independent of the speed adapter and checks', async () => {
     await prepare({ speedProfileId: undefined });
-    const { args } = buildArgs({ ...request, model, ...resolveVideoSampler({ model }), seed: 7, outputPath: '/example/stock.mp4' });
+    const { args } = await buildArgs({ ...request, model, ...resolveVideoSampler({ model }), seed: 7, outputPath: '/example/stock.mp4' });
     expect(args[args.indexOf('--steps') + 1]).toBe('8');
     expect(args).not.toContain('--speed-profile');
     expect(resolveMiniMaxH3MlxSpeedCapable).not.toHaveBeenCalled();
@@ -62,7 +62,7 @@ describe('H3 MLX LightX2V request admission', () => {
   it('admits the cached explicit profile and carries its arguments with style exactly once', async () => {
     await expect(prepare()).resolves.toMatchObject({ effectiveModelId: model.id });
     const speedProfile = { ...profile, adapterPath: '/example/cache/adapter.safetensors' };
-    const { args } = buildArgs({ ...request, model: { ...model, runtimeLoraCapable: true }, ...resolveVideoSampler({ model, speedProfile }),
+    const { args } = await buildArgs({ ...request, model: { ...model, runtimeLoraCapable: true }, ...resolveVideoSampler({ model, speedProfile }),
       speedProfile, loras: [{ path: '/example/style.safetensors', strength: 0.7 }], seed: 7, outputPath: '/example/profile.mp4' });
     expect(args.filter((value) => value === '--speed-profile')).toHaveLength(1);
     expect(args[args.indexOf('--speed-profile') + 1]).toBe(profile.id);
@@ -137,7 +137,7 @@ describe('Pika Flex request to runner boundary', () => {
     for (const [width, height] of flex.canvases) {
       await expect(prepare({ speedProfileId: flex.id, width, height })).resolves.toMatchObject({ effectiveModelId: model.id });
       const speedProfile = { ...flex, adapterPath: '/example/cache/fl2va/adapter.safetensors' };
-      const { args } = buildArgs({ ...request, width, height, model: flexModel,
+      const { args } = await buildArgs({ ...request, width, height, model: flexModel,
         ...resolveVideoSampler({ model: flexModel, speedProfile }), speedProfile, seed: 7, outputPath: '/example/flex.mp4' });
       expect(args[args.indexOf('--speed-profile') + 1]).toBe(flex.id);
       expect(args[args.indexOf('--steps') + 1]).toBe('7');

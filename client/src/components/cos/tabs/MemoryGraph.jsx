@@ -10,7 +10,7 @@ import TouchDragHint from '../../graph3d/TouchDragHint';
 import BrailleSpinner from '../../BrailleSpinner';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import usePrefersReducedMotion from '../../../hooks/usePrefersReducedMotion';
-import { formatCount, formatDateNumeric, formatPercent } from '../../../utils/formatters';
+import { formatCount, formatDateNumeric, formatPercent } from '../../../lib/formatters';
 
 const TYPE_HEX = {
   fact: '#3b82f6',

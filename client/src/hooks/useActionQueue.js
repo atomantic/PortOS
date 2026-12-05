@@ -10,7 +10,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { getReviewQueue } from '../services/apiReview.js';
 import { onSocketReconnect } from '../services/socket';
 import { subscribeVisibility } from './useVisibilityEvent';
-import { coalesce } from '../utils/coalesce';
+import { coalesce } from '../lib/coalesce';
 import { ACTION_QUEUE_CHANGED, INSTANCE_FEATURES_CHANGED } from '../constants/events';
 
 // Shared by the bell, dashboard previews, and Actions page. These events carry

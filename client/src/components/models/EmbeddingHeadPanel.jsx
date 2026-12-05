@@ -3,7 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount, formatDateTime, formatPercent } from '../../utils/formatters';
+import { formatCount, formatDateTime, formatPercent } from '../../lib/formatters';
 import {
   adoptEmbeddingHead, cancelEmbeddingHeadTraining, deleteDecisionExamples, discardEmbeddingHead, getEmbeddingHeads,
   setDecisionExampleCollection, trainEmbeddingHead,

@@ -23,7 +23,7 @@ import WordplayTrainer from '../post/WordplayTrainer';
 import { LLM_DRILL_TYPES, COGNITIVE_DRILL_TYPES } from '../post/constants';
 import { ELEMENTS_MODE_IDS, MEMORY_PRACTICE_MODE_IDS, MORSE_MODE_IDS } from '../post/trainerModes';
 import BrailleSpinner from '../../BrailleSpinner';
-import { lazyWithReload } from '../../../utils/lazyWithReload';
+import { lazyWithReload } from '../../../lib/lazyWithReload';
 
 // The largest trainers, runners and chart views load the first time their drill opens,
 // so the launcher, config and progress views never download them. Each starts

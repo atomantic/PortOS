@@ -11,7 +11,7 @@ import toast from '../ui/Toast';
 import InlineDiff from '../ui/InlineDiff';
 import { listConflicts, getConflict, resolveConflict, deleteConflict } from '../../services/apiSyncReview.js';
 import LoadFailedState from '../ui/LoadFailedState';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 
 const asText = (v) => {
   if (v === null || v === undefined) return '';

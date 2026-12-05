@@ -7,7 +7,7 @@ import { buildClinicianReport, reportToMarkdown, formatRange, STATUS_LABELS } fr
 import { STATUS_COLORS } from '../constants';
 import BrailleSpinner from '../../BrailleSpinner';
 import LoadFailureNotice from '../LoadFailureNotice';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 
 export default function ExportTab() {
   const [report, setReport] = useState(null);

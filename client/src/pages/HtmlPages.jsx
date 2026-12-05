@@ -16,8 +16,8 @@ import ProviderModelSelector from '../components/ProviderModelSelector';
 import useProviderModels from '../hooks/useProviderModels';
 import toast from '../components/ui/Toast';
 import { deleteHtmlPageRun, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns } from '../services/apiHtmlPages.js';
-import { formatCount, formatDurationMs, timeAgo } from '../utils/formatters';
-import { supportsStrictToolFreeOneShot } from '../utils/providerSelection';
+import { formatCount, formatDurationMs, timeAgo } from '../lib/formatters';
+import { supportsStrictToolFreeOneShot } from '../lib/providers/providerSelection';
 
 const RUN_EVENTS = ['html-page-run:changed'];
 const CATALOG_EVENTS = ['providers:changed'];

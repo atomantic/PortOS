@@ -17,7 +17,7 @@ import PeerMediaProviderPanel from './PeerMediaProviderPanel';
 import PeerAdministrationPanel from './PeerAdministrationPanel';
 import BrainParityPanel from './BrainParityPanel';
 import TailcatForwardStatus from './TailcatForwardStatus';
-import { timeAgo, timeUntil } from '../../utils/formatters';
+import { timeAgo, timeUntil } from '../../lib/formatters';
 import PeerHostEditor from './PeerHostEditor';
 import PeerAuthEditor from './PeerAuthEditor';
 import SyncCategoriesPanel from './SyncCategoriesPanel';

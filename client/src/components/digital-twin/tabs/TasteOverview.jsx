@@ -1,6 +1,6 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Eye, Palette, Sparkles } from '../../icons';
-import { formatDateNumeric } from '../../../utils/formatters';
+import { formatDateNumeric } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import ListLoadError from '../../ui/ListLoadError';

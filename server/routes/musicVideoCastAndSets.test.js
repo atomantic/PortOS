@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
-import * as castAndSets from '../services/musicVideo/castAndSetsService.js';
-import { requireProductionReviewer } from '../services/musicVideo/productionReviewService.js';
+import * as castAndSets from '../services/musicVideo/cast/castAndSetsService.js';
+import { requireProductionReviewer } from '../services/musicVideo/production/productionReviewService.js';
 import routes from './musicVideoCastAndSets.js';
 
-vi.mock('../services/musicVideo/castAndSetsService.js', () => ({
+vi.mock('../services/musicVideo/cast/castAndSetsService.js', () => ({
   useCatalogCheckin: vi.fn(),
   rebuildCatalogGuide: vi.fn(),
   repairShotReference: vi.fn(),
@@ -34,7 +34,7 @@ vi.mock('../services/musicVideo/castAndSetsService.js', () => ({
   reconfirmCastAndSets: vi.fn(),
   skipCastAndSets: vi.fn(),
 }));
-vi.mock('../services/musicVideo/productionReviewService.js', () => ({ requireProductionReviewer: vi.fn() }));
+vi.mock('../services/musicVideo/production/productionReviewService.js', () => ({ requireProductionReviewer: vi.fn() }));
 
 const app = express();
 app.use(express.json());

@@ -9,7 +9,7 @@ import {
   isVisionCapableCodexTuiProvider,
   isVisionCapableCliProvider,
   visionLocalModelFilter,
-} from '../../utils/localModelHeuristics';
+} from '../../lib/localModelHeuristics';
 
 import { combineMoodBoards } from '../../services/apiMoodBoard';
 

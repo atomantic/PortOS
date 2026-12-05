@@ -1,8 +1,8 @@
 import { Link, useNavigate } from '../../lib/router/index.js';
 import { Terminal } from '../icons';
 import AppContextPicker from '../AppContextPicker';
-import { isApiProvider, isLaunchableTuiProvider, isTuiProvider } from '../../utils/providerTypes';
-import { supportsModelRefresh } from '../../utils/providerReadiness';
+import { isApiProvider, isLaunchableTuiProvider, isTuiProvider } from '../../lib/providers/providerTypes';
+import { supportsModelRefresh } from '../../lib/providers/providerReadiness';
 import { LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS, localRuntimeKind } from '../../../../server/lib/modelPinMembership.js';
 import ProviderVisionTest from './ProviderVisionTest';
 

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, AlertCircle, Trash2, TestTube, Calendar, CalendarDays } from '../icons';
 import toast from '../ui/Toast';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import {
   getCalendarTokenStatus,
   syncCalendarAccount,

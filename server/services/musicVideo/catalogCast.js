@@ -17,8 +17,8 @@ import { trimTo } from '../../lib/textUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX as SUBJECT_DESCRIPTION_MAX } from '../../lib/musicVideo/musicVideoSubjectLimits.js';
-import { CAST_SETS_SUBJECT_PREFIX } from './castAndSetsPlan.js';
-import { leadingAge, musicVideoCastIngredientId, subjectNameParts } from './castAndSetsDirection.js';
+import { CAST_SETS_SUBJECT_PREFIX } from './cast/castAndSetsPlan.js';
+import { leadingAge, musicVideoCastIngredientId, subjectNameParts } from './cast/castAndSetsDirection.js';
 
 const TYPE_PREFIX = { character: 'chr', place: 'plc', object: 'obj' };
 const PRIMARY_KEY = { character: 'physicalDescription', place: 'description', object: 'description' };

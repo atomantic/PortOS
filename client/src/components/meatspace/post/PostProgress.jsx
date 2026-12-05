@@ -7,7 +7,7 @@ import {
 import { useNavigate } from '../../../lib/router/index.js';
 import { getPostProgress } from '../../../services/apiMeatspace.js';
 import useChartColors from '../../../hooks/useChartColors.js';
-import { formatDurationMin } from '../../../utils/formatters';
+import { formatDurationMin } from '../../../lib/formatters';
 import { DRILL_LABELS, DRILL_TO_DOMAIN, domainLabel } from './constants';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 import ListLoadError from '../../ui/ListLoadError';

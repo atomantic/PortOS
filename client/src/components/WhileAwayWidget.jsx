@@ -11,7 +11,7 @@ import {
 } from './icons';
 import { getCosWhileAwayActivity } from '../services/apiAgents.js';
 import { useSocketResource } from '../hooks/useSocketResource';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 
 // Per-device "last visit" marker. The widget shows agent activity that

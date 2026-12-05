@@ -1,7 +1,7 @@
 import { compactButtonClass as buttonCls } from './controlClasses.js';
 import { useState } from 'react';
 import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import LlmRouteNote from './LlmRouteNote.jsx';
 import CancelRenderButton from './CancelRenderButton.jsx';
 import { Film, Music, Activity, Image as ImageIcon, Video, Wand2, X } from '../icons';

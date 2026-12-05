@@ -1,6 +1,6 @@
 /** Builds Music Video stage checklists, storyboard problem groups, shot rows, and progress notes. */
 import { composedDrawsLyrics, isLayeredComposition, sceneRenderReady } from './musicVideoLayers.js';
-import { formatCount, formatDurationSec, formatTimecode } from '../utils/formatters.js';
+import { formatCount, formatDurationSec, formatTimecode } from './formatters.js';
 import { isNonBlankStr } from './textUtils';
 import {
   ART_APPROVAL_CODE, ART_DIRECTION_ANCHOR, ART_DIRECTION_FIELDS, CAST_CHECKIN_ANCHOR, FOOTAGE_OPTIONAL_MODES,

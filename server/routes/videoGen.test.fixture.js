@@ -405,6 +405,7 @@ vi.mock('fs', () => ({
 }));
 
 vi.mock('fs/promises', () => ({
+  access: vi.fn(async () => {}),
   stat: vi.fn(async () => { throw Object.assign(new Error('not found'), { code: 'ENOENT' }); }),
   unlink: fsMock.unlink,
   // The route stages multipart uploads to data/uploads/ via copyFile. Stub

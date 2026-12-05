@@ -4,7 +4,7 @@ import { useNavigate, useParams } from '../../lib/router/index.js';
 import { ScanEye, ChevronDown, ChevronUp, Image as ImageIcon, Film, X, Copy } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useMounted from '../../hooks/useMounted';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import useProviderModels from '../../hooks/useProviderModels';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import useVisionModelIds from '../../hooks/useVisionModelIds';
@@ -17,7 +17,7 @@ import {
   isVisionCapableCodexTuiProvider,
   isVisionCapableCliProvider,
   visionLocalModelFilter,
-} from '../../utils/localModelHeuristics';
+} from '../../lib/localModelHeuristics';
 import { copyToClipboard } from '../../lib/clipboard';
 import { safeReadStorage, safeRemoveStorage, safeWriteStorage } from '../../lib/safeStorage';
 import toast from '../ui/Toast';

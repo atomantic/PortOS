@@ -22,9 +22,9 @@ import { useCallback, useEffect } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useProviderModels from '../../hooks/useProviderModels';
 import useVisionModelIds from '../../hooks/useVisionModelIds';
-import { enabledApiProviderFilter } from '../../utils/providerTypes';
-import { localBackendForProvider } from '../../utils/providerEndpoints';
-import { visionLocalModelFilter } from '../../utils/localModelHeuristics';
+import { enabledApiProviderFilter } from '../../lib/providers/providerTypes';
+import { localBackendForProvider } from '../../lib/providers/providerEndpoints';
+import { visionLocalModelFilter } from '../../lib/localModelHeuristics';
 
 export default function VisionProviderPicker({ label = 'Vision provider', onChange }) {
   // The server's authoritative per-provider VLM set, unioned into the filter:

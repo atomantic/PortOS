@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { CheckCircle, AlertCircle, RotateCcw } from '../icons';
-import { formatCount, formatUsd } from '../../utils/formatters';
+import { formatCount, formatUsd } from '../../lib/formatters';
 import { isAgentHandoff, agentHandoffReason, normalizeTaskOutcome, isTaskDeliveryComplete } from '../../lib/agentOutcome';
 
 /** Shared delivery and execution verdict for cards and the Resume dialog. */

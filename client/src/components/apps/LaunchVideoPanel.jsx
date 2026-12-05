@@ -18,7 +18,7 @@ import { createAppLaunchVideo, getAppLaunchVideos, getMotionToolkit, installMoti
 import { listPipelineMusicLibrary } from '../../services/apiPipeline';
 import { uploadFile } from '../../services/apiMedia';
 import { trackAudioUrl } from '../../services/apiTracks';
-import { formatBytes, formatDateTime, formatDurationSec, formatLoudness } from '../../utils/formatters';
+import { formatBytes, formatDateTime, formatDurationSec, formatLoudness } from '../../lib/formatters';
 import toast from '../ui/Toast';
 import { LAUNCH_VIDEO_TONE_OPTIONS } from './launchVideoTones.js';
 

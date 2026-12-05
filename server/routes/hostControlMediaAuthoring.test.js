@@ -96,7 +96,7 @@ vi.mock('../services/musicVideo/autoReviewService.js', () => ({
   startAutoReview: vi.fn(async () => ({ status: 'running' })),
   resumeAutoReview: vi.fn(async () => ({ status: 'running' })),
 }));
-vi.mock('../services/musicVideo/productionService.js', () => ({
+vi.mock('../services/musicVideo/production/productionService.js', () => ({
   startProduction: vi.fn(async () => ({ status: 'running' })),
   resumeProduction: vi.fn(async () => ({ status: 'running' })),
 }));
@@ -104,7 +104,7 @@ vi.mock('../services/musicVideo/songRevision.js', () => ({
   resolveSongRevisionScenes: vi.fn(async () => ({ project: {} })),
   generateSongRevision: vi.fn(async () => ({ project: {} })),
 }));
-vi.mock('../services/musicVideo/productionReviewService.js', () => ({
+vi.mock('../services/musicVideo/production/productionReviewService.js', () => ({
   reviseProductionFromFeedback: vi.fn(async () => ({ project: {} })),
 }));
 vi.mock('../services/musicVideo/planner.js', () => ({
@@ -117,14 +117,14 @@ vi.mock('../services/musicVideo/documentGeneration.js', () => ({
   regenerateMixedMediaSection: vi.fn(async () => ({ document: {} })),
 }));
 vi.mock('../services/musicVideo/timedText.js', () => ({}));
-vi.mock('../services/musicVideo/lyricAlign.js', () => ({}));
+vi.mock('../services/musicVideo/lyrics/lyricAlign.js', () => ({}));
 vi.mock('../services/musicVideo/trackLyrics.js', () => ({}));
 vi.mock('../services/musicVideo/treatmentService.js', () => ({
   compileTreatment: vi.fn(async () => ({ treatment: {} })),
 }));
 vi.mock('../services/musicVideo/devArtifactService.js', () => ({}));
 vi.mock('../services/musicVideo/devArtifacts.js', () => ({}));
-vi.mock('../services/musicVideo/castAndSetsService.js', () => ({
+vi.mock('../services/musicVideo/cast/castAndSetsService.js', () => ({
   startCastAndSets: vi.fn(async () => ({ status: 'running' })),
   regenerateCastAndSets: vi.fn(async () => ({ status: 'running' })),
   editCastAndSetsDirection: vi.fn(async () => ({ status: 'running' })),
@@ -141,13 +141,13 @@ import { writeLyrics } from '../services/musicDesigner.js';
 import { drawWaveSketchForTrack } from '../services/musicWaveform.js';
 
 import { resolveSongRevisionScenes } from '../services/musicVideo/songRevision.js';
-import { reviseProductionFromFeedback } from '../services/musicVideo/productionReviewService.js';
+import { reviseProductionFromFeedback } from '../services/musicVideo/production/productionReviewService.js';
 import { planProject } from '../services/musicVideo/planner.js';
 import { generateMusicVideoCode, regenerateMusicVideoCodeSection } from '../services/musicVideo/codeGeneration.js';
 import { generateMixedMediaDocument, reviseMixedMediaEvents, regenerateMixedMediaSection } from '../services/musicVideo/documentGeneration.js';
 import { DIRECTOR_STARTED } from '../services/musicVideo/productionReview.js';
 import { startAutoReview, } from '../services/musicVideo/autoReviewService.js';
-import { startCastAndSets, } from '../services/musicVideo/castAndSetsService.js';
+import { startCastAndSets, } from '../services/musicVideo/cast/castAndSetsService.js';
 
 const id = '00000000-0000-4000-8000-000000000001';
 const picker = { providerId: 'example-provider', model: 'example-model' };

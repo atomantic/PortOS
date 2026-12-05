@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import ProjectManageActions from './ProjectManageActions.jsx';
-import { lazyWithReload } from '../../utils/lazyWithReload.js';
+import { lazyWithReload } from '../../lib/lazyWithReload.js';
 
 const ContactSheetDrawer = lazyWithReload(() => import('./ContactSheetDrawer.jsx'));
 const DevArtifactDrawer = lazyWithReload(() => import('./DevArtifactDrawer.jsx'));

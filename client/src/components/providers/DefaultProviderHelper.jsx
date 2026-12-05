@@ -1,5 +1,5 @@
 import { Sparkles, ArrowDown } from '../icons';
-import { harnessLabel, providerHarnessId, OTHER_HARNESS_GROUP } from '../../utils/providerHarnesses';
+import { harnessLabel, providerHarnessId, OTHER_HARNESS_GROUP } from '../../lib/providers/providerHarnesses';
 
 /**
  * Helper banner rendered at the top of the AI Providers Presets view (#7567)

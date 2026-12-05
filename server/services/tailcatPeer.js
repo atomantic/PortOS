@@ -19,6 +19,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { spawn } from '../lib/childProcess.js';
 import { dataPath, readJSONFile, ensureDir, PATHS } from '../lib/fileUtils.js';
 import { writeSecureJson } from '../lib/secureAuthStore.js';
@@ -844,3 +845,5 @@ export function _resetLiveForwardsForTests() {
 export function _liveForwardCountForTests() {
   return liveForwards.size;
 }
+
+registerShutdownHook('tailcatPeer:stop', stopAllForwards);

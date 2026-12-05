@@ -10,7 +10,7 @@ import {
 } from '../services/apiImageTo3d.js';
 import useMounted from '../hooks/useMounted';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import GlbViewer from '../components/media/GlbViewer';
 import MediaImage from '../components/MediaImage';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';

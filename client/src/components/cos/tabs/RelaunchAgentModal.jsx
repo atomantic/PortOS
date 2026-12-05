@@ -9,7 +9,7 @@ import ProviderModelSelector from '../../ProviderModelSelector';
 import { FormField } from '../../ui/FormField';
 import CollapsibleText from '../../ui/CollapsibleText';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
-import { effortAwareModelOptions, seedModelEffort } from '../../../utils/providerModels';
+import { effortAwareModelOptions, seedModelEffort } from '../../../lib/providers/providerModels';
 import { agentResumeMessage } from '../../../lib/agentResumeOutcome';
 
 // What each relaunch outcome actually did. The server reuses `resumeAgent`'s

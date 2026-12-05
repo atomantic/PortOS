@@ -22,7 +22,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription.js';
 import useMounted from '../../hooks/useMounted.js';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import {
   getLoadedLlmModels,
   unloadLmStudioModel,

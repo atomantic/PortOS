@@ -1,6 +1,6 @@
 import { BrainCircuit, Loader2, Sparkles, Square, Waypoints } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
-import { effortAwareModelOptions } from '../../utils/providerModels';
+import { effortAwareModelOptions } from '../../lib/providers/providerModels';
 import LoomAiRunStatus from './LoomAiRunStatus';
 
 export default function EditorialRunControls({

@@ -24,7 +24,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import SourceWatchButton from '../watches/SourceWatchButton.jsx';
 import RepoRestudyPanel from '../RepoRestudyPanel';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { LINK_KIND } from './bucketDnd';
 import { hasScanReport } from './useBrainLinksState';
 

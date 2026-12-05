@@ -1,5 +1,6 @@
 import { CODEX_SPEED_SETTINGS, codexAdvertisesSpeed } from '../lib/codex.js';
 import { resolveExecutionOptions, executionOptionsError } from '../lib/executionOptions.js';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { invalidateModelObservation } from './modelObservation.js';
 /**
  * PortOS's client for the Codex **app-server** — the JSON-RPC-over-stdio
@@ -1138,3 +1139,5 @@ export function __resetCodexAppServer() {
   creatingTextTurnCwd = null;
   stopped = false;
 }
+
+registerShutdownHook('codexAppServer:stop', stopCodexAppServer);

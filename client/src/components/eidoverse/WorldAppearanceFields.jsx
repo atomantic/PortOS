@@ -1,4 +1,4 @@
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import { fieldClass, secondaryButton, titleCase } from './worldDrawerFields';
 
 export default function WorldAppearanceFields({

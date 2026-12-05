@@ -23,7 +23,7 @@ import {
   acknowledgePersistentMindEvent,
   promotePersistentMindEvent,
 } from '../../../services/apiAgents.js';
-import { readFileAsBase64, validateImageFile } from '../../../utils/fileUpload';
+import { readFileAsBase64, validateImageFile } from '../../../lib/fileUpload';
 import { findMindThinkingPreset } from '../../../lib/mindThinkingPresets.js';
 import { describeMindTurnProgress } from '../../../lib/mindTurnProgress.js';
 import { persistentMindMaintainerTransportRefusal } from '../../../../../server/lib/persistent/persistentMindMaintainer.js';
