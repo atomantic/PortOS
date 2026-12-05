@@ -177,6 +177,16 @@ describe('JevPanel try-it box', () => {
     fireEvent.change(screen.getByLabelText('Options (one per line)'), { target: { value: options } });
   };
 
+  it('fills an editable sample without scoring it automatically', async () => {
+    ready();
+    await renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Use a sample' }));
+    expect(screen.getByLabelText('Premise')).toHaveValue('A customer was charged twice for the same invoice.');
+    expect(screen.getByRole('button', { name: 'Score' })).toBeEnabled();
+    expect(scoreJev).not.toHaveBeenCalled();
+    expect(installJev).not.toHaveBeenCalled();
+  });
+
   // The margin is top1 - top2, so one option has no runner-up. The UI must not
   // let an operator send a request the service will only refuse.
   it('requires at least two options before it will score', async () => {

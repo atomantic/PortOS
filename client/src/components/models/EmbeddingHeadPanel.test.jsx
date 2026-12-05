@@ -13,6 +13,7 @@ vi.mock('../../services/socket', async () => {
 });
 import socket from '../../services/socket';
 import EmbeddingHeadPanel from './EmbeddingHeadPanel';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 const READY = { supported: true, ready: true, setupState: 'ready', issue: null };
 const tally = (over = {}) => ({ cases: 30, winnerRight: 27, winnerOf: 30, decidedRight: 24, decidedWrong: 2, decidedWrongGuarded: 0, abstained: 4, notScored: 0, ...over });
@@ -64,13 +65,14 @@ it('trains only on the operator’s click, for the chosen decision, and follows 
 
 it('says why a run was refused, and offers no training without a usable provider', async () => {
   mocks.train.mockRejectedValue(Object.assign(new Error('Training an embedding head failed.'), { code: 'embedding-head-corpus-too-small' }));
-  const { rerender } = render(<EmbeddingHeadPanel status={READY} />);
+  const { rerender } = render(<MemoryRouter><EmbeddingHeadPanel status={READY} /></MemoryRouter>);
   fireEvent.click(await screen.findByRole('button', { name: 'Train a head' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('The corpus is too small');
 
-  rerender(<EmbeddingHeadPanel status={{ supported: false, ready: false, setupState: 'unsupported', issue: { code: 'embedding-head-provider-not-local', message: 'The embeddings provider is not on this machine.' } }} />);
+  rerender(<MemoryRouter><EmbeddingHeadPanel status={{ supported: false, ready: false, setupState: 'unsupported', issue: { code: 'embedding-head-provider-not-local', message: 'The embeddings provider is not on this machine.' } }} /></MemoryRouter>);
   expect(screen.getByRole('button', { name: 'Train a head' })).toBeDisabled();
   expect(screen.getByText(/not on this machine/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Configure local embeddings' })).toHaveAttribute('href', '/models/embeddings');
 });
 
 it('shows each head’s held-out table beside its baselines, and offers adoption only to a head the gate would accept', async () => {
