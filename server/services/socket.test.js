@@ -345,10 +345,10 @@ describe('socket.js — initSocket', () => {
 
   it('forwards JEV resource invalidations without private scorer data', () => {
     io.emitted.length = 0;
-    for (const resource of ['status', 'stats', 'heads']) {
+    for (const resource of ['status', 'stats', 'heads', 'examples']) {
       jevEvents.emit(resource, { premise: 'Example private input', corpus: ['Example row'] });
     }
-    expect(io.emitted).toEqual([['jev:status', {}], ['jev:stats', {}], ['jev:heads', {}]]);
+    expect(io.emitted).toEqual([['jev:status', {}], ['jev:stats', {}], ['jev:heads', {}], ['jev:examples', {}]]);
   });
 
   it('forwards Laya status without scoring content', () => {

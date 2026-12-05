@@ -15,9 +15,10 @@
  * can change whether the task is retried, so its caller screens it with Prompt
  * Guard before it reaches this rung (`agent/agentFailureClass.js`).
  *
- * The premise goes to the engine and nowhere else. Nothing here logs it, stores
- * it or returns it, and the counters record a decision id, an engine id and
- * integers.
+ * The premise goes to the engine and, with the chat model's answer beside it,
+ * to the machine-local example store (`services/decisionExamples.js`). Nothing
+ * here logs it or returns it, and the counters record a decision id, an engine
+ * id and integers.
  *
  * `jevRouter.js` and `settings.js` are deferred so the Brain and Importer
  * services keep the engine runtimes out of their static import closure.
@@ -80,8 +81,8 @@ export function askOwnTextDecision({ decisionId, premise, measureOnly = false } 
  * `leading` option a measuring abstention carries for the margin bins: a below-floor
  * leader is never handed to a caller.
  */
-export async function measureOwnTextDecision({ decisionId, premise, acting = null, chatValue = null } = {}) {
-  const [outcome] = await measureOwnTextDecisions({ decisionId, entries: [{ premise, acting, chatValue }] });
+export async function measureOwnTextDecision({ decisionId, premise, acting = null, chatValue = null, labelled = true } = {}) {
+  const [outcome] = await measureOwnTextDecisions({ decisionId, entries: [{ premise, acting, chatValue }], labelled });
   return outcome;
 }
 
@@ -91,8 +92,13 @@ export async function measureOwnTextDecision({ decisionId, premise, acting = nul
  * (a drill submission). Resolves to the outcomes in entry order, each without
  * the `leading` option a measuring abstention carries for the margin bins; never
  * rejects.
+ *
+ * Each `chatValue` is also kept with its premise as a labelled example
+ * (`services/decisionExamples.js`), unless the caller passes `labelled: false`:
+ * a value that is what a rule answers for every premise is compared, never
+ * learned from.
  */
-export async function measureOwnTextDecisions({ decisionId, entries = [] } = {}) {
+export async function measureOwnTextDecisions({ decisionId, entries = [], labelled = true } = {}) {
   const outcomes = [];
   for (const { premise, acting = null } of entries) {
     outcomes.push(acting && !acting.measurable
@@ -100,9 +106,13 @@ export async function measureOwnTextDecisions({ decisionId, entries = [] } = {})
       : await askOwnTextDecision({ decisionId, premise, measureOnly: true }));
   }
   const rows = outcomes.map((outcome, index) => decisionObservation(decisionId, outcome, entries[index].chatValue ?? null));
+  const examples = labelled
+    ? entries.filter((entry) => entry.chatValue !== null && entry.chatValue !== undefined)
+      .map(({ premise, chatValue }) => ({ decisionId, premise, label: chatValue }))
+    : [];
   if (rows.length) {
     await import('./jevRouter.js')
-      .then(({ recordJevObservations }) => recordJevObservations(rows))
+      .then(({ recordJevObservations }) => recordJevObservations(rows, examples))
       // Only a module load can fail here: the recorder catches its own write errors.
       .catch((error) => console.error(`❌ Decision classifier measurement failed for ${decisionId}: ${error.message}`));
   }

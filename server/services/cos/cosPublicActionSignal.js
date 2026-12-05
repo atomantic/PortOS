@@ -28,7 +28,10 @@ export const PUBLIC_ACTION_DECISION_ID = 'task-acts-in-public';
 /** The head of the prompt the classifier reads. A task prompt says what the task does before its procedure. */
 export const PUBLIC_ACTION_PROMPT_CHARS = 8000;
 
-/** What the keyword signatures said by matching nothing: the value every verdict is compared with. */
+/**
+ * What the keyword signatures said by matching nothing: the value every verdict is compared with. The same for every
+ * premise, so it is never kept as a label (`labelled: false`).
+ */
 const KEYWORD_ANSWER = 'internal';
 
 /**
@@ -50,5 +53,5 @@ async function measurePublicActionSignal({ taskTypeKey, taskType } = {}) {
   if (typeof prompt !== 'string' || !prompt.trim()) return;
   const premise = `Task type: ${taskTypeKey || taskType}\n\n${prompt.slice(0, PUBLIC_ACTION_PROMPT_CHARS)}`;
   // Not awaited: the count changes nothing, and this is where a model may load. The callee owns its rejections.
-  void measureOwnTextDecision({ decisionId: PUBLIC_ACTION_DECISION_ID, premise, chatValue: KEYWORD_ANSWER });
+  void measureOwnTextDecision({ decisionId: PUBLIC_ACTION_DECISION_ID, premise, chatValue: KEYWORD_ANSWER, labelled: false });
 }

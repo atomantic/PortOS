@@ -25,6 +25,11 @@
  * premises and lives under `data/jev/embedding-heads/`, so `embedding head` names
  * trip it.
  *
+ * Collected decision examples (#21742) are under it too: each row is a premise
+ * from this install's own traffic with its label, kept under
+ * `data/jev/decision-corpora/`, so `decision example` and `decision corpus`
+ * names trip it, and the directory is out of backups.
+ *
  * The shadow abuse-guard candidate (#21704) is under it as well. Its counters,
  * `data/local-llm/abuse-guard-shadow.json`, count how this install's own
  * untrusted content was screened, per ingress channel; its runtime and weights
@@ -43,7 +48,7 @@ import { NON_RECORD_SCHEMA_CATEGORIES, PORTOS_SCHEMA_VERSIONS } from '../../lib/
 
 // `jev` alone would miss a kind called `trainedHead`; `head` alone would fire
 // on an unrelated `headshot`. Both, anchored on a word-ish boundary.
-const JEV_TERMS = /jev|laya|decision_?(?:classifier|engine)|trained_?head|head_?weights|embedding_?heads?\b|scope_?adherence|(?:abuse|prompt|injection)[_-]?guard|guard[_-]?(?:candidate|shadow|agreement)/i;
+const JEV_TERMS = /jev|laya|decision_?(?:classifier|engine|examples?|corp(?:us|ora))|trained_?head|head_?weights|embedding_?heads?\b|scope_?adherence|(?:abuse|prompt|injection)[_-]?guard|guard[_-]?(?:candidate|shadow|agreement)/i;
 const mentionsJev = (value) => JEV_TERMS.test(String(value));
 
 /**
@@ -104,11 +109,24 @@ describe('trained jev heads and their corpora never federate (#7689)', () => {
   it('excludes jev corpora and embeddings from backups, and retains trained heads', async () => {
     const { DEFAULT_EXCLUDES } = await import('../backup.js');
     const jevEntries = DEFAULT_EXCLUDES.filter((entry) => /^\/jev\//.test(entry.path));
-    expect(jevEntries.map((entry) => entry.path).sort()).toEqual(['/jev/corpora/', '/jev/embeddings/']);
+    expect(jevEntries.map((entry) => entry.path).sort()).toEqual(['/jev/corpora/', '/jev/decision-corpora/', '/jev/embeddings/']);
     expect(jevEntries.every((entry) => entry.path.startsWith('/'))).toBe(true);
     // The retention half, stated as an assertion rather than an absence: no
     // exclude may match the heads directory.
     expect(DEFAULT_EXCLUDES.filter((entry) => entry.path.includes('/jev/heads'))).toEqual([]);
+  }, 30000);
+
+  // The examples collected from comparisons are copies of text the source stores keep, refilled by traffic: under
+  // `data/jev/`, which every walk above refuses, and out of backups, while the heads trained from them stay in.
+  it('keeps collected decision examples under data/jev/ and out of backups', async () => {
+    const [{ PATHS }, { decisionCorporaDir, decisionCorpusDir }, { DEFAULT_EXCLUDES }] = await Promise.all([
+      import('../../lib/fileUtils.js'), import('../../lib/jevPaths.js'), import('../backup.js'),
+    ]);
+    const relative = (path) => path.slice(PATHS.data.length).replaceAll('\\', '/');
+    expect(relative(decisionCorporaDir())).toBe('/jev/decision-corpora');
+    expect(relative(decisionCorpusDir('brain-destination'))).toBe('/jev/decision-corpora/brain-destination');
+    expect(DEFAULT_EXCLUDES.filter((entry) => '/jev/decision-corpora/brain-destination/train.jsonl'.startsWith(entry.path)).map((entry) => entry.path))
+      .toEqual(['/jev/decision-corpora/']);
   }, 30000);
 
   // Embedding heads sit beside the Jev heads, under the same directory every walk above already refuses, and are
@@ -146,8 +164,8 @@ describe('trained jev heads and their corpora never federate (#7689)', () => {
 
   // Bypass probe — proves the assertions above actually fire.
   it('the guard predicates reject a planted violation', () => {
-    expect(['universe', 'jevHead', 'trainedHead', 'layaWorker', 'decisionClassifiers', 'decision_engine', 'decisions', 'embeddingHeads', 'embedding_head', 'embeddings', 'embeddingHeader'].filter(mentionsJev))
-      .toEqual(['jevHead', 'trainedHead', 'layaWorker', 'decisionClassifiers', 'decision_engine', 'embeddingHeads', 'embedding_head']);
+    expect(['universe', 'jevHead', 'trainedHead', 'layaWorker', 'decisionClassifiers', 'decision_engine', 'decisions', 'embeddingHeads', 'embedding_head', 'embeddings', 'embeddingHeader', 'decisionExamples', 'decision_corpus', 'decisionCorpora', 'examples'].filter(mentionsJev))
+      .toEqual(['jevHead', 'trainedHead', 'layaWorker', 'decisionClassifiers', 'decision_engine', 'embeddingHeads', 'embedding_head', 'decisionExamples', 'decision_corpus', 'decisionCorpora']);
     expect(['guardrails', 'candidates', 'abuseGuardShadow', 'abuse-guard-shadow', 'guardCandidate', 'guard_agreement', 'promptGuard', 'injectionGuardCounters', 'shadows'].filter(mentionsJev))
       .toEqual(['abuseGuardShadow', 'abuse-guard-shadow', 'guardCandidate', 'guard_agreement', 'promptGuard', 'injectionGuardCounters']);
     // The planted dir entry carries a NON-jev kind, so only the basename branch

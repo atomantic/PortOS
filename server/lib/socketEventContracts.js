@@ -451,6 +451,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'JEV head artifacts or training state changed; reread head metadata.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'jev:examples': {
+    direction: 'server-to-client',
+    summary: 'Collected decision examples were written or deleted; reread the per-decision counts. No premise or label.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'jev:policy': {
     direction: 'server-to-client',
     summary: 'Invalidate Jev integration policy after settings persistence or restore invalidation; no settings content.',

@@ -1,7 +1,9 @@
 /**
  * Train one embedding head, on this machine, when the operator asks for it.
  *
- *     the decision's corpus under data/jev/corpora/     ← built for Jev heads; scope-adherence is rebuilt from the forge
+ *     the decision's newest corpus                      ← data/jev/corpora/ (built for Jev heads; scope-adherence is
+ *                                                          rebuilt from the forge) or data/jev/decision-corpora/
+ *                                                          (examples collected from comparisons, services/decisionExamples.js)
  *       ↓ one local embedding call per premise
  *     a logistic head + temperature (lib/logisticHead.js), deterministic
  *       ↓ the held-out split judged at the shipped floors, against both baselines
@@ -39,7 +41,8 @@ import {
 import { PATHS, safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 import { majorityClassAccuracy } from '../lib/jevCorpus.js';
 import { getJevDecision, JEV_DECISION_IDS, jevHypotheses } from '../lib/jevDecisions.js';
-import { jevCorporaDir } from '../lib/jevPaths.js';
+import { decisionCorpusDir, jevCorporaDir } from '../lib/jevPaths.js';
+import { readDecisionExampleCounts } from './decisionExamples.js';
 import {
   fitStandardizer, fitTemperature, LOGISTIC_HEAD_TRAINING, logisticRegressionSteps, logitsOf, standardize,
 } from '../lib/logisticHead.js';
@@ -113,41 +116,54 @@ function toRow(raw, hypotheses) {
   return label === -1 ? null : { context: raw.context, options: raw.options, label };
 }
 
-/** The newest corpus directory built for the decision, by its manifest, as `{ name, builtAt, hash, size }`, or null. */
+/**
+ * The newest corpus for the decision, by its manifest, as `{ dir, builtAt, hash, size }`, or null: one built under
+ * `data/jev/corpora/` or the examples collected for it under `data/jev/decision-corpora/`. Both have the same layout.
+ */
 async function latestCorpus(decisionId, names) {
+  const candidates = [
+    ...names.filter((entry) => CORPUS_DIR(decisionId).test(entry))
+      .map((name) => ({ dir: join(jevCorporaDir(), name), namedHash: name.slice(decisionId.length + 1) })),
+    { dir: decisionCorpusDir(decisionId), namedHash: null },
+  ];
   let latest = null;
-  for (const name of names.filter((entry) => CORPUS_DIR(decisionId).test(entry))) {
-    const manifest = safeJSONParse(await tryReadFile(join(jevCorporaDir(), name, 'manifest.json')) ?? 'null', null, { allowArray: false, logError: false });
+  for (const { dir, namedHash } of candidates) {
+    const manifest = safeJSONParse(await tryReadFile(join(dir, 'manifest.json')) ?? 'null', null, { allowArray: false, logError: false });
     const builtAt = Date.parse(manifest?.builtAt);
     if (!Number.isFinite(builtAt) || (latest && builtAt <= latest.builtAt)) continue;
-    const hash = typeof manifest.corpusHash === 'string' && manifest.corpusHash.length >= 8 ? manifest.corpusHash : name.slice(decisionId.length + 1);
-    latest = { name, builtAt, hash, size: (Number(manifest.trainSize) || 0) + (Number(manifest.goldSize) || 0) };
+    const hash = typeof manifest.corpusHash === 'string' && manifest.corpusHash.length >= 8 ? manifest.corpusHash : namedHash;
+    if (!hash) continue;
+    latest = { dir, builtAt, hash, size: (Number(manifest.trainSize) || 0) + (Number(manifest.goldSize) || 0) };
   }
   return latest;
 }
 
 /**
  * Which decisions a head can be trained for: each one with a corpus on disk (its size and when it was built), and
- * scope-adherence, whose corpus a run builds from the forge. Counts and dates only.
+ * scope-adherence, whose corpus a run builds from the forge. `collected` is how many examples were collected for it
+ * from comparisons. Counts and dates only.
  */
 export async function listEmbeddingHeadCorpora() {
-  const names = await readdir(jevCorporaDir()).catch(() => []);
+  const [names, collected] = await Promise.all([readdir(jevCorporaDir()).catch(() => []), readDecisionExampleCounts()]);
   const rows = [];
   for (const decisionId of JEV_DECISION_IDS) {
     const latest = await latestCorpus(decisionId, names);
     const buildsFromForge = decisionId === SCOPE_ADHERENCE_DECISION_ID;
     if (latest || buildsFromForge) {
-      rows.push({ decisionId, label: getJevDecision(decisionId).label, size: latest?.size ?? null, builtAt: latest ? new Date(latest.builtAt).toISOString() : null, buildsFromForge });
+      rows.push({
+        decisionId, label: getJevDecision(decisionId).label, size: latest?.size ?? null,
+        builtAt: latest ? new Date(latest.builtAt).toISOString() : null, buildsFromForge, collected: collected[decisionId] ?? 0,
+      });
     }
   }
   return rows;
 }
 
-/** The most recently built corpus for the decision, as the Jev head corpus builder writes it, or a failure. */
+/** The decision's newest corpus, a built or a collected one, or a failure. */
 async function readLatestCorpus(decisionId) {
   const latest = await latestCorpus(decisionId, await readdir(jevCorporaDir()).catch(() => []));
   if (!latest) return failure('embedding-head-corpus-missing');
-  const [train, gold] = await Promise.all(['train.jsonl', 'gold.jsonl'].map((file) => readJsonl(join(jevCorporaDir(), latest.name, file))));
+  const [train, gold] = await Promise.all(['train.jsonl', 'gold.jsonl'].map((file) => readJsonl(join(latest.dir, file))));
   if (!train || !gold) return failure('embedding-head-corpus-missing');
   const hypotheses = jevHypotheses(decisionId);
   const rows = (list) => list.map((raw) => toRow(raw, hypotheses)).filter(Boolean);

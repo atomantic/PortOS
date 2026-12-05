@@ -18,6 +18,14 @@ export const jevHeadsDir = () => join(jevDataDir(), 'heads');
 /** Built training corpora. Rebuildable from the forge, so excluded from backups. */
 export const jevCorporaDir = () => join(jevDataDir(), 'corpora');
 
+/**
+ * Labelled examples collected from this install's own comparisons, one corpus directory per decision
+ * (`services/decisionExamples.js`). Copies of what the source stores keep and refilled by traffic, so excluded from
+ * backups.
+ */
+export const decisionCorporaDir = () => join(jevDataDir(), 'decision-corpora');
+export const decisionCorpusDir = (decisionId) => join(decisionCorporaDir(), decisionId);
+
 /** Cached frozen-encoder outputs, per decision. Pure cache, excluded from backups. */
 export const jevEmbeddingsDir = () => join(jevDataDir(), 'embeddings');
 

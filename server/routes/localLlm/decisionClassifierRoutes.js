@@ -7,7 +7,8 @@ import {
   adHocDecisionFailureMessage, adHocDecisionFailureStatus, adHocDecisionRequestSchema, isHandledAdHocDecisionRefusal,
 } from '../../lib/adHocDecision.js'
 import { DECISION_CLASSIFIER_ENGINES, DECISION_CLASSIFIERS_FEATURE_ID, recommendDecisionClassifiers } from '../../lib/decisionClassifiers.js'
-import { DECISION_ENGINE_EMBEDDING_HEAD, DECISION_ENGINE_PINS, decisionEnginePinRequestSchema, resolveDecisionEnginePin } from '../../lib/decisionEngineSettings.js'
+import { DECISION_ENGINE_EMBEDDING_HEAD, DECISION_ENGINE_PINS, decisionEnginePinRequestSchema, resolveCollectExamples, resolveDecisionEnginePin } from '../../lib/decisionEngineSettings.js'
+import { decisionExamplesCollectRequestSchema, decisionExamplesDeleteRequestSchema } from '../../lib/decisionExamples.js'
 import { embeddingHeadActionRequestSchema, embeddingHeadTrainRequestSchema } from '../../lib/embeddingHead.js'
 import { describeMachineSpecs } from '../../lib/recommendedLocalModel.js'
 import { detectSystemCapabilities } from '../../lib/systemCapabilities.js'
@@ -71,12 +72,32 @@ router.put('/decision-classifiers/engine', asyncHandler(async (req, res) => {
 // every local-LLM suite's static closure.
 const embeddingHeadStore = () => import('../../services/embeddingHeads.js')
 const embeddingHeadTrainer = () => import('../../services/embeddingHeadTraining.js')
+// Whether comparisons are being kept as examples now. An unreadable settings file keeps none.
+const presentCollectExamples = (state) => !state.corrupt && resolveCollectExamples(state.settings?.decisionClassifiers)
 
 router.get('/decision-classifiers/embedding-heads', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query)
   const [{ describeEmbeddingHeads }, { getEmbeddingHeadTraining, listEmbeddingHeadCorpora }] = await Promise.all([embeddingHeadStore(), embeddingHeadTrainer()])
-  const [described, corpora] = await Promise.all([describeEmbeddingHeads(), listEmbeddingHeadCorpora()])
-  res.json({ ...described, corpora, training: getEmbeddingHeadTraining() })
+  const [described, corpora, state] = await Promise.all([describeEmbeddingHeads(), listEmbeddingHeadCorpora(), readSettingsStrict()])
+  res.json({ ...described, corpora, training: getEmbeddingHeadTraining(), collectExamples: presentCollectExamples(state) })
+}))
+
+// ── Collected examples ────────────────────────────────────────────────────
+// Labelled examples kept from comparisons (`services/decisionExamples.js`). Counts only: no route returns a row.
+
+// Turning collection off stops new rows and keeps the ones already kept until they are deleted.
+router.put('/decision-classifiers/embedding-heads/examples/collect', asyncHandler(async (req, res) => {
+  const { collect } = validateRequest(decisionExamplesCollectRequestSchema, req.body)
+  const updated = await updateSettingsWith(current => ({
+    ...current, decisionClassifiers: { ...current.decisionClassifiers, collectExamples: collect },
+  }), { actor: 'user' })
+  res.json({ collectExamples: resolveCollectExamples(updated?.decisionClassifiers) })
+}))
+
+router.post('/decision-classifiers/embedding-heads/examples/delete', asyncHandler(async (req, res) => {
+  const { decisionId } = validateRequest(decisionExamplesDeleteRequestSchema, req.body || {})
+  const { deleteDecisionExamples } = await import('../../services/decisionExamples.js')
+  res.json(await deleteDecisionExamples(decisionId))
 }))
 
 // An explicit operator action, and the only path that trains: one embedding call per corpus premise, to a provider on
