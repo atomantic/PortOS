@@ -65,9 +65,9 @@ export function attachFfmpegProgress(proc, { durationUs, onProgress, onStderrLin
       onStderrLine?.(line);
       if (line.startsWith('out_time_us=')) {
         const us = Number.parseInt(line.slice('out_time_us='.length), 10);
-        if (Number.isFinite(us) && durationUs > 0) onProgress(Math.max(0, Math.min(1, us / durationUs)));
+        if (Number.isFinite(us) && durationUs > 0) onProgress?.(Math.max(0, Math.min(1, us / durationUs)));
       } else if (line === 'progress=end') {
-        onProgress(1);
+        onProgress?.(1);
       }
     } catch (err) {
       console.error(`❌ ${guardOpts.label} progress handler failed: ${err.message}`);
