@@ -100,16 +100,24 @@ describe('repository health audit', () => {
       memoExemptionWithoutCatalog: [],
     });
   });
+});
 
-  it('handles Markdown, JSON, chosen sections and invalid flags at the CLI boundary', () => {
+describe('repository health CLI', () => {
+  let script;
+  const run = (...args) => execFileSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+  const spawn = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+
+  beforeEach(() => {
     write('package.json', '{"type":"module"}');
     mkdirSync(join(root, 'scripts'));
-    const script = join(root, 'scripts/repo-health-audit.js');
+    script = join(root, 'scripts/repo-health-audit.js');
     cpSync(fileURLToPath(new URL('./repo-health-audit.js', import.meta.url)), script);
     symlinkSync(fileURLToPath(new URL('./lib', import.meta.url)), join(root, 'scripts/lib'), 'junction');
-    const run = (...args) => execFileSync(process.execPath, [script, ...args], { encoding: 'utf8' });
-    rmSync(join(root, 'server/services/README.md'));
     write('server/index.js', "import './missing.js';");
+  });
+
+  it('reports all sections in Markdown and JSON with missing metadata', () => {
+    rmSync(join(root, 'server/services/README.md'));
     write('server/services/undocumented/service.js');
     write('docs/features/unindexed.md');
     write('client/dist/assets/main.js', '123');
@@ -119,19 +127,27 @@ describe('repository health audit', () => {
       'server/services/undocumented', 'docs/features/unindexed.md', 'client/dist/assets/missing.js']) {
       expect(markdown).toContain(sample);
     }
-    expect(Object.keys(JSON.parse(run('--json')))).toEqual(['oversized', 'sprawl', 'boot', 'hygiene', 'bundle', 'docs']);
+    const report = JSON.parse(run('--json'));
+    expect(Object.keys(report)).toEqual(['oversized', 'sprawl', 'boot', 'hygiene', 'bundle', 'docs']);
+    expect(report.docs.missingReadmes).toEqual(['server/services/README.md']);
+  });
+
+  it('selects a named section and rejects invalid sections', () => {
     expect(JSON.parse(run('--json', '--section', 'boot'))).toEqual({
       boot: { status: 'partial', files: 1, unresolvedFrom: ['server/index.js'], largest: [] },
     });
-    expect(JSON.parse(run('--json', '--section', 'docs')).docs.missingReadmes).toEqual(['server/services/README.md']);
+    expect(spawn('--section', 'wrong'))
+      .toMatchObject({ status: 1, stdout: '', stderr: expect.stringContaining('Unknown section') });
+  });
+
+  it('preserves other section output when one section fails', () => {
+    rmSync(join(root, 'server/services/README.md'));
     mkdirSync(join(root, 'server/services/README.md'));
-    const partial = spawnSync(process.execPath, [script, '--json'], { encoding: 'utf8' });
+    const partial = spawn('--json');
     expect(partial.status).toBe(1);
     expect(JSON.parse(partial.stdout)).toMatchObject({
       boot: { status: 'partial' },
       docs: { status: 'error' },
     });
-    expect(spawnSync(process.execPath, [script, '--section', 'wrong'], { encoding: 'utf8' }))
-      .toMatchObject({ status: 1, stdout: '', stderr: expect.stringContaining('Unknown section') });
   });
 });
