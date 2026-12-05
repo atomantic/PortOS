@@ -152,17 +152,17 @@ async function scanInParallel(root, sources, countLines, findImports) {
 function hygiene(sources, scans) {
   const production = new Set(scans.flatMap((scan) => [...scan.production]));
   const tests = new Set(scans.flatMap((scan) => [...scan.tests]));
-  const unreadable = scans.flatMap((scan) => scan.unreadable).sort();
+  const unreadable = new Set(scans.flatMap((scan) => scan.unreadable));
   const roots = [...SPRAWL_ROOTS, COMPONENTS];
   const testOnly = [];
   const unreferenced = [];
   for (const path of sources) {
-    if (!MODULE_SOURCE_RE.test(path) || TEST_PATH.test(path) || production.has(path)) continue;
+    if (!MODULE_SOURCE_RE.test(path) || TEST_PATH.test(path) || production.has(path) || unreadable.has(path)) continue;
     if (roots.some((dir) => path.startsWith(`${dir}/`))) {
       (tests.has(path) ? testOnly : unreferenced).push(path);
     }
   }
-  return { testOnly, unreferenced, unreadable };
+  return { status: unreadable.size ? 'partial' : 'complete', testOnly, unreferenced, unreadable: [...unreadable].sort() };
 }
 
 function bundle(root) {
@@ -255,7 +255,8 @@ function markdown(report) {
         break;
       case 'hygiene':
         lines.push('Targets: server routes, services and lib, plus client pages, services, hooks, lib and components.', '');
-        for (const [label, paths] of Object.entries(value)) lines.push(...pathSummary(label, paths));
+        lines.push(`- Import scan: ${value.status}`);
+        for (const label of ['testOnly', 'unreferenced', 'unreadable']) lines.push(...pathSummary(label, value[label]));
         break;
       case 'bundle':
         lines.push(`- Build assets: ${value.status}`, `- Initial/preload JS and CSS: ${value.initialBytes ?? 'unavailable'} bytes`,

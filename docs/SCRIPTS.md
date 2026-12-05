@@ -104,6 +104,6 @@ The command reads the current checkout and requires no installed dependencies.
 - **Oversized** counts physical source lines, including tests, and shows up to ten files per workspace.
 - **Sprawl** counts immediate files and groups source names by their first word, keeping the hook domain in names such as `useVoiceQueue`.
 - **Boot** follows static relative imports, including re-exports. Drag counts represent each direct dependency's reachable files, so counts can overlap. A partial result lists the sources with unresolved edges.
-- **Hygiene** reports modules with no observed production relative importers in server routes, services and lib, plus client pages, services, hooks, lib and components. The counts are review leads. Runtime entry points, aliases, filesystem discovery and computed imports can have callers outside this analysis.
+- **Hygiene** reports modules with no observed production relative importers in server routes, services and lib, plus client pages, services, hooks, lib and components. The counts are review leads. Unreadable or unparseable modules make the scan partial. Runtime entry points, aliases, filesystem discovery and computed imports can have callers outside this analysis.
 - **Bundle** totals on-disk JS and CSS referenced by the built HTML's scripts, stylesheets and preload links. It reports missing or partial builds explicitly.
 - **Docs** compares feature links in `docs/README.md`, server README subdirectory references and the module-summary memo exemptions for catalog directories.

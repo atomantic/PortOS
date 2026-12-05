@@ -50,10 +50,19 @@ describe('repository health audit', () => {
     const { boot, hygiene } = await audit(root);
     expect(boot).toEqual({ status: 'complete', files: 3, unresolvedFrom: [],
       largest: [{ path: 'server/services/start.js', files: 2 }] });
-    expect(hygiene).toEqual({ testOnly: ['server/lib/tested.js'], unreferenced: ['server/lib/orphan.js'], unreadable: [] });
+    expect(hygiene).toEqual({ status: 'complete', testOnly: ['server/lib/tested.js'], unreferenced: ['server/lib/orphan.js'], unreadable: [] });
     write('server/index.js', "import './gone.js';");
     expect((await audit(root, 'boot')).boot).toMatchObject({
       status: 'partial', files: 1, unresolvedFrom: ['server/index.js'],
+    });
+  });
+
+  it('marks hygiene partial and excludes sources whose imports could not be parsed', async () => {
+    write('client/src/components/Incomplete.jsx', 'export default <div>');
+    write('client/src/components/Unreferenced.jsx');
+    expect((await audit(root, 'hygiene')).hygiene).toEqual({
+      status: 'partial', testOnly: [], unreferenced: ['client/src/components/Unreferenced.jsx'],
+      unreadable: ['client/src/components/Incomplete.jsx'],
     });
   });
 
