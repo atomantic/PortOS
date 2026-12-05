@@ -1,7 +1,7 @@
 import { useCallback, useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { continuityHandoffUrl } from '../../lib/continuityHandoff.js';
-import { compileContinuity, resolveShotBindings } from '../../../../server/lib/continuityBindings.js';
+import { compileContinuity, resolveShotBindings } from '../../../../server/lib/continuity/continuityBindings.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
 import useListResource from '../../hooks/useListResource.js';
 import {

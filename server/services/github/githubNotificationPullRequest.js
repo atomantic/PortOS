@@ -5,7 +5,7 @@ import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { notificationPullRequestTarget, notificationPullRequestView } from '../../lib/githubNotificationPullRequest.js';
 import { agentRunPin, pullRequestAutomationFilter, pullRequestAutomationRule } from '../../lib/githubNotificationTriage.js';
-import { PULL_REQUEST_ACTIONS } from '../../lib/pullRequestActions.js';
+import { PULL_REQUEST_ACTIONS } from '../../lib/github/pullRequestActions.js';
 import { readGithubPullRequest } from '../appPullRequests.js';
 import { mergeGithubPullRequest, pullRequestMergeReadiness } from '../appPullRequestMerge.js';
 import { managedAppsByRepoKey, threadDiscussionVouched } from './githubNotificationTriage.js';

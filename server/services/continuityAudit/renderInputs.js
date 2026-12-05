@@ -1,6 +1,6 @@
 /** Build inspectable continuity prompt inputs and freeze the audit checklist at render admission. */
 
-import { compileContinuity } from '../../lib/continuityBindings.js';
+import { compileContinuity } from '../../lib/continuity/continuityBindings.js';
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';

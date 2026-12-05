@@ -7,7 +7,7 @@
 
 import { CLAIM_OVERRIDE_CONTEXT_MAX_CHARS } from '../../lib/cos/cosTaskMetadata.js';
 import { buildReviewerEffortNote, buildReviewerMaxRoundsNote, isToolFreeReviewer } from '../../lib/reviewerConfig.js';
-import { isCompleteIssueContext } from '../../lib/issueContext.js';
+import { isCompleteIssueContext } from '../../lib/cos/issueContext.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { shellQuote } from '../../lib/shellQuote.js';
 import { neutralizePromptTags } from '../../lib/promptFencing.js';

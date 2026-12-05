@@ -37,7 +37,7 @@ import { forgeIssueCreateArgs, forgeLabelCreateArgs, parseCreatedForgeIssue } fr
 import { scrubHomePath } from '../lib/homePath.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
-import { ISSUE_BODY_PREVIEW_MAX_CHARS, isCompleteIssueContext } from '../lib/issueContext.js';
+import { ISSUE_BODY_PREVIEW_MAX_CHARS, isCompleteIssueContext } from '../lib/cos/issueContext.js';
 
 // Single-user repos never realistically exceed this; `glab` caps a page at 100.
 const GH_LIST_LIMIT = 200;

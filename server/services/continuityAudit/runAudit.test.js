@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mediaJobExecutionLane } from '../../lib/generationModes.js';
 import { evaluateContinuityFrames } from './runAudit.js';
 import { applyContinuityText } from './renderInputs.js';
-import { compileContinuity } from '../../lib/continuityBindings.js';
+import { compileContinuity } from '../../lib/continuity/continuityBindings.js';
 import { continuityAdapterHandlers, continuityTools } from '../cos/tools/continuityTools.js';
 
 const id = '8939e565-94b6-48f0-8cfa-f0df6c97cd41';

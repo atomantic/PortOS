@@ -453,7 +453,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/voice*',
       'server/lib/{voice,speech}*',
       'server/lib/voice/**',
-      'server/lib/voiceSourceRoutes.js',
+      'server/lib/voice/voiceSourceRoutes.js',
       'server/services/voice/!(facetimeBridge*)',
       'server/services/voice/*/**',
       'server/sockets/voice*',

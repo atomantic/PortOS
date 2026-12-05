@@ -8,7 +8,7 @@
 
 import { CODEX_SPEED_PROBE_FAILURES, CODEX_SPEED_PROBE_STAGES } from '../executionOptions.js';
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
-import { PREFETCHED_ISSUE_CONTEXT_MAX_CHARS } from '../issueContext.js';
+import { PREFETCHED_ISSUE_CONTEXT_MAX_CHARS } from './issueContext.js';
 import { z } from '../schema/index.js';
 import { paginationQuerySchema } from '../queryValidation.js';
 import { MALFORMED_REVIEW_REASONS, REVIEW_FINISH_REASONS, MAX_REVIEW_RESPONSE_LENGTH, CLI_REVIEW_PHASES, CLI_REVIEW_METRICS } from '../reviewerHealth.js';
