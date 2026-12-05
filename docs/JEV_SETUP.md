@@ -184,7 +184,9 @@ only measured.
   Jev about up to 32 answers before the chat model, one after another,
   and a decided answer counts toward the score with no chat call; the
   rest go to the chat model in one request, and a drill Jev fully
-  decides makes no chat call. A wrong verdict in either direction
+  decides makes no chat call. An answer that is the category's own
+  name ("animal" for Animals) is never asked of the classifier: the chat
+  model rejects it as before. A wrong verdict in either direction
   changes your score, so both answers share the 0.3 floor. Jev takes
   about a third of a second per answer, so prefer adds up to about ten
   seconds and is slower than shadow whenever the chat call still runs:

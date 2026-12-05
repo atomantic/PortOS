@@ -239,7 +239,9 @@ are POST drill answers: 74 real examples of a category or compound root
 and 77 that are not. Jev decided 107 right and 3 wrong at the 0.3 floor
 and abstained on 41, with a median of 281 ms: the wrong ones are the
 category's own name ("animal" for Animals), a compound with the root on
-the wrong side, and an answer that is an instruction. Laya-MLX decided
+the wrong side, and an answer that is an instruction. The drill no
+longer asks the classifier about an answer that is its category's name;
+the evaluation still scores that fixture's raw premise. Laya-MLX decided
 65 right and 30 wrong, 10 of them at margins of 0.9 or more in both
 directions. On the half of the fixtures used to choose the wording it
 first decides none wrong at a floor of 0.98, where it decides 3 of 76,
