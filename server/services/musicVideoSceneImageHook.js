@@ -105,7 +105,7 @@ const hook = createMediaJobImageHook({
 async function animateStoryboardStill({ projectId, sceneId, still, backend = null, model = null, songAudio }) {
   try {
     const { requireProject } = await import('./musicVideo/requireProject.js');
-    const { dispatchStoryboardStillClip } = await import('./musicVideo/productionDispatch.js');
+    const { dispatchStoryboardStillClip } = await import('./musicVideo/production/productionDispatch.js');
     const project = await requireProject(projectId);
     const scene = project.scenes?.find((s) => s.sceneId === sceneId);
     // Only the still this render made: a selection that changed meanwhile is the director's call.

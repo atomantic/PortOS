@@ -58,7 +58,7 @@ export const musicVideoAutoReviewResumeSchema = z.object({
 // The allowed pool: explicit image/video render backends (and models) the run
 // may dispatch to — re-checked for eligibility and capability at every
 // dispatch. Every limit but the dollar cap is required; the cap is accepted
-// only when every metered route has a known price (services/musicVideo/production.js).
+// only when every metered route has a known price (services/musicVideo/production/production.js).
 const musicVideoProductionRouteSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('image'), mode: z.enum(IMAGE_GEN_MODES), model: z.string().trim().min(1).max(200).nullable().optional() }).strict(),
   z.object({ kind: z.literal('video'), mode: z.enum(VIDEO_GEN_MODES), model: z.string().trim().min(1).max(200).nullable().optional() }).strict(),

@@ -71,7 +71,7 @@ vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({}))
 
 const { default: musicVideoRoutes } = await import('./musicVideo.js');
 const projects = await import('../services/musicVideo/projects.js');
-const boardEdits = await import('../services/musicVideo/projectBoardEdits.js');
+const boardEdits = await import('../services/musicVideo/projects/projectBoardEdits.js');
 const { productionReviewBasis } = await import('../services/musicVideo/productionReview.js');
 
 // The approvals a project saved before lock removal still carries (a covering board approval and a
@@ -155,7 +155,7 @@ describe('scene takes routes', () => {
     const url = `${base()}/scenes/${sceneA.sceneId}/takes/${added.body.take.takeId}`;
     race.onRequest = (req) => { req.portosAuthContext = { enabled: false }; };
     expect((await request(app).patch(url).send({ ...body, reviewer: { kind: 'human' } })).status).toBe(400);
-    const { assertMusicVideoSceneReview } = await import('../services/musicVideo/productionReviewService.js');
+    const { assertMusicVideoSceneReview } = await import('../services/musicVideo/production/productionReviewService.js');
     // The director's own clip is never refused for a flagged defect; a production run's is until acknowledged.
     await expect(assertMusicVideoSceneReview({ projectId: project.id, sceneId: sceneA.sceneId }, 'video')).resolves.toBeUndefined();
     const runTag = { projectId: project.id, sceneId: sceneA.sceneId, productionRunId: 'run-example' };
@@ -1050,7 +1050,7 @@ describe('a shot\'s frame references', () => {
   // Uniquely catches a shot's Casting variant failing to save, or the server-side load not feeding conditioning.
   it('saves a shot\'s cast variant and conditions its frames only on age-compatible Casting guides', async () => {
     const { musicVideoConditioningReferences } = await import('../lib/musicVideo/musicVideoConditioning.js');
-    const { loadSceneCastMedia } = await import('../services/musicVideo/castGuideMedia.js');
+    const { loadSceneCastMedia } = await import('../services/musicVideo/cast/castGuideMedia.js');
     await projects.mutateProjectRecord(project.id, (current) => ({ project: { ...current, visualSpec: { ...(current.visualSpec || {}), references: [
       { id: 'lead', imageId: 'lead.png', role: 'character', label: 'Lead', condition: true },
     ] } } }));

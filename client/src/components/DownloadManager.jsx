@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import Modal from './ui/Modal.jsx';
-import ProgressBar from './ui/ProgressBar.jsx';
-import { SHARE_SHEET_MAX_BYTES, assetDownloadUrl, installStandaloneDownloadHandler, prepareDownload } from '../lib/standaloneDownload.js';
-import { formatBytes } from '../lib/formatters.js';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { installStandaloneDownloadHandler, prepareDownload } from '../lib/standaloneDownload.js';
+import { lazyWithReload } from '../lib/lazyWithReload';
+
+// Keep Modal + ProgressBar out of the cold-load bundle until a standalone download opens it.
+const LazyDownloadModal = lazyWithReload(() => import('./DownloadModal.jsx'));
 
 // One app-level surface for all same-origin download links on share-capable
 // touch browsers and Home Screen apps. The file stays available after canceling
@@ -27,7 +28,7 @@ export default function DownloadManager() {
       setSharing(false);
       setProgress(null);
       setTooLarge(null);
-      const onProgress = (next) => { if (!controller.signal.aborted) setProgress(next); };
+      const onProgress = (nextProgress) => { if (!controller.signal.aborted) setProgress(nextProgress); };
       prepareDownload(next, controller.signal, onProgress).then((ready) => {
         if (!controller.signal.aborted) setFile(ready);
       }).catch((err) => {
@@ -52,31 +53,20 @@ export default function DownloadManager() {
     }).finally(() => { if (!controller.signal.aborted) setSharing(false); });
   };
 
-  const preparing = Boolean(download) && !file && !error && !tooLarge;
-  const percent = progress?.total ? (progress.received / progress.total) * 100 : null;
-  const progressText = progress?.received > 0
-    ? (progress.total ? `${formatBytes(progress.received)} of ${formatBytes(progress.total)}` : `${formatBytes(progress.received)} loaded`)
-    : undefined;
-  const statusText = file ? 'Ready. Tap Save, then choose Save Video or Save to Files.'
-    : tooLarge ? `This file is ${tooLarge.bytes ? formatBytes(tooLarge.bytes) : `over ${formatBytes(SHARE_SHEET_MAX_BYTES)}`}, too big for the phone's save sheet. Tap Browser download to save it directly.`
-    : error ? 'Use the browser download or close and try again.'
-    : `Loading the file onto this device${percent == null ? '…' : ` (${Math.floor(percent)}%)`}`;
+  if (!download) return null;
 
-  return <Modal open={Boolean(download)} onClose={close} ariaLabel="Save download" size="sm" usePortal zIndexClassName="z-[60]"
-    panelClassName="bg-port-card border border-port-border rounded-xl p-4 space-y-3">
-    <h2 className="text-lg font-semibold">Save download</h2>
-    <p className="text-sm break-all">{download?.filename}</p>
-    <p role="status" className="text-sm text-port-text-muted">{statusText}</p>
-    {preparing && <div className="space-y-1">
-      <ProgressBar percent={percent} label="Download progress" valueText={progressText} />
-      {progress?.received > 0 && <p className="text-xs text-port-text-muted">{progressText}</p>}
-    </div>}
-    {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
-    <div className="flex flex-wrap items-center gap-3">
-      {!tooLarge && <button type="button" disabled={!file || sharing} onClick={save} className="min-h-[44px] rounded bg-port-accent text-port-bg px-4 disabled:opacity-50">{sharing ? 'Saving…' : 'Save'}</button>}
-      <button type="button" onClick={close} className="min-h-[44px] px-3">Close</button>
-      {download && <a href={assetDownloadUrl(download.url)} download={download.filename} data-native-download onClick={close} target="_blank" rel="noopener noreferrer"
-        className={tooLarge ? 'min-h-[44px] inline-flex items-center rounded bg-port-accent text-port-bg px-4' : 'min-h-[44px] inline-flex items-center text-sm text-port-accent'}>Browser download</a>}
-    </div>
-  </Modal>;
+  return (
+    <Suspense fallback={null}>
+      <LazyDownloadModal
+        download={download}
+        file={file}
+        error={error}
+        sharing={sharing}
+        progress={progress}
+        tooLarge={tooLarge}
+        onClose={close}
+        onSave={save}
+      />
+    </Suspense>
+  );
 }

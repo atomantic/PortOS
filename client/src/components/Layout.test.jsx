@@ -53,8 +53,9 @@ vi.mock('./ThemeContext', () => ({
 
 // --- Heavy child widgets: render nothing so they don't open sockets / fetch. ---
 vi.mock('./Logo', () => ({ default: () => null }));
-vi.mock('./NotificationDropdown', () => ({
-  default: ({ position = 'above' }) => (
+vi.mock('./NotificationBell.jsx', () => ({
+  NotificationBellProvider: ({ children }) => children,
+  NotificationBell: ({ position = 'above' }) => (
     <div data-testid="notification-dropdown" data-position={position} />
   ),
 }));

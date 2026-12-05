@@ -11,7 +11,7 @@ import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolic
 import { getSettings } from '../settings.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { isVideoModeUsable } from '../videoGen/modes.js';
-import { loadSceneCastMedia } from './castGuideMedia.js';
+import { loadSceneCastMedia } from './cast/castGuideMedia.js';
 import { requireProject } from './requireProject.js';
 
 const FAL_REFINEMENT_MODELS = Object.freeze({

@@ -100,6 +100,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/{lib,services}/jev*',
       'server/{lib,services}/layaMlx*',
       'server/lib/decisionClassifiers*',
+      'server/lib/decisionClassifiers/**',
       'client/src/components/models/{Jev,LayaMlx,DecisionClassifiers}*',
       'client/src/lib/jev*',
       'scripts/{jev-corpus,setup-jev}.js',

@@ -46,7 +46,7 @@ vi.mock('../services/musicVideo/excerptRender.js', async original => ({ ...await
 const { captureMusicVideoEvidence } = await import('../lib/musicVideo/musicVideoDependencies.js');
 const { default: router } = await import('./musicVideo.js');
 const store = await import('../services/musicVideo/projects.js');
-const filmActions = await import('../services/musicVideo/projectFilmActions.js');
+const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 const { saveGeneratedDevArtifact } = await import('../services/musicVideo/devArtifactService.js');
 const { DIRECTOR_STARTED, assertProductionApproval, approveProductionStage, productionReviewBasis } = await import('../services/musicVideo/productionReview.js');
 const app = express();
@@ -261,7 +261,7 @@ describe('human-reviewed Music Video workflow', () => {
 
   // Uniquely catches an approval gate returning on the owner's own shot renders.
   it('lets the director render a shot still and clip with no art, shot or storyboard approval', async () => {
-    const { assertMusicVideoSceneReview } = await import('../services/musicVideo/productionReviewService.js');
+    const { assertMusicVideoSceneReview } = await import('../services/musicVideo/production/productionReviewService.js');
     const tag = { projectId: project.id, sceneId: (await store.getProject(project.id)).scenes[0].sceneId };
     await expect(assertMusicVideoSceneReview(tag, 'image')).resolves.toBeUndefined();
     await expect(assertMusicVideoSceneReview(tag, 'video')).resolves.toBeUndefined();
@@ -291,7 +291,7 @@ describe('human-reviewed Music Video workflow', () => {
 
   // Uniquely catches a stills-only production run being refused on its first frame for want of a proof only clips can make.
   it('lets a stills-only production run make every frame on the storyboard approval, keeping its clips behind the proof', async () => {
-    const { assertMusicVideoSceneReview } = await import('../services/musicVideo/productionReviewService.js');
+    const { assertMusicVideoSceneReview } = await import('../services/musicVideo/production/productionReviewService.js');
     await approve('art'); await approve('storyboard');
     const sceneId = (await store.getProject(project.id)).scenes[0].sceneId;
     await store.mutateProjectRecord(project.id, current => ({ project: { ...current, productionRuns: [

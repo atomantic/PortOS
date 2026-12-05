@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { presentCastAndSets } from './castAndSets.js';
+import { presentCastAndSets } from './cast/castAndSets.js';
 import { presentProductionPilot } from './productionPilot.js';
 
 export const CAST_SETS_PROCESS_ID = `proc-${randomUUID()}`;

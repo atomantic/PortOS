@@ -9,7 +9,7 @@ import { listPickableImages, pickGuideMedia } from '../../lib/catalog/catalogMed
 import { resolveGalleryImage, resolveImageRef } from '../../lib/pathSafety.js';
 import { musicVideoCatalogPickPlans, musicVideoCatalogReferenceId } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { shotNumbers } from '../../lib/musicVideo/musicVideoColdOpen.js';
-import { musicVideoShotReferenceChecks } from './shotReferenceCheck.js';
+import { musicVideoShotReferenceChecks } from './shots/shotReferenceCheck.js';
 
 export const isCatalogCheckin = project => project?.castAndSets?.source === 'catalog';
 const TYPES = new Set(['character', 'place', 'object']);

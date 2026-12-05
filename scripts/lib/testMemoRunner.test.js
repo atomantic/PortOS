@@ -1305,7 +1305,7 @@ describe('planTestMemo and recordTestMemo', () => {
       'server/services/git.sharedRecovery.test.js': 2.85,
       'server/services/musicVideo/audioAnalysis.test.js': 22.34,
       'server/services/musicVideo/autonomousService.test.js': 9.15,
-      'server/services/musicVideo/castAndSetsService.test.js': 30.18,
+      'server/services/musicVideo/cast/castAndSetsService.test.js': 30.18,
       'server/services/musicVideo/documentGeneration.test.js': 7.55,
       'server/services/musicVideo/publishKit.test.js': 0.64,
       'server/services/musicVideo/sharingCopy.test.js': 0.22,

@@ -20,7 +20,7 @@ describe('greybox fixture isolation', () => {
     execFileSync(process.execPath, [
       'node_modules/vitest/vitest.mjs', 'run', '--configLoader', 'native', '--maxWorkers=2',
       'services/imageGen/prepareParams.test.js', 'services/videoGen/submitJob.test.js',
-      'services/musicVideo/productionDispatch.test.js',
+      'services/musicVideo/production/productionDispatch.test.js',
     ], { cwd: join(import.meta.dirname, '..'), env, timeout: 60000, stdio: 'pipe' });
     for (const file of files) expect(readFileSync(join(gallery, file), 'utf8')).toBe('gallery canary');
   }, 70000);

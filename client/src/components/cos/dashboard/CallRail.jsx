@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import '../../voice/satphone.css';
 import { Link } from '../../../lib/router/index.js';
 import { ChevronRight, PhoneOff, Radio, Settings2 } from '../../icons';
 import { SchematicLabel } from '../../micrographics';

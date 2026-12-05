@@ -922,7 +922,7 @@ describe('CI test impact planner', () => {
         'server/lib/pythonSetup.install.test.js',
         'server/lib/pythonSetup.test.js',
         'server/services/imageGen/flux3Runtime.test.js',
-        'server/services/musicVideo/lyricForcedAlign.test.js',
+        'server/services/musicVideo/lyrics/lyricForcedAlign.test.js',
         'server/services/videoGen/runtimes.test.js',
       ];
       const plan = buildCiTestPlan(requirements, { trackedFiles: [...TRACKED, ...requirements, ...owners] });
