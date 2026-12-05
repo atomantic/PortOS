@@ -26,8 +26,8 @@ import { findEnabledByRole } from '../../../test/enabledBarrier.js';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
 import { addMusicVideoScene, listMusicVideoProjects, reorderMusicVideoScenes, updateMusicVideoProject, updateMusicVideoScene, proposeMusicVideoShotSheet, moveMusicVideoSceneStart, selectMusicVideoSceneTake, reviewMusicVideoSceneTake, importMusicVideoHandoff, addMusicVideoSceneTake, getMusicVideoHandoffBundle, getMusicVideoProject, startMusicVideoRevision, resumeMusicVideoRevision, cancelMusicVideoRevision, renderMusicVideoSceneFrame, musicVideoFilmApi, } from '../../../services/apiMusicVideo.js';
-import { generateImage, uploadGalleryImage } from '../../../services/apiSystem.js';
-import { generateVideo, trimVideo } from '../../../services/apiImageVideo.js';
+
+import { generateVideo, trimVideo, generateImage, uploadGalleryImage } from '../../../services/apiImageVideo.js';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
 import { blenderFilmProject, blenderFilmState } from '../../../test/blenderFilmFixture.js';
 import { warmSceneCard } from '../scene/sceneCardTestWarmup.jsx';

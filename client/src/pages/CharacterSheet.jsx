@@ -1,4 +1,5 @@
 import ProgressBar from '../components/ui/ProgressBar.jsx';
+import { generateAvatar } from '../services/apiImageVideo.js';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from '../lib/router/index.js';
 import {
@@ -12,7 +13,7 @@ import GoalsCard from '../components/character/GoalsCard';
 import toast from '../components/ui/Toast';
 import { timeAgo, formatCompactCount, formatCount } from '../utils/formatters';
 import api from '../services/apiCore.js';
-import { generateAvatar } from '../services/apiSystem.js';
+
 import { useImageGenProgress } from '../components/imageGen/useImageGenProgress';
 import { clickableProps, onActivateKeyDown } from '../lib/a11yKeyboard.js';
 

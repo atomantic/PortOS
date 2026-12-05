@@ -5,7 +5,9 @@ import toast from '../ui/Toast';
 
 const listImageGallery = vi.fn();
 const listMediaCollections = vi.fn();
+const uploadGalleryImage = vi.fn();
 vi.mock('../../services/apiImageVideo', () => ({
+  uploadGalleryImage: (...args) => uploadGalleryImage(...args),
   listImageGalleryPage: async (filters) => {
     const rows = await listImageGallery(filters);
     const cols = filters.collectionId ? await listMediaCollections.getMockImplementation()().catch(() => []) : [];
@@ -35,11 +37,6 @@ vi.mock('../../services/apiUniverseBuilder', () => ({
   listUniverseNames: (...args) => listUniverseNames(...args),
   WORLD_CATEGORIES: ['landscapes', 'environments', 'structures', 'vehicles'],
   WORLD_CATEGORY_KEY_MAX: 64,
-}));
-
-const uploadGalleryImage = vi.fn();
-vi.mock('../../services/apiSystem', () => ({
-  uploadGalleryImage: (...args) => uploadGalleryImage(...args),
 }));
 
 // Only the FileReader round-trip is stubbed — `validateImageFile` and the size

@@ -18,9 +18,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GalleryPickerShell from '../media/GalleryPickerShell';
 import { normalizeImage } from '../media/normalize';
-import { listImageGalleryFacets } from '../../services/apiImageVideo';
+import { listImageGalleryFacets, uploadGalleryImage } from '../../services/apiImageVideo';
 import { listUniverseNames } from '../../services/apiUniverseBuilder';
-import { uploadGalleryImage } from '../../services/apiSystem';
+
 import {
   validateImageFile, UPLOAD_IMAGE_ACCEPT,
 } from '../../utils/fileUpload';

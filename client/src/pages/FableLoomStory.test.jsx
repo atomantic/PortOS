@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { generateImage } from '../services/apiImageVideo.js';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from '../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
@@ -24,10 +25,8 @@ vi.mock('../services/apiFableLoom.js', () => ({
   updateLoomNode: vi.fn(),
   weaveLoomEpisode: vi.fn(),
 }));
-vi.mock('../services/apiSystem.js', () => ({
-  generateImage: vi.fn(),
-}));
 vi.mock('../services/apiImageVideo.js', () => ({
+  generateImage: vi.fn(),
   previewImagePrompt: vi.fn(async body => ({
     sentPrompt: `Universe style: painted ink. Motivated window light.\n\n${body.prompt}`,
     sentNegativePrompt: 'glossy skin',
@@ -154,7 +153,7 @@ import { addLoomNode, getLoom, weaveLoomEpisode, updateLoomNode, startLoomFalVid
 import { getUniverse } from '../services/apiUniverseBuilder.js';
 import { getPipelineSeries } from '../services/apiPipeline.js';
 import { listStoryboards, makeStoryboardFromFableLoom } from '../services/apiStoryboards.js';
-import { generateImage } from '../services/apiSystem.js';
+
 import FableLoomStory from './FableLoomStory';
 
 const loom = (fields = {}) => ({

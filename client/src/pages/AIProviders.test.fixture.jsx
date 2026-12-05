@@ -72,7 +72,7 @@ vi.mock('../services/apiMoaPresets', () => ({
   createMoaPreset: vi.fn(), updateMoaPreset: vi.fn(), deleteMoaPreset: vi.fn(),
 }));
 
-vi.mock('../services/apiSystem.js', () => ({ getInstances: api.getInstances }));
+vi.mock('../services/apiInstances.js', () => ({ getInstances: api.getInstances }));
 
 vi.mock('../services/apiRuns.js', () => ({ createRun: api.createRun, stopRun: api.stopRun }));
 

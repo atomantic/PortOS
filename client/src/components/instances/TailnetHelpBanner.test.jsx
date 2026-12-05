@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { provisionTailnetCert } from '../../services/apiInstances.js';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';
@@ -10,14 +11,14 @@ vi.mock('../../services/apiApps.js', () => ({
 vi.mock('../../services/apiCore.js', () => ({
   PORTOS_APP_ID: 'portos-default',
 }));
-vi.mock('../../services/apiSystem.js', () => ({
+vi.mock('../../services/apiInstances.js', () => ({
   provisionTailnetCert: vi.fn(),
 }));
 
 vi.mock('../ui/Toast');
 
 import { handleSelfRestart, restartApp } from '../../services/apiApps.js';
-import { provisionTailnetCert } from '../../services/apiSystem.js';
+
 import toast from '../ui/Toast';
 import TailnetHelpBanner from './TailnetHelpBanner';
 

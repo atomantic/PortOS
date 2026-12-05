@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getInstances } from '../../services/apiInstances.js';
 import { Gauge } from '../icons';
 import { Link } from '../../lib/router/index.js';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription.js';
 import { useVisibilityEvent } from '../../hooks/useVisibilityEvent.js';
 import useMounted from '../../hooks/useMounted.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
-import { getInstances } from '../../services/apiSystem.js';
+
 import GpuQuietHoursControls from './GpuQuietHoursControls.jsx';
 import Pill from '../ui/Pill';
 import { formatCount, timeAgo } from '../../utils/formatters';

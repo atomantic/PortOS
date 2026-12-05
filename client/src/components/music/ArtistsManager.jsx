@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { generateImage } from '../../services/apiImageVideo.js';
 import { useParams } from '../../lib/router/index.js';
 import { Copy, Loader2 } from '../icons';
 import PersonaMasterDetail from '../persona/PersonaMasterDetail';
@@ -19,7 +20,6 @@ import {
   ARTIST_PORTRAIT_IMAGE_URL_MAX,
   ARTIST_SUBMISSION_FIELD_SPECS,
 } from '../../services/apiArtists.js';
-import { generateImage } from '../../services/apiSystem.js';
 
 const FIELDS = [
   { key: 'name', label: 'Name', placeholder: 'Nova Vale', maxLength: ARTIST_NAME_MAX },

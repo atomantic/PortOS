@@ -16,7 +16,7 @@ vi.mock('../../services/socket', () => ({
 const getMediaJob = vi.fn();
 vi.mock('../../services/apiMediaJobs', () => ({ getMediaJob: (...a) => getMediaJob(...a) }));
 const generateImage = vi.fn();
-vi.mock('../../services/apiSystem', () => ({ generateImage: (...a) => generateImage(...a) }));
+vi.mock('../../services/apiImageVideo', () => ({ generateImage: (...a) => generateImage(...a) }));
 const getWritersRoomAnalysis = vi.fn();
 vi.mock('../../services/apiWritersRoom', () => ({
   getWritersRoomAnalysis: (...a) => getWritersRoomAnalysis(...a),

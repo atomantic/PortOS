@@ -12,6 +12,7 @@
  * universe's canon.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { generateImage } from '../../services/apiImageVideo';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import {
   Library, Loader2, Users, MapPin, Package, Wand2, Filter, Lock, Unlock, ImagePlus, Sparkles, Plus, ShieldCheck,
@@ -34,7 +35,7 @@ import {
   removeUniverseCanonImageRef,
   expandUniverseCharacter,
 } from '../../services/apiUniverseBuilder';
-import { generateImage } from '../../services/apiSystem';
+
 import { composeStyledPrompt, composeCanonStyledPrompt } from '../../lib/composeStyledPrompt';
 import { composeCleanPlatePrompt } from '../../lib/cleanPlatePrompt';
 import { useAsyncAction } from '../../hooks/useAsyncAction';

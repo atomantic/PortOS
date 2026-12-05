@@ -6,15 +6,57 @@
  * models, LoRAs, cancel and delete.
  */
 
-import { uploadBody, request, API_BASE, throwApiError } from './apiCore.js';
+import { uploadBody, request, API_BASE } from './apiCore.js';
 import { saveCredential } from './apiSystem.js';
 import { fetchByIds, normalizeIds } from './apiBatch.js';
 import { openStreamResponse, readStreamFrames } from './streamResponse.js';
 import { filterHardwareCompatibleModels } from '../utils/systemCapabilities.js';
 
+// Image Generation
+// `mode` is an explicit override, not the saved one, so a surface that is not
+// in local mode can still ask "what would a local render of X do?" — which is
+// what the runtime status card asks. `options` lets a background probe pass
+// `{ silent, signal }`; a foreground check omits them and keeps the toast.
+export const getImageGenStatus = (mode, modelId, options = {}) => {
+  const params = new URLSearchParams();
+  if (mode) params.set('mode', mode);
+  if (modelId) params.set('modelId', modelId);
+  const query = params.toString();
+  return request(`/image-gen/status${query ? `?${query}` : ''}`, options);
+};
+export const generateImage = (data, options = {}) => request('/image-gen/generate', {
+  method: 'POST',
+  body: JSON.stringify(data),
+  ...options,
+});
+// Curated style presets — code-static on the server, so cache the in-flight
+// promise and reuse it for the lifetime of the page. Eliminates the repeat
+// fetch when the user navigates ImageGen → VideoGen → Writers Room.
+let stylePresetsPromise = null;
+export const listImageStylePresets = (options = {}) => {
+  if (!stylePresetsPromise) {
+    stylePresetsPromise = request('/image-gen/style-presets', options).catch((err) => {
+      stylePresetsPromise = null;
+      throw err;
+    });
+  }
+  return stylePresetsPromise;
+};
+export const generateAvatar = (data, options = {}) => request('/image-gen/avatar', {
+  method: 'POST',
+  body: JSON.stringify(data),
+  ...options,
+});
+// Save an uploaded image into the gallery (`/data/images/`) and get back its
+// `{ filename, path }`. Use this (not the generic `uploadFile`) when the stored
+// URL must sync to peers — the `image` asset path only ships `/data/images/<f>`.
+export const uploadGalleryImage = (base64Data, options = {}) => request('/image-gen/upload', {
+  method: 'POST',
+  body: uploadBody(base64Data),
+  ...options,
+});
+
 // Image gen — local backend extras (gallery, models, LoRAs, cancel, delete).
-// generateImage / getImageGenStatus / generateAvatar live in apiSystem.js for
-// backward compatibility with existing call sites.
 export const listImageModels = ({ includeUnavailable = false, ...options } = {}) =>
   request('/image-gen/models', options)
     .then((models) => filterHardwareCompatibleModels(models, { includeUnavailable }));
@@ -198,32 +240,29 @@ export const previewImagePrompt = (body, options = {}) => request('/image-gen/pr
   ...options,
 });
 
-// Local Python-runtime setup probes (LocalSetupPanel). These use fetch() rather
-// than request() because the caller distinguishes intentional AbortError (a
-// superseded/unmounted probe) from a real failure — request()'s catch collapses
-// abort into a generic error. Return the parsed body on 2xx, null on a non-OK
-// response; abort/network rejections propagate so the caller can inspect them.
-export async function checkImageGenSetup({ pythonPath, signal } = {}) {
-  const res = await fetch(`/api/image-gen/setup/check?pythonPath=${encodeURIComponent(pythonPath)}`, { signal });
-  if (res.status === 401) await throwApiError(res);
-  return res.ok ? res.json() : null;
-}
+// Local Python-runtime setup probes (LocalSetupPanel). Return the parsed body
+// on 2xx, null on non-401/403 HTTP errors; abort, auth, host-control, and
+// network failures propagate so the caller can inspect them.
+const swallowNonAuthHttpError = (err) => {
+  if (err?.name === 'AbortError' || !err?.status || err.status === 401 || err.status === 403) throw err;
+  return null;
+};
 
-export async function detectImageGenPython() {
-  const res = await fetch('/api/image-gen/setup/python');
-  if (res.status === 401 || res.status === 403) await throwApiError(res);
-  return res.ok ? res.json() : null;
-}
+export const checkImageGenSetup = ({ pythonPath, signal, ...options } = {}) =>
+  request(`/image-gen/setup/check?pythonPath=${encodeURIComponent(pythonPath)}`, {
+    silent: true,
+    signal,
+    ...options,
+  }).catch(swallowNonAuthHttpError);
 
-export async function createImageGenVenv() {
-  const res = await fetch('/api/image-gen/setup/create-venv', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
-  });
-  if (!res.ok) await throwApiError(res);
-  return res.json();
-}
+export const detectImageGenPython = (options = {}) =>
+  request('/image-gen/setup/python', { silent: true, ...options }).catch(swallowNonAuthHttpError);
+
+export const createImageGenVenv = (options = {}) => request('/image-gen/setup/create-venv', {
+  method: 'POST',
+  body: JSON.stringify({}),
+  ...options,
+});
 
 // Video gen
 // `fresh` drops the server's 30s interpreter-health memo before probing (manual Refresh, install completion).
@@ -492,15 +531,13 @@ export function buildFormData(fields) {
   return fd;
 }
 
-// generateVideo always sends multipart/form-data via FormData. Bypass the
-// JSON-only request() helper because the server route expects multipart for
-// the optional sourceImage upload (and uniform multipart parsing for both
-// upload and no-upload paths is simpler than branching on Content-Type).
-export async function generateVideo(fields) {
-  const res = await fetch('/api/video-gen', { method: 'POST', body: buildFormData(fields) });
-  if (!res.ok) await throwApiError(res);
-  return res.json();
-}
+// generateVideo always sends multipart/form-data via FormData so optional
+// sourceImage uploads and no-upload requests share one parsing path.
+export const generateVideo = (fields, options = {}) => request('/video-gen', {
+  method: 'POST',
+  body: buildFormData(fields),
+  ...options,
+});
 
 // The Video Gen form's preview of what Generate would send (#11317): the same
 // multipart fields, each upload the form holds named in `previewUploads`.

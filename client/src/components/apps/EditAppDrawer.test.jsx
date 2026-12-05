@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { getDatadogInstances } from '../../services/apiDatadog.js';
 import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
@@ -18,8 +19,7 @@ vi.mock('../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
 }));
 
-vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
-  ...(await importOriginal()),
+vi.mock('../../services/apiDatadog.js', () => ({
   getDatadogInstances: vi.fn(),
 }));
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
@@ -27,7 +27,6 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   getInstanceFeatures,
 }));
 
-import { getDatadogInstances } from '../../services/apiSystem.js';
 import {
   getAppWorkTracker,
   getAppLayeredIntelligence,
@@ -649,7 +648,6 @@ describe('EditAppDrawer failed reads', () => {
     expect(await screen.findByLabelText('DataDog Instance')).toHaveValue('dd1');
   });
 });
-
 
 it('adds and clears an app’s watched external PR authors from Workflow', async () => {
   renderDrawer({ app: { ...APP, prReviewerAuthorPolicy: { repository: 'github.com/example/repo', logins: ['octocat'] } } });
