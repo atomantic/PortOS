@@ -11,7 +11,7 @@ import GalleryImagePicker from '../../imageGen/GalleryImagePicker.jsx';
 import MakingOfExportPanel from '../MakingOfExportPanel.jsx';
 import MakingOfPostCard from '../MakingOfPostCard.jsx';
 import useMakingOfXDrafts from '../useMakingOfXDrafts.js';
-import { shotNumbers as numberShots } from '../ShotStepper.jsx';
+import { shotNumbers as numberShots } from '../shot/ShotStepper.jsx';
 import { itemMediaHref, itemMediaThumb } from '../makingOfMedia.js';
 import { IMAGE_ACCEPT, readFileAsBase64, validateImageFile } from '../../../utils/fileUpload.js';
 import { formatCount, formatDateTime } from '../../../utils/formatters.js';

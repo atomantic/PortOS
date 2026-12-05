@@ -3,6 +3,7 @@
  * suites discovered from imports or file literals. The CLI owns stage execution.
  */
 
+import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +69,7 @@ export const SECOND_HOP_RUN_CAP = 60;
 const HEAVY_SUITES = new Set([...TOOLING_TESTS, ...EXCLUSIVE_TESTS.map(path => toRepoPath('server', path))]);
 
 const MODULE_FILE = /\.[cm]?[jt]sx?$/;
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const baseName = path => path.slice(path.lastIndexOf('/') + 1).replace(MODULE_FILE, '');
 
@@ -98,6 +100,24 @@ function importNeedles(target) {
   return [escapeRegExp(name), ...(dir ? [escapeRegExp(dir)] : []), '[\'"`]\\.{1,2}[\'"`]'];
 }
 
+function grepCandidates(targets, files, workingTreeFiles) {
+  if (!files.length) return files;
+  const names = [...new Set(targets.map(baseName))];
+  // Bare directory imports can resolve to index files without spelling their names.
+  if (names.some(name => !name || name === 'index' || name.includes('\n'))) return files;
+  const args = names.flatMap(name => ['-e', name]);
+  const testOnly = files.every(file => TEST_FILE.test(file));
+  const pathspecs = [...new Set(files.map(file => `*${testOnly ? '.test' : ''}${file.slice(file.lastIndexOf('.'))}`))];
+  const result = spawnSync('git', ['grep', '-F', '-l', '-z', '--no-textconv', ...args, '--', ...pathspecs], {
+    cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+  });
+  if (result.error || result.stderr || (result.status !== 0 && result.status !== 1)) return files;
+  // The index supplies Git's search inventory. Include dirty paths independently,
+  // including untracked files, then retain the planner's own candidate inventory.
+  const matches = new Set([...result.stdout.split('\0'), ...workingTreeFiles]);
+  return files.filter(file => matches.has(file));
+}
+
 /**
  * Which of `files` reference each of `targets` through a relative import,
  * `import()` or `vi.mock` specifier that resolves to it, read through the
@@ -107,14 +127,14 @@ function importNeedles(target) {
  *
  * @returns {Map<string, string[]>} target -> sorted, de-duplicated referrers
  */
-async function referrersOf(targets, files, readText) {
+async function referrersOf(targets, files, readText, prefilter) {
   if (!targets.length) return new Map();
   const referrers = new Map(targets.map(target => [target, new Set()]));
   const known = new Set(targets);
   // Cheap prefilter: a resolved specifier always spells one of the target's needles.
   const needles = new Map(targets.map(target => [target, new RegExp(importNeedles(target).join('|'))]));
   const spelled = new RegExp([...new Set(targets.flatMap(importNeedles))].join('|'));
-  await scanTexts(files, readText, (file, text) => {
+  await scanTexts(prefilter ? prefilter(targets, files) : files, readText, (file, text) => {
     if (!spelled.test(text)) return;
     let specs;
     try {
@@ -184,10 +204,12 @@ async function textReaders(changed, files, readText) {
  * member. Whatever a cap leaves out is recorded in `relatedOverflow` and
  * reported as skipped. A supplied basePlan is the caller-owned copy to augment.
  */
-export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readText = readRepoText, { basePlan, pathContractTests = {} } = {}) {
+export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readText = readRepoText, {
+  basePlan, pathContractTests = {}, workingTreeFiles,
+} = {}) {
   const local = basePlan ?? downgradeFullPlan(plan, trackedFiles, changedFiles);
   const tracked = new Set(trackedFiles);
-  const tests = trackedFiles.filter(path => /\.test\.[cm]?[jt]sx?$/.test(path));
+  const tests = trackedFiles.filter(path => TEST_FILE.test(path));
   const contracts = Object.values(pathContractTests).flat();
   const resourceTests = new Set([...BROWSER_SUITES, ...resolveDbTestFiles(tests)]);
   const isUnitTest = path => !resourceTests.has(path) && !/(?:\.(?:db|browser|live)\.test\.|\/db\.test\.)/.test(path);
@@ -227,11 +249,14 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
     return take.length;
   };
   const candidateTests = () => [...unitTests].filter(path => !focused.has(path));
+  const prefilter = readText === readRepoText && workingTreeFiles
+    ? (targets, files) => grepCandidates(targets, files, workingTreeFiles)
+    : null;
   if (changedSources.length) {
     // Direct test references and intermediary modules share one read pass.
     const changed = new Set(changedSources);
     const modules = trackedFiles.filter(path => MODULE_FILE.test(path) && !/\.test\./.test(path) && !changed.has(path));
-    const firstHop = await referrersOf(changedSources, [...candidateTests(), ...modules], readWithTestMemo);
+    const firstHop = await referrersOf(changedSources, [...candidateTests(), ...modules], readWithTestMemo, prefilter);
     const importerSources = new Map();
     for (const [source, referrers] of firstHop) {
       const tests = [];
@@ -243,7 +268,7 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
     }
 
     // Hop two: tests that reference a non-test module importing a changed source.
-    const viaImporter = await referrersOf([...importerSources.keys()].sort(), candidateTests().filter(test => !HEAVY_SUITES.has(test)), readWithTestMemo);
+    const viaImporter = await referrersOf([...importerSources.keys()].sort(), candidateTests().filter(test => !HEAVY_SUITES.has(test)), readWithTestMemo, prefilter);
     // An importer's own suite (same stem) is its owner, so it outranks the rest when a cap bites.
     const secondHop = new Map(changedSources.map(source => [source, new Map()]));
     for (const [importer, tests] of viaImporter) {

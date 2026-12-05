@@ -434,6 +434,21 @@ const MODULE_GUIDES = [
   'server/lib/README.md', 'client/src/lib/README.md',
 ];
 
+it.each(['server/lib', 'server/services'])('%s README lists every source subdirectory', (dir) => {
+  const fixtureDirs = new Set(['fixtures', '__fixtures__', '__snapshots__']);
+  const prefix = `${dir}/`;
+  const subdirs = new Set(TRACKED
+    .filter((file) => file.startsWith(prefix))
+    .map((file) => file.slice(prefix.length).split('/'))
+    .filter(([name, child]) => child && !fixtureDirs.has(name))
+    .map(([name]) => name));
+  const readme = `${dir}/README.md`;
+  // Count named directory entries in the first table column, including grouped rows.
+  const entries = readDoc(readme).split('\n').map((line) => /^\|([^|]+)\|/.exec(line)?.[1] ?? '');
+  const documented = new Set(entries.flatMap((entry) => Array.from(entry.matchAll(/`([^/\s`]+)\/`/g), ([, name]) => name)));
+  expect([...subdirs].filter((name) => !documented.has(name)), `Add the missing directories to the table in ${readme}`).toEqual([]);
+});
+
 // Guards "`symbol` in `path`" pointers in the instruction and catalog docs
 // agents load before editing (#11852). A rename or extraction leaves the
 // pointer naming a symbol that no longer lives at the cited path, and nothing

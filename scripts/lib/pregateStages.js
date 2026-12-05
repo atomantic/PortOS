@@ -328,12 +328,16 @@ function stageOutcomeVerdict(name, outcome, duration) {
 /** Stages for the suites that stay here, with actions for covered prerequisites. */
 export function planPregateStages(plan, { options, downgraded, baseSha, guardPlan }, prerequisites = {}, databaseEnv = {}) {
   // actionlint is a local tool probe, not a resource suite: it needs no Chrome or DB.
-  const tools = { actionlint: workflowLintSelected(plan) ? probeActionlint() : null, ...prerequisites };
-  const uncovered = uncoveredSuites(plan, { options, downgraded, prerequisites: tools });
+  const { actionlint = !options.skipLint && !options.guardsOnly && workflowLintSelected(plan) ? probeActionlint() : null } = prerequisites;
+  const uncovered = uncoveredSuites(plan, { options, downgraded, prerequisites: { ...prerequisites, actionlint } });
   const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
   const stages = resolvePlanStages(plan, { skipLint: options.skipLint, baseSha, skip, databaseEnv,
     guardPlan: options.full ? guardPlan : null });
-  return { uncovered, stages: options.guardsOnly
+  if (actionlint?.ok) {
+    const stage = stages.find(({ suite }) => suite === 'actionlint');
+    if (stage) stage.env.PORTOS_PREGATE_ACTIONLINT_BIN = actionlint.bin;
+  }
+  return { uncovered, actionlint, stages: options.guardsOnly
     ? stages.filter(stage => stage.suite === 'server' || stage.suite === 'client')
       .map(stage => ({ ...stage, env: { ...stage.env, PORTOS_TEST_MEMO: 'off' } }))
     : stages };
@@ -371,7 +375,9 @@ export async function runPregateStages(plan, stagePlanOptions, initialStages, ru
   }
 
   const { prerequisites, databaseEnv } = await probeResourceSuites(plan, stagePlanOptions, repoRoot);
-  const { uncovered, stages } = planPregateStages(plan, stagePlanOptions, prerequisites, databaseEnv);
+  const { uncovered, stages } = planPregateStages(plan, stagePlanOptions, {
+    ...prerequisites, actionlint: initialStages.actionlint,
+  }, databaseEnv);
   announceUncovered(uncovered, downgraded);
   const deferred = stages.slice(firstDeferred).map(stageResult);
   const verdict = await runStageBatch(deferred, runOptions);

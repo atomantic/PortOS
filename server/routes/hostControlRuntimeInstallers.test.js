@@ -35,7 +35,8 @@ vi.mock('../lib/pythonSetup.js', async (importOriginal) => ({
   invalidateMuscriptorPython: vi.fn(),
   resolveMuscriptorPython: vi.fn(() => '/opt/example/python'),
 }));
-vi.mock('../services/ytdlpUpdate.js', () => ({
+vi.mock('../services/ytdlpUpdate.js', async (importOriginal) => ({
+  ytDlpJobs: (await importOriginal()).ytDlpJobs,
   getYtDlpUpdateStatus: vi.fn(async () => ({ version: '1.0.0' })),
   installYtDlp: effects.installYtDlp,
   updateYtDlp: effects.updateYtDlp,
@@ -75,8 +76,8 @@ describe('runtime installers behind the default-deny gate (#16114)', () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ['post', '/api/image-to-3d/targets/trellis2/install', {}, effects.isInstalled, 200],
       ['post', '/api/midi-runtime/install', {}, effects.isMuscriptorRuntimeReady, 200],
-      ['post', '/api/devtools/video-download/yt-dlp/install', undefined, effects.installYtDlp, 200],
-      ['post', '/api/devtools/video-download/yt-dlp/update', {}, effects.updateYtDlp, 200],
+      ['post', '/api/devtools/video-download/yt-dlp/install', undefined, effects.installYtDlp, 202],
+      ['post', '/api/devtools/video-download/yt-dlp/update', {}, effects.updateYtDlp, 202],
     ] });
   });
 });

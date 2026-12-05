@@ -5,7 +5,7 @@ import { expect } from 'vitest';
  * assertions in the file see the settings controls from the first render.
  */
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
-import SceneCard from '../components/musicVideo/SceneCard.jsx';
+import SceneCard from '../components/musicVideo/scene/SceneCard.jsx';
 
 export async function warmSceneCard() {
   render(<SceneCard scene={{ sceneId: 'warm', startSec: 0, endSec: 4, takes: [], videoHistoryId: 'warm-clip' }} position={{ index: 0 }} actions={{ onEditLocal: () => {}, onSave: () => {} }}/>);

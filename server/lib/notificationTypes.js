@@ -7,6 +7,7 @@
 export const NOTIFICATION_CATALOG = {
   MEMORY_APPROVAL: { key: 'memory_approval', label: 'Memory Approvals' },
   TASK_APPROVAL: { key: 'task_approval', label: 'Task Approvals' },
+  REQUIRED_CI_MIGRATION: { key: 'required_ci_migration', label: 'Required CI Check Changes' },
   CODE_REVIEW: { key: 'code_review', label: 'Code Reviews' },
   HEALTH_ISSUE: { key: 'health_issue', label: 'Health Issues' },
   BRIEFING_READY: { key: 'briefing_ready', label: 'Briefings' },
@@ -52,6 +53,15 @@ export const NOTIFICATION_ACTION_POLICY = Object.freeze({
     referenceFields: ['taskId'],
     required: true,
     operations: [{ id: 'approve', label: 'Approve', available: true }],
+  },
+  [NOTIFICATION_TYPES.REQUIRED_CI_MIGRATION]: {
+    label: 'Required CI check change',
+    category: 'required-ci-migration',
+    actionSource: 'ci-rules',
+    actionKind: 'github.required-ci-migration',
+    referenceFields: ['revision'],
+    required: true,
+    operations: [],
   },
   [NOTIFICATION_TYPES.CODE_REVIEW]: {
     label: 'Content review',
