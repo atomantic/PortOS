@@ -2,10 +2,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from '../../lib/router/index.js';
 
-const mocks = vi.hoisted(() => ({ overview: vi.fn(), toggle: vi.fn(), publish: vi.fn(), enabled: false }));
+const mocks = vi.hoisted(() => ({
+  overview: vi.fn(), toggle: vi.fn(), publish: vi.fn(), enabled: false,
+  pin: vi.fn(), savePin: vi.fn(), laya: vi.fn(), unload: vi.fn(), stats: vi.fn(), decide: vi.fn(),
+}));
 vi.mock('./JevPanel', () => ({ default: () => <div>Jev controls</div> }));
 vi.mock('./LayaMlxPanel', () => ({ default: () => <div>Laya controls</div> }));
-vi.mock('../../services/apiLocalLlm.js', () => ({ getDecisionClassifiers: mocks.overview }));
+vi.mock('../../services/apiLocalLlm.js', () => ({
+  getDecisionClassifiers: mocks.overview, getDecisionEngine: mocks.pin, updateDecisionEngine: mocks.savePin,
+  getLayaStatus: mocks.laya, unloadLaya: mocks.unload, getJevDecisionStats: mocks.stats, decide: mocks.decide,
+}));
 vi.mock('../../services/apiSystem.js', () => ({ updateInstanceFeature: mocks.toggle }));
 vi.mock('../../hooks/useInstanceFeatures', () => ({
   publishInstanceFeatures: mocks.publish,
@@ -23,7 +29,10 @@ const engine = (id, name, role, status) => ({
   platform: `${name} platform.`, managePath: `/models/decision-classifiers/${id}`, status,
 });
 // The server's availability for a pair of engine states; `summary` is what the status line reads.
-const availability = (jev, laya, summary, pin = 'auto') => ({ enabled: true, pin, engines: { jev, 'laya-mlx': laya }, summary });
+const availability = (jev, laya, summary, pin = 'auto', profiles = undefined) => ({ enabled: true, pin, engines: { jev, 'laya-mlx': laya }, summary, profiles });
+const answers = (engineId) => ({ available: true, measureOnly: false, engine: engineId, code: null });
+const refuses = (code, measured = null) => ({ available: false, measureOnly: !!measured, engine: measured, code });
+const PIN_CHOICES = ['auto', 'jev', 'laya-mlx'];
 const overview = ({ primary = 'jev', companion = null, jevStatus, layaStatus, available = availability('ready', 'not-installed', { state: 'ready', engines: ['jev'] }) } = {}) => ({
   feature: { id: 'decision-classifiers', enabled: false },
   availability: available,
@@ -51,6 +60,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.enabled = false;
   mocks.overview.mockResolvedValue(overview());
+  mocks.pin.mockResolvedValue({ engine: 'auto', choices: PIN_CHOICES });
+  mocks.laya.mockResolvedValue({ supported: true, ready: false, resident: false });
+  mocks.stats.mockResolvedValue({ updatedAt: null, registry: {}, decisions: [] });
 });
 
 it('keeps classifier selection in the URL and mounts only the selected adapter', async () => {
@@ -228,4 +240,264 @@ it('offers Jev for an unknown classifier id', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Unknown decision classifier.');
   fireEvent.click(screen.getByRole('button', { name: 'Open Jev' }));
   expect(await screen.findByText('Jev controls')).toBeInTheDocument();
+});
+
+const bothReady = (pin = 'auto', profiles = { accurate: answers('jev'), fast: answers('laya-mlx') }) => overview({
+  layaStatus: { supported: true, ready: true, setupState: 'ready', issue: null },
+  available: availability('ready', 'ready', { state: 'ready', engines: ['jev', 'laya-mlx'] }, pin, profiles),
+});
+const controls = async () => within(await screen.findByTestId('decision-engine-controls'));
+
+it('shows the saved engine pin and which engine each profile resolves to on this machine', async () => {
+  mocks.enabled = true;
+  mocks.overview.mockResolvedValue(bothReady());
+  renderAt('/models/decision-classifiers/jev');
+  const panel = await controls();
+  const select = await panel.findByLabelText('Engine');
+  await waitFor(() => expect(select).toBeEnabled());
+  expect(select).toHaveValue('auto');
+  expect(within(select).getAllByRole('option').map(option => option.textContent)).toEqual(['Auto: each decision’s own engine order', 'Jev only', 'Laya-MLX only']);
+  const resolved = within(panel.getByRole('list', { name: 'What each decision profile resolves to on this machine' })).getAllByRole('listitem');
+  expect(resolved.map(item => item.textContent)).toEqual(['Accurate decisions: Jev answers.', 'Fast decisions: Laya-MLX answers.']);
+});
+
+it.each([
+  ['only Laya-MLX is ready', { accurate: refuses('classifiers-not-installed', 'laya-mlx'), fast: answers('laya-mlx') },
+    ['Accurate decisions: Laya-MLX is measured and does not answer; the chat model answers.', 'Fast decisions: Laya-MLX answers.']],
+  ['the feature is off', { accurate: refuses('classifiers-disabled'), fast: refuses('classifiers-disabled') },
+    ['Accurate decisions: no engine answers while automated integrations are off.', 'Fast decisions: no engine answers while automated integrations are off.']],
+  ['the engine needs repair', { accurate: refuses('classifiers-not-ready'), fast: refuses('classifiers-not-ready') },
+    ['Accurate decisions: the engine is installing or needs repair; the chat model answers.', 'Fast decisions: the engine is installing or needs repair; the chat model answers.']],
+  ['nothing is installed', { accurate: refuses('classifiers-not-installed'), fast: refuses('classifiers-not-installed') },
+    ['Accurate decisions: no engine that may answer is installed; the chat model answers.', 'Fast decisions: no engine that may answer is installed; the chat model answers.']],
+])('says what each profile gets when %s, never reading the feature flag as an answer', async (_label, profiles, lines) => {
+  mocks.enabled = true;
+  mocks.overview.mockResolvedValue(bothReady('auto', profiles));
+  renderAt('/models/decision-classifiers/jev');
+  const panel = await controls();
+  expect(within(panel.getByRole('list', { name: /resolves to/ })).getAllByRole('listitem').map(item => item.textContent)).toEqual(lines);
+});
+
+it('saves a new pin, applies the saved value at once and rereads what the profiles resolve to', async () => {
+  mocks.overview.mockResolvedValue(bothReady());
+  mocks.savePin.mockResolvedValue({ engine: 'laya-mlx', choices: PIN_CHOICES });
+  renderAt('/models/decision-classifiers/jev');
+  const panel = await controls();
+  const select = panel.getByLabelText('Engine');
+  await waitFor(() => expect(select).toBeEnabled());
+  mocks.overview.mockResolvedValue(bothReady('laya-mlx', { accurate: refuses('classifiers-not-installed', 'laya-mlx'), fast: answers('laya-mlx') }));
+  fireEvent.change(select, { target: { value: 'laya-mlx' } });
+  await waitFor(() => expect(select).toHaveValue('laya-mlx'));
+  expect(mocks.savePin).toHaveBeenCalledExactlyOnceWith('laya-mlx', { silent: true });
+  expect(await panel.findByText('Accurate decisions: Laya-MLX is measured and does not answer; the chat model answers.')).toBeInTheDocument();
+  // The saved response was applied locally: the pin was read once, on entry.
+  expect(mocks.pin).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the previous pin and says so when the save fails, and follows a pin saved elsewhere', async () => {
+  mocks.overview.mockResolvedValue(bothReady());
+  mocks.savePin.mockRejectedValue(new Error('offline'));
+  renderAt('/models/decision-classifiers/jev');
+  const panel = await controls();
+  const select = panel.getByLabelText('Engine');
+  await waitFor(() => expect(select).toBeEnabled());
+  fireEvent.change(select, { target: { value: 'jev' } });
+  expect(await panel.findByRole('alert')).toHaveTextContent('Could not change the engine. The previous setting still applies.');
+  expect(select).toHaveValue('auto');
+
+  mocks.pin.mockResolvedValue({ engine: 'jev', choices: PIN_CHOICES });
+  const overviewReads = mocks.overview.mock.calls.length;
+  await act(async () => { socket.emit('jev:policy', {}); });
+  await waitFor(() => expect(select).toHaveValue('jev'));
+  await waitFor(() => expect(mocks.overview.mock.calls.length).toBe(overviewReads + 1));
+});
+
+it('disables the pin and offers a retry when the engine setting cannot be read', async () => {
+  mocks.pin.mockRejectedValueOnce(new Error('offline'));
+  renderAt('/models/decision-classifiers/jev');
+  const panel = await controls();
+  expect(await panel.findByRole('alert')).toHaveTextContent('Could not read the engine setting.');
+  expect(panel.getByLabelText('Engine')).toBeDisabled();
+  fireEvent.click(panel.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(panel.getByLabelText('Engine')).toBeEnabled());
+  expect(panel.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('shows whether the Laya-MLX model is loaded, unloads it on request and follows the worker’s own status events', async () => {
+  mocks.laya.mockResolvedValue({ supported: true, ready: true, resident: true });
+  mocks.unload.mockResolvedValue({ unloaded: true });
+  renderAt('/models/decision-classifiers/jev');
+  const panel = await controls();
+  expect(await panel.findByText('Laya-MLX worker: model loaded.')).toBeInTheDocument();
+  fireEvent.click(panel.getByRole('button', { name: 'Unload now' }));
+  expect(await panel.findByText('Laya-MLX worker: not loaded.')).toBeInTheDocument();
+  expect(mocks.unload).toHaveBeenCalledExactlyOnceWith({ silent: true });
+  expect(panel.queryByRole('button', { name: 'Unload now' })).not.toBeInTheDocument();
+
+  // The next scoring call loads the model again; the worker announces it.
+  mocks.laya.mockResolvedValue({ supported: true, ready: true, resident: true });
+  await act(async () => { socket.emit('laya:status', {}); });
+  expect(await panel.findByRole('button', { name: 'Unload now' })).toBeInTheDocument();
+
+  mocks.unload.mockRejectedValue(new Error('offline'));
+  fireEvent.click(panel.getByRole('button', { name: 'Unload now' }));
+  expect(await panel.findByRole('alert')).toHaveTextContent('Could not unload the Laya-MLX worker.');
+  expect(panel.getByText('Laya-MLX worker: model loaded.')).toBeInTheDocument();
+});
+
+it('offers no worker control on a machine that cannot run Laya-MLX', async () => {
+  mocks.laya.mockResolvedValue({ supported: false, ready: false, resident: false });
+  renderAt('/models/decision-classifiers/jev');
+  const panel = await controls();
+  await waitFor(() => expect(mocks.laya).toHaveBeenCalled());
+  expect(panel.queryByText(/Laya-MLX worker/)).not.toBeInTheDocument();
+});
+
+it('shows agreement per decision and engine, and that Laya-MLX is measured on an accurate decision and does not answer it', async () => {
+  const counters = (observed, abstained, unavailable, compared, agreed) => ({
+    observed, decided: observed - abstained - unavailable, abstained, unavailable, compared, agreed,
+    agreementRate: compared ? agreed / compared : null, abstentionRate: observed ? abstained / observed : null,
+  });
+  mocks.stats.mockResolvedValue({
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    registry: {
+      'message-triage': { label: 'Message triage action', profile: 'accurate' },
+      'scope-adherence': { label: 'Product scope adherence', profile: 'accurate' },
+    },
+    decisions: [
+      { decisionId: 'message-triage', label: 'Message triage action', profile: 'accurate', ...counters(30, 6, 2, 20, 18),
+        engines: { jev: counters(10, 1, 0, 8, 8), 'laya-mlx': counters(20, 5, 2, 12, 9) } },
+      { decisionId: 'reply-option-choice', label: 'Reply option choice', profile: 'fast', ...counters(4, 0, 0, 4, 3),
+        engines: { 'laya-mlx': counters(4, 0, 0, 4, 3) } },
+    ],
+  });
+  renderAt('/models/decision-classifiers/jev');
+  const panel = await controls();
+  // Collapsed until asked for: the counts are not read on entry.
+  expect(mocks.stats).not.toHaveBeenCalled();
+  fireEvent.click(panel.getByRole('button', { name: 'Agreement by decision and engine' }));
+  const table = await panel.findByTestId('decision-engine-agreement');
+  const cells = within(table).getAllByRole('row').slice(1).map(row => [...row.querySelectorAll('th,td')].map(cell => cell.textContent));
+  expect(cells).toEqual([
+    ['Message triage action', 'Jev', 'Answers', '10', '10%', '0', '100% of 8'],
+    ['Message triage action', 'Laya-MLX', 'Measured, does not answer', '20', '25%', '2', '75% of 12'],
+    // A fixed decision nothing has counted yet still shows: no data, never 0% agreement.
+    ['Product scope adherence', 'Jev', 'Answers', '0', '—', '0', '— of 0'],
+    ['Product scope adherence', 'Laya-MLX', 'Measured, does not answer', '0', '—', '0', '— of 0'],
+    ['Reply option choice', 'Jev', 'Answers', '0', '—', '0', '— of 0'],
+    ['Reply option choice', 'Laya-MLX', 'Answers', '4', '0%', '0', '75% of 4'],
+  ]);
+
+  mocks.stats.mockResolvedValue({ updatedAt: null, registry: { 'message-triage': { label: 'Message triage action', profile: 'accurate' } }, decisions: [] });
+  await act(async () => { socket.emit('jev:stats', {}); });
+  await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(3));
+});
+
+const tryForm = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Try a decision on either engine' }));
+  // Let the engine controls' own entry reads land before the test drives the form.
+  await waitFor(() => expect(screen.getByLabelText('Engine')).toBeEnabled());
+  return within(document.getElementById('decide-try-panel'));
+};
+const fillTry = (form, { text = 'Synthetic text to judge.', options = 'yes\nno' } = {}) => {
+  fireEvent.change(form.getByLabelText('Text'), { target: { value: text } });
+  fireEvent.change(form.getByLabelText(/^Options/), { target: { value: options } });
+};
+
+it('sends one question to the generic decide call and names the engine that answered', async () => {
+  mocks.enabled = true;
+  mocks.overview.mockResolvedValue(bothReady());
+  mocks.decide.mockResolvedValue({ ok: true, kind: 'decided', choice: 'no', index: 1, margin: 0.612, confidence: 0.901, engine: 'jev' });
+  renderAt('/models/decision-classifiers/jev');
+  const form = await tryForm();
+  expect(form.getByRole('button', { name: 'Decide' })).toBeDisabled();
+  fillTry(form, { options: ' yes \n\nno' });
+  fireEvent.change(form.getByLabelText('Question'), { target: { value: 'Is this a bug report?' } });
+  fireEvent.click(form.getByRole('button', { name: 'Decide' }));
+  const result = within(await form.findByTestId('decide-result'));
+  expect(await result.findByText('Chose: no')).toBeInTheDocument();
+  expect(result.getByText('Answered by Jev · margin 0.612 · confidence 0.901')).toBeInTheDocument();
+  expect(mocks.decide).toHaveBeenCalledExactlyOnceWith(
+    { premise: 'Synthetic text to judge.', question: 'Is this a bug report?', options: ['yes', 'no'], profile: 'accurate', untrusted: false },
+    { silent: true },
+  );
+
+  mocks.decide.mockResolvedValue({ ok: true, kind: 'abstained', choice: null, index: null, margin: 0.31, confidence: null, engine: 'laya-mlx' });
+  fireEvent.change(form.getByLabelText('Profile'), { target: { value: 'fast' } });
+  fireEvent.click(form.getByLabelText(/came from outside this install/));
+  // Editing the request clears the answer to the previous one.
+  expect(result.queryByText('Chose: no')).not.toBeInTheDocument();
+  fireEvent.click(form.getByRole('button', { name: 'Decide' }));
+  expect(await result.findByText('Abstained: the options were too close to separate.')).toBeInTheDocument();
+  expect(result.getByText(/Asked Laya-MLX · margin 0\.310\. Treat this as no answer/)).toBeInTheDocument();
+  expect(mocks.decide).toHaveBeenLastCalledWith(expect.objectContaining({ profile: 'fast', untrusted: true }), { silent: true });
+});
+
+it('keeps Decide disabled until the request is one the call accepts', async () => {
+  mocks.enabled = true;
+  mocks.overview.mockResolvedValue(bothReady());
+  renderAt('/models/decision-classifiers/jev');
+  const form = await tryForm();
+  const button = form.getByRole('button', { name: 'Decide' });
+  for (const options of ['only one', 'same\nsame', Array.from({ length: 13 }, (_unused, index) => `option ${index}`).join('\n'), `yes\n${'x'.repeat(201)}`]) {
+    fillTry(form, { options });
+    expect(button, options.slice(0, 20)).toBeDisabled();
+  }
+  fillTry(form, { text: '   ' });
+  expect(button).toBeDisabled();
+  fillTry(form);
+  expect(button).toBeEnabled();
+  expect(mocks.decide).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['classifiers-disabled', 'accurate', 'Automated integrations are off, so no engine answers. Turn them on at the top of this page.', []],
+  ['classifiers-not-installed', 'accurate', 'No engine that may answer this profile is installed.', ['Set up or repair Jev']],
+  ['classifiers-not-ready', 'fast', 'The engine for this profile is installing or needs repair.', ['Set up or repair Jev', 'Laya-MLX']],
+])('names the missing condition beside Decide and sends nothing: %s', async (code, profile, message, links) => {
+  mocks.enabled = code !== 'classifiers-disabled';
+  mocks.overview.mockResolvedValue(bothReady('auto', { accurate: refuses(code), fast: refuses(code) }));
+  renderAt('/models/decision-classifiers/jev');
+  const form = await tryForm();
+  fillTry(form);
+  fireEvent.change(form.getByLabelText('Profile'), { target: { value: profile } });
+  expect(form.getByRole('button', { name: 'Decide' })).toBeDisabled();
+  const note = form.getByText(new RegExp(`^${message.replace(/[.]/g, '\\.')}`));
+  expect(within(note).queryAllByRole('link').map(link => link.textContent)).toEqual(links);
+  if (links.length) expect(within(note).getByRole('link', { name: 'Set up or repair Jev' })).toHaveAttribute('href', '/models/decision-classifiers/jev/setup');
+  expect(mocks.decide).not.toHaveBeenCalled();
+});
+
+it('offers an accurate request only Jev, even with Laya-MLX ready', async () => {
+  mocks.enabled = true;
+  mocks.overview.mockResolvedValue(bothReady('auto', { accurate: refuses('classifiers-not-installed', 'laya-mlx'), fast: answers('laya-mlx') }));
+  renderAt('/models/decision-classifiers/jev');
+  const form = await tryForm();
+  fillTry(form);
+  expect(form.getByRole('button', { name: 'Decide' })).toBeDisabled();
+  expect(form.getByText(/^No engine that may answer this profile is installed\./)).toBeInTheDocument();
+  fireEvent.change(form.getByLabelText('Profile'), { target: { value: 'fast' } });
+  expect(form.getByRole('button', { name: 'Decide' })).toBeEnabled();
+});
+
+it.each([
+  ['decide-content-blocked', 'The abuse guard flagged this text, so it was not scored.', null],
+  ['decide-screening-unavailable', 'The abuse guard could not screen this text, so it was not scored.', 'Open Abuse Guard'],
+  ['decide-wording-too-long', 'The question and its longest option are too long for the engine that would answer. Shorten them.', null],
+  ['classifiers-not-ready', 'The engine for this profile is installing or needs repair.', null],
+  ['jev-timeout', 'The engine could not answer. Check its status above, then try again.', null],
+  [undefined, 'The engine could not answer. Check its status above, then try again.', null],
+])('shows a refusal as no answer in the result box: %s', async (code, message, link) => {
+  mocks.enabled = true;
+  mocks.overview.mockResolvedValue(bothReady());
+  mocks.decide.mockRejectedValue(Object.assign(new Error('refused'), { code }));
+  renderAt('/models/decision-classifiers/jev');
+  const form = await tryForm();
+  fillTry(form);
+  fireEvent.click(form.getByRole('button', { name: 'Decide' }));
+  const result = within(form.getByTestId('decide-result'));
+  expect(await result.findByText(new RegExp(`^${message.replace(/[.]/g, '\\.')}`))).toBeInTheDocument();
+  expect(result.queryByText(/^Chose:/)).not.toBeInTheDocument();
+  expect(result.queryAllByRole('link').map(item => item.textContent)).toEqual(link ? [link] : []);
+  await waitFor(() => expect(form.getByRole('button', { name: 'Decide' })).toBeEnabled());
 });

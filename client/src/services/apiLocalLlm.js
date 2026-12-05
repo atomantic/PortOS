@@ -520,9 +520,19 @@ export const updateJevPolicy = (body, options) => request('/local-llm/jev/policy
 // Feature state, this machine's recommended engine and each engine's reduced status. Read-only.
 export const getDecisionClassifiers = (options) => request('/local-llm/decision-classifiers', options);
 
+// Which engine answers closed-set decisions: `auto` follows each decision's profile, an engine id makes it the only one tried.
+export const getDecisionEngine = (options) => request('/local-llm/decision-classifiers/engine', options);
+export const updateDecisionEngine = (engine, options) =>
+  request('/local-llm/decision-classifiers/engine', { method: 'PUT', body: JSON.stringify({ engine }), ...options });
+
+// One closed-set question about one text, on the engine the profile and the pin select. Advisory only: never a permission check.
+export const decide = (body, options) => request('/local-llm/decide', { method: 'POST', body: JSON.stringify(body), ...options });
+
 export const getLayaStatus = (options) => request('/local-llm/laya-mlx/status', options);
 export const installLaya = (options) => request('/local-llm/laya-mlx/install', { method: 'POST', body: '{}', ...options });
 export const scoreLaya = (body, options) => request('/local-llm/laya-mlx/score', { method: 'POST', body: JSON.stringify(body), ...options });
+// Free the resident Laya-MLX model without waiting out its idle timer.
+export const unloadLaya = (options) => request('/local-llm/laya-mlx/unload', { method: 'POST', body: '{}', ...options });
 
 export const getCodingTrials = (options) => request('/local-llm/coding-trials', options);
 export const startCodingTrials = (presets, options, passes = 1) =>
