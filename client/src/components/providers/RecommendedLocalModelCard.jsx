@@ -144,7 +144,7 @@ export default function RecommendedLocalModelCard({
     events: SETUP_EVENTS,
   });
 
-  if (status?.configured?.isConfigured) return null;
+  if (status?.configured?.isConfigured && !status.checkUnavailable && !loadError) return null;
   return <RecommendedLocalSteps {...{ status, loadError, refetch, runtimes, onInstallRuntime, onApplied }} />;
 }
 
@@ -237,7 +237,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
     return <SetupVerification verification={status.verification} refetch={refetch} />;
   }
 
-  if (!status && loadError) {
+  if (loadError || status?.checkUnavailable) {
     return (
       <Banner
         tone="warning"

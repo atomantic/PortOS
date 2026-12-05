@@ -140,6 +140,14 @@ describe('RecommendedLocalModelCard', () => {
     expect(onApplied).toHaveBeenCalled();
   });
 
+  it('does not offer setup actions when the recommendation check could not verify this machine', async () => {
+    providerApi.getRecommendedLocalSetup.mockResolvedValue({ ...appleSplashStatus, checkUnavailable: true });
+    render(<MemoryRouter><RecommendedLocalModelCard /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Install & start Splash/ })).not.toBeInTheDocument();
+    expect(providerApi.applyRecommendedLocalSetup).not.toHaveBeenCalled();
+  });
+
   it('hides completely once the recommended configuration or a federated client is configured', async () => {
     providerApi.getRecommendedLocalSetup.mockResolvedValue({
       ...appleSplashStatus,
