@@ -91,7 +91,8 @@ describe('measureOwnTextDecision', () => {
 
   it('counts an acting verdict as it is, compared with the chat answer, without a second scoring call', async () => {
     const acting = { ok: true, kind: 'decided', value: 'novel', margin: 0.6, confidence: 0.7, engine: 'jev' };
-    await measureOwnTextDecision({ decisionId: DECISION, premise: PREMISE, acting, chatValue: 'novel' });
+    // It resolves to what it counted, so a caller can report on the verdict.
+    await expect(measureOwnTextDecision({ decisionId: DECISION, premise: PREMISE, acting, chatValue: 'novel' })).resolves.toBe(acting);
     await measureOwnTextDecision({ decisionId: DECISION, premise: PREMISE, acting, chatValue: 'screenplay' });
     // No chat answer (a classifier-first verdict): counted, not compared.
     await measureOwnTextDecision({ decisionId: DECISION, premise: PREMISE, acting });

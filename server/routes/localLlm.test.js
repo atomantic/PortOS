@@ -1335,25 +1335,28 @@ describe('Jev integration policies', () => {
     updateSettingsWith.mockImplementation(async mutate => (persisted = mutate(persisted)));
     const app = makeApp();
     expect((await request(app).get('/api/local-llm/jev/policy')).body.decisionModes)
-      .toEqual({ 'brain-destination': 'shadow', 'importer-content-type': 'shadow' });
+      .toEqual({ 'brain-destination': 'shadow', 'importer-content-type': 'shadow', 'memory-worth-extracting': 'shadow' });
 
     const changed = await request(app).put('/api/local-llm/jev/policy').send({ decisionModes: { 'importer-content-type': 'prefer' } });
     expect(changed.status).toBe(200);
     // One decision's mode is set; the other stays in shadow.
-    expect(changed.body.decisionModes).toEqual({ 'brain-destination': 'shadow', 'importer-content-type': 'prefer' });
+    expect(changed.body.decisionModes).toEqual({ 'brain-destination': 'shadow', 'importer-content-type': 'prefer', 'memory-worth-extracting': 'shadow' });
     expect(persisted.decisionClassifiers).toEqual({ engine: 'jev', modes: { 'importer-content-type': 'prefer' } });
     expect(persisted.untrustedContent.scopeAdherenceEnabled).toBe(false);
 
     const brain = await request(app).put('/api/local-llm/jev/policy').send({ decisionModes: { 'brain-destination': 'prefer' } });
-    expect(brain.body.decisionModes).toEqual({ 'brain-destination': 'prefer', 'importer-content-type': 'prefer' });
-    const stored = { engine: 'jev', modes: { 'importer-content-type': 'prefer', 'brain-destination': 'prefer' } };
+    expect(brain.body.decisionModes).toEqual({ 'brain-destination': 'prefer', 'importer-content-type': 'prefer', 'memory-worth-extracting': 'shadow' });
+    // Skipping memory extraction is the same kind of opt-in, stored the same way.
+    const memory = await request(app).put('/api/local-llm/jev/policy').send({ decisionModes: { 'memory-worth-extracting': 'prefer' } });
+    expect(memory.body.decisionModes).toEqual({ 'brain-destination': 'prefer', 'importer-content-type': 'prefer', 'memory-worth-extracting': 'prefer' });
+    const stored = { engine: 'jev', modes: { 'importer-content-type': 'prefer', 'brain-destination': 'prefer', 'memory-worth-extracting': 'prefer' } };
     expect(persisted.decisionClassifiers).toEqual(stored);
 
     // A patch that names no mode leaves the stored ones alone.
     await request(app).put('/api/local-llm/jev/policy').send({ scopeAdherenceEnabled: true });
     expect(persisted.decisionClassifiers).toEqual(stored);
 
-    for (const decisionModes of [{ 'importer-content-type': 'only' }, { 'brain-destination': 'only' }, { 'scope-adherence': 'prefer' }, { 'message-triage': 'prefer' }]) {
+    for (const decisionModes of [{ 'importer-content-type': 'only' }, { 'brain-destination': 'only' }, { 'memory-worth-extracting': 'off' }, { 'scope-adherence': 'prefer' }, { 'message-triage': 'prefer' }]) {
       const invalid = await request(app).put('/api/local-llm/jev/policy').send({ decisionModes });
       expect(invalid.status, JSON.stringify(decisionModes)).toBe(400);
     }
