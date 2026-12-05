@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { Suspense, useState, useCallback } from 'react';
 import { useNavigate } from '../lib/router/index.js';
 import { Shield, LayoutDashboard, KeyRound, Building2, Repeat, ShieldOff } from '../components/icons';
 import { useValidTab } from '../hooks/useValidTab';
@@ -7,17 +7,21 @@ import { getPrivacySubjects } from '../services/apiPrivacy.js';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
 import PrivacyOverviewTab from '../components/privacy/PrivacyOverviewTab';
-import PrivacyVaultTab from '../components/privacy/PrivacyVaultTab';
-import PrivacyOrgsTab from '../components/privacy/PrivacyOrgsTab';
-import PrivacyChangesTab from '../components/privacy/PrivacyChangesTab';
-import PrivacyBrokersTab from '../components/privacy/PrivacyBrokersTab';
 import SubjectSwitcher from '../components/privacy/SubjectSwitcher';
-import SubjectsDrawer from '../components/privacy/SubjectsDrawer';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource.js';
 import { SELF_SUBJECT_ID, privacyTabPath } from '../components/privacy/constants';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
+import PageLoader from '../components/PageLoader';
+import BrailleSpinner from '../components/BrailleSpinner';
+import { lazyWithReload } from '../utils/lazyWithReload';
+
+const PrivacyVaultTab = lazyWithReload(() => import('../components/privacy/PrivacyVaultTab'));
+const PrivacyOrgsTab = lazyWithReload(() => import('../components/privacy/PrivacyOrgsTab'));
+const PrivacyChangesTab = lazyWithReload(() => import('../components/privacy/PrivacyChangesTab'));
+const PrivacyBrokersTab = lazyWithReload(() => import('../components/privacy/PrivacyBrokersTab'));
+const SubjectsDrawer = lazyWithReload(() => import('../components/privacy/SubjectsDrawer'));
 
 // Icon per tab id. The manifest (`tabGroup: 'privacy'`) owns id/label/order —
 // this page owns only how each tab looks; the page-local "Overview" label
@@ -157,19 +161,25 @@ export default function Privacy() {
             `load()` both missed some and fired on ordinary post-mutation
             refetches, collapsing rows the user had just opened. */}
         <div className="pt-4" key={subjectId}>
-          {renderTab()}
+          <Suspense fallback={<PageLoader />}>
+            {renderTab()}
+          </Suspense>
         </div>
 
       </div>
-      <SubjectsDrawer
-        open={drawerOpen}
-        subjects={subjects}
-        onClose={() => setDrawerOpen(false)}
-        onCreated={handleCreated}
-        onUpdated={handleUpdated}
-        onDeleted={handleDeleted}
-        onConsentChanged={handleConsentChanged}
-      />
+      {drawerOpen && (
+        <Suspense fallback={<BrailleSpinner text="Loading subjects" />}>
+          <SubjectsDrawer
+            open
+            subjects={subjects}
+            onClose={() => setDrawerOpen(false)}
+            onCreated={handleCreated}
+            onUpdated={handleUpdated}
+            onDeleted={handleDeleted}
+            onConsentChanged={handleConsentChanged}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

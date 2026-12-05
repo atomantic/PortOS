@@ -11,7 +11,7 @@ import { compareIssuesInSeries } from '../../../server/lib/pipelineIssueOrder.js
  * Mobile (< lg): single column, sidebar reflows above canvas.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import {
   ArrowLeft, Save, Loader2, Workflow as WorkflowIcon, Globe, NotebookPen,
@@ -22,19 +22,23 @@ import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import useListResource from '../hooks/useListResource';
 import ArcCanvas from '../components/pipeline/ArcCanvas';
-import AutopilotPanel from '../components/pipeline/AutopilotPanel';
-import SeriesReviewPanel from '../components/pipeline/SeriesReviewPanel';
-import SeriesLoomsPanel from '../components/pipeline/SeriesLoomsPanel';
 import BibleSidebar, { STYLE_OVERRIDE_MODE_DEFAULT } from '../components/pipeline/series/BibleSidebar';
 import TabPills from '../components/ui/TabPills';
 import { getPipelineSeries, listPipelineIssues } from '../services/apiPipeline.js';
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import { buildImporterLink } from '../lib/importerDeepLink';
 import useDrawerTab from '../hooks/useDrawerTab';
+import useAutopilotSession from '../components/pipeline/useAutopilotSession';
 import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
 import { useArcCanvasSync } from '../hooks/useArcCanvasSync';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
+import PageLoader from '../components/PageLoader';
+import { lazyWithReload } from '../utils/lazyWithReload';
+
+const AutopilotPanel = lazyWithReload(() => import('../components/pipeline/AutopilotPanel'));
+const SeriesReviewPanel = lazyWithReload(() => import('../components/pipeline/SeriesReviewPanel'));
+const SeriesLoomsPanel = lazyWithReload(() => import('../components/pipeline/SeriesLoomsPanel'));
 
 const EDITOR_TABS = [
   { id: 'issues', label: 'Issues & arc' },
@@ -80,6 +84,10 @@ export default function PipelineSeries() {
   const { seriesId } = useParams();
   const navigate = useNavigate();
   const [editorTab, setEditorTab] = useDrawerTab('view', 'issues', EDITOR_TABS.map((tab) => tab.id));
+  const [visitedEditorTabs, setVisitedEditorTabs] = useState(() => new Set([editorTab]));
+  useEffect(() => {
+    setVisitedEditorTabs((visited) => visited.has(editorTab) ? visited : new Set([...visited, editorTab]));
+  }, [editorTab]);
   const [series, setSeries] = useState(null);
   const [issues, setIssues] = useState([]);
   const fetchUniverses = useCallback(() => listUniverseNames({ silent: true }), []);
@@ -141,6 +149,12 @@ export default function PipelineSeries() {
     payloadDefaults: ARC_PAYLOAD_DEFAULTS,
     silent: true,
     onFlushError: (err) => toast.error(`Pre-flush save failed: ${err.message}`),
+  });
+  // Track already-running autopilot work even before its tab is opened.
+  const autopilotSession = useAutopilotSession({
+    seriesId: series?.id,
+    onSeriesUpdate: updateSeriesFromServer,
+    onIssuesUpdate: handleIssuesUpdate,
   });
   // Unsaved bible edits park every exit — another series in the sidebar, ⌘K,
   // Back, tab close (#8423). Discarding just lets the navigation run; the next
@@ -302,15 +316,27 @@ export default function PipelineSeries() {
           </div>
           <TabPills tabs={EDITOR_TABS} activeTab={editorTab} onChange={setEditorTab}
             ariaLabel="Series editor" controlsIdPrefix="series-editor" size="sm" />
-          {/* Keep drafts and the live autopilot subscription mounted across tabs. */}
+          {/* Once visited, keep editor tabs mounted to preserve their drafts. */}
           <div role="tabpanel" id="series-editor-editorial" aria-labelledby="tab-editorial" hidden={editorTab !== 'editorial'}>
-            <SeriesReviewPanel series={series} onSeriesUpdate={updateSeriesFromServer} onIssuesUpdate={handleIssuesUpdate} />
+            {(editorTab === 'editorial' || visitedEditorTabs.has('editorial')) && (
+              <Suspense fallback={<PageLoader />}>
+                <SeriesReviewPanel series={series} onSeriesUpdate={updateSeriesFromServer} onIssuesUpdate={handleIssuesUpdate} />
+              </Suspense>
+            )}
           </div>
           <div role="tabpanel" id="series-editor-autopilot" aria-labelledby="tab-autopilot" hidden={editorTab !== 'autopilot'}>
-            <AutopilotPanel series={series} onSeriesUpdate={updateSeriesFromServer} onIssuesUpdate={handleIssuesUpdate} />
+            {(editorTab === 'autopilot' || visitedEditorTabs.has('autopilot')) && (
+              <Suspense fallback={<PageLoader />}>
+                <AutopilotPanel series={series} session={autopilotSession} />
+              </Suspense>
+            )}
           </div>
           <div role="tabpanel" id="series-editor-branching" aria-labelledby="tab-branching" hidden={editorTab !== 'branching'}>
-            <SeriesLoomsPanel series={series} />
+            {(editorTab === 'branching' || visitedEditorTabs.has('branching')) && (
+              <Suspense fallback={<PageLoader />}>
+                <SeriesLoomsPanel series={series} />
+              </Suspense>
+            )}
           </div>
           <div role="tabpanel" id="series-editor-issues" aria-labelledby="tab-issues" hidden={editorTab !== 'issues'}>
             <ArcCanvas

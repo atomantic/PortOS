@@ -7,14 +7,12 @@ import AutopilotStatusBanner from './AutopilotStatusBanner';
 import CanonReadinessPanel from './CanonReadinessPanel';
 import SeriesAutopilotSchedule from './SeriesAutopilotSchedule';
 import useAutopilotRunOptions from './useAutopilotRunOptions';
-import useAutopilotSession from './useAutopilotSession';
 import useAutopilotStageRoutes from './useAutopilotStageRoutes';
 
-export default function AutopilotPanel({ series, onSeriesUpdate, onIssuesUpdate }) {
+export default function AutopilotPanel({ series, session }) {
   const seriesId = series?.id;
   const [showOpts, setShowOpts] = useState(false);
-  const { active, starting, canceling, pausing, start, cancel, pause, feed } =
-    useAutopilotSession({ seriesId, onSeriesUpdate, onIssuesUpdate });
+  const { active, starting, canceling, pausing, start, cancel, pause, feed } = session;
   const {
     providers, activeProviderId, productionScope, setProductionScope, collectRouteOverrides, runRouteFields, stageRouteFields,
   } = useAutopilotStageRoutes(series);

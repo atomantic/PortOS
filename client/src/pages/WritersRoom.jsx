@@ -1,11 +1,8 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate, Link } from '../lib/router/index.js';
 import { NotebookPen, PanelLeftOpen, BookOpen, ChevronUp, ChevronDown } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import LibraryPane from '../components/writers-room/LibraryPane';
-import WorkEditor from '../components/writers-room/WorkEditor';
-import ExercisePanel from '../components/writers-room/ExercisePanel';
-import CatalogCastPanel from '../components/CatalogCastPanel';
 import EmptyState from '../components/EmptyState';
 import {
   listWritersRoomFolders,
@@ -18,6 +15,12 @@ import useListResource from '../hooks/useListResource';
 import useMounted from '../hooks/useMounted';
 import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
+import PageLoader from '../components/PageLoader';
+import { lazyWithReload } from '../utils/lazyWithReload';
+
+const WorkEditor = lazyWithReload(() => import('../components/writers-room/WorkEditor'));
+const ExercisePanel = lazyWithReload(() => import('../components/writers-room/ExercisePanel'));
+const CatalogCastPanel = lazyWithReload(() => import('../components/CatalogCastPanel'));
 
 const LIBRARY_COLLAPSED_KEY = 'wr.libraryCollapsed';
 
@@ -279,38 +282,44 @@ export default function WritersRoom() {
           {!loadingWork && activeWork && (
             <>
               <div className={headerCollapsed ? 'hidden' : 'px-3 pt-3'}>
-                <CatalogCastPanel
-                  refKind="work"
-                  refId={activeWork.id}
-                  refLabel={activeWork.title || 'this work'}
-                />
+                <Suspense fallback={<PageLoader />}>
+                  <CatalogCastPanel
+                    refKind="work"
+                    refId={activeWork.id}
+                    refLabel={activeWork.title || 'this work'}
+                  />
+                </Suspense>
               </div>
-              <WorkEditor
-                work={activeWork}
-                headerCollapsed={headerCollapsed}
-                onChange={handleWorkChange}
-                onToggleExercise={() => setShowExercise((s) => !s)}
-                exerciseOpen={showExercise}
-                onDirtyChange={handleEditorDirty}
-                draftMutation={draftMutation}
-                beginDraftMutation={beginDraftMutation}
-                endDraftMutation={endDraftMutation}
-              />
+              <Suspense fallback={<PageLoader />}>
+                <WorkEditor
+                  work={activeWork}
+                  headerCollapsed={headerCollapsed}
+                  onChange={handleWorkChange}
+                  onToggleExercise={() => setShowExercise((s) => !s)}
+                  exerciseOpen={showExercise}
+                  onDirtyChange={handleEditorDirty}
+                  draftMutation={draftMutation}
+                  beginDraftMutation={beginDraftMutation}
+                  endDraftMutation={endDraftMutation}
+                />
+              </Suspense>
             </>
           )}
         </section>
 
         {showExercise && (
           <aside className="border-t lg:border-t-0 lg:border-l border-port-border bg-port-card/30 p-3 min-h-0 lg:overflow-y-auto">
-            <ExercisePanel
-              activeWork={activeWork}
-              editorDirty={editorDirty}
-              draftMutation={draftMutation}
-              beginDraftMutation={beginDraftMutation}
-              endDraftMutation={endDraftMutation}
-              onWorkChange={handleWorkChange}
-              onClose={() => setShowExercise(false)}
-            />
+            <Suspense fallback={<PageLoader />}>
+              <ExercisePanel
+                activeWork={activeWork}
+                editorDirty={editorDirty}
+                draftMutation={draftMutation}
+                beginDraftMutation={beginDraftMutation}
+                endDraftMutation={endDraftMutation}
+                onWorkChange={handleWorkChange}
+                onClose={() => setShowExercise(false)}
+              />
+            </Suspense>
           </aside>
         )}
       </div>

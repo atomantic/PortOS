@@ -117,9 +117,8 @@ describe('PostTab saved-run routing (#4441)', () => {
         </Routes>
       </MemoryRouter>,
     );
-    await settle();
-
-    await act(async () => { fireEvent.click(screen.getByText('Log Training')); });
+    const logTraining = await screen.findByText('Log Training');
+    await act(async () => { fireEvent.click(logTraining); });
 
     expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
     expect(POST_SESSION_OVERRIDE.current.reset).toHaveBeenCalledOnce();
@@ -182,15 +181,12 @@ describe('PostTab memory deep-linking (issue #3249)', () => {
 
   it('renders the item list at the bare /post/memory', async () => {
     renderMemory('/post/memory');
-    await settle();
-    expect(screen.getByText('Memory Builder')).toBeInTheDocument();
+    expect(await screen.findByText('Memory Builder')).toBeInTheDocument();
   });
 
   it('starts Review Next inside the due practice mode instead of reopening the item menu', async () => {
     renderMemory('/post/memory');
-    await settle();
-
-    fireEvent.click(screen.getByText('Review Next'));
+    fireEvent.click(await screen.findByText('Review Next'));
     await settle();
 
     expect(screen.getByTestId('loc').textContent).toBe('/post/memory/raven/spaced');
