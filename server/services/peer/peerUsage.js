@@ -40,9 +40,8 @@ import { compareNewerWins, parseTsMs } from '../../lib/lwwTimestamp.js';
 import { mergeTombstones, normalizeTombstones, recordTombstone, isTombstoned } from '../../lib/tombstones.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { roundCents } from '../../lib/subscriptionSavings.js';
-import { isFreeProvider } from '../../lib/modelPricing.js';
 import { USAGE_COUNT_FIELDS } from '../../lib/usageFields.js';
-import { familyForProvider, familyLabel, PROVIDER_FAMILY_IDS } from '../../lib/provider/providerFamilies.js';
+import { familyLabel, PROVIDER_FAMILY_IDS } from '../../lib/provider/providerFamilies.js';
 import { sanitizeQuotaCards } from '../../lib/fleetQuotas.js';
 import { resolveEffectiveCategories } from '../../lib/instanceSyncCategories.js';
 import { buildUsageDigest, buildUsageReport, getUsage, providerVolumeSinceBlock, USAGE_FILE } from '../usage/usage.js';
@@ -52,6 +51,7 @@ import { isNonBlankStr } from '../../lib/textUtils.js';
 import { readLocalTranscriptUsage, sanitizeTranscriptDays, TRANSCRIPT_USAGE_FILE } from '../claudeCodeTranscriptUsage.js';
 import { summarizeTranscriptDays, mergeModelRows } from '../claudeCodeModelReport.js';
 import { getAllProviders } from '../provider/providers.js';
+import { getProviderBillingClasses } from '../provider/providerBillingClasses.js';
 import { nativeUsageSignature, withNativeUsage } from '../nativeUsageHistory.js';
 import { readRenderProjectionRows, summarizeRenderReceipts } from '../imageRenderUsage.js';
 import { todayInTimezone } from '../../lib/timezone.js';
@@ -279,8 +279,7 @@ async function readProviderClasses() {
   const data = await getAllProviders().catch(() => null);
   const providers = Array.isArray(data) ? data : data?.providers;
   if (!Array.isArray(providers)) return null;
-  return sanitizeProviderClasses(Object.fromEntries(providers.filter((provider) => isNonBlankStr(provider.id))
-    .map((provider) => [provider.id, { free: isFreeProvider(provider), family: familyForProvider(provider) }])));
+  return sanitizeProviderClasses(await getProviderBillingClasses(providers));
 }
 
 // Pair a projection with a stable file generation; a concurrent save must not
@@ -676,7 +675,7 @@ export async function getFleetUsage({ from = null, to = null, providers = [], ap
   const apiBilled = new Set(Array.isArray(apiBilledInstanceIds) ? apiBilledInstanceIds : []);
   const localTranscript = self ? self.claudeCode : await readLocalTranscriptUsage().catch(() => null);
 
-  const localClasses = Object.fromEntries(providers.map((provider) => [provider.id, { free: isFreeProvider(provider), family: familyForProvider(provider) }]));
+  const localClasses = await getProviderBillingClasses(providers);
   const sources = [
     { instanceId: localIdentity?.instanceId || 'local', name: localIdentity?.name || 'This machine', capturedAt: self?.capturedAt, activity: withNativeUsage(getUsage(), providers) || {}, transcript: localTranscript?.days, providerClasses: localClasses, isSelf: true },
     ...peers.map((entry) => ({ ...entry, activity: entry.usage, transcript: entry.claudeCode?.days, providerClasses: entry.providerClasses, isSelf: false })),
@@ -1057,7 +1056,7 @@ async function usageHistorySources(providers = []) {
       daily: local?.dailyActivity,
       monthly: local?.monthlyActivity,
       transcript: localTranscript?.days,
-      providerClasses: Object.fromEntries(providers.map((provider) => [provider.id, { free: isFreeProvider(provider), family: familyForProvider(provider) }])),
+      providerClasses: await getProviderBillingClasses(providers),
     },
     ...peers.map((e) => ({
       id: e.instanceId,
@@ -1110,7 +1109,7 @@ export async function getFleetRollingCost({ providers = [], range = '3m', now = 
   const span = Array.from({ length: spanLength }, (_, i) => utcDay(todayMs - (spanLength - 1 - i) * DAY_MS));
 
   const participation = await usageParticipation();
-  const key = JSON.stringify([participation.participating, [...participation.optedOut], rangeId, span[0], span.at(-1), sources.map((s) => [s.id, s.stamp]), providers.map((p) => [p.id, isFreeProvider(p), familyForProvider(p)])]);
+  const key = JSON.stringify([participation.participating, [...participation.optedOut], rangeId, span[0], span.at(-1), sources.map((s) => [s.id, s.stamp, s.isSelf ? s.providerClasses : null])]);
   if (rollingMemo?.key === key) return rollingMemo.value;
 
   const labels = new Map();

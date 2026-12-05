@@ -111,6 +111,12 @@ export const subscriptionEnabledSchema = z.object({
  */
 export const usageApiBilledInstanceIdsSchema = z.array(z.string().min(1).max(200)).max(64);
 
+/** Body for PUT /api/usage/provider-classes: the owner's billing class for a provider id no longer configured. */
+export const usageProviderClassSchema = z.object({
+  providerId: z.string().trim().min(1).max(200),
+  free: z.boolean(),
+});
+
 /** Body for PUT /api/usage/fleet-billing. */
 export const usageFleetBillingSchema = z.object({
   instanceId: z.string().min(1).max(200),

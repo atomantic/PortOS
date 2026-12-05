@@ -278,7 +278,11 @@ export const modeSiblingName = (name, mode) => (mode === 'tui' ? `${name} TUI` :
  * @param {object} [overrides] - this mode's own fields (argv, prompt delay)
  */
 export function modeSiblingPayload(shared, mode, overrides = {}) {
-  const stem = shared.id || String(shared.name).toLowerCase().replace(/[^a-z0-9]/g, '-');
+  // The stem is the CLI mode's identity. A body copied from a TUI record already
+  // carries the TUI suffix; deriving from it as-is minted `<id>-tui-tui` named
+  // "… TUI TUI" beside a CLI record wearing the TUI's id.
+  const stem = (shared.id || String(shared.name).toLowerCase().replace(/[^a-z0-9]/g, '-')).replace(/-tui$/, '');
+  const name = String(shared.name).replace(/\s+TUI$/, '');
   const inherited = mode === 'tui'
     ? Object.fromEntries(Object.entries(shared).filter(([key]) => !CLI_ONLY_KEYS.includes(key)))
     : shared;
@@ -287,7 +291,7 @@ export function modeSiblingPayload(shared, mode, overrides = {}) {
     ...inherited,
     ...overrides,
     id: modeSiblingId(stem, mode),
-    name: modeSiblingName(shared.name, mode),
+    name: modeSiblingName(name, mode),
     type: mode,
     // A derived preset stores its execution mode twice: the spawner reads
     // type; the preset editor rematerializes from method. Copying the CLI's

@@ -54,6 +54,10 @@ vi.mock('../services/provider/providers.js', () => ({
   getAllProviders: vi.fn().mockResolvedValue({ activeProvider: null, providers: [] })
 }));
 
+vi.mock('../services/provider/providerBillingClasses.js', () => ({
+  declareProviderBillingClass: vi.fn(async (providerId, { free }) => ({ providerId, free, family: null })),
+}));
+
 vi.mock('../services/provider/providerUsage.js', () => ({
   getProviderQuotas: vi.fn()
 }));
@@ -407,6 +411,15 @@ describe('usage routes', () => {
       apiBilledInstanceIds: ['inst-peer'],
     });
     expect(setInstanceUsesSubscriptions).toHaveBeenCalledWith('inst-peer', false, { actor: 'user' });
+  });
+
+  it('PUT /api/usage/provider-classes records the owner’s class for a removed provider', async () => {
+    const { declareProviderBillingClass } = await import('../services/provider/providerBillingClasses.js');
+    const res = await request(buildApp()).put('/api/usage/provider-classes').send({ providerId: 'removed-local-tui', free: true });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ providerId: 'removed-local-tui', free: true, family: null });
+    expect(declareProviderBillingClass).toHaveBeenCalledWith('removed-local-tui', { free: true }, expect.any(Array));
+    expect((await request(buildApp()).put('/api/usage/provider-classes').send({ providerId: '', free: true })).status).toBe(400);
   });
 
   it('PUT /api/usage/fleet-billing rejects a blank instance id', async () => {

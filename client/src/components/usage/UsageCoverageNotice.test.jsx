@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+vi.mock('../../services/apiSystem.js', () => ({
+  setUsageProviderClass: vi.fn(async ({ providerId, free }) => ({ providerId, free, family: null })),
+}));
+const { setUsageProviderClass } = await import('../../services/apiSystem.js');
 import { MemoryRouter } from '../../lib/router/index.js';
 import UsageCoverageNotice from './UsageCoverageNotice';
 
@@ -50,5 +55,18 @@ describe('chart coverage recovery', () => {
     expect(onReconcile).toHaveBeenCalledTimes(1);
     view.rerender(<MemoryRouter><UsageCoverageNotice coverage={{ pricingIncomplete: true }} onReconcile={onReconcile} reconciling /></MemoryRouter>);
     expect(screen.getByRole('button', { name: 'Reconciling local history…' })).toBeDisabled();
+  });
+
+  it('lets the owner say how a provider removed from this machine ran, and offers it for no peer', async () => {
+    show({ coverage: { pricingIncomplete: true, classificationGaps: [
+      { ...gap, instanceId: 'self', self: true, providerId: 'removed-local-tui', reason: 'provider-not-configured' },
+      { ...gap, reason: 'provider-not-configured' },
+    ] } });
+    fireEvent.click(screen.getByText('What’s missing and how to fix it'));
+    expect(screen.getAllByRole('button', { name: 'Ran a local model' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Ran a local model' }));
+    await waitFor(() => expect(setUsageProviderClass).toHaveBeenCalledWith({ providerId: 'removed-local-tui', free: true }, { silent: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Paid API' }));
+    await waitFor(() => expect(setUsageProviderClass).toHaveBeenLastCalledWith({ providerId: 'removed-local-tui', free: false }, { silent: true }));
   });
 });

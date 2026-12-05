@@ -47,6 +47,7 @@ const {
 } = await import('./peerUsage.js');
 const { TRANSCRIPT_USAGE_FILE } = await import('../claudeCodeTranscriptUsage.js');
 const { recordLocalQuotaCards, readLocalQuotaCards, PROVIDER_QUOTAS_FILE } = await import('../provider/providerQuotaShare.js');
+const { PROVIDER_BILLING_CLASSES_FILE, declareProviderBillingClass } = await import('../provider/providerBillingClasses.js');
 
 afterAll(cleanup);
 
@@ -111,6 +112,8 @@ beforeEach(async () => {
   await atomicWrite(PEER_USAGE_FILE, { instances: {} });
   await atomicWrite(PROVIDER_QUOTAS_FILE, { quotas: [] });
   await atomicWrite(TRANSCRIPT_USAGE_FILE, { days: {}, updatedAt: null });
+  // Remembered provider classes outlive a provider's deletion, so each case starts with none.
+  await atomicWrite(PROVIDER_BILLING_CLASSES_FILE, { providers: {} });
   configuredPeers = [];
 });
 
@@ -696,6 +699,12 @@ describe('fleet report', () => {
       expect.objectContaining({ instanceId: 'configured', reason: 'provider-not-configured' }),
     ]));
     expect((await getFleetUsage({ from: '2026-09-01', to: '2026-09-30', providers })).coverage.classificationGaps).toEqual([]);
+    // A provider deleted after it was seen keeps its last class on this machine.
+    const removed = await getFleetUsage({ from: '2026-08-30', to: '2026-08-30' });
+    expect(removed.coverage.classificationGaps.find((row) => row.self)).toBeUndefined();
+    // One never seen with a configuration (deleted before classes were remembered) stays a gap.
+    const { atomicWrite } = await import('../../lib/fileUtils.js');
+    await atomicWrite(PROVIDER_BILLING_CLASSES_FILE, { providers: {} });
     const local = await getFleetUsage({ from: '2026-08-30', to: '2026-08-30' });
     expect(local.coverage.classificationGaps.find((row) => row.self)).toMatchObject({
       instanceId: 'inst-self', reason: 'provider-not-configured', tokens: 1500,
@@ -977,6 +986,24 @@ describe('fleet rolling 30-day cost', () => {
     const now = new Date('2026-09-01T00:00:00Z');
     const chart = await getFleetRollingCost({ providers: [], now });
     expect(chart.pricingIncomplete).toBe(true);
+    expect(chart.points.at(-1).cost).toBe(0);
+  });
+
+  it('prices a removed provider from the owner’s declared class and keeps local runs out of Claude', async () => {
+    const now = new Date('2026-09-01T00:00:00Z');
+    await declareProviderBillingClass('anthropic', { free: true }, []);
+    const chart = await getFleetRollingCost({ providers: [], now });
+    expect(chart.pricingIncomplete).toBe(false);
+    expect(chart.coverage.classificationGaps).toEqual([]);
+    expect(chart.points.at(-1).cost).toBe(0);
+    expect(chart.series.map((row) => row.key)).not.toContain('claude');
+  });
+
+  it('keeps a paid-plan harness running a local model out of Claude cost', async () => {
+    const now = new Date('2026-09-01T00:00:00Z');
+    const local = [{ id: 'anthropic', type: 'tui', command: 'claude', splashBacked: true, envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' } }];
+    const chart = await getFleetRollingCost({ providers: local, now });
+    expect(chart.pricingIncomplete).toBe(false);
     expect(chart.points.at(-1).cost).toBe(0);
   });
 

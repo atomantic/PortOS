@@ -29,8 +29,9 @@ export { arrangeQuotaCells } from '../components/usage/ProviderQuotaSection';
 
 const BACKFILL_EVENTS = ['usage-backfill:updated'];
 const IMAGE_USAGE_EVENTS = ['image-gen:completed'];
-// A provider app's own usage history changed (Claude Code, Codex, Grok, Antigravity).
-const NATIVE_HISTORY_EVENTS = ['usage:native-history-updated'];
+// A provider app's own usage history changed (Claude Code, Codex, Grok, Antigravity),
+// or the owner classified a provider this machine no longer configures.
+const HISTORY_REPRICE_EVENTS = ['usage:native-history-updated', 'usage:provider-classes-updated'];
 
 function UsageReportControls({ period, from, to, isCustom, usage, loading, readError, loadedRange, fetchUsage, setPeriod, setRange }) {
   return (
@@ -80,7 +81,7 @@ function InternalUsageMetrics({ onBillingSaved }) {
 
   useSocketResource(fetchUsage, { events: IMAGE_USAGE_EVENTS, immediate: false });
   useSocketResource(fetchUsage, { events: FLEET_BILLING_EVENTS, immediate: false });
-  useSocketResource(() => { setFleetRevision((value) => value + 1); return fetchUsage(); }, { events: NATIVE_HISTORY_EVENTS, immediate: false });
+  useSocketResource(() => { setFleetRevision((value) => value + 1); return fetchUsage(); }, { events: HISTORY_REPRICE_EVENTS, immediate: false });
   useSocketResource(() => { setFleetRevision((value) => value + 1); return fetchUsage(); },
     { namespace: 'instances', events: FLEET_SYNC_EVENTS, matchesEvent: isUsageSync, immediate: false });
 

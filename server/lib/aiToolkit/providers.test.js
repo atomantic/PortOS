@@ -211,6 +211,14 @@ describe('Provider Service', () => {
     expect((await providerService.getProviderById('example-agent')).enabled).toBe(true);
   });
 
+  it('derives a dual-mode pair from the CLI stem when the body was copied from a TUI record', async () => {
+    const [cli, tui] = await providerService.createProviderModes({
+      id: 'copied-agent-tui', name: 'Copied Agent TUI', type: 'tui', command: 'example', enabled: false,
+      modes: { cli: {}, tui: {} },
+    });
+    expect([cli.id, cli.name, tui.id, tui.name]).toEqual(['copied-agent', 'Copied Agent', 'copied-agent-tui', 'Copied Agent TUI']);
+  });
+
   it('completes an existing CLI record into a pair the toolkit groups, without re-entering its connection', async () => {
     // The whole point of minting from the STORED record: an install that
     // already has a lone CLI provider gets the sibling for free, and the two

@@ -45,6 +45,7 @@ import { getVoiceConfig } from '../voice/config.js';
 import { reconcile as reconcileVoice } from '../voice/bootstrap.js';
 import { initVoiceTimers } from '../voice/timers.js';
 import { onProvidersSaved as onProvidersSavedForGraph } from '../provider/providerGraph.js';
+import { rememberProviderBillingClasses } from '../provider/providerBillingClasses.js';
 import { reportRetiredModelPins } from '../modelPinAuditNotifier.js';
 import { startUpdateScheduler, clearStaleUpdateInProgress, processUpdateMarker } from '../updateChecker.js';
 import { captureBootCommit } from '../installState.js';
@@ -186,11 +187,15 @@ export const bootstrapServices = async ({ io, dataDir, dataReferenceDir, serverD
       // stored pin names, so it re-runs the derive-on-read pin audit and logs
       // the pins that NEWLY went stale (#7328). allSettled, not all: neither
       // consumer may skip or fail the other.
-      onProvidersSaved: () => Promise.allSettled([
+      onProvidersSaved: (data) => Promise.allSettled([
         // Covers direct toolkit route writes as well as service-shim callers.
         noteReadinessChanged(),
         onProvidersSavedForGraph(),
         reportRetiredModelPins(),
+        // Remember each provider's billing class before a later delete or
+        // rename leaves its past usage unclassified.
+        rememberProviderBillingClasses(Object.values(data?.providers || {}))
+          .catch((err) => console.error(`❌ Failed to remember provider billing classes: ${err.message}`)),
       ]),
       // Keep the fallback chain off providers whose CLI is not installed on
       // this host (#4611), so a run falls through to the next candidate instead
