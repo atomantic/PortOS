@@ -21,6 +21,8 @@ vi.mock('../../../services/apiLocalLlm', async (importOriginal) => ({
   ...await importOriginal(),
   getToolUseModels: vi.fn().mockResolvedValue({ models: [] }),
   getLocalLlmStatus: vi.fn().mockResolvedValue(null),
+  // Each row's scope check reads whether a decision classifier can answer.
+  getDecisionClassifiers: vi.fn().mockResolvedValue({ availability: { profiles: { accurate: { available: true } } } }),
 }));
 
 // Label chips grade their color against the ACTIVE theme mode, so the mode has

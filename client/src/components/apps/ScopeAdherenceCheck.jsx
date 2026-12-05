@@ -6,6 +6,7 @@ import { scopeAdherenceReasonLabel } from '../../lib/scopeAdherenceReasons';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
 import { scoreAppScopeAdherence } from '../../services/apiApps.js';
 import { DECISION_CLASSIFIERS_FEATURE_ID } from '../../../../server/lib/decisionClassifiers.js';
+import useDecisionClassifierAvailability from './useDecisionClassifierAvailability';
 
 /**
  * An on-demand, ADVISORY answer to "does this change advance what the product
@@ -19,16 +20,23 @@ import { DECISION_CLASSIFIERS_FEATURE_ID } from '../../../../server/lib/decision
  *  2. **It runs only when clicked.** The scorer is a 9 GB local model that
  *     loads on first use; scoring every visible row on mount would be exactly
  *     the cold-bootstrap work the AI Provider Usage Policy forbids.
- *  3. **It disappears when the feature is off.** An install that has not opted
- *     into decision classifiers never sees a button whose only outcome would
- *     be "not installed".
+ *  3. **It appears only while a classifier can answer.** The feature is on by
+ *     default, so the toggle alone says nothing: an install with the feature
+ *     off, no engine installed or an engine that is not ready never sees a
+ *     button whose only outcome would be "not installed". When that cannot be
+ *     read the button stays, and the server names the missing condition.
  */
+
+// The scope decision is an `accurate` one (`server/lib/jevDecisions.js`).
+const SCOPE_DECISION_PROFILE = 'accurate';
 
 const TONE = { aligned: 'success', contradicts: 'warning', unrelated: 'muted' };
 const LABEL = { aligned: 'Advances', contradicts: 'Works against', unrelated: 'Unrelated' };
 
 export default function ScopeAdherenceCheck({ appId, kind, title, body = '', diffSummary = '' }) {
   const { isFeatureEnabled } = useInstanceFeatures();
+  const featureEnabled = isFeatureEnabled(DECISION_CLASSIFIERS_FEATURE_ID);
+  const { availability, error: availabilityError } = useDecisionClassifierAvailability(featureEnabled);
   const [result, setResult] = useState(null);
   const [scoring, setScoring] = useState(false);
 
@@ -43,7 +51,8 @@ export default function ScopeAdherenceCheck({ appId, kind, title, body = '', dif
       .finally(() => setScoring(false));
   }, [appId, kind, title, body, diffSummary]);
 
-  if (!isFeatureEnabled(DECISION_CLASSIFIERS_FEATURE_ID)) return null;
+  if (!featureEnabled) return null;
+  if (!availabilityError && availability?.profiles?.[SCOPE_DECISION_PROFILE]?.available !== true) return null;
 
   const verdict = result?.ok ? result.verdict : null;
 

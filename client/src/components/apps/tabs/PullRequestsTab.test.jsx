@@ -27,6 +27,8 @@ vi.mock('../../../services/apiLocalLlm', () => ({
   getToolUseModels: vi.fn().mockResolvedValue({ models: [] }),
   getVisionModels: vi.fn().mockResolvedValue({ models: [] }),
   getLocalLlmStatus: vi.fn(),
+  // Each row's scope check reads whether a decision classifier can answer.
+  getDecisionClassifiers: vi.fn().mockResolvedValue({ availability: { profiles: { accurate: { available: true } } } }),
 }));
 vi.mock('../../ui/Toast', () => ({ default: toastMock }));
 // The refresh slot is SSE-backed; its own behavior is the server state machine's
@@ -348,7 +350,8 @@ describe('PullRequestsTab', () => {
     const listenerCountBeforeMount = socketHandlers.size;
     const { unmount } = await renderTab();
 
-    expect(socketHandlers.size).toBe(listenerCountBeforeMount + 4);
+    // Four CoS listeners, plus the two engine status events the row's scope check follows while it is mounted.
+    expect(socketHandlers.size).toBe(listenerCountBeforeMount + 6);
     unmount();
     expect(socketHandlers.size).toBe(listenerCountBeforeMount);
   });

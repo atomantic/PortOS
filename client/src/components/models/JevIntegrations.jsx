@@ -39,7 +39,7 @@ export default function JevIntegrations({ registry, status }) {
         {' '}Runtime: {!status ? 'unknown' : status.resident ? 'model loaded' : status.ready ? 'installed, idle' : 'not ready'}.
       </p>
       <p className="text-xs text-gray-400">The model starts on the first scoring request and unloads after ten idle minutes. Automated integrations are turned on and off at the top of this page; turning them off prevents new automatic scoring, while manual scoring and training remain explicit actions. Use Unload now to release a resident model.</p>
-      <p className="text-xs text-gray-400">Shadow compares with the chat provider without changing its answer. Prefer local falls back to chat on abstention or failure. Local only skips unresolved items. Disabled runs no Jev scoring for that source. All sources also require automated integrations to be enabled and an installed model.</p>
+      <p className="text-xs text-gray-400">Shadow compares with the chat provider without changing its answer. Prefer local falls back to chat on abstention or failure. Local only skips unresolved items. Disabled runs no Jev scoring for that source. All sources also require automated integrations to be on and an engine that is installed and ready; a Local only source with no ready engine keeps skipping.</p>
       {(error || saveError) && <p role="alert" className="text-xs text-port-warning">{saveError || 'Could not refresh integration settings; displayed settings may be stale.'} <button type="button" onClick={refetch} className="underline">Retry</button></p>}
       {!policy && !error && <p className="text-xs text-gray-400">Loading integration settings…</p>}
       <fieldset disabled={saving || !!error || !policy} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
