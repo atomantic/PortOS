@@ -7,7 +7,8 @@ const mock = vi.hoisted(() => ({
   processes: [],
   desktopProcessNames: new Set(),
   desktopLookupError: null,
-  performance: { needsAttention: [], skipped: [] }
+  performance: { needsAttention: [], skipped: [] },
+  nativeWatch: { available: true },
 }));
 
 vi.mock('./reviewQueueTriageStore.js', () => ({
@@ -40,6 +41,10 @@ vi.mock('./appProcessStatus.js', () => ({
 }));
 vi.mock('./usage/usage.js', () => ({ getUsage: vi.fn(() => ({ dailyActivity: {} })) }));
 vi.mock('./tribe.js', () => ({ getCareSummary: vi.fn(async () => ({ overdueCount: 0, overdue: [] })) }));
+vi.mock('./nativeWatchHealth.js', async (importActual) => ({
+  ...(await importActual()),
+  getNativeWatchHealth: () => mock.nativeWatch,
+}));
 vi.mock('./tribeOutreach.js', () => ({ findUnansweredTribeThreads: vi.fn(async () => []) }));
 // Saturated resources remain telemetry, not an alert.
 vi.mock('../lib/memoryStats.js', () => ({
@@ -362,5 +367,32 @@ describe('health alert resolution', () => {
     const alerts = await generateNonProductAlerts();
     expect(alerts.some(alert => alert.type === 'goal_stall')).toBe(false);
     expect(await resolveHealthAlert('goal_stall:missing')).toBeNull();
+  });
+});
+
+describe('host file-notification outage', () => {
+  beforeEach(() => {
+    mock.resolutions = [];
+    mock.goals = [];
+    mock.performance = { needsAttention: [], skipped: [] };
+    setProcesses();
+  });
+  const hostAlerts = async () => (await generateNonProductAlerts()).filter(a => a.type === 'host_file_notifications');
+
+  it('raises one high alert with the repair step, held per outage across dismissal', async () => {
+    mock.nativeWatch = { available: null };
+    expect(await hostAlerts()).toEqual([]);
+    mock.nativeWatch = { available: false, changedAt: 1000, checkedAt: 2000, daemon: { cpuPercent: 82.8, rssBytes: 5 * 1024 ** 3 } };
+    const [alert] = await hostAlerts();
+    expect(alert).toMatchObject({ id: 'native_file_notifications:host', severity: 'high', investigationUnavailable: expect.any(String) });
+    expect(alert.detail).toContain('83% CPU');
+    expect(await resolveHealthAlert(alert.id)).toEqual({ resolved: true });
+    // A new reading inside the same outage stays dismissed; a new outage alerts again.
+    mock.nativeWatch = { ...mock.nativeWatch, checkedAt: 9000, daemon: { cpuPercent: 99, rssBytes: 1 } };
+    expect(await hostAlerts()).toEqual([]);
+    mock.nativeWatch = { ...mock.nativeWatch, changedAt: 50_000 };
+    expect(await hostAlerts()).toHaveLength(1);
+    mock.nativeWatch = { available: true };
+    expect(await hostAlerts()).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 /** Prepare CoS task context and select the light or full agent prompt. */
 
+import { buildHostEnvironmentSection } from '../nativeWatchHealth.js';
 import { formatClaimDependencyStatus } from '../claimDependencyLock.js';
 import { auditWorkflow, EXTENDED_AUDIT_INSTRUCTIONS } from '../../lib/auditWorkflow.js';
 import { getMemorySection } from '../memory/memoryRetriever.js';
@@ -353,12 +354,14 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
   ]);
   // Hand the memory lineage to the caller that creates the run record (#10495).
   if (options.promptTrace) options.promptTrace.injectedMemories = injectedMemories;
+  const hostEnvironmentSection = buildHostEnvironmentSection();
 
   if (hasFileTools) {
     const lightOptions = {
       isTui, providerId, providerCommand, providerModel, leanMode, agentId, defaultReviewers, codeReviewDefaults,
       localAgentLoopBody: localAgentLoopBodyForInline, localAgentLoopBodyPath, forgeCli,
       promptTrace: options.promptTrace || null, workflowScopeStagedPath, memorySection, digitalTwinSection, skillIndexSection,
+      hostEnvironmentSection,
     };
     return finalizePrompt(options.split === true
       ? buildLightContextPromptParts(task, workspaceDir, worktreeInfo, lightOptions)
@@ -370,6 +373,7 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
     providerType, providerId, providerCommand, providerModel, leanMode, isTui, agentId,
     defaultReviewers, codeReviewDefaults, isFollowUpNeedingRecipes, localAgentLoopBody,
     workflowScopeStagedPath, agentInstructionsSection, memorySection, digitalTwinSection, skillIndexSection,
+    hostEnvironmentSection,
   }));
 }
 

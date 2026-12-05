@@ -2,6 +2,12 @@ import { skillIndex, makeTask, installPromptBuilderHooks } from './agentPromptBu
 import { MANDATORY_DISPATCH_HINT_GUIDANCE, mandatoryDispatchHintGuidance } from '../../lib/dispatchLabels.js';
 import { buildIssueFilingSection } from '../promptSections/plannerAttribution.js';
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
+
+const nativeWatch = vi.hoisted(() => ({ state: { available: true } }));
+vi.mock('../nativeWatchHealth.js', async (importActual) => {
+  const actual = await importActual();
+  return { ...actual, buildHostEnvironmentSection: () => actual.buildHostEnvironmentSection(nativeWatch.state) };
+});
 import { join } from 'path';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -142,6 +148,19 @@ describe('composable skill template routing', () => {
       expect(prompt).toContain('Preserve observable behavior');
       expect(prompt).not.toContain('{modeInstructions}');
       expect(prompt).not.toMatch(/add (?:clear |helpful )?comments/i);
+    }
+  });
+
+  it.each(['api', 'cli'])('tells a %s agent when the host has lost file-change notifications', async providerType => {
+    try {
+      const healthy = await buildAgentPrompt(makeTask(), {}, '/workspace/app', null, { providerType });
+      expect(healthy).not.toContain('file-change notifications unavailable');
+      nativeWatch.state = { available: false, checkedAt: Date.parse('2026-12-01T00:00:00Z') };
+      const down = await buildAgentPrompt(makeTask(), {}, '/workspace/app', null, { providerType });
+      expect(down).toContain('## Host environment: file-change notifications unavailable');
+      expect(down).toContain('"mode": "host", "capability": "native-file-notifications"');
+    } finally {
+      nativeWatch.state = { available: true };
     }
   });
 
