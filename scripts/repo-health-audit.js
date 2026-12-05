@@ -1,11 +1,12 @@
 /** Reports repository health signals from local source, documentation and build output. */
 
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { BOUNDED_DYNAMIC_IMPORTS, createModuleGraph, MODULE_SOURCE_RE, moduleSpecifiers, resolveModuleCandidates } from './lib/moduleGraph.js';
 import { CATALOG_DIRS } from './lib/moduleCatalog.js';
 import { TEST_MEMO_NEVER } from './lib/testMemo/constants.js';
@@ -304,7 +305,7 @@ export async function audit(root, section) {
 
 if (!isMainThread && parentPort && workerData?.paths) {
   parentPort.postMessage(scanSources(workerData));
-} else if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+} else if (isDirectlyInvoked(import.meta.url)) {
   try {
     const { values } = parseArgs({ options: { json: { type: 'boolean' }, section: { type: 'string' } } });
     const report = await audit(fileURLToPath(new URL('..', import.meta.url)), values.section);
