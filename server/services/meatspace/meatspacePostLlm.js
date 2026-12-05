@@ -12,7 +12,7 @@
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { extractJson } from '../../lib/jsonExtract.js';
-import { classifyPostItems, measurePostItems } from './meatspacePostItemValidity.js';
+import { classifyPostItems, isCategoryLabelAnswer, measurePostItems } from './meatspacePostItemValidity.js';
 import {
   LEGACY_POST_LLM_PROVENANCE,
   POST_LLM_MAX_SEMANTIC_CANDIDATES,
@@ -573,12 +573,13 @@ async function semanticVerdicts(candidates, buildPrompt, providerId, model, labe
   if (candidates.length > POST_LLM_MAX_SEMANTIC_CANDIDATES) {
     throw new Error(`Cannot score ${candidates.length} open-ended items in one bounded batch (max ${POST_LLM_MAX_SEMANTIC_CANDIDATES})`);
   }
-  const premises = candidates.map(postItemValidityPremise);
+  // An answer that names its own category stays with the chat call, which rejects it.
+  const premises = candidates.map((candidate) => (isCategoryLabelAnswer(candidate.item, candidate.category) ? null : postItemValidityPremise(candidate)));
   const classified = await classifyPostItems(premises);
   const pending = candidates.filter((_, index) => !classified.verdicts.has(index));
   const chat = pending.length
     ? await chatVerdicts(pending, buildPrompt(pending), providerId, model, label)
-    : { verdicts: new Map(), providerId: 'local', model: classified.acting.find((outcome) => outcome.kind === 'decided').engine };
+    : { verdicts: new Map(), providerId: 'local', model: classified.acting.find(({ outcome }) => outcome.kind === 'decided').outcome.engine };
   const verdicts = new Map(candidates.map((candidate, index) => [
     candidateKey(candidate),
     classified.verdicts.has(index) ? classified.verdicts.get(index) : chat.verdicts.get(candidateKey(candidate)),

@@ -34,29 +34,52 @@ export const POST_ITEM_PREFER_LIMIT = 32;
 
 const optionValue = (valid) => (valid ? 'valid' : 'invalid');
 
-/** `count` indices spread evenly over `length`, the same ones for the same submission size. */
-function sampleIndices(length, count) {
-  const size = Math.min(length, count);
-  return Array.from({ length: size }, (_, index) => Math.floor((index * length) / size));
+// A label and its plural: "Animals", " animal " and "ANIMALS" read alike.
+function labelForms(text) {
+  const folded = String(text ?? '').normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ');
+  return [folded, folded.replace(/s$/, ''), folded.replace(/es$/, '')].filter(Boolean);
 }
 
 /**
+ * Whether a verbal-fluency answer is its category's own name, up to case,
+ * spacing and a trailing plural `s` or `es` on either side. The chat prompt
+ * already rejects a category label, and Jev reads one as a member of its
+ * category, so such an answer is never asked of the classifier. False when
+ * there is no category (a compound drill).
+ */
+export function isCategoryLabelAnswer(item, category) {
+  if (typeof category !== 'string' || !category.trim()) return false;
+  const answer = labelForms(item);
+  return labelForms(category).some((form) => answer.includes(form));
+}
+
+/** `count` of `indices` spread evenly over them, the same ones for the same submission. */
+function sampleOf(indices, count) {
+  const size = Math.min(indices.length, count);
+  return Array.from({ length: size }, (_, step) => indices[Math.floor((step * indices.length) / size)]);
+}
+
+const askable = (premises) => premises.flatMap((premise, index) => (premise === null ? [] : [index]));
+
+/**
  * Ask the classifier about a submission's semantic items before the chat call.
+ * `premises[index]` is an item's premise, or null for an item the classifier
+ * is never asked about (it stays with the chat call).
  *
  * Resolves `{ mode, verdicts, acting }`: `verdicts` maps an item's index to
- * true or false for each item the classifier decided, and `acting` holds the
- * outcome of every item asked, in order. Outside prefer nothing is asked and
- * both are empty, so the caller's chat call is exactly today's.
+ * true or false for each item the classifier decided, and `acting` holds
+ * `{ index, outcome }` for every item asked, in order. Outside prefer nothing
+ * is asked and both are empty, so the caller's chat call is exactly today's.
  */
 export async function classifyPostItems(premises) {
   const mode = await resolveOwnTextMode(POST_ITEM_VALIDITY_DECISION_ID);
   const verdicts = new Map();
   const acting = [];
   if (mode !== 'prefer') return { mode, verdicts, acting };
-  for (const premise of premises.slice(0, POST_ITEM_PREFER_LIMIT)) {
-    const outcome = await askOwnTextDecision({ decisionId: POST_ITEM_VALIDITY_DECISION_ID, premise });
-    if (outcome.ok && outcome.kind === 'decided') verdicts.set(acting.length, outcome.value === 'valid');
-    acting.push(outcome);
+  for (const index of askable(premises).slice(0, POST_ITEM_PREFER_LIMIT)) {
+    const outcome = await askOwnTextDecision({ decisionId: POST_ITEM_VALIDITY_DECISION_ID, premise: premises[index] });
+    if (outcome.ok && outcome.kind === 'decided') verdicts.set(index, outcome.value === 'valid');
+    acting.push({ index, outcome });
     // A fault, or an engine that may not answer, would repeat for every item: the rest go to chat.
     if (!outcome.ok) break;
   }
@@ -67,15 +90,15 @@ export async function classifyPostItems(premises) {
  * Count one submission once the chat call has answered. `chatValid[index]` is
  * the chat verdict, or undefined for an item the classifier decided. In prefer
  * the items asked are counted as they were answered. In shadow, and in prefer
- * when the only ready engine may not answer this decision, a sample is scored
- * and compared. Resolves when counted and never rejects, so the caller does
- * not wait for it.
+ * when the only ready engine may not answer this decision, a sample of the
+ * askable items is scored and compared. Resolves when counted and never
+ * rejects, so the caller does not wait for it.
  */
 export function measurePostItems({ mode, premises, acting, chatValid }) {
   if (mode === 'disabled') return Promise.resolve([]);
   const chatValue = (index) => (typeof chatValid[index] === 'boolean' ? optionValue(chatValid[index]) : null);
-  const entries = mode === 'prefer' && !acting.at(-1)?.measurable
-    ? acting.map((outcome, index) => ({ premise: premises[index], acting: outcome, chatValue: chatValue(index) }))
-    : sampleIndices(premises.length, POST_ITEM_SHADOW_SAMPLE).map((index) => ({ premise: premises[index], chatValue: chatValue(index) }));
+  const entries = mode === 'prefer' && !acting.at(-1)?.outcome.measurable
+    ? acting.map(({ index, outcome }) => ({ premise: premises[index], acting: outcome, chatValue: chatValue(index) }))
+    : sampleOf(askable(premises), POST_ITEM_SHADOW_SAMPLE).map((index) => ({ premise: premises[index], chatValue: chatValue(index) }));
   return measureOwnTextDecisions({ decisionId: POST_ITEM_VALIDITY_DECISION_ID, entries });
 }

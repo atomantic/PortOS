@@ -27,7 +27,7 @@ vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('.
 import { JEV_DECISIONS } from '../../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
 const { scoreLlmDrill } = await import('./meatspacePostLlm.js');
-const { POST_ITEM_PREFER_LIMIT, POST_ITEM_SHADOW_SAMPLE } = await import('./meatspacePostItemValidity.js');
+const { POST_ITEM_PREFER_LIMIT, POST_ITEM_SHADOW_SAMPLE, isCategoryLabelAnswer } = await import('./meatspacePostItemValidity.js');
 const { resetJevShadowCache } = await import('../jevRouter.js');
 const { resetDecisionEngineStates } = await import('../decisionEngines.js');
 
@@ -170,6 +170,28 @@ describe('POST drill word scoring with the decision classifier', () => {
     await vi.waitFor(async () => expect((await counters())?.jev).toMatchObject({ observed: 1, unavailable: 1 }));
   });
 
+  it('never asks the classifier about an answer that is the category\'s own name, in prefer or in shadow', async () => {
+    withMode('prefer');
+    chatAnswers([]);
+    const result = await animals([' ANIMAL ', 'otter']);
+    // Jev is asked about otter only; the label goes to the chat call, which rejects it.
+    expect(mocks.decide.mock.calls.map(([request]) => request.premise)).toEqual([
+      'Asked for an example of the category "Animals", the player answered "otter".',
+    ]);
+    expect(askedOfChat()).toEqual([[' ANIMAL ']]);
+    expect(result.evaluation.scores[0]).toMatchObject({ validItems: ['otter'], invalidItems: [' ANIMAL '] });
+    await vi.waitFor(async () => expect((await counters())?.jev?.observed).toBe(1));
+
+    // In shadow the label is left out of the sample, so it never counts against the engine.
+    withMode(null);
+    mocks.decide.mockClear();
+    mocks.run.mockClear();
+    await animals(['Animals', 'carrot']);
+    expect(askedOfChat()).toEqual([['Animals', 'carrot']]);
+    await vi.waitFor(async () => expect((await counters())?.jev?.observed).toBe(2));
+    expect(mocks.decide).toHaveBeenCalledTimes(1);
+  });
+
   it('never takes a verdict from Laya-MLX: with only it ready, prefer scores with the chat model', async () => {
     enginesReady({ jev: false, laya: true });
     // Laya-MLX reads every answer as confidently invalid.
@@ -204,5 +226,28 @@ describe('POST drill word scoring with the decision classifier', () => {
     expect(askedOfChat()).toEqual([['fly', 'fireplace']]);
     expect(result.evaluation.scores[0].validItems).toEqual(['fly']);
     await vi.waitFor(async () => expect((await counters())?.jev?.observed).toBe(2));
+  });
+});
+
+describe('isCategoryLabelAnswer', () => {
+  // Every casing, padding and plural form of a label matches the label in every other form.
+  const spellings = (word) => {
+    const forms = [word, word.toUpperCase(), word[0].toUpperCase() + word.slice(1)];
+    return forms.flatMap((form) => [form, ` ${form} `, `\t${form}\n`, form.replace(/ /g, '   ')]);
+  };
+  it.each([
+    ['animal', 'animals'], ['box', 'boxes'], ['shoe', 'shoes'], ['car brand', 'car brands'], ['fish', 'fish'],
+  ])('matches %s and %s in any casing, spacing and number', (singular, plural) => {
+    for (const category of [...spellings(singular), ...spellings(plural)]) {
+      for (const item of [...spellings(singular), ...spellings(plural)]) {
+        expect(isCategoryLabelAnswer(item, category), `${JSON.stringify(item)} / ${JSON.stringify(category)}`).toBe(true);
+      }
+    }
+  });
+
+  it('leaves a member of the category, a different word and a compound drill alone', () => {
+    for (const [item, category] of [
+      ['otter', 'Animals'], ['animal crackers', 'Animals'], ['ox', 'Boxes'], ['car', 'Car brands'], ['animals', ''], ['fire', undefined],
+    ]) expect(isCategoryLabelAnswer(item, category), `${item} / ${category}`).toBe(false);
   });
 });
