@@ -23,6 +23,7 @@
  * command to run, never run from here.
  */
 
+import { createSoftwareJobLog } from '../lib/softwareJobLog.js';
 import { emitToOperatorsOn } from './socketIo.js';
 import { existsSync } from 'fs';
 import { readdir, readFile } from 'fs/promises';
@@ -383,7 +384,7 @@ export async function getNodeRuntimeStatus() {
     startup: cli === null ? null : await getStartupStatus({ nodeBinary: cliNode }),
     canUpdate: blockedReason === null,
     blockedReason,
-    job: currentJob ? { kind: currentJob.kind, startedAt: currentJob.startedAt } : null,
+    job: currentJob?.snapshot() ?? null,
   };
 }
 
@@ -499,8 +500,11 @@ function launchJob(kind, io, work, { restart = true } = {}) {
   if (currentJob) {
     throw new ServerError('A Node or pm2 update is already running.', { status: 409, code: 'NODE_RUNTIME_BUSY' });
   }
-  currentJob = { kind, startedAt: new Date().toISOString() };
-  const emit = (step, status, message) => emitToOperatorsOn(io, 'portos:update:step', { step, status, message, timestamp: Date.now() });
+  const log = createSoftwareJobLog(kind);
+  currentJob = log;
+  const emit = (step, status, message) => emitToOperatorsOn(
+    io, 'portos:update:step', log.append({ kind, step, status, message, timestamp: Date.now() }),
+  );
   // Runs past the response: nvm downloads take minutes, and the restart this
   // ends in outlives the request anyway. Progress and failure go out on the
   // same `portos:update:*` channel the Update tab already renders.

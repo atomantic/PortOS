@@ -19,6 +19,7 @@ import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { blenderSeries, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { createSoftwareJobLog } from '../lib/softwareJobLog.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
 
@@ -125,7 +126,12 @@ async function downloadVerified(url, destination, sha256, emit) {
 const command = (file, args) => runFile(file, args, safeChildProcessOptions({ timeout: COMMAND_TIMEOUT_MS, env: withoutServerSecretsEnv(process.env) }));
 
 let currentJob = null;
-export const getBlenderJob = () => (currentJob ? { ...currentJob } : null);
+let lastJob = null;
+export const getBlenderJob = () => {
+  const job = currentJob?.snapshot();
+  return job ? { ...job, version: job.current } : null;
+};
+export const getLastBlenderJob = () => lastJob?.snapshot() ?? null;
 
 /**
  * Start a managed install of the offered Blender. Resolves once the job is accepted;
@@ -149,14 +155,18 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
   if (!offer) throw new ServerError('Could not find a verified Blender release on download.blender.org.', { status: 502, code: 'BLENDER_RELEASE_UNAVAILABLE' });
   await assertIdle({ acknowledgeBusy, action: 'Switching Blender changes the renderer for new Code Animation renders' });
 
-  const emit = (step, status, message) => emitToOperatorsOn(io, BLENDER_PROGRESS_EVENT, { step, status, message, version: offer.version });
-  currentJob = { version: offer.version, startedAt: new Date().toISOString() };
+  if (currentJob) throw new ServerError('A Blender install is already running.', { status: 409, code: 'BLENDER_INSTALL_BUSY' });
+  const log = createSoftwareJobLog('blender-install', offer.version);
+  const emit = (step, status, message) => emitToOperatorsOn(io, BLENDER_PROGRESS_EVENT, log.append({ step, status, message, version: offer.version }));
+  currentJob = log;
   Promise.resolve().then(async () => {
-    const work = await mkdtemp(join(tmpdir(), 'portos-blender-'));
-    const dmg = join(work, offer.file);
-    const mount = join(work, 'mount');
+    let work;
+    let mount;
     let mounted = false;
     try {
+      work = await mkdtemp(join(tmpdir(), 'portos-blender-'));
+      const dmg = join(work, offer.file);
+      mount = join(work, 'mount');
       const destination = managedBlenderApp(offer.version, home);
       const executable = managedBlenderExecutable(offer.version, home);
       // An app already at the versioned path (an earlier managed install) is reused,
@@ -226,7 +236,8 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
       emit('error', 'error', error.message);
     } finally {
       if (mounted) await run('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => null);
-      await rm(work, { recursive: true, force: true }).catch(() => null);
+      if (work) await rm(work, { recursive: true, force: true }).catch(() => null);
+      lastJob = log;
       currentJob = null;
       runtimeUpdateEvents.emit('changed');
       emitToOperatorsOn(io, 'software:changed', { reason: 'blender' });

@@ -107,6 +107,7 @@ Read the nested `AGENTS.md` (bridge `CLAUDE.md`) before editing `client/src`, `c
 ## Module Organization
 
 Search `node scripts/lib-catalog.js <term>` before adding helpers. Review [portos-add-module](.claude/skills/portos-add-module/SKILL.md) and [storage rules](docs/STORAGE.md). Keep one concern per file and colocate tests.
+Use `--routes [term]` for HTTP mounts, `--nav [term]` for UI destinations, and `--area <id|file>` for feature ownership with the same script.
 
 **Scope boundary**: work on managed apps outside PortOS goes in that app's repository.
 

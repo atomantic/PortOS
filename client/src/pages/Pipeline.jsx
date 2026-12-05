@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useListResource from '../hooks/useListResource';
-import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
+import { Link, Navigate, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Plus, Workflow as WorkflowIcon, Trash2, Loader2, Globe2, FileInput, Sparkles, BookOpen, Waypoints } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
@@ -68,7 +68,7 @@ const emptyForm = () => ({
   issueCountTarget: '',
 });
 
-export default function Pipeline() {
+export default function Pipeline({ tool }) {
   const navigate = useNavigate();
   const fetchSeries = useCallback(() => listPipelineSeriesSummaries({ silent: true }), []);
   const seriesResource = useListResource(fetchSeries);
@@ -298,6 +298,14 @@ export default function Pipeline() {
         : prev.toSpliced(index, 0, s));
     });
   });
+
+  if (tool && seriesResource.state === 'ready') {
+    // Series summaries are ordered by most recently updated.
+    const target = series[0]
+      ? `/pipeline/series/${encodeURIComponent(series[0].id)}/${tool}`
+      : '/pipeline';
+    return <Navigate to={target} replace />;
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -556,7 +564,7 @@ export default function Pipeline() {
       ) : series.length === 0 ? (
         <EmptyState
           icon={WorkflowIcon}
-          message="No series yet. Click New Series to start."
+          message="No series yet. Create or import a series to use the series tools."
           actionLabel="Create a series"
           onAction={() => setShowForm(true)}
         />

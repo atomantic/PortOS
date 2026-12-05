@@ -84,7 +84,11 @@ describe('startHomebrewJob', () => {
     let release;
     const slow = vi.fn(() => new Promise((resolve) => { release = resolve; }));
     const { io, frames } = makeIo();
-    await startHomebrewJob({ kind: 'repair', io, deps: { ...deps, query: slow } });
+    const { jobId } = await startHomebrewJob({ kind: 'repair', io, deps: { ...deps, query: slow } });
+    const status = await getHomebrewStatus({ deps });
+    expect(status.job).toMatchObject({
+      id: jobId, kind: 'repair', lines: [expect.objectContaining({ jobId, message: 'Checking what PortOS runs on…' })],
+    });
     await expect(startHomebrewJob({ kind: 'repair', deps })).rejects.toMatchObject({ code: 'HOMEBREW_BUSY' });
     expect(listActiveRenders()).toEqual([expect.objectContaining({ kind: 'homebrew' })]);
     release({ rows: [] });

@@ -122,6 +122,20 @@ describe('software inventory snapshot', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it('strips job logs unless the caller is allowed to see them, including a cached paint', async () => {
+    const logged = { ...row, activeJobId: 'job-1', activeJobLines: [{ message: 'working' }], recentJobLines: [] };
+    const read = vi.fn(async () => [logged]);
+    const live = await getSoftwareInventory({ collectors: collectorsFor(read), includeJobLogs: false, deps: { cache: false } });
+    expect(live.components).toEqual([row]);
+    const deps = cacheDeps({
+      readCache: async () => ({ components: [logged], groups: ['Runtime'], checkedAt: freshCheckedAt }),
+    });
+    await expect(getSoftwareInventory({ collectors: collectorsFor(read), includeJobLogs: false, deps })).resolves.toMatchObject({
+      components: [row],
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('does not read the page snapshot for a partial collector set', async () => {
     const read = vi.fn(async () => [{ id: 'ok', state: 'current' }]);
     const readCache = vi.fn(async () => { throw new Error('cache should not be read'); });

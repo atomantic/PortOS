@@ -4,9 +4,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 vi.mock('../ui/Toast');
 vi.mock('../../services/apiAgents.js', () => ({
   updateCosJob: vi.fn(),
+  addCosTask: vi.fn(),
   acknowledgeCosJobIncident: vi.fn(),
 }));
-const { updateCosJob, acknowledgeCosJobIncident } = await import('../../services/apiAgents.js');
+const { updateCosJob, acknowledgeCosJobIncident, addCosTask } = await import('../../services/apiAgents.js');
 
 const JobCard = (await import('./JobCard')).default;
 
@@ -363,6 +364,14 @@ describe('JobCard failure incident', () => {
     expect(onUpdate).toHaveBeenCalled();
   });
 
+  it('shows the concrete setup step instead of a repeating failure count', () => {
+    const remedy = 'Configure PORTOS_EIDOVERSE_AGENT_TOKEN after enrolling the resident.';
+    renderCard({ ...SCRIPT_JOB, lastStatus: 'blocked_config', openIncident: { ...INCIDENT, occurrenceCount: 344, remedy } });
+    expect(screen.getByText('Waiting for setup')).toBeTruthy();
+    expect(screen.getByText(remedy)).toBeTruthy();
+    expect(screen.queryByText(/×344/)).toBeNull();
+  });
+
   it('acknowledges once while in flight and permits a retry after failure', async () => {
     const pending = Promise.withResolvers();
     const onUpdate = vi.fn();
@@ -393,4 +402,16 @@ describe('JobCard failure incident', () => {
     expect(screen.getByText(/acknowledged/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   });
+});
+
+it('queues the existing incident investigation instead of assuming the failure is resolved', async () => {
+  addCosTask.mockResolvedValue({ id: 'example-investigation' });
+  const task = { app: 'portos-default', label: 'Resolve with agent', description: 'Resolve scheduled task incident example', prompt: 'Verify live job evidence.' };
+  renderCard({ ...SCRIPT_JOB, openIncident: { id: 'example', state: 'open', sampleError: 'Needs investigation', investigation: task } });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Resolve with agent' })));
+  expect(addCosTask).toHaveBeenCalledWith({
+    app: task.app, description: task.description, prompt: task.prompt, isInvestigation: true,
+  }, { silent: true });
+  expect(screen.getByRole('button', { name: 'Agent queued' })).toBeDisabled();
+  expect(screen.getByText('Needs investigation')).toBeVisible();
 });
