@@ -312,6 +312,18 @@ describe('Settings routes — untrusted-content policy', () => {
   });
 });
 
+describe('Settings routes — actor presets round trip (#21719)', () => {
+  it('stores an actor preset sent with the panel\'s own GET shape and returns it on the next read', async () => {
+    store = { untrustedContent: { defaults: { classifierMode: 'required' }, sources: {} } };
+    const loaded = (await request(buildApp()).get('/api/settings')).body.untrustedContent;
+    const preset = { id: 'reply-draft', providerId: 'local-api', model: 'example-model', effort: null };
+    const saved = await request(buildApp()).patch('/api/settings/slice').send({ slicePath: 'untrustedContent', partial: { ...loaded, actorPresets: [preset] } });
+    expect(saved.status).toBe(200);
+    expect(store.untrustedContent.actorPresets).toEqual([preset]);
+    expect((await request(buildApp()).get('/api/settings')).body.untrustedContent.actorPresets).toEqual([preset]);
+  });
+});
+
 describe('Settings routes — apiAccess slice', () => {
   beforeEach(() => {
     store = {};
