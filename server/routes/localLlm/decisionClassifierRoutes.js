@@ -67,7 +67,7 @@ router.put('/decision-classifiers/engine', asyncHandler(async (req, res) => {
 // refused with the code of the condition that is missing. ADVISORY ONLY: the answer is a classifier's proposal
 // over the caller's own options, never an authorization or a safety check, and `kind: 'abstained'` is "no
 // answer". `untrusted: true` screens the premise with the abuse guard first; a flagged premise is 422 and is
-// never scored. Nothing about the request is logged, stored, counted or emitted.
+// never scored. The premise, question and options are never logged, stored, counted or emitted.
 router.post('/decide', asyncHandler(async (req, res) => {
   const input = validateRequest(adHocDecisionRequestSchema, req.body)
   const { decideAdHoc } = await import('../../services/adHocDecision.js')
