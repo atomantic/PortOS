@@ -4,15 +4,20 @@
  * (`lib/homebrewUpgradeRisk.js`), runs the upgrades the owner picks with progress on
  * `software:homebrew`, and afterwards checks and repairs the usual fallout: a
  * Postgres extension library the upgrade removed (repaired by `scripts/setup-db.js`,
- * which owns rebuilding it), a database that needs a restart, an ffmpeg that no
- * longer starts, and a pyenv Python whose linked Homebrew library changed.
+ * which owns rebuilding it), a database that needs a restart, an ffmpeg or yt-dlp
+ * that no longer starts, git and gh when they are installed, and a pyenv Python
+ * whose linked Homebrew library changed. A PostgreSQL or extension upgrade writes
+ * a pg_dump checkpoint first, and the database formula upgrades and restarts
+ * before formulae that depend on it.
  *
  * Risk and busy warnings never block the owner: each answers 409 with what it
  * found and the request goes ahead with `acknowledgeRisk` / `acknowledgeBusy`.
+ * A failed database checkpoint stops the upgrade unless that risk was acknowledged.
  * The same check-and-repair runs on its own for an upgrade made in a terminal.
  */
 import { emitToOperatorsOn } from './socketIo.js';
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
+import { chmod, mkdir, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -105,11 +110,15 @@ async function portosPythons() {
  */
 async function linkedFormulae(python, { run = runFile } = {}) {
   const prefix = dirname(dirname(python.real));
-  const dynload = readdirSync(join(prefix, 'lib'), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && /^python\d/.test(entry.name))
-    .map((entry) => join(prefix, 'lib', entry.name, 'lib-dynload'))
-    .filter((dir) => existsSync(dir));
-  const files = [python.real, ...dynload.flatMap((dir) => readdirSync(dir).filter((name) => name.endsWith('.so')).map((name) => join(dir, name)))];
+  const libEntries = await readdir(join(prefix, 'lib'), { withFileTypes: true });
+  const files = [python.real];
+  for (const entry of libEntries) {
+    if (!entry.isDirectory() || !/^python\d/.test(entry.name)) continue;
+    const dir = join(prefix, 'lib', entry.name, 'lib-dynload');
+    const names = await readdir(dir).catch((error) => (error.code === 'ENOENT' || error.code === 'ENOTDIR' ? null : Promise.reject(error)));
+    if (!names) continue;
+    for (const name of names) if (name.endsWith('.so')) files.push(join(dir, name));
+  }
   const { stdout } = await run('/usr/bin/otool', ['-L', ...files], safeChildProcessOptions({ timeout: READ_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }));
   // Anchored at the Homebrew prefix (Apple Silicon or Intel), so the `/opt/` in
   // `/opt/homebrew/` itself is never read as a formula name.
@@ -213,10 +222,76 @@ async function waitForDatabase(query, { timeoutMs = DB_WAIT_MS, pause = sleep } 
 }
 
 /**
+ * The database formula first, then packages that do not depend on it, then
+ * extension formulae. Order is unchanged when that formula is not part of this
+ * upgrade: an extension-only upgrade keeps the risk order the owner was shown.
+ */
+function orderHomebrewUpgrades(selected, postgresFormula) {
+  if (!postgresFormula || !selected.some((pkg) => pkg.name === postgresFormula)) return selected;
+  const rank = (pkg) => (pkg.name === postgresFormula ? 0 : (pkg.checks || []).includes('postgres-extensions') ? 2 : 1);
+  return selected
+    .map((pkg, index) => ({ pkg, index }))
+    .sort((a, b) => rank(a.pkg) - rank(b.pkg) || a.index - b.index)
+    .map((entry) => entry.pkg);
+}
+
+const needsDatabaseCheckpoint = (selected, postgresFormula) => selected.some((pkg) =>
+  (postgresFormula && pkg.name === postgresFormula) || (pkg.checks || []).includes('postgres-extensions'));
+
+/** pg_dump of the live database. A failed dump is `{ status: 'failed' }`, never a throw. */
+async function defaultDatabaseCheckpoint(outputPath) {
+  const { dumpPostgres } = await import('./backup.js');
+  return dumpPostgres(outputPath);
+}
+
+/**
+ * Write a pre-upgrade dump before PostgreSQL or an extension changes. Returns
+ * false when the dump failed and the owner has not acknowledged that risk.
+ */
+async function prepareDatabaseCheckpointDir() {
+  const dir = join(PATHS.data, 'db-dumps');
+  await mkdir(dir, { recursive: true });
+  await chmod(dir, 0o700);
+  return dir;
+}
+
+async function checkpointBeforePostgresUpgrade({ selected, postgresFormula, acknowledgeRisk, emit, dumpDatabase, prepareDir = prepareDatabaseCheckpointDir }) {
+  if (!needsDatabaseCheckpoint(selected, postgresFormula)) return true;
+  emit('backup', 'running', 'Saving a database checkpoint before the PostgreSQL upgrade…');
+  let outputPath = '';
+  let result;
+  try {
+    outputPath = join(await prepareDir(), `homebrew-pre-upgrade-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.sql`);
+    result = await dumpDatabase(outputPath);
+  } catch (error) {
+    result = { status: 'failed', reason: 'dump_error', error: error.message };
+  }
+  if (result?.status === 'ok') {
+    emit('backup', 'done', `Database checkpoint saved (${tildify(outputPath)})`);
+    console.log(`🍺 Database checkpoint saved before Homebrew upgrade: ${tildify(outputPath)}`);
+    return true;
+  }
+  if (result?.status === 'skipped') {
+    emit('backup', 'done', 'No PostgreSQL database to checkpoint.');
+    console.log('🍺 No PostgreSQL database to checkpoint before the Homebrew upgrade');
+    return true;
+  }
+  const detail = result?.error || result?.reason || 'unknown error';
+  if (acknowledgeRisk) {
+    emit('backup', 'error', `Database checkpoint failed (${detail}). Continuing because the risk was acknowledged.`);
+    console.log(`⚠️ Database checkpoint failed; continuing because the risk was acknowledged: ${detail}`);
+    return true;
+  }
+  console.error(`❌ Database checkpoint failed; Homebrew upgrade did not run: ${detail}`);
+  emit('error', 'error', `Database checkpoint failed (${detail}). The upgrade did not run. Acknowledge the risk to continue without a checkpoint.`);
+  return false;
+}
+
+/**
  * Check what an upgrade usually breaks and repair what can be repaired. Returns one
  * result per check; a failed repair is reported, never thrown, so the others run.
  */
-async function checkAndRepair({ emit, brew, query, upgraded = [], run, listPythons, readPostgres, checkHealth, probe = runFile, pyenv: pyenvPath }) {
+async function checkAndRepair({ emit, brew, query, upgraded = [], run, listPythons, readPostgres, checkHealth, probe = runFile, pyenv: pyenvPath, which = findCommandOnPath, dbWaitMs = DB_WAIT_MS, pause = sleep }) {
   const results = [];
   const record = (id, label, ok, detail = null, repaired = false) => {
     results.push({ id, label, ok, detail, repaired });
@@ -228,7 +303,7 @@ async function checkAndRepair({ emit, brew, query, upgraded = [], run, listPytho
   // The database keeps running the old binaries until it restarts.
   if (postgresFormula && upgraded.includes(postgresFormula)) {
     await run(brew, ['services', 'restart', postgresFormula], `Restarting ${postgresFormula}…`, UPGRADE_TIMEOUT_MS);
-    if (!(await waitForDatabase(query))) record('postgres', 'Database', false, `${postgresFormula} did not come back within ${DB_WAIT_MS / 1000}s.`);
+    if (!(await waitForDatabase(query, { timeoutMs: dbWaitMs, pause }))) record('postgres', 'Database', false, `${postgresFormula} did not come back within ${dbWaitMs / 1000}s.`);
   }
 
   let vector = await probeVector(query);
@@ -244,25 +319,30 @@ async function checkAndRepair({ emit, brew, query, upgraded = [], run, listPytho
     record('postgres-extensions', 'pgvector', true);
   }
 
-  const ffmpeg = findCommandOnPath('ffmpeg');
-  if (ffmpeg) {
-    let ok = (await run(ffmpeg, ['-version'], null, READ_TIMEOUT_MS)).success;
-    const owner = homebrewPackageFor(ffmpeg);
+  const probeTool = async (id, label, commandName, args, { reinstall = false } = {}) => {
+    const bin = which(commandName);
+    if (!bin) return;
+    let ok = (await run(bin, args, null, READ_TIMEOUT_MS)).success;
+    const owner = homebrewPackageFor(bin);
     let repaired = false;
-    if (!ok && owner?.kind === 'formula') {
-      await run(brew, ['reinstall', owner.name], `ffmpeg does not start; reinstalling ${owner.name}…`, UPGRADE_TIMEOUT_MS);
-      ok = (await run(ffmpeg, ['-version'], null, READ_TIMEOUT_MS)).success;
+    if (!ok && reinstall && owner?.kind === 'formula') {
+      await run(brew, ['reinstall', owner.name], `${label} does not start; reinstalling ${owner.name}…`, UPGRADE_TIMEOUT_MS);
+      ok = (await run(bin, args, null, READ_TIMEOUT_MS)).success;
       repaired = ok;
     }
-    record('ffmpeg', 'ffmpeg', ok, ok ? null : `${tildify(ffmpeg)} does not start.`, repaired);
-  }
+    record(id, label, ok, ok ? null : `${tildify(bin)} does not start.`, repaired);
+  };
+  await probeTool('ffmpeg', 'ffmpeg', 'ffmpeg', ['-version'], { reinstall: true });
+  await probeTool('yt-dlp', 'yt-dlp', 'yt-dlp', ['--version'], { reinstall: true });
+  await probeTool('git', 'git', 'git', ['--version']);
+  await probeTool('gh', 'GitHub CLI', 'gh', ['--version']);
 
   if (homebrewPackageFor(process.execPath)) {
     const ok = (await run(process.execPath, ['--version'], null, READ_TIMEOUT_MS)).success;
     record('node', 'Node.js PortOS runs on', ok, ok ? null : 'Homebrew\'s Node no longer starts; PortOS keeps running until its next restart. Switch PortOS to an nvm Node on PortOS update.');
   }
 
-  const pyenv = pyenvPath !== undefined ? pyenvPath : findCommandOnPath('pyenv') || [join(home, '.pyenv', 'bin', 'pyenv')].find((path) => existsSync(path)) || null;
+  const pyenv = pyenvPath !== undefined ? pyenvPath : which('pyenv') || [join(home, '.pyenv', 'bin', 'pyenv')].find((path) => existsSync(path)) || null;
   for (const python of await listPythons().catch(() => [])) {
     let result = await probePython(python, probe);
     let repaired = false;
@@ -298,14 +378,18 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
     assertIdle = (await import('./nodeRuntime.js')).assertIdleUnlessAcknowledged,
     checkHealth = async () => (await import('../lib/db.js')).checkHealth(),
     stream = runStreamingCommand, probe = runFile, readStatus = getHomebrewStatus,
+    dumpDatabase = defaultDatabaseCheckpoint, prepareCheckpointDir = prepareDatabaseCheckpointDir,
+    which = findCommandOnPath, dbWaitMs = DB_WAIT_MS, pause = sleep,
   } = deps;
   const brew = deps.brew === undefined ? findBrew({ platform }) : deps.brew;
   assertSupported(platform, brew);
   if (currentJob) throw busyError();
 
   let selected = [];
+  let postgresFormula = null;
   if (kind === 'upgrade') {
     const status = await readStatus({ deps });
+    postgresFormula = status.postgresFormula || null;
     const byName = new Map((status.packages || []).map((pkg) => [pkg.name, pkg]));
     const unknown = names.filter((name) => !byName.has(name));
     if (unknown.length) throw new ServerError(`Not outdated: ${unknown.join(', ')}. Check again and retry.`, { status: 400, code: 'HOMEBREW_NOT_OUTDATED' });
@@ -341,17 +425,38 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
     const failed = [];
     let results = [];
     try {
-      for (const pkg of selected) {
+      if (kind === 'upgrade' && !(await checkpointBeforePostgresUpgrade({
+        selected, postgresFormula, acknowledgeRisk, emit, dumpDatabase, prepareDir: prepareCheckpointDir,
+      }))) return;
+      const ordered = orderHomebrewUpgrades(selected, postgresFormula);
+      // False only after this job's database formula failed to upgrade or restart,
+      // so an extension is not applied against a database that is down or unchanged.
+      let postgresReady = !ordered.some((pkg) => pkg.name === postgresFormula);
+      for (const pkg of ordered) {
+        const extension = postgresFormula && pkg.name !== postgresFormula && (pkg.checks || []).includes('postgres-extensions');
+        if (extension && !postgresReady) {
+          failed.push(pkg.name);
+          emit('upgrade', 'error', `${pkg.name} skipped because ${postgresFormula} is not ready.`, pkg.name);
+          continue;
+        }
         currentJob = { ...currentJob, current: pkg.name };
         emit('upgrade', 'running', `Upgrading ${pkg.name} ${pkg.installed} → ${pkg.current}…`, pkg.name);
         const args = pkg.kind === 'cask' ? ['upgrade', '--cask', pkg.name] : ['upgrade', '--formula', pkg.name];
         const result = await run(brew, args, null, UPGRADE_TIMEOUT_MS);
         if (result.success) { upgraded.push(pkg.name); emit('upgrade', 'done', `${pkg.name} upgraded to ${pkg.current}`, pkg.name); }
         else { failed.push(pkg.name); emit('upgrade', 'error', `${pkg.name} did not upgrade: ${result.error}`, pkg.name); }
+        if (pkg.name === postgresFormula) {
+          if (!result.success) postgresReady = false;
+          else {
+            await run(brew, ['services', 'restart', postgresFormula], `Restarting ${postgresFormula}…`, UPGRADE_TIMEOUT_MS);
+            postgresReady = await waitForDatabase(query, { timeoutMs: dbWaitMs, pause });
+            if (!postgresReady) emit('upgrade', 'error', `${postgresFormula} did not come back after restart; extension upgrades were skipped.`, postgresFormula);
+          }
+        }
       }
       currentJob = { ...currentJob, current: null };
       emit('check', 'running', 'Checking what PortOS runs on…');
-      results = await checkAndRepair({ emit, brew, query, upgraded, run, listPythons, readPostgres, checkHealth, probe, pyenv: deps.pyenv });
+      results = await checkAndRepair({ emit, brew, query, upgraded, run, listPythons, readPostgres, checkHealth, probe, pyenv: deps.pyenv, which, dbWaitMs, pause });
       const broken = results.filter((result) => !result.ok);
       const summary = [
         upgraded.length && `Upgraded ${upgraded.length}`,
@@ -396,4 +501,5 @@ export const __testing = {
   reset: () => { statusCache = null; currentJob = null; lastRun = null; liveRuns.delete('brew'); },
   getJob: () => currentJob,
   linkedFormulae,
+  orderHomebrewUpgrades,
 };

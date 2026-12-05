@@ -1103,7 +1103,7 @@ describe('localLlm', () => {
         return { ok: true, body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([0x50, 0x4b])); c.close(); } }) };
       }));
       cp.spawn = vi.fn((cmd, args) => {
-        if (cmd === 'codesign') {
+        if (cmd === 'codesign' || cmd.endsWith('/codesign')) {
           if (codesign === 'fails' && args[0] === '--verify') return fakeChild({ code: 3, lines: ['a sealed resource is missing or invalid'] });
           return fakeChild({ lines: [`TeamIdentifier=${codesign === 'wrongTeam' ? 'EVIL000000' : '3MU9H2V9Y9'}`] });
         }

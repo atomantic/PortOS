@@ -11,6 +11,7 @@ import { Readable, Transform } from 'stream'
 import { pipeline } from 'stream/promises'
 import { fileURLToPath } from 'url'
 import { commandExists } from '../lib/commandExists.js'
+import { verifyMacAppSignature } from '../lib/macCodesign.js'
 import { ensureDir, pathExists, sleep } from '../lib/fileUtils.js'
 import { isBackend } from '../lib/localLlmCatalog.js'
 import { whichFirst } from '../lib/processEnv.js'
@@ -376,16 +377,16 @@ async function resolveOllamaAssetDigest(release, asset) {
 }
 
 // Verify the extracted bundle's code signature and that it is signed by Ollama's
-// Team ID. Returns an error string, or null when trusted.
+// Team ID. Returns an error string, or null when trusted. `codesign -dv` writes
+// its report to stderr; runStreaming merges both streams into the line callback.
 async function verifyOllamaBundleSignature(bundlePath) {
-  const verify = await runStreaming('codesign', ['--verify', '--deep', '--strict', bundlePath], () => {}, 120_000)
-  if (!verify.success) return `codesign verification failed: ${verify.error}`
-  const lines = []
-  // `codesign -dv` writes its report to stderr; runStreaming merges both streams.
-  await runStreaming('codesign', ['-dv', '--verbose=2', bundlePath], (l) => lines.push(l), 30_000)
-  const team = lines.map((l) => /^TeamIdentifier=(\S+)/.exec(l.trim())?.[1]).find(Boolean)
-  if (team !== OLLAMA_TEAM_ID) return `unexpected code-signing TeamIdentifier (${team || 'none'})`
-  return null
+  return verifyMacAppSignature(bundlePath, OLLAMA_TEAM_ID, {
+    run: async (file, args, timeoutMs) => {
+      const lines = []
+      const result = await runStreaming(file, args, (line) => lines.push(line), timeoutMs)
+      return { ...result, output: lines.join('\n') }
+    },
+  })
 }
 
 async function upgradeOllamaMacApp(emit, signal) {

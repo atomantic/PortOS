@@ -58,6 +58,8 @@ describe('startHomebrewJob', () => {
     platform: 'darwin', brew: BREW, read, stream: okStream, readPostgres: nativePostgres, listPythons: async () => [],
     assertIdle: vi.fn(async () => {}), query: vi.fn(async () => ({ rows: [] })),
     checkHealth: async () => ({ connected: true, hasSchema: true }), probe: vi.fn(async () => ({})),
+    dumpDatabase: vi.fn(async () => ({ status: 'ok', sizeBytes: 10, tableCount: 2 })),
+    prepareCheckpointDir: async () => tmpdir(),
     ...overrides,
   });
   const readStatus = (deps) => () => getHomebrewStatus({ deps });
@@ -72,6 +74,7 @@ describe('startHomebrewJob', () => {
     await settled(frames);
     const upgrades = okStream.mock.calls.filter(([, args]) => args[0] === 'upgrade').map(([, args]) => args);
     expect(upgrades).toEqual([['upgrade', '--formula', 'pgvector'], ['upgrade', '--formula', 'wget']]);
+    expect(deps.dumpDatabase).toHaveBeenCalledWith(expect.stringMatching(/homebrew-pre-upgrade-.*\.sql$/));
     expect(frames.find(([, frame]) => frame?.step === 'complete')?.[1].message).toMatch(/Upgraded 2; all checks pass/);
     expect(__testing.getJob()).toBeNull();
   });
@@ -141,6 +144,120 @@ describe('setHomebrewHold', () => {
     expect(await setHomebrewHold({ names: ['pgvector'], hold: true, io, deps: { platform: 'darwin', brew: BREW, run } })).toEqual({ names: ['pgvector'], held: true });
     expect(run).toHaveBeenCalledWith(BREW, ['pin', 'pgvector'], expect.any(Object));
     expect(frames).toContainEqual(['software:changed', { reason: 'homebrew' }]);
+  });
+});
+
+describe('orderHomebrewUpgrades', () => {
+  const extension = { name: 'pgvector', checks: ['postgres-extensions'] };
+  const database = { name: 'postgresql@17', checks: ['postgres-extensions'] };
+  const other = { name: 'wget', checks: [] };
+
+  it('upgrades the database formula before its extensions only when both are selected', () => {
+    expect(__testing.orderHomebrewUpgrades([extension, database, other], 'postgresql@17').map((pkg) => pkg.name))
+      .toEqual(['postgresql@17', 'wget', 'pgvector']);
+    expect(__testing.orderHomebrewUpgrades([extension, other], 'postgresql@17').map((pkg) => pkg.name))
+      .toEqual(['pgvector', 'wget']);
+  });
+});
+
+describe('postgres upgrade safety', () => {
+  const postgresOutdated = {
+    formulae: [
+      { name: 'pgvector', installed_versions: ['0.8.1'], current_version: '0.8.7_1', pinned: false },
+      { name: 'postgresql@17', installed_versions: ['17.5'], current_version: '17.6', pinned: false },
+      { name: 'wget', installed_versions: ['1.24'], current_version: '1.25', pinned: false },
+    ],
+    casks: [],
+  };
+  const postgresInfos = { formulae: [
+    { name: 'pgvector', dependencies: ['postgresql@17'], installed: [{ runtime_dependencies: [{ full_name: 'postgresql@17', declared_directly: true }] }] },
+    { name: 'postgresql@17', dependencies: [], installed: [{ runtime_dependencies: [] }] },
+    { name: 'wget', dependencies: [], installed: [{ runtime_dependencies: [] }] },
+  ] };
+  const readPostgresBrew = async (_brew, args) => (args[0] === 'outdated' ? postgresOutdated : postgresInfos);
+  const namesOf = (stream) => stream.mock.calls.map(([, args]) => args);
+
+  it('dumps, then upgrades and restarts PostgreSQL before an extension', async () => {
+    const events = [];
+    const dumpDatabase = vi.fn(async () => { events.push('dump'); return { status: 'ok' }; });
+    const stream = vi.fn(async (_cmd, args) => {
+      if (args[0] === 'upgrade' || args[0] === 'services') events.push(args.join(' '));
+      return { success: true };
+    });
+    const deps = {
+      platform: 'darwin', brew: BREW, read: readPostgresBrew, stream, readPostgres: nativePostgres, listPythons: async () => [],
+      assertIdle: vi.fn(async () => {}), query: vi.fn(async () => ({ rows: [] })),
+      checkHealth: async () => ({ connected: true, hasSchema: true }), probe: vi.fn(async () => ({})), dumpDatabase,
+      prepareCheckpointDir: async () => tmpdir(),
+    };
+    deps.readStatus = () => getHomebrewStatus({ deps });
+    const { io, frames } = makeIo();
+    await startHomebrewJob({ kind: 'upgrade', names: ['pgvector', 'postgresql@17', 'wget'], acknowledgeRisk: true, io, deps });
+    await settled(frames);
+    expect(events.slice(0, 4)).toEqual([
+      'dump',
+      'upgrade --formula postgresql@17',
+      'services restart postgresql@17',
+      'upgrade --formula wget',
+    ]);
+    expect(events).toContain('upgrade --formula pgvector');
+    expect(events.indexOf('services restart postgresql@17')).toBeLessThan(events.indexOf('upgrade --formula pgvector'));
+  });
+
+  it('refuses the upgrade when the checkpoint fails unless the risk was acknowledged', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const failing = vi.fn(async () => ({ status: 'failed', reason: 'dump_error', error: 'disk full' }));
+    const deps = {
+      platform: 'darwin', brew: BREW, read: readPostgresBrew, stream: vi.fn(async () => ({ success: true })),
+      readPostgres: nativePostgres, listPythons: async () => [], assertIdle: vi.fn(async () => {}),
+      query: vi.fn(async () => ({ rows: [] })), checkHealth: async () => ({ connected: true, hasSchema: true }),
+      probe: vi.fn(async () => ({})), dumpDatabase: failing, prepareCheckpointDir: async () => tmpdir(),
+    };
+    deps.readStatus = () => getHomebrewStatus({ deps });
+    const blocked = makeIo();
+    await startHomebrewJob({ kind: 'upgrade', names: ['postgresql@17'], io: blocked.io, deps });
+    await settled(blocked.frames);
+    expect(namesOf(deps.stream).some((args) => args[0] === 'upgrade')).toBe(false);
+    expect(blocked.frames.find(([, frame]) => frame?.step === 'error')[1].message).toMatch(/disk full/);
+    expect(blocked.frames.find(([, frame]) => frame?.step === 'error')[1].message).toMatch(/did not run/);
+
+    const stream = vi.fn(async () => ({ success: true }));
+    const allowed = makeIo();
+    await startHomebrewJob({
+      kind: 'upgrade', names: ['postgresql@17'], acknowledgeRisk: true, io: allowed.io,
+      deps: { ...deps, stream, dumpDatabase: failing },
+    });
+    await settled(allowed.frames);
+    expect(namesOf(stream).some((args) => args[0] === 'upgrade' && args.includes('postgresql@17'))).toBe(true);
+  });
+
+  it('reinstalls a Homebrew yt-dlp that does not start and only probes git and gh', async () => {
+    const ytdlp = '/opt/homebrew/Cellar/yt-dlp/2024.1/bin/yt-dlp';
+    const which = (name) => ({ 'yt-dlp': ytdlp, git: '/usr/bin/git', gh: '/opt/homebrew/bin/gh' })[name] || null;
+    let ytdlpOk = false;
+    const stream = vi.fn(async (cmd, args) => {
+      if (cmd === ytdlp && !ytdlpOk) return { success: false, error: 'dyld: Library not loaded' };
+      if (cmd === '/usr/bin/git') return { success: false, error: 'git failed' };
+      if (args[0] === 'reinstall') ytdlpOk = true;
+      return { success: true };
+    });
+    const { io, frames } = makeIo();
+    await startHomebrewJob({ kind: 'repair', io, deps: {
+      platform: 'darwin', brew: BREW, readPostgres: nativePostgres, listPythons: async () => [],
+      assertIdle: vi.fn(async () => {}), query: vi.fn(async () => ({ rows: [] })),
+      checkHealth: async () => ({ connected: true, hasSchema: true }), probe: vi.fn(async () => ({})),
+      stream, which,
+    } });
+    await settled(frames);
+    expect(stream).toHaveBeenCalledWith(BREW, ['reinstall', 'yt-dlp'], expect.any(Function), expect.any(Object));
+    expect(stream.mock.calls.some(([, args]) => args[0] === 'reinstall' && args[1] === 'git')).toBe(false);
+    const { results } = (await getHomebrewStatus({ deps: {
+      platform: 'darwin', brew: BREW, read, stream, readPostgres: nativePostgres, listPythons: async () => [], query: vi.fn(async () => ({ rows: [] })),
+    } })).lastRun;
+    expect(results.find((result) => result.id === 'yt-dlp')).toMatchObject({ ok: true, repaired: true });
+    expect(results.find((result) => result.id === 'git')).toMatchObject({ ok: false, repaired: false });
+    expect(results.find((result) => result.id === 'gh')).toMatchObject({ ok: true, repaired: false });
   });
 });
 

@@ -40,7 +40,7 @@ describe('Blender release lookup', () => {
 
 describe('startBlenderInstall', () => {
   const offer = { version: '5.2.3', series: '5.2', file: 'blender-5.2.3-macos-arm64.dmg', url: 'https://example.com/b.dmg', sha256: HASH };
-  const setup = ({ passes = true, previous = '/Applications/Blender.app/Contents/MacOS/Blender' } = {}) => {
+  const setup = ({ passes = true, previous = '/Applications/Blender.app/Contents/MacOS/Blender', signature = 'ok' } = {}) => {
     HOME = freshHome();
     const selected = [];
     const execution = {
@@ -55,6 +55,10 @@ describe('startBlenderInstall', () => {
     const run = vi.fn(async (file, args) => {
       if (file.endsWith('hdiutil') && args[0] === 'attach') {
         mkdirSync(join(args[args.indexOf('-mountpoint') + 1], 'Blender.app'), { recursive: true });
+      }
+      if (file.endsWith('codesign')) {
+        if (args[0] === '--verify' && signature === 'invalid') throw Object.assign(new Error('codesign failed'), { stderr: 'a sealed resource is missing or invalid' });
+        return { stdout: '', stderr: `TeamIdentifier=${signature === 'wrong' ? 'EVIL000000' : '68LWV4538W'}\n` };
       }
       if (file.endsWith('ditto')) {
         mkdirSync(join(args[1], 'Contents', 'MacOS'), { recursive: true });
@@ -77,8 +81,25 @@ describe('startBlenderInstall', () => {
     expect(deps.download).toHaveBeenCalledWith(offer.url, expect.stringContaining(offer.file), HASH, expect.any(Function));
     expect(selected).toEqual([managedBlenderExecutable('5.2.3', HOME)]);
     expect(existsSync(managedBlenderExecutable('5.2.3', HOME))).toBe(true);
+    expect(run).toHaveBeenCalledWith('/usr/bin/codesign', ['--verify', '--deep', '--strict', expect.stringMatching(/Blender\.app$/)], expect.any(Number));
     expect(run).toHaveBeenCalledWith('/usr/bin/hdiutil', expect.arrayContaining(['detach']));
+    const files = run.mock.calls.map(([file]) => file);
+    expect(files.indexOf('/usr/bin/codesign')).toBeLessThan(files.indexOf('/usr/bin/ditto'));
     expect(events.find(([, frame]) => frame?.step === 'complete')).toBeTruthy();
+  });
+
+  it('discards the disk image when the code signature or TeamIdentifier does not match', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const signature of ['invalid', 'wrong']) {
+      const { deps, io, events, selected, run, done } = setup({ signature });
+      await startBlenderInstall({ io, deps });
+      await done();
+      expect(run.mock.calls.some(([file]) => String(file).endsWith('ditto'))).toBe(false);
+      expect(run).toHaveBeenCalledWith('/usr/bin/hdiutil', expect.arrayContaining(['detach']));
+      expect(existsSync(join(HOME, 'Applications', 'Blender-5.2.3.app'))).toBe(false);
+      expect(selected).toEqual([]);
+      expect(events.find(([, frame]) => frame?.step === 'error')[1].message).toMatch(/code-signature verification/);
+    }
   });
 
   it('restores the previous Blender and re-checks it when the new one fails the execution check', async () => {
@@ -105,8 +126,9 @@ describe('startBlenderInstall', () => {
     const { deps, io, events, selected, done, run } = setup();
     const base = run.getMockImplementation();
     run.mockImplementation(async (file, args) => {
-      await base(file, args);
+      const result = await base(file, args);
       if (file.endsWith('ditto')) throw new Error('disk full');
+      return result;
     });
     await startBlenderInstall({ io, deps });
     await done();

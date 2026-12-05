@@ -2,6 +2,7 @@
  * Managed Blender for Settings › Software (macOS). Finds the newest patch release of
  * the series PortOS is checked against (`LATEST_BLENDER_VERSION`'s major.minor) on
  * download.blender.org, verifies the DMG against Blender's published SHA-256 list,
+ * checks the mounted app's code signature and Blender Foundation TeamIdentifier,
  * copies Blender.app to a versioned ~/Applications path, points Code Animation at it
  * and re-runs the execution check. A failed check restores the previous executable;
  * the previous install is never removed.
@@ -18,6 +19,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { blenderSeries, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
+import { verifyMacAppSignature } from '../lib/macCodesign.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
@@ -29,6 +31,8 @@ const OFFER_ERROR_TTL_MS = 15 * 60 * 1000;
 const DOWNLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 const BLENDER_PROGRESS_EVENT = 'software:blender';
+// Apple Developer Team ID that signs official Blender.app releases (Blender Foundation).
+const BLENDER_TEAM_ID = '68LWV4538W';
 
 const compare = (a, b) => {
   const [x, y] = [a, b].map((v) => v.split('.').map(Number));
@@ -174,6 +178,20 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
         mounted = true;
         const app = (await readdir(mount)).find((name) => /^Blender.*\.app$/.test(name));
         if (!app) throw new ServerError('The Blender disk image has no Blender.app.', { status: 502, code: 'BLENDER_IMAGE_INVALID' });
+        emit('install', 'running', 'Verifying Blender\'s code signature…');
+        const signatureError = await verifyMacAppSignature(join(mount, app), BLENDER_TEAM_ID, {
+          run: async (file, args, timeoutMs) => {
+            try {
+              const result = await run(file, args, timeoutMs);
+              return { success: true, stdout: result?.stdout || '', stderr: result?.stderr || '' };
+            } catch (error) {
+              return { success: false, error: String(error.stderr || error.message || 'codesign failed').trim().slice(0, 500) };
+            }
+          },
+        });
+        if (signatureError) {
+          throw new ServerError(`The Blender disk image failed code-signature verification (${signatureError}), so it was discarded.`, { status: 502, code: 'BLENDER_SIGNATURE_INVALID' });
+        }
         if (await stat(destination).catch(() => null)) {
           throw new ServerError(`${destination} already exists without a Blender executable; move it aside and try again.`, { status: 409, code: 'BLENDER_DESTINATION_EXISTS' });
         }
