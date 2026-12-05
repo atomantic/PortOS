@@ -6,10 +6,10 @@
  * outcomes so the page can show them after a restart. Losing it only hides that
  * list; the next job starts a new one. Overlapping writers share one file queue.
  */
-import { mkdir } from 'node:fs/promises';
+import { mkdir, open, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
-import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { PATHS, readJSONFile } from '../lib/fileUtils.js';
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 
 const MAX_RUNS = 20;
 const TEXT = 240;
@@ -42,15 +42,34 @@ function normalize(input = {}) {
   };
 }
 
+/** Write without creating missing parents. A removed test data root must stay removed. */
+async function writeRuns(path, runs) {
+  const cacheDir = dirname(path);
+  try {
+    await mkdir(cacheDir);
+  } catch (error) {
+    if (error?.code !== 'EEXIST') return false;
+  }
+  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
+  const handle = await open(tmp, 'w').catch((error) => (error?.code === 'ENOENT' ? null : Promise.reject(error)));
+  if (!handle) return false;
+  try {
+    await handle.writeFile(JSON.stringify(runs, null, 2));
+  } finally {
+    await handle.close();
+  }
+  await rename(tmp, path);
+  return true;
+}
+
 /** Append one outcome and keep the newest `MAX_RUNS`. Never throws. */
 export function recordSoftwareMaintenance(input) {
   const run = normalize(input);
   return queueWrite(async () => {
-    const current = await readJSONFile(filePath(), []);
-    const runs = [run, ...(Array.isArray(current) ? current.filter((entry) => entry && typeof entry === 'object') : [])].slice(0, MAX_RUNS);
     const path = filePath();
-    await mkdir(dirname(path), { recursive: true });
-    await atomicWrite(path, runs);
+    const current = await readJSONFile(path, []);
+    const runs = [run, ...(Array.isArray(current) ? current.filter((entry) => entry && typeof entry === 'object') : [])].slice(0, MAX_RUNS);
+    if (!await writeRuns(path, runs)) return null;
     console.log(`🧰 Software history saved: ${run.kind} ${run.component || run.packages[0] || run.area}`);
     return run;
   }).catch((error) => {

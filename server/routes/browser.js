@@ -7,7 +7,7 @@ import { assertPublicHttpUrl } from '../lib/safeUrlFetch.js';
 import { getBrowserStatusSnapshot } from '../services/browserStatus.js';
 import { requestHasHostControl } from '../services/authGate.js';
 import * as browserService from '../services/browserService.js';
-import { recordSoftwareMaintenance } from '../services/software/softwareHistory.js';
+import { recordSoftwareMaintenance } from '../services/softwareHistory.js';
 
 const router = express.Router();
 

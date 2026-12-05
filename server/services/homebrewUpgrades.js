@@ -29,7 +29,7 @@ import { findCommandOnPath, safeChildProcessOptions, softwareInstallerEnv } from
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { findYtDlp, resetYtDlpCache } from '../lib/ytdlp.js';
 import { acquireSoftwareJob, assertSoftwareJobAvailable } from './softwareJobLock.js';
-import { recordSoftwareMaintenance } from './software/softwareHistory.js';
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 
 const runFile = promisify(execFile);
 export const HOMEBREW_PROGRESS_EVENT = 'software:homebrew';

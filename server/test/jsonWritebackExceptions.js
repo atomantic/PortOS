@@ -119,10 +119,6 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "Cache-only: scan verdicts are keyed by content hash and re-derived on a miss; a lost or unreadable cache costs one rescan."
   },
   {
-    "key": "software/softwareHistory.js :: filePath ( )",
-    "reason": "Regenerable cache: the last maintenance runs are rebuilt by the next job. An absent or unreadable file reads as an empty list and the next record replaces it; losing it only hides recent activity."
-  },
-  {
     "key": "softwareInventory.js :: CACHE_FILE",
     "reason": "Regenerable machine-local inventory snapshot: an unreadable file is probed live and replaced only after that probe finishes; it contains no user-authored records."
   },

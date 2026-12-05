@@ -26,7 +26,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 import { escapeRegExp } from '../lib/textUtils.js';
-import { recordSoftwareMaintenance } from './software/softwareHistory.js';
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { processAbsent } from '../lib/maintenanceDeferredUpdate.js';
