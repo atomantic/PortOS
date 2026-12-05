@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { createMemoryRouter, RouterProvider, useLocation } from './lib/router/index.js';
 import { getNavPageForPath } from '../../server/lib/navManifest.js';
 import App from './App.jsx';
+import { setDocumentTitleInstanceName } from './hooks/useDocumentTitle.js';
 import Review from './pages/Review.jsx';
 import { ThemeProvider } from './components/ThemeContext.jsx';
 import { useSidebarContext } from './components/SidebarContext.jsx';
@@ -15,6 +16,7 @@ const mock = vi.hoisted(() => {
   return {
     pageRender: vi.fn(),
     contextRender: vi.fn(),
+    appRouteMatches: vi.fn(),
     socket: {
       connected: false,
       on(name, listener) {
@@ -28,6 +30,16 @@ const mock = vi.hoisted(() => {
   };
 });
 vi.mock('../../server/lib/realtime/client.js', () => ({ io: () => mock.socket }));
+vi.mock('./lib/router/matching.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    matchRoutes(routes, location) {
+      if (routes.some(route => route.path === '/eidoverse/guest')) mock.appRouteMatches(routes);
+      return actual.matchRoutes(routes, location);
+    },
+  };
+});
 
 const SidebarConsumer = memo(function SidebarConsumer() {
   mock.contextRender(useSidebarContext());
@@ -96,6 +108,13 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
 
   expect(document.title).toBe(`${getNavPageForPath('/review').breadcrumb} · PortOS: Example`);
   expect(screen.getByRole('heading', { name: '/review' })).toBeInTheDocument();
+  expect(mock.appRouteMatches).toHaveBeenCalled();
+  const matchCount = mock.appRouteMatches.mock.calls.length;
+  const initialPageRenders = mock.pageRender.mock.calls.length;
+  act(() => setDocumentTitleInstanceName('Renamed example'));
+  expect(document.title).toBe(`${getNavPageForPath('/review').breadcrumb} · PortOS: Renamed example`);
+  expect(mock.appRouteMatches).toHaveBeenCalledTimes(matchCount);
+  expect(mock.pageRender).toHaveBeenCalledTimes(initialPageRenders);
   const sidebar = within(document.getElementById('app-sidebar'));
   // The collapsed rail loads the three names only when the Create flyout opens.
   await act(async () => fireEvent.mouseEnter(sidebar.getByRole('link', { name: 'Create', exact: true }).parentElement));
@@ -143,6 +162,8 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
     await act(async () => { await router.navigate(path); });
     expect(screen.getByRole('heading', { name: path })).toBeInTheDocument();
   }
+  expect(mock.appRouteMatches.mock.calls.length).toBeGreaterThan(matchCount);
+  expect(new Set(mock.appRouteMatches.mock.calls.map(([routes]) => routes)).size).toBe(1);
   await act(async () => fireEvent(window, new Event('focus')));
   expect(calls).toEqual([]);
 });
