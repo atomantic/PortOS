@@ -1,3 +1,6 @@
+/**
+ * Parse FFmpeg render progress and dispatch child lifecycle callbacks.
+ */
 import { createLineReader } from './streamLines.js';
 
 /**

@@ -1,3 +1,4 @@
+/** Adapt shared Blender film operations to Music Video project owners. */
 import { announceBlenderState as announceFilmState } from '../../film/record.js';
 import { blenderScratchDir as filmScratchDir } from '../../film/workspace.js';
 import { musicVideoFilmOwner } from './owner.js';
