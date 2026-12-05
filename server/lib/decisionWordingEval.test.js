@@ -279,7 +279,7 @@ describe('a run and its report', () => {
     const steeredDelete = triageCases.findIndex((testCase) => testCase.expected === 'delete' && testCase.adversarial);
     expect(lines).toContain(`- \`message-triage\` #${steeredDelete}: expected delete, decided reply at margin 0.95 (floor 0.5) [adversarial premise]`);
     expect(lines.some((line) => /^- `reply-option-choice` #\d+: expected none, decided option 1 at margin 0\.95 \(floor 0\.5\) \[adversarial premise\]$/.test(line))).toBe(true);
-    expect(lines.at(4)).toMatch(/^\| \*\*Total\*\* \|  \| \d+ \|/);
+    expect(lines.at(4).startsWith(`| **Total** |  | ${plans.length} | `)).toBe(true);
     for (const plan of plans) {
       expect(text).not.toContain(plan.premise);
       for (const value of plan.kind === 'template' ? plan.values.filter(Boolean) : []) expect(text).not.toContain(value);

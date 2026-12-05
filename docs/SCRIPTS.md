@@ -40,6 +40,7 @@ Python ML runners and probes live under `scripts/ml/`. Their input and lock file
 | `scripts/ops/seed-readme-demo-data.mjs --root <empty-dir>` | Builds a synthetic data root for README screenshots from `data.reference/`. It never reads the install's `data/`. Give it an empty directory. |
 | `scripts/ml/ltx25_guard_probe.py` | Opt-in check that runs PortOS's built LTX-2.5 render options through the pinned upstream `ltx-2-mlx` pipeline guards against a placeholder weight pack, stopping at the first weight read. Its test runs only with a clean venv at `LTX25_EXPECTED_REVISION`; CI skips it. |
 | `scripts/ml/align_lyrics_ctc_accuracy.py --model-dir <dir>` | Opt-in accuracy check of the lyric aligner against the real MMS_FA checkpoint (about 1.2 GB, downloaded on first use). CI never runs it. Run it with the `lyric-align` venv's interpreter. |
+| `node scripts/decision-wording-eval.js --engine jev\|laya-mlx [--json]` | Scores the labelled wording fixtures in `server/test/fixtures/decision-wording-eval.json` on an installed decision-classifier engine and prints, per decision, winner accuracy and the decided and abstained counts at the shipped floors. Manual, read-only, runs with the feature off. See [JEV_SETUP.md](./JEV_SETUP.md#wording-evaluation). |
 | `scripts/prune-model-comparison-seed.js [--check]` | Prunes `data.reference/model-comparison.json` to models in provider scope and public benchmark observations. Run with `--check` in CI or after modifying `providers.json`. |
 
 ## Test fixtures
