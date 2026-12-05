@@ -25,3 +25,19 @@ it('keeps the incident when manual execution cannot verify recovery', async () =
   expect(resolve).not.toHaveBeenCalled();
   expect(record).not.toHaveBeenCalled();
 });
+
+it.each([true, false])('rejects explicit unsuccessful results before bookkeeping (manual=%s)', async (manual) => {
+  run.mockResolvedValueOnce({ success: false, reason: 'Operation refused', exitCode: 7 });
+  await expect(executeScriptJob(job, { manual })).rejects.toMatchObject({
+    code: 'JOB_EXECUTION_FAILED', message: 'Operation refused', exitCode: 7,
+  });
+  expect(record).not.toHaveBeenCalled();
+  expect(resolve).not.toHaveBeenCalled();
+});
+
+it('still records successful handlers that only return a summary', async () => {
+  run.mockResolvedValueOnce({ summary: 'Nothing to change' });
+  record.mockResolvedValueOnce(job);
+  await expect(executeScriptJob(job)).resolves.toEqual({ summary: 'Nothing to change' });
+  expect(record).toHaveBeenCalledWith(job.id);
+});
