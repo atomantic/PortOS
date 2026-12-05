@@ -1,41 +1,41 @@
-# Release v2.139.0 - Tactical Otter
+# Release v2.140.0 - Decisive Falcon
 
-Released: 2026-12-04
+Released: 2026-12-05
 
 ## Highlights
 
-- Chief of Staff gains a dedicated Dashboard landing page with a Today panel, a side call rail, and content-sized cards, while Process supervision moves to System Resources.
-- Local LLM tooling updates managed Splash to 1.7.6, adds multi-pass coding trials and cold side-by-side benchmarks, curates task-based model recommendations, and refreshes Performance results for easier reading.
-- Media creation connects Runway Creative, adds edge-drag audio trimming and one-click instrumental mode in Music Video, and expands single-Pin Mood Board imports.
+- Decision Classifiers unify local classification across Jev, Laya-MLX, and per-decision embedding heads, adding an interactive Try form, collected example counts, and opt-in scoring for Brain captures, Importer content detection, GitHub notification sorting, memory extraction, and POST drills.
+- App and developer workflows gain cross-app Issues and Pull Requests pages, a Dev Tools dashboard landing page, complete Chief of Staff sub-navigation, and a single Google Workspace OAuth setup for Calendar and Gmail.
+- Media creation adds official Suno song generation in Music Designer, a metadata-free Gallery view inside Media History, and PDF export for Music Video Cast & Sets sheets.
 
 ## Added
 
-- Chief of Staff now opens on a dedicated Dashboard landing page with a Today panel, a call rail, and responsive cards, replacing the old Health tab and moving the Process supervisor to System Resources.
-- Scheduled Chief of Staff tasks can now be unparked, and failure parks are investigated automatically.
-- Ask turns are now recorded in Usage, and Review Center lets you acknowledge notifications without running their source actions.
-- Media tools now connect Runway Creative and index it in navigation search.
-- Music Video adds edge-drag trimming for timeline audio layers and a one-click "No lyrics (instrumental)" option on the Lyrics step.
-- Local LLM adds curated model recommendations by task, multi-pass coding trials (1, 3, or 5 passes with per-fixture pass rates), and cold side-by-side benchmarks on long code answers with run-to-run spread.
-- Managed Splash updates to 1.7.6, serves a chosen reviewed model, and defaults context length to a memory-scaled recommendation instead of a fixed 64K.
+- Decision Classifiers now combine Jev, Laya-MLX, and per-decision embedding-head engines under one feature, with machine-aware engine recommendations on Settings > Software, an engine pin, an interactive Try form, margin-bin agreement stats, and collected example management.
+- Added opt-in decision-classifier integrations for Brain capture destination checks, Importer content-type detection, GitHub notification thread sorting, agent memory extraction gating, POST drill word validity, and unrecognized agent failure classification.
+- Added cross-app Issues and Pull Requests pages under Apps, plus warnings before removing apps with unfinished worktrees.
+- Added a Dev Tools dashboard landing page and exposed all Chief of Staff pages in the sub-navigation.
+- Added official Suno song generation to Music Designer and PDF export for Music Video Cast & Sets sheets.
+- Added a metadata-free Gallery view served from Media History, preserving pending peer-delete status and cancel actions on tiles.
+- Added a Copy button to error toasts, evidence-backed summaries for quiet Mind maintenance wakes, and an automation schedule optimizer with full timeline reporting.
+- Added reader-instruction injection blocking and an optional shadow second injection guard beside Prompt Guard.
 
 ## Changed
 
-- Performance results rows and tabs use a clearer, more readable layout.
-- Settings > Software uses a responsive multi-column layout on desktop.
-- Chief of Staff tasks now include the Digital Twin only when they opt in, and superseded held checkouts are backed up and retired cleanly.
-- Music Video Cast & Sets follows the director's current image tools over stored routes, and the Look step treats unlinked catalog subjects as optional.
-- Media queue restarts deliver failed jobs through the completion hook path and hold queued GPU jobs while another workload claims the accelerator.
-- Brain excludes archived records from header counts, digests, reviews, and On This Day, and Add to collection uses a summary view with a load-error state.
+- Chief of Staff approval gates now hold only public actions as the user by default, and spoken confirmation gates in Voice have been removed.
+- Google Workspace OAuth now uses a single setup for Calendar and Gmail, separated from first-party AI access.
+- PortOS Maintainer now requires explicit opt-in, and external PR review authors can be configured per repository.
+- Digital Twin goals now render as a linked read-only list backed by the single Goals editor.
+- Settings tabs for Autofixer, Backup, Code Reviewers, Embeddings, General, Image Gen, MortalLoom, Sharing, Telegram, Voice, and API Access now share a unified settings lifecycle that patches only changed fields.
+- Managed Splash updates and oMLX bundle pinning are now managed cleanly under Runtimes.
 
 ## Fixed
 
-- Hardened request Host validation, local-only and cross-site guards on the Eidoverse proxy, multipart upload bounds, and path canonicalization across proxy and router boundaries.
-- Scrubbed host home paths from Gmail MBOX import errors, sanitized URLs during Chrome browser history imports, and routed CLI vision reviews through the tool-free hub.
-- Cascaded timeline event erasure into observed Digital Twin evidence and tribe touchpoints, and bounded extracted memories for federation sync.
-- Fixed Mood Board single-Pin imports when closeups render inside the related-pin grid, and preserved Music Video publish-kit frames and track patches under write locks.
-- Fixed Share bucket deletion cleanup, unreadable bucket surfacing, and automatic inbox draining when switching a bucket to auto-merge.
-- Fixed macOS backup restore type conflicts, directory subtree recopying, and manifest traversal bounds, plus Browser Back scroll restoration and accessibility across app and Jira configuration panels.
+- Fixed FaceTime call turn history, cancellation on call end, and error-boundary handling, plus Voice recognizer restarts and fast-path retirement on hands-free submits.
+- Fixed Music Video composed excerpt alignment, autonomous lyric anchor rules, fal and Higgsfield prompt counters, and provider audio retention across model switches.
+- Fixed upload rejection draining on macOS so early size-limit errors return cleanly, and prevented managed virtual environments from using pre-release Python interpreters.
+- Fixed Apps maintenance loading state, removed-app reconciliation pruning on upgrade, and automatic cleanup of merged worktrees that only track the default branch.
+- Fixed Spotify playlist sync and reconnect error messaging, and ensured host file-change notification loss parks affected tasks without wasting retries.
 
 ## Full Changelog
 
-[Compare v2.138.0 and v2.139.0](https://github.com/atomantic/PortOS/compare/v2.138.0...v2.139.0)
+[Compare v2.139.0 and v2.140.0](https://github.com/atomantic/PortOS/compare/v2.139.0...v2.140.0)
