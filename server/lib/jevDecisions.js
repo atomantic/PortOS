@@ -1,8 +1,10 @@
 /**
  * The closed-set decisions PortOS is willing to answer with a local decision
  * classifier instead of a chat completion, and the exact wording each engine
- * scores: a hypothesis per option for Jev, one question and a short choice per
- * option for Laya-MLX.
+ * scores for them.
+ *
+ * Jev scores one hypothesis per option. Laya-MLX scores one question and a
+ * short choice per option.
  *
  * These strings are PROMPTS. They are the entire instruction surface of the
  * feature, so they live here — frozen, versioned with the file, reviewable in a

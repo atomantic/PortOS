@@ -35,13 +35,17 @@ describe('Jev integration management', () => {
     let finishSave;
     updateJevPolicy.mockImplementation(() => new Promise(resolve => { finishSave = resolve; }));
     render(<JevIntegrations status={{ ready: true, resident: false }} registry={{ example: {
-      label: 'Example question', minMargin: 0.2, options: [{ value: 'yes', hypothesis: 'Example hypothesis.' }],
+      label: 'Example question', minMargin: 0.2, question: 'Is this an example?',
+      options: [{ value: 'yes', hypothesis: 'Example hypothesis.', choice: 'yes: it is an example' }, { value: 'no', hypothesis: 'Counter hypothesis.' }],
     } }} />);
     const control = await screen.findByLabelText('Issue replies and forge maintenance');
     await waitFor(() => expect(control).toBeEnabled());
     expect(screen.getByRole('status')).toHaveTextContent('Integrations: disabled. Runtime: installed, idle.');
     expect(control).toHaveValue('off');
     expect(screen.getByText(/Example hypothesis/)).toBeInTheDocument();
+    // Both engines' wording for a decision is shown; a definition without Laya wording shows none.
+    expect(screen.getByText('Laya-MLX question: Is this an example?')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Laya-MLX choice:/).map(node => node.textContent)).toEqual(['Laya-MLX choice: yes: it is an example']);
     fireEvent.change(control, { target: { value: 'disabled' } });
     expect(updateJevPolicy).toHaveBeenCalledWith({ sources: { 'github-issue': { jevMode: 'disabled' } } }, { silent: true });
     expect(control).toBeDisabled();

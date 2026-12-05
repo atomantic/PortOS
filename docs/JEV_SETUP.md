@@ -99,6 +99,36 @@ measures comparison with chat. Trained heads have separate held-out
 evaluation. Prompt Guard continues to screen external content upstream.
 See [message security](features/messages-security.md).
 
+## Engine routing
+
+Every shipped decision carries wording for both engines and a profile.
+An `accurate` decision asks Jev first and a `fast` decision asks
+Laya-MLX first. The shipped fixed decisions are `accurate`; the reply
+option choice of the managed untrusted-content API is `fast`.
+
+The second engine is asked only when the first cannot run: it is not
+installed, unsupported on this machine, failed to start, or the input is
+too long for it. An abstention is a final answer and never moves to the
+other engine. Laya-MLX must win by a margin of at least 0.5, or by the
+decision's own floor when that is higher. Per-option floors apply to
+both engines. A trained head applies only when Jev answers. An item
+whose decisions were answered by different engines stays with chat.
+
+The engine pin chooses which engine may answer. `auto` follows each
+decision's profile. `jev` or `laya-mlx` makes that engine the only one
+tried. Until the Decision Classifiers page ships its engine selector
+(issue #21691), read and set the pin through the API:
+
+```sh
+node scripts/portos-api.js get /api/local-llm/decision-classifiers/engine
+node scripts/portos-api.js put /api/local-llm/decision-classifiers/engine '{"engine":"laya-mlx"}'
+node scripts/portos-api.js post /api/local-llm/laya-mlx/unload
+```
+
+Agreement counters are kept per decision and per engine in
+`data/local-llm/jev-shadow.json`. A file written before per-engine
+counters is read as Jev's and rewritten on the next observation.
+
 ## Laya-MLX
 
 ### Requirements
@@ -133,9 +163,20 @@ A run takes a question of at most 1,000 characters, a premise of at most
 each. The question, premise and options share one 1,024-token window.
 Input that does not fit is refused with `laya-context-too-long`; no
 decision is returned for truncated text. Shorten the premise, question
-or options and run it again. `laya-busy` means an install or another run
-is in progress, and `laya-not-ready` means the runtime needs installing
-or repairing.
+or options and run it again. `laya-busy` means an install is in
+progress, and `laya-not-ready` means the runtime needs installing or
+repairing. Runs that arrive together wait their turn.
+
+### Warm worker
+
+Laya-MLX scores on one warm worker process that talks over stdin and
+stdout, with no port. The first run loads the model, which then stays
+in memory. It unloads after ten idle minutes, when an install starts and
+when the server stops. `POST /api/local-llm/laya-mlx/unload` releases
+the memory at once and returns `{ "unloaded": true }` when a worker was
+running. A run that hangs for 30 seconds reports `laya-timeout` and the
+next run starts a fresh worker. `laya-start-failed` means the worker did
+not load the model: check available memory, then repair.
 
 ### Uncalibrated probabilities
 

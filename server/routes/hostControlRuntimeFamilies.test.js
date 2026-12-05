@@ -142,6 +142,9 @@ vi.mock('../services/jev.js', () => ({
   installJev: vi.fn(),
   stopJevSidecar: vi.fn(),
 }));
+vi.mock('../services/layaMlxWorker.js', () => ({
+  stopLayaWorker: vi.fn(() => true),
+}));
 vi.mock('../services/jevTraining.js', () => ({
   cancelJevTraining: vi.fn(() => ({ cancelled: true })),
 }));
@@ -213,6 +216,7 @@ import { installBackend, getStatus, listModels, installModel } from '../services
 import { cancelOpenCodeAgentBenchmark, runOpenCodeAgentBenchmark } from '../services/localModelAgentBenchmark.js';
 import { cancelJevTraining } from '../services/jevTraining.js';
 import { updateSettingsWith } from '../services/settings.js';
+import { stopLayaWorker } from '../services/layaMlxWorker.js';
 import { runLocalLlmTest } from '../services/localLlmPlayground.js';
 import { runCapabilityTest } from '../services/modelCapabilityTests.js';
 import { cancelCodingTrials, startCodingTrials } from '../services/codingTrials.js';
@@ -231,7 +235,11 @@ const benchmarkCancel = ['post', '/api/local-llm/assessments/agent-benchmark/can
 const trainingCancel = ['post', '/api/local-llm/jev/heads/train/cancel', undefined, cancelJevTraining];
 const codingTrialsStart = ['post', '/api/local-llm/coding-trials', { presets: ['alpha-preset', 'beta-preset'] }, startCodingTrials];
 const codingTrialsCancel = ['post', '/api/local-llm/coding-trials/cancel', { id: CODING_TRIAL_ID }, cancelCodingTrials];
+const enginePin = ['put', '/api/local-llm/decision-classifiers/engine', { engine: 'laya-mlx' }, updateSettingsWith];
+const layaUnload = ['post', '/api/local-llm/laya-mlx/unload', undefined, stopLayaWorker];
 const writes = [
+  enginePin,
+  layaUnload,
   benchmarkCancel,
   trainingCancel,
   codingTrialsCancel,
@@ -274,6 +282,9 @@ describe('operator authority for browser, harness and local-runtime management',
     await expectRemoteRefusal(mounts, trainingCancel);
     await expectRemoteRefusal(mounts, codingTrialsStart);
     await expectRemoteRefusal(mounts, codingTrialsCancel);
+    // Which model answers automated decisions, and whether it stays in memory, are host decisions.
+    await expectRemoteRefusal(mounts, enginePin);
+    await expectRemoteRefusal(mounts, layaUnload);
   });
 
   it('preserves local and delegated-agent runtime management and inference', async () => {
