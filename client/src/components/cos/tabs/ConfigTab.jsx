@@ -51,13 +51,17 @@ const DOMAIN_MODE_COLORS = {
 const PRIORITY_OPTIONS = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
   .map((value) => ({ value, label: value[0] + value.slice(1).toLowerCase() }));
 
-// Mirrors OUTWARD_SAFETY_KINDS. Each kind has its own pending form value.
+// Mirrors OUTWARD_SAFETY_KINDS; `heldByDefault` mirrors DEFAULT_ALWAYS_APPROVE_KINDS
+// (server/lib/cos/cosSafetyKinds.js). Each kind has its own pending form value.
 const SAFETY_KIND_FIELDS = [
-  { id: 'content', field: 'safetyKindContent', label: 'Content', description: 'Generated posts, newsletters, and blogs.' },
-  { id: 'publish', field: 'safetyKindPublish', label: 'Publish', description: 'Deploys, releases, and outbound sends.' },
-  { id: 'federation', field: 'safetyKindFederation', label: 'Federation', description: 'Record sync to the user\'s other machines.' },
-  { id: 'external-pr', field: 'safetyKindExternalPr', label: 'External PR', description: 'Pull requests opened outside this install.' },
+  { id: 'content', field: 'safetyKindContent', label: 'Public posts', description: 'Posts to a social or community platform, newsletters and blogs.', heldByDefault: true },
+  { id: 'outbound-message', field: 'safetyKindOutboundMessage', label: 'Outbound messages', description: 'Email or messages sent from your account.', heldByDefault: true },
+  { id: 'publish', field: 'safetyKindPublish', label: 'Media publication', description: 'Publishing media to a public service such as YouTube or Suno.', heldByDefault: true },
+  { id: 'federation', field: 'safetyKindFederation', label: 'Federation', description: 'Record sync to your other machines. Off by default.', heldByDefault: false },
+  { id: 'external-pr', field: 'safetyKindExternalPr', label: 'External PR', description: 'Pull requests opened outside this install. Off by default.', heldByDefault: false },
 ];
+
+const DEFAULT_HELD_SAFETY_KINDS = SAFETY_KIND_FIELDS.filter((item) => item.heldByDefault).map((item) => item.id);
 
 const selectedSafetyKinds = (form) => SAFETY_KIND_FIELDS.filter((item) => form[item.field]).map((item) => item.id);
 
@@ -81,14 +85,14 @@ const getDefaultFormData = (config, avatarStyle) => ({
   appReviewCooldownMs: config?.appReviewCooldownMs ?? 1_800_000,
   avatarStyle: config?.avatarStyle || avatarStyle || 'svg',
   dynamicAvatar: config?.dynamicAvatar ?? true,
-  confidenceEnabled: config?.confidenceAutoApproval?.enabled ?? true,
+  confidenceEnabled: config?.confidenceAutoApproval?.enabled ?? false,
   confidenceHighThreshold: config?.confidenceAutoApproval?.highThreshold ?? 80,
   confidenceLowThreshold: config?.confidenceAutoApproval?.lowThreshold ?? 50,
   confidenceMinSamples: config?.confidenceAutoApproval?.minSamples ?? 5,
   safetyEnabled: config?.safetyKindApproval?.enabled ?? true,
   ...Object.fromEntries(SAFETY_KIND_FIELDS.map((item) => [
     item.field,
-    (config?.safetyKindApproval?.alwaysApproveKinds ?? SAFETY_KIND_FIELDS.map((kind) => kind.id)).includes(item.id),
+    (config?.safetyKindApproval?.alwaysApproveKinds ?? DEFAULT_HELD_SAFETY_KINDS).includes(item.id),
   ])),
 });
 
@@ -466,14 +470,14 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
         <div className="space-y-3" aria-labelledby="approval-gates-heading">
           <h5 id="approval-gates-heading" className="text-sm font-medium text-port-text">Approval gates</h5>
           <p className="text-xs leading-relaxed text-port-text-muted">
-            Confidence decides whether familiar improvement work can start on its own. Outward safety kinds stay held for review even when confidence is high. Saved values are what the learning view and the approval decision read.
+            By default one thing waits for you: work that acts in public as you. That is a public post, an email or message from your account, or public media publication. The confidence gate is optional and off by default; turn it on to also hold task types with a low success rate. Any task type can still be marked Require approval on its schedule.
           </p>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <ConfigRow label="Confidence auto-approval" description="Hold low-confidence improvement work for review." type="checkbox" inputValue={formData.confidenceEnabled} onChange={(value) => patchConfidence('confidenceEnabled', 'enabled', value)} />
-            <ConfigRow label="High confidence" description="At or above this score, enough history auto-approves." type="number" inputValue={formData.confidenceHighThreshold} min={0} max={100} step={1} onChange={(value) => patchConfidence('confidenceHighThreshold', 'highThreshold', value)} />
-            <ConfigRow label="Low confidence" description="Below this score, work waits for review." type="number" inputValue={formData.confidenceLowThreshold} min={0} max={100} step={1} onChange={(value) => patchConfidence('confidenceLowThreshold', 'lowThreshold', value)} />
-            <ConfigRow label="Minimum samples" description="History required before a high score can auto-approve." type="number" inputValue={formData.confidenceMinSamples} min={1} step={1} onChange={(value) => patchConfidence('confidenceMinSamples', 'minSamples', value)} />
-            <ConfigRow label="Outward safety approval" description="Force review for the kinds checked below." type="checkbox" inputValue={formData.safetyEnabled} onChange={patchSafetyEnabled} />
+            <ConfigRow label="Confidence gate (optional)" description="Off by default. Hold low-success improvement work for review." type="checkbox" inputValue={formData.confidenceEnabled} onChange={(value) => patchConfidence('confidenceEnabled', 'enabled', value)} />
+            <ConfigRow label="High confidence" description="At or above this score, a task type counts as high confidence." type="number" inputValue={formData.confidenceHighThreshold} min={0} max={100} step={1} onChange={(value) => patchConfidence('confidenceHighThreshold', 'highThreshold', value)} />
+            <ConfigRow label="Low confidence" description="Below this score, work waits for review while the gate is on." type="number" inputValue={formData.confidenceLowThreshold} min={0} max={100} step={1} onChange={(value) => patchConfidence('confidenceLowThreshold', 'lowThreshold', value)} />
+            <ConfigRow label="Minimum samples" description="Runs required before a task type is scored." type="number" inputValue={formData.confidenceMinSamples} min={1} step={1} onChange={(value) => patchConfidence('confidenceMinSamples', 'minSamples', value)} />
+            <ConfigRow label="Hold for approval" description="Hold the kinds of work checked below." type="checkbox" inputValue={formData.safetyEnabled} onChange={patchSafetyEnabled} />
             {SAFETY_KIND_FIELDS.map((item) => (
               <ConfigRow
                 key={item.id}

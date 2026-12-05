@@ -1,51 +1,45 @@
 /**
- * Safety-kind classifier (#2440)
+ * Safety-kind classifier (#2440, #21706)
  *
- * A safety axis ORTHOGONAL to confidence scoring: outward-facing / irreversible
- * work (publishing, federating to peers, external PRs, releases) always needs the
- * PortOS user's sign-off however high the success rate, since a 100% score can't
- * undo a published post. Internal reversible work keeps the success-rate gate;
- * reversible is the DEFAULT. Pure and deterministic.
+ * Names what a CoS task does outside the install, independent of its success
+ * rate. The kinds held for approval by default are the ones that act in public
+ * as the user (ETHOS §4): a public post, an email or message from the user's
+ * account, public media publication. Everything else, including releases and
+ * deploys of the user's own software, is `reversible` and runs unattended.
+ * Pure and deterministic.
  */
 
-import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
-import { OUTWARD_SAFETY_KINDS } from '../../lib/cos/cosSafetyKinds.js';
+import { OUTWARD_SAFETY_KINDS, DEFAULT_ALWAYS_APPROVE_KINDS } from '../../lib/cos/cosSafetyKinds.js';
 
-export { OUTWARD_SAFETY_KINDS };
+export { OUTWARD_SAFETY_KINDS, DEFAULT_ALWAYS_APPROVE_KINDS };
 
-/** Reversible internal work — retains today's confidence success-rate gate. */
+/** Internal work with no outward signal. Never held by this gate. */
 export const REVERSIBLE_SAFETY_KIND = 'reversible';
-
-export const DEFAULT_ALWAYS_APPROVE_KINDS = Object.freeze([...OUTWARD_SAFETY_KINDS]);
 
 const OUTWARD_KIND_SET = new Set(OUTWARD_SAFETY_KINDS);
 
 /**
  * Ordered keyword signatures, first match wins, over a lowercased haystack of
- * the task-type key plus hints. Biased toward requiring approval: a false
- * positive costs a review, a false negative auto-approves outward work.
+ * the task-type key plus hints.
  *
- * Bare `\brelease\b` is intentionally NOT a publish signal (it matches
- * `pre-release`, a check); shipping names match via `\bpublish\b` or the explicit
- * `cut/create/ship/do-release` forms. The scheduled `do-release` task itself is
- * exempt: operator configuration or Run Now is the consent.
+ * `publish` needs a media service or media noun next to the verb: a bare
+ * "publish", "release", "deploy" or "go-live" is the user's own software
+ * shipping, which is not an approval point. `outbound-message` needs a send verb
+ * next to the mail noun, so reading or triaging an inbox does not match.
  */
 const KIND_SIGNATURES = [
   { kind: 'federation', re: /federat|peer[-\s]?sync|sync[-\s]?peer|fan[-\s]?out[-\s]?record/ },
   { kind: 'external-pr', re: /external[-\s]?pr|upstream[-\s]?pr|fork[-\s]?pr/ },
-  { kind: 'publish', re: /\bpublish\b|\bdeploy\b|\b(cut|create|ship|do)[- ]release\b|go[-\s]?live|auto[-\s]?send|outbound[-\s]?message/ },
+  { kind: 'outbound-message', re: /auto[-\s]?send|outbound[-\s]?(?:message|e-?mail)|\bsend(?:s|ing)?[-\s](?:an?[-\s]|the[-\s])?e-?mails?\b|\be-?mail[-\s](?:send|reply|outreach)\b/ },
+  { kind: 'publish', re: /\b(?:publish|upload|release|post)(?:es|ing|s)?[-\s](?:[\w']+[-\s]){0,4}(?:to|on)[-\s](?:youtube|suno)\b|\b(?:youtube|suno)[-\s](?:publish|upload|release)|\bpublish(?:es|ing)?[-\s](?:an?[-\s]|the[-\s])?(?:video|song|track|album|music|media)s?\b|upload[-\s]and[-\s]go[-\s]?live/ },
   { kind: 'content', re: /social[-\s]?media|newsletter|\bblog\b|generate[-\s]?content/ }
 ];
-
-const isScheduledReleaseTaskType = (key) => typeof key === 'string'
-  && currentTaskTypeName(key.replace(/^(self|app)-improve:/, '')) === 'do-release';
 
 const normalizeKind = (k) => (typeof k === 'string' ? k.trim().toLowerCase() : '');
 
 /**
  * Classify a task's safety kind. Priority: explicit `metadata.safetyKind` /
- * `outwardFacing` → capability hints → scheduled release task → keyword
- * signatures → reversible default.
+ * `outwardFacing` → capability hints → keyword signatures → reversible default.
  *
  * @param {{ taskTypeKey?: string, metadata?: object }} [input]
  * @returns {{ kind: string, outwardFacing: boolean, reason: string }}
@@ -80,13 +74,7 @@ export function classifySafetyKind({ taskTypeKey = '', metadata = {} } = {}) {
     return { kind: 'external-pr', outwardFacing: true, reason: 'metadata capability: external PR' };
   }
 
-  // 3) The scheduled release coordinator keeps the confidence gate (its prompt
-  //    title would otherwise match `do-release`).
-  if ([taskTypeKey, meta.analysisType, meta.selfImprovementType].some(isScheduledReleaseTaskType)) {
-    return { kind: REVERSIBLE_SAFETY_KIND, outwardFacing: false, reason: 'operator-configured scheduled release task' };
-  }
-
-  // 4) Keyword signatures.
+  // 3) Keyword signatures.
   const haystack = [taskTypeKey, meta.analysisType, meta.selfImprovementType, meta.taskDescription]
     .filter((s) => typeof s === 'string' && s)
     .join(' ')
@@ -99,15 +87,15 @@ export function classifySafetyKind({ taskTypeKey = '', metadata = {} } = {}) {
     }
   }
 
-  // 5) Default: reversible.
+  // 4) Default: reversible.
   return { kind: REVERSIBLE_SAFETY_KIND, outwardFacing: false, reason: 'no outward signal — reversible internal work' };
 }
 
 /**
- * Should this safety kind be forced to human approval regardless of confidence?
- * Reads `config.safetyKindApproval`. `alwaysApproveKinds` is the final authority:
- * an outward kind absent from it (or with the gate disabled) falls through to the
- * confidence gate, so tuning the list also tempers explicit classifications.
+ * Is this safety kind held for the user's approval? Reads
+ * `config.safetyKindApproval`. `alwaysApproveKinds` is the final authority: an
+ * outward kind absent from it (or with the gate disabled) is not held by this
+ * gate, so tuning the list also tempers explicit classifications.
  *
  * @param {string} kind - a safety kind from classifySafetyKind()
  * @param {{ enabled?: boolean, alwaysApproveKinds?: string[] }} [config]

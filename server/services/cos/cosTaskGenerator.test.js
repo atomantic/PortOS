@@ -187,8 +187,8 @@ describe('applyOnDemandConsent', () => {
     const task = {
       approvalRequired: true,
       autoApproved: false,
-      approvalReason: 'safety-kind:publish',
-      metadata: { analysisType: 'do-release', approvalReason: 'safety-kind:publish' }
+      approvalReason: 'safety-kind:content',
+      metadata: { analysisType: 'social-media-post', approvalReason: 'safety-kind:content' }
     };
     expect(applyOnDemandConsent(task)).toBe(task);
     expect(task).toMatchObject({ approvalRequired: false, autoApproved: true });

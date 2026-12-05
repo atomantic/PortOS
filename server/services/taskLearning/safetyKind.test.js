@@ -7,9 +7,9 @@ import {
   DEFAULT_ALWAYS_APPROVE_KINDS
 } from './safetyKind.js';
 
-// Pure classifier for the safety-kind override (#2440). Confidence gates on
-// success rate; safety-kind gates on whether the work is outward-facing /
-// irreversible. Every branch is exercised directly — no I/O.
+// Pure classifier for the safety-kind gate (#2440, #21706). It names what a task
+// does outside the install; the default held kinds are the ones that act in
+// public as the user. Every branch is exercised directly — no I/O.
 
 describe('classifySafetyKind (#2440)', () => {
   it('defaults internal improvement work to reversible', () => {
@@ -57,49 +57,85 @@ describe('classifySafetyKind (#2440)', () => {
   it('classifies via keyword signatures on the task-type key / description', () => {
     expect(classifySafetyKind({ taskTypeKey: 'app-improve:federate-records' }).kind).toBe('federation');
     expect(classifySafetyKind({ taskTypeKey: 'open-upstream-pr' }).kind).toBe('external-pr');
-    expect(classifySafetyKind({ taskTypeKey: 'publish-release' }).kind).toBe('publish');
-    expect(classifySafetyKind({ taskTypeKey: 'cut-release' }).kind).toBe('publish');
-    // Only the scheduled do-release task type is carved out — the wording still counts.
-    expect(classifySafetyKind({ metadata: { taskDescription: 'Do release of the mobile build' } }).kind).toBe('publish');
-    expect(classifySafetyKind({ metadata: { taskDescription: 'Deploy the site to production' } }).kind).toBe('publish');
     expect(classifySafetyKind({ metadata: { taskDescription: 'Draft a social-media post' } }).kind).toBe('content');
   });
 
-  it('does not treat the scheduled do-release task (or pre-release) as a publish action', () => {
-    // `\brelease\b` used to match `release-check` and force every Run Now into
-    // awaiting-approve. Renamed do-release, the operator-configured task keeps
-    // the confidence gate — even though its prompt title reads "Do Release".
+  it('classifies email and messages sent from the user\'s account as outbound-message', () => {
+    for (const input of [
+      { taskTypeKey: 'auto-send-outbound-message' },
+      { taskTypeKey: 'app-improve:send-email-digest' },
+      { taskTypeKey: 'email-reply' },
+      { taskTypeKey: 'outbound-email' },
+      { metadata: { taskDescription: 'Send an email to the venue confirming the date' } },
+      { metadata: { taskDescription: 'Sends e-mails for unanswered threads' } }
+    ]) {
+      expect(classifySafetyKind(input), JSON.stringify(input)).toMatchObject({ kind: 'outbound-message', outwardFacing: true });
+    }
+  });
+
+  it('does not treat reading or triaging mail as an outbound message', () => {
+    for (const input of [
+      { taskTypeKey: 'app-improve:email-triage' },
+      { taskTypeKey: 'inbox-summary' },
+      { metadata: { taskDescription: 'Summarize unread email and file follow-ups' } }
+    ]) {
+      expect(classifySafetyKind(input).kind, JSON.stringify(input)).toBe(REVERSIBLE_SAFETY_KIND);
+    }
+  });
+
+  it('classifies public media publication as publish', () => {
+    for (const input of [
+      { taskTypeKey: 'app-improve:publish-to-youtube' },
+      { taskTypeKey: 'suno-publish' },
+      { taskTypeKey: 'youtube-upload' },
+      { taskTypeKey: 'publish-video' },
+      { metadata: { taskDescription: 'Upload the final cut to YouTube' } },
+      { metadata: { taskDescription: 'Release the finished song on Suno' } },
+      { metadata: { taskDescription: 'Upload and go live with the album' } }
+    ]) {
+      expect(classifySafetyKind(input), JSON.stringify(input)).toMatchObject({ kind: 'publish', outwardFacing: true });
+    }
+  });
+
+  it('treats a release, deploy or go-live of the user\'s own software as reversible', () => {
     for (const input of [
       { taskTypeKey: 'app-improve:release-check' },
-      { taskTypeKey: 'self-improve:release-check' },
-      { metadata: { analysisType: 'release-check' } },
       { taskTypeKey: 'self-improve:do-release', metadata: { taskDescription: '[Improvement: PortOS] Do Release' } },
       { taskTypeKey: 'app-improve:do-release' },
       { metadata: { analysisType: 'do-release' } },
-      { taskTypeKey: 'pre-release-audit' }
+      { taskTypeKey: 'pre-release-audit' },
+      { taskTypeKey: 'publish-release' },
+      { taskTypeKey: 'cut-release' },
+      { taskTypeKey: 'go-live' },
+      { metadata: { taskDescription: 'Do release of the mobile build' } },
+      { metadata: { taskDescription: 'Deploy the site to production' } },
+      { metadata: { taskDescription: 'Publish the package to the registry' } },
+      { metadata: { taskDescription: 'Write release notes for the Suno adapter' } }
     ]) {
       const out = classifySafetyKind(input);
-      expect(out.kind).toBe(REVERSIBLE_SAFETY_KIND);
+      expect(out.kind, JSON.stringify(input)).toBe(REVERSIBLE_SAFETY_KIND);
       expect(out.outwardFacing).toBe(false);
     }
   });
 
-  it('all outward classifications set outwardFacing true; reversible sets false', () => {
-    const outward = classifySafetyKind({ taskTypeKey: 'auto-send-outbound-message' });
-    expect(outward.outwardFacing).toBe(true);
-    expect(OUTWARD_SAFETY_KINDS).toContain(outward.kind);
+  it('names every kind a signature or hint can produce in OUTWARD_SAFETY_KINDS', () => {
+    expect([...OUTWARD_SAFETY_KINDS].sort()).toEqual(['content', 'external-pr', 'federation', 'outbound-message', 'publish']);
   });
 });
 
 describe('requiresSafetyApproval (#2440)', () => {
-  it('forces approval for every default outward kind', () => {
+  it('holds exactly public posts, outbound messages and media publication by default', () => {
+    expect([...DEFAULT_ALWAYS_APPROVE_KINDS].sort()).toEqual(['content', 'outbound-message', 'publish']);
     for (const kind of DEFAULT_ALWAYS_APPROVE_KINDS) {
       expect(requiresSafetyApproval(kind)).toBe(true);
     }
   });
 
-  it('does not force approval for reversible internal work', () => {
-    expect(requiresSafetyApproval(REVERSIBLE_SAFETY_KIND)).toBe(false);
+  it('does not hold federation, external PRs or reversible work by default', () => {
+    for (const kind of ['federation', 'external-pr', REVERSIBLE_SAFETY_KIND]) {
+      expect(requiresSafetyApproval(kind), kind).toBe(false);
+      expect(requiresSafetyApproval(kind, {}), kind).toBe(false);
+    }
   });
 
   it('is case-insensitive on both the kind and the config list', () => {
@@ -108,9 +144,10 @@ describe('requiresSafetyApproval (#2440)', () => {
   });
 
   it('respects a custom alwaysApproveKinds list', () => {
-    const config = { alwaysApproveKinds: ['content'] };
+    const config = { alwaysApproveKinds: ['content', 'federation'] };
     expect(requiresSafetyApproval('content', config)).toBe(true);
-    expect(requiresSafetyApproval('federation', config)).toBe(false); // removed from list
+    expect(requiresSafetyApproval('federation', config)).toBe(true); // operator opted in
+    expect(requiresSafetyApproval('publish', config)).toBe(false); // removed from list
   });
 
   it('returns false when the safety gate is disabled', () => {
@@ -118,37 +155,12 @@ describe('requiresSafetyApproval (#2440)', () => {
   });
 
   it('falls back to defaults for a non-array / missing list', () => {
-    expect(requiresSafetyApproval('federation', { alwaysApproveKinds: 'not-an-array' })).toBe(true);
-    expect(requiresSafetyApproval('federation', {})).toBe(true);
+    expect(requiresSafetyApproval('publish', { alwaysApproveKinds: 'not-an-array' })).toBe(true);
+    expect(requiresSafetyApproval('publish', {})).toBe(true);
   });
 
   it('returns false for an empty/blank kind', () => {
     expect(requiresSafetyApproval('')).toBe(false);
     expect(requiresSafetyApproval(null)).toBe(false);
-  });
-});
-
-describe('safety-kind override branch (#2440) — composed decision', () => {
-  // Mirrors resolveConfidenceApproval()'s override branch: an outward-facing
-  // task is force-approved BEFORE (and regardless of) the confidence tier — even
-  // a 100%-success task type. Reversible work falls through to the confidence gate.
-  const wouldForceApproval = ({ taskTypeKey, metadata }, safetyConfig) => {
-    const safety = classifySafetyKind({ taskTypeKey, metadata });
-    return safety.outwardFacing && requiresSafetyApproval(safety.kind, safetyConfig);
-  };
-
-  it('overrides a would-be auto-approval for outward work regardless of confidence', () => {
-    // Even if confidence tier is "high" (100% success), the safety override wins.
-    expect(wouldForceApproval({ taskTypeKey: 'publish-release' }, {})).toBe(true);
-    expect(wouldForceApproval({ metadata: { federatesRecords: true } }, {})).toBe(true);
-  });
-
-  it('leaves reversible internal tasks to the confidence gate (no override)', () => {
-    expect(wouldForceApproval({ taskTypeKey: 'self-improve:code-review' }, {})).toBe(false);
-    expect(wouldForceApproval({ taskTypeKey: 'app-improve:release-check' }, {})).toBe(false);
-  });
-
-  it('lets the user disable the safety override entirely', () => {
-    expect(wouldForceApproval({ taskTypeKey: 'publish-release' }, { enabled: false })).toBe(false);
   });
 });

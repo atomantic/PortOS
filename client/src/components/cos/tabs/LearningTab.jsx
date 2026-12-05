@@ -150,18 +150,20 @@ export default function LearningTab() {
   }, [loadData]);
 
   const [resettingAll, setResettingAll] = useState(false);
+  // A reset only restores auto-approval while the optional confidence gate is on.
+  const approvalSuffix = confidence?.gateEnabled === true ? ' — auto-approval re-enabled' : '';
 
   const handleResetTaskType = useCallback(async (taskType) => {
     setResettingType(taskType);
     const result = await resetCosTaskTypeLearning(taskType).catch(() => null);
     if (result?.reset) {
-      toast.success(`Reset learning data for ${taskType} — auto-approval re-enabled`);
+      toast.success(`Reset learning data for ${taskType}${approvalSuffix}`);
       await loadData();
     } else {
       toast.error(`Failed to reset learning data for ${taskType}`);
     }
     setResettingType(null);
-  }, [loadData]);
+  }, [loadData, approvalSuffix]);
 
   const handleResetAllLowConfidence = useCallback(async () => {
     const lowItems = confidence?.levels?.low || [];
@@ -173,13 +175,13 @@ export default function LearningTab() {
       if (result?.reset) successCount++;
     }
     if (successCount > 0) {
-      toast.success(`Marked ${successCount} task type${successCount > 1 ? 's' : ''} resolved — auto-approval re-enabled`);
+      toast.success(`Marked ${successCount} task type${successCount > 1 ? 's' : ''} resolved${approvalSuffix}`);
       await loadData();
     } else {
       toast.error('Failed to reset task types');
     }
     setResettingAll(false);
-  }, [confidence, loadData]);
+  }, [confidence, loadData, approvalSuffix]);
 
   const toggleSection = useCallback((section) => {
     setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));

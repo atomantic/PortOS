@@ -10,33 +10,29 @@ import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
 import { applyStageExecution } from '../../lib/pipelineStageExecution.js';
 import { isTruthyMeta, isFalsyMeta } from '../../lib/metadataFlags.js';
 
-/**
- * Resolve auto-approval for a task based on confidence scoring, with a
- * safety-kind override (#2440) that is orthogonal to confidence.
- *
- * Outward-facing / irreversible work (publishing content, federating records to
- * sync peers, external/upstream PRs, releases) always requires the user's
- * sign-off no matter how high the task type's success rate is — a high score
- * can't undo work that has already left the install. Reversible internal work
- * (analysis, refactor, same-repo improvement PRs) keeps the pure success-rate
- * gate, so existing behavior is unchanged unless the task carries an outward
- * signal.
- *
- * Returns { autoApproved, approvalRequired, safetyKind, approvalReason? } ready
- * to spread into task objects — `safetyKind` + `approvalReason` surface WHY a
- * high-confidence task still needs approval on the task record and in the UI.
- */
 export function isConfiguredApprovalRequired(metadata) {
   return metadata?.requireApproval === true;
 }
 
+/**
+ * Decide whether a generated improvement task waits for the user. In order:
+ *
+ *   1. The operator's per-type "Require approval" toggle. Always holds.
+ *   2. The safety-kind gate (#2440). By default it holds the kinds that act in
+ *      public as the user: a public post, an email or message from the user's
+ *      account, public media publication (ETHOS §4). Releases, federation and
+ *      forge activity are not held unless the operator adds those kinds.
+ *   3. The confidence gate, only when the operator turned it on. It holds a
+ *      task type whose success rate is below the low threshold.
+ *
+ * Returns { autoApproved, approvalRequired, safetyKind, approvalReason? } ready
+ * to spread into task objects. `approvalReason` says which gate held the task.
+ */
 export async function resolveConfidenceApproval(state, taskTypeKey, logLabel, metadata = {}) {
   const safety = classifySafetyKind({ taskTypeKey, metadata });
   const safetyConfig = state?.config?.safetyKindApproval ?? {};
 
-  // Explicit per-type/per-app toggle wins over every automatic gate. The user
-  // turned "Require approval" on for this scheduled type; do not second-guess
-  // that with confidence or a Run Now consent flip.
+  // Not second-guessed by a Run Now consent flip either (applyOnDemandConsent).
   if (isConfiguredApprovalRequired(metadata)) {
     emitLog('info', `🔒 ${logLabel} requires approval (task metadata requireApproval)`, {}, '[Approval]');
     return {
@@ -47,7 +43,6 @@ export async function resolveConfidenceApproval(state, taskTypeKey, logLabel, me
     };
   }
 
-  // Safety-kind override runs BEFORE (and independent of) the confidence gate.
   if (safety.outwardFacing && requiresSafetyApproval(safety.kind, safetyConfig)) {
     emitLog('info', `🔒 ${logLabel} requires approval (safety-kind: ${safety.kind} — ${safety.reason})`, {}, '[Safety]');
     return {
@@ -58,8 +53,10 @@ export async function resolveConfidenceApproval(state, taskTypeKey, logLabel, me
     };
   }
 
+  // Off unless the stored value says on, matching DEFAULT_CONFIG: a missing or
+  // partial object must not arm a gate the operator never enabled.
   const config = state?.config?.confidenceAutoApproval ?? {};
-  if (config.enabled === false) {
+  if (config.enabled !== true) {
     return { autoApproved: true, approvalRequired: false, safetyKind: safety.kind };
   }
 
@@ -76,12 +73,11 @@ export async function resolveConfidenceApproval(state, taskTypeKey, logLabel, me
 }
 
 /**
- * Clicking Run (or a refill of that run) is the user's consent. Safety-kind
- * and confidence gates exist so UNATTENDED queue-path work can't ship
- * irreversible actions on its own — they must not re-hold a task the user
- * just asked to run, or "Run Now" lands in awaiting-approve and never
- * auto-spawns (Priority 2 only picks AUTO tasks; force-spawn refuses
- * APPROVAL tasks).
+ * Clicking Run (or a refill of that run) is the user's one click. The
+ * safety-kind and confidence gates hold UNATTENDED queue-path work — they must
+ * not re-hold a task the user just asked to run, or "Run Now" lands in
+ * awaiting-approve and never auto-spawns (Priority 2 only picks AUTO tasks;
+ * force-spawn refuses APPROVAL tasks).
  *
  * `metadata.requireApproval` is the escape hatch: a type the user marked
  * "always ask" (e.g. do-release when they want to review the merge)
