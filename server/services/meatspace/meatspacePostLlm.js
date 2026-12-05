@@ -805,7 +805,8 @@ const HYBRID_SCORERS = {
 /*
  * The two open-ended validators above deliberately make one semantic request
  * for the complete response set. Known answer-key entries stay deterministic;
- * every unknown item is classified in that one bounded payload.
+ * every unknown item the decision classifier did not decide is classified in
+ * that one bounded payload.
  */
 
 const LLM_SCORE_BUILDERS = {
