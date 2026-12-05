@@ -220,7 +220,8 @@ describe('per-engine agreement counters', () => {
     walk(stored.decisions);
     expect(leaves.length).toBeGreaterThan(40);
     expect(leaves.every((leaf) => Number.isInteger(leaf) && leaf >= 0)).toBe(true);
-    const serialized = JSON.stringify(stored);
+    // `decisions` only: `updatedAt` is a timestamp that can contain any digits.
+    const serialized = JSON.stringify(stored.decisions);
     for (const text of ['Synthetic premise', 'archive', 'delete', '0.37']) expect(serialized).not.toContain(text);
   });
 
