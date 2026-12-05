@@ -89,6 +89,21 @@ it('keeps exact-file selection for a test-only diff and traverses a nested featu
 });
 
 describe('CI test impact planner', () => {
+  it('routes browser sidecar sources and colocated tests to the server runner', () => {
+    const source = 'browser/chromeLaunch.js';
+    const test = 'browser/server.test.js';
+    const trackedFiles = [...TRACKED, source, test];
+
+    const launch = buildCiTestPlan([source], { trackedFiles });
+    expect(launch.full).toBe(false);
+    expect(launch.server).toMatchObject({ mode: 'related', sources: [source] });
+    expect(launch.client.mode).toBe('skip');
+
+    const testOnly = buildCiTestPlan([test], { trackedFiles });
+    expect(testOnly.full).toBe(false);
+    expect(testOnly.server.files).toContain(test);
+  });
+
   it('selects executable documentation tests, including contracts outside the always-run list', () => {
     const paths = ['docs/features/example-contract.test.js', 'docs/example.test.js'];
     const plan = buildCiTestPlan(paths, { trackedFiles: [...TRACKED, ...paths] });
