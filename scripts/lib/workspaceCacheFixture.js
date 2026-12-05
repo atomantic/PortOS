@@ -89,7 +89,9 @@ function checkout(host, name, workspace, configName, dependencies) {
   const configAt = args.indexOf('--config');
   if (configAt === -1) args.push('--config', join(root, configName));
   else args[configAt + 1] = join(root, configName);
-  args.push('--root', root, '--maxWorkers', '1');
+  // Each checkout already runs in its own process. A thread can execute its
+  // synthetic test without booting a second Node process for every publication.
+  args.push('--root', root, '--maxWorkers', '1', '--pool', 'threads');
   // This proof exercises cache publication, not DOM behavior. Three client
   // launches otherwise pay for happy-dom against one 15s enclosing budget.
   if (workspace === 'client') {
