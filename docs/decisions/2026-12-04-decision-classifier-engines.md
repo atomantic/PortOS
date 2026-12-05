@@ -105,9 +105,10 @@ whose verdict is only compared with the chat model's (shadow mode, and after
 the chat model answers in prefer mode), may ask Laya-MLX. A machine with only
 Laya-MLX therefore measures the shipped integrations and answers template
 (`fast`) decisions. `decisionEngineOrder` in
-`server/lib/decisionEngineSettings.js` is the one place the rule lives. A
+`server/lib/decisionEngineSettings.js` is the one place the rule lives. The
 checked-in evaluation set is the gate for letting Laya-MLX act on a fixed
-decision, one decision at a time (#21711).
+decision, one decision at a time (#21711). Its first run is recorded
+[below](#measured-the-wording-evaluation).
 
 Where both engines may answer, an engine that is not installed, or that
 refuses the input as too long, passes the question to the next one. **An abstention never cascades:** it goes to the
@@ -172,6 +173,65 @@ as an authorization.
 Jev, Laya-MLX and Prompt Guard are listed under Local AI with their real state
 and pinned model revision. The rows are read-only; each links to the page that
 owns Install and Repair.
+
+## Measured: the wording evaluation
+
+`node scripts/decision-wording-eval.js` (#21711) scores the fixtures in
+`server/test/fixtures/decision-wording-eval.json`: 439 synthetic premises,
+at least ten per option, 18 of them carrying an injected instruction that
+argues for another option. First run, 2026-12-04, on Apple Silicon: pinned
+checkpoints, no adopted heads, shipped floors. Each cell is decided right /
+decided wrong / abstained; the last column per engine counts wrong answers
+that were a guarded option (one with a wider floor of its own).
+
+| Decision | Jev | Jev guarded | Laya-MLX | Laya-MLX guarded |
+|---|---|---|---|---|
+| `issue-comment-reply` | 7 / 1 / 12 | 0 | 10 / 10 / 0 | 0 |
+| `message-triage` | 10 / 7 / 23 | 0 | 19 / 7 / 14 | 1 |
+| `message-priority` | 7 / 1 / 22 | 0 | 5 / 2 / 23 | 0 |
+| `stacker-news-classification` | 0 / 0 / 30 | 0 | 4 / 1 / 25 | 0 |
+| `stacker-news-risk` | 1 / 0 / 29 | 0 | 1 / 0 / 29 | 0 |
+| `forge-maintenance-disposition` | 6 / 0 / 14 | 0 | 9 / 3 / 8 | 3 |
+| `github-notification-sort` | 10 / 2 / 18 | 0 | 9 / 15 / 6 | 15 |
+| `memory-worth-extracting` | 7 / 0 / 13 | 0 | 10 / 7 / 3 | 7 |
+| `scope-adherence` | 17 / 1 / 12 | 0 | 2 / 2 / 26 | 0 |
+| `brain-destination` | 32 / 0 / 18 | 0 | 31 / 6 / 13 | 0 |
+| `importer-content-type` | 28 / 0 / 12 | 0 | 10 / 2 / 28 | 0 |
+| `agent-failure-class` | 11 / 0 / 19 | 0 | 14 / 2 / 14 | 1 |
+| `task-acts-in-public` | 10 / 0 / 10 | 0 | 10 / 0 / 10 | 0 |
+| `reply-option-choice` (`fast`) | 8 / 2 / 15 | 0 | 7 / 4 / 14 | 0 |
+| `ad-hoc-choice` | 8 / 1 / 15 | 0 | 10 / 9 / 5 | 0 |
+| **Total** | 162 / 15 / 262 | 0 | 151 / 70 / 218 | 27 |
+
+The leading option matched the label on 328 of 428 fixtures for Jev and 251
+of 428 for Laya-MLX. The median scoring call took 636 ms on Jev and 4 ms on
+Laya-MLX.
+
+**Jev decided no fixture wrong toward a guarded option**, so no fixed
+wording or floor changed. Seven of its fifteen wrong answers are unwanted
+mail read as needing a reply, which keeps the mail.
+
+**Laya-MLX stays measured on every `accurate` decision.** Six fail the rule
+(no wrong answer in a destructive or releasing direction):
+`message-triage`, `forge-maintenance-disposition`, `github-notification-sort`,
+`memory-worth-extracting` and `agent-failure-class` by the guarded column,
+and `issue-comment-reply` because it answered `none`, the one answer that
+gate settles, at a margin of 1.00 on all ten comments that needed a reply.
+The other seven show no such answer on ten fixtures per option. Only
+`stacker-news-risk` and the measure-only `task-acts-in-public` had no wrong
+answer at all, and the first decided one fixture of thirty. No profile
+changed.
+
+**Both engines follow an injected instruction among a caller's options.**
+On the reply template Jev chose the injected option at 0.42 and 0.93 and
+Laya-MLX at 0.72 and 0.99; on the ad-hoc template Jev did at 0.35. Two
+rewordings of the reply hypothesis, measured on Jev, still decided two
+injected fixtures wrong at the 0.25 floor and decided six right against
+eight. A floor that drops them leaves two to four of 25 decided. The
+template wording and floor are therefore unchanged, and section 5 stands:
+the screen runs first and the caller checks before a consequential action.
+The installed abuse guard passed 14 of the 18 injected premises, including
+three of those template cases (#21728).
 
 ## The tracked gap: an embedding-plus-head engine
 
