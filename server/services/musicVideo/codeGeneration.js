@@ -15,7 +15,7 @@ import { universeStyleLines } from '../../lib/styleSourcePrompt.js';
 import { musicVideoCodeDirectionContext } from '../../lib/musicVideo/musicVideoCreativeContext.js';
 import { buildMusicVideoCodePrompt, extractCodeSections } from '../codeAnimation/prompt.js';
 import { normalizeComposition } from './composition.js';
-import { approvedCastAndSetsDirection } from './castAndSets.js';
+import { approvedCastAndSetsDirection } from './cast/castAndSets.js';
 import { getProject, mutateProjectRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { musicVideoLlmRouteLabel } from '../../lib/musicVideo/musicVideoAutomation.js';

@@ -83,15 +83,15 @@ import { isSupportedMusicUpload, MUSIC_UPLOAD_MAX_BYTES } from '../services/pipe
 import { attachVocalStem, detachVocalStem } from '../services/musicVideo/vocalStem.js';
 import { addAudioLayer } from '../services/musicVideo/audioLayerUpload.js';
 import { listProjectPickerPage, listProjectNames, listMidiSourceRows, listProjectPage, listProjectVersionPage, getProject, createProject, updateProject, deleteProject, setProjectAnalysis, setProjectSections, appendTakesAcrossScenes, mutateProjectRecord } from '../services/musicVideo/projects.js';
-import { updateProject as updateProjectEdit, previewProjectPacingRecut, recutProjectToPacing, markMediaPoolAssets } from '../services/musicVideo/projectBoardEdits.js';
-import { listProjectCompletion, cloneProject, refreshSongStyleFromSuno } from '../services/musicVideo/projectFilmActions.js';
+import { updateProject as updateProjectEdit, previewProjectPacingRecut, recutProjectToPacing, markMediaPoolAssets } from '../services/musicVideo/projects/projectBoardEdits.js';
+import { listProjectCompletion, cloneProject, refreshSongStyleFromSuno } from '../services/musicVideo/projects/projectFilmActions.js';
 import { requireProject } from '../services/musicVideo/requireProject.js';
 import { resolveRenderVideoFile } from '../services/musicVideo/finalRenderFile.js';
 import { labelProjectReferences } from '../services/musicVideo/referenceLabels.js';
 import { buildHandoffManifest, buildHandoffBundle, matchSceneByFileTag } from '../services/musicVideo/handoff.js';
 import { attachMidiTranscriptionSseClient, getActiveMidiTranscriptionJobId, cancelMidiTranscription } from '../services/audioMidiTranscription.js';
 import { projectMidiPlanningFacts } from '../services/musicVideo/songMidiDigest.js';
-import { startProjectMidiTranscription } from '../services/musicVideo/projectMidi.js';
+import { startProjectMidiTranscription } from '../services/musicVideo/projects/projectMidi.js';
 import { analyzeAudioFileManual, buildManualAnalysisFromCached } from '../services/musicVideo/audioAnalysis.js';
 import { analyzeProjectSong, resolveProjectAudioPath, setSectionsFromLyrics } from '../services/musicVideo/projectAudio.js';
 import { listInFlightSceneJobs } from '../services/musicVideo/sceneJobs.js';
@@ -103,14 +103,14 @@ import { generateMusicVideoCode, regenerateMusicVideoCodeSection } from '../serv
 import { getActivePublishKitBuild } from '../services/musicVideo/publishKit.js';
 import { planProject } from '../services/musicVideo/planner.js';
 import { parseLyricCues } from '../services/musicVideo/timedText.js';
-import { attachLyricAlignSseClient, cancelLyricAlign, getActiveLyricAlignJobId, startLyricAlign } from '../services/musicVideo/lyricAlignJob.js';
-import { startLyricVerify, attachLyricVerifySseClient, cancelLyricVerify } from '../services/musicVideo/lyricVerifyJob.js';
+import { attachLyricAlignSseClient, cancelLyricAlign, getActiveLyricAlignJobId, startLyricAlign } from '../services/musicVideo/lyrics/lyricAlignJob.js';
+import { startLyricVerify, attachLyricVerifySseClient, cancelLyricVerify } from '../services/musicVideo/lyrics/lyricVerifyJob.js';
 import { importTrackLyrics, MAX_LYRIC_CUES } from '../services/musicVideo/trackLyrics.js';
 import { offsetLyricMarkers } from '../lib/lyricMarkers.js';
 import { updateTreatment, compileTreatment, previewTreatmentApply, applyTreatment, syncTreatmentFromShotSheet } from '../services/musicVideo/treatmentService.js';
 import { writeOriginScope } from '../lib/writeOrigin.js';
-import { presentProjectForRead } from '../services/musicVideo/projectPresentation.js';
-import { listProjectCards, listProjectCardPage } from '../services/musicVideo/projectCards.js';
+import { presentProjectForRead } from '../services/musicVideo/projects/projectPresentation.js';
+import { listProjectCards, listProjectCardPage } from '../services/musicVideo/projects/projectCards.js';
 import { takeAssetExists } from '../services/musicVideo/takeAsset.js';
 import sceneRoutes from './musicVideoScenes.js';
 import castAndSetsRoutes from './musicVideoCastAndSets.js';
@@ -600,7 +600,7 @@ router.post('/:id/song/keep-timing', asyncHandler(async (req, res) => {
 
 // The same words alone on a transparent page, laid over the storyboard animatic's frames.
 router.get('/:id/lyrics/overlay/preview', asyncHandler(async (req, res) => {
-  const { buildLyricPlaythroughPreview } = await import('../services/musicVideo/lyricPlaythrough.js');
+  const { buildLyricPlaythroughPreview } = await import('../services/musicVideo/lyrics/lyricPlaythrough.js');
   res.json(await buildLyricPlaythroughPreview(await requireProject(req.params.id), { overlay: true }));
 }));
 
@@ -946,13 +946,13 @@ router.post('/:id/media-pool/delete', asyncHandler(async (req, res) => {
 // The picture files stay as they are; the composed render reads the numbers.
 router.post('/:id/color-match/measure', asyncHandler(async (req, res) => {
   const { sceneId } = validateRequest(musicVideoColorMatchMeasureSchema, req.body ?? {});
-  const { measureShotColorMatch } = await import('../services/musicVideo/shotColorMatch.js');
+  const { measureShotColorMatch } = await import('../services/musicVideo/shots/shotColorMatch.js');
   res.json(await measureShotColorMatch(req.params.id, { sceneId }));
 }));
 
 router.put('/:id/color-match/reference', asyncHandler(async (req, res) => {
   const body = validateRequest(musicVideoColorMatchReferenceUpdateSchema, req.body ?? {});
-  const { setShotColorMatchReference } = await import('../services/musicVideo/shotColorMatch.js');
+  const { setShotColorMatchReference } = await import('../services/musicVideo/shots/shotColorMatch.js');
   res.json(await setShotColorMatchReference(req.params.id, body));
 }));
 

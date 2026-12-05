@@ -64,7 +64,7 @@ vi.mock('../musicVideo/projects.js', () => ({ getProject: mocks.getMusicVideoPro
 vi.mock('../musicVideo/clipCastReferences.js', () => ({ musicVideoClipCastReferences: mocks.musicVideoClipCastReferences, musicVideoClipReferences: mocks.musicVideoClipReferences }));
 vi.mock('../musicVideo/performanceShot.js', () => ({ preparePerformanceShot: mocks.preparePerformanceShot }));
 vi.mock('../musicVideo/revisionService.js', () => ({ assertRevisionOpen: mocks.assertRevisionOpen }));
-vi.mock('../musicVideo/productionService.js', () => ({ assertProductionSubmission: mocks.assertProductionSubmission }));
+vi.mock('../musicVideo/production/productionService.js', () => ({ assertProductionSubmission: mocks.assertProductionSubmission }));
 vi.mock('./prepareParams.js', async (importOriginal) => ({
   ...await importOriginal(),
   cleanupMultipartTemp: mocks.cleanupMultipartTemp,

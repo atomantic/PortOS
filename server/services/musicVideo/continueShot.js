@@ -10,7 +10,7 @@ import { songScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { writeLocalImageSidecarIfMissing } from '../imageGen/imageRecords.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { useSceneHandoffFrame } from './projectBoardEdits.js';
+import { useSceneHandoffFrame } from './projects/projectBoardEdits.js';
 import { requireProject } from './requireProject.js';
 
 const refuse = (message, code, status = 409) => new ServerError(message, { status, code });

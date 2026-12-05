@@ -12,7 +12,7 @@
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { getTrack } from '../tracks/index.js';
-import { updateProject as updateProjectEdit } from './projectBoardEdits.js';
+import { updateProject as updateProjectEdit } from './projects/projectBoardEdits.js';
 import { updateProject } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { parseLyricCues } from './timedText.js';

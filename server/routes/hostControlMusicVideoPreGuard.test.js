@@ -74,7 +74,7 @@ vi.mock('../services/musicVideo/projects.js', async (importOriginal) => ({
   updateProject: effects.updateProject,
   setProjectAnalysis: vi.fn(async () => ({ id: 'example-project' })),
 }));
-vi.mock('../services/musicVideo/projectFilmActions.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/projects/projectFilmActions.js', async (importOriginal) => ({
   ...await importOriginal(),
   refreshSongStyleFromSuno: effects.refreshSongStyleFromSuno,
 }));
@@ -97,7 +97,7 @@ vi.mock('../services/musicVideo/audioTiming.js', async (importOriginal) => ({
   applyAudioTiming: effects.applyAudioTiming,
   previewAudioTiming: effects.previewAudioTiming,
 }));
-vi.mock('../services/musicVideo/castAndSetsService.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/cast/castAndSetsService.js', async (importOriginal) => ({
   ...await importOriginal(),
   approveCastAndSets: effects.approveCastAndSets,
   skipCastAndSets: effects.skipCastAndSets,
@@ -125,7 +125,7 @@ vi.mock('../services/musicVideo/devArtifactService.js', async (importOriginal) =
   ...await importOriginal(),
   reviewArtifact: effects.reviewArtifact,
 }));
-vi.mock('../services/musicVideo/productionReviewService.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/production/productionReviewService.js', async (importOriginal) => ({
   ...await importOriginal(),
   prepareProductionReview: effects.prepareProductionReview,
   renderProductionProof: effects.renderProductionProof,

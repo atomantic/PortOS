@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatchRevisedSections } from './autoReviewDispatch.js';
-import { loadSceneCastMedia } from './castGuideMedia.js';
-import { dispatchProductionStep } from './productionDispatch.js';
-import { loadPoolEnv, routeUnavailableReason } from './productionPool.js';
+import { loadSceneCastMedia } from './cast/castGuideMedia.js';
+import { dispatchProductionStep } from './production/productionDispatch.js';
+import { loadPoolEnv, routeUnavailableReason } from './production/productionPool.js';
 import { getProject } from './projects.js';
 import { releaseRevisionSection } from './revisionService.js';
 
 vi.mock('./projects.js', () => ({ getProject: vi.fn() }));
 vi.mock('./revisionService.js', () => ({ releaseRevisionSection: vi.fn() }));
-vi.mock('./productionDispatch.js', () => ({ dispatchProductionStep: vi.fn() }));
-vi.mock('./productionPool.js', () => ({ loadPoolEnv: vi.fn(), routeUnavailableReason: vi.fn(), sceneRequirement: vi.fn() }));
-vi.mock('./castGuideMedia.js', () => ({ loadSceneCastMedia: vi.fn() }));
+vi.mock('./production/productionDispatch.js', () => ({ dispatchProductionStep: vi.fn() }));
+vi.mock('./production/productionPool.js', () => ({ loadPoolEnv: vi.fn(), routeUnavailableReason: vi.fn(), sceneRequirement: vi.fn() }));
+vi.mock('./cast/castGuideMedia.js', () => ({ loadSceneCastMedia: vi.fn() }));
 
 const sections = [{ sceneId: 'first', kind: 'image' }, { sceneId: 'second', kind: 'video' }, { sceneId: 'third', kind: 'video' }];
 const scenes = sections.map(({ sceneId }) => ({ sceneId, label: sceneId, startSec: 0, endSec: 5 }));

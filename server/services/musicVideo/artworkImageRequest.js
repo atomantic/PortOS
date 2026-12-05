@@ -14,7 +14,7 @@ const RESERVATION_TTL_MS = 2 * 60 * 1000;
 
 export const artworkImageDefaults = {
   getSettings: async () => getSettings(),
-  imageParams: async (settings, route, common) => (await import('./castAndSetsService.js')).imageJobParams(settings, route, common),
+  imageParams: async (settings, route, common) => (await import('./cast/castAndSetsService.js')).imageJobParams(settings, route, common),
   enqueue: async (job) => (await import('../mediaJobQueue/index.js')).enqueueJob(job),
   jobStatus: async (jobId) => (await import('../mediaJobQueue/index.js')).getJob(jobId)?.status || null,
 };

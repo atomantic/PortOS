@@ -5,7 +5,7 @@ vi.mock('./projects.js', () => ({ getProject: async () => m.project }));
 
 import { musicVideoToolPolicyConflict } from '../../lib/musicVideo/musicVideoMediumPlan.js';
 import { applyMusicVideoSubmissionGuards } from './submissionGuards.js';
-import { directShots } from './shotPlan.js';
+import { directShots } from './shots/shotPlan.js';
 
 const POLICIES = {
   legacy: { strategy: 'legacy' },

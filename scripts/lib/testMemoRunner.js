@@ -288,7 +288,7 @@ export const SERVER_HEAVY_SHARD_OWNERS = {
   'server/routes/musicVideoBlender.test.js': 1,
   'server/services/backup.authority.test.js': 1,
   'server/services/creativeDirector/videoAssembly.test.js': 1,
-  'server/services/musicVideo/castAndSetsService.test.js': 1,
+  'server/services/musicVideo/cast/castAndSetsService.test.js': 1,
   'server/services/musicVideo/sharingCopy.test.js': 1,
   'server/services/repoRepairCompletion.test.js': 1,
   'server/test/guards/repo.guard.test.js': 1,
