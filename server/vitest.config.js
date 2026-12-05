@@ -42,6 +42,9 @@ const config = defineConfig({
     // Environment teardown also owns collection-only/skipped suite fixtures.
     environment: fileURLToPath(new URL('./test/mediaRegistryEnvironment.js', import.meta.url)),
     ...vitestCiPool(),
+    // Both values belong to the outer launcher. A fixture's nested Vitest
+    // inherits its served directory but workers below clear its selection.
+    provide: { memoReadDirectory: process.env.PORTOS_CI_TEST_SELECTION ? process.env.PORTOS_TEST_MEMO_SERVED_DIR : undefined },
     // Workers get their own process.env — set it there as well as above.
     env: {
       NODE_ENV: 'test',

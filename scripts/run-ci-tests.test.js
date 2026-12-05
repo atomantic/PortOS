@@ -267,6 +267,16 @@ it('hands the full DB plan to the runner and reuses PR facts without writing to 
   }
 }, 150_000);
 
+// The fake npm process stands in for the Vitest worker and reports its empty
+// repository read set when dependency recording is active.
+const FAKE_WORKER_READS = `
+  if (process.argv.includes('--experimental.recordDependencies')) selection.include.forEach((file, index) => {
+    const path = require('node:path');
+    const test = path.posix.join('server', file);
+    fs.writeFileSync(path.join(process.env.PORTOS_TEST_MEMO_SERVED_DIR, index + '.reads'), JSON.stringify({ test, files: [], directories: [] }));
+  });
+`;
+
 describe('test memo through the real runner', () => {
   it('runs a selected file once, then skips it while its inputs are unchanged, and runs it again when they change', () => {
     const fixture = mkdtempSync(join(tmpdir(), 'portos-memo-e2e-'));
@@ -277,6 +287,7 @@ describe('test memo through the real runner', () => {
       installFakeNpm(fixture, [
         'const fs = require("fs");',
         'const selection = JSON.parse(fs.readFileSync(process.env.PORTOS_CI_TEST_SELECTION, "utf8"));',
+        FAKE_WORKER_READS,
         'const out = process.argv.find(a => a.startsWith("--outputFile.json=")).slice("--outputFile.json=".length);',
         `const repo = ${JSON.stringify(join(import.meta.dirname, '..'))};`,
         'const testResults = selection.include.map(rel => ({ name: require("path").resolve(repo, "server", rel), status: "passed", assertionResults: [{ status: "passed" }] }));',
@@ -371,6 +382,7 @@ describe('test memo through the real runner', () => {
       installFakeNpm(fixture, [
         'const fs = require("fs");',
         'const selection = JSON.parse(fs.readFileSync(process.env.PORTOS_CI_TEST_SELECTION, "utf8"));',
+        FAKE_WORKER_READS,
         'const out = process.argv.find(a => a.startsWith("--outputFile.json=")).slice("--outputFile.json=".length);',
         `const repo = ${JSON.stringify(join(import.meta.dirname, '..'))};`,
         'const testResults = selection.include.map(rel => ({ name: require("path").resolve(repo, "server", rel), status: "passed", assertionResults: [{ status: "passed" }] }));',
@@ -511,6 +523,7 @@ it('keeps a green shard\'s memo entries when a later sequential shard fails and 
       'const fs = require("fs"), path = require("path");',
       'const args = process.argv.slice(2);',
       'const selection = JSON.parse(fs.readFileSync(process.env.PORTOS_CI_TEST_SELECTION, "utf8"));',
+      FAKE_WORKER_READS,
       'const bad = process.env.PORTOS_FAKE_FAIL;',
       'const failed = selection.include.includes(bad);',
       'const report = args.find(a => a.startsWith("--outputFile.json=")).slice("--outputFile.json=".length);',
@@ -576,6 +589,7 @@ it('partitions complete browser profiles before per-shard memo reuse and preserv
       'const fs = require("fs"), path = require("path");',
       'const args = process.argv.slice(2);',
       'const selection = JSON.parse(fs.readFileSync(process.env.PORTOS_CI_TEST_SELECTION, "utf8"));',
+      FAKE_WORKER_READS,
       'const report = args.find(a => a.startsWith("--outputFile.json=")).slice("--outputFile.json=".length);',
       'fs.writeFileSync(report, JSON.stringify({ numPassedTests: selection.include.length, numFailedTests: 0,',
       'testResults: selection.include.map(file => ({ name: path.resolve("server", file), status: "passed", assertionResults: [{ status: "passed" }] })) }));',

@@ -50,6 +50,7 @@ import { getAlwaysRunTests, isGateToolingTest } from './ciPlanRules.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import { isGuardTest } from './guardScanners.js';
 import { NEVER_MARKER, TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createDiskFs, createTestMemoAnalyzer, relatedTests } from './testMemo.js';
+import { createReadCoverageCheck } from './testMemo/readCoverage.js';
 import { loadFactsCache } from './testMemo/factsCache.js';
 import { memoDirs, pruneMemoStore, readMemoEntry, readMemoRecord, writeMemoEntry, writeMemoRecord } from './testMemoStore.js';
 import { TEST_SCOPES, listWorkspaceTests, toRepoPath, toWorkspacePath, workspaceOf } from './workspaceTests.js';
@@ -100,7 +101,7 @@ function createMemoRunAnalysis({ scope, repoRoot, env = process.env, platform, a
       const again = createTestMemoAnalyzer({ ...options, toolVersion: freshToolVersion });
       fresh = { analyzer: again, baseClosure: again.workspaceBase(WORKSPACE_BASE_INPUTS[scope], WORKSPACE_SETUP_ENTRIES[scope]) };
     }
-    return fresh.analyzer.analyzeTest(test, { baseClosure: fresh.baseClosure, recorded, served });
+    return fresh.analyzer.analyzeTest(test, { baseClosure: fresh.baseClosure, recorded, served, readCoverage: scope === 'server' });
   };
   // Digests for a new record come from the post-run analyzer, whose key matched the pre-run one.
   const moduleDigest = (rel) => fresh?.analyzer.moduleDigest(rel) ?? null;
@@ -724,9 +725,10 @@ const CHANGED_DURING_RUN = 'an input changed while the run was in flight';
  *
  * @returns {{ written: number, unrecorded: Array<{ test: string, reason: string, declared: boolean }> }}
  */
-export function recordTestMemo({ scope, repoRoot, memoDir, plan, passed, dependencies, served = new Map(), source, commit, writeEntry = writeMemoEntry, writeRecord = writeMemoRecord }) {
+export function recordTestMemo({ scope, repoRoot, memoDir, plan, passed, dependencies, reads, served = new Map(), source, commit, writeEntry = writeMemoEntry, writeRecord = writeMemoRecord }) {
   let written = 0;
   const unrecorded = [];
+  const checkReads = scope === 'server' ? createReadCoverageCheck(repoRoot, reads) : null;
   for (const test of passed) {
     const info = plan.verdicts.get(test);
     if (!info) {
@@ -742,13 +744,19 @@ export function recordTestMemo({ scope, repoRoot, memoDir, plan, passed, depende
     let after;
     const fresh = () => (after ??= plan.freshAnalyze(test, modules, servedFiles));
     const refused = [];
-    if (!info.floor.memoizable) refused.push(`floor key: ${info.floor.reason}`);
-    else if (fresh().floor.key !== info.floor.key) refused.push(`floor key: ${CHANGED_DURING_RUN}`);
+    const refusal = (candidate, kind) => {
+      if (!candidate) return 'not computed';
+      if (!candidate.memoizable) return candidate.reason;
+      const current = fresh()[kind];
+      return candidate.key === current?.key ? checkReads?.(test, current) : CHANGED_DURING_RUN;
+    };
+    const floorReason = refusal(info.floor, 'floor');
+    if (floorReason) refused.push(`floor key: ${floorReason}`);
     else { writeEntry(memoDir, info.floor.key, meta); written += 1; }
     const recorded = modules ? plan.analyze(test, modules, null, servedFiles).recorded : null;
-    if (!modules) refused.push(`recorded key: ${dependencies ? 'Vitest recorded no modules for this file' : 'no readable Vitest dependency file'}`);
-    else if (!recorded?.memoizable) refused.push(`recorded key: ${recorded?.reason ?? 'not computed'}`);
-    else if (fresh().recorded?.key !== recorded.key) refused.push(`recorded key: ${CHANGED_DURING_RUN}`);
+    const missingModules = dependencies ? 'Vitest recorded no modules for this file' : 'no readable Vitest dependency file';
+    const recordedReason = modules ? refusal(recorded, 'recorded') : missingModules;
+    if (recordedReason) refused.push(`recorded key: ${recordedReason}`);
     else {
       // A case-filtered run loaded only what its cases reached: the list keys this
       // filter's entry, but digests would let it narrow selection for any other run.

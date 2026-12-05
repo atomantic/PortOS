@@ -3,7 +3,8 @@
 PortOS can reuse a complete passing Vitest file verdict with the same
 verified inputs. Failed, partial and name-filtered runs cannot record
 full-file passes. Set `PORTOS_TEST_MEMO=off` to turn off reads and writes.
-Set `PORTOS_TEST_MEMO_VERBOSE=1` to show reused files and their origins.
+Set `PORTOS_TEST_MEMO_VERBOSE=1` to show reused files, their origins and the
+full list of unexpected recording refusals.
 
 ## What the key covers
 
@@ -14,6 +15,11 @@ walks need a deterministic root and provable path filters. Tests that read
 tracked membership include that membership as an input. Dirty and newly
 added relevant files change the key. Unknown subprocesses, unbounded paths
 and live-service or machine-local inputs fail closed.
+
+The server runner records a verdict only when its key covers every tracked
+repository file the test read. A directory listing with tracked descendants
+must fall within a keyed directory input. The memo reports the first
+uncovered path and runs the test again when selected.
 
 Always-run guards execute when the plan requires them. Use
 `// test-memo: never` near the input boundary for tests that require live
