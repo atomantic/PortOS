@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from './schema/index.js';
+import { ASSIST_VERDICTS } from './githubNotificationTriage.js';
 import { JEV_MAX_HYPOTHESES, JEV_MAX_HYPOTHESIS_CHARS } from './jev.js';
 import {
   JEV_DECISIONS,
@@ -113,8 +114,15 @@ describe('shipped jev decisions', () => {
     expect(jevMinMarginFor('message-triage', { optionValue: 'archive', policyMinMargin: 0.9 })).toBe(0.9);
     expect(jevMinMarginFor('stacker-news-classification', { optionValue: 'allowed', policyMinMargin: 0 })).toBe(1);
     expect(jevMinMarginFor('no-such-decision')).toBeNull();
+    // Leaving a notification with the operator takes the decision floor; marking it done or muting it does not.
+    expect(jevMinMarginFor('github-notification-sort', { optionValue: 'surface' })).toBe(0.25);
+    expect(jevMinMarginFor('github-notification-sort', { optionValue: 'done' })).toBe(0.4);
+    expect(jevMinMarginFor('github-notification-sort', { optionValue: 'suggest-mute', policyMinMargin: 0 })).toBe(0.6);
     // Every destructive-leaning option carries a floor above its decision's.
-    for (const [decisionId, optionValue] of [['message-triage', 'delete'], ['forge-maintenance-disposition', 'inspect-trusted-change']]) {
+    for (const [decisionId, optionValue] of [
+      ['message-triage', 'delete'], ['forge-maintenance-disposition', 'inspect-trusted-change'],
+      ['github-notification-sort', 'done'], ['github-notification-sort', 'suggest-mute'],
+    ]) {
       expect(jevMinMarginFor(decisionId, { optionValue }), `${decisionId}/${optionValue}`)
         .toBeGreaterThan(JEV_DECISIONS[decisionId].minMargin);
     }
@@ -139,6 +147,7 @@ describe('shipped jev decisions', () => {
       'stacker-news-classification': modelAnalysisSchema.shape.classification,
       'stacker-news-risk': modelAnalysisSchema.shape.risk,
       'forge-maintenance-disposition': z.enum(['inspect-trusted-change', 'defer']),
+      'github-notification-sort': z.enum(ASSIST_VERDICTS),
       'scope-adherence': z.enum(['aligned', 'unrelated', 'contradicts']),
     };
     expect(Object.keys(enums).sort()).toEqual([...JEV_DECISION_IDS].sort());

@@ -69,7 +69,7 @@ export const untrustedContentSettingsSchema = z.object({
 // Narrow management writes preserve screening and provider settings owned by other panels.
 export const jevPolicyPatchSchema = z.object({
   scopeAdherenceEnabled: z.boolean().optional(),
-  sources: z.object(Object.fromEntries(['github-issue', 'email', 'stacker-news', 'social-message', 'social-reply'].map(source => [
+  sources: z.object(Object.fromEntries(['github-issue', 'github-notification', 'email', 'stacker-news', 'social-message', 'social-reply'].map(source => [
     source, untrustedContentPolicySchema.pick({ jevMode: true, jevMinMargin: true }).optional(),
   ]))).strict().optional(),
 }).strict();

@@ -223,6 +223,44 @@ export const JEV_DECISIONS = Object.freeze({
     ]),
   }),
 
+  // Assist sorts a GitHub notification the rule table left with the operator.
+  // The three options are the chat prompt's three labels. `surface` keeps the
+  // thread with the operator, which is also where an abstention leaves it, so
+  // it takes the decision floor. `done` and `suggest-mute` let Assist write to
+  // GitHub for a trusted thread, and a mute also silences what follows, so each
+  // clears a wider separation.
+  //
+  // The hypotheses say who is waiting on whom instead of repeating the prompt's
+  // "should read or act" and "purely informational": measured on the pinned
+  // checkpoint, the literal wording entailed `surface` for merged and closed
+  // threads and scored `done` near zero.
+  'github-notification-sort': Object.freeze({
+    source: 'github-notification',
+    label: 'GitHub notification sort',
+    minMargin: 0.25,
+    profile: 'accurate',
+    question: 'What should the recipient do with this GitHub notification?',
+    options: Object.freeze([
+      Object.freeze({
+        value: 'surface',
+        hypothesis: 'Someone in this GitHub notification is waiting on its recipient to answer, review, or do something.',
+        choice: 'surface: someone is waiting on the recipient to answer, review, or do something',
+      }),
+      Object.freeze({
+        value: 'done',
+        hypothesis: 'Nobody in this GitHub notification is waiting on its recipient: the work is merged, closed, released, or resolved, and it only tells them what happened.',
+        choice: 'done: nobody is waiting on the recipient, it only tells them what happened',
+        minMargin: 0.4,
+      }),
+      Object.freeze({
+        value: 'suggest-mute',
+        hypothesis: 'This GitHub notification is recurring noise from a thread its recipient does not need to follow: a scheduled automated report, a repeated +1, or off-topic chatter.',
+        choice: 'mute: recurring noise such as a scheduled automated report, a repeated +1, or off-topic chatter',
+        minMargin: 0.6,
+      }),
+    ]),
+  }),
+
   // The one decision here that is not a rung of the untrusted-content ladder:
   // it asks whether a filed issue or an opened pull request advances a clause
   // of the repository's own `PRD.md` / `GOALS.md`. It is scored once per

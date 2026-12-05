@@ -36,7 +36,7 @@ router.get('/jev/decisions', asyncHandler(async (_req, res) => {
 // Resolve inheritance on the server, and expose only the scorer's own settings.
 const presentJevPolicy = (settings) => ({
   scopeAdherenceEnabled: settings.untrustedContent?.scopeAdherenceEnabled !== false,
-  sources: Object.fromEntries(['github-issue', 'email', 'stacker-news'].map(source => {
+  sources: Object.fromEntries(['github-issue', 'github-notification', 'email', 'stacker-news'].map(source => {
     const policy = resolveUntrustedContentPolicy(settings.untrustedContent, source)
     return [source, policy ? { jevMode: policy.jevMode, jevMinMargin: policy.jevMinMargin } : null]
   })),

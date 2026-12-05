@@ -1,0 +1,208 @@
+/**
+ * Assist sorting on the classifier rung (`github-notification-sort`).
+ *
+ * The untrusted-content ladder, the router and the registry run for real. Only
+ * the edges are doubled: the database, `gh`, the abuse guard, the two engines,
+ * the feature flag and the chat provider's HTTP call. The database-backed
+ * behavior of Assist is covered by `githubNotifications.db.test.js`.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFile, rm } from 'fs/promises';
+import { join } from 'path';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
+
+const mocks = vi.hoisted(() => ({
+  query: vi.fn(), tx: vi.fn(), gh: vi.fn(), scan: vi.fn(), fetch: vi.fn(), read: vi.fn(),
+  providers: vi.fn(), decide: vi.fn(), laya: vi.fn(), feature: vi.fn(),
+}));
+vi.mock('../../lib/db.js', () => ({ query: mocks.query, withTransaction: async (run) => run({ query: mocks.tx }) }));
+vi.mock('./github.js', () => ({ execGh: mocks.gh }));
+vi.mock('../modelAbuseGuard.js', () => ({ runModelAbuseScan: mocks.scan }));
+vi.mock('../settings.js', () => ({ readSettingsStrict: mocks.read }));
+vi.mock('../provider/providers.js', () => ({ getAllProviders: mocks.providers }));
+vi.mock('../provider/providerExecutionReadiness.js', () => ({ ensureProviderReadyForExecution: async () => ({ success: true }) }));
+vi.mock('../jev.js', () => ({ decide: mocks.decide }));
+vi.mock('../layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya }));
+vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.feature }));
+const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-notification-sort-' });
+vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
+
+import { JEV_DECISIONS, jevHypotheses } from '../../lib/jevDecisions.js';
+// Dynamic: a static import is hoisted above `makeProxy`'s initializer.
+const { assistAccountNotifications } = await import('./githubNotificationAssist.js');
+const { resetJevShadowCache } = await import('../jevRouter.js');
+
+const SORT = 'github-notification-sort';
+const account = { id: 'account-1', host: 'github.com', mode: 'assist', trust: 'public', agentRules: [] };
+const row = {
+  thread_id: 'thread-1', decision: 'needs-you', evidence: { rule: 'default' },
+  repo_full_name: 'example-org/example-repo', reason: 'subscribed', subject_type: 'Issue', subject_title: 'Example thread',
+  subject_api_url: 'https://api.github.com/repos/example-org/example-repo/issues/1',
+  latest_comment_api_url: 'https://api.github.com/repos/example-org/example-repo/issues/comments/2',
+};
+const local = { id: 'local', type: 'api', enabled: true, endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'example-text' };
+const shadowFile = join(tempRoot, 'local-llm', 'jev-shadow.json');
+const counters = async () => JSON.parse(await readFile(shadowFile, 'utf8')).decisions[SORT];
+
+const withMode = (jevMode) => mocks.read.mockResolvedValue({
+  corrupt: false, settings: { untrustedContent: { sources: { 'github-notification': { jevMode } } } },
+});
+const chatSays = (verdict) => mocks.fetch.mockImplementation(async () => new Response(JSON.stringify({
+  choices: [{ message: { content: JSON.stringify({ verdict }) }, finish_reason: 'stop' }],
+})));
+/** A Jev verdict naming one option of the decision by its registered hypothesis. */
+const jevSays = (value, margin) => mocks.decide.mockResolvedValue({
+  ok: true, abstained: false, confidence: 0.9, margin,
+  choice: JEV_DECISIONS[SORT].options.find((option) => option.value === value).hypothesis,
+});
+const jevAbstains = () => mocks.decide.mockResolvedValue({ ok: true, choice: null, confidence: null, margin: 0.02, abstained: true });
+/** A Laya verdict naming one option by its registered choice. */
+const layaSays = (value, margin) => {
+  const { options } = JEV_DECISIONS[SORT];
+  const winner = options.find((option) => option.value === value).choice;
+  const rest = (1 - margin) / options.length;
+  mocks.laya.mockResolvedValue({ ok: true, elapsedMs: 4, answers: { decision: {
+    ok: true, classifier: 'laya-mlx', choice: winner, abstained: false, margin, entropyConfidence: 0.4,
+    scores: options.map((option) => ({ option: option.choice, probability: option.choice === winner ? rest + margin : rest })),
+  } } });
+};
+
+/** Run one Assist pass over the one undecided thread and report what it wrote for it. */
+async function sortOnce() {
+  mocks.tx.mockClear();
+  const result = await assistAccountNotifications(account, {}, { act: vi.fn() });
+  const [update, ...later] = mocks.tx.mock.calls;
+  return {
+    sorted: result.sorted,
+    decision: update[1][2],
+    rule: update[1][3],
+    ai: JSON.parse(update[1][4]),
+    triagedEvent: later.some(([sql]) => sql.includes('github_notification_events')),
+  };
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  vi.stubGlobal('fetch', mocks.fetch);
+  // The first read is the undecided batch; the action pass finds nothing to do.
+  mocks.query.mockImplementation(async (sql) => ({ rows: sql.includes(`evidence->>'rule' = 'default'`) ? [row] : [] }));
+  mocks.tx.mockResolvedValue({ rowCount: 1 });
+  mocks.gh.mockImplementation(async (args) => JSON.stringify(args.some((arg) => String(arg).includes('/comments/'))
+    ? { author: 'example-user', body: 'Synthetic latest comment.' }
+    : { title: 'Example thread', body: 'Synthetic thread body.' }));
+  mocks.scan.mockResolvedValue({ ok: true, safe: true });
+  mocks.providers.mockResolvedValue({ providers: [local] });
+  mocks.feature.mockResolvedValue(true);
+  mocks.laya.mockResolvedValue({ ok: false, code: 'laya-not-ready' });
+  mocks.read.mockResolvedValue({ corrupt: false, settings: {} });
+  chatSays('done');
+  await rm(shadowFile, { force: true });
+  resetJevShadowCache();
+});
+afterEach(() => vi.unstubAllGlobals());
+afterAll(() => cleanup());
+
+describe('Assist sorting on the classifier rung', () => {
+  it('ships in shadow: the chat verdict is applied unchanged and the classifier is only compared with it', async () => {
+    jevSays('surface', 0.9);
+    const sorted = await sortOnce();
+    expect(sorted).toEqual({ sorted: 1, decision: 'suggest-done', rule: 'ai-done', ai: { verdict: 'done' }, triagedEvent: true });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    // The classifier reads exactly the text the abuse guard screened, with the registered wording.
+    const screened = mocks.scan.mock.calls[0][0];
+    expect(screened).toMatchObject({ source: 'github-notification' });
+    expect(JSON.parse(screened.content)).toMatchObject({ title: 'Example thread', latestComment: { author: 'example-user' } });
+    expect(mocks.decide).toHaveBeenCalledTimes(1);
+    expect(mocks.decide).toHaveBeenCalledWith(expect.objectContaining({ premise: screened.content, options: jevHypotheses(SORT) }));
+    expect(await counters()).toEqual({ jev: { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 1, agreed: 0 } });
+  });
+
+  it('records shadow agreement under the engine that answered, and never lets Laya-MLX act', async () => {
+    mocks.decide.mockResolvedValue({ ok: false, code: 'jev-not-installed' });
+    layaSays('done', 0.95);
+    expect(await sortOnce()).toMatchObject({ decision: 'suggest-done', ai: { verdict: 'done' } });
+    expect(await counters()).toEqual({ 'laya-mlx': { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 1, agreed: 1 } });
+
+    // Under prefer a confident Laya verdict still does not sort the thread: the chat model does.
+    withMode('prefer');
+    layaSays('suggest-mute', 0.99);
+    expect(await sortOnce()).toMatchObject({ decision: 'suggest-done', rule: 'ai-done', ai: { verdict: 'done' } });
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect((await counters())['laya-mlx']).toMatchObject({ observed: 2, compared: 2, agreed: 1 });
+  });
+
+  it('under prefer, a decided thread makes no provider call and records which engine sorted it', async () => {
+    withMode('prefer');
+    jevSays('done', 0.5);
+    expect(await sortOnce()).toEqual({
+      sorted: 1, decision: 'suggest-done', rule: 'ai-done', ai: { verdict: 'done', engine: 'jev' }, triagedEvent: true,
+    });
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(await counters()).toEqual({ jev: { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 0, agreed: 0 } });
+  });
+
+  it('under prefer, an abstention falls back to the chat model', async () => {
+    withMode('prefer');
+    jevAbstains();
+    chatSays('suggest-mute');
+    expect(await sortOnce()).toMatchObject({ decision: 'suggest-mute', rule: 'ai-suggest-mute', ai: { verdict: 'suggest-mute' } });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.decide).toHaveBeenCalledTimes(1);
+    expect((await counters()).jev).toMatchObject({ observed: 1, abstained: 1, compared: 0 });
+  });
+
+  it('holds done and suggest-mute to wider margins than surface', async () => {
+    withMode('prefer');
+    chatSays('surface');
+    // 0.55 clears the decision floor and the `done` floor, but not the 0.6 a mute needs.
+    jevSays('suggest-mute', 0.55);
+    expect(await sortOnce()).toMatchObject({ decision: 'surface', rule: 'ai-surface', ai: { verdict: 'surface' } });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    jevSays('suggest-mute', 0.6);
+    expect(await sortOnce()).toMatchObject({ decision: 'suggest-mute', ai: { verdict: 'suggest-mute', engine: 'jev' } });
+    // 0.3 keeps a thread with the operator but does not mark one done.
+    jevSays('done', 0.3);
+    expect(await sortOnce()).toMatchObject({ decision: 'surface', ai: { verdict: 'surface' } });
+    jevSays('surface', 0.3);
+    expect(await sortOnce()).toMatchObject({ decision: 'surface', ai: { verdict: 'surface', engine: 'jev' } });
+    // Only the two abstentions reached the chat model.
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('under only, an abstention leaves the thread with the operator and calls no provider', async () => {
+    withMode('only');
+    jevSays('suggest-mute', 0.55);
+    const sorted = await sortOnce();
+    expect(sorted).toMatchObject({ sorted: 0, decision: null, rule: null, triagedEvent: false });
+    expect(sorted.ai).toEqual({ skipped: 'untrusted-content-jev-abstained', retryAfter: expect.any(String) });
+    expect(mocks.fetch).not.toHaveBeenCalled();
+
+    jevSays('done', 0.5);
+    expect(await sortOnce()).toMatchObject({ sorted: 1, decision: 'suggest-done', ai: { verdict: 'done', engine: 'jev' } });
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it('asks no classifier when the feature is off or the source is disabled', async () => {
+    mocks.feature.mockResolvedValue(false);
+    withMode('prefer');
+    expect(await sortOnce()).toMatchObject({ decision: 'suggest-done', ai: { verdict: 'done' } });
+    mocks.feature.mockResolvedValue(true);
+    withMode('disabled');
+    expect(await sortOnce()).toMatchObject({ decision: 'suggest-done', ai: { verdict: 'done' } });
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(mocks.decide).not.toHaveBeenCalled();
+    expect(mocks.laya).not.toHaveBeenCalled();
+    await expect(readFile(shadowFile, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('shows text the abuse guard blocked to neither the classifier nor the chat model', async () => {
+    withMode('prefer');
+    jevSays('done', 0.9);
+    mocks.scan.mockResolvedValue({ ok: true, safe: false, code: 'untrusted-content-blocked' });
+    const sorted = await sortOnce();
+    // A refusal of the text itself is final: no retry is scheduled.
+    expect(sorted).toEqual({ sorted: 0, decision: null, rule: null, ai: { skipped: 'untrusted-content-blocked' }, triagedEvent: false });
+    expect(mocks.decide).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+});

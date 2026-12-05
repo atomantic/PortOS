@@ -91,6 +91,11 @@ Installs, residency and the feature switch have separate controls.
 on abstention or failure. **Local only** skips unresolved items.
 The GitHub issue policy covers replies and maintenance. Email shares
 action and priority policy. Stacker News remains escalation-only.
+The GitHub notification policy covers the sort that Assist and Autopilot
+accounts run on a thread no rule decided. A local verdict needs a margin
+of 0.25 to leave the thread with you, 0.4 to mark it done and 0.6 to
+suggest a mute; below that the chat model sorts it, or under **Local
+only** it stays with you.
 On-demand scope adherence produces issue and PR advisories. Completion
 goal fidelity stays with the separate Code Reviewers setting.
 

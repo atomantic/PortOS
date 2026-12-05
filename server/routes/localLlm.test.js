@@ -1310,6 +1310,12 @@ describe('Jev integration policies', () => {
     const before = await request(app).get('/api/local-llm/jev/policy');
     expect(before.body.sources.email.jevMode).toBe('only');
     expect(before.body.sources['github-issue']).toEqual({ jevMode: 'prefer', jevMinMargin: 0.4 });
+    // GitHub notification sorting is listed with the mode it inherits, and its own mode can be set.
+    expect(before.body.sources['github-notification']).toEqual({ jevMode: 'prefer', jevMinMargin: null });
+    const sorting = await request(app).put('/api/local-llm/jev/policy').send({ sources: { 'github-notification': { jevMode: 'only' } } });
+    expect(sorting.status).toBe(200);
+    expect(sorting.body.sources['github-notification'].jevMode).toBe('only');
+    expect(sorting.body.sources['github-issue']).toEqual({ jevMode: 'prefer', jevMinMargin: 0.4 });
     const changed = await request(app).put('/api/local-llm/jev/policy').send({
       sources: { email: { jevMode: 'disabled' } }, scopeAdherenceEnabled: false,
     });
