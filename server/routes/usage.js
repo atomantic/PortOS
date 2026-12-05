@@ -7,6 +7,8 @@ import { dismissUsageRetentionTip, getUsageRetentionTips } from '../services/usa
 import { assertHostControl, requestHasHostControl } from '../services/authGate.js';
 import { getProviderQuotas } from '../services/provider/providerUsage.js';
 import { getAllProviders } from '../services/provider/providers.js';
+import { declareProviderBillingClass } from '../services/provider/providerBillingClasses.js';
+import { settingsEvents } from '../services/settings.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { saveSubscriptionCosts, getSubscriptionSavings } from '../services/subscriptionCosts.js';
@@ -21,7 +23,7 @@ import {
 } from '../services/usage/usageBackfill.js';
 import {
   usageQuerySchema, providerUsageQuerySchema, subscriptionsUpdateSchema,
-  subscriptionEnabledSchema, usageFleetBillingSchema, usageRollingCostQuerySchema, usageTipParamsSchema
+  subscriptionEnabledSchema, usageFleetBillingSchema, usageProviderClassSchema, usageRollingCostQuerySchema, usageTipParamsSchema
 } from '../lib/usageValidation.js';
 
 const router = Router();
@@ -145,6 +147,18 @@ router.put('/fleet-billing', asyncHandler(async (req, res) => {
   const { instanceId, usesSubscriptions } = validateRequest(usageFleetBillingSchema, req.body);
   const apiBilledInstanceIds = await setInstanceUsesSubscriptions(instanceId, usesSubscriptions, { actor: 'user' });
   res.json({ instanceId, usesSubscriptions, apiBilledInstanceIds });
+}));
+
+// PUT /api/usage/provider-classes - The owner says whether a provider id that
+// is no longer configured (deleted or renamed) ran a local model or a paid
+// plan, so its past ledger usage is priced instead of reported as unpriced.
+router.put('/provider-classes', asyncHandler(async (req, res) => {
+  const { providerId, free } = validateRequest(usageProviderClassSchema, req.body);
+  const result = await getAllProviders();
+  const providers = Array.isArray(result) ? result : (result?.providers || []);
+  const declared = await declareProviderBillingClass(providerId, { free }, providers);
+  settingsEvents.emit('usage:provider-classes-updated');
+  res.json(declared);
 }));
 
 // GET /api/usage/providers - Subscription-quota status for every enabled

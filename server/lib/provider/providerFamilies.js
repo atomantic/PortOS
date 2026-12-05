@@ -5,7 +5,7 @@
 
 import { isClaudeHarnessProvider } from './providerTypes.js';
 import { commandBasename } from './providerModels.js';
-import { hasLocalRuntimeMarker } from '../aiToolkit/internal/localRuntimeMarkers.js';
+import { servesLocalModel } from '../modelPricing.js';
 
 /**
  * Subscription-quota FAMILY identity: which provider configs belong to the same paid plan (`claude`, `codex`, `agy`, `grok`). The pure half of the registry `server/services/provider/providerUsage.js` drives (which attaches a `fetch` per family that spawns PTYs to scrape a CLI's `/usage`); pricing, cost attribution and route validation need "which plan is this provider on?"
@@ -15,8 +15,9 @@ import { hasLocalRuntimeMarker } from '../aiToolkit/internal/localRuntimeMarkers
 /**
  * A provider config belongs to at most one family. CLI/TUI commands are matched
  * by binary basename; the Grok/Kimi-style API providers by id or endpoint.
- * Local-runtime CLI wrappers (Ollama, MTPLX, llama.cpp, vLLM) are local/free and have no
- * subscription quota, so they map to no family (see `familyForProvider`).
+ * A paid-plan harness driving a local model (a local-runtime marker or a loopback
+ * endpoint/base URL) is local/free and draws on no subscription quota, so it maps
+ * to no family (see `familyForProvider`).
  */
 export const PROVIDER_FAMILIES = [
   {
@@ -53,7 +54,7 @@ export const familyLabel = (id) => PROVIDER_FAMILIES.find((f) => f.id === id)?.l
 
 /** The family id a single provider config belongs to, or null (a local-runtime wrapper, a pay-as-you-go API provider); the inverse of `resolveEnabledFamilies`, so cost reporting attributes spend to the subscription that covered it. */
 export function familyForProvider(provider) {
-  if (!provider || hasLocalRuntimeMarker(provider)) return null;
+  if (!provider || servesLocalModel(provider)) return null;
   return PROVIDER_FAMILIES.find((f) => f.matches(provider))?.id ?? null;
 }
 

@@ -42,6 +42,7 @@ export const SIMPLE_BRIDGES = [
   { emitter: layaMlxEvents, event: 'updated', channel: 'laya:status', payload: noPayload },
   { emitter: providerQuotaEvents, event: 'updated', channel: 'provider-quota:updated', payload: noPayload },
   { emitter: settingsEvents, event: 'usage:fleet-billing-updated', channel: 'usage:fleet-billing-updated', payload: noPayload },
+  { emitter: settingsEvents, event: 'usage:provider-classes-updated', channel: 'usage:provider-classes-updated', payload: noPayload },
   { emitter: updateEvents, event: 'update:available', channel: 'portos:update:available' },
   { emitter: updateEvents, event: 'update:checked', channel: 'portos:update:checked' },
   // Importer analyze-phase stage progress; each frame carries a `runId` so the

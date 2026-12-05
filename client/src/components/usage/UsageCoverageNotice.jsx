@@ -1,5 +1,7 @@
 import { Link } from '../../lib/router/index.js';
 import { formatCount, timeAgo } from '../../utils/formatters';
+import { useAsyncAction } from '../../hooks/useAsyncAction';
+import { setUsageProviderClass } from '../../services/apiSystem.js';
 
 const actionClass = 'inline-flex min-h-11 items-center rounded-lg border border-port-border px-3 text-port-text hover:border-port-accent';
 const reasons = {
@@ -22,6 +24,9 @@ export default function UsageCoverageNotice({ coverage, pricingIncomplete = fals
   const transcripts = coverage?.transcriptUnreported || [];
   const months = coverage?.incompleteMonths || [];
   const unpriced = coverage?.pricingIncomplete || pricingIncomplete;
+  // The page refreshes on the server's `usage:provider-classes-updated` event.
+  const [classify, classifying] = useAsyncAction((body) => setUsageProviderClass(body, { silent: true }),
+    { errorMessage: 'Failed to save the provider’s billing class' });
   if (!unpriced && !missing.length && !transcripts.length && !months.length) return null;
 
   const gapInstances = [...new Set(gaps.map((gap) => gap.instanceName))];
@@ -48,6 +53,10 @@ export default function UsageCoverageNotice({ coverage, pricingIncomplete = fals
               <p>{gap.models?.length ? `Models: ${gap.models.join(', ')}.` : 'Model attribution unavailable.'}</p>
               <p>{reasons[gap.reason] || 'Billing classification unavailable; the source did not provide enough evidence to classify it safely.'}</p>
               {!gap.self && <p title={gap.capturedAt || undefined}>Snapshot: {gap.capturedAt ? timeAgo(gap.capturedAt, 'time unavailable') : 'capture time unavailable'}.</p>}
+              {gap.self && gap.reason === 'provider-not-configured' && <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label={`How ${gap.providerId} was billed`}>
+                <button type="button" className={`${actionClass} disabled:opacity-50`} disabled={classifying} onClick={() => classify({ providerId: gap.providerId, free: true })}>Ran a local model</button>
+                <button type="button" className={`${actionClass} disabled:opacity-50`} disabled={classifying} onClick={() => classify({ providerId: gap.providerId, free: false })}>Paid plan or API</button>
+              </div>}
             </li>)}
           </ul> : unpriced && <p>This server did not provide per-provider diagnostics. Update this instance to identify the affected provider and dates.</p>}
           {missing.length > 0 && <p>No snapshot means the missing providers, dates, tokens and cost are unknown. Check that the named instance is online and usage sync is enabled.</p>}
@@ -58,7 +67,7 @@ export default function UsageCoverageNotice({ coverage, pricingIncomplete = fals
             <Link className={actionClass} to="/instances">Open instance sync</Link>
           </>}
           {gaps.some((gap) => gap.self && gap.reason === 'provider-not-configured') && <>
-            <p>Check this machine’s provider configuration against the listed provider ID. Do not guess a paid/free classification from a model name.</p>
+            <p>The provider’s settings are gone, so say how it ran: a local model (free, kept out of Claude and other plan totals) or a paid plan or API. Check this machine’s provider configuration if unsure; a model name alone does not settle it.</p>
             <Link className={actionClass} to="/ai/presets">Review local providers</Link>
           </>}
           {onReconcile && <div className="space-y-2 border-t border-port-border pt-3">

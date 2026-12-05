@@ -327,6 +327,14 @@ export const updateUsageFleetBilling = ({ instanceId, usesSubscriptions }, optio
     body: JSON.stringify({ instanceId, usesSubscriptions }),
     ...options,
   });
+// The owner's billing class for a provider id this machine no longer configures
+// (deleted or renamed), so its past usage is priced instead of left unpriced.
+export const setUsageProviderClass = ({ providerId, free }, options = {}) =>
+  request('/usage/provider-classes', {
+    method: 'PUT',
+    body: JSON.stringify({ providerId, free }),
+    ...options,
+  });
 // Retention settings this machine's CLIs still need so their session history
 // stays readable. Dismissing is the user's word that it's handled.
 export const getUsageTips = (options = {}) => request('/usage/tips', options);
