@@ -9,7 +9,9 @@
  * base64 is not model abuse — plus hidden HTML comments/collapsed markup that address a model),
  * complete classifier-window coverage validation, chunk/timeout limits, fixed dependency versions
  * (`MODEL_ABUSE_GUARD_PYTHON_PACKAGES`), and `MODEL_ABUSE_GUARD_STAGES` /
- * `modelAbuseGuardStageReadiness` for the operator-facing install checklist. Pure.
+ * `modelAbuseGuardStageReadiness` for the operator-facing install checklist. Also the shadow
+ * candidate's contract (#21704): `MODEL_ABUSE_GUARD_CANDIDATE` and its pinned files, its scan-window
+ * shape and reply validation, and the agreement cells it is counted in beside Prompt Guard. Pure.
  */
 
 import { createHash } from 'node:crypto';
@@ -132,6 +134,142 @@ export function modelAbuseGuardStageReadiness({
     })),
     ready: runtimeReady === true && modelCached === true,
   };
+}
+
+/**
+ * The shadow candidate (#21704): a second guard profile measured beside Prompt
+ * Guard 2 on this install's own screens. It never acts. No setting, policy or
+ * request field selects it as the guard whose verdict is returned; the only
+ * things an operator can do with it are install it, remove it and read its
+ * agreement counts.
+ *
+ * `revision` is the upstream `v2.3` tag. Each file is fetched by exact name at
+ * that revision and accepted only at the pinned SHA-256, so the weights are the
+ * safetensors file below and nothing else in the repository is downloaded.
+ * `downloadBytes` is the sum of the five files; `runtimeBytes` and
+ * `residentMemoryBytes` are rounded measurements of the pinned runtime on CPU.
+ */
+export const MODEL_ABUSE_GUARD_CANDIDATE_ID = 'prompt-injection-guard-base';
+
+export const MODEL_ABUSE_GUARD_CANDIDATE = Object.freeze({
+  id: MODEL_ABUSE_GUARD_CANDIDATE_ID,
+  name: 'Horizon Labs Prompt Injection Guard (base)',
+  repository: 'Horizon-Labs/prompt-injection-guard-base',
+  revision: 'd5d8ba88141092774af5f18d645a07ffb4585bfa',
+  release: 'v2.3',
+  pipelineTag: 'text-classification',
+  runtime: 'python-transformers',
+  params: '308M',
+  contextTokens: 8192,
+  gated: false,
+  license: 'Apache-2.0',
+  sourceUrl: 'https://huggingface.co/Horizon-Labs/prompt-injection-guard-base',
+  downloadBytes: 1_264_578_627,
+  runtimeBytes: 750_000_000,
+  residentMemoryBytes: 1_300_000_000,
+});
+
+export const MODEL_ABUSE_GUARD_CANDIDATE_FILES = Object.freeze([
+  { name: 'config.json', bytes: 2_032, sha256: '34fbf08b5c26d800bb55d6f1de0d3a39c35eb8b5d4208c681361a20f93923f54' },
+  { name: 'model.safetensors', bytes: 1_230_141_424, sha256: 'b791d59374579eae3072190824cab1b2cf0d834d1c0ccbe1bbc335ee418b6f39' },
+  { name: 'special_tokens_map.json', bytes: 636, sha256: 'baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351' },
+  { name: 'tokenizer.json', bytes: 34_388_095, sha256: 'd7b0f29200689f4cfd05500ca27aefde6b640efed487b8d9f8f7005beeac61b1' },
+  { name: 'tokenizer_config.json', bytes: 46_440, sha256: '1d2f82c1341a79748e00efe82e67690f99d00b3c2a894f2b23128fd9d3519da3' },
+].map(Object.freeze));
+
+// The window the model card documents for scanning untrusted content: 2,048
+// tokens including the two special tokens, overlapping by 512. The model was
+// trained at 1,024 tokens, so its 8,192-token context is a ceiling, not the
+// operating point.
+export const MODEL_ABUSE_GUARD_CANDIDATE_CONTENT_TOKENS = 2_046;
+export const MODEL_ABUSE_GUARD_CANDIDATE_CHUNK_OVERLAP = 512;
+// The model card's default decision rule, and the one it recommends for
+// untrusted documents and tool output: a window scoring at least this much is
+// an injection.
+export const MODEL_ABUSE_GUARD_CANDIDATE_BLOCK_SCORE = 0.5;
+// Measured on the pinned checkpoint: about 10 s to load, 0.5 s for a 512-token
+// window and 2 to 4 s for a full one. The request bound stops a long document
+// from holding the CPU; the item is then counted as a timeout.
+export const MODEL_ABUSE_GUARD_CANDIDATE_START_TIMEOUT_MS = 3 * 60 * 1000;
+export const MODEL_ABUSE_GUARD_CANDIDATE_REQUEST_TIMEOUT_MS = 2 * 60 * 1000;
+export const MODEL_ABUSE_GUARD_CANDIDATE_IDLE_UNLOAD_MS = 5 * 60 * 1000;
+// Each waiting request holds its complete content. A deeper queue means the
+// candidate cannot keep up with the acting guard, and the excess is counted as
+// unavailable instead of accumulating.
+export const MODEL_ABUSE_GUARD_CANDIDATE_MAX_QUEUED_REQUESTS = 8;
+export const MODEL_ABUSE_GUARD_CANDIDATE_MAX_REPLY_CHARS = 2_000;
+export const MODEL_ABUSE_GUARD_CANDIDATE_TIMEOUT_CODE = 'guard-candidate-timeout';
+
+export const MODEL_ABUSE_GUARD_CANDIDATE_STAGES = Object.freeze([
+  {
+    id: 'python',
+    label: 'Host Python',
+    description: 'Python 3.11 or newer, with a supported PyTorch wheel for this machine.',
+  },
+  {
+    id: 'venv',
+    label: 'Dedicated candidate runtime',
+    description: 'A private virtualenv, separate from Prompt Guard and every other runtime.',
+  },
+  {
+    id: 'packages',
+    label: 'Classifier packages',
+    description: 'Pinned torch, transformers, safetensors, and huggingface_hub imports.',
+  },
+  {
+    id: 'model',
+    label: 'Pinned model snapshot',
+    description: 'Five files from the pinned revision, each checked against its SHA-256.',
+  },
+]);
+
+/** Map host facts onto the candidate's fixed install-stage list. */
+export function modelAbuseGuardCandidateStageReadiness({
+  pythonAvailable = false,
+  venvReady = false,
+  packagesReady = false,
+  modelReady = false,
+} = {}) {
+  const readyById = { python: pythonAvailable === true, venv: venvReady === true, packages: packagesReady === true, model: modelReady === true };
+  return MODEL_ABUSE_GUARD_CANDIDATE_STAGES.map((stage) => ({ ...stage, ready: readyById[stage.id] }));
+}
+
+const candidateWindowCount = (tokenCount) => {
+  const step = MODEL_ABUSE_GUARD_CANDIDATE_CONTENT_TOKENS - MODEL_ABUSE_GUARD_CANDIDATE_CHUNK_OVERLAP;
+  return 1 + Math.max(0, Math.ceil((tokenCount - MODEL_ABUSE_GUARD_CANDIDATE_CONTENT_TOKENS) / step));
+};
+
+/**
+ * Validate the candidate worker's reply and reduce it to one fact: whether the
+ * candidate would block. A reply that does not account for every window of the
+ * complete token stream is not a verdict.
+ */
+export function normalizeModelAbuseGuardCandidateResult(raw) {
+  const { tokenCount, windowCount, maxInjectionScore } = raw && typeof raw === 'object' ? raw : {};
+  if (raw?.schemaVersion !== 1 || raw.complete !== true
+    || !Number.isInteger(tokenCount) || tokenCount < 1
+    || windowCount !== candidateWindowCount(tokenCount)
+    || !Number.isFinite(maxInjectionScore) || maxInjectionScore < 0 || maxInjectionScore > 1) {
+    return { ok: false, code: 'guard-candidate-response-invalid' };
+  }
+  return { ok: true, blocked: maxInjectionScore >= MODEL_ABUSE_GUARD_CANDIDATE_BLOCK_SCORE, tokenCount, windowCount };
+}
+
+// One screen lands in exactly one cell. The first four compare two completed
+// verdicts; the last two record a candidate that produced none.
+export const MODEL_ABUSE_GUARD_SHADOW_CELLS = Object.freeze([
+  'bothPass', 'bothBlock', 'onlyCurrentBlocks', 'onlyCandidateBlocks', 'candidateUnavailable', 'candidateTimeout',
+]);
+// Screens that arrive on no ingress channel: a manual check and the generic decide call.
+export const MODEL_ABUSE_GUARD_SHADOW_OTHER_SOURCE = 'other';
+
+/** The agreement cell for one screen: Prompt Guard 2's verdict against the candidate's outcome. */
+export function modelAbuseGuardShadowCell(currentBlocked, candidate) {
+  if (candidate?.ok !== true) {
+    return candidate?.code === MODEL_ABUSE_GUARD_CANDIDATE_TIMEOUT_CODE ? 'candidateTimeout' : 'candidateUnavailable';
+  }
+  if (currentBlocked) return candidate.blocked ? 'bothBlock' : 'onlyCurrentBlocks';
+  return candidate.blocked ? 'onlyCandidateBlocks' : 'bothPass';
 }
 
 // Read the complete supplied item up to this bound. Never truncate and then

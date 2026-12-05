@@ -7,6 +7,9 @@ import { isPersistentMindScreenshotEntry } from '../lib/persistent/persistentMin
 // `\\` and bare dots, so no traversal segment can form (issue #1822).
 export const ARCHIVE_FILENAME = /^[a-z0-9_-]+-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?\.tar\.gz$/i;
 
+// Files a `local-llm` purge keeps: agreement counters that record observations of real traffic.
+const LOCAL_LLM_KEPT_FILES = ['jev-shadow.json', 'abuse-guard-shadow.json'];
+
 // Every top-level directory PortOS can create under `data/` needs an entry here.
 // A missing entry doesn't just show "Unknown category" on the Data Manager — it
 // also strips the Archive/Purge affordances, so the biggest thing on a cleanup
@@ -172,9 +175,10 @@ export const CATEGORIES = {
   'jira-reports': { label: 'Jira Reports', description: 'Generated Jira reports — regenerable from Jira', archivable: true, deletable: true, purgeScope: 'category' },
   'loops': { label: 'Loops', description: 'Output history from scheduled loop runs', archivable: true, deletable: false },
   'lora-datasets': { label: 'LoRA Datasets', description: 'Training images and captions for LoRA runs — uploaded source material, not regenerable', archivable: false, deletable: false },
-  // Measured local-model assessments are reproducible. Preserve jev's shadow
-  // counters, which share this directory but record scheduled observations.
-  'local-llm': { label: 'Local Model Assessments', description: 'Measured fit and performance results for installed local models — re-runnable and stale after a hardware or backend change; jev agreement counters are kept', archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => name.toLowerCase() !== 'jev-shadow.json' },
+  // Measured local-model assessments are reproducible. Preserve the shadow
+  // counters (jev's and the abuse guard candidate's), which share this
+  // directory but record observations of real traffic.
+  'local-llm': { label: 'Local Model Assessments', description: 'Measured fit and performance results for installed local models — re-runnable and stale after a hardware or backend change; jev and abuse guard agreement counters are kept', archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !LOCAL_LLM_KEPT_FILES.includes(name.toLowerCase()) },
   'loras': { label: 'LoRAs', description: 'Trained and downloaded LoRA adapters — included in backups by default; a trained one is not regenerable without hours of GPU retraining', archivable: false, deletable: false },
   'meatspace': { label: 'MeatSpace', description: 'Body metrics, blood tests, eyes', archivable: true, deletable: false },
   'media-collections': { label: 'Media Collections', description: 'Media collection records', archivable: true, deletable: false },

@@ -142,6 +142,13 @@ vi.mock('../services/jev.js', () => ({
   installJev: vi.fn(),
   stopJevSidecar: vi.fn(),
 }));
+vi.mock('../services/modelAbuseGuardCandidate.js', () => ({
+  getModelAbuseGuardCandidateStatus: vi.fn(async () => ({ ready: false })),
+  installModelAbuseGuardCandidate: vi.fn(async () => ({ ok: true })),
+  cancelModelAbuseGuardCandidateInstall: vi.fn(() => false),
+  removeModelAbuseGuardCandidate: vi.fn(async () => ({ ok: true })),
+}));
+vi.mock('../services/modelAbuseGuardShadow.js', () => ({ readModelAbuseGuardShadowStats: vi.fn(async () => ({ sources: [] })) }));
 vi.mock('../services/layaMlxWorker.js', () => ({
   stopLayaWorker: vi.fn(() => true),
 }));
@@ -220,6 +227,7 @@ import { cancelOpenCodeAgentBenchmark, runOpenCodeAgentBenchmark } from '../serv
 import { cancelJevTraining } from '../services/jevTraining.js';
 import { updateSettingsWith } from '../services/settings.js';
 import { stopLayaWorker } from '../services/layaMlxWorker.js';
+import { installModelAbuseGuardCandidate, removeModelAbuseGuardCandidate } from '../services/modelAbuseGuardCandidate.js';
 import { decideAdHoc } from '../services/adHocDecision.js';
 import { runLocalLlmTest } from '../services/localLlmPlayground.js';
 import { runCapabilityTest } from '../services/modelCapabilityTests.js';
@@ -242,7 +250,11 @@ const codingTrialsCancel = ['post', '/api/local-llm/coding-trials/cancel', { id:
 const enginePin = ['put', '/api/local-llm/decision-classifiers/engine', { engine: 'laya-mlx' }, updateSettingsWith];
 const layaUnload = ['post', '/api/local-llm/laya-mlx/unload', undefined, stopLayaWorker];
 const decide = ['post', '/api/local-llm/decide', { premise: 'Synthetic text.', question: 'Is this a question?', options: ['yes', 'no'] }, decideAdHoc];
+const candidateInstall = ['post', '/api/local-llm/security-guard/candidate/install', {}, installModelAbuseGuardCandidate];
+const candidateRemoval = ['delete', '/api/local-llm/security-guard/candidate', undefined, removeModelAbuseGuardCandidate];
 const writes = [
+  candidateInstall,
+  candidateRemoval,
   enginePin,
   layaUnload,
   decide,
@@ -293,6 +305,9 @@ describe('operator authority for browser, harness and local-runtime management',
     await expectRemoteRefusal(mounts, layaUnload);
     // Scoring loads a model on the host and reads the caller's text: an operator or a delegated agent only.
     await expectRemoteRefusal(mounts, decide);
+    // Installing the shadow guard candidate downloads over a gigabyte onto the host; removing it deletes that.
+    await expectRemoteRefusal(mounts, candidateInstall);
+    await expectRemoteRefusal(mounts, candidateRemoval);
   });
 
   it('preserves local and delegated-agent runtime management and inference', async () => {
@@ -306,7 +321,7 @@ describe('operator authority for browser, harness and local-runtime management',
 
   it('keeps remote status and catalog reads open', async () => {
     const app = await hostControlApp('192.0.2.10', mounts);
-    for (const path of ['/api/harnesses', '/api/local-llm/status', '/api/local-llm/catalog?backend=ollama']) {
+    for (const path of ['/api/harnesses', '/api/local-llm/status', '/api/local-llm/catalog?backend=ollama', '/api/local-llm/security-guard/candidate/status', '/api/local-llm/security-guard/candidate/agreement']) {
       expect((await callRoute(app, ['get', path])).status, path).toBe(200);
     }
     expect(listHarnesses).toHaveBeenCalledExactlyOnceWith({ fresh: false });

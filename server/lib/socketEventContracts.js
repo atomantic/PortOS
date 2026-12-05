@@ -456,6 +456,16 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Invalidate Jev integration policy after settings persistence or restore invalidation; no settings content.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'guard-candidate:status': {
+    direction: 'server-to-client',
+    summary: 'The shadow guard candidate was installed, removed, loaded or unloaded; reread its status without loading the model.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  'guard-candidate:agreement': {
+    direction: 'server-to-client',
+    summary: 'A shadow agreement counter was persisted; reread the aggregate counts. No content, source or verdict.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'laya:status': {
     direction: 'server-to-client',
     summary: 'Invalidate Laya runtime status after install progress, completion, failure or scoring transitions; no scoring content.',

@@ -14,6 +14,7 @@ import { activeAgents, dispatchingAgentIds } from '../agent/agentState.js';
 import { flushSettingsLedger } from '../settings.js';
 import { drainJevSidecarStops, stopJevSidecar } from '../jev.js';
 import { drainLayaWorkerStops, stopLayaWorker } from '../layaMlxWorker.js';
+import { drainGuardCandidateWorkerStops, stopGuardCandidateWorker } from '../modelAbuseGuardCandidateWorker.js';
 import { stopAvatarForShutdown } from '../voice/avatarRuntime.js';
 import { cancelAllRuntimeInstalls } from '../../lib/runtimeInstallJob.js';
 import { stopRealtimeSidecar } from '../voice/realtimeRuntime.js';
@@ -210,6 +211,8 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
         .catch((err) => logBootstrapFailure('❌ JEV sidecar shutdown failed', err)),
       Promise.resolve().then(stopLayaWorker)
         .catch((err) => logBootstrapFailure('❌ Laya-MLX worker shutdown failed', err)),
+      Promise.resolve().then(stopGuardCandidateWorker)
+        .catch((err) => logBootstrapFailure('❌ Guard candidate worker shutdown failed', err)),
       Promise.resolve().then(stopAvatarForShutdown)
         .catch((err) => logBootstrapFailure('❌ AvatarForcing shutdown failed', err)),
       Promise.resolve().then(stopRealtimeSidecar)
@@ -365,7 +368,7 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     await mediaQueueFlushed;
     await ideaLoomFlushed;
     // process.exit() would otherwise skip any pending escalation timer.
-    await Promise.all([drainJevSidecarStops(), drainLayaWorkerStops(), mediaService.drainCaptureStops()]);
+    await Promise.all([drainJevSidecarStops(), drainLayaWorkerStops(), drainGuardCandidateWorkerStops(), mediaService.drainCaptureStops()]);
     clearTimeout(forceExitTimer);
     reportIfSlow();
     hostProcess.exit(0);

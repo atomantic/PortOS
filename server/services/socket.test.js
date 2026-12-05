@@ -14,6 +14,7 @@ import { PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
 import { usageBackfillEvents } from './usage/usageBackfillEvents.js';
 import { eidoverseWorldEvents } from './eidoverse/eidoverseWorldEvents.js';
 import { layaMlxEvents } from './layaMlxEvents.js';
+import { guardCandidateEvents } from './modelAbuseGuardCandidateEvents.js';
 import { providerQuotaEvents } from './provider/providerQuotaEvents.js';
 import { codeAnimationEvents, emitCodeAnimationFilm } from './codeAnimation/events.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -354,6 +355,13 @@ describe('socket.js — initSocket', () => {
     io.emitted.length = 0;
     layaMlxEvents.emit('updated', { premise: 'Example private premise' });
     expect(io.emitted).toEqual([['laya:status', {}]]);
+  });
+
+  it('forwards shadow guard candidate invalidations without content, source or verdict', () => {
+    io.emitted.length = 0;
+    guardCandidateEvents.emit('status', { content: 'Example private content' });
+    guardCandidateEvents.emit('agreement', { source: 'email', cell: 'onlyCandidateBlocks' });
+    expect(io.emitted).toEqual([['guard-candidate:status', {}], ['guard-candidate:agreement', {}]]);
   });
 
   it('forwards quota completion without leaking source data', () => {

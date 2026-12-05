@@ -46,6 +46,7 @@ beforeEach(() => {
   writeFileSync(dataPath('local-llm', 'assessments', 'model.json'), '{}');
   writeFileSync(dataPath('local-llm', 'capability-tests', 'model.json'), '{}');
   writeFileSync(dataPath('local-llm', 'jev-shadow.json'), '{"agreements":3}');
+  writeFileSync(dataPath('local-llm', 'abuse-guard-shadow.json'), '{"sources":{}}');
 });
 
 describe('purgeCategory — item-scoped categories (#3327)', () => {
@@ -154,11 +155,12 @@ describe('Data Manager rebuildable cache policy', () => {
 });
 
 describe('purgeCategory — category-scoped categories keep their behavior', () => {
-  it('purges local model assessments and keeps jev decision history', async () => {
+  it('purges local model assessments and keeps jev decision history and the abuse guard agreement counts', async () => {
     await purgeCategory('local-llm');
     expect(existsSync(dataPath('local-llm', 'assessments'))).toBe(false);
     expect(existsSync(dataPath('local-llm', 'capability-tests'))).toBe(false);
     expect(existsSync(dataPath('local-llm', 'jev-shadow.json'))).toBe(true);
+    expect(existsSync(dataPath('local-llm', 'abuse-guard-shadow.json'))).toBe(true);
   });
 
   it('refuses an item purge of jev decision history', async () => {
@@ -168,6 +170,9 @@ describe('purgeCategory — category-scoped categories keep their behavior', () 
     await expect(purgeCategory('local-llm', { subPath: 'JEV-SHADOW.JSON' }))
       .rejects.toMatchObject({ status: 409, code: 'CATEGORY_ITEM_PROTECTED' });
     expect(existsSync(dataPath('local-llm', 'jev-shadow.json'))).toBe(true);
+    await expect(purgeCategory('local-llm', { subPath: 'abuse-guard-shadow.json' }))
+      .rejects.toMatchObject({ status: 409, code: 'CATEGORY_ITEM_PROTECTED' });
+    expect(existsSync(dataPath('local-llm', 'abuse-guard-shadow.json'))).toBe(true);
   });
 
   it('empties the directory when no subPath is given', async () => {

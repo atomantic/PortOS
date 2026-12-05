@@ -271,6 +271,19 @@ function promptGuardRow(status) {
   });
 }
 
+/** The shadow guard candidate, read-only: the Abuse Guard page owns Install and Remove. It is measured, never acting. */
+function guardCandidateRow(status) {
+  const state = status.ready ? 'current' : status.setupState === 'incomplete' ? 'attention' : 'missing';
+  return entry({
+    id: 'prompt-guard-candidate', name: 'Injection guard candidate', group: 'Local AI', home: HOMES.promptGuard,
+    installed: state !== 'missing', version: status.ready ? shortRevision(status.revision) : null, state,
+    summary: status.ready ? `${status.name}. Scored in shadow beside Prompt Guard; its verdict changes nothing.`
+      : state === 'attention' ? issueText(status.lastInstallFailure) || 'Setup is incomplete. Repair or remove it on the Abuse Guard page.'
+        : 'Optional. Installed on request to compare a second classifier with Prompt Guard.',
+    busy: status.installing ? 'Installing' : null,
+  });
+}
+
 /** Blender's own version, read from the app bundle or install directory without running it. */
 async function readBlenderVersion(executable, { read = readFile } = {}) {
   if (!executable) return null;
@@ -400,6 +413,8 @@ const COLLECTORS = [
     read: async () => [decisionEngineRow('laya-mlx', await (await import('./layaMlx.js')).getLayaStatus())] },
   { id: 'prompt-guard', name: 'Prompt Guard', group: 'Local AI', home: HOMES.promptGuard,
     read: async ({ fresh }) => [promptGuardRow(await (await import('./modelAbuseGuard.js')).getModelAbuseGuardStatus({ reuseProbe: !fresh }))] },
+  { id: 'prompt-guard-candidate', name: 'Injection guard candidate', group: 'Local AI', home: HOMES.promptGuard,
+    read: async () => [guardCandidateRow(await (await import('./modelAbuseGuardCandidate.js')).getModelAbuseGuardCandidateStatus())] },
   { id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', home: HOMES.ytdlp,
     read: async () => [ytDlpRow(await (await import('./ytdlpUpdate.js')).getYtDlpUpdateStatus())] },
   { id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
@@ -439,4 +454,4 @@ export async function getAdditionalSoftwareUpdateEvidence() {
     .map(component => component.id === 'local-llm' ? { ...component, id: 'ollama' } : component);
 }
 
-export const __testing = { COLLECTORS, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows, decisionEngineRow, promptGuardRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows };
+export const __testing = { COLLECTORS, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows, decisionEngineRow, promptGuardRow, guardCandidateRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows };
