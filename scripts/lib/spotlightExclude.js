@@ -1,9 +1,10 @@
 /**
- * Keep Spotlight (mds_stores) and fseventsd from indexing the machinery under
- * `data/`: agent worktrees, checkout archives, browser profiles and the like
- * churn thousands of files per run and pin both daemons. macOS honors a
- * `.metadata_never_index` marker for a whole subtree, so we mark only these
- * directories — user media (videos, images, ...) stays searchable. Builtins only.
+ * Apply macOS indexing exclusions to PortOS worktrees, checkout archives, browser profiles, and
+ * runtime directories.
+ *
+ * Spotlight and fseventsd would otherwise churn through thousands of files per agent run. The
+ * .metadata_never_index marker covers a subtree, so it goes on machinery directories only and
+ * user media stays searchable. This module uses only builtins.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

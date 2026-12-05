@@ -6,10 +6,10 @@
  * Builtins only: the planner runs before `npm ci`.
  */
 
-import { dirname, join } from 'path';
+import { dirname, join, posix } from 'path';
 import { fileURLToPath } from 'url';
 import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
-import { CATALOG_DIRS } from './moduleCatalog.js';
+import { CATALOG_DIRS, CATALOG_ROOTS, isCatalogModuleFile } from './moduleCatalog.js';
 import { SERVER_LINT_RE } from './serverLintSurface.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardTestFiles, isGuardTest } from './guardScanners.js';
@@ -656,6 +656,13 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   for (const dir of CATALOG_DIRS) {
     if (changedFiles.some((path) => path.startsWith(`${dir}/`))) add(`${dir}/moduleSummaries.test.js`);
   }
+  // A new catalog directory or a removed guard can have no summary suite to
+  // select. The catalog test checks that every discovered module has a guard.
+  const catalogStructureChanged = changedFiles.some((path) =>
+    CATALOG_ROOTS.some((root) => path.startsWith(`${root}/`))
+    && (posix.basename(path) === 'moduleSummaries.test.js'
+      || (isCatalogModuleFile(path) && !CATALOG_DIRS.includes(posix.dirname(path)))));
+  if (catalogStructureChanged) add('scripts/lib-catalog.test.js');
   // These guards read the tree rather than importing it, so no import edge
   // selects them: the parity guard catches a client wrapper stranded by a
   // renamed mount, and the prompt-stage drift test a stale manifest — which is

@@ -1,6 +1,9 @@
 /**
- * `data/` paths that a MIGRATION derives from an install's existing records, and that must therefore ship no `data.reference/` seed. The sibling test checks migration OWNED_OUTPUT_PATHS declarations against this set and enforces every
- * seed's ABSENCE; the seed filter below (used by `scripts/setup-data.js` and `scripts/smoke-boot.js`) is defense in depth. Rationale and the silent data loss a seed causes: `scripts/migrations/340-cos-config-seed-repair.js`.
+ * List migration-derived data paths that must stay absent from data.reference seeds.
+ *
+ * The sibling test checks migration OWNED_OUTPUT_PATHS declarations and seed absence.
+ * setup-data.js and smoke-boot.js also filter these paths as defense in depth. See migration 340 for
+ * the failure a conflicting seed can cause.
  */
 import { join } from 'path';
 

@@ -1,6 +1,8 @@
-// Safe one-line reason for a browser-fidelity refusal. The refusal decision never
-// depends on this text; it only names what failed without leaking secrets or
-// machine-identifying paths into terminal output that may be pasted into issues.
+// Format a safe one-line diagnostic for a browser-fidelity refusal.
+//
+// The decision is independent of this text. The formatter redacts secrets and
+// machine-identifying paths before terminal output is shared.
+
 const MAX_REASON = 200;
 // Only built-in error classes are named; a custom name is untrusted text.
 const KNOWN_ERROR_NAMES = new Set(['TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'AbortError', 'TimeoutError']);

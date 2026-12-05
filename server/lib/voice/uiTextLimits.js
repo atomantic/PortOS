@@ -1,7 +1,7 @@
-// Shared visible-text snapshot cap and word-boundary truncation used by both
-// `client/src/services/domIndex.js` and `server/sockets/voice/turnHandlers.js`
-// so the ~8 KB limit documented on the `ui_read` tool holds identically
-// whether truncation happens client-side or server-side.
+// Share the visible-text limit and word-boundary truncation between the client and the voice
+// server.
+//
+// Both domIndex.js and turnHandlers.js use this helper to enforce the same ui_read limit.
 
 export const MAX_UI_TEXT_CHARS = 8000;
 

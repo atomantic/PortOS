@@ -1,3 +1,5 @@
+/** Build AI Toolkit provider management routes and apply model access rules to their responses. */
+
 import { providerSchema, providerActiveSchema, validate } from '../validation.js';
 import { withRefreshCapability, withRefreshCapabilityList } from '../internal/modelFetchers.js';
 import { applyModelAccess, applyModelAccessList } from '../internal/modelAccess.js';

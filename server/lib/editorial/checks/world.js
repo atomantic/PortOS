@@ -1,7 +1,9 @@
-// Editorial checks — world group (#2175). Worldbuilding-doctrine checks: the
-// review-side companion to the Sanderson's-Laws doctrine injected into the
-// universe-expansion generation prompt. Each entry is a declarative check; see
-// ../README.md and ../checkInfra.js.
+// Register editorial checks for worldbuilding doctrine, including cost-free power and
+// unforeshadowed solutions (#2175).
+//
+// These checks complement the Sanderson’s Laws doctrine in the universe-expansion prompt. See
+// ../README.md and ../checkInfra.js for the declarative check contract.
+
 import { findingCapField, findingCapSchema } from '../checkInfra/findingCap.js';
 import { hasManuscript } from '../checkInfra/gates.js';
 import {

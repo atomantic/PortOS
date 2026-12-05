@@ -1,7 +1,6 @@
 /**
- * What a real-Chromium fixture's Vite server, Vite bundle or static server
- * read, recorded for the test memo: the recorder plugin, instrumented
- * Vite/static fixture helpers, and the reader of their records.
+ * Record and read the Vite and static resources used by Chromium test fixtures for the test
+ * memo.
  *
  * The memo keys a real-browser suite by what Chrome could render, which
  * Vitest's module recording never sees. Without a record every file of the

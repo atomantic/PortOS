@@ -1,6 +1,5 @@
-// Operator-action ledger DDL (#5594, epic #5593) — the durable, filterable
-// record of what the human actually did in PortOS (queued a CoS task, rated an
-// agent run, hit Run Now on a schedule, changed settings).
+// Define the durable operator-action ledger for tasks, ratings, schedules, settings, and other
+// actions (#5594).
 //
 // Machine-local like `human_activity_events`: excluded from peer sync, guarded
 // in sharing/peerSync.test.js. Idempotent via the unique (type, dedupe_key)

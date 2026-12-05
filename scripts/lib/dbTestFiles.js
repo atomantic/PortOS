@@ -1,3 +1,5 @@
+/** Share database suite filename patterns between Vitest and the CI test planner. */
+
 import { posix } from 'node:path';
 
 // Filename patterns relative to the Vitest root (server/). The DB runner

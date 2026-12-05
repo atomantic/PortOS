@@ -1,7 +1,8 @@
 /**
- * Tree guards: tests that assert over the tracked tree (#5055, #6363, #8723).
- * CI's impact selection follows imports and named basenames; a scanner reads
- * files it never imports, so only an always-run registration can reach it.
+ * Identify repository tree readers and their CI guard registration.
+ *
+ * Impact selection follows imports and named basenames. Tree scans need explicit selection
+ * because they read files outside their import graph.
  *
  * The registration is the filename (#16553): the planner selects every
  * `*.guard.test.js` by suffix and reads no test source. Almost every check is

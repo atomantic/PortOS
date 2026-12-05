@@ -1,3 +1,5 @@
+/** Find the Chromium executable used by browser tests in the installed Playwright workspaces. */
+
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';

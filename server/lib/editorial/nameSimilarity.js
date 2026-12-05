@@ -1,7 +1,5 @@
-// Pure, dependency-free helpers for the `naming.dissimilar-names` editorial
-// check (#1291). Everything here operates on plain strings so it can be unit
-// tested in isolation and reused by any check that needs to reason about how
-// confusable two character names are. No imports — keeps the registry pure.
+// Compare plain character names for confusability in the dependency-free
+// naming.dissimilar-names check (#1291).
 
 // Lowercased letters only ("O'Brien" → "obrien"), the canonical IDENTITY form.
 // Used as a dedup/identity key across the editorial checks, so it must NOT strip

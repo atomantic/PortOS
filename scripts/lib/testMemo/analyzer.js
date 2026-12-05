@@ -1,9 +1,9 @@
 /**
- * The test memo's closure analysis and key computation over an abstract
- * filesystem (`createTestMemoAnalyzer`): resolves each file's extracted facts
- * (`fileFacts.js`) against the tree, folds a test's closure into a verdict,
- * and computes its floor and recorded keys, related-selection reach and the
- * workspace base every key shares.
+ * Analyze test dependency closures and compute floor keys, recorded keys, and related-selection
+ * reach for the test memo.
+ *
+ * createTestMemoAnalyzer resolves extracted file facts against an abstract filesystem and
+ * computes the workspace base shared by its keys.
  */
 
 import { createHash } from 'node:crypto';

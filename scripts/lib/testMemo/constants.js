@@ -1,8 +1,9 @@
 /**
  * Test memo configuration tables and the callee/keyword sets the analyzer
- * reads source with. Data only: no imports, so every other testMemo module
- * can depend on it without a cycle.
+ * reads source with. Imports only the module catalog's leaf definitions.
  */
+
+import { CATALOG_DIRS } from '../moduleCatalog.js';
 
 /** Opt-out marker; anywhere in a test or a closure member. */
 export const NEVER_MARKER = /\/\/\s*test-memo:\s*never\b/;
@@ -80,17 +81,9 @@ export const TEST_MEMO_REQUIRED_TOOLS = Object.freeze(['git']);
  * naming them keeps the reason explicit.
  */
 export const TEST_MEMO_NEVER = Object.freeze({
-  'server/lib/cos/moduleSummaries.test.js': 'reads every server/lib/cos module header',
-  'server/lib/agent/moduleSummaries.test.js': 'reads every server/lib/agent module header',
-  'server/lib/moduleSummaries.test.js': 'reads every server/lib module header',
-  'server/lib/catalog/moduleSummaries.test.js': 'reads every server/lib/catalog module header',
-  'server/lib/persistent/moduleSummaries.test.js': 'reads every server/lib/persistent module header',
-  'server/lib/provider/moduleSummaries.test.js': 'reads every server/lib/provider module header',
+  ...Object.fromEntries(CATALOG_DIRS.map((dir) => [`${dir}/moduleSummaries.test.js`, `reads every ${dir} module header`])),
+  'scripts/lib-catalog.test.js': 'enumerates catalog directories and module headers',
   'server/lib/promptSystemStages.test.js': 'enumerates shipped prompt templates in data.reference',
-  'client/src/lib/moduleSummaries.test.js': 'reads every client/src/lib module header',
-  'client/src/lib/providers/moduleSummaries.test.js': 'reads every client/src/lib/providers module header',
-  'client/src/hooks/moduleSummaries.test.js': 'reads every client/src/hooks module header',
-  'client/src/services/moduleSummaries.test.js': 'reads every client/src/services module header',
   'client/src/services/index.test.js': 'enumerates the client/src/services directory against api.js',
   'scripts/lib/workspaceTests.test.js': 'enumerates the server workspace against vitest list',
   'client/src/test/workspaceTests.test.js': 'enumerates the client workspace against vitest list',

@@ -1,7 +1,8 @@
 /**
- * A persistent cache of `extractFileFacts` results, so a warm plan does not
- * re-parse every file of the repository on every run (#17617: ~9k files and
- * most of the planner's time once recorded hits stopped walking closures).
+ * Persist extracted test memo file facts so warm plans can skip reparsing unchanged sources.
+ *
+ * This avoids extracting facts for thousands of files on each run (#17617), the main planning
+ * cost once recorded hits could skip closure walks.
  *
  * Extraction is a function of the file's bytes, its path, the workspace it
  * is analyzed from, the three sources the workspace setup replaces, the code
@@ -35,12 +36,13 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'
 
 /**
  * Every module `extractFileFacts` runs, repo-relative: its static import
- * closure (`scripts/lib/testMemo.test.js` pins the list against the imports).
+ * closure (the sibling `factsCache.test.js` pins the list against the imports).
  * A change to any of them changes `factsCodeVersion`, so no entry survives
  * a change to the extraction itself.
  */
 export const FACTS_CODE = Object.freeze([
   'scripts/lib/migrationFiles.js',
+  'scripts/lib/moduleCatalog.js',
   'scripts/lib/sourceTokens.js',
   'scripts/lib/testMemo/constants.js',
   'scripts/lib/testMemo/evaluator.js',

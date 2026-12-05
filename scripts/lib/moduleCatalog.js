@@ -1,20 +1,58 @@
 /** Defines module catalog directories and parses source headers and export names. */
 
+export const CATALOG_ROOTS = Object.freeze([
+  'lib', 'server/lib', 'scripts/lib', 'client/src/lib', 'client/src/hooks', 'client/src/services',
+]);
+
+// Search can also see directories that do not contain modules, such as snapshots.
 export const CATALOG_DIRS = Object.freeze([
+  'lib',
+  'scripts/lib',
+  'scripts/lib/testMemo',
   'server/lib',
   'server/lib/acp',
   'server/lib/agent',
+  'server/lib/agentGuard',
+  'server/lib/aiToolkit',
+  'server/lib/aiToolkit/routes',
+  'server/lib/backup',
   'server/lib/catalog',
   'server/lib/cos',
+  'server/lib/databaseMaintenance',
+  'server/lib/db',
+  'server/lib/db/schema',
+  'server/lib/decisionClassifiers',
+  'server/lib/editorial',
+  'server/lib/editorial/checkInfra',
+  'server/lib/editorial/checks',
+  'server/lib/eidoverse',
+  'server/lib/fableLoom',
+  'server/lib/ffmpeg',
+  'server/lib/http',
+  'server/lib/lifecycle',
+  'server/lib/maintenance',
+  'server/lib/mediaModels',
   'server/lib/musicVideo',
+  'server/lib/musicVideo/routeValidation',
   'server/lib/persistent',
+  'server/lib/pi',
   'server/lib/provider',
+  'server/lib/realtime',
+  'server/lib/schema',
   'server/lib/schemaVersions',
+  'server/lib/skills',
+  'server/lib/threejs',
+  'server/lib/voice',
   'client/src/lib',
+  'client/src/lib/dnd',
   'client/src/lib/providers',
+  'client/src/lib/router',
+  'client/src/lib/three',
   'client/src/hooks',
   'client/src/services',
 ]);
+
+export const isCatalogModuleFile = (name) => /\.jsx?$/.test(name) && !/\.(?:test|spec|fixture)\.jsx?$/.test(name);
 
 export const SUMMARY_MAX = 200;
 

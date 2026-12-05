@@ -1,9 +1,5 @@
 /**
- * Deterministic slop-scoring primitives (#2165 — CWQE Phase 1) for the editorial
- * check registry. Pure and dependency-free (no side-effecting imports) so it
- * stays unit-testable in isolation — mirrors ./cliches.js / ./proseTics.js /
- * ./repetition.js, whose `tokenizeWords` / `splitSentences` / `measureSentenceRhythm`
- * it reuses rather than re-implementing.
+ * Score deterministic signs of AI slop for the editorial check registry (#2165).
  *
  * This module EXTENDS the existing anti-slop primitives — it deliberately does
  * NOT duplicate:

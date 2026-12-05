@@ -1,7 +1,9 @@
 /**
- * Macro-structure stage names + their prompt summaries: plot structure, worldbuilding doctrine, pacing, timeline,
- * fact accuracy, head-hopping, theme, climax agency, roster and comic/prose sync,
- * plus the canon roster/world/theme/cliffhanger summary renderers they feed.
+ * Define macro-structure editorial stages and render the canon roster, world, theme, and
+ * cliffhanger summaries they consume.
+ *
+ * Stages cover plot, worldbuilding, pacing, timeline, accuracy, head-hopping, theme, climax
+ * agency, and comic/prose sync.
  *
  * Each stage ships in data.reference/prompts/stages/ + stage-config.json and reaches existing
  * installs through a seed migration (boot runs migrations but NOT setup-data).

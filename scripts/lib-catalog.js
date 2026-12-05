@@ -11,9 +11,8 @@
  * script prints `path — summary — exported names` for every module whose path,
  * exports or header matches all of the given terms (case-insensitive).
  *
- * Search is wider than the enforced list: `discoverSearchDirs` also walks the
- * nested `server/lib/**` subdirectories, `scripts/lib` and the client lib dirs,
- * and `--services` adds `server/services/**` on demand.
+ * Search walks the shared-module roots, skipping fixtures, vendored code and
+ * toolkit internals. `--services` adds `server/services/**` on demand.
  *
  *   node scripts/lib-catalog.js [term ...] [--dir <search dir>] [--services]
  *   node scripts/lib-catalog.js --routes [term ...]
@@ -25,16 +24,15 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { exportedNames, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
+import { CATALOG_ROOTS, exportedNames, isCatalogModuleFile, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
 export { CATALOG_DIRS, exportedNames, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
-const SEARCH_ROOTS = Object.freeze(['server/lib', 'scripts/lib', 'client/src/lib', 'client/src/hooks', 'client/src/services']);
 // Test data and vendored code are not reusable helpers.
 const EXCLUDED_DIR_NAMES = new Set(['fixtures', '__fixtures__', 'node_modules']);
-const EXCLUDED_DIR_PATHS = new Set(['server/lib/aiToolkit/internal']);
+const EXCLUDED_DIR_PATHS = new Set(['lib/slashdo', 'server/lib/aiToolkit/internal']);
 
 /** `base` and every non-excluded subdirectory below it (repo-relative, sorted); [] when `base` is absent. */
 function walkDirs(base, root) {
@@ -47,17 +45,21 @@ function walkDirs(base, root) {
 }
 
 /** Every directory `searchCatalog` covers by default, a superset of `CATALOG_DIRS`. */
-export const discoverSearchDirs = (root = ROOT) => SEARCH_ROOTS.flatMap((base) => walkDirs(base, root));
+export const discoverSearchDirs = (root = ROOT) => CATALOG_ROOTS.flatMap((base) => walkDirs(base, root));
 
 /** `server/services` and its subdirectories, searched only on request. */
 export const discoverServicesDirs = (root = ROOT) => walkDirs('server/services', root);
 
-const isModuleFile = (name) => /\.jsx?$/.test(name) && !/\.test\.jsx?$/.test(name);
+/** Module filenames directly inside `dir` (repo-relative), without loading their source. */
+export function catalogModuleNames(dir, root = ROOT) {
+  return readdirSync(join(root, dir), { withFileTypes: true })
+    .filter((entry) => !entry.isDirectory() && isCatalogModuleFile(entry.name))
+    .map((entry) => entry.name);
+}
 
 /** One entry per module directly inside `dir` (repo-relative). */
 export function catalogDir(dir, root = ROOT) {
-  return readdirSync(join(root, dir))
-    .filter(isModuleFile)
+  return catalogModuleNames(dir, root)
     .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))
     .map((name) => {
       const source = readFileSync(join(root, dir, name), 'utf8');

@@ -1,10 +1,10 @@
-// The CoS agent records in the runtime working set (running agents plus finished
-// ones not yet archived to data/cos/agents/<date>/), one row per agent. `agent`
-// is the record's exact JSON text (`json`, not `jsonb`, so key order and bytes
-// round-trip); the other columns are projections for queries. `seq` keeps the
-// map's insertion order. `cos_agent_store.version` bumps on every write and a
-// write names the version it was planned against, so a stale cache is refused.
-// Machine-local, never federated.
+// Define the machine-local CoS working set for running agents and completed agents awaiting
+// archival.
+//
+// Each row stores exact text in a json column to retain key order and bytes. Query projections
+// include seq for map insertion order. Writes name the version they were planned against, and
+// every write bumps cos_agent_store.version so stale writes are refused.
+
 export const cosAgentsDdl = [
   `CREATE TABLE IF NOT EXISTS cos_agents (
     agent_id TEXT COLLATE "C" PRIMARY KEY,

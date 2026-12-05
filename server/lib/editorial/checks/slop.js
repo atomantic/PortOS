@@ -1,8 +1,9 @@
-// Editorial checks — deterministic "AI slop" group (#2165, CWQE Phase 1).
-// Each entry is a declarative check; see ../README.md and ../checkInfra.js.
-// The pure detectors these checks call live in ../slopScore.js — see that
-// module's doc comment for how it EXTENDS (rather than duplicates) the
-// existing proseTics.js / cliches.js / repetition.js anti-slop primitives.
+// Register deterministic editorial checks for signs of AI slop (#2165).
+//
+// The detectors in ../slopScore.js build on the existing proseTics.js, cliches.js, and
+// repetition.js helpers. See ../README.md and ../checkInfra.js for the declarative check
+// contract.
+
 import { findingCapField, findingCapSchema } from '../checkInfra/findingCap.js';
 import { hasManuscript } from '../checkInfra/gates.js';
 import {

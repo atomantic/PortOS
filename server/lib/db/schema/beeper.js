@@ -1,7 +1,7 @@
-// Beeper conversation mirror DDL (#27). Machine-local mirror of the Beeper Desktop API
-// (accounts, conversations, messages, participants, attachment metadata, per-chat sync
-// cursors), plus two non-mirror tables: the credential vault (`beeper_credentials`, #31) and
-// the send outbox (`beeper_outbox`).
+// Define the machine-local Beeper Desktop mirror, encrypted credential vault, and send outbox.
+//
+// The mirror covers accounts, conversations, messages, participants, attachments and per-chat
+// sync cursors.
 //
 // NEVER FEDERATED — enforced by beeperNeverFederates.test.js. No table here gets a
 // `sync_sequence` column, a PEER_SUBSCRIBABLE_KINDS entry, a dataSync snapshot category, or a

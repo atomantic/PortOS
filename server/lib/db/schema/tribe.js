@@ -1,6 +1,7 @@
-// Tribe / relationship-CRM DDL (#2033, #2150, #2151) — people, touchpoints,
-// and memory links. Machine-local (never federated). Extracted verbatim from
-// ensureSchemaImpl() in server/lib/db.js (#2832); idempotent, runs on every boot.
+// Define the machine-local relationship CRM schema for people, touchpoints, and memory links.
+//
+// This idempotent DDL runs on every boot.
+
 export const tribeDdl = [
     `CREATE TABLE IF NOT EXISTS tribe_people (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

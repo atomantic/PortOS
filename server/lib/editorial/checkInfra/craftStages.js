@@ -1,7 +1,6 @@
 /**
- * Line-craft stage names — the prose anti-pattern, adversarial-cut, sensory/white-room,
- * arc-transition and dialogue-subtext stages plus their small constant vocabularies
- * (`CUT_TYPES`, `ON_THE_NOSE_SUBTYPES`).
+ * Define line-craft check stages and vocabularies for prose antipatterns, adversarial cuts,
+ * sensory detail, arc transitions, and dialogue subtext.
  */
 
 // Stage prompts ship in data.reference/ (fresh installs) and reach existing installs
