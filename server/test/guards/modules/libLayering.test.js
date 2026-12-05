@@ -14,8 +14,10 @@
 
 import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'fs';
+import { isBuiltin } from 'node:module';
+import { posix } from 'node:path';
 import { dirname, join, relative, resolve, sep } from 'path';
-import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
+import { guardCorpus, readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 import { moduleImports } from '../../../../scripts/lib/sourceTokens.js';
 
 const LIB_ROOT = join(REPO_ROOT, 'server/lib');
@@ -73,5 +75,25 @@ describe('server/lib layering', () => {
       unlisted,
       `server/lib modules importing upward into services or forbidden toolkit layers — move the dependency below, or promote the module into services (#4901):\n${unlisted.join('\n')}`,
     ).toEqual([]);
+  });
+});
+
+describe('root lib layering', () => {
+  it('uses only other root lib modules and Node built-ins', () => {
+    const corpus = guardCorpus();
+    const violations = [];
+    for (const { path } of corpus.indexed(['lib/*.js', 'lib/*.mjs'])) {
+      const { statics, deferred, computed } = moduleImports(corpus.read(path));
+      if (computed) violations.push(`${path} uses a non-literal dynamic import`);
+      for (const specifier of [...statics, ...deferred]) {
+        if (isBuiltin(specifier) || (path.endsWith('.test.js') && specifier === 'vitest')) continue;
+        const normalized = specifier.replaceAll('\\', '/').split(/[?#]/)[0];
+        const target = posix.join(posix.dirname(path), normalized);
+        if (!/^\.{1,2}\//.test(normalized) || !target.startsWith('lib/') || target.startsWith('lib/slashdo/')) {
+          violations.push(`${path} imports '${specifier}'`);
+        }
+      }
+    }
+    expect(violations, violations.join('\n')).toEqual([]);
   });
 });
