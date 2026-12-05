@@ -35,6 +35,7 @@ import { featurePrioritySettingsSchema } from './featurePriorityValidation.js';
 import { layeredIntelligenceSettingsSchema } from './appValidation.js';
 import { subscriptionCostsMapSchema, subscriptionPlanTiersMapSchema, usageApiBilledInstanceIdsSchema } from './usageValidation.js';
 import { untrustedContentSettingsSchema } from './untrustedContent.js';
+import { decisionClassifierSettingsSchema } from './decisionEngineSettings.js';
 import { skillsSettingsSchema } from './skillsValidation.js';
 import { agentContextSettingsSchema } from './agent/agentContextValidation.js';
 import { federationSettingsSchema } from './federatedMediaValidation.js';
@@ -48,6 +49,7 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['orchestrationProfiles', orchestrationProfilesSettingsSchema],
   ['filmLookPresets', filmLookSavedPresetsSchema],
   ['untrustedContent', untrustedContentSettingsSchema],
+  ['decisionClassifiers', decisionClassifierSettingsSchema],
   ['skills', skillsSettingsSchema],
   ['harnesses', harnessSettingsSchema],
   ['credentialBootstraps', credentialBootstrapsSettingsSchema],

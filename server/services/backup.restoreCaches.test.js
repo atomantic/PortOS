@@ -191,7 +191,8 @@ describe('live file restore caches', () => {
       expect((await history.getHistory()).entries).toEqual([]);
       expect(adoption.ok).toBe(true);
       expect(await jevHeads.getAdoptedJevHeadSlug(decisionId)).toBe(decisionId);
-      expect(stats.decisions[decisionId].observed).toBe(11);
+      // The restored file is schema 1: its ten observations are Jev's, and the queued record lands on top.
+      expect(stats.decisions[decisionId].jev.observed).toBe(11);
       expect(previousTotal).toBe(3);
       expect((await getNicotineSummary()).recentEntries).toMatchObject([{ nicotine: { totalMg: 3 } }]);
     } finally {

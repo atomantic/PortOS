@@ -18,18 +18,52 @@ export const LAYA_MLX = Object.freeze({
   parameters: '322M',
 });
 
+// ── Bounds ────────────────────────────────────────────────────────────────
+export const LAYA_MAX_PREMISE_CHARS = 12_000;
+export const LAYA_MAX_INSTRUCTIONS_CHARS = 1_000;
+export const LAYA_MAX_OPTION_CHARS = 200;
+export const LAYA_MAX_OPTIONS = 12;
+// One round trip may carry several questions about the same premise.
+export const LAYA_MAX_QUESTIONS = 8;
+export const LAYA_DEFAULT_MIN_MARGIN = 0.15;
+// Measured on the pinned checkpoint: about 2 s to load, about 2 s for the first
+// inference and under 10 ms warm. These bound a wedged process, not a slow one.
+export const LAYA_START_TIMEOUT_MS = 2 * 60 * 1000;
+export const LAYA_REQUEST_TIMEOUT_MS = 30_000;
+export const LAYA_IDLE_UNLOAD_MS = 10 * 60 * 1000;
+// Requests waiting behind the one in flight. A caller scores items in sequence,
+// so a deeper queue means a runaway loop rather than real work.
+export const LAYA_MAX_QUEUED_REQUESTS = 128;
+// A reply is at most LAYA_MAX_QUESTIONS answers of LAYA_MAX_OPTIONS short labels.
+export const LAYA_MAX_REPLY_CHARS = 64_000;
+
+const layaInstructions = z.string().trim().min(1).max(LAYA_MAX_INSTRUCTIONS_CHARS);
+const layaOptions = z.array(z.string().trim().min(1).max(LAYA_MAX_OPTION_CHARS)).min(2).max(LAYA_MAX_OPTIONS)
+  .refine(values => new Set(values).size === values.length, 'Options must be unique');
+const layaPremise = z.string().trim().min(1).max(LAYA_MAX_PREMISE_CHARS);
+
 export const layaScoreRequestSchema = z.object({
-  premise: z.string().trim().min(1).max(12000),
-  instructions: z.string().trim().min(1).max(1000),
-  options: z.array(z.string().trim().min(1).max(200)).min(2).max(12)
-    .refine(values => new Set(values).size === values.length, 'Options must be unique'),
-  minMargin: z.number().min(0).max(1).default(0.15),
+  premise: layaPremise,
+  instructions: layaInstructions,
+  options: layaOptions,
+  minMargin: z.number().min(0).max(1).default(LAYA_DEFAULT_MIN_MARGIN),
+}).strict();
+
+/** One premise and the questions asked about it, answered together by one worker round trip. */
+export const layaQuestionsRequestSchema = z.object({
+  premise: layaPremise,
+  questions: z.array(z.object({
+    id: z.string().min(1).max(64),
+    instructions: layaInstructions,
+    options: layaOptions,
+    minMargin: z.number().min(0).max(1).default(LAYA_DEFAULT_MIN_MARGIN),
+  }).strict()).min(1).max(LAYA_MAX_QUESTIONS)
+    .refine(values => new Set(values.map(value => value.id)).size === values.length, 'Question ids must be unique'),
 }).strict();
 
 // Laya's entropy-based confidence is NOT Jev's entailment probability. Preserve
 // its meaning and independently compute an uncalibrated winner/runner-up margin.
-export function normalizeLayaResult(raw, options, minMargin) {
-  const answer = raw?.answers?.decision;
+export function normalizeLayaAnswer(answer, options, minMargin) {
   const probabilities = answer?.probabilities;
   if (answer?.type !== 'choice' || !probabilities || typeof probabilities !== 'object'
     || Object.keys(probabilities).length !== options.length
