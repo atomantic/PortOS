@@ -10,14 +10,20 @@ vi.mock('./jevRouter.js', () => ({
   recordJevObservations: vi.fn(),
 }));
 vi.mock('./untrustedContent.js', () => ({ screenForScopeAdvisory: vi.fn() }));
+vi.mock('./decisionEngines.js', () => ({ getDecisionClassifierAvailability: vi.fn() }));
 
 const { readSettingsStrict } = await import('./settings.js');
 const { isJevFeatureEnabled, runJevDecision, recordJevObservations } = await import('./jevRouter.js');
 const { screenForScopeAdvisory } = await import('./untrustedContent.js');
+const { getDecisionClassifierAvailability } = await import('./decisionEngines.js');
 const { scoreAdherence, loadClauseCorpus, resetClauseCorpusCache } = await import('./scopeAdherence.js');
 const { getJevDecision } = await import('../lib/jevDecisions.js');
 
 const decided = (value, margin) => ({ ok: true, kind: 'decided', value, margin, confidence: margin });
+/** The availability read's answer for the scope decision's profile; the other profile is deliberately the opposite. */
+const availability = (available, code) => ({
+  profiles: { accurate: { available, measureOnly: false, engine: available ? 'jev' : null, code }, fast: { available: !available, measureOnly: false, engine: null, code: null } },
+});
 const abstained = (margin) => ({ ok: true, kind: 'abstained', abstained: true, margin });
 
 const PRD = `# Example Product
@@ -60,6 +66,7 @@ beforeEach(async () => {
   await writeFile(join(repoPath, 'PRD.md'), PRD);
   await writeFile(join(repoPath, 'GOALS.md'), GOALS);
   isJevFeatureEnabled.mockResolvedValue(true);
+  getDecisionClassifierAvailability.mockResolvedValue(availability(true, null));
   screenForScopeAdvisory.mockResolvedValue({ ok: true });
   runJevDecision.mockResolvedValue(abstained(0.01));
   recordJevObservations.mockResolvedValue(null);
@@ -86,11 +93,22 @@ describe('scoreAdherence', () => {
   it('declines before touching the scorer when the decision-classifiers feature is off', async () => {
     isJevFeatureEnabled.mockResolvedValue(false);
     expect(await score()).toEqual({ ok: false, code: 'scope-adherence-disabled' });
-    // The whole point of the feature gate: an install that never opted in must
-    // not screen, read the corpus, or wake a 9 GB sidecar.
+    // The whole point of the feature gate: an install that turned it off must
+    // not screen, read the corpus, read an engine's status or wake a 9 GB sidecar.
     expect(screenForScopeAdvisory).not.toHaveBeenCalled();
     expect(runJevDecision).not.toHaveBeenCalled();
+    expect(getDecisionClassifierAvailability).not.toHaveBeenCalled();
   });
+
+  it.each(['classifiers-not-installed', 'classifiers-not-ready'])(
+    'declines with %s when the feature is on and no engine can answer, before screening, scoring or counting', async (code) => {
+      getDecisionClassifierAvailability.mockResolvedValue(availability(false, code));
+      expect(await score()).toEqual({ ok: false, code });
+      expect(screenForScopeAdvisory).not.toHaveBeenCalled();
+      expect(runJevDecision).not.toHaveBeenCalled();
+      expect(recordJevObservations).not.toHaveBeenCalled();
+    },
+  );
 
   it('asks the shared jev registry entry, not a locally-worded question', async () => {
     await score({ topK: 1 });

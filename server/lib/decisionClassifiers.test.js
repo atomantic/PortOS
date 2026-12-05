@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DECISION_CLASSIFIER_ENGINES,
   DECISION_CLASSIFIER_ENGINE_IDS,
+  DECISION_ENGINE_STATES,
+  decisionEngineState,
   recommendDecisionClassifiers,
   reduceJevStatus,
   reduceLayaStatus,
@@ -132,5 +134,39 @@ describe('reduceLayaStatus', () => {
       issue: { code: 'laya-install-model-failed', message: 'The last Laya-MLX install failed at the model stage.', action: 'Repair Laya-MLX to retry.' },
     });
     expect(reduceLayaStatus({ supported: true, ready: true, installing: false, installError: 'laya-install-python-failed' })).toMatchObject({ ready: true, setupState: 'ready', issue: { code: 'laya-install-python-failed' } });
+  });
+});
+
+describe('decisionEngineState', () => {
+  it('reads an isolated server as unavailable for Laya-MLX, as it does for Jev', () => {
+    expect(reduceLayaStatus({ supported: true, ready: true, installing: false, installError: null, available: false, reason: 'Isolated server.' })).toEqual({
+      supported: true, ready: false, setupState: 'unavailable', issue: { code: 'laya-unavailable', message: 'Isolated server.', action: null },
+    });
+    // A platform that cannot run it stays unsupported, isolated or not.
+    expect(reduceLayaStatus({ supported: false, ready: false, available: false })).toMatchObject({ supported: false, setupState: 'unsupported' });
+  });
+
+  it.each([
+    ['ready', reduceJevStatus({ ready: true, setupState: 'ready' })],
+    ['ready', reduceLayaStatus({ supported: true, ready: true, installing: false, installError: null })],
+    // A working install whose last repair attempt failed still answers.
+    ['ready', reduceLayaStatus({ supported: true, ready: true, installing: false, installError: 'laya-install-python-failed' })],
+    ['not-installed', reduceJevStatus({ ready: false, setupState: 'not-installed' })],
+    ['not-installed', reduceJevStatus({})],
+    ['not-installed', reduceLayaStatus({ supported: true, ready: false, installing: false, installError: null })],
+    ['needs-repair', reduceJevStatus({ ready: false, setupState: 'incomplete' })],
+    ['needs-repair', reduceLayaStatus({ supported: true, ready: false, installing: false, installError: 'laya-install-model-failed' })],
+    // A status that could not be read: something is wrong, and "not installed" would send the operator to install over it.
+    ['needs-repair', { supported: null, ready: false, setupState: 'unknown', issue: null }],
+    ['needs-repair', null],
+    ['installing', reduceLayaStatus({ supported: true, ready: false, installing: true, installError: null })],
+    // Mid-reinstall the previous files still pass the readiness check, and the worker refuses every score.
+    ['installing', reduceLayaStatus({ supported: true, ready: true, installing: true, installError: null })],
+    ['unsupported', reduceLayaStatus({ supported: false, ready: false })],
+    ['unsupported', reduceJevStatus({ available: false, reason: 'Isolated server.' })],
+    ['unsupported', reduceLayaStatus({ supported: true, ready: true, available: false })],
+  ])('reads %s from %j', (state, status) => {
+    expect(DECISION_ENGINE_STATES).toContain(state);
+    expect(decisionEngineState(status)).toBe(state);
   });
 });

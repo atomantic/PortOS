@@ -14,7 +14,7 @@ registerLateBoundService('managedUntrustedCredentials', () => import('../service
 const shared = vi.hoisted(() => ({
   enabled: false, store: null, settings: {}, providers: [], jevMode: 'disabled',
   scan: null, fetch: null, jevDecision: null, links: new Map(), createLink: null, queueScan: null,
-  engines: { jev: true, laya: false }, enginePin: undefined,
+  engines: { jev: 'ready', laya: 'not-installed' }, enginePin: undefined, featureEnabled: false,
 }));
 vi.mock('../services/auth.js', () => ({
   isAuthEnabled: async () => shared.enabled, extractToken: req => req.headers.authorization?.slice(7),
@@ -38,8 +38,14 @@ vi.mock('../services/jevRouter.js', () => ({
   runJevTemplateDecision: (...args) => shared.jevDecision(...args),
   recordJevObservations: vi.fn(async () => null),
 }));
-vi.mock('../services/jev.js', () => ({ getJevStatus: async () => ({ ready: shared.engines.jev }) }));
-vi.mock('../services/layaMlx.js', () => ({ getLayaStatus: async () => ({ supported: true, ready: shared.engines.laya }) }));
+// The classifier readiness block reads the feature and the engines itself, never through the mode resolver.
+vi.mock('../services/instanceFeatures.js', () => ({ isInstanceFeatureEnabled: async () => shared.featureEnabled }));
+vi.mock('../services/jev.js', () => ({
+  getJevStatus: async () => ({ ready: shared.engines.jev === 'ready', setupState: shared.engines.jev === 'needs-repair' ? 'incomplete' : shared.engines.jev }),
+}));
+vi.mock('../services/layaMlx.js', () => ({
+  getLayaStatus: async () => ({ supported: true, ready: shared.engines.laya === 'ready', installing: shared.engines.laya === 'installing', installError: null }),
+}));
 vi.mock('../services/managedUntrustedCredentials.js', async () => {
   const actual = await vi.importActual('../services/managedUntrustedCredentials.js');
   return { ...actual, getManagedUntrustedCredentialStore: () => shared.store,
@@ -58,6 +64,7 @@ vi.mock('../services/repoIntake.js', () => ({ queueMalwareScan: (...args) => sha
 
 const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
 const { createManagedUntrustedRoutes } = await import('./managedUntrusted.js');
+const { resetDecisionEngineStates } = await import('../services/decisionEngines.js');
 const { createManagedUntrustedAdminRoutes } = await import('./managedUntrustedAdmin.js');
 
 const appId = 'social-app';
@@ -87,8 +94,10 @@ beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'portos-managed-untrusted-'));
   shared.enabled = false;
   shared.jevMode = 'disabled';
-  shared.engines = { jev: true, laya: false };
+  shared.engines = { jev: 'ready', laya: 'not-installed' };
   shared.enginePin = undefined;
+  shared.featureEnabled = false;
+  resetDecisionEngineStates();
   shared.providers = [local, cloud, cli];
   shared.settings = {
     sources: { 'social-message': { providerId: 'local' }, 'social-reply': { providerId: 'cloud' } },
@@ -322,20 +331,25 @@ describe('GET /status', () => {
     expect(JSON.stringify(response.body)).not.toMatch(/https?:|127\.0\.0\.1|jev/);
   });
 
-  it('reports the classifier ready when either engine in the reply decision\'s order is installed', async () => {
-    shared.jevMode = 'prefer';
-    const classifier = async () => (await request(app).get('/api/managed-untrusted/v1/status').set('Authorization', auth())).body.classifier;
-    expect(await classifier()).toEqual({ ready: true });
-    shared.engines = { jev: false, laya: true };
-    expect(await classifier()).toEqual({ ready: true });
-    shared.engines = { jev: true, laya: false };
-    expect(await classifier()).toEqual({ ready: true });
-    shared.engines = { jev: false, laya: false };
-    expect(await classifier()).toEqual({ ready: false, code: 'classifier-not-installed' });
+  it('reports the classifier ready only when the feature is on and an engine that may answer is installed and ready', async () => {
+    const classifier = async (jev, laya) => {
+      shared.engines = { jev, laya };
+      resetDecisionEngineStates();
+      return (await request(app).get('/api/managed-untrusted/v1/status').set('Authorization', auth())).body.classifier;
+    };
+    // The feature alone is not readiness, and an engine alone is not either.
+    expect(await classifier('ready', 'ready')).toEqual({ ready: false, code: 'classifier-feature-disabled' });
+    shared.featureEnabled = true;
+    expect(await classifier('ready', 'not-installed')).toEqual({ ready: true });
+    expect(await classifier('not-installed', 'ready')).toEqual({ ready: true });
+    expect(await classifier('not-installed', 'not-installed')).toEqual({ ready: false, code: 'classifier-not-installed' });
+    // Installed and not ready is its own code: the app can tell "wait or repair" from "install".
+    expect(await classifier('needs-repair', 'not-installed')).toEqual({ ready: false, code: 'classifier-not-ready' });
+    expect(await classifier('not-installed', 'installing')).toEqual({ ready: false, code: 'classifier-not-ready' });
     // A pin narrows readiness to the pinned engine.
-    shared.engines = { jev: true, laya: false };
     shared.enginePin = 'laya-mlx';
-    expect(await classifier()).toEqual({ ready: false, code: 'classifier-not-installed' });
+    expect(await classifier('ready', 'not-installed')).toEqual({ ready: false, code: 'classifier-not-installed' });
+    expect(await classifier('ready', 'ready')).toEqual({ ready: true });
   });
 });
 

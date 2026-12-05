@@ -21,14 +21,25 @@
  * two abstentions into a verdict neither engine stands behind. Only an engine
  * that could not run at all passes the question on.
  *
- * Both runtimes sit behind deferred imports so an install that never opts in
- * keeps the sidecar lifecycle and the worker out of its static import closure.
+ * ONLY A READY ENGINE IS ASKED. `getDecisionClassifierAvailability` is the one
+ * readiness read: the feature, the engine pin and each engine's state, from the
+ * engines' own status reads. A state is kept for at most a minute and dropped
+ * on that engine's status event and when a ready engine fails a scoring call,
+ * so an install with no working engine starts no sidecar and no worker, and a
+ * repair is seen on the next call. A status read never loads a model.
+ *
+ * Both runtimes sit behind deferred imports so an install with no engine keeps
+ * the sidecar lifecycle and the worker out of its static import closure.
  */
 
+import { DECISION_CLASSIFIERS_FEATURE_ID, decisionEngineState, reduceJevStatus, reduceLayaStatus } from '../lib/decisionClassifiers.js';
 import {
-  DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, LAYA_DECISION_MIN_MARGIN, decisionEngineOrder, resolveDecisionEnginePin,
+  DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, LAYA_DECISION_MIN_MARGIN,
+  decisionClassifierAvailability, decisionEngineOrder, resolveDecisionEnginePin,
 } from '../lib/decisionEngineSettings.js';
 import { LAYA_MAX_PREMISE_CHARS } from '../lib/layaMlx.js';
+import { jevEvents } from './jevEvents.js';
+import { layaMlxEvents } from './layaMlxEvents.js';
 
 const unavailable = (code) => ({ ok: false, kind: 'unavailable', code });
 const abstained = (margin, engine) => ({ ok: true, kind: 'abstained', margin, engine });
@@ -47,6 +58,19 @@ const PASSES_TO_NEXT_ENGINE = new Set([
 /** No engine that may act on this decision is in the order: the pinned engine is one that is only measured on it. */
 const MEASURE_ONLY_CODE = 'laya-measure-only';
 
+/** The input does not fit the engine. The engine itself is fine, so its state is kept. */
+const INPUT_DOES_NOT_FIT = new Set(['jev-premise-too-large', 'laya-context-too-long']);
+
+/**
+ * What an engine that is not ready reports without being asked: the code its own
+ * runtime gives for that state, so a caller reads one vocabulary. Every code here
+ * passes the question to the next engine.
+ */
+const NOT_READY_CODES = {
+  [DECISION_ENGINE_JEV]: { 'not-installed': 'jev-not-installed', 'needs-repair': 'jev-start-failed', installing: 'jev-not-installed', unsupported: 'jev-unavailable' },
+  [DECISION_ENGINE_LAYA]: { 'not-installed': 'laya-not-ready', 'needs-repair': 'laya-not-ready', installing: 'laya-busy', unsupported: 'laya-unsupported' },
+};
+
 const WORDING_MISSING = { [DECISION_ENGINE_JEV]: 'jev-wording-missing', [DECISION_ENGINE_LAYA]: 'laya-wording-missing' };
 
 const isOptionList = (value) => Array.isArray(value) && value.length >= 2 && value.every((entry) => typeof entry === 'string' && entry);
@@ -58,6 +82,82 @@ async function readEnginePin() {
   const { readSettingsStrict } = await import('./settings.js');
   const state = await readSettingsStrict();
   return resolveDecisionEnginePin(state.corrupt ? null : state.settings?.decisionClassifiers);
+}
+
+// One engine's status read failing must not hide the other engine.
+const STATUS_UNREADABLE = Object.freeze({
+  supported: null, ready: false, setupState: 'unknown',
+  issue: Object.freeze({ code: 'status-unavailable', message: 'Status could not be read.', action: null }),
+});
+
+// `reuseProbe`: a Jev runtime that failed its package probe within the last minute is not probed again.
+const STATUS_READS = {
+  [DECISION_ENGINE_JEV]: async () => reduceJevStatus(await (await import('./jev.js')).getJevStatus({ reuseProbe: true })),
+  [DECISION_ENGINE_LAYA]: async () => reduceLayaStatus(await (await import('./layaMlx.js')).getLayaStatus()),
+};
+
+const ENGINE_STATE_TTL_MS = 60_000;
+const newEngineEntry = () => ({ generation: 0, state: null, checkedAt: 0, reading: null });
+const engineEntries = new Map(DECISION_ENGINE_IDS.map((engine) => [engine, newEngineEntry()]));
+
+/** Drop one engine's remembered state. A read already under way then reports its result without storing it. */
+function forgetEngineState(engine) {
+  const entry = engineEntries.get(engine);
+  entry.generation += 1;
+  entry.state = null;
+  entry.reading = null;
+}
+
+// Install, repair, uninstall, sidecar start and stop, worker load and unload all announce here.
+jevEvents.on('status', () => forgetEngineState(DECISION_ENGINE_JEV));
+layaMlxEvents.on('updated', () => forgetEngineState(DECISION_ENGINE_LAYA));
+
+/** Test seam: forget every engine's state, as a status event from each would. */
+export const resetDecisionEngineStates = () => DECISION_ENGINE_IDS.forEach(forgetEngineState);
+
+/**
+ * One engine's reduced status (`{ supported, ready, setupState, issue }`), read now, and remembered as its
+ * availability state. Reads status only: it never installs, loads a model or scores. A read that fails
+ * is reported as unreadable instead of thrown.
+ */
+export async function readDecisionEngineStatus(engine) {
+  const entry = engineEntries.get(engine);
+  const { generation } = entry;
+  const status = await STATUS_READS[engine]().catch((error) => {
+    console.error(`❌ Decision classifier ${engine} status read failed: ${error?.message || error}`);
+    return STATUS_UNREADABLE;
+  });
+  if (entry.generation === generation) Object.assign(entry, { state: decisionEngineState(status), checkedAt: Date.now() });
+  return status;
+}
+
+/** One engine's availability state, from memory when it is under a minute old. Concurrent callers share one read. */
+function engineState(engine) {
+  const entry = engineEntries.get(engine);
+  if (entry.state && Date.now() - entry.checkedAt < ENGINE_STATE_TTL_MS) return Promise.resolve(entry.state);
+  if (!entry.reading) {
+    const reading = readDecisionEngineStatus(engine).then(decisionEngineState).finally(() => {
+      if (entry.reading === reading) entry.reading = null;
+    });
+    entry.reading = reading;
+  }
+  return entry.reading;
+}
+
+/**
+ * Whether a classifier can answer, and which condition is missing when it cannot: the feature is on, an engine
+ * that may answer is installed, and that engine is ready (`decisionClassifierAvailability` holds the rule).
+ *
+ * The feature flag alone is never readiness. A burst of calls costs at most one status read per engine per minute.
+ */
+export async function getDecisionClassifierAvailability() {
+  const { isInstanceFeatureEnabled } = await import('./instanceFeatures.js');
+  const [enabled, pin, states] = await Promise.all([
+    isInstanceFeatureEnabled(DECISION_CLASSIFIERS_FEATURE_ID).catch(() => false),
+    readEnginePin(),
+    Promise.all(DECISION_ENGINE_IDS.map(engineState)),
+  ]);
+  return decisionClassifierAvailability({ enabled, pin, engines: Object.fromEntries(DECISION_ENGINE_IDS.map((engine, index) => [engine, states[index]])) });
 }
 
 async function askJev({ premise, jev, minMargin }) {
@@ -94,20 +194,28 @@ async function askLaya({ premise, laya, minMargin }) {
   return { ok: true, kind: 'decided', index, margin: answer.margin, confidence: answer.scores[index].probability, engine: DECISION_ENGINE_LAYA };
 }
 
+const ASK = { [DECISION_ENGINE_JEV]: askJev, [DECISION_ENGINE_LAYA]: askLaya };
+
 /**
  * Score one closed-set question on the first engine in the decision's order that can run.
  *
  * `profile` sets the order (`accurate`: Jev then Laya; `fast`: Laya then Jev) and
  * the operator's engine pin replaces it with a single engine. An engine with no
- * wording for this decision is skipped. `jev.head` applies only when Jev answers.
- * `minMargin` is the decision's floor; Laya never goes below its own floor.
+ * wording for this decision is skipped, and one that is not ready is not asked:
+ * it reports its not-ready code and the question passes on. `jev.head` applies
+ * only when Jev answers. `minMargin` is the decision's floor; Laya never goes
+ * below its own floor.
  *
  * `measureOnly` says the verdict will only be compared with the chat model's.
  * Without it the verdict acts, and an engine that may not act on this profile is
  * not asked. An unavailable result then carries `measurable: true` when such an
- * engine was left out and a `measureOnly` run could still reach it.
+ * engine was left out, is ready, and a `measureOnly` run could reach it.
  *
- * A caller MUST treat `abstained` and `ok: false` alike as "no answer".
+ * A ready engine that fails the call is returned as unavailable, for the caller
+ * to count, and its state is forgotten so the next read checks it again.
+ *
+ * Ungated on the feature: the callers own that check. A caller MUST treat
+ * `abstained` and `ok: false` alike as "no answer".
  */
 export async function scoreClosedSet({ decisionKey, profile, premise, jev = null, laya = null, minMargin, measureOnly = false } = {}) {
   if (typeof decisionKey !== 'string' || !decisionKey) return unavailable('jev-request-invalid');
@@ -121,41 +229,24 @@ export async function scoreClosedSet({ decisionKey, profile, premise, jev = null
   const order = decisionEngineOrder(profile, pin, { measureOnly });
   if (!order) return unavailable('jev-request-invalid');
   // Engines a measuring run would ask that this acting run may not.
-  const heldBack = measureOnly ? [] : decisionEngineOrder(profile, pin, { measureOnly: true }).filter((engine) => !order.includes(engine) && wording[engine]);
+  const heldBack = [];
+  if (!measureOnly) {
+    for (const engine of decisionEngineOrder(profile, pin, { measureOnly: true })) {
+      if (!order.includes(engine) && wording[engine] && await engineState(engine) === 'ready') heldBack.push(engine);
+    }
+  }
   const measurable = heldBack.length ? { measurable: true } : {};
   if (!order.length) return { ...unavailable(MEASURE_ONLY_CODE), ...measurable };
   const engines = order.filter((engine) => wording[engine]);
   if (!engines.length) return { ...unavailable(WORDING_MISSING[order[0]]), ...measurable };
   let firstRefusal = null;
   for (const engine of engines) {
-    const result = engine === DECISION_ENGINE_JEV
-      ? await askJev({ premise, jev, minMargin })
-      : await askLaya({ premise, laya, minMargin });
+    const state = await engineState(engine);
+    const result = state === 'ready' ? await ASK[engine]({ premise, jev, laya, minMargin }) : unavailable(NOT_READY_CODES[engine][state]);
+    if (state === 'ready' && !result.ok && !INPUT_DOES_NOT_FIT.has(result.code)) forgetEngineState(engine);
     if (result.ok || !PASSES_TO_NEXT_ENGINE.has(result.code)) return result;
     // The preferred engine's reason is the one an operator can act on.
     firstRefusal ??= result;
   }
   return { ...firstRefusal, ...measurable };
-}
-
-const ENGINE_READY = {
-  [DECISION_ENGINE_JEV]: async () => (await (await import('./jev.js')).getJevStatus()).ready === true,
-  [DECISION_ENGINE_LAYA]: async () => {
-    const status = await (await import('./layaMlx.js')).getLayaStatus();
-    return status.supported === true && status.ready === true && status.available !== false;
-  },
-};
-
-/**
- * Whether some engine that may ACT on this profile is installed and ready: an engine that is
- * only measured on it does not count. Reads status only: it never installs, loads a model or
- * scores. A status read that fails counts as not ready.
- */
-export async function isClosedSetEngineReady(profile) {
-  const order = decisionEngineOrder(profile, await readEnginePin());
-  if (!order) return false;
-  for (const engine of order) {
-    if (await ENGINE_READY[engine]().catch(() => false)) return true;
-  }
-  return false;
 }

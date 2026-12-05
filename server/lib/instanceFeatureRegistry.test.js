@@ -7,6 +7,7 @@ import {
   INSTANCE_FEATURE_GROUP_IDS,
   countConfiguredInstances,
   resolveInstanceFeature,
+  storedInstanceFeatureOverride,
 } from './instanceFeatureRegistry.js';
 
 describe('instance feature registry', () => {
@@ -41,12 +42,25 @@ describe('instance feature registry', () => {
     });
   });
 
-  it('gates decision classifiers behind one opt-in feature that replaces the per-engine flags', () => {
+  it('gates decision classifiers behind one feature that replaces the per-engine flags and is on by default', () => {
     const feature = INSTANCE_FEATURES.find((entry) => entry.id === 'decision-classifiers');
-    expect(feature).toMatchObject({ label: 'Decision classifiers', defaultEnabled: false });
-    expect(feature.description).toBe('Local models that answer closed-set questions (reply or not, which bucket, how urgent) in place of a chat call, and abstain when they cannot separate the options. Install an engine under Models → Decision Classifiers.');
+    expect(feature).toMatchObject({ label: 'Decision classifiers', defaultEnabled: true });
+    expect(feature.description).toBe('Local models that answer closed-set questions (reply or not, which bucket, how urgent) in place of a chat call, and abstain when they cannot separate the options. On by default, and does nothing until an engine is installed and ready: install one under Models → Decision Classifiers.');
     expect(INSTANCE_FEATURE_IDS).not.toContain('jev');
     expect(INSTANCE_FEATURE_IDS).not.toContain('laya-mlx');
+  });
+
+  it('resolves decision classifiers on for a fresh settings file, and off for an install that turned them off', () => {
+    const feature = INSTANCE_FEATURES.find((entry) => entry.id === 'decision-classifiers');
+    expect(resolveInstanceFeature('decision-classifiers', {})).toMatchObject({ enabled: true, source: 'default' });
+    expect(resolveInstanceFeature('decision-classifiers', { instanceFeatures: { post: { enabled: false } } })).toMatchObject({ enabled: true, source: 'default' });
+    expect(storedInstanceFeatureOverride(feature, {})).toBeNull();
+    const off = { instanceFeatures: { 'decision-classifiers': { enabled: false } } };
+    expect(resolveInstanceFeature('decision-classifiers', off)).toMatchObject({ enabled: false, source: 'explicit' });
+    expect(resolveInstanceFeature('decision-classifiers', { instanceFeatures: { 'decision-classifiers': { enabled: true } } })).toMatchObject({ enabled: true, source: 'explicit' });
+    // Unreadable settings never read as the default: nothing may score on an install whose toggle cannot be read.
+    expect(resolveInstanceFeature('decision-classifiers', {}, { corrupt: true })).toMatchObject({ enabled: false });
+    expect(resolveInstanceFeature('decision-classifiers', { instanceFeatures: 'broken' })).toMatchObject({ enabled: false, source: 'explicit' });
   });
 });
 

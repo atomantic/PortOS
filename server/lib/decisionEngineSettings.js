@@ -1,7 +1,7 @@
 /**
- * Decision-classifier engine ids, each profile's engine order, the Laya margin floor and the `decisionClassifiers` engine-pin settings schema.
+ * Decision-classifier engine ids, each profile's engine order, the availability rule, the Laya margin floor and the `decisionClassifiers` engine-pin settings schema.
  *
- * Pure: no I/O, no settings read, no scorer. `services/decisionEngines.js` owns the scoring.
+ * Pure: no I/O, no settings read, no scorer. `services/decisionEngines.js` owns the scoring and the status reads.
  *
  * LAYA-MLX ANSWERS FOR THE CHAT MODEL ONLY ON `fast` DECISIONS. On an `accurate`
  * decision it is measured and never acts, pinned or not. On the pinned
@@ -66,4 +66,74 @@ export function decisionEngineOrder(profile, pin = DECISION_ENGINE_AUTO, { measu
   const first = DECISION_CLASSIFIER_ENGINES.find((engine) => engine.role === profile).id;
   const order = DECISION_ENGINE_IDS.includes(pin) ? [pin] : [first, ...DECISION_ENGINE_IDS.filter((id) => id !== first)];
   return measureOnly ? order : order.filter((engine) => mayAct(engine, profile));
+}
+
+/**
+ * Why a classifier cannot answer, one code per missing condition: the feature is off, no engine that may answer
+ * is installed, or one is installed and is not ready (it needs repair or is still installing).
+ */
+export const CLASSIFIERS_DISABLED = 'classifiers-disabled';
+export const CLASSIFIERS_NOT_INSTALLED = 'classifiers-not-installed';
+export const CLASSIFIERS_NOT_READY = 'classifiers-not-ready';
+
+const isReady = (state) => state === 'ready';
+const isPending = (state) => state === 'needs-repair' || state === 'installing';
+
+/**
+ * Whether a decision of this profile gets an answer. `engine` is the one that would answer, or, when
+ * `measureOnly`, the one that is only compared with the chat model. `code` names the missing condition.
+ */
+function profileAvailability(profile, { enabled, pin, engines }) {
+  if (!enabled) return { available: false, measureOnly: false, engine: null, code: CLASSIFIERS_DISABLED };
+  const acting = decisionEngineOrder(profile, pin);
+  const answering = acting.find((engine) => isReady(engines[engine])) ?? null;
+  if (answering) return { available: true, measureOnly: false, engine: answering, code: null };
+  const measuring = decisionEngineOrder(profile, pin, { measureOnly: true }).find((engine) => isReady(engines[engine])) ?? null;
+  return {
+    available: false,
+    measureOnly: measuring !== null,
+    engine: measuring,
+    code: acting.some((engine) => isPending(engines[engine])) ? CLASSIFIERS_NOT_READY : CLASSIFIERS_NOT_INSTALLED,
+  };
+}
+
+/**
+ * What the shipped integrations, all `accurate`, get from the engines while the feature is on. It ignores
+ * `enabled`, so a page that already holds the feature toggle can pair the two without a second read.
+ * `engines` are the ones the state names: the ready ones, the measuring one, or the one being installed or repaired.
+ */
+function engineSummary({ pin, engines }) {
+  const considered = decisionEngineOrder('accurate', pin, { measureOnly: true });
+  const inState = (state) => considered.filter((engine) => engines[engine] === state);
+  const ready = inState('ready');
+  if (decisionEngineOrder('accurate', pin).some((engine) => isReady(engines[engine]))) return { state: 'ready', engines: ready };
+  if (ready.length) return { state: 'measure-only', engines: ready };
+  for (const state of ['installing', 'needs-repair']) {
+    const found = inState(state);
+    if (found.length) return { state, engines: found.slice(0, 1) };
+  }
+  return { state: 'not-installed', engines: [] };
+}
+
+/**
+ * The one availability rule: a classifier answers only when the feature is on, an engine that may answer is
+ * installed, and that engine is ready.
+ *
+ * `engines` maps each engine id to its `decisionEngineState`. `active` says the classifier rung has something to
+ * ask at all, an answer or a shadow measurement: with only Laya-MLX ready an `accurate` decision is `measureOnly`,
+ * so it is still compared with the chat model and never answered. The engine pin narrows every answer to the
+ * pinned engine, exactly as it narrows `decisionEngineOrder`.
+ * @returns {{ enabled: boolean, pin: string, engines: Record<string, string>, active: boolean,
+ *   profiles: Record<string, { available: boolean, measureOnly: boolean, engine: string|null, code: string|null }>,
+ *   summary: { state: 'ready'|'measure-only'|'installing'|'needs-repair'|'not-installed', engines: string[] } }}
+ */
+export function decisionClassifierAvailability({ enabled, pin = DECISION_ENGINE_AUTO, engines }) {
+  const input = { enabled: enabled === true, pin: DECISION_ENGINE_PINS.includes(pin) ? pin : DECISION_ENGINE_AUTO, engines };
+  const profiles = Object.fromEntries(DECISION_PROFILES.map((profile) => [profile, profileAvailability(profile, input)]));
+  return {
+    ...input,
+    active: Object.values(profiles).some((profile) => profile.available || profile.measureOnly),
+    profiles,
+    summary: engineSummary(input),
+  };
 }

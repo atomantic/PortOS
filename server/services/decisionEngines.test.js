@@ -1,16 +1,20 @@
 /**
- * The scoring seam's routing rules. Both runtimes are doubled: what is under
- * test is which engine is asked, in what order, and what its answer becomes.
+ * The scoring seam's routing rules and the one availability read. Both runtimes
+ * are doubled: what is under test is which engine is asked, in what order, what
+ * its answer becomes, and when an engine is read as ready.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYA_MAX_PREMISE_CHARS } from '../lib/layaMlx.js';
+import { jevEvents } from './jevEvents.js';
+import { layaMlxEvents } from './layaMlxEvents.js';
 
-const mocks = vi.hoisted(() => ({ decide: vi.fn(), laya: vi.fn(), read: vi.fn(), jevStatus: vi.fn(), layaStatus: vi.fn() }));
+const mocks = vi.hoisted(() => ({ decide: vi.fn(), laya: vi.fn(), read: vi.fn(), jevStatus: vi.fn(), layaStatus: vi.fn(), feature: vi.fn() }));
 vi.mock('./jev.js', () => ({ decide: mocks.decide, getJevStatus: mocks.jevStatus }));
 vi.mock('./layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya, getLayaStatus: mocks.layaStatus }));
 vi.mock('./settings.js', () => ({ readSettingsStrict: mocks.read }));
+vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.feature }));
 
-import { isClosedSetEngineReady, scoreClosedSet } from './decisionEngines.js';
+import { getDecisionClassifierAvailability, readDecisionEngineStatus, resetDecisionEngineStates, scoreClosedSet } from './decisionEngines.js';
 
 const hypotheses = ['The message needs a reply.', 'The message needs no reply.', 'The message is junk.'];
 const choices = ['reply: needs an answer', 'none: needs no answer', 'junk: spam'];
@@ -35,12 +39,35 @@ const layaAbstained = (margin = 0.3) => layaAnswered({ ok: true, classifier: 'la
 const layaFailed = (code) => ({ ok: false, code });
 const pin = (engine) => mocks.read.mockResolvedValue({ corrupt: false, settings: { decisionClassifiers: { engine } } });
 
+const JEV_STATUS = {
+  ready: { ready: true, setupState: 'ready' },
+  'not-installed': { ready: false, setupState: 'not-installed' },
+  'needs-repair': { ready: false, setupState: 'incomplete' },
+  unsupported: { ready: false, available: false },
+};
+const LAYA_STATUS = {
+  ready: { supported: true, ready: true, installing: false, installError: null },
+  'not-installed': { supported: true, ready: false, installing: false, installError: null },
+  'needs-repair': { supported: true, ready: false, installing: false, installError: 'laya-install-model-failed' },
+  installing: { supported: true, ready: true, installing: true, installError: null },
+  unsupported: { supported: false, ready: false },
+};
+/** Put each engine in a state and forget what the seam remembered, as its status event would. */
+const engines = (jev, laya) => {
+  mocks.jevStatus.mockResolvedValue(JEV_STATUS[jev]);
+  mocks.layaStatus.mockResolvedValue(LAYA_STATUS[laya]);
+  resetDecisionEngineStates();
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.read.mockResolvedValue({ corrupt: false, settings: {} });
+  mocks.feature.mockResolvedValue(true);
   mocks.decide.mockResolvedValue(jevChose(0));
   mocks.laya.mockResolvedValue(layaChose(1));
+  engines('ready', 'ready');
 });
+afterEach(() => vi.useRealTimers());
 
 describe('engine order', () => {
   it('answers an accurate decision on Jev when both engines can run, and never wakes Laya', async () => {
@@ -238,39 +265,202 @@ describe('operator engine pin', () => {
   });
 });
 
-describe('engine readiness for a profile', () => {
-  const engines = (jev, laya) => {
-    mocks.jevStatus.mockResolvedValue({ ready: jev });
-    mocks.layaStatus.mockResolvedValue({ supported: true, ready: laya });
-  };
+describe('only a ready engine is asked', () => {
+  it.each([
+    ['not-installed', 'jev-not-installed'], ['needs-repair', 'jev-start-failed'], ['unsupported', 'jev-unavailable'],
+  ])('never asks a Jev that is %s, and reports %s for it', async (state, code) => {
+    engines(state, 'ready');
+    // Acting on an accurate decision: nothing may answer, and a measuring run could still reach Laya.
+    expect(await scoreClosedSet(request())).toEqual({ ok: false, kind: 'unavailable', code, measurable: true });
+    expect(mocks.laya).not.toHaveBeenCalled();
+    expect(await scoreClosedSet(request({ measureOnly: true }))).toMatchObject({ ok: true, kind: 'decided', engine: 'laya-mlx' });
+    // A fast decision passes straight to the ready engine.
+    expect(await scoreClosedSet(request({ profile: 'fast' }))).toMatchObject({ ok: true, engine: 'laya-mlx' });
+    expect(mocks.decide).not.toHaveBeenCalled();
+  });
 
-  it('is ready when an engine that may act on the profile is installed, and reads status without scoring', async () => {
-    for (const [jev, laya, fast, accurate] of [[true, false, true, true], [false, true, true, false], [true, true, true, true], [false, false, false, false]]) {
-      engines(jev, laya);
-      expect(await isClosedSetEngineReady('fast'), `${jev}/${laya}`).toBe(fast);
-      // Laya alone cannot act on an accurate decision, so it does not make one ready.
-      expect(await isClosedSetEngineReady('accurate'), `${jev}/${laya}`).toBe(accurate);
-    }
+  it.each([
+    ['not-installed', 'laya-not-ready'], ['needs-repair', 'laya-not-ready'], ['installing', 'laya-busy'], ['unsupported', 'laya-unsupported'],
+  ])('never asks a Laya that is %s, and reports %s for it', async (state, code) => {
+    engines('ready', state);
+    expect(await scoreClosedSet(request({ profile: 'fast' }))).toMatchObject({ ok: true, engine: 'jev' });
+    pin('laya-mlx');
+    expect(await scoreClosedSet(request({ profile: 'fast' }))).toEqual({ ok: false, kind: 'unavailable', code });
+    // Nothing is measurable under the pin either: the one engine a measuring run would ask is not ready.
+    expect(await scoreClosedSet(request())).toEqual({ ok: false, kind: 'unavailable', code: 'laya-measure-only' });
+    expect(mocks.laya).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing and reports the preferred engine when no engine is ready', async () => {
+    engines('needs-repair', 'not-installed');
+    expect(await scoreClosedSet(request())).toEqual({ ok: false, kind: 'unavailable', code: 'jev-start-failed' });
+    expect(await scoreClosedSet(request({ measureOnly: true }))).toEqual({ ok: false, kind: 'unavailable', code: 'jev-start-failed' });
+    expect(await scoreClosedSet(request({ profile: 'fast' }))).toEqual({ ok: false, kind: 'unavailable', code: 'laya-not-ready' });
     expect(mocks.decide).not.toHaveBeenCalled();
     expect(mocks.laya).not.toHaveBeenCalled();
   });
 
-  it('counts only the pinned engine, and an unsupported, isolated or unreadable engine as not ready', async () => {
-    engines(true, true);
+  it('checks a ready engine again after it fails a call, and not after an input that does not fit', async () => {
+    await scoreClosedSet(request());
+    expect(mocks.jevStatus).toHaveBeenCalledTimes(1);
+    mocks.decide.mockResolvedValueOnce(jevFailed('jev-premise-too-large'));
+    await scoreClosedSet(request({ laya: null }));
+    await scoreClosedSet(request());
+    expect(mocks.jevStatus).toHaveBeenCalledTimes(1);
+
+    // The engine broke under a call that reached it: that call is still an unavailable result to count.
+    mocks.decide.mockResolvedValueOnce(jevFailed('jev-start-failed'));
+    mocks.jevStatus.mockResolvedValue(JEV_STATUS['needs-repair']);
+    expect(await scoreClosedSet(request({ laya: null }))).toEqual({ ok: false, kind: 'unavailable', code: 'jev-start-failed' });
+    mocks.decide.mockClear();
+    // The next call reads the status again and no longer asks it.
+    expect(await scoreClosedSet(request({ laya: null }))).toEqual({ ok: false, kind: 'unavailable', code: 'jev-start-failed' });
+    expect(mocks.jevStatus).toHaveBeenCalledTimes(2);
+    expect(mocks.decide).not.toHaveBeenCalled();
+  });
+});
+
+describe('getDecisionClassifierAvailability', () => {
+  const profile = (available, measureOnly, engine, code) => ({ available, measureOnly, engine, code });
+
+  it('needs the feature on, an engine that may answer installed, and that engine ready', async () => {
+    const both = await getDecisionClassifierAvailability();
+    expect(both).toEqual({
+      enabled: true, pin: 'auto', engines: { jev: 'ready', 'laya-mlx': 'ready' }, active: true,
+      profiles: { accurate: profile(true, false, 'jev', null), fast: profile(true, false, 'laya-mlx', null) },
+      summary: { state: 'ready', engines: ['jev', 'laya-mlx'] },
+    });
+
+    engines('not-installed', 'unsupported');
+    expect(await getDecisionClassifierAvailability()).toMatchObject({
+      enabled: true, engines: { jev: 'not-installed', 'laya-mlx': 'unsupported' }, active: false,
+      profiles: { accurate: profile(false, false, null, 'classifiers-not-installed'), fast: profile(false, false, null, 'classifiers-not-installed') },
+      summary: { state: 'not-installed', engines: [] },
+    });
+
+    engines('needs-repair', 'not-installed');
+    expect(await getDecisionClassifierAvailability()).toMatchObject({
+      engines: { jev: 'needs-repair', 'laya-mlx': 'not-installed' }, active: false,
+      profiles: { accurate: profile(false, false, null, 'classifiers-not-ready'), fast: profile(false, false, null, 'classifiers-not-ready') },
+      summary: { state: 'needs-repair', engines: ['jev'] },
+    });
+
+    engines('not-installed', 'installing');
+    expect(await getDecisionClassifierAvailability()).toMatchObject({
+      engines: { jev: 'not-installed', 'laya-mlx': 'installing' }, active: false,
+      profiles: { accurate: profile(false, false, null, 'classifiers-not-installed'), fast: profile(false, false, null, 'classifiers-not-ready') },
+      summary: { state: 'installing', engines: ['laya-mlx'] },
+    });
+
+    engines('ready', 'ready');
+    mocks.feature.mockResolvedValue(false);
+    expect(await getDecisionClassifierAvailability()).toMatchObject({
+      enabled: false, active: false,
+      profiles: { accurate: profile(false, false, null, 'classifiers-disabled'), fast: profile(false, false, null, 'classifiers-disabled') },
+      // The engine summary ignores the toggle, so a page holding the toggle can pair the two.
+      summary: { state: 'ready', engines: ['jev', 'laya-mlx'] },
+    });
+    expect(mocks.decide).not.toHaveBeenCalled();
+    expect(mocks.laya).not.toHaveBeenCalled();
+  });
+
+  it('reports an accurate decision as measure-only when Laya is the only ready engine', async () => {
+    engines('not-installed', 'ready');
+    expect(await getDecisionClassifierAvailability()).toMatchObject({
+      active: true,
+      profiles: { accurate: profile(false, true, 'laya-mlx', 'classifiers-not-installed'), fast: profile(true, false, 'laya-mlx', null) },
+      summary: { state: 'measure-only', engines: ['laya-mlx'] },
+    });
+    engines('needs-repair', 'ready');
+    expect((await getDecisionClassifierAvailability()).profiles.accurate).toEqual(profile(false, true, 'laya-mlx', 'classifiers-not-ready'));
+  });
+
+  it('narrows every answer to the pinned engine', async () => {
     pin('laya-mlx');
-    // A Laya pin leaves nothing that may act on an accurate decision, however ready both engines are.
-    expect(await isClosedSetEngineReady('accurate')).toBe(false);
-    expect(await isClosedSetEngineReady('fast')).toBe(true);
-    engines(true, false);
-    expect(await isClosedSetEngineReady('fast')).toBe(false);
+    // A Laya pin leaves nothing that may answer an accurate decision, however ready both engines are.
+    expect(await getDecisionClassifierAvailability()).toMatchObject({
+      pin: 'laya-mlx', active: true,
+      profiles: { accurate: profile(false, true, 'laya-mlx', 'classifiers-not-installed'), fast: profile(true, false, 'laya-mlx', null) },
+      summary: { state: 'measure-only', engines: ['laya-mlx'] },
+    });
+    engines('ready', 'not-installed');
+    expect(await getDecisionClassifierAvailability()).toMatchObject({ active: false, profiles: { fast: profile(false, false, null, 'classifiers-not-installed') } });
     pin('jev');
-    expect(await isClosedSetEngineReady('fast')).toBe(true);
-    pin('auto');
+    expect(await getDecisionClassifierAvailability()).toMatchObject({ active: true, profiles: { fast: profile(true, false, 'jev', null) }, summary: { state: 'ready', engines: ['jev'] } });
+    engines('not-installed', 'ready');
+    expect(await getDecisionClassifierAvailability()).toMatchObject({ active: false, summary: { state: 'not-installed', engines: [] } });
+  });
+
+  it('reads an isolated server as unsupported, and a status read or feature read that fails as not available', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.jevStatus.mockRejectedValue(new Error('status unavailable'));
-    mocks.layaStatus.mockResolvedValue({ supported: false, ready: true });
-    expect(await isClosedSetEngineReady('fast')).toBe(false);
     mocks.layaStatus.mockResolvedValue({ supported: true, ready: true, available: false });
-    expect(await isClosedSetEngineReady('fast')).toBe(false);
-    expect(await isClosedSetEngineReady('thorough')).toBe(false);
+    resetDecisionEngineStates();
+    expect(await getDecisionClassifierAvailability()).toMatchObject({
+      engines: { jev: 'needs-repair', 'laya-mlx': 'unsupported' }, active: false,
+      profiles: { accurate: { available: false, code: 'classifiers-not-ready' } },
+    });
+    engines('ready', 'ready');
+    mocks.feature.mockRejectedValue(new Error('settings unreadable'));
+    expect(await getDecisionClassifierAvailability()).toMatchObject({ enabled: false, active: false });
+  });
+
+  it('reads each engine once for a burst, again after a minute, and reuses a failed Jev package probe', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    resetDecisionEngineStates();
+    await Promise.all(Array.from({ length: 25 }, () => getDecisionClassifierAvailability()));
+    for (let call = 0; call < 25; call += 1) await getDecisionClassifierAvailability();
+    await scoreClosedSet(request());
+    expect(mocks.jevStatus).toHaveBeenCalledExactlyOnceWith({ reuseProbe: true });
+    expect(mocks.layaStatus).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(59_000);
+    await getDecisionClassifierAvailability();
+    expect(mocks.jevStatus).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(2_000);
+    await getDecisionClassifierAvailability();
+    expect(mocks.jevStatus).toHaveBeenCalledTimes(2);
+    expect(mocks.layaStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('sees an install or a repair on the next call, through each engine\'s own status event', async () => {
+    engines('not-installed', 'not-installed');
+    expect((await getDecisionClassifierAvailability()).active).toBe(false);
+    mocks.jevStatus.mockResolvedValue(JEV_STATUS.ready);
+    mocks.layaStatus.mockResolvedValue(LAYA_STATUS.ready);
+    // Remembered: nothing announced a change.
+    expect((await getDecisionClassifierAvailability()).engines).toEqual({ jev: 'not-installed', 'laya-mlx': 'not-installed' });
+    jevEvents.emit('status', {});
+    expect((await getDecisionClassifierAvailability()).engines).toEqual({ jev: 'ready', 'laya-mlx': 'not-installed' });
+    layaMlxEvents.emit('updated', {});
+    expect((await getDecisionClassifierAvailability()).engines).toEqual({ jev: 'ready', 'laya-mlx': 'ready' });
+    expect(mocks.jevStatus).toHaveBeenCalledTimes(2);
+    // A counters event is not a status change.
+    jevEvents.emit('stats', {});
+    await getDecisionClassifierAvailability();
+    expect(mocks.jevStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not remember a status that an event overtook while it was being read', async () => {
+    let finish;
+    mocks.jevStatus.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    resetDecisionEngineStates();
+    const stale = getDecisionClassifierAvailability();
+    await vi.waitFor(() => expect(mocks.jevStatus).toHaveBeenCalledTimes(1));
+    jevEvents.emit('status', {});
+    finish(JEV_STATUS['not-installed']);
+    expect((await stale).engines.jev).toBe('not-installed');
+    // The install finished after that read began: the next call reads again instead of trusting it.
+    expect((await getDecisionClassifierAvailability()).engines.jev).toBe('ready');
+  });
+
+  it('remembers what a direct status read saw, and returns the reduced status without throwing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.layaStatus.mockResolvedValue(LAYA_STATUS['needs-repair']);
+    expect(await readDecisionEngineStatus('laya-mlx')).toMatchObject({ supported: true, ready: false, setupState: 'incomplete', issue: { code: 'laya-install-model-failed' } });
+    expect((await getDecisionClassifierAvailability()).engines['laya-mlx']).toBe('needs-repair');
+    expect(mocks.layaStatus).toHaveBeenCalledTimes(1);
+    mocks.jevStatus.mockRejectedValue(new Error('marker unreadable'));
+    expect(await readDecisionEngineStatus('jev')).toEqual({ supported: null, ready: false, setupState: 'unknown', issue: { code: 'status-unavailable', message: 'Status could not be read.', action: null } });
   });
 });

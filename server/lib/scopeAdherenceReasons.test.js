@@ -12,6 +12,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { CLASSIFIERS_NOT_INSTALLED, CLASSIFIERS_NOT_READY } from './decisionEngineSettings.js';
 import { JEV_FAILURE_CODES } from './jev.js';
 import {
   SCOPE_ADHERENCE_FAILURE_CODES,
@@ -33,6 +34,13 @@ describe('scope-adherence failure labels', () => {
     // `lib/jev.js` would silently degrade this surface to the generic fallback.
     for (const code of JEV_FAILURE_CODES) {
       expect(Object.hasOwn(SCOPE_ADHERENCE_REASONS, code), `${code} has no operator-facing label`).toBe(true);
+    }
+  });
+
+  it('labels both ways the availability read refuses an install whose feature is on', () => {
+    // The leaf spells these codes out (it has no imports); the constants are what the service returns.
+    for (const code of [CLASSIFIERS_NOT_INSTALLED, CLASSIFIERS_NOT_READY]) {
+      expect(SCOPE_ADHERENCE_FAILURE_CODES, code).toContain(code);
     }
   });
 

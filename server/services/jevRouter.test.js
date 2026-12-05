@@ -8,15 +8,18 @@ import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
-const mocks = vi.hoisted(() => ({ score: vi.fn(), head: vi.fn() }));
-vi.mock('./decisionEngines.js', () => ({ scoreClosedSet: mocks.score }));
+const mocks = vi.hoisted(() => ({ score: vi.fn(), head: vi.fn(), availability: vi.fn(), feature: vi.fn() }));
+vi.mock('./decisionEngines.js', () => ({ scoreClosedSet: mocks.score, getDecisionClassifierAvailability: mocks.availability }));
+vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.feature }));
 vi.mock('./jevHeads.js', () => ({ getAdoptedJevHeadSlug: mocks.head }));
 const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-jev-router-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
 
 import { JEV_DECISIONS, jevHypotheses } from '../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
-const { readJevDecisionStats, recordJevObservations, resetJevShadowCache, runJevDecision, runJevTemplateDecision } = await import('./jevRouter.js');
+const {
+  isJevFeatureEnabled, readJevDecisionStats, recordJevObservations, resetJevShadowCache, resolveJevMode, runJevDecision, runJevTemplateDecision,
+} = await import('./jevRouter.js');
 
 const shadowFile = join(tempRoot, 'local-llm', 'jev-shadow.json');
 const readShadow = async () => JSON.parse(await readFile(shadowFile, 'utf8'));
@@ -31,10 +34,44 @@ const decided = (decisionId, value, margin, engine = 'jev') => ({ ok: true, kind
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.head.mockResolvedValue(null);
+  mocks.feature.mockResolvedValue(true);
+  mocks.availability.mockResolvedValue({ active: true });
   await rm(shadowFile, { force: true });
   resetJevShadowCache();
 });
 afterAll(() => cleanup());
+
+describe('resolveJevMode', () => {
+  const modes = async () => Object.fromEntries(await Promise.all(
+    [undefined, 'off', 'prefer', 'only', 'disabled'].map(async (jevMode) => [String(jevMode), await resolveJevMode({ jevMode })]),
+  ));
+
+  it('opens each source mode when the feature is on and an engine is ready', async () => {
+    expect(await modes()).toEqual({ undefined: 'shadow', off: 'shadow', prefer: 'prefer', only: 'only', disabled: 'disabled' });
+    expect(mocks.feature).toHaveBeenCalledWith('decision-classifiers');
+  });
+
+  it('is disabled with the feature on and no ready engine, except for a source that forbids provider calls', async () => {
+    mocks.availability.mockResolvedValue({ active: false });
+    // `only` keeps skipping: an engine that went away must not hand a zero-quota source to the chat model.
+    expect(await modes()).toEqual({ undefined: 'disabled', off: 'disabled', prefer: 'disabled', only: 'only', disabled: 'disabled' });
+  });
+
+  it('is disabled for every mode when the feature is off, and reads no engine status to say so', async () => {
+    mocks.feature.mockResolvedValue(false);
+    expect(await modes()).toEqual({ undefined: 'disabled', off: 'disabled', prefer: 'disabled', only: 'disabled', disabled: 'disabled' });
+    mocks.feature.mockRejectedValue(new Error('settings unreadable'));
+    expect(await isJevFeatureEnabled()).toBe(false);
+    expect(await resolveJevMode({ jevMode: 'prefer' })).toBe('disabled');
+    expect(mocks.availability).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing of the feature or the engines for a source set to disabled', async () => {
+    expect(await resolveJevMode({ jevMode: 'disabled' })).toBe('disabled');
+    expect(mocks.feature).not.toHaveBeenCalled();
+    expect(mocks.availability).not.toHaveBeenCalled();
+  });
+});
 
 describe('runJevDecision', () => {
   it('maps the registry descriptor onto the scoring seam with both wordings, the profile and the adopted head', async () => {

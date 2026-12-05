@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DECISION_CLASSIFIER_ENGINE_IDS } from './decisionClassifiers.js';
+import { DECISION_CLASSIFIER_ENGINE_IDS, DECISION_ENGINE_STATES } from './decisionClassifiers.js';
 import {
+  CLASSIFIERS_DISABLED, CLASSIFIERS_NOT_INSTALLED, CLASSIFIERS_NOT_READY,
   DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, DECISION_ENGINE_PINS, DECISION_PROFILES, LAYA_DECISION_MIN_MARGIN,
-  decisionClassifierSettingsSchema, decisionEngineOrder, decisionEnginePinRequestSchema, resolveDecisionEnginePin,
+  decisionClassifierAvailability, decisionClassifierSettingsSchema, decisionEngineOrder, decisionEnginePinRequestSchema, resolveDecisionEnginePin,
 } from './decisionEngineSettings.js';
 import { SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot } from './settingsSlices.js';
 
@@ -86,5 +87,93 @@ describe('engine pin setting', () => {
 
   it('keeps the Laya floor at one half', () => {
     expect(LAYA_DECISION_MIN_MARGIN).toBe(0.5);
+  });
+});
+
+describe('decision classifier availability', () => {
+  const cases = [];
+  for (const enabled of [true, false]) {
+    for (const pin of DECISION_ENGINE_PINS) {
+      for (const jev of DECISION_ENGINE_STATES) {
+        for (const laya of DECISION_ENGINE_STATES) cases.push({ enabled, pin, engines: { jev, 'laya-mlx': laya } });
+      }
+    }
+  }
+  const label = ({ enabled, pin, engines }) => `enabled=${enabled} pin=${pin} jev=${engines.jev} laya=${engines['laya-mlx']}`;
+  const isReady = (input, engine) => input.engines[engine] === 'ready';
+
+  it('answers only with the feature on and a ready engine that may act, for every feature, pin and engine state', () => {
+    expect(cases).toHaveLength(2 * 3 * 5 * 5);
+    for (const input of cases) {
+      const result = decisionClassifierAvailability(input);
+      expect(result).toMatchObject(input);
+      for (const profile of DECISION_PROFILES) {
+        const acting = decisionEngineOrder(profile, input.pin);
+        const answer = result.profiles[profile];
+        const expected = input.enabled && acting.some((engine) => isReady(input, engine));
+        expect(answer.available, `${label(input)} ${profile}`).toBe(expected);
+        // The code is absent exactly when there is an answer, and never both an answer and a measurement.
+        expect(answer.code === null, `${label(input)} ${profile}`).toBe(expected);
+        expect(answer.available && answer.measureOnly, `${label(input)} ${profile}`).toBe(false);
+        if (expected) expect(answer.engine, `${label(input)} ${profile}`).toBe(acting.find((engine) => isReady(input, engine)));
+        if (!input.enabled) expect(answer, `${label(input)} ${profile}`).toEqual({ available: false, measureOnly: false, engine: null, code: CLASSIFIERS_DISABLED });
+        // Whatever is named is a ready engine the pin allows.
+        if (answer.engine) {
+          expect(isReady(input, answer.engine), `${label(input)} ${profile}`).toBe(true);
+          expect(decisionEngineOrder(profile, input.pin, { measureOnly: true }), `${label(input)} ${profile}`).toContain(answer.engine);
+        }
+      }
+      // Laya-MLX never answers an accurate decision, pinned or not.
+      expect(result.profiles.accurate.available && result.profiles.accurate.engine === 'laya-mlx', label(input)).toBe(false);
+      // The rung has something to ask exactly when the feature is on and a ready engine is one the pin allows.
+      const allowed = input.pin === 'auto' ? DECISION_ENGINE_IDS : [input.pin];
+      expect(result.active, label(input)).toBe(input.enabled && allowed.some((engine) => isReady(input, engine)));
+    }
+  });
+
+  it('names the missing condition: not installed, or installed and not ready', () => {
+    const accurate = (jev, laya, pin = 'auto') => decisionClassifierAvailability({ enabled: true, pin, engines: { jev, 'laya-mlx': laya } }).profiles.accurate;
+    expect(accurate('not-installed', 'not-installed').code).toBe(CLASSIFIERS_NOT_INSTALLED);
+    expect(accurate('unsupported', 'unsupported').code).toBe(CLASSIFIERS_NOT_INSTALLED);
+    expect(accurate('needs-repair', 'not-installed').code).toBe(CLASSIFIERS_NOT_READY);
+    expect(accurate('installing', 'ready').code).toBe(CLASSIFIERS_NOT_READY);
+    // Only the engines that may answer count: a broken Laya-MLX is not why an accurate decision has no answer.
+    expect(accurate('not-installed', 'needs-repair').code).toBe(CLASSIFIERS_NOT_INSTALLED);
+    // Under a Laya pin nothing may answer an accurate decision, so nothing installed can be "not ready" for it.
+    expect(accurate('needs-repair', 'ready', 'laya-mlx')).toEqual({ available: false, measureOnly: true, engine: 'laya-mlx', code: CLASSIFIERS_NOT_INSTALLED });
+    const fast = decisionClassifierAvailability({ enabled: true, pin: 'auto', engines: { jev: 'not-installed', 'laya-mlx': 'installing' } }).profiles.fast;
+    expect(fast.code).toBe(CLASSIFIERS_NOT_READY);
+  });
+
+  it('reports an accurate decision as measured only when Laya-MLX is the one ready engine', () => {
+    const result = decisionClassifierAvailability({ enabled: true, pin: 'auto', engines: { jev: 'not-installed', 'laya-mlx': 'ready' } });
+    expect(result.profiles.accurate).toEqual({ available: false, measureOnly: true, engine: 'laya-mlx', code: CLASSIFIERS_NOT_INSTALLED });
+    expect(result.profiles.fast).toEqual({ available: true, measureOnly: false, engine: 'laya-mlx', code: null });
+    expect(result.active).toBe(true);
+    expect(result.summary).toEqual({ state: 'measure-only', engines: ['laya-mlx'] });
+  });
+
+  it('summarizes what the shipped integrations get from the engines, whatever the toggle says', () => {
+    const summary = (jev, laya, pin = 'auto', enabled = true) => decisionClassifierAvailability({ enabled, pin, engines: { jev, 'laya-mlx': laya } }).summary;
+    expect(summary('ready', 'not-installed')).toEqual({ state: 'ready', engines: ['jev'] });
+    expect(summary('ready', 'ready')).toEqual({ state: 'ready', engines: ['jev', 'laya-mlx'] });
+    expect(summary('ready', 'ready', 'jev')).toEqual({ state: 'ready', engines: ['jev'] });
+    expect(summary('ready', 'ready', 'laya-mlx')).toEqual({ state: 'measure-only', engines: ['laya-mlx'] });
+    expect(summary('needs-repair', 'ready')).toEqual({ state: 'measure-only', engines: ['laya-mlx'] });
+    // An install under way outranks a repair that is waiting for the operator.
+    expect(summary('needs-repair', 'installing')).toEqual({ state: 'installing', engines: ['laya-mlx'] });
+    expect(summary('needs-repair', 'needs-repair')).toEqual({ state: 'needs-repair', engines: ['jev'] });
+    expect(summary('not-installed', 'unsupported')).toEqual({ state: 'not-installed', engines: [] });
+    expect(summary('not-installed', 'needs-repair', 'jev')).toEqual({ state: 'not-installed', engines: [] });
+    expect(summary('ready', 'ready', 'auto', false)).toEqual({ state: 'ready', engines: ['jev', 'laya-mlx'] });
+  });
+
+  it('reads an unknown pin as auto and anything but true as the feature being off', () => {
+    const engines = { jev: 'ready', 'laya-mlx': 'ready' };
+    expect(decisionClassifierAvailability({ enabled: true, pin: 'gpt', engines })).toMatchObject({ pin: 'auto', profiles: { accurate: { engine: 'jev' } } });
+    expect(decisionClassifierAvailability({ enabled: true, engines }).pin).toBe('auto');
+    for (const enabled of [undefined, null, 'true', 1]) {
+      expect(decisionClassifierAvailability({ enabled, pin: 'auto', engines })).toMatchObject({ enabled: false, active: false });
+    }
   });
 });

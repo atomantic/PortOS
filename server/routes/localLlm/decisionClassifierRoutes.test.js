@@ -42,11 +42,21 @@ beforeEach(() => {
 
 describe('GET /api/local-llm/decision-classifiers', () => {
   it('returns the feature state, this machine’s recommendation and each engine with its reduced status', async () => {
+    // Turned off by the operator: an engine being ready does not make a classifier available.
     const res = await read();
     expect(res.status).toBe(200);
     expect(isInstanceFeatureEnabled).toHaveBeenCalledWith('decision-classifiers');
-    expect(getJevStatus).toHaveBeenCalledWith({ reuseProbe: true });
+    expect(getJevStatus).toHaveBeenCalledExactlyOnceWith({ reuseProbe: true });
+    expect(getLayaStatus).toHaveBeenCalledTimes(1);
     expect(res.body.feature).toEqual({ id: 'decision-classifiers', enabled: false });
+    expect(res.body.availability).toEqual({
+      enabled: false, pin: 'auto', engines: { jev: 'ready', 'laya-mlx': 'not-installed' }, active: false,
+      profiles: {
+        accurate: { available: false, measureOnly: false, engine: null, code: 'classifiers-disabled' },
+        fast: { available: false, measureOnly: false, engine: null, code: 'classifiers-disabled' },
+      },
+      summary: { state: 'ready', engines: ['jev'] },
+    });
     expect(res.body.recommendation).toMatchObject({
       machine: expect.stringContaining('64 GB RAM'),
       primary: 'jev',
@@ -82,6 +92,45 @@ describe('GET /api/local-llm/decision-classifiers', () => {
     expect(res.body.engines[0].status).toEqual({ supported: true, ready: false, setupState: 'incomplete', issue: runtimeIssue });
   });
 
+  it('carries the availability built from the same status reads, naming the missing condition for each state', async () => {
+    isInstanceFeatureEnabled.mockResolvedValue(true);
+    const jev = { ready: { ready: true, setupState: 'ready' }, 'not-installed': { ready: false, setupState: 'not-installed' }, 'needs-repair': { ready: false, setupState: 'incomplete' } };
+    const laya = (ready, installing = false) => ({ supported: true, ready, installing, installError: null });
+    const availability = async (jevStatus, layaStatus, pin) => {
+      getJevStatus.mockResolvedValue(jevStatus);
+      getLayaStatus.mockResolvedValue(layaStatus);
+      readSettingsStrict.mockResolvedValue({ corrupt: false, settings: pin ? { decisionClassifiers: { engine: pin } } : {} });
+      return (await read()).body.availability;
+    };
+
+    expect(await availability(jev.ready, laya(false))).toMatchObject({
+      enabled: true, engines: { jev: 'ready', 'laya-mlx': 'not-installed' }, active: true,
+      profiles: { accurate: { available: true, engine: 'jev', code: null }, fast: { available: true, engine: 'jev', code: null } },
+      summary: { state: 'ready', engines: ['jev'] },
+    });
+    expect(await availability(jev['not-installed'], laya(false))).toMatchObject({
+      active: false, profiles: { accurate: { available: false, code: 'classifiers-not-installed' } }, summary: { state: 'not-installed', engines: [] },
+    });
+    expect(await availability(jev['needs-repair'], laya(false))).toMatchObject({
+      engines: { jev: 'needs-repair' }, active: false,
+      profiles: { accurate: { available: false, code: 'classifiers-not-ready' } }, summary: { state: 'needs-repair', engines: ['jev'] },
+    });
+    expect(await availability(jev['not-installed'], laya(false, true))).toMatchObject({
+      engines: { 'laya-mlx': 'installing' }, active: false,
+      profiles: { fast: { available: false, code: 'classifiers-not-ready' } }, summary: { state: 'installing', engines: ['laya-mlx'] },
+    });
+    // Only Laya-MLX ready: the shipped decisions are compared in shadow and never answered.
+    expect(await availability(jev['not-installed'], laya(true))).toMatchObject({
+      active: true,
+      profiles: { accurate: { available: false, measureOnly: true, engine: 'laya-mlx', code: 'classifiers-not-installed' }, fast: { available: true, engine: 'laya-mlx' } },
+      summary: { state: 'measure-only', engines: ['laya-mlx'] },
+    });
+    expect(await availability(jev.ready, laya(true), 'laya-mlx')).toMatchObject({ pin: 'laya-mlx', summary: { state: 'measure-only', engines: ['laya-mlx'] } });
+    // Each response read each engine's status exactly once: the availability reused those reads.
+    expect(getJevStatus).toHaveBeenCalledTimes(6);
+    expect(getLayaStatus).toHaveBeenCalledTimes(6);
+  });
+
   it('keeps the other engine and the recommendation when one status read fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     getLayaStatus.mockRejectedValue(new Error('marker unreadable'));
@@ -89,6 +138,7 @@ describe('GET /api/local-llm/decision-classifiers', () => {
     expect(res.status).toBe(200);
     expect(res.body.engines[0].status.setupState).toBe('ready');
     expect(res.body.engines[1].status).toEqual({ supported: null, ready: false, setupState: 'unknown', issue: { code: 'status-unavailable', message: 'Status could not be read.', action: null } });
+    expect(res.body.availability.engines).toEqual({ jev: 'ready', 'laya-mlx': 'needs-repair' });
     expect(res.body.recommendation.primary).toBe('jev');
   });
 
