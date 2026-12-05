@@ -6,6 +6,7 @@ import { detectSystemCapabilities } from '../../lib/systemCapabilities.js';
 import { isInstanceFeatureEnabled } from '../../services/instanceFeatures.js';
 import { getJevStatus } from '../../services/jev.js';
 import { getLayaStatus } from '../../services/layaMlx.js';
+import { readSettingsStrict, updateSettingsWith } from '../../services/settings.js';
 import decisionClassifierRoutes from './decisionClassifierRoutes.js';
 
 // asyncHandler emits to errorEvents on every route failure; swallow it so the
@@ -16,6 +17,7 @@ vi.mock('../../lib/systemCapabilities.js', async (importOriginal) => ({ ...await
 vi.mock('../../services/instanceFeatures.js', () => ({ isInstanceFeatureEnabled: vi.fn() }));
 vi.mock('../../services/jev.js', () => ({ getJevStatus: vi.fn() }));
 vi.mock('../../services/layaMlx.js', () => ({ getLayaStatus: vi.fn() }));
+vi.mock('../../services/settings.js', () => ({ readSettingsStrict: vi.fn(), updateSettingsWith: vi.fn() }));
 
 const makeApp = () => {
   const app = express();
@@ -35,6 +37,7 @@ beforeEach(() => {
   isInstanceFeatureEnabled.mockResolvedValue(false);
   getJevStatus.mockResolvedValue({ ready: true, setupState: 'ready', runtimeIssue: null, port: 5566, expectedPackages: ['torch==0.0.0'] });
   getLayaStatus.mockResolvedValue({ supported: true, ready: false, installing: false, installError: null, repository: 'example/repository' });
+  readSettingsStrict.mockResolvedValue({ corrupt: false, settings: {} });
 });
 
 describe('GET /api/local-llm/decision-classifiers', () => {
@@ -93,5 +96,57 @@ describe('GET /api/local-llm/decision-classifiers', () => {
     const res = await read('?install=1');
     expect(res.status).toBe(400);
     expect(getJevStatus).not.toHaveBeenCalled();
+  });
+});
+
+const route = '/api/local-llm/decision-classifiers/engine';
+const choices = ['auto', 'jev', 'laya-mlx'];
+
+
+describe('GET /api/local-llm/decision-classifiers/engine', () => {
+  it('reports auto on an install that never set the pin', async () => {
+    const res = await request(makeApp()).get(route);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ engine: 'auto', choices });
+  });
+
+  it('reports the stored pin, and auto for a stored value that is not an engine', async () => {
+    readSettingsStrict.mockResolvedValueOnce({ corrupt: false, settings: { decisionClassifiers: { engine: 'laya-mlx' } } });
+    expect((await request(makeApp()).get(route)).body).toEqual({ engine: 'laya-mlx', choices });
+    readSettingsStrict.mockResolvedValueOnce({ corrupt: false, settings: { decisionClassifiers: { engine: 'gpt' } } });
+    expect((await request(makeApp()).get(route)).body).toEqual({ engine: 'auto', choices });
+  });
+
+  it('refuses to present unreadable settings as the default', async () => {
+    readSettingsStrict.mockResolvedValueOnce({ corrupt: true, settings: {} });
+    const res = await request(makeApp()).get(route);
+    expect(res.status).toBe(503);
+    expect(res.body.engine).toBeUndefined();
+  });
+});
+
+describe('PUT /api/local-llm/decision-classifiers/engine', () => {
+  it.each(choices)('stores %s through the serialized settings writer, keeping the rest of the settings', async (engine) => {
+    const current = { theme: 'dark', decisionClassifiers: { engine: 'jev', kept: true } };
+    updateSettingsWith.mockImplementationOnce(async (updater) => updater(current));
+    const res = await request(makeApp()).put(route).send({ engine });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ engine, choices });
+    const [updater, options] = updateSettingsWith.mock.calls[0];
+    expect(options).toEqual({ actor: 'user' });
+    expect(updater(current)).toEqual({ theme: 'dark', decisionClassifiers: { engine, kept: true } });
+    // A first write has no slice to spread.
+    expect(updater({})).toEqual({ decisionClassifiers: { engine } });
+  });
+
+  it.each([
+    ['an engine nobody ships', { engine: 'gpt' }],
+    ['a missing engine', {}],
+    ['an extra field', { engine: 'jev', minMargin: 0 }],
+  ])('rejects %s without writing', async (_label, body) => {
+    const res = await request(makeApp()).put(route).send(body);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(updateSettingsWith).not.toHaveBeenCalled();
   });
 });

@@ -9,7 +9,10 @@ const readStatus = () => getLayaStatus({ silent: true });
 const ERRORS = {
   'laya-unsupported': 'Laya-MLX requires Apple Silicon and macOS 14 or newer. Jev remains available on other platforms.',
   'laya-not-ready': 'Install or repair Laya-MLX before scoring.',
-  'laya-busy': 'A Laya operation is already running. Wait for it to finish.',
+  'laya-busy': 'A Laya install is running. Wait for it to finish.',
+  'laya-start-failed': 'The Laya-MLX worker could not load the model. Check available memory, then repair the installation.',
+  'laya-timeout': 'Laya-MLX did not answer in time and was restarted. Check machine load, then retry.',
+  'laya-unavailable': 'This server does not run the installation’s model workers. Score from the primary installation.',
   'laya-context-too-long': 'The input exceeds this model’s token budget. Shorten the premise, question or options; no truncated decision was returned.',
   'laya-install-python-failed': 'Setup requires a native Apple Silicon Python 3.11+ and macOS 14+. Install a compatible Python, then retry.',
   'laya-install-runtime-failed': 'Runtime setup failed. Check Python compatibility and internet access, then retry.',
@@ -64,7 +67,7 @@ export default function LayaMlxPanel() {
         <p className="text-sm text-gray-400">322M parameters · native Apple Silicon · 1,024-token context including the question and options.</p>
         <p role="status" className="text-sm text-gray-300">Runtime: {statusError ? 'unavailable' : !status ? 'loading…' : !status.supported ? 'unsupported platform' : status.installing ? `installing (${status.stage || 'starting'})` : status.ready ? 'installed' : 'not installed'}.</p>
       </div>
-      <p className="text-xs text-gray-400">Scoring here is a manual action and works whether automated integrations are on or off. The model unloads when each run finishes.</p>
+      <p className="text-xs text-gray-400">Scoring here is a manual action and works whether automated integrations are on or off. The model loads on the first run and unloads after ten idle minutes.</p>
       {(error || statusError || status?.installError) && <p role="alert" className="text-sm text-port-warning">{error || (statusError ? 'Could not refresh runtime status.' : errorLabel(status.installError))}</p>}
       {status && !status.supported && <p className="text-sm text-port-warning">{ERRORS['laya-unsupported']}</p>}
       <div className="flex flex-wrap items-center gap-3">

@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { DECISION_CLASSIFIER_ENGINE_IDS } from './decisionClassifiers.js';
 import {
-  DECISION_ENGINE_IDS, DECISION_ENGINE_PINS, DECISION_PROFILES, LAYA_DECISION_MIN_MARGIN,
+  DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, DECISION_ENGINE_PINS, DECISION_PROFILES, LAYA_DECISION_MIN_MARGIN,
   decisionClassifierSettingsSchema, decisionEngineOrder, decisionEnginePinRequestSchema, resolveDecisionEnginePin,
 } from './decisionEngineSettings.js';
 import { SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot } from './settingsSlices.js';
 
 describe('decision engine order', () => {
+  it('names the engines the classifier registry lists, and no others', () => {
+    expect([DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA]).toEqual(DECISION_CLASSIFIER_ENGINE_IDS);
+    expect(DECISION_ENGINE_IDS).toBe(DECISION_CLASSIFIER_ENGINE_IDS);
+  });
+
   it('asks Jev first for accurate decisions and Laya first for fast ones', () => {
     expect(DECISION_PROFILES).toEqual(['accurate', 'fast']);
     expect(decisionEngineOrder('accurate')).toEqual(['jev', 'laya-mlx']);

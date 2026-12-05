@@ -170,6 +170,7 @@ export async function runJevTemplateDecision({ templateId, options, premise, pol
   const texts = options.map(option => option.text);
   const hypotheses = jevTemplateHypotheses(templateId, texts);
   if (!hypotheses) return unavailable('jev-request-invalid');
+  const minMargin = Math.max(decision.minMargin, Number.isFinite(policyMinMargin) ? policyMinMargin : 0);
   const { scoreClosedSet } = await import('./decisionEngines.js');
   const scored = await scoreClosedSet({
     decisionKey: templateId,
@@ -177,11 +178,12 @@ export async function runJevTemplateDecision({ templateId, options, premise, pol
     premise,
     jev: { hypotheses, head: null },
     laya: jevTemplateLayaWording(templateId, texts),
-    minMargin: Math.max(decision.minMargin, Number.isFinite(policyMinMargin) ? policyMinMargin : 0),
+    minMargin,
   });
   if (!scored.ok) return unavailable(scored.code);
   const { engine, margin } = scored;
-  if (scored.kind === 'abstained') return { ok: true, kind: 'abstained', abstained: true, margin, engine };
+  // The floor is held here as well as by the engine: a verdict under it is never a decision.
+  if (scored.kind === 'abstained' || margin < minMargin) return { ok: true, kind: 'abstained', abstained: true, margin, engine };
   // The none option is scored last on both engines.
   const value = scored.index === options.length ? 'none' : options[scored.index]?.id ?? null;
   if (value === null) return unavailable('jev-response-invalid');

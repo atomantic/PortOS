@@ -31,7 +31,7 @@ vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.featur
 const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-jev-shadow-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
 
-import { JEV_DECISIONS, jevHypotheses, jevTemplateHypotheses } from '../lib/jevDecisions.js';
+import { JEV_DECISIONS, jevHypotheses, jevTemplateHypotheses, jevTemplateLayaWording } from '../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer, so the
 // mock factory would run before the temp data root exists.
 const { jevBatchGate, runUntrustedContentAnalysis } = await import('./untrustedContent.js');
@@ -390,6 +390,46 @@ describe('template decisions (managed reply option choice)', () => {
     expect(await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'send', policyMinMargin: 0.5 }))
       .toMatchObject({ kind: 'abstained', engine: 'jev' });
     expect((await runJevTemplateDecision({ templateId: 'reply-option-choice', options: [{ id: 'none', text: 'x' }], premise: 'x' })).ok).toBe(false);
+  });
+
+  it('asks Laya first, with the option texts as choices and the none choice last', async () => {
+    const laya = (choice, margin) => {
+      const all = [...options.map((option) => option.text), 'None of the offered options'];
+      const rest = (1 - margin) / all.length;
+      return { ok: true, elapsedMs: 4, answers: { decision: {
+        ok: true, classifier: 'laya-mlx', choice, abstained: false, margin, entropyConfidence: 0.4,
+        scores: all.map((option) => ({ option, probability: option === choice ? rest + margin : rest })),
+      } } };
+    };
+    mocks.laya.mockResolvedValueOnce(laya('Cancel the meeting', 0.7));
+    expect(await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'cancel it' }))
+      .toMatchObject({ ok: true, kind: 'decided', value: 'no', margin: 0.7, engine: 'laya-mlx' });
+    expect(mocks.laya).toHaveBeenCalledExactlyOnceWith({
+      premise: 'cancel it',
+      questions: [{
+        id: 'decision', instructions: 'Which of the offered options does this reply ask for?',
+        options: ['Send the schedule', 'Cancel the meeting', 'None of the offered options'], minMargin: 0.5,
+      }],
+    });
+    expect(mocks.decide).not.toHaveBeenCalled();
+    mocks.laya.mockResolvedValueOnce(laya('None of the offered options', 0.7));
+    expect((await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'hello' })).value).toBe('none');
+  });
+
+  it('leaves option texts Laya cannot take to Jev instead of failing the decision', async () => {
+    const wording = (texts) => jevTemplateLayaWording('reply-option-choice', texts);
+    expect(wording(['Send the schedule'])).toEqual({
+      question: 'Which of the offered options does this reply ask for?', choices: ['Send the schedule', 'None of the offered options'],
+    });
+    for (const texts of [[' padded '], ['x'.repeat(201)], ['None of the offered options'], Array.from({ length: 12 }, (_, index) => `option ${index}`), ['same', 'same'], []]) {
+      expect(wording(texts), JSON.stringify(texts).slice(0, 40)).toBeNull();
+    }
+    expect(jevTemplateLayaWording('unknown', ['x'])).toBeNull();
+    const long = [{ id: 'long', text: 'x'.repeat(201) }];
+    mocks.decide.mockResolvedValueOnce(scored(jevTemplateHypotheses('reply-option-choice', [long[0].text])[0], 0.6));
+    expect(await runJevTemplateDecision({ templateId: 'reply-option-choice', options: long, premise: 'do it' }))
+      .toMatchObject({ kind: 'decided', value: 'long', engine: 'jev' });
+    expect(mocks.laya).not.toHaveBeenCalled();
   });
 
   it('records counters under the template id, never the caller option text', async () => {
