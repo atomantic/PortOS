@@ -17,8 +17,11 @@ const BIOME_CONFIG_FILES = [
 ];
 
 it('lints browser bindings, timers, formats, hand-drawn meters, and bare click targets', () => {
-  const root = mkdtempSync(join(tmpdir(), 'portos-biome-plugins-'));
+  const fixture = mkdtempSync(join(tmpdir(), 'portos-biome-plugins-'));
+  const root = join(fixture, 'client');
   try {
+    mkdirSync(root);
+    copyFileSync(resolve(CLIENT_ROOT, '../biome.rules.jsonc'), join(fixture, 'biome.rules.jsonc'));
     for (const name of BIOME_CONFIG_FILES) {
       copyFileSync(join(CLIENT_ROOT, name), join(root, name));
     }
@@ -30,6 +33,8 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       'window.setInterval?.(update, 100);',
       "window['setInterval'](update, 100);",
       'findDOMNode(element);',
+      'crypto.randomUUID();',
+      'localStorage.getItem("key");',
       'amount.toLocaleString();',
       'amount?.toLocaleString?.();',
       '`${amount.toFixed(1)}% CPU`;',
@@ -76,7 +81,7 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
     mkdirSync(fixtureDir, { recursive: true });
     writeFileSync(join(fixtureDir, 'probe.jsx'), source.join('\n'));
     for (const extension of ['js', 'jsx']) {
-      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element);\n');
+      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); crypto.randomUUID(); localStorage.getItem("key");\n');
     }
 
     const biome = join(CLIENT_ROOT, 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
@@ -95,6 +100,6 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       ['lint/a11y/useKeyWithClickEvents', 'error', violations.length + 1],
     ]);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    rmSync(fixture, { recursive: true, force: true });
   }
 });

@@ -15,19 +15,10 @@ import { collectServerSources, readServerSource, SERVER_DIR, blankComments } fro
 
 const WRAPPER = 'lib/childProcess.js';
 
-// Trees that cannot import the wrapper, and so are held to the weaker
-// per-call-site rule instead. The in-tree toolkit uses the wrapper.
-// `autofixer/` and `browser/` are separate packages with their own
-// package.json — but they ARE PM2-forked apps (ecosystem.config.cjs), so they
-// sit in exactly the console-less blast radius this guard covers.
-const CALL_SITE_TREES = ['../autofixer/', '../browser/'];
-
 // collectServerSources returns paths relative to server/, so a sibling package
 // walked from SERVER_DIR comes back as '../autofixer/…' and readServerSource
 // resolves it by joining back onto SERVER_DIR.
 const SIBLING_PACKAGES = ['../autofixer', '../browser'];
-
-const SPAWN_FNS = ['spawn', 'spawnSync', 'fork', 'exec', 'execSync', 'execFile', 'execFileSync'];
 
 /**
  * Extract whole call expressions by name, brace-balanced so a call wrapped
@@ -86,8 +77,6 @@ const candidates = allSources
 
 const parsed = new Map(candidates.map(({ rel, raw }) => [rel, blankComments(raw)]));
 
-const inCallSiteTree = (rel) => CALL_SITE_TREES.some((t) => rel.startsWith(t));
-
 // Pre-filter for the redundant-literal rule below, keyed on `windowsHide`
 // rather than on `child_process`. Two reasons it cannot reuse `candidates`:
 // a file that has correctly moved to the wrapper no longer contains the string
@@ -96,7 +85,7 @@ const inCallSiteTree = (rel) => CALL_SITE_TREES.some((t) => rel.startsWith(t));
 // module. Anything that mentions windowsHide is in scope; nothing else can
 // violate the rule.
 const hideMentions = allSources.filter(({ rel, raw }) => (
-  rel !== WRAPPER && !inCallSiteTree(rel) && raw.includes('windowsHide')
+  rel !== WRAPPER && raw.includes('windowsHide')
 ));
 
 /**
@@ -169,11 +158,11 @@ describe('child_process import guard', () => {
     // (#7953) — assert the widened extension list actually reaches it.
     expect(allFiles.some((rel) => rel.endsWith('.mjs'))).toBe(true);
     // Each sibling package must actually be reached. If one is renamed or moved,
-    // its rule below would iterate nothing and pass green forever.
-    for (const tree of CALL_SITE_TREES) {
+    // the guard would scan nothing and pass green forever.
+    for (const tree of SIBLING_PACKAGES) {
       expect(
-        candidates.filter(({ rel }) => rel.startsWith(tree)).length,
-        `no spawning files found under ${tree} — has it moved?`
+        allFiles.filter((rel) => rel.startsWith(`${tree}/`)).length,
+        `no runtime files found under ${tree} — has it moved?`
       ).toBeGreaterThan(0);
     }
   });
@@ -181,7 +170,7 @@ describe('child_process import guard', () => {
   it('routes every server runtime spawn through server/lib/childProcess.js', () => {
     const offenders = candidates
       .map(({ rel }) => rel)
-      .filter((rel) => rel !== WRAPPER && !inCallSiteTree(rel))
+      .filter((rel) => rel !== WRAPPER)
       .filter((rel) => parsed.get(rel).some((line) => IMPORTS_CHILD_PROCESS.test(line)));
 
     expect(
@@ -223,26 +212,6 @@ describe('child_process import guard', () => {
     expect(
       offenders,
       'The wrapper already defaults windowsHide: true — drop the literal:\n' +
-        offenders.map((o) => `  - ${o}`).join('\n')
-    ).toEqual([]);
-  });
-
-  it('keeps windowsHide on every spawn in trees that cannot import the wrapper', () => {
-    // Per call site, not per file. A file-level "mentions windowsHide somewhere"
-    // check would let a new spawn slip through in an already-compliant file.
-    const offenders = [];
-    for (const { rel } of candidates.filter(({ rel }) => inCallSiteTree(rel))) {
-      for (const call of callExpressions(parsed.get(rel), SPAWN_FNS)) {
-        // Only flag real spawns — these trees also define same-named locals and
-        // re-export wrappers that forward options they never author.
-        if (!/windowsHide/.test(call.text)) offenders.push(`${rel}:${call.line} ${call.name}(…)`);
-      }
-    }
-
-    expect(
-      offenders,
-      'These spawn without windowsHide and cannot inherit the wrapper default,\n' +
-        'so each must set it inline:\n' +
         offenders.map((o) => `  - ${o}`).join('\n')
     ).toEqual([]);
   });

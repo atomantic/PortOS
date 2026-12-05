@@ -12,6 +12,7 @@
  */
 
 import { createJsonLineWorker } from '../lib/jsonLineWorker.js';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import {
   LAYA_IDLE_UNLOAD_MS, LAYA_MAX_QUEUED_REQUESTS, LAYA_MAX_REPLY_CHARS, LAYA_REQUEST_TIMEOUT_MS, LAYA_START_TIMEOUT_MS,
 } from '../lib/layaMlx.js';
@@ -52,3 +53,6 @@ export const stopLayaWorker = worker.stop;
 export const isLayaWorkerResident = worker.isResident;
 export const isLayaWorkerBusy = worker.isBusy;
 export const drainLayaWorkerStops = worker.drainStops;
+
+registerShutdownHook('layaWorker:stop', stopLayaWorker);
+registerShutdownHook('layaWorker:drain', drainLayaWorkerStops);

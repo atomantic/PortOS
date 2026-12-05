@@ -44,6 +44,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `databaseMaintenance/` | Database maintenance request schemas and state transitions. |
 | `ffmpeg/` | FFmpeg binary discovery, probe parsing, process handling, and media transforms. |
 | `http/` | HTTP application, router, body parsers, and static-file handling. |
+| `lifecycle/` | Process lifecycle registries such as graceful-shutdown hook registration. |
 | `maintenance/` | Maintenance reservation state transitions. |
 | `mediaModels/` | Shipped media-model catalog defaults, metadata, and upgrades. |
 | `pi/` | Pi provider endpoint extension. |

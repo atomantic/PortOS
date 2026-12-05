@@ -1,5 +1,6 @@
 import { spawn } from '../lib/childProcess.js';
 import { PassThrough } from 'stream';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { isHostShuttingDown } from '../lib/hostShutdown.js';
 import { createChildStopTracker } from '../lib/childStopTracker.js';
@@ -244,3 +245,6 @@ export default {
   getVideoStream,
   getAudioStream,
 };
+
+registerShutdownHook('mediaCapture:stop', stopAll);
+registerShutdownHook('mediaCapture:drain', captureStops.drain);

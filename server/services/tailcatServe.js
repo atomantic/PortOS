@@ -19,6 +19,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { instanceEvents } from './instanceEvents.js';
 import { ensureTailcatIngress } from './tailcatIngress.js';
 import { mkdir, readFile, unlink } from 'node:fs/promises';
@@ -780,3 +781,5 @@ export function _liveServeForTests() {
 }
 
 export { DEFAULT_KEY_NAME };
+
+registerShutdownHook('tailcatServe:stop', stopServeProcess);
