@@ -105,6 +105,16 @@ describe('SidebarNav accessibility', () => {
     expect(screen.queryByRole('heading')).toBeNull();
   });
 
+  it('offers Chief of Staff pages from the collapsed rail flyout', () => {
+    renderRail('/cos/schedule/timeline');
+    act(() => screen.getByRole('link', { name: 'Chief of Staff' }).focus());
+
+    const flyout = within(screen.getByRole('navigation', { name: 'Chief of Staff pages' }));
+    expect(flyout.getByRole('link', { name: 'Timeline' })).toHaveAttribute('aria-current', 'page');
+    expect(flyout.getByRole('link', { name: 'Schedule', exact: true })).not.toHaveAttribute('aria-current');
+    expect(flyout.getByRole('link', { name: 'System Tasks' })).toHaveAttribute('href', '/cos/jobs');
+  });
+
   it('keeps only the active Messages workspace link in the Comms flyout', () => {
     renderRail('/messages/drafts');
     act(() => screen.getByRole('link', { name: 'Comms', exact: true }).focus());

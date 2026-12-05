@@ -119,7 +119,8 @@ import { PORTS } from './ports.js';
 // NAV_COMMANDS owns the structure shared across navigation surfaces. These
 // icons serve the sidebar, in-page tab bars, and saved Pinned/Recent rows.
 // A destination with an icon is eligible for a sidebar row. The workspace
-// rules below replace page-local rows with a link to their landing tab.
+// rules below replace page-local rows with a link to their landing tab unless
+// that workspace keeps its pages directly accessible in the sidebar.
 export const NAV_PRESENTATION = {
   '/': { icon: Home, single: true },
   '/review': { icon: ClipboardList, single: true },
@@ -158,7 +159,7 @@ export const NAV_PRESENTATION = {
   '/calendar/week': { icon: CalendarDays },
   '/cos/agents': { icon: Cpu },
   '/cos/dashboard': { icon: Gauge },
-  '/cos/briefing': { icon: Newspaper },
+  '/cos/briefing': { icon: Newspaper, end: true },
   '/cos/config': { icon: Settings },
   '/cos/briefing/digest': { icon: Calendar },
   '/feature-agents': { icon: Wand2 },
@@ -167,8 +168,8 @@ export const NAV_PRESENTATION = {
   '/cos/memory': { icon: Brain },
   '/cos/mind': { icon: MessageSquare },
   '/cos/runs/events': { icon: ScrollText },
-  '/cos/runs': { icon: Play },
-  '/cos/schedule': { icon: Clock },
+  '/cos/runs': { icon: Play, end: true },
+  '/cos/schedule': { icon: Clock, end: true },
   '/agents': { icon: Users },
   '/cos/jobs': { icon: Bot },
   '/cos/tasks': { icon: FileText },
@@ -327,7 +328,7 @@ export const NAV_PRESENTATION = {
 export const SIDEBAR_WORKSPACES = {
   brain: { to: '/brain/inbox', label: 'Brain' },
   calendar: { to: '/calendar/agenda', label: 'Calendar' },
-  cos: { to: '/cos/dashboard', label: 'Chief of Staff' },
+  cos: { to: '/cos/dashboard', label: 'Chief of Staff', showTabs: true },
   'digital-twin': { to: '/digital-twin/overview', label: 'Digital Twin' },
   meatspace: { to: '/meatspace/overview', label: 'MeatSpace' },
   messages: { to: '/messages/inbox', label: 'Messages' },

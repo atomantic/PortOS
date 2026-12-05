@@ -61,11 +61,12 @@ const navRowForPath = (path) => {
   if (!command) throw new Error(`SidebarNav: NAV_PRESENTATION path has no NAV_COMMANDS entry: ${path}`);
   const segment = command.path.split('/')[1];
   const workspace = SIDEBAR_WORKSPACES[segment];
-  if (workspace && workspace.to !== path) return null;
+  const landing = workspace?.to === path;
+  if (workspace && !landing && !workspace.showTabs) return null;
   return {
     to: command.path,
-    label: workspace?.label ?? command.label,
-    ...(workspace ? { workspace: true, activePathPrefix: `/${segment}` } : {}),
+    label: landing ? workspace.label : command.label,
+    ...(landing ? { workspace: true, activePathPrefix: `/${segment}` } : {}),
     section: command.section,
     feature: command.feature,
     ...(command.navGroup ? { navGroup: command.navGroup } : {}),

@@ -214,7 +214,6 @@ describe('Layout — manifest-derived sidebar structure', () => {
   const workspaces = [
     ['/brain', '/brain/inbox', 'Brain', '/brain/memory'],
     ['/calendar', '/calendar/agenda', 'Calendar', '/calendar/week'],
-    ['/cos', '/cos/dashboard', 'Chief of Staff', '/cos/runs/events'],
     ['/digital-twin', '/digital-twin/overview', 'Digital Twin', '/digital-twin/personas'],
     ['/meatspace', '/meatspace/overview', 'MeatSpace', '/meatspace/body'],
     ['/messages', '/messages/inbox', 'Messages', '/messages/beeper/example-conversation'],
@@ -249,6 +248,28 @@ describe('Layout — manifest-derived sidebar structure', () => {
     const workspace = screen.getByRole('link', { name: label, exact: true });
     expect(workspace).toHaveAttribute('href', landing);
     expect(workspace).toHaveClass('text-port-accent');
+  });
+
+  it('keeps Chief of Staff pages directly accessible while highlighting only the selected page', async () => {
+    await renderLayout('/cos/runs/events');
+    const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
+    expect(nav.getByRole('link', { name: 'Chief of Staff' })).toHaveClass('text-port-accent');
+    expect(nav.getByRole('button', { name: 'Collapse Chief of Staff' })).toHaveAttribute('aria-expanded', 'true');
+    expect(nav.getByRole('link', { name: 'System Tasks' })).toHaveAttribute('href', '/cos/jobs');
+    expect(nav.getByRole('link', { name: 'Timeline' })).toHaveAttribute('href', '/cos/schedule/timeline');
+    expect(nav.getByRole('link', { name: 'Run Events' })).toHaveAttribute('aria-current', 'page');
+    expect(nav.getByRole('link', { name: 'Runs', exact: true })).not.toHaveAttribute('aria-current');
+    expect(nav.getByRole('link', { name: 'Feature Agents' })).toHaveAttribute('href', '/feature-agents');
+    expect(nav.getByRole('link', { name: 'Social Agents' })).toHaveAttribute('href', '/agents');
+  });
+
+  it('keeps the GSD sidebar shortcut gated without hiding the other CoS links', async () => {
+    featureMock.features = allFeaturesOn()
+      .map((feature) => feature.id === 'gsd' ? { ...feature, enabled: false } : feature);
+    await renderLayout('/cos/tasks');
+    const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
+    expect(nav.queryByRole('link', { name: 'GSD' })).not.toBeInTheDocument();
+    expect(nav.getByRole('link', { name: 'System Tasks' })).toBeInTheDocument();
   });
 
   it('covers all sub-tabs for Settings, Digital Twin, and Messages in the destination icon registry', () => {
