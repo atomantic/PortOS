@@ -8,6 +8,7 @@ import { errorMiddleware } from '../errorHandler.js';
 import { uploadSingle } from '../multipart.js';
 import { closeLoopbackServer, startLoopbackServer } from '../testHelper.js';
 import { REQUEST_BODY_IDLE_MS } from '../uploadLimits.js';
+import { REFUSED_BODY_DRAIN_MS } from './refusedBodyDrain.js';
 
 const { tmpdir } = await vi.importActual('node:os');
 
@@ -73,6 +74,7 @@ async function openUpload(parser, handler, headers) {
       await received;
     },
     end: chunk => client.end(chunk),
+    serverSocket: incoming.socket,
     reply,
     closed,
   };
@@ -131,6 +133,11 @@ describe('request body idle bound', () => {
     temp.dir = await mkdtemp(join(tmpdir(), 'body-idle-'));
     const upload = await openUpload(parser, (req, res) => res.json({}), { 'content-type': contentType });
     await upload.send(chunk);
-    await expect(upload.reply).resolves.toMatchObject({ status: 413 });
+    await expect(upload.reply).resolves.toMatchObject({ status: 413, headers: { connection: 'close' } });
+    // The refusal leaves the connection draining, never waiting on the rest of the body.
+    expect(upload.serverSocket.destroyed).toBe(false);
+    const serverClosed = once(upload.serverSocket, 'close');
+    vi.advanceTimersByTime(REFUSED_BODY_DRAIN_MS);
+    await serverClosed;
   });
 });

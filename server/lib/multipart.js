@@ -22,6 +22,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { watchBodyIdle } from './http/bodyIdleTimeout.js';
+import { drainRefusedBody } from './http/refusedBodyDrain.js';
 
 const MAX_PART_HEADER_BYTES = 16 * 1024;
 const MAX_PARTS = 1000;
@@ -174,7 +175,7 @@ function streamMultipart(req, res, boundary, acceptedNames, maxSize, maxParts, f
     textBuf = null;
     req.off('data', onData);
     // Refusals can complete before the client has sent the entire body.
-    if (req.complete === false && !req.destroyed) res.setHeader('Connection', 'close');
+    drainRefusedBody(req, res);
     req.resume();
     next(err);
   };

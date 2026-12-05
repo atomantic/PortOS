@@ -17,6 +17,7 @@
 
 import { createHttpError, hasBody, isFinished, parseContentType, typeIs } from './protocol.js';
 import { watchBodyIdle } from './bodyIdleTimeout.js';
+import { drainRefusedBody } from './refusedBodyDrain.js';
 
 // Node built-ins come from process.getBuiltinModule (see protocol.js).
 const zlib = process.getBuiltinModule('node:zlib');
@@ -280,7 +281,7 @@ function read(req, res, next, parse, options) {
         stream.destroy();
       }
       // A refusal must reach the client even when it has more body to send.
-      if (req.complete === false && !req.destroyed) res.setHeader('Connection', 'close');
+      drainRefusedBody(req, res);
       next(wrapped);
       return;
     }
