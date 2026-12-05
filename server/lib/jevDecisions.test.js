@@ -124,7 +124,7 @@ describe('shipped jev decisions', () => {
     for (const [decisionId, optionValue] of [
       ['message-triage', 'delete'], ['forge-maintenance-disposition', 'inspect-trusted-change'],
       ['github-notification-sort', 'done'], ['github-notification-sort', 'suggest-mute'],
-      ['memory-worth-extracting', 'skip'],
+      ['memory-worth-extracting', 'skip'], ['agent-failure-class', 'task-defect'],
     ]) {
       expect(jevMinMarginFor(decisionId, { optionValue }), `${decisionId}/${optionValue}`)
         .toBeGreaterThan(JEV_DECISIONS[decisionId].minMargin);
