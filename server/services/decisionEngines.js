@@ -108,7 +108,7 @@ function forgetEngineState(engine) {
   entry.reading = null;
 }
 
-// Install, repair, uninstall, sidecar start and stop, worker load and unload all announce here.
+// Each engine announces here when an install or repair ends and when its runtime loads or unloads.
 jevEvents.on('status', () => forgetEngineState(DECISION_ENGINE_JEV));
 layaMlxEvents.on('updated', () => forgetEngineState(DECISION_ENGINE_LAYA));
 
