@@ -5,6 +5,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import { scopeAdherenceReasonLabel } from '../../lib/scopeAdherenceReasons';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
 import { scoreAppScopeAdherence } from '../../services/apiApps.js';
+import { DECISION_CLASSIFIERS_FEATURE_ID } from '../../../../server/lib/decisionClassifiers.js';
 
 /**
  * An on-demand, ADVISORY answer to "does this change advance what the product
@@ -19,8 +20,8 @@ import { scoreAppScopeAdherence } from '../../services/apiApps.js';
  *     loads on first use; scoring every visible row on mount would be exactly
  *     the cold-bootstrap work the AI Provider Usage Policy forbids.
  *  3. **It disappears when the feature is off.** An install that has not opted
- *     into the jev scorer never sees a button whose only outcome would be
- *     "not installed".
+ *     into decision classifiers never sees a button whose only outcome would
+ *     be "not installed".
  */
 
 const TONE = { aligned: 'success', contradicts: 'warning', unrelated: 'muted' };
@@ -42,7 +43,7 @@ export default function ScopeAdherenceCheck({ appId, kind, title, body = '', dif
       .finally(() => setScoring(false));
   }, [appId, kind, title, body, diffSummary]);
 
-  if (!isFeatureEnabled('jev')) return null;
+  if (!isFeatureEnabled(DECISION_CLASSIFIERS_FEATURE_ID)) return null;
 
   const verdict = result?.ok ? result.verdict : null;
 

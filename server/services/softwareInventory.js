@@ -10,6 +10,8 @@ import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { resolveCondaEnvPython } from '../lib/condaEnv.js';
 import { compareHarnessVersions } from '../lib/harnessOutput.js';
 import { isSupportedBlenderVersion, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
+import { DECISION_CLASSIFIER_ENGINES, reduceJevStatus, reduceLayaStatus } from '../lib/decisionClassifiers.js';
+import { ABUSE_GUARD_PAGE_PATH } from '../lib/navManifest.js';
 
 const PROBE_TIMEOUT_MS = 20_000;
 const UPDATE_HOME = { path: `/apps/${PORTOS_APP_ID}/update`, label: 'PortOS update' };
@@ -23,6 +25,9 @@ const HOMES = Object.freeze({
   codeAnimation: { path: '/code-animation/production', label: 'Code animation' },
   music: { path: '/music', label: 'Music' },
   models3d: { path: '/models/3d', label: '3D models' },
+  promptGuard: { path: ABUSE_GUARD_PAGE_PATH, label: 'Abuse Guard' },
+  // Each engine's own page owns Install and Repair.
+  ...Object.fromEntries(DECISION_CLASSIFIER_ENGINES.map((engine) => [engine.id, { path: engine.managePath, label: engine.name }])),
 });
 
 const SOFTWARE_GROUPS = Object.freeze([
@@ -228,6 +233,44 @@ function localLlmRows(status) {
   ];
 }
 
+// A managed model has no release line to compare against: its version is the pinned revision it was installed from.
+const shortRevision = (revision) => (typeof revision === 'string' && revision ? revision.slice(0, 7) : null);
+const issueText = (issue) => [issue?.message, issue?.action].filter((part) => typeof part === 'string' && part).join(' ') || null;
+
+const DECISION_ENGINE_ROWS = Object.freeze({
+  jev: { name: 'OpenJEV decision scorer', reduce: reduceJevStatus },
+  'laya-mlx': { name: 'Laya-MLX decision classifier', reduce: reduceLayaStatus },
+});
+const DECISION_ENGINE_STATES = Object.freeze({
+  ready: 'current', incomplete: 'attention', 'not-installed': 'missing', installing: 'missing', unsupported: 'unsupported', unavailable: 'unknown',
+});
+
+/** A decision-classifier engine row, read-only: `status` is the engine's own status read and its page owns Install and Repair. */
+function decisionEngineRow(engineId, status) {
+  const engine = DECISION_CLASSIFIER_ENGINES.find((entry) => entry.id === engineId);
+  const reduced = DECISION_ENGINE_ROWS[engineId].reduce(status);
+  const state = reduced.ready ? 'current' : DECISION_ENGINE_STATES[reduced.setupState] || 'unknown';
+  return entry({
+    id: engineId, name: DECISION_ENGINE_ROWS[engineId].name, group: 'Local AI', home: HOMES[engineId],
+    installed: state === 'unknown' ? null : reduced.ready || state === 'attention',
+    version: reduced.ready ? shortRevision(status?.revision) : null, state,
+    summary: issueText(reduced.issue) || (reduced.ready ? `${engine.model}. ${engine.summary}` : engine.footprint),
+    busy: reduced.setupState === 'installing' ? 'Installing' : null,
+  });
+}
+
+function promptGuardRow(status) {
+  const state = status.ready ? 'current' : status.selfTestFailed || status.setupState === 'incomplete' ? 'attention' : 'missing';
+  return entry({
+    id: 'prompt-guard', name: 'Prompt Guard', group: 'Local AI', home: HOMES.promptGuard,
+    installed: state !== 'missing', version: status.ready ? shortRevision(status.revision) : null, state,
+    summary: status.ready ? 'Screens untrusted content before a decision classifier or chat model reads it.'
+      : status.selfTestFailed ? 'The installed classifier failed its self-test. Repair it on the Abuse Guard page.'
+        : state === 'attention' ? issueText(status.runtimeIssue || status.lastInstallFailure) || 'Setup is incomplete. Repair it on the Abuse Guard page.'
+          : 'Needs a Hugging Face read token with access to the gated model.',
+  });
+}
+
 /** Blender's own version, read from the app bundle or install directory without running it. */
 async function readBlenderVersion(executable, { read = readFile } = {}) {
   if (!executable) return null;
@@ -350,6 +393,13 @@ const COLLECTORS = [
     read: async ({ fresh }) => harnessRows(await (await import('./harnesses.js')).listHarnesses({ fresh })) },
   { id: 'local-llm', name: 'Ollama / LM Studio', group: 'Local AI', home: HOMES.localLlm,
     read: async () => localLlmRows(await (await import('./localLlm.js')).getStatus()) },
+  // `reuseProbe`: a runtime whose package probe just failed answers from that verdict instead of importing torch on every page load.
+  { id: 'jev', name: DECISION_ENGINE_ROWS.jev.name, group: 'Local AI', home: HOMES.jev,
+    read: async ({ fresh }) => [decisionEngineRow('jev', await (await import('./jev.js')).getJevStatus({ reuseProbe: !fresh }))] },
+  { id: 'laya-mlx', name: DECISION_ENGINE_ROWS['laya-mlx'].name, group: 'Local AI', home: HOMES['laya-mlx'],
+    read: async () => [decisionEngineRow('laya-mlx', await (await import('./layaMlx.js')).getLayaStatus())] },
+  { id: 'prompt-guard', name: 'Prompt Guard', group: 'Local AI', home: HOMES.promptGuard,
+    read: async ({ fresh }) => [promptGuardRow(await (await import('./modelAbuseGuard.js')).getModelAbuseGuardStatus({ reuseProbe: !fresh }))] },
   { id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', home: HOMES.ytdlp,
     read: async () => [ytDlpRow(await (await import('./ytdlpUpdate.js')).getYtDlpUpdateStatus())] },
   { id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
@@ -389,4 +439,4 @@ export async function getAdditionalSoftwareUpdateEvidence() {
     .map(component => component.id === 'local-llm' ? { ...component, id: 'ollama' } : component);
 }
 
-export const __testing = { nodeRows, browserRow, postgresRow, harnessRows, localLlmRows, ytDlpRow, readBlenderVersion, blenderRow, condaRows };
+export const __testing = { COLLECTORS, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows, decisionEngineRow, promptGuardRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows };

@@ -4,6 +4,7 @@ import layaMlxRoutes from './localLlm/layaMlxRoutes.js'
 import catalogRoutes from './localLlm/catalogRoutes.js'
 import securityGuardRoutes from './localLlm/securityGuardRoutes.js'
 import jevRoutes from './localLlm/jevRoutes.js'
+import decisionClassifierRoutes from './localLlm/decisionClassifierRoutes.js'
 import backendRoutes from './localLlm/backendRoutes.js'
 import playgroundRoutes from './localLlm/playgroundRoutes.js'
 import codingTrialRoutes from './localLlm/codingTrialRoutes.js'
@@ -19,6 +20,7 @@ router.use(layaMlxRoutes)
 router.use(catalogRoutes)
 router.use(securityGuardRoutes)
 router.use(jevRoutes)
+router.use(decisionClassifierRoutes)
 router.use(backendRoutes)
 router.use(playgroundRoutes)
 router.use(evaluationRoutes)

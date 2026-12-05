@@ -1,9 +1,9 @@
 import { Link } from '../../lib/router/index.js';
 import { useState } from 'react';
+import { DECISION_CLASSIFIERS_FEATURE_ID } from '../../../../server/lib/decisionClassifiers.js';
 import { getJevPolicy, updateJevPolicy } from '../../services/apiLocalLlm.js';
-import { updateInstanceFeature } from '../../services/apiSystem.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { publishInstanceFeatures, useInstanceFeatures } from '../../hooks/useInstanceFeatures';
+import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
 
 const POLICY_EVENTS = ['jev:policy'];
 const loadPolicy = ({ signal }) => getJevPolicy({ silent: true, signal });
@@ -18,7 +18,7 @@ const MODES = { disabled: 'Disabled', off: 'Shadow', prefer: 'Prefer local', onl
 
 export default function JevIntegrations({ registry, status }) {
   const { features, error: featureError } = useInstanceFeatures();
-  const feature = features?.find(item => item.id === 'jev');
+  const feature = features?.find(item => item.id === DECISION_CLASSIFIERS_FEATURE_ID);
   const { data: policy, updateData: setPolicy, error, refetch } = useSocketResource(loadPolicy, { events: POLICY_EVENTS });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -29,14 +29,6 @@ export default function JevIntegrations({ registry, status }) {
       .catch(() => setSaveError('Could not save Jev settings. The previous settings remain displayed.'))
       .finally(() => setSaving(false));
   };
-  const toggleFeature = () => {
-    setSaving(true);
-    setSaveError('');
-    return updateInstanceFeature('jev', !feature.enabled, { silent: true })
-      .then(result => publishInstanceFeatures(result.features, { groups: result.groups }))
-      .catch(() => setSaveError('Could not change Jev enablement.'))
-      .finally(() => setSaving(false));
-  };
 
   return (
     <div className="space-y-4 border-t border-port-border pt-4">
@@ -45,12 +37,8 @@ export default function JevIntegrations({ registry, status }) {
         Integrations: {featureError || !feature ? 'unknown' : feature.enabled ? 'enabled' : 'disabled'}.
         {' '}Runtime: {!status ? 'unknown' : status.resident ? 'model loaded' : status.ready ? 'installed, idle' : 'not ready'}.
       </p>
-      <button type="button" onClick={toggleFeature} disabled={!feature || !!featureError || saving}
-        className="px-3 py-2 text-sm border border-port-border rounded text-port-accent disabled:opacity-50">
-        {saving ? 'Saving…' : feature?.enabled ? 'Disable Jev integrations' : 'Enable Jev integrations'}
-      </button>
-      <p className="text-xs text-gray-400">The model starts on the first scoring request and unloads after ten idle minutes. Disabling integrations prevents new automatic scoring; manual scoring and training remain explicit actions. Use Unload now to release a resident model.</p>
-      <p className="text-xs text-gray-400">Shadow compares with the chat provider without changing its answer. Prefer local falls back to chat on abstention or failure. Local only skips unresolved items. Disabled runs no Jev scoring for that source. All sources also require the global switch and an installed model.</p>
+      <p className="text-xs text-gray-400">The model starts on the first scoring request and unloads after ten idle minutes. Automated integrations are turned on and off at the top of this page; turning them off prevents new automatic scoring, while manual scoring and training remain explicit actions. Use Unload now to release a resident model.</p>
+      <p className="text-xs text-gray-400">Shadow compares with the chat provider without changing its answer. Prefer local falls back to chat on abstention or failure. Local only skips unresolved items. Disabled runs no Jev scoring for that source. All sources also require automated integrations to be enabled and an installed model.</p>
       {(error || saveError) && <p role="alert" className="text-xs text-port-warning">{saveError || 'Could not refresh integration settings; displayed settings may be stale.'} <button type="button" onClick={refetch} className="underline">Retry</button></p>}
       {!policy && !error && <p className="text-xs text-gray-400">Loading integration settings…</p>}
       <fieldset disabled={saving || !!error || !policy} className="grid grid-cols-1 lg:grid-cols-2 gap-4">

@@ -7,6 +7,7 @@ import TabPills from '../ui/TabPills';
 import toast from '../ui/Toast';
 import JevIntegrations from './JevIntegrations';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
+import { DECISION_CLASSIFIERS_FEATURE_ID } from '../../../../server/lib/decisionClassifiers.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatBytes, formatCount, formatPercent } from '../../utils/formatters';
@@ -74,7 +75,7 @@ export default function JevPanel() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const { taskView } = useParams();
   const { features, error: featureError } = useInstanceFeatures();
-  const feature = features?.find(item => item.id === 'jev');
+  const feature = features?.find(item => item.id === DECISION_CLASSIFIERS_FEATURE_ID);
   const navigate = useNavigate();
   const location = useLocation();
   const validView = TASK_VIEWS.some(item => item.id === taskView);
@@ -294,7 +295,7 @@ export default function JevPanel() {
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Agreement with the chat model</h3>
           <p className="text-xs text-gray-400 max-w-2xl">
-            When the global feature is enabled and a source is set to <strong>Shadow</strong>, PortOS still asks the scorer each closed-set question and compares
+            When automated integrations are enabled and a source is set to <strong>Shadow</strong>, PortOS still asks the scorer each closed-set question and compares
             its answer to the one the chat model gave — without changing anything. Use these rates to decide whether a source
             is ready for <strong>Prefer</strong>. Counts only: no message, comment, or diff text is recorded.
           </p>

@@ -326,9 +326,13 @@ async function isBasePythonSupported(pythonPath) {
 // have passed weaker probes while making real PR scans fail.
 const RUNTIME_CANARY_TEXT = 'The quick brown fox jumps over the lazy dog. '.repeat(100);
 
-async function isRuntimeReady(pythonPath) {
+async function isRuntimeReady(pythonPath, { reuseFailure = false } = {}) {
   if (!pythonPath) { runtimeIssue = null; return false; }
-  if (cachedRuntime?.pythonPath === pythonPath && Date.now() - cachedRuntime.checkedAt < 60_000) return true;
+  const cached = cachedRuntime?.pythonPath === pythonPath && Date.now() - cachedRuntime.checkedAt < 60_000 ? cachedRuntime : null;
+  if (cached?.ready) return true;
+  // A failed probe is retried on every read so a repair shows at once. A caller that
+  // only reports state reuses the recent verdict, and its `runtimeIssue`, instead.
+  if (cached && reuseFailure) return false;
   runtimeIssue = null;
   const importsReady = await execFileAsync(
     pythonPath,
@@ -341,7 +345,7 @@ async function isRuntimeReady(pythonPath) {
   ).then(({ stdout }) => stdout.trim().split(/\r?\n/).pop() === '{"ready":true}')
     .catch((error) => { runtimeIssue = setupIssue(error.stderr || error.message); return false; });
   if (!importsReady && !runtimeIssue) runtimeIssue = { code: 'package-version-mismatch', message: 'Installed classifier package versions do not match the pinned runtime.', action: 'Repair model-abuse guard to install the expected versions.' };
-  if (importsReady) cachedRuntime = { pythonPath, checkedAt: Date.now() };
+  cachedRuntime = { pythonPath, checkedAt: Date.now(), ready: importsReady };
   return importsReady;
 }
 
@@ -356,8 +360,12 @@ async function canaryPasses(pythonPath, modelDir) {
 /**
  * Return operator-safe status only. Runtime paths, tokens, and exception text
  * are intentionally omitted from the API contract.
+ *
+ * `reuseProbe` answers from a package probe that failed within the last minute
+ * instead of importing torch again; Settings › Software sets it so a broken
+ * runtime cannot spend that page's probe budget on every load.
  */
-export async function getModelAbuseGuardStatus() {
+export async function getModelAbuseGuardStatus({ reuseProbe = false } = {}) {
   const [files, pythonPath, huggingfaceTokenPresent] = await Promise.all([
     findCachedRepoFiles(MODEL_ABUSE_GUARD.repository, MODEL_ABUSE_GUARD_REQUIRED_FILES, {
       revision: MODEL_ABUSE_GUARD.revision,
@@ -370,7 +378,7 @@ export async function getModelAbuseGuardStatus() {
   const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync());
   // Status is observational: importing packages is permitted, inference and
   // downloads run only from an explicit install or a requested content scan.
-  const runtimeReady = await isRuntimeReady(pythonPath);
+  const runtimeReady = await isRuntimeReady(pythonPath, { reuseFailure: reuseProbe });
   const { stages, ready: prerequisitesReady } = modelAbuseGuardStageReadiness({
     huggingfaceTokenPresent,
     pythonAvailable,

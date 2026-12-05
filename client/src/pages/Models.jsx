@@ -24,7 +24,7 @@ const MediaModels = lazyWithReload(() => import('./MediaModels'));
  *
  *   - **3D** — image-to-3D runtime install/repair (TRELLIS.2, Pixal3D).
  *   - **Code Reviewers** — the review-loop chain and its model/effort pins.
- *   - **Decision Classifiers** — Jev integrations and local Laya-MLX experiments.
+ *   - **Decision Classifiers** — the feature toggle, this machine's recommended engine, and the Jev and Laya-MLX engines.
  *   - **Embeddings** — the embedding model backing pgvector search.
  *   - **LLMs** — the model-library and abuse-guard sub-routes (the weights).
  *   - **Runtimes** — the local model servers, their lifecycle and downloads.

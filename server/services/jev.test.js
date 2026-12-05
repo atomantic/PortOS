@@ -91,6 +91,25 @@ describe('no cold bootstrap', () => {
   });
 });
 
+describe('status probe reuse', () => {
+  it('retries a failed package probe on every status read unless the caller reuses the recent verdict', async () => {
+    makeInstalled();
+    const first = await jev.getJevStatus();
+    expect(first).toMatchObject({ ready: false, setupState: 'incomplete', runtimeIssue: { code: expect.any(String) } });
+    expect(execFile).toHaveBeenCalledTimes(1);
+
+    await jev.getJevStatus();
+    expect(execFile).toHaveBeenCalledTimes(2);
+
+    expect(await jev.getJevStatus({ reuseProbe: true })).toMatchObject({ ready: false, setupState: 'incomplete', runtimeIssue: first.runtimeIssue });
+    expect(execFile).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(60_001);
+    await jev.getJevStatus({ reuseProbe: true });
+    expect(execFile).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('scoreHypotheses', () => {
   it('reports jev-not-installed when the pinned snapshot is absent, and starts nothing', async () => {
     existsSync.mockReturnValue(true);
