@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
-import { acquireSoftwareJob } from '../lib/softwareJobLock.js';
+import { acquireSoftwareJob } from './softwareJobLock.js';
 
 const RUNTIMES = {
   grok: { id: 'grok', vendor: 'grok', label: 'Grok Build CLI', command: 'grok', selfUpdate: ['update'] },

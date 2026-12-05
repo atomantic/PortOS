@@ -7,7 +7,7 @@
 import { realpath } from 'fs/promises';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
-import { acquireSoftwareJob } from '../lib/softwareJobLock.js';
+import { acquireSoftwareJob } from './softwareJobLock.js';
 import { findCommandOnPath, softwareInstallerEnv } from '../lib/processEnv.js';
 import { findYtDlp, resetYtDlpCache } from '../lib/ytdlp.js';
 

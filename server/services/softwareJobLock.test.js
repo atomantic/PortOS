@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { listActiveRenders } from '../services/renderActivity.js';
+import { listActiveRenders } from './renderActivity.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
 
 it('tracks independent jobs and reports the owner of a shared Homebrew lane', () => {

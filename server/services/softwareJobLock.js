@@ -1,7 +1,7 @@
 /** Reserve a software component and the shared Homebrew mutation lane while reporting restart-blocking activity. */
 
-import { ServerError } from './errorHandler.js';
-import { admittedRenderMap } from '../services/renderActivity.js';
+import { ServerError } from '../lib/errorHandler.js';
+import { admittedRenderMap } from './renderActivity.js';
 
 const jobs = admittedRenderMap('software', { noun: 'software job', link: () => '/settings/software' });
 let homebrewJob = null;

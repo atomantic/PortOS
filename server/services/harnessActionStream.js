@@ -23,7 +23,7 @@ import { createLineReader } from '../lib/streamLines.js';
 import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
 import { createInstallLogger } from '../lib/installLogger.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { acquireSoftwareJob } from '../lib/softwareJobLock.js';
+import { acquireSoftwareJob } from './softwareJobLock.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
@@ -248,7 +248,7 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
   let softwareJob;
   try {
     softwareJob = acquireSoftwareJob(`harness:${row.id}`, {
-      label: `A ${status.label} ${action}`,
+      label: `${status.label} ${action}`,
       usesHomebrew: action === 'update' && Boolean(row.selfUpdate && status.installChannel),
     });
   } catch (error) {

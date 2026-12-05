@@ -23,7 +23,7 @@ import { classifyHomebrewOutdated, postgresFormulaFor } from '../lib/homebrewUpg
 import { PATHS } from '../lib/paths.js';
 import { findCommandOnPath, safeChildProcessOptions, softwareInstallerEnv } from '../lib/processEnv.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
-import { acquireSoftwareJob, assertSoftwareJobAvailable } from '../lib/softwareJobLock.js';
+import { acquireSoftwareJob, assertSoftwareJobAvailable } from './softwareJobLock.js';
 
 const runFile = promisify(execFile);
 export const HOMEBREW_PROGRESS_EVENT = 'software:homebrew';

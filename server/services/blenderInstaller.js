@@ -20,7 +20,7 @@ import { execFile } from '../lib/childProcess.js';
 import { blenderSeries, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { acquireSoftwareJob, assertSoftwareJobAvailable } from '../lib/softwareJobLock.js';
+import { acquireSoftwareJob, assertSoftwareJobAvailable } from './softwareJobLock.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
 
 const runFile = promisify(execFile);
