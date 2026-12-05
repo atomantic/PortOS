@@ -176,6 +176,8 @@ describe('shipped jev decisions', () => {
       // `services/agent/agentFailureClass.test.js` holds this set to the handling table.
       'agent-failure-class': z.enum(['transient', 'needs-human', 'task-defect']),
       'task-acts-in-public': z.enum(['internal', 'acts-in-public']),
+      // The semantic validator keeps a boolean per item (`services/meatspace/meatspacePostItemValidity.js`).
+      'post-item-validity': z.enum(['valid', 'invalid']),
     };
     expect(Object.keys(enums).sort()).toEqual([...JEV_DECISION_IDS].sort());
     for (const [id, contract] of Object.entries(enums)) {
