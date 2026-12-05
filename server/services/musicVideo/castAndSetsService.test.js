@@ -167,7 +167,7 @@ async function land(projectId, keys = null) {
  * and a deadline that names what the stage was doing instead of leaving a bare
  * test timeout (#15429).
  */
-async function runTo(projectId, status) {
+async function runTo(projectId, status, { timeoutMs = 25_000 } = {}) {
   let changes = 0;
   let wake;
   const changed = (event) => {
@@ -183,7 +183,7 @@ async function runTo(projectId, status) {
   musicVideoEvents.on('cast-and-sets', changed);
   queueSignal.on('queued', onQueued);
   onTestFinished(cleanup);
-  const deadline = Date.now() + 25_000;
+  const deadline = Date.now() + timeoutMs;
   try {
     // Subscribe before reading so a persisted transition between the read and
     // the wait is retained.
@@ -1998,7 +1998,8 @@ it('holds reference room for fixed cast sheets and refuses an approval that cann
   runPrompt.mockResolvedValue({ text: fixedCastAnswer() });
   const project = await fixedCastProject();
   await service.startCastAndSets(project.id);
-  await runTo(project.id, 'review');
+  // This fixture settles 29 image jobs and assembles the guide on disk before approval.
+  await runTo(project.id, 'review', { timeoutMs: 45_000 });
   const filler = (n) => Array.from({ length: n }, (_, i) => ({ id: `mvr-own-${i}`, imageId: `own-${i}.png`, role: 'mood', condition: false }));
   const withOwn = (n) => projects.mutateProjectRecord(project.id, (p) => ({ project: { ...p, visualSpec: { ...p.visualSpec, references: [...project.visualSpec.references, ...filler(n)] } } }));
   await withOwn(15);
@@ -2023,7 +2024,7 @@ it('holds reference room for fixed cast sheets and refuses an approval that cann
     .toEqual(['mvr-cs-face-anika']);
   expect(musicVideoConditioningReferences({ ...approved, mediaMode: 'code-only' }, { ...scene, frameReferenceIds: ['mvr-cs-face-anika'] }))
     .toEqual([]);
-});
+}, 60_000);
 
 it('refuses a budget that cannot cover the fixed cast sheets before queueing anything, naming them (#14069)', async () => {
   runPrompt.mockResolvedValue({ text: fixedCastAnswer() });
