@@ -235,7 +235,7 @@ export function buildClaimFlowCompletionSection({ isTui = false, sentinelPath = 
       'Required-review publication rule: follow the Phase 5 rule when any required local reviewer cannot return a verdict.',
       '',
     ] : []),
-    `For missing or delayed GitHub CI, read \`${PATHS.root}/docs/COS_GITHUB_CI_WAIT.md\` before reporting blocked.`,
+    `For missing/renamed CI checks, read \`${PATHS.root}/docs/COS_GITHUB_CI_WAIT.md\` before reporting blocked.`,
     'Signal success only after the prescribed delivery and cleanup. For other exits, follow the leave-open or stand-down path.'
   ];
   if (isTui && sentinelPath) {
