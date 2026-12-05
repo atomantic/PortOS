@@ -184,7 +184,7 @@ describe('decision classifier availability', () => {
 describe('own-text decision modes', () => {
   it('offers a mode only for registered decisions that have no ingress channel', () => {
     expect(OWN_TEXT_DECISION_MODES).toEqual(['disabled', 'shadow', 'prefer']);
-    expect(OWN_TEXT_MODE_DECISION_IDS).toEqual(['brain-destination', 'importer-content-type']);
+    expect(OWN_TEXT_MODE_DECISION_IDS).toEqual(['brain-destination', 'importer-content-type', 'memory-worth-extracting']);
     for (const id of OWN_TEXT_MODE_DECISION_IDS) expect(JEV_DECISIONS[id]?.source, id).toBeNull();
   });
 

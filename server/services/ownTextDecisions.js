@@ -7,6 +7,11 @@
  * verdict is never an authorization: a caller uses it as a second opinion or
  * as a pre-selected control the operator can change.
  *
+ * One premise is not only the operator's text: the memory extraction gate also
+ * sends an agent's report of its run, which can quote text from outside the
+ * install. It stays unscreened for the same reason, stated where it is asked
+ * (`memory/memoryClassifier.js`): that verdict can only avoid a chat call.
+ *
  * The premise goes to the engine and nowhere else. Nothing here logs it, stores
  * it or returns it, and the counters record a decision id, an engine id and
  * integers.
@@ -66,6 +71,8 @@ export function askOwnTextDecision({ decisionId, premise, measureOnly = false } 
  * it is. With no acting result, or one that was unavailable but `measurable`,
  * the decision is scored once as a measurement, so an engine that may not act
  * on it is still compared with the chat model.
+ *
+ * Resolves to the outcome it counted, for a caller that reports on it.
  */
 export async function measureOwnTextDecision({ decisionId, premise, acting = null, chatValue = null } = {}) {
   const outcome = acting && !acting.measurable
@@ -80,4 +87,5 @@ export async function measureOwnTextDecision({ decisionId, premise, acting = nul
     }]))
     // Only a module load can fail here: the recorder catches its own write errors.
     .catch((error) => console.error(`❌ Decision classifier measurement failed for ${decisionId}: ${error.message}`));
+  return outcome;
 }
