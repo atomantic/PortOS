@@ -26,6 +26,48 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `catalog/`, `catalogDB/`, `catalogIdentity/`, `universeBuilder/` | Creative catalog, ingredients and universe records. |
 | `voice/` | Voice pipeline (STT/TTS, tools, config). |
 | `provider/`, `backup/`, `sharing/`, `identity/`, `worktree/`, `branchReconcile/` | Provider execution, backups, sharing, identity, worktree and branch maintenance. |
+| `agentTuiSpawning/` | Agent PTY lifecycle, invocation configuration, output spooling, and completion sentinels. |
+| `albums/`, `artists/`, `authors/`, `tracks/` | Record logic and persistence for music and author catalogs. |
+| `autonomousJobs/` | Autonomous job handlers, state, and run notes. |
+| `blenderModels/` | Blender model generation, baking, review views, and records. |
+| `blenderWorkspace/` | Blender workspace workers, source trees, and job containment. |
+| `bootstrap/` | Storage, service and scheduler startup phases and graceful shutdown. |
+| `catalogUserTypes/` | Custom catalog types and their persistence. |
+| `codeAnimation/` | Code animation projects, assets, render acceptance, and events. |
+| `continuityAudit/` | Media continuity audits, render inputs, and audit completion records. |
+| `creative/` | Creative tool registry and run ledger. |
+| `creativeCommissions/` | Commission style inputs, ability adapters, storage, and feedback. |
+| `dataSync/` | Federation data categories, snapshots, checksums, and merges. |
+| `federatedMedia/` | Peer media routing, remote submission, and execution. |
+| `games/` | Game records, generated artwork, music publishing, and feedback. |
+| `generatedPreview/` | Generated preview sessions, code animation previews, and playback recording. |
+| `git/` | Git fetch and sync, checkout mutations, PR operations, and cleanup. |
+| `htmlComposition/` | HTML composition rendering, browser process ownership, and motion effects. |
+| `htmlPages/` | HTML page files and persistent page records. |
+| `imageTo3d/` | Image-to-3D backends, materials, installation state, and persistence. |
+| `importer/` | Import analysis, comic splitting, session state, and commit. |
+| `instances/` | Peer records, pairing, reachability checks, and reciprocal sync. |
+| `issueWatcher/` | Issue watcher input gathering, forge actions, handback, and PR approvals. |
+| `layeredIntelligence/` | Intelligence gathering, deduplication, approval routing, and forge filing. |
+| `mediaAssetIndex/` | Media asset indexing, gallery queries, and persistence. |
+| `mediaCollections/` | Media collection edits, storage, owner adapters, and sync merges. |
+| `mediaJobQueue/` | Media job admission, execution, cancellation, and recovery. |
+| `moodBoard/` | Mood board analysis, collages, composites, and image generation. |
+| `ollama/` | Ollama daemon, model discovery, pulls, imports, and cache management. |
+| `persistent/` | Persistent Mind context and capability execution, attachments, and bundles. |
+| `promptRunner/` | Prompt execution, fallback policy, local budgets, and schema repair. |
+| `promptSections/` | Prompt sections for agent context, claims, and completion. |
+| `rigging/` | Model skinning, rigging jobs, and animation clip library. |
+| `runwayCreative/`, `sunoMcp/` | Runway and Suno integrations, authentication, and media operations. |
+| `scheduledHandlers/` | Handlers registered for scheduled development and creative work. |
+| `skills/` | Skill scanning, curation, draft runs, and usage records. |
+| `socket/` | Socket session authentication and bridges from domain events to clients. |
+| `sprites/` | Sprite assets, animation tracks, and animation workflows. |
+| `storyBuilderStore/` | Story Builder record storage and persistence. |
+| `taskLearning/` | Task outcome correlation, duration metrics, and learning insights. |
+| `taskPromptDefaults/` | Shipped task prompt defaults and integrity data. |
+| `threejsModels/` | Three.js model prompts, product sheets, and records. |
+| `tuiPromptRunner/` | TUI prompt invocation, session lifecycle, response capture, and provider recovery. |
 
 
 ## Common entry points
