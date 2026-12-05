@@ -1,19 +1,23 @@
 /** Scheduled and on-demand CoS improvement queueing, deduplication, task selection and idle review. */
 
+import { scheduledClaimBatchCapacity, usesParallelClaimBatches } from '../../lib/cos/scheduledClaimBatches.js';
+import { DEVELOPMENT_ACTIVE_STATUSES, developmentWorkIdentity } from '../../lib/developmentWorkIdentity.js';
 import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 import { createHash } from 'node:crypto';
 import { sanitizeTaskMetadata, reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { resolveClaimReviewerConfig } from '../../lib/reviewerConfig.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { renderOrPrependSection } from '../../lib/promptSectionRenderer.js';
 import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
 import { onDemandRequestMetadata } from '../../lib/quotaBurnOrigin.js';
-import { isImprovementEnabled } from './cosState.js';
+import { pendingCosGlobalReservations } from './cosAdmissionReservations.js';
+import { isImprovementEnabled, loadState } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
-import { addTask, getTaskById } from './cosTaskStore.js';
+import { addTask, getTaskById, getTaskView } from './cosTaskStore.js';
 import { PRIORITY_VALUES } from '../../lib/taskParser.js';
 import { markAppReviewCooldown, bindAppReviewAgent, getNextAppForReview, loadAppActivity, isAppActivityOnCooldown } from '../appActivity.js';
-import { getActiveApps } from '../apps.js';
+import { getActiveApps, getAppTaskTypeOverrides, isTaskTypeEnabledForApp } from '../apps.js';
 import { beginPreflightActivity } from '../preflightActivity.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
@@ -189,6 +193,84 @@ export async function queueDueInstallWideImprovementTasks({
   return queued;
 }
 
+// Serialize the small queue-saving step across app slots. The forge probe is
+// deliberately outside the queue; the cron slot was already consumed once.
+const withClaimBatchQueue = createFileWriteQueue();
+
+// Recheck the shared queue after another app's batch or an ordinary spawn.
+async function readClaimBatchCapacity(appId) {
+  const [latest, view] = await Promise.all([loadState(), getTaskView({ kind: 'queue' })]);
+  const tasks = [...view.user.tasks, ...view.cos.tasks];
+  return {
+    latest, tasks,
+    slots: scheduledClaimBatchCapacity(latest, tasks, appId, pendingCosGlobalReservations(latest.agents)),
+  };
+}
+
+async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, prepareTask, persistTask, wakeAfterRecord }) {
+  const taskType = 'claim-issue';
+  if (!await taskSchedule.claimIssueBatchCron(app.id, tickNow)) return 0;
+  const logSkip = reason => emitLog('debug', `Scheduled claim batch skipped for ${app.name}: ${reason}`, { appId: app.id });
+  const { slots, tasks } = await readClaimBatchCapacity(app.id);
+  if (!slots) { logSkip('CoS agent capacity full'); return 0; }
+  const activeClaims = tasks.filter(task => task.metadata?.app === app.id && DEVELOPMENT_ACTIVE_STATUSES.has(task.status)
+    && developmentWorkIdentity(task)?.kind === 'issue');
+  if (activeClaims.some(task => developmentWorkIdentity(task)?.key === '*')) {
+    logSkip('an untargeted claim already owns the app');
+    return 0;
+  }
+  const excluded = new Set(activeClaims.map(task => Number(task.metadata.claimTarget)));
+  const [{ resolveAppForgeTarget }, { detectActionableWork }, { resolveForgeExecOptions }] = await Promise.all([
+    import('../../lib/workTracker.js'), import('../perpetualWork.js'), import('../forgeExecOptions.js'),
+  ]);
+  const [interval, overrides] = await Promise.all([taskSchedule.getTaskInterval(taskType), getAppTaskTypeOverrides(app.id)]);
+  if (!usesParallelClaimBatches(taskType, interval) || interval.promptCustomized || interval.promptSource === 'user') return 0;
+  const meta = { ...sanitizeTaskMetadata(interval.taskMetadata), ...sanitizeTaskMetadata(overrides[taskType]?.taskMetadata) };
+  const desired = Math.min(slots, Number(meta.swarmCount) || 0);
+  if (!desired || (await resolveAppForgeTarget(app)).tracker !== 'github') return 0;
+  const execOptions = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount }).catch(() => null);
+  if (!execOptions) { logSkip('GitHub account unavailable'); return 0; }
+  const detection = await detectActionableWork(taskType, app, {
+    issueAuthorFilter: meta.issueAuthorFilter || 'self', issueExcludeLabels: meta.issueExcludeLabels || [],
+    issueMinAgeMinutes: meta.issueMinAgeMinutes, env: execOptions.env, workItemLimit: 50,
+  });
+  if (detection.transient || !detection.actionable) {
+    logSkip(detection.reason || 'no eligible issues');
+    return 0;
+  }
+  let queued = 0;
+  for (const { number, epic } of detection.candidates || []) {
+    if (queued >= desired) break;
+    if (epic || !Number.isSafeInteger(number) || number < 1 || excluded.has(number)) continue;
+    const { latest, slots: remaining } = await readClaimBatchCapacity(app.id);
+    if (!remaining || !isImprovementEnabled(latest) || latest.paused) break;
+    const prepared = await prepareTask(taskType, app, latest, { scheduledClaimCandidate: number });
+    if (!prepared.task || prepared.task.metadata?.claimTarget !== String(number)) continue;
+    const task = prepared.task;
+    task.id = `sys-claim-batch-${app.id.slice(0, 8)}-${number}-${tickNow.toString(36)}`;
+    task.description = `Claim GitHub issue #${number} (scheduled batch)
+${task.description}`;
+    task.priority = 'LOW';
+    task.priorityValue = PRIORITY_VALUES.LOW;
+    task.metadata = { ...task.metadata, scheduledClaimBatchAt: new Date(tickNow).toISOString() };
+    const stored = await withClaimBatchQueue(async () => {
+      const current = await readClaimBatchCapacity(app.id);
+      if (!current.slots || current.latest.paused || !isImprovementEnabled(current.latest)) return null;
+      const currentInterval = await taskSchedule.getTaskInterval(taskType);
+      if (!usesParallelClaimBatches(taskType, currentInterval) || currentInterval.enabled === false
+        || !await isTaskTypeEnabledForApp(app.id, taskType)) return null;
+      return persistTask(task, 'internal', { raw: true, suppressDequeue: true });
+    });
+    if (stored?.error) throw new Error(stored.error);
+    if (!stored) break;
+    if (stored.duplicate) continue;
+    queued++;
+    if (wakeAfterRecord) cosEvents.emit('cos:dequeue-requested');
+  }
+  if (!queued) logSkip('no unreserved eligible issues or available slots');
+  return queued;
+}
+
 /**
  * Queue eligible self-improvement and app improvement tasks as system tasks.
  * Called by evaluation (`maybeQueueImprovementTasks`) only when no user tasks
@@ -337,6 +419,12 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
 
     for (const nextType of nextTypes) {
       const taskKey = `app:${app.id}:${nextType}`;
+      const parallel = !continuationSourceAgentId && cronTasks.some(row => row.taskType === nextType
+        && usesParallelClaimBatches(nextType, row.interval));
+      if (parallel) {
+        queued += await queueScheduledClaimBatch({ app, tickNow, taskSchedule, prepareTask, persistTask, wakeAfterRecord });
+        continue;
+      }
       if (existingTaskTypes.has(taskKey)) {
         if (blockedTaskTypes.has(taskKey)) {
           emitLog('info', `⏸️ Skipping ${nextType} for ${app.name}: blocked task ${blockedTaskTypes.get(taskKey)} of this type already exists — resolve or delete it to resume`, { appId: app.id });

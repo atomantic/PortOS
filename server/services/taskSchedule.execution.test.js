@@ -8,6 +8,7 @@ import {
   updateTaskInterval,
   recordExecution,
   claimMusicVideoAutopilotCron,
+  claimIssueBatchCron,
   recordRecommendedAudits,
   shouldRunTask,
   getDueTasks,
@@ -774,6 +775,27 @@ describe('taskSchedule', () => {
     expect(stored.executions[`task:${taskType}`]).toMatchObject({ count: 1, lastRun: new Date(slot).toISOString() });
     mockSchedule({ tasks: { [taskType]: { enabled: false } } });
     expect(await claimMusicVideoAutopilotCron(slot)).toBeNull();
+  });
+
+  it('consumes a parallel claim slot once even with two racing ticks, but permits the next ten-minute slot', async () => {
+    const taskType = 'claim-issue';
+    const slot = Date.parse('2026-11-29T12:00:00.000Z');
+    const next = slot + 600_000;
+    mockSchedule({ tasks: { [taskType]: { type: 'cron', cronExpression: '*/10 * * * *', enabled: true, createdAt: '2026-11-01T00:00:00Z',
+      taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } } } });
+    getAppTaskTypeInterval.mockReset().mockResolvedValue(null);
+    isTaskTypeEnabledForApp.mockReset().mockResolvedValue(true);
+    parseCronToNextRun.mockReset().mockImplementation((_expression, from) => new Date(from.getTime() < slot ? slot : next));
+    writeFile.mockImplementation(async (_path, body) => { readJSONFile.mockResolvedValue(JSON.parse(body)); });
+    expect(await getTaskInterval(taskType)).toMatchObject({ type: 'cron', taskMetadata: { parallelClaimBatches: true } });
+    expect(await shouldRunTask(taskType, 'app-1', { now: slot })).toMatchObject({ shouldRun: true, reason: 'cron-due' });
+    expect(await Promise.all([claimIssueBatchCron('app-1', slot), claimIssueBatchCron('app-1', slot + 1)])).toEqual([true, false]);
+    expect(await claimIssueBatchCron('app-1', next)).toBe(true);
+    const stored = JSON.parse(writeFile.mock.calls.at(-1)[1]);
+    expect(stored.executions[`task:${taskType}`].perApp['app-1']).toMatchObject({ count: 2, lastRun: new Date(next).toISOString() });
+    mockSchedule({ tasks: { [taskType]: { type: 'cron', perpetual: true, cronExpression: '*/10 * * * *', enabled: true, createdAt: '2026-11-01T00:00:00Z',
+      taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } } } });
+    expect(await claimIssueBatchCron('app-1', next)).toBe(false);
   });
 
   describe('getDueTasks', () => {
