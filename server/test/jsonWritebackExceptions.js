@@ -119,6 +119,10 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "Cache-only: scan verdicts are keyed by content hash and re-derived on a miss; a lost or unreadable cache costs one rescan."
   },
   {
+    "key": "softwareInventory.js :: CACHE_FILE",
+    "reason": "Regenerable machine-local inventory snapshot: an unreadable file is probed live and replaced only after that probe finishes; it contains no user-authored records."
+  },
+  {
     "key": "sprites/reference.js :: join ( candidatesDir , `${ name . replace ( /\\.png$/ , \"\" ) }.generation.json` )",
     "reason": "No same-record write-back cycle: listing reads generation sidecars, generation writes new candidate names; approval reads provenance strictly."
   },
