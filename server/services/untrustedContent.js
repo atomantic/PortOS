@@ -33,9 +33,10 @@ function validateAgainstContract(responseSchema, value) {
  * own action. Mixing a jev action with an LLM priority would produce a pair
  * neither model proposed, so one abstention retires the whole item.
  *
- * `engine` is the classifier that answered the plan (null when none did). Every
- * decision of a plan shares one premise and one engine order, so a plan that was
- * answered was answered by one engine; each result still carries its own.
+ * The same holds between the two classifier engines: when the first engine
+ * stops being available partway through a plan and the second answers the rest,
+ * the plan is not answered. `engine` is the one engine that answered every
+ * decision of the plan, or null.
  */
 async function runJevPlan(plan, config) {
   const { runJevDecision } = await import('./jevRouter.js');
@@ -51,7 +52,8 @@ async function runJevPlan(plan, config) {
     // the item, and on Jev each one is a 4B model inference.
     if (result.ok !== true || result.abstained) break;
   }
-  const answered = results.length === plan.decisions.length && results.every(entry => entry.result.value !== undefined);
+  const answered = results.length === plan.decisions.length
+    && results.every(entry => entry.result.value !== undefined && entry.result.engine === results[0].result.engine);
   return {
     results,
     answered,

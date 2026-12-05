@@ -138,8 +138,9 @@ export async function runJevDecision({ decisionId, premise, policyMinMargin = nu
   const value = decision.options[scored.index]?.value ?? null;
   if (value === null) return unavailable('jev-response-invalid');
   // Asymmetric floor: `delete` and `inspect-trusted-change` need a far wider separation
-  // since they discard something or release a task. It holds on either engine.
-  if (margin < jevMinMarginFor(decisionId, { optionValue: value, policyMinMargin })) {
+  // since they discard something or release a task. It holds on either engine, and an
+  // option may hold Laya to a wider one still.
+  if (margin < jevMinMarginFor(decisionId, { optionValue: value, policyMinMargin, engine })) {
     return { ok: true, kind: 'abstained', abstained: true, margin, engine };
   }
   return { ok: true, kind: 'decided', value, margin, confidence: scored.confidence, engine };

@@ -76,6 +76,18 @@ describe('runJevDecision', () => {
     expect(await runJevDecision({ decisionId: 'stacker-news-classification', premise: 'p' })).toMatchObject({ kind: 'abstained', engine });
   });
 
+  it('never releases a maintenance task on Laya, however wide its margin, while Jev still can', async () => {
+    const release = (engine, margin) => decided('forge-maintenance-disposition', 'inspect-trusted-change', margin, engine);
+    mocks.score.mockResolvedValue(release('laya-mlx', 0.99));
+    expect(await runJevDecision({ decisionId: 'forge-maintenance-disposition', premise: 'p' }))
+      .toEqual({ ok: true, kind: 'abstained', abstained: true, margin: 0.99, engine: 'laya-mlx' });
+    mocks.score.mockResolvedValue(release('jev', 0.7));
+    expect(await runJevDecision({ decisionId: 'forge-maintenance-disposition', premise: 'p' })).toMatchObject({ kind: 'decided', value: 'inspect-trusted-change', engine: 'jev' });
+    // Deferring is the safe direction, so Laya may still answer it.
+    mocks.score.mockResolvedValue(decided('forge-maintenance-disposition', 'defer', 0.6, 'laya-mlx'));
+    expect(await runJevDecision({ decisionId: 'forge-maintenance-disposition', premise: 'p' })).toMatchObject({ kind: 'decided', value: 'defer', engine: 'laya-mlx' });
+  });
+
   it('passes an unavailable result through as a code with no engine, and refuses bad input before scoring', async () => {
     mocks.score.mockResolvedValue({ ok: false, kind: 'unavailable', code: 'laya-not-ready' });
     expect(await runJevDecision({ decisionId: 'scope-adherence', premise: 'p' })).toEqual({ ok: false, kind: 'unavailable', code: 'laya-not-ready' });

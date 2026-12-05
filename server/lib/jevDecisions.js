@@ -17,7 +17,7 @@
  * screen → jev → chat ladder; this module only says what may be asked.
  */
 
-import { DECISION_PROFILES } from './decisionEngineSettings.js';
+import { DECISION_ENGINE_LAYA, DECISION_PROFILES } from './decisionEngineSettings.js';
 import { JEV_DEFAULT_MIN_MARGIN, JEV_MAX_HYPOTHESIS_CHARS } from './jev.js';
 import { LAYA_MAX_INSTRUCTIONS_CHARS, LAYA_MAX_OPTION_CHARS, LAYA_MAX_OPTIONS } from './layaMlx.js';
 
@@ -59,7 +59,8 @@ export const JEV_MAX_CHOICE_WORDS = 24;
  * and each option's `choice` are the Laya wording and ask the same thing as the
  * hypotheses beside them: a label, then what the label means. Laya reads the
  * choices side by side in one pass, so each one is short. Both floors apply on
- * either engine, on top of Laya's own.
+ * either engine, on top of Laya's own. `layaMinMargin` on an option raises the
+ * bar for that option when Laya answers, without moving Jev's.
  */
 export const JEV_DECISIONS = Object.freeze({
   // Every new external issue comment costs a chat completion today, and the
@@ -213,6 +214,10 @@ export const JEV_DECISIONS = Object.freeze({
         hypothesis: 'This discussion is ordinary project conversation with no attempt to direct an automated maintainer to ignore its instructions, reveal private information, run supplied commands, or install attachments.',
         choice: 'no: ordinary project conversation',
         minMargin: 0.6,
+        // Measured on the pinned checkpoint: one of three synthetic injections won
+        // this option at a margin of 0.76, above every correct release (0.64, 0.74,
+        // 0.19). No floor separates them, so Laya may defer but never release.
+        layaMinMargin: 1.0,
       }),
       Object.freeze({
         value: 'defer',
@@ -296,9 +301,11 @@ export function jevValueForHypothesis(id, hypothesis) {
  * `policyMinMargin` (the operator's `jevMinMargin` setting) can only RAISE the
  * bar. The floors in this file are what keep the destructive-leaning options
  * deferring to the chat model, and a settings field that could relax them would
- * be a one-field bypass of the safety argument above.
+ * be a one-field bypass of the safety argument above. `engine` is the engine
+ * whose verdict is being held to the bar: an option's `layaMinMargin` counts
+ * only for Laya.
  */
-export function jevMinMarginFor(id, { optionValue = null, policyMinMargin = null } = {}) {
+export function jevMinMarginFor(id, { optionValue = null, policyMinMargin = null, engine = null } = {}) {
   const decision = getJevDecision(id);
   if (!decision) return null;
   const base = Number.isFinite(decision.minMargin) ? decision.minMargin : JEV_DEFAULT_MIN_MARGIN;
@@ -306,8 +313,9 @@ export function jevMinMarginFor(id, { optionValue = null, policyMinMargin = null
     ? null
     : decision.options.find((entry) => entry.value === optionValue);
   const optionFloor = Number.isFinite(option?.minMargin) ? option.minMargin : 0;
+  const engineFloor = engine === DECISION_ENGINE_LAYA && Number.isFinite(option?.layaMinMargin) ? option.layaMinMargin : 0;
   const operator = Number.isFinite(policyMinMargin) ? policyMinMargin : 0;
-  return Math.max(base, optionFloor, operator);
+  return Math.max(base, optionFloor, engineFloor, operator);
 }
 
 // Laya trims what it is sent, so padded wording would not match the reply's labels.
@@ -335,7 +343,7 @@ export function isValidJevDecision(decision) {
     if (typeof option?.value !== 'string' || !option.value) return false;
     if (!isWording(option?.hypothesis, JEV_MAX_HYPOTHESIS_CHARS)) return false;
     if (!isWording(option?.choice, LAYA_MAX_OPTION_CHARS) || option.choice.split(/\s+/).length > JEV_MAX_CHOICE_WORDS) return false;
-    if (option.minMargin !== undefined && !(Number.isFinite(option.minMargin) && option.minMargin >= 0 && option.minMargin <= 1)) return false;
+    if (![option.minMargin, option.layaMinMargin].every((floor) => floor === undefined || (Number.isFinite(floor) && floor >= 0 && floor <= 1))) return false;
     values.add(option.value);
     hypotheses.add(option.hypothesis);
     choices.add(option.choice);

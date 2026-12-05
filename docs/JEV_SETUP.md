@@ -111,8 +111,11 @@ installed, unsupported on this machine, failed to start, or the input is
 too long for it. An abstention is a final answer and never moves to the
 other engine. Laya-MLX must win by a margin of at least 0.5, or by the
 decision's own floor when that is higher. Per-option floors apply to
-both engines. A trained head applies only when Jev answers. An item
-whose decisions were answered by different engines stays with chat.
+both engines. Laya-MLX can defer a forge maintenance discussion but
+never releases one: on the pinned checkpoint it released a synthetic
+injection at a margin no floor separates from a correct release. A
+trained head applies only when Jev answers. An item whose decisions were
+answered by different engines stays with chat.
 
 The engine pin chooses which engine may answer. `auto` follows each
 decision's profile. `jev` or `laya-mlx` makes that engine the only one

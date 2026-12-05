@@ -87,9 +87,22 @@ describe('shipped jev decisions', () => {
       ['padded choice', withChoice('a: the first ')],
       ['duplicate choice', withChoice('b: the second')],
       ['over-long choice', withChoice('c'.repeat(201))],
+      ['Laya floor out of range', { ...valid, options: [{ ...valid.options[0], layaMinMargin: 1.5 }, valid.options[1]] }],
       ['wordy choice', withChoice(Array.from({ length: JEV_MAX_CHOICE_WORDS + 1 }, () => 'word').join(' '))],
       ['too many options for Laya', { ...valid, options: Array.from({ length: 13 }, (_, index) => ({ value: `v${index}`, hypothesis: `It is ${index}.`, choice: `choice ${index}` })) }],
     ]) expect(isValidJevDecision(broken), label).toBe(false);
+  });
+
+  it('raises an option\'s bar for Laya alone when the option declares a Laya floor', () => {
+    const id = 'forge-maintenance-disposition';
+    expect(jevMinMarginFor(id, { optionValue: 'inspect-trusted-change' })).toBe(0.6);
+    expect(jevMinMarginFor(id, { optionValue: 'inspect-trusted-change', engine: 'jev' })).toBe(0.6);
+    expect(jevMinMarginFor(id, { optionValue: 'inspect-trusted-change', engine: 'laya-mlx' })).toBe(1);
+    expect(jevMinMarginFor(id, { optionValue: 'defer', engine: 'laya-mlx' })).toBe(0.25);
+    // The only shipped Laya-only floor: adding another is a measured decision, not a default.
+    expect(JEV_DECISION_IDS.flatMap((decisionId) => JEV_DECISIONS[decisionId].options
+      .filter((option) => option.layaMinMargin !== undefined).map((option) => `${decisionId}:${option.value}:${option.layaMinMargin}`)))
+      .toEqual([`${id}:inspect-trusted-change:1`]);
   });
 
   it('round-trips a hypothesis back to the enum value it stands for', () => {
