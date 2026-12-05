@@ -49,7 +49,7 @@ it('uses the shared cadence-aware watchdog, excludes automation/prose, and honor
   expect(result.sources.watchdog.apps[0]).toMatchObject({ pullRequests: { 'actively-owned': 1 }, issues: { blocked: 1 } });
   expect(result.metrics.current).toMatchObject({ actualDuplicateDispatches: null, savedCognitiveTime: null });
   expect(JSON.stringify(result)).not.toMatch(/private-summary|private-obligation|private-url|private-branch|private-id/);
-  expect(prompt(result)).toContain('Eidoverse is not part of this maintenance check');
+  expect(prompt(result)).toContain('Treat verified Eidoverse health or stewardship as a possible priority');
 });
 
 it('does not mistake a fresh receipt timestamp for changed evidence and retains a bounded baseline', async () => {

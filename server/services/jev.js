@@ -504,7 +504,7 @@ function ensureSidecar() {
  * may choose. The response shape is identical either way, so everything
  * downstream — margins, abstention floors — is unchanged.
  */
-export async function scoreHypotheses({ premise, hypotheses, head = null, timeoutMs = JEV_REQUEST_TIMEOUT_MS } = {}) {
+export async function scoreHypotheses({ premise, hypotheses, head = null, timeoutMs = JEV_REQUEST_TIMEOUT_MS, warmOnly = false } = {}) {
   const parsed = jevScoreRequestSchema.safeParse({ premise, hypotheses });
   if (!parsed.success) {
     // The one length failure an operator can act on gets its own code; every
@@ -513,7 +513,10 @@ export async function scoreHypotheses({ premise, hypotheses, head = null, timeou
     return failure(tooLarge ? 'jev-premise-too-large' : 'jev-request-invalid');
   }
 
-  const started = await ensureSidecar();
+  // Shadow consumers must not start the model or renew its idle lease.
+  const started = warmOnly
+    ? sidecar && usesInstallSidecars() && !isHostShuttingDown() ? { ok: true } : failure('jev-unavailable')
+    : await ensureSidecar();
   if (!started.ok) return started;
 
   const response = await fetch(`${SIDECAR_ORIGIN}/score`, {
@@ -529,7 +532,7 @@ export async function scoreHypotheses({ premise, hypotheses, head = null, timeou
 
   if (response === 'timeout') return failure('jev-timeout');
   if (!response) return failure('jev-start-failed');
-  armIdleReaper();
+  if (!warmOnly) armIdleReaper();
 
   const body = await response.text().catch(() => null);
   if (typeof body !== 'string' || body.length > JEV_MAX_RESPONSE_CHARS) return failure('jev-response-invalid');

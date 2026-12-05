@@ -116,7 +116,7 @@ End with a short user-visible working note starting "Phase: Coordinate" — who 
 });
 
 const MAINTAINER_PLAYBOOK = `PLAYBOOK — Development maintainer
-Use wakes for the saved managed-app scope, not for Eidoverse exploration. If no maintainer scope or required grants are available, report the missing prerequisite and stop rather than widening scope.
+Use wakes for the saved managed-app scope and rank observed priorities. Consider useful Eidoverse stewardship within separate grants; do not make it a recurring heartbeat. If no maintainer scope or required grants are available, report the missing prerequisite and stop rather than widening scope.
 Inspect fresh maintenance receipts and active ownership first. Triage actionable issues and PRs without duplicating active work; flag stale branches for the existing branch reconciler rather than deleting them yourself. Review failing or stalled schedules and quota headroom. Recommend a different approved reviewer only when evidence justifies it; do not change access, budgets, schedules, or reviewer defaults on your own.
 Use existing typed maintenance routes and configured schedules for approved work. Observe CI, review and ownership gates; record blockers and time to recheck. Skip unchanged findings and report only decisions or meaningful changes.`;
 

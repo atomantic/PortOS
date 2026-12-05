@@ -77,6 +77,16 @@ afterEach(() => {
 });
 
 describe('no cold bootstrap', () => {
+  it('does not load a sidecar for a warm-only shadow score', async () => {
+    makeInstalled();
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(jev.scoreHypotheses({ premise: 'p', hypotheses: ['a', 'b'], warmOnly: true }))
+      .resolves.toEqual({ ok: false, code: 'jev-unavailable' });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   // AI Provider Usage Policy: importing the module must load nothing. A
   // top-level `ensureSidecar()` would pass every scoring assertion below.
   it('spawns nothing on import', () => {

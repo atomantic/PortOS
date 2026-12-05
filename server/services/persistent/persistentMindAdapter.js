@@ -686,7 +686,13 @@ export function createPersistentMindTurnAdapter() {
         const maintenance = await import('./persistentMindMaintenanceContext.js');
         const evidence = await maintenance.readPersistentMindMaintenanceContext({ visibility });
         maintenancePrompt = maintenance.buildPersistentMindMaintenancePrompt(evidence);
-        if (wake?.kind === 'self') maintenanceWakeSummary = (results) => maintenance.summarizePersistentMindMaintenanceWake(evidence, results);
+        if (wake?.kind === 'self') {
+          const priorities = await import('./persistentMindOperatorPriorities.js');
+          const shortlist = priorities.deriveOperatorPriorities(evidence, visibility.orientation?.eidoverse);
+          maintenancePrompt = [maintenancePrompt, priorities.formatOperatorPriorities(shortlist)].filter(Boolean).join('\n\n');
+          const shadow = await priorities.shadowOperatorPriorities(shortlist, root.config.persistentMindMaintainer.priorityClassifier);
+          maintenanceWakeSummary = (results) => [maintenance.summarizePersistentMindMaintenanceWake(evidence, results), shadow].filter(Boolean).join(' ');
+        }
       }
       // Only the very first build of the turn ages the lease and traces —
       // every later rebuild (after a tool round) reuses the same turnId with

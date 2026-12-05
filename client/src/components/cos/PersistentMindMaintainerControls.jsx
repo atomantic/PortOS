@@ -66,6 +66,15 @@ export default function PersistentMindMaintainerControls({ onOpenTools }) {
             <label htmlFor={`${id}-cadence`} className="text-xs font-medium text-port-text">Check interval (minutes)</label>
             <input id={`${id}-cadence`} type="number" min="5" max="10080" step="1" required value={draft.intervalMinutes} onChange={event => change({ intervalMinutes: event.target.value === '' ? '' : Number(event.target.value) })} className="mt-1 block w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text" />
           </div>
+          <div className="max-w-xs space-y-1">
+            <label htmlFor={`${id}-priority-classifier`} className="text-xs font-medium text-port-text">Priority classifier</label>
+            <select id={`${id}-priority-classifier`} value={draft.priorityClassifier || 'none'} onChange={event => change({ priorityClassifier: event.target.value })}
+              className="block w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text">
+              <option value="none">Off</option>
+              <option value="jev-shadow">Jev (compare only)</option>
+            </select>
+            <p className="text-xs text-port-text-muted">Compares observed priorities only when the local Jev model is already running. Never changes priorities or grants.</p>
+          </div>
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={saving || rehearsing || !dirty || !Number.isInteger(draft.intervalMinutes) || draft.intervalMinutes < 5 || draft.intervalMinutes > 10080} className="rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save maintainer settings'}</button>
