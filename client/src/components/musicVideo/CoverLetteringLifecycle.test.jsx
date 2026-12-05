@@ -16,7 +16,7 @@ vi.mock('../imageGen/GalleryImagePicker', () => ({ default: () => null }));
 
 import useMusicVideoCoverLettering from '../../hooks/useMusicVideoCoverLettering.js';
 import CoverLetteringPanel from './CoverLetteringPanel.jsx';
-import YoutubeThumbnailPanel from './YoutubeThumbnailPanel.jsx';
+import YoutubeThumbnailPanel from './publish/YoutubeThumbnailPanel.jsx';
 
 const font = { id: 'example-font', family: 'Example Font', addedAt: '2026-01-01T00:00:00.000Z' };
 const style = { key: 'example artist', name: 'Example Artist', design: { typeface: 'font:example-font' } };

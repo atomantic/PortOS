@@ -28,7 +28,7 @@ import { createTestPhaseDiagnostics } from '../../../../../lib/testPhaseDiagnost
 import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, addMusicVideoSceneTake, getMusicVideoProject, } from '../../../services/apiMusicVideo.js';
 import { getVideoHistoryItem, } from '../../../services/apiImageVideo.js';
 import { problem, withProblems } from '../../../test/musicVideoProblems.js';
-import { warmSceneCard } from '../sceneCardTestWarmup.jsx';
+import { warmSceneCard } from '../scene/sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);
 
 installMusicVideoPageHooks();

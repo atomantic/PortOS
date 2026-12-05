@@ -56,7 +56,7 @@ const sharedMedia = vi.hoisted(() => ({
   generateVideo: vi.fn(),
   renderMusicVideoSceneFrame: vi.fn(async () => ({ status: 'queued', jobId: 'example-frame-job' })),
 }));
-vi.mock('../components/musicVideo/useMusicVideoProductionReview.js', () => ({ default: ({ project }) => ({
+vi.mock('../components/musicVideo/hooks/useMusicVideoProductionReview.js', () => ({ default: ({ project }) => ({
   ...feedbackCalls,
   readiness: project?.productionReadiness || { readyForProduction: true, basis: {}, art: { approved: true, problems: [] }, storyboard: { approved: true, problems: [] }, proof: { approved: true, problems: [] } },
   busy: false, error: null, proof: { active: false }, save: vi.fn(), prepare: vi.fn(), approve: vi.fn(), renderProof: vi.fn(),
