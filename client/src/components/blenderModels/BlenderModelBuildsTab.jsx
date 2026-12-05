@@ -5,7 +5,7 @@ import ListLoadError from '../ui/ListLoadError';
 import BlenderJobsTab from '../musicVideo/blender/BlenderJobsTab.jsx';
 import { getBlenderModelBuildLog } from '../../services/apiBlenderModels.js';
 import { blenderModelBuilds } from '../../lib/blenderModels.js';
-import { formatCount, formatDateTime, formatDurationMs } from '../../utils/formatters.js';
+import { formatCount, formatDateTime, formatDurationMs } from '../../lib/formatters.js';
 import { buttonCls, primaryCls } from '../musicVideo/blender/blenderStyles.js';
 
 const STATUS = {

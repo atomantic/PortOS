@@ -397,7 +397,7 @@ describe('CI test impact planner', () => {
     { changed: 'server/scripts/init-db.base.sql', runner: 'server', guards: ['server/lib/db.ddlParity.test.js'] },
     { changed: 'client/src/lib/catalogLinks.js', runner: 'client', guards: ['client/src/lib/moduleSummaries.test.js'] },
     { changed: 'client/src/hooks/useAsyncAction.js', runner: 'client', guards: ['client/src/hooks/moduleSummaries.test.js'] },
-    { changed: 'client/src/utils/formatters.js', runner: 'client', guards: ['client/src/utils/moduleSummaries.test.js'] },
+    { changed: 'client/src/lib/providers/providerModels.js', runner: 'client', guards: ['client/src/lib/moduleSummaries.test.js', 'client/src/lib/providers/moduleSummaries.test.js'] },
     { changed: 'client/src/services/apiSprites.js', runner: 'client', guards: ['client/src/services/moduleSummaries.test.js'] },
     { changed: 'client/src/components/catalog/CatalogCard.jsx', runner: 'client', guards: ['client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js'] },
   ];

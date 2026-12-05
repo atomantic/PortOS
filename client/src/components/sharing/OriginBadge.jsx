@@ -9,7 +9,7 @@
  */
 
 import { Users } from '../icons';
-import { formatDateNumeric } from '../../utils/formatters';
+import { formatDateNumeric } from '../../lib/formatters';
 
 export default function OriginBadge({ origin, compact = false, className = '' }) {
   if (!origin || typeof origin !== 'object') return null;

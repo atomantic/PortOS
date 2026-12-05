@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getMusicVideoMakingOfCatalog, listMusicVideoProjectPicker, previewMusicVideoMakingOf, exportMusicVideoMakingOf } from '../../services/apiMusicVideo.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
-import { formatBytes, formatCount } from '../../utils/formatters.js';
+import { formatBytes, formatCount } from '../../lib/formatters.js';
 
 /** Transient export selections; project navigation remains owned by the URL. */
 export default function MakingOfExportPanel({ project }) {

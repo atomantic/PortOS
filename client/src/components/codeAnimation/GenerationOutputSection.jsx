@@ -3,7 +3,7 @@ import { Copy, GitFork, LoaderCircle, Sparkles, Wand2, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ProviderModelSelector from '../ProviderModelSelector';
 import CodeAnimationSoundtrack from './CodeAnimationSoundtrack';
-import { lazyWithReload } from '../../utils/lazyWithReload';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 import { BOARD_FOLLOW_UNIVERSE } from '../media/UniverseMoodBoardPicker';
 import { copyToClipboard } from '../../lib/clipboard';
 import { inputClass, buttonPrimary, buttonSecondary } from './codeAnimationFields';

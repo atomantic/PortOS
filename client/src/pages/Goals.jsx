@@ -10,7 +10,7 @@ import LoadFailedState from '../components/ui/LoadFailedState';
 import { useValidTab } from '../hooks/useValidTab';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 const GoalsListView = lazyWithReload(() => import('../components/goals/GoalsListView'));
 const GoalsTreeView = lazyWithReload(() => import('../components/goals/GoalsTreeView'));

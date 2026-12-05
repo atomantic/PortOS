@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatTimecode, formatUsd } from '../../utils/formatters.js';
+import { formatTimecode, formatUsd } from '../../lib/formatters.js';
 import { clipAudioOffsetSec } from '../../lib/musicVideoShotTiming.js';
 
 const CONDITIONING_LABELS = { 'vocal-stem': 'vocal stem', master: 'full mix' };

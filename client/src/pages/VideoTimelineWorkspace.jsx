@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
-import { formatTimecode } from '../utils/formatters';
+import { formatTimecode } from '../lib/formatters';
 import { assetUrl, bedAssetId, fadeMultiplier, overlayOpacityAt, segmentDuration } from '../lib/videoTimelineModel';
 import { useTimelinePlayback } from './useTimelinePlayback';
 

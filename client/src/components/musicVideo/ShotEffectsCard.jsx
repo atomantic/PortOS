@@ -1,6 +1,6 @@
 import { Zap } from '../icons';
 import { SHOT_EFFECT_SLOTS, SHOT_EFFECT_SLOT_LABELS, shotEffectLabel } from '../../lib/musicVideoShotEffects.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 
 const POSITIONS = { start: 'left-1', mid: 'left-1/2 -translate-x-1/2', end: 'right-1' };
 

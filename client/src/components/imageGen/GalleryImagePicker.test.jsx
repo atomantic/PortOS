@@ -44,7 +44,7 @@ vi.mock('../../services/apiSystem', () => ({
 
 // Only the FileReader round-trip is stubbed — `validateImageFile` and the size
 // constants stay real so the upload gate is genuinely under test.
-vi.mock('../../utils/fileUpload', async (importOriginal) => ({
+vi.mock('../../lib/fileUpload', async (importOriginal) => ({
   ...(await importOriginal()),
   readFileAsBase64: vi.fn().mockResolvedValue('ZmFrZS1iYXNlNjQ='),
 }));

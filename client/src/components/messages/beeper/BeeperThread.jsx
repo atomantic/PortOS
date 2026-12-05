@@ -10,7 +10,7 @@ import BeeperCreatePersonForm from './BeeperCreatePersonForm';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import ListLoadError from '../../ui/ListLoadError';
 import { decodeHtmlEntities, parseMessageBody } from '../../../lib/beeperMessageBody';
-import { formatBytes } from '../../../utils/formatters';
+import { formatBytes } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
 
 /**

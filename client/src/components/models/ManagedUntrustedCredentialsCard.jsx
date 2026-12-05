@@ -7,7 +7,7 @@ import {
   revokeManagedUntrustedCredential,
 } from '../../services/apiManagedUntrusted.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
-import { formatDateNumeric } from '../../utils/formatters';
+import { formatDateNumeric } from '../../lib/formatters';
 import toast from '../ui/Toast';
 import { UNTRUSTED_CONTENT_SOURCES, UNTRUSTED_CONTENT_SOURCE_LABELS } from '../../lib/untrustedContentSources';
 

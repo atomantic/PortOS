@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Ban, Loader2 } from '../icons';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
-import { formatDurationMs } from '../../utils/formatters';
+import { formatDurationMs } from '../../lib/formatters';
 
 /**
  * Small thumbnail strip for a single mediaJobQueue job. Used by the

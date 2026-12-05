@@ -3,7 +3,7 @@ import useContainerWidth from '../../hooks/useContainerWidth';
 import useKeyCapture from '../../hooks/useKeyCapture';
 import { noPointerFocusSurfaceProps } from '../../lib/a11yKeyboard';
 import { getUsageRollingCost } from '../../services/apiSystem.js';
-import { formatUsd } from '../../utils/formatters';
+import { formatUsd } from '../../lib/formatters';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import UsageCoverageNotice from './UsageCoverageNotice';
 import { seriesColors } from '../../lib/usageChartColors';

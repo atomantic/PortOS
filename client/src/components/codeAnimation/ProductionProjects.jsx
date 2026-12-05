@@ -1,8 +1,8 @@
 import * as filmApi from '../../services/apiCodeAnimationFilm.js';
-import { parseJsonText } from '../../utils/parseJsonText';
+import { parseJsonText } from '../../lib/parseJsonText';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import BrailleSpinner from '../BrailleSpinner';
-import { lazyWithReload } from '../../utils/lazyWithReload';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 
 const ProductionFilm = lazyWithReload(() => import('./ProductionFilm.jsx'));
 import { Link, Navigate, useNavigate, useParams } from '../../lib/router/index.js';
@@ -17,7 +17,7 @@ import {
   getCodeAnimationProjectBrief, getCodeAnimationRevisionPackage, listCodeAnimationProjectHistory,
 } from '../../services/apiCodeAnimation';
 import { downloadBlob } from '../../lib/downloadBlob';
-import { formatCount, formatBytes, timeAgo } from '../../utils/formatters';
+import { formatCount, formatBytes, timeAgo } from '../../lib/formatters';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import ProductionProjectForm from './ProductionProjectForm';
 import ProductionPreflight from './ProductionPreflight';

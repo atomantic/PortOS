@@ -10,7 +10,7 @@ import { localModelTakesSongAudio } from '../../../../server/lib/musicVideo/musi
 import { musicVideoClipConditioningReferences, musicVideoClipReferenceCapacity } from '../../../../server/lib/musicVideo/musicVideoConditioning.js';
 import { geminiWebSentPromptText } from '../../../../server/lib/geminiWebVideo.js';
 import { falClipReferenceAddition } from '../../../../server/lib/storyboardGuidance.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import SentPromptPanel from '../media/SentPromptPanel';
 import ModelInputPreview from '../media/ModelInputPreview';
 import useModelInputPreview from '../../hooks/useModelInputPreview.js';

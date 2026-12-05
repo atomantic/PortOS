@@ -2,7 +2,7 @@ import { useSearchParams } from '../../lib/router/index.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { acceptCodeAnimationOutput, getCodeAnimationAcceptance } from '../../services/apiCodeAnimation';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 import ProductionRunComparison, { EvidenceGrid } from './ProductionRunComparison';
 
 const EVENTS = ['code-animation:changed'];

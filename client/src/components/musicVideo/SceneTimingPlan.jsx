@@ -1,5 +1,5 @@
 import { AlertTriangle } from '../icons';
-import { formatDurationSec } from '../../utils/formatters.js';
+import { formatDurationSec } from '../../lib/formatters.js';
 import { meteredModelLabel } from '../../lib/musicVideoShotTiming.js';
 
 /** Stateless provider plan for one shot's render, without wrapper DOM. Splitting and merging live in SceneShotCuts. */

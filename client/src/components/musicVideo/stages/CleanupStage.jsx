@@ -3,7 +3,7 @@ import CollapsibleListItem from '../../ui/CollapsibleListItem.jsx';
 import { RefreshCw, Trash2 } from '../../icons';
 import { cleanupMusicVideoRenders, getMusicVideoRenderCleanup } from '../../../services/apiMusicVideo.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
-import { formatBytes, formatCount, formatDateTime } from '../../../utils/formatters.js';
+import { formatBytes, formatCount, formatDateTime } from '../../../lib/formatters.js';
 
 const ACTION = 'inline-flex min-h-[44px] items-center gap-2 rounded border border-port-border px-3 py-2 text-sm disabled:opacity-50';
 const bytes = files => files.reduce((sum, file) => sum + file.bytes, 0);

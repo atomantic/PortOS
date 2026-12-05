@@ -8,7 +8,7 @@ import { createFreeDroppableKeyboardCoordinates, keyboardAwareCollisionDetection
 import toast from '../ui/Toast';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import {
   createWritersRoomFolder,

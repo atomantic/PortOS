@@ -4,7 +4,7 @@ import { RefreshCw, ScrollText, Square } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { useTimeTick } from '../../../hooks/useTimeTick.js';
 import { BLENDER_JOB_PARAM, BLENDER_TAB_PARAM, blenderSyncJob, isBlenderJobActive } from '../../../lib/musicVideoBlender.js';
-import { formatCount, formatDateTime, formatDurationMs, timeAgo } from '../../../utils/formatters.js';
+import { formatCount, formatDateTime, formatDurationMs, timeAgo } from '../../../lib/formatters.js';
 import { buttonCls } from './blenderStyles.js';
 
 const CONFLICT = 'MUSIC_VIDEO_BLENDER_SCENES_CONFLICT';

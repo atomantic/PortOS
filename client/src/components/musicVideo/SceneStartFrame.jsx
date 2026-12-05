@@ -1,7 +1,7 @@
 import { stepButtonClass as STEP } from './controlClasses.js';
 import { useState } from 'react';
 import { Minus, Plus } from '../icons';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 
 // The cut grid: shots start on a 24 fps frame (the render's default canvas rate).
 const FPS = 24;

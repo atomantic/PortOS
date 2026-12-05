@@ -5,7 +5,7 @@ import { musicVideoAspect, MUSIC_VIDEO_ASPECTS } from '../../../../server/lib/mu
 import { getMusicVideoSocialCuts } from '../../services/apiMusicVideo.js';
 import RevisionPanel, { currentRevision } from './RevisionPanel.jsx';
 import AutoReviewPanel from './AutoReviewPanel.jsx';
-import { formatCount, formatDateTime } from '../../utils/formatters.js';
+import { formatCount, formatDateTime } from '../../lib/formatters.js';
 import { autoReviewNeedsUser } from '../../lib/musicVideoAttention.js';
 
 const VERDICT_STYLES = {

@@ -18,7 +18,7 @@ import { updateYtDlp } from '../../services/apiVideoDownload.js';
 import { controlManagedInklingRuntime, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { usePortosRestartWatch } from '../../hooks/usePortosRestartWatch';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 
 const EVENTS = ['portos:node-runtime:changed', 'review:queue:changed', 'software:changed'];
 const readInventory = () => getSoftwareInventory({ silent: true });

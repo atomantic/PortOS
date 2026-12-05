@@ -1,5 +1,5 @@
 import { reviewButtonClass as buttonClass } from './controlClasses.js';
-import { formatCount, formatTimecode } from '../../utils/formatters.js';
+import { formatCount, formatTimecode } from '../../lib/formatters.js';
 
 const KIND_LABELS = { overlap: 'Collision', 'off-frame': 'Cut off', contrast: 'Hard to read', small: 'Too small' };
 // The first few findings stay in view; the rest fold so the approval stays above the fold on a phone.

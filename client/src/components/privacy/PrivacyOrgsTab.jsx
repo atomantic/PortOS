@@ -9,7 +9,7 @@ import {
   ORG_CATEGORIES, ORG_TRUST_LEVELS, ORG_STATUSES, ORG_HOLDING_STATUSES,
   TRUST_TONE, HOLDING_TONE, labelFor,
 } from './constants';
-import { isHttpUrl } from '../../utils/urlNormalize';
+import { isHttpUrl } from '../../lib/urlNormalize';
 import useLatestRequest from '../../hooks/useLatestRequest';
 
 // Filter chip row — a single-select toggle group over a list of {id,label}.

@@ -5,7 +5,7 @@ import MediaImage from '../MediaImage.jsx';
 import ScenePreview from '../creative-director/ScenePreview.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
-import { formatUsd } from '../../utils/formatters.js';
+import { formatUsd } from '../../lib/formatters.js';
 import { selectMusicVideoPreview } from '../../lib/musicVideoPreview.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
 import { projectRunPill } from '../../lib/musicVideoProjectList.js';

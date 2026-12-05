@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 
 const button = 'min-h-[44px] rounded border border-port-border px-2 text-xs hover:border-port-accent focus-visible:outline-port-accent disabled:opacity-50 pointer-fine:sm:min-h-7';
 const timecode = (sec) => formatTimecode(sec, 3);

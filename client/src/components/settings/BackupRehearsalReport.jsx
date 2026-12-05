@@ -1,4 +1,4 @@
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 
 const STATUS_LABELS = { passed: 'Passed', failed: 'Failed', skipped: 'Skipped', canceled: 'Canceled' };
 const CHECK_LABELS = {

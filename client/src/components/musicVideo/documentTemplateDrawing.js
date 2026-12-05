@@ -2,7 +2,7 @@ import { DOCUMENT_PALETTE } from '../../../../server/lib/musicVideo/musicVideoDo
 import { documentCameraView } from '../../../../server/lib/musicVideo/musicVideoDocumentCamera.js';
 import { narrativeFrameState } from '../../../../server/lib/musicVideo/musicVideoNarrativeEvents.js';
 import { imageEffectState, IMAGE_EFFECT_FOG_COLOR } from '../../../../server/lib/musicVideo/musicVideoImageEffects.js';
-import { formatPercent } from '../../utils/formatters.js';
+import { formatPercent } from '../../lib/formatters.js';
 import { templateEffects } from '../../../../server/lib/musicVideo/musicVideoTemplateEffects.js';
 
 // The template's inline canvas painters have no importable module. Keep their

@@ -9,7 +9,7 @@ import {
   clearHistory,
   deleteHistoryEntry,
 } from '../services/apiHistory.js';
-import { formatTime, formatRuntime, formatDateTime } from '../utils/formatters';
+import { formatTime, formatRuntime, formatDateTime } from '../lib/formatters';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import Banner from '../components/ui/Banner';

@@ -1,6 +1,6 @@
 import { ArrowRightLeft, ArrowUpCircle, Power, PowerOff, Star } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
-import { formatContextLength } from '../../utils/formatters';
+import { formatContextLength } from '../../lib/formatters';
 import { patchSettingsSlice } from '../../services/apiSystem.js';
 import { switchLocalLlmBackend, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';

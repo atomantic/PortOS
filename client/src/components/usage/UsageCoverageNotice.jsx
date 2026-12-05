@@ -1,5 +1,5 @@
 import { Link } from '../../lib/router/index.js';
-import { formatCount, timeAgo } from '../../utils/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { setUsageProviderClass } from '../../services/apiSystem.js';
 

@@ -51,7 +51,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { sameJsonShape } from '../../../lib/sameJsonShape';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import BucketBoard from '../links/BucketBoard';
@@ -62,7 +62,7 @@ import {
   linksCollisionDetection, linksKeyboardCoordinates,
   BUCKET_KIND, LINK_KIND, LINK_SLOT_KIND,
 } from '../links/bucketDnd';
-import { normalizeUrl as normalizeUrlShared } from '../../../utils/urlNormalize';
+import { normalizeUrl as normalizeUrlShared } from '../../../lib/urlNormalize';
 
 /**
  * True once a link has a malware-scan report that can actually be opened. A

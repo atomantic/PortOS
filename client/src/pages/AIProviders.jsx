@@ -21,11 +21,11 @@ import {
   createProvider,
 } from '../services/apiProviders.js';
 import { getInstances } from '../services/apiSystem.js';
-import { isProviderHardwareCompatible } from '../utils/providerSelection';
-import { localBackendForProvider, isLocalInstanceProvider } from '../utils/providerEndpoints';
-import { isApiProvider, isCodexSubscriptionProvider } from '../utils/providerTypes';
-import { providerRuntimeKey, providerCardState, PROVIDER_CARD_STATE } from '../utils/providerReadiness';
-import { OTHER_HARNESS_GROUP, groupProvidersByHarness, presetEditPath } from '../utils/providerHarnesses';
+import { isProviderHardwareCompatible } from '../lib/providers/providerSelection';
+import { localBackendForProvider, isLocalInstanceProvider } from '../lib/providers/providerEndpoints';
+import { isApiProvider, isCodexSubscriptionProvider } from '../lib/providers/providerTypes';
+import { providerRuntimeKey, providerCardState, PROVIDER_CARD_STATE } from '../lib/providers/providerReadiness';
+import { OTHER_HARNESS_GROUP, groupProvidersByHarness, presetEditPath } from '../lib/providers/providerHarnesses';
 import useProviderCatalog from '../hooks/useProviderCatalog';
 import useLocalModels from '../hooks/useLocalModels';
 import useMounted from '../hooks/useMounted.js';
@@ -37,7 +37,7 @@ import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import OverflowMenu from '../components/ui/OverflowMenu';
 import { providerPageTabForPath } from '../components/providers/ProviderPageTabs';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { useSingleFlight } from '../hooks/useSingleFlight';
 import { LOCAL_RUNTIME_LABELS } from '../../../server/lib/modelPinMembership.js';
 

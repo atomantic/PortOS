@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Download, FolderOpen, Monitor, Trash2 } from '../icons';
 import { browserDownloadUrl } from '../../services/apiSystem.js';
-import { formatBytes, formatDateTime } from '../../utils/formatters';
+import { formatBytes, formatDateTime } from '../../lib/formatters';
 
 // Mirrors HOST_CONTROL_FORBIDDEN_MESSAGE; the status read stays open but omits
 // page and download listings for a caller without host control (#12488).

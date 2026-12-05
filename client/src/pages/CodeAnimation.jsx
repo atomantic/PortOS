@@ -6,7 +6,7 @@ import { Navigate, useLocation, useParams, useSearchParams } from '../lib/router
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { useStyleSourceLists } from '../components/media/UniverseMoodBoardPicker';
 import { uuidv4 } from '../lib/uuid';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../lib/safeStorage';

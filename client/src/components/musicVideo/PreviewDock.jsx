@@ -11,7 +11,7 @@ import ShotStepper, { shotSteps } from './ShotStepper.jsx';
 import FrameStepper, { captureMediaFrame } from './FrameStepper.jsx';
 import { sceneShotName } from '../../lib/musicVideoStages.js';
 import { getMusicVideoCompositionPlayback } from '../../services/apiMusicVideo.js';
-import { hashString } from '../../utils/hashString.js';
+import { hashString } from '../../lib/hashString.js';
 import useSoloPlayback from '../../hooks/useSoloPlayback.js';
 import './PreviewDock.css';
 

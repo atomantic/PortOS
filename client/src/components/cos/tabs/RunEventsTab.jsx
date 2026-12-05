@@ -10,7 +10,7 @@ import {
   repairRunRecords,
 } from '../../../services/apiAgents.js';
 import ListLoadError from '../../ui/ListLoadError';
-import { formatCount, formatDateTime, formatRuntime, formatBytes, timeAgo } from '../../../utils/formatters';
+import { formatCount, formatDateTime, formatRuntime, formatBytes, timeAgo } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';

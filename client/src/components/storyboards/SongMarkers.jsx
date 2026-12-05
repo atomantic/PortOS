@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Flag, Pencil, Timer, X } from '../icons';
-import { formatCount, formatTimecode } from '../../utils/formatters';
+import { formatCount, formatTimecode } from '../../lib/formatters';
 import { newStoryboardEntityId, STORYBOARD_LIMITS as L } from '../../../../server/lib/storyboardVocabulary.js';
 import CommitField from './CommitField';
 

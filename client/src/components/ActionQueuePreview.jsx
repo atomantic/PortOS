@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { Link } from '../lib/router/index.js';
 import { useActionQueue } from '../hooks/useActionQueue';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 
 export const actionSelectionLink = (id) => `/review/${encodeURIComponent(id)}?view=today`;
 

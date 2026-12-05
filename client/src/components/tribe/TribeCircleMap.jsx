@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { RINGS, TRIBE_RINGS, ENERGY, STATUS_HEX, contactStatus, energyFor, initialsFor } from '../../lib/tribe.js';
 import { clickableProps } from '../../lib/a11yKeyboard';
-import { clamp } from '../../utils/formatters.js';
+import { clamp } from '../../lib/formatters.js';
 
 // Concentric-circles map of the Tribe: "Me" at the center, each Dunbar ring is a
 // tinted band (support innermost → village outermost) and every person is a node

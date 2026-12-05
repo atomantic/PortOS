@@ -10,7 +10,7 @@ import {
   filterHardwareCompatibleProviderModels,
   isProviderHardwareCompatible,
   isProviderModelHardwareCompatible,
-} from './providerSelection.js';
+} from './providers/providerSelection.js';
 
 describe('system capability selection helpers', () => {
   it('fails open for old servers and unknown probes', () => {

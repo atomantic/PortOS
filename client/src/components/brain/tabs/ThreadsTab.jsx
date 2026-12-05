@@ -38,7 +38,7 @@ import {
   isTerminalThreadStatus, isThreadOverdue, threadNextLine, compareThreads,
 } from '../../../lib/brainThreads.js';
 import { tagsToArray, tagsToInput } from '../../../lib/tribe.js';
-import { formatCount, formatDateShort, localDateKey } from '../../../utils/formatters';
+import { formatCount, formatDateShort, localDateKey } from '../../../lib/formatters';
 
 // `?status=` views. `all` is the working set — every non-terminal thread,
 // grouped — and the only view that groups; a single status is one flat list.

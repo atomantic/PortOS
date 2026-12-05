@@ -10,7 +10,7 @@ import { uploadBody, request, API_BASE, throwApiError } from './apiCore.js';
 import { saveCredential } from './apiSystem.js';
 import { fetchByIds, normalizeIds } from './apiBatch.js';
 import { openStreamResponse, readStreamFrames } from './streamResponse.js';
-import { filterHardwareCompatibleModels } from '../utils/systemCapabilities.js';
+import { filterHardwareCompatibleModels } from '../lib/systemCapabilities.js';
 
 // Image gen — local backend extras (gallery, models, LoRAs, cancel, delete).
 // generateImage / getImageGenStatus / generateAvatar live in apiSystem.js for

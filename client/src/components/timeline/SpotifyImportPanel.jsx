@@ -1,6 +1,6 @@
 import { Music } from '../icons';
 import { importSpotifyHistory } from '../../services/apiTimeline.js';
-import { formatDurationSec } from '../../utils/formatters';
+import { formatDurationSec } from '../../lib/formatters';
 import ActivityImportPanel, { dateRangeLabel } from './ActivityImportPanel';
 
 // Bulk-backfill importer for Spotify "Extended streaming history" exports (#2160),

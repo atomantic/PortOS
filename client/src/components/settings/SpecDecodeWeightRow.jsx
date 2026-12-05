@@ -3,7 +3,7 @@ import { Check, Download, ExternalLink, Trash2, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import useConfirmDelete from '../../hooks/useConfirmDelete.js';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 
 // Mirrors `SPEC_ROLE_LABELS` in server/lib/specDecodePresets.js — same three
 // roles, title-cased for a row heading.

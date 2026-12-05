@@ -24,7 +24,7 @@ import {
   IMPORTER_SOURCE_CHAR_LIMIT_FALLBACK,
   CLASSIFY_SOURCE_HEAD_CHARS,
 } from '../services/apiImporter';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
 

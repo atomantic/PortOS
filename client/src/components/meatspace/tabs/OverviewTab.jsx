@@ -16,7 +16,7 @@ import DeathClockCountdown from '../../DeathClockCountdown';
 import ProvenanceChip from '../../ui/ProvenanceChip';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { clickableProps, onActivateKeyDown } from '../../../lib/a11yKeyboard.js';
-import { formatWeight, formatPercent, formatDateShort, formatCount } from '../../../utils/formatters';
+import { formatWeight, formatPercent, formatDateShort, formatCount } from '../../../lib/formatters';
 import LoadFailureNotice from '../LoadFailureNotice';
 
 function HealthTile({ icon: Icon, iconColor, label, metrics, onClick }) {

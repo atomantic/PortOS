@@ -8,9 +8,9 @@
  * with the backend's own capability report (`useToolUseModelIds` / `useVisionModelIds`).
  */
 
-import { isLocalEndpoint, isLocalInstanceProvider, localBackendForProvider } from './providerEndpoints.js';
-import { filterSelectableModels } from './providerModels.js';
-import { commandBasename, hasLocalRuntimeMarker, isOllamaBackedProvider } from './providerTypes.js';
+import { isLocalEndpoint, isLocalInstanceProvider, localBackendForProvider } from './providers/providerEndpoints.js';
+import { filterSelectableModels } from './providers/providerModels.js';
+import { commandBasename, hasLocalRuntimeMarker, isOllamaBackedProvider } from './providers/providerTypes.js';
 import { isEmbeddingModel, isToolUseModel, isVisionModel } from '../../../server/lib/localModelHeuristics.js';
 
 export { isVisionCapableCodexTuiProvider } from '../../../server/lib/codex.js';

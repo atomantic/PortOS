@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { formatDateNumeric } from '../../../../utils/formatters';
+import { formatDateNumeric } from '../../../../lib/formatters';
 
 // Recent commits on the current branch. Memoized on the `commits` array, which
 // only changes identity when git info reloads, so unrelated tab state (an

@@ -20,7 +20,7 @@
  * on an un-progressed download inside the Python child.
  */
 import { Upload, Film, X, ListPlus } from '../icons';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import { icResolutionIssue } from '../../lib/videoGenParams';
 import FilePickerButton from '../ui/FilePickerButton';
 import ModelDownloadBadge from '../media/ModelDownloadBadge';

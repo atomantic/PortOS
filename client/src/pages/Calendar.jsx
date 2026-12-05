@@ -6,12 +6,12 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 import { useValidTab } from '../hooks/useValidTab';
 import useUrlParams from '../hooks/useUrlParams';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 const AgendaTab = lazyWithReload(() => import('../components/calendar/AgendaTab'));
 const DayView = lazyWithReload(() => import('../components/calendar/DayView'));

@@ -1,5 +1,5 @@
 import { FAL_SEEDVR2_TARGET_RESOLUTIONS } from '../../../../server/lib/videoGenRequestFields.js';
-import { formatUsd } from '../../utils/formatters';
+import { formatUsd } from '../../lib/formatters';
 
 export default function FalSeedvr2UpscalePanel({
   targetResolution, onTargetResolutionChange, musicVideo, readiness: { plan, loading, error },

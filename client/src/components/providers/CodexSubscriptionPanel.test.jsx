@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import CodexSubscriptionPanel from './CodexSubscriptionPanel';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 
 afterEach(cleanup);
 

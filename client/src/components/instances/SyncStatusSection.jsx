@@ -1,5 +1,5 @@
 import { RefreshCw, Database, Brain, CheckCircle2, AlertCircle, Clock } from '../icons';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 import { directionalCounts, describeDirectional } from '../../lib/syncCounts';
 import { SNAPSHOT_CATEGORIES, SYNC_CATEGORY_META } from './syncCategoryMeta';
 

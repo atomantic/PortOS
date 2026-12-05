@@ -2,7 +2,7 @@
  * Pure http(s)-only scheme check (`isSafeHref`) for user-supplied URL fields rendered as a clickable
  * `<a href>` — rejects `javascript:`/`data:`/etc. stored-XSS payloads.
  *
- * Re-exported from `server/lib/isSafeHref.js`; `utils/urlNormalize.js` re-exports it again as
+ * Re-exported from `server/lib/isSafeHref.js`; `lib/urlNormalize.js` re-exports it again as
  * `isHttpUrl`.
  */
 

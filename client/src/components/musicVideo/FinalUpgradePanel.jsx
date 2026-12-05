@@ -5,7 +5,7 @@ import { finalTierCounts, sceneClipIsFinal, sceneFinalApproved, selectedVideoTak
 import { upgradeMusicVideoShots } from '../../services/apiMusicVideo.js';
 import { MUSIC_VIDEO_UPSCALERS } from '../../../../server/lib/musicVideo/musicVideoUpscale.js';
 import { quoteTopazUpscale } from '../../services/apiImageVideo.js';
-import { formatUsd } from '../../utils/formatters.js';
+import { formatUsd } from '../../lib/formatters.js';
 import toast from '../ui/Toast';
 import RealesrganInstallButton from '../media/RealesrganInstallButton';
 

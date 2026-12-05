@@ -19,7 +19,7 @@ import {
   getImessageConversationEvents,
   syncImessage,
 } from '../../services/apiMessages.js';
-import { formatClockTime, formatCount, timeAgo, formatDateNumeric, localDateKey } from '../../utils/formatters';
+import { formatClockTime, formatCount, timeAgo, formatDateNumeric, localDateKey } from '../../lib/formatters';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import { IMessageSettingsPanel } from './IMessageSettingsPanel';
 import useLatestRequest from '../../hooks/useLatestRequest';

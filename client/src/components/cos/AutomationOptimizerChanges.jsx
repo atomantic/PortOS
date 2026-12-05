@@ -5,8 +5,8 @@ import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import { applyAutomationOptimizerRun, dismissAutomationOptimizerRun, revertAutomationOptimizerRun } from '../../services/apiAgents.js';
 import { useAutomationOptimizer } from '../../hooks/useAutomationOptimizer';
-import { describeCron } from '../../utils/cronHelpers';
-import { formatDateTime } from '../../utils/formatters';
+import { describeCron } from '../../lib/cronHelpers';
+import { formatDateTime } from '../../lib/formatters';
 
 const RUN_TONES = { proposed: 'warning', applied: 'success', partial: 'warning', reverted: 'muted', failed: 'error', dismissed: 'muted', 'no-change': 'muted' };
 const RUN_LABELS = { proposed: 'Waiting for you', applied: 'Applied', partial: 'Partly applied', reverted: 'Reverted', failed: 'Failed', dismissed: 'Dismissed', 'no-change': 'No changes' };

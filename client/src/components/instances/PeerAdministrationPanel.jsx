@@ -14,7 +14,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import PeerCatalogControls from './PeerCatalogControls';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import useMounted from '../../hooks/useMounted';
-import { timeUntil } from '../../utils/formatters';
+import { timeUntil } from '../../lib/formatters';
 
 const PEER_ADMIN_EVENTS = ['peer-execution:changed'];
 

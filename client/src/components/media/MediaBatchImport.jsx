@@ -3,7 +3,7 @@ import { Upload } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import { importGalleryFile, assignImportedMedia } from '../../services/apiMedia';
 import { pinImportedMedia } from '../../services/apiMoodBoard';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import useMounted from '../../hooks/useMounted';
 
 const ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/quicktime,video/webm,.png,.jpg,.jpeg,.gif,.webp,.mp4,.m4v,.mov,.webm,.mkv';

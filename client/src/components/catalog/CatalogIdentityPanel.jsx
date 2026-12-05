@@ -12,7 +12,7 @@ import { importCatalogIdentity, listCatalogIdentities } from '../../services/api
 import CatalogIdentityProposal from './CatalogIdentityProposal';
 import CatalogIdentityOperation from './CatalogIdentityOperation';
 import { identityButtonClass as buttonClass } from './CatalogIdentityEvidence';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import { uuidv4 } from '../../lib/uuid';
 
 export default function CatalogIdentityPanel(props) {

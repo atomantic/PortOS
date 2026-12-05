@@ -23,7 +23,7 @@ import Modal from '../components/ui/Modal';
 import EmptyState from '../components/EmptyState';
 import Banner from '../components/ui/Banner';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
-import { timeAgo, timeUntil } from '../utils/formatters';
+import { timeAgo, timeUntil } from '../lib/formatters';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { listSongs, createSong, deleteSong, updateSong } from '../services/apiSongbook.js';

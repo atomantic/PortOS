@@ -12,7 +12,7 @@ import {
 import { useSseProgress } from '../../hooks/useSseProgress';
 import { downloadBlob } from '../../lib/downloadBlob';
 import { importsThree, inlineThreeVendor } from '../../lib/threeVendorImportMap';
-import { formatLoudness } from '../../utils/formatters';
+import { formatLoudness } from '../../lib/formatters';
 import useGeneratedPreview from '../../hooks/useGeneratedPreview.js';
 import CodeAnimationTransport from './CodeAnimationTransport';
 

@@ -9,7 +9,7 @@ import {
   compareBuildStamps,
   describeBuild
 } from '../../lib/buildStamp.js';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 
 /**
  * Which code is actually running — the git commit of the server process, and of

@@ -16,7 +16,7 @@ import { useSocketResource } from '../../../hooks/useSocketResource';
 import useBeeperOutbox from './useBeeperOutbox';
 import { messagePreviewText } from '../../../lib/beeperMessageBody';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../../lib/safeStorage';
-import { formatClockTime } from '../../../utils/formatters';
+import { formatClockTime } from '../../../lib/formatters';
 import {
   getBeeperScopes,
   getBeeperNetworks,

@@ -24,7 +24,7 @@ import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { useSocketResource } from '../hooks/useSocketResource';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import CommissionConfigForm from '../components/creative-commission/CommissionConfigForm.jsx';
 import RenderHistory from '../components/creative-commission/RenderHistory.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';

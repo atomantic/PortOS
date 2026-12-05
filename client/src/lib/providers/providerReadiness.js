@@ -8,7 +8,7 @@
  * mean "not probed", never "missing".
  */
 
-import { isCredentialEnvVarName, isNonCredentialEnvVarName } from '../../../server/lib/credentialEnvVars.js';
+import { isCredentialEnvVarName, isNonCredentialEnvVarName } from '../../../../server/lib/credentialEnvVars.js';
 import { isPrivateNetworkEndpoint } from './providerEndpoints.js';
 import { gatewayForProvider, isGatewayBackedProvider } from './providerGateways.js';
 import { isApiProvider, isCodexSubscriptionProvider, isProcessProvider } from './providerTypes.js';

@@ -4,7 +4,7 @@ import { Link, useLocation } from '../../lib/router/index.js';
 import { RotateCcw, Wand2 } from '../icons';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { detailTabPath, libraryById } from '../../lib/creativeLibraries';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { normalizeImage } from '../media/normalize.js';
 import CastAndSetsItemActions from './CastAndSetsItemActions.jsx';
 

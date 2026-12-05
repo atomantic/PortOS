@@ -3,7 +3,7 @@ import { AtSign, Download, Link2, RefreshCw, Unlink } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
-import { formatCount, timeAgo } from '../../utils/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 import {
   linkMoodBoardPinterest,
   unlinkMoodBoardPinterest,

@@ -1,7 +1,7 @@
 import { stepButtonClass as STEP } from './controlClasses.js';
 import { useState } from 'react';
 import { Merge, Minus, Plus, Scissors } from '../icons';
-import { formatDurationSec } from '../../utils/formatters.js';
+import { formatDurationSec } from '../../lib/formatters.js';
 import { CLIP_TIMING_FPS } from '../../lib/musicVideoLayers.js';
 
 const BUTTON = 'inline-flex items-center gap-1 rounded bg-port-bg border border-port-border hover:bg-port-border/40 disabled:opacity-50 px-2 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0';

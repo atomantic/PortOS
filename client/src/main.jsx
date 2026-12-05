@@ -7,7 +7,7 @@ import { Toaster } from './components/ui/Toast';
 import ErrorBoundary from './components/ErrorBoundary';
 import RouteErrorFallback from './components/RouteErrorFallback';
 import { ThemeProvider } from './components/ThemeContext';
-import { isStaleChunkError, reloadOnceForStaleChunk } from './utils/staleChunkReload';
+import { isStaleChunkError, reloadOnceForStaleChunk } from './lib/staleChunkReload';
 import { reportClientError } from './lib/clientErrorReporter';
 import { registerServiceWorker } from './lib/registerServiceWorker';
 import { suppressIosFocusZoom } from './lib/iosFocusZoom';

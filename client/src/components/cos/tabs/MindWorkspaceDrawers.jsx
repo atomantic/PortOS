@@ -15,7 +15,7 @@ import PersistentMindVisibilityPanel from '../PersistentMindVisibilityPanel';
 import PersistentMindToolsPanel from '../PersistentMindToolsPanel';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { getPersistentMindContext } from '../../../services/apiAgents.js';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 import { ActionButton, eventLabel, eventText, MIND_PANEL_TABS, MessageImages, safeMessageImages } from './MindPanelParts.jsx';
 
 const CONTEXT_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:deleted'];

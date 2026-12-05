@@ -70,8 +70,8 @@ import {
   syncClinvar,
   scanClinvar,
 } from '../../../services/apiMeatspace.js';
-import { ATTACHMENT_MAX_FILE_SIZE } from '../../../utils/fileUpload';
-import { formatBytes, formatCount, formatDateNumeric } from '../../../utils/formatters';
+import { ATTACHMENT_MAX_FILE_SIZE } from '../../../lib/fileUpload';
+import { formatBytes, formatCount, formatDateNumeric } from '../../../lib/formatters';
 import GenomeCategoryCard from '../GenomeCategoryCard';
 import EpigeneticTracker from '../EpigeneticTracker';
 import ProvenanceChip from '../../ui/ProvenanceChip';

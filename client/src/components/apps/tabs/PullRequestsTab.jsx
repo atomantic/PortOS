@@ -27,7 +27,7 @@ import {
   getAppPullRequests,
   mergeAppPullRequest,
 } from '../../../services/apiApps.js';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import RunActionButton from './RunActionButton';
 import { checkSummary, mergeSummary, reviewSummary } from './pullRequestStatus';
 import { DEFAULT_MERGE_METHOD, MergeAction, PullRequestReviewButton, ACTION_STATUS_LABEL, actionStatusForTask } from './PullRequestActionControls';

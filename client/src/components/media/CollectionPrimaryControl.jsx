@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { getMediaCollectionPrimary, setMediaCollectionPrimary } from '../../services/apiImageVideo.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 const PRIMARY_EVENTS = ['media:collection-primary:changed'];
 

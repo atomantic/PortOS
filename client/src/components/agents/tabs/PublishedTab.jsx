@@ -4,7 +4,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import LoadFailedState from '../../ui/LoadFailedState';
 import ListLoadError from '../../ui/ListLoadError';
 import { FormField } from '../../ui/FormField';
-import { timeAgo, formatDateTime } from '../../../utils/formatters';
+import { timeAgo, formatDateTime } from '../../../lib/formatters';
 import useLatestRequest from '../../../hooks/useLatestRequest.js';
 
 export default function PublishedTab({ agentId }) {

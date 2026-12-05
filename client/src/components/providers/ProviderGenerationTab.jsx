@@ -1,5 +1,5 @@
 import { FormField } from '../ui/FormField';
-import { effectiveModelContextWindow } from '../../utils/providerContextWindows';
+import { effectiveModelContextWindow } from '../../lib/providers/providerContextWindows';
 import {
   formatDurationMs,
   formatContextLength,
@@ -8,13 +8,13 @@ import {
   TIMEOUT_INPUT_MIN_MS,
   TIMEOUT_INPUT_MAX_MS,
   TIMEOUT_INPUT_STEP_MS,
-} from '../../utils/formatters';
+} from '../../lib/formatters';
 import { PROVIDER_FIELD_RANGES } from './providerFormData';
 import ProviderRoutingSection from './ProviderRoutingSection';
 import { isOpenRouterEndpoint } from './providerRoutingForm';
 import ContextWindowPlanner from './ContextWindowPlanner';
 import ProviderHarnessContext from './ProviderHarnessContext.jsx';
-import { isOllamaBackedProvider } from '../../utils/providerTypes';
+import { isOllamaBackedProvider } from '../../lib/providers/providerTypes';
 
 export default function ProviderGenerationTab({ formData, setFormData, capabilityProvider, showsNumCtx, generationControls, harnessTarget, harnessContext, setHarnessContext, servedHarnessContext }) {
   // `capabilityProvider`, not `formData`: the per-model windows model refresh

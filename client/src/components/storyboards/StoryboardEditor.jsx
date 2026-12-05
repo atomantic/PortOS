@@ -49,7 +49,7 @@ import {
 } from '../../services/apiStoryboards.js';
 import { createBlankSketch } from '../../services/apiImageVideo.js';
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
-import { formatTimecode } from '../../utils/formatters';
+import { formatTimecode } from '../../lib/formatters';
 import useListResource from '../../hooks/useListResource';
 import { storyboardPanelSpans } from '../../../../server/lib/storyboardShotSync.js';
 import { STORYBOARD_ART_STYLE_LABELS, STORYBOARD_ART_STYLES, STORYBOARD_ASPECT_RATIOS, STORYBOARD_LIMITS } from '../../../../server/lib/storyboardVocabulary.js';

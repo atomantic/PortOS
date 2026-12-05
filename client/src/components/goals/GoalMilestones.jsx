@@ -1,6 +1,6 @@
 import { Milestone, Check, Calendar } from '../icons';
 import { PRIORITY_BADGE } from './goalConstants';
-import { formatDateNumeric } from '../../utils/formatters';
+import { formatDateNumeric } from '../../lib/formatters';
 
 export default function GoalMilestones({
   goal, newMilestone, setNewMilestone, handleAddMilestone, handleCompleteMilestone,

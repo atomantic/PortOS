@@ -8,7 +8,7 @@ import { getMoodBoard } from '../../services/apiMoodBoard.js';
 import { getUniverse } from '../../services/apiUniverseBuilder.js';
 import { labelMusicVideoReferencesFromCatalog } from '../../services/apiMusicVideo.js';
 import { uploadGalleryImage } from '../../services/apiSystem.js';
-import { IMAGE_ACCEPT, readFileAsBase64, validateImageFile } from '../../utils/fileUpload.js';
+import { IMAGE_ACCEPT, readFileAsBase64, validateImageFile } from '../../lib/fileUpload.js';
 import { moodBoardItemAnalysisSource } from '../../lib/moodBoardItemSrc.js';
 import { MUSIC_VIDEO_MAX_REFERENCES, pullUniverseCanonReferences } from '../../lib/musicVideoUniverseRefs.js';
 import { uuidv4 } from '../../lib/uuid.js';

@@ -13,7 +13,7 @@ import { filterNavByFeatures } from '../lib/navFeatures.js';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { pluralize } from '../lib/textUtils.js';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 // Each tab is its own chunk so the first view downloads one tab, not all eight.
 const InboxTab = lazyWithReload(() => import('../components/messages/InboxTab'));

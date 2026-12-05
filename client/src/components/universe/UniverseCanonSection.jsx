@@ -49,7 +49,7 @@ import { buildUniverseSectionRenderTag } from '../../lib/universeRunTag';
 import { universeStylePreset } from '../../lib/universeStylePreset';
 import { descriptorForCanonEntry } from '../../lib/canonPrompt';
 import { BIBLE_LIMITS, capImageRefs } from '../../lib/bibleLimits';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 // A universe's canon list for a kind is sometimes absent on a freshly-created

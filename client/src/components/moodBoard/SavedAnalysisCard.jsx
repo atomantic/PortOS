@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Copy } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { copyToClipboard } from '../../lib/clipboard';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 
 export default function SavedAnalysisCard({ analysis, onClear }) {
   const [confirming, setConfirming] = useState(false);

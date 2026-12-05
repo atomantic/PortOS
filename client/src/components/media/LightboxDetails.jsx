@@ -1,6 +1,6 @@
 import { Star, Copy } from '../icons';
 import MediaUsageList from './MediaUsageList';
-import { formatDateNumeric } from '../../utils/formatters';
+import { formatDateNumeric } from '../../lib/formatters';
 
 const COPYABLE_META = ['Codex session'];
 

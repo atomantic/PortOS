@@ -5,7 +5,7 @@ import useMidiPlayer from './useMidiPlayer';
 import { detectChordWindows } from '../../../../server/lib/midiChords.js';
 import { midiNoteName } from '../../lib/pianoKeyboard';
 import { layerColor, ROLL_BG } from '../../lib/canvasRoll.js';
-import { formatCount, formatTimecode } from '../../utils/formatters';
+import { formatCount, formatTimecode } from '../../lib/formatters';
 import MidiPianoRoll, { MIN_ZOOM, ZOOM_STEP, clampZoom } from './MidiPianoRoll.jsx';
 
 // Chrome around <MidiPianoRoll>: loads + parses the .mid (useMidiNotes),

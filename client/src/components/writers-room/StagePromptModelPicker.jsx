@@ -3,15 +3,15 @@ import toast from '../ui/Toast';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { FormField } from '../ui/FormField';
 import useFieldDraft from '../../hooks/useFieldDraft';
-import { filterSelectableModels } from '../../utils/providerModels';
-import { getProviderTimeout } from '../../utils/providerAssignments';
+import { filterSelectableModels } from '../../lib/providers/providerModels';
+import { getProviderTimeout } from '../../lib/providers/providerAssignments';
 import {
   formatDurationMs,
   parseTimeoutMs,
   TIMEOUT_INPUT_MIN_MS,
   TIMEOUT_INPUT_MAX_MS,
   TIMEOUT_INPUT_STEP_MS,
-} from '../../utils/formatters';
+} from '../../lib/formatters';
 import { getPrompt, savePrompt } from '../../services/apiPrompts';
 import { getProviders } from '../../services/apiProviders';
 import { STAGE_MODEL_TIER_OPTIONS, canonicalStageModelTier } from '../../lib/stageModelTiers';

@@ -10,7 +10,7 @@ import {
   purgeDataCategory,
   deleteDataBackup,
 } from '../services/apiSystem.js';
-import { formatBytes, formatCount, formatDateNumeric } from '../utils/formatters';
+import { formatBytes, formatCount, formatDateNumeric } from '../lib/formatters';
 import { pluralize } from '../lib/textUtils';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { SkeletonRegion, SkeletonRows } from '../components/ui/Skeleton';

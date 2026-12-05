@@ -3,7 +3,7 @@ import Pill from '../ui/Pill.jsx';
 import LlmRouteNote from './LlmRouteNote.jsx';
 import StaleApprovalActions from './StaleApprovalActions.jsx';
 import { changedFieldsText } from '../../lib/musicVideoStages.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import { bareButtonClass as buttonClass } from './controlClasses.js';
 
 export const REBUILD_TITLE = "Build a new sheet; the earlier one stays in the sheet's version history";

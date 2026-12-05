@@ -34,7 +34,7 @@ import { ownWrite } from '../../../services/socketWriteOrigin.js';
 import { selectTakePatch, reviewTakePatch, markTakeAssetMarks, takeControl, reviewTakeControl } from '../../../lib/musicVideoTakes.js';
 import { handheldVideo, trimVideo, uploadGalleryVideo } from '../../../services/apiImageVideo.js';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
-import { validateImageFile } from '../../../utils/fileUpload.js';
+import { validateImageFile } from '../../../lib/fileUpload.js';
 
 // Mirrors the server's handoff import cap, checked BEFORE uploading so an
 // oversized pick can't leave a gallery full of files nothing imported.

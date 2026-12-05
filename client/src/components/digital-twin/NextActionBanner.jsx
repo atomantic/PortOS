@@ -18,7 +18,7 @@ import ListLoadError from '../ui/ListLoadError';
 import { writeClipboardSilently } from '../../lib/clipboard';
 import { ENRICHMENT_CATEGORIES } from './constants';
 import ScaleInput from './ScaleInput';
-import { modKey } from '../../utils/platform';
+import { modKey } from '../../lib/platform';
 
 const DIMENSION_LABELS = {
   openness: 'Openness',

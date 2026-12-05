@@ -18,7 +18,7 @@ import ActionDetailDrawer from '../components/review/ActionDetailDrawer';
 import ReviewHistoryDisclosure from '../components/review/ReviewHistoryDisclosure';
 import TabPills from '../components/ui/TabPills';
 import useUrlParams from '../hooks/useUrlParams';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { useActionQueue } from '../hooks/useActionQueue';
 import { getCosLatestBriefing } from '../services/apiAgents.js';

@@ -1,5 +1,5 @@
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from '../ui/charts';
-import { formatCount, formatCompactCount, formatMonthYear, formatUsd } from '../../utils/formatters';
+import { formatCount, formatCompactCount, formatMonthYear, formatUsd } from '../../lib/formatters';
 import UsageCoverageNotice from './UsageCoverageNotice';
 import { seriesColors } from '../../lib/usageChartColors';
 

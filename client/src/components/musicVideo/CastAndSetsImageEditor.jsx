@@ -5,7 +5,7 @@ import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import ModelInputPreview from '../media/ModelInputPreview.jsx';
 import useModelInputPreview from '../../hooks/useModelInputPreview.js';
 import { previewMusicVideoCastAndSetsImageEdit } from '../../services/apiMusicVideo.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 
 const buttonClass = 'min-h-[44px] rounded border border-port-border px-2 py-1 text-xs hover:bg-port-border/40 disabled:opacity-50';
 const imageSrc = (filename) => `/data/images/${encodeURIComponent(filename)}`;

@@ -8,7 +8,7 @@ import PublishCropPreview from './PublishCropPreview.jsx';
 import PublishVerticalPreview from './PublishVerticalPreview.jsx';
 import VideoUpscaleDrawer from '../media/VideoUpscaleDrawer.jsx';
 import MediaJobsQueue from '../media/MediaJobsQueue.jsx';
-import { formatLoudness } from '../../utils/formatters.js';
+import { formatLoudness } from '../../lib/formatters.js';
 
 const fmtTime = (sec) => {
   const s = Math.max(0, Math.floor(sec));

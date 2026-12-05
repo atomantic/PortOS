@@ -8,7 +8,7 @@ import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { getInstances } from '../../services/apiSystem.js';
 import GpuQuietHoursControls from './GpuQuietHoursControls.jsx';
 import Pill from '../ui/Pill';
-import { formatCount, timeAgo } from '../../utils/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 import {
   FEDERATED_MEDIA_KINDS,
   resolvePeerMediaReadiness,

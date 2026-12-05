@@ -21,7 +21,7 @@ import Field from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
-import { formatTimecode } from '../../utils/formatters';
+import { formatTimecode } from '../../lib/formatters';
 import ArtistPicker from './ArtistPicker';
 import AlbumTrackPicker from './AlbumTrackPicker';
 import {

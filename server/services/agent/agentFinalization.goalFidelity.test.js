@@ -339,10 +339,10 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     const diff = [
       'diff --git a/client/vite.config.js b/client/vite.config.js',
       '+// Keep generated chunks in strict execution order.',
-      'diff --git a/client/src/utils/staleChunkReload.js b/client/src/utils/staleChunkReload.js',
+      'diff --git a/client/src/lib/staleChunkReload.js b/client/src/lib/staleChunkReload.js',
       '+// Recover recognized superclass module-evaluation failures after lazy imports.',
       '+if (error.message.includes("The superclass is not a constructor")) reloadStaleChunk();',
-      'diff --git a/client/src/utils/staleChunkReload.test.js b/client/src/utils/staleChunkReload.test.js',
+      'diff --git a/client/src/lib/staleChunkReload.test.js b/client/src/lib/staleChunkReload.test.js',
       '+it("recovers from the superclass module-evaluation error", ...)',
     ].join('\n');
     runWindowDiffMock.mockResolvedValue({ diff, base: 'abc', truncated: false, reason: null });

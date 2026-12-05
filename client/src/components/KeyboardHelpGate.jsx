@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react';
 import { useKeyboardHelp } from '../hooks/useKeyboardHelp';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 // Keep KeyboardHelp (Modal + shortcut reference table) out of the cold-load
 // bundle until the user first presses `?`. `entryClosure.test.js` guards this.

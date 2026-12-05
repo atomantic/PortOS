@@ -3,21 +3,21 @@
  *
  * `assignImportedMedia` adds existing imports through idempotent bulk membership. Screenshots +
  * media assets. Also owns the multi-file upload orchestration — `processScreenshotUploads` /
- * `processAttachmentUploads` — moved from `utils/fileUpload.js` since they perform network I/O, not
- * pure transforms. `utils/fileUpload.js` keeps only the pure helpers/constants and no longer
+ * `processAttachmentUploads` — moved from `lib/fileUpload.js` since they perform network I/O, not
+ * pure transforms. `lib/fileUpload.js` keeps only the pure helpers/constants and no longer
  * re-exports these.
  */
 
 import { uploadGalleryImage } from './apiSystem.js';
 import { uploadGalleryVideo } from './apiImageVideo.js';
 import { uploadBody, request, API_BASE, throwApiError } from './apiCore.js';
-import { formatBytes } from '../utils/formatters.js';
+import { formatBytes } from '../lib/formatters.js';
 import {
   validateImageFile,
   ALLOWED_ATTACHMENT_EXTENSIONS,
   SCREENSHOT_MAX_FILE_SIZE,
   ATTACHMENT_MAX_FILE_SIZE,
-} from '../utils/fileUpload.js';
+} from '../lib/fileUpload.js';
 
 // Screenshots
 const uploadScreenshot = (base64Data, filename, mimeType) => request('/screenshots', {

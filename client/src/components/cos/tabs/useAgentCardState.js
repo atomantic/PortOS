@@ -5,7 +5,7 @@ import { estimateCosDuration } from '../../../lib/cosDurationEstimate';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import useStickToBottom from './useStickToBottom';
 import { useTimeTick } from '../../../hooks/useTimeTick';
-import { formatCount, formatDurationMs } from '../../../utils/formatters';
+import { formatCount, formatDurationMs } from '../../../lib/formatters';
 
 const STATS_EVENTS = ['cos:agent:updated', 'cos:agent:output'];
 

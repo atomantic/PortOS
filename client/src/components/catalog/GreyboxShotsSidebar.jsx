@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { Camera, Loader2, Plus, Trash2 } from '../icons';
 import { captureForShot } from '../../lib/greybox';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { GREYBOX_SHOT_ROLE_PREFIX } from '../../../../server/lib/greyboxVocabulary.js';
 import MediaImage from '../MediaImage';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';

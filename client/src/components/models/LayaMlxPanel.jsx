@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { getLayaStatus, installLaya, scoreLaya } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount, formatPercent } from '../../utils/formatters';
+import { formatCount, formatPercent } from '../../lib/formatters';
 
 const STATUS_EVENTS = ['laya:status'];
 const readStatus = () => getLayaStatus({ silent: true });

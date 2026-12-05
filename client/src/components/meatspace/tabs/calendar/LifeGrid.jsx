@@ -7,7 +7,7 @@ import {
   EVENT_TYPE_STYLES, cellClasses, computeYearGrid, computeMonthGrid,
   computeMonthCalendars, computeEventWeeks,
 } from './lifeGridMath';
-import { formatCount } from '../../../../utils/formatters';
+import { formatCount } from '../../../../lib/formatters';
 
 // === Year Grid ===
 

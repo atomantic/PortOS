@@ -24,7 +24,7 @@ import useContainerWidth from '../hooks/useContainerWidth';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource, moodBoardPosterSrc } from '../lib/moodBoardItemSrc';
 import { moodBoardItemPrompt, isMoodBoardItemAnalyzed } from '../lib/moodBoardAnalysis';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 
 const NO_ITEMS = [];
 // Board tools share one panel: a side rail on wide boards, a sheet on phones.

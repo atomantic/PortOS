@@ -8,7 +8,7 @@ import socket from '../services/socket';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import { lazyWithReload } from '../utils/lazyWithReload.js';
+import { lazyWithReload } from '../lib/lazyWithReload.js';
 import Banner from '../components/ui/Banner.jsx';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import {

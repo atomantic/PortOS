@@ -19,7 +19,7 @@ import { ingredientPath } from '../../../lib/creativeLibraries.js';
 import { createCatalogIngredient, finishCatalogPrevizBuildJob, saveCatalogWorld, startCatalogPrevizBuildJob } from '../../../services/apiCatalog.js';
 import { draftWorldFromRouteMaps, worldClockText, worldSetFootprint } from '../../../../../server/lib/worldMap.js';
 import { sceneShotName } from '../../../lib/musicVideoStages.js';
-import { formatCount, formatDateTime, formatTimecode } from '../../../utils/formatters.js';
+import { formatCount, formatDateTime, formatTimecode } from '../../../lib/formatters.js';
 import { shotNumbers } from '../ShotStepper.jsx';
 import {
   backfillPrevizFromShots, previzCutProblems, previzPawnColors, updatePrevizCut, previzCutTiming, previzCutVisibleIds, previzPlaceGreybox, previzSetsWithoutGreybox, projectPreviz,

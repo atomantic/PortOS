@@ -34,7 +34,7 @@ export const isClaudeHarnessProvider = (provider) => isProcessProvider(provider)
  * Lives here rather than in the browser mirror because the reviewer -> provider
  * matcher table (`reviewerProviderMatchers.js`) keys on it, and that table is
  * shared: a second definition is exactly the drift that table exists to remove.
- * `client/src/utils/providerTypes.js` re-exports this one.
+ * `client/src/lib/providers/providerTypes.js` re-exports this one.
  */
 export const isGrokBuildCli = (provider) => isProcessProvider(provider) && isGrokProvider(provider);
 

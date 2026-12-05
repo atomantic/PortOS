@@ -6,7 +6,7 @@ import { getAgents, killAgent } from '../services/apiAgents.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
-import { formatCount, formatDateTime, formatPercent } from '../utils/formatters';
+import { formatCount, formatDateTime, formatPercent } from '../lib/formatters';
 import { Link } from '../lib/router/index.js';
 import { agentPath } from '../components/cos/crossLinks';
 import PageSkeleton from '../components/ui/PageSkeleton';

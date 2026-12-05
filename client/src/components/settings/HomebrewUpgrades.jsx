@@ -11,7 +11,7 @@ import {
 } from '../../services/apiSystem.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 
 const EVENTS = ['software:changed'];
 const PROGRESS_EVENT = 'software:homebrew';

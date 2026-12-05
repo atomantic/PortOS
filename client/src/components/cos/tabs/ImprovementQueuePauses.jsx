@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatDateTime } from '../../../utils/formatters.js';
+import { formatDateTime } from '../../../lib/formatters.js';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete.js';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import useTaskQueueActions from './useTaskQueueActions.js';

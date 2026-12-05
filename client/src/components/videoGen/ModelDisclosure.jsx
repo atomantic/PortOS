@@ -17,7 +17,7 @@
 // PortOS never gates download or generation on accepting them.
 import { Server, Cloud } from '../icons';
 import FactLink from './FactLink.jsx';
-import { formatDownloadGb } from '../../utils/formatters';
+import { formatDownloadGb } from '../../lib/formatters';
 import { VIDEO_MEMORY_RESERVE_GB, selectVideoMemoryProfile } from '../../lib/videoGenParams';
 
 const UNKNOWN = 'Unknown';

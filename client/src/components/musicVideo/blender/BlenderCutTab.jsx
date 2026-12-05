@@ -5,7 +5,7 @@ import Pill from '../../ui/Pill';
 import ProgressBar from '../../ui/ProgressBar';
 import { blenderFilmSummary, blenderJobPercent, isBlenderJobActive } from '../../../lib/musicVideoBlender.js';
 import { useFilmApi } from './FilmApiContext.jsx';
-import { formatCount, formatDateTime, formatDurationSec, timeAgo } from '../../../utils/formatters.js';
+import { formatCount, formatDateTime, formatDurationSec, timeAgo } from '../../../lib/formatters.js';
 import { buttonCls, noticeCls, primaryCls } from './blenderStyles.js';
 
 export const BLENDER_CUT_PARAM = 'bcut';

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
-import { formatBytes, formatCount } from '../../utils/formatters';
+import { formatBytes, formatCount } from '../../lib/formatters';
 import * as api from '../../services/apiSystem';
 
 const EVENTS = ['cos:storage:changed'];

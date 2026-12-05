@@ -5,7 +5,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
 import FilePickerButton from '../../ui/FilePickerButton';
 import PersistentMindTemporaryRoute from '../PersistentMindTemporaryRoute';
-import { UPLOAD_IMAGE_ACCEPT } from '../../../utils/fileUpload';
+import { UPLOAD_IMAGE_ACCEPT } from '../../../lib/fileUpload';
 import { ConversationItem, MAX_MESSAGE_IMAGES, MindImage, MindTurnIndicator } from './MindPanelParts.jsx';
 import MindTurnActivity from './MindTurnActivity.jsx';
 

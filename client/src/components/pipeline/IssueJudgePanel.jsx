@@ -17,7 +17,7 @@ import { getIssueJudge, judgeIssue } from '../../services/apiPipeline';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import ListLoadError from '../ui/ListLoadError';
 import { scoreTone } from './scoreTone';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 
 // The 9 rubric dimensions in display order + short labels (mirrors the server's
 // JUDGE_DIMENSIONS).

@@ -1,5 +1,5 @@
 import toast from '../ui/Toast';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import { deriveAttentionItems } from '../../lib/musicVideoAttention.js';
 import { deriveNextAction } from '../../lib/musicVideoStages.js';
 

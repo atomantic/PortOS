@@ -1,17 +1,17 @@
-import { hardwareUnavailableReason } from '../../utils/systemCapabilities';
+import { hardwareUnavailableReason } from '../../lib/systemCapabilities';
 import {
   CONTEXT_WINDOW_SOURCE,
   mergeObservedContextWindows,
   resolveModelContextWindow,
   withRuntimeContextWindow,
-} from '../../utils/providerContextWindows';
-import { isPrivateNetworkEndpoint } from '../../utils/providerEndpoints';
-import { gatewayById, gatewayForProvider } from '../../utils/providerGateways';
-import { codexRoutingAdvisory, supportsModelRefresh } from '../../utils/providerReadiness';
-import { isApiProvider, isCodexSubscriptionProvider, isProcessProvider, isTuiProvider } from '../../utils/providerTypes';
-import { displayProviderModelName, displayProviderModels } from '../../utils/providerModels';
-import { filterHardwareCompatibleProviderModels } from '../../utils/providerSelection';
-import { formatContextLength } from '../../utils/formatters';
+} from '../../lib/providers/providerContextWindows';
+import { isPrivateNetworkEndpoint } from '../../lib/providers/providerEndpoints';
+import { gatewayById, gatewayForProvider } from '../../lib/providers/providerGateways';
+import { codexRoutingAdvisory, supportsModelRefresh } from '../../lib/providers/providerReadiness';
+import { isApiProvider, isCodexSubscriptionProvider, isProcessProvider, isTuiProvider } from '../../lib/providers/providerTypes';
+import { displayProviderModelName, displayProviderModels } from '../../lib/providers/providerModels';
+import { filterHardwareCompatibleProviderModels } from '../../lib/providers/providerSelection';
+import { formatContextLength } from '../../lib/formatters';
 import ProviderRuntimeStatus from './ProviderRuntimeStatus';
 import ProviderReadiness from './ProviderReadiness';
 import { CodexRoutingNotice, GatewayKeyHint } from './ProviderNotices';

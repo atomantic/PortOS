@@ -29,7 +29,7 @@ import {
 import { clampImageDimensions, clampImageEdge } from '../../lib/imageGenResolutions';
 import { localImageInputLimits, localImageInputProblem, localImageRequestInputs } from '../../../../server/lib/localImageInputRules.js';
 import { peerModelRequiresInput } from '../../lib/federatedMediaReadiness.js';
-import { isHardwareCompatible } from '../../utils/systemCapabilities';
+import { isHardwareCompatible } from '../../lib/systemCapabilities';
 import { resolveCleanersFromConfig } from '../../lib/imageCleaners';
 import useMounted from '../../hooks/useMounted';
 import toast from '../ui/Toast';

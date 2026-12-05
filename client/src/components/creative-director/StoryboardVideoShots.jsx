@@ -1,4 +1,4 @@
-import { formatCount, formatTimecode } from '../../utils/formatters';
+import { formatCount, formatTimecode } from '../../lib/formatters';
 import { STORYBOARD_VIDEO_LIMITS } from '../../../../server/lib/storyboardVideo.js';
 
 const plural = (n, word) => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`;

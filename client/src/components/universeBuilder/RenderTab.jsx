@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { FolderOpen, Loader2, Sparkles, FolderTree, Layers } from '../icons';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import { RUNNER_FAMILIES, loraCompatKey } from '../../lib/runnerFamilies';
 import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 import ImageGenSettingsForm from '../imageGen/ImageGenSettingsForm';

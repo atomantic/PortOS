@@ -5,7 +5,7 @@ import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton';
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 import { buildSelectorTestFailureTask } from '../../lib/selectorTestFailureTask';
 import {
   getMessageSelectors,

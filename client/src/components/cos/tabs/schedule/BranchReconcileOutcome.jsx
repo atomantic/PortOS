@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { formatCount, formatDateTime } from '../../../../utils/formatters';
+import { formatCount, formatDateTime } from '../../../../lib/formatters';
 import { retireBranchReconcileCheckout, retireSupersededBranchReconcileCheckout, refreshBranchReconcileInventory } from '../../../../services/apiAgents.js';
 import useMounted from '../../../../hooks/useMounted';
-import { isHttpUrl } from '../../../../utils/urlNormalize';
+import { isHttpUrl } from '../../../../lib/urlNormalize';
 
 const STATUS_LABELS = { drained: 'No remaining work in last scan', incomplete: 'Incomplete', running: 'Sweep running' };
 

@@ -4,7 +4,7 @@ import Drawer from '../Drawer';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
-import { localDateKey } from '../../utils/formatters';
+import { localDateKey } from '../../lib/formatters';
 import { getThread, updateThread } from '../../services/apiBrainThreads.js';
 import { updateReviewItem } from '../../services/apiReview.js';
 import {

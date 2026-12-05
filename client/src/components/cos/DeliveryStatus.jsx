@@ -1,7 +1,7 @@
 import { Link } from '../../lib/router/index.js';
 import { useState } from 'react';
 import { Clock, Loader2 } from '../icons';
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 import { recheckCosAgentCleanup } from '../../services/apiAgents.js';
 import toast from '../ui/Toast';
 

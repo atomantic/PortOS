@@ -106,7 +106,7 @@ program on one backend.
 | Applied to provider payloads | `server/routes/providers/presenter.js` (`presentProvider`) and `server/lib/aiToolkit/routes/providers.js` |
 | Applied to provider discovery and PortOS benchmark runs | `server/routes/modelPerformanceBenchmarks.js` |
 | Editor | `client/src/components/providers/ProviderModelAccess.jsx` |
-| Browser-side rules | `client/src/utils/providerModelAccess.js` |
+| Browser-side rules | `client/src/lib/providers/providerModelAccess.js` |
 
 The payload a client receives carries `models` (scoped), `modelCatalog` (the full
 advertised list, present only when something was hidden), `modelAccess` (the

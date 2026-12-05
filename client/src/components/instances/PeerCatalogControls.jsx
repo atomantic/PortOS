@@ -2,7 +2,7 @@ import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { getPeerCatalogReview, getPeerCatalogReviews, savePeerCatalogReview } from '../../services/apiSystem.js';
 import useMounted from '../../hooks/useMounted';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 
 const FIELDS = [
   { key: 'sourceRevision', label: 'Pinned source commit', pattern: '[a-f0-9]{40}', hint: 'Full 40-character commit SHA from the source repository.' },

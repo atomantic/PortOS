@@ -20,7 +20,7 @@ import {
   apiSyncGoogleCalendar,
 } from '../../services/apiCalendar.js';
 import AgendaTab from './AgendaTab';
-import { formatWeekdayDate } from '../../utils/formatters';
+import { formatWeekdayDate } from '../../lib/formatters';
 import toast from '../ui/Toast';
 
 function LocationProbe() {

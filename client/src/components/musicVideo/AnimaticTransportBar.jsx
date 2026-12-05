@@ -1,5 +1,5 @@
 import { Captions, Clapperboard, Scissors } from '../icons';
-import { formatDurationSec } from '../../utils/formatters.js';
+import { formatDurationSec } from '../../lib/formatters.js';
 import { sceneShotName } from '../../lib/musicVideoStages.js';
 import { MUSIC_VIDEO_CUT_EFFECT_LABELS } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import ShotStepper from './ShotStepper.jsx';

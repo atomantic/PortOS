@@ -8,7 +8,7 @@ import {
   PROVIDER_HARNESS_IDS,
   harnessById,
   harnessForProvider,
-} from '../../../server/lib/provider/providerHarnesses.js';
+} from '../../../../server/lib/provider/providerHarnesses.js';
 
 /**
  * What to call a binding's harness. `null` is the DIRECT API case and has a name of its own (a real binding with a real route, not a missing value); an id this build doesn't know is shown verbatim, so an unmapped harness stays a visible legacy route.

@@ -9,7 +9,7 @@ import {
   restoreVideoSubjectDescription,
   saveVideoSubjectToCatalog,
 } from '../../services/apiCatalog.js';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { ingredientPath } from '../../lib/creativeLibraries.js';
 
 const buttonClass = 'min-h-[44px] rounded border border-port-border px-3 text-xs text-port-accent hover:bg-port-accent/10 disabled:opacity-50';

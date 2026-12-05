@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Music2, Plus, Search, X } from '../icons';
 import Modal from '../ui/Modal';
-import { formatTimecode } from '../../utils/formatters';
+import { formatTimecode } from '../../lib/formatters';
 
 // Searchable picker for adding existing library tracks to an album or
 // picking a soundtrack for code animation. The parent owns persistence; this

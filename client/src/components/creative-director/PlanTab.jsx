@@ -19,7 +19,7 @@ import {
   COST_CLASS_META,
   TONE_BADGE,
 } from '../../lib/creativeDirectorPlan.js';
-import { formatCount, formatDateTime, formatDurationMs } from '../../utils/formatters';
+import { formatCount, formatDateTime, formatDurationMs } from '../../lib/formatters';
 
 const Badge = ({ tone, children, title }) => (
   <span title={title} className={`text-xs px-2 py-0.5 rounded ${TONE_BADGE[tone] || TONE_BADGE.muted}`}>{children}</span>

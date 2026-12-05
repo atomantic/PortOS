@@ -22,4 +22,4 @@
  * recognizes exactly the same strings the server does — see
  * `server/lib/provider/providerRef.js` for the full grammar rationale.
  */
-export { parseProviderRef, isCompositeProviderId, isPresetProviderId, formatCompositeId, PRESET_ID_RE, COMPOSITE_ID_RE } from '../../../server/lib/provider/providerRef.js';
+export { parseProviderRef, isCompositeProviderId, isPresetProviderId, formatCompositeId, PRESET_ID_RE, COMPOSITE_ID_RE } from '../../../../server/lib/provider/providerRef.js';

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { artDirectionGaps, changeRequestBlocker, problemItemsOf, stageChecklist, summarizeStoryboardProblems } from '../../lib/musicVideoStages.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import OverlayTextCheck from './OverlayTextCheck.jsx';
 import ProductionReviewContext from './ProductionReviewContext.jsx';
 import ProofReviewContent, { ProofRenderControls } from './ProofReviewContent.jsx';

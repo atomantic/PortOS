@@ -10,7 +10,7 @@ import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
 import { DECISION_CLASSIFIERS_FEATURE_ID } from '../../../../server/lib/decisionClassifiers.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import BrailleSpinner from '../BrailleSpinner';
-import { formatBytes, formatCount, formatPercent } from '../../utils/formatters';
+import { formatBytes, formatCount, formatPercent } from '../../lib/formatters';
 import {
   adoptJevHead,
   cancelJevInstall,

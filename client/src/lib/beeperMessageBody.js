@@ -30,7 +30,7 @@
  */
 
 import { decodeXmlEntities } from '../../../server/lib/xmlEntities.js';
-import { isHttpUrl } from '../utils/urlNormalize.js';
+import { isHttpUrl } from './urlNormalize.js';
 
 /**
  * Beeper Desktop delivers entity-encoded text for some bridged networks, so the
@@ -134,7 +134,7 @@ export function parseMessageBody(body) {
       else {
         const href = HREF_RE.exec(attrs);
         const value = decodeHtmlEntities((href?.[1] ?? href?.[2] ?? href?.[3] ?? '').trim());
-        // http(s) only — the same rule `utils/urlNormalize.js` `isHttpUrl`
+        // http(s) only — the same rule `lib/urlNormalize.js` `isHttpUrl`
         // states, so a `javascript:` or `data:` href becomes plain text rather
         // than a clickable link.
         hrefStack.push(isHttpUrl(value) ? value : null);

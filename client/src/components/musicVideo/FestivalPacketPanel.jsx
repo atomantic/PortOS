@@ -4,7 +4,7 @@ import { FileText } from '../icons';
 import { getMusicVideoFestivalPacket, previewMusicVideoFestivalPacket, saveMusicVideoFestivalPacket } from '../../services/apiMusicVideo.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import PublishCard from './PublishCard.jsx';
 import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
 

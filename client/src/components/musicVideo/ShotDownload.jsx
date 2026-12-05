@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { throwApiError } from '../../services/apiCore.js';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 
 /** Prepare first, then offer a real link the phone can open or save. */
 export default function ShotDownload({ projectId, sceneId, basis, startSec, endSec, disabled = false, saveFailed = false }) {

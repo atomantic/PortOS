@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Scissors, X } from '../icons';
 import { timedSongScenes } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { lyricWordCuts } from '../../../../server/lib/musicVideo/musicVideoLyricAnchors.js';
-import { formatCount, formatTimecode } from '../../utils/formatters.js';
+import { formatCount, formatTimecode } from '../../lib/formatters.js';
 
 const MODES = [['phrase', 'One shot per phrase'], ['word', 'One shot per word']];
 const fieldCls = 'bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0 max-w-full';
