@@ -33,20 +33,34 @@ defaults:
     shell: bash
 
 jobs:
+  plan:
+    name: Plan scan matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      grype_db_day: ${{ steps.plan.outputs.grype_db_day }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Require maintainer release for Dependabot
+        run: node scripts/ci-dependabot-admission.js
+      - name: Plan scan targets
+        id: plan
+        run: node scripts/runtime-image-security.js plan
+
   scan:
     name: ${{ matrix.target }} ${{ matrix.arch }}
+    needs: plan
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: pgvector, arch: amd64, runner: ubuntu-24.04 }
-          - { target: pgvector, arch: arm64, runner: ubuntu-24.04-arm }
-          - { target: supercollider, arch: amd64, runner: ubuntu-24.04 }
-          - { target: supercollider, arch: arm64, runner: ubuntu-24.04-arm }
-          # Inline npm pin from docker/eidoverse-video/Dockerfile; no image to build here.
-          - { target: eidoverse-rapier, arch: any, runner: ubuntu-24.04 }
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       # Scanner binaries are pinned by version and archive SHA-256 (from the
       # upstream release checksum files). The vulnerability DB is the one moving
@@ -65,8 +79,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Require maintainer release for Dependabot
-        run: node scripts/ci-dependabot-admission.js
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.x
@@ -80,10 +92,19 @@ jobs:
           # The runner context is unavailable in job-level env, so derive it here.
           EVIDENCE_DIR="$RUNNER_TEMP/evidence"
           echo "EVIDENCE_DIR=$EVIDENCE_DIR" >> "$GITHUB_ENV"
-          mkdir -p "$EVIDENCE_DIR"
+          mkdir -p "$EVIDENCE_DIR" "$RUNNER_TEMP/scanner-bin"
+          echo "$RUNNER_TEMP/scanner-bin" >> "$GITHUB_PATH"
           node scripts/runtime-image-security.js describe "$TARGET" | tee -a "$GITHUB_ENV"
 
+      - name: Restore pinned syft and grype
+        id: scanner-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/scanner-bin
+          key: scanners-${{ env.TOOL_ARCH }}-${{ env.SYFT_VERSION }}-${{ env.GRYPE_VERSION }}
+
       - name: Install pinned syft and grype
+        if: steps.scanner-cache.outputs.cache-hit != 'true'
         run: |
           bin="$RUNNER_TEMP/scanner-bin"
           mkdir -p "$bin"
@@ -96,7 +117,13 @@ jobs:
             echo "${!sha_var}  $RUNNER_TEMP/$archive" | sha256sum -c -
             tar -xzf "$RUNNER_TEMP/$archive" -C "$bin" "$tool"
           done
-          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Save pinned syft and grype
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.scanner-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/scanner-bin
+          key: ${{ steps.scanner-cache.outputs.cache-primary-key }}
 
       - name: Pull the pinned image
         if: matrix.target == 'pgvector'
@@ -142,6 +169,15 @@ jobs:
             echo "REPO_DIGESTS=$(docker image inspect --format '{{join .RepoDigests ","}}' "$TARGET_IMAGE_REF")" >> "$GITHUB_ENV"
           fi
 
+      - name: Restore Grype vulnerability DB
+        id: grype-db-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/grype/db
+          key: grype-db-${{ needs.plan.outputs.grype_db_day }}
+          restore-keys: |
+            grype-db-
+
       - name: Scan the SBOM for vulnerabilities
         run: |
           grype db update
@@ -149,6 +185,13 @@ jobs:
           # The DB just recorded is the one used; findings alone never fail this step,
           # but any scanner error does (set -e), and verify rejects malformed output.
           GRYPE_DB_AUTO_UPDATE=false grype "sbom:$EVIDENCE_DIR/sbom.syft.json" -o "json=$EVIDENCE_DIR/vulnerabilities.grype.json"
+
+      - name: Save Grype vulnerability DB
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.grype-db-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/grype/db
+          key: ${{ steps.grype-db-cache.outputs.cache-primary-key }}
 
       # A finding only counts as actionable when the newest digest of the pinned
       # tag no longer carries it, so scan that digest too (skipped when the pin
@@ -200,15 +243,14 @@ jobs:
 
   unavailable:
     name: Report uncovered inputs
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          sparse-checkout: scripts
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26.x
       - name: Name every input this checkout cannot scan
         run: node scripts/runtime-image-security.js unavailable --out "$RUNNER_TEMP/unavailable"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
