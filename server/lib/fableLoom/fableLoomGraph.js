@@ -17,8 +17,8 @@
  * blocks on.
  */
 
-import { asArray } from './arrayUtils.js';
-import { isNonBlankStr } from './textUtils.js';
+import { asArray } from '../arrayUtils.js';
+import { isNonBlankStr } from '../textUtils.js';
 
 export const GRAPH_ISSUE_CODES = Object.freeze({
   MISSING_START: 'MISSING_START',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCommandArgs } from './commandSecurity.js';
+import { parseCommandArgs } from '../commandSecurity.js';
 import {
   EIDOVERSE_LOOPBACK_PRELOAD as PRELOAD,
   eidoverseStartCommand,

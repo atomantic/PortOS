@@ -7,7 +7,7 @@
  */
 
 import { SOCKET_MEDIA_MAX_BYTES } from '../lib/socketPayloadLimits.js';
-import { FABLE_LOOM_PLAY_TEXT_MAX_LENGTH, hostedPlaybackUpdateSchema, hostedSpeechDoneSchema, hostedTextTurnSchema } from '../lib/fableLoomValidation.js';
+import { FABLE_LOOM_PLAY_TEXT_MAX_LENGTH, hostedPlaybackUpdateSchema, hostedSpeechDoneSchema, hostedTextTurnSchema } from '../lib/fableLoom/fableLoomValidation.js';
 import {
   _getInternalSession,
   abortHostedTurn,

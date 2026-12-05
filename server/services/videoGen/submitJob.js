@@ -12,7 +12,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { discardSourceAudioWindow, prepareSourceAudioWindow, sourceAudioVideoRequest, supportsSourceAudioWindow } from '../federatedMedia/sourceAudio.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildFederatedMediaRequest } from '../../lib/federatedMediaRequest.js';
-import { asFableLoomRenderSettings } from '../../lib/fableLoomProduction.js';
+import { asFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
 import { isDefaultVideoStreamingMode } from '../../lib/videoStreamingMode.js';
 import { isDefaultI2vReferenceMode } from '../../lib/videoReferenceModes.js';
 import { isDefaultSpeedProfile } from '../../lib/videoSpeedProfiles.js';

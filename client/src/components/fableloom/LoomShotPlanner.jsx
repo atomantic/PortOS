@@ -12,7 +12,7 @@ import {
   cancelLoomEpisodeShotRun,
   getLoom,
 } from '../../services/apiFableLoom.js';
-import { analyzeEpisodeShots } from '../../../../server/lib/fableLoomShots.js';
+import { analyzeEpisodeShots } from '../../../../server/lib/fableLoom/fableLoomShots.js';
 
 export default function LoomShotPlanner({ loom, episode, route, guidance, disabled, onLoomUpdate, onRunningChange }) {
   const [plan, setPlan] = useState(null);

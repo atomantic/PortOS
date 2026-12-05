@@ -89,7 +89,7 @@ function derivePeerContributionsUnread(observation) {
 }
 
 /**
- * Reduce a `buildEidoverseWorldSignals()` projection (`server/lib/eidoverseWorldSignals.js`) and optionally an `observeEidoverseWorld()` report (`server/services/eidoverse/eidoverseObservationLedger.js`) to the
+ * Reduce a `buildEidoverseWorldSignals()` projection (`server/lib/eidoverse/eidoverseWorldSignals.js`) and optionally an `observeEidoverseWorld()` report (`server/services/eidoverse/eidoverseObservationLedger.js`) to the
  * bounded numbers the picker needs. Every field degrades to `null` (unknown), not a guessed zero, so the picker falls back to `explore` instead of reading absence as emptiness.
  */
 export function derivePersistentMindPlaybookPhaseSignals(worldSignals, observation = null) {

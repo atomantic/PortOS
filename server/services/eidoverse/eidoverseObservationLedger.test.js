@@ -11,7 +11,7 @@ import { afterAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vite
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
-import { eidoversePeerId } from '../../lib/eidoverseWorldSignals.js';
+import { eidoversePeerId } from '../../lib/eidoverse/eidoverseWorldSignals.js';
 
 const owned = ownTestBodies(vitestIt);
 const it = owned.it;

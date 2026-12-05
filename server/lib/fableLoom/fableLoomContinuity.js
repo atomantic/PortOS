@@ -20,8 +20,8 @@ import {
   resolveFableLoomProtagonistPresence,
   validateAudioOccupancy,
 } from './fableLoomPlayback.js';
-import { characterIdentityPackReadiness } from './storyBible.js';
-import { isNonBlankStr } from './textUtils.js';
+import { characterIdentityPackReadiness } from '../storyBible.js';
+import { isNonBlankStr } from '../textUtils.js';
 
 export const CONTINUITY_CODES = Object.freeze({
   MISSING_UNIVERSE_CHARACTER: 'MISSING_UNIVERSE_CHARACTER',

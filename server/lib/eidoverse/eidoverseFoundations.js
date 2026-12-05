@@ -4,9 +4,9 @@
  */
 
 import { createHash } from 'node:crypto';
-import { z } from './schema/index.js';
-import { canonicalStringify, isPlainObject } from './objects.js';
-import { describeJsonPath, federationSafetyFindings, walkJsonText } from './federationSafety.js';
+import { z } from '../schema/index.js';
+import { canonicalStringify, isPlainObject } from '../objects.js';
+import { describeJsonPath, federationSafetyFindings, walkJsonText } from '../federationSafety.js';
 
 /** Ownership layers, widest-shared first. See the module header. */
 export const EIDOVERSE_FOUNDATION_LAYERS = Object.freeze(['runtime', 'baseline', 'vernacular']);

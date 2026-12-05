@@ -4,7 +4,7 @@
  * projections.
  */
 
-import { BIBLE_LIMITS } from './bibleLimits.js';
+import { BIBLE_LIMITS } from '../bibleLimits.js';
 import { narrationFormatContract } from './fableLoomFormats.js';
 import { analyzeEpisodeGraph, computeGraphLayers } from './fableLoomGraph.js';
 import { analyzeSeriesStoryOutlines } from './fableLoomOutline.js';
@@ -13,7 +13,7 @@ import {
   inspectEpisodeProductionReadiness, resolveFableLoomProtagonistPresence,
   sanitizeInteractionWindow, validateAudioOccupancy,
 } from './fableLoomPlayback.js';
-import { trimTo } from './textUtils.js';
+import { trimTo } from '../textUtils.js';
 
 export const FABLELOOM_EXPORT_SCHEMA_VERSION = '1.0.0';
 export const FABLELOOM_EXPORT_LIMITS = Object.freeze({

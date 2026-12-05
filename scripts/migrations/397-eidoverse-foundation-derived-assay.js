@@ -6,7 +6,7 @@
  * foundation could promote to `baseline`, and be offered to every federated
  * peer, on a passing verdict that described a shipped demo fixture rather than
  * the body inside the envelope. The gate now derives the sandbox from `body`
- * (`server/lib/eidoverseFoundationSandbox.js`), which makes every verdict
+ * (`server/lib/eidoverse/eidoverseFoundationSandbox.js`), which makes every verdict
  * recorded before this release evidence about the wrong object.
  *
  * So each record is rewritten the same way the ledger already rewrites one that
@@ -36,8 +36,8 @@
 import { readFile } from 'fs/promises';
 import { writeJsonAtomic } from './_lib.js';
 import { join } from 'path';
-import { derivedContributionId } from '../../server/lib/eidoverseFoundations.js';
-import { foundationSandbox } from '../../server/lib/eidoverseFoundationSandbox.js';
+import { derivedContributionId } from '../../server/lib/eidoverse/eidoverseFoundations.js';
+import { foundationSandbox } from '../../server/lib/eidoverse/eidoverseFoundationSandbox.js';
 import { findControllerDefinitionById } from '../../server/services/eidoverse/eidoverseControllerRegistry.js';
 
 /** Derived paths relative to `data/`; never ship reference seeds. */

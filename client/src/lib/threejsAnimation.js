@@ -1,5 +1,5 @@
 /**
- * Pure pose evaluator for the declarative clip contract in `server/lib/threejsModel.js`, used by the Three.js Models preview.
+ * Pure pose evaluator for the declarative clip contract in `server/lib/threejs/threejsModel.js`, used by the Three.js Models preview.
  *
  * A clip is data, never code: named sequences carry one part between two authored endpoints inside a bounded window, with the easing a NAME resolved against a fixed curve map. The pose at time T is a pure
  * function of (clip, T), the same from a play loop, a scrub or a test, and nothing here touches Three.js, the DOM or a clock.
@@ -8,11 +8,11 @@
  * - `visible` is a STEP (`from` for the whole window, `to` once the sequence completes): a boolean has no midpoint and a fade would make playback disagree with the exported factory's data.
  * - A part with no sequence in the clip is absent from the pose, which consumers read as "render what the spec authored".
  * The schema guarantees the invariants (windows inside the clip, no two sequences on one part+channel at once, every `partId` real), so there is no conflict resolution here.
- * The pose comes from `server/lib/threejsModelClipPose.js`, the evaluator the server's physical audit measures, so audit and preview cannot disagree. Its semantics are MIRRORED by the player emitted into an exported
- * factory (`server/lib/threejsModelPlayerSource.js`), pinned by `threejsModelClipPose.test.js`: change one and change the other.
+ * The pose comes from `server/lib/threejs/threejsModelClipPose.js`, the evaluator the server's physical audit measures, so audit and preview cannot disagree. Its semantics are MIRRORED by the player emitted into an exported
+ * factory (`server/lib/threejs/threejsModelPlayerSource.js`), pinned by `threejsModelClipPose.test.js`: change one and change the other.
  */
 
-import { evaluateThreejsModelClipPose } from '../../../server/lib/threejsModelClipPose.js';
+import { evaluateThreejsModelClipPose } from '../../../server/lib/threejs/threejsModelClipPose.js';
 
 /** Declared clips for a spec, or `[]` for a static assembly. */
 export const listThreejsClips = (spec) => (Array.isArray(spec?.animation?.clips) ? spec.animation.clips : []);

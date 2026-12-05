@@ -47,12 +47,12 @@ import {
   editorialRemediateSchema,
   playthroughReviewSchema,
   exportOptionsSchema,
-} from '../lib/fableLoomValidation.js';
-import { analyzeEpisodeGraph } from '../lib/fableLoomGraph.js';
-import { analyzeSeriesStoryOutlines } from '../lib/fableLoomOutline.js';
+} from '../lib/fableLoom/fableLoomValidation.js';
+import { analyzeEpisodeGraph } from '../lib/fableLoom/fableLoomGraph.js';
+import { analyzeSeriesStoryOutlines } from '../lib/fableLoom/fableLoomOutline.js';
 import {
   inspectEpisodeProductionReadiness,
-} from '../lib/fableLoomPlayback.js';
+} from '../lib/fableLoom/fableLoomPlayback.js';
 import { getUniverse } from '../services/universeBuilder.js';
 import {
   applyEpisodeShots,

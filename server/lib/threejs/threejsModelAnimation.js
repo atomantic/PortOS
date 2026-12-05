@@ -1,7 +1,7 @@
 /**
  * Clip inventory and playback gate for an already-validated Three.js scene spec.
  *
- * The schema (`server/lib/threejsModel.js`) proves a declared `animation` block
+ * The schema (`server/lib/threejs/threejsModel.js`) proves a declared `animation` block
  * is well FORMED: sequences point at real parts, stay inside their clip, never
  * fight each other for the same channel, and never fire a cue without moving
  * anything. What this reports is what the model actually DECLARED — how many

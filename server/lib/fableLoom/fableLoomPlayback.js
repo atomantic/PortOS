@@ -12,10 +12,10 @@
  */
 
 import { LOOM_LIMITS } from './fableLoomLimits.js';
-import { clamp } from './vectorMath.js';
-import { isNonBlankStr, trimTo } from './textUtils.js';
-import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESET_IDS } from './filmLook.js';
-import { PHOTOGRAPHY_FIELDS, VISUAL_PROFILE_TEXT_MAX } from './universeVisualProfile.js';
+import { clamp } from '../vectorMath.js';
+import { isNonBlankStr, trimTo } from '../textUtils.js';
+import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESET_IDS } from '../filmLook.js';
+import { PHOTOGRAPHY_FIELDS, VISUAL_PROFILE_TEXT_MAX } from '../universeVisualProfile.js';
 
 // Version of server/services/fableLoom/runtime-v1.md, independent of package schema versions.
 export const FABLELOOM_RUNTIME_VERSION = '1.0.0';

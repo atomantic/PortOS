@@ -8,11 +8,11 @@
  * validation modules follow the same import-the-service-constants pattern.
  */
 
-import { z } from './schema/index.js';
-import { paginationQuerySchema } from './queryValidation.js';
+import { z } from '../schema/index.js';
+import { paginationQuerySchema } from '../queryValidation.js';
 import { isShotSpeakerCue } from './fableLoomShots.js';
 import { LOOM_LIMITS } from './fableLoomLimits.js';
-import { characterEvolutionListSchema } from './characterEvolutionValidation.js';
+import { characterEvolutionListSchema } from '../characterEvolutionValidation.js';
 import { LOOM_FORMATS } from './fableLoomFormats.js';
 import {
   FABLELOOM_AUDIO_TARGETS,
@@ -34,10 +34,10 @@ import {
   FABLELOOM_PLOT_POINT_KINDS,
 } from './fableLoomOutline.js';
 import { FABLELOOM_PLAYTEST_LIMITS } from './fableLoomPlaytest.js';
-import { EFFORT_LEVELS } from './provider/providerModels.js';
-import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from './generationModes.js';
-import { llmRoutePinSchema } from './llmRoutePin.js';
-import { seriesDesignSchema } from './sharedSchemas.js';
+import { EFFORT_LEVELS } from '../provider/providerModels.js';
+import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
+import { llmRoutePinSchema } from '../llmRoutePin.js';
+import { seriesDesignSchema } from '../sharedSchemas.js';
 
 const name = z.string().trim().min(1).max(LOOM_LIMITS.NAME_MAX);
 const logline = z.string().max(LOOM_LIMITS.LOGLINE_MAX);

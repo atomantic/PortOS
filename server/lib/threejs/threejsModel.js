@@ -7,9 +7,9 @@
  * packages the validated scene as a standalone Three.js factory.
  */
 
-import { z } from './schema/index.js';
+import { z } from '../schema/index.js';
 
-import { failValidation } from './errorHandler.js';
+import { failValidation } from '../errorHandler.js';
 import { isCollinearPath } from './threejsModelCurvature.js';
 import { THREEJS_ENVIRONMENT_PRESETS } from './threejsModelEnvironment.js';
 import { buildThreejsFactorySourceFromSpec } from './threejsModelFactorySource.js';

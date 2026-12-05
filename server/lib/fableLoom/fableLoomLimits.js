@@ -6,7 +6,7 @@
  *
  * FableLoom record caps — the single source of truth shared by the sanitizer
  * (`records.js`, enforcement) and the route schemas
- * (`server/lib/fableLoomValidation.js`, door check). A leaf module so the lib
+ * (`server/lib/fableLoom/fableLoomValidation.js`, door check). A leaf module so the lib
  * barrel doesn't transitively load the universe/series service graph.
  */
 

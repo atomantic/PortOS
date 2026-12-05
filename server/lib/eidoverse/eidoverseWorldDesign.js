@@ -11,7 +11,7 @@
 
 import { normalizeEidoverseLabelAliases } from './eidoverseWorldLabels.js';
 import { createHash } from 'node:crypto';
-import { canonicalStringify, deepMerge, isPlainObject } from './objects.js';
+import { canonicalStringify, deepMerge, isPlainObject } from '../objects.js';
 
 export const EIDOVERSE_WORLD_STATE_SCHEMA_VERSION = 3;
 export const EIDOVERSE_WORLD_DESIGN_VERSION = 3;

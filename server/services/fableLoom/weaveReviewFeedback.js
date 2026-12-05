@@ -1,13 +1,13 @@
 /** Review and edit FableLoom episode teleplays through conversational feedback. */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoomGraph.js';
+import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
 import {
   FABLELOOM_CAMERA_MOVEMENT_VALUES,
   fableLoomCameraMovementCatalogForPrompt,
   normalizeFableLoomCameraMovement,
-} from '../../lib/fableLoomCameraMovements.js';
-import { isFableLoomPlaybackMode } from '../../lib/fableLoomPlayback.js';
+} from '../../lib/fableLoom/fableLoomCameraMovements.js';
+import { isFableLoomPlaybackMode } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { LOOM_LIMITS, findEpisode, mutateLoom } from './records.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { aiShapeError, requireLoom, runLoomAi } from './weaveShared.js';

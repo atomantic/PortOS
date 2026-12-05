@@ -1,10 +1,10 @@
 // Zod request schemas for the threejs models routes.
 
-import { z } from './schema/index.js';
-import { EFFORT_LEVELS } from './provider/providerModels.js';
+import { z } from '../schema/index.js';
+import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { GENERAL_FAMILY_ID, THREEJS_MODEL_FAMILY_IDS } from './threejsModelFamilies.js';
 import { THREEJS_REFERENCE_ROLES, MAX_THREEJS_REFERENCE_IMAGES } from './threejsModelReferenceLimits.js';
-import { emptyToNull } from './zodCompat.js';
+import { emptyToNull } from '../zodCompat.js';
 
 const galleryFilenameSchema = z.string().trim().min(1).max(256)
   .regex(/^[^/\\]+\.png$/i, 'filename must be a gallery PNG basename');

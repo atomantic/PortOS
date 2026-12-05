@@ -18,7 +18,7 @@ import {
   styleLeakFindings,
   verifyFoundationCandidate,
 } from './eidoverseFoundations.js';
-import { federationSafetyFindings } from './federationSafety.js';
+import { federationSafetyFindings } from '../federationSafety.js';
 
 const DISTURBANCES = ['reconnect', 'restart-world-host', 'missing-optional-deps'];
 const NOW = '2026-03-04T05:06:07.000Z';

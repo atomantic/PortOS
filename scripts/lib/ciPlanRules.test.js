@@ -35,7 +35,7 @@ it('selects checkout-cache contracts only in their installed-dependency runners'
     'client/vite.react.js', 'client/vitest.config.js', 'client/src/test/timeouts.js',
     'scripts/dev-start.js', 'scripts/publish-client-build.js',
     'scripts/lib/envFile.cjs', 'scripts/lib/databaseSettings.cjs',
-    'lib/portosAuthCore.js', 'server/lib/eidoverseProxyRoutes.js',
+    'lib/portosAuthCore.js', 'server/lib/eidoverse/eidoverseProxyRoutes.js',
   ];
   const trackedFiles = [...TRACKED, ...shared, ...server, ...client, serverContract, clientContract];
   for (const [inputs, owners] of [[shared, [serverContract, clientContract]], [server, [serverContract]], [client, [clientContract]]]) {
@@ -767,22 +767,22 @@ describe('CI test impact planner', () => {
     const tracked = [
       ...TRACKED,
       'server/lib/eidoverseWorldReset.js',
-      'server/lib/eidoverseWorldReset.parity.test.js',
+      'server/lib/eidoverse/eidoverseWorldReset.parity.test.js',
       'client/src/lib/eidoverseWorldReset.js',
     ];
     // Both copies share one basename, and the mirror test names the OTHER copy
     // only by that basename — a mirror test living in server/lib is what a
     // change to either side must select.
     const pathContractTests = {
-      'server/lib/eidoverseWorldReset.js': ['server/lib/eidoverseWorldReset.parity.test.js'],
-      'client/src/lib/eidoverseWorldReset.js': ['server/lib/eidoverseWorldReset.parity.test.js'],
+      'server/lib/eidoverseWorldReset.js': ['server/lib/eidoverse/eidoverseWorldReset.parity.test.js'],
+      'client/src/lib/eidoverseWorldReset.js': ['server/lib/eidoverse/eidoverseWorldReset.parity.test.js'],
     };
 
     const serverSide = buildCiTestPlan(['server/lib/eidoverseWorldReset.js'], { trackedFiles: tracked, pathContractTests });
-    expect(serverSide.server.files).toContain('server/lib/eidoverseWorldReset.parity.test.js');
+    expect(serverSide.server.files).toContain('server/lib/eidoverse/eidoverseWorldReset.parity.test.js');
 
     const clientSide = buildCiTestPlan(['client/src/lib/eidoverseWorldReset.js'], { trackedFiles: tracked, pathContractTests });
-    expect(clientSide.server.files).toContain('server/lib/eidoverseWorldReset.parity.test.js');
+    expect(clientSide.server.files).toContain('server/lib/eidoverse/eidoverseWorldReset.parity.test.js');
   });
 
   describe('explicit text fixture ownership', () => {
