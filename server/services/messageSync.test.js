@@ -45,6 +45,7 @@ vi.mock('../lib/fileUtils.js', () => {
 
 vi.mock('./messageAccounts.js', () => ({
   getAccount: vi.fn(),
+  listAccounts: vi.fn(),
   updateSyncStatus: vi.fn(),
   markSentIngested: vi.fn(() => Promise.resolve()),
   updateSendAsAliases: vi.fn(() => Promise.resolve())
@@ -117,7 +118,7 @@ import { readdir, unlink } from 'fs/promises';
 import { tryReadFile as readFile, atomicWrite } from '../lib/fileUtils.js';
 import { getMessages, getMessage, removeMessageFromCache, syncAccount, deleteCache, refreshMessage, refreshMessages, updateMessageEvaluations, logMessageTouchpoints, aggregatePagedMessages } from './messageSync.js';
 import { autoLogTouchpoints } from './tribe.js';
-import { getAccount, updateSyncStatus, markSentIngested } from './messageAccounts.js';
+import { getAccount, listAccounts, updateSyncStatus, markSentIngested } from './messageAccounts.js';
 import { syncGmail } from './messageGmailSync.js';
 import { syncPlaywright, refreshMessageDetail } from './messagePlaywrightSync.js';
 
@@ -133,6 +134,23 @@ beforeEach(() => {
 // ─── Cache I/O: getMessages ───
 
 describe('getMessages', () => {
+  it('for model triage skips Gmail and unknown caches before pagination, but keeps Gmail in operator views', async () => {
+    listAccounts.mockResolvedValue([{ id: VALID_UUID, type: 'gmail' }, { id: VALID_UUID_2, type: 'outlook' }]);
+    readdir.mockResolvedValue([`${VALID_UUID}.json`, `${VALID_UUID_2}.json`, '33333333-3333-3333-3333-333333333333.json']);
+    readFile.mockImplementation(async path => JSON.stringify({ messages: [path.endsWith(`${VALID_UUID}.json`)
+      ? { id: 'shared-id', source: 'gmail', date: '2026-04-02T12:00:00Z' }
+      : { id: 'shared-id', source: 'outlook', date: '2026-04-01T12:00:00Z' }] }));
+    const triage = await getMessages({ forModel: true, limit: 1 });
+    expect(triage).toMatchObject({ messages: [{ source: 'outlook', accountId: VALID_UUID_2 }], total: 1, googleAccountsExcluded: true });
+    expect(readFile).toHaveBeenCalledTimes(1);
+    await updateMessageEvaluations({ 'shared-id': { score: 2 } }, triage.messages);
+    expect(readFile).toHaveBeenCalledTimes(2);
+    expect(atomicWrite).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`${VALID_UUID_2}.json`), expect.objectContaining({
+      messages: [expect.objectContaining({ id: 'shared-id', evaluation: { score: 2 } })],
+    }), expect.anything());
+    expect((await getMessages({ accountId: VALID_UUID })).messages).toMatchObject([{ source: 'gmail' }]);
+  });
+
   it.each([true, false])('selects pending records before paging and advances the backlog (account=%s)', async (singleAccount) => {
     const caches = new Map([VALID_UUID, VALID_UUID_2].map((id, accountIndex) => [id, {
       messages: Array.from({ length: 101 }, (_, i) => ({
@@ -154,7 +172,7 @@ describe('getMessages', () => {
         expect(seen.has(message.id)).toBe(false);
         seen.add(message.id);
       }
-      await updateMessageEvaluations(Object.fromEntries(page.messages.map(m => [m.id, { score: 2 }])));
+      await updateMessageEvaluations(Object.fromEntries(page.messages.map(m => [m.id, { score: 2 }])), page.messages);
     }
     expect((await getMessages({ ...options, unevaluatedOnly: true, limit: 20 })).messages).toEqual([]);
     const explicit = await getMessages({ ...options, messageIds: ['0-message-100', 'absent'], limit: 100 });
@@ -438,7 +456,7 @@ describe('deleteCache', () => {
     });
     unlink.mockImplementationOnce(async () => { stored = null; });
 
-    const writer = updateMessageEvaluations({ 'msg-1': { score: 9 } });
+    const writer = updateMessageEvaluations({ 'msg-1': { score: 9 } }, [{ accountId: VALID_UUID, id: 'msg-1' }]);
     await entered.promise;
     const cleanup = deleteCache(VALID_UUID);
     expect(stored).not.toBeNull();
@@ -1033,7 +1051,7 @@ describe('cache mutator serialization (#2537)', () => {
     // Body refresh and evaluation update both mutate msg-1 concurrently.
     await Promise.all([
       refreshMessage(VALID_UUID, 'msg-1'),
-      updateMessageEvaluations({ 'msg-1': { score: 9 } }),
+      updateMessageEvaluations({ 'msg-1': { score: 9 } }, [{ accountId: VALID_UUID, id: 'msg-1' }]),
     ]);
 
     const msg1 = getStored().messages.find((m) => m.id === 'msg-1');

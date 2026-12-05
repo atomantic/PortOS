@@ -44,9 +44,9 @@ vi.mock('../meatspace/meatspaceHealth.js', () => ({
   addWorkout: (...args) => addWorkoutMock(...args),
 }));
 // Calendar events — controllable per-test via calendarEventsRef.
-const calendarEventsRef = { value: [] };
+const calendarEventsRef = { value: [], googleAccountsExcluded: false };
 vi.mock('../calendarSync.js', () => ({
-  getEvents: vi.fn(async () => ({ events: calendarEventsRef.value, total: calendarEventsRef.value.length })),
+  getEvents: vi.fn(async () => ({ events: calendarEventsRef.value, total: calendarEventsRef.value.length, googleAccountsExcluded: calendarEventsRef.googleAccountsExcluded })),
 }));
 const addNotificationMock = vi.fn(async () => ({ id: 'notif-1' }));
 vi.mock('../notifications.js', () => ({
@@ -1508,6 +1508,18 @@ describe('pipeline stage navigation tools', () => {
 });
 
 describe('calendar_today', () => {
+  it('does not say the calendar is empty when Google was not available to Voice', async () => {
+    calendarEventsRef.value = [];
+    calendarEventsRef.googleAccountsExcluded = true;
+    try {
+      const result = await dispatchTool('calendar_today', {});
+      expect(result).toMatchObject({ incomplete: true, events: [] });
+      expect(result.summary).toContain('Google Workspace AI access');
+    } finally {
+      calendarEventsRef.googleAccountsExcluded = false;
+    }
+  });
+
   it('summarizes today\'s events', async () => {
     calendarEventsRef.value = [
       { title: 'Standup', startTime: '2026-04-17T17:00:00Z', location: 'Zoom', isAllDay: false },

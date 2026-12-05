@@ -93,6 +93,20 @@ describe('Messages Routes', () => {
   });
 
   describe('POST /api/messages/evaluate', () => {
+    it('declines Gmail agent triage and drafts before looking up message content', async () => {
+      messageAccounts.getAccount.mockResolvedValueOnce({ id: VALID_UUID, type: 'gmail' }).mockResolvedValueOnce({ id: VALID_UUID, type: 'gmail' });
+      const triage = await request(app).post('/api/messages/evaluate').send({ accountId: VALID_UUID });
+      const draft = await request(app).post('/api/messages/drafts/generate').send({ accountId: VALID_UUID, replyToMessageId: 'message-example' });
+      for (const result of [triage, draft]) {
+        expect(result.status).toBe(422);
+        expect(result.body.code).toBe('GOOGLE_WORKSPACE_AI_CONNECTOR_REQUIRED');
+      }
+      expect(messageSync.getMessages).not.toHaveBeenCalled();
+      expect(messageSync.getMessage).not.toHaveBeenCalled();
+      expect(evaluateMessages).not.toHaveBeenCalled();
+      expect(generateReplyBody).not.toHaveBeenCalled();
+    });
+
     it('uses a bounded pending selection and persists evaluations', async () => {
       const messages = Array.from({ length: 20 }, (_, i) => ({ id: `message-${i}` }));
       messageSync.getMessages.mockResolvedValue({ messages, total: 51 });
@@ -100,19 +114,20 @@ describe('Messages Routes', () => {
       evaluateMessages.mockResolvedValue({ evaluations });
       const response = await request(app).post('/api/messages/evaluate').send({});
       expect(response.status).toBe(200);
-      expect(messageSync.getMessages).toHaveBeenCalledWith({ unevaluatedOnly: true, limit: 20 });
+      expect(messageSync.getMessages).toHaveBeenCalledWith({ forModel: true, unevaluatedOnly: true, limit: 20 });
       expect(evaluateMessages).toHaveBeenCalledWith(messages);
-      expect(messageSync.updateMessageEvaluations).toHaveBeenCalledWith(evaluations);
+      expect(messageSync.updateMessageEvaluations).toHaveBeenCalledWith(evaluations, messages);
       expect(response.body).toEqual({ evaluations, missingMessageIds: [] });
     });
 
     it('selects explicit IDs before pagination and reports missing IDs', async () => {
+      messageAccounts.getAccount.mockResolvedValue({ id: VALID_UUID, type: 'outlook' });
       const messages = [{ id: 'message-100' }];
       messageSync.getMessages.mockResolvedValue({ messages, total: 1 });
       evaluateMessages.mockResolvedValue({ evaluations: { 'message-100': { score: 1 } } });
       const messageIds = ['message-100', 'absent'];
       const response = await request(app).post('/api/messages/evaluate').send({ accountId: VALID_UUID, messageIds });
-      expect(messageSync.getMessages).toHaveBeenCalledWith({ accountId: VALID_UUID, messageIds, unevaluatedOnly: false, limit: 100 });
+      expect(messageSync.getMessages).toHaveBeenCalledWith({ forModel: true, accountId: VALID_UUID, messageIds, unevaluatedOnly: false, limit: 100 });
       expect(evaluateMessages).toHaveBeenCalledWith(messages);
       expect(response.body.missingMessageIds).toEqual(['absent']);
     });
@@ -428,7 +443,7 @@ describe('Messages Routes', () => {
     it('returns screening/setup failures without persisting or announcing a fake AI draft', async () => {
       const emit = vi.fn();
       app.set('io', recordingOperatorIo(emit));
-      messageAccounts.getAccount.mockResolvedValue({ id: VALID_UUID, type: 'gmail' });
+      messageAccounts.getAccount.mockResolvedValue({ id: VALID_UUID, type: 'outlook' });
       messageSync.getMessage.mockResolvedValue({ id: 'message-example', bodyText: 'Example message.', from: { email: 'alice@example.com' } });
       generateReplyBody.mockRejectedValue(new ServerError('Configure a local API provider in Models → Abuse Guard.', { status: 422, code: 'untrusted-content-provider-unavailable' }));
       const response = await request(app).post('/api/messages/drafts/generate').send({ accountId: VALID_UUID, replyToMessageId: 'message-example' });
@@ -440,7 +455,7 @@ describe('Messages Routes', () => {
     });
 
     it('addresses a generated email reply to the original sender with a normalized subject', async () => {
-      messageAccounts.getAccount.mockResolvedValue({ id: VALID_UUID, type: 'gmail' });
+      messageAccounts.getAccount.mockResolvedValue({ id: VALID_UUID, type: 'outlook' });
       messageSync.getMessage.mockResolvedValue({ id: 'message-example', subject: 'Lunch?', from: { email: 'alice@example.com' }, bodyText: 'Example.' });
       generateReplyBody.mockResolvedValue({ body: 'Synthetic generated reply' });
       messageDrafts.createDraft.mockImplementation(async (d) => ({ id: DRAFT_UUID, ...d }));
@@ -468,7 +483,7 @@ describe('Messages Routes', () => {
     });
 
     it('returns typed errors and creates no draft when the original or its sender is unavailable', async () => {
-      messageAccounts.getAccount.mockResolvedValue({ id: VALID_UUID, type: 'gmail' });
+      messageAccounts.getAccount.mockResolvedValue({ id: VALID_UUID, type: 'outlook' });
       messageSync.getMessage.mockResolvedValue(null);
       let response = await request(app).post('/api/messages/drafts/generate').send({ accountId: VALID_UUID, replyToMessageId: 'missing' });
       expect(response.status).toBe(404);

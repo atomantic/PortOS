@@ -89,11 +89,12 @@ export async function executeAction(accountId, messageId, action) {
 
   // Record triage correction if user chose differently than the AI
   const triaged = message.evaluation?.action;
-  if (triaged && triaged !== action) {
+  if (['outlook', 'teams'].includes(account.type) && triaged && triaged !== action) {
     await recordCorrection({
       from: message.from?.name || message.from?.email || 'Unknown',
       subject: message.subject || '',
       triaged,
+      source: account.type,
       corrected: action
     }).catch(() => {
       // The provider action already completed. Report persistence failure without

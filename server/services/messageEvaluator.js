@@ -1,3 +1,4 @@
+import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
 import { z } from '../lib/schema/index.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
@@ -60,11 +61,12 @@ const coverageSchema = (ids) => z.array(evaluationSchema).length(ids.size).super
 
 export async function evaluateMessages(messages) {
   if (!messages.length) return { evaluations: {} };
+  requireNonGoogleWorkspaceSource(...messages.map(row => row.source));
   const ids = new Set(messages.map(idOf));
   if (ids.size !== messages.length || ids.has('')) throw new Error('Message evaluation requires unique message identities.');
   const { provider, model } = await resolveProviderConfig('triage', 'email');
   // Keep rule signals, but do not send stored subject examples or unknown fields.
-  const triageCorrections = (await getTriageRules()).map(({ senderPattern, originalAction, correctedAction, count, createdAt, lastSeen }) => ({
+  const triageCorrections = (await getTriageRules()).filter(rule => ['outlook', 'teams'].includes(rule.source)).map(({ senderPattern, originalAction, correctedAction, count, createdAt, lastSeen }) => ({
     senderPattern, originalAction, correctedAction, count, createdAt, lastSeen,
   }));
   const evidence = new Map(messages.map(message => [idOf(message), messageEvidence(message)]));
@@ -120,6 +122,7 @@ export async function evaluateMessages(messages) {
 
 /** Draft only. The caller remains responsible for explicit send authorization. */
 export async function generateReplyBody(message, instructions = '', options = {}) {
+  requireNonGoogleWorkspaceSource(message.source, options.source, ...(options.threadMessages || []).map(row => row.source));
   const { useVoice, threadMessages, templateOverride } = options;
   const source = options.source || 'email';
   const { provider, model, msgConfig } = await resolveProviderConfig('reply', source);

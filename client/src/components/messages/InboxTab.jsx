@@ -361,9 +361,12 @@ export default function InboxTab({ accounts }) {
     setEvaluating(false);
     if (!result) return;
     const count = Object.keys(result.evaluations || {}).length;
-    toast.success(`Evaluated ${pluralize(count, 'message')}`);
+    if (result.googleAccountsExcluded) {
+      toast.warning(count ? `Evaluated ${pluralize(count, 'message')}; Gmail was skipped.` : 'Gmail was skipped. Google Workspace AI access needs a separate Google-approved connector.');
+    } else toast.success(`Evaluated ${pluralize(count, 'message')}`);
     // Merge evaluations into local state
     setMessages(prev => prev.map(m => {
+      if (m.source === 'gmail' || accountList.some(account => account.id === m.accountId && account.type === 'gmail')) return m;
       const ev = result.evaluations?.[m.id];
       return ev ? { ...m, evaluation: ev } : m;
     }));
@@ -372,6 +375,7 @@ export default function InboxTab({ accounts }) {
   const handleQuickReply = useSingleFlight(async (msg) => {
     const account = accountList.find(a => a.id === msg.accountId) || accountList[0];
     if (!account) return toast.error('No account available');
+    if (account.type === 'gmail') return toast.error('Google Workspace AI access needs a separate Google-approved connector.');
     toast('Generating AI reply...', { icon: '✨' });
     const draft = await generateMessageDraft({
       accountId: account.id,

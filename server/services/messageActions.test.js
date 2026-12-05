@@ -120,11 +120,12 @@ describe('executeAction caller-error statuses', () => {
 // into a failed request that invites a duplicate archive/delete.
 it('keeps a confirmed provider action successful when triage persistence fails', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-  mocks.account.mockResolvedValue({ type: 'gmail' });
-  mocks.message.mockResolvedValue({ ...message, apiId: 'api-target', evaluation: { action: 'keep' } });
+  mocks.account.mockResolvedValue({ type: 'outlook' });
+  mocks.message.mockResolvedValue({ ...message, evaluation: { action: 'keep' } });
+  const clicked = mailbox([message]);
   mocks.correction.mockRejectedValue(new Error('Synthetic sensitive diagnostic'));
   expect(await executeAction(accountId, message.id, 'archive')).toMatchObject({ success: true });
-  expect(mocks.modify).toHaveBeenCalledTimes(1);
+  expect(clicked).toHaveLength(1);
   expect(mocks.correction).toHaveBeenCalledTimes(1);
   expect(mocks.write).toHaveBeenCalledWith(accountId, message.id);
   expect(log).toHaveBeenCalledWith('❌ Message triage correction could not be persisted');

@@ -96,7 +96,7 @@ describe('inbox summary reads through the production HTTP/service boundary', () 
     message = { ...message, bodyText: 'Replacement' };
     await atomicWrite(cachePath(id), { messages: [message] });
     expect((await inbox()).body.messages[0].preview).toBe('Replacement');
-    await updateMessageEvaluations({ [message.id]: { action: 'keep', priority: 'low', reasoning: 'Full detail' } });
+    await updateMessageEvaluations({ [message.id]: { action: 'keep', priority: 'low', reasoning: 'Full detail' } }, [{ ...message, accountId: id }]);
     expect((await inbox()).body.messages[0].evaluation).toEqual({ action: 'keep', priority: 'low' });
     await removeMessageFromCache(id, message.id);
     expect((await inbox()).body).toEqual({ messages: [], total: 0 });
@@ -122,7 +122,7 @@ describe('inbox summary reads through the production HTTP/service boundary', () 
     await reading;
     const joined = getMessages({ accountId: id, summary: true });
     try {
-      await updateMessageEvaluations({ [message.id]: { action: 'keep', priority: 'high' } });
+      await updateMessageEvaluations({ [message.id]: { action: 'keep', priority: 'high' } }, [{ ...message, accountId: id }]);
     } finally { release(); }
     expect((await first).messages[0].evaluation).toEqual({ action: 'keep', priority: 'high' });
     expect(await joined).toEqual(await first);

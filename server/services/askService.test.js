@@ -188,7 +188,7 @@ describe('gatherSources', () => {
     }));
 
     await askService.gatherSources('workout', { timeWindow: { allTime: true } });
-    expect(calendarSync.getEvents).toHaveBeenLastCalledWith({ limit: expect.any(Number) });
+    expect(calendarSync.getEvents).toHaveBeenLastCalledWith({ forModel: true, limit: expect.any(Number) });
   });
 
   it('returns shared memories with stable ids and omits private or archived hits after hydration', async () => {

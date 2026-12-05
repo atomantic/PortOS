@@ -484,6 +484,17 @@ describe('calendar cache default isolation', () => {
     listAccounts.mockResolvedValue(accounts);
   });
 
+  it('excludes Google calendar caches before model paging while retaining ordinary reads', async () => {
+    listAccounts.mockResolvedValue([{ id: ACCOUNT_ID, type: 'google-calendar' }, { id: OTHER_ID, type: 'outlook-calendar' }]);
+    await ensureDir(CACHE_DIR);
+    for (const [id, title, date] of [[ACCOUNT_ID, 'private Google title', '2026-01-01'], [OTHER_ID, 'Outlook title', '2026-01-02']]) {
+      await writeFile(join(CACHE_DIR, `${id}.json`), JSON.stringify({ events: [{ id, title, startTime: `${date}T12:00:00Z` }] }));
+    }
+    expect(await getEvents({ limit: 1 })).toMatchObject({ events: [{ title: 'private Google title' }], total: 2 });
+    expect(await getEvents({ limit: 1, forModel: true })).toMatchObject({ events: [{ title: 'Outlook title' }], total: 1, googleAccountsExcluded: true });
+    expect(await getEvents({ accountId: ACCOUNT_ID, forModel: true })).toMatchObject({ events: [], googleAccountsExcluded: true });
+  });
+
   it('keeps first Google pushes and aggregate events in their own account caches', async () => {
     const rawEvent = id => ({
       id, summary: id,

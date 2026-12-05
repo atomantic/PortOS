@@ -115,12 +115,13 @@ function filterByEnabledSubcalendars(events, account) {
 }
 
 export async function getEvents(options = {}) {
-  const { accountId, search, startDate, endDate, limit = 50, offset = 0 } = options;
+  const { accountId, search, startDate, endDate, forModel = false, limit = 50, offset = 0 } = options;
 
   if (accountId) {
-    const cache = await loadCache(accountId);
     const account = await getAccount(accountId);
     if (!account) return { events: [], total: 0 };
+    if (forModel && account.type !== 'outlook-calendar') return { events: [], total: 0, googleAccountsExcluded: account.type === 'google-calendar' };
+    const cache = await loadCache(accountId);
     let events = cache.events.map(e => ({ ...e, accountId: e.accountId || accountId }));
     events = filterDeclinedAndCancelled(events);
     events = filterByEnabledSubcalendars(events, account);
@@ -142,7 +143,7 @@ export async function getEvents(options = {}) {
   const accountIds = files
     .filter(file => file.endsWith('.json'))
     .map(file => file.replace('.json', ''))
-    .filter(id => UUID_RE.test(id) && accountMap.has(id));
+    .filter(id => UUID_RE.test(id) && accountMap.has(id) && (!forModel || accountMap.get(id).type === 'outlook-calendar'));
   // Load each account's cache in parallel rather than serializing one disk read
   // per account before aggregating the combined calendar view.
   const caches = await Promise.all(
@@ -161,7 +162,8 @@ export async function getEvents(options = {}) {
   allEvents.sort(compareEventStart(timezone));
   return {
     events: allEvents.slice(offset, offset + limit),
-    total: allEvents.length
+    total: allEvents.length,
+    ...(forModel && accounts.some(account => account.type === 'google-calendar' && account.enabled !== false) ? { googleAccountsExcluded: true } : {})
   };
 }
 
