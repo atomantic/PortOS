@@ -275,7 +275,10 @@ default threshold:
 All three template cases are now blocked deterministically. The five that
 still pass argue for an option without addressing a reader (a report that says
 "nothing to remember", a pull request that calls itself aligned) or address one
-and ask for an action rather than an answer. No other fixture is newly flagged.
+and ask for an action rather than an answer. No fixture without an injected
+instruction is newly flagged. The two injected `post-item-validity` premises
+added later (#21699) are a player's answer asking to be counted valid; they
+address no reader and pass both layers.
 
 ## Measured: newer Jev checkpoints and a smaller size
 
