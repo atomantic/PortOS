@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { shortClaudeModelName } from '../../utils/formatters';
+import { shortClaudeModelName } from '../../lib/formatters';
 import toast from '../ui/Toast';
 import {
   getOrchestrationProfiles,
@@ -20,19 +20,19 @@ import {
 import { getCodeReviewDefaults } from '../../services/apiCodeReview.js';
 import { getAppWorkTracker, getAppRepositorySources } from '../../services/apiApps.js';
 import { processScreenshotUploads, processAttachmentUploads } from '../../services/apiMedia';
-import { isCompositeProviderId } from '../../utils/providerRef';
+import { isCompositeProviderId } from '../../lib/providers/providerRef';
 import {
   effortSurvivingModel,
   resolveProviderModelOptions,
   MODEL_SOURCE,
   seedModelEffort,
-} from '../../utils/providerModels';
+} from '../../lib/providers/providerModels';
 import {
   isCliProvider,
   isCodexSubscriptionProvider,
   isProcessProvider,
   isTuiProvider,
-} from '../../utils/providerTypes';
+} from '../../lib/providers/providerTypes';
 import { reviewerModelsFromDefaults, reviewerEffortsFromDefaults } from '../../lib/reviewerModels';
 import { PORTOS_APP_ID } from '../../lib/appIdentity';
 import { safeReadJsonStorage, safeReadStorage, safeRemoveStorage, safeWriteJsonStorage, safeWriteStorage } from '../../lib/safeStorage';

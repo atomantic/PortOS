@@ -1,4 +1,4 @@
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 export default function UsageActivityCharts({ activity, hourlyActivity, hourlyIncomplete }) {
   const maxActivity = Math.max(1, ...(activity?.map((day) => day.sessions) || []));

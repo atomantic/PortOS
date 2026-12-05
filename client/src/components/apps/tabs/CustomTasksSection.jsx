@@ -8,7 +8,7 @@ import { getProviders } from '../../../services/apiProviders.js';
 import JobCard from '../../cos/JobCard';
 import JobEditForm from '../../cos/JobEditForm';
 import { useJobActions } from '../../cos/useJobActions';
-import { filterRunnableProviders } from '../../../utils/providerSelection';
+import { filterRunnableProviders } from '../../../lib/providers/providerSelection';
 
 // What an app task fixes: it is always an agent job scoped to this app, and starts with worktree + PR options on.
 const APP_TASK_LOCKED_FIELDS = ['appId', 'type'];

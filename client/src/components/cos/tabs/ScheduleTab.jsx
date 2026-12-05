@@ -4,7 +4,7 @@ import { useSearchParams } from '../../../lib/router/index.js';
 import { AlertCircle, RefreshCw } from '../../icons';
 import toast from '../../ui/Toast';
 import { getCosSchedule, updateCosTaskInterval, triggerCosOnDemandTask, unparkCosScheduledTask } from '../../../services/apiAgents.js';
-import { formatDateTime, formatTimeOfDaySeconds, timeAgo } from '../../../utils/formatters';
+import { formatDateTime, formatTimeOfDaySeconds, timeAgo } from '../../../lib/formatters';
 import Banner from '../../ui/Banner';
 import { CodeReviewDefaultsProvider } from '../../../hooks/useCodeReviewDefaults';
 import { useAppOverrideActions } from '../../../hooks/useAppOverrideActions';

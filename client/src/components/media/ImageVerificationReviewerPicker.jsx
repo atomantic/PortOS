@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import useVisionModelIds from '../../hooks/useVisionModelIds.js';
-import { supportsImageReview } from '../../utils/providerSelection.js';
-import { visionLocalModelFilter } from '../../utils/localModelHeuristics.js';
+import { supportsImageReview } from '../../lib/providers/providerSelection.js';
+import { visionLocalModelFilter } from '../../lib/localModelHeuristics.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';
 

@@ -12,7 +12,7 @@ import {
 import BrailleSpinner from '../../BrailleSpinner';
 import PersonaBadge from '../PersonaBadge';
 import { scoreToColor } from '../constants';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { useTwinEvaluationSuite } from './useTwinEvaluationSuite';
 
 /**

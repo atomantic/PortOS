@@ -5,8 +5,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { readFileAsBase64 } from '../utils/fileUpload';
-import { formatBytes } from '../utils/formatters';
+import { readFileAsBase64 } from '../lib/fileUpload';
+import { formatBytes } from '../lib/formatters';
 
 const MAX_ATTACHMENTS = 8;
 // Matches server-side ATTACHMENT_BASE64_MAX_CHARS (13,333,333 chars). Base64 expands raw bytes

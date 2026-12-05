@@ -11,7 +11,7 @@
  * accepts, which renders a bulk request takes, when the Shots step is done)
  * are imported from `server/lib/musicVideo/musicVideoBlender.js`, the one definition.
  */
-import { formatCount, formatTimecode } from '../utils/formatters.js';
+import { formatCount, formatTimecode } from './formatters.js';
 import {
   MUSIC_VIDEO_BLENDER_MOTION_REFERENCE_LIMITS, MUSIC_VIDEO_BLENDER_SETTING_LIMITS, MUSIC_VIDEO_BLENDER_SOURCE_PATH, MUSIC_VIDEO_BLENDER_TEXT_EXTENSIONS,
   blenderEffectiveOptions, blenderOptionValueProblem, blenderRenderWanted, blenderShotsReady, summarizeBlenderShots,

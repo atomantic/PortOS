@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from '../../../lib/router/index.js
 import { getCosJobs, triggerCosJob } from '../../../services/apiAgents.js';
 import { getNote } from '../../../services/apiNotes.js';
 import { FolderOpen, RefreshCw, AlertTriangle } from '../../icons';
-import { timeAgo, formatDateTime } from '../../../utils/formatters';
+import { timeAgo, formatDateTime } from '../../../lib/formatters';
 import { WIKI_CATEGORIES, PageTypeIcon } from '../constants.jsx';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import useAsyncAction from '../../../hooks/useAsyncAction.js';

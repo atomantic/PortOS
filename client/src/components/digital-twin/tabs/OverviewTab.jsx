@@ -33,7 +33,7 @@ import {
   getHealthColor,
   getHealthLabel
 } from '../constants';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { clickableProps, onActivateKeyDown } from '../../../lib/a11yKeyboard.js';
 import SoulWizard from '../SoulWizard';
 import PersonalityMap from '../PersonalityMap';

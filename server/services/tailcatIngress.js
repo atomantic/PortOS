@@ -1,5 +1,6 @@
 /** A separate remote ingress: Tailcat's localhost hop must not imply local authority. */
 import { createTailscaleServers, watchCertReload } from '../../lib/tailscale-https.js';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { remoteDesktopBroker } from './remoteDesktop.js';
 import { PORTS } from '../lib/ports.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -88,3 +89,5 @@ export function stopTailcatIngress() {
   stopListener = null;
   stop?.();
 }
+
+registerShutdownHook('tailcatIngress:stop', stopTailcatIngress);

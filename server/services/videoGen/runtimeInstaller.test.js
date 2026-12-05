@@ -6,6 +6,7 @@ import { spawnSetupScript, stopSetupScript } from '../../lib/setupScriptRunner.j
 import { getVideoRuntimeStatus, streamVideoRuntimeInstall } from './runtimeInstaller.js';
 import { BYOV_RUNTIME_INFO, invalidateByovReadyCache, isByovRuntimeCurrent, isByovRuntimeInstalled, isByovRuntimeReady } from './runtimes.js';
 
+vi.mock('fs/promises', async (original) => ({ ...(await original()), access: async () => {} }));
 vi.mock('fs', async (importOriginal) => {
   const fs = await importOriginal();
   return { ...fs, existsSync: vi.fn(fs.existsSync) };
@@ -85,7 +86,11 @@ describe('streamVideoRuntimeInstall', () => {
 
   it('rejects overlapping callers without letting their disconnect release the active preflight', async () => {
     const revision = Promise.withResolvers();
-    isByovRuntimeCurrent.mockReturnValueOnce(revision.promise);
+    const verifying = Promise.withResolvers();
+    isByovRuntimeCurrent.mockImplementationOnce(() => {
+      verifying.resolve();
+      return revision.promise;
+    });
     const first = stream();
     const second = stream({ onSend: (_event, connection) => connection.emit('close') });
     await second.started;
@@ -202,13 +207,18 @@ describe('streamVideoRuntimeInstall', () => {
   it('stops post-exit probes and events when the stream disconnects during verification', async () => {
     const revision = Promise.withResolvers();
     isByovRuntimeInstalled.mockReturnValueOnce(false);
-    isByovRuntimeCurrent.mockReturnValueOnce(revision.promise);
+    const verifying = Promise.withResolvers();
+    isByovRuntimeCurrent.mockImplementationOnce(() => {
+      verifying.resolve();
+      return revision.promise;
+    });
     const child = mockChildProcess();
     const response = stream();
     await response.started;
     response.send.mockClear();
 
     child.emit('close', 0);
+    await verifying.promise;
     expect(isByovRuntimeCurrent).toHaveBeenCalledOnce();
     response.disconnect();
     revision.resolve(true);

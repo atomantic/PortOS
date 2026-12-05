@@ -10,7 +10,7 @@ import { useSocketEvent } from '../../hooks/useSocketEvent';
 import BrailleSpinner from '../BrailleSpinner';
 import { getFeaturePriorities, setFeaturePriorityPin } from '../../services/apiFeaturePriorities.js';
 import useMounted from '../../hooks/useMounted.js';
-import { formatDateNumeric } from '../../utils/formatters.js';
+import { formatDateNumeric } from '../../lib/formatters.js';
 
 const TIER_CHOICES = ['P0', 'P1', 'P2', 'P3'];
 

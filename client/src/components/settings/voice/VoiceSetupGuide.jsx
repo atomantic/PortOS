@@ -1,9 +1,12 @@
+import { useId, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 
 const fieldsetClass = 'min-w-0 space-y-3 rounded-lg border border-port-border bg-port-bg p-3';
 const legendClass = 'px-1 text-sm font-semibold text-port-text';
 
 export default function VoiceSetupGuide({ cfg, installPiper, patch, speech, brain, saving, onSave, onClose, error, onTest, ttsDirty, testing, onOpenCall }) {
+  const optionalId = useId();
+  const [showOptional, setShowOptional] = useState(Boolean(cfg.realtime?.enabled));
   const enableLabel = cfg.enabled ? 'Save Voice setup' : 'Enable Voice';
   const buttonLabel = installPiper ? (cfg.enabled ? 'Install Piper' : 'Install Piper & enable Voice') : enableLabel;
 
@@ -24,8 +27,14 @@ export default function VoiceSetupGuide({ cfg, installPiper, patch, speech, brai
       {speech}
       {installPiper && <p className="text-xs text-port-text-muted">The setup button installs the Piper speech engine and downloads your selected voice. If you use local Whisper, its missing files are installed too.</p>}
     </fieldset>
-    <fieldset disabled={saving} className={fieldsetClass}>
-      <legend className={legendClass}>3. Optional call features</legend>
+    <div className="rounded-lg border border-port-border bg-port-bg p-3">
+      <button type="button" aria-expanded={showOptional} aria-controls={optionalId} onClick={() => setShowOptional(!showOptional)}
+        className="min-h-11 text-left text-sm font-semibold text-port-text">
+        Realtime speech and animated avatar (optional)
+      </button>
+      <p className="text-xs text-port-text-muted">You can test a standard call without either.</p>
+      <fieldset id={optionalId} hidden={!showOptional} disabled={saving} className="mt-2 space-y-2">
+        <legend className="sr-only">Optional call features</legend>
       <label className="flex min-h-11 items-center gap-2 text-sm text-port-text">
         <input type="checkbox" checked={cfg.realtime?.enabled === true} onChange={(e) => patch('realtime.enabled', e.target.checked)} />
         Enable realtime speech-to-speech calls
@@ -36,7 +45,8 @@ export default function VoiceSetupGuide({ cfg, installPiper, patch, speech, brai
         Start an installed avatar automatically
       </label>
       <p className="text-xs text-port-text-muted">AvatarForcing is optional. Install it separately in Video feed if you want an animated portrait.</p>
-    </fieldset>
+      </fieldset>
+    </div>
     {error && <p role="alert" className="text-sm text-port-error-text">{error}</p>}
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" disabled={saving} onClick={onSave} className="min-h-11 rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50">

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useGpuQuietHours } from '../../hooks/useGpuQuietHours.js';
 import { reserveGpu, resumeGpu, saveGpuQuietHours } from '../../services/apiSystem.js';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 
 const DEFAULT_SCHEDULE = { enabled: false, start: '18:00', end: '23:00' };
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

@@ -11,6 +11,7 @@ import { createSoftwareJobRunner } from '../lib/softwareJobLog.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
 import { findCommandOnPath, softwareInstallerEnv } from '../lib/processEnv.js';
 import { findYtDlp, resetYtDlpCache } from '../lib/ytdlp.js';
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 
 const BREW_FORMULA = 'yt-dlp';
 const VERSION_PROBE_TIMEOUT_MS = 10_000;
@@ -216,12 +217,22 @@ async function probeYtDlpUpdateStatus() {
  * a response. `version` is re-read afterwards so the UI reports what is on disk
  * now rather than what the command claimed.
  */
+const rememberYtDlp = (verb, outcome) => recordSoftwareMaintenance({
+  area: 'software',
+  component: 'yt-dlp',
+  kind: `ytdlp-${verb}`,
+  before: outcome?.previousVersion || null,
+  after: outcome?.version || null,
+  error: outcome?.success ? null : outcome?.error || null,
+});
+
 export async function updateYtDlp({ onProgress = () => {} } = {}, lease) {
   const job = lease ?? reserveYtDlp('update');
+  let outcome = null;
   try {
     const status = await probeYtDlpUpdateStatus();
-    if (!status.installed) return { success: false, error: status.blockedReason };
-    if (!status.canUpdate) return { success: false, error: status.blockedReason };
+    if (!status.installed) return outcome = { success: false, error: status.blockedReason };
+    if (!status.canUpdate) return outcome = { success: false, error: status.blockedReason };
 
     if (status.method === 'brew') job.acquireHomebrew();
     const [command, args] = status.method === 'brew'
@@ -237,7 +248,7 @@ export async function updateYtDlp({ onProgress = () => {} } = {}, lease) {
     );
 
     if (!run.success) {
-      return {
+      return outcome = {
         success: false,
         error: `yt-dlp update failed: ${run.error || `${status.methodLabel} reported an unknown error`}`,
       };
@@ -248,7 +259,7 @@ export async function updateYtDlp({ onProgress = () => {} } = {}, lease) {
     resetYtDlpCache();
     resetYtDlpLatestCache();
     const after = await probeYtDlpUpdateStatus();
-    return {
+    return outcome = {
       success: true,
       version: after.version,
       previousVersion: status.version,
@@ -258,7 +269,11 @@ export async function updateYtDlp({ onProgress = () => {} } = {}, lease) {
         ? `already on ${after.version}`
         : null,
     };
+  } catch (error) {
+    outcome = { success: false, error: error.message };
+    throw error;
   } finally {
+    if (outcome) await rememberYtDlp('update', outcome);
     if (!lease) job.release();
   }
 }
@@ -266,14 +281,19 @@ export async function updateYtDlp({ onProgress = () => {} } = {}, lease) {
 /** Install the fixed Homebrew formula and verify that PortOS can use it immediately. */
 export async function installYtDlp({ onProgress = () => {} } = {}, lease) {
   const brew = findInstallBrew();
-  if (!brew) return { success: false, error: 'One-click installation requires Homebrew on the macOS host.' };
+  if (!brew) {
+    const outcome = { success: false, error: 'One-click installation requires Homebrew on the macOS host.' };
+    await rememberYtDlp('install', outcome);
+    return outcome;
+  }
   const job = lease ?? reserveYtDlp('install');
+  let outcome = null;
   try {
     job.acquireHomebrew();
     resetYtDlpCache();
     const existing = await findYtDlp({ env: softwareInstallerEnv() });
     if (existing) {
-      return { success: true, version: await readYtDlpVersion(existing), note: 'is already installed' };
+      return outcome = { success: true, version: await readYtDlpVersion(existing), note: 'is already installed' };
     }
 
     onProgress({ event: 'progress', message: 'Installing yt-dlp via Homebrew…' });
@@ -290,13 +310,17 @@ export async function installYtDlp({ onProgress = () => {} } = {}, lease) {
       },
     );
     resetYtDlpCache();
-    if (!run.success) return { success: false, error: `yt-dlp installation failed: ${run.error || 'Homebrew reported an unknown error'}` };
+    if (!run.success) return outcome = { success: false, error: `yt-dlp installation failed: ${run.error || 'Homebrew reported an unknown error'}` };
 
     const binary = await findYtDlp({ env: softwareInstallerEnv() });
     const version = binary && await readYtDlpVersion(binary);
-    if (!version) return { success: false, error: 'Homebrew finished, but PortOS could not run yt-dlp. Check the install instructions.' };
-    return { success: true, version };
+    if (!version) return outcome = { success: false, error: 'Homebrew finished, but PortOS could not run yt-dlp. Check the install instructions.' };
+    return outcome = { success: true, version };
+  } catch (error) {
+    outcome = { success: false, error: error.message };
+    throw error;
   } finally {
+    if (outcome) await rememberYtDlp('install', outcome);
     if (!lease) job.release();
   }
 }

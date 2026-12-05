@@ -15,7 +15,7 @@ import {
   revokePrivacySubjectConsent,
 } from '../../services/apiPrivacy.js';
 import toast from '../ui/Toast';
-import { formatDateShort } from '../../utils/formatters';
+import { formatDateShort } from '../../lib/formatters';
 import {
   SUBJECT_RELATIONSHIPS, CONSENT_METHODS, CONSENT_SCOPES, BROKER_CONSENT_PURPOSES,
   INPUT_CLS, labelFor,

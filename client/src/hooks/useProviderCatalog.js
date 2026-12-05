@@ -6,8 +6,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createProviderPreset, getProviderCatalog } from '../services/apiProviders.js';
 import socket from '../services/socket.js';
-import { harnessLabel } from '../utils/providerHarnesses.js';
-import { parseProviderRef } from '../utils/providerRef.js';
+import { harnessLabel } from '../lib/providers/providerHarnesses.js';
+import { parseProviderRef } from '../lib/providers/providerRef.js';
 
 /**
  * Module-level fetch cache, same shape as `useToolUseModelIds`: `null` = never

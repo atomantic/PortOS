@@ -1,11 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import PersistentMindContextPanel from './PersistentMindContextPanel';
-import { getPersistentMindReflection } from '../../services/apiAgents.js';
+import { getPersistentMindReflection, updateCosConfig } from '../../services/apiAgents.js';
 
 vi.mock('../../services/apiAgents.js', () => ({
   getPersistentMindReflection: vi.fn(),
+  updateCosConfig: vi.fn(),
 }));
 vi.mock('./PersistentMindMaintainerControls', () => ({ default: () => null }));
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn() }));
@@ -141,4 +142,28 @@ it('reconciles reflection on memory and config changes, reconnect and reshow', a
   } finally {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   }
+});
+
+it('lets the user pick an operator role without activating Mind or granting access', async () => {
+  const onOpenProfile = vi.fn();
+  const onOpenTools = vi.fn();
+  const data = {
+    playbook: { mode: 'default', customInstructions: 'Keep my existing instructions.' },
+    playbookCatalog: [{ id: 'default', label: 'Default' }, { id: 'instance-operator', label: 'Instance operator' }],
+  };
+  const refetch = vi.fn().mockResolvedValue(undefined);
+  updateCosConfig.mockResolvedValue({});
+  render(<MemoryRouter><PersistentMindContextPanel context={{ data, refetch }} view="role"
+    onOpenTools={onOpenTools} onOpenProfile={onOpenProfile} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('radio', { name: 'Run this PortOS instance' }));
+  expect(updateCosConfig).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Save playbook' }));
+  await waitFor(() => expect(refetch).toHaveBeenCalled());
+  expect(updateCosConfig).toHaveBeenCalledExactlyOnceWith({
+    persistentMindPlaybook: { schemaVersion: 1, mode: 'instance-operator', customInstructions: 'Keep my existing instructions.' },
+  }, { silent: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Open AI profile' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review tools' }));
+  expect(onOpenProfile).toHaveBeenCalledOnce();
+  expect(onOpenTools).toHaveBeenCalledOnce();
 });

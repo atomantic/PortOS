@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { AlertTriangle } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import UsageMeter from './UsageMeter';
-import { formatCompactCount } from '../../utils/formatters';
+import { formatCompactCount } from '../../lib/formatters';
 
 /**
  * The state ladder a subscription-quota reading renders through:

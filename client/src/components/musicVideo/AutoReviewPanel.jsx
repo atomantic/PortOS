@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Bot, Play, Pause, X } from '../icons';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 import { RUN_STATUS_LABELS, RUN_STATUS_TONES } from '../../lib/musicVideoRunStatus.js';
 
 const CHECK_TONES = { pass: 'bg-port-success/20 text-port-success', fail: 'bg-port-error/20 text-port-error', unverified: 'bg-port-border text-port-text-muted' };

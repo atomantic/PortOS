@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { callRoute, hostControlApp, REMOTE_ADDRESS } from './hostControlTestHarness.js';
+import { callRoute, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
 import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 

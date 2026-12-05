@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
 import { verifyMusicVideoLyrics, musicVideoLyricVerifyEventsUrl, cancelMusicVideoLyricVerify } from '../../services/apiMusicVideo.js';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 
 const sheetSignature = (project, cues = project.lyricCues || []) => JSON.stringify([project.id, project.trackId,
   project.uploadedAudioFilename, project.vocalStemFilename, project.vocalStemMasterFilename,

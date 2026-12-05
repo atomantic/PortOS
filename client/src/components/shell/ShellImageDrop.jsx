@@ -7,8 +7,8 @@ import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosi
 import useEscapeKey from '../../hooks/useEscapeKey';
 import useClickOutside from '../../hooks/useClickOutside.js';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
-import { IMAGE_ACCEPT, validateImageFile } from '../../utils/fileUpload';
-import { formatBytes } from '../../utils/formatters';
+import { IMAGE_ACCEPT, validateImageFile } from '../../lib/fileUpload';
+import { formatBytes } from '../../lib/formatters';
 import toast from '../ui/Toast';
 
 const PANEL_WIDTH = 352;

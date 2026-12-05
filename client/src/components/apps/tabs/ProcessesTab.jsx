@@ -12,7 +12,7 @@ import { PORTOS_STOP_WARNING } from '../constants';
 import { useProcessSnapshot } from '../../../hooks/useProcessSnapshot';
 import { useProcessLogs } from '../../../hooks/useProcessLogs';
 import { copyToClipboard } from '../../../lib/clipboard';
-import { formatBytes, formatCount, formatDurationMs, formatTimeOfDaySeconds } from '../../../utils/formatters';
+import { formatBytes, formatCount, formatDurationMs, formatTimeOfDaySeconds } from '../../../lib/formatters';
 
 const getStatusClasses = (status) => {
   switch (status) {

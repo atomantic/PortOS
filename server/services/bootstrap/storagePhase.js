@@ -17,7 +17,7 @@ import { brainCollectionStores } from '../brain/brainStorage.js';
 import { universeStore } from '../universeBuilder.js';
 import { seriesStore } from '../pipeline/series.js';
 import { issueStore } from '../pipeline/issues.js';
-import { storyBuilderStore } from '../storyBuilder.js';
+import { getStoryBuilderStore } from '../storyBuilderStore/store.js';
 import { writersRoomStore } from '../writersRoom/store.js';
 import { mediaCollectionStore } from '../mediaCollections.js';
 import { rapidReaderLibraryStore } from '../rapidReaderLibrary.js';
@@ -73,7 +73,7 @@ export const preRouteStorageSteps = ({ serverDir, dataDir, smokeBoot, exit }) =>
   // but DO NOT crash the server. PortOS is single-user (AGENTS.md "Security
   // Model"); a hard exit on startup is worse than a noisy log the user can act
   // on. Returns per-store statuses for downstream telemetry; we discard them.
-  verifyCollections: () => verifyCollectionVersions([universeStore(), seriesStore(), issueStore(), conflictJournalStore(), storyBuilderStore(), mediaCollectionStore(), rapidReaderLibraryStore, liOutcomesStore(), commissionStore(), gameStore, fableLoomStore, ...brainCollectionStores()]),
+  verifyCollections: () => verifyCollectionVersions([universeStore(), seriesStore(), issueStore(), conflictJournalStore(), getStoryBuilderStore(), mediaCollectionStore(), rapidReaderLibraryStore, liOutcomesStore(), commissionStore(), gameStore, fableLoomStore, ...brainCollectionStores()]),
 });
 
 /**
@@ -142,7 +142,7 @@ export const runDatabaseBootPhase = () => runDatabasePhase({
     warmSeries: () => seriesStore().listIds(),
     warmIssues: () => issueStore().listIds(),
     // Story Builder sessions PG warm (#1016): same contract.
-    warmStoryBuilder: () => storyBuilderStore().listIds(),
+    warmStoryBuilder: () => getStoryBuilderStore().listIds(),
     // Writers Room PG warm (#1017): listWorkIds() forces backend selection +
     // migrateWritersRoomToDB. Draft .md bodies stay on disk (file-primary);
     // only the metadata migrates.

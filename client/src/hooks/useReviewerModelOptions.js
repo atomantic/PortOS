@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getLocalLlmStatus } from '../services/apiLocalLlm.js';
 import { getProviders } from '../services/apiProviders.js';
-import { filterSelectableModels, selectableModelsForProvider } from '../utils/providerModels';
+import { filterSelectableModels, selectableModelsForProvider } from '../lib/providers/providerModels';
 // THE reviewer -> provider-record table, shared with the retired-pin audit so the
 // picker and the audit cannot drift on what counts as a retired tier.
 import { REVIEWER_PROVIDER_MATCHERS, providersForReviewer } from '../../../server/lib/reviewerProviderMatchers.js';

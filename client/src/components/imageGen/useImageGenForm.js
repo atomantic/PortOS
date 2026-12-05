@@ -29,12 +29,12 @@ import {
 import { clampImageDimensions, clampImageEdge } from '../../lib/imageGenResolutions';
 import { localImageInputLimits, localImageInputProblem, localImageRequestInputs } from '../../../../server/lib/localImageInputRules.js';
 import { peerModelRequiresInput } from '../../lib/federatedMediaReadiness.js';
-import { isHardwareCompatible } from '../../utils/systemCapabilities';
+import { isHardwareCompatible } from '../../lib/systemCapabilities';
 import { resolveCleanersFromConfig } from '../../lib/imageCleaners';
 import useMounted from '../../hooks/useMounted';
 import toast from '../ui/Toast';
-import { getGalleryImages, listImageModels, listLorasFull } from '../../services/apiImageVideo.js';
-import { getImageGenStatus, getSettings } from '../../services/apiSystem.js';
+import { getGalleryImages, listImageModels, listLorasFull, getImageGenStatus } from '../../services/apiImageVideo.js';
+import { getSettings } from '../../services/apiSystem.js';
 import { resolveCloudModelPicker } from './cloudModelPicker';
 
 const REFERENCE_SLOT_COUNT = 16;

@@ -2,7 +2,7 @@
 //
 // `REJECTION_REASON_LABELS` — the one token→prose gloss table for the Layered Intelligence
 // proposal-rejection taxonomy, shared by `services/layeredIntelligenceRejections.js` (prompt blocks)
-// and the client outcomes dashboard (`utils/layeredIntelligenceReasons.js`). Pure leaf.
+// and the client outcomes dashboard (`lib/layeredIntelligenceReasons.js`). Pure leaf.
 //
 // A pure leaf so the server (prompt blocks) and the client (outcomes dashboard) read ONE table. Keys
 // are the REJECTION_REASONS tokens plus the `unknown-reason` sentinel from

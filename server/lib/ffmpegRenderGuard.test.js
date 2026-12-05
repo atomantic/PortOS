@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { attachFfmpegRenderGuard } from './ffmpegRenderGuard.js';
+import { attachFfmpegProgress, attachFfmpegRenderGuard } from './ffmpegRenderGuard.js';
 
 // Let the async listener bodies (they `await` the callbacks) settle.
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -169,5 +169,28 @@ describe('attachFfmpegRenderGuard', () => {
     await flush();
 
     expect(order).toEqual(['closed']);
+  });
+});
+
+describe('attachFfmpegProgress', () => {
+  it('parses split FFmpeg progress records and flushes stderr before finalization', async () => {
+    const proc = makeProc();
+    proc.stderr = new EventEmitter();
+    const onProgress = vi.fn();
+    const onStderrLine = vi.fn();
+    const handlers = makeHandlers();
+    attachFfmpegProgress(proc, { durationUs: 2_000_000, onProgress, onStderrLine, ...handlers });
+
+    proc.emit('spawn');
+    proc.stderr.emit('data', Buffer.from('diagnostic\r\nout_time_'));
+    proc.stderr.emit('data', Buffer.from('us=500000\nout_time_us=N/A\nprogress=end'));
+    expect(onProgress.mock.calls).toEqual([[0.25]]);
+    proc.stderr.emit('end');
+    proc.emit('close', 0, null);
+    await flush();
+
+    expect(onStderrLine).toHaveBeenCalledWith('diagnostic');
+    expect(onProgress.mock.calls).toEqual([[0.25], [1]]);
+    expect(handlers.onClose).toHaveBeenCalledExactlyOnceWith(0, null);
   });
 });

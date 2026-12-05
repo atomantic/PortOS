@@ -49,7 +49,13 @@ import {
 import { getProviders } from '../../services/apiProviders.js';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import toast from '../ui/Toast';
-import AutopilotPanel from './AutopilotPanel';
+import AutopilotPanelView from './AutopilotPanel';
+import useAutopilotSession from './useAutopilotSession';
+
+function AutopilotPanel({ series, onSeriesUpdate, onIssuesUpdate }) {
+  const session = useAutopilotSession({ seriesId: series?.id, onSeriesUpdate, onIssuesUpdate });
+  return <AutopilotPanelView series={series} session={session} />;
+}
 
 const renderPanel = (series, props = {}) =>
   render(

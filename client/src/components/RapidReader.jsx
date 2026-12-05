@@ -5,7 +5,7 @@ import Modal from './ui/Modal';
 import useKeyCapture from '../hooks/useKeyCapture';
 import { noPointerFocusSurfaceProps } from '../lib/a11yKeyboard';
 import { rapidReaderWords } from '../lib/rapidReaderPosition';
-import { formatCount, formatCountdown } from '../utils/formatters';
+import { formatCount, formatCountdown } from '../lib/formatters';
 
 // Optimal Recognition Point — the focal letter the eye lands on. Spritz-style:
 // shorter words use a left-shifted ORP, longer words shift right. Punctuation

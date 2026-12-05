@@ -1,5 +1,5 @@
 import { NotebookPen, Plus, Clock, Trash2 } from '../icons';
-import { formatDurationMin, formatDateNumeric } from '../../utils/formatters';
+import { formatDurationMin, formatDateNumeric } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 

@@ -4,7 +4,7 @@ import { Upload, Trash2, Download, FileText, Image, File, FolderOpen, RefreshCw 
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
-import { formatBytes, formatDateTime } from '../utils/formatters';
+import { formatBytes, formatDateTime } from '../lib/formatters';
 import { pluralize } from '../lib/textUtils';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';

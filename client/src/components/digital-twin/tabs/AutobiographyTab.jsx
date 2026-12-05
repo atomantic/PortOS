@@ -43,8 +43,8 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
-import { formatCount, formatDateTime, formatDateNumeric } from '../../../utils/formatters';
-import { isValidTimeString } from '../../../utils/timeWindow';
+import { formatCount, formatDateTime, formatDateNumeric } from '../../../lib/formatters';
+import { isValidTimeString } from '../../../lib/timeWindow';
 
 // Mirrors the server's reminder default (server/services/autobiography.js
 // DEFAULT_CONFIG). The strict HH:MM check comes from the shared, parity-tested

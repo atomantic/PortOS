@@ -4,7 +4,7 @@ import {
   DEFAULT_PHOTO_LAYOUT, PHOTO_LAYOUT_RANGES, PHOTO_SEQUENCE_DEFAULT_FRAMES, PHOTO_SEQUENCE_LIMIT, PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES, photoStackLayouts,
 } from '../../../../../server/lib/musicVideo/musicVideoImageEffects.js';
 import { BEAT_TOGGLE_RATES, BEAT_TOGGLE_RATE_LABELS } from '../../../../../server/lib/musicVideo/musicVideoCutEffects.js';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import MediaImage from '../../MediaImage';
 
 const CONTROL = 'min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1 text-xs disabled:opacity-50 pointer-fine:sm:min-h-0';

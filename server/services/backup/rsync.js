@@ -9,7 +9,7 @@ import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { lstat as lstatCallback, realpathSync } from 'node:fs';
 import { access, chmod, constants, lstat, mkdir, readdir, rmdir, stat, unlink, utimes } from 'fs/promises';
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path';
-import { BACKUP_CREDENTIAL_RSYNC_FILTERS, isOsMetadataFile, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './excludes.js';
+import { BACKUP_CREDENTIAL_RSYNC_FILTERS, isOsMetadataFile, RESTORE_CREDENTIAL_FILES, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './excludes.js';
 import { directoryIdentity, sameDirectory } from './directoryIdentity.js';
 import { createLineReader } from '../../lib/streamLines.js';
 
@@ -467,11 +467,18 @@ export async function linkBackupFiles(srcDir, destDir, excludeFlags, reference) 
   ], { allowVanishedSources: true, excludeFrom: referenceExclusions(reference), referencePass: true });
 }
 
+const credentialRoots = new Set(RESTORE_CREDENTIAL_FILES.map(path => path.split('/')[0]));
+
 export async function copyBackupCredentials(srcDir, destDir, excludeFlags) {
   // Credential restore requires nlink === 1 even on the source snapshot.
   // Only the root and the private parent can contain existing directories
   // modified by this pass. The previous passes exclude the credentials.
   try {
+    // The later cut reconciles entries created after this live observation.
+    // Keep the native filters for every matching root, including legacy
+    // directories and case variants.
+    const roots = await readdir(srcDir);
+    if (!roots.some(name => credentialRoots.has(name.toLowerCase()))) return [];
     const entries = await readdir(destDir, { withFileTypes: true });
     const parents = entries.filter(entry => entry.isDirectory() && entry.name.toLowerCase() === 'private');
     await makeStagingDirectoriesWritable([destDir, ...parents.map(treeEntryPath)]);

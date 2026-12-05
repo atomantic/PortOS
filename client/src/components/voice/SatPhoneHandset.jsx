@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import './satphone.css';
 import { saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import { activeChannelOf, channelLlm, channelVoiceLabel, useAvatarLibrary } from './useAvatarLibrary';
 import { SatPhoneFaceplate, SatPhoneSetup, SatPhoneSpeaker } from './SatPhoneFaceplate';

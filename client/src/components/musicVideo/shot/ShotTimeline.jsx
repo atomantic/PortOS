@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom';
 import useKeyCapture from '../../../hooks/useKeyCapture.js';
 import { scenePosterSrc } from '../../../lib/musicVideoPreview.js';
-import { formatTimecode } from '../../../utils/formatters.js';
+import { formatTimecode } from '../../../lib/formatters.js';
 import { buildBeatGridPoints } from '../../../lib/beatGrid.js';
 import { TIMELINE_MAX_PX_PER_SEC, clampPxPerSec, fitPxPerSec, lyricSpans, rulerStepSec, rulerTicks, shotsWithCutAt, timelineCuts, timelineDurationSec, timelineShots, waveformPath } from '../../../lib/musicVideoTimeline.js';
 import { AUDIO_LAYER_ROW_H, TimelineAudioLayerPanel, TimelineAudioLayerRow, TimelineClipSoundRow, clipSoundShots } from './ShotTimelineAudioLayers.jsx';

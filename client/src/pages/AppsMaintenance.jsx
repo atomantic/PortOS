@@ -14,7 +14,7 @@ import { LabelChip } from '../components/apps/tabs/IssueRow';
 import { checkSummary, reviewSummary } from '../components/apps/tabs/pullRequestStatus';
 import useAppsForgeLists, { FORGE_LIST_KINDS } from '../components/apps/maintenance/useAppsForgeLists';
 import { useSidebarAppsState } from '../hooks/useSidebarApps';
-import { formatCount, timeAgo } from '../utils/formatters';
+import { formatCount, timeAgo } from '../lib/formatters';
 
 // Every open forge issue and PR/MR across the managed apps, one tab each. Rows
 // link out to the forge; each app's header opens that app's own tab, which is

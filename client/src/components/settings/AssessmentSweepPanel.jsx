@@ -31,7 +31,7 @@ import toast from '../ui/Toast';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import useMounted from '../../hooks/useMounted';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
-import { formatContextTokens, throughputLabel, timeAgo } from '../../utils/formatters';
+import { formatContextTokens, throughputLabel, timeAgo } from '../../lib/formatters';
 import {
   getLocalLlmAssessmentSweep,
   startLocalLlmAssessmentSweep,

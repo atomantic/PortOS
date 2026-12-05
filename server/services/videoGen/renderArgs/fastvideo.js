@@ -40,11 +40,11 @@ export const fastvideoMlxFormat = (model) =>
   (FASTVIDEO_MLX_FORMATS.includes(model?.fastvideoMlxFormat) ? model.fastvideoMlxFormat : null);
 
 // Build args for the FastVideo MLX helper on Apple Silicon.
-export const buildFastVideoArgs = ({
+export const buildFastVideoArgs = async ({
   model, fastvideoModelPath, fastvideoOmniAssets, referenceImagePaths, referenceVideoPaths, referenceAudioPaths, prompt, negativePrompt, width, height,
   numFrames, fps, steps, guidance, seed, sourceImagePath, lastImagePath, mode, outputPath,
 }) => {
-  assertByovRuntimeInstalled('fastvideo');
+  await assertByovRuntimeInstalled('fastvideo');
   assertRenderModeContract({ model, mode, sourceImagePath, lastImagePath });
   const family = fastvideoFamily(model);
   if (family === 'fasth3' && sourceImagePath) {

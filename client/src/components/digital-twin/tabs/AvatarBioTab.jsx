@@ -13,7 +13,7 @@ import {
 } from '../../icons';
 import { getAvatarBio, polishAvatarBio } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
-import { formatCount } from '../../../utils/formatters';
+import { formatCount } from '../../../lib/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 import BrailleSpinner from '../../BrailleSpinner';
 import useProviderModels from '../../../hooks/useProviderModels';

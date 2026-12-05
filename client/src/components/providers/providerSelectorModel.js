@@ -10,15 +10,15 @@ import {
   filterSelectableModels,
   providerModelList,
   sortProviderModels,
-} from '../../utils/providerModels.js';
+} from '../../lib/providers/providerModels.js';
 import {
   filterHardwareCompatibleProviderModels,
   isProviderHardwareCompatible,
   isProviderModelHardwareCompatible,
   selectableProviders,
-} from '../../utils/providerSelection.js';
-import { groupProvidersByHarness } from '../../utils/providerHarnesses.js';
-import { isCompositeProviderId } from '../../utils/providerRef.js';
+} from '../../lib/providers/providerSelection.js';
+import { groupProvidersByHarness } from '../../lib/providers/providerHarnesses.js';
+import { isCompositeProviderId } from '../../lib/providers/providerRef.js';
 
 // Normalize a model entry (string or `{ id, name }`) to `{ value, label }`,
 // or null for a nullish entry so the caller can skip it (a provider with an

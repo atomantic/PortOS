@@ -230,10 +230,9 @@ jobs:
         with:
           suite: server
           partition: server-${{ matrix.shard }}of${{ strategy.job-total }}
-          # FULL_SUITE_SHARDS.server; scripts/ci-test-memo-cache.test.js pins it.
-          # A full run executes only its own partition, so sibling lineages
-          # are merged only for scoped plans (recordedReach narrowing).
-          merge-shards: ${{ fromJSON(needs.impact.outputs.plan).server_mode == 'full' && '0' || '4' }}
+          # Scoped runs prefer the single merged memo published after trusted
+          # full runs; full-run shards restore and save their own partition.
+          prefer-merged: ${{ fromJSON(needs.impact.outputs.plan).server_mode != 'full' }}
 
       - name: Run server tests
         id: server-tests
@@ -332,10 +331,9 @@ jobs:
         with:
           suite: client
           partition: client-${{ matrix.shard }}of${{ strategy.job-total }}
-          # FULL_SUITE_SHARDS.client; scripts/ci-test-memo-cache.test.js pins it.
-          # A full run executes only its own partition, so sibling lineages
-          # are merged only for scoped plans (recordedReach narrowing).
-          merge-shards: ${{ fromJSON(needs.impact.outputs.plan).client_mode == 'full' && '0' || '6' }}
+          # Scoped runs prefer the single merged memo published after trusted
+          # full runs; full-run shards restore and save their own partition.
+          prefer-merged: ${{ fromJSON(needs.impact.outputs.plan).client_mode != 'full' }}
 
       - name: Run client tests
         id: client-tests
@@ -580,23 +578,8 @@ jobs:
 
       - uses: ./.github/actions/setup-server
 
-      # Wide smoke restores its own full-run lineage and the lineages of
-      # selected suites that move between profiles. Smaller plans merge all.
-      - name: Select browser memo donors
-        id: browser-memo-donors
-        if: env.PORTOS_BROWSER_TEST_PROFILE == 'smoke' && needs.impact.outputs.browser_shard_count == '7' && env.PORTOS_TEST_MEMO != 'off'
-        env:
-          BROWSER_SHARD_INDEX: ${{ matrix.shard }}
-          BROWSER_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).browser_files) }}
-        run: |
-          node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
-          import { browserSmokeMemoDonors } from './scripts/lib/browserSuites.js';
-          import { browserTestProfileFiles } from './scripts/lib/browserTestProfiles.js';
-          const files = browserTestProfileFiles('smoke', JSON.parse(process.env.BROWSER_FILES));
-          const donors = browserSmokeMemoDonors(files, Number(process.env.BROWSER_SHARD_INDEX));
-          console.log('shards=' + JSON.stringify(donors));
-          JS
-
+      # Smoke runs prefer the single merged memo published after trusted full
+      # runs so every smoke shard gets all full-run browser records in one call.
       - name: Restore the test memo
         if: env.PORTOS_TEST_MEMO != 'off'
         id: test-memo
@@ -604,9 +587,7 @@ jobs:
         with:
           suite: browser
           partition: browser-${{ matrix.shard }}of${{ needs.impact.outputs.browser_shard_count }}
-          merge-shards: ${{ env.PORTOS_BROWSER_TEST_PROFILE == 'smoke' && (needs.impact.outputs.browser_shard_count != '7' || steps.browser-memo-donors.outputs.shards != '[]') && '7' || '0' }}
-          merge-partitions: ${{ steps.browser-memo-donors.outputs.shards || '[]' }}
-          partition-only: ${{ needs.impact.outputs.browser_shard_count == '7' }}
+          prefer-merged: ${{ env.PORTOS_BROWSER_TEST_PROFILE == 'smoke' }}
 
       # Plan before installing ffmpeg/client deps so shards 100% covered by the
       # memo skip both. Uses the same env keys as the test step below.
@@ -1199,3 +1180,127 @@ jobs:
           CI_GATE_REQUIRE_SUCCESS: 'true'
           CI_GATE_RESULT_GATE: ${{ needs.gate.result }}
         run: node scripts/ci-gate-report.js
+
+  publish-merged-memo:
+    # Trusted non-PR runs merge each sharded suite's caches once so scoped PR
+    # and browser smoke jobs restore a single merged entry instead of 5-8
+    # sequential shard restores. Outside CI Gate so it never adds merge latency.
+    name: Publish merged test memo (${{ matrix.suite }})
+    needs: [impact, server, client, browser]
+    if: always() && github.event_name != 'pull_request' && needs.impact.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: server
+            result: ${{ needs.server.result }}
+            shards: ${{ fromJSON(needs.impact.outputs.plan).server_mode == 'full' && needs.impact.outputs.server_shards || '[]' }}
+          - suite: client
+            result: ${{ needs.client.result }}
+            shards: ${{ fromJSON(needs.impact.outputs.plan).client_mode == 'full' && needs.impact.outputs.client_shards || '[]' }}
+          - suite: browser
+            result: ${{ needs.browser.result }}
+            shards: ${{ fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).browser && needs.impact.outputs.browser_shards || '[]' }}
+    steps:
+      - name: Check suite eligibility
+        id: suite
+        if: matrix.result == 'success'
+        env:
+          SHARDS_JSON: ${{ matrix.shards }}
+        run: |
+          count=$(node -e "const s = JSON.parse(process.env.SHARDS_JSON || '[]'); console.log(Array.isArray(s) ? s.length : 0)")
+          if [ "$count" -gt 8 ]; then
+            echo "::error::Suite ${{ matrix.suite }} has $count shards; publish-merged-memo supports up to 8"
+            exit 1
+          fi
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" -gt 1 ]; then
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.suite.outputs.eligible == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Restore shard 1
+        if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 1
+        uses: ./.github/actions/restore-memo-shard
+        with:
+          suite: ${{ matrix.suite }}
+          shard: 1
+          total: ${{ steps.suite.outputs.count }}
+
+      - name: Restore shard 2
+        if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 2
+        uses: ./.github/actions/restore-memo-shard
+        with:
+          suite: ${{ matrix.suite }}
+          shard: 2
+          total: ${{ steps.suite.outputs.count }}
+
+      - name: Restore shard 3
+        if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 3
+        uses: ./.github/actions/restore-memo-shard
+        with:
+          suite: ${{ matrix.suite }}
+          shard: 3
+          total: ${{ steps.suite.outputs.count }}
+
+      - name: Restore shard 4
+        if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 4
+        uses: ./.github/actions/restore-memo-shard
+        with:
+          suite: ${{ matrix.suite }}
+          shard: 4
+          total: ${{ steps.suite.outputs.count }}
+
+      - name: Restore shard 5
+        if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 5
+        uses: ./.github/actions/restore-memo-shard
+        with:
+          suite: ${{ matrix.suite }}
+          shard: 5
+          total: ${{ steps.suite.outputs.count }}
+
+      - name: Restore shard 6
+        if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 6
+        uses: ./.github/actions/restore-memo-shard
+        with:
+          suite: ${{ matrix.suite }}
+          shard: 6
+          total: ${{ steps.suite.outputs.count }}
+
+      - name: Restore shard 7
+        if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 7
+        uses: ./.github/actions/restore-memo-shard
+        with:
+          suite: ${{ matrix.suite }}
+          shard: 7
+          total: ${{ steps.suite.outputs.count }}
+
+      - name: Restore shard 8
+        if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.suite.outputs.count) >= 8
+        uses: ./.github/actions/restore-memo-shard
+        with:
+          suite: ${{ matrix.suite }}
+          shard: 8
+          total: ${{ steps.suite.outputs.count }}
+
+      - name: Merge and prune shard memos
+        id: merge
+        if: steps.suite.outputs.eligible == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/portos-test-memo" "$RUNNER_TEMP/portos-test-memo-shards"
+          node scripts/merge-test-memo.js --prune "$RUNNER_TEMP/portos-test-memo" "$RUNNER_TEMP"/portos-test-memo-shards/*
+
+      - name: Save merged test memo
+        if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.merge.outputs.sources || '0') > 0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/portos-test-memo
+          key: test-memo-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-merged-${{ github.run_id }}

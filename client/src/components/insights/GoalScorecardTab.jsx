@@ -12,7 +12,7 @@ import {
   updateGoalScorecardSettings,
 } from '../../services/apiSystem.js';
 import { getProviders } from '../../services/apiProviders.js';
-import { formatCount, timeAgo } from '../../utils/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ListLoadError from '../ui/ListLoadError';
 

@@ -13,12 +13,15 @@ import { join, posix } from 'path';
 import { escapeRegExp } from '../../server/lib/textUtils.js';
 import { MODULE_SOURCE_RE, createModuleGraph } from './moduleGraph.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
-import { clientBrowserSuiteReach, clientRunnerTestPredicate, measureRepoImportReach, serverRunnerTestPredicate } from './importReach.js';
+import {
+  clientBrowserSuiteReach, clientRunnerTestPredicate, isClientBrowserSuite,
+  measureRepoImportReach, serverRunnerTestPredicate,
+} from './importReach.js';
 import { BROWSER_SERVED_SHARED_INPUTS } from './browserServedFiles.js';
 import {
   DOCKER_CONTAINMENT_LIVE_ENTRIES, LINUX_CONTAINMENT_ENTRIES, SUPERCOLLIDER_LIVE_ENTRIES, TEST_FILE_GLOBS,
-  browserSuitesIn, isExecutable, isServerRunnerFile, isSharedClientDependency, isTestFile,
-  sourceReferencePattern, uniqueSorted,
+  browserSuitesIn, fullTriggersFor, isDocumentationOnly, isExecutable, isGeneratedData, isRouteOnlyAppDiff,
+  isServerRunnerFile, isSharedClientDependency, isTestFile, sourceReferencePattern, uniqueSorted,
 } from './ciPlanRules.js';
 import { DEPENDENCY_MANIFEST_RE, classifyDependencyChange } from './ciPlanDependencies.js';
 
@@ -206,6 +209,30 @@ const collectSuiteDependencies = (graph, suites) => {
   return [...members].sort();
 };
 
+// Workspace filters for `importEdges(graph, filter)` so server reach skips
+// `client/` and client reach skips non-shared `server/` subtrees and
+// `scripts/migrations/` (#21766). Module-level references keep `importEdges`
+// cache hits across `clientReach` and `clientBrowserReach` on the same graph.
+const isServerReachFile = (path) => !path.startsWith('client/');
+const isClientReachFile = (path) => path.startsWith('client/')
+  || path.startsWith('server/lib/')
+  || path.startsWith('lib/')
+  || (path.startsWith('scripts/') && !path.startsWith('scripts/migrations/'));
+
+const isClientBrowserSharedInput = (path) => BROWSER_SERVED_SHARED_INPUTS.client.some(
+  (input) => path === input || path.startsWith(`${input}/`),
+);
+
+// Matches `selectEarlySuitePlan()` in `scripts/ci-test-plan.js`: when any of
+// these hold, `buildSuitePlan` returns before consulting path-contract tests,
+// dependency closures or import-reach walks, so collecting them is wasted work.
+const isEarlyExitDiff = (changed, { forceFull, appRouteOnly, dependencyChanges }) => {
+  if (forceFull) return true;
+  if (changed.includes('client/src/App.jsx') && !appRouteOnly) return true;
+  if (fullTriggersFor(changed, dependencyChanges).fullTriggers.length > 0) return true;
+  return changed.every((path) => isDocumentationOnly(path) || isGeneratedData(path));
+};
+
 /**
  * Collect the repository-derived inputs that surround the pure plan builder.
  *
@@ -254,50 +281,6 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     appDiff = `${committedDiff}${workingTreeDiff}`;
   }
 
-  // Every changed executable, non-test source — not only python scripts — gets
-  // a basename lookup: looking up tracked test files that name its filename finds
-  // the text-reading contract tests (mirror parity, navManifest.js's 20+ client
-  // reads) that no import edge or feature-directory match can reach. Basename
-  // matching is deliberate: a mirror test names the client copy only as e.g.
-  // 'canonPrompt.js', never by its full path. Under-selection is the bug this
-  // closes (issue #6363), but over-selection is not free: every hit is an
-  // explicit selector, and a broad selection fans the runner out across shards.
-  // A basename several tracked sources share (42 `index.js`) is narrowed by
-  // narrowSharedBasenameHits (#11870).
-  const changedSources = collectedChangedFiles.filter((path) => isExecutable(path) && !isTestFile(path));
-  const pathContractTests = collectPathContractTests(changedSources, presentFiles, { cwd, useGitGrep: !hasChangedFilesOverride });
-
-  const dependencyFiles = hasChangedFilesOverride ? uniqueSorted([...presentFiles, ...untrackedFiles]) : presentFiles;
-  const graph = createModuleGraph(dependencyFiles, (path) => readFileSync(join(cwd, path), 'utf8'));
-  const clientDependencies = collectedChangedFiles.some((path) => path.startsWith('server/lib/')
-    && isExecutable(path) && !isTestFile(path))
-    ? collectClientDependencies(graph)
-    : [];
-
-  // Include test fixtures and literal deferred imports, unlike the production
-  // projection. Keep uncertainty per test so one unresolved/computed fixture
-  // retains its consumer without widening every resolved test.
-  const clientTestDependencies = collectedChangedFiles.some((path) => isSharedClientDependency(path)
-    && isExecutable(path) && !isTestFile(path))
-    ? Object.fromEntries(dependencyFiles.filter((path) => path.startsWith('client/src/')
-      && isTestFile(path)).map((test) => [test,
-      collectTestDependencies(graph, [test])?.filter(isSharedClientDependency) ?? null]))
-    : {};
-
-  const relatedServerSources = collectedChangedFiles.filter((path) => isServerRunnerFile(path)
-    && MODULE_SOURCE_RE.test(path) && !isTestFile(path));
-  const hasRelatedServerSource = relatedServerSources.length > 0;
-  const dbDependencies = hasRelatedServerSource
-    ? collectSuiteDependencies(graph, resolveDbTestFiles(dependencyFiles))
-    : [];
-  const dbLiveRestoreInputs = hasRelatedServerSource
-    ? graph.suiteClosure('server/services/backupDatabaseDump.restore.live.test.js')
-    : [];
-  const browserDependencies = hasRelatedServerSource
-    ? Object.fromEntries(browserSuitesIn(presentFiles).map((suite) => [suite,
-      graph.suiteClosure(suite)]))
-    : {};
-
   // Each changed manifest at the diff base vs the tree under test (the working
   // tree: HEAD in CI, HEAD plus local edits under pregate). The base commit is
   // inside the depth-2 checkout, so `git show` resolves it; any read failure
@@ -321,38 +304,6 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     .filter((path) => DEPENDENCY_MANIFEST_RE.test(path))
     .map((path) => [path, classifyDependencyChange(path, baseSha ? readAtBase(path) : null, readInTree(path))]));
 
-  // `vitest related` follows dynamic imports too; measure that fan-out per
-  // changed source so the selection size is attributable and a broad related
-  // walk fans its runner out (fansOut). A failed walk only loses the
-  // measurement: the runner then stays on its explicit-selector cap.
-  const measureReach = (runner, sources, isTest) => {
-    if (sources.length === 0) return null;
-    try {
-      return measureRepoImportReach({ graph, sources, isTest });
-    } catch (err) {
-      console.warn(`⚠️ Dynamic-aware ${runner} reach not measured: ${err.message}`);
-      return null;
-    }
-  };
-  const serverReach = measureReach('server', relatedServerSources, serverRunnerTestPredicate());
-  // The client runner's related sources (buildSuitePlan's isClientSource): any
-  // client source, plus a shared server/lib module the browser bundle imports.
-  const clientDependencySet = new Set(clientDependencies ?? []);
-  const clientReach = measureReach('client', collectedChangedFiles.filter((path) => MODULE_SOURCE_RE.test(path)
-    && !isTestFile(path) && (path.startsWith('client/') || clientDependencySet.has(path))), clientRunnerTestPredicate());
-  // Real-Chromium client suites cost tens of seconds each, so a handful of them
-  // fans the client runner out where the file count alone would not (#17616).
-  // Only a client file or a module can reach one; other diffs skip the cold edge walk.
-  let clientBrowserReach = null;
-  if (collectedChangedFiles.some((path) => path.startsWith('client/') || MODULE_SOURCE_RE.test(path))) {
-    try {
-      clientBrowserReach = clientBrowserSuiteReach({ graph, changedFiles: collectedChangedFiles,
-        sharedInputs: BROWSER_SERVED_SHARED_INPUTS.client, read: (path) => readFileSync(join(cwd, path), 'utf8') });
-    } catch (err) {
-      console.warn(`⚠️ Client browser-suite reach not measured: ${err.message}`);
-    }
-  }
-
   // Two-dot: a tree comparison, so the base need not be an ancestor of HEAD
   // and needs no merge base in the shallow clone. --no-renames lists a renamed
   // file under both paths, so a renamed job entry point still selects its job.
@@ -370,11 +321,118 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     }
   }
 
+  const dependencyFiles = hasChangedFilesOverride ? uniqueSorted([...presentFiles, ...untrackedFiles]) : presentFiles;
+  let moduleGraph;
+  const getGraph = () => (moduleGraph ??= createModuleGraph(dependencyFiles, (path) => readFileSync(join(cwd, path), 'utf8')));
+
+  const normalizedChanged = collectedChangedFiles.filter(Boolean);
+  const earlyExit = isEarlyExitDiff(normalizedChanged, {
+    forceFull, appRouteOnly: isRouteOnlyAppDiff(appDiff), dependencyChanges,
+  });
+
+  let pathContractTests = {};
+  let clientDependencies = [];
+  let clientTestDependencies = {};
+  let dbDependencies = [];
+  let dbLiveRestoreInputs = [];
+  let browserDependencies = {};
+  let serverReach = null;
+  let clientReach = null;
+  let clientBrowserReach = null;
+
+  if (!earlyExit) {
+    // Every changed executable, non-test source — not only python scripts — gets
+    // a basename lookup: looking up tracked test files that name its filename finds
+    // the text-reading contract tests (mirror parity, navManifest.js's 20+ client
+    // reads) that no import edge or feature-directory match can reach. Basename
+    // matching is deliberate: a mirror test names the client copy only as e.g.
+    // 'canonPrompt.js', never by its full path. Under-selection is the bug this
+    // closes (issue #6363), but over-selection is not free: every hit is an
+    // explicit selector, and a broad selection fans the runner out across shards.
+    // A basename several tracked sources share (42 `index.js`) is narrowed by
+    // narrowSharedBasenameHits (#11870).
+    const changedSources = collectedChangedFiles.filter((path) => isExecutable(path) && !isTestFile(path));
+    pathContractTests = collectPathContractTests(changedSources, presentFiles, { cwd, useGitGrep: !hasChangedFilesOverride });
+
+    const graph = getGraph();
+    clientDependencies = collectedChangedFiles.some((path) => path.startsWith('server/lib/')
+      && isExecutable(path) && !isTestFile(path))
+      ? collectClientDependencies(graph)
+      : [];
+
+    // Include test fixtures and literal deferred imports, unlike the production
+    // projection. Keep uncertainty per test so one unresolved/computed fixture
+    // retains its consumer without widening every resolved test.
+    clientTestDependencies = collectedChangedFiles.some((path) => isSharedClientDependency(path)
+      && isExecutable(path) && !isTestFile(path))
+      ? Object.fromEntries(dependencyFiles.filter((path) => path.startsWith('client/src/')
+        && isTestFile(path)).map((test) => [test,
+        collectTestDependencies(graph, [test])?.filter(isSharedClientDependency) ?? null]))
+      : {};
+
+    const relatedServerSources = collectedChangedFiles.filter((path) => isServerRunnerFile(path)
+      && MODULE_SOURCE_RE.test(path) && !isTestFile(path));
+    const hasRelatedServerSource = relatedServerSources.length > 0;
+    dbDependencies = hasRelatedServerSource
+      ? collectSuiteDependencies(graph, resolveDbTestFiles(dependencyFiles))
+      : [];
+    dbLiveRestoreInputs = hasRelatedServerSource
+      ? graph.suiteClosure('server/services/backupDatabaseDump.restore.live.test.js')
+      : [];
+    browserDependencies = hasRelatedServerSource
+      ? Object.fromEntries(browserSuitesIn(presentFiles).map((suite) => [suite,
+        graph.suiteClosure(suite)]))
+      : {};
+
+    // `vitest related` follows dynamic imports too; measure that fan-out per
+    // changed source so the selection size is attributable and a broad related
+    // walk fans its runner out (fansOut). A failed walk only loses the
+    // measurement: the runner then stays on its explicit-selector cap.
+    const measureReach = (runner, sources, isTest, filter) => {
+      if (sources.length === 0) return null;
+      try {
+        return measureRepoImportReach({ graph, sources, isTest, filter });
+      } catch (err) {
+        console.warn(`⚠️ Dynamic-aware ${runner} reach not measured: ${err.message}`);
+        return null;
+      }
+    };
+    serverReach = measureReach('server', relatedServerSources, serverRunnerTestPredicate(), isServerReachFile);
+    // The client runner's related sources (buildSuitePlan's isClientSource): any
+    // client source, plus a shared server/lib module the browser bundle imports.
+    const clientDependencySet = new Set(clientDependencies ?? []);
+    clientReach = measureReach('client', collectedChangedFiles.filter((path) => MODULE_SOURCE_RE.test(path)
+      && !isTestFile(path) && (path.startsWith('client/') || clientDependencySet.has(path))),
+    clientRunnerTestPredicate(), isClientReachFile);
+    // Real-Chromium client suites cost tens of seconds each, so a handful of them
+    // fans the client runner out where the file count alone would not (#17616).
+    // Only a client file, a shared client/test dependency, or a served shared
+    // input can reach one; server-only diffs skip the edge walk (#21766).
+    const reachesClientBrowser = collectedChangedFiles.some((path) => path.startsWith('client/')
+      || clientDependencySet.has(path)
+      || isClientBrowserSharedInput(path)
+      || Object.entries(clientTestDependencies).some(
+        ([test, deps]) => isClientBrowserSuite(test) && (deps === null || deps.includes(path)),
+      ));
+    if (reachesClientBrowser) {
+      try {
+        clientBrowserReach = clientBrowserSuiteReach({ graph, changedFiles: collectedChangedFiles,
+          sharedInputs: BROWSER_SERVED_SHARED_INPUTS.client, read: (path) => readFileSync(join(cwd, path), 'utf8'),
+          filter: isClientReachFile });
+      } catch (err) {
+        console.warn(`⚠️ Client browser-suite reach not measured: ${err.message}`);
+      }
+    }
+  }
+
   // A forced-full run with no gated diff runs every gated job, so it skips the walks.
+  // Doc-only and generated-data-only diffs cannot reach any gated module closure.
   const walkGates = !forceFull || gatedChangedFiles !== null;
-  const linuxContainmentInputs = walkGates ? collectLinuxContainmentInputs(cwd, graph) : null;
-  const supercolliderLiveInputs = walkGates ? collectSuperColliderLiveInputs(cwd, graph) : null;
-  const dockerContainmentLiveInputs = walkGates ? collectDockerContainmentLiveInputs(cwd, graph) : null;
+  const gateFiles = forceFull ? (gatedChangedFiles ?? []) : normalizedChanged;
+  const gateInputsEmpty = gateFiles.every((path) => isDocumentationOnly(path) || isGeneratedData(path));
+  const linuxContainmentInputs = !walkGates ? null : gateInputsEmpty ? [] : collectLinuxContainmentInputs(cwd, getGraph());
+  const supercolliderLiveInputs = !walkGates ? null : gateInputsEmpty ? [] : collectSuperColliderLiveInputs(cwd, getGraph());
+  const dockerContainmentLiveInputs = !walkGates ? null : gateInputsEmpty ? [] : collectDockerContainmentLiveInputs(cwd, getGraph());
 
   return { changedFiles: collectedChangedFiles, trackedFiles: presentFiles, appDiff, pathContractTests,
     clientDependencies, clientTestDependencies, dbDependencies, dbLiveRestoreInputs, browserDependencies, dependencyChanges,

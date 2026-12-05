@@ -22,13 +22,13 @@ const render = {
 };
 
 describe('buildWan22CudaArgs', () => {
-  it('passes the resolved Windows executable as a single argument', () => {
+  it('passes the resolved Windows executable as a single argument', async () => {
     const ffmpegPath = 'C:/Program Files/FFmpeg/bin/ffmpeg.exe';
-    const { args } = buildWan22CudaArgs({ ...render, ffmpegPath });
+    const { args } = await buildWan22CudaArgs({ ...render, ffmpegPath });
     expect(args.slice(args.indexOf('--ffmpeg'), args.indexOf('--ffmpeg') + 2)).toEqual(['--ffmpeg', ffmpegPath]);
   });
 
-  it('fails before launching Python when libx264 is unavailable', () => {
-    expect(() => buildWan22CudaArgs(render)).toThrow(expect.objectContaining({ code: 'FFMPEG_MISSING' }));
+  it('fails before launching Python when libx264 is unavailable', async () => {
+    await expect(buildWan22CudaArgs(render)).rejects.toThrow(expect.objectContaining({ code: 'FFMPEG_MISSING' }));
   });
 });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CartesianGrid, LabelList, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from '../ui/charts';
-import { formatCount, formatDateNumeric, formatUsd } from '../../utils/formatters';
+import { formatCount, formatDateNumeric, formatUsd } from '../../lib/formatters';
 import { CODING_BENCHMARKS } from './codingBenchmarkData';
 
 const ALL = '';

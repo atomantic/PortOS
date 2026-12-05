@@ -30,7 +30,7 @@ vi.mock('../services/musicVideo/excerptRender.js', () => ({
 const { default: musicVideoRoutes } = await import('./musicVideo.js');
 const { startExcerptRender } = await import('../services/musicVideo/excerptRender.js');
 const projects = await import('../services/musicVideo/projects.js');
-const filmActions = await import('../services/musicVideo/projectFilmActions.js');
+const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 
 const app = express();
 app.use(express.json());

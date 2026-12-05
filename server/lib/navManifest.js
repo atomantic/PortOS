@@ -25,7 +25,7 @@
 // the same pattern match (client/src/lib/previousPaths.js).
 
 import { PORTOS_APP_ID } from './appIdentity.js';
-import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers.js';
+import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers/paths.js';
 
 // Sections whose every page belongs to one optional instance feature, so a page
 // added there inherits the gate with no edit. A single page inside an otherwise
@@ -257,11 +257,11 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.devtools.datadog', path: '/devtools/datadog', label: 'DataDog', section: 'Dev Tools', feature: 'datadog', previousPaths: ['/datadog'] },
   { id: 'nav.devtools.github', path: '/devtools/github', label: 'GitHub', section: 'Dev Tools' },
   // ⌘K / voice only — no sidebar row: tabs of the GitHub page.
-  { id: 'nav.devtools.github-accounts', path: '/devtools/github/accounts', label: 'GitHub Accounts', section: 'Dev Tools' },
-  { id: 'nav.devtools.github-inbox', path: '/devtools/github/inbox', label: 'GitHub Inbox', section: 'Dev Tools' },
-  { id: 'nav.devtools.github-audit', path: '/devtools/github/audit', label: 'GitHub Notification Audit', section: 'Dev Tools' },
-  { id: 'nav.devtools.github-automations', path: '/devtools/github/automations', label: 'GitHub Automations', section: 'Dev Tools' },
-  { id: 'nav.devtools.github-repos', path: '/devtools/github/repos', label: 'GitHub Repos', section: 'Dev Tools' },
+  { id: 'nav.devtools.github-inbox', path: '/devtools/github/inbox', label: 'GitHub Inbox', section: 'Dev Tools', tabGroup: 'github', tabId: 'inbox', tabLabel: 'Inbox' },
+  { id: 'nav.devtools.github-automations', path: '/devtools/github/automations', label: 'GitHub Automations', section: 'Dev Tools', tabGroup: 'github', tabId: 'automations', tabLabel: 'Automations' },
+  { id: 'nav.devtools.github-audit', path: '/devtools/github/audit', label: 'GitHub Notification Audit', section: 'Dev Tools', tabGroup: 'github', tabId: 'audit', tabLabel: 'Audit' },
+  { id: 'nav.devtools.github-repos', path: '/devtools/github/repos', label: 'GitHub Repos', section: 'Dev Tools', tabGroup: 'github', tabId: 'repos', tabLabel: 'Repos' },
+  { id: 'nav.devtools.github-accounts', path: '/devtools/github/accounts', label: 'GitHub Accounts', section: 'Dev Tools', tabGroup: 'github', tabId: 'accounts', tabLabel: 'Accounts' },
   { id: 'nav.devtools.history', path: '/devtools/history', label: 'History', section: 'Dev Tools' },
   { id: 'nav.devtools.image-clean', path: '/devtools/image-clean', label: 'Image Cleaner', section: 'Dev Tools' },
   { id: 'nav.devtools.jira', path: '/devtools/jira', label: 'JIRA', section: 'Dev Tools', feature: 'jira', previousPaths: ['/jira'] },

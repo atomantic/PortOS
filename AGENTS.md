@@ -28,7 +28,7 @@ Non-obvious invocations only; the rest are `package.json` scripts.
 ```bash
 npm run install:all              # includes git submodule update --init --recursive
 npm test                         # server then client, CI's worker cap
-npm test --prefix server|client   # Vitest (node | happy-dom); server also globs ../scripts, ../lib, ../autofixer
+npm test --prefix server|client   # Vitest (node | happy-dom); server also globs ../scripts, ../lib, ../autofixer, ../browser, ../docs
 npm run test:db                  # DB-backed suites → portos_test ONLY
 npm run pregate                  # BEFORE EVERY PUSH; -- --full for CI's plan
 node scripts/pregate.js [--full] # same gate on Windows

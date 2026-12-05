@@ -412,7 +412,7 @@ describe('CI test impact planner', () => {
     { changed: 'server/scripts/init-db.base.sql', runner: 'server', guards: ['server/lib/db.ddlParity.test.js'] },
     { changed: 'client/src/lib/catalogLinks.js', runner: 'client', guards: ['client/src/lib/moduleSummaries.test.js'] },
     { changed: 'client/src/hooks/useAsyncAction.js', runner: 'client', guards: ['client/src/hooks/moduleSummaries.test.js'] },
-    { changed: 'client/src/utils/formatters.js', runner: 'client', guards: ['client/src/utils/moduleSummaries.test.js'] },
+    { changed: 'client/src/lib/providers/providerModels.js', runner: 'client', guards: ['client/src/lib/moduleSummaries.test.js', 'client/src/lib/providers/moduleSummaries.test.js'] },
     { changed: 'client/src/services/apiSprites.js', runner: 'client', guards: ['client/src/services/moduleSummaries.test.js'] },
     { changed: 'client/src/components/catalog/CatalogCard.jsx', runner: 'client', guards: ['client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js'] },
   ];
@@ -922,7 +922,7 @@ describe('CI test impact planner', () => {
         'server/lib/pythonSetup.install.test.js',
         'server/lib/pythonSetup.test.js',
         'server/services/imageGen/flux3Runtime.test.js',
-        'server/services/musicVideo/lyricForcedAlign.test.js',
+        'server/services/musicVideo/lyrics/lyricForcedAlign.test.js',
         'server/services/videoGen/runtimes.test.js',
       ];
       const plan = buildCiTestPlan(requirements, { trackedFiles: [...TRACKED, ...requirements, ...owners] });

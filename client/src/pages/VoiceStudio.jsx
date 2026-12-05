@@ -12,7 +12,7 @@ import useMounted from '../hooks/useMounted';
 import { listUniverseNames, getUniverse } from '../services/apiUniverseBuilder';
 import { listStudioVoices, getStudioVoice, getVoiceStudioStatus, setupVoiceStudio, cancelVoiceStudioSetup, unloadVoiceStudio,
   designStudioVoice, assignStudioVoice } from '../services/apiVoice';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 
 const EVENTS = ['voice-studio:changed'];
 const NO_EVENTS = [];

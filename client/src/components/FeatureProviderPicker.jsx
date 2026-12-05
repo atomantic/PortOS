@@ -5,7 +5,7 @@ import ProviderModelSelector from './ProviderModelSelector';
 import ListLoadError from './ui/ListLoadError';
 import { getProviders } from '../services/apiProviders.js';
 import { getSettings, patchSettingsSlice } from '../services/apiSystem.js';
-import { filterSelectableModels } from '../utils/providerModels';
+import { filterSelectableModels } from '../lib/providers/providerModels';
 
 // The saved provider pin resolved against the offered providers. The Autofixer
 // never shows a provider it will not run: an ineligible pin stays unselected, and

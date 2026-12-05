@@ -14,7 +14,7 @@ language js
 // Not seen (same as the old grep): aliasing (`const s = localStorage`) and a
 // computed base (`globalThis['localStorage']`).
 //
-// Exemptions (`src/lib/safeStorage.js`, `src/utils/timeWindow.js`, `src/test/**`,
+// Exemptions (`src/lib/safeStorage.js`, `src/lib/timeWindow.js`, `src/test/**`,
 // tests) are negated globs on the override in biome.jsonc that loads this plugin.
 or {
   JsStaticMemberExpression(object = $obj),

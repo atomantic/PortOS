@@ -18,7 +18,7 @@ import {
 } from '../icons';
 import useInsightActions from './useInsightActions';
 import ProvenanceChip from '../ui/ProvenanceChip';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 
 // One app's leftover branches as a single line — "4 branches · 3 NEEDS_PR · 1
 // MERGED". Busiest state first so the row reads the same across refreshes.

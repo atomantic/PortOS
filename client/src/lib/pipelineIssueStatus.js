@@ -8,7 +8,7 @@
  * Pure; rendered by `components/ui/RecordStatusLine`.
  */
 
-import { formatCount } from '../utils/formatters.js';
+import { formatCount } from './formatters.js';
 
 /**
  * "Where does this pipeline issue stand, and what is the user's next move" — the

@@ -48,6 +48,7 @@
  */
 
 import WebSocket from 'ws';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { beeperSocketEvents } from './beeperSocketEvents.js';
 import { DEFAULT_BASE_URL, resolveBeeperConfig } from './beeperClient.js';
 import { getBeeperSyncConfig, isBeeperIngestionArmed, runBeeperSweep, reconcileBeeperEvent } from './beeperSync.js';
@@ -581,3 +582,5 @@ export function stopBeeperSocket() {
   runtime = { ...DEFAULT_RUNTIME };
   return wasRunning;
 }
+
+registerShutdownHook('beeperSocket:stop', stopBeeperSocket);

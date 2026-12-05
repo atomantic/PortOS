@@ -14,7 +14,7 @@ import { previewChatgptImport, uploadChatgptZip, runChatgptImport } from '../../
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import BrailleSpinner from '../../BrailleSpinner';
-import { formatBytes, formatCount, formatDateShort } from '../../../utils/formatters';
+import { formatBytes, formatCount, formatDateShort } from '../../../lib/formatters';
 import FilePickerButton from '../../ui/FilePickerButton';
 
 // Import sources. `available` ones run a wizard here; `see-other` ones link to the page that hosts the importer.

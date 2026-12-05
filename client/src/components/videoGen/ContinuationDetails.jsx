@@ -1,4 +1,4 @@
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 const strategyLabel = { auto: 'Automatic', frame: 'Last frame only', window: 'Temporal window' };
 

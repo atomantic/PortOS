@@ -28,6 +28,7 @@ import {
   homebrewRepairSchema,
   homebrewStatusQuerySchema,
   homebrewUpgradeSchema,
+  softwareHistoryQuerySchema,
 } from '../lib/softwareValidation.js';
 import {
   countActiveCosAgents,
@@ -208,6 +209,13 @@ router.get('/software', asyncHandler(async (req, res) => {
   const { getSoftwareInventory } = await import('../services/softwareInventory.js');
   const { fresh } = validateRequest(softwareQuerySchema, req.query);
   res.json(await getSoftwareInventory({ fresh: fresh === '1', includeJobLogs: requestHasHostControl(req) }));
+}));
+
+// GET /api/update/software/history — the last software and Homebrew maintenance runs.
+router.get('/software/history', asyncHandler(async (req, res) => {
+  validateRequest(softwareHistoryQuerySchema, req.query);
+  const { listSoftwareMaintenanceHistory } = await import('../services/softwareHistory.js');
+  res.json(await listSoftwareMaintenanceHistory());
 }));
 
 // GET /api/update/browser — the periodically observed managed Chrome version.

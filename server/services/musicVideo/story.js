@@ -8,7 +8,7 @@ import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/crea
 import { STORYBOARD_LIMITS, newStoryboardEntityId } from '../../lib/storyboardVocabulary.js';
 import { toolFreeOneShotRefusal } from '../../lib/provider/providerVendors.js';
 import { artGuideProposalSchema, storyProposalSchema } from '../../lib/musicVideo/musicVideoStoryValidation.js';
-import { lyricSheetText } from './castAndSetsDirection.js';
+import { lyricSheetText } from './cast/castAndSetsDirection.js';
 import { mutateProjectRecord } from './projects.js';
 import { applyProjectPatch } from './projectsLogic.js';
 import { applyTreatmentPatch } from './treatment.js';

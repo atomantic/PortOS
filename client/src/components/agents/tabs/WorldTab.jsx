@@ -5,7 +5,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import useMoltworldWs from './useMoltworldWs';
 import { useCooldownTick } from '../../../hooks/useCooldownTick';
-import { formatCooldown, formatClockTime } from '../../../utils/formatters';
+import { formatCooldown, formatClockTime } from '../../../lib/formatters';
 import useWorldHistory from './useWorldHistory';
 import WorldHistorySection from './WorldHistorySection';
 import WorldQueueSection, { useWorldQueue } from './WorldQueueSection';

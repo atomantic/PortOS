@@ -1,5 +1,5 @@
 /**
- * Zod request schemas for the Settings › Software Homebrew routes (`/api/update/software/homebrew/*`).
+ * Zod request schemas for the Settings › Software routes (`/api/update/software/*`).
  */
 import { z } from './schema/index.js';
 
@@ -8,6 +8,8 @@ import { z } from './schema/index.js';
 const homebrewName = z.string().min(1).max(200).regex(/^[a-z0-9][\w.+@-]*(?:\/[\w.+@-]+){0,2}$/i, 'not a Homebrew package name');
 
 export const homebrewStatusQuerySchema = z.object({ fresh: z.enum(['0', '1']).optional() });
+
+export const softwareHistoryQuerySchema = z.object({}).strict();
 
 export const homebrewUpgradeSchema = z.object({
   names: z.array(homebrewName).min(1).max(500),

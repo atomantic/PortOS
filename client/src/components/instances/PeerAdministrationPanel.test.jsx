@@ -1,21 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { getPeerAdminSetup, savePeerAdminGrant, previewPeerAdministration, savePeerExecutionGrant, previewPeerExecution, dispatchPeerExecution, getPeerExecutionStatus, getPeerCatalogReviews } from '../../services/apiInstances.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import socket from '../../services/socket';
 import * as storage from '../../lib/safeStorage';
 import { safeRemoveStorage, safeRemoveSession } from '../../lib/safeStorage';
 import PeerAdministrationPanel from './PeerAdministrationPanel';
-import {
-  getPeerAdminSetup,
-  savePeerAdminGrant,
-  previewPeerAdministration,
-  savePeerExecutionGrant,
-  previewPeerExecution,
-  dispatchPeerExecution,
-  getPeerExecutionStatus,
-  getPeerCatalogReviews,
-} from '../../services/apiSystem.js';
+
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
-vi.mock('../../services/apiSystem.js', () => ({
+vi.mock('../../services/apiInstances.js', () => ({
   getPeerAdminSetup: vi.fn(),
   savePeerAdminGrant: vi.fn(),
   previewPeerAdministration: vi.fn(),
@@ -93,7 +85,6 @@ describe('planning-only peer administration', () => {
     expect(savePeerAdminGrant).not.toHaveBeenCalled();
   });
 });
-
 
 describe('separate peer execution controls', () => {
   const executionSetup = { ...setup, execution: { scope: 'execution-v1', actions: setup.actions } };
@@ -199,7 +190,6 @@ describe('separate peer execution controls', () => {
     expect(storage.safeReadJsonStorage(`peer-execution:${setup.hostInstanceId}:${peer.id}:${setup.peerInstanceId}`).preflight).toEqual(envelope);
   });
 });
-
 
 it('refreshes local execution grants on change and reconnect, retaining the reviewed grant identity', async () => {
   const execution = { scope: 'execution-v1', actions: setup.actions };

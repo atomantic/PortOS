@@ -1,6 +1,7 @@
 /** Recover inactive admission residue while an update waits for its fence. */
 import { createBoundedStateMap } from '../lib/boundedStateMap.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { assertInactiveActivity, isOrdinaryAgentRecord, reconcileWaitingUpdate } from './maintenanceReservationDisposition.js';
 import { recordedMediaChildIds } from '../lib/mediaRecoveryActivity.js';
 import { assertNoObservedReservationProcesses, snapshotMaintenanceProcesses } from './maintenanceProcessInventory.js';
@@ -119,3 +120,5 @@ const recovery = createAutomaticUpdateReservationRecovery();
 export { createAutomaticUpdateReservationRecovery as __createAutomaticUpdateReservationRecovery };
 export const startAutomaticUpdateReservationRecovery = () => recovery.start();
 export const stopAutomaticUpdateReservationRecovery = () => recovery.stop();
+
+registerShutdownHook('automaticUpdateReservationRecovery:stop', stopAutomaticUpdateReservationRecovery);

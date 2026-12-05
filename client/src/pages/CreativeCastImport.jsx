@@ -19,7 +19,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import toast from '../components/ui/Toast';
 import { previewMusicVideoCastImport, commitMusicVideoCastImport } from '../services/apiCatalog';
 import { libraryForType } from '../lib/creativeLibraries';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 
 const decisionKey = (projectId, subjectId) => `${projectId}\n${subjectId}`;
 // Under the server's per-request cap, so a large library imports in parts.

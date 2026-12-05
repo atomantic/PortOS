@@ -9,7 +9,7 @@ import {
 import { getCosUpcomingTasks } from '../services/apiAgents.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useTimeTick } from '../hooks/useTimeTick';
-import { timeAgo, timeUntil } from '../utils/formatters';
+import { timeAgo, timeUntil } from '../lib/formatters';
 
 const RESOURCE_EVENTS = ['cos:schedule:changed', 'cos:scheduler:changed', 'cos:tasks:changed', 'cos:learning:changed', 'cos:config:changed'];
 

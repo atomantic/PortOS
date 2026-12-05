@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-vi.mock('../../services/apiSystem', () => ({
+vi.mock('../../services/apiImageVideo', () => ({
   listImageStylePresets: vi.fn(() => Promise.resolve([])),
 }));
 
@@ -43,7 +43,7 @@ describe('StylePresetPicker label association', () => {
 
 describe('StylePresetPicker preset read', () => {
   it('shows a failed preset read with Retry instead of an empty picker', async () => {
-    const { listImageStylePresets } = await import('../../services/apiSystem');
+    const { listImageStylePresets } = await import('../../services/apiImageVideo');
     listImageStylePresets.mockRejectedValueOnce(new Error('presets unavailable'));
     render(<StylePresetPicker value={null} onChange={() => {}} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load style presets — presets unavailable');

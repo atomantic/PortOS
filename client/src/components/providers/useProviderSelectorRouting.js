@@ -9,7 +9,7 @@ import { request } from '../../services/apiCore.js';
 import { saveExecutionOptionSelection } from '../../services/apiProviders.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import useMounted from '../../hooks/useMounted.js';
-import { isCompositeProviderId } from '../../utils/providerRef.js';
+import { isCompositeProviderId } from '../../lib/providers/providerRef.js';
 import { upsertSavedPreset } from './providerSelectorModel.js';
 
 // The caller's `providers` plus presets minted this session (the caller's list

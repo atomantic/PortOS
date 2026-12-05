@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { expectAuthorizedWorkflows } from './hostControlTestHarness.js';
+import { expectAuthorizedWorkflows } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // Session minting writes auth-sessions.json; keep it out of the real data/ tree.

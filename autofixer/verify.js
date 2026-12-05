@@ -1,5 +1,5 @@
 /** Run Autofixer verification commands under enforced OS containment. */
-import { spawn } from 'node:child_process';
+import { spawn } from '../server/lib/childProcess.js';
 import { rm, mkdir, mkdtemp, realpath, lstat, access } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import { join } from 'node:path';
@@ -32,7 +32,7 @@ export async function probeVerifyContainment() {
     return codeAnimationContainmentMechanism('linux', false, { reason: 'install bubblewrap (/usr/bin/bwrap) to verify autofixes' });
   }
   const child = spawn(CODE_ANIMATION_BUBBLEWRAP, ['--unshare-all', '--die-with-parent', '--ro-bind', '/', '/', '--', '/bin/true'], {
-    cwd: '/', env: {}, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'],
+    cwd: '/', env: {}, stdio: ['ignore', 'ignore', 'ignore'],
   });
   const { code } = await waitForChild(child, { timeoutMs: 5000, capture: false });
   return codeAnimationContainmentMechanism('linux', false, {
@@ -50,7 +50,7 @@ function runGroup(file, args, { cwd, env, timeoutMs, seccomp = null }) {
     let child;
     try {
       child = spawn(file, args, {
-        cwd, env, detached: true, windowsHide: true, stdio: seccomp ? ['ignore', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
+        cwd, env, detached: true, stdio: seccomp ? ['ignore', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
       });
     } catch (err) {
       resolve({ ok: false, code: -1, output: `[verify] ${err.message}` });

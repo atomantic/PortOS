@@ -3,8 +3,8 @@ import { lazy } from 'react';
 import { render, screen, within, act, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, createMemoryRouter, createRoutesFromElements, RouterProvider, useLocation } from '../lib/router/index.js';
-import { reloadOnceForStaleChunk } from '../utils/staleChunkReload';
-import { PINNED_KEY, RECENT_KEY } from '../utils/navWorkingSet.js';
+import { reloadOnceForStaleChunk } from '../lib/staleChunkReload';
+import { PINNED_KEY, RECENT_KEY } from '../lib/navWorkingSet.js';
 import socket from '../services/socket';
 import { INSTANCE_FEATURES_CHANGED } from '../constants/events.js';
 import { CMD_K_SEARCH_OPEN_EVENT } from '../hooks/useCmdKSearch.js';
@@ -53,15 +53,16 @@ vi.mock('./ThemeContext', () => ({
 
 // --- Heavy child widgets: render nothing so they don't open sockets / fetch. ---
 vi.mock('./Logo', () => ({ default: () => null }));
-vi.mock('./NotificationDropdown', () => ({
-  default: ({ position = 'above' }) => (
+vi.mock('./NotificationBell.jsx', () => ({
+  NotificationBellProvider: ({ children }) => children,
+  NotificationBell: ({ position = 'above' }) => (
     <div data-testid="notification-dropdown" data-position={position} />
   ),
 }));
 vi.mock('./voice/VoiceToggleButton', () => ({ default: () => null }));
 vi.mock('./voice/VoiceWidgetGate', () => ({ default: ({ children }) => children }));
 vi.mock('./CmdKSearchGate', () => ({ default: () => <div data-testid="command-palette" /> }));
-vi.mock('../utils/staleChunkReload', async (importOriginal) => ({
+vi.mock('../lib/staleChunkReload', async (importOriginal) => ({
   ...await importOriginal(),
   reloadOnceForStaleChunk: vi.fn().mockResolvedValue(false),
 }));
@@ -75,7 +76,7 @@ vi.mock('../services/socket', () => ({
 
 // --- API: every sidebar fetch resolves empty so the dynamic sections stay bare
 //     and the single rows are the only top-level leaves under test. ---
-// Instance features gate sidebar rows (Health / POST / DataDog / JIRA / GSD / OpenClaw). Default every
+// Instance features gate sidebar rows (MeatSpace / POST / DataDog / JIRA / GSD / OpenClaw). Default every
 // feature ON so these tests see the full sidebar; the gating itself is covered
 // by 'Layout — instance feature gating' below.
 const allFeaturesOn = () => [
@@ -210,24 +211,44 @@ describe('Layout — manifest-derived sidebar structure', () => {
     }
   });
 
-  // Regression guard: a presentation-layer filter once hid whole groups of
-  // destinations (Chief of Staff, Comms and Settings tabs) from the sidebar
-  // while their routes and icons still existed. Every destination with an
-  // icon must render as a sidebar link once its sections are expanded.
-  it('renders a sidebar link for every destination in NAV_PRESENTATION', async () => {
+  const workspaces = [
+    ['/brain', '/brain/inbox', 'Brain', '/brain/memory'],
+    ['/calendar', '/calendar/agenda', 'Calendar', '/calendar/week'],
+    ['/cos', '/cos/dashboard', 'Chief of Staff', '/cos/runs/events'],
+    ['/digital-twin', '/digital-twin/overview', 'Digital Twin', '/digital-twin/personas'],
+    ['/meatspace', '/meatspace/overview', 'MeatSpace', '/meatspace/body'],
+    ['/messages', '/messages/inbox', 'Messages', '/messages/beeper/example-conversation'],
+    ['/post', '/post/launcher', 'POST', '/post/morse/head-copy'],
+  ];
+
+  it('shows one sidebar link per workspace and keeps all other destinations with icons', async () => {
     await renderLayout('/');
-    let expand;
-    while ((expand = screen.queryAllByRole('button', { name: /^Expand / })).length > 0) {
-      expand.forEach((button) => fireEvent.click(button));
-      await act(async () => {});
+    const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    let expand = nav.querySelectorAll('button[aria-expanded="false"]');
+    while (expand.length > 0) {
+      await act(async () => expand.forEach((button) => fireEvent.click(button)));
+      expand = nav.querySelectorAll('button[aria-expanded="false"]');
     }
-    const hrefs = new Set(screen.getAllByRole('link').map((link) => link.getAttribute('href')));
-    expect(Object.keys(NAV_PRESENTATION).filter((path) => !hrefs.has(path))).toEqual([]);
-    // Hub tab pages stay in the sidebar too, even though their hub also shows
-    // them as in-page tabs.
-    for (const path of ['/cos/tasks', '/cos/agents', '/messages/inbox', '/settings/features', '/brain/inbox']) {
-      expect(hrefs.has(path), `sidebar is missing ${path}`).toBe(true);
+    const links = [...nav.querySelectorAll('a[href]')];
+    const hrefs = new Set(links.map((link) => link.getAttribute('href')));
+
+    for (const [prefix, landing, label] of workspaces) {
+      const workspace = links.filter((link) => link.textContent === label);
+      expect(workspace).toHaveLength(1);
+      expect(workspace[0]).toHaveAttribute('href', landing);
+      expect([...hrefs].filter((path) => path?.startsWith(`${prefix}/`))).toEqual([landing]);
     }
+
+    const unrelatedPaths = Object.keys(NAV_PRESENTATION)
+      .filter((path) => !workspaces.some(([prefix]) => path.startsWith(`${prefix}/`)));
+    expect(unrelatedPaths.filter((path) => !hrefs.has(path))).toEqual([]);
+  });
+
+  it.each(workspaces)('highlights the %s workspace on a nested route', async (_prefix, landing, label, activePath) => {
+    await renderLayout(activePath);
+    const workspace = screen.getByRole('link', { name: label, exact: true });
+    expect(workspace).toHaveAttribute('href', landing);
+    expect(workspace).toHaveClass('text-port-accent');
   });
 
   it('covers all sub-tabs for Settings, Digital Twin, and Messages in the destination icon registry', () => {
@@ -464,7 +485,7 @@ describe('Layout — instance feature gating', () => {
 
     await renderLayout('/devtools/image-clean');
 
-    expect(screen.queryByRole('button', { name: 'Health' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'MeatSpace' })).toBeNull();
   });
 
   it('shows everything when the feature list cannot be read', async () => {
@@ -478,26 +499,33 @@ describe('Layout — instance feature gating', () => {
 });
 
 describe('Layout — Comms section', () => {
-  it('lists every messaging tab alongside the standalone Comms destinations', async () => {
-    await renderLayout('/messages/beeper');
+  it('keeps standalone Comms destinations alongside the Messages workspace', async () => {
+    await renderLayout('/stacker-news');
 
     expect(screen.getByRole('link', { name: 'Comms', exact: true })).toHaveClass('text-port-accent');
-    for (const [label, href] of [['Beeper', '/messages/beeper'], ['Signal', '/messages/signal'], ['iMessage', '/messages/imessage'], ['Inbox', '/messages/inbox']]) {
-      expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', href);
-    }
+    expect(screen.getByRole('link', { name: 'Messages' })).not.toHaveClass('text-port-accent');
     expect(screen.getByRole('link', { name: 'Stacker News' })).toHaveAttribute('href', '/stacker-news');
     expect(screen.getByRole('link', { name: 'X', exact: true })).toHaveAttribute('href', '/x');
   });
 
-  it('drops only the Beeper row when the beeper feature is off, keeping the rest of Comms', async () => {
+  it('feature-gates saved messaging tabs and preserves their own labels and active state', async () => {
     featureMock.features = allFeaturesOn()
       .map((f) => (f.id === 'beeper' ? { ...f, enabled: false } : f));
+    localStorage.setItem(PINNED_KEY, JSON.stringify(['/messages/beeper', '/messages/signal', '/messages/inbox']));
+    localStorage.setItem(RECENT_KEY, JSON.stringify(['/messages/drafts']));
 
-    await renderLayout('/messages/inbox');
+    await renderLayout('/messages/signal');
 
-    expect(screen.queryByRole('link', { name: 'Beeper' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Signal' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Inbox' })).toBeTruthy();
+    const pinned = within(pinnedSection());
+    expect(pinned.queryByRole('link', { name: 'Beeper' })).toBeNull();
+    const signal = pinned.getByRole('link', { name: 'Signal' });
+    expect(signal).toHaveAttribute('href', '/messages/signal');
+    expect(signal).toHaveClass('text-port-accent');
+    expect(signal.querySelector('svg')).toHaveClass('lucide-message-square');
+    expect(pinned.getByRole('link', { name: 'Inbox' })).not.toHaveClass('text-port-accent');
+    expect(screen.getByRole('link', { name: 'Messages' })).toHaveClass('text-port-accent');
+    const recent = within(screen.getByTestId('recent-section'));
+    expect(recent.getByRole('link', { name: 'Drafts' })).toHaveAttribute('href', '/messages/drafts');
   });
 });
 

@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useMemo } from 'react';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 
 /** `reactor` is the `useVideoGenForm()` reactor group. */
 export function useReactorContinuableClips({ visibleHistory, reactor, mode }) {

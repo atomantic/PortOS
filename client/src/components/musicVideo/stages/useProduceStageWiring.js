@@ -27,7 +27,7 @@ import { compositionDraft } from '../compositionDraft.js';
 import { isLtx2FamilyRuntime } from '../../../lib/runnerFamilies';
 import { mergeCameoScenes } from '../../../lib/musicVideoCameos.js';
 import { pluralize } from '../../../lib/textUtils.js';
-import { formatTimecode } from '../../../utils/formatters.js';
+import { formatTimecode } from '../../../lib/formatters.js';
 
 /**
  * Shots step (Produce): per-shot media and takes, the board's shot edits

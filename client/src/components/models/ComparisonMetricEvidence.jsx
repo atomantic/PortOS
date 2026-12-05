@@ -1,4 +1,4 @@
-import { formatCount, formatDate } from '../../utils/formatters';
+import { formatCount, formatDate } from '../../lib/formatters';
 
 // A local measurement cites an in-app path (`/models/performance/results`), which `new URL` rejects
 // without a base; name it as this machine instead of throwing out of the evidence table.

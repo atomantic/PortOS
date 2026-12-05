@@ -18,7 +18,7 @@ import GoalProgressLog from './GoalProgressLog';
 import GoalLinkedActivities from './GoalLinkedActivities';
 import GoalLinkedCalendars from './GoalLinkedCalendars';
 import { isEditableTarget } from '../../lib/a11yKeyboard';
-import { formatCount, formatDateNumeric } from '../../utils/formatters';
+import { formatCount, formatDateNumeric } from '../../lib/formatters';
 
 // Re-exported for backward compatibility — GoalsListView/GoalsTreeView/GoalProgressWidget
 // import these from GoalDetailPanel. Source of truth is ./goalConstants.

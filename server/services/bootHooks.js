@@ -71,7 +71,7 @@ const mediaRuntimeLoaders = {
   musicVideoClipCastReferences: () => import('./musicVideo/clipCastReferences.js'),
   continuityAudit: () => import('./continuityAudit/runAudit.js'),
   musicVideoRevisionService: () => import('./musicVideo/revisionService.js'),
-  musicVideoProductionReview: () => import('./musicVideo/productionReviewService.js'),
+  musicVideoProductionReview: () => import('./musicVideo/production/productionReviewService.js'),
   fableLoomRequestInputs: () => import('./fableLoom/requestInputs.js'),
 };
 

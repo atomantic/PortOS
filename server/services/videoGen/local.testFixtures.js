@@ -78,6 +78,15 @@ export const waitForStitch = async () => {
 };
 
 export const fsPromisesMock = ({
+  access: async (path) => {
+    if (!fsFactory().existsSync(path)) throw Object.assign(new Error('Missing fixture'), { code: 'ENOENT' });
+  },
+  stat: async (path) => {
+    const stats = fsFactory().statSync(path);
+    if (!stats) throw Object.assign(new Error('Missing fixture'), { code: 'ENOENT' });
+    return stats;
+  },
+  readdir: vi.fn(async () => []),
   unlink: vi.fn(async () => {}),
   writeFile: vi.fn(async () => {}),
   copyFile: vi.fn(async () => {}),
@@ -386,7 +395,8 @@ export const hfCacheFactory = async (original) => ({
   },
 });
 
-export const fsFactory = () => ({
+let fsMocks;
+export const fsFactory = () => (fsMocks ??= {
   existsSync: vi.fn(fsMockImpl.existsSync),
   statSync: vi.fn(fsMockImpl.statSync),
   watch: vi.fn(() => ({ close: vi.fn() })),

@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import useMounted from '../../../../hooks/useMounted';
 import useKeyCapture from '../../../../hooks/useKeyCapture';
 import { isPressKey } from '../../../../lib/a11yKeyboard.js';
-import { clamp } from '../../../../utils/formatters';
+import { clamp } from '../../../../lib/formatters';
 import { buildCognitiveResult, buildNBackQuestions } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';
 

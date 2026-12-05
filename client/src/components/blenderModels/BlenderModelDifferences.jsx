@@ -3,7 +3,7 @@ import { Check, Plus, RotateCcw, Trash2 } from '../icons';
 import Pill from '../ui/Pill';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { blenderModelBuilds, referenceLabel } from '../../lib/blenderModels.js';
-import { formatCount, formatDateTime } from '../../utils/formatters.js';
+import { formatCount, formatDateTime } from '../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls, primaryCls } from '../musicVideo/blender/blenderStyles.js';
 
 const STATUS = { open: ['Open', 'warning'], fixed: ['Fixed', 'success'], accepted: ['Accepted', 'muted'] };

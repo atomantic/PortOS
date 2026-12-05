@@ -37,8 +37,8 @@ import { useQuotaUpdates } from '../hooks/useQuotaUpdates';
 import { mergeQuotaBurnPatch } from '../lib/quotaBurnPatch';
 import { buildQuotaBurnTaskCatalog, flattenTaskCatalog } from '../lib/quotaBurnTasks';
 import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../lib/safeStorage';
-import { coalesce } from '../utils/coalesce';
-import { timeAgo } from '../utils/formatters';
+import { coalesce } from '../lib/coalesce';
+import { timeAgo } from '../lib/formatters';
 
 // Trailing-edge window for the config PUT. A per-keystroke save would also
 // re-read the status, and a `universe-bible-images` job's pending probe walks

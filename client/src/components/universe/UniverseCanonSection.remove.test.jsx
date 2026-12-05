@@ -40,7 +40,7 @@ vi.mock('../../services/apiUniverseBuilder', () => ({
   expandUniverseCharacter: vi.fn(),
 }));
 
-vi.mock('../../services/apiSystem', () => ({ generateImage: vi.fn() }));
+vi.mock('../../services/apiImageVideo', () => ({ generateImage: vi.fn() }));
 
 vi.mock('../ui/Toast');
 

@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises';
 import { fileURLToPath } from 'url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as contextMcp from './agentContextMcp.js';
 import { runAgentContextEval } from './agentContextEval.js';
 
 const fixturePath = fileURLToPath(new URL('../../test/fixtures/agent-context-eval.json', import.meta.url));
@@ -22,6 +23,31 @@ describe('agentContextEval', () => {
     expect(report.cases.every((result) => result.source && result.tool)).toBe(true);
     expect(report.cases.find((result) => result.id === 'stale-source-signaling')).toMatchObject({ status: 'pass' });
     expect(report.cases.find((result) => result.id === 'localized-profile')).toMatchObject({ status: 'skip' });
+  });
+
+  it('reports malformed tool text as a parity finding', async () => {
+    const suite = await loadSuite();
+    suite.cases = [suite.cases.find(({ expect }) => expect.contentParity)];
+    const createContract = contextMcp.createAgentContextContract;
+    const mock = vi.spyOn(contextMcp, 'createAgentContextContract').mockImplementation((options) => {
+      const contract = createContract(options);
+      return {
+        ...contract,
+        callTool: async (...args) => ({
+          ...await contract.callTool(...args),
+          content: [{ type: 'text', text: '{' }],
+        }),
+      };
+    });
+    try {
+      const report = await runAgentContextEval(suite);
+      expect(report.cases[0]).toMatchObject({
+        status: 'fail',
+        findings: expect.arrayContaining(['Text tool output is invalid JSON']),
+      });
+    } finally {
+      mock.mockRestore();
+    }
   });
 
   it('applies the configurable failure threshold to fail and error results', async () => {

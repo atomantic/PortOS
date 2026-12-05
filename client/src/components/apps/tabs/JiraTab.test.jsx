@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { getJiraInstances, getJiraProjects, getJiraBoards, getJiraBoardSprints, getMySprintTickets } from '../../../services/apiJira.js';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
-vi.mock('../../../services/apiSystem.js', () => ({
+vi.mock('../../../services/apiJira.js', () => ({
   getJiraInstances: vi.fn(),
   getJiraProjects: vi.fn(),
   getJiraBoards: vi.fn(),
@@ -21,13 +22,6 @@ vi.mock('../../KanbanBoard', () => ({
   default: ({ tickets }) => <div data-testid="kanban">{tickets.length} tickets</div>,
 }));
 
-import {
-  getJiraInstances,
-  getJiraProjects,
-  getJiraBoards,
-  getJiraBoardSprints,
-  getMySprintTickets,
-} from '../../../services/apiSystem.js';
 import { updateApp } from '../../../services/apiApps.js';
 import JiraTab from './JiraTab';
 

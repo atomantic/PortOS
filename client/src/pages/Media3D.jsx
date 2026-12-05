@@ -13,9 +13,9 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import { useImageTo3dTargets } from '../hooks/useImageTo3dTargets';
 import useMounted from '../hooks/useMounted';
-import { nameFromImageFilename, timeAgo } from '../utils/formatters';
+import { nameFromImageFilename, timeAgo } from '../lib/formatters';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 const GlbViewer = lazyWithReload(() => import('../components/media/GlbViewer'));
 import Image3dHfAccessNotice from '../components/media/Image3dHfAccessNotice';

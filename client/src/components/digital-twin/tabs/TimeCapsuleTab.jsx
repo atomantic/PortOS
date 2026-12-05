@@ -25,7 +25,7 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import FormField from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
-import { formatBytes, formatDateTime, timeAgo } from '../../../utils/formatters';
+import { formatBytes, formatDateTime, timeAgo } from '../../../lib/formatters';
 
 // Silent: a failed read renders <ListLoadError>, so a toast would double up.
 const fetchSnapshots = () => listTimeCapsuleSnapshots({ silent: true });

@@ -20,7 +20,7 @@ import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import toast from '../components/ui/Toast';
 import { FormField } from '../components/ui/FormField';
 import { timeAgo } from '../components/feature-agents/constants';
-import { formatCount, formatDurationMs } from '../utils/formatters';
+import { formatCount, formatDurationMs } from '../lib/formatters';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { useSocketResource } from '../hooks/useSocketResource';
 import EmptyState from '../components/EmptyState';

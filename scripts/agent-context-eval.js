@@ -3,7 +3,6 @@
 import { readFile } from 'fs/promises';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { runAgentContextEval } from '../server/services/agent/agentContextEval.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const defaultFixture = resolve(repoRoot, 'server/test/fixtures/agent-context-eval.json');
@@ -14,9 +13,13 @@ const parseArgs = (args) => {
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === '--fixture') {
-      if (!args[index + 1]) throw new Error('--fixture requires a path');
+      if (!args[index + 1] || args[index + 1].startsWith('-')) throw new Error('--fixture requires a path');
       fixture = resolve(args[index + 1]);
       index += 1;
+    } else if (argument.startsWith('--fixture=')) {
+      const path = argument.slice('--fixture='.length);
+      if (!path) throw new Error('--fixture requires a path');
+      fixture = resolve(path);
     } else if (argument === '--failure-threshold') {
       if (!args[index + 1]) throw new Error('--failure-threshold requires a value');
       failureThreshold = Number(args[index + 1]);
@@ -34,12 +37,19 @@ const parseArgs = (args) => {
 };
 
 const main = async () => {
-  const { fixture, failureThreshold } = parseArgs(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  if (args.includes('-h') || args.includes('--help')) {
+    console.log('Usage: node scripts/agent-context-eval.js [--fixture <path>] [--failure-threshold <count>]');
+    return null;
+  }
+  const { fixture, failureThreshold } = parseArgs(args);
   const suite = JSON.parse(await readFile(fixture, 'utf8'));
+  const { runAgentContextEval } = await import('../server/services/agent/agentContextEval.js');
   return runAgentContextEval(suite, { failureThreshold });
 };
 
 main().then((report) => {
+  if (!report) return;
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   process.exitCode = report.passed ? 0 : 1;
 }).catch((error) => {

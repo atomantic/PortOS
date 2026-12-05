@@ -10,7 +10,7 @@ import { useValidTab } from '../hooks/useValidTab';
 import { sameJsonShape } from '../lib/sameJsonShape';
 
 import { TABS, FULL_BLEED_TAB_IDS } from '../components/brain/constants';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 
 // Lazy-load tab bodies so opening one tab doesn't pull in all ten. BrainGraph in
 // particular drags in the three.js stack, so it must stay out of the eager set.

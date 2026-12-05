@@ -362,8 +362,9 @@ describe('component rows', () => {
   it('maps the browser restart state to an update and picks the published build for this arch', () => {
     const row = browserRow({ state: 'restart-required', runningVersion: '140.0.1', installedVersion: '140.0.2',
       publishedVersions: { mac_arm64: '140.0.3', mac: '140.0.4' } }, 'arm64');
-    expect(row).toMatchObject({ state: 'update', version: '140.0.1', latest: '140.0.3' });
-    expect(browserRow(null).state).toBe('unknown');
+    expect(row).toMatchObject({ state: 'update', version: '140.0.1', latest: '140.0.3', usedBy: 'Browsing',
+      action: { kind: 'restart-browser', label: 'Restart browser', restarts: false } });
+    expect(browserRow(null)).toMatchObject({ state: 'unknown', action: null });
   });
 
   it('names the Homebrew package and the release Homebrew has not published yet', () => {
@@ -377,6 +378,9 @@ describe('component rows', () => {
 
     const harness = { id: 'codex', label: 'Codex', installed: true, version: '1.0.0', latestVersion: '1.0.0', package: '@openai/codex' };
     expect(harnessRows([{ ...harness, latestVersionSource: 'npm' }])[0].summary).toBe('npm @openai/codex');
+    const outdated = harnessRows([{ ...harness, latestVersion: '1.2.0', updateAvailable: true }])[0];
+    expect(outdated.action).toEqual({ kind: 'harness-update', runtime: 'codex', label: 'Update to 1.2.0', restarts: false });
+    expect(outdated.usedBy).toBe('Agent runs');
     expect(harnessRows([{ ...harness, latestVersionSource: 'homebrew', installChannel: { kind: 'cask', name: 'codex' }, npmAheadVersion: '1.1.0' }])[0].summary)
       .toBe('Homebrew cask codex. npm has 1.1.0; it can be installed once Homebrew publishes it.');
   });
@@ -385,6 +389,8 @@ describe('component rows', () => {
     const status = { installed: true, version: '2026.01.01', latestVersion: '2026.02.01', updateAvailable: true, canUpdate: true };
     expect(ytDlpRow(status).action).toMatchObject({ kind: 'ytdlp-update' });
     expect(ytDlpRow({ ...status, canUpdate: false, blockedReason: 'pinned' })).toMatchObject({ action: null, summary: 'pinned' });
+    expect(ytDlpRow({ installed: false, canInstall: true }).action).toEqual({ kind: 'ytdlp-install', label: 'Install yt-dlp', restarts: false });
+    expect(ytDlpRow({ installed: false, canInstall: false }).action).toBeNull();
   });
 
   it('lists CUDA conda envs only on Linux unless they exist', () => {

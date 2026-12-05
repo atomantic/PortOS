@@ -16,7 +16,7 @@ import { resolveFalApiKey } from '../falQueue.js';
 import { getSettings } from '../settings.js';
 import { upscalePlanBlocker } from '../videoGen/upscalePlanBlocker.js';
 import { updateScene } from './projects.js';
-import { submitShotUpscale } from './shotUpscale.js';
+import { submitShotUpscale } from './shots/shotUpscale.js';
 import { requireProject } from './requireProject.js';
 import { renderSceneClips } from './sceneCardRender.js';
 

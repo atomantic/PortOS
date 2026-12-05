@@ -16,6 +16,7 @@
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { getNetworkExposureStatus, isLoopbackHost } from '../../lib/networkExposure.js';
 import { PORTS } from '../../lib/ports.js';
 import { getVoiceConfig } from '../voice/config.js';
@@ -1328,3 +1329,5 @@ export function _resetHostedSessions() {
   pendingCreations.clear();
   revokedOwnerSessions.clear();
 }
+
+registerShutdownHook('hostedSession:stop', stopHostedSessionSweep);

@@ -1,7 +1,7 @@
 import { Link } from '../../../lib/router/index.js';
 import { CalendarDays, ArrowRight } from '../../icons';
 import { useTimeTick } from '../../../hooks/useTimeTick';
-import { formatCount, formatTimeOfDay } from '../../../utils/formatters';
+import { formatCount, formatTimeOfDay } from '../../../lib/formatters';
 
 // Glanceable "what's left today" agenda. Reads the shared `calendarAgenda`
 // slice of dashboardState (populated from GET /api/calendar/agenda — the

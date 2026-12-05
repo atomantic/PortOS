@@ -578,15 +578,17 @@ describe('Writers Room metadata and draft transition safety', () => {
       id: 'exercise-1', workId: work.id, status: 'finished', appendedText: 'Sprint prose.', wordsAdded: 2,
     }]);
     fireEvent.click(screen.getByLabelText('Work menu'));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Write for 10' })); });
+    fireEvent.click(screen.getByRole('button', { name: 'Write for 10' }));
+    await act(() => vi.dynamicImportSettled());
+    return screen.findByRole('button', { name: 'Add sprint text to draft' });
   };
 
   it('holds promotion ownership after panel dismissal and excludes save, snapshot, switch, and navigation', async () => {
     const promotion = deferred();
     promoteWritersRoomExercise.mockReturnValueOnce(promotion.promise);
     const { area, router } = await renderPage();
-    await openExercise();
-    fireEvent.click(screen.getByRole('button', { name: 'Add sprint text to draft' }));
+    const promote = await openExercise();
+    fireEvent.click(promote);
     fireEvent.click(screen.getByRole('button', { name: 'Close exercise' }));
     expect(area).toHaveAttribute('readonly');
     expect(screen.getByRole('status')).toHaveTextContent('Adding sprint text');
@@ -611,9 +613,8 @@ describe('Writers Room metadata and draft transition safety', () => {
     setWritersRoomActiveDraft.mockReturnValueOnce(switching.promise);
     promoteWritersRoomExercise.mockReturnValueOnce(promotion.promise);
     const { area } = await renderPage();
-    await openExercise();
+    const promote = await openExercise();
     await versions();
-    const promote = screen.getByRole('button', { name: 'Add sprint text to draft' });
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: /v2/ }));
       fireEvent.click(promote);

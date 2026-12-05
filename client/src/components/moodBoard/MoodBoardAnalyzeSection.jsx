@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ScanEye, ChevronDown, Cpu } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ListLoadError from '../ui/ListLoadError';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 function AnalysisProvider({
   providers,

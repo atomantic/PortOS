@@ -83,7 +83,7 @@ export function toBareModelIds(models, providerKey = 'ollama') {
  * chat-completions shape. The toggle is NOT: Ollama takes a native `think` boolean;
  * llama.cpp / MTPLX / vLLM route it through the chat template
  * (`chat_template_kwargs.enable_thinking`); gateways get none (the editor hides the
- * checkbox). MIRROR of `generationControlsFor` in `client/src/utils/providerModels.js`.
+ * checkbox). MIRROR of `generationControlsFor` in `client/src/lib/providers/providerModels.js`.
  *
  * Every local runtime needs a row: `buildAgentGeneration` bails on a missing entry and
  * drops temperature / topP / reasoningEffort too (#4765); `opencodeConfig.test.js`

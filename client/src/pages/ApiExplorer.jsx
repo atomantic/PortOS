@@ -15,7 +15,7 @@ import {
   getSettings,
 } from '../services/apiSystem.js';
 import { getCosToolCatalog, getPersistentMindTools } from '../services/apiAgents.js';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD', 'TRACE'];
 const HTTP_METHOD_SET = new Set(HTTP_METHODS);

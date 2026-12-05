@@ -4,7 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import { AudioLines, Bot, Brain, Cpu, ExternalLink, Film, Image as ImageIcon, Layers3, Package, X } from '../icons';
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import { getGpuTelemetry } from '../../services/apiSystem.js';
-import { formatBytes, formatCount } from '../../utils/formatters';
+import { formatBytes, formatCount } from '../../lib/formatters';
 import { useTimeTick } from '../../hooks/useTimeTick';
 import { useAutoRefetch } from '../../hooks/useAutoRefetch';
 import { sameProcessingSnapshot, useSystemActivity } from '../../hooks/useSystemActivity';

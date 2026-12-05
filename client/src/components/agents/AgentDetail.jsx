@@ -9,7 +9,7 @@ import { getAgentPersonality, toggleAgentPersonality } from '../../services/apiP
 import { getPlatformAccounts } from '../../services/apiAccounts.js';
 import { AGENT_DETAIL_TABS } from './constants';
 import { DEFAULT_AVATAR_COLOR } from '../../themes/portosThemes';
-import { lazyWithReload } from '../../utils/lazyWithReload';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 
 const OverviewTab = lazyWithReload(() => import('./tabs/OverviewTab'));
 const ToolsTab = lazyWithReload(() => import('./tabs/ToolsTab'));

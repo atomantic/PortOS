@@ -2,7 +2,7 @@ import ProgressBar from '../ui/ProgressBar.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Loader2, Plus, X } from '../icons';
 import toast from '../ui/Toast';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { saveCatalogLookAroundAngles, scoreCatalogLookAroundClip } from '../../services/apiCatalog';
 import { lookAroundAngleLabel } from '../../../../server/lib/catalog/catalogLookAround.js';
 

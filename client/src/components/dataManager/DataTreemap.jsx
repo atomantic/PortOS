@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import useContainerWidth from '../../hooks/useContainerWidth';
 import { squarifyTreemap } from '../../lib/squarifyTreemap';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import { DATA_KINDS, HATCH_STYLE, dataKindOf } from './dataKinds';
 
 // Before the first ResizeObserver callback (and under happy-dom, which never

@@ -20,7 +20,7 @@ import useListResource from '../hooks/useListResource';
 import toast from '../components/ui/Toast';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import { FormField } from '../components/ui/FormField';
-import { formatDateTime } from '../utils/formatters';
+import { formatDateTime } from '../lib/formatters';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useDrawerTab from '../hooks/useDrawerTab';
 import FolderPicker from '../components/FolderPicker';

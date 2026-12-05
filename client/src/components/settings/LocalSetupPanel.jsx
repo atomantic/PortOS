@@ -151,11 +151,11 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
   const handleCreateVenv = async () => {
     setCreatingVenv(true);
     try {
-      const { pythonPath: venvPython } = await createImageGenVenv();
+      const { pythonPath: venvPython } = await createImageGenVenv({ silent: true });
       onPythonPathChange(venvPython);
       toast.success(`Created venv at ${venvPython}`);
     } catch (err) {
-      toast.error(err.message || 'Failed to create venv');
+      if (!err?.toasted) toast.error(err.message || 'Failed to create venv');
     } finally {
       // Always clear so a fetch reject doesn't leave the button disabled.
       setCreatingVenv(false);

@@ -2,14 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarClock, Loader2, AlertTriangle, Trash2 } from '../icons';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem';
 import { getCosConfig } from '../../services/apiAgents';
-import { describeCron } from '../../utils/cronHelpers';
+import { describeCron } from '../../lib/cronHelpers';
 import {
   providerDisplayName,
   providerModelLabel,
   assignmentModelOptions,
   resolveSeriesRunLlm,
-} from '../../utils/providerAssignments';
-import { resolveCliEffort } from '../../utils/providerModels';
+} from '../../lib/providers/providerAssignments';
+import { resolveCliEffort } from '../../lib/providers/providerModels';
 import BrailleSpinner from '../BrailleSpinner';
 import CronInput from '../CronInput';
 import ProviderModelSelector from '../ProviderModelSelector';

@@ -11,7 +11,7 @@ import {
   isVisionCapableCodexTuiProvider,
   isVisionCapableCliProvider,
   visionLocalModelFilter,
-} from '../../utils/localModelHeuristics';
+} from '../../lib/localModelHeuristics';
 import { moodBoardPosterSrc } from '../../lib/moodBoardItemSrc';
 import { boardAnalyzePlan, boardPosterRenderCfg, posterStyleKey } from '../../lib/moodBoardAnalysis';
 import { modeLabel, IMAGE_GEN_MODE } from '../../lib/imageGenBackends';

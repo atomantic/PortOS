@@ -8,8 +8,8 @@ import { labelMusicVideoReferencesFromCatalog } from '../../services/apiMusicVid
 vi.mock('../../services/apiMoodBoard.js', () => ({ getMoodBoard: vi.fn() , listMoodBoards: vi.fn(async () => []), listMoodBoardNames: vi.fn(async () => []), createMoodBoard: vi.fn() }));
 vi.mock('../../services/apiMusicVideo.js', () => ({ labelMusicVideoReferencesFromCatalog: vi.fn() }));
 vi.mock('../../services/apiUniverseBuilder.js', () => ({ getUniverse: vi.fn() }));
-vi.mock('../../services/apiSystem.js', () => ({ uploadGalleryImage: vi.fn(async () => ({ filename: 'uploaded.png' })) }));
-vi.mock('../../utils/fileUpload.js', () => ({ IMAGE_ACCEPT: 'image/png,image/jpeg,image/webp', readFileAsBase64: vi.fn(async () => 'encoded'), validateImageFile: vi.fn(() => null) }));
+vi.mock('../../services/apiImageVideo.js', () => ({ uploadGalleryImage: vi.fn(async () => ({ filename: 'uploaded.png' })) }));
+vi.mock('../../lib/fileUpload.js', () => ({ IMAGE_ACCEPT: 'image/png,image/jpeg,image/webp', readFileAsBase64: vi.fn(async () => 'encoded'), validateImageFile: vi.fn(() => null) }));
 vi.mock('../ui/Toast');
 
 const mount = (project, props = {}) => render(

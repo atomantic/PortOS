@@ -4,7 +4,7 @@ import { musicVideoGreyboxReference } from '../../lib/musicVideo/musicVideoGreyb
 import { musicVideoFrameModelInput, musicVideoShotModelInput } from '../../lib/musicVideo/musicVideoShotPrompt.js';
 import { musicVideoSceneCreateSchema } from '../../lib/musicVideo/musicVideoValidation.js';
 import { buildProjectRecord, addScene, replaceScenes, splitScene } from './projectsLogic.js';
-import { buildCastAndSetsImagePlan } from './castAndSetsPlan.js';
+import { buildCastAndSetsImagePlan } from './cast/castAndSetsPlan.js';
 import { musicVideoConditioningReferences } from '../../lib/musicVideo/musicVideoConditioning.js';
 
 const setReference = { subjectId: 'set-rink', greyboxShotId: 'wide' };

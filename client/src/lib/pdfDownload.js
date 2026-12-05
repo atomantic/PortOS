@@ -1,7 +1,7 @@
 /** Surface PDF text substitutions after a successful export download. */
 
 import toast from '../components/ui/Toast';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from './formatters';
 
 export function warnPdfTextSubstitutions(report) {
   if (!(report?.total > 0)) return;

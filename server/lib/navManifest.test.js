@@ -939,9 +939,8 @@ describe('nav contract — POST Practice Library links are registered destinatio
     'client/src/components/meatspace/post/PracticeLibrary.jsx',
     'client/src/components/meatspace/post/PostSessionLauncher.jsx',
     'client/src/components/meatspace/post/BrowseCatalogLink.jsx',
-    // The sidebar's POST section — a link there that no command registers is
-    // unreachable from ⌘K and voice.
-    'client/src/components/SidebarNav.jsx',
+    // The sidebar gets its POST launcher path and saved destination icons here.
+    'client/src/lib/navPresentation.js',
   ];
   const navPaths = new Set(NAV_COMMANDS.map((c) => c.path));
 

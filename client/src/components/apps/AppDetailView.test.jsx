@@ -226,6 +226,8 @@ describe('AppDetailView header title', () => {
   it('re-opens the edit drawer on a reload carrying ?appTab and forgets the tab on close', async () => {
     getApp.mockResolvedValue(APP);
     renderDetail('/apps/app-1/overview?appTab=intelligence');
+    await screen.findByRole('heading', { level: 1, name: APP.name });
+    await act(() => vi.dynamicImportSettled());
 
     fireEvent.click(await screen.findByRole('button', { name: 'Close settings' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Close settings' })).toBeNull());
@@ -344,6 +346,8 @@ describe('AppDetailView managed-app feature tabs', () => {
     it('renders from a deep link', async () => {
       getApp.mockResolvedValue(FULL_APP);
       renderDetail(`/apps/${FULL_APP.id}/${id}`);
+      await screen.findByRole('heading', { level: 1, name: FULL_APP.name });
+      await act(() => vi.dynamicImportSettled());
       expect(await screen.findByText(content)).toBeInTheDocument();
       expect(screen.queryByText('Repository Path')).toBeNull();
     });
@@ -353,6 +357,7 @@ describe('AppDetailView managed-app feature tabs', () => {
       renderDetail(`/apps/${FULL_APP.id}/overview`);
       expect(await screen.findByText(APP.repoPath)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('tab', { name: label }));
+      await act(() => vi.dynamicImportSettled());
       expect(await screen.findByText(content)).toBeInTheDocument();
       expect(screen.getByTestId('location')).toHaveTextContent(`/${id}`);
     });

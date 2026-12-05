@@ -1,5 +1,5 @@
 import { Link } from '../../lib/router/index.js';
-import { providerDisplayName, providerModelLabel } from '../../utils/providerAssignments';
+import { providerDisplayName, providerModelLabel } from '../../lib/providers/providerAssignments';
 import ProviderModelSelector from '../ProviderModelSelector';
 
 /**

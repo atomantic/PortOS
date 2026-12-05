@@ -7,7 +7,7 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { warnPdfTextSubstitutions } from '../../../lib/pdfDownload';
-import { formatBytes } from '../../../utils/formatters';
+import { formatBytes } from '../../../lib/formatters';
 
 // Legacy Bundle surface (#1432) — pick sections, preview stats, generate, and
 // download the portable identity zip. The server foundation (#901 Phase 1)

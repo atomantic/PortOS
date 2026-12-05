@@ -1,4 +1,4 @@
-import { localDateKey } from '../../utils/formatters';
+import { localDateKey } from '../../lib/formatters';
 import { chipColors } from '../../lib/chipContrast';
 
 /**

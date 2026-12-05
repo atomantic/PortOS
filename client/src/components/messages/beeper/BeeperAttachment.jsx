@@ -4,7 +4,7 @@ import {
 import { Download, FileText, Loader2, Lock, LockOpen, Paperclip, Video } from '../../icons';
 import toast from '../../ui/Toast';
 import { useLockToggle } from '../../../hooks/useLockToggle';
-import { formatBytes } from '../../../utils/formatters';
+import { formatBytes } from '../../../lib/formatters';
 import { beeperAttachmentUrl, fetchBeeperAttachment, setBeeperAttachmentKeep } from '../../../services/apiBeeper.js';
 
 /**

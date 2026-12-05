@@ -8,7 +8,7 @@ import { getMemory, updateMemory } from '../../../services/apiMemory.js';
 import useMounted from '../../../hooks/useMounted';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { MEMORY_TYPES, MEMORY_TYPE_COLORS } from '../constants';
-import { getAppName, formatPercent } from '../../../utils/formatters';
+import { getAppName, formatPercent } from '../../../lib/formatters';
 import MemoryHistory from './MemoryHistory';
 import MemoryRunsUsedBy from './MemoryRunsUsedBy';
 import { normalizeMemoryType } from '../../../lib/legacyMemoryType';

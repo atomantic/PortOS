@@ -5,7 +5,7 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { requireProductionReviewer } from '../services/musicVideo/productionReviewService.js';
+import { requireProductionReviewer } from '../services/musicVideo/production/productionReviewService.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
@@ -22,7 +22,7 @@ import {
 } from '../lib/musicVideo/routeValidation/runs.js';
 import { getDependencyImpact, startDependencyRepair, startRevision, resumeRevision, cancelRevision, releaseRevisionSection } from '../services/musicVideo/revisionService.js';
 import { startAutoReview, resumeAutoReview, stopAutoReview, cancelAutoReview } from '../services/musicVideo/autoReviewService.js';
-import { startProduction, resumeProduction, stopProduction, cancelProduction, acceptDirectorPilot } from '../services/musicVideo/productionService.js';
+import { startProduction, resumeProduction, stopProduction, cancelProduction, acceptDirectorPilot } from '../services/musicVideo/production/productionService.js';
 import { startAutonomousVideo, resumeAutonomousVideo, stopAutonomousVideo, cancelAutonomousVideo } from '../services/musicVideo/autonomousService.js';
 
 const router = Router();

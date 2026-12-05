@@ -11,7 +11,7 @@ import { useSearchParams } from '../lib/router/index.js';
 import toast from '../components/ui/Toast';
 import { failureMessage } from '../components/messages/failureMessage';
 import { getGoogleAuthUrl, saveGoogleAuthCredentials, startGoogleAutoConfig } from '../services/apiCalendar.js';
-import { openExternalUrl } from '../utils/openExternalUrl.js';
+import { openExternalUrl } from '../lib/openExternalUrl.js';
 import { useGoogleAutoConfigProgress } from './useGoogleAutoConfigProgress';
 
 const AUTH_URL_FAILURE = 'Could not get the Google authorization URL';

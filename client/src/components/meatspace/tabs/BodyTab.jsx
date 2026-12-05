@@ -5,7 +5,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import LoadFailureNotice from '../LoadFailureNotice';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
-import { localDateKey } from '../../../utils/formatters';
+import { localDateKey } from '../../../lib/formatters';
 import BodyCompChart from '../BodyCompChart';
 import BloodPressureCard from '../BloodPressureCard';
 import { useSingleFlight } from '../../../hooks/useSingleFlight';

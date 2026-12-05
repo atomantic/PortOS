@@ -35,7 +35,7 @@ import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { spawn } from '../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
-import { attachFfmpegRenderGuard } from '../../lib/ffmpegRenderGuard.js';
+import { attachFfmpegProgress } from '../../lib/ffmpegRenderGuard.js';
 import { cancelMusicVideoRenderJob, isMusicVideoRenderCancelPending, isMusicVideoRenderCanceled } from './renderCancellation.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
 import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
@@ -471,28 +471,6 @@ async function launchFootageExcerpt({ projectId, stored, project, startSec, endS
       }
       job.process = proc;
 
-      let stderrBuf = '';
-      proc.stderr.on('data', (chunk) => {
-        stderrBuf += chunk.toString();
-        const lines = stderrBuf.split('\n');
-        stderrBuf = lines.pop();
-        for (const raw of lines) {
-          const line = raw.trim();
-          const eq = line.indexOf('=');
-          if (eq <= 0) continue;
-          const key = line.slice(0, eq);
-          const val = line.slice(eq + 1);
-          if (key === 'out_time_us') {
-            const us = parseInt(val, 10);
-            if (Number.isFinite(us) && totalDuration > 0) {
-              broadcast({ type: 'progress', progress: encodeTop * Math.min(1, (us / 1_000_000) / totalDuration) });
-            }
-          } else if (key === 'progress' && val === 'end') {
-            broadcast({ type: 'progress', progress: encodeTop });
-          }
-        }
-      });
-
       const outcome = async (code, exitSignal) => {
         job.process = null;
         await dropGraphFile();
@@ -537,7 +515,9 @@ async function launchFootageExcerpt({ projectId, stored, project, startSec, endS
         }
       };
 
-      attachFfmpegRenderGuard(proc, {
+      attachFfmpegProgress(proc, {
+        durationUs: totalDuration * 1_000_000,
+        onProgress: (fraction) => broadcast({ type: 'progress', progress: encodeTop * fraction }),
         label: `Music-video excerpt render [${jobId.slice(4, 12)}]`,
         onProcessError: (err) => {
           job.lastError = `ffmpeg process error: ${err.message}`;

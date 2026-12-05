@@ -123,7 +123,7 @@ describe('timezone', () => {
       expect(HHMM_STRICT_RE.test('24:00')).toBe(false)
     })
 
-    // Parity guard: the client mirror in client/src/utils/timeWindow.js and the
+    // Parity guard: the client mirror in client/src/lib/timeWindow.js and the
     // dashboard route mock both pin this exact source. Update all three together.
     it('HHMM_STRICT_RE has the documented canonical source', () => {
       expect(HHMM_STRICT_RE.source).toBe('^([01]\\d|2[0-3]):[0-5]\\d$')

@@ -1,6 +1,6 @@
 import { Loader2, MessageSquare } from '../../icons';
 import Modal from '../../ui/Modal';
-import { formatCount } from '../../../utils/formatters';
+import { formatCount } from '../../../lib/formatters';
 
 export default function AgentPromptDrawer({ prompt }) {
   const { promptOpen, closePrompt, promptContent, loadingPrompt, promptError, copyPromptToClipboard } = prompt;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { parseJsonText } from '../../utils/parseJsonText';
+import { parseJsonText } from '../../lib/parseJsonText';
 import { useSearchParams } from '../../lib/router/index.js';
 import {
   getMindRecipe,
@@ -11,7 +11,7 @@ import {
   getMindRecipes,
 } from '../../services/apiAgents.js';
 import Banner from '../ui/Banner';
-import { formatDateShort } from '../../utils/formatters';
+import { formatDateShort } from '../../lib/formatters';
 
 const EXAMPLE = {
   schemaVersion: 1,

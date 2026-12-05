@@ -31,7 +31,7 @@ export { CATALOG_DIRS, exportedNames, leadingCommentLines, moduleSummary, SUMMAR
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
-const SEARCH_ROOTS = Object.freeze(['server/lib', 'scripts/lib', 'client/src/lib', 'client/src/hooks', 'client/src/utils', 'client/src/services']);
+const SEARCH_ROOTS = Object.freeze(['server/lib', 'scripts/lib', 'client/src/lib', 'client/src/hooks', 'client/src/services']);
 // Test data and vendored code are not reusable helpers.
 const EXCLUDED_DIR_NAMES = new Set(['fixtures', '__fixtures__', 'node_modules']);
 const EXCLUDED_DIR_PATHS = new Set(['server/lib/aiToolkit/internal']);

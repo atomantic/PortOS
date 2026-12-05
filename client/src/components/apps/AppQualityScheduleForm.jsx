@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { WEEKDAYS } from '../../utils/cronHelpers';
+import { WEEKDAYS } from '../../lib/cronHelpers';
 import { applyAppQualitySchedule, getAppQualitySchedule, previewAppQualitySchedule } from '../../services/apiApps';
 import FormField from '../ui/FormField';
 import toast from '../ui/Toast';

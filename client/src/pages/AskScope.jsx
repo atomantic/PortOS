@@ -3,7 +3,7 @@ import ProviderModelSelector from '../components/ProviderModelSelector.jsx';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
 import { getProviders } from '../services/apiProviders.js';
-import { resolveProviderModelOptions } from '../utils/providerModels.js';
+import { resolveProviderModelOptions } from '../lib/providers/providerModels.js';
 import { modelOption } from '../components/providers/providerSelectorModel.js';
 
 const WINDOWS = [

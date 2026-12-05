@@ -1,6 +1,7 @@
 // Manage the operator-controlled AvatarForcing installation and its optional warm worker.
 import { readFile, rm } from 'node:fs/promises';
 import { release } from 'node:os';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { avatarBundle, avatarFilesPresent, avatarMarker, avatarPython, avatarRoot, installAvatar } from './avatarInstall.js';
 import { DEFAULT_PORTRAIT_KEY, avatarError, openAvatarWorker } from './avatarWorker.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
@@ -157,3 +158,5 @@ export async function renderAvatarIdle(options) {
   if (!workerRunning()) return;
   return worker.renderIdle({ ...options, portrait });
 }
+
+registerShutdownHook('avatarRuntime:stop', stopAvatarForShutdown);

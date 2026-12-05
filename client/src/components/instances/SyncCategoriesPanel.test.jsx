@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { reciprocatePeer, getPeerFullSyncCoverage, updatePeer } from '../../services/apiInstances.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SyncCategoriesPanel from './SyncCategoriesPanel';
-import { reciprocatePeer, getPeerFullSyncCoverage, updatePeer } from '../../services/apiSystem.js';
+
 import toast from '../ui/Toast';
 
-vi.mock('../../services/apiSystem.js', () => ({
+vi.mock('../../services/apiInstances.js', () => ({
   updatePeer: vi.fn(),
   reciprocatePeer: vi.fn(),
   getPeerFullSyncCoverage: vi.fn(),

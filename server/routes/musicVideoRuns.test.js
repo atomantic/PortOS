@@ -4,9 +4,9 @@ import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 import * as revisions from '../services/musicVideo/revisionService.js';
 import * as autoReviews from '../services/musicVideo/autoReviewService.js';
-import * as production from '../services/musicVideo/productionService.js';
+import * as production from '../services/musicVideo/production/productionService.js';
 import * as autonomous from '../services/musicVideo/autonomousService.js';
-import { requireProductionReviewer } from '../services/musicVideo/productionReviewService.js';
+import { requireProductionReviewer } from '../services/musicVideo/production/productionReviewService.js';
 import routes from './musicVideoRuns.js';
 
 vi.mock('../services/musicVideo/revisionService.js', () => ({
@@ -23,7 +23,7 @@ vi.mock('../services/musicVideo/autoReviewService.js', () => ({
   stopAutoReview: vi.fn(),
   cancelAutoReview: vi.fn(),
 }));
-vi.mock('../services/musicVideo/productionService.js', () => ({
+vi.mock('../services/musicVideo/production/productionService.js', () => ({
   startProduction: vi.fn(),
   resumeProduction: vi.fn(),
   stopProduction: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock('../services/musicVideo/autonomousService.js', () => ({
   stopAutonomousVideo: vi.fn(),
   cancelAutonomousVideo: vi.fn(),
 }));
-vi.mock('../services/musicVideo/productionReviewService.js', () => ({ requireProductionReviewer: vi.fn() }));
+vi.mock('../services/musicVideo/production/productionReviewService.js', () => ({ requireProductionReviewer: vi.fn() }));
 
 const app = express();
 app.use(express.json());

@@ -1,5 +1,5 @@
 import { Timer, ChevronDown, ChevronRight } from '../../../icons';
-import { formatDurationMin } from '../../../../utils/formatters';
+import { formatDurationMin } from '../../../../lib/formatters';
 import { useMemo } from 'react';
 import { getSuccessRateColor } from './learningPresentation';
 

@@ -5,7 +5,7 @@
 // `matchesPreviousPath(from, pathname)` matches like the router (`:param`, trailing `*`,
 // case-insensitive), `previousPathStaticDepth(from)` ranks them, and `previousPathTarget(redirect,
 // location)` builds the landing URL (suffix, query and hash carried; a destination query's keys win).
-// Shared with the sidebar's stored-pin migration (`utils/navWorkingSet.js`).
+// Shared with the sidebar's stored-pin migration (`lib/navWorkingSet.js`).
 //
 // App.jsx generates one redirect <Route> per previous path, and the sidebar maps a stored
 // Pinned/Recent path onto where its page lives now. Both read the patterns the way the router does —

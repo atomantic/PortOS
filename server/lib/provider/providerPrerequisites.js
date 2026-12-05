@@ -26,7 +26,7 @@ import {
 } from './providerModels.js';
 import { gatewayForProvider } from './providerGateways.js';
 
-// The private-network / loopback classification lives in `server/lib/localEndpoint.js` with the other endpoint-locality predicates; `client/src/utils/providerEndpoints.js` re-exports it.
+// The private-network / loopback classification lives in `server/lib/localEndpoint.js` with the other endpoint-locality predicates; `client/src/lib/providers/providerEndpoints.js` re-exports it.
 export { isPrivateNetworkEndpoint };
 
 /**

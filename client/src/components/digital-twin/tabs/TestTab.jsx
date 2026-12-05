@@ -37,7 +37,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
 import { TEST_STATUS } from '../constants';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 
 const pairKey = (providerId, model) => `${providerId}:${model}`;
 

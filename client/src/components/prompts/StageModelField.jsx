@@ -1,7 +1,7 @@
 // A stage's model choice: a tier (resolved per install) or a specific
 // provider + model. Shared by the stage editor and the create-stage form.
 import ProviderModelSelector from '../ProviderModelSelector';
-import { filterSelectableModels } from '../../utils/providerModels';
+import { filterSelectableModels } from '../../lib/providers/providerModels';
 import { STAGE_MODEL_TIER_OPTIONS, canonicalStageModelTier } from '../../lib/stageModelTiers';
 
 const modelsFor = (providers, providerId) => {

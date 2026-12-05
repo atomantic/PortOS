@@ -20,7 +20,7 @@ import AlcoholChart from '../AlcoholChart';
 import AlcoholHrvCorrelation from '../AlcoholHrvCorrelation';
 import StandardDrinkCalculator from '../StandardDrinkCalculator';
 import { dayOfWeek } from '../constants';
-import { localDateKey } from '../../../utils/formatters';
+import { localDateKey } from '../../../lib/formatters';
 import DraftNumber from '../../ui/DraftNumber';
 import useSubstanceLog from '../useSubstanceLog';
 

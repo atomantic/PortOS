@@ -4,7 +4,7 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 
 const identityApi = vi.hoisted(() => ({ getAssignableInstances: vi.fn() }));
 const api = vi.hoisted(() => ({ getCosLearningDurations: vi.fn(), recheckCosAgentCleanup: vi.fn() }));
-vi.mock('../../../services/apiSystem', () => identityApi);
+vi.mock('../../../services/apiInstances', () => identityApi);
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosLearningDurations: api.getCosLearningDurations,
   recheckCosAgentCleanup: api.recheckCosAgentCleanup,
