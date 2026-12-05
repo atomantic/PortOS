@@ -14,6 +14,7 @@ import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { filterNavByFeatures } from '../lib/navFeatures.js';
 import {
   NAV_PRESENTATION,
+  SIDEBAR_WORKSPACES,
   SECTIONS_BEFORE_GOALS,
   SECTIONS_AFTER_GOALS,
   SECTIONS_BELOW_MORE,
@@ -34,17 +35,17 @@ import ThemeSwitcherGate from './ThemeSwitcherGate';
 import VoiceToggleButton from './voice/VoiceToggleButton';
 
 const SECTION_PRESENTATION = {
-  Brain: { icon: Brain, defaultTo: '/brain/inbox' },
-  Calendar: { icon: CalendarDays, defaultTo: '/calendar/agenda' },
-  'Chief of Staff': { icon: Crown, defaultTo: '/cos/dashboard' },
-  Comms: { icon: MessagesSquare, defaultTo: '/messages/inbox' },
+  Brain: { icon: Brain, defaultTo: SIDEBAR_WORKSPACES.brain.to },
+  Calendar: { icon: CalendarDays, defaultTo: SIDEBAR_WORKSPACES.calendar.to },
+  'Chief of Staff': { icon: Crown, defaultTo: SIDEBAR_WORKSPACES.cos.to },
+  Comms: { icon: MessagesSquare, defaultTo: SIDEBAR_WORKSPACES.messages.to },
   Create: { icon: Sparkles, defaultTo: '/media' },
   'Dev Tools': { icon: Terminal, defaultTo: '/devtools/dashboard' },
-  Health: { icon: Heart, defaultTo: '/meatspace/overview' },
+  Health: { icon: Heart, defaultTo: SIDEBAR_WORKSPACES.meatspace.to },
   Models: { icon: Cpu, defaultTo: '/models/llms' },
   Settings: { icon: Settings, defaultTo: '/settings/general' },
-  Identity: { icon: Fingerprint, defaultTo: '/digital-twin/overview' },
-  POST: { icon: Zap, defaultTo: '/post/launcher' },
+  Identity: { icon: Fingerprint, defaultTo: SIDEBAR_WORKSPACES['digital-twin'].to },
+  POST: { icon: Zap, defaultTo: SIDEBAR_WORKSPACES.post.to },
 };
 
 
@@ -58,9 +59,13 @@ for (const command of NAV_COMMANDS) {
 const navRowForPath = (path) => {
   const command = commandByPath.get(path);
   if (!command) throw new Error(`SidebarNav: NAV_PRESENTATION path has no NAV_COMMANDS entry: ${path}`);
+  const segment = command.path.split('/')[1];
+  const workspace = SIDEBAR_WORKSPACES[segment];
+  if (workspace && workspace.to !== path) return null;
   return {
     to: command.path,
-    label: command.label,
+    label: workspace?.label ?? command.label,
+    ...(workspace ? { workspace: true, activePathPrefix: `/${segment}` } : {}),
     section: command.section,
     feature: command.feature,
     ...(command.navGroup ? { navGroup: command.navGroup } : {}),
@@ -71,21 +76,31 @@ const navRowForPath = (path) => {
   };
 };
 
-const presentedNavRows = Object.keys(NAV_PRESENTATION).map(navRowForPath);
+const presentedNavRows = Object.keys(NAV_PRESENTATION).map(navRowForPath).filter(Boolean);
 
 // A hub can own several route prefixes when its records have legacy URLs.
 const activePrefixesByPath = new Map(presentedNavRows.map((row) =>
   [row.to, row.activePathPrefixes || [row.activePathPrefix || row.to]]));
+const pathWithinPrefix = (pathname, prefix) => pathname === prefix || pathname.startsWith(prefix + '/');
 const pathWithinRow = (pathname, rowPath) => (
-  (activePrefixesByPath.get(rowPath) || [rowPath]).some((prefix) =>
-    pathname === prefix || pathname.startsWith(prefix + '/'))
+  (activePrefixesByPath.get(rowPath) || [rowPath]).some((prefix) => pathWithinPrefix(pathname, prefix))
 );
 
 const sectionNavItem = (section) => {
-  const children = presentedNavRows
+  const { defaultTo, icon } = SECTION_PRESENTATION[section];
+  const feature = SECTION_FEATURE.get(section);
+  const sectionChildren = presentedNavRows
     .filter((row) => row.section === section && !row.single && !row.parentPath)
     .concat(LOCAL_SECTION_ROWS[section] || [])
     .sort((a, b) => a.label.localeCompare(b.label));
+  const workspace = sectionChildren.find((child) => child.workspace && child.to === defaultTo);
+  if (workspace && sectionChildren.length === 1) {
+    return { ...workspace, icon, feature: feature ?? workspace.feature, single: true };
+  }
+  // Brain and CoS already link to their workspace from the section heading.
+  const children = workspace?.label === section
+    ? sectionChildren.filter((child) => child !== workspace)
+    : sectionChildren;
   const childByPath = new Map(children.filter((child) => child.to).map((child) => [child.to, child]));
   const tabGroups = getSectionNavGroups(section)
     .map((group) => ({ ...group, children: group.tabs.map((tab) => childByPath.get(tab.to)).filter(Boolean) }))
@@ -97,7 +112,7 @@ const sectionNavItem = (section) => {
   const groups = tabGroups.length > 0 && ungrouped.length > 0
     ? [{ label: '', children: ungrouped }, ...tabGroups]
     : tabGroups;
-  return { label: section, feature: SECTION_FEATURE.get(section), children, groups, ...SECTION_PRESENTATION[section] };
+  return { label: section, feature, children, groups, defaultTo, icon };
 };
 
 const mainRows = ['/', '/review', '/eidoverse'].map(navRowForPath);
@@ -392,10 +407,11 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
 
   // Flat path -> { path, label, icon } lookup over every leaf nav row, so the
   // Pinned/Recent sections render a stored path with its real label + icon.
+  // Workspace landing rows use their original manifest label in the working set.
   const navEntryByPath = useMemo(() => {
     const map = new Map();
     const addLeaf = (leaf) => {
-      if (leaf?.to && !map.has(leaf.to)) {
+      if (leaf?.to && !leaf.workspace && !map.has(leaf.to)) {
         map.set(leaf.to, { path: leaf.to, label: leaf.label, icon: leaf.icon, end: leaf.end });
       }
     };
@@ -484,11 +500,18 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     return pathWithinRow(location.pathname, path);
   };
 
+  const isWorkingSetActive = ({ path, end }) => {
+    if (end) return location.pathname === path;
+    // Saved landing tabs still represent their manifest destinations.
+    if (SIDEBAR_WORKSPACES[path.split('/')[1]]?.to === path) return pathWithinPrefix(location.pathname, path);
+    return isActive(path);
+  };
+
   const isSectionActive = (item) => {
     if (item.single && item.to) {
       return isActive(item.to);
     }
-    if (owningSection === item.label) return true;
+    if (owningSection === item.label || (item.defaultTo && isActive(item.defaultTo))) return true;
     if (item.children) {
       return item.children.some(child =>
         (child.to && isActive(child.to)) ||
@@ -805,7 +828,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
                 <div className="mb-2" data-testid="pinned-section">
                   <div className="px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Pinned</div>
                   {pinned.map((entry) => (
-                    <WorkingSetRow key={`pin-${entry.path}`} entry={entry} pinned onTogglePin={() => unpin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={entry.end ? location.pathname === entry.path : isActive(entry.path)} />
+                    <WorkingSetRow key={`pin-${entry.path}`} entry={entry} pinned onTogglePin={() => unpin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={isWorkingSetActive(entry)} />
                   ))}
                 </div>
               )}
@@ -813,7 +836,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
                 <div className="mb-2" data-testid="recent-section">
                   <div className="px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Recent</div>
                   {recent.map((entry) => (
-                    <WorkingSetRow key={`recent-${entry.path}`} entry={entry} pinned={false} onTogglePin={() => pin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={entry.end ? location.pathname === entry.path : isActive(entry.path)} />
+                    <WorkingSetRow key={`recent-${entry.path}`} entry={entry} pinned={false} onTogglePin={() => pin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={isWorkingSetActive(entry)} />
                   ))}
                 </div>
               )}
