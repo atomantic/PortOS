@@ -108,8 +108,10 @@
     ]
   },
   "stages/brain-classifier.md": {
-    "current": "c7124974a5eebf5305be60ff73d8555a",
-    "retired": []
+    "current": "d482e639d104774e70fcbef6b7b4edb4",
+    "retired": [
+      "c7124974a5eebf5305be60ff73d8555a"
+    ]
   },
   "stages/brain-daily-digest.md": {
     "current": "b5ae96d123ebb8f4ee1bd808fec1e2b0",
