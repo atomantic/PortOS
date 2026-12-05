@@ -31,7 +31,7 @@ import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import { MUSIC_VIDEO_PAGE_ID, MUSIC_VIDEO_SCROLL_ID } from '../components/musicVideo/MusicVideoLayout.jsx';
 import { distinctMusicVideoLabels, groupMusicVideoProjects, musicVideoVersionLabels } from '../lib/musicVideoProjectList.js';
 import ProjectIndex from '../components/musicVideo/ProjectIndex.jsx';
-import useMusicVideoJobSlots from '../components/musicVideo/useMusicVideoJobSlots.js';
+import useMusicVideoJobSlots from '../components/musicVideo/hooks/useMusicVideoJobSlots.js';
 import useProjectSummarySync from '../components/musicVideo/useProjectSummarySync.js';
 import { resolveStageParam, compareMusicVideoProjectsNewestFirst } from '../lib/musicVideoStages.js';
 import { applyMusicVideoEdit } from '../../../server/lib/musicVideo/musicVideoEditResult.js';

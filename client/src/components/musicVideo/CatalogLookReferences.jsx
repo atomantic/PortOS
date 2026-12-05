@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
-import { VideoCastLinksDisclosure } from './VideoCastLinks.jsx';
+import { VideoCastLinksDisclosure } from './cast/VideoCastLinks.jsx';
 import { isUsableReference, rejectedReferenceKeys } from '../../../../server/lib/catalog/catalogMediaLibrary.js';
 import { musicVideoAllowsMedia } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 import { detachCatalogIngredientMedia, listCatalogIngredientMedia } from '../../services/apiCatalog.js';

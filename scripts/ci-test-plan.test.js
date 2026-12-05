@@ -44,7 +44,7 @@ const REAL_TREE_SOURCES = [
   'server/services/backup/snapshots.js', 'server/services/backup/restore.js', 'server/services/backup/dbRestore.js',
   'client/src/components/catalog/GreyboxViewer.jsx', 'client/src/components/catalog/GreyboxCapture.jsx',
   'client/src/components/catalog/GreyboxPanel.jsx', 'client/src/pages/CatalogIngredient.jsx', 'server/lib/greyboxCapture.js',
-  'client/src/lib/musicVideoFrameCapture.js', 'client/src/components/musicVideo/DocumentTemplateCanvas.jsx',
+  'client/src/lib/musicVideoFrameCapture.js', 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx',
   'client/src/components/musicVideo/FrameStepper.jsx', 'client/src/components/musicVideo/PreviewVideo.jsx',
   'client/src/components/musicVideo/ProductionReviewPanel.jsx',
   'server/lib/eidoversePort.js', 'server/services/eidoverse/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/documentRender.js',
@@ -1230,7 +1230,7 @@ it('runs the shipped prompt-hash guard on every plan', () => {
 
 describe('workspace-scoped featureDirectory matching (#17895)', () => {
   it('plans DocumentTemplateCanvas.jsx on the real tree with documentTemplateParity and the scoped server guards', () => {
-    const source = 'client/src/components/musicVideo/DocumentTemplateCanvas.jsx';
+    const source = 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx';
     const paritySuite = 'server/services/musicVideo/documentTemplateParity.browser.test.js';
     const inputs = realTree();
     const plan = buildCiTestPlan([source], inputs);

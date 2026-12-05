@@ -48,6 +48,23 @@ The scheduled-task rename migrations share `scripts/lib/renameScheduledTaskType.
 It preserves schedules, managed-app overrides, run history and ordering when
 a task type changes names during an upgrade.
 
+## Repository discovery
+
+Run `node scripts/lib-catalog.js <term>` to search module paths, exports, and
+header comments. Use `--dir <directory>` to narrow the module search or
+`--services` to include service directories.
+
+| Command | Output |
+| --- | --- |
+| `node scripts/lib-catalog.js --routes auth` | Mounted HTTP methods and paths with their owning route files. |
+| `node scripts/lib-catalog.js --nav "Review Hub"` | Navigation command IDs, paths, sections, and labels. |
+| `node scripts/lib-catalog.js --area post` | Feature area ID, label, and code ownership globs. |
+| `node scripts/lib-catalog.js --area client/src/pages/Post.jsx` | Each feature area matching a repository-relative file path and its code ownership globs. |
+
+Omit terms to list all routes or navigation commands. Multiple terms must all
+match the same row, ignoring case. Discovery reads the checked-in registries
+and runs without a PortOS server. No matches returns exit status 1.
+
 ## Test fixtures
 
 Run `scripts/fixtures/minimax_h3_history.py --runtime-dir <cached-mlx-checkout>`

@@ -45,7 +45,8 @@ export async function getLayaStatus() {
     && installed?.runtimeRevision === LAYA_MLX.runtimeRevision
     && existsSync(python()) && ['model.safetensors', 'rl_agent_config.json', 'encoder/config.json', 'tokenizer/tokenizer.json']
       .every(file => existsSync(join(model(), file)));
-  return { ...LAYA_MLX, supported, ready: !!ready, installing: !!installation, stage, installError,
+  const incomplete = supported && !ready && (existsSync(marker()) || existsSync(python()) || existsSync(model()));
+  return { ...LAYA_MLX, supported, ready: !!ready, incomplete, installing: !!installation, stage, installError,
     scoring: isLayaWorkerBusy(), resident: isLayaWorkerResident(),
     ...(usesInstallSidecars() ? {} : { available: false, reason: ISOLATED_SIDECARS_REASON }) };
 }

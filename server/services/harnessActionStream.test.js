@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
+import { acquireSoftwareJob } from './softwareJobLock.js';
 
 const RUNTIMES = {
   grok: { id: 'grok', vendor: 'grok', label: 'Grok Build CLI', command: 'grok', selfUpdate: ['update'] },
@@ -32,7 +33,7 @@ const installer = vi.hoisted(() => ({
   RUNTIME_ACTIONS: ['install', 'update', 'uninstall'],
 }));
 vi.mock('./provider/providerRuntimeInstaller.js', () => installer);
-const gate = vi.hoisted(() => ({ status: vi.fn(), active: null, harnessActions: { reserve: vi.fn(), finish: vi.fn(), operation: vi.fn() } }));
+const gate = vi.hoisted(() => ({ status: vi.fn(), active: null, admit: () => ({ finish: async () => {} }), harnessActions: { reserve: vi.fn(), finish: vi.fn(), operation: vi.fn() } }));
 vi.mock('../lib/maintenanceAdmission.js', () => ({ maintenance: gate }));
 const settlement = vi.hoisted(() => ({ processAbsent: vi.fn() }));
 vi.mock('../lib/maintenanceDeferredUpdate.js', () => settlement);
@@ -121,6 +122,20 @@ beforeEach(() => {
 });
 
 describe('streamHarnessAction — update', () => {
+  it('refuses a Homebrew-backed updater while another software job owns Homebrew', async () => {
+    installer.getProviderRuntimeStatus.mockResolvedValue(statusOf('opencode', { installChannel: { kind: 'formula', name: 'opencode' } }));
+    const { release } = acquireSoftwareJob('yt-dlp', { label: 'A yt-dlp update', usesHomebrew: true });
+    try {
+      const response = await request(app()).post('/action?runtime=opencode&action=update');
+      expect(response.text).toContain('SOFTWARE_JOB_BUSY');
+      expect(response.text).toContain('A yt-dlp update is already running');
+      expect(launch).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
+    expect((await runAction('runtime=opencode&action=update')).text).toContain('"type":"complete"');
+  });
+
   it.skipIf(process.platform !== 'darwin')('checks the Grok identity before and after a successful managed update', async () => {
     vi.stubEnv('PORTOS_LITTLE_SNITCH_REVIEW', '1');
     installer.getProviderRuntimeStatus.mockResolvedValueOnce(statusOf('grok', { managedGrok: true, version: '2.0.9' }))

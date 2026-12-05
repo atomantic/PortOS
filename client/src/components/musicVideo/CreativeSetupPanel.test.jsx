@@ -12,7 +12,7 @@ vi.mock('../../services/apiMusicVideo.js', () => ({
   listMusicVideoCharacterStyles: vi.fn(async () => [CLAUDIA]),
   setMusicVideoCharacterStyleReference: vi.fn(async (_id, imageId) => ({ ...CLAUDIA, referenceImageId: imageId })),
 }));
-vi.mock('./VideoCastLinks.jsx', () => ({
+vi.mock('./cast/VideoCastLinks.jsx', () => ({
   VideoCastLinksDisclosure: ({ summary, defaultOpen }) => <p data-open={String(!!defaultOpen)}>{summary}</p>,
 }));
 vi.mock('../IngredientPicker.jsx', () => ({

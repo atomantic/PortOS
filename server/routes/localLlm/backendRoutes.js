@@ -1,5 +1,8 @@
+import { ollamaUpgradeJobs, prepareBackendUpgrade } from '../../services/localLlmBackendInstall.js'
 import { runtimeUpdateEvents } from '../../services/runtimeUpdateEvents.js'
 import { loadedObservation } from '../../services/localModelObservations.js'
+import { withoutSoftwareJobLines } from '../../lib/softwareJobLog.js'
+import { requestHasHostControl } from '../../services/authGate.js'
 import { Router } from '../../lib/http/index.js'
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js'
 import { validateRequest } from '../../lib/validateRequest.js'
@@ -12,6 +15,7 @@ import {
   localLlmUnloadSchema,
   localLlmMigrateSchema,
   localLlmInstallBackendSchema,
+  localLlmUpgradeBackendSchema,
   localLlmOllamaServiceSchema,
   localLlmLmStudioServiceSchema,
   localLlmDownloadPreflightSchema,
@@ -68,7 +72,13 @@ router.post('/persistent-mind-setup/apply', asyncHandler(async (req, res) => {
 
 // GET /api/local-llm/status — both backends + active marker
 router.get('/status', asyncHandler(async (req, res) => {
-  res.json(await getStatus())
+  const status = await getStatus()
+  if (requestHasHostControl(req) || !status.ollama) return res.json(status)
+  const { ollama } = status
+  res.json({
+    ...status,
+    ollama: { ...ollama, job: withoutSoftwareJobLines(ollama.job), lastJob: withoutSoftwareJobLines(ollama.lastJob) },
+  })
 }))
 
 // POST /api/local-llm/install-backend — install the backend app/binary itself
@@ -220,12 +230,33 @@ router.post('/install/cancel', asyncHandler(async (req, res) => {
 // (Homebrew on macOS, official script for Ollama on Linux). Streams progress
 // over the same `localLlm:progress` socket event the install/pull paths use.
 router.post('/upgrade-backend', asyncHandler(async (req, res) => {
-  const { backend } = validateRequest(localLlmInstallBackendSchema, req.body)
+  const { backend, acknowledgeBusy } = validateRequest(localLlmUpgradeBackendSchema, req.body)
   const emit = emitter(req)
-  // Abort an in-flight download when the client goes away before we respond.
-  const ac = new AbortController()
-  res.on('close', () => { if (!res.writableFinished) ac.abort() })
-  const result = await upgradeBackend(backend, ({ event, message }) => emit(event, message), ac.signal)
+  if (backend === 'ollama') {
+    const io = req.app.get('io')
+    const notify = () => emitToOperatorsOn(io, 'software:changed', { reason: 'ollama' })
+    const lease = await prepareBackendUpgrade(backend, { acknowledgeBusy })
+    const job = ollamaUpgradeJobs.start({
+      lease,
+      kind: 'ollama-upgrade',
+      current: 'Ollama',
+      work: (progress) => {
+        progress({ event: 'start', message: 'Preparing Ollama upgrade…' })
+        return lease.run((frame) => progress({ ...frame, event: 'progress' }))
+      },
+      completeMessage: ({ note }) => `Ollama upgraded${note ? ` — ${note}` : ''}`,
+      failureMessage: 'Ollama upgrade failed',
+      emit: (frame) => emit(frame.event, frame.message, { ...frame, kind: 'ollama-upgrade' }),
+      onSettled: ({ event }) => {
+        notify()
+        if (event === 'complete') runtimeUpdateEvents.emit('changed')
+      },
+    })
+    res.status(202).json(job)
+    notify()
+    return
+  }
+  const result = await upgradeBackend(backend, ({ event, message }) => emit(event, message))
     .catch((err) => {
       emit('error', `Upgrade failed: ${err.message}`)
       throw err
@@ -234,8 +265,7 @@ router.post('/upgrade-backend', asyncHandler(async (req, res) => {
     emit('error', result.error || 'Upgrade failed')
     throw new ServerError(result.error || 'Upgrade failed', { status: 502, context: { backend } })
   }
-  if (backend === 'ollama') runtimeUpdateEvents.emit('changed')
-  emit('complete', `${backend === 'ollama' ? 'Ollama' : 'LM Studio'} upgraded${result.note ? ` — ${result.note}` : ''}`)
+  emit('complete', `LM Studio upgraded${result.note ? ` — ${result.note}` : ''}`)
   res.json(result)
 }))
 

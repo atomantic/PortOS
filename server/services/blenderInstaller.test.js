@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { __testing, startBlenderInstall } from './blenderInstaller.js';
+import { listActiveRenders } from './renderActivity.js';
+import { __testing, getBlenderJob, getLastBlenderJob, startBlenderInstall } from './blenderInstaller.js';
 
 const { createOfferReader, managedBlenderExecutable } = __testing;
 const HASH = 'a'.repeat(64);
@@ -64,21 +65,65 @@ describe('startBlenderInstall', () => {
     const events = [];
     const io = recordingOperatorIo((name, frame) => events.push([name, frame]));
     const done = () => vi.waitFor(() => expect(events.some(([name]) => name === 'software:changed')).toBe(true));
-    const deps = { platform: 'darwin', readOffer: async () => offer, assertIdle: vi.fn(async () => {}), execution, home: HOME, download: vi.fn(async () => {}), run };
+    const deps = { platform: 'darwin', verifySignature: vi.fn(async () => null), readOffer: async () => offer, assertIdle: vi.fn(async () => {}), execution, home: HOME, download: vi.fn(async () => {}), run };
     return { deps, io, events, selected, run, done, execution };
   };
+
+  it('admits only one install after concurrent idle preflights finish', async () => {
+    const { deps, io, done } = setup();
+    const idle = Promise.withResolvers();
+    const download = Promise.withResolvers();
+    deps.assertIdle.mockReturnValue(idle.promise);
+    deps.download.mockReturnValue(download.promise);
+    const results = Promise.allSettled([startBlenderInstall({ io, deps }), startBlenderInstall({ io, deps })]);
+    try {
+      await vi.waitFor(() => expect(deps.assertIdle).toHaveBeenCalledTimes(2));
+      idle.resolve();
+      expect(await results).toEqual([
+        { status: 'fulfilled', value: { started: true, version: offer.version, jobId: expect.any(String) } },
+        { status: 'rejected', reason: expect.objectContaining({ status: 409, code: 'SOFTWARE_JOB_BUSY' }) },
+      ]);
+      expect(listActiveRenders()).toContainEqual(expect.objectContaining({ kind: 'software' }));
+    } finally {
+      idle.resolve();
+      download.resolve();
+      await results;
+      await done();
+    }
+    expect(deps.download).toHaveBeenCalledOnce();
+    expect(listActiveRenders()).toEqual([]);
+  });
 
   it('installs a versioned app, selects it and keeps it after the execution check passes', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const { deps, io, events, selected, run, done } = setup();
-    await expect(startBlenderInstall({ io, acknowledgeBusy: true, deps })).resolves.toEqual({ started: true, version: '5.2.3' });
+    await expect(startBlenderInstall({ io, acknowledgeBusy: true, deps })).resolves.toEqual({ started: true, version: '5.2.3', jobId: expect.any(String) });
     await done();
     expect(deps.assertIdle).toHaveBeenCalledWith(expect.objectContaining({ acknowledgeBusy: true }));
     expect(deps.download).toHaveBeenCalledWith(offer.url, expect.stringContaining(offer.file), HASH, expect.any(Function));
+    expect(deps.verifySignature).toHaveBeenCalledWith(expect.stringMatching(/Blender\.app$/), '68UA947AUU');
+    expect(deps.verifySignature.mock.invocationCallOrder[0]).toBeLessThan(run.mock.invocationCallOrder[1]);
     expect(selected).toEqual([managedBlenderExecutable('5.2.3', HOME)]);
     expect(existsSync(managedBlenderExecutable('5.2.3', HOME))).toBe(true);
     expect(run).toHaveBeenCalledWith('/usr/bin/hdiutil', expect.arrayContaining(['detach']));
     expect(events.find(([, frame]) => frame?.step === 'complete')).toBeTruthy();
+  });
+
+  it('keeps download output available during the install and its terminal output after', async () => {
+    const { deps, io, done } = setup();
+    const { promise, resolve } = Promise.withResolvers();
+    deps.download.mockReturnValue(promise);
+    await startBlenderInstall({ io, deps });
+    await vi.waitFor(() => expect(deps.download).toHaveBeenCalledOnce());
+    const job = getBlenderJob();
+    expect(job).toMatchObject({
+      kind: 'blender-install', current: offer.version,
+      lines: [expect.objectContaining({ jobId: job.id, message: 'Downloading Blender 5.2.3…' })],
+    });
+    resolve();
+    await done();
+    expect(getBlenderJob()).toBeNull();
+    expect(getLastBlenderJob().lines.at(-1)).toMatchObject({ jobId: job.id, step: 'complete' });
   });
 
   it('restores the previous Blender and re-checks it when the new one fails the execution check', async () => {
@@ -98,6 +143,21 @@ describe('startBlenderInstall', () => {
     await done();
     expect(selected).toEqual([managedBlenderExecutable('5.2.3', HOME), null]);
     expect(events.find(([, frame]) => frame?.step === 'error')[1].message).toMatch(/containment probe crashed\. Code Animation has no Blender selected again/);
+  });
+
+  it('unmounts and discards a downloaded app that fails signature verification before copying or selecting it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { deps, io, events, run, done, selected } = setup();
+    deps.verifySignature.mockResolvedValue('unexpected code-signing TeamIdentifier');
+    await startBlenderInstall({ io, deps });
+    await done();
+    expect(run.mock.calls.map(([cmd, args]) => [cmd, args[0]])).toEqual([
+      ['/usr/bin/hdiutil', 'attach'],
+      ['/usr/bin/hdiutil', 'detach'],
+    ]);
+    expect(existsSync(managedBlenderExecutable('5.2.3', HOME))).toBe(false);
+    expect(selected).toEqual([]);
+    expect(events.find(([, frame]) => frame?.step === 'error')[1].message).toMatch(/failed signature verification/);
   });
 
   it('leaves nothing at the versioned path when the copy fails', async () => {

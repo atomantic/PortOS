@@ -4,9 +4,19 @@
  * own page already uses, so this page and that home cannot disagree, and every
  * update action is one of those homes' existing endpoints (the client maps
  * `action.kind` to it). A slow or failing probe degrades only its own rows.
+ *
+ * Storage: `ephemeral-file` — `data/cache/software-inventory.json` is a
+ * regenerable, machine-local snapshot (never federated or seeded). Settings ›
+ * Software paints it immediately and revalidates in the background. An
+ * unreadable cache is probed live and is not rewritten from the failed read.
  */
 import { readFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
+import { join } from 'node:path';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
+import { PATHS } from '../lib/paths.js';
+import { emitToOperators } from './socketIo.js';
 import { resolveCondaEnvPython } from '../lib/condaEnv.js';
 import { compareHarnessVersions } from '../lib/harnessOutput.js';
 import { isSupportedBlenderVersion, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
@@ -14,6 +24,10 @@ import { DECISION_CLASSIFIER_ENGINES, reduceEmbeddingHeadStatus, reduceJevStatus
 import { ABUSE_GUARD_PAGE_PATH } from '../lib/navManifest.js';
 
 const PROBE_TIMEOUT_MS = 20_000;
+// Short enough that a return visit rechecks, long enough that painting the page
+// does not re-run every probe. Older snapshots still paint, tagged stale.
+const INVENTORY_TTL_MS = 15 * 60 * 1000;
+const CACHE_FILE = join(PATHS.data, 'cache', 'software-inventory.json');
 const UPDATE_HOME = { path: `/apps/${PORTOS_APP_ID}/update`, label: 'PortOS update' };
 const HOMES = Object.freeze({
   update: UPDATE_HOME,
@@ -51,6 +65,12 @@ const withTimeout = (promise, ms) => {
   ]).finally(() => clearTimeout(timer));
 };
 
+const jobLines = (job, lastJob) => ({
+  activeJobId: job?.id ?? null,
+  activeJobLines: job?.lines ?? [],
+  recentJobLines: job ? [] : lastJob?.lines ?? [],
+});
+
 function nodeRows(runtime) {
   const { node, nvm, pm2, releases } = runtime;
   // One Node/pm2 job runs at a time; while it does, neither row offers an action.
@@ -87,6 +107,7 @@ function nodeRows(runtime) {
   const restarts = pm2.daemonStale || applyPrivacy;
   const pm2NeedsAttention = pm2.cliBehind || restarts;
   const pm2Row = entry({
+    ...jobLines(runtime.job?.kind === 'pm2-update' ? runtime.job : null),
     id: 'pm2', name: 'pm2', group: 'Runtime', home: HOMES.update, installed: Boolean(pm2.daemon || pm2.cli),
     version: pm2.daemon?.pm2Version || pm2.cli || null, latest: pm2.shipped || null,
     state: pm2NeedsAttention ? 'attention' : !pm2.shipped || !pm2.daemon?.pm2Version || !privacy ? 'unknown' : 'current',
@@ -202,11 +223,13 @@ function harnessRows(harnesses) {
 
 function ytDlpRow(status) {
   return entry({
+    ...jobLines(status.job, status.lastJob),
+    busy: status.job ? (status.job.kind === 'ytdlp-install' ? 'Installing yt-dlp' : 'Updating yt-dlp') : null,
     id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', home: HOMES.ytdlp,
     installed: status.installed, version: status.version, latest: status.latestVersion,
     state: !status.installed ? 'missing' : status.updateAvailable ? 'update' : status.version ? 'current' : 'unknown',
     summary: status.installed ? (status.blockedReason || (status.methodLabel ? `Updates with ${status.methodLabel}.` : null)) : status.blockedReason,
-    action: status.installed && status.updateAvailable && status.canUpdate
+    action: !status.job && status.installed && status.updateAvailable && status.canUpdate
       ? { kind: 'ytdlp-update', label: `Update to ${status.latestVersion}`, restarts: false } : null,
   });
 }
@@ -215,6 +238,8 @@ function localLlmRows(status) {
   const { ollama, lmstudio } = status;
   return [
     entry({
+      ...jobLines(ollama.job, ollama.lastJob),
+      busy: ollama.job ? 'Updating Ollama' : null,
       id: 'ollama', name: 'Ollama', group: 'Local AI', home: HOMES.localLlm,
       installed: Boolean(ollama.installed), version: ollama.version, latest: ollama.latestVersion,
       state: !ollama.installed ? 'missing' : ollama.updateAvailable ? 'update' : ollama.version ? 'current' : 'unknown',
@@ -222,7 +247,7 @@ function localLlmRows(status) {
         ollama.available ? `${ollama.modelCount || 0} models.` : 'Installed but not running, so its version is unknown.',
         ollama.latestVersionSource === 'homebrew' && ollama.installChannel && homebrewSummary(ollama.installChannel, 'GitHub', ollama.upstreamAheadVersion),
       ].filter(Boolean).join(' '),
-      action: ollama.updateAvailable && ollama.canUpgrade
+      action: !ollama.job && ollama.updateAvailable && ollama.canUpgrade
         ? { kind: 'ollama-upgrade', label: `Update to ${ollama.latestVersion}`, restarts: false } : null,
     }),
     entry({
@@ -312,10 +337,10 @@ const versionBehind = (version, target) => {
 
 /**
  * @param {object} execution `getCodeAnimationExecution()`
- * @param {{offer?: object|null, job?: object|null, candidates?: Array<{executable: string, version: string}>,
+ * @param {{offer?: object|null, job?: object|null, lastJob?: object|null, candidates?: Array<{executable: string, version: string}>,
  *   checkedVersion?: string|null, platform?: string, read?: Function}} [context]
  */
-async function blenderRow(execution, { offer = null, job = null, candidates = [], checkedVersion = null, platform = process.platform, read } = {}) {
+async function blenderRow(execution, { offer = null, job = null, lastJob = null, candidates = [], checkedVersion = null, platform = process.platform, read } = {}) {
   const blender = execution.tools?.blender || {};
   const lane = execution.lanes?.blender || {};
   const version = (await readBlenderVersion(blender.executable, { read })) || checkedVersion;
@@ -335,6 +360,7 @@ async function blenderRow(execution, { offer = null, job = null, candidates = []
       : lane.ready ? `Renders in ${blender.executionMode} mode.` : lane.reason) + newerSeries;
   const offerable = platform === 'darwin' && offer && !job && (!blender.executable || unsupported || behind);
   return entry({
+    ...jobLines(job, lastJob),
     id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
     installed: blender.executable || found ? true : null, version: version || found?.version || null, latest, state, summary,
     busy: job ? `Installing Blender ${job.version}` : null,
@@ -352,7 +378,7 @@ async function readBlender({ fresh }) {
     darwin ? installer.getBlenderOffer({ fresh }) : null,
     darwin ? installer.findInstalledBlenderApps({ readVersion: (path) => readBlenderVersion(path) }) : [],
   ]);
-  return blenderRow(status, { offer, candidates, job: installer.getBlenderJob(), checkedVersion: execution.lastCheckedBlenderVersion() });
+  return blenderRow(status, { offer, candidates, job: installer.getBlenderJob(), lastJob: installer.getLastBlenderJob(), checkedVersion: execution.lastCheckedBlenderVersion() });
 }
 
 const SUPERCOLLIDER_STATES = Object.freeze({
@@ -457,27 +483,108 @@ const COLLECTORS = [
     read: async () => condaRows() },
 ];
 
+const withoutJobLogs = (components) => components.map(({ activeJobId, activeJobLines, recentJobLines, ...row }) => row);
+
 /**
- * @param {{fresh?: boolean, collectors?: typeof COLLECTORS, timeoutMs?: number}} [options]
- * `fresh` bypasses cached collector results (the page's Refresh button).
+ * @param {{fresh?: boolean, includeJobLogs?: boolean, collectors?: typeof COLLECTORS, timeoutMs?: number}} [options]
+ * `fresh` bypasses cached collector results and the page snapshot (Refresh, `?fresh=1`).
+ * Job log lines stay out of responses that are not host-control sessions.
  */
-export async function getSoftwareInventory({ fresh = false, collectors = COLLECTORS, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
+async function collectInventory(collectors, timeoutMs, fresh, now, includeJobLogs = true) {
   const results = await Promise.allSettled(collectors.map((collector) => withTimeout(Promise.resolve().then(() => collector.read({ fresh })), timeoutMs)));
   const components = results.flatMap((result, index) => {
-    if (result.status === 'fulfilled') return result.value;
+    if (result.status === 'fulfilled') return includeJobLogs ? result.value : withoutJobLogs(result.value);
     const { id, name, group, home } = collectors[index];
     console.log(`⏭️ Software inventory: ${name} status unavailable: ${result.reason?.message || result.reason}`);
     return [unknownRow(id, name, group, home, result.reason?.message)];
   });
-  return { components, groups: SOFTWARE_GROUPS, checkedAt: new Date().toISOString() };
+  return { components, groups: SOFTWARE_GROUPS, checkedAt: new Date(now()).toISOString() };
 }
 
-// Reuse only the inventory probes that are not already observed by the
-// runtime update monitor. Environments and stopped/missing tools aren't offers.
-const UPDATE_COLLECTOR_IDS = new Set(['postgresql', 'local-llm', 'yt-dlp', 'blender']);
+function inventorySnapshot(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (!Array.isArray(value.components) || !value.components.every((row) => row && typeof row === 'object' && !Array.isArray(row))) return null;
+  if (!Array.isArray(value.groups) || typeof value.checkedAt !== 'string' || Number.isNaN(Date.parse(value.checkedAt))) return null;
+  return { components: value.components, groups: value.groups, checkedAt: value.checkedAt };
+}
+
+const snapshotIsStale = (snapshot, now, ttlMs) => {
+  const checked = Date.parse(snapshot.checkedAt);
+  return !Number.isFinite(checked) || checked > now + 1000 || now - checked > ttlMs;
+};
+
+let inventoryRefresh = null;
+
+function presentInventory(snapshot, includeJobLogs) {
+  if (includeJobLogs || !snapshot) return snapshot;
+  return { ...snapshot, components: withoutJobLogs(snapshot.components) };
+}
+
+function beginInventoryRefresh({ collectors, timeoutMs, fresh, now, write, previous, emit }) {
+  // Join an in-flight probe when it is already fresh, or when this caller can
+  // accept a cached-collector read. `?fresh=1` does not wait behind that read.
+  if (inventoryRefresh && (inventoryRefresh.fresh || !fresh)) return inventoryRefresh.promise;
+  const promise = (async () => {
+    const snapshot = await collectInventory(collectors, timeoutMs, fresh, now, true);
+    let wrote = true;
+    await write(snapshot).catch((error) => {
+      wrote = false;
+      console.error(`❌ Software inventory cache write failed: ${error.message}`);
+    });
+    // A failed write must not announce: the client would refetch the same stale
+    // snapshot and schedule another refresh.
+    if (wrote && previous && !isDeepStrictEqual(previous, snapshot.components)) {
+      try { emit(); }
+      catch (error) { console.error(`❌ Software inventory change notify failed: ${error.message}`); }
+    }
+    return snapshot;
+  })().finally(() => { if (inventoryRefresh?.promise === promise) inventoryRefresh = null; });
+  inventoryRefresh = { fresh, promise };
+  return promise;
+}
+
+const readInventoryCache = () => readJSONFile(CACHE_FILE, null);
+const writeInventoryCache = (snapshot) => atomicWrite(CACHE_FILE, snapshot);
+const emitInventoryChanged = () => emitToOperators('software:changed', { reason: 'inventory' });
+
+export async function getSoftwareInventory({ fresh = false, includeJobLogs = true, collectors = COLLECTORS, timeoutMs = PROBE_TIMEOUT_MS, deps = {} } = {}) {
+  const cacheable = deps.cache === true || (deps.cache !== false && collectors === COLLECTORS);
+  if (!cacheable) return collectInventory(collectors, timeoutMs, fresh, deps.now || Date.now, includeJobLogs);
+  const now = deps.now || Date.now;
+  const ttlMs = deps.ttlMs ?? INVENTORY_TTL_MS;
+  const read = deps.readCache || readInventoryCache;
+  const write = deps.writeCache || writeInventoryCache;
+  const emit = deps.emitChange || emitInventoryChanged;
+  if (!fresh) {
+    const cached = inventorySnapshot(await read().catch(() => null));
+    if (cached) {
+      const stale = snapshotIsStale(cached, now(), ttlMs);
+      if (stale) {
+        beginInventoryRefresh({ collectors, timeoutMs, fresh: true, now, write, previous: cached.components, emit })
+          .catch((error) => console.error(`❌ Software inventory refresh failed: ${error.message}`));
+      }
+      const painted = presentInventory(cached, includeJobLogs);
+      return stale ? { ...painted, stale: true } : painted;
+    }
+  }
+  const previous = fresh ? inventorySnapshot(await read().catch(() => null)) : null;
+  const snapshot = await beginInventoryRefresh({
+    collectors, timeoutMs, fresh, now, write, previous: previous?.components, emit,
+  });
+  return presentInventory(snapshot, includeJobLogs);
+}
+
+// Probes the runtime update monitor does not already cover. The page snapshot
+// is a paint cache; this read always probes so Review Hub is not a stale page.
+const UPDATE_COLLECTOR_IDS = new Set([
+  'postgresql', 'local-llm', 'splash', 'omlx', 'yt-dlp', 'blender', 'supercollider',
+  'prompt-guard', 'jev', 'laya-mlx', 'embedding-head',
+]);
 
 export async function getAdditionalSoftwareUpdateEvidence() {
   const { components } = await getSoftwareInventory({
+    deps: { cache: false },
+    includeJobLogs: false,
     collectors: COLLECTORS.filter(({ id }) => UPDATE_COLLECTOR_IDS.has(id)),
   });
   return components
@@ -486,4 +593,8 @@ export async function getAdditionalSoftwareUpdateEvidence() {
     .map(component => component.id === 'local-llm' ? { ...component, id: 'ollama' } : component);
 }
 
-export const __testing = { COLLECTORS, managedRuntimeRow, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows, decisionEngineRow, promptGuardRow, guardCandidateRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows };
+export const __testing = {
+  COLLECTORS, UPDATE_COLLECTOR_IDS, managedRuntimeRow, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows,
+  decisionEngineRow, promptGuardRow, guardCandidateRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows,
+  inventoryRefresh: () => inventoryRefresh?.promise || null,
+};

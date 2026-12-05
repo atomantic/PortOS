@@ -12,7 +12,7 @@ import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
 import { playthroughVersion } from './CompositionPreviewPlayer.jsx';
 import { usePreviewFilmLook } from './PreviewFilmLook.jsx';
 import { lyricFrameCaptureBridge } from '../../lib/musicVideoFrameCapture.js';
-import { useDocumentCamera } from './DocumentTemplateLayers.jsx';
+import { useDocumentCamera } from './document/DocumentTemplateLayers.jsx';
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { sceneImageEffect } from '../../../../server/lib/musicVideo/musicVideoImageEffects.js';
 import { plannedTransitions, sceneCutEffect, sceneCutEffects } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';

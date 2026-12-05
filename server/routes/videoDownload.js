@@ -29,7 +29,7 @@ import {
   listDownloads,
   deleteDownload,
 } from '../services/videoDownload.js';
-import { getYtDlpUpdateStatus, installYtDlp, updateYtDlp } from '../services/ytdlpUpdate.js';
+import { getYtDlpUpdateStatus, installYtDlp, updateYtDlp, ytDlpJobs } from '../services/ytdlpUpdate.js';
 import { videoDownloadSchema } from '../lib/mediaGenerationValidation.js';
 
 const router = Router();
@@ -68,19 +68,27 @@ router.get('/yt-dlp', asyncHandler(async (_req, res) => {
   res.json(await getYtDlpUpdateStatus());
 }));
 
-// Relay Homebrew output while the package manager is running.
-const runYtDlpAction = (action, verb) => asyncHandler(async (req, res) => {
+// Both verbs share one job slot: an install and update must never overlap.
+const runYtDlpAction = (action, verb) => (req, res) => {
   const io = req.app.get('io');
-  const emit = (frame) => emitToOperatorsOn(io, 'ytdlp:update', frame);
-  const result = await action({ onProgress: emit });
-  if (!result.success) {
-    emit({ event: 'error', message: result.error });
-    throw new ServerError(result.error || `yt-dlp ${verb} failed`, { status: 502 });
-  }
-  runtimeUpdateEvents.emit('changed');
-  emit({ event: 'complete', message: `yt-dlp ${result.note || `${verb} completed (${result.version})`}` });
-  res.json(result);
-});
+  const result = ytDlpJobs.start({
+    kind: `ytdlp-${verb}`,
+    current: 'yt-dlp',
+    work: (onProgress, lease) => {
+      onProgress({ event: 'start', message: `Preparing yt-dlp ${verb}…` });
+      return action({ onProgress }, lease);
+    },
+    completeMessage: ({ note, version }) => `yt-dlp ${note || `${verb} completed${version ? ` (${version})` : ''}`}`,
+    failureMessage: `yt-dlp ${verb} failed`,
+    emit: (frame) => emitToOperatorsOn(io, 'ytdlp:update', frame),
+    onSettled: ({ event }) => {
+      emitToOperatorsOn(io, 'software:changed', { reason: 'yt-dlp' });
+      if (event === 'complete') runtimeUpdateEvents.emit('changed');
+    },
+  });
+  res.status(202).json(result);
+  emitToOperatorsOn(io, 'software:changed', { reason: 'yt-dlp' });
+};
 
 router.post('/yt-dlp/install', runYtDlpAction(installYtDlp, 'install'));
 router.post('/yt-dlp/update', runYtDlpAction(updateYtDlp, 'update'));

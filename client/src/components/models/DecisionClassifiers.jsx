@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, Navigate, useNavigate } from '../../lib/router/index.js';
+import { useEffect, useRef, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from '../../lib/router/index.js';
 import { BadgeCheck, Gauge, Scale, Sigma } from '../icons';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import Pill from '../ui/Pill';
@@ -7,6 +7,7 @@ import TabPills from '../ui/TabPills';
 import DecideTryForm from './DecideTryForm';
 import DecisionEngineControls from './DecisionEngineControls';
 import EmbeddingHeadPanel from './EmbeddingHeadPanel';
+import { CLASSIFIER_CONTROLS_ID, classifierControlsLink } from './decisionClassifierLinks.js';
 import JevPanel from './JevPanel';
 import LayaMlxPanel from './LayaMlxPanel';
 import { DECISION_CLASSIFIERS_FEATURE_ID, DECISION_CLASSIFIERS_PATH } from '../../../../server/lib/decisionClassifiers.js';
@@ -28,24 +29,40 @@ const isClassifier = (id) => CLASSIFIERS.some(item => item.id === id);
 const OVERVIEW_EVENTS = ['jev:status', 'laya:status', 'jev:policy', 'jev:heads'];
 const readOverview = ({ signal }) => getDecisionClassifiers({ silent: true, signal });
 
-const ROLES = { accurate: 'Accurate', fast: 'Fast', trained: 'Trained per decision' };
+const PURPOSE = {
+  jev: 'More accurate local decisions.',
+  'laya-mlx': 'Lightweight scoring and comparisons on Apple Silicon.',
+  'embedding-head': 'Train a small classifier for a decision.',
+};
 const SETUP_STATES = {
   ready: ['Installed', 'success'],
   incomplete: ['Needs repair', 'warning'],
   installing: ['Installing', 'accent'],
   'not-installed': ['Not installed', 'muted'],
-  unsupported: ['Not on this machine', 'note'],
+  unsupported: ['Unsupported', 'note'],
   unavailable: ['Unavailable on this server', 'muted'],
 };
+const EMBEDDINGS_PREREQUISITES = new Set([
+  'embedding-head-no-provider', 'embedding-head-no-model', 'embedding-head-provider-not-local',
+]);
 const UNKNOWN_SETUP = ['Status unknown', 'muted'];
-// Jev's Install and Repair live on its Setup task view; Laya-MLX's are on its page.
-const SETUP_PATHS = { jev: `${DECISION_CLASSIFIERS_PATH}/jev/setup` };
-const LINK_CLASS = 'inline-flex min-h-[36px] items-center rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white';
-const setupPath = (engine) => SETUP_PATHS[engine.id] || engine.managePath;
+const LINK_CLASS = 'inline-flex min-h-11 items-center rounded border border-port-border px-3 text-sm text-port-accent hover:border-port-accent';
+const EMBEDDINGS_PATH = '/models/embeddings';
+
+function engineAction(engine, needsEmbeddings) {
+  const state = engine.status?.setupState;
+  if (needsEmbeddings) return { label: 'Configure local embeddings', path: EMBEDDINGS_PATH };
+  if (engine.status?.supported === false || state === 'unavailable' || !state) return null;
+  if (engine.id === 'embedding-head') return { label: 'Open training', path: engine.managePath };
+  const label = state === 'installing' ? `View ${engine.name} progress`
+    : state === 'incomplete' ? `Repair ${engine.name}`
+      : state === 'ready' ? `Open ${engine.name}` : `Set up ${engine.name}`;
+  return { label, path: engine.id === 'jev' ? `${engine.managePath}/${state === 'ready' ? 'try' : 'setup'}` : engine.managePath };
+}
 
 const engineNames = (ids) => ids.map(id => CLASSIFIERS.find(item => item.id === id)?.label || id).join(' and ');
 // What it takes for Jev to answer the decisions Laya-MLX is only measured on, by Jev's state.
-const JEV_TO_ANSWER = { ready: 'the engine setting pins Laya-MLX', 'needs-repair': 'repair Jev to answer them' };
+const JEV_TO_ANSWER = { ready: 'Laya-MLX pinned', 'needs-repair': 'repair Jev to enable answers' };
 
 /**
  * Which of the three conditions holds: the feature is on, an engine is installed, that engine is ready.
@@ -59,51 +76,63 @@ function integrationStatus({ feature, featureError, availability }) {
   if (!summary) return 'on';
   if (summary.state === 'ready') return `on and ready (${engineNames(summary.engines)})`;
   if (summary.state === 'measure-only') {
-    return `on, measuring only (Laya-MLX does not answer these decisions; ${JEV_TO_ANSWER[availability.engines?.jev] || 'install Jev to answer them'})`;
+    return `on, measuring only (${JEV_TO_ANSWER[availability.engines?.jev] || 'set up Jev to enable answers'})`;
   }
   if (summary.state === 'installing') return `on, ${engineNames(summary.engines)} is installing`;
   if (summary.state === 'needs-repair') return `on, ${engineNames(summary.engines)} needs repair`;
   return 'on, no engine installed';
 }
 
-/** The engine to set up or repair beside a not-ready status: the broken one, or the one recommended for this machine. */
-function engineToFix(overview, enabled) {
-  const summary = overview?.availability?.summary;
-  if (!enabled || !summary) return null;
-  const id = summary.state === 'needs-repair' ? summary.engines[0] : summary.state === 'not-installed' ? overview.recommendation?.primary : null;
-  const engine = overview.engines.find(item => item.id === id);
-  return engine ? { engine, label: `${summary.state === 'needs-repair' ? 'Repair' : 'Set up'} ${engine.name}` } : null;
-}
-
-function EngineCard({ engine, advice, active }) {
+function EngineCard({ engine, advice, primary }) {
   const Icon = CLASSIFIERS.find(item => item.id === engine.id)?.icon || Scale;
-  const [setupLabel, setupTone] = Object.hasOwn(SETUP_STATES, engine.status?.setupState) ? SETUP_STATES[engine.status.setupState] : UNKNOWN_SETUP;
-  const issue = engine.status?.issue;
-  const offerSetup = engine.status?.supported !== false && engine.status?.ready !== true;
+  const { setupState, issue } = engine.status || {};
+  const embedding = engine.id === 'embedding-head';
+  const needsEmbeddings = embedding && EMBEDDINGS_PREREQUISITES.has(issue?.code);
+  const [setupLabel, setupTone] = needsEmbeddings ? ['Needs local embeddings', 'warning']
+    : embedding && setupState === 'not-installed' ? ['Not trained', 'muted']
+      : Object.hasOwn(SETUP_STATES, setupState) ? SETUP_STATES[setupState] : UNKNOWN_SETUP;
+  const action = engineAction(engine, needsEmbeddings);
+  const showIssue = setupState === 'incomplete' || setupState === 'unsupported' || setupState === 'unavailable';
   return (
-    <li className="min-w-0 space-y-2 rounded-lg border border-port-border bg-port-bg p-3" data-testid={`decision-engine-${engine.id}`}>
+    <li className="flex min-w-0 flex-col gap-2 rounded-lg border border-port-border bg-port-bg p-3" data-testid={`decision-engine-${engine.id}`}>
       <div className="flex flex-wrap items-center gap-2">
         <Icon size={16} className="text-port-accent" aria-hidden="true" />
         <h3 className="font-medium text-white">{engine.name}</h3>
-        <Pill tone="muted" size="xs">{ROLES[engine.role] || engine.role}</Pill>
         <Pill tone={setupTone} size="xs">{setupLabel}</Pill>
-        {advice?.recommended && <Pill tone="accent" size="xs" icon={BadgeCheck}>Recommended for this machine</Pill>}
+        {primary && <Pill tone="accent" size="xs" icon={BadgeCheck}>Recommended</Pill>}
       </div>
-      <p className="break-words text-xs text-gray-300">{engine.model}. {engine.summary}</p>
-      <p className="break-words text-xs text-gray-400">{engine.footprint} Input limit: {engine.contextLimit}.</p>
-      {advice?.reason && <p className="break-words text-xs text-gray-400">{advice.reason}</p>}
-      {issue && <p className="break-words text-xs text-port-warning">{[issue.message, issue.action].filter(Boolean).join(' ')}</p>}
-      {(offerSetup || !active) && (
-        <Link to={offerSetup ? setupPath(engine) : engine.managePath} className={LINK_CLASS}>
-          {offerSetup ? `Set up ${engine.name}` : `Open ${engine.name}`}
-        </Link>
-      )}
+      <p className="text-sm text-gray-300">{PURPOSE[engine.id]}</p>
+      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+        {action && (
+          <Link to={needsEmbeddings ? action.path : classifierControlsLink(action.path)} className={LINK_CLASS}>{action.label}</Link>
+        )}
+        <details className="w-full min-w-0">
+          <summary className="min-h-8 cursor-pointer py-2 text-xs text-gray-400 hover:text-white">Model details</summary>
+          <div className="space-y-1 break-words text-xs text-gray-400">
+            <p>{engine.model}. {engine.summary}</p>
+            <p>{engine.footprint} Input limit: {engine.contextLimit}.</p>
+            <p>{engine.platform}</p>
+            {advice?.reason && <p>{advice.reason}</p>}
+            {issue?.action && <p>{issue.action}</p>}
+          </div>
+        </details>
+      </div>
+      {showIssue && issue?.message && !needsEmbeddings && <p className="text-xs text-port-warning">{issue.message}</p>}
     </li>
   );
 }
 
 export default function DecisionClassifiers({ view }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const panel = useRef(null);
+  // Models scrolls inside its shell. Explicit action links move focus to the
+  // selected controls even for same-engine clicks.
+  useEffect(() => {
+    if (location.hash !== `#${CLASSIFIER_CONTROLS_ID}` || !panel.current) return;
+    panel.current.focus({ preventScroll: true });
+    panel.current.scrollIntoView?.({ block: 'start' });
+  }, [location]);
   const { features, error: featureError } = useInstanceFeatures();
   const feature = features?.find(item => item.id === DECISION_CLASSIFIERS_FEATURE_ID);
   const { data: overview, error: overviewError, refetch } = useSocketResource(readOverview, { events: OVERVIEW_EVENTS });
@@ -130,18 +159,15 @@ export default function DecisionClassifiers({ view }) {
       .finally(() => setSaving(false));
   };
   const recommendation = overview?.recommendation;
-  const fix = engineToFix(overview, !featureError && feature?.enabled === true);
 
   return (
     <div className="space-y-4 min-w-0">
       <section aria-label="Decision classifier overview" className="@container min-w-0 space-y-3 rounded-xl border border-port-border bg-port-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="text-sm text-gray-300">Local models that choose between fixed answers in place of a chat call, and abstain when they cannot separate the options.</p>
+            <p className="text-sm text-gray-300">Run decisions locally instead of using a chat model.</p>
             <p role="status" className="text-xs text-gray-400">
               Automated integrations: {integrationStatus({ feature, featureError, availability: overview?.availability })}.
-              {fix && <>{' '}<Link to={setupPath(fix.engine)} className="text-port-accent underline">{fix.label}</Link>.</>}
-              {' '}A classifier answers only when this is on and an engine is installed and ready. Installing an engine, scoring by hand and training are explicit actions and work either way.
             </p>
           </div>
           <button type="button" onClick={toggleFeature} disabled={!feature || !!featureError || saving}
@@ -155,28 +181,37 @@ export default function DecisionClassifiers({ view }) {
             <button type="button" onClick={refetch} className="underline">Retry</button></p>
         )}
         {!overview && !overviewError && <p className="text-xs text-gray-400">Checking this machine…</p>}
-        {recommendation && <p className="break-words text-sm text-gray-300">This machine: {recommendation.machine}. {recommendation.reason}</p>}
+        {recommendation && <p className="break-words text-xs text-gray-400">{recommendation.machine}</p>}
         {overview && (
-          <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @4xl:grid-cols-3">
             {overview.engines.map(engine => (
-              <EngineCard key={engine.id} engine={engine} active={engine.id === view}
+              <EngineCard key={engine.id} engine={engine} primary={engine.id === recommendation?.primary}
                 advice={recommendation?.engines?.find(item => item.id === engine.id)} />
             ))}
           </ul>
         )}
-        {overview && <DecisionEngineControls availability={overview.availability} onPinChanged={refetch} />}
-        <CollapsibleSection label="Try a decision on either engine" size="bar" id="decide-try-panel" keepMounted
-          className="border-t border-port-border" bodyClassName="pb-2">
-          <DecideTryForm availability={overview?.availability} />
-        </CollapsibleSection>
       </section>
       <TabPills tabs={CLASSIFIERS} activeTab={view} onChange={id => navigate(`${DECISION_CLASSIFIERS_PATH}/${id}`)}
         ariaLabel="Decision classifiers" controlsIdPrefix="decision-classifier" mobileCompact />
       <div role="tabpanel" id={`decision-classifier-${view}`} aria-labelledby={`tab-${view}`}>
-        {view === 'jev' ? <JevPanel />
-          : view === 'laya-mlx' ? <LayaMlxPanel />
-            : <EmbeddingHeadPanel status={overview?.engines.find(engine => engine.id === 'embedding-head')?.status} />}
+        <div id={CLASSIFIER_CONTROLS_ID} ref={panel} tabIndex={-1} role="group"
+          aria-label={`${CLASSIFIERS.find(item => item.id === view).label} controls`} className="min-w-0 scroll-mt-4 rounded-lg">
+          {view === 'jev' ? <JevPanel />
+            : view === 'laya-mlx' ? <LayaMlxPanel />
+              : <EmbeddingHeadPanel status={overview?.engines.find(engine => engine.id === 'embedding-head')?.status} />}
+        </div>
       </div>
+      {overview && (
+        <CollapsibleSection label="Automated engine settings" size="bar" id="decision-engine-settings" keepMounted
+          className="rounded-lg border border-port-border bg-port-card px-3" bodyClassName="pb-2">
+          <p className="mb-2 text-xs text-gray-400">Install, test, or train a classifier regardless of the automated integration setting.</p>
+          <DecisionEngineControls availability={overview.availability} onPinChanged={refetch} />
+        </CollapsibleSection>
+      )}
+      <CollapsibleSection label="Try a decision on either engine" size="bar" id="decide-try-panel" keepMounted
+        className="rounded-lg border border-port-border bg-port-card px-3" bodyClassName="pb-2">
+        <DecideTryForm availability={overview?.availability} />
+      </CollapsibleSection>
     </div>
   );
 }

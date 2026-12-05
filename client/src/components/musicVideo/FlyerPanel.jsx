@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Printer, QrCode } from '../icons';
-import PublishCard from './PublishCard.jsx';
+import PublishCard from './publish/PublishCard.jsx';
 import useContainerWidth from '../../hooks/useContainerWidth.js';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import { FLYER_IMAGE_CHOICES, FLYER_LAYOUTS, FLYER_STYLES, FLYER_TEXT_LIMITS, buildFlyerHtml, flyerImagePath, resolveFlyer } from '../../lib/musicVideoFlyer.js';

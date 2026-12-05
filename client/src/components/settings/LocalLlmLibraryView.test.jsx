@@ -244,6 +244,29 @@ describe('LocalLlmLibraryView Ollama auto-upgrade', () => {
     expect(await screen.findByText('Upgrading Ollama')).toBeInTheDocument();
     expect(screen.getByText(/llama3.2 needs a newer Ollama/)).toBeInTheDocument();
   });
+  it('retries the original model pull only after the accepted Ollama job completes', async () => {
+    const status = await getLocalLlmStatus.getMockImplementation()();
+    const jobId = 'upgrade-job';
+    installLocalLlmModel
+      .mockRejectedValueOnce(Object.assign(new Error('needs a newer Ollama'), { code: 'OLLAMA_OUTDATED' }))
+      .mockResolvedValueOnce({ success: true });
+    upgradeLocalLlmBackend.mockResolvedValue({ started: true, jobId });
+
+    await renderLibrary();
+    fireEvent.change(screen.getByLabelText('Install a Ollama model by id'), { target: { value: 'llama3.2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+    await clickStartDownload();
+    expect(await screen.findByText('Upgrading Ollama')).toBeInTheDocument();
+    expect(installLocalLlmModel).toHaveBeenCalledTimes(1);
+
+    const complete = { kind: 'ollama-upgrade', event: 'complete', jobId, message: 'Ollama upgraded' };
+    getLocalLlmStatus.mockResolvedValue({ ...status, ollama: { ...status.ollama, lastJob: { id: jobId, lines: [complete] } } });
+    const listener = socket.on.mock.calls.find(([event]) => event === 'localLlm:progress')[1];
+    await act(async () => listener(complete));
+
+    await waitFor(() => expect(installLocalLlmModel).toHaveBeenCalledTimes(2));
+    expect(installLocalLlmModel).toHaveBeenLastCalledWith('ollama', 'llama3.2', { silent: true, force: false });
+  });
 });
 
 describe('LocalLlmLibraryView backend blockers', () => {

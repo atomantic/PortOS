@@ -1,5 +1,5 @@
 import useMusicVideoPublishKit from './useMusicVideoPublishKit.js';
-import { PUBLISH_TARGETS } from '../PublishPostingPanel.jsx';
+import { PUBLISH_TARGETS } from '../publish/PublishPostingPanel.jsx';
 
 // Publish counts every platform the director turned on (#9287), not just any one post.
 export const publishProgress = (publishing) => ({
