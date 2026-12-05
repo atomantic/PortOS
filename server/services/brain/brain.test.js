@@ -543,6 +543,7 @@ describe('brain service', () => {
     it.each([
       ['the decision is disabled', () => setMode('disabled')],
       ['the feature is off, whatever the stored mode', () => { setMode('prefer'); classifierRung.isJevFeatureEnabled.mockResolvedValue(false); }],
+      ['no engine is ready to be asked', () => { setMode('prefer'); classifierRung.resolveJevMode.mockResolvedValueOnce('disabled'); }],
     ])('asks no engine and writes no counter row when %s', async (_label, arrange) => {
       arrange();
       chatSays('projects', 0.7);
