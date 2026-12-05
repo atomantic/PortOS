@@ -27,8 +27,7 @@ import { resolveHttpMirrorPortForRoot } from './lib/envFile.js';
 import { PORTS } from '../server/lib/ports.js';
 
 import { navigateToUrlPinned, cdpRequest } from '../server/services/browserService.js';
-import { assertPublicHttpUrl } from '../server/lib/safeUrlFetch.js';
-import { isBlockedIngestHost } from '../server/lib/catalog/catalogValidation.js';
+import { assertPublicHttpUrl, isBlockedIngestHost } from '../server/lib/safeUrlFetch.js';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const { dir: CERT_DIR } = certPaths(join(ROOT, 'data'));
