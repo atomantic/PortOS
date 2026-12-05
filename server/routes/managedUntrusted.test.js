@@ -341,15 +341,19 @@ describe('GET /status', () => {
     expect(await classifier('ready', 'ready')).toEqual({ ready: false, code: 'classifier-feature-disabled' });
     shared.featureEnabled = true;
     expect(await classifier('ready', 'not-installed')).toEqual({ ready: true });
-    expect(await classifier('not-installed', 'ready')).toEqual({ ready: true });
+    // The reply template is `accurate` (#21732): Laya-MLX is only measured on it, so it alone answers nothing.
+    expect(await classifier('not-installed', 'ready')).toEqual({ ready: false, code: 'classifier-not-installed' });
     expect(await classifier('not-installed', 'not-installed')).toEqual({ ready: false, code: 'classifier-not-installed' });
     // Installed and not ready is its own code: the app can tell "wait or repair" from "install".
     expect(await classifier('needs-repair', 'not-installed')).toEqual({ ready: false, code: 'classifier-not-ready' });
-    expect(await classifier('not-installed', 'installing')).toEqual({ ready: false, code: 'classifier-not-ready' });
-    // A pin narrows readiness to the pinned engine.
+    // Laya-MLX installing or broken changes nothing: it could not answer this template when ready either.
+    expect(await classifier('not-installed', 'installing')).toEqual({ ready: false, code: 'classifier-not-installed' });
+    // A pin narrows readiness to the pinned engine, and a Laya-MLX pin leaves nothing that may answer.
     shared.enginePin = 'laya-mlx';
-    expect(await classifier('ready', 'not-installed')).toEqual({ ready: false, code: 'classifier-not-installed' });
+    expect(await classifier('ready', 'ready')).toEqual({ ready: false, code: 'classifier-not-installed' });
+    shared.enginePin = 'jev';
     expect(await classifier('ready', 'ready')).toEqual({ ready: true });
+    expect(await classifier('not-installed', 'ready')).toEqual({ ready: false, code: 'classifier-not-installed' });
   });
 });
 

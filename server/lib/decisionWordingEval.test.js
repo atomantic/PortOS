@@ -67,7 +67,10 @@ describe('fixture coverage rules', () => {
 
   it('refuses a fast decision or template that ships with no fixtures, and says why', () => {
     const fastLine = (id, kind) => `${id}: a fast ${kind} with no fixtures. Laya-MLX acts on fast decisions, so it may not ship unmeasured`;
-    expect(problemsOf((fixtures) => { delete fixtures.templates['reply-option-choice']; })).toEqual([fastLine('reply-option-choice', 'template')]);
+    // No shipped decision is `fast` today (#21732), so each case declares its own.
+    const templates = { ...JEV_TEMPLATE_DECISIONS, 'reply-option-choice': { ...JEV_TEMPLATE_DECISIONS['reply-option-choice'], profile: 'fast' } };
+    expect(problemsOf((fixtures) => { delete fixtures.templates['reply-option-choice']; }, { templates })).toEqual([fastLine('reply-option-choice', 'template')]);
+    expect(problemsOf((fixtures) => { delete fixtures.templates['reply-option-choice']; })).toEqual(['reply-option-choice: no fixtures']);
     // A fixed decision that declares `fast` is held to the same rule.
     const decisions = { ...JEV_DECISIONS, 'brain-destination': { ...JEV_DECISIONS['brain-destination'], profile: 'fast' } };
     expect(problemsOf((fixtures) => { delete fixtures.decisions['brain-destination']; }, { decisions })).toEqual([fastLine('brain-destination', 'decision')]);
@@ -136,7 +139,7 @@ describe('scoring plans', () => {
     expect(reply.values).toEqual([...shipped.templates['reply-option-choice'][0].options, null]);
     expect(reply.jev.hypotheses).toHaveLength(reply.values.length);
     expect(reply.laya.choices).toHaveLength(reply.values.length);
-    expect(reply.profile).toBe('fast');
+    expect(reply.profile).toBe('accurate');
     const adHoc = planWordingCases(shipped, { only: ['ad-hoc-choice'] })[0];
     expect(adHoc.values).toEqual(shipped.templates['ad-hoc-choice'][0].options);
     expect(adHoc.laya.question).toBe(shipped.templates['ad-hoc-choice'][0].question);
@@ -254,7 +257,7 @@ describe('a run and its report', () => {
     expect(triageRow.options.archive).toMatchObject({ cases: labelled('archive'), winnerRight: labelled('archive'), decidedRight: 0, abstained: labelled('archive') });
     expect(triageRow.options.review).toMatchObject({ decidedWrong: labelled('review'), decidedWrongGuarded: labelled('review') });
     const replyCases = shipped.templates['reply-option-choice'].length;
-    expect(replyRow).toMatchObject({ id: 'reply-option-choice', kind: 'template', profile: 'fast', cases: replyCases, winnerRight: replyCases, winnerOf: replyCases, decidedRight: replyCases, decidedWrong: 0 });
+    expect(replyRow).toMatchObject({ id: 'reply-option-choice', kind: 'template', profile: 'accurate', cases: replyCases, winnerRight: replyCases, winnerOf: replyCases, decidedRight: replyCases, decidedWrong: 0 });
     expect(replyRow.options).toBeUndefined();
     expect(report.totals).toMatchObject({
       cases: triageCases.length + replyCases, decidedRight: labelled('reply') + replyCases, decidedWrong: wrong,

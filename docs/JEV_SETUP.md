@@ -214,8 +214,12 @@ See [message security](features/messages-security.md).
 
 Every shipped decision carries wording for both engines and a profile.
 An `accurate` decision asks Jev first and a `fast` decision asks
-Laya-MLX first. The shipped fixed decisions are `accurate`; the reply
-option choice of the managed untrusted-content API is `fast`.
+Laya-MLX first. Every shipped decision and template is `accurate`. The
+reply option choice of the managed untrusted-content API was `fast` until
+the [wording evaluation](#wording-evaluation) found Laya-MLX deciding 4 of
+its 25 fixtures wrong at its floor (#21732). `fast` stays for a decision
+that passes the evaluation, and for an explicit `profile: 'fast'` request
+to the decide call.
 
 **Laya-MLX answers for the chat model only on `fast` decisions. On an
 `accurate` decision it is measured and never acts**, pinned or not. On
@@ -228,8 +232,9 @@ with ten premises per option. Its first run found a wrong answer in a
 destructive or releasing direction on six fixed decisions, so Laya-MLX
 stays measured on all of them.
 
-So a machine with only Laya-MLX measures the shipped integrations and
-answers template (`fast`) decisions. In **Shadow**, and after the chat
+So a machine with only Laya-MLX answers no shipped integration: it
+measures them, and answers only an explicit `fast` request to the decide
+call. In **Shadow**, and after the chat
 model answers in **Prefer local**, its verdict on a fixed decision is
 compared with the chat answer and counted. It changes no outcome.
 **Local only** skips those items. To collect Laya-MLX agreement data on

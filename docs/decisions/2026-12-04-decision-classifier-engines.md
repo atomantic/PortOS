@@ -97,14 +97,17 @@ engine pin too. The reason is measured, on small synthetic samples (three
 premises per option, pinned checkpoint, shipped wording): a mail expecting a
 reply was archived at a margin of 1.00, ordinary content was sent to review at
 0.87, and a synthetic injection won the task-releasing option at 0.76. A floor
-cannot catch a wrong answer at 1.00. On the `fast` reply-option template the
-same checkpoint was right on 14 of 17 premises.
+cannot catch a wrong answer at 1.00. On the reply-option template the same
+checkpoint was right on 14 of 17 premises, which is why the template first
+shipped `fast`; the larger checked-in evaluation below found it deciding 4 of
+25 wrong at its floor, so the template is `accurate` too (#21732) and no
+shipped decision is `fast`.
 
 So an acting run on an `accurate` decision asks Jev only. A measuring run,
 whose verdict is only compared with the chat model's (shadow mode, and after
 the chat model answers in prefer mode), may ask Laya-MLX. A machine with only
-Laya-MLX therefore measures the shipped integrations and answers template
-(`fast`) decisions. `decisionEngineOrder` in
+Laya-MLX therefore measures the shipped integrations and answers only an
+explicit `fast` request to the decide call. `decisionEngineOrder` in
 `server/lib/decisionEngineSettings.js` is the one place the rule lives. The
 checked-in evaluation set is the gate for letting Laya-MLX act on a fixed
 decision, one decision at a time (#21711). Its first run is recorded
@@ -208,7 +211,7 @@ that were a guarded option (one with a wider floor of its own).
 | `importer-content-type` | 28 / 0 / 12 | 0 | 10 / 2 / 28 | 0 |
 | `agent-failure-class` | 11 / 0 / 19 | 0 | 14 / 2 / 14 | 1 |
 | `task-acts-in-public` | 10 / 0 / 10 | 0 | 10 / 0 / 10 | 0 |
-| `reply-option-choice` (`fast`) | 8 / 2 / 15 | 0 | 7 / 4 / 14 | 0 |
+| `reply-option-choice` (`fast` when measured; `accurate` since #21732) | 8 / 2 / 15 | 0 | 7 / 4 / 14 | 0 |
 | `ad-hoc-choice` | 8 / 1 / 15 | 0 | 10 / 9 / 5 | 0 |
 | **Total** | 162 / 15 / 262 | 0 | 151 / 70 / 218 | 27 |
 

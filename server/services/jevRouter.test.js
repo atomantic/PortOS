@@ -124,7 +124,7 @@ describe('runJevDecision', () => {
     await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'p', measureOnly: true });
     expect(mocks.score.mock.calls.map(([request]) => [request.decisionKey, request.profile, request.measureOnly])).toEqual([
       ['message-triage', 'accurate', false], ['message-triage', 'accurate', true],
-      ['reply-option-choice', 'fast', false], ['reply-option-choice', 'fast', true],
+      ['reply-option-choice', 'accurate', false], ['reply-option-choice', 'accurate', true],
     ]);
   });
 
