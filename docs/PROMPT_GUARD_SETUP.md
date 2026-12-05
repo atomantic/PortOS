@@ -49,3 +49,75 @@ A previous runner passed the short install canary but failed long PRs with
 of the requested overflow windows. The runner now explicitly disables
 truncation while encoding the complete input and slices overlapping windows
 from those tokens, preserving full coverage and the pinned special tokens.
+
+## Shadow candidate
+
+Models → Abuse Guard also offers an optional second classifier,
+`Horizon-Labs/prompt-injection-guard-base` (Apache-2.0, ungated, a 308M-parameter
+ModernBERT classifier with an 8,192-token context). It exists to answer one
+question with this install's own traffic: would a longer-window, ungated guard
+agree with Prompt Guard 2? It is **measured and never acts**.
+
+**What it changes.** Nothing about a screen. Prompt Guard 2 stays the acting
+guard. The candidate is started after Prompt Guard's verdict is settled and is
+not awaited, so the verdict, its timing and its fail-closed behaviour are the
+same with or without it. No setting, route or policy makes the candidate the
+acting guard; that would be a code change with its own decision record.
+
+**Install and Remove.** Only the Install action on the Abuse Guard page
+installs it. Nothing is downloaded, imported or started on an install that does
+not have it. Installing needs Python 3.11 or newer and no Hugging Face account
+or token, and costs:
+
+- about 1.26 GB of model files, downloaded once;
+- about 750 MB of Python packages in a virtualenv of its own, built from the
+  same hash-pinned lock as Prompt Guard (`guard-runtime`);
+- about 1.3 GB of memory while the model is loaded. A worker process loads it
+  for the first screen and unloads after five minutes without one.
+
+Everything it owns is in `data/python/prompt-guard-candidate/`, which backups
+exclude with the rest of `data/python/`. Remove deletes that directory and stops
+shadow scoring. Settings → Software lists the candidate under Local AI.
+
+**What is pinned.** The installer fetches five files by exact name from one
+revision (`d5d8ba88`, the `v2.3` release) and accepts each only at its pinned
+SHA-256: `config.json`, `model.safetensors`, `special_tokens_map.json`,
+`tokenizer.json` and `tokenizer_config.json`. The repository's ONNX exports and
+its Python code are never downloaded. The worker,
+`scripts/ml/run_guard_candidate.py`, loads safetensors weights from that
+directory only, offline, with remote code disabled, and refuses a model whose
+labels are not `SAFE` and `INJECTION`. The upstream repository's own
+`SHA256SUMS` file is stale for two of the five files at this revision, so the
+pins were computed from the downloaded files and checked against the
+repository's large-file hashes.
+
+**How it scores.** The complete text is tokenized without truncation and scored
+in 2,048-token windows that overlap by 512 tokens, the scan shape its model card
+recommends for untrusted content (the model was trained on shorter inputs than
+its context allows). The candidate "would block" when any window's injection
+probability is 0.5 or higher, the card's default. Prompt Guard "blocks" when
+its classifier verdict is not safe, including a low-confidence window.
+
+**What is counted.** Only screens that Prompt Guard's classifier decided. A
+screen stopped by the deterministic checks, or one that failed before a
+verdict, has nothing to compare. Each compared screen adds one to exactly one
+cell for its source:
+
+| Cell | Meaning |
+| --- | --- |
+| Both pass | Neither would block. |
+| Both block | Both would block. |
+| Only Prompt Guard blocks | The screen was blocked; the candidate would have passed it. |
+| Only the candidate blocks | The screen passed; the candidate would have blocked it. |
+| Candidate unavailable | The candidate could not score: not ready, a full queue (more than eight waiting), a failed load or an invalid reply. |
+| Candidate timed out | No reply within two minutes. The worker is stopped and the next screen starts a fresh one. |
+
+Screens with no ingress channel, such as Check content, are counted under one
+shared row. The counts are in `data/local-llm/abuse-guard-shadow.json`: source
+names and integers only, with no text, score or fingerprint. They never
+federate, are kept by Remove and by a Local Model Assessments purge, restart if
+a later release pins another revision, and are included in local backups.
+Agreement measures consistency with Prompt Guard, not correctness: on text that
+tells a human to run a command the candidate's own card reports a high
+false-positive rate, so read "only the candidate blocks" on documentation-heavy
+sources with that in mind.

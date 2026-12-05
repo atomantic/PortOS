@@ -167,10 +167,19 @@ stays mandatory for untrusted text. A classifier answer on attacker-controlled
 text is a proposal the attacker can influence, and a caller must not treat it
 as an authorization.
 
+The guard itself is measured the same way the engines are. An install can add
+a second injection classifier (`Horizon-Labs/prompt-injection-guard-base`:
+ungated, Apache-2.0, 2,048-token scan windows) that scores each screen after
+Prompt Guard has decided and is counted beside it, per source, as integers
+only (#21704). It never acts, and no setting promotes it: replacing or
+supplementing the acting guard is a separate decision that needs those counts
+first. [Prompt Guard setup](../PROMPT_GUARD_SETUP.md#shadow-candidate) has the
+details.
+
 ### 6. Visible on Settings › Software
 
-Jev, Laya-MLX and Prompt Guard are listed under Local AI with their real state
-and pinned model revision. The rows are read-only; each links to the page that
+Jev, Laya-MLX, Prompt Guard and the optional shadow guard candidate are listed
+under Local AI with their real state and pinned model revision. The rows are read-only; each links to the page that
 owns Install and Repair.
 
 ## The tracked gap: an embedding-plus-head engine
