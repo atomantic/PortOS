@@ -5,7 +5,8 @@ import { join } from 'path';
 import { PIPELINE_STAGE_BEHAVIOR_FLAGS } from '../../lib/cos/cosTaskMetadata.js';
 import { emitLog } from './cosEvents.js';
 import { getTaskTypeConfidence } from '../taskLearning.js';
-import { classifySafetyKind, requiresSafetyApproval } from '../taskLearning/safetyKind.js';
+import { classifySafetyKind, requiresSafetyApproval, NO_SIGNATURE_BASIS } from '../taskLearning/safetyKind.js';
+import { observePublicActionSignal } from './cosPublicActionSignal.js';
 import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
 import { applyStageExecution } from '../../lib/pipelineStageExecution.js';
 import { isTruthyMeta, isFalsyMeta } from '../../lib/metadataFlags.js';
@@ -51,6 +52,13 @@ export async function resolveConfidenceApproval(state, taskTypeKey, logLabel, me
       safetyKind: safety.kind,
       approvalReason: `safety-kind:${safety.kind}`
     };
+  }
+
+  // Measurement only: it returns nothing, so no classifier verdict can reach the
+  // values below. Asked only where the keywords found no public action and the
+  // gate they feed is on.
+  if (safety.basis === NO_SIGNATURE_BASIS && safetyConfig.enabled !== false) {
+    await observePublicActionSignal({ taskTypeKey, taskType: metadata?.analysisType });
   }
 
   // Off unless the stored value says on, matching DEFAULT_CONFIG: a missing or

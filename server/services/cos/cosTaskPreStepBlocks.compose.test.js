@@ -36,6 +36,8 @@ const BRANCH_RECONCILE_TEMPLATE = [
   '{inFlightBranches}',
 ].join('\n');
 
+// Measurement only, covered by cosPublicActionSignal.test.js. Doubled so this suite never reads the machine's engine state.
+vi.mock('./cosPublicActionSignal.js', () => ({ observePublicActionSignal: vi.fn() }));
 vi.mock('./cosEvents.js', async original => ({ ...await original(), emitLog: vi.fn() }));
 
 vi.mock('../taskPromptService.js', () => ({

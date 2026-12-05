@@ -25,7 +25,7 @@ vi.mock('../lib/slashdoLoader.js', () => ({
   loadSlashdoLib: vi.fn(async (name) => `# ${name} lens\n${BACKREFERENCE_BAIT}`),
 }));
 
-import { getTaskPrompt, getStagePrompt, DEFAULT_TASK_PROMPTS } from './taskPromptService.js';
+import { getTaskPrompt, getTaskPromptTemplate, getStagePrompt, DEFAULT_TASK_PROMPTS } from './taskPromptService.js';
 import { getTaskInterval } from './taskSchedule.js';
 import { loadSlashdoFile, loadSlashdoLib } from '../lib/slashdoLoader.js';
 import { PATHS } from '../lib/fileUtils.js';
@@ -41,6 +41,21 @@ describe('taskPromptService {worktreesRoot} / {portosRoot} substitution', () => 
     const out = await getTaskPrompt('claim-issue');
     expect(out).toBe(`before ${PATHS.worktrees}/claim-x after ${PATHS.installRoot}/scripts`);
     expect(out).not.toMatch(/\{worktreesRoot\}|\{portosRoot\}/);
+  });
+});
+
+describe('getTaskPromptTemplate', () => {
+  it('returns the stored prompt as the operator wrote it, placeholders unresolved', async () => {
+    getTaskInterval.mockResolvedValueOnce({ prompt: 'custom {worktreesRoot} prompt with {reviewChecklist}' });
+    expect(await getTaskPromptTemplate('claim-issue')).toBe('custom {worktreesRoot} prompt with {reviewChecklist}');
+  });
+
+  it('falls back to the shipped prompt, and to null for a type with neither', async () => {
+    const shipped = Object.keys(DEFAULT_TASK_PROMPTS)[0];
+    getTaskInterval.mockResolvedValueOnce({ prompt: null });
+    expect(await getTaskPromptTemplate(shipped)).toBe(DEFAULT_TASK_PROMPTS[shipped]);
+    getTaskInterval.mockResolvedValueOnce({});
+    expect(await getTaskPromptTemplate('synthetic-type-with-no-prompt')).toBeNull();
   });
 });
 

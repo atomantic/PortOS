@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   emitLog: vi.fn(),
   applicable: false,
 }));
+// Measurement only, covered by cosPublicActionSignal.test.js. Doubled so this suite never reads the machine's engine state.
+vi.mock('./cosPublicActionSignal.js', () => ({ observePublicActionSignal: vi.fn() }));
 vi.mock('../apps.js', async (actual) => ({
   ...await actual(), getActiveApps: async () => [mocks.app], getAppTaskTypeOverrides: async () => ({}),
 }));

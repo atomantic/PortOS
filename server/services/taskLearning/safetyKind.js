@@ -16,6 +16,9 @@ export { OUTWARD_SAFETY_KINDS, DEFAULT_ALWAYS_APPROVE_KINDS };
 /** Internal work with no outward signal. Never held by this gate. */
 export const REVERSIBLE_SAFETY_KIND = 'reversible';
 
+/** The `basis` of a `reversible` answer the keyword signatures gave by matching nothing. */
+export const NO_SIGNATURE_BASIS = 'no-signature';
+
 const OUTWARD_KIND_SET = new Set(OUTWARD_SAFETY_KINDS);
 
 /**
@@ -41,8 +44,11 @@ const normalizeKind = (k) => (typeof k === 'string' ? k.trim().toLowerCase() : '
  * Classify a task's safety kind. Priority: explicit `metadata.safetyKind` /
  * `outwardFacing` → capability hints → keyword signatures → reversible default.
  *
+ * `basis` names the step that answered: `explicit`, `capability`, `signature`,
+ * or `NO_SIGNATURE_BASIS` when nothing was declared and no signature matched.
+ *
  * @param {{ taskTypeKey?: string, metadata?: object }} [input]
- * @returns {{ kind: string, outwardFacing: boolean, reason: string }}
+ * @returns {{ kind: string, outwardFacing: boolean, basis: string, reason: string }}
  */
 export function classifySafetyKind({ taskTypeKey = '', metadata = {} } = {}) {
   const meta = metadata && typeof metadata === 'object' ? metadata : {};
@@ -53,25 +59,26 @@ export function classifySafetyKind({ taskTypeKey = '', metadata = {} } = {}) {
     return {
       kind: explicit,
       outwardFacing: OUTWARD_KIND_SET.has(explicit),
+      basis: 'explicit',
       reason: `explicit metadata.safetyKind=${explicit}`
     };
   }
   if (meta.outwardFacing === true) {
-    return { kind: 'publish', outwardFacing: true, reason: 'explicit metadata.outwardFacing flag' };
+    return { kind: 'publish', outwardFacing: true, basis: 'explicit', reason: 'explicit metadata.outwardFacing flag' };
   }
   if (meta.outwardFacing === false) {
-    return { kind: REVERSIBLE_SAFETY_KIND, outwardFacing: false, reason: 'explicit metadata.outwardFacing=false' };
+    return { kind: REVERSIBLE_SAFETY_KIND, outwardFacing: false, basis: 'explicit', reason: 'explicit metadata.outwardFacing=false' };
   }
 
   // 2) Capability hints.
   if (meta.federatesRecords === true || meta.publishesToPeers === true) {
-    return { kind: 'federation', outwardFacing: true, reason: 'metadata capability: federation' };
+    return { kind: 'federation', outwardFacing: true, basis: 'capability', reason: 'metadata capability: federation' };
   }
   if (meta.publishesContent === true) {
-    return { kind: 'content', outwardFacing: true, reason: 'metadata capability: content publish' };
+    return { kind: 'content', outwardFacing: true, basis: 'capability', reason: 'metadata capability: content publish' };
   }
   if (meta.opensExternalPr === true) {
-    return { kind: 'external-pr', outwardFacing: true, reason: 'metadata capability: external PR' };
+    return { kind: 'external-pr', outwardFacing: true, basis: 'capability', reason: 'metadata capability: external PR' };
   }
 
   // 3) Keyword signatures.
@@ -82,13 +89,13 @@ export function classifySafetyKind({ taskTypeKey = '', metadata = {} } = {}) {
   if (haystack) {
     for (const { kind, re } of KIND_SIGNATURES) {
       if (re.test(haystack)) {
-        return { kind, outwardFacing: true, reason: `signature match: ${kind}` };
+        return { kind, outwardFacing: true, basis: 'signature', reason: `signature match: ${kind}` };
       }
     }
   }
 
   // 4) Default: reversible.
-  return { kind: REVERSIBLE_SAFETY_KIND, outwardFacing: false, reason: 'no outward signal — reversible internal work' };
+  return { kind: REVERSIBLE_SAFETY_KIND, outwardFacing: false, basis: NO_SIGNATURE_BASIS, reason: 'no outward signal — reversible internal work' };
 }
 
 /**

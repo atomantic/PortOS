@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
 const prepareAppIssueClaimMock = vi.hoisted(() => vi.fn());
 const detectActionableWorkMock = vi.hoisted(() => vi.fn());
 
+// Measurement only, covered by cosPublicActionSignal.test.js. Doubled so this suite never reads the machine's engine state.
+vi.mock('./cosPublicActionSignal.js', () => ({ observePublicActionSignal: vi.fn() }));
 vi.mock('../apps.js', () => ({
   getAppTaskTypeOverrides: vi.fn(async () => state.appOverrides),
   getActiveApps: vi.fn(async () => []),

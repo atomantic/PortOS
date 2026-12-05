@@ -19,6 +19,8 @@ import { emitOnDemandEmpty } from './cosImprovementTasks.js';
 import { cosEvents } from './cosEvents.js';
 import { composeClaimIssuePrompt } from '../taskPromptDefaults/prompts.js';
 
+// Measurement only, covered by cosPublicActionSignal.test.js. Doubled so this suite never reads the machine's engine state.
+vi.mock('./cosPublicActionSignal.js', () => ({ observePublicActionSignal: vi.fn() }));
 vi.mock('../taskPromptService.js', () => ({
   getTaskPrompt: vi.fn(async () => 'Improve {appName} at {repoPath}\n{issueAuthorFilter}\n{issueExcludeLabels}\nReviewers: {reviewers}'),
   getStagePrompt: vi.fn(async () => 'Improve {appName} at {repoPath}\n{issueAuthorFilter}\n{issueExcludeLabels}\nReviewers: {reviewers}'),

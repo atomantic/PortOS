@@ -5,6 +5,8 @@ const stored = {
   safetyKindApproval: { enabled: true, alwaysApproveKinds: ['content', 'outbound-message', 'publish', 'federation'] },
 };
 
+// Measurement only, covered by cosPublicActionSignal.test.js. Doubled so this suite never reads the machine's engine state.
+vi.mock('./cosPublicActionSignal.js', () => ({ observePublicActionSignal: vi.fn() }));
 vi.mock('./cosState.js', async () => {
   const actual = await vi.importActual('./cosState.js');
   return {
