@@ -81,7 +81,7 @@ export default function JevIntegrations({ registry, status }) {
             <ul className="space-y-2">{definition.options.map(option => (
               <li key={option.value}>
                 <strong>{option.value}</strong>: {option.hypothesis} <span className="text-gray-500">(floor {Math.max(definition.minMargin, option.minMargin || 0)})</span>
-                {option.choice && <span className="block text-gray-400">Laya-MLX choice: {option.choice}</span>}
+                {option.choice && <span className="block text-gray-400">Laya-MLX choice: {option.choice}{option.layaMinMargin !== undefined && ` (Laya-MLX floor ${option.layaMinMargin})`}</span>}
               </li>
             ))}</ul>
           </div>
