@@ -29,7 +29,11 @@ const windowOf = ({ untrustedContentWindows }, model) => {
 };
 const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white';
 
-export default function UntrustedContentPolicyPanel() {
+/**
+ * `onActorPresetsSaved(ids)` reports the stored actor preset ids after each successful save, so a sibling that
+ * offers them (managed app credentials) applies the change without a refetch.
+ */
+export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}) {
   const [config, setConfig] = useState(null);
   const [saved, setSaved] = useState(null);
   const [source, setSource] = useState('defaults');
@@ -75,10 +79,13 @@ export default function UntrustedContentPolicyPanel() {
       ? { ...current, defaults: rest }
       : { ...current, sources: { ...current.sources, [source]: rest } });
   };
+  // A preset exists for a managed app only once it is stored: adding one edits this form.
+  const presetsUnsaved = Boolean(config) && JSON.stringify(config.actorPresets || []) !== JSON.stringify(JSON.parse(saved).actorPresets || []);
   const save = () => {
     setSaving(true);
     patchSettingsSlice('untrustedContent', config).then(() => {
       setSaved(JSON.stringify(config));
+      onActorPresetsSaved?.((config.actorPresets || []).map(preset => preset.id));
       toast.success('Content safety policies saved');
     }).catch(() => {}).finally(() => setSaving(false));
   };
@@ -174,6 +181,7 @@ export default function UntrustedContentPolicyPanel() {
               disabled={saving || providerState !== 'ready'}
               onChange={actorPresets => setConfig(current => ({ ...current, actorPresets }))}
             />
+            {presetsUnsaved && <p role="status" data-testid="actor-presets-unsaved" className="text-xs text-port-warning">Actor preset changes are not saved yet. Select “Save content policies” below to make them available to managed app credentials.</p>}
             <details className="rounded-lg border border-port-border p-3">
               <summary className="cursor-pointer text-sm text-port-accent">Advanced screening limits</summary>
               <p className="my-3 text-xs text-gray-400 max-w-2xl">Limits apply to this source. Input must also fit the provider’s context window; evidence that cannot fit completely is blocked.</p>

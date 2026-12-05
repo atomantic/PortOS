@@ -53,6 +53,24 @@ describe('managed app credentials card', () => {
     expect(screen.queryByText(token)).not.toBeInTheDocument();
   });
 
+  it('offers presets the policy panel saved after this card loaded, and drops a removed one from the grant', async () => {
+    getSettings.mockResolvedValue({ untrustedContent: {} });
+    const { rerender } = render(<ManagedUntrustedCredentialsCard savedPresetIds={null} />);
+    const app = await screen.findByTestId('managed-untrusted-app');
+    expect(screen.getByText(/No saved actor presets/)).toHaveTextContent('Save content policies');
+
+    rerender(<ManagedUntrustedCredentialsCard savedPresetIds={['reply-draft', 'summary']} />);
+    fireEvent.click(await screen.findByTestId('managed-untrusted-preset-reply-draft'));
+    fireEvent.click(screen.getByTestId('managed-untrusted-preset-summary'));
+    expect(getSettings).toHaveBeenCalledTimes(1);
+
+    rerender(<ManagedUntrustedCredentialsCard savedPresetIds={['summary']} />);
+    await waitFor(() => expect(screen.queryByTestId('managed-untrusted-preset-reply-draft')).not.toBeInTheDocument());
+    fireEvent.change(app, { target: { value: 'example-app' } });
+    fireEvent.click(screen.getByTestId('managed-untrusted-issue'));
+    await waitFor(() => expect(issueManagedUntrustedCredential).toHaveBeenCalledWith('example-app', expect.objectContaining({ actorPresets: ['summary'] })));
+  });
+
   it('revokes only after an inline confirmation', async () => {
     getManagedUntrustedCredentials.mockResolvedValue({ credentials: [record] });
     render(<ManagedUntrustedCredentialsCard />);

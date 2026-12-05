@@ -53,8 +53,13 @@ describe('content safety policy configuration', () => {
       { id: 'local-api', name: 'Local example', type: 'api', endpoint: 'http://127.0.0.1:11434/v1', models: ['example-model'] },
       { id: 'cli-agent', name: 'CLI example', type: 'cli' },
     ] });
-    render(<UntrustedContentPolicyPanel />);
+    const onActorPresetsSaved = vi.fn();
+    render(<UntrustedContentPolicyPanel onActorPresetsSaved={onActorPresetsSaved} />);
+    expect(screen.queryByTestId('actor-presets-unsaved')).not.toBeInTheDocument();
     fireEvent.click(await screen.findByTestId('actor-preset-add'));
+    // Adding only edits the form: nothing is stored or reported until the save.
+    expect(screen.getByTestId('actor-presets-unsaved')).toHaveTextContent('Save content policies');
+    expect(onActorPresetsSaved).not.toHaveBeenCalled();
     const provider = screen.getByTestId('actor-preset-provider-0');
     expect(within(provider).queryByRole('option', { name: 'CLI example' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByTestId('actor-preset-id-0'), { target: { value: 'Reply-Draft' } });
@@ -63,6 +68,8 @@ describe('content safety policy configuration', () => {
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', expect.objectContaining({
       actorPresets: [{ id: 'reply-draft', providerId: 'local-api', model: 'example-model', effort: 'high' }],
     })));
+    await waitFor(() => expect(onActorPresetsSaved).toHaveBeenCalledWith(['reply-draft']));
+    expect(screen.queryByTestId('actor-presets-unsaved')).not.toBeInTheDocument();
   });
 
   it('blocks saving duplicate or invalid preset ids', async () => {

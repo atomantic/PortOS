@@ -20,8 +20,11 @@ const toggle = (list, value) => (list.includes(value) ? list.filter(item => item
  * Issue and revoke the scoped `mu1_` credentials managed apps use for the
  * managed untrusted-content API (docs/MANAGED_UNTRUSTED_API.md). A new token is
  * shown once, held only in this component's state, and cleared on dismiss.
+ *
+ * `savedPresetIds` is the actor preset list the policy panel just stored. When
+ * it changes, the card offers that list in place of the one it read on mount.
  */
-export default function ManagedUntrustedCredentialsCard() {
+export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {}) {
   const [credentials, setCredentials] = useState(null);
   const [apps, setApps] = useState([]);
   const [presetIds, setPresetIds] = useState([]);
@@ -46,6 +49,12 @@ export default function ManagedUntrustedCredentialsCard() {
     setError('');
   }).catch(() => setError('Could not load managed app credentials.'));
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!Array.isArray(savedPresetIds)) return;
+    setPresetIds(savedPresetIds);
+    // A preset that was removed can no longer be granted.
+    setActorPresets(current => current.filter(id => savedPresetIds.includes(id)));
+  }, [savedPresetIds]);
 
   const appName = id => apps.find(app => app.id === id)?.name || id;
   const issue = () => {
@@ -140,7 +149,7 @@ export default function ManagedUntrustedCredentialsCard() {
           </fieldset>
           <fieldset className="min-w-0">
             <legend className="text-xs text-gray-400 mb-1">Actor presets</legend>
-            {presetIds.length === 0 ? <p className="text-xs text-gray-500">No saved actor presets. Add them under Content safety policies.</p> : (
+            {presetIds.length === 0 ? <p className="text-xs text-gray-500">No saved actor presets. Add one under Content safety policies, then select “Save content policies”.</p> : (
               <div className="flex flex-wrap gap-x-4 gap-y-1">
                 {presetIds.map(id => (
                   <label key={id} className="flex items-center gap-2 text-xs text-gray-300">
