@@ -135,6 +135,21 @@ describe('Prompt Guard setup diagnostics', () => {
     expect(mock.installLockedRuntime).not.toHaveBeenCalled();
   });
 
+  it('retries a failed package probe on every status read unless the caller reuses the recent verdict', async () => {
+    const probes = () => mock.execFile.mock.calls.filter(([, args]) => !args[1].startsWith('import sys;')).length;
+    mock.execFile.mockImplementation((...args) => {
+      if (args[1][1].startsWith('import sys;')) return args.at(-1)(null, { stdout: 'supported' });
+      args.at(-1)(null, { stdout: '{"ready":false}' });
+    });
+    const { getModelAbuseGuardStatus } = await import('./modelAbuseGuard.js');
+    const first = await getModelAbuseGuardStatus();
+    expect(first).toMatchObject({ ready: false, setupState: 'incomplete', runtimeIssue: { code: 'package-version-mismatch' } });
+    await getModelAbuseGuardStatus();
+    expect(probes()).toBe(2);
+    await expect(getModelAbuseGuardStatus({ reuseProbe: true })).resolves.toMatchObject({ ready: false, runtimeIssue: first.runtimeIssue });
+    expect(probes()).toBe(2);
+  });
+
   it('retains the first package failure cause and exit code across status refreshes, then clears it on repair', async () => {
     mock.installLockedRuntime.mockImplementationOnce((_python, _packages, onLog) => {
       onLog({ type: 'log', message: 'ReadTimeout https://user:password@private.example hf_private_token' });

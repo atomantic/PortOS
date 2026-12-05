@@ -3,8 +3,6 @@ import { act, cleanup, fireEvent, render as renderView, screen, waitFor } from '
 import { MemoryRouter } from '../../lib/router/index.js';
 import JevIntegrations from './JevIntegrations';
 import { getJevPolicy, updateJevPolicy } from '../../services/apiLocalLlm.js';
-import { updateInstanceFeature } from '../../services/apiSystem.js';
-import { publishInstanceFeatures } from '../../hooks/useInstanceFeatures';
 
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
@@ -12,12 +10,8 @@ vi.mock('../../services/apiLocalLlm.js', () => ({
   getJevPolicy: vi.fn(),
   updateJevPolicy: vi.fn(),
 }));
-vi.mock('../../services/apiSystem.js', () => ({
-  updateInstanceFeature: vi.fn(),
-}));
 vi.mock('../../hooks/useInstanceFeatures', () => ({
-  useInstanceFeatures: () => ({ features: [{ id: 'jev', enabled: false }], error: null }),
-  publishInstanceFeatures: vi.fn(),
+  useInstanceFeatures: () => ({ features: [{ id: 'decision-classifiers', enabled: false }], error: null }),
 }));
 vi.mock('../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
@@ -54,9 +48,8 @@ describe('Jev integration management', () => {
     getJevPolicy.mockResolvedValue({ ...policy, sources: { ...policy.sources, 'github-issue': { jevMode: 'disabled' } } });
     finishSave(await getJevPolicy());
     await waitFor(() => expect(control).toHaveValue('disabled'));
-    updateInstanceFeature.mockResolvedValue({ features: [{ id: 'jev', enabled: true }] });
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Jev integrations' }));
-    await waitFor(() => expect(publishInstanceFeatures).toHaveBeenCalledWith([{ id: 'jev', enabled: true }], { groups: undefined }));
+    // The feature toggle lives in the Decision Classifiers page header, not in an engine panel.
+    expect(screen.queryByRole('button', { name: /integrations/i })).not.toBeInTheDocument();
   });
 
   it('keeps the saved setting and reports failed writes', async () => {

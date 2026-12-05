@@ -1,26 +1,129 @@
-import { Navigate, useNavigate } from '../../lib/router/index.js';
-import { Scale, FlaskConical } from '../icons';
+import { useState } from 'react';
+import { Link, Navigate, useNavigate } from '../../lib/router/index.js';
+import { BadgeCheck, Gauge, Scale } from '../icons';
+import Pill from '../ui/Pill';
 import TabPills from '../ui/TabPills';
 import JevPanel from './JevPanel';
 import LayaMlxPanel from './LayaMlxPanel';
+import { DECISION_CLASSIFIERS_FEATURE_ID, DECISION_CLASSIFIERS_PATH } from '../../../../server/lib/decisionClassifiers.js';
+import { getDecisionClassifiers } from '../../services/apiLocalLlm.js';
+import { updateInstanceFeature } from '../../services/apiSystem.js';
+import { publishInstanceFeatures, useInstanceFeatures } from '../../hooks/useInstanceFeatures';
+import { useSocketResource } from '../../hooks/useSocketResource';
 
 // Selection is route-backed and stays discoverable while integrations are off.
 export const CLASSIFIERS = [
   { id: 'jev', label: 'Jev', icon: Scale },
-  { id: 'laya-mlx', label: 'Laya-MLX', icon: FlaskConical },
+  { id: 'laya-mlx', label: 'Laya-MLX', icon: Gauge },
 ];
+const isClassifier = (id) => CLASSIFIERS.some(item => item.id === id);
+
+const OVERVIEW_EVENTS = ['jev:status', 'laya:status'];
+const readOverview = ({ signal }) => getDecisionClassifiers({ silent: true, signal });
+
+const ROLES = { accurate: 'Accurate', fast: 'Fast' };
+const SETUP_STATES = {
+  ready: ['Installed', 'success'],
+  incomplete: ['Needs repair', 'warning'],
+  installing: ['Installing', 'accent'],
+  'not-installed': ['Not installed', 'muted'],
+  unsupported: ['Not on this machine', 'note'],
+  unavailable: ['Unavailable on this server', 'muted'],
+};
+const UNKNOWN_SETUP = ['Status unknown', 'muted'];
+// Jev's Install and Repair live on its Setup task view; Laya-MLX's are on its page.
+const SETUP_PATHS = { jev: `${DECISION_CLASSIFIERS_PATH}/jev/setup` };
+const LINK_CLASS = 'inline-flex min-h-[36px] items-center rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white';
+
+function EngineCard({ engine, advice, active }) {
+  const Icon = CLASSIFIERS.find(item => item.id === engine.id)?.icon || Scale;
+  const [setupLabel, setupTone] = Object.hasOwn(SETUP_STATES, engine.status?.setupState) ? SETUP_STATES[engine.status.setupState] : UNKNOWN_SETUP;
+  const issue = engine.status?.issue;
+  const offerSetup = engine.status?.supported !== false && engine.status?.ready !== true;
+  return (
+    <li className="min-w-0 space-y-2 rounded-lg border border-port-border bg-port-bg p-3" data-testid={`decision-engine-${engine.id}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Icon size={16} className="text-port-accent" aria-hidden="true" />
+        <h3 className="font-medium text-white">{engine.name}</h3>
+        <Pill tone="muted" size="xs">{ROLES[engine.role] || engine.role}</Pill>
+        <Pill tone={setupTone} size="xs">{setupLabel}</Pill>
+        {advice?.recommended && <Pill tone="accent" size="xs" icon={BadgeCheck}>Recommended for this machine</Pill>}
+      </div>
+      <p className="break-words text-xs text-gray-300">{engine.model}. {engine.summary}</p>
+      <p className="break-words text-xs text-gray-400">{engine.footprint} Input limit: {engine.contextLimit}.</p>
+      {advice?.reason && <p className="break-words text-xs text-gray-400">{advice.reason}</p>}
+      {issue && <p className="break-words text-xs text-port-warning">{[issue.message, issue.action].filter(Boolean).join(' ')}</p>}
+      {(offerSetup || !active) && (
+        <Link to={offerSetup ? SETUP_PATHS[engine.id] || engine.managePath : engine.managePath} className={LINK_CLASS}>
+          {offerSetup ? `Set up ${engine.name}` : `Open ${engine.name}`}
+        </Link>
+      )}
+    </li>
+  );
+}
 
 export default function DecisionClassifiers({ view }) {
   const navigate = useNavigate();
-  if (!view) return <Navigate to="/models/decision-classifiers/jev" replace />;
-  if (!CLASSIFIERS.some(item => item.id === view)) return (
+  const { features, error: featureError } = useInstanceFeatures();
+  const feature = features?.find(item => item.id === DECISION_CLASSIFIERS_FEATURE_ID);
+  const { data: overview, error: overviewError, refetch } = useSocketResource(readOverview, { events: OVERVIEW_EVENTS });
+  const [saving, setSaving] = useState(false);
+  const [toggleError, setToggleError] = useState('');
+
+  if (!view) {
+    // Land on the engine recommended for this machine. Jev is the fallback when none is recommended or the recommendation cannot be read.
+    if (!overview && !overviewError) return <p role="status" className="text-sm text-gray-400">Checking this machine…</p>;
+    const recommended = overview?.recommendation?.primary;
+    return <Navigate to={`${DECISION_CLASSIFIERS_PATH}/${isClassifier(recommended) ? recommended : 'jev'}`} replace />;
+  }
+  if (!isClassifier(view)) return (
     <div role="alert">Unknown decision classifier. <button type="button" className="text-port-accent underline"
-      onClick={() => navigate('/models/decision-classifiers/jev')}>Open Jev</button></div>
+      onClick={() => navigate(`${DECISION_CLASSIFIERS_PATH}/jev`)}>Open Jev</button></div>
   );
+
+  const toggleFeature = () => {
+    setSaving(true);
+    setToggleError('');
+    return updateInstanceFeature(DECISION_CLASSIFIERS_FEATURE_ID, !feature.enabled, { silent: true })
+      .then(result => publishInstanceFeatures(result.features, { groups: result.groups }))
+      .catch(() => setToggleError('Could not change automated integrations. The previous setting still applies.'))
+      .finally(() => setSaving(false));
+  };
+  const recommendation = overview?.recommendation;
+
   return (
     <div className="space-y-4 min-w-0">
-      <p className="text-sm text-gray-400">Manage local systems that choose between fixed answers. Selecting a system here does not change automated integrations.</p>
-      <TabPills tabs={CLASSIFIERS} activeTab={view} onChange={id => navigate(`/models/decision-classifiers/${id}`)}
+      <section aria-label="Decision classifier overview" className="@container min-w-0 space-y-3 rounded-xl border border-port-border bg-port-card p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-sm text-gray-300">Local models that choose between fixed answers in place of a chat call, and abstain when they cannot separate the options.</p>
+            <p role="status" className="text-xs text-gray-400">
+              Automated integrations: {featureError || !feature ? 'unknown' : feature.enabled ? 'enabled' : 'disabled'}.
+              {' '}Installing an engine, scoring by hand and training are explicit actions and work either way.
+            </p>
+          </div>
+          <button type="button" onClick={toggleFeature} disabled={!feature || !!featureError || saving}
+            className="min-h-[40px] rounded border border-port-border px-3 py-2 text-sm text-port-accent hover:border-port-accent disabled:opacity-50">
+            {saving ? 'Saving…' : feature?.enabled ? 'Disable automated integrations' : 'Enable automated integrations'}
+          </button>
+        </div>
+        {toggleError && <p role="alert" className="text-xs text-port-warning">{toggleError}</p>}
+        {overviewError && !overview && (
+          <p role="alert" className="text-xs text-port-warning">Could not read this machine’s engine recommendation.{' '}
+            <button type="button" onClick={refetch} className="underline">Retry</button></p>
+        )}
+        {!overview && !overviewError && <p className="text-xs text-gray-400">Checking this machine…</p>}
+        {recommendation && <p className="break-words text-sm text-gray-300">This machine: {recommendation.machine}. {recommendation.reason}</p>}
+        {overview && (
+          <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
+            {overview.engines.map(engine => (
+              <EngineCard key={engine.id} engine={engine} active={engine.id === view}
+                advice={recommendation?.engines?.find(item => item.id === engine.id)} />
+            ))}
+          </ul>
+        )}
+      </section>
+      <TabPills tabs={CLASSIFIERS} activeTab={view} onChange={id => navigate(`${DECISION_CLASSIFIERS_PATH}/${id}`)}
         ariaLabel="Decision classifiers" controlsIdPrefix="decision-classifier" mobileCompact />
       <div role="tabpanel" id={`decision-classifier-${view}`} aria-labelledby={`tab-${view}`}>
         {view === 'jev' ? <JevPanel /> : <LayaMlxPanel />}

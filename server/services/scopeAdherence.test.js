@@ -83,7 +83,7 @@ describe('scoreAdherence', () => {
     expect(runJevDecision).not.toHaveBeenCalled();
   });
 
-  it('declines before touching the scorer when the jev feature is off', async () => {
+  it('declines before touching the scorer when the decision-classifiers feature is off', async () => {
     isJevFeatureEnabled.mockResolvedValue(false);
     expect(await score()).toEqual({ ok: false, code: 'scope-adherence-disabled' });
     // The whole point of the feature gate: an install that never opted in must

@@ -21,10 +21,11 @@ beforeEach(() => {
 });
 
 describe('ScopeAdherenceCheck', () => {
-  it('renders nothing at all when the jev feature is off', () => {
+  it('renders nothing at all when the decision-classifiers feature is off', () => {
     isFeatureEnabled.mockReturnValue(false);
     const { container } = render(<ScopeAdherenceCheck {...props} />);
     expect(container).toBeEmptyDOMElement();
+    expect(isFeatureEnabled).toHaveBeenCalledWith('decision-classifiers');
   });
 
   it('scores nothing until the operator asks', () => {

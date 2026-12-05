@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { __testing, getInstalledBlenderCandidates, getSoftwareInventory } from './softwareInventory.js';
 
-const { blenderRow, browserRow, postgresRow, condaRows, harnessRows, localLlmRows, nodeRows, readBlenderVersion, ytDlpRow } = __testing;
+const statusReads = vi.hoisted(() => ({ jev: vi.fn(), laya: vi.fn(), guard: vi.fn() }));
+vi.mock('./jev.js', () => ({ getJevStatus: statusReads.jev }));
+vi.mock('./layaMlx.js', () => ({ getLayaStatus: statusReads.laya }));
+vi.mock('./modelAbuseGuard.js', () => ({ getModelAbuseGuardStatus: statusReads.guard }));
+
+const { COLLECTORS, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
 
 const runtime = (overrides = {}) => ({
   node: { version: 'v26.12.1', inSupportedRange: true, securityBaseline: { compliant: true }, pinned: '/x/node' },
@@ -43,6 +48,84 @@ describe('getSoftwareInventory', () => {
     expect(components.map((c) => [c.id, c.state])).toEqual([['ok', 'current'], ['boom', 'unknown'], ['slow', 'unknown']]);
     expect(components[1]).toMatchObject({ home: { path: '/x' }, summary: 'Status could not be read: nope' });
     expect(components[2].summary).toMatch(/timed out/);
+  });
+});
+
+describe('decision classifier and Prompt Guard rows', () => {
+  const JEV_REVISION = 'f8187e6e11d413d0771bcc7970b85f78e194264c';
+  const LAYA_REVISION = 'ba40c87fcb357f1643d04d71323af9cdc3b9e591';
+  const GUARD_REVISION = 'a8ded8e697ce7c355e395a0df51f94adb4a2fd27';
+  const mismatch = { code: 'package-version-mismatch', message: 'Installed scorer package versions do not match the pinned runtime.', action: 'Repair jev to install the expected versions.' };
+
+  it('maps the Jev status to current, attention with its repair message, missing and unknown', () => {
+    const home = { path: '/models/decision-classifiers/jev', label: 'Jev' };
+    expect(decisionEngineRow('jev', { revision: JEV_REVISION, ready: true, setupState: 'ready' })).toMatchObject({
+      id: 'jev', name: 'OpenJEV decision scorer', group: 'Local AI', home, state: 'current', installed: true, version: 'f8187e6', action: null,
+    });
+    expect(decisionEngineRow('jev', { revision: JEV_REVISION, ready: false, setupState: 'incomplete', runtimeIssue: mismatch })).toMatchObject({
+      state: 'attention', installed: true, version: null, action: null,
+      summary: 'Installed scorer package versions do not match the pinned runtime. Repair jev to install the expected versions.',
+    });
+    expect(decisionEngineRow('jev', { revision: JEV_REVISION, ready: false, setupState: 'not-installed' })).toMatchObject({
+      state: 'missing', installed: false, version: null, summary: expect.stringContaining('9 GB'),
+    });
+    expect(decisionEngineRow('jev', { revision: JEV_REVISION, ready: false, available: false, reason: 'Sidecars belong to the primary install.' })).toMatchObject({
+      state: 'unknown', installed: null, version: null, summary: 'Sidecars belong to the primary install.',
+    });
+  });
+
+  it('maps the Laya-MLX status to unsupported, current, attention and missing', () => {
+    const base = { revision: LAYA_REVISION, supported: true, ready: false, installing: false, installError: null };
+    expect(decisionEngineRow('laya-mlx', { ...base, supported: false })).toMatchObject({
+      id: 'laya-mlx', name: 'Laya-MLX decision classifier', group: 'Local AI', state: 'unsupported', installed: false,
+      home: { path: '/models/decision-classifiers/laya-mlx', label: 'Laya-MLX' },
+    });
+    expect(decisionEngineRow('laya-mlx', { ...base, ready: true })).toMatchObject({ state: 'current', installed: true, version: 'ba40c87', action: null });
+    expect(decisionEngineRow('laya-mlx', { ...base, installError: 'laya-install-model-failed' })).toMatchObject({
+      state: 'attention', version: null, summary: 'The last Laya-MLX install failed at the model stage. Repair Laya-MLX to retry.',
+    });
+    expect(decisionEngineRow('laya-mlx', base)).toMatchObject({ state: 'missing', installed: false, busy: null });
+    expect(decisionEngineRow('laya-mlx', { ...base, installing: true })).toMatchObject({ state: 'missing', busy: 'Installing' });
+    // A repair that failed before it replaced a working install leaves that install usable.
+    expect(decisionEngineRow('laya-mlx', { ...base, ready: true, installError: 'laya-install-python-failed' })).toMatchObject({ state: 'current', version: 'ba40c87' });
+  });
+
+  it('maps the Prompt Guard status to current, attention for a failed self-test or incomplete setup, and missing', () => {
+    const base = { revision: GUARD_REVISION, ready: false, selfTestFailed: false, setupState: 'not-installed', runtimeIssue: null, lastInstallFailure: null };
+    expect(promptGuardRow({ ...base, ready: true, setupState: 'ready' })).toMatchObject({
+      id: 'prompt-guard', name: 'Prompt Guard', group: 'Local AI', home: { path: '/models/llms/abuse' }, state: 'current', installed: true, version: 'a8ded8e', action: null,
+    });
+    expect(promptGuardRow({ ...base, selfTestFailed: true, setupState: 'incomplete' })).toMatchObject({ state: 'attention', version: null, summary: expect.stringContaining('self-test') });
+    expect(promptGuardRow({ ...base, setupState: 'incomplete', runtimeIssue: { message: 'Classifier package is missing.', action: 'Repair model-abuse guard.' } }))
+      .toMatchObject({ state: 'attention', summary: 'Classifier package is missing. Repair model-abuse guard.' });
+    expect(promptGuardRow({ ...base, setupState: 'incomplete' })).toMatchObject({ state: 'attention', summary: expect.stringContaining('Setup is incomplete') });
+    expect(promptGuardRow(base)).toMatchObject({ state: 'missing', installed: false, version: null });
+  });
+
+  it('lists the three rows under Local AI from lazily loaded status reads, reusing a recent failed probe unless refreshed', async () => {
+    statusReads.jev.mockResolvedValue({ revision: JEV_REVISION, ready: false, setupState: 'incomplete', runtimeIssue: mismatch });
+    statusReads.laya.mockResolvedValue({ revision: LAYA_REVISION, supported: true, ready: true, installing: false, installError: null });
+    statusReads.guard.mockResolvedValue({ revision: GUARD_REVISION, ready: true, selfTestFailed: false, setupState: 'ready' });
+    const collectors = COLLECTORS.filter(({ id }) => ['jev', 'laya-mlx', 'prompt-guard'].includes(id));
+    expect(collectors.map(({ group }) => group)).toEqual(['Local AI', 'Local AI', 'Local AI']);
+
+    const { components } = await getSoftwareInventory({ collectors });
+    expect(components.map(({ id, state, group, action }) => [id, state, group, action])).toEqual([
+      ['jev', 'attention', 'Local AI', null], ['laya-mlx', 'current', 'Local AI', null], ['prompt-guard', 'current', 'Local AI', null],
+    ]);
+    expect(statusReads.jev).toHaveBeenLastCalledWith({ reuseProbe: true });
+    expect(statusReads.guard).toHaveBeenLastCalledWith({ reuseProbe: true });
+
+    await getSoftwareInventory({ collectors, fresh: true });
+    expect(statusReads.jev).toHaveBeenLastCalledWith({ reuseProbe: false });
+    expect(statusReads.guard).toHaveBeenLastCalledWith({ reuseProbe: false });
+  });
+
+  it('reports an engine whose status read fails as unknown, with the page that repairs it', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    statusReads.jev.mockRejectedValue(new Error('probe failed'));
+    const { components } = await getSoftwareInventory({ collectors: COLLECTORS.filter(({ id }) => id === 'jev') });
+    expect(components).toEqual([expect.objectContaining({ id: 'jev', name: 'OpenJEV decision scorer', state: 'unknown', home: { path: '/models/decision-classifiers/jev', label: 'Jev' } })]);
   });
 });
 

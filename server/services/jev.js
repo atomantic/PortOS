@@ -185,9 +185,13 @@ function probeScript() {
   return `${imports}; import importlib.metadata as metadata; expected = ${JSON.stringify(expected)}; ready = all(metadata.version(name).split('+')[0] == version for name, version in expected.items()); print('{"ready":true}' if ready else '{"ready":false}')`;
 }
 
-async function isRuntimeReady(pythonPath) {
+async function isRuntimeReady(pythonPath, { reuseFailure = false } = {}) {
   if (!pythonPath) { runtimeIssue = null; return false; }
-  if (cachedRuntime?.pythonPath === pythonPath && Date.now() - cachedRuntime.checkedAt < 60_000) return true;
+  const cached = cachedRuntime?.pythonPath === pythonPath && Date.now() - cachedRuntime.checkedAt < 60_000 ? cachedRuntime : null;
+  if (cached?.ready) return true;
+  // A failed probe is retried on every read so a repair shows at once. A caller that
+  // only reports state reuses the recent verdict, and its `runtimeIssue`, instead.
+  if (cached && reuseFailure) return false;
   runtimeIssue = null;
   const importsReady = await execFileAsync(
     pythonPath,
@@ -202,7 +206,7 @@ async function isRuntimeReady(pythonPath) {
       action: 'Repair jev to install the expected versions.',
     };
   }
-  if (importsReady) cachedRuntime = { pythonPath, checkedAt: Date.now() };
+  cachedRuntime = { pythonPath, checkedAt: Date.now(), ready: importsReady };
   return importsReady;
 }
 
@@ -212,8 +216,12 @@ async function isRuntimeReady(pythonPath) {
  *
  * Observational: importing packages is permitted here, but no model is loaded
  * and no download runs. A status refresh never starts the sidecar.
+ *
+ * `reuseProbe` answers from a package probe that failed within the last minute
+ * instead of importing torch again; Settings › Software sets it so a broken
+ * runtime cannot spend that page's probe budget on every load.
  */
-export async function getJevStatus() {
+export async function getJevStatus({ reuseProbe = false } = {}) {
   if (!usesInstallSidecars()) return { ...JEV_MODEL, ready: false, resident: false, available: false, reason: ISOLATED_SIDECARS_REASON };
   const files = await findCachedRepoFiles(JEV_MODEL.repository, JEV_REQUIRED_FILES, {
     revision: JEV_MODEL.revision,
@@ -222,7 +230,7 @@ export async function getJevStatus() {
   const modelCached = Array.isArray(files);
   const venvReady = Boolean(pythonPath);
   const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync());
-  const runtimeReady = await isRuntimeReady(pythonPath);
+  const runtimeReady = await isRuntimeReady(pythonPath, { reuseFailure: reuseProbe });
   const { stages, ready } = jevStageReadiness({ pythonAvailable, venvReady, runtimeReady, modelCached });
   const installationPresent = modelCached || venvReady || existsSync(JEV_VENV_DIR)
     || existsSync(dirname(dirname(FALLBACK_JEV_PYTHON)))

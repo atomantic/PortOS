@@ -14,7 +14,7 @@ vi.mock('../../services/apiLocalLlm.js', () => ({
   adoptJevHead: vi.fn(),
   discardJevHead: vi.fn(),
 }));
-vi.mock('../../hooks/useInstanceFeatures', () => ({ useInstanceFeatures: () => ({ features: [{ id: 'jev', enabled: false }] }) }));
+vi.mock('../../hooks/useInstanceFeatures', () => ({ useInstanceFeatures: () => ({ features: [{ id: 'decision-classifiers', enabled: false }] }) }));
 vi.mock('./JevIntegrations', () => ({ default: () => <div>Integration controls</div> }));
 vi.mock('../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
@@ -102,6 +102,8 @@ const renderPanel = async () => {
   const heading = await screen.findByRole('heading', { name: 'jev decision scorer' });
   expect(heading).toBeInTheDocument();
   expect(screen.getByTestId('jev-card')).toHaveAttribute('aria-labelledby', heading.id);
+  // Read from the one decision-classifiers feature; a renamed id would read "unknown".
+  expect(screen.getByText(/Integrations: disabled\./)).toBeInTheDocument();
 };
 
 describe('JevPanel install', () => {
