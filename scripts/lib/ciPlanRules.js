@@ -494,6 +494,7 @@ const RUNNER_ROOTS = {
     'scripts/',
     'lib/',
     'autofixer/',
+    'browser/',
     // server/vitest.config.js globs ../docs/**/*.test.js for the doc-parity
     // guards colocated with the documents they check.
     'docs/',
