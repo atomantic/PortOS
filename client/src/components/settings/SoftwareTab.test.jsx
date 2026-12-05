@@ -223,7 +223,7 @@ describe('Settings › Software', () => {
   });
 
   it('stops the safe batch when cancelled and does not start the next update', async () => {
-    updateYtDlp.mockImplementation(({ signal }) => new Promise((resolve, reject) => {
+    updateYtDlp.mockImplementation(({ signal }) => new Promise((_resolve, reject) => {
       signal?.addEventListener('abort', () => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })));
     }));
     getSoftwareInventory.mockResolvedValue({
