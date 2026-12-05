@@ -126,8 +126,8 @@ owns Install and Repair.
 The missing engine class is a trained linear head on a small embedding model:
 cross-platform, cheap, with an 8k-token context. It is the only option for
 Windows and low-memory hosts, which today get no local engine, and for
-high-volume decisions whose labels come from outcomes. It is tracked as a child
-of #21691 and does not block this decision.
+high-volume decisions whose labels come from outcomes. It is tracked as #21702,
+a child of #21691, and does not block this decision.
 
 ## Alternatives rejected
 
