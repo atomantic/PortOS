@@ -37,7 +37,7 @@ import { homedir, tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { pickCliProvider } from '../server/lib/cliProviderRun.js';
 import { redactPii } from '../server/lib/piiRedactionPatterns.js';
-import { scrubSecretTokens } from '../server/lib/secretText.js';
+import { findSecretTokenMatch, scrubSecretTokens } from '../server/lib/secretText.js';
 import { isAutofixerProvider, restrictedRepairArgs } from '../server/lib/provider/providerOneShotArgs.js';
 import {
   CODE_ANIMATION_BUBBLEWRAP, codeAnimationContainmentMechanism,
@@ -475,20 +475,7 @@ function parseDiffPaths(diff) {
   return { ok: true, files: Array.from(paths) };
 }
 
-// Secret markers that must never be introduced INTO a source file by the agent.
-// This is the backstop against "Read a credential file / /proc/self/environ,
-// then write it into an allowed source file and promote it." Applied to added
-// (`+`) lines only.
-const SECRET_LINE_PATTERNS = [
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
-  /\bAKIA[0-9A-Z]{16}\b/,                 // AWS access key id
-  /\baws_secret_access_key\b/i,
-  /\bsk-ant-[A-Za-z0-9_-]{12,}/,          // Anthropic
-  /\bsk-[A-Za-z0-9]{20,}/,                // OpenAI-style
-  /\bghp_[A-Za-z0-9]{20,}/,               // GitHub PAT
-  /\bxai-[A-Za-z0-9]{16,}/,               // xAI
-  /\bAIza[0-9A-Za-z_-]{20,}/,             // Google API key
-];
+const AWS_SECRET_KEY_NAME = /\baws_secret_access_key\b/i;
 
 /**
  * Scan the ADDED lines of a diff for secrets. Rejects on either a known secret
@@ -507,9 +494,9 @@ export function scanDiffForSecrets(diff, secretValues = []) {
   for (const raw of diff.split('\n')) {
     if (!raw.startsWith('+') || raw.startsWith('+++')) continue;
     const line = raw.slice(1);
-    for (const re of SECRET_LINE_PATTERNS) {
-      if (re.test(line)) return `secret pattern ${re}`;
-    }
+    const match = findSecretTokenMatch(line);
+    if (match) return `secret pattern ${match}`;
+    if (AWS_SECRET_KEY_NAME.test(line)) return `secret pattern ${AWS_SECRET_KEY_NAME}`;
     for (const v of values) {
       if (line.includes(v)) return 'live credential value';
     }
