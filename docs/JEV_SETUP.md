@@ -137,10 +137,10 @@ only** it stays with you.
 On-demand scope adherence produces issue and PR advisories. Completion
 goal fidelity stays with the separate Code Reviewers setting.
 
-Two decisions read the operator's own text and have no source policy.
-Each has its own mode, **Shadow** by default, and **Disabled** asks no
-engine. Both are `accurate`: only Jev's verdict can change an outcome,
-and Laya-MLX is only measured.
+Three decisions have no source policy. Each has its own mode,
+**Shadow** by default, and **Disabled** asks no engine. All are
+`accurate`: only Jev's verdict can change an outcome, and Laya-MLX is
+only measured.
 
 - **Brain capture second opinion.** In **Shadow** the chat classifier
   files the capture as it does without the classifier, and the
@@ -155,9 +155,36 @@ and Laya-MLX is only measured.
   answers and the classifier is compared afterwards. **Prefer local**
   returns a decided answer with no chat call and uses chat on abstention
   or failure. The content-type control stays editable either way.
+- **Agent memory extraction gate.** It asks whether a finished agent
+  run holds anything to remember. In **Shadow** extraction runs as it
+  does without the classifier, and the verdict is compared with whether
+  the extraction stored a memory. **Skip extraction for routine
+  reports** is the opt-in: the classifier is asked first, and a decided
+  `skip` means the extraction model is not called and the run stores no
+  memory. `skip` needs a margin of 0.6, twice the decision's 0.3 floor,
+  because a skipped run is never retried and a memory it missed is
+  lost. Any other answer extracts.
 
-Neither sends text anywhere but the local engine. Counters hold the
+None sends text anywhere but the local engine. Counters hold the
 decision, the engine and whether the two agreed.
+
+The memory gate reads the task description first and whole, then the
+agent's closing report, or the end of its output when the run left
+none, up to 12,000 characters in all. Only the report is cut to fit. A
+task description over 4,000 characters is not cut: the gate is not
+asked and the run is extracted. The description is there because a
+standing rule is often stated in the task ("from now on, never ...")
+while the report of the same run reads as routine. Agent output can
+quote text from outside the install; a verdict on it can only avoid
+the extraction call and authorizes nothing.
+
+With the opt-in on, each finished run waits for the classifier: about
+a second for a short premise, and tens of seconds for a 12,000-character
+one or an idle model that has to load. The agreement rate counts every
+compared run, and most runs store no memory, so a high rate does not
+show that `skip` verdicts are safe. In shadow, the server log names each
+run the classifier read as routine whose extraction stored a memory.
+Check for those lines before opting in.
 
 The panel displays the shipped hypotheses and margin floors. Agreement
 measures comparison with chat. Trained heads have separate held-out

@@ -33,6 +33,13 @@ const OWN_TEXT_DECISIONS = [
       shadow: 'The chat model detects the content type; the classifier is compared afterwards.',
       prefer: 'The classifier answers without a chat call; chat answers when it abstains or cannot run.',
     } },
+  { id: 'memory-worth-extracting', label: 'Agent memory extraction gate',
+    modes: { disabled: 'Disabled', shadow: 'Shadow', prefer: 'Skip extraction for routine reports' },
+    consequences: {
+      disabled: 'No scoring; every finished agent run is sent to the memory extraction model.',
+      shadow: 'Extraction runs as before; the classifier is compared with whether it stored a memory.',
+      prefer: 'When Jev is confident a run\'s task and report are routine, the extraction model is not called and the run stores no memory. A skipped run is never retried. Any other answer extracts.',
+    } },
 ];
 
 export default function JevIntegrations({ registry, status }) {
