@@ -363,6 +363,14 @@ describe('JobCard failure incident', () => {
     expect(onUpdate).toHaveBeenCalled();
   });
 
+  it('shows the concrete setup step instead of a repeating failure count', () => {
+    const remedy = 'Configure PORTOS_EIDOVERSE_AGENT_TOKEN after enrolling the resident.';
+    renderCard({ ...SCRIPT_JOB, lastStatus: 'blocked_config', openIncident: { ...INCIDENT, occurrenceCount: 344, remedy } });
+    expect(screen.getByText('Waiting for setup')).toBeTruthy();
+    expect(screen.getByText(remedy)).toBeTruthy();
+    expect(screen.queryByText(/×344/)).toBeNull();
+  });
+
   it('acknowledges once while in flight and permits a retry after failure', async () => {
     const pending = Promise.withResolvers();
     const onUpdate = vi.fn();

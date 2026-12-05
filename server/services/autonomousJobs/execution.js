@@ -65,6 +65,12 @@ async function executeScriptJobAdmitted(job, { manual = false } = {}) {
   // Record the job execution
   await recordJobExecution(job.id).catch(err => { maintenance.markCurrentUnsettled(); throw err })
 
+  if (manual) {
+    const { resolveJobIncidents } = await import('./incidents.js')
+    await resolveJobIncidents(job.id).catch(err =>
+      console.error(`❌ Failed to resolve incidents for ${job.id}: ${err.message}`)
+    )
+  }
   console.log(`✅ Script job completed: ${job.name}`)
 
   return result
