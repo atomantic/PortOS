@@ -4,8 +4,12 @@ import { MemoryRouter } from '../../lib/router/index.js';
 
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
-vi.mock('./UntrustedContentPolicyPanel.jsx', () => ({ default: () => <div>Content safety policies</div> }));
-vi.mock('./ManagedUntrustedCredentialsCard.jsx', () => ({ default: () => <div>Managed app credentials</div> }));
+vi.mock('./UntrustedContentPolicyPanel.jsx', () => ({
+  default: ({ onActorPresetsSaved }) => <button type="button" onClick={() => onActorPresetsSaved(['reply-draft'])}>Content safety policies</button>,
+}));
+vi.mock('./ManagedUntrustedCredentialsCard.jsx', () => ({
+  default: ({ savedPresetIds }) => <div data-testid="credentials-presets">{savedPresetIds === null ? 'own read' : savedPresetIds.join(',')}</div>,
+}));
 
 vi.mock('../../services/apiLocalLlm.js', () => ({
   getModelAbuseGuardStatus: vi.fn(),
@@ -67,6 +71,13 @@ const renderPanel = async () => {
 };
 
 describe('ModelAbuseGuardPanel', () => {
+  it('hands the actor presets the policy panel stored to the credentials card', async () => {
+    render(<ModelAbuseGuardPanel />);
+    expect(await screen.findByTestId('credentials-presets')).toHaveTextContent('own read');
+    fireEvent.click(screen.getByRole('button', { name: 'Content safety policies' }));
+    expect(screen.getByTestId('credentials-presets')).toHaveTextContent('reply-draft');
+  });
+
   it('keeps checking while the token read is pending', async () => {
     getHfTokenStatus.mockReturnValueOnce(new Promise(() => {}));
     await renderPanel();

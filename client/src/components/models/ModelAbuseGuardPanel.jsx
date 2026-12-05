@@ -39,6 +39,8 @@ function stagesFromStatus(status) {
 
 export default function ModelAbuseGuardPanel() {
   const [guardStatus, setGuardStatus] = useState(null);
+  // The actor presets the policy panel last stored; null until it saves, so the credentials card keeps its own read.
+  const [savedPresetIds, setSavedPresetIds] = useState(null);
   const [scanText, setScanText] = useState('');
   const [scanResult, setScanResult] = useState(null);
   const [scanError, setScanError] = useState('');
@@ -232,8 +234,8 @@ export default function ModelAbuseGuardPanel() {
           {(scanResult.findings || []).map((finding, index) => <p key={`${finding.category}-${index}`} className="text-gray-300">{finding.reason}</p>)}
         </div>}
       </form>
-      <UntrustedContentPolicyPanel />
-      <ManagedUntrustedCredentialsCard />
+      <UntrustedContentPolicyPanel onActorPresetsSaved={setSavedPresetIds} />
+      <ManagedUntrustedCredentialsCard savedPresetIds={savedPresetIds} />
     </section>
   );
 }
