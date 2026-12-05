@@ -293,8 +293,9 @@ no answer: the caller decides, and never takes the leading option.
   are the caller's own wording and are not screened.
 - A question and option too long for Jev's sentence are refused with
   `decide-wording-too-long` (400) when Jev would answer.
-- Ad-hoc calls are not logged and not counted in the agreement
-  counters: no chat answer exists to compare them with.
+- The route logs none of the request's text, and ad-hoc calls are not
+  counted in the agreement counters: no chat answer exists to compare
+  them with.
 
 ## Laya-MLX
 
