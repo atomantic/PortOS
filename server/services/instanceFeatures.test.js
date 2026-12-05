@@ -337,8 +337,7 @@ describe('instance features', () => {
     expect(Object.fromEntries(features.map((f) => [f.id, f.enabled]))).toEqual({
       post: true, autobiography: true, datadog: true, jira: false, eidoverse: false, gsd: false, 'cos-task-templates': false, openclaw: false, health: true,
       iterm: false, rigging: false, 'docker-containment': false, facetime: false, imessage: true, signal: true, x: true, 'stacker-news': true, beeper: false,
-      jev: false,
-      'laya-mlx': false,
+      'decision-classifiers': false,
     });
   });
 

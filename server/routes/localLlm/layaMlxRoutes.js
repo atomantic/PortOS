@@ -11,7 +11,6 @@ const layaFailureStatuses = new Map([
   ['laya-request-invalid', 400],
   ['laya-unsupported', 400],
   ['laya-context-too-long', 400],
-  ['laya-disabled', 403],
   ['laya-busy', 409],
   ['laya-not-ready', 503],
 ])
