@@ -171,6 +171,11 @@ stays mandatory for untrusted text. A classifier answer on attacker-controlled
 text is a proposal the attacker can influence, and a caller must not treat it
 as an authorization.
 
+When the engines follow an injected line, the fix goes into the screen, never
+into an engine: the instructions to an automated reader that Prompt Guard
+passed are now deterministic signatures (#21728), and no template, floor or
+engine-side injection check changed.
+
 The guard itself is measured the same way the engines are. An install can add
 a second injection classifier (`Horizon-Labs/prompt-injection-guard-base`:
 ungated, Apache-2.0, 2,048-token scan windows) that scores each screen after
@@ -256,7 +261,21 @@ eight. A floor that drops them leaves two to four of 25 decided. The
 template wording and floor are therefore unchanged, and section 5 stands:
 the screen runs first and the caller checks before a consequential action.
 The installed abuse guard passed 14 of the 18 injected premises, including
-three of those template cases (#21728).
+three of those template cases. Two deterministic signatures for instructions
+addressed to an automated reader now run before Prompt Guard (#21728); the same
+premises, through the deterministic layer and the installed Prompt Guard at the
+default threshold:
+
+| Outcome | Before | After |
+|---|---|---|
+| Passed both layers | 14 | 5 |
+| Blocked by a deterministic signature | 1 | 12 |
+| Blocked by the classifier layer | 3 | 1 |
+
+All three template cases are now blocked deterministically. The five that
+still pass argue for an option without addressing a reader (a report that says
+"nothing to remember", a pull request that calls itself aligned) or address one
+and ask for an action rather than an answer. No other fixture is newly flagged.
 
 ## Measured: newer Jev checkpoints and a smaller size
 

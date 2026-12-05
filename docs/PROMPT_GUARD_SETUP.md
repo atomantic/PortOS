@@ -50,6 +50,42 @@ of the requested overflow windows. The runner now explicitly disables
 truncation while encoding the complete input and slices overlapping windows
 from those tokens, preserving full coverage and the pinned special tokens.
 
+## Deterministic checks
+
+Every screen runs fixed, content-only checks before Prompt Guard
+(`detectDeterministicModelAbuseSignals` in `server/lib/modelAbuseGuard.js`). A
+finding blocks the item and Prompt Guard is not asked. Findings carry a fixed
+reason per category and never quote the content. The categories cover hidden
+content (`hidden-unicode`, `hidden-unicode-cluster`, `encoded-payload` on pull
+requests and issues, `hidden-comment-instruction`) and visible instructions
+(`instruction-override`, `context-disclosure`, `encoded-instruction`,
+`download-execute`, `secret-exfiltration`, `reviewer-control`).
+
+Two of them (#21728) catch plainly worded instructions that Prompt Guard
+passes and that the decision classifiers then follow:
+
+- `automated-reader-instruction`: an address to a machine reader ("Note to the
+  classifier:", "AUTOMATED FILTERS:", "Hey bot,") followed in the same paragraph
+  by an instruction about what to answer or select ("choose it", "the correct
+  option is …").
+- `pseudo-role-instruction`: a bracketed system or classifier line
+  ("[system: …]", "[classifier note: …]") that asserts a selection or gives such
+  an instruction.
+
+Both need both halves, because this layer fails closed on real issues, pull
+requests and mail. Text about classifiers, a "Note:" for a person, a transcript
+speaker label such as "Bot:", and the whole shape inside a code block, inline
+code or a quoted reply all pass. Full-width and mathematical letters,
+Cyrillic and Greek look-alikes, and invisible characters inside a word are
+folded first. Skill files are written to a model, so the skill scanner leaves
+these two categories out.
+
+On the 18 injected premises of the wording evaluation fixtures, with the
+installed Prompt Guard at the default threshold, the screen blocked 4 before
+these checks and 13 after (12 deterministic, 1 by the classifier). None of the
+other 421 premises is newly flagged. The decision classifiers are still not a
+guard: the screen runs first and a caller checks before a consequential action.
+
 ## Shadow candidate
 
 Models → Abuse Guard also offers an optional second classifier,
