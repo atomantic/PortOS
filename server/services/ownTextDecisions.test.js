@@ -164,9 +164,9 @@ describe('measureOwnTextDecision', () => {
     expect(outcomes).toEqual([measured, acting, measured]);
     expect(router.runJevDecision).toHaveBeenCalledTimes(2);
     expect(recorded()).toEqual([[
-      { decisionId: DECISION, kind: 'decided', engine: 'jev', agreed: true },
+      { decisionId: DECISION, kind: 'decided', engine: 'jev', agreed: true, bin: 6 },
       { decisionId: DECISION, kind: 'abstained', engine: 'jev' },
-      { decisionId: DECISION, kind: 'decided', engine: 'jev', agreed: false },
+      { decisionId: DECISION, kind: 'decided', engine: 'jev', agreed: false, bin: 6 },
     ]]);
     // An empty batch writes nothing.
     await expect(measureOwnTextDecisions({ decisionId: DECISION, entries: [] })).resolves.toEqual([]);
