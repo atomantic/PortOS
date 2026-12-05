@@ -468,19 +468,8 @@ function structuredPolicyRefusal(output, analysisOutput) {
   return null;
 }
 
-/**
- * Analyze agent failure output and categorize the error.
- *
- * `options.completionReason` / `options.completionError` carry the spawner's own
- * verdict when it has one (see COMPLETION_REASON_ANALYSES). A recognized reason
- * becomes the default classification, and only a STRUCTURED provider/runner
- * signal in the transcript (an `API Error: NNN` line, a Node error code) may
- * override it — a loose output-scan keyword match may not. Without that gate an
- * an idle-reaper kill was labelled `context-length` (actionable → task blocked +
- * investigation filed) purely because the agent had run a grep for `max_tokens`
- * fifteen minutes earlier.
- */
-export function analyzeAgentFailure(output, task, model, options = {}) {
+/** The transcript the rules read: escape sequences stripped and the supplied prompt's own text excluded. */
+function failureDiagnosticOutput(output, options) {
   const completionReason = options?.completionReason || null;
   const provenance = options?.promptProvenance;
   const cleanOutput = stripAnsi(output || '');
@@ -496,6 +485,34 @@ export function analyzeAgentFailure(output, task, model, options = {}) {
       return typeof prompt === 'string' && draft.replace(/\s/g, '') === stripAnsi(prompt).replace(/\s/g, '') ? '' : footer;
     });
   }
+  return { cleanOutput, diagnosticOutput };
+}
+
+/**
+ * The last `maxChars` of the window `analyzeAgentFailure` reads for the same
+ * `output` and `options`. It is transcript text: a caller may hand it to a local
+ * scorer and must not log, store or return it.
+ */
+export function failureAnalysisTail(output, options = {}, maxChars = FAILURE_WINDOW_MAX_CHARS) {
+  return getFailureAnalysisWindow(failureDiagnosticOutput(output, options).diagnosticOutput).slice(-maxChars);
+}
+
+/**
+ * Analyze agent failure output and categorize the error.
+ *
+ * `options.completionReason` / `options.completionError` carry the spawner's own
+ * verdict when it has one (see COMPLETION_REASON_ANALYSES). A recognized reason
+ * becomes the default classification, and only a STRUCTURED provider/runner
+ * signal in the transcript (an `API Error: NNN` line, a Node error code) may
+ * override it — a loose output-scan keyword match may not. Without that gate an
+ * an idle-reaper kill was labelled `context-length` (actionable → task blocked +
+ * investigation filed) purely because the agent had run a grep for `max_tokens`
+ * fifteen minutes earlier.
+ */
+export function analyzeAgentFailure(output, task, model, options = {}) {
+  const completionReason = options?.completionReason || null;
+  const provenance = options?.promptProvenance;
+  const { cleanOutput, diagnosticOutput } = failureDiagnosticOutput(output, options);
   const analysisOutput = getFailureAnalysisWindow(diagnosticOutput);
   const refusal = structuredPolicyRefusal(diagnosticOutput === cleanOutput ? output || '' : diagnosticOutput, analysisOutput);
   if (refusal) return refusal;

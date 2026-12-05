@@ -16,7 +16,7 @@ import { cosEvents, emitLog } from '../cos/cosEvents.js';
 // `agentManagement.js`. This module is a LEAF that `agentLifecycle.js` imports,
 // which puts it inside the facade's closure, so the facade is out of reach here.
 import { updateAgent, completeAgent } from '../cos/cosAgentLifecycle.js';
-import { analyzeAgentFailure } from './agentErrorAnalysis.js';
+import { analyzeAgentFailureOnResidue } from './agentFailureClass.js';
 import { completeAgentRun } from './agentRunTracking.js';
 import { finalizeAgent } from './agentFinalization.js';
 import { runSpawnerCompletionCleanup } from './agentCompletionCleanup.js';
@@ -107,9 +107,9 @@ export { getClaudeSettingsEnv };
  * and the display buffer keeps stderr diagnostics the stream never saw. A fallback signal the
  * run already raised (a usage-limit hit, say) outranks a keyword sweep.
  */
-function resolveCliErrorAnalysis({ finalSuccess, task, model, rawStreamBuffer, outputBuffer, immediateFallbackAnalysis }) {
+async function resolveCliErrorAnalysis({ finalSuccess, task, model, rawStreamBuffer, outputBuffer, immediateFallbackAnalysis }) {
   if (finalSuccess || isPrivateSecurityTask(task)) return null;
-  return immediateFallbackAnalysis || analyzeAgentFailure(rawStreamBuffer ? `${rawStreamBuffer}\n${outputBuffer}` : outputBuffer, task, model);
+  return immediateFallbackAnalysis || analyzeAgentFailureOnResidue(rawStreamBuffer ? `${rawStreamBuffer}\n${outputBuffer}` : outputBuffer, task, model);
 }
 
 
@@ -370,7 +370,7 @@ async function handleDirectCliClose(ctx, code) {
     const { finalSuccess, finalError, terminatedByUser } = finalizeOutcome;
     const { outputBuffer, rawStreamBuffer, immediateFallbackAnalysis, finalSummary } = pipeline.snapshot();
 
-    const errorAnalysis = resolveCliErrorAnalysis({
+    const errorAnalysis = await resolveCliErrorAnalysis({
       finalSuccess, task, model, rawStreamBuffer, outputBuffer, immediateFallbackAnalysis,
     });
 

@@ -42,6 +42,7 @@ import { spawnAgentViaRunner, getRunnerHealth, classifyRunnerSpawnFailure, RUNNE
 import { isInternalTaskId } from '../../lib/taskParser.js';
 import { PATHS, sleep, tryReadFile } from '../../lib/fileUtils.js';
 import { analyzeAgentFailure } from './agentErrorAnalysis.js';
+import { analyzeAgentFailureOnResidue } from './agentFailureClass.js';
 import { appendRunEvent } from './agentRunEventLog.js';
 import { committedDuringRun, toEpochMs } from '../../lib/gitCommitProbe.js';
 import { providerSuppliesGithubToken } from '../../lib/provider/providerModels.js';
@@ -697,7 +698,7 @@ async function handleAdmittedAgentCompletion(agentId, exitCode, reportedSuccess,
     // runner sent it, joined with the transcript so a stderr-only diagnostic (an auth error printed after stdout
     // initialization events) still classifies; output.txt holds only the parsed transcript.
     const errorAnalysis = effectiveSuccess ? null
-      : agent.startupErrorAnalysis || fallbackAnalysis || analyzeAgentFailure(rawStreamTail ? `${rawStreamTail}\n${outputBuffer}` : outputBuffer, task, model);
+      : agent.startupErrorAnalysis || fallbackAnalysis || await analyzeAgentFailureOnResidue(rawStreamTail ? `${rawStreamTail}\n${outputBuffer}` : outputBuffer, task, model);
 
     // The gate for finalizeAgent's PR-claim verification (#3358): a PortOS-owned
     // PR is created by `runAgentCompletionCleanup` below, i.e. AFTER finalize, so
