@@ -8744,7 +8744,8 @@
       "enum": [
        "brain-destination",
        "importer-content-type",
-       "memory-worth-extracting"
+       "memory-worth-extracting",
+       "agent-failure-class"
       ]
      },
      "minMargin": {

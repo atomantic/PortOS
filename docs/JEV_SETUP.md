@@ -316,7 +316,8 @@ no answer: the caller decides, and never takes the leading option.
   `decide-wording-too-long` (400) when Jev would answer.
 - `decisionId` in place of `question`, `options` and `profile` asks a
   registered decision over your own text (`brain-destination`,
-  `importer-content-type` or `memory-worth-extracting`) through the
+  `importer-content-type`, `memory-worth-extracting` or
+  `agent-failure-class`) through the
   router its integration uses: its shipped wording, adopted head and
   floors. `choice` is then one of that decision's option values. It
   answers only while that decision's stored mode is `prefer`, the
