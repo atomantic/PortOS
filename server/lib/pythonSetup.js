@@ -88,6 +88,12 @@ const UV_PYTHON_ROOT = IS_WIN
   ? join(HOME, 'AppData', 'Roaming', 'uv', 'python')
   : join(HOME, '.local', 'share', 'uv', 'python');
 
+// A uv pre-release build (`cpython-3.14.0a5-…`, `…b2-…`, `…rc1-…`). Wheels
+// published for a minor version's final ABI install into an alpha or beta of it
+// and then fail or crash the interpreter at import, so a pre-release is never a
+// venv base: it would otherwise sort above every stable interpreter (#21686).
+const UV_PRERELEASE_RE = /^cpython-\d+(?:\.\d+)*(?:a|b|rc)\d+/;
+
 function uvPythonCandidates() {
   let entries;
   try {
@@ -98,7 +104,7 @@ function uvPythonCandidates() {
   // Sort by the version triple descending, so 3.13 beats 3.10 and 3.10.19 beats
   // the bare 3.10 alias. localeCompare's numeric mode keeps 3.9 < 3.10.
   return entries
-    .filter((name) => name.startsWith('cpython-'))
+    .filter((name) => name.startsWith('cpython-') && !UV_PRERELEASE_RE.test(name))
     .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
     .map((name) => join(UV_PYTHON_ROOT, name, IS_WIN ? 'python.exe' : join('bin', 'python3')));
 }

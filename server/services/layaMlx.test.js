@@ -119,6 +119,18 @@ it('installs only on request, pins runtime and weights, and reports bounded setu
   expect(notifications).toHaveBeenLastCalledWith({});
 });
 
+it('logs the failed stage with the signal that killed it, and nothing from the error text', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  // The venv, the locked runtime and the archive succeed; the model download's interpreter crashes.
+  mocks.exec.mockImplementation((_file, args) => (args.includes(LAYA_MLX.repository)
+    ? Promise.reject(Object.assign(new Error('Command failed: /example/private/python3 secret-argv'), { signal: 'SIGSEGV', code: null }))
+    : Promise.resolve({ stdout: '' })));
+  await installLaya();
+  await vi.waitFor(async () => expect(await getLayaStatus()).toMatchObject({ installing: false, installError: 'laya-install-model-failed' }));
+  expect(logged).toHaveBeenCalledExactlyOnceWith('❌ Laya-MLX install failed at the model stage (signal SIGSEGV)');
+  logged.mockRestore();
+});
+
 it('stops before downloading weights when the locked runtime install fails', async () => {
   mocks.installLocked.mockReturnValue({ promise: Promise.resolve({ ok: false, code: 1 }), kill: vi.fn() });
   await installLaya();
