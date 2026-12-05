@@ -16,7 +16,7 @@ import useMounted from '../hooks/useMounted';
 import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import PageLoader from '../components/PageLoader';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 const WorkEditor = lazyWithReload(() => import('../components/writers-room/WorkEditor'));
 const ExercisePanel = lazyWithReload(() => import('../components/writers-room/ExercisePanel'));

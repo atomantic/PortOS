@@ -15,7 +15,7 @@ import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import PageLoader from '../components/PageLoader';
 import BrailleSpinner from '../components/BrailleSpinner';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 const PrivacyVaultTab = lazyWithReload(() => import('../components/privacy/PrivacyVaultTab'));
 const PrivacyOrgsTab = lazyWithReload(() => import('../components/privacy/PrivacyOrgsTab'));

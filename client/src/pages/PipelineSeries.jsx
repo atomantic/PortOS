@@ -34,7 +34,7 @@ import { useArcCanvasSync } from '../hooks/useArcCanvasSync';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import PageLoader from '../components/PageLoader';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 const AutopilotPanel = lazyWithReload(() => import('../components/pipeline/AutopilotPanel'));
 const SeriesReviewPanel = lazyWithReload(() => import('../components/pipeline/SeriesReviewPanel'));

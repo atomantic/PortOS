@@ -59,7 +59,7 @@ import {
   getCategoryKeys,
 } from '../../lib/universeBuilderShared';
 import PageLoader from '../PageLoader';
-import { lazyWithReload } from '../../utils/lazyWithReload';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 
 const CompositeSheetsEditor = lazyWithReload(() => import('./CompositeSheetsEditor'));
 const UniverseGraphTab = lazyWithReload(() => import('./graph/UniverseGraphTab'));

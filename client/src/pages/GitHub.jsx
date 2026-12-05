@@ -8,7 +8,7 @@ import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import GitHubInboxTab from '../components/github/GitHubInboxTab';
 
 import PageLoader from '../components/PageLoader';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 const GitHubAccountsTab = lazyWithReload(() => import('../components/github/GitHubAccountsTab'));
 const GitHubAuditTab = lazyWithReload(() => import('../components/github/GitHubAuditTab'));

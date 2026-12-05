@@ -5,7 +5,7 @@ import { useEscLayer } from '../ui/Modal';
 import usePopoverPosition from '../../hooks/usePopoverPosition';
 import useFocusTrap from '../../hooks/useFocusTrap';
 import { useAppDeploy } from './useAppDeploy';
-import { lazyWithReload } from '../../utils/lazyWithReload';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 
 const DeployPanel = lazyWithReload(() => import('./DeployPanel'));
 
