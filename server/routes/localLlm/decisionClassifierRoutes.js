@@ -3,6 +3,9 @@ import { Router } from '../../lib/http/index.js'
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js'
 import { validateRequest } from '../../lib/validateRequest.js'
 import { emptyQuerySchema } from '../../lib/queryValidation.js'
+import {
+  adHocDecisionFailureMessage, adHocDecisionFailureStatus, adHocDecisionRequestSchema, isHandledAdHocDecisionRefusal,
+} from '../../lib/adHocDecision.js'
 import { DECISION_CLASSIFIER_ENGINES, DECISION_CLASSIFIERS_FEATURE_ID, recommendDecisionClassifiers } from '../../lib/decisionClassifiers.js'
 import { DECISION_ENGINE_PINS, decisionEnginePinRequestSchema, resolveDecisionEnginePin } from '../../lib/decisionEngineSettings.js'
 import { describeMachineSpecs } from '../../lib/recommendedLocalModel.js'
@@ -58,6 +61,27 @@ router.put('/decision-classifiers/engine', asyncHandler(async (req, res) => {
     ...current, decisionClassifiers: { ...current.decisionClassifiers, engine },
   }), { actor: 'user' })
   res.json(presentEnginePin(updated))
+}))
+
+// One closed-set question about one text, answered by the engine the profile and the engine pin select, or
+// refused with the code of the condition that is missing. ADVISORY ONLY: the answer is a classifier's proposal
+// over the caller's own options, never an authorization or a safety check, and `kind: 'abstained'` is "no
+// answer". `untrusted: true` screens the premise with the abuse guard first; a flagged premise is 422 and is
+// never scored. Nothing about the request is logged, stored, counted or emitted.
+router.post('/decide', asyncHandler(async (req, res) => {
+  const input = validateRequest(adHocDecisionRequestSchema, req.body)
+  const { decideAdHoc } = await import('../../services/adHocDecision.js')
+  const result = await decideAdHoc(input)
+  if (!result.ok) {
+    // A missing engine, a flagged text or an input that does not fit is an answered request: `warning` keeps it off
+    // stderr and out of the operator's error alerts, which an agent calling this on an install with no engine would fill.
+    throw new ServerError(adHocDecisionFailureMessage(result.code), {
+      status: adHocDecisionFailureStatus(result.code),
+      code: result.code,
+      ...(isHandledAdHocDecisionRefusal(result.code) ? { severity: 'warning' } : {}),
+    })
+  }
+  res.json(result)
 }))
 
 export default router

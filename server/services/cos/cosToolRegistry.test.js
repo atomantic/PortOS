@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   delegateSandbox: vi.fn(),
   interactRiddle: vi.fn(),
   skills: { listSkills: vi.fn(), viewSkill: vi.fn(), manageSkill: vi.fn() },
+  decideAdHoc: vi.fn(),
   // Characterization handlers for the per-kind dispatch cases below.
   adapter: Object.fromEntries([
     'describeSandbox', 'auditFix', 'auditNext', 'auditRead', 'auditRecord', 'assertAuditAccess',
@@ -40,6 +41,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../skills/skillService.js', () => mocks.skills);
+vi.mock('../adHocDecision.js', () => ({ decideAdHoc: (...args) => mocks.decideAdHoc(...args) }));
 vi.mock('../persistent/persistentMindManagedApps.js', () => ({ readPersistentMindManagedApps: async () => [{ id: 'example', granted: true, forge: 'github' }] }));
 
 vi.mock('../sandboxDelegation.js', () => ({
@@ -553,6 +555,7 @@ describe('cosToolRegistry', () => {
       'eidoverse.augment',
       'eidoverse.say',
       'continuity.list_ledger', 'continuity.audit_shot',
+      'portos.decide',
       'brain.search',
       'brain.capture',
     ]);
@@ -570,6 +573,7 @@ describe('cosToolRegistry', () => {
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'eidoverse_status' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'continuity_list_ledger' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'continuity_audit_shot' }) }),
+      expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'portos_decide' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'brain_search' }) }),
     ]);
     const mcp = formatCosToolCatalog(catalog, 'mcp');
@@ -599,6 +603,77 @@ describe('cosToolRegistry', () => {
       authority: { scope: 'mind', capabilities: { createTasks: true } },
     })).rejects.toMatchObject({ code: 'TOOL_CAPABILITY_DENIED' });
     expect(mocks.listUserActions).not.toHaveBeenCalled();
+  });
+
+  describe('portos.decide', () => {
+    const decided = { ok: true, kind: 'decided', choice: 'yes', index: 0, margin: 0.6, confidence: 0.9, engine: 'jev' };
+    const args = { premise: 'Synthetic text.', question: 'Is this a bug report?', options: ['yes', 'no'] };
+    const call = (requestId, scope, capabilities, extra = {}) => executeCosToolCall({
+      call: { requestId, name: 'portos_decide', arguments: { ...args, ...extra } },
+      authority: { scope, capabilities },
+    });
+
+    it('is offered to mind and agent principals behind readPortos, as a read in the mind family, and to nobody else', () => {
+      for (const scope of ['mind', 'agent']) {
+        const granted = getCosToolCatalog({ scope, capabilities: { readPortos: true } }).tools.find((tool) => tool.name === 'portos.decide');
+        expect(granted, scope).toMatchObject({
+          providerName: 'portos_decide', granted: true,
+          policy: { scopes: ['agent', 'mind'], requiredCapabilities: ['readPortos'], sideEffect: 'read', confirmation: 'none' },
+        });
+        const withheld = getCosToolCatalog({ scope, capabilities: { writePortos: true } });
+        expect(withheld.tools.find((tool) => tool.name === 'portos.decide').granted, scope).toBe(false);
+        // Only a granted tool reaches a provider: this is what the agent MCP surface and the mind prompt list.
+        expect(formatCosToolCatalog(withheld, 'mcp').tools.map((tool) => tool.name)).not.toContain('portos_decide');
+      }
+      expect(getCosToolCatalog({ scope: 'mind' }).tools.find((tool) => tool.name === 'portos.decide').family).toBe('mind');
+      expect(getCosToolCatalog({ scope: 'ui' }).tools.map((tool) => tool.name)).not.toContain('portos.decide');
+      expect(getCosToolCatalog({ scope: 'voice' }).tools.map((tool) => tool.name)).not.toContain('portos.decide');
+      const mcp = formatCosToolCatalog(getCosToolCatalog({ scope: 'agent', capabilities: { readPortos: true } }), 'mcp');
+      expect(mcp.tools.find((tool) => tool.name === 'portos_decide')).toMatchObject({
+        description: expect.stringMatching(/^Advisory only/),
+        annotations: { readOnlyHint: true, destructiveHint: false },
+      });
+    });
+
+    it('appears in the Persistent Mind prompt only with the grant', async () => {
+      expect(await buildPersistentMindToolPrompt({ readPortos: true, toolExposureAllSchemas: true })).toContain('"name":"portos.decide"');
+      expect(await buildPersistentMindToolPrompt({ createTasks: true, toolExposureAllSchemas: true })).not.toContain('portos.decide');
+    });
+
+    it('returns what the route returns and screens the text unless the agent says it is its own', async () => {
+      mocks.decideAdHoc.mockResolvedValue(decided);
+      const result = await call('decide-default', 'agent', { readPortos: true }, { premise: '  Synthetic text.  ' });
+      expect(result).toMatchObject({ state: 'completed', name: 'portos.decide', result: decided });
+      expect(mocks.decideAdHoc).toHaveBeenCalledExactlyOnceWith({ ...args, profile: 'accurate', untrusted: true });
+
+      await call('decide-own-text', 'mind', { readPortos: true }, { untrusted: false, profile: 'fast', minMargin: 0.4 });
+      expect(mocks.decideAdHoc).toHaveBeenLastCalledWith({ ...args, profile: 'fast', minMargin: 0.4, untrusted: false });
+    });
+
+    it('reports an abstention as a completed call with no choice, and a refusal as a failed call that says to decide', async () => {
+      const abstained = { ok: true, kind: 'abstained', choice: null, index: null, margin: 0.1, confidence: null, engine: 'jev' };
+      mocks.decideAdHoc.mockResolvedValueOnce(abstained);
+      expect(await call('decide-abstained', 'agent', { readPortos: true })).toMatchObject({ state: 'completed', result: abstained });
+
+      mocks.decideAdHoc.mockResolvedValueOnce({ ok: false, kind: 'unavailable', code: 'classifiers-not-installed' });
+      const refused = await call('decide-refused', 'agent', { readPortos: true }, { profile: 'fast' });
+      expect(refused).toMatchObject({
+        state: 'failed',
+        error: expect.stringMatching(/No decision-classifier engine .* \(classifiers-not-installed\) There is no answer: decide this yourself\./),
+        result: { ok: false, kind: 'unavailable', code: 'classifiers-not-installed' },
+      });
+      expect(refused.result.choice).toBeUndefined();
+    });
+
+    it('refuses a principal without the grant, a scope it is not offered to and arguments outside the contract', async () => {
+      await expect(call('decide-ungranted', 'mind', { createTasks: true })).rejects.toMatchObject({ code: 'TOOL_CAPABILITY_DENIED' });
+      await expect(call('decide-ui', 'ui', {})).rejects.toMatchObject({ code: 'TOOL_SCOPE_DENIED' });
+      await expect(call('decide-one-option', 'agent', { readPortos: true }, { options: ['only'] })).rejects.toMatchObject({ code: 'TOOL_VALIDATION_ERROR' });
+      await expect(call('decide-hypothesis', 'agent', { readPortos: true }, { hypotheses: ['a', 'b'] })).rejects.toMatchObject({ code: 'TOOL_VALIDATION_ERROR' });
+      // The unique-options rule lives on the Zod schema, which the adapter applies after the registry's JSON Schema check.
+      expect(await call('decide-repeated', 'agent', { readPortos: true }, { options: ['same', 'same '] })).toMatchObject({ state: 'failed' });
+      expect(mocks.decideAdHoc).not.toHaveBeenCalled();
+    });
   });
 
   it('lets a granted external agent read the curated artist profile without filling its gaps', async () => {

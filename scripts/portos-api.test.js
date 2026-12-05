@@ -368,3 +368,64 @@ describe('job notepad CLI', () => {
     }
   });
 });
+
+describe('decide CLI', () => {
+  const base = ['decide', '--question', 'Is this a bug report?', '--option', 'yes', '--option', 'no'];
+
+  it('maps flags to the decide route, screens by default and never takes the text from argv', () => {
+    expect(parseArgs(base)).toEqual({
+      method: 'POST', path: '/api/local-llm/decide',
+      body: { stdin: true, decide: { question: 'Is this a bug report?', options: ['yes', 'no'], untrusted: true } },
+    });
+    expect(parseArgs([...base, '--option', 'unclear', '--premise-file', 'note.txt', '--profile', 'fast', '--min-margin', '0.4', '--untrusted', 'false', '--timeout', '30'])).toEqual({
+      method: 'POST', path: '/api/local-llm/decide', timeoutMs: 30_000,
+      body: { file: 'note.txt', decide: { question: 'Is this a bug report?', options: ['yes', 'no', 'unclear'], untrusted: false, profile: 'fast', minMargin: 0.4 } },
+    });
+    // A flag-shaped value is a value: only an `--option` in flag position adds an option.
+    expect(parseArgs(['decide', '--question', '--option', '--option', 'yes', '--option', 'no']).body.decide)
+      .toMatchObject({ question: '--option', options: ['yes', 'no'] });
+    expect(() => parseArgs(['decide', '--option', 'yes', '--option', 'no'])).toThrow(/needs --question/);
+    expect(() => parseArgs(['decide', '--question', 'q', '--option', 'yes'])).toThrow(/needs at least two --option/);
+    expect(() => parseArgs([...base, 'the text itself'])).toThrow(/--premise-file or stdin/);
+    expect(() => parseArgs([...base, '--premise', 'the text itself'])).toThrow(/--premise-file or stdin/);
+    expect(() => parseArgs([...base, '--profile', 'cheap'])).toThrow(/must be accurate or fast/);
+    expect(() => parseArgs([...base, '--min-margin', '2'])).toThrow(/must be a number from 0 to 1/);
+    expect(() => parseArgs([...base, '--untrusted', 'no'])).toThrow(/must be true or false/);
+  });
+
+  it('sends the file contents as the premise and exits 1 with the refusal code', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'portos-decide-cli-'));
+    await writeFile(join(dir, 'note.txt'), 'Synthetic text with "quotes"\nand a second line.');
+    const received = [];
+    const replies = [
+      [200, { ok: true, kind: 'decided', choice: 'yes', index: 0, margin: 0.6, confidence: 0.9, engine: 'jev' }],
+      [503, { error: 'No decision-classifier engine that may answer this profile is installed.', code: 'classifiers-not-installed' }],
+    ];
+    const server = createServer((request, response) => {
+      const chunks = [];
+      request.on('data', (chunk) => chunks.push(chunk));
+      request.on('end', () => {
+        received.push({ method: request.method, path: request.url, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+        const [status, reply] = replies.shift();
+        response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(reply));
+      });
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const env = { PORTOS_URL: `http://127.0.0.1:${server.address().port}`, PORTOS_API_TOKEN: 'synthetic-token', PORTOS_AGENT_KEY_FILE: join(dir, 'absent') };
+    try {
+      expect(await main([...base, '--premise-file', join(dir, 'note.txt')], env)).toBe(0);
+      expect(received).toEqual([{
+        method: 'POST', path: '/api/local-llm/decide',
+        body: { question: 'Is this a bug report?', options: ['yes', 'no'], untrusted: true, premise: 'Synthetic text with "quotes"\nand a second line.' },
+      }]);
+      expect(log.mock.calls.flat().join('\n')).toContain('"engine": "jev"');
+      expect(await main([...base, '--premise-file', join(dir, 'note.txt'), '--profile', 'fast'], env)).toBe(1);
+      expect(error.mock.calls.flat().join('\n')).toContain('classifiers-not-installed');
+    } finally {
+      server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+      log.mockRestore(); error.mockRestore(); await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

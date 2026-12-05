@@ -625,7 +625,7 @@ describe('template decisions (managed reply option choice)', () => {
   it('records counters under the template id, never the caller option text', async () => {
     await recordJevObservations([{ decisionId: 'reply-option-choice', kind: 'decided', engine: 'jev', agreed: true }]);
     const stats = await readJevDecisionStats();
-    expect(stats.decisions.find((row) => row.decisionId === 'reply-option-choice')).toMatchObject({ label: 'Reply option choice', decided: 1, agreed: 1 });
+    expect(stats.decisions.find((row) => row.decisionId === 'reply-option-choice')).toMatchObject({ label: 'Reply option choice', profile: 'fast', decided: 1, agreed: 1 });
     expect(await readFile(shadowFile, 'utf8')).not.toContain('Send the schedule');
   });
 });

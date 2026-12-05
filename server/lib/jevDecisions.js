@@ -500,8 +500,9 @@ export function isValidJevDecision(decision) {
  * which is trained on one) can serve them.
  *
  * The wording is still a prompt and still frozen here. A caller controls only
- * what fills `{option}`, never the sentence around it, and a `noneHypothesis`
- * always competes so "none of these" is an answer rather than a forced pick.
+ * what fills `{option}` (and `{question}`, where a template has one), never the
+ * sentence around it. A template with a `noneHypothesis` scores it against the
+ * offered options, so "none of these" is an answer rather than a forced pick.
  * They live beside `JEV_DECISIONS`, not in it: every shipped decision is
  * validated as a fixed option set, and these have none.
  */
@@ -519,6 +520,19 @@ export const JEV_TEMPLATE_DECISIONS = Object.freeze({
     question: 'Which of the offered options does this reply ask for?',
     noneChoice: 'None of the offered options',
   }),
+
+  // The generic decide call (`services/adHocDecision.js`). The caller brings the
+  // question as well as the options, so both fill the one reviewed sentence, and
+  // Laya-MLX reads the caller's question and options as given. No none option:
+  // the caller's options are the whole closed set and "none of these" is an
+  // abstention. No profile: each request names its own. Never counted: there is
+  // no chat answer to compare an ad-hoc question with.
+  'ad-hoc-choice': Object.freeze({
+    source: null,
+    label: 'Ad-hoc choice',
+    minMargin: 0.25,
+    hypothesisTemplate: 'For the question «{question}», the correct answer about this text is: «{option}».',
+  }),
 });
 
 /** The template descriptor for `id`, or null. */
@@ -528,35 +542,42 @@ export function getJevTemplateDecision(id) {
 
 /**
  * The hypotheses for a template decision, in scorer request order: one per
- * option text, then the `noneHypothesis` last. Null when the id is unknown,
- * an option text is empty or repeated, or a filled hypothesis exceeds the
- * scorer's limit — a request the scorer would reject is never sent.
+ * option text, then the `noneHypothesis` last when the template has one. Null
+ * when the id is unknown, an option text is empty or repeated, the template
+ * asks for a `{question}` the caller did not give, or a filled hypothesis
+ * exceeds the scorer's limit: a request the scorer would reject is never sent.
  */
-export function jevTemplateHypotheses(id, optionTexts) {
+export function jevTemplateHypotheses(id, optionTexts, { question = null } = {}) {
   const decision = getJevTemplateDecision(id);
   if (!decision || !Array.isArray(optionTexts) || optionTexts.length < 1) return null;
   if (optionTexts.some(text => typeof text !== 'string' || !text.trim())) return null;
   if (new Set(optionTexts).size !== optionTexts.length) return null;
-  // A replacer function, so a `$&` in caller text is inserted literally.
-  const filled = optionTexts.map(text => decision.hypothesisTemplate.replace('{option}', () => text));
-  const hypotheses = [...filled, decision.noneHypothesis];
+  const asksQuestion = decision.hypothesisTemplate.includes('{question}');
+  if (asksQuestion && (typeof question !== 'string' || !question.trim())) return null;
+  // One pass with a replacer function: a `$&` in caller text is inserted literally,
+  // and a placeholder spelled inside caller text is never filled in turn.
+  const fill = (option) => decision.hypothesisTemplate.replace(/\{(question|option)\}/g, (_match, slot) => (slot === 'option' ? option : question));
+  const hypotheses = [...optionTexts.map(fill), ...(decision.noneHypothesis ? [decision.noneHypothesis] : [])];
   if (new Set(hypotheses).size !== hypotheses.length) return null;
   if (hypotheses.some(hypothesis => hypothesis.length > JEV_MAX_HYPOTHESIS_CHARS)) return null;
   return hypotheses;
 }
 
 /**
- * The Laya wording for a template decision: the fixed question, each option
- * text verbatim as a choice, and the `noneChoice` last, matching the order of
- * `jevTemplateHypotheses`. Null when the texts do not fit Laya's request bounds
- * (padded, over-long, too many, or equal to the none choice), which leaves the
- * decision to Jev instead of failing it.
+ * The Laya wording for a template decision: the template's fixed question, or
+ * the caller's `question` when the template has none, then each option text
+ * verbatim as a choice and the `noneChoice` last when the template has one,
+ * matching the order of `jevTemplateHypotheses`. Null when the texts do not fit
+ * Laya's request bounds (padded, over-long, too many, or equal to the none
+ * choice), which leaves the decision to Jev instead of failing it.
  */
-export function jevTemplateLayaWording(id, optionTexts) {
+export function jevTemplateLayaWording(id, optionTexts, { question = null } = {}) {
   const decision = getJevTemplateDecision(id);
   if (!decision || !Array.isArray(optionTexts) || optionTexts.length < 1) return null;
-  const choices = [...optionTexts, decision.noneChoice];
+  const asked = decision.question ?? question;
+  if (!isWording(asked, LAYA_MAX_INSTRUCTIONS_CHARS)) return null;
+  const choices = [...optionTexts, ...(decision.noneChoice ? [decision.noneChoice] : [])];
   if (choices.length > LAYA_MAX_OPTIONS || !choices.every((choice) => isWording(choice, LAYA_MAX_OPTION_CHARS))) return null;
   if (new Set(choices).size !== choices.length) return null;
-  return { question: decision.question, choices };
+  return { question: asked, choices };
 }

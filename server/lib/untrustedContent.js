@@ -92,6 +92,15 @@ export function resolveUntrustedContentPolicy(settings, source, override = {}) {
   return resolved;
 }
 
+/**
+ * The install-wide defaults alone, for text that arrived on no ingress channel (the generic decide call).
+ * Null when the stored policy is invalid, exactly as for a source.
+ */
+export function resolveUntrustedContentDefaults(settings) {
+  const parsed = untrustedContentSettingsSchema.safeParse(settings ?? {});
+  return parsed.success ? { ...DEFAULT_UNTRUSTED_CONTENT_POLICY, ...parsed.data.defaults } : null;
+}
+
 /** The named actor preset, or null when the settings are invalid or it does not exist. */
 export function resolveActorPreset(settings, id) {
   const parsed = untrustedContentSettingsSchema.safeParse(settings ?? {});

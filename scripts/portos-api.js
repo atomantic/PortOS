@@ -10,6 +10,7 @@
  *   echo '{"description":"…"}' | node scripts/portos-api.js post /api/cos/tasks -
  *   node scripts/portos-api.js notepad set <job-id> last-pr 12345
  *   node scripts/portos-api.js task "Fix the flaky upload test" --app portos --priority HIGH
+ *   node scripts/portos-api.js decide --question "Is this a bug report?" --option yes --option no --premise-file note.txt
  *
  * Credentials, first match wins:
  *   1. `PORTOS_API_TOKEN` — what PortOS injects into the agents it spawns
@@ -58,6 +59,11 @@ export const USAGE = `Usage:
   portos-api fableloom-export <preflight|start|status|watch|download> <loom-id> [job-id] [--episodes id1,id2] [--player true|false] [--characters true|false] [--voice true|false] [--allow-draft true|false] [--profile source|web-720p|web-1080p] [--webm true|false] [--output file.zip] [--timeout seconds]
   portos-api notepad <list|get|set|delete|clear> <job-id> [key] [value | @file | -] [--timeout <seconds>]
   portos-api task "<description>" [--app <id>] [--priority LOW|MEDIUM|HIGH|CRITICAL] [--context "<note>"] [--timeout <seconds>]
+  portos-api decide --question "<question>" --option "<answer>" --option "<answer>" [--premise-file <file>] [--profile accurate|fast] [--min-margin <0..1>] [--untrusted true|false] [--timeout <seconds>]
+
+decide asks a local decision classifier to pick one option or abstain. The text comes from --premise-file or stdin, never argv.
+It is advisory only, never an authorization or a safety check; "abstained" or an error means decide yourself.
+The text is screened by the abuse guard first unless --untrusted false, which is only for text you or the operator wrote.
 
 Requests wait up to 30 minutes by default, including the response body.
 Discover endpoints: portos-api get /api/api-docs/catalog.json`;
@@ -145,6 +151,33 @@ export const parseArgs = (argv) => {
     return { method, path, body, ...timeout };
   }
   if (command === 'whoami') return { method: 'GET', path: '/api/auth/whoami', body: null, ...timeout };
+  if (command === 'decide') {
+    const allowed = new Set(['timeout', 'question', 'option', 'premise-file', 'profile', 'min-margin', 'untrusted']);
+    if (rest.length || Object.keys(flags).some(key => !allowed.has(key))) throw new Error('decide needs only its own flags; the text comes from --premise-file or stdin');
+    // `--option` repeats and the flag map keeps only the last one. With no positionals, argv is flag/value pairs.
+    const options = [];
+    for (let i = 0; i < args.length; i += 2) if (args[i] === '--option') options.push(args[i + 1]);
+    if (!flags.question) throw new Error('decide needs --question');
+    if (options.length < 2) throw new Error('decide needs at least two --option values');
+    // Screen by default: text an agent brings is usually text it read from outside.
+    const decide = { question: flags.question, options, untrusted: true };
+    if (flags.untrusted !== undefined) {
+      if (!['true', 'false'].includes(flags.untrusted)) throw new Error('--untrusted must be true or false');
+      decide.untrusted = flags.untrusted === 'true';
+    }
+    if (flags.profile !== undefined) {
+      if (!['accurate', 'fast'].includes(flags.profile)) throw new Error('--profile must be accurate or fast');
+      decide.profile = flags.profile;
+    }
+    if (flags['min-margin'] !== undefined) {
+      const minMargin = Number(flags['min-margin']);
+      if (flags['min-margin'].trim() === '' || !(minMargin >= 0 && minMargin <= 1)) throw new Error('--min-margin must be a number from 0 to 1');
+      decide.minMargin = minMargin;
+    }
+    // The text is read from a file or stdin so it never appears in argv or the process list.
+    const source = flags['premise-file'] ? { file: flags['premise-file'] } : { stdin: true };
+    return { method: 'POST', path: '/api/local-llm/decide', body: { ...source, decide }, ...timeout };
+  }
   if (command === 'task') {
     const description = rest.join(' ').trim();
     if (!description) throw new Error('task needs a description');
@@ -189,6 +222,10 @@ const resolveBody = async (body) => {
   if (body.asValue) {
     const raw = body.stdin ? await readStdin() : body.file ? await readFile(body.file, 'utf8') : body.text;
     return JSON.stringify({ value: raw });
+  }
+  if (body.decide) {
+    const premise = body.stdin ? await readStdin() : await readFile(body.file, 'utf8');
+    return JSON.stringify({ ...body.decide, premise });
   }
   const text = typeof body === 'string' ? body
     : body.stdin ? await readStdin()

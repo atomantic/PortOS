@@ -261,7 +261,8 @@ const withRates = (counters) => ({
 /**
  * Agreement and abstention rates per decision, with the same figures per engine under
  * `engines`. The decision row's own numbers are the totals across engines. A rate with no
- * evidence is `null` (no data, not "0% agreement").
+ * evidence is `null` (no data, not "0% agreement"). `profile` says which engines may answer
+ * the decision: on an `accurate` one Laya-MLX's row is a measurement only.
  */
 export async function readJevDecisionStats() {
   const stored = await shadowStore().load().catch(() => null);
@@ -277,6 +278,7 @@ export async function readJevDecisionStats() {
       return {
         decisionId: id,
         label: countedDecision(id).label,
+        profile: countedDecision(id).profile ?? null,
         ...withRates(totals),
         engines: Object.fromEntries(Object.entries(engines).map(([engine, counters]) => [engine, withRates(counters)])),
       };
