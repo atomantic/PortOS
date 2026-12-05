@@ -1329,8 +1329,8 @@ it('emits stepped 2-shard client matrices for 4–7 browser suites and 6 shards 
     });
     expect(emit(overReach).client_shards).toEqual([1, 2, 3, 4, 5, 6]);
 
-    // Scoped client plans keep merge-shards: 6 so full-run memo lineages continue to merge.
-    expect(readCiJobs().client).toContain("merge-shards: ${{ fromJSON(needs.impact.outputs.plan).client_mode == 'full' && '0' || '6' }}");
+    // Scoped client plans prefer the single merged full-run memo lineage.
+    expect(readCiJobs().client).toContain("prefer-merged: ${{ fromJSON(needs.impact.outputs.plan).client_mode != 'full' }}");
   } finally {
     log.mockRestore();
   }

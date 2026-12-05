@@ -1,33 +1,53 @@
 #!/usr/bin/env node
 /**
- * Merge restored test-memo shard lineages into the job's memo directory:
- * `node scripts/merge-test-memo.js <target> [source...]`. A source that was
- * not restored (no cache yet) is simply absent. Used by
- * `.github/actions/test-memo`; see docs/TEST_MEMO.md.
+ * Merge restored test-memo shard lineages into a single memo directory:
+ * `node scripts/merge-test-memo.js [--prune] <target> [source...]`.
+ * A source that was not restored (no cache yet) is simply absent. With
+ * `--prune`, bounds the merged store with `pruneMemoStore` (dropping expired
+ * entries, capping entries per test, and removing records/entries for deleted
+ * test files). Used by `publish-merged-memo` in `.github/workflows/ci.yml`;
+ * see docs/TEST_MEMO.md.
  */
 
 import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { mergeMemoStore } from './lib/testMemoStore.js';
+import { writeStepOutput } from './lib/githubOutput.js';
+import { mergeMemoStore, pruneMemoStore } from './lib/testMemoStore.js';
 
-export function mergeTestMemoDirs(target, sources) {
+export function mergeTestMemoDirs(target, sources, { prune = false, repoRoot = null, now = Date.now() } = {}) {
   const total = { entries: 0, records: 0, sources: 0 };
   for (const source of sources) {
     if (!existsSync(source)) continue;
-    const copied = mergeMemoStore(target, source);
+    const copied = mergeMemoStore(target, source, { now });
     total.entries += copied.entries;
     total.records += copied.records;
     total.sources += 1;
+  }
+  if (prune && total.sources > 0) {
+    const testExists = repoRoot
+      ? (_workspace, test) => existsSync(join(repoRoot, ...test.split('/')))
+      : null;
+    total.pruned = pruneMemoStore(target, { now, testExists });
   }
   return total;
 }
 
 if (isDirectlyInvoked(import.meta.url)) {
-  const [target, ...sources] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const prune = args[0] === '--prune';
+  const [target, ...sources] = prune ? args.slice(1) : args;
   if (!target) {
-    console.error('❌ usage: merge-test-memo.js <target> [source...]');
+    console.error('❌ usage: merge-test-memo.js [--prune] <target> [source...]');
     process.exit(2);
   }
-  const total = mergeTestMemoDirs(target, sources);
-  console.log(`🧠 Test memo: merged ${total.records} records and ${total.entries} entries from ${total.sources} shard lineages.`);
+  const repoRoot = resolve(import.meta.dirname, '..');
+  const total = mergeTestMemoDirs(target, sources, { prune, repoRoot });
+  writeStepOutput('sources', String(total.sources));
+  if (total.pruned) {
+    const { entries, records, removedEntries, removedRecords } = total.pruned;
+    console.log(`🧠 Test memo: merged ${total.records} records and ${total.entries} entries from ${total.sources} shard lineages; pruned to ${records} records and ${entries} entries (removed ${removedRecords} records, ${removedEntries} entries).`);
+  } else {
+    console.log(`🧠 Test memo: merged ${total.records} records and ${total.entries} entries from ${total.sources} shard lineages.`);
+  }
 }

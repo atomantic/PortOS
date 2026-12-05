@@ -1,7 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FULL_SUITE_SHARDS } from './lib/ciPlanOutput.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
+import { readMemoEntry, readMemoRecord, writeMemoEntry, writeMemoRecord } from './lib/testMemoStore.js';
+import { mergeTestMemoDirs } from './merge-test-memo.js';
 
 // The key lineage lives once, in the test-memo action; expanding it with each
 // job's `suite`/`partition` inputs gives the keys that job actually uses.
@@ -23,22 +27,38 @@ const restoreFrom = (restore, available, context) => {
     .find(Boolean);
 };
 const memoPath = stepText => stepText.match(/^ +path: (.+)$/m)[1];
-const familyFallback = "${{ inputs.partition-only != 'true' && format('test-memo-{0}-{1}-{2}-', runner.os, runner.arch, inputs.suite) || '' }}";
-const initialRestore = (job, family, { partitionOnly = false } = {}) => {
+const mergedPrefixRaw = "${{ inputs.prefer-merged == 'true' && format('test-memo-{0}-{1}-{2}-merged-', runner.os, runner.arch, inputs.suite) || '' }}";
+
+const initialRestore = (job, family, { preferMerged = false } = {}) => {
   const restore = step(job, 'Restore from the trusted memo cache');
-  expect(restore).toContain(familyFallback);
-  return restore.replace(familyFallback, partitionOnly ? '' : `test-memo-\${{ runner.os }}-\${{ runner.arch }}-${family}-`);
+  const rawMatch = restore.match(/restore-keys: \|\n +(\$\{\{ [^\n]+ \}\})\n/);
+  expect(rawMatch, `${family} restore-keys should contain conditional merged prefix`).toBeTruthy();
+  const replacement = preferMerged
+    ? `test-memo-\${{ runner.os }}-\${{ runner.arch }}-${family}-merged-`
+    : '';
+  return restore.replace(rawMatch[1], replacement).replace(/\n +\n/g, '\n');
 };
 const ciYml = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+const actionYml = readFileSync(new URL('../.github/actions/test-memo/action.yml', import.meta.url), 'utf8');
 
 describe('trusted CI test-memo cache reuse', () => {
+  it('keeps .github/actions/test-memo/action.yml collapsed to a single restore step with no shard cap', () => {
+    expect(actionYml.match(/uses: actions\/cache\/restore@/g)).toHaveLength(1);
+    expect(actionYml).toContain(mergedPrefixRaw);
+    expect(actionYml).not.toContain('merge-shards');
+    expect(actionYml).not.toContain('merge-partitions');
+    expect(actionYml).not.toContain('partition-only');
+    expect(actionYml).not.toContain('Park full-run shard');
+    expect(actionYml.split('\n').length).toBeLessThanOrEqual(60);
+  });
+
   // A scoped 1of1 job used to request a lineage no trusted full run ever saved.
   it.each([
     ['server', FULL_SUITE_SHARDS.server, 'Linux'],
     ['client', FULL_SUITE_SHARDS.client, 'Linux'],
     ['windows-server', 1, 'Windows'],
   ])('%s can restore a full-run shard without crossing runtime or job families', (jobId, count, os) => {
-    const restore = initialRestore(jobs[jobId], jobId);
+    const restore = initialRestore(jobs[jobId], jobId, { preferMerged: false });
     const save = step(jobs[jobId], 'Save the test memo');
     // The save reuses the restore's primary key rather than restating it.
     expect(save).toContain('key: ${{ steps.test-memo.outputs.key }}');
@@ -65,126 +85,116 @@ describe('trusted CI test-memo cache reuse', () => {
     expect(save).toContain(`steps.${stepId}.outcome == 'success' && steps.${stepId}.outputs.memo-written == 'true'`);
   });
 
-  // Related unit selection and smaller smoke matrices both need sibling records.
   it.each([
-    ['server', FULL_SUITE_SHARDS.server],
-    ['client', FULL_SUITE_SHARDS.client],
-    ['browser', FULL_SUITE_SHARDS.browser],
-  ])('restores and merges each full-run %s shard lineage once', (family, count) => {
-    const mergeBrowserShards = `env.PORTOS_BROWSER_TEST_PROFILE == 'smoke' && (needs.impact.outputs.browser_shard_count != '${count}' || steps.browser-memo-donors.outputs.shards != '[]') && '${count}' || '0'`;
-    const mergeExpression = family === 'browser'
-      ? mergeBrowserShards
-      : `fromJSON(needs.impact.outputs.plan).${family}_mode == 'full' && '0' || '${count}'`;
-    const mergeInput = `\${{ ${mergeExpression} }}`;
+    ['server', FULL_SUITE_SHARDS.server, "fromJSON(needs.impact.outputs.plan).server_mode != 'full'"],
+    ['client', FULL_SUITE_SHARDS.client, "fromJSON(needs.impact.outputs.plan).client_mode != 'full'"],
+    ['browser', FULL_SUITE_SHARDS.browser, "env.PORTOS_BROWSER_TEST_PROFILE == 'smoke'"],
+  ])('restores %s in a single step, preferring the merged memo for scoped/smoke runs and own partition for full runs', (family, count, preferExpr) => {
     const rawJob = jobs[family];
-    // Exercise the composite with every explicit sibling restore disabled.
-    const noMergeJob = rawJob.replaceAll('inputs.merge-shards', "'0'");
-    expect(step(noMergeJob, "Park the job's own restore")).toContain("if: fromJSON('0') >= 1");
-    expect(step(noMergeJob, 'Merge the full-run shard lineages')).toContain("if: fromJSON('0') >= 1");
-    const job = rawJob.replaceAll(mergeInput, String(count));
-    const save = step(job, 'Save the test memo');
-    if (family === 'browser') {
-      const invocation = step(rawJob, 'Restore the test memo');
-      expect(invocation).toContain('suite: browser\n');
-      expect(invocation).toContain(`merge-shards: \${{ ${mergeBrowserShards} }}\n`);
-      expect(save).toContain("steps.browser-tests.outcome == 'success' && steps.browser-tests.outputs.memo-written == 'true' && github.event_name != 'pull_request'");
-    } else {
-      const invocation = step(rawJob, 'Restore the test memo');
-      expect(invocation).toContain(`suite: ${family}\n`);
-      expect(invocation).toContain(`merge-shards: ${mergeInput}\n`);
-      expect(ciYml).toContain(`merge-shards: ${mergeInput}\n`);
-    }
-    const initial = initialRestore(job, family);
-    const context = { 'runner.os': 'Linux', 'runner.arch': 'X64', 'github.run_id': 123 };
+    const invocation = step(rawJob, 'Restore the test memo');
+    const save = step(rawJob, 'Save the test memo');
+    expect(invocation).toContain(`suite: ${family}\n`);
+    expect(invocation).toContain(`prefer-merged: \${{ ${preferExpr} }}\n`);
+    expect(rawJob.match(/uses: actions\/cache\/restore@[^\n]+\n[^\n]*\n\s+path: \$\{\{ runner\.temp \}\}\/portos-test-memo/g)).toHaveLength(1);
+    const expandedRestore = step(rawJob, 'Restore from the trusted memo cache');
+    expect(expandedRestore).toContain(mergedPrefixRaw);
+
+    const context = { 'runner.os': 'Linux', 'runner.arch': 'X64', 'github.run_id': 456 };
     const countKey = family === 'browser' ? 'needs.impact.outputs.browser_shard_count' : 'strategy.job-total';
-    const fullKeys = Array.from({ length: count }, (_, index) => expand(restoreKey(initial), {
-      ...context, 'matrix.shard': index + 1, [countKey]: count,
+    const scopedRestore = initialRestore(rawJob, family, { preferMerged: true });
+    const fullRestore = initialRestore(rawJob, family, { preferMerged: false });
+    expect(memoPath(scopedRestore)).toBe(memoPath(save));
+
+    const mergedKey = `test-memo-Linux-X64-${family}-merged-123`;
+    const shardKeys = Array.from({ length: count }, (_, index) => expand(restoreKey(fullRestore), {
+      ...context, 'github.run_id': 123, 'matrix.shard': index + 1, [countKey]: count,
     }));
     const scopedContext = { ...context, 'matrix.shard': 1, [countKey]: 1 };
-    const scopedKey = expand(restoreKey(initial), scopedContext);
+    const scopedPartitionKey = expand(restoreKey(scopedRestore), { ...scopedContext, 'github.run_id': 123 });
 
-    const prefixes = fullKeys.map((_, index) => {
-      const shard = index + 1;
-      const restore = step(job, `Restore full-run shard ${shard} of the memo`);
-      expect(restore).toContain(`id: restore-shard-${shard}`);
-      expect(step(noMergeJob, `Restore full-run shard ${shard} of the memo`)).toContain(`fromJSON('0') >= ${shard} &&`);
-      const [, minimum, donor, template] = restore.match(/^ +if: >-\n +fromJSON\(inputs\.merge-shards\) >= (\d) &&\n +\(inputs\.merge-partitions == '\[\]' \|\| contains\(fromJSON\(inputs\.merge-partitions\), (\d)\)\) &&\n +!startsWith\(steps\.restore\.outputs\.cache-matched-key, format\('([^']+)', runner\.os, runner\.arch, inputs\.suite, inputs\.merge-shards\)\)$/m);
-      expect(Number(minimum)).toBe(shard);
-      expect(Number(donor)).toBe(shard);
-      const formatArgs = [context['runner.os'], context['runner.arch'], family, count];
-      const skipPrefix = template.replace(/\{(\d)\}/g, (_, argument) => formatArgs[argument]);
-      // Use the same complete lineage prefix in the exclusion and the lookup.
-      expect(skipPrefix).toBe(fullKeys[index].replace(/\d+$/, ''));
-      expect(restorePrefixes(restore).map(prefix => expand(prefix, context))).toEqual([skipPrefix]);
-      expect(expand(restoreKey(restore), context)).toBe(skipPrefix);
-      // Cache versions include the saved path.
-      expect(memoPath(restore)).toBe(memoPath(save));
-      const park = step(job, `Park full-run shard ${shard}`);
-      expect(park).toContain(`if: steps.restore-shard-${shard}.outcome == 'success'`);
-      expect(park).toContain(`portos-test-memo-shards/${shard}`);
-      expect(job.indexOf(`- name: Park full-run shard ${shard}\n`))
-        .toBeLessThan(job.indexOf('- name: Merge the full-run shard lineages\n'));
-      return skipPrefix;
-    });
+    // Scoped PR / browser smoke prefers the merged cache over any partition or shard.
+    expect(restoreFrom(scopedRestore, [...shardKeys, scopedPartitionKey, mergedKey], scopedContext)).toBe(mergedKey);
+    // Falls back to per-partition key when no merged cache exists yet, then any family shard.
+    expect(restoreFrom(scopedRestore, [...shardKeys, scopedPartitionKey], scopedContext)).toBe(scopedPartitionKey);
+    expect(restoreFrom(scopedRestore, shardKeys, scopedContext)).toBe(shardKeys[0]);
+    // Never crosses OS, arch, or suite family.
+    expect(restoreFrom(scopedRestore, [mergedKey], { ...scopedContext, 'runner.arch': 'ARM64' })).toBeUndefined();
+    expect(restoreFrom(scopedRestore, [mergedKey], { ...scopedContext, 'runner.os': 'Windows' })).toBeUndefined();
+    expect(restoreFrom(scopedRestore, [mergedKey.replace(`-${family}-`, '-other-')], scopedContext)).toBeUndefined();
 
-    const additionalKeys = (matched = '') => fullKeys.filter((_, index) => !matched.startsWith(prefixes[index]));
-    for (const [index, exact] of fullKeys.entries()) {
+    // Full-run shards prefer their own partition lineage so they do not bloat with sibling shards.
+    for (const [index, shardKey] of shardKeys.entries()) {
       const fullContext = { ...context, 'matrix.shard': index + 1, [countKey]: count };
-      const matched = restoreFrom(initial, fullKeys, fullContext);
-      expect(matched).toBe(exact);
-      expect(additionalKeys(matched)).toEqual(fullKeys.filter(key => key !== exact));
+      expect(restoreFrom(fullRestore, [mergedKey, ...shardKeys], fullContext)).toBe(shardKey);
     }
-    const fallback = restoreFrom(initial, fullKeys.toReversed(), scopedContext);
-    expect(fallback).toBe(fullKeys.at(-1));
-    expect(additionalKeys(fallback)).toEqual(fullKeys.slice(0, -1));
-    expect(additionalKeys(restoreFrom(initial, [fallback, scopedKey], scopedContext))).toEqual(fullKeys);
-    expect(additionalKeys(restoreFrom(initial, [], scopedContext))).toEqual(fullKeys);
-    // A cache from an older shard layout must still fetch every current lineage.
-    const previousCount = family === 'client' ? 4 : count - 1;
-    const previousLayout = fullKeys[0].replace(`of${count}-`, `of${previousCount}-`);
-    expect(additionalKeys(restoreFrom(initial, [previousLayout], scopedContext))).toEqual(fullKeys);
-    // The delimiter distinguishes a partition such as client-6of6 from client-6of60.
-    expect(additionalKeys(fallback.replace(`of${count}-`, `of${count}0-`))).toEqual(fullKeys);
-
-    expect(memoPath(initial)).toBe(memoPath(save));
-    expect(step(job, 'Park the job\'s own restore')).toContain('portos-test-memo-shards/0');
-    const merge = step(job, 'Merge the full-run shard lineages');
-    expect(merge).toContain('node scripts/merge-test-memo.js "$RUNNER_TEMP/portos-test-memo" "$RUNNER_TEMP"/portos-test-memo-shards/*');
-    // Only a trusted run, which records into and saves the store, pays for the merge.
-    expect(merge).toContain("if: fromJSON(inputs.merge-shards) >= 1 && github.event_name != 'pull_request'");
-    // A pull request reads the parked lineages in place (#17617), in park order, own restore first.
-    const inPlace = step(job, 'Read the full-run shard lineages in place');
-    expect(inPlace).toContain("if: fromJSON(inputs.merge-shards) >= 1 && github.event_name == 'pull_request'");
-    expect(inPlace).toContain('for dir in "$RUNNER_TEMP"/portos-test-memo-shards/*; do');
-    expect(inPlace).toContain('echo "PORTOS_TEST_MEMO_READ_DIRS=$dirs" >> "$GITHUB_ENV"');
-    expect(inPlace).not.toContain('merge-test-memo');
-    expect(step(noMergeJob, 'Read the full-run shard lineages in place')).toContain("if: fromJSON('0') >= 1");
-    expect(job.indexOf(`- name: Park full-run shard ${count}\n`)).toBeLessThan(job.indexOf('- name: Read the full-run shard lineages in place\n'));
   });
 
-  it('keeps the primary browser restore on its partition and requests only computed donors', () => {
-    const job = jobs.browser;
-    const invocation = step(job, 'Restore the test memo');
-    const count = FULL_SUITE_SHARDS.browser;
-    expect(invocation).toContain(`partition-only: \${{ needs.impact.outputs.browser_shard_count == '${count}' }}\n`);
-    expect(invocation).toContain("merge-partitions: ${{ steps.browser-memo-donors.outputs.shards || '[]' }}");
-    const selectDonors = step(job, 'Select browser memo donors');
-    expect(selectDonors).toContain(`if: env.PORTOS_BROWSER_TEST_PROFILE == 'smoke' && needs.impact.outputs.browser_shard_count == '${count}'`);
-    expect(selectDonors).toContain("const files = browserTestProfileFiles('smoke', JSON.parse(process.env.BROWSER_FILES));");
-    expect(selectDonors).toContain('const donors = browserSmokeMemoDonors(files, Number(process.env.BROWSER_SHARD_INDEX));');
-    const restore = initialRestore(job, 'browser', { partitionOnly: true });
-    const context = {
-      'runner.os': 'Linux', 'runner.arch': 'X64', 'github.run_id': 123,
-      'needs.impact.outputs.browser_shard_count': count,
-    };
-    const savedKeys = Array.from({ length: count }, (_, i) =>
-      expand(restoreKey(restore), { ...context, 'matrix.shard': i + 1 }));
-    for (const [i, key] of savedKeys.entries()) {
-      const current = { ...context, 'matrix.shard': i + 1, 'github.run_id': 456 };
-      const other = savedKeys.filter(candidate => candidate !== key);
-      const previous = key.replace(`of${count}-`, 'of4-');
-      expect(restoreFrom(restore, [...other, previous, key], current)).toBe(key);
-      expect(restoreFrom(restore, [...other, previous], current)).toBeUndefined();
+  it('publishes a single merged memo per sharded suite on trusted runs outside CI Gate', () => {
+    const job = jobs['publish-merged-memo'];
+    expect(job).toBeTruthy();
+    expect(job).toContain("if: always() && github.event_name != 'pull_request' && needs.impact.result == 'success'");
+    expect(job).toContain('needs: [impact, server, client, browser]');
+    // Outside CI Gate and Full CI Gate so merging never adds latency to merges.
+    expect(jobs.gate).not.toContain('publish-merged-memo');
+    expect(jobs['full-gate']).not.toContain('publish-merged-memo');
+
+    // Matrix covers all three sharded suites with full-run eligibility.
+    expect(job).toContain('suite: server');
+    expect(job).toContain('suite: client');
+    expect(job).toContain('suite: browser');
+    expect(job).toContain("fromJSON(needs.impact.outputs.plan).server_mode == 'full' && needs.impact.outputs.server_shards");
+    expect(job).toContain("fromJSON(needs.impact.outputs.plan).client_mode == 'full' && needs.impact.outputs.client_shards");
+    expect(job).toContain('fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).browser && needs.impact.outputs.browser_shards');
+
+    // Every shard up to max(FULL_SUITE_SHARDS) has a restore+park slot using the exact shard key lineage.
+    const maxShards = Math.max(...Object.values(FULL_SUITE_SHARDS));
+    const save = step(job, 'Save merged test memo');
+    for (let shard = 1; shard <= maxShards; shard += 1) {
+      const restore = step(job, `Restore shard ${shard}/\${{ steps.suite.outputs.count }}`);
+      expect(restore).toContain('uses: actions/cache/restore@');
+      expect(memoPath(restore)).toBe(memoPath(save));
+      expect(restoreKey(restore)).toBe(`test-memo-\${{ runner.os }}-\${{ runner.arch }}-\${{ matrix.suite }}-${shard}of\${{ steps.suite.outputs.count }}-\${{ github.run_id }}`);
+      expect(restorePrefixes(restore)).toEqual([
+        `test-memo-\${{ runner.os }}-\${{ runner.arch }}-\${{ matrix.suite }}-${shard}of\${{ steps.suite.outputs.count }}-`,
+      ]);
+      const park = step(job, `Park shard ${shard}`);
+      expect(park).toContain(`portos-test-memo-shards/${shard}`);
+    }
+
+    const merge = step(job, 'Merge and prune shard memos');
+    expect(merge).toContain('node scripts/merge-test-memo.js --prune "$RUNNER_TEMP/portos-test-memo" "$RUNNER_TEMP"/portos-test-memo-shards/*');
+    expect(save).toContain("if: steps.suite.outputs.eligible == 'true' && fromJSON(steps.merge.outputs.sources || '0') > 0");
+    expect(save).toContain('key: test-memo-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-merged-${{ github.run_id }}');
+    expect(memoPath(save)).toBe('${{ runner.temp }}/portos-test-memo');
+  });
+
+  it('merges and prunes shard memos in mergeTestMemoDirs when prune is enabled', () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'portos-merge-memo-'));
+    try {
+      const repoRoot = join(fixture, 'repo');
+      mkdirSync(join(repoRoot, 'server'), { recursive: true });
+      writeFileSync(join(repoRoot, 'server', 'kept.test.js'), '// live test\n');
+
+      const shard1 = join(fixture, 'shard1');
+      const shard2 = join(fixture, 'shard2');
+      const merged = join(fixture, 'merged');
+      const keptKey = 'a'.repeat(64);
+      const deletedKey = 'b'.repeat(64);
+
+      writeMemoEntry(shard1, keptKey, { test: 'server/kept.test.js', workspace: 'server', source: 'ci', commit: 'abc' });
+      writeMemoRecord(shard1, 'server', 'server/kept.test.js', ['server/kept.test.js']);
+      writeMemoEntry(shard2, deletedKey, { test: 'server/deleted.test.js', workspace: 'server', source: 'ci', commit: 'abc' });
+      writeMemoRecord(shard2, 'server', 'server/deleted.test.js', ['server/deleted.test.js']);
+
+      const result = mergeTestMemoDirs(merged, [shard1, shard2, join(fixture, 'missing')], { prune: true, repoRoot });
+      expect(result.sources).toBe(2);
+      expect(result.pruned).toEqual({ entries: 1, records: 1, removedEntries: 1, removedRecords: 1 });
+      expect(readMemoEntry(merged, keptKey, { test: 'server/kept.test.js', workspace: 'server' })).toBeTruthy();
+      expect(readMemoRecord(merged, 'server', 'server/kept.test.js')).toBeTruthy();
+      expect(readMemoEntry(merged, deletedKey, { test: 'server/deleted.test.js', workspace: 'server' })).toBeNull();
+      expect(readMemoRecord(merged, 'server', 'server/deleted.test.js')).toBeNull();
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
     }
   });
 
@@ -198,7 +208,7 @@ describe('trusted CI test-memo cache reuse', () => {
     expect(browser).toContain(`PORTOS_TEST_MEMO: \${{ ${coldDispatch} && 'off' || '' }}`);
     const concurrency = ciYml.match(/^ {2}group: (.+)$/m)?.[1];
     expect(concurrency).toBe(`ci-\${{ github.workflow }}-\${{ github.event.pull_request.number || (github.event_name == 'schedule' && 'schedule') || github.ref }}\${{ ${coldDispatch} && format(':{0}', inputs.browser_timing) || '' }}`);
-    for (const name of ['Select browser memo donors', 'Restore the test memo', 'Save the test memo']) {
+    for (const name of ['Restore the test memo', 'Save the test memo']) {
       expect(step(browser, name)).toContain("env.PORTOS_TEST_MEMO != 'off'");
     }
     expect(jobs['full-gate']).toContain(`&& !(${manualSmoke})`);
@@ -212,10 +222,9 @@ describe('trusted CI test-memo cache reuse', () => {
     const job = jobs.database;
     const invocation = step(job, 'Restore the test memo');
     expect(invocation).toMatch(/suite: db\n\s+partition: db\n/);
-    expect(invocation).not.toContain('merge-shards');
-    const action = readFileSync(new URL('../.github/actions/test-memo/action.yml', import.meta.url), 'utf8');
-    expect(action).toMatch(/merge-shards:\n[\s\S]*?default: '0'/);
-    expect(action).toContain('value: ${{ steps.restore.outputs.cache-primary-key }}');
+    expect(invocation).not.toContain('prefer-merged');
+    expect(actionYml).toMatch(/prefer-merged:\n[\s\S]*?default: 'false'/);
+    expect(actionYml).toContain('value: ${{ steps.restore.outputs.cache-primary-key }}');
     const restore = step(job, 'Restore from the trusted memo cache');
     const save = step(job, 'Save the test memo');
     expect(restoreKey(restore)).toBe('test-memo-${{ runner.os }}-${{ runner.arch }}-db-${{ github.run_id }}');
