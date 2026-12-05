@@ -500,6 +500,19 @@ describe('resolveNavCommand — fuzzy matching', () => {
     expect(resolveNavCommand('take me to health')?.path).toBe('/system-resources/overview');
   });
 
+  it.each([
+    ['series continuity', '/pipeline/continuity-bible'],
+    ['voice fingerprint', '/pipeline/voice-fingerprint'],
+    ['prose export', '/pipeline/export'],
+  ])('resolves "%s" to its own series tool route', (query, path) => {
+    expect(resolveNavCommand(query)?.path).toBe(path);
+  });
+
+  it('reserves the series index path for the Series Pipeline command', () => {
+    expect(NAV_COMMANDS.filter(({ path }) => path === '/pipeline').map(({ id }) => id))
+      .toEqual(['nav.create.pipeline']);
+  });
+
   it('resolves "pipeline" to the new Create Pipeline page (not CoS Workflow)', () => {
     // The `pipeline` alias used to belong to /cos/workflow; the new dedicated
     // Pipeline page owns it now. CoS Workflow keeps `pipeline` as a keyword.
