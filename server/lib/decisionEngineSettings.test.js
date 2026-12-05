@@ -12,22 +12,44 @@ describe('decision engine order', () => {
     expect(DECISION_ENGINE_IDS).toBe(DECISION_CLASSIFIER_ENGINE_IDS);
   });
 
-  it('asks Jev first for accurate decisions and Laya first for fast ones', () => {
+  const measuring = { measureOnly: true };
+
+  it('measures on Jev first for accurate decisions and on Laya first for fast ones', () => {
     expect(DECISION_PROFILES).toEqual(['accurate', 'fast']);
-    expect(decisionEngineOrder('accurate')).toEqual(['jev', 'laya-mlx']);
-    expect(decisionEngineOrder('fast')).toEqual(['laya-mlx', 'jev']);
-    expect(decisionEngineOrder('accurate', 'auto')).toEqual(['jev', 'laya-mlx']);
+    expect(decisionEngineOrder('accurate', 'auto', measuring)).toEqual(['jev', 'laya-mlx']);
+    expect(decisionEngineOrder('fast', 'auto', measuring)).toEqual(['laya-mlx', 'jev']);
+    for (const profile of DECISION_PROFILES) {
+      for (const engine of DECISION_ENGINE_IDS) expect(decisionEngineOrder(profile, engine, measuring)).toEqual([engine]);
+    }
   });
 
-  it('tries only the pinned engine, whatever the profile', () => {
-    for (const profile of DECISION_PROFILES) {
-      for (const engine of DECISION_ENGINE_IDS) expect(decisionEngineOrder(profile, engine)).toEqual([engine]);
+  it('lets both engines act on a fast decision, in the same order', () => {
+    expect(decisionEngineOrder('fast')).toEqual(['laya-mlx', 'jev']);
+    expect(decisionEngineOrder('fast', 'auto')).toEqual(['laya-mlx', 'jev']);
+    expect(decisionEngineOrder('fast', 'laya-mlx')).toEqual(['laya-mlx']);
+    expect(decisionEngineOrder('fast', 'jev')).toEqual(['jev']);
+  });
+
+  it('lets only Jev act on an accurate decision, with or without a pin', () => {
+    expect(decisionEngineOrder('accurate')).toEqual(['jev']);
+    expect(decisionEngineOrder('accurate', 'jev')).toEqual(['jev']);
+    // Pinned to an engine that is only measured here: nothing may act.
+    expect(decisionEngineOrder('accurate', 'laya-mlx')).toEqual([]);
+    expect(decisionEngineOrder('accurate', 'laya-mlx', { measureOnly: false })).toEqual([]);
+  });
+
+  // The probe for the rule itself: delete the acting filter and this fails for every pin.
+  it('never puts Laya in an acting order for an accurate decision, whatever the pin', () => {
+    for (const pin of [undefined, ...DECISION_ENGINE_PINS, 'gpt']) {
+      expect(decisionEngineOrder('accurate', pin), String(pin)).not.toContain('laya-mlx');
+      expect(decisionEngineOrder('accurate', pin, {}), String(pin)).not.toContain('laya-mlx');
     }
   });
 
   it('has no order for a profile nobody declared, and ignores a pin that is not an engine', () => {
     expect(decisionEngineOrder('thorough')).toBeNull();
     expect(decisionEngineOrder(undefined, 'jev')).toBeNull();
+    expect(decisionEngineOrder(undefined, 'laya-mlx', measuring)).toBeNull();
     expect(decisionEngineOrder('fast', 'gpt')).toEqual(['laya-mlx', 'jev']);
   });
 });

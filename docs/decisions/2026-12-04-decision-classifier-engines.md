@@ -64,8 +64,26 @@ the other. Each registered decision declares a profile:
 - `fast` tries Laya-MLX, then Jev. Short, high-volume decisions on the
   operator's own text.
 
-An engine that is not installed, or that refuses the input as too long, passes
-the question to the next one. **An abstention never cascades:** it goes to the
+**Laya-MLX answers for the chat model only on `fast` decisions. On an
+`accurate` decision it is measured and never acts.** This holds under an
+engine pin too. The reason is measured, on small synthetic samples (three
+premises per option, pinned checkpoint, shipped wording): a mail expecting a
+reply was archived at a margin of 1.00, ordinary content was sent to review at
+0.87, and a synthetic injection won the task-releasing option at 0.76. A floor
+cannot catch a wrong answer at 1.00. On the `fast` reply-option template the
+same checkpoint was right on 14 of 17 premises.
+
+So an acting run on an `accurate` decision asks Jev only. A measuring run,
+whose verdict is only compared with the chat model's (shadow mode, and after
+the chat model answers in prefer mode), may ask Laya-MLX. A machine with only
+Laya-MLX therefore measures the shipped integrations and answers template
+(`fast`) decisions. `decisionEngineOrder` in
+`server/lib/decisionEngineSettings.js` is the one place the rule lives. A
+checked-in evaluation set is the gate for letting Laya-MLX act on a fixed
+decision, one decision at a time (#21711).
+
+Where both engines may answer, an engine that is not installed, or that
+refuses the input as too long, passes the question to the next one. **An abstention never cascades:** it goes to the
 chat model or stays unresolved, exactly as before, because a second engine
 answering a question the first could not separate would hide the uncertainty
 the 2026-09-18 ADR made the contract. An operator setting can pin one engine.
@@ -101,9 +119,7 @@ outcome. Two facts make that the only defensible entry:
 
 - Its probabilities are uncalibrated and over-confident, so a margin that is
   safe for Jev is not safe for Laya-MLX. Its margin floor stays higher (0.5)
-  until a temperature is fitted from shadow data. On the forge maintenance
-  decision it may defer but never release: a synthetic injection won the
-  release option at a margin above its correct releases.
+  until a temperature is fitted from shadow data.
 - Its 1,024-token window refuses inputs Jev accepts, so which decisions it can
   serve at all is an empirical question the shadow counters answer.
 

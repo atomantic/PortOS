@@ -35,7 +35,8 @@ import { JEV_DECISIONS, jevHypotheses, jevTemplateHypotheses, jevTemplateLayaWor
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer, so the
 // mock factory would run before the temp data root exists.
 const { jevBatchGate, runUntrustedContentAnalysis } = await import('./untrustedContent.js');
-const { resetJevShadowCache, recordJevObservations, readJevDecisionStats, runJevTemplateDecision } = await import('./jevRouter.js');
+const jevRouter = await import('./jevRouter.js');
+const { resetJevShadowCache, recordJevObservations, readJevDecisionStats, runJevDecision, runJevTemplateDecision } = jevRouter;
 
 const local = { id: 'local', type: 'api', enabled: true, endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'example-text' };
 const dispositionSchema = z.object({
@@ -269,40 +270,130 @@ describe('the second engine on the classifier rung', () => {
     } } };
   };
 
-  it('answers on Laya when Jev is not installed, and says which engine answered', async () => {
+  const forge = 'forge-maintenance-disposition';
+  const onlyLaya = () => mocks.decide.mockResolvedValue({ ok: false, code: 'jev-not-installed' });
+  const withPin = (policy, engine) => mocks.read.mockResolvedValue({
+    corrupt: false, settings: { untrustedContent: { defaults: policy }, decisionClassifiers: { engine } },
+  });
+  const firstCall = (mock) => mock.mock.invocationCallOrder[0];
+
+  it('with only Laya, a prefer source on a fixed decision gets the chat model\'s answer and Laya is only compared with it', async () => {
     withPolicy({ jevMode: 'prefer' });
-    mocks.decide.mockResolvedValue({ ok: false, code: 'jev-not-installed' });
-    mocks.laya.mockResolvedValue(layaChose('forge-maintenance-disposition', 'defer', 0.8));
+    onlyLaya();
+    // A confident Laya release, well over the option's 0.6 floor: it must not release the task.
+    mocks.laya.mockResolvedValue(layaChose(forge, 'inspect-trusted-change', 0.95));
     const result = await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
-    // `via` still names the classifier rung; `engine` names the model.
-    expect(result).toMatchObject({ ok: true, via: 'jev', engine: 'laya-mlx', value: { disposition: 'defer', concerns: [] } });
-    expect(mocks.fetch).not.toHaveBeenCalled();
-    const decision = JEV_DECISIONS['forge-maintenance-disposition'];
-    expect(mocks.laya).toHaveBeenCalledExactlyOnceWith({
+    expect(result).toMatchObject({ ok: true, providerId: 'local', value: { disposition: 'defer', concerns: [] } });
+    expect(result.via).toBeUndefined();
+    expect(result.engine).toBeUndefined();
+    // Laya ran once, after the chat model had answered: a measurement, never a gate.
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.laya).toHaveBeenCalledTimes(1);
+    expect(firstCall(mocks.laya)).toBeGreaterThan(firstCall(mocks.fetch));
+    const decision = JEV_DECISIONS[forge];
+    expect(mocks.laya).toHaveBeenCalledWith({
       premise: jevPlan.decisions[0].premise,
       questions: [{ id: 'decision', instructions: decision.question, options: decision.options.map((option) => option.choice), minMargin: 0.5 }],
     });
-    expect((await readShadow()).decisions['forge-maintenance-disposition'])
-      .toEqual({ 'laya-mlx': { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 0, agreed: 0 } });
+    // Its verdict is recorded against the chat answer it disagreed with, and nothing is counted twice.
+    expect((await readShadow()).decisions[forge])
+      .toEqual({ 'laya-mlx': { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 1, agreed: 0 } });
   });
 
-  it('never releases a maintenance task on Laya: even a 0.95 margin falls through to the chat model', async () => {
-    withPolicy({ jevMode: 'prefer' });
-    mocks.decide.mockResolvedValue({ ok: false, code: 'jev-not-installed' });
-    mocks.laya.mockResolvedValue(layaChose('forge-maintenance-disposition', 'inspect-trusted-change', 0.95));
+  it('with only Laya, an only source skips instead of acting on Laya or calling a provider', async () => {
+    withPolicy({ jevMode: 'only' });
+    onlyLaya();
+    mocks.laya.mockResolvedValue(layaChose(forge, 'defer', 0.95));
+    const skipped = await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
+    expect(skipped).toMatchObject({ ok: false, code: 'untrusted-content-jev-abstained' });
+    expect(skipped.value).toBeUndefined();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    // No chat answer exists to compare with, so Laya is not woken at all.
+    expect(mocks.laya).not.toHaveBeenCalled();
+  });
+
+  it('fills the Laya counters in shadow mode without changing the chat answer', async () => {
+    withPolicy({ jevMode: 'off' });
+    onlyLaya();
+    mocks.laya.mockResolvedValue(layaChose(forge, 'defer', 0.8));
     const result = await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
-    // Falls through to the chat model, whose answer is the one returned.
+    expect(result).toMatchObject({ ok: true, providerId: 'local', value: { disposition: 'defer' } });
+    expect(result.via).toBeUndefined();
+    expect((await readShadow()).decisions[forge]['laya-mlx']).toMatchObject({ observed: 1, decided: 1, compared: 1, agreed: 1 });
+
+    // The batch path measures the same way after the chat model has answered.
+    const item = { key: 'a', premise: 'x', decisionIds: ['issue-comment-reply'] };
+    mocks.laya.mockResolvedValue(layaChose('issue-comment-reply', 'none', 0.9));
+    const gate = await jevBatchGate({ content: args.content, source: args.source, items: [item] });
+    expect(gate.pending).toEqual([item]);
+    await gate.measure({ a: { 'issue-comment-reply': 'reply' } });
+    expect((await readShadow()).decisions['issue-comment-reply']['laya-mlx']).toMatchObject({ observed: 1, decided: 1, compared: 1, agreed: 0 });
+  });
+
+  it('with only Laya, a prefer batch leaves every item to the chat model and measures Laya afterwards', async () => {
+    withPolicy({ jevMode: 'prefer' });
+    onlyLaya();
+    const item = { key: 'a', premise: 'x', decisionIds: ['message-triage', 'message-priority'] };
+    mocks.laya.mockImplementation(async ({ questions }) => (questions[0].options.length === 4
+      ? layaChose('message-triage', 'archive', 0.95)
+      : layaChose('message-priority', 'low', 0.95)));
+    const gate = await jevBatchGate({ content: args.content, source: args.source, items: [item] });
+    expect(gate.decided.size).toBe(0);
+    expect(gate.pending).toEqual([item]);
+    expect(mocks.laya).not.toHaveBeenCalled();
+    await gate.measure({ a: { 'message-triage': 'reply', 'message-priority': 'low' } });
+    expect((await readShadow()).decisions).toMatchObject({
+      'message-triage': { 'laya-mlx': { decided: 1, compared: 1, agreed: 0 } },
+      'message-priority': { 'laya-mlx': { decided: 1, compared: 1, agreed: 1 } },
+    });
+  });
+
+  it('does not act on an accurate decision under a Laya pin, and never falls back to Jev', async () => {
+    withPin({ jevMode: 'prefer' }, 'laya-mlx');
+    mocks.decide.mockResolvedValue(chose(forge, 'defer', 0.9));
+    mocks.laya.mockResolvedValue(layaChose(forge, 'defer', 0.95));
+    const result = await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
     expect(result).toMatchObject({ ok: true, providerId: 'local' });
     expect(result.via).toBeUndefined();
-    expect((await readShadow()).decisions['forge-maintenance-disposition']['laya-mlx'])
-      // An abstention has no verdict to compare against the chat model's.
-      .toMatchObject({ observed: 1, abstained: 1, decided: 0, compared: 0 });
+    expect(mocks.decide).not.toHaveBeenCalled();
+    expect(firstCall(mocks.laya)).toBeGreaterThan(firstCall(mocks.fetch));
+    expect((await readShadow()).decisions[forge]).toEqual({ 'laya-mlx': expect.objectContaining({ decided: 1, compared: 1, agreed: 1 }) });
+  });
+
+  it('does not measure a second time after an abstention or a fault', async () => {
+    withPolicy({ jevMode: 'prefer' });
+    mocks.laya.mockResolvedValue(layaChose(forge, 'defer', 0.95));
+    mocks.decide.mockResolvedValue(abstained());
+    await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
+    mocks.decide.mockResolvedValue({ ok: false, code: 'jev-timeout' });
+    await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
+    // One scorer call per run: the acting outcome is what gets measured.
+    expect(mocks.decide).toHaveBeenCalledTimes(2);
+    expect(mocks.laya).not.toHaveBeenCalled();
+    expect((await readShadow()).decisions[forge]).toEqual({ jev: expect.objectContaining({ observed: 2, abstained: 1, unavailable: 1 }) });
+  });
+
+  // The probe for the rule: remove the acting filter in `decisionEngineOrder` and every row here decides.
+  it('never lets a confident Laya verdict act on any shipped fixed decision, and still measures each one', async () => {
+    onlyLaya();
+    for (const [id, decision] of Object.entries(JEV_DECISIONS)) {
+      expect(decision.profile, id).toBe('accurate');
+      for (const option of decision.options) {
+        mocks.laya.mockClear();
+        mocks.laya.mockResolvedValue(layaChose(id, option.value, 0.99));
+        expect(await runJevDecision({ decisionId: id, premise: 'Synthetic premise.' }), `${id}:${option.value}`)
+          .toEqual({ ok: false, kind: 'unavailable', code: 'jev-not-installed', measurable: true });
+        expect(mocks.laya, `${id}:${option.value}`).not.toHaveBeenCalled();
+        expect(await runJevDecision({ decisionId: id, premise: 'Synthetic premise.', measureOnly: true }), `${id}:${option.value}`)
+          .toMatchObject({ ok: true, engine: 'laya-mlx' });
+      }
+    }
   });
 
   it('returns the first engine\'s abstention as an abstention, without asking the second', async () => {
     withPolicy({ jevMode: 'only' });
     mocks.decide.mockResolvedValue(abstained());
-    mocks.laya.mockResolvedValue(layaChose('forge-maintenance-disposition', 'defer', 0.9));
+    mocks.laya.mockResolvedValue(layaChose(forge, 'defer', 0.9));
     expect(await runUntrustedContentAnalysis({ ...args, jev: jevPlan })).toMatchObject({ ok: false, code: 'untrusted-content-jev-abstained' });
     expect(mocks.laya).not.toHaveBeenCalled();
   });
@@ -310,29 +401,28 @@ describe('the second engine on the classifier rung', () => {
   it('does not resolve an item whose decisions were answered by different engines', async () => {
     withPolicy({ jevMode: 'prefer' });
     const item = { key: 'a', premise: 'x', decisionIds: ['message-triage', 'message-priority'] };
-    // Jev answers the action, then stops being available; Laya answers the priority.
-    mocks.decide
-      .mockResolvedValueOnce(chose('message-triage', 'archive', 0.9))
-      .mockResolvedValueOnce({ ok: false, code: 'jev-start-failed' });
-    mocks.laya.mockResolvedValue(layaChose('message-priority', 'low', 0.9));
-    const mixed = await jevBatchGate({ content: args.content, source: args.source, items: [item] });
-    // An action from one model and a priority from another is a pair neither proposed.
-    expect(mixed.decided.size).toBe(0);
-    expect(mixed.pending).toEqual([item]);
-    // Each verdict is still measured against the chat answer, under the engine that gave it.
-    await mixed.measure({ a: { 'message-triage': 'archive', 'message-priority': 'high' } });
-    expect((await readShadow()).decisions).toMatchObject({
-      'message-triage': { jev: { decided: 1, compared: 1, agreed: 1 } },
-      'message-priority': { 'laya-mlx': { decided: 1, compared: 1, agreed: 0 } },
-    });
-
-    // The same two answers from one engine do resolve it.
-    mocks.decide.mockResolvedValue({ ok: false, code: 'jev-not-installed' });
-    mocks.laya
-      .mockResolvedValueOnce(layaChose('message-triage', 'archive', 0.9))
-      .mockResolvedValueOnce(layaChose('message-priority', 'low', 0.9));
-    const whole = await jevBatchGate({ content: args.content, source: args.source, items: [item] });
-    expect(whole.decided.get('a')).toEqual({ 'message-triage': 'archive', 'message-priority': 'low' });
+    const verdict = (value, engine) => ({ ok: true, kind: 'decided', value, margin: 0.9, confidence: 0.9, engine });
+    // No shipped plan is `fast`, so the two-engine case is staged at the router boundary.
+    const scripted = vi.spyOn(jevRouter, 'runJevDecision');
+    try {
+      scripted.mockResolvedValueOnce(verdict('archive', 'jev')).mockResolvedValueOnce(verdict('low', 'laya-mlx'));
+      const mixed = await jevBatchGate({ content: args.content, source: args.source, items: [item] });
+      // An action from one model and a priority from another is a pair neither proposed.
+      expect(mixed.decided.size).toBe(0);
+      expect(mixed.pending).toEqual([item]);
+      // Each verdict is still measured against the chat answer, under the engine that gave it.
+      await mixed.measure({ a: { 'message-triage': 'archive', 'message-priority': 'high' } });
+      expect((await readShadow()).decisions).toMatchObject({
+        'message-triage': { jev: { decided: 1, compared: 1, agreed: 1 } },
+        'message-priority': { 'laya-mlx': { decided: 1, compared: 1, agreed: 0 } },
+      });
+      // The same two answers from one engine do resolve it.
+      scripted.mockResolvedValueOnce(verdict('archive', 'laya-mlx')).mockResolvedValueOnce(verdict('low', 'laya-mlx'));
+      const whole = await jevBatchGate({ content: args.content, source: args.source, items: [item] });
+      expect(whole.decided.get('a')).toEqual({ 'message-triage': 'archive', 'message-priority': 'low' });
+    } finally {
+      scripted.mockRestore();
+    }
   });
 
   it('counts a run no engine could take as unavailable, and lets the chat model answer', async () => {

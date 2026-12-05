@@ -35,8 +35,8 @@ describe('Jev integration management', () => {
     let finishSave;
     updateJevPolicy.mockImplementation(() => new Promise(resolve => { finishSave = resolve; }));
     render(<JevIntegrations status={{ ready: true, resident: false }} registry={{ example: {
-      label: 'Example question', minMargin: 0.2, question: 'Is this an example?',
-      options: [{ value: 'yes', hypothesis: 'Example hypothesis.', choice: 'yes: it is an example', layaMinMargin: 1 }, { value: 'no', hypothesis: 'Counter hypothesis.' }],
+      label: 'Example question', minMargin: 0.2, profile: 'accurate', question: 'Is this an example?',
+      options: [{ value: 'yes', hypothesis: 'Example hypothesis.', choice: 'yes: it is an example' }, { value: 'no', hypothesis: 'Counter hypothesis.' }],
     } }} />);
     const control = await screen.findByLabelText('Issue replies and forge maintenance');
     await waitFor(() => expect(control).toBeEnabled());
@@ -45,7 +45,9 @@ describe('Jev integration management', () => {
     expect(screen.getByText(/Example hypothesis/)).toBeInTheDocument();
     // Both engines' wording for a decision is shown; a definition without Laya wording shows none.
     expect(screen.getByText('Laya-MLX question: Is this an example?')).toBeInTheDocument();
-    expect(screen.getAllByText(/^Laya-MLX choice:/).map(node => node.textContent)).toEqual(['Laya-MLX choice: yes: it is an example (Laya-MLX floor 1)']);
+    expect(screen.getAllByText(/^Laya-MLX choice:/).map(node => node.textContent)).toEqual(['Laya-MLX choice: yes: it is an example']);
+    // The fixed decisions are `accurate`: Laya-MLX is compared with chat on them and never answers.
+    expect(screen.getByText('Laya-MLX is measured on this decision and does not answer it.')).toBeInTheDocument();
     fireEvent.change(control, { target: { value: 'disabled' } });
     expect(updateJevPolicy).toHaveBeenCalledWith({ sources: { 'github-issue': { jevMode: 'disabled' } } }, { silent: true });
     expect(control).toBeDisabled();
