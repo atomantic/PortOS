@@ -117,7 +117,7 @@ export default function HomebrewUpgrades({ className = '' }) {
     if (result?.started) updateData((current) => ({ ...current, job: { kind: result.kind, names: result.names } }));
     setStarting(false);
   };
-  const upgrade = () => start((opts) => upgradeHomebrewPackages(chosenNames, opts));
+  const upgrade = (names = chosenNames, acknowledgements) => start((opts) => upgradeHomebrewPackages(names, opts), acknowledgements);
   const repair = () => start((opts) => repairHomebrewFallout(opts));
 
   const checkNow = async () => {
@@ -145,6 +145,9 @@ export default function HomebrewUpgrades({ className = '' }) {
     .map((risk) => [risk, packages.filter((pkg) => pkg.risk === risk).length])
     .filter(([, count]) => count > 0);
   const failedChecks = (data.lastRun?.results || []).filter((result) => !result.ok);
+  const checkpointRetry = data.lastRun?.checkpointRetry;
+  const canRetryWithoutCheckpoint = checkpointRetry?.length === chosenNames.length
+    && checkpointRetry.every((name) => chosenNames.includes(name));
 
   return (
     <section className={`@container/brew min-w-0 overflow-hidden rounded-lg border border-port-border bg-port-card ${className}`}>
@@ -196,6 +199,11 @@ export default function HomebrewUpgrades({ className = '' }) {
       {!running && failedChecks.length > 0 && (
         <div className="border-b border-port-border px-3 py-2 text-xs">
           {failedChecks.map((result) => <p key={result.id} className="text-port-error break-words">{result.label}: {result.detail}</p>)}
+          {canRetryWithoutCheckpoint && (
+            <button type="button" onClick={() => upgrade(chosenNames, { acknowledgeRisk: true })} className={secondaryButton}>
+              Allow upgrade if checkpoint fails
+            </button>
+          )}
         </div>
       )}
 
@@ -211,10 +219,10 @@ export default function HomebrewUpgrades({ className = '' }) {
               ))}
             </ul>
             <div className="flex flex-wrap items-center gap-2 border-t border-port-border px-3 py-2">
-              <button type="button" onClick={upgrade} disabled={running || chosenNames.length === 0} className={primaryButton}>
+              <button type="button" onClick={() => upgrade()} disabled={running || chosenNames.length === 0} className={primaryButton}>
                 {running ? <BrailleSpinner /> : <ArrowUpCircle size={13} />} Upgrade {formatCount(chosenNames.length)}
               </button>
-              <span className="text-xs text-gray-500">PortOS checks and repairs its database, ffmpeg and Python after.</span>
+              <span className="text-xs text-gray-500">PortOS checks its database and command-line tools after upgrading.</span>
             </div>
           </>
         )}
