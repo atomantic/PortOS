@@ -3,7 +3,8 @@
 PortOS can reuse a complete passing Vitest file verdict with the same
 verified inputs. Failed, partial and name-filtered runs cannot record
 full-file passes. Set `PORTOS_TEST_MEMO=off` to turn off reads and writes.
-Set `PORTOS_TEST_MEMO_VERBOSE=1` to show reused files and their origins.
+Set `PORTOS_TEST_MEMO_VERBOSE=1` to show reused files, their origins and the
+full list of unexpected recording refusals.
 
 ## What the key covers
 

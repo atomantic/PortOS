@@ -350,7 +350,8 @@ function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, pass
     written = recorded.written;
     console.log(`🧠 Test memo: recorded ${written} green entries for ${new Set(passed).size} passed files.`);
     // A passed file that stores nothing re-runs on every trusted run; say which and why.
-    for (const line of memoUnrecordedLines(recorded.unrecorded)) console.log(line);
+    const refusalLimit = process.env.PORTOS_TEST_MEMO_VERBOSE === '1' ? Infinity : undefined;
+    for (const line of memoUnrecordedLines(recorded.unrecorded, refusalLimit)) console.log(line);
     if (status === 0) pruned = pruneMemo();
   }
   const factsStats = plan?.factsCache?.stats?.() ?? null;
