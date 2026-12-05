@@ -7,6 +7,9 @@ import { EventEmitter } from 'events';
 import { createHash } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { pinPlatform } from '../lib/testHelper.js';
+import { assertIdleUnlessAcknowledged } from './nodeRuntime.js';
+
+vi.mock('./nodeRuntime.js', () => ({ assertIdleUnlessAcknowledged: vi.fn(async () => {}) }));
 
 // Only the stall-guard cases opt in: fake network time must not race a real
 // filesystem sink. The macOS swap workflow below keeps real download writes.
@@ -856,14 +859,41 @@ describe('localLlm', () => {
   });
 
   describe('installBackend', () => {
+    it('blocks a busy Ollama upgrade before spawning and rejects a concurrent request', async () => {
+      const restorePlatform = pinPlatform('linux');
+      const idle = Promise.withResolvers();
+      cp.spawn = vi.fn(() => fakeChild());
+      assertIdleUnlessAcknowledged.mockReturnValueOnce(idle.promise);
+      const upgrade = svc.upgradeBackend('ollama');
+      const blocked = expect(upgrade).rejects.toMatchObject({ code: 'SYSTEM_BUSY' });
+      try {
+        await expect(svc.upgradeBackend('ollama')).rejects.toMatchObject({
+          status: 409, code: 'SOFTWARE_JOB_BUSY', context: { job: { id: 'ollama' } },
+        });
+        idle.reject(Object.assign(new Error('Busy'), { code: 'SYSTEM_BUSY' }));
+        await blocked;
+        expect(cp.spawn).not.toHaveBeenCalled();
+        expect(await svc.upgradeBackend('ollama', undefined, undefined, { acknowledgeBusy: true })).toMatchObject({ success: true });
+        expect(assertIdleUnlessAcknowledged).toHaveBeenLastCalledWith(expect.objectContaining({
+          acknowledgeBusy: true, ignoreRender: { kind: 'software', key: 'ollama' },
+        }));
+      } finally {
+        restorePlatform();
+      }
+    });
+
     it.each(['installBackend', 'upgradeBackend'])('%s uses the shared Linux prerequisite installer', async (action) => {
       const restorePlatform = pinPlatform('linux');
       cp.spawn = vi.fn(() => fakeChild());
+      vi.stubEnv('PORTOS_API_TOKEN', 'fake-test-token');
       try {
         expect(await svc[action]('ollama')).toMatchObject({ success: true, backend: 'ollama' });
         expect(cp.spawn.mock.calls[0][0]).toBe('bash');
         expect(cp.spawn.mock.calls[0][1]).toEqual([expect.stringContaining(path.join('scripts', 'install-ollama.sh'))]);
+        expect(cp.spawn.mock.calls[0][2].env).toMatchObject({ HOMEBREW_NO_AUTO_UPDATE: '1' });
+        expect(cp.spawn.mock.calls[0][2].env).not.toHaveProperty('PORTOS_API_TOKEN');
       } finally {
+        vi.unstubAllEnvs();
         restorePlatform();
       }
     });

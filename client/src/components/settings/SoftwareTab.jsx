@@ -43,7 +43,7 @@ const ACTIONS = {
   'pm2-sync': (action, opts) => updatePm2Runtime({ ...opts, ...(action.applyPrivacy ? { applyPrivacy: true } : {}) }),
   'pm2-boot-privacy': (_action, { silent }) => repairPm2BootPrivacy({ silent }),
   'ytdlp-update': (_action, { silent }) => updateYtDlp({ silent }),
-  'ollama-upgrade': (_action, { silent }) => upgradeLocalLlmBackend('ollama', { silent }),
+  'ollama-upgrade': (_action, options) => upgradeLocalLlmBackend('ollama', options),
   'blender-install': (_action, opts) => installManagedBlender(opts),
   'managed-local-runtime': ({ runtime, verb }, opts) => controlManagedInklingRuntime(runtime, verb, opts),
 };

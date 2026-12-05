@@ -1508,11 +1508,11 @@ describe('local LLM service and upgrade routes', () => {
       return result;
     });
 
-    const response = await request(app).post('/api/local-llm/upgrade-backend').send({ backend: 'ollama' });
+    const response = await request(app).post('/api/local-llm/upgrade-backend').send({ backend: 'ollama', acknowledgeBusy: true });
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual(result);
-    expect(upgradeBackend).toHaveBeenCalledExactlyOnceWith('ollama', expect.any(Function), expect.any(AbortSignal));
+    expect(upgradeBackend).toHaveBeenCalledExactlyOnceWith('ollama', expect.any(Function), expect.any(AbortSignal), { acknowledgeBusy: true });
     expect(upgradeBackend.mock.calls[0][2].aborted).toBe(false);
     expect(app.get('io').emit.mock.calls).toEqual(expect.arrayContaining([
       ['localLlm:progress', { event: 'start', message: 'Downloading update' }],

@@ -9,7 +9,7 @@ import {
   updateNodeRuntime,
   updatePm2Runtime,
 } from '../../services/apiSystem.js';
-import { controlManagedInklingRuntime } from '../../services/apiLocalLlm.js';
+import { controlManagedInklingRuntime, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
 import { updateYtDlp } from '../../services/apiVideoDownload.js';
 
 const listeners = vi.hoisted(() => new Map());
@@ -166,6 +166,22 @@ describe('Settings › Software', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /Sync terminal pm2/ })).not.toBeDisabled());
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('forwards the owner acknowledgement on an Ollama retry', async () => {
+    getSoftwareInventory.mockResolvedValue({ groups: ['Local AI'], components: [
+      { id: 'ollama', name: 'Ollama', group: 'Local AI', state: 'update',
+        action: { kind: 'ollama-upgrade', label: 'Update Ollama', restarts: false } },
+    ] });
+    upgradeLocalLlmBackend
+      .mockRejectedValueOnce(Object.assign(new Error('PortOS is busy (1 LLM run).'), { code: 'SYSTEM_BUSY' }))
+      .mockResolvedValueOnce({ success: true });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update Ollama' }));
+    expect(await screen.findByText('PortOS is busy (1 LLM run).')).toBeInTheDocument();
+    expect(upgradeLocalLlmBackend).toHaveBeenLastCalledWith('ollama', { silent: true, acknowledgeBusy: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Update anyway' }));
+    await waitFor(() => expect(upgradeLocalLlmBackend).toHaveBeenLastCalledWith('ollama', { silent: true, acknowledgeBusy: true }));
   });
 
   it('offers the owner override when PortOS is busy, and shows Blender install progress until it finishes', async () => {

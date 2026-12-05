@@ -84,8 +84,8 @@ describe('startHomebrewJob', () => {
     const slow = vi.fn(() => new Promise((resolve) => { release = resolve; }));
     const { io, frames } = makeIo();
     await startHomebrewJob({ kind: 'repair', io, deps: { ...deps, query: slow } });
-    await expect(startHomebrewJob({ kind: 'repair', deps })).rejects.toMatchObject({ code: 'HOMEBREW_BUSY' });
-    expect(listActiveRenders()).toEqual([expect.objectContaining({ kind: 'homebrew' })]);
+    await expect(startHomebrewJob({ kind: 'repair', deps })).rejects.toMatchObject({ code: 'SOFTWARE_JOB_BUSY' });
+    expect(listActiveRenders()).toEqual([expect.objectContaining({ kind: 'software' })]);
     release({ rows: [] });
     await settled(frames);
     expect(listActiveRenders()).toEqual([]);

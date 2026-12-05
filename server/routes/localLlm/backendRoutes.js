@@ -12,6 +12,7 @@ import {
   localLlmUnloadSchema,
   localLlmMigrateSchema,
   localLlmInstallBackendSchema,
+  localLlmUpgradeBackendSchema,
   localLlmOllamaServiceSchema,
   localLlmLmStudioServiceSchema,
   localLlmDownloadPreflightSchema,
@@ -220,12 +221,12 @@ router.post('/install/cancel', asyncHandler(async (req, res) => {
 // (Homebrew on macOS, official script for Ollama on Linux). Streams progress
 // over the same `localLlm:progress` socket event the install/pull paths use.
 router.post('/upgrade-backend', asyncHandler(async (req, res) => {
-  const { backend } = validateRequest(localLlmInstallBackendSchema, req.body)
+  const { backend, acknowledgeBusy } = validateRequest(localLlmUpgradeBackendSchema, req.body)
   const emit = emitter(req)
   // Abort an in-flight download when the client goes away before we respond.
   const ac = new AbortController()
   res.on('close', () => { if (!res.writableFinished) ac.abort() })
-  const result = await upgradeBackend(backend, ({ event, message }) => emit(event, message), ac.signal)
+  const result = await upgradeBackend(backend, ({ event, message }) => emit(event, message), ac.signal, { acknowledgeBusy })
     .catch((err) => {
       emit('error', `Upgrade failed: ${err.message}`)
       throw err

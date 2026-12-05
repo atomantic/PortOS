@@ -21,9 +21,9 @@ import { ServerError } from '../lib/errorHandler.js';
 import { homebrewPackageFor } from '../lib/homebrewPackage.js';
 import { classifyHomebrewOutdated, postgresFormulaFor } from '../lib/homebrewUpgradeRisk.js';
 import { PATHS } from '../lib/paths.js';
-import { findCommandOnPath, safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
+import { findCommandOnPath, safeChildProcessOptions, softwareInstallerEnv } from '../lib/processEnv.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
-import { trackedRenderMap } from './renderActivity.js';
+import { acquireSoftwareJob, assertSoftwareJobAvailable } from '../lib/softwareJobLock.js';
 
 const runFile = promisify(execFile);
 export const HOMEBREW_PROGRESS_EVENT = 'software:homebrew';
@@ -42,8 +42,7 @@ const PYTHON_PROBE = 'import ssl, ctypes, sqlite3';
 
 let statusCache = null; // { at, value }
 let currentJob = null;
-// A PortOS update would kill brew mid-upgrade and leave a formula unlinked.
-const liveRuns = trackedRenderMap('homebrew', { noun: 'Homebrew job', link: () => '/settings/software' });
+const homebrewJob = { label: 'A Homebrew job', usesHomebrew: true };
 let lastRun = null;
 
 // The database setup authenticates as PortOS does, so it keeps the connection settings.
@@ -63,8 +62,7 @@ export function findBrew({ platform = process.platform, env = process.env, exist
 // Homebrew must not auto-update in the middle of an upgrade: what runs has to be
 // what the owner was shown. Colors and hints only clutter the streamed progress.
 const brewEnv = () => ({
-  ...withoutServerSecretsEnv(process.env),
-  HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_ENV_HINTS: '1', HOMEBREW_NO_COLOR: '1', NO_COLOR: '1',
+  ...softwareInstallerEnv(), HOMEBREW_NO_ENV_HINTS: '1', HOMEBREW_NO_COLOR: '1', NO_COLOR: '1',
 });
 
 async function readJson(brew, args) {
@@ -187,8 +185,15 @@ export async function getHomebrewStatus({ fresh = false, deps = {} } = {}) {
   if (!fresh && statusCache && now() - statusCache.at < STATUS_TTL_MS) return { ...statusCache.value, job: currentJob, lastRun };
 
   if (fresh) {
-    const update = await stream(brew, ['update', '--quiet'], null, { timeoutMs: UPDATE_TIMEOUT_MS, env: brewEnv() });
-    if (!update.success) console.log(`⏭️ brew update failed; listing from the local tap state: ${update.error}`);
+    const { release } = acquireSoftwareJob('homebrew', homebrewJob);
+    try {
+      const update = await stream(brew, ['update', '--quiet'], null, {
+        timeoutMs: UPDATE_TIMEOUT_MS, env: brewEnv(), inheritEnv: false, processGroup: true, waitForCloseOnTimeout: true,
+      });
+      if (!update.success) console.log(`⏭️ brew update failed; listing from the local tap state: ${update.error}`);
+    } finally {
+      release();
+    }
   }
   const outdated = await read(brew, ['outdated', '--json=v2']);
   const formulaNames = (outdated.formulae || []).map((pkg) => pkg.name);
@@ -280,8 +285,6 @@ async function checkAndRepair({ emit, brew, query, upgraded = [], run, listPytho
   return results;
 }
 
-const busyError = () => new ServerError('A Homebrew job is already running.', { status: 409, code: 'HOMEBREW_BUSY' });
-
 function assertSupported(platform, brew) {
   if (platform !== 'darwin') throw new ServerError('The Homebrew upgrade manager runs on macOS.', { status: 409, code: 'HOMEBREW_UNSUPPORTED' });
   if (!brew) throw new ServerError('Homebrew is not installed.', { status: 409, code: 'HOMEBREW_MISSING' });
@@ -301,7 +304,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
   } = deps;
   const brew = deps.brew === undefined ? findBrew({ platform }) : deps.brew;
   assertSupported(platform, brew);
-  if (currentJob) throw busyError();
+  assertSoftwareJobAvailable('homebrew', homebrewJob);
 
   let selected = [];
   if (kind === 'upgrade') {
@@ -318,7 +321,6 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
     }
   }
   await assertIdle({ acknowledgeBusy, action: 'Homebrew upgrades and repairs can restart the database and tools PortOS is using' });
-  if (currentJob) throw busyError();
 
   const emit = (step, status, message, name = null) => emitToOperatorsOn(io, HOMEBREW_PROGRESS_EVENT, { step, status, message, name, kind });
   const run = async (cmd, args, label, timeoutMs, options = {}) => {
@@ -329,13 +331,13 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
       if (!text || text === last) return;
       last = text;
       emit('run', 'running', text.slice(0, 200));
-    }, { timeoutMs, env: brewEnv(), ...options });
+    }, { timeoutMs, env: brewEnv(), inheritEnv: false, processGroup: true, waitForCloseOnTimeout: true, ...options });
     if (!result.success && label) emit('run', 'error', `${label.replace(/…$/, '')} failed: ${result.error || 'unknown error'}`);
     return result;
   };
 
+  const { release } = acquireSoftwareJob('homebrew', homebrewJob);
   currentJob = { kind, names: selected.map((pkg) => pkg.name), startedAt: new Date().toISOString() };
-  liveRuns.set('brew', kind);
   Promise.resolve().then(async () => {
     const upgraded = [];
     const failed = [];
@@ -367,7 +369,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
       lastRun = { kind, finishedAt: new Date().toISOString(), upgraded, failed, results };
       statusCache = null;
       currentJob = null;
-      liveRuns.delete('brew');
+      release();
       emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
     }
   });
@@ -382,18 +384,22 @@ export async function setHomebrewHold({ names, hold, io, deps = {} }) {
   const { platform = process.platform, run = runFile } = deps;
   const brew = deps.brew === undefined ? findBrew({ platform }) : deps.brew;
   assertSupported(platform, brew);
-  if (currentJob) throw busyError();
-  await run(brew, [hold ? 'pin' : 'unpin', ...names], safeChildProcessOptions({ env: brewEnv(), timeout: READ_TIMEOUT_MS })).catch((error) => {
-    throw new ServerError(`brew ${hold ? 'pin' : 'unpin'} failed: ${String(error.stderr || error.message).trim()}`, { status: 502, code: 'HOMEBREW_PIN_FAILED' });
-  });
-  console.log(`🍺 Homebrew ${hold ? 'held' : 'released'}: ${names.join(', ')}`);
-  statusCache = null;
-  emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
-  return { names, held: hold };
+  const { release } = acquireSoftwareJob('homebrew', homebrewJob);
+  try {
+    await run(brew, [hold ? 'pin' : 'unpin', ...names], safeChildProcessOptions({ env: brewEnv(), timeout: READ_TIMEOUT_MS })).catch((error) => {
+      throw new ServerError(`brew ${hold ? 'pin' : 'unpin'} failed: ${String(error.stderr || error.message).trim()}`, { status: 502, code: 'HOMEBREW_PIN_FAILED' });
+    });
+    console.log(`🍺 Homebrew ${hold ? 'held' : 'released'}: ${names.join(', ')}`);
+    statusCache = null;
+    emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
+    return { names, held: hold };
+  } finally {
+    release();
+  }
 }
 
 export const __testing = {
-  reset: () => { statusCache = null; currentJob = null; lastRun = null; liveRuns.delete('brew'); },
+  reset: () => { statusCache = null; currentJob = null; lastRun = null; },
   getJob: () => currentJob,
   linkedFormulae,
 };
