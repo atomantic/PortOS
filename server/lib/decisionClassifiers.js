@@ -196,6 +196,10 @@ export function reduceLayaStatus(status) {
       issue: issue(textOr(status.installError, 'laya-install-failed'), `The last Laya-MLX install failed${stage ? ` at the ${stage} stage` : ''}.`, 'Repair Laya-MLX to retry.'),
     };
   }
+  if (!ready && status.incomplete === true) {
+    return { supported: true, ready, setupState: 'incomplete',
+      issue: issue('laya-install-incomplete', 'The existing Laya-MLX installation is incomplete or out of date.', 'Repair Laya-MLX to restore it.') };
+  }
   return { supported: true, ready, setupState: ready ? 'ready' : 'not-installed', issue: null };
 }
 

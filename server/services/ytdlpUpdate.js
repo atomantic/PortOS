@@ -7,6 +7,7 @@
 import { realpath } from 'fs/promises';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
+import { createSoftwareJobRunner } from '../lib/softwareJobLog.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
 import { findCommandOnPath, softwareInstallerEnv } from '../lib/processEnv.js';
 import { findYtDlp, resetYtDlpCache } from '../lib/ytdlp.js';
@@ -18,6 +19,13 @@ const PACKAGE_CHANGE_TIMEOUT_MS = 10 * 60 * 1000;
 const GITHUB_TIMEOUT_MS = 8_000;
 
 const findInstallBrew = () => process.platform === 'darwin' ? findCommandOnPath('brew') : null;
+const reserveYtDlp = (verb) => acquireSoftwareJob('yt-dlp', {
+  label: `A yt-dlp ${verb}`,
+  usesHomebrew: verb === 'install' && Boolean(findInstallBrew()),
+});
+export const ytDlpJobs = createSoftwareJobRunner({
+  reserve: (kind) => reserveYtDlp(kind === 'ytdlp-install' ? 'install' : 'update'),
+});
 
 export const YTDLP_DOWNLOAD_URL = 'https://github.com/yt-dlp/yt-dlp#installation';
 
@@ -130,6 +138,11 @@ const isNewer = (latest, installed) => Boolean(latest && installed && latest > i
  * installs) a GitHub round-trip, neither of which a download should wait on.
  */
 export async function getYtDlpUpdateStatus() {
+  const status = await probeYtDlpUpdateStatus();
+  return { ...status, ...ytDlpJobs.status() };
+}
+
+async function probeYtDlpUpdateStatus() {
   const binaryPath = await findYtDlp({ env: softwareInstallerEnv() });
   if (!binaryPath) {
     const canInstall = Boolean(findInstallBrew());
@@ -203,10 +216,10 @@ export async function getYtDlpUpdateStatus() {
  * a response. `version` is re-read afterwards so the UI reports what is on disk
  * now rather than what the command claimed.
  */
-export async function updateYtDlp({ onProgress = () => {} } = {}) {
-  const job = acquireSoftwareJob('yt-dlp', { label: 'A yt-dlp update' });
+export async function updateYtDlp({ onProgress = () => {} } = {}, lease) {
+  const job = lease ?? reserveYtDlp('update');
   try {
-    const status = await getYtDlpUpdateStatus();
+    const status = await probeYtDlpUpdateStatus();
     if (!status.installed) return { success: false, error: status.blockedReason };
     if (!status.canUpdate) return { success: false, error: status.blockedReason };
 
@@ -234,7 +247,7 @@ export async function updateYtDlp({ onProgress = () => {} } = {}) {
     // — drop the discovery cache so the next download spawns the new one.
     resetYtDlpCache();
     resetYtDlpLatestCache();
-    const after = await getYtDlpUpdateStatus();
+    const after = await probeYtDlpUpdateStatus();
     return {
       success: true,
       version: after.version,
@@ -246,16 +259,17 @@ export async function updateYtDlp({ onProgress = () => {} } = {}) {
         : null,
     };
   } finally {
-    job.release();
+    if (!lease) job.release();
   }
 }
 
 /** Install the fixed Homebrew formula and verify that PortOS can use it immediately. */
-export async function installYtDlp({ onProgress = () => {} } = {}) {
+export async function installYtDlp({ onProgress = () => {} } = {}, lease) {
   const brew = findInstallBrew();
   if (!brew) return { success: false, error: 'One-click installation requires Homebrew on the macOS host.' };
-  const { release } = acquireSoftwareJob('yt-dlp', { label: 'A yt-dlp install', usesHomebrew: true });
+  const job = lease ?? reserveYtDlp('install');
   try {
+    job.acquireHomebrew();
     resetYtDlpCache();
     const existing = await findYtDlp({ env: softwareInstallerEnv() });
     if (existing) {
@@ -283,6 +297,6 @@ export async function installYtDlp({ onProgress = () => {} } = {}) {
     if (!version) return { success: false, error: 'Homebrew finished, but PortOS could not run yt-dlp. Check the install instructions.' };
     return { success: true, version };
   } finally {
-    release();
+    if (!lease) job.release();
   }
 }

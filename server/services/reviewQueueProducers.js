@@ -581,7 +581,18 @@ const PRODUCERS = [
     drillTo: '/review',
     async gather(limit, { readNotifications }) {
       const records = await readNotifications();
-      return gatherNotificationActions(records.filter(record => !isMusicVideoNotification(record)), limit);
+      const jobsSeen = new Set();
+      // Notifications arrive newest first. The newest diagnosed incident is
+      // the next action for this job; older observations remain in history.
+      const actionable = records.filter(record => {
+        if (isMusicVideoNotification(record)) return false;
+        if (record.type !== NOTIFICATION_TYPES.AGENT_WARNING || record.metadata?.kind !== 'autonomous-job-incident') return true;
+        if (record.actionCompleted || !record.metadata.incidentId || !record.metadata.jobId) return false;
+        if (jobsSeen.has(record.metadata.jobId)) return false;
+        jobsSeen.add(record.metadata.jobId);
+        return true;
+      });
+      return gatherNotificationActions(actionable, limit);
     },
     map(item) {
       return item;

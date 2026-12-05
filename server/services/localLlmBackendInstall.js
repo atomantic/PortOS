@@ -16,12 +16,15 @@ import { isBackend } from '../lib/localLlmCatalog.js'
 import { acquireSoftwareJob } from './softwareJobLock.js'
 import { softwareInstallerEnv, whichFirst } from '../lib/processEnv.js'
 import { runStreamingCommand } from '../lib/streamingSpawn.js'
+import { createSoftwareJobRunner } from '../lib/softwareJobLog.js'
 import { compareSemver } from '../lib/versionUtils.js'
 import * as ollamaManager from './ollamaManager.js'
 
 // Backend (app/binary) installs go through a package manager and can pull a
 // large cask; bound them so a wedged installer can't hang the request forever.
 const BACKEND_INSTALL_TIMEOUT_MS = 30 * 60 * 1000
+
+export const ollamaUpgradeJobs = createSoftwareJobRunner()
 
 export const DOWNLOAD_URL = { ollama: 'https://ollama.com/download', lmstudio: 'https://lmstudio.ai/download' }
 
@@ -573,24 +576,38 @@ async function upgradeOllamaMacApp(emit, signal, assertIdle) {
  * @param {AbortSignal} [signal] - aborts an in-flight Ollama.app download (client disconnect)
  * @param {{acknowledgeBusy?: boolean}} [options]
  */
-export async function upgradeBackend(backend, onProgress = () => {}, signal, { acknowledgeBusy = false } = {}) {
+export async function upgradeBackend(backend, onProgress = () => {}, signal, options) {
   if (!isBackend(backend)) return { success: false, error: `Unknown backend: ${backend}` }
+  const lease = await prepareBackendUpgrade(backend, options)
+  try {
+    return await lease.run(onProgress, signal)
+  } finally {
+    lease.release()
+  }
+}
+
+/** Admit a validated backend upgrade and check for active work before accepting a background job. */
+export async function prepareBackendUpgrade(backend, { acknowledgeBusy = false } = {}) {
   const label = backend === 'ollama' ? 'Ollama' : 'LM Studio'
   // Even the macOS app path can stop Ollama through brew services.
   const { release } = acquireSoftwareJob(backend, { label: `A ${label} upgrade`, usesHomebrew: process.platform === 'darwin' })
+  const assertIdle = async () => {
+    const { assertIdleUnlessAcknowledged } = await import('./nodeRuntime.js')
+    await assertIdleUnlessAcknowledged({
+      acknowledgeBusy,
+      action: 'Upgrading Ollama restarts the local Ollama server',
+      ignoreRender: { kind: 'software', key: backend }
+    })
+  }
   try {
-    const assertIdle = async () => {
-      const { assertIdleUnlessAcknowledged } = await import('./nodeRuntime.js')
-      await assertIdleUnlessAcknowledged({
-        acknowledgeBusy,
-        action: 'Upgrading Ollama restarts the local Ollama server',
-        ignoreRender: { kind: 'software', key: backend }
-      })
+    if (backend === 'ollama' && canAutoUpgrade(backend)) await assertIdle()
+    return {
+      run: (onProgress, signal) => upgradeBackendRuntime(backend, label, (message) => onProgress({ event: 'start', message }), signal, assertIdle),
+      release
     }
-    if (backend === 'ollama' && (process.platform === 'darwin' || process.platform === 'linux')) await assertIdle()
-    return await upgradeBackendRuntime(backend, label, (message) => onProgress({ event: 'start', message }), signal, assertIdle)
-  } finally {
+  } catch (error) {
     release()
+    throw error
   }
 }
 

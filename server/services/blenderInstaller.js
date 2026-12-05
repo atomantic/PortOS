@@ -19,6 +19,7 @@ import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { blenderSeries, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { createSoftwareJobLog } from '../lib/softwareJobLog.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { acquireSoftwareJob, assertSoftwareJobAvailable } from './softwareJobLock.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
@@ -127,7 +128,12 @@ const command = (file, args) => runFile(file, args, safeChildProcessOptions({ ti
 
 const blenderJob = { label: 'A Blender install' };
 let currentJob = null;
-export const getBlenderJob = () => (currentJob ? { ...currentJob } : null);
+let lastJob = null;
+export const getBlenderJob = () => {
+  const job = currentJob?.snapshot();
+  return job ? { ...job, version: job.current } : null;
+};
+export const getLastBlenderJob = () => lastJob?.snapshot() ?? null;
 
 /**
  * Start a managed install of the offered Blender. Resolves once the job is accepted;
@@ -151,9 +157,10 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
   if (!offer) throw new ServerError('Could not find a verified Blender release on download.blender.org.', { status: 502, code: 'BLENDER_RELEASE_UNAVAILABLE' });
   await assertIdle({ acknowledgeBusy, action: 'Switching Blender changes the renderer for new Code Animation renders' });
 
-  const emit = (step, status, message) => emitToOperatorsOn(io, BLENDER_PROGRESS_EVENT, { step, status, message, version: offer.version });
+  const log = createSoftwareJobLog('blender-install', offer.version);
+  const emit = (step, status, message) => emitToOperatorsOn(io, BLENDER_PROGRESS_EVENT, log.append({ step, status, message, version: offer.version }));
   const { release } = acquireSoftwareJob('blender', blenderJob);
-  currentJob = { version: offer.version, startedAt: new Date().toISOString() };
+  currentJob = log;
   Promise.resolve().then(async () => {
     let work;
     let mountedAt;
@@ -231,13 +238,14 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
     } finally {
       if (mountedAt) await run('/usr/bin/hdiutil', ['detach', mountedAt, '-force']).catch(() => null);
       if (work) await rm(work, { recursive: true, force: true }).catch(() => null);
+      lastJob = log;
       currentJob = null;
       release();
       runtimeUpdateEvents.emit('changed');
       emitToOperatorsOn(io, 'software:changed', { reason: 'blender' });
     }
   });
-  return { started: true, version: offer.version };
+  return { started: true, version: offer.version, jobId: log.id };
 }
 
 /** Installed Blender apps a managed or manual install left in the usual places, newest first. */

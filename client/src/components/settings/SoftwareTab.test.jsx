@@ -175,13 +175,21 @@ describe('Settings › Software', () => {
     ] });
     upgradeLocalLlmBackend
       .mockRejectedValueOnce(Object.assign(new Error('PortOS is busy (1 LLM run).'), { code: 'SYSTEM_BUSY' }))
-      .mockResolvedValueOnce({ success: true });
+      .mockResolvedValueOnce({ started: true, jobId: 'ollama-upgrade-1' })
+      .mockResolvedValueOnce({ started: true, jobId: 'ollama-upgrade-2' });
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: 'Update Ollama' }));
     expect(await screen.findByText('PortOS is busy (1 LLM run).')).toBeInTheDocument();
     expect(upgradeLocalLlmBackend).toHaveBeenLastCalledWith('ollama', { silent: true, acknowledgeBusy: false });
     fireEvent.click(screen.getByRole('button', { name: 'Update anyway' }));
     await waitFor(() => expect(upgradeLocalLlmBackend).toHaveBeenLastCalledWith('ollama', { silent: true, acknowledgeBusy: true }));
+    await act(async () => fire('localLlm:progress', {
+      event: 'error', code: 'SYSTEM_BUSY', jobId: 'ollama-upgrade-1', kind: 'ollama-upgrade', message: 'More work started before the restart.',
+    }));
+    const retry = await screen.findByRole('button', { name: 'Update anyway' });
+    expect(retry.parentElement).toHaveTextContent('More work started before the restart.');
+    fireEvent.click(retry);
+    await waitFor(() => expect(upgradeLocalLlmBackend).toHaveBeenCalledTimes(3));
   });
 
   it('offers the owner override when PortOS is busy, and shows Blender install progress until it finishes', async () => {
@@ -200,6 +208,50 @@ describe('Settings › Software', () => {
     await act(async () => fire('software:changed', { reason: 'blender' }));
     expect(toast.success).toHaveBeenCalledWith('Blender updated');
     expect(screen.queryByText('Downloading Blender… 40%')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['yt-dlp', 'ytdlp-update', 'ytdlp:update', updateYtDlp],
+    ['ollama', 'ollama-upgrade', 'localLlm:progress', upgradeLocalLlmBackend],
+  ])('tracks the %s launch and ignores a different job’s completion', async (id, kind, event, launch) => {
+    const row = { id, name: id, group: 'Runtime', state: 'update', action: { kind, label: 'Apply update' } };
+    const snapshot = (component) => ({ groups: ['Runtime'], components: [component] });
+    const first = { kind, jobId: 'upgrade-job', startedAt: '2026-11-03T21:00:00Z', sequence: 1, event: 'progress', message: 'Downloading update' };
+    getSoftwareInventory.mockResolvedValue(snapshot(row));
+    launch.mockImplementationOnce(async () => {
+      getSoftwareInventory.mockResolvedValue(snapshot({ ...row, busy: 'Updating software', activeJobId: first.jobId, activeJobLines: [first] }));
+      return { started: true, jobId: first.jobId };
+    });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply update' }));
+    expect(await screen.findByText(first.message)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Apply update/ })).toBeDisabled();
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await act(async () => fire(event, { ...first, sequence: 2, event: 'complete', jobId: 'old-job', startedAt: '2026-11-02T21:00:00Z', message: 'Old completion' }));
+    expect(toast.success).not.toHaveBeenCalled();
+    await act(async () => fire(event, { ...first, sequence: 2, message: 'Installing now' }));
+    expect(screen.getByText('Installing now')).toBeInTheDocument();
+
+    const done = { ...first, sequence: 3, event: 'complete', message: 'Upgrade finished' };
+    getSoftwareInventory.mockResolvedValue(snapshot({ ...row, state: 'current', action: null, recentJobLines: [first, done] }));
+    await act(async () => {
+      fire(event, done);
+      fire('software:changed', { reason: id });
+    });
+    expect(toast.success).toHaveBeenCalledWith(done.message);
+    expect(screen.queryByText('Updating software')).not.toBeInTheDocument();
+  });
+
+  it('restores a first-time Blender install while missing tools are hidden', async () => {
+    const line = { jobId: 'blender-job', startedAt: '2026-11-03T21:00:00Z', sequence: 1, message: 'Downloading Blender… 40%' };
+    getSoftwareInventory.mockResolvedValue({
+      groups: ['Media tools'],
+      components: [{ id: 'blender', name: 'Blender', group: 'Media tools', state: 'missing', busy: 'Installing Blender', activeJobLines: [line] }],
+    });
+    renderTab();
+    expect(await screen.findByText('Installing Blender')).toBeInTheDocument();
+    expect(screen.getByText(line.message)).toBeInTheDocument();
   });
 
   it('shows a retryable failure instead of an empty page', async () => {

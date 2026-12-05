@@ -32,10 +32,10 @@ it('scores only on explicit action and clears stale results when input changes',
   expect(screen.queryByText('Choice: billing')).not.toBeInTheDocument();
 });
 it('explains an HTTP refusal when starting an install', async () => {
+  mocks.status.mockResolvedValue({ supported: true, ready: false });
   mocks.install.mockRejectedValueOnce(Object.assign(new Error('Installation could not start.'), { code: 'laya-unsupported' }));
   render(<LayaMlxPanel />);
-  await screen.findByText(/Runtime: installed/);
-  fireEvent.click(screen.getByRole('button', { name: 'Repair Laya-MLX' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Install Laya-MLX' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Laya-MLX requires Apple Silicon and macOS 14 or newer.');
 });
 it('explains an HTTP scoring failure using its code', async () => {
@@ -58,7 +58,7 @@ it('explains unsupported hardware without offering installation or scoring', asy
   mocks.status.mockResolvedValue({ supported: false, ready: false });
   render(<LayaMlxPanel />);
   await screen.findByText(/Jev remains available on other platforms/);
-  expect(screen.getByRole('button', { name: 'Install Laya-MLX' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: /install|repair laya/i })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
 });
 
@@ -97,13 +97,44 @@ it('updates from status events without polling and reconciles once on reconnect 
 });
 it('reconciles completion that arrives before the install acceptance response', async () => {
   let accept;
+  mocks.status.mockResolvedValue({ supported: true, ready: false });
   mocks.install.mockReturnValue(new Promise(resolve => { accept = resolve; }));
   render(<LayaMlxPanel />);
-  await screen.findByText(/Runtime: installed/);
-  fireEvent.click(screen.getByRole('button', { name: 'Repair Laya-MLX' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Install Laya-MLX' }));
+  mocks.status.mockResolvedValue({ supported: true, ready: true });
   await act(async () => { socket.emit('laya:status', {}); });
   await act(async () => { accept({ ok: true, installing: true }); });
   expect(screen.getByText(/Runtime: installed/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Repair Laya-MLX' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /install|repair laya/i })).not.toBeInTheDocument();
   expect(mocks.status).toHaveBeenCalledTimes(3);
+});
+
+it.each([true, false])('offers no repair for a healthy runtime with resident=%s', async (resident) => {
+  mocks.status.mockResolvedValue({ supported: true, ready: true, resident });
+  render(<LayaMlxPanel />);
+  expect(await screen.findByText(/Runtime: installed/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /install|repair laya/i })).not.toBeInTheDocument();
+});
+
+it('offers repair instead of a fresh install when existing files are incomplete', async () => {
+  mocks.status.mockResolvedValue({ supported: true, ready: false, incomplete: true });
+  mocks.install.mockResolvedValue({ ok: true, installing: true });
+  render(<LayaMlxPanel />);
+  expect(await screen.findByText('Runtime: needs repair.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Repair Laya-MLX' }));
+  await waitFor(() => expect(mocks.install).toHaveBeenCalledExactlyOnceWith({ silent: true }));
+});
+
+it('offers repair when the worker fails to start despite installed files and removes it after successful scoring', async () => {
+  mocks.score.mockResolvedValueOnce({ ok: false, code: 'laya-start-failed' });
+  render(<LayaMlxPanel />);
+  await screen.findByText(/Runtime: installed/);
+  fireEvent.change(screen.getByLabelText('Premise'), { target: { value: 'Duplicate invoice' } });
+  fireEvent.change(screen.getByLabelText(/Options/), { target: { value: 'billing\nsales' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+  expect(await screen.findByRole('button', { name: 'Repair Laya-MLX' })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+  expect(await screen.findByText('Choice: billing')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Repair Laya-MLX' })).not.toBeInTheDocument();
 });
