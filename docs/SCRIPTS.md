@@ -44,6 +44,10 @@ Python ML runners and probes live under `scripts/ml/`. Their input and lock file
 | `node scripts/decision-wording-eval.js --engine jev\|laya-mlx [--json] [--screened]` | Scores the labelled wording fixtures in `server/test/fixtures/decision-wording-eval.json` on an installed decision-classifier engine and prints, per decision, winner accuracy and the decided and abstained counts at the shipped floors. `--screened` first passes the fixtures production screens through the installed abuse guard and counts the blocked ones as screened out. Manual, read-only, runs with the feature off. See [JEV_SETUP.md](./JEV_SETUP.md#wording-evaluation). |
 | `scripts/prune-model-comparison-seed.js [--check]` | Prunes `data.reference/model-comparison.json` to models in provider scope and public benchmark observations. Run with `--check` in CI or after modifying `providers.json`. |
 
+The scheduled-task rename migrations share `scripts/lib/renameScheduledTaskType.js`.
+It preserves schedules, managed-app overrides, run history and ordering when
+a task type changes names during an upgrade.
+
 ## Test fixtures
 
 Run `scripts/fixtures/minimax_h3_history.py --runtime-dir <cached-mlx-checkout>`
