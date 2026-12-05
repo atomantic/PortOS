@@ -11,6 +11,8 @@ vi.mock('./ManagedUntrustedCredentialsCard.jsx', () => ({
   default: ({ savedPresetIds }) => <div data-testid="credentials-presets">{savedPresetIds === null ? 'own read' : savedPresetIds.join(',')}</div>,
 }));
 
+vi.mock('./GuardCandidateCard.jsx', () => ({ default: () => <div data-testid="guard-candidate-card" /> }));
+
 vi.mock('../../services/apiLocalLlm.js', () => ({
   getModelAbuseGuardStatus: vi.fn(),
   installModelAbuseGuard: vi.fn(),
@@ -76,6 +78,12 @@ describe('ModelAbuseGuardPanel', () => {
     expect(await screen.findByTestId('credentials-presets')).toHaveTextContent('own read');
     fireEvent.click(screen.getByRole('button', { name: 'Content safety policies' }));
     expect(screen.getByTestId('credentials-presets')).toHaveTextContent('reply-draft');
+  });
+
+  it('shows the shadow candidate on the page, below the acting guard', async () => {
+    await renderPanel();
+    const candidate = screen.getByTestId('guard-candidate-card');
+    expect(screen.getByRole('heading', { name: 'Check content' }).compareDocumentPosition(candidate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('keeps checking while the token read is pending', async () => {
