@@ -103,6 +103,7 @@ export default function MindWorkspaceDrawers({
             view={MIND_CONTEXT_VIEWS.some(item => item.id === contextView) ? contextView : 'role'}
             onViewChange={(view) => setMindParam('contextView', view)}
             onOpenTools={() => openPanel('tools')}
+            onOpenProfile={() => openPanel('settings')}
             runtimeDetails={(
               <>
                 <PersistentMindRuntimePanel runtime={runtime} error={runtimeError} loading={runtimeLoading} />

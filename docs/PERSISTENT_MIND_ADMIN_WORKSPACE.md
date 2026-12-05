@@ -9,7 +9,10 @@ The owner should be able to explain a wake without reading its whole prompt.
 - **Context → Role & playbook** starts with the operating choice. Use
   Development maintainer for scoped repository triage and schedule oversight,
   Operations briefing for a decision-focused report, or Continuous play for
-  Eidoverse work. A playbook changes instructions, not authority.
+  Eidoverse work. Instance operator prioritizes available evidence about
+  agents, automations, managed software and Eidoverse; it does not enable the
+  maintainer watchdog, add new evidence or grant access. A playbook changes
+  instructions, not authority.
 - **Identity** owns the operator's instructions. **Inspect context** shows
   observed runtime state, context budget, exact input, and memory provenance.
   **Tools** is the separate permission boundary. **Journal** is history, not
