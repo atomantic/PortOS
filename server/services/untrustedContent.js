@@ -87,20 +87,23 @@ async function measuredOutcome(plan, config, acting) {
  * measuring run's abstention is compared through its leading option, for the margin bins.
  */
 function jevObservations(plan, outcome, llmValue) {
-  // A plan whose enum values ARE the caller's contract needs no projection.
-  const comparable = llmValue === undefined ? null : (plan.fromValue ? plan.fromValue(llmValue) : llmValue);
+  const comparable = comparableValue(plan, llmValue);
   return outcome.results.map(entry => decisionObservation(entry.id, entry.result, comparable?.[entry.id]));
 }
 
+// The chat model's answer as `{ [decisionId]: value }`. A plan whose enum values ARE the caller's contract needs no projection.
+const comparableValue = (plan, llmValue) => (llmValue === undefined || llmValue === null ? null : (plan.fromValue ? plan.fromValue(llmValue) : llmValue));
+
 /**
- * The chat model's answer for each decision of a plan, as labelled examples over the premise the engine read.
- * None when the chat model gave no answer. Kept by `services/decisionExamples.js`, never by the counters.
+ * The chat model's answer for each decision `jevObservations` counts, as a labelled example over the premise the
+ * engine read. None when the chat model gave no answer. Kept by `services/decisionExamples.js`, never by the counters.
  */
-function chatExamples(plan, llmValue) {
-  if (llmValue === undefined || llmValue === null) return [];
-  const comparable = plan.fromValue ? plan.fromValue(llmValue) : llmValue;
-  return plan.decisions
-    .map((decision) => ({ decisionId: decision.id, premise: decision.premise, label: comparable?.[decision.id] }))
+function chatExamples(plan, outcome, llmValue) {
+  const comparable = comparableValue(plan, llmValue);
+  if (!comparable) return [];
+  const premises = new Map(plan.decisions.map((decision) => [decision.id, decision.premise]));
+  return outcome.results
+    .map((entry) => ({ decisionId: entry.id, premise: premises.get(entry.id), label: comparable[entry.id] }))
     .filter((example) => example.label !== undefined && example.label !== null);
 }
 
@@ -243,7 +246,7 @@ async function measureBatch({ rows, config, outcomes, actualByKey }) {
     // second forward pass is paid for.
     const outcome = await measuredOutcome(plan, config, outcomes.get(item.key));
     observations.push(...jevObservations(plan, outcome, actualByKey?.[item.key]));
-    examples.push(...chatExamples(plan, actualByKey?.[item.key]));
+    examples.push(...chatExamples(plan, outcome, actualByKey?.[item.key]));
   }
   return recordJevObservations(observations, examples);
 }
@@ -365,7 +368,7 @@ export async function runUntrustedContentAnalysis({ provider, model, content, pr
   // below is the chat model's, byte for byte.
   if (plan && (jevMode === 'shadow' || jevOutcome)) {
     const measured = await measuredOutcome(plan, config, jevOutcome);
-    await jevRouter.recordJevObservations(jevObservations(plan, measured, value), chatExamples(plan, value));
+    await jevRouter.recordJevObservations(jevObservations(plan, measured, value), chatExamples(plan, measured, value));
   }
   return analysis;
 }
