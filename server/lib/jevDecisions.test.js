@@ -124,6 +124,7 @@ describe('shipped jev decisions', () => {
     for (const [decisionId, optionValue] of [
       ['message-triage', 'delete'], ['forge-maintenance-disposition', 'inspect-trusted-change'],
       ['github-notification-sort', 'done'], ['github-notification-sort', 'suggest-mute'],
+      ['memory-worth-extracting', 'skip'],
     ]) {
       expect(jevMinMarginFor(decisionId, { optionValue }), `${decisionId}/${optionValue}`)
         .toBeGreaterThan(JEV_DECISIONS[decisionId].minMargin);
@@ -150,6 +151,7 @@ describe('shipped jev decisions', () => {
       'stacker-news-risk': modelAnalysisSchema.shape.risk,
       'forge-maintenance-disposition': z.enum(['inspect-trusted-change', 'defer']),
       'github-notification-sort': z.enum(ASSIST_VERDICTS),
+      'memory-worth-extracting': z.enum(['extract', 'skip']),
       'scope-adherence': z.enum(['aligned', 'unrelated', 'contradicts']),
       // Every collection a capture can be filed to: `unknown` is an abstention, not an option.
       'brain-destination': manualDestinationEnum,

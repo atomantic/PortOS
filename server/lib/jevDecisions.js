@@ -261,6 +261,43 @@ export const JEV_DECISIONS = Object.freeze({
     ]),
   }),
 
+  // The gate in front of agent memory extraction
+  // (`services/memory/memoryExtractionGate.js`). It has no ingress channel and
+  // authorizes nothing: `skip` only avoids the extraction chat call, and
+  // `extract` only allows the call that would have run anyway.
+  //
+  // The two mistakes are not alike. A wrong `extract` costs one chat call. A
+  // wrong `skip` loses a memory for good, because nothing revisits a finished
+  // run. So `skip` alone carries a wide floor.
+  //
+  // The `skip` hypothesis says what the report IS, not what it lacks. The pinned
+  // checkpoint gives a statement of absence ("contains no preference") an
+  // entailment near zero on every text, so that wording could never win.
+  //
+  // The premise is the task description followed by the agent's report. A rule
+  // stated only in the description keeps `extract` close to `skip` however
+  // routine the report is, and the gap stays far inside the `skip` floor.
+  'memory-worth-extracting': Object.freeze({
+    source: null,
+    label: 'Agent memory extraction gate',
+    minMargin: 0.3,
+    profile: 'accurate',
+    question: 'Does this task or its agent report contain anything to remember for future tasks?',
+    options: Object.freeze([
+      Object.freeze({
+        value: 'extract',
+        hypothesis: 'The user expressed a preference, gave a standing rule, or made a decision, or the agent learned a lesson for future tasks.',
+        choice: 'remember: a user preference, standing rule or decision, or a lesson for future tasks',
+      }),
+      Object.freeze({
+        value: 'skip',
+        hypothesis: 'The report is about the outcome of one task: what was changed, tested, or checked.',
+        choice: 'routine: only what was changed, tested, or checked in this one task',
+        minMargin: 0.6,
+      }),
+    ]),
+  }),
+
   // The one decision here that is not a rung of the untrusted-content ladder:
   // it asks whether a filed issue or an opened pull request advances a clause
   // of the repository's own `PRD.md` / `GOALS.md`. It is scored once per
