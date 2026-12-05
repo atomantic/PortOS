@@ -590,6 +590,30 @@ describe('agent-reported blocks', () => {
   });
 });
 
+describe('host-capability blocks', () => {
+  const now = Date.parse('2026-12-01T00:00:00Z');
+  const outcome = { status: 'blocked', reason: 'Watcher tests need file notifications.',
+    recovery: { mode: 'host', capability: 'native-file-notifications' } };
+
+  it('holds the task without spending its retry budget while the host has lost the capability', () => {
+    const update = resolveUndeliveredTaskUpdate({ metadata: { failureCount: 2, retryPendingCleanup: 'agent-old' } }, outcome, 'agent-x', now,
+      { hostUnavailable: () => true });
+    expect(update).toMatchObject({ status: 'blocked', metadata: {
+      blockedCategory: 'task-blocked-wait', hostCapabilityWait: 'native-file-notifications', failureCount: 2,
+      taskOutcome: outcome, deliveryDecisionAgentId: 'agent-x', cooldownUntil: new Date(now + 15 * 60_000).toISOString(),
+    } });
+    expect(update.metadata.retryPendingCleanup).toBeUndefined();
+    expect(update.metadata.blockedReason).toContain(outcome.reason);
+  });
+
+  it('treats the claim as an ordinary counted block when the host probe sees no outage', () => {
+    const update = resolveUndeliveredTaskUpdate({ metadata: { failureCount: 2 } }, outcome, 'agent-x', now,
+      { hostUnavailable: () => false });
+    expect(update).toMatchObject({ status: 'blocked', metadata: { blockedCategory: 'task-recovery-exhausted', failureCount: 3 } });
+    expect(update.metadata.hostCapabilityWait).toBeUndefined();
+  });
+});
+
 describe('resolveFailedTaskDecision', () => {
   const task = (metadata = {}) => ({ id: 'task-1', description: 'test', metadata });
 

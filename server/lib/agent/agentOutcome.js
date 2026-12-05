@@ -111,6 +111,12 @@ export function normalizeTaskOutcome(value) {
       prUrl: typeof value.recovery.prUrl === 'string' ? value.recovery.prUrl : '',
       requiredCommit: typeof value.recovery.requiredCommit === 'string' ? value.recovery.requiredCommit : '' };
     if (value.recovery?.mode === 'cleanup') outcome.recovery = { mode: 'cleanup' };
+    // A host capability the run needed and the machine lacked. The server honors it
+    // only while its own probe confirms the outage (agentErrorAnalysis.js). The literal
+    // matches NATIVE_FILE_NOTIFICATIONS in lib/nativeWatchProbe.js; this module stays dependency-free.
+    if (value.status === 'blocked' && value.recovery?.mode === 'host' && value.recovery.capability === 'native-file-notifications') {
+      outcome.recovery = { mode: 'host', capability: 'native-file-notifications' };
+    }
     if (value.recovery?.mode === 'dependency-wait'
       && ['ownerTaskId', 'ownerAgentId', 'prUrl'].every(key => typeof value.recovery[key] === 'string'
         && value.recovery[key].length > 0 && value.recovery[key].length <= (key === 'prUrl' ? 2048 : 160))) {

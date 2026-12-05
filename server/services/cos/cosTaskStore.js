@@ -414,7 +414,7 @@ const TRANSITION_METADATA_CLEARS = Object.freeze([
   // still-paused agent record then read its own pause as spent and spawned a SECOND
   // agent on a fresh task. A fresh retry clears the failure counters, while
   // a cooldown or verified release can continue the charged retry sequence.
-  ['leavesBlocked', ['blocker', 'blockedReason', 'blockedCategory', 'blockedAt', 'blockedIssue', 'blockedIssues', 'deliveryDecisionAgentId', ...RETRY_BUDGET_KEYS, ...PAUSE_METADATA_KEYS]],
+  ['leavesBlocked', ['blocker', 'blockedReason', 'blockedCategory', 'blockedAt', 'blockedIssue', 'blockedIssues', 'deliveryDecisionAgentId', 'hostCapabilityWait', ...RETRY_BUDGET_KEYS, ...PAUSE_METADATA_KEYS]],
   // A retry hold (#3373) only means anything while the task is `in_progress` waiting
   // on a cleanup to resolve its resume pointer. Any other status the task reaches —
   // terminal, or a requeue some other path performed — retires it, so drop the marker

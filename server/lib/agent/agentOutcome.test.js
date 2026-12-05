@@ -173,3 +173,12 @@ it('retains only a well-formed post-release check as structured incomplete evide
   expect(normalizeTaskOutcome({ status: 'completed', reason: 'Published.', recovery }))
     .toEqual({ status: 'completed', reason: 'Published.' });
 });
+
+it('accepts only a blocked host-capability recovery it knows how to verify', () => {
+  const recovery = { mode: 'host', capability: 'native-file-notifications' };
+  expect(normalizeTaskOutcome({ status: 'blocked', reason: 'No file events.', recovery: { ...recovery, extra: true } }))
+    .toEqual({ status: 'blocked', reason: 'No file events.', recovery });
+  expect(normalizeTaskOutcome({ status: 'incomplete', reason: 'No file events.', recovery })).toEqual({ status: 'incomplete', reason: 'No file events.' });
+  expect(normalizeTaskOutcome({ status: 'blocked', reason: 'No GPU.', recovery: { mode: 'host', capability: 'gpu' } }))
+    .toEqual({ status: 'blocked', reason: 'No GPU.' });
+});

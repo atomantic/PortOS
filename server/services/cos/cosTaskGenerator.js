@@ -267,6 +267,29 @@ export function reviveTaskCooldown(task, taskType, { suppressDequeue = false } =
 }
 
 /**
+ * A task held for a lost host capability resumes only once the capability is
+ * back. While it is still missing, push the recheck out instead of reviving a
+ * run that would fail the same way (the hold spends no retry budget, so waiting
+ * is free). Re-probes first so a recovered host is noticed on this tick.
+ */
+async function hostCapabilityReturned(task, taskType) {
+  const { NATIVE_FILE_NOTIFICATIONS, HOST_WAIT_RECHECK_MS, getNativeWatchHealth, refreshNativeWatchHealth } = await import('../nativeWatchHealth.js');
+  // An unknown capability has no probe; let it revive like any cooldown.
+  if (task.metadata.hostCapabilityWait !== NATIVE_FILE_NOTIFICATIONS) return true;
+  // One fresh probe serves every held task on this tick.
+  const cached = getNativeWatchHealth();
+  const health = cached.checkedAt && Date.now() - cached.checkedAt < 60_000
+    ? cached : await refreshNativeWatchHealth().catch(() => null);
+  if (health?.available !== false) return true;
+  const { blockedCategory, blockedAt, cooldownUntil } = task.metadata;
+  await updateTask(task.id, { metadata: { cooldownUntil: new Date(Date.now() + HOST_WAIT_RECHECK_MS).toISOString() } }, taskType, {
+    expectedStatus: 'blocked',
+    expectedMetadata: { blockedCategory, blockedAt, cooldownUntil },
+  }).catch(() => null);
+  return false;
+}
+
+/**
  * Unblock every expired timed-cooldown task in ONE queue's blocked group.
  * `defaultTaskType` names the store the array came from, so a task that carries
  * no explicit `taskType` is routed back to the queue it was read from — no
@@ -289,6 +312,8 @@ async function unblockExpiredCooldownsInQueue(blocked, defaultTaskType) {
     const cooldownUntil = new Date(task.metadata.cooldownUntil).getTime();
     if (!(cooldownUntil <= Date.now())) continue;
     const taskType = task.taskType || defaultTaskType;
+    if (task.metadata.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY && task.metadata.hostCapabilityWait
+      && !await hostCapabilityReturned(task, taskType)) continue;
     if (task.metadata.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY && task.metadata.githubCiWait
       && task.metadata.taskOutcome?.recovery?.mode === 'github-ci') {
       const { advanceGithubCiWait } = await import('../githubCiWait.js');
