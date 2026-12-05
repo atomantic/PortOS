@@ -27,6 +27,7 @@
 // hands each member back to its own normal resolution (detector, then
 // `defaultEnabled`). See resolveOne in services/instanceFeatures.js. An
 // ungrouped feature is completely unaffected — this is additive.
+import { DECISION_CLASSIFIERS_PAGE_BREADCRUMB } from './navManifest.js';
 import { isPlainObject } from './objects.js';
 
 export const INSTANCE_FEATURES = Object.freeze([
@@ -66,7 +67,7 @@ export const INSTANCE_FEATURES = Object.freeze([
   Object.freeze({
     id: 'decision-classifiers',
     label: 'Decision classifiers',
-    description: 'Local models that answer closed-set questions (reply or not, which bucket, how urgent) in place of a chat call, and abstain when they cannot separate the options. Install an engine under Models → Decision Classifiers.',
+    description: `Local models that answer closed-set questions (reply or not, which bucket, how urgent) in place of a chat call, and abstain when they cannot separate the options. Install an engine under ${DECISION_CLASSIFIERS_PAGE_BREADCRUMB}.`,
     // Gates automated integrations only: installing an engine, scoring by hand and
     // training stay explicit actions, and the management page stays visible.
     defaultEnabled: false,
