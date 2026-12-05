@@ -12,8 +12,8 @@ vi.mock('./useSidebarSeries.js', () => ({ useSidebarSeries: () => [] }));
 vi.mock('./useSidebarUniverses.js', () => ({ useSidebarUniverses: () => [] }));
 vi.mock('./useSidebarMusicVideos.js', () => ({ useSidebarMusicVideos: () => [] }));
 
-const renderRail = () => render(
-  <MemoryRouter initialEntries={['/']}>
+const renderRail = (path = '/') => render(
+  <MemoryRouter initialEntries={[path]}>
     <SidebarNav collapsed setCollapsed={() => {}} mobileOpen={false} closeMobileNav={() => {}} desktopNav />
   </MemoryRouter>,
 );
@@ -103,6 +103,18 @@ describe('SidebarNav accessibility', () => {
       expect(within(list).getAllByRole('link').length).toBeGreaterThan(0);
     });
     expect(screen.queryByRole('heading')).toBeNull();
+  });
+
+  it('keeps only the active Messages workspace link in the Comms flyout', () => {
+    renderRail('/messages/drafts');
+    act(() => screen.getByRole('link', { name: 'Comms', exact: true }).focus());
+
+    const flyout = within(screen.getByRole('navigation', { name: 'Comms pages' }));
+    const workspace = flyout.getByRole('link', { name: 'Messages' });
+    expect(workspace).toHaveAttribute('href', '/messages/inbox');
+    expect(workspace).toHaveClass('text-port-accent');
+    expect(flyout.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/messages/')))
+      .toEqual([workspace]);
   });
 
   describe('collapsed rail flyout keyboard access', () => {
