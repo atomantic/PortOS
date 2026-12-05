@@ -244,6 +244,7 @@ export default function ActionDetailDrawer({
                     key={operation.id}
                     type="button"
                     onClick={() => onResolve(item, operation.id)}
+                    data-voice-guard={item.source === 'drafts' ? 'exclude' : undefined}
                     className="inline-flex items-center gap-2 rounded bg-port-success/10 border border-port-success/30 px-3.5 py-2 text-sm font-medium text-port-success hover:bg-port-success/20 transition-colors"
                   >
                     <Check size={14} /> {operation.label}

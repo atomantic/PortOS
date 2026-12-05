@@ -81,25 +81,21 @@ const makeVisible = () => {
   };
 };
 
-// The "Send" button on an approved draft dispatches messageSender to the
-// draft's real recipients from the user's account, with no undo. That click is
-// the user's own (ETHOS §4): the control is excluded from the voice index, so
-// no voice turn can press it, while Approve stays reachable by voice.
-describe('DraftsTab — Send is not a voice target', () => {
-  it('excludes Send from the voice index for an approved draft', async () => {
+describe('DraftsTab operator approval and send controls', () => {
+  it.each([['draft', 'Approve'], ['approved', 'Send']])('keeps the %s draft’s %s control out of the voice index', async (status, name) => {
     getMessageDrafts.mockResolvedValue([
-      { id: 'd1', status: 'approved', sendVia: 'gmail', accountId: 'acc1', subject: 'Hi', body: 'text' },
+      { id: 'd1', status, sendVia: 'gmail', accountId: 'acc1', subject: 'Hi', body: 'text' },
     ]);
     makeVisible();
 
     render(<DraftsTab accounts={[{ id: 'acc1', name: 'Acme' }]} />);
 
-    const sendButton = await screen.findByRole('button', { name: 'Send' });
-    expect(sendButton).toBeEnabled();
+    const button = await screen.findByRole('button', { name });
+    expect(button).toBeEnabled();
 
     const idx = buildIndex();
-    expect(idx.elements.some((e) => e.label === 'Send')).toBe(false);
-    expect(sendButton).not.toHaveAttribute('data-voice-ref');
+    expect(idx.elements.some((e) => e.label === name)).toBe(false);
+    expect(button).not.toHaveAttribute('data-voice-ref');
     expect(idx.elements.map((e) => e.label)).toContain('Refresh drafts');
   });
 });

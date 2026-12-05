@@ -406,6 +406,7 @@ function OutboxRow({
               <button
                 type="button"
                 onClick={() => onRetry(entry)}
+                data-voice-guard="exclude"
                 disabled={retryBlocked}
                 title={retryBlocked ? breakerReason : undefined}
                 className="rounded px-1 py-0.5 text-port-accent transition-colors hover:underline disabled:cursor-not-allowed disabled:text-gray-500 disabled:no-underline disabled:hover:no-underline"
@@ -914,6 +915,7 @@ export default function BeeperThread({
           aria-label={`Confirm sending the first message to ${conversation.title || 'this contact'}`}
           question={`This is the first message PortOS has sent to ${conversation.title || 'this contact'} on ${networkLabel(conversation.network)} — send it?`}
           confirmText="Send anyway"
+          data-voice-guard="exclude"
           cancelText="Cancel"
           onConfirm={confirmAndSend}
           onCancel={cancelConfirmation}
@@ -939,6 +941,7 @@ export default function BeeperThread({
         <button
           type="button"
           onClick={handleSendClick}
+          data-voice-guard="exclude"
           aria-disabled={!canSend}
           aria-label="Send"
           title={sendDisabledReason}

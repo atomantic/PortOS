@@ -59,6 +59,7 @@ function VariantRow({ projectId, variant, destinations, blocker, busy, run, onRe
             <button type="button" className={buttonClass} onClick={() => copyToClipboard(publication.url)}>Copy link</button>
           </>}
           <button type="button" className={buttonClass} disabled={busy || variant.renderState !== 'current' || dirty}
+            data-voice-guard="exclude"
             onClick={() => (publication.state === 'current' && again !== id ? setAgain(id) : publish(id))}>
             {publication.state === 'current' ? (again === id ? `Confirm publish again to ${label}` : 'Publish again') : `Publish to ${label}`}
           </button>

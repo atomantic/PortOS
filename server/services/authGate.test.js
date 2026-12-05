@@ -500,8 +500,48 @@ describe('authGate per-API public registry (apiAccess)', () => {
       const { token, id } = await auth.createSession({ label });
       const req = { path: '/api/voice/public/synthesize', headers: { authorization: `Bearer ${token}` }, socket: { remoteAddress: '192.0.2.10' } };
       expect((await runGate(authGate, req)).called).toBe(true);
-      expect(req.portosAuthContext).toEqual({ enabled: true, authenticated: true, method: 'session', sessionId: id });
+      expect(req.portosAuthContext).toEqual({
+        enabled: true, authenticated: true, method: 'session', sessionId: id,
+        ...(label ? { sessionLabel: label } : {}),
+      });
       expect(requestHasHostControl(req)).toBe(true);
+    }
+  });
+
+  it('requires an operator session for every public-action route', async () => {
+    const auth = await import('./auth.js');
+    const { authGate, hostControlRouteGate, publicActionRouteGate } = await import('./authGate.js');
+    const { PUBLIC_ACTION_ROUTES } = await import('../lib/hostControlRoutes.js');
+    await auth.setPassword({ newPassword: 'example-password' });
+    const operator = await auth.createSession();
+    const agent = await auth.createSession({ label: 'agent' });
+    const apiKey = await auth.createSession({ label: 'agent-key' });
+    const app = express();
+    app.use(authGate, hostControlRouteGate, express.json(), publicActionRouteGate);
+    app.use((_req, res) => res.json({ reachedHandler: true }));
+    const approval = { state: 'approved', status: 'approved', id: 'drafts:example' };
+
+    for (const [route] of PUBLIC_ACTION_ROUTES) {
+      const [method, path] = route.split(' ');
+      const url = `${path.replace(/:[^/]+/g, 'example').toUpperCase()}/`;
+      const call = (token, body) => request(app)[method.toLowerCase()](url).set('Authorization', `Bearer ${token}`).send(body);
+      for (const { token } of [agent, apiKey]) {
+        const response = await call(token, approval);
+        expect([response.status, response.body.code], route).toEqual([403, 'USER_APPROVAL_REQUIRED']);
+      }
+      const response = await call(operator.token, approval);
+      expect(response.body, route).toEqual({ reachedHandler: true });
+    }
+
+    for (const [method, url, body] of [
+      ['put', '/api/messages/drafts/example', { subject: 'Revised draft' }],
+      ['post', '/api/review/queue/resolve', { id: 'cos:example', operation: 'approve' }],
+      ['post', '/api/x/drafts/example/review', { state: 'pending_review' }],
+      ['post', '/api/stacker-news/actions', { kind: 'publish_post' }],
+      ['post', '/api/music-video/example/publish/suno/prepare', {}],
+    ]) {
+      const response = await request(app)[method](url).set('Authorization', `Bearer ${agent.token}`).send(body);
+      expect(response.body, url).toEqual({ reachedHandler: true });
     }
   });
 
@@ -1070,7 +1110,7 @@ describe('outbound mail dispatch authority (#11273)', () => {
   let mailDependencies;
 
   const buildApp = async (remoteAddress = '192.0.2.10') => {
-    const { authGate, hostControlRouteGate } = await import('./authGate.js');
+    const { authGate, hostControlRouteGate, publicActionRouteGate } = await import('./authGate.js');
     if (!mailDependencies) {
       const approvedDraft = {
         id: '33333333-3333-3333-3333-333333333333',
@@ -1107,11 +1147,12 @@ describe('outbound mail dispatch authority (#11273)', () => {
     app.use(authGate);
     app.use(hostControlRouteGate);
     app.use(express.json());
+    app.use(publicActionRouteGate);
     app.use('/api/messages', mailDependencies.messagesRoutes);
     return { app, drafts: mailDependencies.drafts, sendGmail: mailDependencies.sendGmail };
   };
 
-  it('refuses remote password-free send before draft lookup or claim while preserving local and delegated operator access', async () => {
+  it('allows local and signed-in operator sends and refuses delegated agents before delivery', async () => {
     const remote = await buildApp();
     const attackerCreatedDraft = '33333333-3333-3333-3333-333333333333';
     const operatorApprovedDraft = '44444444-4444-4444-4444-444444444444';
@@ -1137,11 +1178,11 @@ describe('outbound mail dispatch authority (#11273)', () => {
     const { PORTOS_API_TOKEN: agentToken } = await (await import('./agent/agentApiAuth.js')).resolveAgentApiEnv();
     expect(agentToken).toBeTruthy();
     const agent = await buildApp();
-    expect((await request(agent.app).post(`/api/messages/drafts/${operatorApprovedDraft}/send`)
-      .set('Authorization', `Bearer ${agentToken}`)).status).toBe(200);
-    expect(session.sendGmail).toHaveBeenCalledTimes(3);
-    expect(agent.sendGmail).toHaveBeenCalledTimes(3);
-    expect(agent.drafts.claimDraftForSend).toHaveBeenCalledTimes(3);
+    const denied = await request(agent.app).post(`/api/messages/drafts/${operatorApprovedDraft}/send`)
+      .set('Authorization', `Bearer ${agentToken}`);
+    expect([denied.status, denied.body.code]).toEqual([403, 'USER_APPROVAL_REQUIRED']);
+    expect(agent.sendGmail).toHaveBeenCalledTimes(2);
+    expect(agent.drafts.claimDraftForSend).toHaveBeenCalledTimes(2);
   });
 });
 

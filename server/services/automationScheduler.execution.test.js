@@ -86,6 +86,7 @@ describe('automation execution ownership (#13910)', () => {
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(fakes.createPost).toHaveBeenCalledTimes(1);
+    expect(fakes.createPost).toHaveBeenCalledWith('general', 'Example', 'Synthetic post');
     let manualSettled = false;
     const manual = automation.runNow(first.id).then(() => { manualSettled = true; });
     await automation.runNow(other.id);

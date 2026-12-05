@@ -25,13 +25,13 @@ export const REMOTE_ADDRESS = '192.0.2.10';
 
 /** `mounts` is `[[mountPath, router], …]`, mounted behind authGate and hostControlRouteGate. */
 export const hostControlApp = async (address, mounts) => {
-  const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
+  const { authGate, hostControlRouteGate, publicActionRouteGate } = await import('../services/authGate.js');
   const app = express();
   app.use((req, _res, next) => {
     Object.defineProperty(req.socket, 'remoteAddress', { value: address });
     next();
   });
-  app.use(authGate, hostControlRouteGate, express.json());
+  app.use(authGate, hostControlRouteGate, express.json(), publicActionRouteGate);
   for (const [mount, router] of mounts) app.use(mount, router);
   app.use(errorMiddleware);
   return app;
@@ -59,16 +59,19 @@ export const expectRemoteRefusal = async (mounts, [method, path, body, effect]) 
  * whose router admits loopback sockets only, so the agent arrives locally there.
  * `rearm()` runs before each principal's pass to reset stateful doubles.
  */
-export const expectAuthorizedWorkflows = async ({ auth, mounts, workflows, headers = {}, localPath = () => false, rearm = () => {} }) => {
+export const expectAuthorizedWorkflows = async ({ auth, mounts, workflows, operatorOnly = [], headers = {}, localPath = () => false, rearm = () => {} }) => {
   const { createSession } = await import('../services/auth.js');
   const agent = await createSession({ label: 'agent' });
-  for (const [enabled, address, credentials] of [
-    [false, '127.0.0.1', {}],
-    [true, REMOTE_ADDRESS, { Authorization: `Bearer ${agent.token}` }],
-  ]) {
+  const operator = operatorOnly.length ? await createSession() : null;
+  const principals = [
+    [false, '127.0.0.1', {}, [...workflows, ...operatorOnly]],
+    [true, REMOTE_ADDRESS, { Authorization: `Bearer ${agent.token}` }, workflows],
+  ];
+  if (operator) principals.push([true, REMOTE_ADDRESS, { Authorization: `Bearer ${operator.token}` }, operatorOnly]);
+  for (const [enabled, address, credentials, allowed] of principals) {
     auth.enabled = enabled;
     rearm();
-    for (const [method, path, body, effect, status] of workflows) {
+    for (const [method, path, body, effect, status] of allowed) {
       const before = effect.mock.calls.length;
       const app = await hostControlApp(localPath(path) ? '127.0.0.1' : address, mounts);
       const response = await callRoute(app, [method, path, body], { ...headers, ...credentials });
@@ -76,5 +79,12 @@ export const expectAuthorizedWorkflows = async ({ auth, mounts, workflows, heade
       // A 202 may finish its work in the background.
       await expect.poll(() => effect.mock.calls.length, { message: `${method} ${path}` }).toBe(before + 1);
     }
+  }
+  for (const [method, path, body, effect] of operatorOnly) {
+    const before = effect.mock.calls.length;
+    const app = await hostControlApp(localPath(path) ? '127.0.0.1' : REMOTE_ADDRESS, mounts);
+    const response = await callRoute(app, [method, path, body], { ...headers, Authorization: `Bearer ${agent.token}` });
+    expect([response.status, response.body.code], `${method} ${path}`).toEqual([403, 'USER_APPROVAL_REQUIRED']);
+    expect(effect).toHaveBeenCalledTimes(before);
   }
 };

@@ -412,6 +412,7 @@ export default function ActionQueueRow({
           <button
             key={action.id}
             onClick={() => onResolve(item, action.id === 'resolve' ? undefined : action.id)}
+            data-voice-guard={item.source === 'drafts' ? 'exclude' : undefined}
             disabled={resolving}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-port-success bg-port-success/10 hover:bg-port-success/20 border border-port-success/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             title={`${action.label} this item in place`}

@@ -171,9 +171,14 @@ describe('X (Twitter) review, browser handoff and sync authority', () => {
     expect(draft.state).toBe('approved');
   });
 
-  it('preserves local and delegated-agent review, open and sync', async () => {
-    await expectAuthorizedWorkflows({ auth, mounts, workflows: [
+  it('requires the operator to approve a draft', async () => {
+    await expectAuthorizedWorkflows({ auth, mounts, workflows: [], rearm: () => { draft = seedDraft(); }, operatorOnly: [
       ['post', `/api/x/drafts/${draftId}/review`, { state: 'approved' }, reviewed, 200],
+    ] });
+  });
+
+  it('preserves local and delegated-agent compose handoff and sync after approval', async () => {
+    await expectAuthorizedWorkflows({ auth, mounts, rearm: () => { draft = seedDraft('approved', new Date().toISOString()); }, workflows: [
       ['post', `/api/x/drafts/${draftId}/open`, {}, openXHandoff, 200],
       ['post', `/api/x/accounts/${account.id}/open`, { kind: 'profile' }, openXHandoff, 200],
       ['post', `/api/x/accounts/${account.id}/sync`, {}, synced, 200],
