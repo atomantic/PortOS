@@ -233,32 +233,55 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
     }
   });
 
-  if (embedded && configured && status?.verification) {
-    return <SetupVerification verification={status.verification} refetch={refetch} />;
+  const activeInstall = streamModal && (
+    <RuntimeInstallModal
+      key="active-runtime-install"
+      open
+      runtime={streamModal.runtime}
+      label={streamModal.label}
+      title={streamModal.title}
+      params={streamModal.params}
+      onClose={() => setStreamModal(null)}
+      onComplete={handleStreamComplete}
+      installUrlBase={streamModal.urlBase}
+      streamMethod="POST"
+      flushMs={250}
+      description={streamModal.description}
+    />
+  );
+
+  if (embedded && configured && status?.verification && !loadError && !status.checkUnavailable) {
+    return <>
+      <SetupVerification verification={status.verification} refetch={refetch} />
+      {activeInstall}
+    </>;
   }
 
   if (loadError || status?.checkUnavailable) {
     return (
-      <Banner
-        tone="warning"
-        size="sm"
-        icon={AlertTriangle}
-        actions={(
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="min-h-[36px] rounded-lg border border-port-border px-3 py-1 text-xs text-white hover:bg-port-border/60"
-          >
-            Retry
-          </button>
-        )}
-      >
-        Could not check recommended local model setup for this machine.
-      </Banner>
+      <>
+        <Banner
+          tone="warning"
+          size="sm"
+          icon={AlertTriangle}
+          actions={(
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="min-h-[36px] rounded-lg border border-port-border px-3 py-1 text-xs text-white hover:bg-port-border/60"
+            >
+              Retry
+            </button>
+          )}
+        >
+          Could not check recommended local model setup for this machine.
+        </Banner>
+        {activeInstall}
+      </>
     );
   }
 
-  if (!status || !recommendation || !selectedOption) return null;
+  if (!status || !recommendation || !selectedOption) return <>{activeInstall}</>;
 
   const runtime = status.runtime || {};
   const model = recommendation.model;
@@ -391,21 +414,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
         onConfirm={() => { setConfirmation(null); confirmation.action(); }}>
         <p className="break-words">{confirmation?.description}</p>
       </ConfirmModal>
-      {Boolean(streamModal) && (
-        <RuntimeInstallModal
-          open
-          runtime={streamModal.runtime}
-          label={streamModal.label}
-          title={streamModal.title}
-          params={streamModal.params}
-          onClose={() => setStreamModal(null)}
-          onComplete={handleStreamComplete}
-          installUrlBase={streamModal.urlBase}
-          streamMethod="POST"
-          flushMs={250}
-          description={streamModal.description}
-        />
-      )}
+      {activeInstall}
     </>
   );
 }

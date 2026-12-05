@@ -148,6 +148,18 @@ describe('RecommendedLocalModelCard', () => {
     expect(providerApi.applyRecommendedLocalSetup).not.toHaveBeenCalled();
   });
 
+  it('does not unmount an active installer when a later readiness check is unavailable', async () => {
+    providerApi.getRecommendedLocalSetup.mockResolvedValue(appleSplashStatus);
+    render(<MemoryRouter><RecommendedLocalModelCard /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Install & start Splash/ }));
+    const modal = screen.getByTestId('setup-modal');
+    providerApi.getRecommendedLocalSetup.mockResolvedValue({ ...appleSplashStatus, checkUnavailable: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh recommended local model status' }));
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getByTestId('setup-modal')).toBe(modal);
+    expect(screen.queryByRole('button', { name: /Install & start Splash/ })).not.toBeInTheDocument();
+  });
+
   it('hides completely once the recommended configuration or a federated client is configured', async () => {
     providerApi.getRecommendedLocalSetup.mockResolvedValue({
       ...appleSplashStatus,
