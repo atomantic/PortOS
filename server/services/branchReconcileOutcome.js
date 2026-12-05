@@ -8,6 +8,7 @@ import { ensureExecutionRecord, loadSchedule, resolveExecutionRecord, updateSche
 /** A fresh scan replaces inventory; omitted historical rows grant no authority. */
 export async function recordBranchReconcileOutcome(appId, { status, reason, remaining, nextAction, remoteInventory }) {
   return updateSchedule(async schedule => {
+    if (!await getAppById(appId)) return { result: null, changed: false };
     const record = ensureExecutionRecord(schedule, 'branch-reconcile', appId);
     const now = new Date().toISOString();
     record.branchReconcileOutcome = { ...record.branchReconcileOutcome, status, reason, nextAction, updatedAt: now,
@@ -21,6 +22,7 @@ export async function recordBranchReconcileOutcome(appId, { status, reason, rema
 /** Add one freshly observed cleanup target without replacing other inventory. */
 export async function recordBranchReconcileCheckout(appId, release) {
   return updateSchedule(async schedule => {
+    if (!await getAppById(appId)) return { result: null, changed: false };
     const record = ensureExecutionRecord(schedule, 'branch-reconcile', appId);
     const previous = record.branchReconcileOutcome || {};
     record.branchReconcileOutcome = { ...previous, status: 'incomplete', reason: 'retirement-pending',
@@ -28,6 +30,16 @@ export async function recordBranchReconcileCheckout(appId, release) {
         release.path ? row.path !== release.path : row.path || row.branch !== release.branch),
       { reason: 'retirement-pending', ...release }] };
     return { result: record.branchReconcileOutcome, changed: true };
+  });
+}
+
+/** Drop only this registration’s active reconciliation tracking, not its Git work. */
+export async function removeAppBranchReconcileTracking(appId) {
+  return updateSchedule(async schedule => {
+    const perApp = schedule.executions['task:branch-reconcile']?.perApp;
+    const changed = Boolean(perApp && Object.hasOwn(perApp, appId));
+    if (changed) delete perApp[appId];
+    return { result: changed, changed };
   });
 }
 
@@ -39,7 +51,8 @@ export async function getBranchReconcileOutcome(appId) {
 /** Re-read inside the schedule writer so a stale API read cannot overwrite a scan. */
 export async function getBranchReconcileInventory(appId) {
   const app = await getAppById(appId);
-  if (!app?.repoPath) return getBranchReconcileOutcome(appId);
+  if (!app) return null;
+  if (!app.repoPath) return getBranchReconcileOutcome(appId);
   return updateSchedule(async schedule => {
     const record = resolveExecutionRecord(schedule, 'branch-reconcile', appId);
     const outcome = record?.branchReconcileOutcome;
@@ -54,10 +67,9 @@ export async function getBranchReconcileInventory(appId) {
 export async function annotateMissingCheckouts(status) {
   const outcomes = status?.tasks?.['branch-reconcile']?.reconcileOutcomes;
   if (!outcomes) return status;
-  status.tasks['branch-reconcile'].reconcileOutcomes = Object.fromEntries(
-    await mapWithConcurrency(Object.entries(outcomes), 8, async ([appId, outcome]) =>
-      [appId, await getBranchReconcileInventory(appId) ?? outcome])
-  );
+  const current = await mapWithConcurrency(Object.keys(outcomes), 8, async appId =>
+    [appId, await getBranchReconcileInventory(appId)]);
+  status.tasks['branch-reconcile'].reconcileOutcomes = Object.fromEntries(current.filter(([, outcome]) => outcome));
   return status;
 }
 
@@ -66,6 +78,7 @@ const RETIRED_CHECKOUTS_KEPT = 20;
 /** Display history is bounded and never authorizes or gates cleanup. */
 export async function recordHeldCheckoutRetirement(appId, receipt) {
   const outcome = await updateSchedule(async schedule => {
+    if (!await getAppById(appId)) return { result: null, changed: false };
     const record = ensureExecutionRecord(schedule, 'branch-reconcile', appId);
     const previous = record.branchReconcileOutcome || {};
     const retiredAt = new Date().toISOString();
@@ -77,7 +90,7 @@ export async function recordHeldCheckoutRetirement(appId, receipt) {
       retired: [row, ...(previous.retired || [])].slice(0, RETIRED_CHECKOUTS_KEPT) };
     return { result: record.branchReconcileOutcome, changed: true };
   });
-  if (receipt.branchDeleted === true) cosEvents.emit('checkout:retired', { appId, ...receipt });
+  if (outcome && receipt.branchDeleted === true) cosEvents.emit('checkout:retired', { appId, ...receipt });
   return outcome;
 }
 

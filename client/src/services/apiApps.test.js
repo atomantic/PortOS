@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../components/ui/Toast');
 
 import toast from '../components/ui/Toast';
-import { handleSelfRestart, getApps, getApp } from './apiApps';
+import { handleSelfRestart, getApps, getApp, getAppRemovalPreview, deleteApp } from './apiApps';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -67,4 +67,21 @@ it('requests quality only for opted-in views and preserves caller request option
   ]);
   expect(fetch.mock.calls[2][1]).toMatchObject({ signal });
   expect(fetch.mock.calls[2][1]).not.toHaveProperty('includeQuality');
+});
+
+it('sends the unfinished-worktree override only when explicitly acknowledged', async () => {
+  const preview = { remainingCount: 2, inventoryUnavailable: false };
+  const fetch = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => preview })
+    .mockResolvedValue({ ok: true, status: 204 });
+  vi.stubGlobal('fetch', fetch);
+
+  expect(await getAppRemovalPreview('app/id')).toEqual(preview);
+  expect(await deleteApp('app/id')).toBeNull();
+  expect(await deleteApp('app/id', { acknowledgeWorktrees: true })).toBeNull();
+  expect(fetch.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
+    ['/api/apps/app%2Fid/removal-preview', undefined],
+    ['/api/apps/app%2Fid', 'DELETE'],
+    ['/api/apps/app%2Fid?acknowledgeWorktrees=true', 'DELETE'],
+  ]);
 });

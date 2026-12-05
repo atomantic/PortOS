@@ -21,7 +21,7 @@ vi.mock('./branchReconcile.js', async (importOriginal) => ({
 vi.mock('./cos/cosClaimOwnership.js', () => ({ readClaimOwnershipAgents: vi.fn(async () => []) }));
 vi.mock('./agent/agentState.js', async (importOriginal) => ({ ...await importOriginal(), getActiveAgentIds: () => new Set() }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
-vi.mock('./apps.js', () => ({ getAppById: vi.fn(async () => null) }));
+vi.mock('./apps.js', () => ({ getAppById: vi.fn(async id => id === app.id ? app : null) }));
 
 import { reconcile } from './branchReconcile.js';
 import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';

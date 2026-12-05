@@ -10,12 +10,12 @@ import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import StatusBadge from '../components/StatusBadge';
 import AppOperationBanner from '../components/apps/AppOperationBanner';
+import AppRemovalConfirm from '../components/apps/AppRemovalConfirm';
 import { useAppOperation } from '../hooks/useAppOperation';
 import useUrlParams from '../hooks/useUrlParams';
 import {
   getApps,
   getAppQualitySummaries,
-  deleteApp,
   startApp,
   stopApp,
   restartApp,
@@ -75,12 +75,9 @@ export default function Apps() {
 
   const { operations, restarting, dismiss } = useAppOperation({ onComplete: fetchApps });
 
-  const handleDelete = async (app) => {
-    const removed = await deleteApp(app.id).then(() => true, () => false);
-    if (!removed) return;
+  const handleRemoved = (appId) => {
     setConfirmingDelete(null);
-    setApps(prev => prev.filter(candidate => candidate.id !== app.id));
-    toast.success(`${app.name} removed from PortOS — files kept on disk`);
+    setApps(prev => prev.filter(candidate => candidate.id !== appId));
   };
 
   const handleStart = async (app) => {
@@ -500,18 +497,11 @@ export default function Apps() {
                   )}
 
                   {confirmingDelete === app.id && (
-                    <InlineConfirmRow
-                      className="mt-3"
-                      autoFocus
-                      question={`Remove ${app.name} from PortOS? Its repository will stay on disk.`}
-                      confirmText="Remove"
-                      cancelText="Keep"
-                      aria-label={`Confirm removal of ${app.name} from PortOS`}
-                      onConfirm={() => handleDelete(app)}
-                      onCancel={() => {
-                        setConfirmingDelete(null);
-                        menuTriggerRef(app.id).current?.focus();
-                      }}
+                    <AppRemovalConfirm
+                      app={app}
+                      returnFocusRef={menuTriggerRef(app.id)}
+                      onRemoved={() => handleRemoved(app.id)}
+                      onCancel={() => setConfirmingDelete(null)}
                     />
                   )}
                 </div>

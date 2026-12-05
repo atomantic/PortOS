@@ -35,7 +35,9 @@ import { isRepo } from '../../services/git/status.js';
 import { enrichAppsWithPm2Status } from '../../services/appListEnrichment.js';
 import { loadApp, pathExists, deriveAppPorts, computeOverallStatus } from './shared.js';
 import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoversePort.js';
-import { appSchema, appUpdateSchema } from '../../lib/appValidation.js';
+import { appRemovalQuerySchema, appSchema, appUpdateSchema } from '../../lib/appValidation.js';
+import { getAppRemovalPreview } from '../../services/appRemovalPreview.js';
+import { removeAppBranchReconcileTracking } from '../../services/branchReconcileOutcome.js';
 
 const router = Router();
 
@@ -291,22 +293,39 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
   res.json(app);
 }));
 
-// DELETE /api/apps/:id - Delete app (PortOS baseline cannot be deleted)
-router.delete('/:id', asyncHandler(async (req, res, next) => {
-  if (req.params.id === PORTOS_APP_ID) {
+// GET /api/apps/:id/removal-preview - Check for remaining local Git work.
+router.get('/:id/removal-preview', loadApp, asyncHandler(async (req, res) => {
+  res.json(await getAppRemovalPreview(req.loadedApp));
+}));
+
+// DELETE /api/apps/:id - Remove the registration, never the repository.
+router.delete('/:id', asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  if (id === PORTOS_APP_ID) {
     throw new ServerError('PortOS baseline app cannot be deleted', { status: 403, code: 'PROTECTED' });
   }
 
-  const deleted = await appsService.deleteApp(req.params.id);
-
-  if (!deleted) {
-    throw new ServerError('App not found', { status: 404, code: 'NOT_FOUND' });
+  const { acknowledgeWorktrees } = validateRequest(appRemovalQuerySchema, req.query);
+  const app = await appsService.getAppById(id);
+  if (!app) throw new ServerError('App not found', { status: 404, code: 'NOT_FOUND' });
+  if (!acknowledgeWorktrees) {
+    const preview = await getAppRemovalPreview(app);
+    if (preview.remainingCount || preview.inventoryUnavailable) {
+      throw new ServerError('Review remaining worktrees or explicitly remove the app anyway.', {
+        status: 409, code: 'APP_REMOVAL_WORKTREES_PENDING', context: preview
+      });
+    }
   }
 
-  // Keep the dashboard, sidebar, OpenWorld, and any open detail view in sync
-  // with the registry removal. This only removes PortOS's association; the
-  // app's repository is not touched by appsService.deleteApp().
-  notifyAppsChanged('delete', req.params.id);
+  const deleted = await appsService.deleteApp(id);
+  if (!deleted) throw new ServerError('App not found', { status: 404, code: 'NOT_FOUND' });
+
+  // The app is already removed. Never report that the registration survived
+  // if schedule storage is unavailable; the read side excludes missing apps.
+  await removeAppBranchReconcileTracking(id).catch(error => {
+    console.error(`❌ Could not clear branch reconciliation tracking for removed app ${id}: ${error.message}`);
+  });
+  notifyAppsChanged('delete', id);
   res.status(204).send();
 }));
 

@@ -1,5 +1,6 @@
 /** Perpetual drain park, dispatch, stall and reset state shared by the scheduler and its callers. */
 
+import { getAppById } from './apps.js';
 import { emitLog } from './cos/cosEvents.js';
 import { formatSkipCauses } from '../lib/perpetualSkipCauses.js';
 import { getUserTimezone } from './userTimezone.js';
@@ -179,6 +180,9 @@ const PARK_FIELDS = ['parkedUntil', 'parkReason', 'parkActionableCount', 'parkCo
  */
 export async function parkPerpetual(taskType, appId = null, { reason = null, actionableCount = 0, counts = null, skipCauses = null, signature, dispatchCount = 0, notLaterThan = null, branchAttempts } = {}) {
   const { record, parkedUntil } = await updateSchedule(async (schedule) => {
+    if (taskType === 'branch-reconcile' && (!appId || !await getAppById(appId))) {
+      return { result: { record: null }, changed: false };
+    }
     const interval = schedule.tasks[taskType] || {};
     // Bound HERE, not at the assignment: `parkedUntil` is also what the log line and
     // the schedule:perpetual-parked event publish, and a change whose whole point is
@@ -249,6 +253,7 @@ export async function parkPerpetual(taskType, appId = null, { reason = null, act
 
     return { result: { record, parkedUntil }, changed: true };
   });
+  if (!record) return null;
   // A park on a non-empty queue needs its WHY in the log line itself — the
   // operator reads PM2 output, where a bare `no-actionable-issues` next to "88
   // open issues" reads as the task being broken. Render the top skip causes

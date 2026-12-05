@@ -13,7 +13,7 @@ import AppTaskTypeSection from './schedule/AppTaskTypeSection';
 import TaskConfigDrawer from './schedule/TaskConfigDrawer';
 import { TASK_FILTERS, DEFAULT_FILTER_ID, TASK_SORTS, DEFAULT_SORT_ID, suggestedOrderSteps } from './schedule/scheduleConstants';
 
-const SCHEDULE_EVENTS = ['cos:schedule:changed'];
+const SCHEDULE_EVENTS = ['cos:schedule:changed', 'apps:changed'];
 
 export function mergeUpdatedTaskInterval(schedule, taskType, interval, status) {
   if (!schedule) return schedule;

@@ -207,7 +207,9 @@ export const updateApp = (id, data, options = {}) => request(`/apps/${id}`, {
   body: JSON.stringify(data),
   ...options
 });
-export const deleteApp = (id) => request(`/apps/${id}`, { method: 'DELETE' });
+export const getAppRemovalPreview = (id, options) => request(`/apps/${encodeURIComponent(id)}/removal-preview`, options);
+export const deleteApp = (id, { acknowledgeWorktrees = false, ...options } = {}) =>
+  request(`/apps/${encodeURIComponent(id)}${acknowledgeWorktrees ? '?acknowledgeWorktrees=true' : ''}`, { ...options, method: 'DELETE' });
 
 // App actions
 export const launchNativeApp = (id, options = {}) =>

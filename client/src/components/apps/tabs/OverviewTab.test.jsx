@@ -6,6 +6,7 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 vi.mock('../../../services/apiApps', () => ({
   getAppQualityHistory: vi.fn().mockResolvedValue({ points: [] }),
   getAppSpriteBindings: vi.fn(() => Promise.resolve({ bindings: [] })),
+  getAppRemovalPreview: vi.fn().mockResolvedValue({ remainingCount: 0, inventoryUnavailable: false }),
   deleteApp: vi.fn(() => Promise.resolve(null)),
   archiveApp: vi.fn(() => Promise.resolve({})),
   unarchiveApp: vi.fn(() => Promise.resolve({})),
@@ -35,7 +36,7 @@ vi.mock('../AppAutomationOptimizerCard', () => ({ default: () => null }));
 vi.mock('../../ui/Banner', () => ({ default: () => null }));
 vi.mock('../../ui/Toast');
 
-import { deleteApp, getAppSpriteBindings, openAppInXcode as apiOpenAppInXcode } from '../../../services/apiApps.js';
+import { deleteApp, getAppRemovalPreview, getAppSpriteBindings, openAppInXcode as apiOpenAppInXcode } from '../../../services/apiApps.js';
 import toast from '../../ui/Toast';
 import OverviewTab from './OverviewTab';
 
@@ -80,7 +81,7 @@ describe('OverviewTab PortOS registration removal', () => {
     await user.click(removeBtn);
 
     const confirmGroup = screen.getByRole('group', { name: 'Confirm removal of Example App from PortOS' });
-    expect(confirmGroup).toHaveTextContent('Remove Example App from PortOS? Its repository will stay on disk.');
+    expect(confirmGroup).toHaveTextContent('Remove Example App from PortOS? Its repository and worktrees will stay on disk.');
     expect(confirmGroup).toHaveFocus();
     expect(deleteApp).not.toHaveBeenCalled();
 
@@ -95,8 +96,21 @@ describe('OverviewTab PortOS registration removal', () => {
     await user.click(screen.getByRole('button', { name: 'Remove from PortOS' }));
     await user.click(screen.getByRole('button', { name: 'Remove' }));
 
-    await waitFor(() => expect(deleteApp).toHaveBeenCalledWith('app-1'));
+    await waitFor(() => expect(deleteApp).toHaveBeenCalledWith('app-1', { acknowledgeWorktrees: false, silent: true }));
     expect(toast.success).toHaveBeenCalledWith('Example App removed from PortOS — files kept on disk');
+  });
+
+  it('explains when worktree inventory cannot be verified without forcing removal', async () => {
+    const user = userEvent.setup();
+    getAppRemovalPreview.mockResolvedValueOnce({ remainingCount: 0, inventoryUnavailable: true });
+    renderOverview();
+
+    await user.click(screen.getByRole('button', { name: 'Remove from PortOS' }));
+    expect(await screen.findByText('PortOS could not verify the full worktree inventory.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Reconcile first in Automation' })).toHaveAttribute('href', '/apps/app-1/automation');
+    expect(screen.getByRole('button', { name: 'Remove anyway' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(deleteApp).not.toHaveBeenCalled();
   });
 
   it('does not offer removal for the PortOS baseline app', async () => {

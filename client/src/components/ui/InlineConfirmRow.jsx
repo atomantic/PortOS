@@ -34,6 +34,7 @@ export default function InlineConfirmRow({
   confirmText = 'Delete',
   confirmDisabled = false,
   cancelText = 'Cancel',
+  cancelDisabled = false,
   confirmTitle,
   cancelTitle,
   onConfirm,
@@ -101,8 +102,9 @@ export default function InlineConfirmRow({
         <button
           type="button"
           onClick={onCancel}
+          disabled={cancelDisabled}
           title={cancelTitle}
-          className="min-w-0 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-gray-400 hover:text-white transition-colors"
+          className="min-w-0 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-gray-400 hover:text-white transition-colors disabled:opacity-50"
         >
           {cancelText}
         </button>
