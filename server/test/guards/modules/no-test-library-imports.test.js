@@ -5,7 +5,7 @@ import { moduleSpecifiers } from '../../../../scripts/lib/moduleGraph.js';
 import { tokenize } from '../../../../scripts/lib/sourceTokens.js';
 
 const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-const TEST_FILE = /\.(?:test|spec|testFixtures)\.[^.]+$/;
+const TEST_FILE = /\.(?:test|spec|testFixtures)\./;
 const TEST_PACKAGE = /^(?:(?:vitest|supertest)(?:$|\/)|@testing-library\/)/;
 const TEST_ENTRY_POINTS = new Set([
   // The test commands and Vitest's setup wiring use these workspace paths.
@@ -23,9 +23,10 @@ function testImports(source, file) {
   if (/\brequire\b/.test(source)) {
     const tokens = tokenize(source, new Set(), { jsx: !/\.[cm]?ts$/.test(file) });
     for (const [index, token] of tokens.entries()) {
+      if (token.t !== 'id' || token.v !== 'require') continue;
       const previous = tokens[index - 1];
       const [open, argument, close] = tokens.slice(index + 1, index + 4);
-      if (token.t === 'id' && token.v === 'require' && previous?.v !== '.' && previous?.v !== '?.'
+      if (previous?.v !== '.' && previous?.v !== '?.'
         && open?.v === '(' && argument?.t === 's' && close?.v === ')') {
         specifiers.push(argument.v);
       }
