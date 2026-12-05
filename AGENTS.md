@@ -30,6 +30,7 @@ npm run install:all              # includes git submodule update --init --recurs
 npm test                         # server then client, CI's worker cap
 npm test --prefix server|client   # Vitest (node | happy-dom); server also globs ../scripts, ../lib, ../autofixer
 npm run test:db                  # DB-backed suites → portos_test ONLY
+npm run audit:health             # local source, docs and bundle audit
 npm run pregate                  # BEFORE EVERY PUSH; -- --full for CI's plan
 node scripts/pregate.js [--full] # same gate on Windows
 ```
