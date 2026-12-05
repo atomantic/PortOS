@@ -43,6 +43,23 @@ Python ML runners and probes live under `scripts/ml/`. Their input and lock file
 | `node scripts/decision-wording-eval.js --engine jev\|laya-mlx [--json] [--screened]` | Scores the labelled wording fixtures in `server/test/fixtures/decision-wording-eval.json` on an installed decision-classifier engine and prints, per decision, winner accuracy and the decided and abstained counts at the shipped floors. `--screened` first passes the fixtures production screens through the installed abuse guard and counts the blocked ones as screened out. Manual, read-only, runs with the feature off. See [JEV_SETUP.md](./JEV_SETUP.md#wording-evaluation). |
 | `scripts/prune-model-comparison-seed.js [--check]` | Prunes `data.reference/model-comparison.json` to models in provider scope and public benchmark observations. Run with `--check` in CI or after modifying `providers.json`. |
 
+## Repository discovery
+
+Run `node scripts/lib-catalog.js <term>` to search module paths, exports, and
+header comments. Use `--dir <directory>` to narrow the module search or
+`--services` to include service directories.
+
+| Command | Output |
+| --- | --- |
+| `node scripts/lib-catalog.js --routes auth` | Mounted HTTP methods and paths with their owning route files. |
+| `node scripts/lib-catalog.js --nav "Review Hub"` | Navigation command IDs, paths, sections, and labels. |
+| `node scripts/lib-catalog.js --area post` | Feature area ID, label, and code ownership globs. |
+| `node scripts/lib-catalog.js --area client/src/pages/Post.jsx` | Each feature area matching a repository-relative file path and its code ownership globs. |
+
+Omit terms to list all routes or navigation commands. Multiple terms must all
+match the same row, ignoring case. Discovery reads the checked-in registries
+and runs without a PortOS server. No matches returns exit status 1.
+
 ## Test fixtures
 
 Run `scripts/fixtures/minimax_h3_history.py --runtime-dir <cached-mlx-checkout>`
