@@ -5,7 +5,7 @@ import { existsSync, readdirSync } from 'fs';
 import { dirname, join, relative, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { probeActionlint, selectWorkflowFiles, WORKFLOW_FILE_RE } from './lib/actionlint.js';
+import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles, WORKFLOW_FILE_RE } from './lib/actionlint.js';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -36,9 +36,10 @@ function main() {
     console.log('No changed workflow files require actionlint.');
     process.exit(0);
   }
-  // Unavailable is a failure here: the pregate stage is only offered when the
-  // probe passes, and CI installs the pinned binary before this step runs.
-  const probe = probeActionlint();
+  // Pregate passes the binary it has already checked. Standalone and CI runs
+  // validate their own binary and shellcheck before linting.
+  const checkedBin = process.env.PORTOS_PREGATE_ACTIONLINT_BIN;
+  const probe = checkedBin ? { ok: true, bin: checkedBin, version: ACTIONLINT_VERSION } : probeActionlint();
   if (!probe.ok) {
     console.error(`❌ actionlint unavailable: ${probe.reason}`);
     process.exit(1);
