@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { requiresInstallWideTarget } from '../../../../../../server/lib/taskTargetScope.js';
 import Drawer from '../../../Drawer';
 import GuidedSteps from '../../../setup/GuidedSteps.jsx';
-import { formatDateTime } from '../../../../utils/formatters';
+import { formatDateTime } from '../../../../lib/formatters.js';
 import useDrawerTab from '../../../../hooks/useDrawerTab';
 import TaskHeader from './TaskHeader';
 import { describeNextRun, getTaskStatusGroup, pipelineStages } from './scheduleConstants';
