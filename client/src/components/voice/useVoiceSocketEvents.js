@@ -13,7 +13,7 @@ import {
 import { markVoiceTiming } from '../../services/voiceTimingDebug';
 import { claimVoiceTurnEvent, getVoiceTurn } from '../../services/voiceTurn';
 import { doClick, doFill, doSelect, doSetCheckbox } from '../../services/uiInteract';
-import { mergeVoiceSourceCards } from '../../../../lib/voiceSourceRoutes.js';
+import { mergeVoiceSourceCards } from '../../../../server/lib/voiceSourceRoutes.js';
 import { readVoiceSourceCards } from './VoiceSourceCards';
 import { pushUiIndexAfterAction } from './useVoiceUiSync';
 import { currentRestStage, settleStage } from './voiceStage';

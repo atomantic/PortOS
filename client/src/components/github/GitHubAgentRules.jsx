@@ -6,7 +6,7 @@ import { formatCount } from '../../utils/formatters';
 import { AGENT_RULE_KINDS, REASON_RULE_KIND_VALUES, RULE_ACTIONS, actionsForKind, ruleActionOf } from './githubTriageLabels';
 import { describeAgentPin } from './GitHubAgentPinForm';
 import { MergeOptions, DEFAULT_MERGE_METHOD, MERGE_METHOD_LABELS } from '../apps/tabs/PullRequestActionControls';
-import { isPullRequestAgentAction } from '../../../../lib/pullRequestActions.js';
+import { isPullRequestAgentAction } from '../../../../server/lib/pullRequestActions.js';
 
 const ALL_REPOS = '*';
 const OTHER_REPO = '__other__';

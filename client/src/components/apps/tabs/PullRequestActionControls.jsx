@@ -1,7 +1,7 @@
 import { FileSearch, GitMerge, ScanSearch } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import RunActionButton from './RunActionButton';
-import { PULL_REQUEST_ACTION_LABELS } from '../../../../../lib/pullRequestActions.js';
+import { PULL_REQUEST_ACTION_LABELS } from '../../../../../server/lib/pullRequestActions.js';
 
 // The direct merge's methods, in the order the forges list them.
 export const MERGE_METHOD_LABELS = { merge: 'Merge commit', squash: 'Squash', rebase: 'Rebase' };

@@ -16,7 +16,7 @@
  */
 import { isUntrustedContentProvider } from './untrustedContent.js';
 import { isLocalInstanceEndpoint } from './localEndpoint.js';
-import { PULL_REQUEST_ACTIONS, PULL_REQUEST_RULE_KINDS } from '../../lib/pullRequestActions.js';
+import { PULL_REQUEST_ACTIONS, PULL_REQUEST_RULE_KINDS } from './pullRequestActions.js';
 
 /** Non-secret account identity and authority carried into an inbox agent task. */
 export const notificationAgentAccountBinding = (account, origin = 'user') => ({

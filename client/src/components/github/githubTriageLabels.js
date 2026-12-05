@@ -1,4 +1,4 @@
-import { PULL_REQUEST_ACTION_LABELS, PULL_REQUEST_RULE_KINDS } from '../../../../lib/pullRequestActions.js';
+import { PULL_REQUEST_ACTION_LABELS, PULL_REQUEST_RULE_KINDS } from '../../../../server/lib/pullRequestActions.js';
 
 // Display labels for the GitHub inbox's triage (server/lib/githubNotificationTriage.js).
 // `needs-you` has no chip: it is the inbox's default state.

@@ -4,7 +4,7 @@ import { z } from '../schema/index.js';
 import { goalHorizonEnum } from '../identityValidation.js';
 import {
   isVoiceSourceHref, MAX_VOICE_SOURCE_CARDS, mergeVoiceSourceCards, voiceBrainRecordHref, voiceGoalHref, voiceInboxHref,
-} from '../../../lib/voiceSourceRoutes.js';
+} from '../voiceSourceRoutes.js';
 
 const cardSchema = z.strictObject({
   id: z.string().min(1).max(220),

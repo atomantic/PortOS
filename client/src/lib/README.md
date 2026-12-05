@@ -7,15 +7,13 @@ extend it. There is no barrel: import the module directly.
 Hooks (state + lifecycle) live in `client/src/hooks/`. HTTP/socket clients live in
 `client/src/services/`. Pure formatting helpers live in `client/src/utils/`.
 
-**One pure module, one definition.** When the browser and the server need the same pure
-logic, the client imports the `server/lib` leaf — `export { a, b } from '../../../server/lib/x.js'`
-— it does not copy it. Import the leaf, and never the other
-direction: nothing under `server/` may import from `client/`, because a client-only
-dependency added to such a file breaks the server CI job. A server module the client
-imports must reach no Node built-in and nothing outside `server/lib`; when the natural
-home does (`storyBible.js` pulls `crypto`), split the pure part into its own leaf — or,
-when the only impurity is an id the browser never mints, take it from `uuid.js`, which reads
-the global WebCrypto and so keeps the leaf importable (browser code mints through `client/src/lib/uuid.js`).
+**One pure module, one definition.** Import shared domain logic from its
+`server/lib/` leaf and shared infrastructure from its [root `lib/`](../../../lib/README.md)
+leaf. Every dependency reached by those imports must be browser-safe. Keep Node
+built-ins and package imports out of those shared leaves. If a server module needs
+Node APIs, extract the pure part into a leaf. For example, browser code mints IDs
+through `client/src/lib/uuid.js`, which uses global WebCrypto.
+The server cannot import from `client/` because its dependencies are installed separately.
 `server/test/guards/modules/client-server-import-purity.test.js` and `server/test/guards/modules/server-imports-no-client.test.js`
 enforce both halves.
 
