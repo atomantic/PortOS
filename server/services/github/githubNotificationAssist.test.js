@@ -2,8 +2,9 @@
  * Assist sorting on the classifier rung (`github-notification-sort`).
  *
  * The untrusted-content ladder, the router and the registry run for real. Only
- * the edges are doubled: the database, `gh`, the abuse guard, the two engines,
- * the feature flag and the chat provider's HTTP call. The database-backed
+ * the edges are doubled: the database, `gh`, the abuse guard, the two engines
+ * (their status reads and their scoring), the feature flag and the chat
+ * provider's HTTP call. The database-backed
  * behavior of Assist is covered by `githubNotifications.db.test.js`.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +14,7 @@ import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(), tx: vi.fn(), gh: vi.fn(), scan: vi.fn(), fetch: vi.fn(), read: vi.fn(),
-  providers: vi.fn(), decide: vi.fn(), laya: vi.fn(), feature: vi.fn(),
+  providers: vi.fn(), decide: vi.fn(), laya: vi.fn(), feature: vi.fn(), jevStatus: vi.fn(), layaStatus: vi.fn(),
 }));
 vi.mock('../../lib/db.js', () => ({ query: mocks.query, withTransaction: async (run) => run({ query: mocks.tx }) }));
 vi.mock('./github.js', () => ({ execGh: mocks.gh }));
@@ -21,8 +22,8 @@ vi.mock('../modelAbuseGuard.js', () => ({ runModelAbuseScan: mocks.scan }));
 vi.mock('../settings.js', () => ({ readSettingsStrict: mocks.read }));
 vi.mock('../provider/providers.js', () => ({ getAllProviders: mocks.providers }));
 vi.mock('../provider/providerExecutionReadiness.js', () => ({ ensureProviderReadyForExecution: async () => ({ success: true }) }));
-vi.mock('../jev.js', () => ({ decide: mocks.decide }));
-vi.mock('../layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya }));
+vi.mock('../jev.js', () => ({ decide: mocks.decide, getJevStatus: mocks.jevStatus }));
+vi.mock('../layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya, getLayaStatus: mocks.layaStatus }));
 vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.feature }));
 const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-notification-sort-' });
 vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
@@ -31,6 +32,7 @@ import { JEV_DECISIONS, jevHypotheses } from '../../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
 const { assistAccountNotifications } = await import('./githubNotificationAssist.js');
 const { resetJevShadowCache } = await import('../jevRouter.js');
+const { resetDecisionEngineStates } = await import('../decisionEngines.js');
 
 const SORT = 'github-notification-sort';
 const account = { id: 'account-1', host: 'github.com', mode: 'assist', trust: 'public', agentRules: [] };
@@ -55,6 +57,12 @@ const jevSays = (value, margin) => mocks.decide.mockResolvedValue({
   ok: true, abstained: false, confidence: 0.9, margin,
   choice: JEV_DECISIONS[SORT].options.find((option) => option.value === value).hypothesis,
 });
+/** Which engines are installed and ready. Only a ready engine is asked. */
+const enginesReady = ({ jev, laya }) => {
+  mocks.jevStatus.mockResolvedValue({ ready: jev, setupState: jev ? 'ready' : 'not-installed' });
+  mocks.layaStatus.mockResolvedValue({ supported: true, ready: laya, installing: false, installError: null });
+  resetDecisionEngineStates();
+};
 const jevAbstains = () => mocks.decide.mockResolvedValue({ ok: true, choice: null, confidence: null, margin: 0.02, abstained: true });
 /** A Laya verdict naming one option by its registered choice. */
 const layaSays = (value, margin) => {
@@ -93,7 +101,7 @@ beforeEach(async () => {
   mocks.scan.mockResolvedValue({ ok: true, safe: true });
   mocks.providers.mockResolvedValue({ providers: [local] });
   mocks.feature.mockResolvedValue(true);
-  mocks.laya.mockResolvedValue({ ok: false, code: 'laya-not-ready' });
+  enginesReady({ jev: true, laya: false });
   mocks.read.mockResolvedValue({ corrupt: false, settings: {} });
   chatSays('done');
   await rm(shadowFile, { force: true });
@@ -118,7 +126,7 @@ describe('Assist sorting on the classifier rung', () => {
   });
 
   it('records shadow agreement under the engine that answered, and never lets Laya-MLX act', async () => {
-    mocks.decide.mockResolvedValue({ ok: false, code: 'jev-not-installed' });
+    enginesReady({ jev: false, laya: true });
     layaSays('done', 0.95);
     expect(await sortOnce()).toMatchObject({ decision: 'suggest-done', ai: { verdict: 'done' } });
     expect(await counters()).toEqual({ 'laya-mlx': { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 1, agreed: 1 } });
