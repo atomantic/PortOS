@@ -85,7 +85,14 @@ const withParallelBounds = (parent, backends) => {
 
 const decorateBounds = (settings) => ({
   ...settings,
-  untrustedContent: { scopeAdherenceEnabled: settings.untrustedContent?.scopeAdherenceEnabled !== false, defaults: { ...DEFAULT_UNTRUSTED_CONTENT_POLICY, ...settings.untrustedContent?.defaults }, sources: settings.untrustedContent?.sources || {} },
+  // Spread the stored slice first: a field this response does not default (actor presets) must come back exactly as saved,
+  // or the panel that edits it shows nothing after a reload.
+  untrustedContent: {
+    ...settings.untrustedContent,
+    scopeAdherenceEnabled: settings.untrustedContent?.scopeAdherenceEnabled !== false,
+    defaults: { ...DEFAULT_UNTRUSTED_CONTENT_POLICY, ...settings.untrustedContent?.defaults },
+    sources: settings.untrustedContent?.sources || {},
+  },
   imageGen: {
     ...withParallelBounds(settings.imageGen, IMAGE_GEN_BOUNDED_BACKENDS),
     codex: {
