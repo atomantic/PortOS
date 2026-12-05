@@ -635,17 +635,22 @@ describe('pregate hidden-content invocation', () => {
     prepareGuardFixture();
     const direct = 'server/lib/direct consumer.test.js';
     const modified = 'server/lib/modified consumer.test.js';
+    const modifiedModule = 'server/lib/modified consumer.js';
     const indirect = 'server/lib/indirect consumer.test.js';
+    const untrackedConsumer = 'server/lib/untracked consumer.test.js';
     write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
     write(direct, "import './helper.js';\n");
-    write(modified, 'export {};\n');
-    write(indirect, "import './untracked.js';\n");
+    write(modifiedModule, 'export {};\n');
+    write(modified, "import './modified consumer.js';\n");
+    write('server/lib/bridge.js', "import './helper.js';\n");
+    write(indirect, "import './bridge.js';\n");
+    write(untrackedConsumer, "import './untracked.js';\n");
     write('server/lib/unrelated.test.js', 'export {};\n');
     git('add', '--all');
     git('commit', '-qm', 'import inventory fixture');
     base = git('rev-parse', 'HEAD');
     write('server/lib/helper.js', '// Helper.\nexport const helper = 2;\n');
-    write(modified, "import './helper.js';\n");
+    write(modifiedModule, "import './helper.js';\n");
     write('server/lib/untracked.js', "import './helper.js';\n");
     const preload = `
       import childProcess from 'node:child_process';
@@ -668,7 +673,7 @@ describe('pregate hidden-content invocation', () => {
     ], { cwd: root, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     const selected = readFileSync(join(root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
-    expect(selected.sort()).toEqual([direct, indirect, 'server/lib/moduleSummaries.test.js', modified].sort());
+    expect(selected.sort()).toEqual([direct, indirect, 'server/lib/moduleSummaries.test.js', modified, untrackedConsumer].sort());
     expect(result.stdout.includes('fixture-unrelated-read')).toBe(grepFailure);
   });
 
