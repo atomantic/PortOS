@@ -7,8 +7,8 @@ import toast from '../../ui/Toast';
 import { getUniverse, getUniverseSeriesNames, patchUniverseCanonEntry, refineUniverseCharacter } from '../../../services/apiUniverseBuilder';
 import { describePipelineCanonFromProse, extractPipelineCanonFromScript } from '../../../services/apiPipeline';
 import { getProviders } from '../../../services/apiProviders';
-import { generateImage, getSettings, patchSettingsSlice } from '../../../services/apiSystem';
-import { listImageModels } from '../../../services/apiImageVideo';
+import { getSettings, patchSettingsSlice } from '../../../services/apiSystem';
+import { listImageModels, generateImage } from '../../../services/apiImageVideo';
 import { getMediaJob } from '../../../services/apiMediaJobs';
 import socket from '../../../services/socket';
 import NounsStage from './NounsStage';
@@ -28,9 +28,8 @@ vi.mock('../../../services/apiProviders', () => ({ getProviders: vi.fn() }));
 vi.mock('../../../services/apiSystem', () => ({
   getSettings: vi.fn(),
   patchSettingsSlice: vi.fn(),
-  generateImage: vi.fn(),
 }));
-vi.mock('../../../services/apiImageVideo', () => ({ listImageModels: vi.fn() }));
+vi.mock('../../../services/apiImageVideo', () => ({ listImageModels: vi.fn(), generateImage: vi.fn() }));
 vi.mock('../../../services/apiMediaJobs', () => ({ getMediaJob: vi.fn() }));
 vi.mock('../../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');

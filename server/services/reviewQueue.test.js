@@ -1998,3 +1998,20 @@ it('links a ready idea draft to its exact private Workbench review', async () =>
   })]));
   expect(ideaDrafts.listDrafts).toHaveBeenLastCalledWith(expect.any(Number), ['ready', 'failed']);
 });
+
+it('shows only the newest actionable incident per system task with an agent handoff, not a mutation', async () => {
+  const notice = (incidentId, link, timestamp) => ({
+    id: incidentId, type: 'agent_warning', title: 'Projection needs attention', link, timestamp,
+    metadata: { kind: 'autonomous-job-incident', jobId: 'job-example', incidentId },
+  });
+  notifications.getNotifications.mockResolvedValue([
+    notice('new-incident', '/eidoverse', '2026-12-05T03:00:00Z'),
+    notice('old-incident', '/cos/jobs', '2026-12-05T02:00:00Z'),
+  ]);
+  const result = await buildQueue();
+  const incidents = result.items.filter(row => row.actionKind === 'cos.job-incident');
+  expect(incidents).toEqual([expect.objectContaining({
+    id: 'cos-job:new-incident', required: true, drillTo: '/eidoverse', operations: [],
+    investigation: expect.objectContaining({ label: 'Resolve with agent', description: 'Resolve scheduled task incident new-incident' }),
+  })]);
+});

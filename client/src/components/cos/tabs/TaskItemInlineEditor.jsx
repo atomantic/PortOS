@@ -2,8 +2,8 @@ import { Save, X } from '../../icons';
 import ProviderModelSelector from '../../ProviderModelSelector.jsx';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
-import { effortAwareModelOptions } from '../../../utils/providerModels';
-import { isCompositeProviderId } from '../../../utils/providerRef.js';
+import { effortAwareModelOptions } from '../../../lib/providers/providerModels';
+import { isCompositeProviderId } from '../../../lib/providers/providerRef.js';
 import InstancePicker from '../InstancePicker';
 
 export default function TaskItemInlineEditor({ task, idScope, editData, setEditData, hasPromptField, canPinInstance, knownInstances, providers, isConfirmingDiscard, handleConfirmDiscard, cancelDiscardConfirm, handleSave, handleCancelEdit }) {

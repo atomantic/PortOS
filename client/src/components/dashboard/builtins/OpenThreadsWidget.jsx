@@ -5,7 +5,7 @@ import { listThreads } from '../../../services/apiBrainThreads.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { isThreadOverdue, threadNextLine } from '../../../lib/brainThreads.js';
-import { formatCount, formatDateShort } from '../../../utils/formatters';
+import { formatCount, formatDateShort } from '../../../lib/formatters';
 import ThreadSourceClosedAction from '../../brain/ThreadSourceClosedAction';
 
 const RESOURCE_EVENTS = ['brain:threads:changed'];

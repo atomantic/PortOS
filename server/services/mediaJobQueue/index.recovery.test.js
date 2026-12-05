@@ -985,7 +985,7 @@ describe('mediaJobQueue', () => {
       const stagedMask = join(stagingDir, 'predispatch-mask.png');
       writeFileSync(stagedMask, 'mask-bytes');
 
-      const { assertMusicVideoSceneReview } = await import('../musicVideo/productionReviewService.js');
+      const { assertMusicVideoSceneReview } = await import('../musicVideo/production/productionReviewService.js');
       assertMusicVideoSceneReview
         .mockResolvedValueOnce(undefined)
         .mockRejectedValueOnce(new Error('scene review required'));

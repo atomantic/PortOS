@@ -29,7 +29,7 @@ import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import { ENRICHMENT_CATEGORIES, iconBadgeClasses } from '../constants';
 import ListEnrichment from '../ListEnrichment';
 import ScaleInput from '../ScaleInput';
-import { formatCount, formatDateNumeric } from '../../../utils/formatters';
+import { formatCount, formatDateNumeric } from '../../../lib/formatters';
 
 export default function EnrichTab({ onRefresh }) {
   const [searchParams, setSearchParams] = useSearchParams();

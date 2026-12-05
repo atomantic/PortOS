@@ -9,7 +9,7 @@ import useSettingsSlice from '../../hooks/useSettingsSlice.js';
 import { patchSettingsSlice } from '../../services/apiSystem.js';
 import { downloadMortalLoomRecovery, getMortalLoomStatus, importMortalLoom, previewMortalLoomRecovery, restoreMortalLoom } from '../../services/apiMortalLoom.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
-import { formatBytes, formatDateTime } from '../../utils/formatters';
+import { formatBytes, formatDateTime } from '../../lib/formatters';
 
 // The server reports a machine-readable `reason`; these are the ones worth
 // rewriting for a human. An evicted (iCloud-offloaded) store is deliberately

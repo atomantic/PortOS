@@ -14,11 +14,11 @@ import { getPaletteManifest, runPaletteAction } from '../services/apiPalette.js'
 import { getDashboardLayouts, setActiveDashboardLayout } from '../services/apiDashboard.js';
 import { listCatalogIngredients } from '../services/apiCatalog.js';
 import toast from './ui/Toast';
-import { lazyWithReload } from '../utils/lazyWithReload.js';
-import { modKey } from '../utils/platform';
+import { lazyWithReload } from '../lib/lazyWithReload.js';
+import { modKey } from '../lib/platform';
 import { DASHBOARD_LAYOUT_CHANGED } from '../constants/events.js';
-import { recordManualLayoutPick } from '../utils/timeWindow.js';
-import { RECENT_KEY, RECENT_CAP, resolveRecentNavEntries } from '../utils/navWorkingSet.js';
+import { recordManualLayoutPick } from '../lib/timeWindow.js';
+import { RECENT_KEY, RECENT_CAP, resolveRecentNavEntries } from '../lib/navWorkingSet.js';
 import { filterNavByFeatures } from '../lib/navFeatures.js';
 import { safeReadJsonStorage } from '../lib/safeStorage.js';
 import { escapeRegExp } from '../lib/textUtils.js';

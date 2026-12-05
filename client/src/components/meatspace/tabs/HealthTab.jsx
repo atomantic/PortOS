@@ -10,7 +10,7 @@ import LoadFailureNotice from '../LoadFailureNotice';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
-import { localDateKey, shiftISODate } from '../../../utils/formatters';
+import { localDateKey, shiftISODate } from '../../../lib/formatters';
 
 const RANGES = [
   { id: '7d', label: '7d', days: 7 },

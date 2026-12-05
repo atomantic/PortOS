@@ -1,5 +1,5 @@
 import { Calendar, Sun, Moon, TreePine, Snowflake, Flower2, CloudSun, Cake } from '../../../icons';
-import { formatCount } from '../../../../utils/formatters';
+import { formatCount } from '../../../../lib/formatters';
 
 function CompactStat({ icon: Icon, iconColor, label, value, sub }) {
   return (

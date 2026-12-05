@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../../http/index.js';
-import { toolkitRouteOptions } from './testRouteOptions.js';
+import { toolkitRouteOptions } from '../../../test/helpers/testRouteOptions.js';
 import { request } from '../../testHelper.js';
 import { createRunsRoutes } from './runs.js';
 import { errorMiddleware } from '../../errorHandler.js';

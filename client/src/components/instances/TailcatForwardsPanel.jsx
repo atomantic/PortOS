@@ -11,8 +11,9 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getTailcatForwards, retryTailcatForward, forgetTailcatForward } from '../../services/apiInstances.js';
 import toast from '../ui/Toast';
-import { getTailcatForwards, retryTailcatForward, forgetTailcatForward } from '../../services/apiSystem.js';
+
 import TailcatForwardStatus from './TailcatForwardStatus';
 
 export default function TailcatForwardsPanel({ onChange, peerIds, renderPanel = (panel) => panel }) {

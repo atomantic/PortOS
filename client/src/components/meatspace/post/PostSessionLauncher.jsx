@@ -6,7 +6,7 @@ import toast from '../../ui/Toast';
 import { DOMAINS, DRILL_TO_DOMAIN } from './constants';
 import { CognitiveDrillTutorialPreview } from './CognitiveDrillTutorial';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
-import { todayKeyInTimezone } from '../../../utils/timezone.js';
+import { todayKeyInTimezone } from '../../../lib/timezone.js';
 import { normalizeQuickDurationMinutes } from '../../../lib/postQuickSession.js';
 import PostStartCard from './PostStartCard';
 import PostAnalyticsSection from './PostAnalyticsSection';

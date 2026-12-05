@@ -3,7 +3,7 @@ import { Trash2 } from '../icons';
 import { SPEND_ADJUSTMENT_LANES, projectSpend, spendLaneLabel } from '../../lib/musicVideoStages.js';
 import { addMusicVideoSpendAdjustment, deleteMusicVideoSpendAdjustment } from '../../services/apiMusicVideo.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
-import { formatCount, formatDateTime, formatUsd } from '../../utils/formatters.js';
+import { formatCount, formatDateTime, formatUsd } from '../../lib/formatters.js';
 
 const inputClass = 'w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0';
 const buttonClass = 'inline-flex items-center justify-center gap-1 rounded border border-port-border px-3 py-1.5 text-sm hover:bg-port-card focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0';

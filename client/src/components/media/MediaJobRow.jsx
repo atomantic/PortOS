@@ -4,10 +4,10 @@ import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil } from 
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { isCloudCliMode, IMAGE_GEN_MODE, CODEX_IMAGEGEN_DEFAULT_EFFORT, modeLabel, isCloudVideoMode } from '../../lib/imageGenBackends';
 import { mediaJobLane } from '../../lib/imageGenModes';
-import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../../utils/providerModels';
+import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../../lib/providers/providerModels';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
-import { formatTimeOfDaySeconds } from '../../utils/formatters';
+import { formatTimeOfDaySeconds } from '../../lib/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import {
   getVideoHistoryItem,

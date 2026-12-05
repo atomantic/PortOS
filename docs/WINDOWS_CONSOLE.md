@@ -107,18 +107,8 @@ imports `child_process` directly. This bug was fixed twice before by sweeping
 because nothing prevented the next new file from omitting it. Owning the import
 is the version of the rule that new code cannot silently skip.
 
-Carve-outs, all enforced rather than exempted. Trees that cannot import the
-wrapper are held to a **per-call-site** rule instead — every `spawn`/`exec`
-family call must carry `windowsHide` itself:
+The same import rule covers the PM2-managed Autofixer and browser sidecars.
 
-- **`autofixer/` and `browser/`** are separate packages with their own
-  `package.json`, so they cannot reach `server/lib/` either — but both are
-  PM2-forked apps (`ecosystem.config.cjs`), which puts them in exactly the
-  console-less blast radius above.
-
-The per-call-site check is deliberate: a file-level "mentions `windowsHide`
-somewhere" test is the weak form of the rule, and would let a second spawn added
-to an already-compliant file through unchecked.
 - **`shell: true` with a bare `pm2`** is banned separately, but *not* because
   `windowsHide` fails there. Measured on Windows 11: eight `shell: true` spawns
   from a console-less parent produce eight `OpenConsole.exe -Embedding`

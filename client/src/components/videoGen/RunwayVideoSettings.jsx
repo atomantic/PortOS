@@ -4,7 +4,7 @@ import { hostedVideoClipOptions } from '../../lib/hostedVideoClipOptions.js';
 import RunwayCatalogStatus from '../imageGen/RunwayCatalogStatus.jsx';
 import RunwayVideoInputPanel from './RunwayVideoInputPanel.jsx';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, describeRunwayVideoRate, estimateRunwayVideoCostUsd } from '../../lib/runwayVideoModels.js';
-import { formatUsd } from '../../utils/formatters';
+import { formatUsd } from '../../lib/formatters';
 
 /** `clip` is the form's Runway picks (`{ modelId, duration, resolution }`); `setClip` patches them. */
 export default function RunwayVideoSettings({

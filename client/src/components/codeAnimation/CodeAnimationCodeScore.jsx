@@ -3,7 +3,7 @@ import CodePanel from '../music/CodePanel';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useProviderModels from '../../hooks/useProviderModels';
 import { ensureCodeAnimationSoundtrackTrack } from '../../services/apiCodeAnimation.js';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 // Mirrors MAX_SCENE in server/services/musicCode.js.
 const SCRIPT_MAX = 20000;

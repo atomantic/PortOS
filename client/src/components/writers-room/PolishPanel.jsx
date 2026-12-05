@@ -5,7 +5,7 @@ import toast from '../ui/Toast';
 import useListResource from '../../hooks/useListResource';
 import useMounted from '../../hooks/useMounted';
 import { useSseProgress, isTerminalSseFrame } from '../../hooks/useSseProgress';
-import { timeAgo, formatCount } from '../../utils/formatters';
+import { timeAgo, formatCount } from '../../lib/formatters';
 import {
   startWritersRoomPolish,
   cancelWritersRoomPolish,

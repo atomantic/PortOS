@@ -7,7 +7,7 @@ import CalendarDayEvents from './CalendarDayEvents';
 import ChronotypeOverlay from './ChronotypeOverlay';
 import { buildSubcalendarColorMap, eventChipStyle, eventOccursOnDay, calendarDateFromParam } from './calendarUtils';
 import { HOURS, PX_PER_HOUR, PX_PER_15MIN, START_HOUR, eventKey, getEventPosition, layoutEvents } from './calendarTimeGrid';
-import { formatDateFull, formatHourOfDay, localDateKey } from '../../utils/formatters';
+import { formatDateFull, formatHourOfDay, localDateKey } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
 import { useThemeContext } from '../ThemeContext';

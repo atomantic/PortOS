@@ -44,7 +44,7 @@ import {
   destinationInfo
 } from '../constants';
 import ConfidenceBadge from '../ConfidenceBadge';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { parseBareUrl } from '../../../lib/bareUrl';
 import VoiceCapture from '../VoiceCapture';
 import RepoIntakeOptions from '../RepoIntakeOptions';

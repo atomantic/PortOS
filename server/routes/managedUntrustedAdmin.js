@@ -30,3 +30,5 @@ export function createManagedUntrustedAdminRoutes(getStore = getManagedUntrusted
   }));
   return router;
 }
+
+export default createManagedUntrustedAdminRoutes();

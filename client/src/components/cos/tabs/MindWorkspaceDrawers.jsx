@@ -15,7 +15,7 @@ import PersistentMindVisibilityPanel from '../PersistentMindVisibilityPanel';
 import PersistentMindToolsPanel from '../PersistentMindToolsPanel';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { getPersistentMindContext } from '../../../services/apiAgents.js';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 import { ActionButton, eventLabel, eventText, MIND_PANEL_TABS, MessageImages, safeMessageImages } from './MindPanelParts.jsx';
 
 const CONTEXT_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:deleted'];
@@ -103,6 +103,7 @@ export default function MindWorkspaceDrawers({
             view={MIND_CONTEXT_VIEWS.some(item => item.id === contextView) ? contextView : 'role'}
             onViewChange={(view) => setMindParam('contextView', view)}
             onOpenTools={() => openPanel('tools')}
+            onOpenProfile={() => openPanel('settings')}
             runtimeDetails={(
               <>
                 <PersistentMindRuntimePanel runtime={runtime} error={runtimeError} loading={runtimeLoading} />

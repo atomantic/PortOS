@@ -34,9 +34,9 @@ import {
   GROK_ASPECT_RATIOS, localModelSelectOptions, getRunwayImageModel, RUNWAY_IMAGE_DISCLOSURE,
 } from '../../lib/imageGenBackends';
 import { withUnlistedOption } from '../../lib/withUnlistedOption';
-import { effortLevelsForProvider, providerModelList } from '../../utils/providerModels';
-import { isCodexSubscriptionProvider } from '../../utils/providerTypes';
-import { formatCount } from '../../utils/formatters';
+import { effortLevelsForProvider, providerModelList } from '../../lib/providers/providerModels';
+import { isCodexSubscriptionProvider } from '../../lib/providers/providerTypes';
+import { formatCount } from '../../lib/formatters';
 
 // Fallback bounds used until /api/settings has been fetched once. The server
 // is the source of truth (returns `imageGen.codex.parallelLimitBounds` with

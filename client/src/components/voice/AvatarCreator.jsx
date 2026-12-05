@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
+import { generateImage } from '../../services/apiImageVideo.js';
 import { Link } from '../../lib/router/index.js';
 import { Sparkles } from '../icons';
-import { generateImage } from '../../services/apiSystem.js';
+
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';

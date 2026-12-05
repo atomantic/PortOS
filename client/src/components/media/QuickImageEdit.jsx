@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Images, Pencil, Plus, X } from '../icons';
 import toast from '../ui/Toast';
-import { generateImage } from '../../services/apiSystem.js';
-import { previewImagePrompt } from '../../services/apiImageVideo.js';
+
+import { previewImagePrompt, generateImage } from '../../services/apiImageVideo.js';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import ModelInputPreview from './ModelInputPreview';
 import { FAL_FEATURED_EDIT_MODEL_IDS, FAL_IMAGE_MODEL_OPTIONS, IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';

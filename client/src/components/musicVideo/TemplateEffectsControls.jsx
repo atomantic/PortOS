@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS, TEMPLATE_EFFECT_CONTROLS, templateEffects } from '../../../../server/lib/musicVideo/musicVideoTemplateEffects.js';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { normalizeFilmLook } from '../../lib/filmLook.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 
 /** Built-in composition additions; selected effects and the film look remain independent. */
 export default function TemplateEffectsControls({ project, scene = null, onChange, onCommit }) {

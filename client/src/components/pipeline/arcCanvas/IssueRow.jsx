@@ -3,7 +3,7 @@ import { Link } from '../../../lib/router/index.js';
 import { Trash2 } from '../../icons';
 import toast from '../../ui/Toast';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { deletePipelineIssue, updatePipelineIssue } from '../../../services/apiPipeline.js';
 import CoverArt from './CoverArt.jsx';
 

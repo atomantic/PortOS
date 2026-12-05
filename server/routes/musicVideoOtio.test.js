@@ -6,7 +6,7 @@ import { execFile } from '../lib/childProcess.js';
 import { findFfmpeg, findFfprobe, probeFrameCount } from '../lib/ffmpeg.js';
 import { cleanupTempDataRoots, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
 import { closeLoopbackServer, request, resolveTestPython, startLoopbackServer } from '../lib/testHelper.js';
-import { hostControlApp } from './hostControlTestHarness.js';
+import { hostControlApp } from '../test/helpers/hostControlTestHarness.js';
 import delivery from './musicVideoDelivery.js';
 
 const mocks = vi.hoisted(() => ({ project: vi.fn(), history: vi.fn(), tmpdir: vi.fn(), access: vi.fn() }));

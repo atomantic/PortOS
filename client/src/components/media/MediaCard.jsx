@@ -10,7 +10,7 @@ import { mediaRecordRef, resolveMoodBoardPin } from './mediaDetail.js';
 import MediaDeleteConfirm from './MediaDeleteConfirm';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
 import { loraDisplayName } from './normalize';
-import { formatBytes, formatDurationMs } from '../../utils/formatters';
+import { formatBytes, formatDurationMs } from '../../lib/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 

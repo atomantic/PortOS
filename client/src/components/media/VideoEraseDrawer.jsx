@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_ERASE_METHOD } from '../../../../server/lib/videoGenRequestFields.js';
-import { formatUsd } from '../../utils/formatters';
+import { formatUsd } from '../../lib/formatters';
 import { eraseVideo, getVideoErasePlan } from '../../services/apiImageVideo';
 import { Loader2 } from '../icons';
 import Drawer from '../Drawer';

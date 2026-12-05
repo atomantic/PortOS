@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import ProviderCard from './ProviderCard';
-import { PROVIDER_CARD_STATE } from '../../utils/providerReadiness';
+import { PROVIDER_CARD_STATE } from '../../lib/providers/providerReadiness';
 
 const wrapper = (overrides = {}) => ({
   id: 'opencode-openrouter-tui',

@@ -11,7 +11,7 @@
 
 import { randomUUID } from 'crypto';
 import { query } from '../../lib/db.js';
-import { GENERAL_FAMILY_ID } from '../../lib/threejsModelFamilies.js';
+import { GENERAL_FAMILY_ID } from '../../lib/threejs/threejsModelFamilies.js';
 import { createJsonRowStore, rowToModel } from '../modelStore.js';
 
 const store = createJsonRowStore({ table: 'threejs_models', label: 'Three.js model', changedEvent: 'threejs-model:changed' });

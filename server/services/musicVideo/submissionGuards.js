@@ -180,7 +180,7 @@ function stampSceneTakeCost({ body, params, scene, project, performance, backend
 export async function applyMusicVideoSubmissionGuards({ body, params, prepared, performance, backend }) {
   const { musicVideo } = body;
   if (musicVideo.productionRunId) {
-    const { assertProductionSubmission } = await import('./productionService.js');
+    const { assertProductionSubmission } = await import('./production/productionService.js');
     await assertProductionSubmission(musicVideo.projectId, musicVideo.productionRunId,
       musicVideo.productionStepKey, { sceneId: musicVideo.sceneId, kind: 'video' });
   }

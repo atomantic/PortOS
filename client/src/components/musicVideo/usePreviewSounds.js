@@ -4,7 +4,7 @@ import { audioLayerSpanSec, audioLayerTrim } from '../../../../server/lib/musicV
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { clipOffsetSec } from '../../lib/musicVideoLayers.js';
-import { clipSoundShots } from './ShotTimelineAudioLayers.jsx';
+import { clipSoundShots } from './shot/ShotTimelineAudioLayers.jsx';
 import { clipTimeAt } from './animaticTiming.js';
 
 /**

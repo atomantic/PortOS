@@ -18,8 +18,8 @@ const renderRail = () => render(
   </MemoryRouter>,
 );
 
-const renderNav = () => render(
-  <MemoryRouter initialEntries={['/']}>
+const renderNav = (initialPath = '/') => render(
+  <MemoryRouter initialEntries={[initialPath]}>
     <SidebarNav collapsed={false} setCollapsed={() => {}} mobileOpen={false} closeMobileNav={() => {}} desktopNav />
   </MemoryRouter>,
 );
@@ -62,6 +62,24 @@ describe('SidebarNav accessibility', () => {
     expect(opened).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(opened);
     expect(within(nav).getByRole('button', { name: `Expand ${label}` })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('exposes sibling classifiers and highlights the active classifier across task routes and clicks', () => {
+    renderNav('/models/decision-classifiers/jev/setup');
+    const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
+    expect(nav.getByRole('button', { name: 'Collapse Decision Classifiers' })).toHaveAttribute('aria-expanded', 'true');
+    const jev = nav.getByRole('link', { name: 'Jev', exact: true });
+    const laya = nav.getByRole('link', { name: 'Laya-MLX', exact: true });
+    const head = nav.getByRole('link', { name: 'Embedding head', exact: true });
+    expect(jev).toHaveAttribute('aria-current', 'page');
+    expect(laya).toHaveAttribute('href', '/models/decision-classifiers/laya-mlx');
+    expect(head).toHaveAttribute('href', '/models/decision-classifiers/embedding-head');
+    fireEvent.click(laya);
+    expect(laya).toHaveAttribute('aria-current', 'page');
+    expect(jev).not.toHaveAttribute('aria-current');
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-current', 'page');
+    expect(laya).not.toHaveAttribute('aria-current');
   });
 
   it.each(['Models', 'Settings'])('labels %s subgroups without headings ahead of the page h1', (section) => {

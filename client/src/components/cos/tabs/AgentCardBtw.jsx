@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle, Loader2, MessageSquare, Send } from '../../icons';
 import { sendCosAgentBtw } from '../../../services/apiAgents.js';
-import { formatTimeOfDay } from '../../../utils/formatters';
+import { formatTimeOfDay } from '../../../lib/formatters';
 import toast from '../../ui/Toast';
 
 const FINISH_SENTINEL_MESSAGE = 'Finish work and write sentinel.';

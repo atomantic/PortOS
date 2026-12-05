@@ -1,6 +1,6 @@
 import { musicVideoBlenderMediaUrl } from '../../services/apiMusicVideo.js';
 import { normalizeImage, normalizeVideo } from '../media/normalize.js';
-import { castAndSetsPreviewItems } from './CastAndSetsReferenceProgress.jsx';
+import { castAndSetsPreviewItems } from './cast/CastAndSetsReferenceProgress.jsx';
 import { videoPosterForJob } from '../../lib/creativeDirectorPreview.js';
 import { sceneTakeList } from '../../lib/musicVideoTakes.js';
 import { blenderStillPreviewItems } from '../../lib/musicVideoBlender.js';

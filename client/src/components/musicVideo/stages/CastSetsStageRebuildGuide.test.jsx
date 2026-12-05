@@ -10,8 +10,8 @@ vi.mock('../LookReferencesPanel.jsx', () => ({ default: () => null }));
 vi.mock('../VisualSpecPanel.jsx', () => ({ default: () => null }));
 vi.mock('../CameoRosterPanel.jsx', () => ({ default: () => null }));
 vi.mock('../DevArtifactsPanel.jsx', () => ({ default: () => null }));
-vi.mock('../CastAndSetsReferenceProgress.jsx', () => ({ default: () => null }));
-vi.mock('../CastAndSetsCheckin.jsx', () => ({ default: () => null }));
+vi.mock('../cast/CastAndSetsReferenceProgress.jsx', () => ({ default: () => null }));
+vi.mock('../cast/CastAndSetsCheckin.jsx', () => ({ default: () => null }));
 
 const board = (overrides = {}) => ({
   project: { id: 'mv-example', castAndSets: { source: 'catalog', status: 'review' }, concept: {} },

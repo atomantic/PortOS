@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import Pill from '../ui/Pill';
-import { formatCompactCountOrDash as formatNumber, formatCount, formatUsd } from '../../utils/formatters';
+import { formatCompactCountOrDash as formatNumber, formatCount, formatUsd } from '../../lib/formatters';
 import { USAGE_PERIOD_OPTIONS } from '../../lib/usagePeriods';
 
 // Approximate-rate marker: anything other than an exact model-id rate match.

@@ -1,6 +1,6 @@
 import { Link } from '../../lib/router/index.js';
 import { FormField } from '../ui/FormField';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import SplashHarnessContext from './SplashHarnessContext.jsx';
 import { CONTEXT_CHOICES, parseHarnessContext } from './harnessContextForm.js';
 

@@ -12,8 +12,7 @@ const getActiveImageJob = vi.fn();
 vi.mock('../services/apiCore.js', () => ({
   default: { get: (...a) => get(...a), post: vi.fn(), put: vi.fn() },
 }));
-vi.mock('../services/apiSystem.js', () => ({ generateAvatar: (...a) => generateAvatar(...a) }));
-vi.mock('../services/apiImageVideo.js', () => ({ getActiveImageJob: (...a) => getActiveImageJob(...a) }));
+vi.mock('../services/apiImageVideo.js', () => ({ generateAvatar: (...a) => generateAvatar(...a), getActiveImageJob: (...a) => getActiveImageJob(...a) }));
 vi.mock('../components/character/GoalsCard', () => ({ default: () => null }));
 vi.mock('../services/socket', async () => {
   const { EventEmitter } = await import('node:events');

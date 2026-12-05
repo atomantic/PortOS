@@ -3,7 +3,7 @@ import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
 import { acceptCatalogIdentity, advanceCatalogIdentity, abortCatalogIdentity, recoverCatalogIdentity, getCatalogIdentity } from '../../services/apiCatalogIdentity';
 import CatalogIdentityEvidence, { IdentityValues, identityButtonClass as buttonClass } from './CatalogIdentityEvidence';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 
 const stateLabels = {
   proposed: 'Proposed · local owner acceptance required',

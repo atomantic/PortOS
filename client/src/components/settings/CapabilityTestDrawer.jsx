@@ -1,7 +1,7 @@
 import { Link } from '../../lib/router/index.js';
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, BookOpen, Eye, FlaskConical, Play, Terminal, Trash2, Wrench } from '../icons';
-import { formatDurationMs } from '../../utils/formatters';
+import { formatDurationMs } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import Drawer from '../Drawer';
 import { CAPABILITY_META } from '../models/CapabilityBadges.jsx';

@@ -9,6 +9,7 @@ import { build, createLogger } from 'vite';
 
 import { CHUNK_GROUPS } from '../../vite.chunkGroups.js';
 import viteConfig from '../../vite.config.js';
+import { parseIconBarrel } from '../../vite.splitIcons.js';
 
 const CLIENT_DIR = resolve(import.meta.dirname, '../..');
 
@@ -138,11 +139,13 @@ describe('vite chunk groups', () => {
     expect(test.test('/app/node_modules/three-globe/index.js')).toBe(false);
   });
 
-  it('keeps the owned icon module in its own chunk on both path separators', () => {
-    const { test } = groupNamed('vendor-icons');
-    expect(test.test('/app/client/src/components/icons/iconNodes.js')).toBe(true);
-    expect(test.test('C:\\app\\client\\src\\components\\icons\\index.js')).toBe(true);
-    expect(test.test('/app/client/src/components/iconsPanel/index.js')).toBe(false);
+  it('splits owned icons instead of forcing a global vendor-icons preload chunk', () => {
+    expect(groupNamed('vendor-icons')).toBeUndefined();
+    const lazyIcons = groupNamed('icons-lazy');
+    expect(lazyIcons).toBeDefined();
+    expect(lazyIcons.test('\0portos-icon:Bell')).toBe(true);
+    expect(lazyIcons.test('/app/client/src/components/iconsPanel/index.js')).toBe(false);
+    expect(lazyIcons.priority).toBeLessThan(groupNamed('app-initial').priority);
   });
 
   it('keeps the owned realtime client in its own chunk on both path separators', () => {
@@ -287,11 +290,38 @@ describe('vite chunk groups', () => {
         .filter((name) => !jsFiles.some((file) => file.startsWith(`${name}-`) || file.startsWith(`${name}~`)));
       expect(emptyGroups).toEqual([]);
       assertRouteClosures(outDir, preloads);
+      // Cold-boot JS and CSS stay free of lazy classifier metadata, modal chrome,
+      // notification panel markup, and voice transceiver styles (#21759).
+      const initialJsFile = jsFiles.find((file) => file.startsWith('app-initial-'));
+      expect(initialJsFile).toBeDefined();
+      const initialJs = readFileSync(join(outDir, 'assets', initialJsFile), 'utf8');
+      expect(initialJs).not.toContain('OpenJEV');
+      expect(initialJs).not.toContain('closeOnBackdrop');
+      expect(initialJs).not.toContain('New notifications');
+      const cssHref = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)]
+        .map((match) => match[0].match(/\bhref="([^"]+)"/)?.[1])
+        .find(Boolean);
+      expect(cssHref).toBeDefined();
+      const initialCss = readFileSync(join(outDir, cssHref.replace(/^\//, '')), 'utf8');
+      expect(initialCss).not.toContain('.satphone-chassis');
+      expect(initialCss).not.toContain('.satphone-key');
       expect(warnings, warnings.join('\n')).toEqual([]);
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('parses every icon export and alias in components/icons/index.js', async () => {
+    const [iconsMod, source] = await Promise.all([
+      import('../components/icons/index.js'),
+      Promise.resolve(readFileSync(resolve(CLIENT_DIR, 'src/components/icons/index.js'), 'utf8')),
+    ]);
+    const parsed = parseIconBarrel(source);
+    expect([...parsed.keys()].sort()).toEqual(Object.keys(iconsMod).sort());
+    expect(parsed.get('TriangleAlert')).toBe(parsed.get('AlertTriangle'));
+    expect(parsed.get('Infinity')).toBe('InfinityIcon');
+    expect(parsed.get('Map')).toBe('MapIcon');
+  });
 
   it('keeps package names from bleeding across the separator', () => {
     // A declared name must match a whole path segment: `react` must not swallow

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Film, ImagePlus, LoaderCircle, Music2, X } from '../icons';
 import GalleryVideoPicker from '../videoGen/GalleryVideoPicker';
-import { UPLOAD_IMAGE_ACCEPT } from '../../utils/fileUpload';
+import { UPLOAD_IMAGE_ACCEPT } from '../../lib/fileUpload';
 import { inputClass, labelClass, fileInputClass, buttonSecondary } from './codeAnimationFields';
 
 export default function ReferenceAssetsSection({ draft, limits, update, assets, onPickTrack }) {

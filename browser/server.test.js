@@ -201,7 +201,7 @@ describe('browser Chrome supervise loop', () => {
     expect(await waitForSleep(session.sleeper)).toBe(LAUNCH_POLL_MS);
     expect(session.spawn).toHaveBeenCalledTimes(1);
     expect(session.spawn.mock.calls[0][0]).toBe(CONFIGURED_LOCATIONS.chromePath);
-    expect(session.spawn.mock.calls[0][2]).toMatchObject({ windowsHide: true });
+    expect(session.spawn.mock.calls[0][2]).toEqual({ stdio: 'ignore' });
     expect(logSpy).toHaveBeenCalledWith('🔁 Relaunching Chrome (attempt 1)');
 
     cdpUp = true;

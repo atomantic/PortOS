@@ -34,7 +34,7 @@ import { createSong, importSongFromUrl } from '../services/apiSongbook.js';
 import { normalizePastedTab, detectFormat, parseTabSheet } from '../lib/tabNotation.js';
 import { isDrumNotation } from '../lib/drumNotation.js';
 import { readClipboard } from '../lib/clipboard.js';
-import { isUrl, normalizeUrl } from '../utils/urlNormalize';
+import { isUrl, normalizeUrl } from '../lib/urlNormalize';
 
 // Invented placeholder sheet — demonstrates sections, chord lines, and a tab
 // staff without any real song data (privacy convention).

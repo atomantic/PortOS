@@ -1,4 +1,4 @@
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { NativeSourcesNote } from './CostReportSection';
 
 export default function UsageCoverageSummary({ coverage, nativeSources }) {

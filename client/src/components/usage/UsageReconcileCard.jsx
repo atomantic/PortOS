@@ -1,6 +1,6 @@
 import { DatabaseZap } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 function joinAnd(parts) {
   if (parts.length <= 1) return parts[0] || '';

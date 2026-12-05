@@ -140,7 +140,7 @@ vi.mock('../eidoverse/eidoverseWorld.js', () => ({
   inspectEidoverseScene: (...args) => mocks.adapter.inspectScene(...args),
 }));
 vi.mock('../eidoverse/eidoverseControllerRuntime.js', async () => ({
-  summarizeControllerInstall: (await import('../../lib/eidoverseControllers.js')).summarizeControllerInstall,
+  summarizeControllerInstall: (await import('../../lib/eidoverse/eidoverseControllers.js')).summarizeControllerInstall,
   interactEidoverseRiddleLedger: (...args) => mocks.interactRiddle(...args),
   listEidoverseControllers: (...args) => mocks.adapter.listControllers(...args),
   getEidoverseControllerInstall: (...args) => mocks.adapter.getControllerInstall(...args),
@@ -181,8 +181,8 @@ vi.mock('./cosState.js', () => ({
   withStateLock: vi.fn(async (fn) => fn()),
 }));
 
-import { buildEidoverseWorldSignals } from '../../lib/eidoverseWorldSignals.js';
-import { buildEidoverseObservation } from '../../lib/eidoverseObservation.js';
+import { buildEidoverseWorldSignals } from '../../lib/eidoverse/eidoverseWorldSignals.js';
+import { buildEidoverseObservation } from '../../lib/eidoverse/eidoverseObservation.js';
 import { DEFAULT_TOOL_ACTIVATION_RETENTION_TURNS } from '../../lib/persistent/persistentMindToolActivation.js';
 import {
   __testing,

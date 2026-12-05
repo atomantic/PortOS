@@ -9,7 +9,7 @@
  * affordance.
  */
 
-import { formatDateTime } from '../utils/formatters';
+import { formatDateTime } from './formatters';
 import { Film, Image, Music2 } from '../components/icons';
 
 // Every surface iterates this table so a newly federated kind cannot appear on

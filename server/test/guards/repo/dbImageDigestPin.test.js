@@ -1,13 +1,50 @@
-import { execFileSync } from 'child_process';
-import { statSync } from 'fs';
-import { readFile } from 'node:fs/promises';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'path';
 import { describe, it, expect } from 'vitest';
 
+import { readWorktreeGit } from '../../../../lib/gitWorktree.js';
 import { PINNED_DB_IMAGE, PINNED_DB_MAJOR, readPinnedDbImage } from '../../../../scripts/lib/dbImage.js';
-import { guardCorpus, readText, REPO_ROOT as ROOT } from '../../../../scripts/lib/guardCorpus.js';
+import { createGuardCorpus, guardCorpus, readText, REPO_ROOT as ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const PINNED = /^pgvector\/pgvector:pg\d+@sha256:[0-9a-f]{64}$/;
+
+const runFile = promisify(execFile);
+
+async function digestHolders(root, digest, corpus = createGuardCorpus(root)) {
+  const options = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true };
+  // Search current tracked bytes in Git, including binary files. Disable
+  // text conversion, recursion into submodules and unbounded Git workers.
+  const { stdout, stderr } = await runFile('git', [
+    'grep', '-a', '-F', '-l', '-z', '--no-color', '--no-textconv',
+    '--no-recurse-submodules', '--threads=1', '-e', digest, '--',
+  ], { ...options, cwd: root, timeout: 30_000 }).catch((error) => {
+    if (error.code === 1 && !error.stderr) return { stdout: '', stderr: '' };
+    throw error;
+  });
+  if (stderr) throw new Error(`Git digest scan reported: ${stderr.trim()}`);
+  const holders = new Set(stdout.split('\0').filter(Boolean));
+
+  // Git grep skips indexed symlinks and skip-worktree entries. It also
+  // skips symlinks on disk even when the index still records a regular file.
+  // Use actual worktree types to keep those file targets in the scan.
+  const entries = readWorktreeGit(root, ['ls-files', '-t', '--stage', '-z'], options);
+  const needle = Buffer.from(digest);
+  for (const entry of entries.split('\0')) {
+    if (!entry) continue;
+    const path = entry.slice(entry.indexOf('\t') + 1);
+    const stats = corpus.lstat(path);
+    const isLink = stats?.isSymbolicLink();
+    const indexedRegular = entry.startsWith('H 100');
+    if (indexedRegular && !isLink) continue;
+    const absolute = join(root, path);
+    const fileStats = isLink ? statSync(absolute, { throwIfNoEntry: false }) : stats;
+    if (fileStats?.isFile() && readFileSync(absolute).includes(needle)) holders.add(path);
+  }
+  return [...holders].sort();
+}
 
 // Regression caught: a tag-only database image makes installs at the same
 // revision provision different PostgreSQL/pgvector contents depending on pull
@@ -26,25 +63,49 @@ describe('database image is pinned to a manifest digest', () => {
   // Regression caught: Dependabot's docker-compose ecosystem edits only
   // docker-compose.yml, so any second literal copy fails every bump PR.
   it('the digest literal appears in no tracked file but docker-compose.yml', async () => {
-    const digest = Buffer.from(PINNED_DB_IMAGE.split('@')[1]);
-    const corpus = guardCorpus();
-    // A symlink counts by what it points at, as `statSync` sees it.
-    const isFile = (f) => {
-      const stats = corpus.lstat(f);
-      return stats?.isSymbolicLink() ? statSync(join(ROOT, f), { throwIfNoEntry: false })?.isFile() : stats?.isFile();
-    };
-    const files = corpus.tracked().filter(isFile);
-    const holders = [];
-    let next = 0;
-    // Bound in-flight reads and let each buffer go after searching so each
-    // overlapping pregate does not retain a second copy of the whole checkout.
-    await Promise.all(Array.from({ length: 8 }, async () => {
-      while (next < files.length) {
-        const file = files[next++];
-        if ((await readFile(join(ROOT, file))).includes(digest)) holders.push(file);
-      }
-    }));
-    expect(holders.sort()).toEqual(['docker-compose.yml']);
+    expect(await digestHolders(ROOT, PINNED_DB_IMAGE.split('@')[1], guardCorpus())).toEqual(['docker-compose.yml']);
+  });
+
+  it('finds the literal in tracked text and binary worktree contents', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'portos-db-digest-'));
+    try {
+      const digest = 'sha256:' + 'a'.repeat(64);
+      readWorktreeGit(root, ['init', '-q']);
+      writeFileSync(join(root, '-copy.txt'), 'old value');
+      writeFileSync(join(root, 'copy.bin'), Buffer.from(`\0${digest}\0`));
+      writeFileSync(join(root, 'missing.txt'), digest);
+      writeFileSync(join(root, 'sparse.txt'), 'old value');
+      readWorktreeGit(root, ['add', '--', '-copy.txt', 'copy.bin', 'missing.txt', 'sparse.txt']);
+      readWorktreeGit(root, ['update-index', '--skip-worktree', 'sparse.txt']);
+      writeFileSync(join(root, '-copy.txt'), digest);
+      writeFileSync(join(root, 'sparse.txt'), digest);
+      writeFileSync(join(root, 'untracked.txt'), digest);
+      unlinkSync(join(root, 'missing.txt'));
+
+      expect(await digestHolders(root, digest)).toEqual(['-copy.txt', 'copy.bin', 'sparse.txt']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('finds the literal through tracked symlinks to untracked files', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'portos-db-digest-links-'));
+    try {
+      const digest = 'sha256:' + 'b'.repeat(64);
+      readWorktreeGit(root, ['init', '-q']);
+      readWorktreeGit(root, ['config', 'core.symlinks', 'true']);
+      writeFileSync(join(root, 'target.txt'), digest);
+      symlinkSync('target.txt', join(root, 'tracked-link'));
+      symlinkSync('missing.txt', join(root, 'dangling-link'));
+      writeFileSync(join(root, 'replaced-file'), 'old value');
+      readWorktreeGit(root, ['add', '--', 'tracked-link', 'dangling-link', 'replaced-file']);
+      unlinkSync(join(root, 'replaced-file'));
+      symlinkSync('target.txt', join(root, 'replaced-file'));
+
+      expect(await digestHolders(root, digest)).toEqual(['replaced-file', 'tracked-link']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   // Regression caught: a dependency refresh that moves the tag to a new major

@@ -30,7 +30,7 @@ import { useModelDownloadStatus, textEncoderDownloadId } from '../hooks/useModel
 import ModelDownloadBadge from '../components/media/ModelDownloadBadge';
 import ModelScanBadge from '../components/models/ModelScanBadge.jsx';
 import { ModelScanProvider } from '../components/models/ModelScanContext.jsx';
-import { formatBytes } from '../utils/formatters.js';
+import { formatBytes } from '../lib/formatters.js';
 import {
   setMediaModelEnabled,
   requestMediaModelSupport,

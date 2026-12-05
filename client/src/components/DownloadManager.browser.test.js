@@ -19,7 +19,7 @@ describe.skipIf(!chrome)('saving a shot from a mobile drawer', () => {
       launchOptions: { executablePath: chrome },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/components/DownloadManager.jsx', 'src/components/musicVideo/ShotDownload.jsx', 'src/components/Drawer.jsx'], include: ['react', 'react-dom/client'] },
+        optimizeDeps: { entries: ['src/components/DownloadManager.jsx', 'src/components/musicVideo/shot/ShotDownload.jsx', 'src/components/Drawer.jsx'], include: ['react', 'react-dom/client'] },
         plugins: [react(), {
           name: 'shot-mobile-save-fixture',
           resolveId(id) { if (id === '/shot-mobile-save.jsx') return '\0shot-mobile-save.jsx'; },
@@ -30,7 +30,7 @@ describe.skipIf(!chrome)('saving a shot from a mobile drawer', () => {
               import { createRoot } from 'react-dom/client';
               import Drawer from '/src/components/Drawer.jsx';
               import DownloadManager from '/src/components/DownloadManager.jsx';
-              import ShotDownload from '/src/components/musicVideo/ShotDownload.jsx';
+              import ShotDownload from '/src/components/musicVideo/shot/ShotDownload.jsx';
               import '/src/index.css';
               const originalFetch = window.fetch.bind(window);
               const response = () => new Response(new Blob(['synthetic video'], { type: 'video/mp4' }), { status: 200 });

@@ -23,11 +23,11 @@ import {
   serviceMatchesQuery, servicePresetAction, serviceReadinessCopy, sortServices, transportsFromDraft,
 } from '../../lib/providerManagement';
 import { pluralize } from '../../lib/textUtils';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import ProviderReadiness from './ProviderReadiness';
 import ProviderServiceForm from './ProviderServiceForm';
 import ProviderCredentialPool from './ProviderCredentialPool';
-import { presetEditPath } from '../../utils/providerHarnesses';
+import { presetEditPath } from '../../lib/providers/providerHarnesses';
 
 /**
  * AI Providers → Services (#7567, epic #7561): one card per service INSTANCE —

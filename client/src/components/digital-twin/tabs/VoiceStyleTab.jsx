@@ -10,7 +10,7 @@ import { compareSpokenWrittenStyle, updateDigitalTwinTraits } from '../../../ser
 import toast from '../../ui/Toast';
 import useProviderModels from '../../../hooks/useProviderModels';
 import ProviderModelSelector from '../../ProviderModelSelector';
-import { formatCount } from '../../../utils/formatters';
+import { formatCount } from '../../../lib/formatters';
 
 const MIN_TRANSCRIPT = 100;
 

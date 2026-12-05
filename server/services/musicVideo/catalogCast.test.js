@@ -297,7 +297,7 @@ describe('re-approving Cast & Sets', () => {
   });
 
   it('refreshes owned text and sheets while preserving hand-linked records and unrelated media', async () => {
-    const { castAndSetsSubjects } = await import('./castAndSetsPlan.js');
+    const { castAndSetsSubjects } = await import('./cast/castAndSetsPlan.js');
     const projects = [videoProject()];
     projects[0].concept.subjects.push({ id: 'cs-prop-lantern', kind: 'object', name: 'Lantern', description: 'Old metal' });
     const { deps, ingredients, media } = makeDeps({ projects });
@@ -371,7 +371,7 @@ describe('re-approving Cast & Sets', () => {
   });
 
   it('keeps each regenerated subject\'s catalog link and keep-local choice', async () => {
-    const { castAndSetsSubjects } = await import('./castAndSetsPlan.js');
+    const { castAndSetsSubjects } = await import('./cast/castAndSetsPlan.js');
     const project = { concept: { subjects: [
       { id: 'cs-protagonist', kind: 'character', name: 'Ada', ingredientId: 'cat-chr-ada' },
       { id: 'cs-set-diner', kind: 'place', name: 'Night diner', localOnly: true },

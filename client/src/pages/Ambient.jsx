@@ -8,7 +8,7 @@ import { getCosQuickSummary, getCosGoalProgressSummary } from '../services/apiAg
 import { getCalendarEvents } from '../services/apiCalendar.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useSocket } from '../hooks/useSocket';
-import { formatClockTime, formatCount, formatDateFull, formatTimeOfDay } from '../utils/formatters';
+import { formatClockTime, formatCount, formatDateFull, formatTimeOfDay } from '../lib/formatters';
 import DeathClockCountdown from '../components/DeathClockCountdown';
 import { shouldIgnoreGlobalKey } from '../lib/a11yKeyboard';
 import { allDayCalendarDate } from '../components/calendar/calendarUtils';

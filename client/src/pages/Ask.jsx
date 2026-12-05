@@ -3,6 +3,8 @@ import ListLoadError from '../components/ui/ListLoadError';
 import { useEffect, useRef, useState, useCallback, memo } from 'react';
 import { useParams, useNavigate } from '../lib/router/index.js';
 import { Send, Loader2, MessageCircle, Trash2, Pin, Brain, Calendar, Target, BookOpen, FileText, ExternalLink, ListTodo, CheckCircle2 } from '../components/icons';
+import PageHeader from '../components/PageHeader';
+import PageLayout from '../components/PageLayout';
 import {
   promoteAskTurn,
   listAskConversations,
@@ -18,12 +20,12 @@ import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
-import { modKey } from '../utils/platform';
+import { modKey } from '../lib/platform';
 import AskScope, { askScopePayload, validAskScope } from './AskScope.jsx';
 import MarkdownOutput from '../components/cos/MarkdownOutput.jsx';
 import { taskPath } from '../components/cos/crossLinks.js';
 import { copyToClipboard } from '../lib/clipboard.js';
-import { openExternalUrl } from '../utils/openExternalUrl.js';
+import { openExternalUrl } from '../lib/openExternalUrl.js';
 
 import { ID_RE as CONV_ID_RE, formatAskId } from '../../../server/lib/askConversationIds.js';
 import { uuidv4 } from '../lib/uuid.js';
@@ -716,7 +718,41 @@ export default function Ask() {
   const showEmptyState = !conversationId && !streaming;
 
   return (
-    <div className="flex flex-col md:flex-row h-full">
+    <PageLayout
+      header={(
+        <PageHeader
+          icon={MessageCircle}
+          title="Ask Yourself"
+          actions={(
+            <div className="flex items-center gap-1">
+              {ASK_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => setMode(m.id)}
+                  title={m.help}
+                  className={`min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    mode === m.id ? 'bg-port-accent/20 text-port-accent border border-port-accent/40' : 'text-gray-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+              {visibleConv && visibleConv.id !== 'pending' && (
+                <button
+                  onClick={handlePromote}
+                  aria-label={visibleConv.promoted ? 'Unpin conversation' : 'Pin conversation'}
+                  title={visibleConv.promoted ? 'Unpin (allow auto-expiry after 30d)' : 'Pin (exempt from auto-expiry)'}
+                  className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded-md transition-colors ${visibleConv.promoted ? 'text-amber-400 hover:text-amber-300' : 'text-gray-500 hover:text-white'}`}
+                >
+                  <Pin size={14} />
+                </button>
+              )}
+            </div>
+          )}
+        />
+      )}
+      bodyClassName="flex flex-col md:flex-row overflow-hidden"
+    >
       <Sidebar
         conversations={conversations}
         activeId={conversationId}
@@ -733,33 +769,6 @@ export default function Ask() {
       />
 
       <section className="flex-1 flex flex-col min-w-0 min-h-0">
-        <div className="shrink-0 px-4 md:px-6 py-3 border-b border-port-border flex items-center gap-3 flex-wrap">
-          <h1 className="text-lg font-semibold flex items-center gap-2"><MessageCircle size={18} /> Ask Yourself</h1>
-          <div className="flex items-center gap-1 ml-auto">
-            {ASK_MODES.map((m) => (
-              <button
-                key={m.id}
-                onClick={() => setMode(m.id)}
-                title={m.help}
-                className={`min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                  mode === m.id ? 'bg-port-accent/20 text-port-accent border border-port-accent/40' : 'text-gray-400 hover:text-white border border-transparent'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-            {visibleConv && visibleConv.id !== 'pending' && (
-              <button
-                onClick={handlePromote}
-                aria-label={visibleConv.promoted ? 'Unpin conversation' : 'Pin conversation'}
-                title={visibleConv.promoted ? 'Unpin (allow auto-expiry after 30d)' : 'Pin (exempt from auto-expiry)'}
-                className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded-md transition-colors ${visibleConv.promoted ? 'text-amber-400 hover:text-amber-300' : 'text-gray-500 hover:text-white'}`}
-              >
-                <Pin size={14} />
-              </button>
-            )}
-          </div>
-        </div>
 
         <div ref={scrollRef} data-scroll-restore="off" className="flex-1 overflow-y-auto px-4 md:px-6 py-4 space-y-3">
           {loadingConv && <div className="text-sm"><BrailleSpinner text="Loading…" /></div>}
@@ -827,6 +836,6 @@ export default function Ask() {
           <div className="mt-1.5 text-xs text-gray-500">{modKey}+Enter to send</div>
         </form>
       </section>
-    </div>
+    </PageLayout>
   );
 }

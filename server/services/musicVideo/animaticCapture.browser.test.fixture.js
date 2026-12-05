@@ -13,7 +13,7 @@ import { createOwnedFixtureSetup } from '../../test/ownedFixtureSetup.js';
 import { resolveTestChrome, resolveClientBundler } from '../../lib/browserSuiteGate.js';
 import { execFileSync } from '../../lib/childProcess.js';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
-import { buildLyricPlaythroughPreview } from './lyricPlaythrough.js';
+import { buildLyricPlaythroughPreview } from './lyrics/lyricPlaythrough.js';
 
 const client = resolve(import.meta.dirname, '../../../client');
 const bundlers = resolveClientBundler(resolve(client, '..'));

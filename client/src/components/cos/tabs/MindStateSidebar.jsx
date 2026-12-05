@@ -2,7 +2,7 @@ import { Link } from '../../../lib/router/index.js';
 import { Brain, Database, Eraser, Wrench } from '../../icons';
 import { PROVIDERS_PAGE_BREADCRUMB, PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
 import PersistentMindRoutePanel from '../PersistentMindRoutePanel';
-import { formatCount, formatDateTime, timeUntil } from '../../../utils/formatters';
+import { formatCount, formatDateTime, timeUntil } from '../../../lib/formatters';
 import { MindStateButton } from './MindPanelParts.jsx';
 
 export default function MindStateSidebar({

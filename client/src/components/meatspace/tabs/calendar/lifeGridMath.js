@@ -1,7 +1,7 @@
 // Pure date/grid computation helpers for the Life Calendar.
 // No React, no DOM — safe to unit-test in isolation.
 
-import { formatDateNumeric } from '../../../../utils/formatters';
+import { formatDateNumeric } from '../../../../lib/formatters';
 
 export const MS_PER_DAY = 86400000;
 

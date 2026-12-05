@@ -19,7 +19,7 @@ import { groupSpriteRecords, filterSpriteRecords } from '../../lib/spriteRecordG
 import { GROUP_ICONS, groupIconForKind } from './spriteGroupIcons.js';
 import SpritePreview from './SpritePreview.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
-import { timeAgo } from '../../utils/formatters.js';
+import { timeAgo } from '../../lib/formatters.js';
 import useSpriteRecordCrud from '../../hooks/useSpriteRecordCrud.js';
 
 // One catalog tile. Self-contained view/rename/confirm state (via

@@ -4,7 +4,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 // ---------------------------------------------------------------------------
 // Module mocks — must be at the top level before any imports.
 // ---------------------------------------------------------------------------
-vi.mock('../services/apiSystem.js', () => ({
+vi.mock('../services/apiInstances.js', () => ({
   getInstances: vi.fn(),
 }));
 
@@ -43,7 +43,7 @@ const PEER_OFFLINE = {
 beforeEach(async () => {
   vi.resetModules();
   ({ useSyncIntegrity, syncBadgeStatus } = await import('./useSyncIntegrity.js'));
-  ({ getInstances } = await import('../services/apiSystem.js'));
+  ({ getInstances } = await import('../services/apiInstances.js'));
   ({ fetchSyncIntegrity } = await import('../services/apiPeerSync.js'));
   getInstances.mockReset();
   fetchSyncIntegrity.mockReset();

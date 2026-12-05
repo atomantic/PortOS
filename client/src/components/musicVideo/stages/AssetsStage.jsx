@@ -6,11 +6,11 @@ import { findCapturedMakingOfItem } from '../MakingOfCaptureContext.js';
 import TabPills from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
 import toast from '../../ui/Toast.jsx';
-import { DeleteConfirm, applyPoolDelete, filterPool, poolKey, settlePoolDelete, usedLabel } from '../SceneTakePicker.jsx';
-import { shotNumbers as numberShots } from '../ShotStepper.jsx';
+import { DeleteConfirm, applyPoolDelete, filterPool, poolKey, settlePoolDelete, usedLabel } from '../scene/SceneTakePicker.jsx';
+import { shotNumbers as numberShots } from '../shot/ShotStepper.jsx';
 import { addMusicVideoLibraryMedia, deleteMusicVideoPoolAssets, getMusicVideoMediaPool, importMusicVideoPool, listMusicVideoProjectPicker, markMusicVideoPoolAssets, searchMusicVideoLibrary, searchMusicVideoMediaPool, selectMusicVideoSceneTake } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 
 const PAGE = 60;
 const KINDS = { stills: 'image', clips: 'video' };

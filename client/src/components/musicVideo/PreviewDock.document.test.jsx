@@ -19,7 +19,7 @@ vi.mock('../../services/socket', () => ({ default: socket }));
 vi.mock('../../services/apiMusicVideo.js', async (original) => ({ ...(await original()), getMusicVideoCompositionPlayback: playback }));
 
 import PreviewDock from './PreviewDock.jsx';
-import ExactDocumentFrame from './ExactDocumentFrame.jsx';
+import ExactDocumentFrame from './document/ExactDocumentFrame.jsx';
 import { listPreviewSources } from '../../lib/musicVideoStages.js';
 
 const project = {

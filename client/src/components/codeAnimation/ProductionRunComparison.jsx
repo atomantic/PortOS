@@ -1,4 +1,4 @@
-import { formatBytes, formatCount, formatRuntime } from '../../utils/formatters';
+import { formatBytes, formatCount, formatRuntime } from '../../lib/formatters';
 
 const DIMENSIONS = [['technical', 'Technical'], ['visual', 'Visual'], ['temporal', 'Temporal'], ['sound', 'Sound']];
 const STATUS_STYLE = { verified: 'text-port-success', partial: 'text-port-warning', failed: 'text-port-error', unverified: 'text-gray-400' };

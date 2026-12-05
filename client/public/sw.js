@@ -14,7 +14,7 @@
  *     immutable and safe to serve cache-first. A new build produces new
  *     filenames (cache miss → fetched fresh), so cache-first never pins stale
  *     code. The existing build-id / stale-chunk-reload machinery
- *     (server/lib/buildId.js, client/src/utils/staleChunkReload.js) still
+ *     (server/lib/buildId.js, client/src/lib/staleChunkReload.js) still
  *     handles the "server rebuilt while a tab was open" case.
  *   - Navigations are network-first so a fresh build is always picked up when
  *     online; the cached shell is the offline fallback only.

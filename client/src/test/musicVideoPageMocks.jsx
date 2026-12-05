@@ -56,7 +56,7 @@ const sharedMedia = vi.hoisted(() => ({
   generateVideo: vi.fn(),
   renderMusicVideoSceneFrame: vi.fn(async () => ({ status: 'queued', jobId: 'example-frame-job' })),
 }));
-vi.mock('../components/musicVideo/useMusicVideoProductionReview.js', () => ({ default: ({ project }) => ({
+vi.mock('../components/musicVideo/hooks/useMusicVideoProductionReview.js', () => ({ default: ({ project }) => ({
   ...feedbackCalls,
   readiness: project?.productionReadiness || { readyForProduction: true, basis: {}, art: { approved: true, problems: [] }, storyboard: { approved: true, problems: [] }, proof: { approved: true, problems: [] } },
   busy: false, error: null, proof: { active: false }, save: vi.fn(), prepare: vi.fn(), approve: vi.fn(), renderProof: vi.fn(),
@@ -210,10 +210,10 @@ vi.mock('../services/apiCodeAnimation.js', async (importOriginal) => ({
 vi.mock('../services/apiUniverseBuilder.js', () => ({ getUniverse: vi.fn(), listUniverseNames: vi.fn(() => Promise.resolve([])) }));
 vi.mock('../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
 vi.mock('../services/apiSystem.js', () => ({
-  getInstances: vi.fn(async () => ({ peers: [] })),
-  generateImage: vi.fn(async () => ({ status: 'queued', jobId: 'example-frame-job' })),
-  uploadGalleryImage: vi.fn(),
   getSettings: vi.fn(async () => ({})),
+}));
+vi.mock('../services/apiInstances.js', () => ({
+  getInstances: vi.fn(async () => ({ peers: [] })),
 }));
 vi.mock('../services/apiMoodBoard.js', () => ({
   listMoodBoardNames: vi.fn(async () => []),
@@ -234,6 +234,8 @@ vi.mock('../components/songs/useMidiNotes.js', () => ({
   default: () => ({ status: 'idle', data: null, error: null, reload: vi.fn() }),
 }));
 vi.mock('../services/apiImageVideo.js', () => ({
+  generateImage: vi.fn(async () => ({ status: 'queued', jobId: 'example-frame-job' })),
+  uploadGalleryImage: vi.fn(),
   listMediaCollectionSummaries: vi.fn(async () => []),
   createMediaCollection: vi.fn(),
   listImageModels: vi.fn(async () => []),

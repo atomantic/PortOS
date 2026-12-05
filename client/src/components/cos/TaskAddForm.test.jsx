@@ -43,7 +43,7 @@ const toast = vi.hoisted(() => {
   toastFn.warning = vi.fn();
   return toastFn;
 });
-vi.mock('../../services/apiSystem', () => apiSystem);
+vi.mock('../../services/apiInstances', () => apiSystem);
 vi.mock('../../services/apiAgents.js', () => ({
   getCosPopularTemplates: api.getCosPopularTemplates,
   applyCosTaskTemplate: api.applyCosTaskTemplate,

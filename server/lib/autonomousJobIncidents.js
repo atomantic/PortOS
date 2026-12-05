@@ -69,7 +69,8 @@ function pruneResolved(incidents, jobId) {
  *
  * @returns {{ incidents: object[], incident: object, shouldAlert: boolean, created: boolean }}
  */
-export function recordFailure(incidents, { jobId, error, now = Date.now(), reminderCooldownHours = DEFAULT_REMINDER_COOLDOWN_HOURS, idFactory }) {
+export function recordFailure(incidents, { jobId, error, now = Date.now(), reminderCooldownHours = DEFAULT_REMINDER_COOLDOWN_HOURS, idFactory, remedy: remedyText = null }) {
+  const remedy = remedyText ? excerptFailure(remedyText) : null;
   const signature = normalizeFailureSignature(error);
   const sampleError = excerptFailure(error);
   const nowIso = new Date(now).toISOString();
@@ -81,6 +82,7 @@ export function recordFailure(incidents, { jobId, error, now = Date.now(), remin
       jobId,
       signature,
       sampleError,
+      ...(remedy && { remedy }),
       state: INCIDENT_STATES.ALERTED,
       occurrenceCount: 1,
       firstSeenAt: nowIso,
@@ -90,14 +92,21 @@ export function recordFailure(incidents, { jobId, error, now = Date.now(), remin
     return { incidents: pruneResolved([...incidents, incident], jobId), incident, shouldAlert: true, created: true };
   }
 
+  // A verified configuration hold is one standing incident, not one failed
+  // run per local prerequisite check. Promote the old failure in place once.
+  if (remedy && existing.remedy === remedy) {
+    return { incidents, incident: existing, shouldAlert: false, created: false, changed: false };
+  }
+  const promoted = Boolean(remedy && existing.remedy !== remedy);
   const cooldownMs = reminderCooldownHours * 3_600_000;
   const lastAlertMs = Date.parse(existing.lastAlertedAt);
-  const reminderDue = existing.state === INCIDENT_STATES.DETECTED
+  const reminderDue = (promoted && existing.state !== INCIDENT_STATES.ACKNOWLEDGED) || existing.state === INCIDENT_STATES.DETECTED
     || (existing.state === INCIDENT_STATES.ALERTED && (!Number.isFinite(lastAlertMs) || now - lastAlertMs >= cooldownMs));
   const incident = {
     ...existing,
     sampleError,
-    occurrenceCount: existing.occurrenceCount + 1,
+    ...(remedy && { remedy }),
+    occurrenceCount: existing.occurrenceCount + (remedy ? 0 : 1),
     lastSeenAt: nowIso,
     ...(reminderDue ? { state: INCIDENT_STATES.ALERTED, lastAlertedAt: nowIso } : {}),
   };
@@ -109,12 +118,12 @@ export function recordFailure(incidents, { jobId, error, now = Date.now(), remin
   };
 }
 
-/** A green run resolves the job's `detected`/`alerted` incidents; `acknowledged` ones stay as the operator left them. */
+/** A green run resolves open incidents. Keep legacy acknowledged failures as history, but also end acknowledged setup holds. */
 export function recordSuccess(incidents, { jobId, now = Date.now() }) {
   const nowIso = new Date(now).toISOString();
   const resolved = [];
   const next = incidents.map((i) => {
-    if (i.jobId !== jobId || (i.state !== INCIDENT_STATES.DETECTED && i.state !== INCIDENT_STATES.ALERTED)) return i;
+    if (i.jobId !== jobId || !isOpenIncident(i) || (i.state === INCIDENT_STATES.ACKNOWLEDGED && !i.remedy)) return i;
     const done = { ...i, state: INCIDENT_STATES.RESOLVED, resolvedAt: nowIso };
     resolved.push(done);
     return done;

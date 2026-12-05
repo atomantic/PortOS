@@ -6,10 +6,10 @@ import {
   Search, Settings, Sparkles, Terminal, Zap,
 } from './icons';
 import useFocusTrap from '../hooks/useFocusTrap.js';
-import { useEscLayer } from './ui/Modal';
+import { useEscLayer } from '../hooks/useEscLayer.js';
 import { TRUSTED_BUNDLE_STAMP, describeBuild } from '../lib/buildStamp.js';
 import { useNavWorkingSet, useResolvedNavWorkingSet } from './useNavWorkingSet.js';
-import { migrateLegacyNavPath } from '../utils/navWorkingSet.js';
+import { migrateLegacyNavPath } from '../lib/navWorkingSet.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { filterNavByFeatures } from '../lib/navFeatures.js';
 import {

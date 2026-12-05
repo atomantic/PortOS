@@ -7,7 +7,7 @@ import WorldMap, { fitWorldView } from '../../catalog/WorldMapView';
 import useProviderModels from '../../../hooks/useProviderModels.js';
 import { proposeMusicVideoPrevizEdit } from '../../../services/apiMusicVideo.js';
 import { saveCatalogWorld } from '../../../services/apiCatalog.js';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import { worldClockText } from '../../../../../server/lib/worldMap.js';
 
 const inputCls = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs';

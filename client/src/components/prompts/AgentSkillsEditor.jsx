@@ -13,7 +13,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import {
   applySkillAction, editSkill, getCuratorStatus, getSkillLedger, getSkills, rollbackSkillLedgerEntry, runCurator, viewSkill,
 } from '../../services/apiSkills';
-import { formatCount, timeAgo } from '../../utils/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 import CatalogueNotice from './CatalogueNotice';
 import PromptWorkspace from './PromptWorkspace';
 import usePromptCatalogue from './usePromptCatalogue';

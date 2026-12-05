@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useState } from 'react';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 
 const CanvasLensWriter = createContext(null);
 const CanvasLensReader = createContext(null);

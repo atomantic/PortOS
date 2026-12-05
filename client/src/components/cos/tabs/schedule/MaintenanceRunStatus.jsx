@@ -1,5 +1,5 @@
 import { X } from '../../../icons';
-import { formatCount } from '../../../../utils/formatters';
+import { formatCount } from '../../../../lib/formatters';
 import MaintenanceStepChecklist from './MaintenanceStepChecklist';
 
 /**

@@ -29,7 +29,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
 import ProgressBar from '../ui/ProgressBar';
 import { useTimeTick } from '../../hooks/useTimeTick';
-import { formatDurationMs } from '../../utils/formatters';
+import { formatDurationMs } from '../../lib/formatters';
 import { resolveVideoRenderSteps } from '../../lib/videoRenderPhase';
 
 const STEP_STATE_STYLE = {

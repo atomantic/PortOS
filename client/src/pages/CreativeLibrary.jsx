@@ -31,9 +31,9 @@ import { usePagedCollection } from '../hooks/usePagedCollection';
 import useUrlParams from '../hooks/useUrlParams';
 import useCancelableDebounce from '../hooks/useCancelableDebounce';
 import { libraryById, ingredientPath, ingredientCoverUrl, usageSummary, CATALOG_NAV_TABS } from '../lib/creativeLibraries';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 import { threadRefUrl } from '../lib/threadRefKinds';
-import { VideoCastLinksDisclosure } from '../components/musicVideo/VideoCastLinks.jsx';
+import { VideoCastLinksDisclosure } from '../components/musicVideo/cast/VideoCastLinks.jsx';
 
 const PAGE_SIZE = 48;
 const LIBRARY_ICONS = { casting: Drama, environments: Mountain, objects: Package };

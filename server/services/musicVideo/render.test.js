@@ -38,7 +38,7 @@ import { findFfmpeg, probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { loadHistory } from '../videoGen/history.js';
 import { getTrack } from '../tracks/index.js';
 import { getProject } from './projects.js';
-import { planShots } from './shotPlan.js';
+import { planShots } from './shots/shotPlan.js';
 
 const clip = (over = {}) => ({ videoPath: '/v/a.mp4', width: 768, height: 512, fps: 24, duration: 2, inSec: 0, outSec: 2, ...over });
 

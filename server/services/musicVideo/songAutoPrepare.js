@@ -18,7 +18,7 @@
 import { isNonBlankStr } from '../../lib/textUtils.js';
 import { requireProject } from './requireProject.js';
 import { analyzeProjectSong } from './projectAudio.js';
-import { startLyricAlign } from './lyricAlignJob.js';
+import { startLyricAlign } from './lyrics/lyricAlignJob.js';
 import { projectSongAudioChange } from './songAudio.js';
 
 const hasAudio = (project) => Boolean(project?.trackId || project?.uploadedAudioFilename);

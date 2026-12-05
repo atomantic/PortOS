@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { callRoute, hostControlApp, REMOTE_ADDRESS } from './hostControlTestHarness.js';
+import { callRoute, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { hashStackerNewsRules, POLICY_VERSION } from '../services/stackerNewsPolicy.js';
 

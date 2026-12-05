@@ -10,7 +10,7 @@ import { ThumbsUp, ThumbsDown, Loader2, AlertTriangle } from './icons';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { getCosAgent, submitCosAgentFeedback } from '../services/apiAppShell.js';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { isAgentFeedbackEligible } from '../lib/cosAgentFeedback';
 import { agentIssueLinkifier } from '../lib/issueRefs';
 

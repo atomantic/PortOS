@@ -6,7 +6,7 @@
  */
 
 import toast from '../components/ui/Toast';
-import { formatCount } from '../utils/formatters.js';
+import { formatCount } from '../lib/formatters.js';
 import { trackRequest } from './actionFeedback.js';
 
 export const API_BASE = '/api'; // exported for sub-modules that use fetch() directly

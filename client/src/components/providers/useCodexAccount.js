@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cancelCodexLogin, codexLogout, getCodexAccount, getCodexModels, startCodexLogin, updateProvider } from '../../services/apiProviders.js';
-import { isCodexSubscriptionProvider } from '../../utils/providerTypes';
-import { mergeModelLists } from '../../utils/providerModels';
-import { isHttpsUrl } from '../../utils/urlNormalize';
+import { isCodexSubscriptionProvider } from '../../lib/providers/providerTypes';
+import { mergeModelLists } from '../../lib/providers/providerModels';
+import { isHttpsUrl } from '../../lib/urlNormalize';
 import { copyToClipboard } from '../../lib/clipboard';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import useMounted from '../../hooks/useMounted.js';

@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
+import { addPeer, addTailcatPeer, startTailcatServe } from '../../services/apiInstances.js';
 import { Plus, Lock } from '../icons';
 import Drawer from '../Drawer';
 import toast from '../ui/Toast';
-import { addPeer, addTailcatPeer, startTailcatServe } from '../../services/apiSystem.js';
+
 import { DEFAULT_PEER_PORT, DEFAULT_TAILCAT_LOCAL_PORT, DEFAULT_TAILCAT_REMOTE_PORT } from '../../lib/ports.js';
 import { useTailcatServe } from './TailcatServeProvider';
 import TailcatAddress from './TailcatAddress';

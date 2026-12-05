@@ -29,7 +29,7 @@ vi.mock('../services/apiAuthors.js', () => ({
   AUTHOR_HEADSHOT_STYLE_MAX: 2000,
   AUTHOR_HEADSHOT_IMAGE_URL_MAX: 1000,
 }));
-vi.mock('../services/apiSystem.js', () => ({
+vi.mock('../services/apiImageVideo.js', () => ({
   generateImage: (...a) => generateImage(...a),
 }));
 

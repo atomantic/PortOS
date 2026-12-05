@@ -7,8 +7,8 @@ import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import useProviderModels from '../../hooks/useProviderModels';
-import { generateImage } from '../../services/apiSystem.js';
-import { generateVideo } from '../../services/apiImageVideo.js';
+
+import { generateVideo, generateImage } from '../../services/apiImageVideo.js';
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
 import { getRenderConfigForItem } from './normalize';
 import SentPromptPanel from './SentPromptPanel';

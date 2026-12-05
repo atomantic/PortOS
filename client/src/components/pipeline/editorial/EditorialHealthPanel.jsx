@@ -21,7 +21,7 @@ import { Activity, Loader2, TrendingUp, TrendingDown, X } from '../../icons';
 import toast from '../../ui/Toast';
 import { getEditorialHealth, setEditorialReadinessGate } from '../../../services/apiPipeline.js';
 import { FINDING_FILTER_PARAMS, FINDINGS_TRIAGE_ANCHOR_ID } from '../../../lib/editorialChecks';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import {
   scoreBand,
   deltaDisplay,

@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle, XCircle, Zap, Target, ChevronDown, ChevronRight, X, Undo2 } from '../../../icons';
-import { formatDateTime } from '../../../../utils/formatters';
+import { formatDateTime } from '../../../../lib/formatters';
 import { useState } from 'react';
 
 export default function LearningRecommendations({ recommendations, dismissed, onDismiss, onRestore, onClearDismissed }) {

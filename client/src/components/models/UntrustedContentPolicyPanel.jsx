@@ -1,3 +1,4 @@
+import { classifierControlsLink } from './decisionClassifierLinks.js';
 import { Link } from '../../lib/router/index.js';
 import { useEffect, useState } from 'react';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
@@ -150,7 +151,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
                 </div>
               </div>
               {effectiveValue('jevMode') === 'only' && <p className="text-xs text-port-warning">Only skips an item the scorer cannot separate instead of calling a provider. Skipped items are reported, never treated as &ldquo;no action needed&rdquo;.</p>}
-              <p className="text-xs text-gray-500">The margin raises the bar for every decision on this source; it cannot lower a decision&rsquo;s own floor, so a destructive recommendation keeps deferring to the provider. <Link to="/models/decision-classifiers/jev" className="text-port-accent hover:underline">Install and measure jev</Link></p>
+              <p className="text-xs text-gray-500">The margin raises the bar for every decision on this source; it cannot lower a decision&rsquo;s own floor, so a destructive recommendation keeps deferring to the provider. <Link to={classifierControlsLink("/models/decision-classifiers/jev/setup")} className="text-port-accent hover:underline">Install and measure jev</Link></p>
             </div>
             <div className="border-t border-port-border pt-4 space-y-3">
               <h4 className="text-sm font-medium text-white">Analysis provider</h4>

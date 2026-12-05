@@ -1,8 +1,8 @@
 import { useState, useMemo } from 'react';
+import { updatePeer } from '../../services/apiInstances.js';
 import { Check, X, Wifi } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
-import { updatePeer } from '../../services/apiSystem.js';
 
 export default function PeerHostEditor({ peer, onRefresh, tailnetInfo }) {
   const [editing, setEditing] = useState(false);

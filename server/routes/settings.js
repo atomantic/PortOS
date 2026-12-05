@@ -41,7 +41,7 @@ import { privateCredentialParamsSchema, privateCredentialInputSchemaFor } from '
 import {
   instanceFeatureIdSchema, instanceFeatureUpdateSchema, instanceFeatureGroupIdSchema, instanceFeatureGroupUpdateSchema
 } from '../lib/instanceSettingsValidation.js';
-import { logEidoverseStartupDeferred } from '../lib/eidoverseStartupLog.js';
+import { logEidoverseStartupDeferred } from '../lib/eidoverse/eidoverseStartupLog.js';
 
 const router = Router();
 

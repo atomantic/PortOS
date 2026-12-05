@@ -80,8 +80,8 @@ describe('fastvideoFamily', () => {
 describe('buildFastVideoArgs', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('routes a FastMetal row through the fastmetal family with no MLX checkpoint', () => {
-    const { bin, args } = buildFastVideoArgs({
+  it('routes a FastMetal row through the fastmetal family with no MLX checkpoint', async () => {
+    const { bin, args } = await buildFastVideoArgs({
       ...base, model: fastmetal, fastvideoModelPath: '/fixture/cache/fastmetal',
     });
 
@@ -91,10 +91,10 @@ describe('buildFastVideoArgs', () => {
     expect(args).not.toContain('--mlx-checkpoint');
   });
 
-  it('routes a FastH3 row through the fasth3 family, pointing both paths at the snapshot', () => {
+  it('routes a FastH3 row through the fasth3 family, pointing both paths at the snapshot', async () => {
     // The shipped pack is self-contained: the quantized DiT sits beside the
     // VAEs / text encoder the pipeline loads, so model-root IS the checkpoint.
-    const { args } = buildFastVideoArgs({
+    const { args } = await buildFastVideoArgs({
       ...base, model: fasth3, fastvideoModelPath: '/fixture/cache/fasth3',
     });
 
@@ -106,8 +106,8 @@ describe('buildFastVideoArgs', () => {
     expect(args).not.toContain('--mlx-checkpoint-cache-dir');
   });
 
-  it('passes the pinned render controls through for FastH3', () => {
-    const { args } = buildFastVideoArgs({ ...base, model: fasth3, fastvideoModelPath: '/fixture/cache/fasth3' });
+  it('passes the pinned render controls through for FastH3', async () => {
+    const { args } = await buildFastVideoArgs({ ...base, model: fasth3, fastvideoModelPath: '/fixture/cache/fasth3' });
 
     expect(flagValue(args, '--width')).toBe('832');
     expect(flagValue(args, '--height')).toBe('480');
@@ -117,25 +117,25 @@ describe('buildFastVideoArgs', () => {
     expect(flagValue(args, '--output')).toBe('/fixture/out/render.mp4');
   });
 
-  it('falls back to the repo id when the snapshot path is unresolved', () => {
-    const { args } = buildFastVideoArgs({ ...base, model: fasth3, fastvideoModelPath: null });
+  it('falls back to the repo id when the snapshot path is unresolved', async () => {
+    const { args } = await buildFastVideoArgs({ ...base, model: fasth3, fastvideoModelPath: null });
 
     expect(flagValue(args, '--model-root')).toBe('example-org/example-fasth3');
     expect(flagValue(args, '--mlx-checkpoint')).toBe('example-org/example-fasth3');
   });
 
-  it('refuses an image-mode render against a text-only FastH3 row', () => {
+  it('refuses an image-mode render against a text-only FastH3 row', async () => {
     // mlx_fasth3.py is text-to-video-with-audio only; an i2v request must fail
     // here rather than reach a child process that has no --image-path flag.
-    expect(() => buildFastVideoArgs({
+    await expect(buildFastVideoArgs({
       ...base, model: fasth3, mode: 'image', sourceImagePath: '/fixture/first.png',
-    })).toThrowError(/mode/i);
+    })).rejects.toThrowError(/mode/i);
   });
 
-  it('rejects V2 image conditioning even when a stale registry advertises it', () => {
-    expect(() => buildFastVideoArgs({
+  it('rejects V2 image conditioning even when a stale registry advertises it', async () => {
+    await expect(buildFastVideoArgs({
       ...base, model: fasth3V2, mode: 'image', sourceImagePath: '/fixture/first.png',
-    })).toThrowError(/does not support first-frame conditioning/);
+    })).rejects.toThrowError(/does not support first-frame conditioning/);
   });
 });
 
@@ -158,20 +158,20 @@ describe('fastvideoMlxFormat', () => {
 });
 
 describe('buildFastVideoArgs — upstream FastH3 snapshot', () => {
-  it('routes an existing FastMetal 5B registry row to the Wan 2.2 sampler', () => {
-    const { args } = buildFastVideoArgs({ ...base, model: { ...fastmetal, repo: 'FastVideo/FastMetal-5B-QAD' } });
+  it('routes an existing FastMetal 5B registry row to the Wan 2.2 sampler', async () => {
+    const { args } = await buildFastVideoArgs({ ...base, model: { ...fastmetal, repo: 'FastVideo/FastMetal-5B-QAD' } });
     expect(flagValue(args, '--family')).toBe('fastmetal5b');
   });
 
-  it('retains VSA when requesting a V2 local conversion', () => {
-    const { args } = buildFastVideoArgs({ ...base, model: { ...fasth3Source, fastvideoVsa: true }, steps: 8 });
+  it('retains VSA when requesting a V2 local conversion', async () => {
+    const { args } = await buildFastVideoArgs({ ...base, model: { ...fasth3Source, fastvideoVsa: true }, steps: 8 });
     expect(args).toContain('--vsa');
     expect(flagValue(args, '--steps')).toBe('8');
     expect(flagValue(args, '--mlx-format')).toBe('int6');
   });
 
-  it('asks the helper to convert, and does not pin a checkpoint path', () => {
-    const { args } = buildFastVideoArgs({
+  it('asks the helper to convert, and does not pin a checkpoint path', async () => {
+    const { args } = await buildFastVideoArgs({
       ...base, model: fasth3Source, fastvideoModelPath: '/fixture/models/fasth3-source',
     });
     expect(flagValue(args, '--mlx-format')).toBe('int6');
@@ -183,20 +183,20 @@ describe('buildFastVideoArgs — upstream FastH3 snapshot', () => {
     expect(flagValue(args, '--model-root')).toBe('/fixture/models/fasth3-source');
   });
 
-  it('reuses one server-declared prompt cache for every FastH3 row', () => {
+  it('reuses one server-declared prompt cache for every FastH3 row', async () => {
     // Conditioning is half a render's wall clock and recomputes identical
     // embeddings, so both layouts must get the flag — and FastMetal must not,
     // since mlx_wan_prompt_to_video.py would reject it.
     for (const model of [fasth3, fasth3Source]) {
-      const { args } = buildFastVideoArgs({ ...base, model, fastvideoModelPath: '/fixture/cache/fasth3' });
+      const { args } = await buildFastVideoArgs({ ...base, model, fastvideoModelPath: '/fixture/cache/fasth3' });
       expect(flagValue(args, '--prompt-cache-dir')).toBe('/fixture/fastvideo/prompt-cache');
     }
-    const { args } = buildFastVideoArgs({ ...base, model: fastmetal, fastvideoModelPath: '/fixture/cache/fastmetal' });
+    const { args } = await buildFastVideoArgs({ ...base, model: fastmetal, fastvideoModelPath: '/fixture/cache/fastmetal' });
     expect(args).not.toContain('--prompt-cache-dir');
   });
 
-  it('never asks FastMetal to convert, even if a row mislabels a format', () => {
-    const { args } = buildFastVideoArgs({
+  it('never asks FastMetal to convert, even if a row mislabels a format', async () => {
+    const { args } = await buildFastVideoArgs({
       ...base, model: { ...fastmetal, fastvideoMlxFormat: 'int4' },
       fastvideoModelPath: '/fixture/models/fastmetal',
     });
@@ -226,9 +226,9 @@ describe('FastH3 Omni argv', () => {
     sourceImagePath: '/fixture/in/first.png',
   };
 
-  it('routes the omni family and hands the helper every downloaded piece plus ordered references', () => {
+  it('routes the omni family and hands the helper every downloaded piece plus ordered references', async () => {
     expect(fastvideoFamily(omni)).toBe('fasth3omni');
-    const { args } = buildFastVideoArgs({
+    const { args } = await buildFastVideoArgs({
       ...omniBase, referenceImagePaths: ['/fixture/in/second.png', '/fixture/in/third.png'],
     });
     expect(flagValue(args, '--family')).toBe('fasth3omni');
@@ -243,8 +243,8 @@ describe('FastH3 Omni argv', () => {
     expect(args).not.toContain('--vsa');
   });
 
-  it('appends clips then voices after the images so the helper preserves kind order', () => {
-    const { args } = buildFastVideoArgs({
+  it('appends clips then voices after the images so the helper preserves kind order', async () => {
+    const { args } = await buildFastVideoArgs({
       ...omniBase, referenceImagePaths: ['/fixture/in/second.png'],
       referenceVideoPaths: ['/fixture/v/one.mp4'], referenceAudioPaths: ['/fixture/a/voice.wav'],
     });
@@ -253,13 +253,13 @@ describe('FastH3 Omni argv', () => {
     expect(flagValue(args, '--reference-audio')).toBe('/fixture/a/voice.wav');
   });
 
-  it('refuses to render before its weights are resolved', () => {
-    expect(() => buildFastVideoArgs({ ...omniBase, fastvideoOmniAssets: null }))
-      .toThrow(/missing its downloaded weights/);
+  it('refuses to render before its weights are resolved', async () => {
+    await expect(buildFastVideoArgs({ ...omniBase, fastvideoOmniAssets: null }))
+      .rejects.toThrow(/missing its downloaded weights/);
   });
 
-  it('is reference-conditioned only: text mode is rejected by the mode contract', () => {
-    expect(() => buildFastVideoArgs({ ...omniBase, mode: 'text', sourceImagePath: null }))
-      .toThrow();
+  it('is reference-conditioned only: text mode is rejected by the mode contract', async () => {
+    await expect(buildFastVideoArgs({ ...omniBase, mode: 'text', sourceImagePath: null }))
+      .rejects.toThrow();
   });
 });

@@ -60,8 +60,8 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock('../../services/socket', () => ({ default: mocks.socket }));
-vi.mock('../../utils/lazyWithReload', () => ({ importWithRetry: (load) => mocks.loadWidget(load) }));
-vi.mock('../../utils/staleChunkReload', () => ({
+vi.mock('../../lib/lazyWithReload', () => ({ importWithRetry: (load) => mocks.loadWidget(load) }));
+vi.mock('../../lib/staleChunkReload', () => ({
   isStaleChunkError: (err) => err?.message === 'Failed to fetch dynamically imported module',
   reloadOnceForStaleChunk: mocks.reloadOnceForStaleChunk,
 }));

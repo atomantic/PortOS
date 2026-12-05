@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { getDatadogInstances, searchDatadogErrors } from '../../../services/apiDatadog.js';
 import { RefreshCw, AlertTriangle, Clock, ExternalLink } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
-import { getDatadogInstances, searchDatadogErrors } from '../../../services/apiSystem.js';
-import { formatDateTime } from '../../../utils/formatters';
+
+import { formatDateTime } from '../../../lib/formatters';
 
 const TIME_RANGES = [
   { value: '1h', label: 'Last 1 hour', ms: 60 * 60 * 1000 },

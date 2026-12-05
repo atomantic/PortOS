@@ -1,5 +1,5 @@
 import { Aperture, Loader2 } from '../icons';
-import { formatDurationSec } from '../../utils/formatters';
+import { formatDurationSec } from '../../lib/formatters';
 import { useTimeTick } from '../../hooks/useTimeTick';
 import { ENGINES, FLY_FPS, MAX_SAMPLES, photorealActionButton } from './photorealControls';
 

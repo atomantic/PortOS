@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getPipelineAutopilotModelMetrics } from '../../services/apiPipeline.js';
 import { getProviders } from '../../services/apiProviders.js';
-import { resolveSeriesRunLlm } from '../../utils/providerAssignments';
+import { resolveSeriesRunLlm } from '../../lib/providers/providerAssignments';
 import { resolveInheritedLlmRoute } from './autopilotLlmRoute';
 
 const EMPTY_ROUTE = {};

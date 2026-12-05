@@ -1,5 +1,5 @@
 import { ServerError } from '../lib/errorHandler.js';
-import { EIDOVERSE_PORT } from '../lib/eidoversePort.js';
+import { EIDOVERSE_PORT } from '../lib/eidoverse/eidoversePort.js';
 
 // Settings win over the env var so the owner can set/rotate the credential from
 // Settings > Credentials without restarting PortOS — same precedence and

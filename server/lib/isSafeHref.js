@@ -2,7 +2,7 @@
  * Pure http(s)-only scheme check (`isSafeHref`) for user-supplied URL fields that get rendered as a
  * clickable `<a href>` — rejects `javascript:`/`data:`/etc. stored-XSS payloads.
  *
- * `client/src/lib/isSafeHref.js` re-exports it, and `client/src/utils/urlNormalize.js` re-exports that
+ * `client/src/lib/isSafeHref.js` re-exports it, and `client/src/lib/urlNormalize.js` re-exports that
  * as `isHttpUrl`.
  */
 
@@ -15,7 +15,7 @@
  * payload the moment it's rendered as an href — validating the scheme at
  * write time (Zod `.refine`) and re-checking at render time (client) closes
  * both the write and the read side. `client/src/lib/isSafeHref.js` re-exports
- * this module and `client/src/utils/urlNormalize.js` re-exports that as
+ * this module and `client/src/lib/urlNormalize.js` re-exports that as
  * `isHttpUrl`, so all three names resolve to one rule.
  *
  * @param {string} url

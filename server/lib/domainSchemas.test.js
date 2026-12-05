@@ -4,7 +4,7 @@ import { createCosTaskSchema, updateCosTaskSchema, codeReviewSettingsSchema } fr
 import { sanitizeTaskMetadata } from './cos/cosTaskMetadata.js';
 import { normalizeReviewers, normalizeReviewUsernames, resolveReviewUsernames, normalizeOptionalReviewers, resolveOptionalReviewers, normalizeReviewerMaxRounds, resolveReviewerMaxRounds, MAX_REVIEWER_MAX_ROUNDS, normalizeReviewerModels, resolveReviewerModels, reviewerModelsFromDefaults, MAX_REVIEWER_MODEL_LENGTH, resolveKeyedReviewers, buildReviewersCsv, buildReviewWithArgs } from './reviewerConfig.js';
 import { stageConfigUpdateSchema, writersRoomCharacterUpdateSchema, writersRoomObjectUpdateSchema, editorialCustomCheckUpdateSchema, pipelineEditorialChecksSettingsSchema, storyboardShotSchema, storyboardSceneSchema } from './pipelineValidation.js';
-import { eidoverseWorldConfigPatchSchema } from './eidoverseValidation.js';
+import { eidoverseWorldConfigPatchSchema } from './eidoverse/eidoverseValidation.js';
 import { spriteTrackFrameCountSchema, spriteTrackFpsSchema, spriteRuntimeContractSchema, spriteWalkGenerateSchema, spriteTrackGenerateSchema } from './spriteValidation.js';
 import {
   WALK_TRACK, getAnimationTrack, tracksForKind,

@@ -66,7 +66,7 @@ export { scheduleExecutionFieldsSchema } from '../scheduleExecutionFieldsValidat
 
 // A generic file attachment uploaded via POST /api/attachments and referenced
 // by the returned metadata — matches the fileInfo shape TaskAddForm.jsx sends
-// (client/src/utils/fileUpload.js uploadAttachmentFile).
+// (client/src/lib/fileUpload.js uploadAttachmentFile).
 const cosTaskAttachmentSchema = z.object({
   filename: z.string(),
   originalName: z.string().optional(),

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { formatCount, formatPercent, formatUsd } from '../../utils/formatters';
+import { formatCount, formatPercent, formatUsd } from '../../lib/formatters';
 import { triggerCosOnDemandTask } from '../../services/apiAgents';
 import MetricEvidence from './ComparisonMetricEvidence';
 

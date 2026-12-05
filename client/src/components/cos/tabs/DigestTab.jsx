@@ -24,7 +24,7 @@ import {
 } from '../../../services/apiAgents.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
-import { formatDateNumeric } from '../../../utils/formatters';
+import { formatDateNumeric } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
 import LoadFailedState from '../../ui/LoadFailedState';
 

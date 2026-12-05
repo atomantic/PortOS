@@ -4,7 +4,7 @@
  * Use when: Non-modal dismissables (in-context popovers/cards); Modal owns Esc for true modals.
  */
 
-import { useEscLayer } from '../components/ui/Modal.jsx';
+import { useEscLayer } from './useEscLayer.js';
 
 /**
  * Call `handler` when Escape is pressed, but only while `active` is truthy.

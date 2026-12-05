@@ -1,5 +1,5 @@
 import { richSceneSource } from './__richSceneFixture.js';
-import { _withTestPreviewLoadDiagnostics } from './testPreviewLoadDiagnostics.js';
+import { _withTestPreviewLoadDiagnostics } from '../../test/helpers/testPreviewLoadDiagnostics.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';

@@ -20,6 +20,7 @@
  */
 
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import * as ideaLoomLists from './idealoomLists.js';
 import * as ideaLoomObsidian from './idealoomObsidian.js';
 
@@ -76,3 +77,5 @@ export async function flushAutoSync() {
   }
   await queueAutoSync.idle();
 }
+
+registerShutdownHook('idealoomAutoSync:flush', flushAutoSync);

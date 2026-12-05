@@ -5,7 +5,7 @@ vi.mock('../catalog/catalogDB.js', () => catalog);
 const getProject = vi.fn();
 const loadSceneCastMedia = vi.fn();
 vi.mock('./projects.js', () => ({ getProject: (...args) => getProject(...args) }));
-vi.mock('./castGuideMedia.js', () => ({ loadSceneCastMedia: (...args) => loadSceneCastMedia(...args) }));
+vi.mock('./cast/castGuideMedia.js', () => ({ loadSceneCastMedia: (...args) => loadSceneCastMedia(...args) }));
 vi.mock('../../lib/pathSafety.js', () => ({
   resolveImageRef: file => file === 'guide-refs.png' ? '/inputs/guide-refs.png' : null,
   isSafeFilename: () => true,

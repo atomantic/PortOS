@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Trash2 } from '../icons';
 import { deleteMusicVideoFilmLook, getMusicVideoFilmLooks } from '../../services/apiMusicVideo.js';
 import { FILM_LOOK_PRESETS, describeFilmLook } from '../../lib/filmLook.js';
-import { formatBytes } from '../../utils/formatters.js';
+import { formatBytes } from '../../lib/formatters.js';
 
 const presetLabel = (look) => FILM_LOOK_PRESETS.find((p) => p.id === look?.preset)?.label || 'Custom';
 

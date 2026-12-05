@@ -3,7 +3,7 @@
  *
  * Storage: `file-primary` (`data/media-models.json`) — install configuration. The
  * optional per-entry `enabled` flag (absent = true) is additive: no seed change or
- * backfill, older servers ignore it. Synchronous mutations publish by rename
+ * backfill, older servers ignore it. Writes publish by rename
  * before replacing the process cache.
  *
  * Single source of truth for image/video model metadata. `setMediaModelEnabled(id, enabled)` persists
@@ -70,6 +70,7 @@
  *   - selectedTextEncoder: id of the active text encoder
  */
 
+import { atomicWrite } from './fileCore.js';
 import { createFileWriteQueue } from './fileWriteQueue.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync, rmSync } from 'fs';
 import { join, dirname, resolve } from 'path';
@@ -336,8 +337,7 @@ export const invalidateMediaModelsForPath = (path) => {
   if (resolve(path) === resolve(REGISTRY_FILE)) cached = null;
 };
 
-// Registry mutators are synchronous, so checking this at their top refuses a
-// write before any disk or cache change while a live restore owns the file (or
+// Refuse a new mutation while a live restore owns or is waiting for the file (or
 // after a restore whose reload failed — persisting the stale/default cache then
 // would overwrite the restored bytes).
 const assertRegistryWritable = () => {
@@ -393,11 +393,16 @@ export const withLiveMediaModelsRestore = (transfer) => {
 // only replaced AFTER a successful write, so a persist failure leaves the live
 // cache untouched (the mutators build an immutable `next` rather than editing
 // the shared cache in place). Single-user trust model → no file lock needed.
-const persistRegistry = (reg) => {
-  ensureDir(REGISTRY_FILE);
-  writeRegistryAtomic(reg);
+const persistRegistry = async (reg) => {
+  await atomicWrite(REGISTRY_FILE, JSON.stringify(reg, null, 2) + '\n');
   cached = reg;
-  return reg;
+};
+
+// Admit writes before queuing so a subsequent restore waits for accepted writes.
+// Read and modify inside the queue so each write starts from the latest cache.
+const mutateRegistry = (mutate) => async (...args) => {
+  assertRegistryWritable();
+  return queueRestore(() => mutate(...args));
 };
 
 // A user-added entry (from the "add from HuggingFace" flow) carries
@@ -442,14 +447,13 @@ const withList = (reg, listKey, nextList) =>
 // Add a user model entry to the registry. `kind` selects the target list:
 // 'video' → the current machine's video bucket; 'image' → the image list.
 // Throws on a duplicate id (a repo already added). Persists + hot-reloads.
-export const addUserModelEntry = (entry, { kind }) => {
+export const addUserModelEntry = mutateRegistry(async (entry, { kind }) => {
   if (!entry || typeof entry.id !== 'string') {
     throw new ServerError('Model entry must carry a string id', { status: 400, code: 'BAD_MODEL_ENTRY' });
   }
   if (kind !== 'video' && kind !== 'image') {
     throw new ServerError(`Unknown model kind "${kind}" — expected "image" or "video".`, { status: 400, code: 'BAD_MODEL_KIND' });
   }
-  assertRegistryWritable();
   const reg = loadMediaModels();
   const listKey = kind === 'video' ? activeVideoBucket() : 'image';
   // Conflict-check against the ACTIVE-on-this-install lists — the current
@@ -478,10 +482,10 @@ export const addUserModelEntry = (entry, { kind }) => {
       { status: 409, code: 'MODEL_REPO_ALREADY_EXISTS' },
     );
   }
-  persistRegistry(withList(reg, listKey, [...current, entry]));
+  await persistRegistry(withList(reg, listKey, [...current, entry]));
   console.log(`📝 Added user media model: ${entry.id} (${kind}) → ${entry.repo || '?'}`);
   return entry;
-};
+});
 
 // Guard shared by patch/remove: locate a USER entry by id or throw (404 for
 // unknown, 403 for a built-in). Returns the `findModelLocation` result.
@@ -500,8 +504,7 @@ const requireUserEntry = (reg, id, verb) => {
 // Patch a USER model entry's editable fields (name, steps, guidance). Refuses
 // built-ins and unknown ids. Persists + hot-reloads. Returns the updated entry.
 const USER_EDITABLE_FIELDS = new Set(['name', 'steps', 'guidance']);
-export const patchUserModelEntry = (id, patch) => {
-  assertRegistryWritable();
+export const patchUserModelEntry = mutateRegistry(async (id, patch) => {
   const reg = loadMediaModels();
   const loc = requireUserEntry(reg, id, 'edited');
   const cleanPatch = {};
@@ -510,35 +513,33 @@ export const patchUserModelEntry = (id, patch) => {
   }
   const updated = { ...loc.entry, ...cleanPatch, id, source: 'user' };
   const nextList = loc.list.map((m, i) => (i === loc.idx ? updated : m));
-  persistRegistry(withList(reg, loc.listKey, nextList));
+  await persistRegistry(withList(reg, loc.listKey, nextList));
   console.log(`📝 Patched user media model: ${id}`);
   return updated;
-};
+});
 
 // Availability is install configuration, including for shipped entries. Keep
 // disabled rows in the registry so they can be re-enabled without reinstalling.
-export const setMediaModelEnabled = (id, enabled) => {
-  assertRegistryWritable();
+export const setMediaModelEnabled = mutateRegistry(async (id, enabled) => {
   const reg = loadMediaModels();
   const loc = findModelLocation(reg, id);
   if (!loc) throw new ServerError(`Unknown model id: ${id}`, { status: 404, code: 'NOT_FOUND' });
   if (typeof enabled !== 'boolean') throw new ServerError('enabled must be a boolean', { status: 400, code: 'VALIDATION_ERROR' });
   const updated = { ...loc.entry, enabled };
-  persistRegistry(withList(reg, loc.listKey, loc.list.map((m, i) => i === loc.idx ? updated : m)));
+  await persistRegistry(withList(reg, loc.listKey, loc.list.map((m, i) => i === loc.idx ? updated : m)));
   return updated;
-};
+});
 
 // Remove a USER model entry. Refuses built-ins and unknown ids. Persists +
 // hot-reloads. Returns `{ ok, id }`.
-export const removeUserModelEntry = (id) => {
-  assertRegistryWritable();
+export const removeUserModelEntry = mutateRegistry(async (id) => {
   const reg = loadMediaModels();
   const loc = requireUserEntry(reg, id, 'removed');
   const nextList = loc.list.filter((_, i) => i !== loc.idx);
-  persistRegistry(withList(reg, loc.listKey, nextList));
+  await persistRegistry(withList(reg, loc.listKey, nextList));
   console.log(`🗑️ Removed user media model: ${id}`);
   return { ok: true, id };
-};
+});
 
 // `broken` is either `true` (broken everywhere) or the name of the ONE bucket
 // it's broken on. Pre-#4142 entries spell that name `macos` / `windows`, so

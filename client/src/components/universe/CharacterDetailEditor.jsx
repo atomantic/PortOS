@@ -14,7 +14,7 @@ import { Link } from '../../lib/router/index.js';
 import { useEffect, useState } from 'react';
 import { WandSparkles, Loader2, Palette, Hand, Smile, Package, BookOpen, Eye, Activity, Drama, KeyRound, Mic, Images } from '../icons';
 import { BIBLE_LIMITS as L } from '../../lib/bibleLimits';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { formatHeight, typicalHeightCm } from '../../../../server/lib/characterHeight.js';
 import { characterHeightStat } from '../../../../server/lib/catalog/catalogAppearance.js';
 // Shared narrative-framework definitions (#2175, #6417) — one source of truth

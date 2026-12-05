@@ -20,7 +20,7 @@ vi.mock('../videoGen/history.js', () => ({ getHistoryItem: vi.fn(async (id) => (
 vi.mock('./projects.js', () => ({
   getProject: vi.fn(async () => mocks.project),
 }));
-vi.mock('./projectBoardEdits.js', () => ({
+vi.mock('./projects/projectBoardEdits.js', () => ({
   // The take and selection writes (one edit-result write) are covered in routes/musicVideoEditResult.test.js.
   useSceneHandoffFrame: vi.fn(async (_id, sceneId, input) => { mocks.started.push(input); return { scene: { sceneId }, edit: { sceneIds: [sceneId] } }; }),
 }));

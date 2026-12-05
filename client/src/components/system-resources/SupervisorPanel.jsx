@@ -4,7 +4,7 @@ import ListLoadError from '../ui/ListLoadError.jsx';
 import toast from '../ui/Toast.jsx';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { getCosHealth, forceHealthCheck } from '../../services/apiAgents.js';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 
 // The Chief of Staff daemon records a check and broadcasts it to the `cos` room.
 const HEALTH_EVENTS = ['cos:health:check'];

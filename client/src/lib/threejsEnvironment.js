@@ -1,5 +1,5 @@
 /**
- * Image-based lighting for the validated procedural sculpt spec (`server/lib/threejsModel.js`).
+ * Image-based lighting for the validated procedural sculpt spec (`server/lib/threejs/threejsModel.js`).
  *
  * `spec.lights` are punctual: they light a surface but give it nothing to REFLECT. Every reflective PBR channel (`metalness`, `transmission`, `clearcoat`, `iridescence`)
  * reads off an environment map, so a conductor renders near-black in a scene with none.
@@ -17,7 +17,7 @@ export {
   THREEJS_ENVIRONMENT_PRESETS,
   THREEJS_RENDER_PROFILE,
   resolveThreejsEnvironment as resolveSculptEnvironment,
-} from '../../../server/lib/threejsModelEnvironment.js';
+} from '../../../server/lib/threejs/threejsModelEnvironment.js';
 
 // A three-panel softbox rig in a dark shell: a bright key, a broad soft fill opposite and a rim behind. Emissive panels rather than lights because PMREM prefilters what the scene
 // RENDERS (a punctual light contributes almost nothing to the radiance map). The dark shell gives a conductor high-contrast highlights, which makes `metalness`/`clearcoat` legible.

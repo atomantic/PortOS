@@ -15,7 +15,7 @@ import {
   revokeAuthSession,
   revokeAllAgentSessions,
 } from '../../services/apiAuth.js';
-import { formatDateShort } from '../../utils/formatters';
+import { formatDateShort } from '../../lib/formatters';
 
 const fetchAgentSessions = () => listAuthSessions({ silent: true })
   .then((res) => (Array.isArray(res?.sessions) ? res.sessions : []).filter((s) => s?.label === 'agent'));

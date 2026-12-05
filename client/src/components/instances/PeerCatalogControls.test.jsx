@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { getPeerCatalogReview, getPeerCatalogReviews, savePeerCatalogReview } from '../../services/apiInstances.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PeerCatalogControls from './PeerCatalogControls';
-import { getPeerCatalogReview, getPeerCatalogReviews, savePeerCatalogReview } from '../../services/apiSystem.js';
-vi.mock('../../services/apiSystem.js', () => ({
+
+vi.mock('../../services/apiInstances.js', () => ({
   getPeerCatalogReview: vi.fn(),
   getPeerCatalogReviews: vi.fn(),
   savePeerCatalogReview: vi.fn(),

@@ -120,6 +120,22 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('managed app repository sources', () => {
+  it('lets an agent prepare a copy-only Eidoverse recovery after the migration check stops an update', async () => {
+    addCosTask.mockResolvedValue({ id: 'world-recovery' });
+    useAppOperation.mockReturnValue({
+      steps: [{ step: 'eidoverse-world-check', status: 'failed', message: 'Legacy world found' }],
+      isOperating: false, operationType: 'update', error: 'The world needs migration', completed: false,
+      startUpdate: vi.fn(),
+    });
+    render(<MemoryRouter><RepositorySourcePanel appId="example-worlds" appName="Example Worlds" /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Resolve with agent' }));
+    await waitFor(() => expect(addCosTask).toHaveBeenCalledWith(expect.objectContaining({
+      app: 'example-worlds', isInvestigation: true,
+      prompt: expect.stringContaining('Do not edit or move live saves'),
+    }), { silent: true }));
+    expect(useAppOperation.mock.results[0].value.startUpdate).not.toHaveBeenCalled();
+  });
+
   it('updates stale submodules through the managed flow without a recovery agent', async () => {
     const status = canonicalStatus();
     status.sources = [{ ...status.sources[0], clean: false, submodulesOnly: true, localVsOrigin: { ahead: 0, behind: 0, state: 'current' } }];

@@ -3,7 +3,7 @@ import { CloudOff } from '../icons';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { deleteImageHostedCopy, deleteVideoHostedCopy } from '../../services/apiImageVideo.js';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 
 // The provider-side id a render was made under. Runway and fal.ai have a delete call (`deletable`); the server
 // stamps `<provider>DeletedAt` on the record once it succeeds. What each call removes differs, so the wording is

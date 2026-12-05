@@ -18,7 +18,7 @@ import { SOURCE_AUDIO_LIPSYNC, SOURCE_AUDIO_MUSIC, performanceCapability } from 
 import { LTX_REFERENCES_GENERATION_MODE, LTX_REFERENCES_IC_MODE, LTX_REFERENCES_MIN_FRAMES } from '../../lib/musicVideoLtxReferences.js';
 import { useModelDownloadStatus } from '../../hooks/useModelDownloadStatus.js';
 import ModelDownloadBadge from '../media/ModelDownloadBadge.jsx';
-import { formatBytes, formatUsd } from '../../utils/formatters.js';
+import { formatBytes, formatUsd } from '../../lib/formatters.js';
 import { localModelRendersCutaway } from '../../../../server/lib/musicVideo/musicVideoLocalModels.js';
 import { sceneRenderTierPlan } from '../../../../server/lib/musicVideo/musicVideoRenderTier.js';
 import { hostedClipBodyFields } from '../../lib/hostedVideoClipFields.js';

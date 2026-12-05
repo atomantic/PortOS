@@ -1,7 +1,7 @@
 /**
  * Music Video Cast & Sets image attach hook.
  *
- * The Cast & Sets check-in (musicVideo/castAndSetsService.js) queues its
+ * The Cast & Sets check-in (musicVideo/cast/castAndSetsService.js) queues its
  * reference images — character sheet, expressions, looks, set plates, in-set
  * tests — on the normal image queue with a `musicVideo: { projectId,
  * castAndSets: { key, revision, createdAt } }` tag. This hook files each finished render
@@ -17,7 +17,7 @@
 
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
 
-const settle = async (payload) => (await import('./musicVideo/castAndSetsService.js')).onCastAndSetsImageSettled(payload);
+const settle = async (payload) => (await import('./musicVideo/cast/castAndSetsService.js')).onCastAndSetsImageSettled(payload);
 
 const hook = createMediaJobImageHook({
   label: 'music-video cast & sets image',

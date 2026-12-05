@@ -1,7 +1,7 @@
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles } from '../icons';
-import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../utils/providerSelection';
+import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../lib/providers/providerSelection';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ResolutionField from '../media/ResolutionField';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
@@ -12,7 +12,7 @@ import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import useMounted from '../../hooks/useMounted';
 import { RESOLUTIONS, MAX_IMAGE_PIXELS } from '../../lib/imageGenResolutions';
 import { uuidv4 } from '../../lib/uuid';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { generateMoodBoardImages, getMoodBoardGeneration } from '../../services/apiMoodBoard.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 

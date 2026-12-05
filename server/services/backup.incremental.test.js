@@ -73,14 +73,13 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     spawn.mockClear();
     snapshotCutSeam.wrap = async (acquire, ...args) => {
       const invocations = spawn.mock.calls.map(([, argv]) => argv);
-      expect(invocations).toHaveLength(3);
+      expect(invocations).toHaveLength(2);
       expect(invocations[1].some(flag => flag.startsWith('--link-dest='))).toBe(true);
-      expect(invocations[2]).toContain('--exclude=*');
       return acquire(...args);
     };
     const second = await nextRun({ retentionCount: 1 });
     snapshotCutSeam.wrap = null;
-    expect(spawn).toHaveBeenCalledTimes(3);
+    expect(spawn).toHaveBeenCalledTimes(2);
     const stats = { incremental: true, filesCopied: 0, filesLinked: 1, hashesReused: 1, deltaFiles: 0 };
     expect(second).toMatchObject({ ...stats, prunedSnapshots: 1, manifest: stats });
     await expect(getState()).resolves.toMatchObject(stats);
@@ -171,10 +170,16 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     if (process.platform !== 'darwin') context.skip('Exercises the macOS system openrsync.');
     vi.stubEnv('PORTOS_RSYNC', '/usr/bin/rsync');
     await put('stable.txt', 'always present');
-    const startChurn = program => spawnChild(process.execPath, ['-e', program, source()], { stdio: ['ignore', 'pipe', 'ignore'] });
+    // Briefly hold each state so openrsync can observe both sides of the
+    // churn without the fixture continuously flooding filesystem events.
+    const startChurn = program => spawnChild(process.execPath, ['-e', `
+      const pulse = new Int32Array(new SharedArrayBuffer(4));
+      const dwell = () => Atomics.wait(pulse, 0, 0, 5);
+      ${program}
+    `, source()], { stdio: ['ignore', 'pipe', 'ignore'] });
     const churn = [
       startChurn(`
-        const { mkdirSync, rmSync, writeFileSync } = require('node:fs');
+        const { mkdirSync, rmdirSync, unlinkSync, writeFileSync } = require('node:fs');
         const { join } = require('node:path');
         const paths = Array.from({ length: 48 }, (_, i) => join(process.argv[1], 'directory ' + i));
         let started = false;
@@ -184,7 +189,12 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
             writeFileSync(join(path, 'record'), 'synthetic');
           }
           if (!started) { process.stdout.write('ready'); started = true; }
-          for (const path of paths) rmSync(path, { recursive: true });
+          dwell();
+          for (const path of paths) {
+            unlinkSync(join(path, 'record'));
+            rmdirSync(path);
+          }
+          dwell();
         }
       `),
       startChurn(`
@@ -195,7 +205,9 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
         while (true) {
           for (const path of paths) symlinkSync('stable.txt', path);
           if (!started) { process.stdout.write('ready'); started = true; }
+          dwell();
           for (const path of paths) unlinkSync(path);
+          dwell();
         }
       `),
     ];
@@ -205,11 +217,19 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
         once(proc.stdout, 'data'),
         closed[i].then(() => { throw new Error('Source churn fixture exited during startup'); }),
       ])));
+      let sawDirectory = false;
+      let sawSymlink = false;
       for (let i = 0; i < 20; i++) {
+        // Drain the current backup after a timeout without starting another.
+        if (context.signal.aborted) return;
         const result = await nextRun({ retentionCount: 1 });
         expect(result.status).toBe('ok');
         await expect(native.readFile(stored(dest, result.snapshotId, 'stable.txt'), 'utf8')).resolves.toBe('always present');
+        sawDirectory ||= Object.keys(result.manifest.files).some(path => path.startsWith(`${fixture}/directory `));
+        sawSymlink ||= Object.keys(result.manifest.links ?? {}).some(path => path.startsWith(`${fixture}/symbolic link `));
       }
+      expect(sawDirectory).toBe(true);
+      expect(sawSymlink).toBe(true);
       expect(churn.every(proc => proc.exitCode === null)).toBe(true);
     } finally {
       for (const proc of churn) proc.kill();
@@ -778,6 +798,32 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
       fs.unlink.mockImplementation(unlink);
     }
     await expect(native.readFile(stored(dest, third.snapshotId, 'media'), 'utf8')).resolves.toBe('survivor');
+  });
+
+  authorityBodies.it('copies a credential created after the credential-only pass was skipped', async () => {
+    const root = testDataRoot();
+    const credential = join(root, 'Settings.json');
+    await put('stable', 'always present');
+    await nextRun();
+
+    snapshotCutSeam.wrap = async (acquire, ...args) => {
+      expect(spawn.mock.calls.some(([, flags]) => flags.includes('--exclude=*'))).toBe(false);
+      await native.writeFile(credential, '{}', { mode: 0o600 });
+      // The test clock runs ahead of the filesystem clock.
+      const now = new Date();
+      await native.utimes(root, now, now);
+      return acquire(...args);
+    };
+    spawn.mockClear();
+    try {
+      const next = await nextRun();
+      expect(next.status).toBe('ok');
+      const copied = join(snapshotDir(dest, next.snapshotId), 'data', 'Settings.json');
+      await expect(native.readFile(copied, 'utf8')).resolves.toBe('{}');
+      expect((await native.stat(copied)).nlink).toBe(1);
+    } finally {
+      await native.rm(credential, { force: true });
+    }
   });
 
   authorityBodies.it('keeps credential inodes independent through failure and restores them while both snapshots exist', async () => {

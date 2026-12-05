@@ -11,7 +11,7 @@ import { Pencil, Trash2, Check } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { groupIconForKind } from './spriteGroupIcons.js';
 import useSpriteRecordCrud from '../../hooks/useSpriteRecordCrud.js';
-import { timeAgo } from '../../utils/formatters.js';
+import { timeAgo } from '../../lib/formatters.js';
 
 export default function SpriteDetailHeader({ record, onRenamed, onDeleted }) {
   const {

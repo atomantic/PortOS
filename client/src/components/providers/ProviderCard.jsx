@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { isFleetProvider } from '../../utils/providerEndpoints';
-import { isProviderHardwareCompatible } from '../../utils/providerSelection';
-import { isCodexSubscriptionProvider, isTuiProvider } from '../../utils/providerTypes';
-import { PROVIDER_CARD_STATE } from '../../utils/providerReadiness';
-import { runtimeBadgeMeta } from '../../utils/providerRuntimeBadges';
+import { isFleetProvider } from '../../lib/providers/providerEndpoints';
+import { isProviderHardwareCompatible } from '../../lib/providers/providerSelection';
+import { isCodexSubscriptionProvider, isTuiProvider } from '../../lib/providers/providerTypes';
+import { PROVIDER_CARD_STATE } from '../../lib/providers/providerReadiness';
+import { runtimeBadgeMeta } from '../../lib/providers/providerRuntimeBadges';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ProviderCardHeader from './ProviderCardHeader';
 import ProviderCardActions from './ProviderCardActions';

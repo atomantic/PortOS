@@ -3,7 +3,7 @@ import { getAgentActivityTimeline } from '../../../services/apiAgents.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import { ACTION_TYPES } from '../constants';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 
 const PAGE_SIZE = 50;
 

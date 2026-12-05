@@ -1,14 +1,14 @@
 import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { memo } from 'react';
 import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle, PlayCircle } from '../../../icons';
-import { timeAgo } from '../../../../utils/formatters';
+import { timeAgo } from '../../../../lib/formatters';
 import useTaskModelPins from '../../../../hooks/useTaskModelPins';
 import { describeNextRun, coverageTone, failureParkScope, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE } from './scheduleConstants';
 import TaskHeader from './TaskHeader';
 import RunTaskButton from './RunTaskButton';
 import TaskModelQuickControls from './TaskModelQuickControls';
 import ToggleSwitch from '../../../ToggleSwitch';
-import { isCronExpression } from '../../../../utils/cronHelpers';
+import { isCronExpression } from '../../../../lib/cronHelpers';
 import Banner from '../../../ui/Banner';
 import BranchReconcileOutcome from './BranchReconcileOutcome';
 

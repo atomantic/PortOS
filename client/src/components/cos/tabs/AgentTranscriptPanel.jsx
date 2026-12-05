@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, Loader2, Sparkles } from '../../icons';
-import { formatBytes, formatCount } from '../../../utils/formatters';
+import { formatBytes, formatCount } from '../../../lib/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 import MarkdownOutput from '../MarkdownOutput';
 import OutputBlocks from '../OutputBlocks';

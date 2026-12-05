@@ -1,6 +1,6 @@
 import { Link } from '../../../lib/router/index.js';
 import BrailleSpinner from '../../BrailleSpinner';
-import { formatContextTokens, formatDurationMs, timeAgo, throughputLabel } from '../../../utils/formatters';
+import { formatContextTokens, formatDurationMs, timeAgo, throughputLabel } from '../../../lib/formatters';
 import { entryKey, PERFORMANCE_PATH } from './assessmentDetails';
 import { StalePill, VerdictPill } from './AssessmentBadges';
 

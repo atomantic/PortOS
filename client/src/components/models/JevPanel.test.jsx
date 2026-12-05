@@ -121,6 +121,13 @@ describe('JevPanel install', () => {
     expect(await screen.findByText('Python 3.11 or newer, with a supported PyTorch wheel for this machine.')).toBeInTheDocument();
   });
 
+  it.each([true, false])('does not offer repair or install when healthy with resident=%s', async (resident) => {
+    getJevStatus.mockResolvedValue(status({ ready: true, setupState: 'ready', resident }));
+    await renderPanel();
+    expect(await screen.findByText('Installed from the pinned model revision.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^(repair|install) jev$/i })).not.toBeInTheDocument();
+  });
+
   it('offers repair for a partial setup and blocks installation without host Python', async () => {
     getJevStatus.mockResolvedValue(status({ setupState: 'incomplete' }));
     await renderPanel();
@@ -169,6 +176,16 @@ describe('JevPanel try-it box', () => {
     fireEvent.change(screen.getByLabelText('Premise'), { target: { value: premise } });
     fireEvent.change(screen.getByLabelText('Options (one per line)'), { target: { value: options } });
   };
+
+  it('fills an editable sample without scoring it automatically', async () => {
+    ready();
+    await renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Use a sample' }));
+    expect(screen.getByLabelText('Premise')).toHaveValue('A customer was charged twice for the same invoice.');
+    expect(screen.getByRole('button', { name: 'Score' })).toBeEnabled();
+    expect(scoreJev).not.toHaveBeenCalled();
+    expect(installJev).not.toHaveBeenCalled();
+  });
 
   // The margin is top1 - top2, so one option has no runner-up. The UI must not
   // let an operator send a request the service will only refuse.

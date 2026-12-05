@@ -20,7 +20,7 @@ import {
   applyCollectionView, splitCollectionName, collectionItemCount,
   COLLECTION_SORTS, DEFAULT_COLLECTION_SORT, normalizeCollectionSort,
 } from '../lib/mediaCollectionList';
-import { formatCount, middleTruncate } from '../utils/formatters';
+import { formatCount, middleTruncate } from '../lib/formatters';
 import MediaImage from '../components/MediaImage';
 import SyncBadge from '../components/sync/SyncBadge';
 import { useSyncIntegrity, syncBadgeStatus } from '../hooks/useSyncIntegrity';

@@ -7,7 +7,7 @@
 import { unlink } from 'fs/promises';
 import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
-import { requireProductionReviewer } from '../services/musicVideo/productionReviewService.js';
+import { requireProductionReviewer } from '../services/musicVideo/production/productionReviewService.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {

@@ -5,7 +5,7 @@ import Pill from '../ui/Pill.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
 import DevArtifactPdfButton from './DevArtifactPdfButton.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
-import { timeAgo } from '../../utils/formatters.js';
+import { timeAgo } from '../../lib/formatters.js';
 import { musicVideoDevArtifactFileUrl } from '../../services/apiMusicVideo.js';
 
 export const DEV_ARTIFACT_KIND_LABELS = {

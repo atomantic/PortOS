@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { musicVideoToolPolicyConflict } from '../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX as SUBJECT_DESCRIPTION_MAX } from '../../../../server/lib/musicVideo/musicVideoSubjectLimits.js';
 import { universeStyleRefusal } from '../../../../server/lib/universeVisualStyle.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import { Link } from '../../lib/router/index.js';
 import { listUniverseNames, getUniverse } from '../../services/apiUniverseBuilder.js';
 import { uuidv4 } from '../../lib/uuid.js';
@@ -13,7 +13,7 @@ import { pullUniverseCanonReferences } from '../../lib/musicVideoUniverseRefs.js
 import CharacterStylePicker from './CharacterStylePicker.jsx';
 import IngredientPicker from '../IngredientPicker.jsx';
 import { ingredientPath } from '../../lib/creativeLibraries.js';
-import { VideoCastLinksDisclosure } from './VideoCastLinks.jsx';
+import { VideoCastLinksDisclosure } from './cast/VideoCastLinks.jsx';
 import { MUSIC_VIDEO_MAX_SUBJECTS } from '../../lib/musicVideoUniverseRefs.js';
 
 // Past this many choices a plain select stops being scannable, so a name filter appears.

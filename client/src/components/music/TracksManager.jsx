@@ -23,7 +23,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import Field from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
-import { formatBytes, formatTimecode } from '../../utils/formatters';
+import { formatBytes, formatTimecode } from '../../lib/formatters';
 import { withUnlistedOption } from '../../lib/withUnlistedOption';
 import ArtistPicker from './ArtistPicker';
 import MusicGenPanel from './MusicGenPanel';

@@ -21,6 +21,7 @@ import {
 import { readMemoReads } from './testMemo/readCoverage.js';
 import { EXCLUSIVE_CAPTURE_TESTS, EXCLUSIVE_TESTS, vitestCaptureProjects } from '../vitestCiPool.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
+import { createFactsCache } from './testMemo/factsCache.js';
 import { createDiskFs } from './testMemo.js';
 import { readMemoEntry, readMemoRecord, writeMemoEntry, writeMemoRecord } from './testMemoStore.js';
 import { FULL_SUITE_SHARDS, shardIndexes } from './ciPlanOutput.js';
@@ -915,8 +916,11 @@ describe('planTestMemo and recordTestMemo', () => {
 
     const disk = createDiskFs(repoRootDir, nodeFs, nodePath);
     const tracked = listRepositoryFiles(repoRootDir);
+    // Each snapshot changes at most one file. Reuse parsed facts while still
+    // letting the analyzer validate the bytes and lookups for each snapshot.
+    const factsCache = createFactsCache();
     const verdict = (test, changed, appended = '\n') => computeTestMemoKeys([test], {
-      workspace: 'server', listFiles: () => tracked, records: new Map([[test, bySuite.get(test)]]),
+      workspace: 'server', listFiles: () => tracked, records: new Map([[test, bySuite.get(test)]]), factsCache,
       fs: { ...disk, read: rel => rel === changed ? Buffer.concat([disk.read(rel), Buffer.from(appended)]) : disk.read(rel) },
     }).get(test).recorded;
     const baseline = verdict(suite);
@@ -1319,7 +1323,7 @@ describe('planTestMemo and recordTestMemo', () => {
       'server/services/git.sharedRecovery.test.js': 2.85,
       'server/services/musicVideo/audioAnalysis.test.js': 22.34,
       'server/services/musicVideo/autonomousService.test.js': 9.15,
-      'server/services/musicVideo/castAndSetsService.test.js': 30.18,
+      'server/services/musicVideo/cast/castAndSetsService.test.js': 30.18,
       'server/services/musicVideo/documentGeneration.test.js': 7.55,
       'server/services/musicVideo/publishKit.test.js': 0.64,
       'server/services/musicVideo/sharingCopy.test.js': 0.22,

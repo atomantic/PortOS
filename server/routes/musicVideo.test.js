@@ -40,7 +40,7 @@ vi.mock('../services/musicVideo/projects.js', () => ({
 }));
 
 // Board edits answer with an edit result (projectBoardEdits.js); the store writes behind them are doubled above.
-vi.mock('../services/musicVideo/projectBoardEdits.js', () => ({
+vi.mock('../services/musicVideo/projects/projectBoardEdits.js', () => ({
   updateProject: vi.fn(async () => ({ edit: { updatedAt: 't1', sceneIds: [], scenes: [], project: {}, removed: [] } })),
   addProjectScene: vi.fn(async (_id, s) => ({ scene: { sceneId: 'mvs-1', order: 0, ...s }, edit: { updatedAt: 't1', sceneIds: ['mvs-1'], scenes: [], project: {}, removed: [] } })),
   updateScene: vi.fn(async (_id, sceneId, p) => ({ scene: { sceneId, ...p }, edit: { updatedAt: 't1', sceneIds: [sceneId], scenes: [{ sceneId, ...p }], project: {}, removed: [] } })),
@@ -61,7 +61,7 @@ vi.mock('../services/musicVideo/projectBoardEdits.js', () => ({
   recutProjectToPacing: vi.fn(),
 }));
 
-vi.mock('../services/musicVideo/projectFilmActions.js', () => ({
+vi.mock('../services/musicVideo/projects/projectFilmActions.js', () => ({
   listProjectCompletion: vi.fn(async () => []),
   cloneProject: vi.fn(async (id, options) => ({
     id: 'mv-clone', name: options.name || 'A v2', version: 2, parentProjectId: id,
@@ -115,11 +115,11 @@ vi.mock('../services/audioMidiTranscription.js', () => ({
   getActiveMidiTranscriptionJobId: vi.fn(() => null),
 }));
 
-vi.mock('../services/musicVideo/lyricAlign.js', () => ({
+vi.mock('../services/musicVideo/lyrics/lyricAlign.js', () => ({
   alignProjectLyrics: vi.fn(async (id, opts) => ({ id, lyricCues: [], cueId: opts?.cueId || null })),
 }));
 
-vi.mock('../services/musicVideo/lyricVerify.js', () => ({
+vi.mock('../services/musicVideo/lyrics/lyricVerify.js', () => ({
   verifyPrerequisites: vi.fn(async () => 'stem.wav'),
   verifyLyricSheet: vi.fn(async () => ({ extraPhrases: [], unsungCues: [] })),
 }));
@@ -134,8 +134,8 @@ vi.mock('../services/musicVideo/planner.js', () => ({
 }));
 
 import * as store from '../services/musicVideo/projects.js';
-import * as boardEdits from '../services/musicVideo/projectBoardEdits.js';
-import * as filmActions from '../services/musicVideo/projectFilmActions.js';
+import * as boardEdits from '../services/musicVideo/projects/projectBoardEdits.js';
+import * as filmActions from '../services/musicVideo/projects/projectFilmActions.js';
 // One handle over the three doubled modules: each name lives in exactly one of them, except
 // updateProject, whose plain store form the project routes assert on (the edit form is boardEdits.updateProject).
 const svc = { ...boardEdits, ...filmActions, ...store };
@@ -146,8 +146,8 @@ import * as excerptRenderSvc from '../services/musicVideo/excerptRender.js';
 import * as excerptSvc from '../services/musicVideo/excerptService.js';
 import * as midiSvc from '../services/audioMidiTranscription.js';
 import { planProject } from '../services/musicVideo/planner.js';
-import { alignProjectLyrics } from '../services/musicVideo/lyricAlign.js';
-import { verifyPrerequisites, verifyLyricSheet } from '../services/musicVideo/lyricVerify.js';
+import { alignProjectLyrics } from '../services/musicVideo/lyrics/lyricAlign.js';
+import { verifyPrerequisites, verifyLyricSheet } from '../services/musicVideo/lyrics/lyricVerify.js';
 import musicVideoRoutes from './musicVideo.js';
 import { MUSIC_VIDEO_MAX_SUBJECTS } from '../lib/musicVideo/musicVideoLimits.js';
 import { DIRECTOR_STARTED } from '../services/musicVideo/productionReview.js';

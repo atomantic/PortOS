@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Upload, Loader2, CheckCircle2 } from '../icons';
 import toast from '../ui/Toast';
 import FilePickerButton from '../ui/FilePickerButton';
-import { formatDateNumeric } from '../../utils/formatters';
+import { formatDateNumeric } from '../../lib/formatters';
 
 // Shared bulk-backfill importer panel for the timeline (#2160). Two-step flow:
 // pick a file → preview (parse-only, no write) → confirm import. The import is

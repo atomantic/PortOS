@@ -25,7 +25,7 @@ vi.mock('../services/videoGen/upscaleVideo.js', async (original) => ({
 }));
 const { default: router } = await import('./musicVideo.js');
 const projects = await import('../services/musicVideo/projects.js');
-const boardEdits = await import('../services/musicVideo/projectBoardEdits.js');
+const boardEdits = await import('../services/musicVideo/projects/projectBoardEdits.js');
 const { clearBoardUndo } = await import('../services/musicVideo/boardUndo.js');
 const { recordEvents } = await import('../services/sharing/recordEvents.js');
 const { productionReviewBasis } = await import('../services/musicVideo/productionReview.js');

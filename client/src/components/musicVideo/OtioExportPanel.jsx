@@ -3,8 +3,8 @@ import { Film } from '../icons';
 import { safeReadSession, safeRemoveSession, safeWriteSession } from '../../lib/safeStorage.js';
 import { useSseProgress } from '../../hooks/useSseProgress.js';
 import { cancelMusicVideoOtio, exportMusicVideoOtio, getMusicVideoOtioPreflight, musicVideoOtioDownloadUrl, musicVideoOtioEventsUrl } from '../../services/apiMusicVideo.js';
-import { formatBytes, formatCount } from '../../utils/formatters.js';
-import PublishCard from './PublishCard.jsx';
+import { formatBytes, formatCount } from '../../lib/formatters.js';
+import PublishCard from './publish/PublishCard.jsx';
 
 const button = 'inline-flex items-center rounded border border-port-border px-3 py-2 min-h-[44px] hover:border-port-accent/60 disabled:opacity-50';
 // Publish and Files can mount independently. Retain only the opaque handle

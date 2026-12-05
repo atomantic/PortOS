@@ -1,4 +1,4 @@
-import { openExternalUrl } from '../../utils/openExternalUrl.js';
+import { openExternalUrl } from '../../lib/openExternalUrl.js';
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
@@ -33,7 +33,7 @@ import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import DesktopLaunchProgress from './DesktopLaunchProgress';
 import OverviewTab from './tabs/OverviewTab';
 import TabPills from '../ui/TabPills';
-import { lazyWithReload } from '../../utils/lazyWithReload';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 
 // OverviewTab stays static as the default tab; every other tab is fetched on first visit so the route chunk carries only the tab being shown.
 const TasksTab = lazyWithReload(() => import('./tabs/TasksTab'));

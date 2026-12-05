@@ -14,12 +14,12 @@ import SubjectFamilySelect from '../components/threejsModels/SubjectFamilySelect
 import useThreejsModelFamilies, { GENERAL_FAMILY_ID } from '../hooks/useThreejsModelFamilies';
 import { createThreejsModel, listThreejsModels } from '../services/apiThreejsModels.js';
 import toast from '../components/ui/Toast';
-import { timeAgo, nameFromImageFilename } from '../utils/formatters';
+import { timeAgo, nameFromImageFilename } from '../lib/formatters';
 
 const providerFilter = (provider) =>
   provider.enabled !== false && ['api', 'cli', 'tui'].includes(provider.type);
 
-// Shared with the image-to-3D page — see utils/formatters. Aliased to keep the
+// Shared with the image-to-3D page — see lib/formatters. Aliased to keep the
 // existing call sites below unchanged.
 const nameFromFilename = nameFromImageFilename;
 

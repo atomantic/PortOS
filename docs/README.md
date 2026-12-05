@@ -26,13 +26,16 @@ Enable GSD project planning, [Beeper](features/beeper.md), [OpenClaw Operator Ch
 
 [YouTube comment notifications](features/youtube-comment-notifications.md) can watch a channel for new published comments and replies.
 
+[Google Workspace access](features/google-workspace-access.md) covers connecting Google Workspace accounts.
+
 ## Operate an install
 
 - [Troubleshooting](TROUBLESHOOTING.md) covers startup and runtime failures. Run `npm run doctor` to check installation prerequisites. See [Windows console flashing](WINDOWS_CONSOLE.md) and the [iTerm2 Shell view](ITERM.md) for platform-specific guidance.
+- [Little Snitch review](features/little-snitch-review.md) explains how to review local network rules.
 - [Back up and restore](BACKUP.md) covers PostgreSQL and filesystem recovery.
 - [Self-update](SELF_UPDATE.md) explains updates for upstream and forked installs.
 - [Storage](STORAGE.md) and [port assignments](PORTS.md) describe the local deployment.
-- [Local LLM runtimes](features/local-llm-runtimes.md) covers MTPLX, vLLM, SGLang and llama-server, alongside [Slotstream](features/slotstream.md), [Splash](features/splash.md), [mkserve](features/mkserve.md), and [Claude on Ollama](features/claude-ollama.md). See [dedicated host setup](features/fleet-llm-host.md) for private fleet inference.
+- [Local LLM runtimes](features/local-llm-runtimes.md) covers MTPLX, vLLM, SGLang and llama-server, alongside [Slotstream](features/slotstream.md), [Splash](features/splash.md), [mkserve](features/mkserve.md), [oMLX](features/omlx.md), and [Claude on Ollama](features/claude-ollama.md). See [dedicated host setup](features/fleet-llm-host.md) for private fleet inference.
 - [App Wizard](features/app-wizard.md) registers or creates a managed app and explains its [update lifecycle](features/app-wizard.md#update-a-managed-app). See [managed-app forge accounts](MANAGED_APP_FORGE_ACCOUNTS.md) to configure a separate GitHub identity or [managed-app visitors](features/managed-visitors.md) to set up scoped visitor access. A managed app that reads untrusted social content uses the [managed untrusted-content API](MANAGED_UNTRUSTED_API.md) for screened analysis, actor presets, reply classification and repository scans.
 - [Agent skills](features/agent-skills.md) and [Agent Tools (MCP)](features/agent-context.md) cover discovery, editing, curation, and context access.
 - [Self-improvement audits](features/self-improvement-audits.md) explains scheduled checks and Deep mode. The [development watchdog](features/development-watchdog.md), [Autofixer](features/autofixer.md), and [autonomous job reliability](features/autonomous-job-reliability.md) cover maintainer scans, crash recovery, and durable jobs.

@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 export default function A2vLoraStageControls({ value = [1, 1], onChange, supported, disabled = false, loras = [] }) {
   const id = useId();

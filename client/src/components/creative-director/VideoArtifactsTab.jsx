@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import { useEffect, useState } from 'react';
 import { getCreativeDirectorSources } from '../../services/apiCreativeDirector.js';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 import { PLAN_STEP_STATUS_META, stepResultLink } from '../../lib/creativeDirectorPlan.js';
 
 export default function VideoArtifactsTab({ project, basePath }) {

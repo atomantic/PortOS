@@ -15,23 +15,14 @@ import { runPostRouteSequence, runPostListenSequence, gateStepsForSmokeBoot } fr
 import { reconcileDeadOwnerReservations } from './deadOwnerReservations.js';
 import { startAutomaticUpdateReservationRecovery } from './automaticUpdateReservationRecovery.js';
 import { initCertRenewer } from './certRenewer.js';
-import { startBrainScheduler } from './brain/brainScheduler.js';
 import { replayPersistedResync as replayBrainMemoryResync } from './brain/brainMemoryBridge.js';
-import { recoverStuckClassifications } from './brain/brain.js';
-import { recoverInterruptedRepoClones } from './brain/brainLinks.js';
-import { recoverInFlightProjects } from './creativeDirector/recovery.js';
-import { startPolling } from './instances.js';
 import { ensureSelf } from './instanceIdentity.js';
 import { initSyncLog } from './brain/brainSyncLog.js';
 import { backfillOriginInstanceId } from './brain/brainStorage.js';
-import { relayUnloggedRecords } from './brain/brainReconcile.js';
 import { initMediaJobQueue, resumeMediaJobCompletions } from './mediaJobQueue/index.js';
 import { createMediaJobHookLoader } from './mediaJobQueue/hookRegistry.js';
-import { initSharing } from './sharing/index.js';
 import { logFailureWithStack as logBootstrapFailure } from '../lib/failureLogging.js';
-import { initImageOriginStamping } from './imageGen/imageRecords.js';
 import { runDatabaseBootPhase } from './bootstrap/storagePhase.js';
-import { initMediaJobDependentHooks, startBackgroundServices } from './bootstrap/servicesPhase.js';
 
 export { bootstrapServices } from './bootstrap/servicesPhase.js';
 export { registerShutdownHandlers } from './bootstrap/shutdown.js';
@@ -122,7 +113,9 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
   runPostRouteSequence(gateStepsForSmokeBoot({
     isStopping: isHostShuttingDown,
     onFatal,
-    startBackgroundServices: () => startBackgroundServices({ spawnerReady, io, httpsEnabled, port }, backgroundDependencies),
+    startBackgroundServices: () => import('./bootstrap/backgroundPhase.js')
+      .then(({ startBackgroundServices }) => startBackgroundServices({ spawnerReady, io, httpsEnabled, port }, backgroundDependencies))
+      .catch((err) => logBootstrapFailure('❌ Background services load failed', err)),
 
     // Instance identity + sync log come up before requests are accepted, so a
     // brain mutation can't arrive before the sync log is ready.
@@ -133,8 +126,10 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
     // previous crash. Must run AFTER initSyncLog() because both recovery paths
     // append to the brain sync log — running them before currentSeq is loaded
     // would mint colliding seqs and corrupt peer cursors.
-    recoverStuckClassifications,
-    recoverInterruptedRepoClones,
+    recoverStuckClassifications: () => import('./brain/brain.js')
+      .then(({ recoverStuckClassifications }) => recoverStuckClassifications()),
+    recoverInterruptedRepoClones: () => import('./brain/brainLinks.js')
+      .then(({ recoverInterruptedRepoClones }) => recoverInterruptedRepoClones()),
 
     // Awaited by the sequence so data/ exists and the worker loop is running
     // before /api/video-gen or /api/image-gen can enqueue (otherwise persist()
@@ -145,7 +140,7 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
     // Arms the sprite-animation, catalog-filing and image-quota hooks and
     // pre-materializes the MortalLoom store. Own step so the smoke boot can
     // no-op it: those observers need a database the hermetic root does not have.
-    initMediaJobDependentHooks,
+    initMediaJobDependentHooks: async () => (await import('./bootstrap/backgroundPhase.js')).initMediaJobDependentHooks(),
     // Needs the reloaded queue (live frame jobs keep their panel state) and the
     // database; state repair only, never a provider or image call.
     recoverStoryboardRuns: () => import('./storyboards/make.js')
@@ -159,15 +154,18 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
     // incoming manifests from peers are picked up live. Backlog processing
     // (manifests that arrived while the server was offline) runs as part of
     // initSharing.
-    initSharing: () => initSharing({ io }),
+    initSharing: () => import('./sharing/index.js')
+      .then(({ initSharing }) => initSharing({ io })),
 
     // Resume any Creative Director projects that were mid-flight when the server
     // died. The queue reload above just reclassified their renders as 'failed
     // (interrupted by restart)'; this nudges the orchestrator so projects don't
     // sit frozen waiting for listeners that no longer exist.
-    recoverCreativeDirectorProjects: () => recoverInFlightProjects().catch((e) => {
-      logBootstrapFailure('⚠️ CD boot recovery failed', e, console.log);
-    }),
+    recoverCreativeDirectorProjects: () => import('./creativeDirector/recovery.js')
+      .then(({ recoverInFlightProjects }) => recoverInFlightProjects())
+      .catch((e) => {
+        logBootstrapFailure('⚠️ CD boot recovery failed', e, console.log);
+      }),
 
     runDatabasePhase: async () => {
       await runDatabaseBootPhase();
@@ -214,9 +212,12 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
       backfillOriginInstanceId,
       // Relay any brain record whose current state never reached the sync log
       // (a crash or failed append on a previous run) — #8351.
-      relayUnloggedBrainRecords: relayUnloggedRecords,
+      relayUnloggedBrainRecords: () => import('./brain/brainReconcile.js')
+        .then(({ relayUnloggedRecords }) => relayUnloggedRecords()),
       startPolling: () => {
-        startPolling();
+        void import('./instances.js')
+          .then(({ startPolling }) => startPolling())
+          .catch((err) => logBootstrapFailure('❌ Instance polling init failed', err));
         // Best-effort: re-attach tailcat forwards persisted across restarts.
         void import('./tailcatPeer.js')
           .then(({ restoreForwards }) => restoreForwards())
@@ -238,13 +239,18 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
           .then(({ initMediaHolders }) => initMediaHolders())
           .catch((err) => logBootstrapFailure('❌ Media release queue init failed', err));
         // Gallery renders record this machine as their origin, which remote delete targets.
-        void Promise.resolve().then(() => initImageOriginStamping())
+        void import('./imageGen/imageRecords.js')
+          .then(({ initImageOriginStamping }) => initImageOriginStamping())
           .catch((err) => logBootstrapFailure('❌ Image origin stamping init failed', err));
       },
       // Brain digests/reviews call an AI provider, so the scheduler arms only
       // once the server is listening and only acts when the user opted in
       // (`scheduledReviewsEnabled`).
-      startBrainScheduler,
+      startBrainScheduler: () => {
+        void import('./brain/brainScheduler.js')
+          .then(({ startBrainScheduler }) => startBrainScheduler())
+          .catch((err) => logBootstrapFailure('❌ Brain scheduler init failed', err));
+      },
       sweepAtomicWriteTemps: async () => {
         const [{ sweepAtomicWriteTemps }, { PATHS }] = await Promise.all([
           import('../lib/atomicWriteTempSweep.js'),

@@ -12,7 +12,7 @@ import useLocalImageModels from '../../hooks/useLocalImageModels';
 import {
   IMAGE_GEN_MODE, CODEX_IMAGEGEN_DEFAULT_EFFORT, localModelSelectOptions, modeLabel,
 } from '../../lib/imageGenBackends';
-import { effortLevelsForProvider } from '../../utils/providerModels';
+import { effortLevelsForProvider } from '../../lib/providers/providerModels';
 import {
   EFFORT_DEFAULT_OPTION, buildImageRetryOverrides, codexEffortOf, imageRetryModelKey, originalImageModel,
 } from './retryOverrides';
