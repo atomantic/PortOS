@@ -171,7 +171,7 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     // docs/features/agent-skills.md: manage external skill directories and curator thresholds.
     'GET /api/skills/config',
     'PUT /api/skills/config',
-    // docs/JEV_SETUP.md: pin the decision engine and unload the Laya-MLX worker until the engine selector of #21691 ships.
+    // docs/JEV_SETUP.md: pin the decision engine and unload the Laya-MLX worker until the engine controls of #21695 ship.
     'GET /api/local-llm/decision-classifiers/engine',
     'PUT /api/local-llm/decision-classifiers/engine',
     'POST /api/local-llm/laya-mlx/unload',

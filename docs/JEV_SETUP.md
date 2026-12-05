@@ -120,7 +120,7 @@ answered by different engines stays with chat.
 The engine pin chooses which engine may answer. `auto` follows each
 decision's profile. `jev` or `laya-mlx` makes that engine the only one
 tried. Until the Decision Classifiers page ships its engine selector
-(issue #21691), read and set the pin through the API:
+(issue #21695), read and set the pin through the API:
 
 ```sh
 node scripts/portos-api.js get /api/local-llm/decision-classifiers/engine
