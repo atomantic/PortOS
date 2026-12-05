@@ -1,4 +1,4 @@
-/** Explicit, experimental Laya execution. No boot hooks, automatic routing or prompt persistence. */
+/** Explicit Laya-MLX install and scoring. No boot hooks, automatic routing or prompt persistence. */
 import { notifyLayaStatus } from './layaMlxEvents.js';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile, rename, unlink } from 'node:fs/promises';
@@ -109,8 +109,6 @@ export async function installLaya() {
 export async function scoreLaya(input, signal) {
   const parsed = layaScoreRequestSchema.safeParse(input);
   if (!parsed.success) return failure('laya-request-invalid');
-  const { isInstanceFeatureEnabled } = await import('./instanceFeatures.js');
-  if (!await isInstanceFeatureEnabled('laya-mlx')) return failure('laya-disabled');
   if (installation || scoring) return failure('laya-busy');
   // Reserve before the first asynchronous readiness check: overlapping requests
   // must not each load a separate copy of the model into unified memory.

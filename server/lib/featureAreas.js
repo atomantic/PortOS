@@ -93,23 +93,16 @@ export const FEATURE_AREAS = Object.freeze([
     ],
   }),
   area({
-    id: 'jev', label: 'JEV decision classifier', instanceFeatureId: 'jev',
-    navPathPrefixes: ['/models/decision-classifiers/jev'],
+    id: 'decision-classifiers', label: 'Decision classifiers', instanceFeatureId: 'decision-classifiers',
+    navPathPrefixes: ['/models/decision-classifiers'],
     codeGlobs: [
       'server/{lib,services}/jev*',
-      'client/src/components/models/Jev*',
+      'server/{lib,services}/layaMlx*',
+      'server/lib/decisionClassifiers*',
+      'client/src/components/models/{Jev,LayaMlx,DecisionClassifiers}*',
       'client/src/lib/jev*',
       'scripts/{jev-corpus,setup-jev}.js',
-      'scripts/ml/*jev*',
-    ],
-  }),
-  area({
-    id: 'laya-mlx', label: 'Laya MLX', instanceFeatureId: 'laya-mlx',
-    navPathPrefixes: ['/models/decision-classifiers/laya-mlx'],
-    codeGlobs: [
-      'server/{lib,services}/layaMlx*',
-      'client/src/components/models/LayaMlxPanel.jsx',
-      'scripts/ml/*laya*',
+      'scripts/ml/*{jev,laya}*',
     ],
   }),
   area({
@@ -448,7 +441,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/local!(Memory*)',
       'server/services/{ollama,provider,quotaBurn,usage}/**',
       'client/src/pages/{Models,AIProviders,Local,Quota,Usage}*',
-      'client/src/components/models/!(Jev*|LayaMlx*)',
+      'client/src/components/models/!(Jev*|LayaMlx*|DecisionClassifiers*)',
       'client/src/components/{providers,localLlm,quotaBurn,usage}/**',
       'client/src/{lib,hooks}/{local,quota,usage,provider}*',
     ],

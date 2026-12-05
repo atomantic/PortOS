@@ -350,9 +350,9 @@ describe('socket.js — initSocket', () => {
     expect(io.emitted).toEqual([['jev:status', {}], ['jev:stats', {}], ['jev:heads', {}]]);
   });
 
-  it('forwards Laya status without experiment content', () => {
+  it('forwards Laya status without scoring content', () => {
     io.emitted.length = 0;
-    layaMlxEvents.emit('updated', { premise: 'Example private experiment' });
+    layaMlxEvents.emit('updated', { premise: 'Example private premise' });
     expect(io.emitted).toEqual([['laya:status', {}]]);
   });
 

@@ -64,16 +64,11 @@ export const INSTANCE_FEATURES = Object.freeze([
     defaultEnabled: false,
   }),
   Object.freeze({
-    id: 'jev',
-    label: 'jev decision scorer',
-    description: 'A local entailment model that answers closed-set questions and abstains when it cannot separate the options. Needs a ~9 GB one-time model download.',
-    // Gates scoring integrations, not discovery: the management page stays visible.
-    defaultEnabled: false,
-  }),
-  Object.freeze({
-    id: 'laya-mlx',
-    label: 'Laya-MLX experiments',
-    description: 'Enable explicit local decision-classifier experiments on Apple Silicon. Does not change automated Jev integrations.',
+    id: 'decision-classifiers',
+    label: 'Decision classifiers',
+    description: 'Local models that answer closed-set questions (reply or not, which bucket, how urgent) in place of a chat call, and abstain when they cannot separate the options. Install an engine under Models → Decision Classifiers.',
+    // Gates automated integrations only: installing an engine, scoring by hand and
+    // training stay explicit actions, and the management page stays visible.
     defaultEnabled: false,
   }),
   Object.freeze({

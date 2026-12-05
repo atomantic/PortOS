@@ -3631,7 +3631,7 @@
   },
   "laya:status": {
    "direction": "server-to-client",
-   "summary": "Invalidate Laya runtime status after install progress, completion, failure or scoring transitions; no experiment content.",
+   "summary": "Invalidate Laya runtime status after install progress, completion, failure or scoring transitions; no scoring content.",
    "payloadSchema": {
     "type": "object",
     "properties": {},

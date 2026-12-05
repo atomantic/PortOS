@@ -12,8 +12,10 @@ describe('areaForNavPath', () => {
   it('prefers the longest nav path prefix over the section default', () => {
     expect(areaForNavPath('/shell/iterm')?.id).toBe('iterm');
     expect(areaForNavPath('/shell')?.id).toBe('shell');
-    expect(areaForNavPath('/models/decision-classifiers/jev/try')?.id).toBe('jev');
-    expect(areaForNavPath('/models/decision-classifiers')?.id).toBe('models-ai');
+    expect(areaForNavPath('/models/decision-classifiers/jev/try')?.id).toBe('decision-classifiers');
+    expect(areaForNavPath('/models/decision-classifiers/laya-mlx')?.id).toBe('decision-classifiers');
+    expect(areaForNavPath('/models/decision-classifiers')?.id).toBe('decision-classifiers');
+    expect(areaForNavPath('/models/llms')?.id).toBe('models-ai');
   });
 
   it('falls back to the nav command feature, then its section', () => {

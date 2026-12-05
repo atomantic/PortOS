@@ -27,7 +27,8 @@ afterEach(() => layaMlxEvents.removeAllListeners());
 beforeEach(() => {
   vi.clearAllMocks();
   layaMlxEvents.on('updated', notifications);
-  mocks.enabled.mockResolvedValue(true);
+  // Manual scoring is an explicit action: the decision-classifiers feature gates automated integrations only.
+  mocks.enabled.mockResolvedValue(false);
   mocks.supported.mockReturnValue(true);
   mocks.exists.mockReturnValue(true);
   mocks.read.mockResolvedValue(JSON.stringify(LAYA_MLX));
@@ -37,7 +38,7 @@ beforeEach(() => {
   mocks.installLocked.mockReturnValue({ promise: Promise.resolve({ ok: true, code: 0 }), kill: vi.fn() });
   mocks.exec.mockImplementation(() => Object.assign(Promise.resolve({ stdout: JSON.stringify(output) }), { child: { stdin } }));
 });
-describe('Laya manual experiment workflow', () => {
+describe('Laya manual scoring workflow', () => {
   it('observes installation without starting Python and rejects unsupported installs', async () => {
     expect(await getLayaStatus()).toMatchObject({ ready: true, supported: true });
     mocks.supported.mockReturnValue(false);
@@ -45,12 +46,12 @@ describe('Laya manual experiment workflow', () => {
     expect(mocks.exec).not.toHaveBeenCalled();
     expect(notifications).not.toHaveBeenCalled();
   });
-  it('gates disabled experiments before spawning and validates requests', async () => {
-    mocks.enabled.mockResolvedValue(false);
-    expect(await scoreLaya(input)).toMatchObject({ code: 'laya-disabled' });
+  it('validates requests before spawning and scores without consulting the instance feature', async () => {
     expect(await scoreLaya({ ...input, options: ['same', 'same'] })).toMatchObject({ code: 'laya-request-invalid' });
     expect(mocks.exec).not.toHaveBeenCalled();
     expect(notifications).not.toHaveBeenCalled();
+    expect(await scoreLaya(input)).toMatchObject({ ok: true, choice: 'billing' });
+    expect(mocks.enabled).not.toHaveBeenCalled();
   });
   it('scores offline through stdin without leaking credentials or confusing confidence with entailment', async () => {
     vi.stubEnv('GH_TOKEN', 'test-secret');

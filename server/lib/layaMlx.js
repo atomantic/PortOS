@@ -1,5 +1,5 @@
 /**
- * Pinned Laya-MLX experiment model, request validation and probability normalization.
+ * Pinned Laya-MLX model, request validation and probability normalization.
  *
  * Entropy confidence stays distinct from entailment.
  */
@@ -27,7 +27,7 @@ export const layaScoreRequestSchema = z.object({
 }).strict();
 
 // Laya's entropy-based confidence is NOT Jev's entailment probability. Preserve
-// its meaning and independently compute an experimental winner/runner-up margin.
+// its meaning and independently compute an uncalibrated winner/runner-up margin.
 export function normalizeLayaResult(raw, options, minMargin) {
   const answer = raw?.answers?.decision;
   const probabilities = answer?.probabilities;

@@ -60,7 +60,7 @@ const emptyCounters = () => ({
  */
 export async function isJevFeatureEnabled() {
   const { isInstanceFeatureEnabled } = await import('./instanceFeatures.js');
-  return isInstanceFeatureEnabled('jev').catch(() => false);
+  return isInstanceFeatureEnabled('decision-classifiers').catch(() => false);
 }
 
 /**

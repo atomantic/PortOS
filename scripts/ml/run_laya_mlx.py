@@ -1,7 +1,7 @@
 """PortOS's narrow Laya-MLX bridge. Scoring is offline; only setup downloads.
 
 The upstream package owns inference and formatting. No upstream code is vendored.
-Each experiment releases its process/model when complete, including on timeout.
+Each scoring run releases its process/model when complete, including on timeout.
 """
 import contextlib
 import json
