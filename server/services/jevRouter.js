@@ -8,8 +8,8 @@
  *     runUntrustedContentAnalysis() ← phase 2's chat completion, unchanged.
  *
  * "jev" in these names means the classifier rung, not one model: the engine that
- * answers is Jev or Laya-MLX, chosen by `decisionEngines.js`, and every result and
- * counter row says which.
+ * answers is an adopted embedding head, Jev or Laya-MLX, chosen by
+ * `decisionEngines.js`, and every result and counter row says which.
  *
  * This module owns three things and nothing else: whether the rung may be consulted
  * for a given policy, what one consultation returns, and the counters the
@@ -31,7 +31,7 @@ import { notifyJevChanged } from './jevEvents.js';
 import { join } from 'path';
 import { DECISION_CLASSIFIERS_FEATURE_ID } from '../lib/decisionClassifiers.js';
 import { emptyAgreementBins, readAgreementBins, suggestMinMargin } from '../lib/decisionAgreement.js';
-import { DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, LAYA_DECISION_MIN_MARGIN } from '../lib/decisionEngineSettings.js';
+import { DECISION_ENGINE_ALL_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, LAYA_DECISION_MIN_MARGIN } from '../lib/decisionEngineSettings.js';
 import { createCachedStore, PATHS } from '../lib/fileUtils.js';
 import {
   JEV_DECISIONS, getJevDecision, getJevTemplateDecision, jevHypotheses, jevLayaWording, jevMinMarginFor,
@@ -85,7 +85,7 @@ function countersByEngine(stored) {
   if (stored.schemaVersion !== 2 && stored.schemaVersion !== SHADOW_SCHEMA_VERSION) return {};
   return Object.fromEntries(Object.entries(stored.decisions).map(([id, engines]) => [
     id,
-    Object.fromEntries(DECISION_ENGINE_IDS.filter((engine) => isRecord(engines?.[engine])).map((engine) => [engine, readCounters(engines[engine])])),
+    Object.fromEntries(DECISION_ENGINE_ALL_IDS.filter((engine) => isRecord(engines?.[engine])).map((engine) => [engine, readCounters(engines[engine])])),
   ]));
 }
 
@@ -157,12 +157,16 @@ export async function runJevDecision({ decisionId, premise, policyMinMargin = nu
   // sidecar resolves it inside the heads directory; never treated as a path. It
   // applies only when Jev answers.
   const { getAdoptedJevHeadSlug } = await import('./jevHeads.js');
+  // The adopted embedding head for this decision, current with the configured embeddings model, or null: with none,
+  // that engine is skipped and nothing is embedded.
+  const { getAdoptedEmbeddingHead } = await import('./embeddingHeads.js');
   const scored = await scoreClosedSet({
     decisionKey: decisionId,
     profile: decision.profile,
     premise,
     jev: { hypotheses: jevHypotheses(decisionId), head: await getAdoptedJevHeadSlug(decisionId) },
     laya: jevLayaWording(decisionId),
+    embedding: { head: await getAdoptedEmbeddingHead(decisionId) },
     // The base floor gates the scoring; the per-option floor applies below.
     minMargin: jevMinMarginFor(decisionId, { policyMinMargin }),
     measureOnly,
@@ -249,7 +253,7 @@ export async function recordJevObservations(observations) {
   return shadowStore().mutate((current) => {
     const decisions = countersByEngine(current);
     for (const row of rows) {
-      const engine = DECISION_ENGINE_IDS.includes(row.engine) ? row.engine : DECISION_ENGINE_JEV;
+      const engine = DECISION_ENGINE_ALL_IDS.includes(row.engine) ? row.engine : DECISION_ENGINE_JEV;
       const stored = decisions[row.decisionId]?.[engine] ?? emptyCounters();
       const counters = { ...stored, bins: stored.bins.map((bin) => ({ ...bin })) };
       counters.observed += 1;

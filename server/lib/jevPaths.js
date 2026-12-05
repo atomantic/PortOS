@@ -1,5 +1,5 @@
 /**
- * Where a project-specific jev head, its corpora and cached embeddings live under `data/jev/`.
+ * Where a project-specific jev head, an embedding head, their corpora and cached embeddings live under `data/jev/`.
  *
  * Machine-local and never federated (ADR privacy-records-machine-local); one definition shared by the head store,
  * corpus builder, trainer and `services/jev.js`. `DEFAULT_EXCLUDES` in `services/backup/excludes.js` hard-codes the same
@@ -23,3 +23,9 @@ export const jevEmbeddingsDir = () => join(jevDataDir(), 'embeddings');
 
 /** Per-decision, so a training run can prune its unused keys without deleting another decision's cache. */
 export const jevDecisionEmbeddingsDir = (decisionId) => join(jevEmbeddingsDir(), decisionId);
+
+/**
+ * Adopted and candidate embedding heads (`lib/embeddingHead.js`). Retained in backups like the Jev heads beside them: a head
+ * is not regenerable once the corpus it was fit on is gone.
+ */
+export const embeddingHeadsDir = () => join(jevDataDir(), 'embedding-heads');

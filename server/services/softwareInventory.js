@@ -10,7 +10,7 @@ import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { resolveCondaEnvPython } from '../lib/condaEnv.js';
 import { compareHarnessVersions } from '../lib/harnessOutput.js';
 import { isSupportedBlenderVersion, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
-import { DECISION_CLASSIFIER_ENGINES, reduceJevStatus, reduceLayaStatus } from '../lib/decisionClassifiers.js';
+import { DECISION_CLASSIFIER_ENGINES, reduceEmbeddingHeadStatus, reduceJevStatus, reduceLayaStatus } from '../lib/decisionClassifiers.js';
 import { ABUSE_GUARD_PAGE_PATH } from '../lib/navManifest.js';
 
 const PROBE_TIMEOUT_MS = 20_000;
@@ -240,6 +240,7 @@ const issueText = (issue) => [issue?.message, issue?.action].filter((part) => ty
 const DECISION_ENGINE_ROWS = Object.freeze({
   jev: { name: 'OpenJEV decision scorer', reduce: reduceJevStatus },
   'laya-mlx': { name: 'Laya-MLX decision classifier', reduce: reduceLayaStatus },
+  'embedding-head': { name: 'Embedding-head decision engine', reduce: reduceEmbeddingHeadStatus },
 });
 const DECISION_ENGINE_STATES = Object.freeze({
   ready: 'current', incomplete: 'attention', 'not-installed': 'missing', installing: 'missing', unsupported: 'unsupported', unavailable: 'unknown',
@@ -440,6 +441,8 @@ const COLLECTORS = [
     read: async ({ fresh }) => [decisionEngineRow('jev', await (await import('./jev.js')).getJevStatus({ reuseProbe: !fresh }))] },
   { id: 'laya-mlx', name: DECISION_ENGINE_ROWS['laya-mlx'].name, group: 'Local AI', home: HOMES['laya-mlx'],
     read: async () => [decisionEngineRow('laya-mlx', await (await import('./layaMlx.js')).getLayaStatus())] },
+  { id: 'embedding-head', name: DECISION_ENGINE_ROWS['embedding-head'].name, group: 'Local AI', home: HOMES['embedding-head'],
+    read: async () => [decisionEngineRow('embedding-head', await (await import('./embeddingHeads.js')).getEmbeddingHeadStatus())] },
   { id: 'prompt-guard', name: 'Prompt Guard', group: 'Local AI', home: HOMES.promptGuard,
     read: async ({ fresh }) => [promptGuardRow(await (await import('./modelAbuseGuard.js')).getModelAbuseGuardStatus({ reuseProbe: !fresh }))] },
   { id: 'prompt-guard-candidate', name: 'Injection guard candidate', group: 'Local AI', home: HOMES.promptGuard,

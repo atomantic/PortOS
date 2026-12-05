@@ -350,7 +350,7 @@ describe('getDecisionClassifierAvailability', () => {
   it('needs the feature on, an engine that may answer installed, and that engine ready', async () => {
     const both = await getDecisionClassifierAvailability();
     expect(both).toEqual({
-      enabled: true, pin: 'auto', engines: { jev: 'ready', 'laya-mlx': 'ready' }, active: true,
+      enabled: true, pin: 'auto', engines: { jev: 'ready', 'laya-mlx': 'ready', 'embedding-head': 'not-installed' }, active: true,
       profiles: { accurate: profile(true, false, 'jev', null), fast: profile(true, false, 'laya-mlx', null) },
       summary: { state: 'ready', engines: ['jev', 'laya-mlx'] },
     });
@@ -453,11 +453,11 @@ describe('getDecisionClassifierAvailability', () => {
     mocks.jevStatus.mockResolvedValue(JEV_STATUS.ready);
     mocks.layaStatus.mockResolvedValue(LAYA_STATUS.ready);
     // Remembered: nothing announced a change.
-    expect((await getDecisionClassifierAvailability()).engines).toEqual({ jev: 'not-installed', 'laya-mlx': 'not-installed' });
+    expect((await getDecisionClassifierAvailability()).engines).toMatchObject({ jev: 'not-installed', 'laya-mlx': 'not-installed' });
     jevEvents.emit('status', {});
-    expect((await getDecisionClassifierAvailability()).engines).toEqual({ jev: 'ready', 'laya-mlx': 'not-installed' });
+    expect((await getDecisionClassifierAvailability()).engines).toMatchObject({ jev: 'ready', 'laya-mlx': 'not-installed' });
     layaMlxEvents.emit('updated', {});
-    expect((await getDecisionClassifierAvailability()).engines).toEqual({ jev: 'ready', 'laya-mlx': 'ready' });
+    expect((await getDecisionClassifierAvailability()).engines).toMatchObject({ jev: 'ready', 'laya-mlx': 'ready' });
     expect(mocks.jevStatus).toHaveBeenCalledTimes(2);
     // A counters event is not a status change.
     jevEvents.emit('stats', {});

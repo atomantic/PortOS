@@ -550,6 +550,18 @@ export const getDecisionEngine = (options) => request('/local-llm/decision-class
 export const updateDecisionEngine = (engine, options) =>
   request('/local-llm/decision-classifiers/engine', { method: 'PUT', body: JSON.stringify({ engine }), ...options });
 
+// Embedding heads: artifacts with their held-out tables, the corpora a head can be trained on, and the run in progress.
+// Training is explicit and writes a candidate; adoption is gated server-side on both baselines and the guarded-option veto.
+export const getEmbeddingHeads = (options) => request('/local-llm/decision-classifiers/embedding-heads', options);
+export const trainEmbeddingHead = (decisionId, options) =>
+  request('/local-llm/decision-classifiers/embedding-heads/train', { method: 'POST', body: JSON.stringify({ decisionId }), ...options });
+export const cancelEmbeddingHeadTraining = (options) =>
+  request('/local-llm/decision-classifiers/embedding-heads/train/cancel', { method: 'POST', body: '{}', ...options });
+export const adoptEmbeddingHead = (decisionId, options) =>
+  request('/local-llm/decision-classifiers/embedding-heads/adopt', { method: 'POST', body: JSON.stringify({ decisionId }), ...options });
+export const discardEmbeddingHead = (decisionId, { adopted = false } = {}, options) =>
+  request('/local-llm/decision-classifiers/embedding-heads/discard', { method: 'POST', body: JSON.stringify({ decisionId, adopted }), ...options });
+
 // One closed-set question about one text, on the engine the profile and the pin select. Advisory only: never a permission check.
 export const decide = (body, options) => request('/local-llm/decide', { method: 'POST', body: JSON.stringify(body), ...options });
 

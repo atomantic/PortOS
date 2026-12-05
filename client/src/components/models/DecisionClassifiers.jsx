@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from '../../lib/router/index.js';
-import { BadgeCheck, Gauge, Scale } from '../icons';
+import { BadgeCheck, Gauge, Scale, Sigma } from '../icons';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import Pill from '../ui/Pill';
 import TabPills from '../ui/TabPills';
 import DecideTryForm from './DecideTryForm';
 import DecisionEngineControls from './DecisionEngineControls';
+import EmbeddingHeadPanel from './EmbeddingHeadPanel';
 import JevPanel from './JevPanel';
 import LayaMlxPanel from './LayaMlxPanel';
 import { DECISION_CLASSIFIERS_FEATURE_ID, DECISION_CLASSIFIERS_PATH } from '../../../../server/lib/decisionClassifiers.js';
@@ -18,14 +19,16 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 export const CLASSIFIERS = [
   { id: 'jev', label: 'Jev', icon: Scale },
   { id: 'laya-mlx', label: 'Laya-MLX', icon: Gauge },
+  { id: 'embedding-head', label: 'Embedding head', icon: Sigma },
 ];
 const isClassifier = (id) => CLASSIFIERS.some(item => item.id === id);
 
-// `jev:policy` follows every settings write: the engine pin changes what each profile resolves to.
-const OVERVIEW_EVENTS = ['jev:status', 'laya:status', 'jev:policy'];
+// `jev:policy` follows every settings write: the engine pin and the embeddings model change what each profile resolves to.
+// `jev:heads` follows each embedding head adopted, discarded or trained.
+const OVERVIEW_EVENTS = ['jev:status', 'laya:status', 'jev:policy', 'jev:heads'];
 const readOverview = ({ signal }) => getDecisionClassifiers({ silent: true, signal });
 
-const ROLES = { accurate: 'Accurate', fast: 'Fast' };
+const ROLES = { accurate: 'Accurate', fast: 'Fast', trained: 'Trained per decision' };
 const SETUP_STATES = {
   ready: ['Installed', 'success'],
   incomplete: ['Needs repair', 'warning'],
@@ -170,7 +173,9 @@ export default function DecisionClassifiers({ view }) {
       <TabPills tabs={CLASSIFIERS} activeTab={view} onChange={id => navigate(`${DECISION_CLASSIFIERS_PATH}/${id}`)}
         ariaLabel="Decision classifiers" controlsIdPrefix="decision-classifier" mobileCompact />
       <div role="tabpanel" id={`decision-classifier-${view}`} aria-labelledby={`tab-${view}`}>
-        {view === 'jev' ? <JevPanel /> : <LayaMlxPanel />}
+        {view === 'jev' ? <JevPanel />
+          : view === 'laya-mlx' ? <LayaMlxPanel />
+            : <EmbeddingHeadPanel status={overview?.engines.find(engine => engine.id === 'embedding-head')?.status} />}
       </div>
     </div>
   );

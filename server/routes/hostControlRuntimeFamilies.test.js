@@ -155,6 +155,14 @@ vi.mock('../services/layaMlxWorker.js', () => ({
 vi.mock('../services/jevTraining.js', () => ({
   cancelJevTraining: vi.fn(() => ({ cancelled: true })),
 }));
+vi.mock('../services/embeddingHeadTraining.js', () => ({
+  trainEmbeddingHead: vi.fn(async () => ({ ok: true })),
+  cancelEmbeddingHeadTraining: vi.fn(() => ({ cancelled: true })),
+}));
+vi.mock('../services/embeddingHeads.js', () => ({
+  adoptEmbeddingHead: vi.fn(async () => ({ ok: true, head: { metrics: {} } })),
+  discardEmbeddingHead: vi.fn(async () => ({ ok: true, removed: true })),
+}));
 vi.mock('../services/jevRouter.js', () => ({
   readJevDecisionStats: vi.fn(),
 }));
@@ -225,6 +233,8 @@ import { listHarnesses } from '../services/harnesses.js';
 import { installBackend, getStatus, listModels, installModel } from '../services/localLlm.js';
 import { cancelOpenCodeAgentBenchmark, runOpenCodeAgentBenchmark } from '../services/localModelAgentBenchmark.js';
 import { cancelJevTraining } from '../services/jevTraining.js';
+import { cancelEmbeddingHeadTraining, trainEmbeddingHead } from '../services/embeddingHeadTraining.js';
+import { adoptEmbeddingHead, discardEmbeddingHead } from '../services/embeddingHeads.js';
 import { updateSettingsWith } from '../services/settings.js';
 import { stopLayaWorker } from '../services/layaMlxWorker.js';
 import { installModelAbuseGuardCandidate, removeModelAbuseGuardCandidate } from '../services/modelAbuseGuardCandidate.js';
@@ -249,6 +259,12 @@ const codingTrialsStart = ['post', '/api/local-llm/coding-trials', { presets: ['
 const codingTrialsCancel = ['post', '/api/local-llm/coding-trials/cancel', { id: CODING_TRIAL_ID }, cancelCodingTrials];
 const enginePin = ['put', '/api/local-llm/decision-classifiers/engine', { engine: 'laya-mlx' }, updateSettingsWith];
 const layaUnload = ['post', '/api/local-llm/laya-mlx/unload', undefined, stopLayaWorker];
+const embeddingHeadWrites = [
+  ['post', '/api/local-llm/decision-classifiers/embedding-heads/train', { decisionId: 'post-item-validity' }, trainEmbeddingHead],
+  ['post', '/api/local-llm/decision-classifiers/embedding-heads/train/cancel', undefined, cancelEmbeddingHeadTraining],
+  ['post', '/api/local-llm/decision-classifiers/embedding-heads/adopt', { decisionId: 'post-item-validity' }, adoptEmbeddingHead],
+  ['post', '/api/local-llm/decision-classifiers/embedding-heads/discard', { decisionId: 'post-item-validity', adopted: true }, discardEmbeddingHead],
+];
 const decide = ['post', '/api/local-llm/decide', { premise: 'Synthetic text.', question: 'Is this a question?', options: ['yes', 'no'] }, decideAdHoc];
 const candidateInstall = ['post', '/api/local-llm/security-guard/candidate/install', {}, installModelAbuseGuardCandidate];
 const candidateRemoval = ['delete', '/api/local-llm/security-guard/candidate', undefined, removeModelAbuseGuardCandidate];
@@ -257,6 +273,7 @@ const writes = [
   candidateRemoval,
   enginePin,
   layaUnload,
+  ...embeddingHeadWrites,
   decide,
   benchmarkCancel,
   trainingCancel,
@@ -303,6 +320,8 @@ describe('operator authority for browser, harness and local-runtime management',
     // Which model answers automated decisions, and whether it stays in memory, are host decisions.
     await expectRemoteRefusal(mounts, enginePin);
     await expectRemoteRefusal(mounts, layaUnload);
+    // Training embeds this install's premises on the host, and adoption changes which engine answers a decision.
+    for (const write of embeddingHeadWrites) await expectRemoteRefusal(mounts, write);
     // Scoring loads a model on the host and reads the caller's text: an operator or a delegated agent only.
     await expectRemoteRefusal(mounts, decide);
     // Installing the shadow guard candidate downloads over a gigabyte onto the host; removing it deletes that.

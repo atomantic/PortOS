@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('./JevPanel', () => ({ default: () => <div>Jev controls</div> }));
 vi.mock('./LayaMlxPanel', () => ({ default: () => <div>Laya controls</div> }));
+vi.mock('./EmbeddingHeadPanel', () => ({ default: ({ status }) => <div>Embedding head controls: {status?.issue?.code ?? 'no issue'}</div> }));
 vi.mock('../../services/apiLocalLlm.js', () => ({
   getDecisionClassifiers: mocks.overview, getDecisionEngine: mocks.pin, updateDecisionEngine: mocks.savePin,
   getLayaStatus: mocks.laya, unloadLaya: mocks.unload, getJevDecisionStats: mocks.stats, decide: mocks.decide,
@@ -74,6 +75,16 @@ it('keeps classifier selection in the URL and mounts only the selected adapter',
   const tab = screen.getByRole('tab', { name: 'Laya-MLX' });
   expect(tab).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('tabpanel')).toHaveAttribute('id', tab.getAttribute('aria-controls'));
+});
+
+it('mounts the embedding head panel with that engine’s own status', async () => {
+  const base = overview();
+  mocks.overview.mockResolvedValue({ ...base, engines: [...base.engines,
+    engine('embedding-head', 'Embedding head', 'trained', { supported: true, ready: false, setupState: 'not-installed', issue: { code: 'embedding-head-none-adopted' } })] });
+  renderAt('/models/decision-classifiers/embedding-head');
+  expect(await screen.findByText('Embedding head controls: embedding-head-none-adopted')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Embedding head' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.queryByText('Jev controls')).not.toBeInTheDocument();
 });
 
 it('lands on the engine recommended for this machine instead of always Jev', async () => {
@@ -380,8 +391,11 @@ it('shows agreement per decision and engine, and that Laya-MLX is measured on an
         } },
       { decisionId: 'scope-adherence', label: 'Product scope adherence', profile: 'accurate', ...counters(3, 0, 0, 0, 0),
         engines: { jev: engineRow(counters(3, 0, 0, 0, 0), { minMargin: 0.3 }) } },
-      { decisionId: 'reply-option-choice', label: 'Reply option choice', profile: 'fast', ...counters(4, 0, 0, 4, 3),
-        engines: { 'laya-mlx': engineRow(counters(4, 0, 0, 4, 3), { bins: { 5: [60, 60] }, minMargin: 0.5, suggestedMinMargin: 0.5 }) } },
+      { decisionId: 'reply-option-choice', label: 'Reply option choice', profile: 'fast', ...counters(9, 0, 0, 9, 8),
+        engines: {
+          'laya-mlx': engineRow(counters(4, 0, 0, 4, 3), { bins: { 5: [60, 60] }, minMargin: 0.5, suggestedMinMargin: 0.5 }),
+          'embedding-head': engineRow(counters(5, 0, 0, 5, 5), { bins: { 8: [5, 5] }, minMargin: 0.5 }),
+        } },
     ],
   });
   renderAt('/models/decision-classifiers/jev');
@@ -401,10 +415,12 @@ it('shows agreement per decision and engine, and that Laya-MLX is measured on an
     ['Product scope adherence', 'Laya-MLX', 'Measured, does not answer', '0', '—', '0', '— of 0'],
     ['Reply option choice', 'Jev', 'Answers', '0', '—', '0', '— of 0'],
     ['Reply option choice', 'Laya-MLX', 'Answers', '4', '0%', '0', '75% of 4'],
+    // An embedding head answers only its own decision: its row shows where it counted, and nowhere else.
+    ['Reply option choice', 'Embedding head', 'Answers', '5', '0%', '0', '100% of 5'],
   ]);
   // The shipped floor of each counted row; nothing counted, no floor to show.
   expect(rows().map((_, index) => floor(index).querySelector('div > div')?.textContent ?? floor(index).textContent))
-    .toEqual(['0.25', '0.50', '0.30', '—', '—', '0.50']);
+    .toEqual(['0.25', '0.50', '0.30', '—', '—', '0.50', '0.50']);
   // The suggestion sits beside the shipped floor, and says where it could apply: Laya-MLX's never applies.
   expect(floor(0)).toHaveTextContent('suggested 0.40 · the source’s minimum decision margin can raise it');
   expect(floor(1)).toHaveTextContent('suggested 0.60 · information only');

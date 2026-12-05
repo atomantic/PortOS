@@ -178,7 +178,8 @@ export function wordingScreenFor(id) {
   return descriptor?.screenPremise === true ? { source: null } : null;
 }
 
-function planFixedCase(id, decision, testCase, index) {
+/** One labelled premise of a fixed decision as a scoring plan. An embedding head's held-out split is judged through it too. */
+export function planFixedCase(id, decision, testCase, index) {
   return {
     id, kind: 'decision', profile: decision.profile, index,
     screen: wordingScreenFor(id),
