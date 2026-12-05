@@ -49,7 +49,7 @@ import { parseBareUrl } from '../../../lib/bareUrl';
 import VoiceCapture from '../VoiceCapture';
 import RepoIntakeOptions from '../RepoIntakeOptions';
 import { useRepoIntake } from '../../../hooks/useRepoIntake.js';
-import { isVoiceSourceId } from '../../../../../lib/voiceSourceRoutes.js';
+import { isVoiceSourceId } from '../../../../../server/lib/voiceSourceRoutes.js';
 
 // Where a filed entry's "View" button points. A bare-URL capture is filed to the
 // links collection (see captureUrlAsLink) and lives in the Links tab; every

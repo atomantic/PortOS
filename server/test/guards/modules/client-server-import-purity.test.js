@@ -1,6 +1,6 @@
 /**
- * Guard: client source and tests can only reach the server through browser-safe
- * `server/lib` leaves. Walk each leaf's imports and report the first impure edge
+ * Guard: imports from client source and tests into `server/lib` and root `lib`
+ * must be browser-safe. Walk each leaf's imports and report the first impure edge
  * on each path so failures name the dependency chain that introduced it.
  *
  * This scans the tracked tree. It rides `ALWAYS_RUN_TESTS` because CI's import
@@ -23,34 +23,38 @@ const resolveRelative = (file, specifier) => {
 };
 
 /**
- * A client file can only reach `server/` through a relative specifier spelling `../server`
+ * A client file can only reach a shared leaf through a relative specifier spelling `../server` or `../lib`
  * (including intervening dot segments), or a literal with an escape. In the latter case,
  * the text before the first escape must be a prefix of a relative path. Stop at the
  * opening delimiter's next occurrence so an escape in a later literal is irrelevant.
  */
 const SERVER_PATH = /\.\.[/\\]+(?:\.{1,2}[/\\]+)*server\b/;
+const ROOT_LIB_PATH = /\.\.[/\\]+(?:\.{1,2}[/\\]+)*lib\b/;
+// Reaching root lib from client/src needs two consecutive climbs somewhere in the path.
+const TWO_PARENT_SEGMENTS = /\.\.[/\\]+(?:\.[/\\]+)*\.\.[/\\]/;
 const ESCAPED_RELATIVE_PATH = /(['"`])(?:\.{0,2}|\.{1,2}\/(?:(?!\1)[^\\])*)\\/;
-// If "server" itself is split up, it needs a hex/Unicode escape, an
+// If the directory name itself is split up, it needs a hex/Unicode escape, an
 // identity escape in the name, or a continuation that joins the letters.
-const POSSIBLE_SERVER_NAME = /server|\\[xesur\r\n]/;
-const mayReachServer = (source) => SERVER_PATH.test(source)
-  || (POSSIBLE_SERVER_NAME.test(source) && ESCAPED_RELATIVE_PATH.test(source));
+const POSSIBLE_SHARED_NAME = /server|lib|\\[xesur\r\n]/;
+const mayReachShared = (source) => SERVER_PATH.test(source)
+  || (ROOT_LIB_PATH.test(source) && TWO_PARENT_SEGMENTS.test(source))
+  || (POSSIBLE_SHARED_NAME.test(source) && ESCAPED_RELATIVE_PATH.test(source));
 
 function inspectClientImports(clientSources, readSource = () => null) {
   const violations = [];
   const seen = new Set();
   const queue = [];
   for (const [file, source] of clientSources) {
-    if (source == null || !mayReachServer(source)) continue;
+    if (source == null || !mayReachShared(source)) continue;
     const { statics: imports, deferred: dynamic } = moduleSpecifiers(source, file);
     for (const specifier of [...imports, ...dynamic]) {
       const target = resolveRelative(file, specifier);
-      if (!target || !isWithin('server', target)) continue;
-      if (!isWithin('server/lib', target) || target === 'server/lib') {
-        violations.push(`${file} imports '${specifier}' → ${target} (resolves outside server/lib)`);
-        continue;
+      if (!target) continue;
+      if (target.startsWith('server/lib/') || target.startsWith('lib/')) {
+        queue.push({ file: target, chain: [file, target] });
+      } else if (isWithin('server', target) || target === 'lib') {
+        violations.push(`${file} imports '${specifier}' → ${target} (resolves outside server/lib or root lib)`);
       }
-      queue.push({ file: target, chain: [file, target] });
     }
   }
 
@@ -64,15 +68,18 @@ function inspectClientImports(clientSources, readSource = () => null) {
       violations.push(`${trace} (module does not exist)`);
       continue;
     }
-    const { statics: imports, deferred: dynamic } = moduleSpecifiers(source, file);
+    const { statics: imports, deferred: dynamic, computed } = moduleSpecifiers(source, file);
+    if (computed) violations.push(`${trace} uses a non-literal dynamic import`);
+    const inRootLib = file.startsWith('lib/');
     for (const specifier of [...imports, ...dynamic]) {
       const target = resolveRelative(file, specifier);
       if (!target) {
         violations.push(`${trace} imports '${specifier}' (non-relative import (Node built-in or npm package))`);
-      } else if (!isWithin('server/lib', target) || target === 'server/lib') {
-        violations.push(`${trace} imports '${specifier}' → ${target} (resolves outside server/lib)`);
-      } else {
+      } else if (target.startsWith('lib/') || (!inRootLib && target.startsWith('server/lib/'))) {
         queue.push({ file: target, chain: [...chain, target] });
+      } else {
+        const layer = inRootLib ? 'root lib' : 'server/lib or root lib';
+        violations.push(`${trace} imports '${specifier}' → ${target} (resolves outside ${layer})`);
       }
     }
   }
@@ -209,8 +216,8 @@ describe('shared literal constant tables', () => {
   });
 });
 
-describe('browser-safe server imports from the client (#6364, #16709)', () => {
-  it('walks client imports and rejects direct or transitive edges outside server/lib', async () => {
+describe('browser-safe shared imports from the client (#6364, #16709)', () => {
+  it('walks client imports into server/lib and root lib and checks every edge', async () => {
     const corpus = guardCorpus();
     // Read indexed candidates directly instead of checking existence before each read.
     const sources = corpus.indexed(['client/src/*.js', 'client/src/*.jsx']).map(({ path }) => path);
@@ -225,7 +232,7 @@ describe('browser-safe server imports from the client (#6364, #16709)', () => {
     });
     // Detect a broken glob or parser producing a vacuous pass.
     expect(entryCount).toBeGreaterThan(10);
-    expect(violations, 'The client may only import browser-safe server/lib modules. See the '
+    expect(violations, 'The client may only import browser-safe shared modules. See the '
       + '"One pure module, one definition" rule in client/src/lib/README.md.').toEqual([]);
   });
 
@@ -238,7 +245,7 @@ describe('browser-safe server imports from the client (#6364, #16709)', () => {
   ])('names the importing test and resolved edge for %s', (specifier, source) => {
     const file = 'client/src/lib/count.test.js';
     expect(inspectClientImports([[file, source(specifier)]]).violations).toEqual([
-      `${file} imports '${specifier}' → server/services/universeBuilder/compile.js (resolves outside server/lib)`,
+      `${file} imports '${specifier}' → server/services/universeBuilder/compile.js (resolves outside server/lib or root lib)`,
     ]);
   });
 
@@ -255,8 +262,34 @@ describe('browser-safe server imports from the client (#6364, #16709)', () => {
     modules.set('server/lib/nested.js', "import 'node:fs';\nexport { helper } from '../services/helper.js';");
     expect(inspect().violations).toEqual(expect.arrayContaining([
       `${file} → server/lib/leaf.js → server/lib/nested.js imports 'node:fs' (non-relative import (Node built-in or npm package))`,
-      `${file} → server/lib/leaf.js → server/lib/nested.js imports '../services/helper.js' → server/services/helper.js (resolves outside server/lib)`,
+      `${file} → server/lib/leaf.js → server/lib/nested.js imports '../services/helper.js' → server/services/helper.js (resolves outside server/lib or root lib)`,
     ]));
+  });
+
+  it('checks root lib leaves reached directly and through server/lib', () => {
+    const direct = 'client/src/lib/direct.js';
+    const indirect = 'client/src/lib/indirect.js';
+    const sources = [
+      [direct, String.raw`export * from '../../../l\u0069b/leaf.js';`],
+      [indirect, "export * from '../../../server/lib/leaf.js';"],
+    ];
+    const modules = new Map([
+      ['server/lib/leaf.js', "export * from '../../lib/leaf.js';"],
+      ['lib/leaf.js', "export * from './nested.js';"],
+      ['lib/nested.js', 'export const value = 1;'],
+    ]);
+    const inspect = () => inspectClientImports(sources, (file) => modules.get(file));
+    expect(inspect()).toEqual({ entryCount: 2, violations: [] });
+    expect(inspectClientImports([[direct, "export * from '../../../scripts/../lib/leaf.js';"]],
+      (file) => modules.get(file))).toEqual({ entryCount: 1, violations: [] });
+    modules.set('lib/nested.js', "export const load = () => import('node:fs');");
+    expect(inspect().violations).toEqual([
+      `${direct} → lib/leaf.js → lib/nested.js imports 'node:fs' (non-relative import (Node built-in or npm package))`,
+    ]);
+    sources.shift();
+    expect(inspect().violations).toEqual([
+      `${indirect} → server/lib/leaf.js → lib/leaf.js → lib/nested.js imports 'node:fs' (non-relative import (Node built-in or npm package))`,
+    ]);
   });
 
   it('still tokenizes files whose specifier hides ../server behind an escape', () => {

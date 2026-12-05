@@ -25,7 +25,8 @@ flowchart LR
 | `client/src/` | Pages, navigation, components, hooks and domain API clients |
 | `server/routes/` | HTTP entry points and request validation |
 | `server/services/` | Domain behavior, persistence and integrations |
-| `server/lib/` | Shared modules, contracts and DB schemas |
+| `server/lib/` | Shared domain modules, contracts and DB schemas |
+| [`lib/`](../lib/README.md) | Dependency-free infrastructure shared across workspaces |
 | `browser/`, `autofixer/` | Browser automation and crash-repair sidecars |
 | `scripts/`, `data.reference/` | Setup, migrations and shipped defaults |
 

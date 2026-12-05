@@ -6,7 +6,7 @@
 // regular Voice tool pipeline as a text-only turn, and the voice speaks the
 // result. One realtime call per socket.
 
-import { mergeVoiceSourceCards } from '../../../lib/voiceSourceRoutes.js';
+import { mergeVoiceSourceCards } from '../../lib/voiceSourceRoutes.js';
 import { voiceRealtimeCutSchema, voiceRealtimeInterruptSchema } from '../../lib/socketValidation.js';
 import { HOST_CONTROL_FORBIDDEN_MESSAGE, socketHasCurrentHostControl } from '../../services/authGate.js';
 import { getVoiceConfig } from '../../services/voice/config.js';

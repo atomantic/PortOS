@@ -1,8 +1,7 @@
-// @vitest-environment node
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import viteConfig from '../../vite.config.js';
-import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../../lib/portosAuthCore.js';
+import viteConfig from '../../client/vite.config.js';
+import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 
 describe('Vite API proxy host-control provenance', () => {
   it.each(['^/api(?:/|$)', '^/eidoverse-host(?:/|$)', '^/ws$'])(
