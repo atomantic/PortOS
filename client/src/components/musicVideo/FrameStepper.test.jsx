@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import FrameStepper, { frameAt, frameTime, frameTimecode } from './FrameStepper.jsx';
 
 const uploadGalleryImage = vi.fn(async () => ({ filename: 'upload-1234abcd.png' }));
-vi.mock('../../services/apiSystem.js', () => ({ uploadGalleryImage: (...args) => uploadGalleryImage(...args) }));
+vi.mock('../../services/apiImageVideo.js', () => ({ uploadGalleryImage: (...args) => uploadGalleryImage(...args) }));
 
 const toastSuccess = vi.fn();
 const toastError = vi.fn();

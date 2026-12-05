@@ -1,9 +1,10 @@
 import { TailcatServeProvider } from './TailcatServeProvider';
+import { approveTailcatDevice, revokeTailcatDevice, setTailcatDeviceEnforcement, getTailcatServe, startTailcatServe, retryTailcatServe, stopTailcatServe } from '../../services/apiInstances.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render as renderUI, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('../../services/apiSystem.js', () => ({
+vi.mock('../../services/apiInstances.js', () => ({
   approveTailcatDevice: vi.fn(),
   revokeTailcatDevice: vi.fn(),
   setTailcatDeviceEnforcement: vi.fn(),
@@ -30,15 +31,6 @@ import socket from '../../services/socket';
 
 afterEach(() => vi.useRealTimers());
 
-import {
-  approveTailcatDevice,
-  revokeTailcatDevice,
-  setTailcatDeviceEnforcement,
-  getTailcatServe,
-  startTailcatServe,
-  retryTailcatServe,
-  stopTailcatServe,
-} from '../../services/apiSystem.js';
 import TailcatServePanel from './TailcatServePanel';
 
 const stopped = {
@@ -193,7 +185,6 @@ it.each([false, true])('reconciles changes received during a mutation (failed=%s
   expect(screen.getByText('Example process exited')).toBeInTheDocument();
 });
 
-
 it('shows relay degradation and socket-driven recovery without claiming peer health', async () => {
   getTailcatServe.mockReset().mockResolvedValue({ ...serving, relayStatus: 'degraded',
     relayError: 'Tailcat relay connection timed out.', relayObservedAt: '2026-01-01T00:00:00Z' });
@@ -210,7 +201,6 @@ it('shows relay degradation and socket-driven recovery without claiming peer hea
   await act(async () => socket.emit('tailcat:serve:changed', {}));
   expect(screen.getByText(/Relay reachability is unknown/)).toBeInTheDocument();
 });
-
 
 it('enrolls an explicit public key, enables enforcement, and renders revocation from mutation receipts', async () => {
   const user = userEvent.setup();
@@ -237,7 +227,6 @@ it('enrolls an explicit public key, enables enforcement, and renders revocation 
   await screen.findByText(/Access suspended:/);
   expect(screen.queryByRole('button', { name: 'Revoke Example phone' })).not.toBeInTheDocument();
 });
-
 
 it('shows an operator status-read refusal with an explicit reload instead of endless loading', async () => {
   getTailcatServe.mockRejectedValueOnce(new Error('Operator authority required'));

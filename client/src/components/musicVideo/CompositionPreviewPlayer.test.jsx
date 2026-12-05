@@ -44,7 +44,7 @@ const socket = vi.hoisted(() => {
 vi.mock('../../services/apiMusicVideo.js', () => api);
 vi.mock('../../services/socket', () => ({ default: socket }));
 const uploadGalleryImage = vi.hoisted(() => vi.fn(async () => ({ filename: 'upload-1234abcd.png' })));
-vi.mock('../../services/apiSystem.js', () => ({ uploadGalleryImage }));
+vi.mock('../../services/apiImageVideo.js', () => ({ uploadGalleryImage }));
 
 import CompositionPreviewPlayer, { documentPreviewRevision, playthroughVersion } from './CompositionPreviewPlayer.jsx';
 import { CanvasLensReportProvider, CanvasLensReports } from './CanvasLensReports.jsx';

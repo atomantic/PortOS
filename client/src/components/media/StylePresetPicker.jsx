@@ -1,7 +1,8 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
+import { listImageStylePresets } from '../../services/apiImageVideo';
 import { useId, useMemo } from 'react';
 import { Palette, X } from '../icons';
-import { listImageStylePresets } from '../../services/apiSystem';
+
 import useListResource from '../../hooks/useListResource';
 import ListLoadError from '../ui/ListLoadError';
 

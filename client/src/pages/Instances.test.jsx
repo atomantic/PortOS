@@ -1,18 +1,6 @@
 import { MemoryRouter } from '../lib/router/index.js';
-import {
-  getInstances,
-  getTailnetInfo,
-  getNetworkExposure,
-  getSettings,
-  getTailcatForwards,
-  getTailcatServe as apiGetTailcatServe,
-  addPeer as apiAddPeer,
-  startTailcatServe as apiStartTailcatServe,
-  syncPeer as apiSyncPeer,
-  probePeer,
-  updateSettings,
-  patchSettingsSlice,
-} from '../services/apiSystem.js';
+import { getInstances, getTailnetInfo, getTailcatForwards, getTailcatServe as apiGetTailcatServe, addPeer as apiAddPeer, startTailcatServe as apiStartTailcatServe, syncPeer as apiSyncPeer, probePeer, addPeer, addTailcatPeer, startTailcatServe, getTailcatServe, stopTailcatServe, removePeer, getPeerFullSyncCoverage, syncPeer } from '../services/apiInstances.js';
+import { getNetworkExposure, getSettings, updateSettings, patchSettingsSlice } from '../services/apiSystem.js';
 import { getBrainParityReports } from '../services/apiBrain.js';
 import { listPeerSubscriptions as apiListPeerSubscriptions } from '../services/apiPeerSync.js';
 import socket from '../services/socket';
@@ -23,23 +11,17 @@ import TailcatServePanel from '../components/instances/TailcatServePanel';
 import Instances, { AddPeerForm, PeerCard } from './Instances.jsx';
 import { DEFAULT_TAILCAT_REMOTE_PORT } from '../lib/ports.js';
 import { DEFAULT_PEER_PORT, DEFAULT_TAILCAT_LOCAL_PORT } from '../lib/ports.js';
-import {
-  addPeer,
-  addTailcatPeer,
-  startTailcatServe,
-  getTailcatServe,
-  stopTailcatServe,
-  removePeer,
-  getPeerFullSyncCoverage,
-  syncPeer,
-} from '../services/apiSystem.js';
+
 import { listPeerSubscriptions } from '../services/apiPeerSync.js';
 
 vi.mock('../services/apiSystem.js', () => ({
-  getInstances: vi.fn(),
   getSettings: vi.fn().mockResolvedValue({}),
   updateSettings: vi.fn(),
   patchSettingsSlice: vi.fn(),
+  getNetworkExposure: vi.fn(),
+}));
+vi.mock('../services/apiInstances.js', () => ({
+  getInstances: vi.fn(),
   updateSelfInstance: vi.fn(),
   addPeer: vi.fn(),
   addTailcatPeer: vi.fn(),
@@ -50,7 +32,6 @@ vi.mock('../services/apiSystem.js', () => ({
   probePeer: vi.fn(),
   syncPeer: vi.fn(),
   getTailnetInfo: vi.fn(),
-  getNetworkExposure: vi.fn(),
   getPeerFullSyncCoverage: vi.fn(),
   getTailcatForwards: vi.fn().mockResolvedValue({ forwards: [] }),
   retryTailcatForward: vi.fn(),
@@ -551,7 +532,6 @@ describe('PeerCard snapshot progress', () => {
     expect(badge('Pipeline').getByText('synced')).toBeInTheDocument();
   });
 });
-
 
 describe('Instances page connection drawers', () => {
   const peer = { id: 'page-peer', name: 'Office', status: 'online', enabled: true, address: '192.0.2.10', port: 5555 };

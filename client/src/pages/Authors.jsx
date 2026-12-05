@@ -1,4 +1,5 @@
 import { FilePen, Plus } from '../components/icons';
+import { generateImage } from '../services/apiImageVideo.js';
 import { useNavigate, useParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import PersonaMasterDetail from '../components/persona/PersonaMasterDetail';
@@ -14,7 +15,6 @@ import {
   AUTHOR_HEADSHOT_STYLE_MAX,
   AUTHOR_HEADSHOT_IMAGE_URL_MAX,
 } from '../services/apiAuthors.js';
-import { generateImage } from '../services/apiSystem.js';
 
 const FIELDS = [
   { key: 'name', label: 'Name', placeholder: 'Jane Doe', maxLength: AUTHOR_NAME_MAX },

@@ -1,14 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { uploadGalleryImage } from '../../services/apiImageVideo.js';
 import { expect, it, vi } from 'vitest';
 import StoryboardAnimatic from './StoryboardAnimatic.jsx';
 import { capturePreviewFrame } from '../../lib/musicVideoFrameCapture.js';
-import { uploadGalleryImage } from '../../services/apiSystem.js';
+
 import toast from '../ui/Toast.jsx';
 
 vi.mock('../../services/apiImageVideo.js', () => ({
   getVideoHistoryItem: vi.fn(async () => ({ id: 'clip', filename: 'clip.webm' })),
-}));
-vi.mock('../../services/apiSystem.js', () => ({
   uploadGalleryImage: vi.fn(async () => ({ filename: 'captured.png' })),
 }));
 vi.mock('../../lib/musicVideoFrameCapture.js', async original => ({

@@ -667,7 +667,7 @@ describe('CatalogIngredient — character sheet', () => {
   });
 
   it('composes the prompt from name + visual fields + tags, then renders and sets the portrait', async () => {
-    const { generateImage } = await import('../services/apiSystem');
+    const { generateImage } = await import('../services/apiImageVideo');
     const { attachCatalogIngredientGeneratedImage } = await import('../services/apiCatalog');
     generateImage.mockResolvedValue({ jobId: 'job-1' });
     attachCatalogIngredientGeneratedImage.mockResolvedValue({ kind: 'portrait', attached: true });
@@ -699,7 +699,7 @@ describe('CatalogIngredient — character sheet', () => {
   });
 
   it('attaches a synchronously-returned image (external mode, no jobId)', async () => {
-    const { generateImage } = await import('../services/apiSystem');
+    const { generateImage } = await import('../services/apiImageVideo');
     const { attachCatalogIngredientGeneratedImage } = await import('../services/apiCatalog');
     generateImage.mockResolvedValue({ filename: 'ext.png' }); // external SD-API: no jobId
     attachCatalogIngredientGeneratedImage.mockResolvedValue({ kind: 'portrait', attached: true });
@@ -718,7 +718,7 @@ describe('CatalogIngredient — character sheet', () => {
   });
 
   it('re-enables Generate after a failed render (does not get stuck)', async () => {
-    const { generateImage } = await import('../services/apiSystem');
+    const { generateImage } = await import('../services/apiImageVideo');
     generateImage.mockResolvedValue({ jobId: 'fail-job' });
     await renderPage();
     await waitFor(() => expect(screen.getByDisplayValue('Sharp eyes, ink-stained cuffs.')).toBeTruthy());
@@ -812,7 +812,7 @@ describe('CatalogIngredient — character sheet', () => {
   // composed text, and the render sends that same composed request.
   it('keeps the universe style out of the prompt box and sends it as a labeled addition', async () => {
     const { getUniverse } = await import('../services/apiUniverseBuilder');
-    const { generateImage } = await import('../services/apiSystem');
+    const { generateImage } = await import('../services/apiImageVideo');
     getUniverse.mockResolvedValue({
       influences: { embrace: ['neon noir', 'rain-slick streets'], avoid: ['cartoon', 'flat colors'] },
     });

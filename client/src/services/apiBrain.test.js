@@ -9,7 +9,7 @@ const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('./apiCore.js', () => ({ request }));
 
 import {
-  getBrainAdmin, getBrainIdeas, getBrainMemories, getBrainPeople, getBrainProjects
+  getBrainAdmin, getBrainGoal, getBrainIdeas, getBrainMemories, getBrainPeople, getBrainProjects
 } from './apiBrain.js';
 
 const wrappers = { people: getBrainPeople, projects: getBrainProjects, ideas: getBrainIdeas, admin: getBrainAdmin, memories: getBrainMemories };
@@ -49,5 +49,21 @@ describe('status filters', () => {
   it.each(['projects', 'ideas', 'admin', 'memories'])('%s keeps status next to the initial cursor', (type) => {
     wrappers[type]({ cursor: null, status: 'active', limit: 25 });
     expect(lastCall()[0]).toBe(`/brain/${type}?status=active&cursor=&limit=25`);
+  });
+});
+
+describe('getBrainGoal', () => {
+  it('delegates to getGoals and forwards request options', async () => {
+    const signal = new AbortController().signal;
+    request.mockResolvedValueOnce({ goals: [{ id: 'g-1', title: 'Ship' }, { id: 'g-2', title: 'Rest' }] });
+
+    const goal = await getBrainGoal('g-2', { silent: true, signal });
+    expect(goal).toEqual({ id: 'g-2', title: 'Rest' });
+    expect(request).toHaveBeenCalledWith('/digital-twin/identity/goals', { silent: true, signal });
+  });
+
+  it('returns null when the goal id is absent', async () => {
+    request.mockResolvedValueOnce({ goals: [{ id: 'g-1', title: 'Ship' }] });
+    expect(await getBrainGoal('missing')).toBeNull();
   });
 });

@@ -1,15 +1,9 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
+import { getJiraInstances, getJiraProjects, getJiraBoards, getJiraBoardSprints, getJiraIssue, searchJiraEpics } from '../../services/apiJira.js';
 import { Link } from '../../lib/router/index.js';
 import { Save, Loader2, X } from '../icons';
 import useClickOutside from '../../hooks/useClickOutside';
-import {
-  getJiraInstances,
-  getJiraProjects,
-  getJiraBoards,
-  getJiraBoardSprints,
-  getJiraIssue,
-  searchJiraEpics,
-} from '../../services/apiSystem.js';
+
 import { updateApp } from '../../services/apiApps.js';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';

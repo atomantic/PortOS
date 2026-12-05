@@ -10,8 +10,7 @@ vi.mock('../services/socket', () => ({
   },
 }));
 const generateVideo = vi.fn();
-vi.mock('../services/apiImageVideo.js', () => ({ generateVideo }));
-vi.mock('../services/apiSystem.js', () => ({ generateImage: vi.fn() }));
+vi.mock('../services/apiImageVideo.js', () => ({ generateVideo, generateImage: vi.fn() }));
 vi.mock('../services/apiMusicVideo.js', () => ({
   addMusicVideoSceneTake: vi.fn(),
   getMusicVideoSceneJobs: vi.fn(async () => ({ jobs: [] })),

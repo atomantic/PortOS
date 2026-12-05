@@ -7,7 +7,7 @@ import QuickImagePrompt from './QuickImagePrompt';
 // subscribes to sockets (irrelevant here) so stub it to a marker.
 const generateImage = vi.fn();
 const listUniverseStyles = vi.fn();
-vi.mock('../services/apiSystem.js', () => ({
+vi.mock('../services/apiImageVideo.js', () => ({
   generateImage: (...args) => generateImage(...args),
 }));
 vi.mock('../services/apiUniverseBuilder.js', () => ({

@@ -51,8 +51,10 @@ vi.mock('../services/apiSystem.js', () => ({
   runSystemResourceReport: vi.fn(),
   triageSystemResources: vi.fn(),
   purgeDataCategory: vi.fn(),
-  getInstances: vi.fn(() => Promise.resolve({ peers: [] })),
   getSystemBuild: vi.fn(() => Promise.resolve({ commit: null, shortCommit: null, branch: null, dirty: null })),
+}));
+vi.mock('../services/apiInstances.js', () => ({
+  getInstances: vi.fn(() => Promise.resolve({ peers: [] })),
 }));
 
 vi.mock('../services/apiAgents.js', () => ({

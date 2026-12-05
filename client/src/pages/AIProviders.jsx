@@ -1,4 +1,5 @@
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { getInstances } from '../services/apiInstances.js';
 import { useLocation, useNavigate, useParams } from '../lib/router/index.js';
 import { AlertTriangle, Bot, Cpu, Gauge, Network, Package, Plug, Plus, TerminalSquare } from '../components/icons';
 import toast from '../components/ui/Toast';
@@ -20,7 +21,7 @@ import {
   refreshProviderModels,
   createProvider,
 } from '../services/apiProviders.js';
-import { getInstances } from '../services/apiSystem.js';
+
 import { isProviderHardwareCompatible } from '../utils/providerSelection';
 import { localBackendForProvider, isLocalInstanceProvider } from '../utils/providerEndpoints';
 import { isApiProvider, isCodexSubscriptionProvider } from '../utils/providerTypes';
@@ -375,7 +376,6 @@ export default function AIProviders() {
     providerListRevision.current.mutation += 1;
     setProviders(prev => prev.map(p => (p.id === provider.id ? { ...p, enabled: typeof updated?.enabled === 'boolean' ? updated.enabled : !provider.enabled } : p)));
   };
-
 
   // llama.cpp (and similar local daemons) answer as a single model id — the
   // server's `--alias`, not the preset name on this card. Matching the
