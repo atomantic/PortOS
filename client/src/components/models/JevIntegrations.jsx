@@ -40,6 +40,13 @@ const OWN_TEXT_DECISIONS = [
       shadow: 'Extraction runs as before; the classifier is compared with whether it stored a memory.',
       prefer: 'When Jev is confident a run\'s task and report are routine, the extraction model is not called and the run stores no memory. A skipped run is never retried. Any other answer extracts.',
     } },
+  { id: 'agent-failure-class', label: 'Unrecognized agent failures',
+    modes: { disabled: 'Disabled', shadow: 'Shadow', prefer: 'Block instead of retrying' },
+    consequences: {
+      disabled: 'No scoring; a failure no rule recognizes is retried up to the usual limit.',
+      shadow: 'A failure no rule recognizes is retried as before; the classifier is compared afterwards and changes nothing.',
+      prefer: 'When Jev reads an unrecognized failure as waiting on a person, the task is blocked and an investigation is filed; as a task that cannot be done as written, it is blocked with no retry. Anything else is retried as before.',
+    } },
 ];
 
 export default function JevIntegrations({ registry, status }) {
@@ -106,6 +113,7 @@ export default function JevIntegrations({ registry, status }) {
         })}
       </fieldset>
       <p className="text-xs text-gray-400">Scope adherence runs when you click Check scope on an issue or PR: retrieve up to three relevant PRD.md / GOALS.md clauses, then score each change against a clause. It does not block completion. Stacker News uses Jev only to escalate; an allowed / low-risk answer still requires the existing analysis. GitHub notification sorting runs only for accounts in Assist or Autopilot.</p>
+      <p className="text-xs text-gray-400">The failure classifier reads only the end of a failed run&apos;s output, and only after Prompt Guard clears it. Generated tasks that the approval keywords pass are also scored for acting in public as you. That signal is counted in the statistics and has no setting: it never holds or releases a task.</p>
       <p className="text-xs text-gray-400">Agent-completion goal fidelity uses a separate chat-model reviewer, with forge verification for merge objectives. Jev does not grade those completions. <Link to="/models/code-reviewers" className="text-port-accent underline">Manage completion reviews</Link></p>
       <Link to="/models/llms/abuse" className="text-xs text-port-accent underline">Advanced source policies and margin overrides</Link>
       <details className="text-xs text-gray-300 border border-port-border rounded p-3">

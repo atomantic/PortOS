@@ -123,6 +123,26 @@ describe('Jev integration management', () => {
     expect(screen.getByText(/A skipped run is never retried/)).toBeInTheDocument();
   });
 
+  it('keeps unrecognized agent failures on the retry until the operator opts in to blocking, and says the public-action signal has no setting', async () => {
+    updateJevPolicy.mockResolvedValue({ ...policy, decisionModes: { 'agent-failure-class': 'prefer' } });
+    render(<JevIntegrations />);
+    const control = await screen.findByLabelText('Unrecognized agent failures');
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(control).toHaveValue('shadow');
+    expect(screen.getByText('A failure no rule recognizes is retried as before; the classifier is compared afterwards and changes nothing.')).toBeInTheDocument();
+    // The acting option is named by what it does.
+    expect([...control.options].map(option => [option.value, option.textContent])).toEqual([
+      ['disabled', 'Disabled'], ['shadow', 'Shadow'], ['prefer', 'Block instead of retrying'],
+    ]);
+    fireEvent.change(control, { target: { value: 'prefer' } });
+    expect(updateJevPolicy).toHaveBeenCalledWith({ decisionModes: { 'agent-failure-class': 'prefer' } }, { silent: true });
+    await waitFor(() => expect(control).toHaveValue('prefer'));
+    expect(screen.getByText(/the task is blocked and an investigation is filed/)).toBeInTheDocument();
+    // Measured only: there is no control for the public-action signal.
+    expect(screen.getByText(/has no setting: it never holds or releases a task/)).toBeInTheDocument();
+    expect(document.getElementById('jev-decision-task-acts-in-public')).toBeNull();
+  });
+
   it('keeps the saved setting and reports failed writes', async () => {
     updateJevPolicy.mockRejectedValue(new Error('offline'));
     render(<JevIntegrations />);
