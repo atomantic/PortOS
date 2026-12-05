@@ -4,18 +4,23 @@
  * Pure: no I/O, no settings read, no scorer. `services/decisionEngines.js` owns the scoring.
  */
 
+import { DECISION_CLASSIFIER_ENGINES, DECISION_CLASSIFIER_ENGINE_IDS } from './decisionClassifiers.js';
 import { z } from './schema/index.js';
 
+/** The engines are the ones `decisionClassifiers.js` registers. The names exist so a call site reads as the engine it means. */
+export const DECISION_ENGINE_IDS = DECISION_CLASSIFIER_ENGINE_IDS;
 export const DECISION_ENGINE_JEV = 'jev';
 export const DECISION_ENGINE_LAYA = 'laya-mlx';
-export const DECISION_ENGINE_IDS = Object.freeze([DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA]);
 
 /** `auto` follows each decision's profile; an engine id makes that engine the only one tried. */
 export const DECISION_ENGINE_AUTO = 'auto';
 export const DECISION_ENGINE_PINS = Object.freeze([DECISION_ENGINE_AUTO, ...DECISION_ENGINE_IDS]);
 
-/** `accurate` asks Jev first: long or consequential text. `fast` asks Laya first: short, high-volume text. */
-export const DECISION_PROFILES = Object.freeze(['accurate', 'fast']);
+/**
+ * A decision's profile is the engine role it asks first: `accurate` (Jev) for long
+ * or consequential text, `fast` (Laya-MLX) for short, high-volume text.
+ */
+export const DECISION_PROFILES = Object.freeze(DECISION_CLASSIFIER_ENGINES.map((engine) => engine.role));
 
 /**
  * Laya's probabilities are a softmax over the options from a checkpoint that ships
@@ -43,7 +48,6 @@ export function resolveDecisionEnginePin(slice) {
 export function decisionEngineOrder(profile, pin = DECISION_ENGINE_AUTO) {
   if (!DECISION_PROFILES.includes(profile)) return null;
   if (DECISION_ENGINE_IDS.includes(pin)) return [pin];
-  return profile === 'fast'
-    ? [DECISION_ENGINE_LAYA, DECISION_ENGINE_JEV]
-    : [DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA];
+  const first = DECISION_CLASSIFIER_ENGINES.find((engine) => engine.role === profile).id;
+  return [first, ...DECISION_ENGINE_IDS.filter((id) => id !== first)];
 }

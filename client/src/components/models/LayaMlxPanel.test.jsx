@@ -32,11 +32,11 @@ it('scores only on explicit action and clears stale results when input changes',
   expect(screen.queryByText('Choice: billing')).not.toBeInTheDocument();
 });
 it('explains an HTTP refusal when starting an install', async () => {
-  mocks.install.mockRejectedValueOnce(Object.assign(new Error('Installation could not start.'), { code: 'laya-busy' }));
+  mocks.install.mockRejectedValueOnce(Object.assign(new Error('Installation could not start.'), { code: 'laya-unsupported' }));
   render(<LayaMlxPanel />);
   await screen.findByText(/Runtime: installed/);
   fireEvent.click(screen.getByRole('button', { name: 'Repair Laya-MLX' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('A Laya operation is already running.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Laya-MLX requires Apple Silicon and macOS 14 or newer.');
 });
 it('explains an HTTP scoring failure using its code', async () => {
   mocks.score.mockRejectedValueOnce(Object.assign(new Error('Scoring failed.'), { code: 'laya-context-too-long' }));

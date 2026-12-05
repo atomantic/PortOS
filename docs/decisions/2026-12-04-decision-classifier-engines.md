@@ -69,7 +69,14 @@ the question to the next one. **An abstention never cascades:** it goes to the
 chat model or stays unresolved, exactly as before, because a second engine
 answering a question the first could not separate would hide the uncertainty
 the 2026-09-18 ADR made the contract. An operator setting can pin one engine.
-The router is #21694.
+
+The router is `server/services/decisionEngines.js` (#21694). An engine also
+passes the question on when it is unsupported on the machine or fails to
+start. A timeout or a malformed reply does not pass on: it is a fault the
+operator has to see. Laya-MLX scores on one warm worker process over stdin
+and stdout. The worker loads the model on first use, serves one request at a
+time and unloads after ten idle minutes. The agreement counters are kept per
+decision and per engine.
 
 ### 3. A recommended engine per machine
 
@@ -93,8 +100,10 @@ answers are first recorded beside the chat model's without changing any
 outcome. Two facts make that the only defensible entry:
 
 - Its probabilities are uncalibrated and over-confident, so a margin that is
-  safe for Jev is not safe for Laya-MLX. Its margin floor stays higher until a
-  temperature is fitted from shadow data.
+  safe for Jev is not safe for Laya-MLX. Its margin floor stays higher (0.5)
+  until a temperature is fitted from shadow data. On the forge maintenance
+  decision it may defer but never release: a synthetic injection won the
+  release option at a margin above its correct releases.
 - Its 1,024-token window refuses inputs Jev accepts, so which decisions it can
   serve at all is an empirical question the shadow counters answer.
 
