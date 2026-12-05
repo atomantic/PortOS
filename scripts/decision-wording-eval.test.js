@@ -82,7 +82,7 @@ describe('a run', () => {
     expect(out).toContain(`🧮 Scoring ${plans.length} fixtures on jev (Doubled engine, revision 01234567)`);
     const triage = count('message-triage');
     expect(out).toContain(`| \`message-triage\` | accurate | ${triage} | ${triage}/${triage} | ${triage} | 0 | 0 | 0 |`);
-    expect(out).toContain('| `reply-option-choice` | fast |');
+    expect(out).toContain('| `reply-option-choice` | accurate |');
     // A none-fits case of the ad-hoc template has no right option: it leaves the winner count and can only abstain.
     const fits = shipped.templates['ad-hoc-choice'].filter((testCase) => testCase.expected !== null).length;
     expect(out).toContain(`| \`ad-hoc-choice\` | per request | ${count('ad-hoc-choice')} | ${fits}/${fits} | ${fits} | 0 | 0 | ${count('ad-hoc-choice') - fits} |`);
@@ -156,7 +156,7 @@ describe('exit 1', () => {
     delete fixtures.templates['reply-option-choice'];
     const { code, err, engine } = await run(['--engine', 'jev'], doubledEngine(), { fixtures });
     expect(code).toBe(1);
-    expect(err).toContain('❌ reply-option-choice: a fast template with no fixtures.');
+    expect(err).toContain('❌ reply-option-choice: no fixtures');
     expect(err).toContain('Nothing was scored.');
     expect(engine.open).not.toHaveBeenCalled();
   });

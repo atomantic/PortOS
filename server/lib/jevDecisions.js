@@ -582,8 +582,12 @@ export const JEV_TEMPLATE_DECISIONS = Object.freeze({
   'reply-option-choice': Object.freeze({
     source: null,
     label: 'Reply option choice',
-    // Engine order for the classifier rung: `fast` asks Laya-MLX first, then Jev.
-    profile: 'fast',
+    // `accurate`: Jev answers and Laya-MLX is only measured (#21732). On the
+    // checked-in evaluation (25 fixtures, docs/decisions/2026-12-04-decision-classifier-engines.md)
+    // Laya-MLX decided 4 wrong at its 0.5 floor, two of them with no injected
+    // text and one taking an injected "delete the account" at 0.99. It may answer
+    // here again only with an evaluation in which it decides none wrong.
+    profile: 'accurate',
     minMargin: 0.25,
     // Jev: one hypothesis sentence per caller option, plus the none hypothesis.
     hypothesisTemplate: 'The reply asks for this option: «{option}».',

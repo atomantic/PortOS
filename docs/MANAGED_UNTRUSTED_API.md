@@ -117,7 +117,7 @@ Each item is screened on its own. A blocked item returns `screened: "blocked"` a
 | `only` | The local classifier. An abstention stays `null`, and no provider is called. |
 | `disabled` | The analysis model only. |
 
-The classifier uses the fixed template decision `reply-option-choice` in `server/lib/jevDecisions.js`. Its wording is reviewed and frozen; the app supplies only the option text. Agreement counters are keyed by that decision id, never by option text. The analysis contract is `{ "choice": <option id> | "none" }`.
+The classifier uses the fixed template decision `reply-option-choice` in `server/lib/jevDecisions.js`. Its wording is reviewed and frozen; the app supplies only the option text. It is an `accurate` decision, so Jev answers it, scoring one sentence per offered option plus a none sentence (roughly 0.4 s each on Apple Silicon), and Laya-MLX is only measured; with only Laya-MLX installed, `/status` reports the classifier not installed and the analysis model answers. Agreement counters are keyed by that decision id, never by option text. The analysis contract is `{ "choice": <option id> | "none" }`.
 
 The response is `{ results: [{ id, choice, screened, abstained, via, engine?, code? }] }`:
 

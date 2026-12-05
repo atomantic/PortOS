@@ -582,7 +582,7 @@ describe('template decisions (managed reply option choice)', () => {
     expect((await runJevTemplateDecision({ templateId: 'reply-option-choice', options: [{ id: 'none', text: 'x' }], premise: 'x' })).ok).toBe(false);
   });
 
-  it('asks Laya first, with the option texts as choices and the none choice last', async () => {
+  it('never takes an acting verdict from Laya-MLX, and measures it with the option texts as choices and the none choice last', async () => {
     const laya = (choice, margin) => {
       const all = [...options.map((option) => option.text), 'None of the offered options'];
       const rest = (1 - margin) / all.length;
@@ -591,8 +591,13 @@ describe('template decisions (managed reply option choice)', () => {
         scores: all.map((option) => ({ option, probability: option === choice ? rest + margin : rest })),
       } } };
     };
-    mocks.laya.mockResolvedValueOnce(laya('Cancel the meeting', 0.7));
+    // `accurate` since #21732: with only Laya-MLX ready, nothing may answer for the caller.
+    engines('not-installed', 'ready');
     expect(await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'cancel it' }))
+      .toMatchObject({ ok: false, kind: 'unavailable' });
+    expect(mocks.laya).not.toHaveBeenCalled();
+    mocks.laya.mockResolvedValueOnce(laya('Cancel the meeting', 0.7));
+    expect(await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'cancel it', measureOnly: true }))
       .toMatchObject({ ok: true, kind: 'decided', value: 'no', margin: 0.7, engine: 'laya-mlx' });
     expect(mocks.laya).toHaveBeenCalledExactlyOnceWith({
       premise: 'cancel it',
@@ -603,7 +608,7 @@ describe('template decisions (managed reply option choice)', () => {
     });
     expect(mocks.decide).not.toHaveBeenCalled();
     mocks.laya.mockResolvedValueOnce(laya('None of the offered options', 0.7));
-    expect((await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'hello' })).value).toBe('none');
+    expect((await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'hello', measureOnly: true })).value).toBe('none');
   });
 
   it('leaves option texts Laya cannot take to Jev instead of failing the decision', async () => {
@@ -625,7 +630,7 @@ describe('template decisions (managed reply option choice)', () => {
   it('records counters under the template id, never the caller option text', async () => {
     await recordJevObservations([{ decisionId: 'reply-option-choice', kind: 'decided', engine: 'jev', agreed: true }]);
     const stats = await readJevDecisionStats();
-    expect(stats.decisions.find((row) => row.decisionId === 'reply-option-choice')).toMatchObject({ label: 'Reply option choice', profile: 'fast', decided: 1, agreed: 1 });
+    expect(stats.decisions.find((row) => row.decisionId === 'reply-option-choice')).toMatchObject({ label: 'Reply option choice', profile: 'accurate', decided: 1, agreed: 1 });
     expect(await readFile(shadowFile, 'utf8')).not.toContain('Send the schedule');
   });
 });

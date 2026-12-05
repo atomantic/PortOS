@@ -34,7 +34,7 @@ export const DECISION_CLASSIFIER_ENGINES = Object.freeze([
     name: 'Laya-MLX',
     model: 'Laya-MLX multilingual',
     role: 'fast',
-    summary: 'Short, high-volume decisions in 51 languages.',
+    summary: 'Measured beside Jev on every shipped decision; answers only a decision whose checked-in evaluation it passes (none today) and an explicit fast request to the decide call.',
     footprint: 'About 650 MB to download and about 700 MB while scoring.',
     contextLimit: '1,024 tokens shared by the text, the question and the options',
     platform: 'Apple Silicon with macOS 14 or newer and native Python 3.11 or newer.',
@@ -76,16 +76,16 @@ export function recommendDecisionClassifiers(capabilities) {
       return recommendation({
         primary: 'jev',
         companion: 'laya-mlx',
-        reason: `With ${memoryLabel} unified memory this Mac runs Jev for long or consequential decisions and Laya-MLX for short, high-volume ones.`,
+        reason: `With ${memoryLabel} unified memory this Mac runs Jev, which answers the shipped decisions, and Laya-MLX, which is measured beside it.`,
         jev: [true, true, `Its 9 GB resident model fits beside other local models in ${memoryLabel} unified memory.`],
-        laya: [true, true, 'The fast companion for short decisions on Apple Silicon.'],
+        laya: [true, true, 'Measured beside Jev, so its agreement shows which decisions it could take over; it answers only explicit fast requests today.'],
       });
     }
     return recommendation({
       primary: 'laya-mlx',
-      reason: `With ${memoryLabel} unified memory this Mac should run Laya-MLX; Jev would hold about 9 GB of it.`,
+      reason: `With ${memoryLabel} unified memory this Mac should run Laya-MLX; Jev would hold about 9 GB of it. Laya-MLX alone answers no shipped decision yet, so those stay on the chat provider here and Laya-MLX is measured against it.`,
       jev: [true, false, `Supported, but not recommended: about 9 GB resident out of ${memoryLabel} unified memory.`],
-      laya: [true, true, 'Under 1 GB while scoring, so it leaves this Mac’s memory for other models.'],
+      laya: [true, true, 'Under 1 GB while scoring, so it leaves this Mac’s memory for other models. It answers explicit fast requests to the decide call and is measured on everything else.'],
     });
   }
 
