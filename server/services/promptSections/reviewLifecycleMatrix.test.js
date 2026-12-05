@@ -304,9 +304,13 @@ describe('buildReviewLoopFollowUpSection — load-bearing lines stay with their 
     expect(section).toContain('4. **Wait for CI to finish**');
     expect(section).toContain('gh pr merge "https://github.com/example-org/example-repo/pull/42" --merge --match-head-commit <verified-head>');
     expect(section).toContain('(Equivalent: `gh pr merge 42 --repo example-org/example-repo --merge --match-head-commit <verified-head>`.)');
-    expect(section).toContain('`gh pr view "https://github.com/example-org/example-repo/pull/42" --json state -q .state` must return `MERGED`');
-    expect(section).toContain('If it returns `MERGED`, publication succeeded even when the CLI failed during local cleanup');
+    expect(section).toContain('`gh pr view "https://github.com/example-org/example-repo/pull/42" --json state,headRefOid` must return `MERGED` and the reviewed head');
+    expect(section).toContain('If it reports `MERGED` at <verified-head>, publication succeeded even when the CLI failed during local cleanup');
     expect(section).toContain('Do not retry a successful merge');
+    expect(section).toContain('use the confirmation step below before attempting another merge');
+    expect(section.split('gh pr view "https://github.com/example-org/example-repo/pull/42" --json state,headRefOid')).toHaveLength(2);
+    expect(section).toContain('use that result without another lookup');
+    expect(section).toContain('A zero CLI exit, a queued merge, or unknown status is not confirmation.');
     expect(section).toContain('Leave the active managed local worktree and its branch to PortOS cleanup');
     expect(section).toContain('never checkout the default branch');
     expect(section).toContain('PortOS cleans up the managed worktree and branch automatically after completion');
