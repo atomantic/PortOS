@@ -22,7 +22,12 @@
 import { notifyJevChanged } from './jevEvents.js';
 import { join } from 'path';
 import { createCachedStore, PATHS } from '../lib/fileUtils.js';
-import { JEV_DECISIONS, getJevDecision, jevHypotheses, jevMinMarginFor, jevValueForHypothesis } from '../lib/jevDecisions.js';
+import {
+  JEV_DECISIONS, getJevDecision, getJevTemplateDecision, jevHypotheses, jevMinMarginFor, jevTemplateHypotheses, jevValueForHypothesis,
+} from '../lib/jevDecisions.js';
+
+/** A fixed or template decision: both fold into the same agreement counters. */
+const countedDecision = (id) => getJevDecision(id) || getJevTemplateDecision(id);
 
 const SHADOW_SCHEMA_VERSION = 1;
 const emptyShadow = () => ({ schemaVersion: SHADOW_SCHEMA_VERSION, decisions: {}, updatedAt: null });
@@ -111,13 +116,44 @@ export async function runJevDecision({ decisionId, premise, policyMinMargin = nu
 const unavailable = (code) => ({ ok: false, kind: 'unavailable', code });
 
 /**
+ * `runJevDecision` for a template decision (`JEV_TEMPLATE_DECISIONS`): the caller
+ * offers `options` (`[{ id, text }]`) and the fixed wording is filled with each
+ * text, plus the decision's `noneHypothesis`. The result has the same shape plus
+ * the answering `engine`; `value` is the winning option's `id`, or `'none'`.
+ * Built on `decide()` until #21691's `scoreClosedSet` seam lands, which then
+ * routes the descriptor's `profile` (Laya-MLX `question`/`noneChoice` first).
+ *
+ * No adopted head is consulted: heads are trained on one fixed option set, and
+ * a template's options change with every request. The policy margin can only
+ * raise the template's own floor, exactly as for fixed decisions.
+ */
+export async function runJevTemplateDecision({ templateId, options, premise, policyMinMargin = null } = {}) {
+  const decision = getJevTemplateDecision(templateId);
+  if (!decision || !Array.isArray(options)) return unavailable('jev-request-invalid');
+  if (typeof premise !== 'string' || !premise.trim()) return unavailable('jev-request-invalid');
+  if (options.some(option => typeof option?.id !== 'string' || !option.id || option.id === 'none')) return unavailable('jev-request-invalid');
+  if (new Set(options.map(option => option.id)).size !== options.length) return unavailable('jev-request-invalid');
+  const hypotheses = jevTemplateHypotheses(templateId, options.map(option => option.text));
+  if (!hypotheses) return unavailable('jev-request-invalid');
+  const minMargin = Math.max(decision.minMargin, Number.isFinite(policyMinMargin) ? policyMinMargin : 0);
+  const { decide } = await import('./jev.js');
+  const scored = await decide({ premise, options: hypotheses, head: null, minMargin });
+  if (!scored.ok) return unavailable(scored.code);
+  if (scored.abstained || scored.margin < minMargin) return { ok: true, kind: 'abstained', abstained: true, margin: scored.margin, engine: 'jev' };
+  const index = hypotheses.indexOf(scored.choice);
+  if (index < 0) return unavailable('jev-response-invalid');
+  const value = index === options.length ? 'none' : options[index].id;
+  return { ok: true, kind: 'decided', value, margin: scored.margin, confidence: scored.confidence, engine: 'jev' };
+}
+
+/**
  * Fold observations into the per-decision counters. COUNTS ONLY: decision id, bucket and
  * whether it matched the chat model, never a premise, body, comment, diff or margin, so the
  * file is safe to publish. Never rejects: measurement must not fail a succeeded analysis.
  */
 export async function recordJevObservations(observations) {
   const rows = (Array.isArray(observations) ? observations : [observations])
-    .filter((row) => row && getJevDecision(row.decisionId));
+    .filter((row) => row && countedDecision(row.decisionId));
   if (!rows.length) return null;
   return shadowStore().mutate((current) => {
     // An unreadable or newer-schema file restarts the counters (regenerable telemetry).
@@ -152,11 +188,11 @@ export async function readJevDecisionStats() {
   return {
     updatedAt: stored?.updatedAt || null,
     registry: JEV_DECISIONS,
-    decisions: Object.entries(decisions).filter(([id]) => getJevDecision(id)).map(([id, raw]) => {
+    decisions: Object.entries(decisions).filter(([id]) => countedDecision(id)).map(([id, raw]) => {
       const counters = { ...emptyCounters(), ...raw };
       return {
         decisionId: id,
-        label: getJevDecision(id).label,
+        label: countedDecision(id).label,
         ...counters,
         agreementRate: rate(counters.agreed, counters.compared),
         abstentionRate: rate(counters.abstained, counters.observed),

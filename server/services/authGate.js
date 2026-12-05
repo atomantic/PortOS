@@ -170,6 +170,20 @@ export const authGate = async (req, res, next) => {
     req.managedVisitorAuth = await authenticateManagedVisitorRequest(req);
     return next();
   }
+  // Same posture for the managed untrusted-content API: only a local same-origin
+  // app holding an owner-issued `mu1_` credential, whether or not a password is set.
+  if (/^\/api\/managed-untrusted\/v1(?:\/|$)/i.test(req.path)) {
+    const { authenticateManagedUntrustedRequest } = await loadLateBoundService('managedUntrustedCredentials');
+    req.managedUntrustedAuth = await authenticateManagedUntrustedRequest(req);
+    return next();
+  }
+  // A caller presenting a managed untrusted-content credential identifies itself as
+  // that app. It reads attacker-controlled text, so it never borrows host control
+  // elsewhere, including through the password-free install's local posture.
+  if (/^Bearer mu1_/i.test(req.headers?.authorization ?? '') && isHostControlRoute(req.method, req.path)) {
+    sendErrorResponse(res, hostControlRefusal(req));
+    return;
+  }
   // Check the Host and browser origin before the auth-off, public-path, and
   // loopback status exemptions. Managed visitors validate these in their own gate.
   const refusal = browserRequestRefusal(req);

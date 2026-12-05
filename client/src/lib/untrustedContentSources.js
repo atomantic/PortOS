@@ -28,4 +28,6 @@ export const UNTRUSTED_CONTENT_SOURCE_LABELS = Object.freeze({
   email: 'Email',
   imessage: 'iMessage',
   signal: 'Signal',
+  'social-message': 'Social private messages',
+  'social-reply': 'Social public replies',
 });

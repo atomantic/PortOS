@@ -58,6 +58,12 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/managed-visitors/v1/sessions/:id/actions',
     '/api/managed-visitors/v1/sessions/:id/leave',
     '/api/managed-visitors/v1/sessions/:id/observations',
+    // docs/MANAGED_UNTRUSTED_API.md: a managed app's backend calls the untrusted-content API over loopback.
+    '/api/managed-untrusted/v1/analyze',
+    '/api/managed-untrusted/v1/classify-batch',
+    '/api/managed-untrusted/v1/repo-scan',
+    '/api/managed-untrusted/v1/repo-scan/:id',
+    '/api/managed-untrusted/v1/status',
     '/api/voice/public/engines',
     '/api/voice/public/voices',
   ]),

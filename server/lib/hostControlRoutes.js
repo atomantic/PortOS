@@ -17,6 +17,8 @@
  *     credentials to and whose handlers check the peer's own grants;
  *   - the managed-app visitor broker (`/api/managed-visitors/v1`), whose app
  *     credentials work only for a local same-origin app (services/managedVisitors.js);
+ *   - the managed untrusted-content API (`/api/managed-untrusted/v1`), whose `mu1_`
+ *     credentials work only for a local same-origin app (services/managedUntrustedCredentials.js);
  *   - the opt-in public API prefixes under `/api/` (lib/apiRegistry.js), whose
  *     routers require host control themselves while the API is not exposed.
  *
@@ -198,6 +200,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const MANAGED_VISITOR_BROKER = /^\/api\/managed-visitors\/v1(?:\/|$)/;
+const MANAGED_UNTRUSTED_API = /^\/api\/managed-untrusted\/v1(?:\/|$)/;
 const PUBLIC_API_PREFIXES = Object.freeze(API_REGISTRY
   .flatMap((entry) => entry.publicPrefixes)
   .filter((prefix) => prefix.startsWith('/api/')));
@@ -226,6 +229,7 @@ const isOpenWriteSurface = (method, path) => {
     || isPeerApiRequestAllowed(method, path)
     || isPeerBasicBootstrapRequest(method, path)
     || MANAGED_VISITOR_BROKER.test(path)
+    || MANAGED_UNTRUSTED_API.test(path)
     || PUBLIC_API_PREFIXES.some((prefix) => path.startsWith(prefix));
 };
 

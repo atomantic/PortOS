@@ -732,6 +732,14 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     hold: inner => requireManagedVisitorCredentialRestore()(inner),
   },
   {
+    name: 'managed untrusted-content credentials',
+    appliesTo: scope => !scope || scope === 'managed-untrusted-credentials.json',
+    hold: async (inner) => {
+      const { getManagedUntrustedCredentialStore } = await import('../managedUntrustedCredentials.js');
+      return getManagedUntrustedCredentialStore().withLiveCredentialRestore(inner);
+    },
+  },
+  {
     name: 'CoS config and runtime',
     appliesTo: scope => !scope || COS_RESTORE_SCOPES.includes(scope) || scope.startsWith('cos/agents/'),
     hold: async (inner, { srcDir, scope }) => {

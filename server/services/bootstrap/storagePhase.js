@@ -53,7 +53,7 @@ export const preRouteStorageSteps = ({ serverDir, dataDir, smokeBoot, exit }) =>
     } finally {
       // An upgrade or older snapshot can leave credential stores at their
       // previous default mode even when no application write is pending.
-      await Promise.all(['settings.json', 'managed-visitor-credentials.json'].map(file =>
+      await Promise.all(['settings.json', 'managed-visitor-credentials.json', 'managed-untrusted-credentials.json'].map(file =>
         tightenSecureFile(join(dataDir, file)).catch(error => {
           console.warn(`⚠️ Could not restrict permissions on ${file}: ${error.code || 'error'}`);
         })

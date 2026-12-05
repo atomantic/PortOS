@@ -52,6 +52,10 @@ const OPEN_WRITES = {
   'POST /api/managed-visitors/v1/sessions/:id/actions': 'managed-visitor',
   'POST /api/managed-visitors/v1/sessions/:id/leave': 'managed-visitor',
   'POST /api/managed-visitors/v1/sessions/:id/observations': 'managed-visitor',
+  // Managed untrusted-content API: `mu1_` app credentials, local same-origin apps only.
+  'POST /api/managed-untrusted/v1/analyze': 'managed-untrusted',
+  'POST /api/managed-untrusted/v1/classify-batch': 'managed-untrusted',
+  'POST /api/managed-untrusted/v1/repo-scan': 'managed-untrusted',
   // Opt-in public API (lib/apiRegistry.js): the router requires host control
   // while the operator has not exposed it.
   'POST /api/voice/public/synthesize': 'exposed-api',
@@ -68,6 +72,7 @@ const admissionOf = (method, path) => {
   if (isPeerApiRequestAllowed(method, lower)) return 'peer';
   if (isPeerBasicBootstrapRequest(method, lower)) return 'peer-bootstrap';
   if (/^\/api\/managed-visitors\/v1(?:\/|$)/.test(lower)) return 'managed-visitor';
+  if (/^\/api\/managed-untrusted\/v1(?:\/|$)/.test(lower)) return 'managed-untrusted';
   if (API_REGISTRY.some((entry) => entry.publicPrefixes.some((prefix) => lower.startsWith(prefix)))) return 'exposed-api';
   return 'operator';
 };

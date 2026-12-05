@@ -25,6 +25,8 @@ import shellBootstrapRoutes from './routes/shellBootstrap.js';
 import systemActivityRoutes from './routes/systemActivity.js';
 import { createManagedVisitorRoutes } from './routes/managedVisitors.js';
 import { createManagedVisitorAdminRoutes } from './routes/managedVisitorAdmin.js';
+import { createManagedUntrustedRoutes } from './routes/managedUntrusted.js';
+import { createManagedUntrustedAdminRoutes } from './routes/managedUntrustedAdmin.js';
 import authRoutes from './routes/auth.js';
 import { allowSocketRequest, authGate, hostControlRouteGate, socketAuthGate } from './services/authGate.js';
 // Side-effect import (#5920): evaluating the completion hook is what registers the
@@ -406,6 +408,8 @@ app.use('/api/eidoverse/world', eidoverseWorldRoutes);
 app.use('/api/eidoverse/travel', eidoverseTravelRoutes);
 app.use('/api/managed-visitors/v1', createManagedVisitorRoutes());
 app.use('/api/managed-visitor-admin', createManagedVisitorAdminRoutes());
+app.use('/api/managed-untrusted/v1', createManagedUntrustedRoutes());
+app.use('/api/managed-untrusted-admin', createManagedUntrustedAdminRoutes());
 app.use('/api/database', databaseRoutes);
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/image-clean', imageCleanRoutes);

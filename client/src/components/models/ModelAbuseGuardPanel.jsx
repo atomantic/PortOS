@@ -13,6 +13,7 @@ import {
 import InstallStageList from './InstallStageList';
 import useModelInstall from './useModelInstall';
 import UntrustedContentPolicyPanel from './UntrustedContentPolicyPanel.jsx';
+import ManagedUntrustedCredentialsCard from './ManagedUntrustedCredentialsCard.jsx';
 import { formatCount } from '../../utils/formatters';
 
 const INSTALLING_MESSAGE = 'Installing the dedicated guard…';
@@ -232,6 +233,7 @@ export default function ModelAbuseGuardPanel() {
         </div>}
       </form>
       <UntrustedContentPolicyPanel />
+      <ManagedUntrustedCredentialsCard />
     </section>
   );
 }
