@@ -29,6 +29,7 @@ import { findCommandOnPath, safeChildProcessOptions, softwareInstallerEnv } from
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { findYtDlp, resetYtDlpCache } from '../lib/ytdlp.js';
 import { acquireSoftwareJob, assertSoftwareJobAvailable } from './softwareJobLock.js';
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 
 const runFile = promisify(execFile);
 export const HOMEBREW_PROGRESS_EVENT = 'software:homebrew';
@@ -405,6 +406,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
     const upgraded = [];
     const failed = [];
     let results = [];
+    let failure = null;
     let checkpointRetry = null;
     let postgresReady = true;
     let restartFailure = null;
@@ -465,6 +467,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
       emit(broken.length || failed.length ? 'error' : 'complete', broken.length || failed.length ? 'error' : 'done', summary);
       console.log(`🍺 Homebrew ${kind}: ${summary}`);
     } catch (error) {
+      failure = error;
       console.error(`❌ Homebrew ${kind} failed: ${error.message}`);
       emit('error', 'error', error.message);
     } finally {
@@ -472,6 +475,19 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
         ...log.snapshot(), finishedAt: new Date().toISOString(), upgraded, failed, results,
         ...(checkpointRetry ? { checkpointRetry } : {}),
       };
+      const broken = results.filter((result) => !result.ok);
+      await recordSoftwareMaintenance({
+        area: 'homebrew',
+        component: 'Homebrew',
+        packages: selected.map((pkg) => pkg.name),
+        kind,
+        before: selected.length ? selected.map((pkg) => `${pkg.name} ${pkg.installed || '?'}`).join(', ') : null,
+        after: selected.length ? selected.map((pkg) => `${pkg.name} ${pkg.current || '?'}`).join(', ') : null,
+        checks: results.map(({ id, label, ok }) => ({ id, label, ok })),
+        error: failure?.message || (failed.length || broken.length
+          ? [failed.length ? `${failed.length} failed (${failed.join(', ')})` : null, broken.map((result) => result.label).join(', ') || null].filter(Boolean).join('; ')
+          : null),
+      });
       statusCache = null;
       currentJob = null;
       release();
