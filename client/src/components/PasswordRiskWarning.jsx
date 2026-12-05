@@ -6,7 +6,7 @@
  * app record, never federated or backed up, and no API can acknowledge it for
  * another browser. Missing or unreadable storage asks for consent again.
  */
-import { createContext, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, createContext, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from '../lib/router/index.js';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
 import { getAuthStatus, getPasswordRiskStatus } from '../services/apiAuth.js';
@@ -15,8 +15,11 @@ import { CircleAlert } from './icons';
 import { safeReadSession, safeReadStorage, safeWriteSession, safeWriteStorage, safeRemoveStorage } from '../lib/safeStorage.js';
 import socket from '../services/socket.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
+import { lazyWithReload } from '../utils/lazyWithReload';
 import Banner from './ui/Banner.jsx';
-import Modal from './ui/Modal.jsx';
+
+// Keep Modal out of the cold-load bundle unless the unacknowledged risk prompt must be shown.
+const LazyPasswordRiskModal = lazyWithReload(() => import('./PasswordRiskModal.jsx'));
 
 const ACKNOWLEDGEMENT_KEY = 'portos-password-risk-v1';
 const CHECK_DISMISSED_KEY = 'portos-password-check-dismissed-v1';
@@ -172,28 +175,14 @@ export default function PasswordRiskWarning({ children }) {
         </div>
       )}
       {required && (
-        <Modal open highPriority closeOnEsc={false} closeOnBackdrop={false} usePortal ariaLabelledBy="password-risk-title"
-          panelClassName="port-opaque-surface bg-port-card border border-port-warning rounded-lg p-5 space-y-4">
-          <h2 id="password-risk-title" className="text-xl font-semibold text-port-warning">
-            Protect this PortOS host with a password
-          </h2>
-          <p>PortOS can run commands and read or change files on this computer. Without a password, any device that can reach its APIs may gain that access, including a compromised machine on your LAN or Tailscale network.</p>
-          <p>Set a strong, unique PortOS password to reduce this risk. Keep PortOS on your private network: a password does not make public internet exposure through Cloudflare tunnels, gateways, or port forwarding safe.</p>
-          <p>Risk acceptance applies only to this browser. Other browsers will ask separately.</p>
-          {error && <p role="alert" className="text-port-error">{error}</p>}
-          <label htmlFor="password-risk-accept" className="flex items-start gap-3">
-            <input id="password-risk-accept" type="checkbox" checked={accepted}
-              onChange={(event) => setAccepted(event.target.checked)} className="mt-1" />
-            <span>I understand and accept the risk of other reachable devices accessing this host without a PortOS password.</span>
-          </label>
-          <div className="flex flex-col sm:flex-row gap-3">
-            <Link to="/settings/security" className="min-h-11 px-4 py-2 bg-port-accent text-white rounded text-center">Set a PortOS password</Link>
-            <button type="button" disabled={!accepted} onClick={acknowledge}
-              className="min-h-11 px-4 py-2 border border-port-border rounded disabled:opacity-50">
-              Accept risk and dismiss
-            </button>
-          </div>
-        </Modal>
+        <Suspense fallback={null}>
+          <LazyPasswordRiskModal
+            error={error}
+            accepted={accepted}
+            onAcceptedChange={setAccepted}
+            onAcknowledge={acknowledge}
+          />
+        </Suspense>
       )}
       {children}
     </PasswordRiskBlocksWelcome.Provider>

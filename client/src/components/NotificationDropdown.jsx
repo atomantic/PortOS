@@ -1,12 +1,13 @@
-import { useState, useRef, useEffect, useId } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from '../lib/router/index.js';
 import { Bell, X, CheckCheck, Trash2, Brain, ListTodo, AlertTriangle, Code, HelpCircle, BellRing, Film, Sparkles, AlarmClock, Share2, GitPullRequest } from './icons';
-import { timeAgo, formatCount } from '../utils/formatters';
+import { timeAgo } from '../utils/formatters';
 import { useActionQueue } from '../hooks/useActionQueue';
-import ActionQueuePreview, { isOptionalSoftwareUpdate } from './ActionQueuePreview';
+import ActionQueuePreview from './ActionQueuePreview';
+import { getNotificationBellMeta } from '../lib/actionQueueMeta';
 import { isHttpUrl } from '../utils/urlNormalize';
-import { useEscLayer } from './ui/Modal';
+import { useEscLayer } from '../hooks/useEscLayer.js';
 import useFocusTrap from '../hooks/useFocusTrap.js';
 import useClickOutside from '../hooks/useClickOutside.js';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../hooks/usePopoverPosition.js';
@@ -99,23 +100,13 @@ export default function NotificationDropdown({
   onMarkAsRead,
   onMarkAllAsRead,
   onRemove,
-  position = 'above' // 'above' prefers opening upward, 'below' downward
+  position = 'above', // 'above' prefers opening upward, 'below' downward
+  initialOpen = false,
 }) {
   const actionQueue = useActionQueue();
-  const requiredCount = actionQueue.data?.items.filter((item) => item.required === true).length;
-  const softwareCount = actionQueue.data?.items.filter(isOptionalSoftwareUpdate).length;
-  const count = requiredCount == null ? null : requiredCount + softwareCount;
+  const { count, actionCountLabel, showBadge, badgeText } = getNotificationBellMeta(actionQueue);
   const unread = notifications.filter(notification => !notification.read);
-  const partialCount = actionQueue.data?.partial || Boolean(actionQueue.error);
-  const sources = Object.values(actionQueue.data?.sources || {});
-  const onlyUnverifiedChecks = !actionQueue.error && actionQueue.data?.partial && sources.some(source => source.incomplete)
-    && sources.every(source => !source.error && !source.truncation && source.availability !== 'unavailable' && source.available !== false);
-  const countSubject = softwareCount ? 'action item' : 'required action';
-  const actionCountLabel = count == null
-    ? (actionQueue.error ? 'actions unavailable' : 'loading actions')
-    : count === 0 ? (partialCount ? 'action checks incomplete' : 'no action items')
-      : `${partialCount ? 'at least ' : ''}${formatCount(count)} ${countSubject}${count === 1 ? '' : 's'}`;
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(initialOpen);
   const [showAll, setShowAll] = useState(false);
   const containerRef = useRef(null);
   const closeRef = useRef(null);
@@ -133,6 +124,12 @@ export default function NotificationDropdown({
     constrainHeight: true,
     contentDeps: [showAll, unread.length, actionQueue.data]
   });
+
+  // When lazy-mounted already open from NotificationBell, place focus on the
+  // trigger button before useFocusTrap activates so Esc/close returns focus here.
+  useLayoutEffect(() => {
+    if (initialOpen) triggerRef.current?.focus();
+  }, [initialOpen, triggerRef]);
 
   // Wait until positioning makes the portal visible before moving focus into it.
   useFocusTrap(isOpen && !!panelStyle, popoverRef);
@@ -190,9 +187,9 @@ export default function NotificationDropdown({
         aria-controls={isOpen ? panelId : undefined}
       >
         <Bell size={18} className={count > 0 ? 'text-yellow-400' : 'text-gray-500'} aria-hidden="true" />
-        {(count > 0 || (partialCount && !onlyUnverifiedChecks)) && (
+        {showBadge && (
           <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] flex items-center justify-center text-[9px] font-bold rounded-full bg-port-warning text-port-on-warning px-0.5" aria-hidden="true">
-            {!count ? '?' : `${formatCount(count)}${partialCount ? '+' : ''}`}
+            {badgeText}
           </span>
         )}
       </button>

@@ -33,19 +33,15 @@ const buildGroupTest = (packages, suffix = '') =>
 // empty behind `app-initial` (#20751).
 const VENDOR_PRIORITY = 2;
 const APP_INITIAL_PRIORITY = 1;
+const LAZY_ICONS_PRIORITY = 0;
 
 const VENDOR_CHUNK_GROUPS = [
   { name: 'vendor-react', packages: ['react', 'react-dom'] },
   // The owned Socket.IO-compatible client (server/lib/realtime, shared with the
   // server's protocol code): loaded by the shell on every page but rarely
   // changed, so it keeps the long-cached chunk socket.io-client had. Matched by
-  // path, like vendor-icons below.
+  // path.
   { name: 'vendor-realtime', test: new RegExp(`${PATH_SEP}server${PATH_SEP}lib${PATH_SEP}realtime${PATH_SEP}`) },
-  // The owned icon set (lucide geometry vendored into src/components/icons):
-  // imported by most of the app but rarely changed, so it keeps its own
-  // long-cached chunk as the former lucide-react package did. Matched by path,
-  // not package name, since it lives in this tree.
-  { name: 'vendor-icons', test: new RegExp(`${PATH_SEP}client${PATH_SEP}src${PATH_SEP}components${PATH_SEP}icons${PATH_SEP}`) },
   // Keep asset-only addons (GLTF, Draco, HDR, USDZ) in their importers'
   // lazy closures. Procedural scenes need only the shared renderer.
   { name: 'vendor-three', packages: ['three'], test: buildGroupTest(['three'], `(?!examples${PATH_SEP})`) },
@@ -82,7 +78,8 @@ const REPO_ROOT = resolve(import.meta.dirname, '..');
 const IN_REPO = new RegExp(`^${REPO_ROOT.split(/[\\/]/).map(escapeRegex).join('[\\\\/]')}[\\\\/]`);
 
 const isAppModule = (id) =>
-  APP_MODULE.test(id) && IN_REPO.test(id) && !/[\\/]node_modules[\\/]/.test(id) && !id.startsWith('\0');
+  id.startsWith('\0portos-icon:')
+  || (APP_MODULE.test(id) && IN_REPO.test(id) && !/[\\/]node_modules[\\/]/.test(id) && !id.startsWith('\0'));
 
 const APP_CHUNK_GROUPS = [
   {
@@ -90,6 +87,18 @@ const APP_CHUNK_GROUPS = [
     test: isAppModule,
     tags: ['$initial'],
     priority: APP_INITIAL_PRIORITY,
+    minSize: 0,
+    includeDependenciesRecursively: false,
+  },
+  // Icons not reachable from cold boot (`app-initial` wins `$initial` icons by
+  // priority). Single-route icons stay inlined in their route chunk; icons
+  // shared across lazy routes coalesce here instead of emitting hundreds of
+  // tiny per-consumer-set icon chunks.
+  {
+    name: 'icons-lazy',
+    test: (id) => id.startsWith('\0portos-icon:'),
+    priority: LAZY_ICONS_PRIORITY,
+    minShareCount: 8,
     minSize: 0,
     includeDependenciesRecursively: false,
   },
