@@ -1,3 +1,5 @@
+import { createLineReader } from './streamLines.js';
+
 /**
  * Shared spawn-state tracking and exactly-once terminal callback for the SSE ffmpeg render runners (`attachFfmpegRenderGuard`).
  *
@@ -51,4 +53,26 @@ export function attachFfmpegRenderGuard(proc, { label, onSpawnError, onProcessEr
       console.error(`❌ ${label} close handler failed: ${e.message}`);
     }
   });
+}
+
+// ffmpeg writes -progress key=value records to stderr alongside diagnostics.
+export function attachFfmpegProgress(proc, { durationUs, onProgress, onStderrLine, ...guardOpts }) {
+  attachFfmpegRenderGuard(proc, guardOpts);
+  const reader = createLineReader((raw) => {
+    const line = raw.trim();
+    if (!line) return;
+    try {
+      onStderrLine?.(line);
+      if (line.startsWith('out_time_us=')) {
+        const us = Number.parseInt(line.slice('out_time_us='.length), 10);
+        if (Number.isFinite(us) && durationUs > 0) onProgress(Math.max(0, Math.min(1, us / durationUs)));
+      } else if (line === 'progress=end') {
+        onProgress(1);
+      }
+    } catch (err) {
+      console.error(`❌ ${guardOpts.label} progress handler failed: ${err.message}`);
+    }
+  });
+  proc.stderr.on('data', reader.push);
+  proc.stderr.on('end', reader.flush);
 }

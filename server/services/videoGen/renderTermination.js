@@ -94,7 +94,7 @@ async function finalizeSingleOutput({
 
 async function assessChildExit({ code, signal, childKilled }, { job, jobId, model, batch, outputPath, numFrames, meta }, protocol, expectedOutputPaths) {
   const allOutputsFinalized = !batch || protocol.batchResults.length === batch.length;
-  const watchdogSuccess = allOutputsFinalized && isWatchdogSuccess({
+  const watchdogSuccess = allOutputsFinalized && await isWatchdogSuccess({
     completionWatchdogFired: protocol.completionWatchdogFired, signal, outputPath,
   });
   if (code === 0 || watchdogSuccess) return { succeeded: true, watchdogSuccess };

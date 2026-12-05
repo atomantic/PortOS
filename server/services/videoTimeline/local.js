@@ -32,7 +32,7 @@ import { findFfmpeg, hasAudioStream, safeUnder, generateThumbnail, probeVideoDur
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
-import { attachFfmpegRenderGuard } from '../../lib/ffmpegRenderGuard.js';
+import { attachFfmpegProgress } from '../../lib/ffmpegRenderGuard.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { loadHistory, mutateVideoHistory } from '../videoGen/history.js';
@@ -623,37 +623,12 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
 
   console.log(`🎞️ Rendering timeline [${jobId.slice(0, 8)}]: project=${projectId.slice(0, 8)} segments=${timeline.segments.length} overlays=${timeline.overlays.length} beds=${timeline.audioTracks.length} duration=${totalDuration.toFixed(2)}s`);
 
-  // ffmpeg's -progress pipe:2 emits key=value lines, one per line, every
-  // few hundred ms. The relevant key is `out_time_us` (microseconds of
-  // output written so far). Divide by total duration to get a 0..1 ratio.
-  let stderrBuf = '';
-  proc.stderr.on('data', (chunk) => {
-    stderrBuf += chunk.toString();
-    const lines = stderrBuf.split('\n');
-    stderrBuf = lines.pop();
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line) continue;
-      const eq = line.indexOf('=');
-      if (eq <= 0) continue;
-      const key = line.slice(0, eq);
-      const val = line.slice(eq + 1);
-      if (key === 'out_time_us') {
-        const us = parseInt(val, 10);
-        if (Number.isFinite(us) && totalDuration > 0) {
-          const progress = Math.min(1, (us / 1_000_000) / totalDuration);
-          broadcastSse(job, { type: 'progress', progress });
-        }
-      } else if (key === 'progress' && val === 'end') {
-        broadcastSse(job, { type: 'progress', progress: 1 });
-      }
-    }
-  });
-
   // Spawn-state tracking + exactly-once terminal guard + pre-vs-post-spawn
   // dispatch live in the shared helper; only the finalize bodies below are
   // service-specific (timeline does NOT mutate any project status).
-  attachFfmpegRenderGuard(proc, {
+  attachFfmpegProgress(proc, {
+    durationUs: totalDuration * 1_000_000,
+    onProgress: (progress) => broadcastSse(job, { type: 'progress', progress }),
     label: `Timeline render [${jobId.slice(0, 8)}]`,
     onProcessError: (err) => {
       // Post-spawn error (e.g. a failed kill during cancel). The ffmpeg is

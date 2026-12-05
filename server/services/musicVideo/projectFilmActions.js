@@ -67,7 +67,7 @@ export async function createProjectFromFilm(input, sourceOwner, settings) {
 async function forkBlenderFilm(sourceId) {
   const source = await getStoredProjectRecord(sourceId);
   if (!source?.blender || source.deleted) return null;
-  const { copyBlenderFilm, removeBlenderFilmCopy } = await import('./blender/fork.js');
+  const { copyBlenderFilm, removeBlenderFilmCopy } = await import('./blender/filmAdapter.js');
   const id = `mv-${randomUUID()}`;
   if (!(await copyBlenderFilm(sourceId, id))) return null;
   return { id, discard: () => removeBlenderFilmCopy(id) };

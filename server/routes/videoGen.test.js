@@ -379,13 +379,13 @@ describe('videoGen routes', () => {
       expect(response.status).toBe(200);
       const { params } = mediaJobQueue.enqueueJob.mock.calls.at(-1)[0];
       expect(params).toMatchObject({ prompt, a2vLoraStageStrengths: [0, 1], loras: [{ filename: 'style.safetensors', scale: 0.7 }] });
-      const command = buildArgs({ ...params, model: { runtime: 'ltx25' }, ltxModelPath: '/mock/model', outputPath: '/tmp/output.mp4',
+      const command = await buildArgs({ ...params, model: { runtime: 'ltx25' }, ltxModelPath: '/mock/model', outputPath: '/tmp/output.mp4',
         loras: [{ path: '/mock/style.safetensors', strength: 0.7 }] });
       expect(command.args[command.args.indexOf('--a2v-lora-stage-strengths') + 1]).toBe('[0,1]');
       expect(command.args[command.args.indexOf('--prompt') + 1]).toBe(prompt);
       expect(command.args[command.args.indexOf('--audio') + 1]).toBe(params.audioFilePath);
       for (const strengths of [undefined, [1, 1]]) {
-        const legacy = buildArgs({ ...params, a2vLoraStageStrengths: strengths, model: { runtime: 'ltx25' },
+        const legacy = await buildArgs({ ...params, a2vLoraStageStrengths: strengths, model: { runtime: 'ltx25' },
           ltxModelPath: '/mock/model', outputPath: '/tmp/output.mp4' });
         expect(legacy.args).not.toContain('--a2v-lora-stage-strengths');
       }

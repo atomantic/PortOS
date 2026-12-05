@@ -1743,7 +1743,7 @@ describe('user model entry mutators (#2124)', () => {
   it('adds a user video entry, persists it, and hot-reloads the cache', async () => {
     const { addUserModelEntry, getVideoModels, loadMediaModels } = await import('./mediaModels.js');
     loadMediaModels(); // prime the cache
-    addUserModelEntry(videoEntry, { kind: 'video' });
+    await addUserModelEntry(videoEntry, { kind: 'video' });
     // Reads back through the (busted + re-read) cache — no restart needed.
     expect(getVideoModels().some((m) => m.id === 'hf-test-video')).toBe(true);
     // And it's persisted to disk.
@@ -1760,23 +1760,23 @@ describe('user model entry mutators (#2124)', () => {
 
   it('adds a user image entry', async () => {
     const { addUserModelEntry, getImageModels } = await import('./mediaModels.js');
-    addUserModelEntry(imageEntry, { kind: 'image' });
+    await addUserModelEntry(imageEntry, { kind: 'image' });
     expect(getImageModels().some((m) => m.id === 'hf-test-image')).toBe(true);
   });
 
   it('refuses a duplicate id', async () => {
     const { addUserModelEntry } = await import('./mediaModels.js');
-    addUserModelEntry(videoEntry, { kind: 'video' });
-    expect(() => addUserModelEntry(videoEntry, { kind: 'video' })).toThrow(/already/i);
+    await addUserModelEntry(videoEntry, { kind: 'video' });
+    await expect(addUserModelEntry(videoEntry, { kind: 'video' })).rejects.toThrow(/already/i);
   });
 
   it('rejects a duplicate repo even under a different id', async () => {
     const { addUserModelEntry } = await import('./mediaModels.js');
-    addUserModelEntry(imageEntry, { kind: 'image' }); // repo: test/image
-    expect(() => addUserModelEntry(
+    await addUserModelEntry(imageEntry, { kind: 'image' }); // repo: test/image
+    await expect(addUserModelEntry(
       { ...imageEntry, id: 'hf-different-id' },
       { kind: 'image' },
-    )).toThrow(/already in this install's image registry/i);
+    )).rejects.toThrow(/already in this install's image registry/i);
   });
 
   it('conflict-checks only the target platform list, not every list', async () => {
@@ -1790,29 +1790,29 @@ describe('user model entry mutators (#2124)', () => {
     writeFileSync(registryFile, JSON.stringify(reg, null, 2) + '\n');
     vi.resetModules();
     const m2 = await import('./mediaModels.js');
-    expect(() => m2.addUserModelEntry({ ...videoEntry }, { kind: 'video' })).not.toThrow();
+    await expect(m2.addUserModelEntry({ ...videoEntry }, { kind: 'video' })).resolves.toBeDefined();
     expect(m2.getVideoModels().some((x) => x.id === videoEntry.id)).toBe(true);
   });
 
   it('patches a user entry but refuses built-ins', async () => {
     const { addUserModelEntry, patchUserModelEntry, getImageModels } = await import('./mediaModels.js');
-    addUserModelEntry(imageEntry, { kind: 'image' });
-    const updated = patchUserModelEntry('hf-test-image', { name: 'Renamed', steps: 12 });
+    await addUserModelEntry(imageEntry, { kind: 'image' });
+    const updated = await patchUserModelEntry('hf-test-image', { name: 'Renamed', steps: 12 });
     expect(updated.name).toBe('Renamed');
     expect(updated.steps).toBe(12);
     expect(getImageModels().find((m) => m.id === 'hf-test-image').name).toBe('Renamed');
     // 'dev' is a shipped built-in
-    expect(() => patchUserModelEntry('dev', { name: 'Hack' })).toThrow(/built-in/i);
-    expect(() => patchUserModelEntry('does-not-exist', { name: 'x' })).toThrow(/Unknown/i);
+    await expect(patchUserModelEntry('dev', { name: 'Hack' })).rejects.toThrow(/built-in/i);
+    await expect(patchUserModelEntry('does-not-exist', { name: 'x' })).rejects.toThrow(/Unknown/i);
   });
 
   it('removes a user entry but refuses built-ins', async () => {
     const { addUserModelEntry, removeUserModelEntry, getVideoModels } = await import('./mediaModels.js');
-    addUserModelEntry(videoEntry, { kind: 'video' });
-    expect(removeUserModelEntry('hf-test-video')).toEqual({ ok: true, id: 'hf-test-video' });
+    await addUserModelEntry(videoEntry, { kind: 'video' });
+    await expect(removeUserModelEntry('hf-test-video')).resolves.toEqual({ ok: true, id: 'hf-test-video' });
     expect(getVideoModels().some((m) => m.id === 'hf-test-video')).toBe(false);
-    expect(() => removeUserModelEntry('dev')).toThrow(/built-in/i);
-    expect(() => removeUserModelEntry('nope')).toThrow(/Unknown/i);
+    await expect(removeUserModelEntry('dev')).rejects.toThrow(/built-in/i);
+    await expect(removeUserModelEntry('nope')).rejects.toThrow(/Unknown/i);
   });
 
   it('reloadMediaModels busts the cache', async () => {
@@ -1979,7 +1979,7 @@ describe('video bucket selection is an MLX/CUDA axis, not an OS one', () => {
     writeFileSync(registryFile, JSON.stringify(CANONICAL));
     asPlatform('linux');
     const { addUserModelEntry, loadMediaModels } = await import('./mediaModels.js');
-    addUserModelEntry({ id: 'user-cuda', name: 'User', repo: 'example/user', source: 'user' }, { kind: 'video' });
+    await addUserModelEntry({ id: 'user-cuda', name: 'User', repo: 'example/user', source: 'user' }, { kind: 'video' });
     const reg = loadMediaModels();
     expect(reg.video.cuda.map((m) => m.id)).toContain('user-cuda');
     expect(reg.video.mlx.map((m) => m.id)).not.toContain('user-cuda');
@@ -2032,19 +2032,19 @@ describe('catalog availability', () => {
   it('persists disabled built-in and custom models while retaining management access', async () => {
     const registry = await import('./mediaModels.js');
     const builtin = registry.getImageModels()[0];
-    registry.setMediaModelEnabled(builtin.id, false);
-    registry.addUserModelEntry({ id: 'example-custom', name: 'Example', runner: 'flux2', source: 'user' }, { kind: 'image' });
-    registry.setMediaModelEnabled('example-custom', false);
+    await registry.setMediaModelEnabled(builtin.id, false);
+    await registry.addUserModelEntry({ id: 'example-custom', name: 'Example', runner: 'flux2', source: 'user' }, { kind: 'image' });
+    await registry.setMediaModelEnabled('example-custom', false);
     const video = registry.getVideoModels()[0];
-    registry.setMediaModelEnabled(video.id, false);
+    await registry.setMediaModelEnabled(video.id, false);
     registry.reloadMediaModels();
     expect(registry.getVideoModels().some(m => m.id === video.id)).toBe(false);
     expect(registry.getVideoModels({ includeDisabled: true }).find(m => m.id === video.id).enabled).toBe(false);
     expect(registry.getImageModels().some(m => [builtin.id, 'example-custom'].includes(m.id))).toBe(false);
     expect(registry.getImageModels({ includeDisabled: true }).find(m => m.id === builtin.id).enabled).toBe(false);
-    registry.setMediaModelEnabled(builtin.id, true);
+    await registry.setMediaModelEnabled(builtin.id, true);
     expect(registry.getImageModels().some(m => m.id === builtin.id)).toBe(true);
-    expect(() => registry.setMediaModelEnabled('missing', false)).toThrow(/Unknown/);
+    await expect(registry.setMediaModelEnabled('missing', false)).rejects.toThrow(/Unknown/);
   });
 });
 
@@ -2067,11 +2067,26 @@ describe('live snapshot restore ownership', () => {
     expect(registry.getImageModels({ includeDisabled: true }).some(m => m.id === customEntry.id)).toBe(true);
 
     const video = registry.getVideoModels()[0];
-    registry.setMediaModelEnabled(video.id, false);
-    registry.patchUserModelEntry(customEntry.id, { name: 'Renamed' });
+    await registry.setMediaModelEnabled(video.id, false);
+    await registry.patchUserModelEntry(customEntry.id, { name: 'Renamed' });
     const onDisk = JSON.parse(readFileSync(registryFile, 'utf-8'));
     expect(onDisk.image.find(m => m.id === customEntry.id).name).toBe('Renamed');
     expect(onDisk.image.find(m => m.id === disabledId).enabled).toBe(false);
+  });
+
+  it('preserves overlapping registry edits and lets a queued restore see both', async () => {
+    const registry = await import('./mediaModels.js');
+    const builtin = registry.getImageModels()[0];
+    await registry.addUserModelEntry(customEntry, { kind: 'image' });
+    const disable = registry.setMediaModelEnabled(builtin.id, false);
+    const rename = registry.patchUserModelEntry(customEntry.id, { name: 'Renamed' });
+    const snapshot = registry.withLiveMediaModelsRestore(async () =>
+      JSON.parse(readFileSync(registryFile, 'utf-8')).image);
+    await Promise.all([disable, rename]);
+    await expect(snapshot).resolves.toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: builtin.id, enabled: false }),
+      expect.objectContaining({ id: customEntry.id, name: 'Renamed' }),
+    ]));
   });
 
   it('refuses every mutator before touching disk or cache while a transfer is in flight, then admits them', async () => {
@@ -2091,13 +2106,13 @@ describe('live snapshot restore ownership', () => {
       () => registry.patchUserModelEntry(customEntry.id, { name: 'x' }),
       () => registry.removeUserModelEntry(customEntry.id),
     ]) {
-      expect(attempt).toThrow(expect.objectContaining({ code: 'MEDIA_MODELS_RESTORE_BUSY' }));
+      await expect(attempt()).rejects.toThrow(expect.objectContaining({ code: 'MEDIA_MODELS_RESTORE_BUSY' }));
     }
     expect(readFileSync(registryFile, 'utf-8')).toBe(before);
     expect(registry.getImageModels().some(m => m.id === builtin.id)).toBe(true);
     finish.resolve();
     await restoring;
-    expect(registry.setMediaModelEnabled(builtin.id, false)).toMatchObject({ enabled: false });
+    await expect(registry.setMediaModelEnabled(builtin.id, false)).resolves.toMatchObject({ enabled: false });
   });
 
   it('reconciles from the resulting bytes after a partial transfer failure and rethrows it', async () => {
@@ -2109,7 +2124,7 @@ describe('live snapshot restore ownership', () => {
       throw failure;
     })).rejects.toMatchObject({ message: 'rsync died', code: 'RSYNC_FAILED' });
     expect(registry.getImageModels({ includeDisabled: true }).some(m => m.id === customEntry.id)).toBe(true);
-    expect(registry.removeUserModelEntry(customEntry.id)).toMatchObject({ ok: true });
+    await expect(registry.removeUserModelEntry(customEntry.id)).resolves.toMatchObject({ ok: true });
   });
 
   it('keeps the registry read-only when the reload cannot read the restored file, until a later restore repairs it', async () => {
@@ -2118,14 +2133,14 @@ describe('live snapshot restore ownership', () => {
     await expect(registry.withLiveMediaModelsRestore(async () => {
       writeFileSync(registryFile, '{ not json');
     })).rejects.toThrow(/reload failed/);
-    expect(() => registry.setMediaModelEnabled(builtin.id, false))
-      .toThrow(expect.objectContaining({ code: 'MEDIA_MODELS_UNAVAILABLE' }));
+    await expect(registry.setMediaModelEnabled(builtin.id, false))
+      .rejects.toThrow(expect.objectContaining({ code: 'MEDIA_MODELS_UNAVAILABLE' }));
     expect(readFileSync(registryFile, 'utf-8')).toBe('{ not json');
 
     await registry.withLiveMediaModelsRestore(async () => {
       writeFileSync(registryFile, JSON.stringify(registry.getShippedMediaRegistry()));
     });
-    expect(registry.setMediaModelEnabled(builtin.id, false)).toMatchObject({ enabled: false });
+    await expect(registry.setMediaModelEnabled(builtin.id, false)).resolves.toMatchObject({ enabled: false });
   });
 
   it('serializes competing restores and releases ownership after a failure', async () => {
@@ -2144,7 +2159,7 @@ describe('live snapshot restore ownership', () => {
     await expect(first).rejects.toThrow('first failed');
     await second;
     expect(order).toEqual(['first:start', 'first:end', 'second']);
-    expect(registry.setMediaModelEnabled(registry.getImageModels()[0].id, false)).toMatchObject({ enabled: false });
+    await expect(registry.setMediaModelEnabled(registry.getImageModels()[0].id, false)).resolves.toMatchObject({ enabled: false });
   });
 });
 

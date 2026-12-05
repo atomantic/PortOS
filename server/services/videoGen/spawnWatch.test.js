@@ -42,6 +42,10 @@ vi.mock('fs', async (importOriginal) => {
     statSync: path => mocks.outputs.get(path) || actual.statSync(path),
   };
 });
+vi.mock('fs/promises', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, stat: async (path) => mocks.outputs.get(path) || actual.stat(path) };
+});
 vi.mock('./metalBufferProfiles.js', async importOriginal => ({
   ...await importOriginal(), getMetalBufferProfiles: () => mocks.profiles, metalBufferExecutionSignature: mocks.signature,
 }));

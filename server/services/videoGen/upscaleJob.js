@@ -308,7 +308,7 @@ export async function runVideoUpscale({
 
     const renderPath = join(tmpdir(), `portos-upscale-out-${jobId}.mp4`);
     scratch.push(renderPath);
-    const { bin, args } = buildArgs({
+    const { bin, args } = await buildArgs({
       upscale: {
         runtime,
         sourceVideoPath: referencePath,
