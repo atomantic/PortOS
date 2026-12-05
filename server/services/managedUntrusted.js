@@ -6,6 +6,7 @@
  * Every function takes the authenticated grant (`req.managedUntrustedAuth`).
  */
 import { ServerError } from '../lib/errorHandler.js';
+import { getJevTemplateDecision } from '../lib/jevDecisions.js';
 import { compileCallerSchema, normalizeManagedRepoUrl } from '../lib/managedUntrustedValidation.js';
 import { isUntrustedContentProvider, resolveActorPreset, resolveUntrustedContentPolicy, selectUntrustedContentProvider } from '../lib/untrustedContent.js';
 import { resolveUntrustedContentWindow } from '../lib/untrustedContentWindow.js';
@@ -93,16 +94,16 @@ export async function readinessForApp(auth) {
 
 /**
  * Ready when any engine in the template decision's order is ready, as codes
- * only (no engine names). Gated only through `isJevFeatureEnabled`. Until
- * #21691 adds `GET /api/local-llm/decision-classifiers`, the one routed engine
- * is Jev, so its status is the source; that change moves this onto the
- * multi-engine readiness.
+ * only (no engine names). Gated only through `isJevFeatureEnabled`. An engine
+ * pin narrows the order to the pinned engine.
  */
 async function classifierReadiness(jevRouter) {
   if (!await jevRouter.isJevFeatureEnabled()) return notReady('classifier-feature-disabled');
-  const { getJevStatus } = await import('./jev.js');
-  const status = await getJevStatus().catch(() => null);
-  return status?.ready ? ready() : notReady('classifier-not-installed');
+  const [{ isClosedSetEngineReady }, { MANAGED_REPLY_TEMPLATE_DECISION }] = await Promise.all([
+    import('./decisionEngines.js'), import('./untrustedContent.js'),
+  ]);
+  const profile = getJevTemplateDecision(MANAGED_REPLY_TEMPLATE_DECISION)?.profile;
+  return await isClosedSetEngineReady(profile) ? ready() : notReady('classifier-not-installed');
 }
 
 /**
