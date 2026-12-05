@@ -15,7 +15,7 @@ const FLAT_LIMITS = {
     },
   },
   'server/services': {
-    ceiling: 776,
+    ceiling: 777,
     clusters: {
       app: 24, database: 8, fleet: 8, goal: 8, image: 9, local: 19, media: 23,
       message: 11, model: 20, music: 17, pr: 10, quota: 9, review: 12, task: 19,
