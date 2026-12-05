@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const mock = vi.hoisted(() => ({ root: null, scan: vi.fn(), actions: vi.fn(), queue: vi.fn(), save: vi.fn(), visibility: vi.fn(), reports: vi.fn() }));
+const mock = vi.hoisted(() => ({ root: null, scan: vi.fn(), actions: vi.fn(), queue: vi.fn(), save: vi.fn(), visibility: vi.fn(), reports: vi.fn(), scheduled: vi.fn(), history: vi.fn() }));
 vi.mock('../cos/cosState.js', () => ({ loadState: async () => mock.root, saveState: (...args) => mock.save(...args), withStateLock: fn => fn() }));
 vi.mock('../developmentWatchdog.js', () => ({ runDevelopmentWatchdog: (...args) => mock.scan(...args), readDevelopmentWatchdogSnapshot: (...args) => mock.scan(...args) }));
 vi.mock('../userActions.js', () => ({ listUserActions: (...args) => mock.actions(...args) }));
@@ -8,11 +8,15 @@ vi.mock('../reviewQueue.js', () => ({ buildQueue: (...args) => mock.queue(...arg
 vi.mock('./persistentMindVisibility.js', () => ({ readPersistentMindVisibility: (...args) => mock.visibility(...args) }));
 vi.mock('./persistentMindProfile.js', () => ({ resolvePersistentMindProfile: async () => ({ ok: true, provider: { id: 'example' } }) }));
 vi.mock('./persistentMindProcessAudit.js', () => ({ readProcessAuditSummary: (...args) => mock.reports(...args) }));
-const { readPersistentMindMaintenanceContext: read, buildPersistentMindMaintenancePrompt: prompt } = await import('./persistentMindMaintenanceContext.js');
+vi.mock('../cos/cosTaskViews.js', () => ({ countBlockedTasks: async () => 2 }));
+vi.mock('../eventScheduler.js', () => ({ getScheduledEvents: () => mock.scheduled(), getHistory: () => mock.history() }));
+const { summarizePersistentMindMaintenanceWake: summarize, readPersistentMindMaintenanceContext: read, buildPersistentMindMaintenancePrompt: prompt } = await import('./persistentMindMaintenanceContext.js');
 const now = Date.parse('2026-01-02T00:00:00Z');
 const visibility = { capturedAt: new Date(now).toISOString(), health: { system: 'available', forge: 'ready', database: 'unknown' } };
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.scheduled.mockReturnValue([]);
+  mock.history.mockReturnValue([]);
   mock.visibility.mockResolvedValue(visibility);
   mock.reports.mockResolvedValue({ sources: [{ appId: 'example', state: 'available', pending: 1, partial: true, metrics: { recovery: 2, lineageKnown: 1, cost: null } }], partial: true, providerCalls: 0 });
   mock.root = { config: { persistentMindMaintainer: { enabled: true, appIds: ['example'] }, persistentMindCapabilities: { readPortos: true, allowedAppIds: ['example'] } } };
@@ -45,7 +49,7 @@ it('uses the shared cadence-aware watchdog, excludes automation/prose, and honor
   expect(result.sources.watchdog.apps[0]).toMatchObject({ pullRequests: { 'actively-owned': 1 }, issues: { blocked: 1 } });
   expect(result.metrics.current).toMatchObject({ actualDuplicateDispatches: null, savedCognitiveTime: null });
   expect(JSON.stringify(result)).not.toMatch(/private-summary|private-obligation|private-url|private-branch|private-id/);
-  expect(prompt(result)).toContain('return to the existing Eidoverse playbook');
+  expect(prompt(result)).toContain('Eidoverse is not part of this maintenance check');
 });
 
 it('does not mistake a fresh receipt timestamp for changed evidence and retains a bounded baseline', async () => {
@@ -93,4 +97,24 @@ it('bounds oversized evidence without emitting a partial JSON document', () => {
   const rendered = prompt(value);
   expect(rendered.length).toBeLessThan(12000);
   expect(JSON.parse(rendered.slice(rendered.indexOf('\n{') + 1)).truncated).toBe(true);
+});
+
+it('reports observed checks, not a synthetic all-clear, even when the model did no work', async () => {
+  mock.scheduled.mockReturnValue([{ id: 'job:one', active: true }, { id: 'other', active: true }]);
+  mock.history.mockReturnValue([
+    { eventId: 'job:one', runAt: now - 10, success: true, skipped: true },
+    { eventId: 'job:one', runAt: now - 20, success: false, error: 'private-scheduler-error' },
+    { eventId: 'job:one', runAt: now - 30, success: true },
+    { eventId: 'job:old', runAt: now - 90000000, success: false },
+  ]);
+  const input = { ...visibility, scheduler: { capacity: { active: 2, limit: 3 } } };
+  const result = await read({ visibility: input, now });
+  expect(result.sources.automations).toMatchObject({ armed: 1, recentJobs: 1, failedLatest: 1 });
+  expect(summarize(result)).toContain('1 armed CoS job, 1 failed timer run across 1 recently observed job; 2 active agents; 2 blocked tasks');
+  expect(summarize(result)).toContain('software update items unverified');
+  expect(summarize(result)).toContain('Latest watchdog: 0 dispatched. No Mind tools run.');
+  expect(summarize(result)).not.toContain('private-scheduler-error');
+  expect(summarize({ ...result, changed: false }, [{ state: 'failed' }])).toContain('No new evidence');
+  expect(summarize(result, [{ state: 'failed' }])).toContain('Mind tools: 0/1 completed.');
+  expect(summarize({ enabled: true, granted: false })).toContain('checks not run');
 });

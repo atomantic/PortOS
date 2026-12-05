@@ -853,6 +853,20 @@ describe('MindTab', () => {
     expect(screen.getByText('I connected this with the prior decision.')).toBeVisible();
   });
 
+  it('shows a quiet maintenance receipt without expanding the completed turn', async () => {
+    const turnId = 'mind-turn-receipt';
+    api.getPersistentMind.mockResolvedValue(response({ events: [
+      event({ kind: 'mind.wake', turnId, eventId: 'wake-receipt', sequence: 1 }),
+      event({ kind: 'mind.maintainer.reservation', turnId, eventId: 'model-reservation', sequence: 2 }),
+      event({ kind: 'mind.turn.completed', turnId, eventId: 'done-receipt', sequence: 3,
+        data: { summaryText: 'Checked: 2 active agents. No Mind tools run.' } }),
+    ] }));
+    renderTab();
+    const toggle = await screen.findByRole('button', { name: /Turn activity Checked: 2 active agents/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /^System state/ })).not.toBeInTheDocument();
+  });
+
   it('shows live provider milestones and working notes before the reply with no raw output', async () => {
     const turnId = 'mind-turn-live';
     const wake = event({ kind: 'mind.wake', turnId, eventId: 'wake-live', sequence: 1 });
