@@ -33,3 +33,5 @@ A time-limited guest ticket grants access to the destination guest renderer. It 
 Review local authored foundations before promoting a shared baseline. Promotion requires resilience evidence. Publishing makes the approved package available to eligible peers. Withdraw it before deleting the owned foundation. Inherited packages keep their original provenance and stay separate from local foundations. See [federated foundations](../decisions/2026-09-18-federated-eidoverse-foundations.md).
 
 Controllers run shipped deterministic definitions. Explicitly opt in to world delivery if wanted. Check controller status after failures or configuration changes. See [Eidoverse Video](../EIDOVERSE_VIDEO.md) for capture and replay.
+
+When the world-save check blocks an update, **Resolve with agent** can prepare and validate an upgrade on a private scratch copy. It does not move live saves, assign ownership, or bypass the check. System task incidents offer the same handoff in Review Hub and System Tasks when built-in recovery cannot complete.

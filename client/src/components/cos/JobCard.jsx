@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AlertTriangle, Play, ChevronDown, ChevronUp, Clock, ToggleLeft, ToggleRight, Edit3 } from '../icons';
 import toast from '../ui/Toast';
+import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import { acknowledgeCosJobIncident, updateCosJob } from '../../services/apiAgents.js';
 import { timeAgo, timeUntil } from '../../utils/formatters';
 import { describeCron, describeRecurrence, JOB_INTERVAL_OPTIONS as INTERVAL_OPTIONS } from '../../utils/cronHelpers';
@@ -69,6 +70,7 @@ function JobIncident({ job, onUpdate }) {
         {incident.state === 'acknowledged' && ' (acknowledged)'}
       </span>
       <span className={setupBlock ? "text-gray-400 break-words max-w-full" : "text-gray-500 truncate max-w-full"} title={detail}>{detail}</span>
+      {incident.investigation && <QueueInvestigationButton key={incident.id} task={incident.investigation} className="min-h-[44px]" />}
       {incident.state !== 'acknowledged' && (
         <button
           type="button"

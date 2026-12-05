@@ -4,9 +4,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 vi.mock('../ui/Toast');
 vi.mock('../../services/apiAgents.js', () => ({
   updateCosJob: vi.fn(),
+  addCosTask: vi.fn(),
   acknowledgeCosJobIncident: vi.fn(),
 }));
-const { updateCosJob, acknowledgeCosJobIncident } = await import('../../services/apiAgents.js');
+const { updateCosJob, acknowledgeCosJobIncident, addCosTask } = await import('../../services/apiAgents.js');
 
 const JobCard = (await import('./JobCard')).default;
 
@@ -401,4 +402,16 @@ describe('JobCard failure incident', () => {
     expect(screen.getByText(/acknowledged/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   });
+});
+
+it('queues the existing incident investigation instead of assuming the failure is resolved', async () => {
+  addCosTask.mockResolvedValue({ id: 'example-investigation' });
+  const task = { app: 'portos-default', label: 'Resolve with agent', description: 'Resolve scheduled task incident example', prompt: 'Verify live job evidence.' };
+  renderCard({ ...SCRIPT_JOB, openIncident: { id: 'example', state: 'open', sampleError: 'Needs investigation', investigation: task } });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Resolve with agent' })));
+  expect(addCosTask).toHaveBeenCalledWith({
+    app: task.app, description: task.description, prompt: task.prompt, isInvestigation: true,
+  }, { silent: true });
+  expect(screen.getByRole('button', { name: 'Agent queued' })).toBeDisabled();
+  expect(screen.getByText('Needs investigation')).toBeVisible();
 });

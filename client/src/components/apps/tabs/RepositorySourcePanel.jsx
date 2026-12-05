@@ -22,6 +22,7 @@ import {
 import BrailleSpinner from '../../BrailleSpinner';
 import Modal from '../../ui/Modal';
 import toast from '../../ui/Toast';
+import QueueInvestigationButton from '../../ui/QueueInvestigationButton';
 import AppOperationBanner from '../AppOperationBanner';
 import ForgeScopeFix, { forgeScopeFailureFrom } from '../ForgeScopeFix';
 import GitRecoveryAction from './GitRecoveryAction';
@@ -166,6 +167,17 @@ function RepositoryCard({ source }) {
     </section>
   );
 }
+
+const eidoverseUpgradeInvestigation = appId => ({
+  app: appId,
+  label: 'Resolve with agent',
+  description: `Prepare safe Eidoverse world migration for application ${appId}`,
+  prompt: [
+    'The managed Eidoverse update stopped at its world save preflight. Re-verify the active world, world format and exact target deployment revision; do not infer them from old logs.',
+    'Read the PortOS guide docs/EIDOVERSE_WORLD_UPGRADE.md and review the exact target importer before running it. Use only a private scratch copy on this machine, preserve the original, and report the validation result and any ownership difference.',
+    'Prepare the safest complete next step for the operator. Do not edit or move live saves, change ownership, enroll an agent, copy custody secrets, deploy, or stop a service without explicit approval. Do not bypass or silence the update guard.',
+  ].join(' '),
+});
 
 export default function RepositorySourcePanel({ appId, appName, onUpdated, refreshKey = 0, hasLocalChanges = false }) {
   const [status, setStatus] = useState(null);
@@ -375,6 +387,12 @@ export default function RepositorySourcePanel({ appId, appName, onUpdated, refre
             completedMessage={appId === PORTOS_APP_ID && operationType === 'update' ? 'Reload this page before starting another update.' : undefined}
             restarting={restarting}
           />
+          {operationError && (operationErrorCode === 'EIDOVERSE_WORLD_UPGRADE_REQUIRED'
+            || operationSteps.some(step => step.step === 'eidoverse-world-check' && step.status === 'failed')) && (
+            <div className="mt-2">
+              <QueueInvestigationButton key={appId} task={eidoverseUpgradeInvestigation(appId)} className="min-h-[44px]" />
+            </div>
+          )}
           {/* Refusals PortOS's shared update preflight raises (server/services/updatePreflight.js)
               carry an explicit acknowledgement the user can opt into and retry with. */}
           {operationErrorCode === 'FORK_SYNC_REQUIRED' && (

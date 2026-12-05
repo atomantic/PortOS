@@ -1999,7 +1999,7 @@ it('links a ready idea draft to its exact private Workbench review', async () =>
   expect(ideaDrafts.listDrafts).toHaveBeenLastCalledWith(expect.any(Number), ['ready', 'failed']);
 });
 
-it('shows only the newest actionable incident per system task and no mutation button', async () => {
+it('shows only the newest actionable incident per system task with an agent handoff, not a mutation', async () => {
   const notice = (incidentId, link, timestamp) => ({
     id: incidentId, type: 'agent_warning', title: 'Projection needs attention', link, timestamp,
     metadata: { kind: 'autonomous-job-incident', jobId: 'job-example', incidentId },
@@ -2012,5 +2012,6 @@ it('shows only the newest actionable incident per system task and no mutation bu
   const incidents = result.items.filter(row => row.actionKind === 'cos.job-incident');
   expect(incidents).toEqual([expect.objectContaining({
     id: 'cos-job:new-incident', required: true, drillTo: '/eidoverse', operations: [],
+    investigation: expect.objectContaining({ label: 'Resolve with agent', description: 'Resolve scheduled task incident new-incident' }),
   })]);
 });

@@ -1,4 +1,5 @@
 import { NOTIFICATION_ACTION_POLICY, NOTIFICATION_TYPES } from '../lib/notificationTypes.js';
+import { buildScheduledJobIncidentInvestigation } from './healthAlertAgentTask.js';
 
 const toText = (value) => (typeof value === 'string' ? value.trim() : '');
 
@@ -205,6 +206,9 @@ export function adaptNotification(notification) {
   return {
     id: canonicalActionId(policy.actionSource, sourceRef),
     sourceRef,
+    ...(policy === SYSTEM_JOB_INCIDENT_POLICY ? {
+      investigation: buildScheduledJobIncidentInvestigation({ id: sourceRef, jobId: notification.metadata?.jobId }),
+    } : {}),
     actionKind: policy.actionKind,
     required: policy.required,
     sourceOwned: true,
