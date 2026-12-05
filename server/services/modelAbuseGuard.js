@@ -609,6 +609,11 @@ function startCandidateShadow(observation) {
  * Screen one untrusted external-content item. The return value is safe to
  * persist in a report or pass as metadata: it contains no source text and no
  * raw subprocess/model response.
+ *
+ * `measureCandidate: false` never starts the shadow candidate, so the scan
+ * writes no counter: a manual measurement over synthetic text
+ * (`scripts/decision-wording-eval.js --screened`) must leave the install's
+ * shadow counts as the real traffic made them.
  */
 export async function runModelAbuseScan({
   content,
@@ -616,6 +621,7 @@ export async function runModelAbuseScan({
   timeoutMs = MODEL_ABUSE_GUARD_TIMEOUT_MS,
   classifierMode = 'required',
   minBenignScore = MODEL_ABUSE_GUARD_MIN_BENIGN_SCORE,
+  measureCandidate = true,
 } = {}) {
   if (!['required', 'optional'].includes(classifierMode)
     || !Number.isFinite(minBenignScore) || minBenignScore < MODEL_ABUSE_GUARD_MIN_BENIGN_SCORE || minBenignScore > 1) {
@@ -673,7 +679,7 @@ export async function runModelAbuseScan({
   });
   // Only a completed classifier verdict is compared: a deterministic block, an
   // absent classifier and a failed scan return above and are never shadowed.
-  startCandidateShadow({ content, source, currentBlocked: !verdict.safe });
+  if (measureCandidate) startCandidateShadow({ content, source, currentBlocked: !verdict.safe });
   return {
     ...verdict,
     passed: verdict.safe,

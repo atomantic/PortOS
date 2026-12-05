@@ -259,6 +259,15 @@ describe('shadow candidate measurement (#21704)', () => {
     await vi.waitFor(() => expect(mock.shadow).toHaveBeenCalledExactlyOnceWith({ content, source: null, currentBlocked: false }));
   });
 
+  it('starts no candidate for a scan that asks for none, and returns the same verdict over the same calls', async () => {
+    mock.verdict.chunks[1].label = 'MALICIOUS';
+    const expected = await baseline();
+    expect(observed(await scan({ content, source: 'github-issue', measureCandidate: false }))).toBe(expected);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mock.shadowLoads).toBe(0);
+    expect(mock.shadow).not.toHaveBeenCalled();
+  });
+
   it('does not shadow a screen Prompt Guard never decided', async () => {
     mock.candidateInstalled = true;
     const { runModelAbuseScan } = await import('./modelAbuseGuard.js');
