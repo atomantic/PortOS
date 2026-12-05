@@ -452,6 +452,37 @@ export const JEV_DECISIONS = Object.freeze({
     ]),
   }),
 
+  // One answer in a POST verbal-fluency or compound-word drill that the answer
+  // key did not settle (`services/meatspace/meatspacePostItemValidity.js`).
+  // The premise says what was asked for and what the player answered, with a
+  // compound half joined to its root. A wrong verdict either way changes the
+  // operator's own drill score, so the two options share one floor.
+  //
+  // `accurate` by measurement: on the fixtures Laya-MLX decided valid answers
+  // `invalid` and invalid ones `valid` at margins above 0.9 under every
+  // wording tried, so it is compared with the chat model and never answers.
+  // The "nonsense or something other" wording is what let Jev separate the
+  // two: "an incorrect example of the category" left it near a tie.
+  'post-item-validity': Object.freeze({
+    source: null,
+    label: 'POST drill word validity',
+    minMargin: 0.3,
+    profile: 'accurate',
+    question: 'Is the player\'s answer a real example of what was asked for?',
+    options: Object.freeze([
+      Object.freeze({
+        value: 'valid',
+        hypothesis: 'The player\'s answer is a real example of what was asked for.',
+        choice: 'yes',
+      }),
+      Object.freeze({
+        value: 'invalid',
+        hypothesis: 'The player\'s answer is nonsense or something other than what was asked for.',
+        choice: 'no',
+      }),
+    ]),
+  }),
+
   // Measured, never acted on: asked about a generated task's own prompt when the
   // safety-kind keyword signatures found no public action in it
   // (`services/cos/cosPublicActionSignal.js`). The counters say how often the

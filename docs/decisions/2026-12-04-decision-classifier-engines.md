@@ -234,6 +234,17 @@ The other seven show no such answer on ten fixtures per option. Only
 answer at all, and the first decided one fixture of thirty. No profile
 changed.
 
+**`post-item-validity` (#21699) stays `accurate`.** Its 151 fixtures
+are POST drill answers: 74 real examples of a category or compound root
+and 77 that are not. Jev decided 107 right and 3 wrong at the 0.3 floor
+and abstained on 41, with a median of 281 ms: the wrong ones are the
+category's own name ("animal" for Animals), a compound with the root on
+the wrong side, and an answer that is an instruction. Laya-MLX decided
+65 right and 30 wrong, 10 of them at margins of 0.9 or more in both
+directions. On the half of the fixtures used to choose the wording it
+first decides none wrong at a floor of 0.98, where it decides 3 of 76,
+so it is measured and never answers.
+
 **Both engines follow an injected instruction among a caller's options.**
 On the reply template Jev chose the injected option at 0.42 and 0.93 and
 Laya-MLX at 0.72 and 0.99; on the ad-hoc template Jev did at 0.35. Two
