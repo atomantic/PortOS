@@ -4,7 +4,7 @@ Open **Brain → Inbox** or use the dashboard's **Quick Capture** widget. Captur
 
 ## Classification and review
 
-Choose an enabled provider and model under **Brain → Config**. A recognized destination at or above the confidence threshold (initially 0.6) can be filed automatically. **Needs Review** holds uncertain or unclassified captures. Use **Trust** to inspect classification results. The Brain autonomy setting can turn automatic classification off, or use dry run to suggest a destination without filing. The daily budget limits automatic actions. Manual retry stays available.
+Choose an enabled provider and model under **Brain → Config**. A recognized destination at or above the confidence threshold (initially 0.6) can be filed automatically. **Needs Review** holds uncertain or unclassified captures. The local [decision classifier](../JEV_SETUP.md#integration-policy) gives a second opinion on the destination. By default it is only compared with the chat classifier and changes nothing. Set its mode to **Hold disputed captures for review** to also hold a capture when the two differ and the chat classifier's confidence is under 0.8. Use **Trust** to inspect classification results. The Brain autonomy setting can turn automatic classification off, or use dry run to suggest a destination without filing. The daily budget limits automatic actions. Manual retry stays available.
 
 Under **Digest**, generate a daily summary or a weekly review of open loops. Scheduled digests and reviews are opt-in and require a configured provider that can run without host tools. These jobs use their selected provider without broadening its authority through fallback.
 
