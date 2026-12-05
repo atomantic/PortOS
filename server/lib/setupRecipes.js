@@ -107,7 +107,7 @@ function embeddings(source) {
 function persistentMind(status) {
   if (typeof status?.applicable !== 'boolean') return 'check_unavailable';
   if (status.mindConfigured) return 'configured';
-  if (!status.applicable) return { state: 'unavailable', detail: 'No local preset is recommended for this host; choose a provider in Chief of Staff' };
+  if (!status.applicable) return { state: 'ready_to_try', detail: 'Choose an existing provider; a local install is optional' };
   return status.pending > 0 ? partly(`${status.pending} step${status.pending === 1 ? '' : 's'} left`) : 'not_set_up';
 }
 
@@ -136,24 +136,28 @@ function mortalLoom(facts) {
   return 'not_set_up';
 }
 
+const openGuide = () => ({ state: 'ready_to_try', detail: 'Open the guide to see what is available on this instance' });
+
 const recipe = (fields) => ({ revision: 1, actions: [], ...fields });
 
 // `proactive` recipes take part in dashboard welcome/update presentation.
 // The rest appear only in the permanent Setup guide; `explore` ones only after
 // the operator picks a related interest or searches.
-/** @type {ReadonlyArray<{id:string, revision:number, title:string, group:string, route:string, requirements:string, actions:string[], detect:Function, proactive?:boolean, explore?:string, keywords?:string}>} */
+/** @type {ReadonlyArray<{id:string, revision:number, title:string, group:string, route:string, requirements:string, actions:string[], detect:Function, proactive?:boolean, explore?:string, keywords?:string, guideLabel?:string}>} */
 export const SETUP_RECIPES = Object.freeze([
   recipe({ id: 'provider', proactive: true, title: 'Connect an AI provider', group: 'Core', route: '/capabilities', requirements: 'A runnable subscription CLI, API connection or local provider', actions: ['Configure provider'], detect: provider }),
   recipe({ id: 'local-coding', proactive: true, title: 'Run AI locally', group: 'Local coding', route: '/ai/presets', requirements: 'A supported local runtime and coding preset', actions: ['Install prerequisites', 'Download', 'Start', 'Add preset', 'Verify preset'], detect: localCoding }),
   recipe({ id: 'voice-call', title: 'Voice Call', group: 'Voice', route: '/settings/voice', requirements: 'A voice brain, speech recognition and a voice', actions: ['Choose brain', 'Choose voice', 'Install Piper', 'Test voice'], detect: voiceCall, keywords: 'speech piper whisper tts stt microphone' }),
   recipe({ id: 'voice-avatar', title: 'Animated avatar', group: 'Voice', route: '/voice/call', requirements: 'AvatarForcing on an Apple Silicon Mac; optional', detect: voiceAvatar, keywords: 'avatarforcing portrait face video feed' }),
   recipe({ id: 'voice-realtime', title: 'Realtime speech', group: 'Voice', route: '/voice/call', requirements: 'Sophon on an Apple Silicon Mac with enough memory; optional', detect: voiceRealtime, keywords: 'sophon speech-to-speech duplex' }),
-  recipe({ id: 'image-gen', title: 'Local image generation', group: 'Creative', route: '/media/image?settings=1', requirements: 'A compatible local model and runtime, or a configured provider', detect: imageGen, keywords: 'flux mflux diffusers picture art' }),
-  recipe({ id: 'video-gen', title: 'Local video generation', group: 'Creative', route: '/media/video', requirements: 'A compatible local video model, runtime and weights, or a configured provider', detect: videoGen, keywords: 'ltx wan mlx clip film' }),
+  recipe({ id: 'image-gen', title: 'Local image generation', group: 'Creative', route: '/media/image?settings=1', requirements: 'A compatible local model and runtime, or a configured provider', detect: imageGen, guideLabel: 'Open image setup', keywords: 'flux mflux diffusers picture art' }),
+  recipe({ id: 'video-gen', title: 'Local video generation', group: 'Creative', route: '/media/video', requirements: 'A compatible local video model, runtime and weights, or a configured provider', detect: videoGen, guideLabel: 'Open video setup', keywords: 'ltx wan mlx clip film' }),
   recipe({ id: 'brain', title: 'Brain capture and search', group: 'Knowledge', route: '/brain/inbox', requirements: 'Built in', detect: tryIt, keywords: 'notes inbox memory capture' }),
   recipe({ id: 'notes', title: 'Notes', group: 'Knowledge', route: '/brain/notes', requirements: 'Built in', detect: tryIt, keywords: 'obsidian vault markdown' }),
-  recipe({ id: 'local-embeddings', title: 'Local embeddings', group: 'Knowledge', route: '/brain/memory', requirements: 'An embedding provider for semantic search; optional', detect: embeddings, keywords: 'semantic search vector' }),
-  recipe({ id: 'persistent-mind', title: 'Persistent Mind', group: 'Knowledge', route: '/cos/mind', requirements: 'A provider and model for Mind; optional local Splash or Ollama setup', detect: persistentMind, keywords: 'splash ollama inkling mind memory' }),
+  recipe({ id: 'decision-classifiers', title: 'Set up local decisions', group: 'Knowledge', route: '/models/decision-classifiers', requirements: 'Compare Jev, Laya-MLX and embedding heads before downloading anything', detect: openGuide, guideLabel: 'Open classifier guide', keywords: 'jev laya mlx classifiers embedding heads shadow' }),
+  recipe({ id: 'local-embeddings', title: 'Local embeddings', group: 'Knowledge', route: '/brain/memory', requirements: 'An embedding provider for semantic search; optional', detect: embeddings, guideLabel: 'Open embeddings setup', keywords: 'semantic search vector' }),
+  recipe({ id: 'persistent-mind', title: 'Persistent Mind', group: 'Knowledge', route: '/cos/mind?view=context', requirements: 'A provider and model for Mind; optional local Splash or Ollama setup', detect: persistentMind, guideLabel: 'Choose a Mind role', keywords: 'splash ollama inkling mind memory playbook' }),
+  recipe({ id: 'scheduled-automation', title: 'Set up scheduled work', group: 'Operations', route: '/cos/schedule', requirements: 'Choose an existing task and review its scope, model, and cadence', detect: openGuide, guideLabel: 'Open task schedule', keywords: 'automations cron cadence system tasks scheduled' }),
   recipe({ id: 'recovery-plan', title: 'Recovery plan', group: 'Operations', route: '/settings/backup', requirements: 'PortOS snapshots or a recorded external backup', detect: recovery, keywords: 'backup restore time machine snapshot' }),
   recipe({ id: 'federation', title: 'Connect another PortOS', group: 'Operations', route: '/instances', requirements: 'Another PortOS you own on your private network; optional', detect: counted('peers'), keywords: 'peer federation tailnet sync instances' }),
   recipe({ id: 'post', title: 'POST', group: 'Explore', explore: 'health', route: '/post/launcher', requirements: 'Built in', detect: tryIt, keywords: 'cognitive drills test' }),
