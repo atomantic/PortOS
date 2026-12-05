@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import EventEmitter from 'events';
 
 // In-memory stand-in for brainStorage's locked read-modify-write
@@ -177,6 +177,24 @@ vi.mock('../domainUsage.js', async (importOriginal) => {
   return { ...actual, recordDomainUsage: vi.fn(async () => {}) };
 });
 
+// The classifier rung behind the capture second opinion. Off by default, so
+// every other test files a capture exactly as it did before the rung existed.
+const { classifierRung, classifierSettings } = vi.hoisted(() => ({
+  classifierRung: {
+    isJevFeatureEnabled: vi.fn(async () => false),
+    // The router's rule with the feature on: stored `off` is shadow, `prefer` stays.
+    resolveJevMode: vi.fn(async (policy) => (policy?.jevMode === 'prefer' ? 'prefer' : 'shadow')),
+    runJevDecision: vi.fn(),
+    recordJevObservations: vi.fn(async () => null),
+  },
+  classifierSettings: { stored: {} },
+}));
+vi.mock('../jevRouter.js', () => classifierRung);
+vi.mock('../settings.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  readSettingsStrict: async () => ({ corrupt: false, settings: classifierSettings.stored }),
+}));
+
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { buildPrompt } from '../promptService.js';
 import { recordDomainUsage } from '../domainUsage.js';
@@ -315,6 +333,225 @@ describe('brain service', () => {
       expect(storage.createInboxLog).toHaveBeenCalledWith(
         expect.not.objectContaining({ creative: expect.anything() })
       );
+    });
+  });
+
+  // ===========================================================================
+  // captureThought — decision-classifier second opinion on the destination
+  // ===========================================================================
+
+  describe('captureThought (second opinion)', () => {
+    // Synthetic note. It must reach the engine and nothing else.
+    const NOTE = 'Synthetic capture about the garden shed rebuild';
+    const jevSays = (value) => ({ ok: true, kind: 'decided', value, margin: 0.5, confidence: 0.8, engine: 'jev' });
+    const chatSays = (destination, confidence) => runPromptThroughProvider.mockResolvedValue({
+      text: JSON.stringify({
+        destination, confidence, title: 'Shed rebuild', reasons: ['Multi-step work'],
+        extracted: { name: 'Shed rebuild', nextAction: 'Order the timber' },
+      }),
+      model: 'test-model'
+    });
+    const capture = async () => {
+      const emitted = new Promise(resolve => storage.brainEvents.once('classified', resolve));
+      await captureThought(NOTE);
+      return emitted;
+    };
+    const setMode = (mode) => { classifierSettings.stored = { decisionClassifiers: { modes: { 'brain-destination': mode } } }; };
+    const observations = () => classifierRung.recordJevObservations.mock.calls.map(([rows]) => rows);
+    // The count is deliberately not awaited by the service.
+    const counted = () => vi.waitFor(() => expect(classifierRung.recordJevObservations).toHaveBeenCalled());
+    const filedAsChatSaid = { entryId: 'inbox-so', status: 'filed', destination: 'projects', title: 'Shed rebuild' };
+
+    beforeEach(() => {
+      classifierRung.isJevFeatureEnabled.mockResolvedValue(true);
+      classifierRung.runJevDecision.mockReset();
+      classifierSettings.stored = {};
+      storage.createInboxLog.mockImplementation(async (entry) => seedRecord('inbox', { id: 'inbox-so', ...entry }));
+      storage.createProject.mockResolvedValue({ id: 'project-001' });
+      getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: true, defaultModel: 'test-model' });
+    });
+    afterEach(() => { classifierRung.isJevFeatureEnabled.mockResolvedValue(false); });
+
+    describe('in the default mode (shadow)', () => {
+      it('files a disputed capture exactly as the chat classifier said and records one comparison', async () => {
+        chatSays('projects', 0.61);
+        classifierRung.runJevDecision.mockResolvedValue(jevSays('ideas'));
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        // No `secondOpinion` on the event: the Inbox shows an ordinary filing.
+        expect(await capture()).toEqual(filedAsChatSaid);
+
+        expect(storedRecord('inbox', 'inbox-so')).toMatchObject({
+          status: 'filed',
+          filed: { destination: 'projects', destinationId: 'project-001' },
+          classification: { destination: 'projects', confidence: 0.61, reasons: ['Multi-step work'] }
+        });
+        expect(storage.createProject).toHaveBeenCalledTimes(1);
+        expect(storage.createIdea).not.toHaveBeenCalled();
+        await counted();
+        // A measuring run: every engine may take part, and the verdict changes nothing.
+        expect(classifierRung.runJevDecision.mock.calls).toEqual([[{ decisionId: 'brain-destination', premise: NOTE, measureOnly: true }]]);
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: false }]]);
+        // Nothing from the note reaches a log line or a counter row.
+        expect(logSpy.mock.calls.flat().join('\n')).not.toContain(NOTE);
+        expect(JSON.stringify(observations())).not.toContain(NOTE);
+        logSpy.mockRestore();
+      });
+
+      it('counts an agreement, and compares Laya-MLX when it is the engine that scored', async () => {
+        chatSays('projects', 0.7);
+        classifierRung.runJevDecision.mockResolvedValue({ ok: true, kind: 'decided', value: 'projects', margin: 0.9, confidence: 0.95, engine: 'laya-mlx' });
+
+        expect(await capture()).toEqual(filedAsChatSaid);
+
+        await counted();
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'laya-mlx', agreed: true }]]);
+      });
+
+      it('leaves a capture the confidence threshold holds as it was, with no added reason', async () => {
+        chatSays('projects', 0.4);
+        classifierRung.runJevDecision.mockResolvedValue(jevSays('admin'));
+
+        expect(await capture()).toEqual({ entryId: 'inbox-so', status: 'needs_review', confidence: 0.4 });
+
+        expect(storedRecord('inbox', 'inbox-so').classification.reasons).toEqual(['Multi-step work']);
+      });
+    });
+
+    describe('in prefer', () => {
+      beforeEach(() => setMode('prefer'));
+
+      it('files an agreed capture exactly as the chat classifier said and counts the agreement', async () => {
+        chatSays('projects', 0.7);
+        classifierRung.runJevDecision.mockResolvedValue(jevSays('projects'));
+
+        expect(await capture()).toEqual(filedAsChatSaid);
+
+        expect(storedRecord('inbox', 'inbox-so')).toMatchObject({
+          status: 'filed',
+          filed: { destination: 'projects', destinationId: 'project-001' },
+          classification: { destination: 'projects', confidence: 0.7, reasons: ['Multi-step work'] }
+        });
+        await counted();
+        // An acting run over the captured text: Laya-MLX is not asked on this `accurate` decision.
+        expect(classifierRung.runJevDecision.mock.calls).toEqual([[{ decisionId: 'brain-destination', premise: NOTE, measureOnly: false }]]);
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: true }]]);
+      });
+
+      it('holds a disputed capture for review, naming both destinations, when chat confidence is under 0.8', async () => {
+        chatSays('projects', 0.79);
+        classifierRung.runJevDecision.mockResolvedValue(jevSays('ideas'));
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        expect(await capture()).toEqual({
+          entryId: 'inbox-so', status: 'needs_review', confidence: 0.79, destination: 'projects', secondOpinion: 'ideas'
+        });
+
+        const record = storedRecord('inbox', 'inbox-so');
+        expect(record).toMatchObject({
+          status: 'needs_review',
+          classificationAttempt: null,
+          // The chat classifier's own answer and extraction are kept for the reviewer.
+          classification: { destination: 'projects', confidence: 0.79, extracted: { name: 'Shed rebuild', nextAction: 'Order the timber' } }
+        });
+        expect(record.classification.reasons).toEqual([
+          'Multi-step work',
+          'Second opinion: the local decision classifier chose ideas; the chat model chose projects'
+        ]);
+        // Held, never filed or moved: no destination record in either collection.
+        expect(record.filed).toBeUndefined();
+        expect(storage.createProject).not.toHaveBeenCalled();
+        expect(storage.createIdea).not.toHaveBeenCalled();
+        await counted();
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: false }]]);
+        expect(logSpy.mock.calls.flat().join('\n')).not.toContain(NOTE);
+        logSpy.mockRestore();
+      });
+
+      it('files a disputed capture as the chat classifier said once its confidence reaches 0.8', async () => {
+        chatSays('projects', 0.8);
+        classifierRung.runJevDecision.mockResolvedValue(jevSays('ideas'));
+
+        expect(await capture()).toEqual(filedAsChatSaid);
+
+        expect(storedRecord('inbox', 'inbox-so').classification.reasons).toEqual(['Multi-step work']);
+        expect(storage.createProject).toHaveBeenCalledTimes(1);
+        // The disagreement is still counted.
+        await counted();
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: false }]]);
+      });
+
+      it.each([
+        ['an abstention', { ok: true, kind: 'abstained', abstained: true, margin: 0.1, engine: 'jev' }, { kind: 'abstained', engine: 'jev' }],
+        ['a scorer fault', { ok: false, kind: 'unavailable', code: 'jev-timeout' }, { kind: 'unavailable' }],
+      ])('changes nothing on %s', async (_label, verdict, row) => {
+        chatSays('projects', 0.7);
+        classifierRung.runJevDecision.mockResolvedValue(verdict);
+
+        expect(await capture()).toEqual(filedAsChatSaid);
+
+        expect(storedRecord('inbox', 'inbox-so').classification.reasons).toEqual(['Multi-step work']);
+        await counted();
+        expect(classifierRung.runJevDecision).toHaveBeenCalledTimes(1);
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', ...row }]]);
+      });
+
+      it('files as the chat classifier said when the scorer throws', async () => {
+        chatSays('projects', 0.7);
+        classifierRung.runJevDecision.mockRejectedValue(new Error('sidecar crashed'));
+
+        expect(await capture()).toEqual(filedAsChatSaid);
+      });
+
+      it('only measures an engine that may not act: a disagreeing Laya-MLX verdict never holds a capture', async () => {
+        chatSays('projects', 0.7);
+        classifierRung.runJevDecision
+          .mockResolvedValueOnce({ ok: false, kind: 'unavailable', code: 'jev-not-installed', measurable: true })
+          .mockResolvedValueOnce({ ok: true, kind: 'decided', value: 'ideas', margin: 0.9, confidence: 0.95, engine: 'laya-mlx' });
+
+        expect(await capture()).toEqual(filedAsChatSaid);
+
+        await counted();
+        expect(classifierRung.runJevDecision.mock.calls.map(([call]) => call.measureOnly)).toEqual([false, true]);
+        expect(storedRecord('inbox', 'inbox-so').classification.reasons).toEqual(['Multi-step work']);
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'laya-mlx', agreed: false }]]);
+      });
+
+      it('names the second opinion on a capture the confidence threshold already holds', async () => {
+        chatSays('projects', 0.4);
+        classifierRung.runJevDecision.mockResolvedValue(jevSays('admin'));
+
+        expect(await capture()).toMatchObject({ status: 'needs_review', confidence: 0.4, secondOpinion: 'admin' });
+        expect(storedRecord('inbox', 'inbox-so').classification.reasons.at(-1)).toContain('chose admin');
+      });
+    });
+
+    it.each(['shadow', 'prefer'])('does not consult the classifier in %s when the chat classifier answered unknown or failed', async (mode) => {
+      setMode(mode);
+      chatSays('unknown', 0.3);
+      expect(await capture()).toMatchObject({ status: 'needs_review' });
+
+      runPromptThroughProvider.mockRejectedValue(new Error('provider down'));
+      lockedStore.records.clear();
+      expect(await capture()).toMatchObject({ status: 'needs_review', error: 'provider down' });
+
+      await new Promise(resolve => setImmediate(resolve));
+      expect(classifierRung.runJevDecision).not.toHaveBeenCalled();
+      expect(classifierRung.recordJevObservations).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the decision is disabled', () => setMode('disabled')],
+      ['the feature is off, whatever the stored mode', () => { setMode('prefer'); classifierRung.isJevFeatureEnabled.mockResolvedValue(false); }],
+    ])('asks no engine and writes no counter row when %s', async (_label, arrange) => {
+      arrange();
+      chatSays('projects', 0.7);
+
+      expect(await capture()).toEqual(filedAsChatSaid);
+
+      await new Promise(resolve => setImmediate(resolve));
+      expect(classifierRung.runJevDecision).not.toHaveBeenCalled();
+      expect(classifierRung.recordJevObservations).not.toHaveBeenCalled();
     });
   });
 

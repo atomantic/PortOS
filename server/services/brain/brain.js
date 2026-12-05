@@ -26,6 +26,7 @@ import { createLinkFromUrl } from './brainLinks.js';
 import { parseBareUrl } from '../../lib/bareUrl.js';
 import { transitionInbox, INBOX_EVENTS } from '../../lib/brainInboxTransitions.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
+import { askOwnTextDecision, measureOwnTextDecision, resolveOwnTextMode } from '../ownTextDecisions.js';
 import {
   classifierOutputSchema,
   digestOutputSchema,
@@ -38,6 +39,39 @@ import {
 } from '../../lib/brainSchemas.js';
 
 export const TOOL_FREE_REQUIRED = 'TOOL_FREE_REQUIRED';
+
+const BRAIN_DESTINATION_DECISION_ID = 'brain-destination';
+
+/**
+ * In `prefer`, a disagreeing second opinion holds a capture for review only
+ * while the chat classifier's own confidence is under this. At or above it the
+ * chat answer is filed as given.
+ */
+export const SECOND_OPINION_CONFIDENCE_CEILING = 0.8;
+
+/**
+ * The decision classifier's destination for a capture the chat classifier has
+ * already placed, when that verdict may hold the capture for review; else null.
+ * The chat classifier always decides and extracts.
+ *
+ * By the operator's mode for this decision (shadow unless they chose otherwise):
+ *   shadow — null. The classifier is scored as a measurement and counted
+ *            against the chat destination; the capture goes where chat said.
+ *   prefer — the verdict of an acting run, so Laya-MLX is not asked on this
+ *            `accurate` decision; null on an abstention or a failure.
+ *
+ * The note text goes to the engine and nowhere else.
+ */
+async function secondOpinionDestination(text, chatDestination) {
+  const mode = await resolveOwnTextMode(BRAIN_DESTINATION_DECISION_ID);
+  if (mode === 'disabled') return null;
+  const decision = { decisionId: BRAIN_DESTINATION_DECISION_ID, premise: text };
+  const acting = mode === 'prefer' ? await askOwnTextDecision(decision) : null;
+  // Not awaited: a count changes no outcome, and in shadow this is where the
+  // engine runs, which can mean loading a model. The callee owns its rejections.
+  void measureOwnTextDecision({ ...decision, acting, chatValue: chatDestination });
+  return acting?.kind === 'decided' ? acting.value : null;
+}
 
 // Extracted field validators by destination
 const EXTRACTED_VALIDATORS = {
@@ -412,16 +446,43 @@ async function classifyInBackground({ entryId, text, meta, provider, model, auto
     return;
   }
 
+  // `unknown` is the chat classifier declining to answer: there is nothing to
+  // compare, and the capture is already held for review.
+  const secondOpinion = classification.destination === 'unknown'
+    ? null
+    : await secondOpinionDestination(text, classification.destination);
+  const disputed = secondOpinion !== null
+    && secondOpinion !== classification.destination
+    && classification.confidence < SECOND_OPINION_CONFIDENCE_CEILING;
+  if (disputed) {
+    classification = {
+      ...classification,
+      reasons: [
+        ...classification.reasons,
+        `Second opinion: the local decision classifier chose ${secondOpinion}; the chat model chose ${classification.destination}`
+      ]
+    };
+  }
+
   // Check confidence threshold
-  if (classification.confidence < meta.confidenceThreshold || classification.destination === 'unknown') {
+  if (disputed || classification.confidence < meta.confidenceThreshold || classification.destination === 'unknown') {
     const written = await settleClassification(entryId, attemptId, INBOX_EVENTS.CLASSIFY_REVIEW, () => ({
       ai: aiMeta,
       classification
     }));
     if (!written) return;
 
-    console.log(`🧠 Low confidence (${classification.confidence}) for ${entryId}`);
-    brainEvents.emit('classified', { entryId, status: 'needs_review', confidence: classification.confidence });
+    if (disputed) {
+      console.log(`🧠 Second opinion differs for ${entryId} (classifier ${secondOpinion}, chat ${classification.destination}) — held for review`);
+    } else {
+      console.log(`🧠 Low confidence (${classification.confidence}) for ${entryId}`);
+    }
+    brainEvents.emit('classified', {
+      entryId,
+      status: 'needs_review',
+      confidence: classification.confidence,
+      ...(disputed ? { destination: classification.destination, secondOpinion } : {})
+    });
     return;
   }
 

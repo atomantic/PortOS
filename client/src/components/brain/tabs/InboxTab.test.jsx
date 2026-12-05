@@ -408,6 +408,21 @@ describe('Brain inbox loaded history updates', () => {
     expect(getBrainInboxEntry).toHaveBeenCalledTimes(2);
   });
 
+  it('says why a classified capture waits for review', async () => {
+    await loadHistory();
+    const classified = socket.on.mock.calls.find(([event]) => event === 'brain:classified')[1];
+    const lastToast = () => toast.mock.calls.at(-1)[0];
+
+    await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', confidence: 0.72, destination: 'projects', secondOpinion: 'ideas' }));
+    expect(lastToast()).toBe('Second opinion differs (Projects vs Ideas) — needs review');
+
+    await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', destination: 'people', title: 'Example', dryRun: true }));
+    expect(lastToast()).toBe('Suggested People — confirm to file');
+
+    await act(async () => classified({ entryId: 'not-loaded', status: 'needs_review', confidence: 0.41 }));
+    expect(lastToast()).toBe('Low confidence (41%) — needs review');
+  });
+
   it('provides 44px coarse pointer minimum targets on Filed and Done toggles', async () => {
     getBrainInbox.mockResolvedValue({
       entries: [

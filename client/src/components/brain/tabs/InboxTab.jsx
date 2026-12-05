@@ -67,6 +67,17 @@ const filedRecordTitle = (filed) => {
   return 'View in Memory';
 };
 
+const destinationLabel = (id) => DESTINATIONS[id]?.label || id;
+
+// Why a classified capture waits for review, from the `brain:classified` payload.
+const needsReviewMessage = (data) => {
+  if (data.secondOpinion) {
+    return `Second opinion differs (${destinationLabel(data.destination)} vs ${destinationLabel(data.secondOpinion)}) — needs review`;
+  }
+  if (data.dryRun) return `Suggested ${destinationLabel(data.destination)} — confirm to file`;
+  return `Low confidence (${Math.round((data.confidence || 0) * 100)}%) — needs review`;
+};
+
 const INBOX_STATUSES = new Set(['classifying', 'needs_review', 'filed', 'corrected', 'done', 'error']);
 const visibleLinkedEntry = (id, entry) => entry?.id === id && !entry.archived && INBOX_STATUSES.has(entry.status)
   ? entry : null;
@@ -243,7 +254,7 @@ export default function InboxTab({ onRefresh, settings }) {
       } else if (data.error) {
         toast.error(`Classification failed: ${data.error}`);
       } else {
-        toast(`Low confidence (${Math.round((data.confidence || 0) * 100)}%) — needs review`, { icon: '🤔' });
+        toast(needsReviewMessage(data), { icon: '🤔' });
       }
       paged.refreshFirst();
       onRefresh?.();
