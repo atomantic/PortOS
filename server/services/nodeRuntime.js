@@ -25,7 +25,7 @@
 
 import { createSoftwareJobLog } from '../lib/softwareJobLog.js';
 import { emitToOperatorsOn } from './socketIo.js';
-import { recordSoftwareMaintenance } from './softwareHistory.js';
+import { recordSoftwareMaintenance } from './software/softwareHistory.js';
 import { existsSync } from 'fs';
 import { readdir, readFile } from 'fs/promises';
 import { homedir, userInfo } from 'os';

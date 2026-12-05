@@ -15,7 +15,7 @@
  */
 
 import { assertCancelResult } from '../lib/cancelResponse.js';
-import { recordSoftwareMaintenance } from '../services/softwareHistory.js';
+import { recordSoftwareMaintenance } from '../services/software/softwareHistory.js';
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from '../services/socketIo.js';
 import { Router } from '../lib/http/index.js';
@@ -72,35 +72,38 @@ router.get('/yt-dlp', asyncHandler(async (_req, res) => {
 // Both verbs share one job slot: an install and update must never overlap.
 const runYtDlpAction = (action, verb) => (req, res) => {
   const io = req.app.get('io');
+  let outcome = null;
   const result = ytDlpJobs.start({
     kind: `ytdlp-${verb}`,
     current: 'yt-dlp',
     work: async (onProgress, lease) => {
       onProgress({ event: 'start', message: `Preparing yt-dlp ${verb}…` });
       try {
-        const outcome = await action({ onProgress }, lease);
-        await recordSoftwareMaintenance({
-          area: 'software',
-          component: 'yt-dlp',
-          kind: `ytdlp-${verb}`,
-          before: outcome.previousVersion || null,
-          after: outcome.version || null,
-          error: outcome.success ? null : outcome.error,
-        });
+        outcome = await action({ onProgress }, lease);
         return outcome;
       } catch (error) {
-        await recordSoftwareMaintenance({
-          area: 'software', component: 'yt-dlp', kind: `ytdlp-${verb}`, error: error.message,
-        });
+        outcome = { success: false, error: error.message };
         throw error;
       }
     },
     completeMessage: ({ note, version }) => `yt-dlp ${note || `${verb} completed${version ? ` (${version})` : ''}`}`,
     failureMessage: `yt-dlp ${verb} failed`,
     emit: (frame) => emitToOperatorsOn(io, 'ytdlp:update', frame),
-    onSettled: ({ event }) => {
-      emitToOperatorsOn(io, 'software:changed', { reason: 'yt-dlp' });
-      if (event === 'complete') runtimeUpdateEvents.emit('changed');
+    // The job slot is already free here. Save the outcome before the inventory
+    // refresh so a reconnecting Settings page reads the run it just finished.
+    onSettled: (terminal) => {
+      const saved = outcome;
+      void recordSoftwareMaintenance({
+        area: 'software',
+        component: 'yt-dlp',
+        kind: `ytdlp-${verb}`,
+        before: saved?.previousVersion || null,
+        after: saved?.version || null,
+        error: terminal.event === 'error' ? (saved?.error || terminal.message) : null,
+      }).finally(() => {
+        emitToOperatorsOn(io, 'software:changed', { reason: 'yt-dlp' });
+        if (terminal.event === 'complete') runtimeUpdateEvents.emit('changed');
+      });
     },
   });
   res.status(202).json(result);

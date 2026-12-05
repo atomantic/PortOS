@@ -6,9 +6,10 @@
  * outcomes so the page can show them after a restart. Losing it only hides that
  * list; the next job starts a new one. Overlapping writers share one file queue.
  */
-import { join } from 'node:path';
-import { atomicWrite, PATHS, readJSONFile } from '../lib/fileUtils.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 
 const MAX_RUNS = 20;
 const TEXT = 240;
@@ -47,7 +48,9 @@ export function recordSoftwareMaintenance(input) {
   return queueWrite(async () => {
     const current = await readJSONFile(filePath(), []);
     const runs = [run, ...(Array.isArray(current) ? current.filter((entry) => entry && typeof entry === 'object') : [])].slice(0, MAX_RUNS);
-    await atomicWrite(filePath(), runs);
+    const path = filePath();
+    await mkdir(dirname(path), { recursive: true });
+    await atomicWrite(path, runs);
     console.log(`🧰 Software history saved: ${run.kind} ${run.component || run.packages[0] || run.area}`);
     return run;
   }).catch((error) => {

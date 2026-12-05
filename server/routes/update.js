@@ -214,7 +214,7 @@ router.get('/software', asyncHandler(async (req, res) => {
 // GET /api/update/software/history — the last software and Homebrew maintenance runs.
 router.get('/software/history', asyncHandler(async (req, res) => {
   validateRequest(softwareHistoryQuerySchema, req.query);
-  const { listSoftwareMaintenanceHistory } = await import('../services/softwareHistory.js');
+  const { listSoftwareMaintenanceHistory } = await import('../services/software/softwareHistory.js');
   res.json(await listSoftwareMaintenanceHistory());
 }));
 

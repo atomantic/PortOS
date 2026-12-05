@@ -6,7 +6,7 @@
  * and re-runs the execution check. A failed check restores the previous executable;
  * the previous install is never removed.
  */
-import { recordSoftwareMaintenance } from './softwareHistory.js';
+import { recordSoftwareMaintenance } from './software/softwareHistory.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from './socketIo.js';
 import { createHash } from 'node:crypto';
