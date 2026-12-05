@@ -13,6 +13,10 @@ const layaFailureStatuses = new Map([
   ['laya-context-too-long', 400],
   ['laya-busy', 409],
   ['laya-not-ready', 503],
+  ['laya-unavailable', 503],
+  ['laya-start-failed', 503],
+  ['laya-queue-full', 503],
+  ['laya-timeout', 504],
 ])
 
 router.get('/laya-mlx/status', asyncHandler(async (_req, res) => {
@@ -37,6 +41,12 @@ router.post('/laya-mlx/score', asyncHandler(async (req, res) => {
     throw new ServerError('Laya-MLX could not score the request.', { status, code })
   }
   res.json(result)
+}))
+
+// Free the resident model without waiting out the idle timer.
+router.post('/laya-mlx/unload', asyncHandler(async (_req, res) => {
+  const { stopLayaWorker } = await import('../../services/layaMlxWorker.js')
+  res.json({ unloaded: stopLayaWorker() })
 }))
 
 export default router

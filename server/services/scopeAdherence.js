@@ -172,7 +172,7 @@ export async function scoreAdherence({
     const premise = composeAdherencePremise({ clause, evidence });
     if (!premise) continue;
     const scored = await runJevDecision({ decisionId: SCOPE_ADHERENCE_DECISION_ID, premise });
-    observations.push({ decisionId: SCOPE_ADHERENCE_DECISION_ID, kind: scored.kind });
+    observations.push({ decisionId: SCOPE_ADHERENCE_DECISION_ID, kind: scored.kind, ...(scored.engine ? { engine: scored.engine } : {}) });
     // An unavailable scorer is reported once, as itself, and stops the loop —
     // the remaining clauses would fail identically. Falling through to a chat
     // completion is what the untrusted-content ladder does; there is no such

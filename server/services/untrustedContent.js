@@ -32,6 +32,10 @@ function validateAgainstContract(responseSchema, value) {
  * over the same premise, and the chat model's priority was conditioned on its
  * own action. Mixing a jev action with an LLM priority would produce a pair
  * neither model proposed, so one abstention retires the whole item.
+ *
+ * `engine` is the classifier that answered the plan (null when none did). Every
+ * decision of a plan shares one premise and one engine order, so a plan that was
+ * answered was answered by one engine; each result still carries its own.
  */
 async function runJevPlan(plan, config) {
   const { runJevDecision } = await import('./jevRouter.js');
@@ -44,7 +48,7 @@ async function runJevPlan(plan, config) {
     });
     results.push({ id: decision.id, result });
     // Stop at the first non-answer: the remaining forward passes cannot rescue
-    // the item, and each one is a 4B model inference.
+    // the item, and on Jev each one is a 4B model inference.
     if (result.ok !== true || result.abstained) break;
   }
   const answered = results.length === plan.decisions.length && results.every(entry => entry.result.value !== undefined);
@@ -52,6 +56,7 @@ async function runJevPlan(plan, config) {
     results,
     answered,
     choices: answered ? Object.fromEntries(results.map(entry => [entry.id, entry.result.value])) : null,
+    engine: answered ? results[0].result.engine : null,
   };
 }
 
@@ -62,6 +67,7 @@ function jevObservations(plan, outcome, llmValue) {
   return outcome.results.map(entry => ({
     decisionId: entry.id,
     kind: entry.result.kind,
+    ...(entry.result.engine ? { engine: entry.result.engine } : {}),
     ...(comparable && entry.result.value !== undefined
       ? { agreed: entry.result.value === comparable[entry.id] }
       : {}),
@@ -288,7 +294,8 @@ export async function runUntrustedContentAnalysis({ provider, model, content, pr
       // returning a shape the caller's validator just rejected.
       if (candidate.ok) {
         await jevRouter.recordJevObservations(jevObservations(plan, jevOutcome));
-        return { ok: true, value: candidate.value, via: 'jev', fingerprint: screened.fingerprint, screening: screened.screening };
+        // `via: 'jev'` names the classifier rung; `engine` names the model that answered on it.
+        return { ok: true, value: candidate.value, via: 'jev', engine: jevOutcome.engine, fingerprint: screened.fingerprint, screening: screened.screening };
       }
     }
     if (jevMode === 'only') {
