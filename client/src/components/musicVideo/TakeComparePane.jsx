@@ -7,8 +7,8 @@ import { selectedPerformanceInstruction } from '../../lib/musicVideoShotTiming.j
 import { takeClipUrl } from '../../lib/musicVideoTakes.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import { clipTimeAt, releaseVideo, useSongFrames } from './animaticTiming.js';
-import { sceneFrameFit } from './SceneFrameFit.jsx';
-import { SECONDARY_BUTTON } from './sceneCardProps.js';
+import { sceneFrameFit } from './scene/SceneFrameFit.jsx';
+import { SECONDARY_BUTTON } from './scene/sceneCardProps.js';
 
 function TakeFrames({ scene, src, fps, audioRef, time, label, onMeasure, onError }) {
   const videoRef = useRef(null);

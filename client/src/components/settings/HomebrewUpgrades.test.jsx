@@ -55,6 +55,25 @@ describe('Settings › Software › Homebrew', () => {
     expect(screen.getByText('Upgraded 3; all checks pass')).toBeInTheDocument();
   });
 
+  it('offers an acknowledged checkpoint retry only for the same selection', async () => {
+    getHomebrewStatus.mockResolvedValue({
+      ...status,
+      lastRun: {
+        checkpointRetry: ['wget', 'ffmpeg'],
+        results: [{ id: 'postgres-checkpoint', label: 'Pre-upgrade PostgreSQL checkpoint', ok: false, detail: 'Dump failed.' }],
+      },
+    });
+    upgradeHomebrewPackages.mockResolvedValueOnce({ started: true, kind: 'upgrade', names: ['ffmpeg', 'wget'] });
+    render(<HomebrewUpgrades />);
+    const name = 'Allow upgrade if checkpoint fails';
+    expect(await screen.findByRole('button', { name })).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('wget'));
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('wget'));
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(upgradeHomebrewPackages).toHaveBeenCalledWith(['ffmpeg', 'wget'], expect.objectContaining({ acknowledgeRisk: true })));
+  });
+
   it('offers Repair for a problem found now and Hold for a risky formula', async () => {
     repairHomebrewFallout.mockImplementation(async () => {
       getHomebrewStatus.mockResolvedValue({ ...status, job: { id: 'repair-job', kind: 'repair', names: [] } });

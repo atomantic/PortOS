@@ -1,12 +1,12 @@
 import BoardStage from './BoardStage.jsx';
-import ShotTimingTools from '../ShotTimingTools.jsx';
-import ShotSheetPanel from '../ShotSheetPanel.jsx';
+import ShotTimingTools from '../shot/ShotTimingTools.jsx';
+import ShotSheetPanel from '../shot/ShotSheetPanel.jsx';
 import RouteMapsPanel from '../RouteMapsPanel.jsx';
 import ContactSheetButton from '../ContactSheetButton.jsx';
 import OvernightRendersPanel from '../OvernightRendersPanel.jsx';
 import StageSection from '../StageSection.jsx';
 import { GenerationActions } from '../ProjectActionGroups.jsx';
-import ShotStatusStrip from '../ShotStatusStrip.jsx';
+import ShotStatusStrip from '../shot/ShotStatusStrip.jsx';
 import CompositionPanel from '../CompositionPanel.jsx';
 import { isLayeredComposition } from '../../../lib/musicVideoLayers.js';
 import { FOOTAGE_OPTIONAL_MODES } from '../../../lib/musicVideoStages.js';

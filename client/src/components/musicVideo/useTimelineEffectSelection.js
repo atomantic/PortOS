@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 import { effectNaturalSec, effectTimeAt } from '../../lib/musicVideoTimelineEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
-import { NEW_GLITCH_STYLE } from './SceneGlitches.jsx';
-import { timelineEffectLanes } from './ShotTimelineEffects.jsx';
+import { NEW_GLITCH_STYLE } from './scene/SceneGlitches.jsx';
+import { timelineEffectLanes } from './shot/ShotTimelineEffects.jsx';
 
 // The selected effect plays from this long before it to this long after it.
 const LOOP_LEAD_SEC = 0.75;
