@@ -1,6 +1,7 @@
 // Realtime (speech-to-speech) Voice runtime: finds a local Sophon-Realtime Mac install and runs the PortOS sidecar
 // (scripts/ml/sophon/portos_sophon.py) on demand, one process at a time, stopping it after a quiet period.
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -177,3 +178,5 @@ export const realtimeStatus = (realtime = {}) => {
     ...(!usesInstallSidecars() && { available: false, reason: ISOLATED_SIDECARS_REASON }),
   };
 };
+
+registerShutdownHook('realtimeSidecar:stop', stopRealtimeSidecar);

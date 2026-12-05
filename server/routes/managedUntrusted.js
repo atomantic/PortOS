@@ -28,3 +28,5 @@ export function createManagedUntrustedRoutes(service = managedUntrusted) {
   }));
   return router;
 }
+
+export default createManagedUntrustedRoutes();

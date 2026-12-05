@@ -8,6 +8,7 @@
  */
 
 import { createJsonLineWorker } from '../lib/jsonLineWorker.js';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import {
   MODEL_ABUSE_GUARD_CANDIDATE_IDLE_UNLOAD_MS,
   MODEL_ABUSE_GUARD_CANDIDATE_MAX_QUEUED_REQUESTS,
@@ -32,3 +33,6 @@ export const requestGuardCandidateWorker = worker.request;
 export const stopGuardCandidateWorker = worker.stop;
 export const isGuardCandidateWorkerResident = worker.isResident;
 export const drainGuardCandidateWorkerStops = worker.drainStops;
+
+registerShutdownHook('guardCandidateWorker:stop', stopGuardCandidateWorker);
+registerShutdownHook('guardCandidateWorker:drain', drainGuardCandidateWorkerStops);

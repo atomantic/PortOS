@@ -21,12 +21,6 @@ import { isSmokeBoot, usesInstallSidecars } from './lib/runtimeEnv.js';
 import { installUpgradeFallback } from './lib/upgradeFallback.js';
 
 import systemHealthRoutes from './routes/systemHealth.js';
-import shellBootstrapRoutes from './routes/shellBootstrap.js';
-import systemActivityRoutes from './routes/systemActivity.js';
-import { createManagedVisitorRoutes } from './routes/managedVisitors.js';
-import { createManagedVisitorAdminRoutes } from './routes/managedVisitorAdmin.js';
-import { createManagedUntrustedRoutes } from './routes/managedUntrusted.js';
-import { createManagedUntrustedAdminRoutes } from './routes/managedUntrustedAdmin.js';
 import authRoutes from './routes/auth.js';
 import { allowSocketRequest, authGate, hostControlRouteGate, publicActionRouteGate, socketAuthGate } from './services/authGate.js';
 // Side-effect import (#5920): evaluating the completion hook is what registers the
@@ -51,11 +45,18 @@ import { setHttpsEnabledAtBoot } from './lib/httpsState.js';
 import { JSON_BODY_LIMIT } from './lib/uploadLimits.js';
 import { createPortOSProviderRoutes } from './routes/providers.js';
 import { configureTailcatIngress } from './services/tailcatIngress.js';
-import { createModelComparisonRoutes } from './routes/modelComparison.js';
-import { createModelPerformanceBenchmarkRoutes } from './routes/modelPerformanceBenchmarks.js';
 import { createPortOSRunsRoutes } from './routes/runs.js';
 import { createPortOSPromptsRoutes } from './routes/prompts.js';
 import { startNativeUsageRefresh } from './services/nativeUsageHistory.js';
+
+const shellBootstrapRoutes = createLazyRouter(() => import('./routes/shellBootstrap.js'));
+const systemActivityRoutes = createLazyRouter(() => import('./routes/systemActivity.js'));
+const managedVisitorRoutes = createLazyRouter(() => import('./routes/managedVisitors.js'));
+const managedVisitorAdminRoutes = createLazyRouter(() => import('./routes/managedVisitorAdmin.js'));
+const managedUntrustedRoutes = createLazyRouter(() => import('./routes/managedUntrusted.js'));
+const managedUntrustedAdminRoutes = createLazyRouter(() => import('./routes/managedUntrustedAdmin.js'));
+const modelComparisonRoutes = createLazyRouter(() => import('./routes/modelComparison.js'));
+const modelPerformanceBenchmarkRoutes = createLazyRouter(() => import('./routes/modelPerformanceBenchmarks.js'));
 
 const providerFallbackRoutes = createLazyRouter(() => import('./routes/providerFallbacks.js'));
 const systemCapabilitiesRoutes = createLazyRouter(() => import('./routes/systemCapabilities.js'));
@@ -376,8 +377,8 @@ app.use('/api/scaffold', scaffoldRoutes);
 
 // AI Toolkit routes with PortOS extensions
 app.use('/api/provider-fallbacks', providerFallbackRoutes);
-app.use('/api/providers/comparison', createModelComparisonRoutes());
-app.use('/api/models/performance/task-benchmark', createModelPerformanceBenchmarkRoutes(aiToolkit.services.providers));
+app.use('/api/providers/comparison', modelComparisonRoutes);
+app.use('/api/models/performance/task-benchmark', modelPerformanceBenchmarkRoutes);
 app.use('/api/providers', createPortOSProviderRoutes(aiToolkit, { syncProviderCatalogs: (providers) => syncLocalProviderModels({ providers }) }));
 app.use('/api/runs', createPortOSRunsRoutes(aiToolkit));
 app.use('/api/prompts', createPortOSPromptsRoutes(aiToolkit));
@@ -407,10 +408,10 @@ app.use('/api/backup', backupRoutes);
 app.use('/api/legacy-export', legacyExportRoutes);
 app.use('/api/eidoverse/world', eidoverseWorldRoutes);
 app.use('/api/eidoverse/travel', eidoverseTravelRoutes);
-app.use('/api/managed-visitors/v1', createManagedVisitorRoutes());
-app.use('/api/managed-visitor-admin', createManagedVisitorAdminRoutes());
-app.use('/api/managed-untrusted/v1', createManagedUntrustedRoutes());
-app.use('/api/managed-untrusted-admin', createManagedUntrustedAdminRoutes());
+app.use('/api/managed-visitors/v1', managedVisitorRoutes);
+app.use('/api/managed-visitor-admin', managedVisitorAdminRoutes);
+app.use('/api/managed-untrusted/v1', managedUntrustedRoutes);
+app.use('/api/managed-untrusted-admin', managedUntrustedAdminRoutes);
 app.use('/api/database', databaseRoutes);
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/image-clean', imageCleanRoutes);

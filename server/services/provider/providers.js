@@ -91,6 +91,11 @@ export async function fetchProviderModels(id) {
   return requireToolkit().services.providers.fetchProviderModels(id);
 }
 
+/** Probe a provider's model catalog without persisting it. */
+export async function fetchProviderModelCatalog(id) {
+  return requireToolkit().services.providers.fetchProviderModelCatalog(id);
+}
+
 /**
  * Refresh a set of providers with ONE providers.json write: the toolkit groups them
  * by shared Ollama daemon + probe shape, probes one lead per group, applies all in a

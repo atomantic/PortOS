@@ -30,3 +30,5 @@ export function createManagedVisitorRoutes(getBroker = getManagedVisitorBroker) 
   }));
   return router;
 }
+
+export default createManagedVisitorRoutes();
