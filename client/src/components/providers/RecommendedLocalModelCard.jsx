@@ -36,6 +36,7 @@ import {
 } from '../../services/apiLocalLlm.js';
 import RuntimeInstallModal from '../install/RuntimeInstallModal';
 import BrailleSpinner from '../BrailleSpinner';
+import GuidedSteps from '../setup/GuidedSteps.jsx';
 import SetupDownloadProgress from './SetupDownloadProgress.jsx';
 import { buildSetupSteps } from './recommendedLocalSteps.js';
 import ConfirmModal from '../ui/ConfirmModal';
@@ -44,29 +45,6 @@ import toast from '../ui/Toast';
 
 const SETUP_EVENTS = ['providers:changed', 'provider-readiness:changed', 'fleet-host:changed'];
 const readSetup = ({ signal }) => getRecommendedLocalSetup({ silent: true, signal });
-
-const STEP_TONE = {
-  ready: 'text-port-success',
-  todo: 'text-port-accent',
-  blocked: 'text-gray-500',
-};
-
-function StepBadge({ index, status }) {
-  if (status === 'ready') {
-    return <CheckCircle2 size={16} className="text-port-success shrink-0 mt-0.5" aria-hidden="true" />;
-  }
-  if (status === 'blocked') {
-    return <AlertTriangle size={16} className="text-gray-500 shrink-0 mt-0.5" aria-hidden="true" />;
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className="inline-flex h-4 w-4 shrink-0 mt-0.5 items-center justify-center rounded-full border border-port-accent/60 bg-port-accent/15 text-[10px] font-semibold text-port-accent"
-    >
-      {index}
-    </span>
-  );
-}
 
 const ACTION_ICONS = { download: Download, play: Play, terminal: TerminalSquare, wand: Wand2 };
 const PRIMARY_ACTION_CLASS = 'inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-accent bg-port-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-port-accent/85';
@@ -109,7 +87,7 @@ function HarnessSelector({ options, selectedId, runtimes, harnesses, onSelect })
   if (options.length <= 1) return null;
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Choose provider harness">
-      <span className="text-xs text-gray-400">Configure for:</span>
+      <span className="text-xs text-port-text-muted">Choose how to use it:</span>
       {options.map((opt) => {
         const active = opt.id === selectedId;
         const optStatus = opt.command ? (runtimes?.[opt.command] || harnesses?.[opt.command]) : null;
@@ -139,46 +117,21 @@ function HarnessSelector({ options, selectedId, runtimes, harnesses, onSelect })
 }
 
 function SetupStepsList({ steps, embedded, defaultCheckboxId, setDefault, setSetDefault, busyAction, runStepAction }) {
-  return (
-    <ol className="space-y-2.5">
-      {steps.map((step, index) => (
-        <li
-          key={step.id}
-          className="flex flex-col gap-2 rounded-lg border border-port-border/70 bg-port-bg/60 p-3 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div className="flex min-w-0 items-start gap-2.5">
-            <StepBadge index={index + 1} status={step.status} />
-            <div className="min-w-0">
-              <p className={`text-xs font-semibold ${step.status === 'ready' ? 'text-gray-200' : 'text-white'}`}>
-                {step.title}
-                <span className={`ml-2 text-[11px] font-normal ${STEP_TONE[step.status]}`}>
-                  {step.status === 'ready' ? 'Ready' : step.status === 'blocked' ? 'Waiting' : 'Action needed'}
-                </span>
-              </p>
-              <p className="mt-0.5 break-words text-xs text-gray-400">{step.detail}</p>
-              {!embedded && step.action?.kind === 'apply-preset' && (
-                <label htmlFor={defaultCheckboxId} className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-gray-400">
-                  <input
-                    id={defaultCheckboxId}
-                    type="checkbox"
-                    checked={setDefault}
-                    onChange={(e) => setSetDefault(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-port-border bg-port-bg accent-port-accent"
-                  />
-                  Also set as default provider
-                </label>
-              )}
-            </div>
-          </div>
-          {step.action && (
-            <div className="shrink-0">
-              <SetupStepAction action={step.action} busyAction={busyAction} runStepAction={runStepAction} />
-            </div>
-          )}
-        </li>
-      ))}
-    </ol>
-  );
+  const rows = steps.map(step => ({
+    ...step,
+    detail: <>
+      {step.detail}
+      {!embedded && step.action?.kind === 'apply-preset' && (
+        <label htmlFor={defaultCheckboxId} className="mt-2 flex cursor-pointer items-center gap-2">
+          <input id={defaultCheckboxId} type="checkbox" checked={setDefault}
+            onChange={(event) => setSetDefault(event.target.checked)} />
+          Also set as default provider
+        </label>
+      )}
+    </>,
+  }));
+  return <GuidedSteps steps={rows} focusNext label="Prepare your local model"
+    renderAction={step => step.action && <SetupStepAction action={step.action} busyAction={busyAction} runStepAction={runStepAction} />} />;
 }
 
 export default function RecommendedLocalModelCard({
@@ -422,6 +375,10 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
           onSelect={setSelectedHarnessId}
         />
 
+        <p className="text-xs text-port-text-muted">
+          {selectedOption.command ? 'A harness is for interactive coding. Use Direct API for a custom app or a compatible Mind route.'
+            : 'Direct API connects compatible apps and automations without a terminal harness.'}
+        </p>
         {embedded && ['ollama', 'llama'].includes(runtime.kind) &&
           <SetupDownloadProgress kind={runtime.kind} model={model} onComplete={refetch} />}
         <SetupStepsList {...{ steps, embedded, defaultCheckboxId, setDefault, setSetDefault, busyAction, runStepAction }} />
