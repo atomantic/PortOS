@@ -67,6 +67,11 @@ export const JEV_MAX_CHOICE_WORDS = 24;
  * carry text from outside the install and the verdict changes an outcome. Any
  * other caller that asks the decision screens the premise too, whatever the
  * caller says about the text (`services/adHocDecision.js`).
+ *
+ * Every decision and template here has labelled fixtures in
+ * `test/fixtures/decision-wording-eval.json`, at least ten per option
+ * (`lib/decisionWordingEval.js`). Add them with the entry: the coverage test
+ * fails without them, and `fast` may not be declared on wording nobody measured.
  */
 export const JEV_DECISIONS = Object.freeze({
   // Every new external issue comment costs a chat completion today, and the

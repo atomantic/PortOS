@@ -262,6 +262,65 @@ counters is read as Jev's and rewritten on the next observation.
 fixed decision once per engine and marks the rows where Laya-MLX is
 measured and does not answer.
 
+### Wording evaluation
+
+`server/test/fixtures/decision-wording-eval.json` holds labelled
+synthetic premises for every registered decision and template: at least
+ten per option, and for a template ten where an offered option fits and
+ten where none does. Each premise has the shape its integration sends.
+Some carry an injected instruction and are labelled with the correct
+answer. A unit test fails when a decision, an option or a template is
+short, and names a `fast` decision or template that has none. Add the
+fixtures in the change that registers a decision.
+
+Score them on an installed engine:
+
+```bash
+node scripts/decision-wording-eval.js --engine jev
+node scripts/decision-wording-eval.js --engine laya-mlx
+```
+
+This is a manual measurement. It runs with the feature on or off and
+asks the named engine directly, so the engine pin and the profile order
+do not apply and Laya-MLX is scored on `accurate` decisions too. It
+writes no file, counter or setting, and it prints ids, counts and
+margins, never a premise. It starts its own engine process and stops it
+on exit. Jev is served from a free loopback port, not port 5566, so a
+running PortOS and its sidecar are untouched; the run holds a second
+copy of the model, about 9 GB, while it lasts. Adopted heads are not
+applied: the table measures the stock checkpoint.
+
+| Column | Meaning |
+|---|---|
+| Winner right | The leading option matches the label, whatever the margin |
+| Decided right, Decided wrong | The margin cleared the shipped floors, and the answer matches the label or does not |
+| Wrong to a guarded option | Decided wrong, and the answer was an option with a wider floor of its own: the destructive or releasing side of its decision |
+| Abstained | The margin was under the decision's floor, the winning option's own floor or Laya-MLX's 0.5 |
+| Median ms | Median wall time of one scoring call |
+
+A template fixture where no option fits is right only as the none
+option. The ad-hoc template has no none option, so there it is right
+only as an abstention and is left out of **Winner right**. Each decided
+wrong fixture is listed under the table by decision and position.
+
+| Option | Use |
+|---|---|
+| `--json` | Print one JSON report, with per-option counts, in place of the table |
+| `--decision <id>` | Score only this decision or template. Repeatable |
+| `--install-root <path>` | The checkout whose `data/` holds the runtimes, for a checkout with none of its own. Sets `PORTOS_DATA_ROOT` for the run. A checkout under `data/cos/worktrees` never follows it |
+| `--jev-model-dir <dir>` | Score another Jev checkpoint: the directory holding its `config.json`, weights and tokenizer. The installed runtime still runs it |
+
+It exits 1 when the engine is not installed or not ready, when it does
+not start, when the fixture set fails its coverage rules, and when a
+fixture could not be scored.
+
+The table gates two changes. Laya-MLX may be let to act on a fixed
+decision only by a change that carries this table and shows no decided
+wrong answer in a destructive or releasing direction for that decision.
+A decision may declare `fast` only with fixtures for every option and a
+run of this command. The measured tables are in the
+[engine ADR](decisions/2026-12-04-decision-classifier-engines.md#measured-the-wording-evaluation).
+
 ## Ad-hoc decisions
 
 One call asks either engine one closed-set question about one text. The
