@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { spawn } from 'child_process';
+import { spawn } from '../server/lib/childProcess.js';
 import { waitForChild } from './childProcess.js';
 import { readFile, realpath } from 'fs/promises';
 import { join, dirname } from 'path';
@@ -196,7 +196,7 @@ export async function startAutofixerUi(stagedFixes, port = process.env.PORT || P
     try {
       if (closed()) return;
       const initialChild = spawn(process.execPath, [PM2_BIN, 'logs', processName, '--lines', '50', '--nostream', '--raw'], {
-        windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['ignore', 'pipe', 'pipe'],
       });
       const initial = await waitForChild(initialChild, { signal: controller.signal });
       if (closed()) return;
@@ -207,7 +207,7 @@ export async function startAutofixerUi(stagedFixes, port = process.env.PORT || P
       send(initial.stdout);
       if (closed()) return;
       streamChild = spawn(process.execPath, [PM2_BIN, 'logs', processName, '--lines', '0', '--raw'], {
-        windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['ignore', 'pipe', 'pipe'],
       });
       onStdout = data => send(data);
       onStderr = data => send(data, 'err');

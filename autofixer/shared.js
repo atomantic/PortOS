@@ -1,5 +1,5 @@
 // Shared PM2 and data access for the monitor and dashboard.
-import { spawn } from 'child_process';
+import { spawn } from '../server/lib/childProcess.js';
 import { waitForChild, COMMAND_TIMEOUT_MS } from './childProcess.js';
 import { existsSync } from 'fs';
 import { readFile } from 'fs/promises';
@@ -22,7 +22,7 @@ export async function execPm2(pm2Args, { timeoutMs = COMMAND_TIMEOUT_MS } = {}) 
   if (!existsSync(PM2_BIN)) {
     throw new Error(`PM2 binary not found — run "npm run install:all" in the repo root`);
   }
-  const child = spawn(process.execPath, [PM2_BIN, ...pm2Args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [PM2_BIN, ...pm2Args], { stdio: ['ignore', 'pipe', 'pipe'] });
   const result = await waitForChild(child, { timeoutMs });
   if (result.timedOut) {
     throw Object.assign(new Error(`pm2 ${pm2Args.join(' ')} timed out after ${timeoutMs / 1000}s; CLI cleanup ${result.cleanupConfirmed ? 'confirmed' : 'unconfirmed'}, daemon outcome unknown`), {

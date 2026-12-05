@@ -105,6 +105,17 @@ describe('importCaseMismatches', () => {
     ]);
   });
 
+  it('checks escaped and template literals and ignores JSX prose', () => {
+    const source = [
+      String.raw`import '\x2e/foo.js';`,
+      'const a = import(`./foo.js`);',
+      "const b = <div>import('./foo.js') {import('./foo.js')}</div>;",
+    ].join('\n');
+    const mismatches = importCaseMismatches('src/entry.jsx', source, tracked);
+    expect(mismatches.map(({ specifier }) => specifier)).toEqual(['./foo.js', './foo.js', './foo.js']);
+    expect(importCaseMismatches('src/entry.js', String.raw`import '\x2e/foo.js';`, tracked)).toHaveLength(1);
+  });
+
   it('passes exact spellings and ignores specifiers git does not track at all', () => {
     const source = "import a from './Foo.js';\nimport b from './lib';\nimport c from './util/Helpers';\nimport d from './generated/manifest.js';\nimport e from '../../outside.js';";
     expect(importCaseMismatches('src/entry.js', source, tracked)).toEqual([]);

@@ -1,6 +1,6 @@
 /** Dependency-free source tokens shared by CI planning and test memo analysis. */
 
-const REGEX_PRECEDING_KEYWORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void',
+const REGEX_PRECEDING_KEYWORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'new', 'delete', 'void',
   'throw', 'case', 'do', 'else', 'yield', 'await']);
 
 // ---------------------------------------------------------------------------
@@ -31,8 +31,13 @@ function regexAllowed(tokens) {
   }
   if (!prev) return true;
   if (prev.t === 'p') return ![')', ']', '}', '++', '--'].includes(prev.v);
-  if (prev.t === 'id') return REGEX_PRECEDING_KEYWORDS.has(prev.v)
-    && !(tokens.at(-2)?.t === 'p' && ['.', '?.'].includes(tokens.at(-2).v));
+  if (prev.t === 'id') {
+    const before = tokens.at(-2);
+    if (before?.t === 'p' && ['.', '?.'].includes(before.v)) return false;
+    // The contextual for-of separator follows a binding or assignment target.
+    if (prev.v === 'of') return before?.t === 'id' || (before?.t === 'p' && [']', '}'].includes(before.v));
+    return REGEX_PRECEDING_KEYWORDS.has(prev.v);
+  }
   return false;
 }
 
@@ -296,15 +301,23 @@ const MOCK_METHODS = new Set(['mock', 'doMock', 'unmock', 'importActual', 'impor
 const literalArgument = (token) => (token?.t === 's' ? token.v
   : token?.t === 'tpl' && token.exprs.length === 0 ? token.quasis[0] : null);
 
+// new URL('<path>', import.meta.url)
+const ASSET_URL_TOKENS = [
+  [1, 'id', 'URL'], [2, 'p', '('], [4, 'p', ','], [5, 'id', IMPORT_KEYWORD],
+  [6, 'p', '.'], [7, 'id', 'meta'], [8, 'p', '.'], [9, 'id', 'url'], [10, 'p', ')'],
+];
+
 /**
  * Static and deferred ES imports, including executable template expressions,
- * plus the literal specifiers of `vi.mock`-family calls (`mocked`).
+ * plus the literal specifiers of `vi.mock`-family calls (`mocked`). Opt in
+ * to relative URL constructor scanning with `includeAssetUrls`.
  */
-export function moduleImports(src, { jsx = true } = {}) {
+export function moduleImports(src, { jsx = true, includeAssetUrls = false } = {}) {
   const tokens = tokenize(src, new Set(), { jsx });
   const statics = [];
   const deferred = [];
   const mocked = [];
+  const assetUrls = [];
   let computed = false;
   const scan = (stream) => {
     // Static declarations do not nest inside an expression; their braces only
@@ -330,6 +343,13 @@ export function moduleImports(src, { jsx = true } = {}) {
         if (literal !== null) mocked.push(literal);
         continue;
       }
+      if (includeAssetUrls && !member && token.t === 'id' && token.v === 'new') {
+        const argument = stream[i + 3];
+        if (argument?.t === 's' && ASSET_URL_TOKENS.every(([offset, type, value]) => {
+          const part = stream[i + offset];
+          return part?.t === type && part.v === value;
+        })) assetUrls.push(argument.v);
+      }
       if (member || token.t !== 'id' || token.v !== IMPORT_KEYWORD || stream[i + 1]?.v !== '(') continue;
       const literal = literalArgument(stream[i + 2]);
       const end = stream[i + 3];
@@ -338,7 +358,7 @@ export function moduleImports(src, { jsx = true } = {}) {
     }
   };
   scan(tokens);
-  return { statics, deferred, mocked, computed };
+  return { statics, deferred, mocked, computed, ...(includeAssetUrls && { assetUrls }) };
 }
 
 // Vitest registry calls that can hand a suite the real module behind a mock, or replace its mock later.

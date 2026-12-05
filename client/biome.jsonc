@@ -1,14 +1,10 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "root": true,
+  "extends": ["../biome.rules.jsonc"],
   "files": {
     "includes": ["src/**/*.js", "src/**/*.jsx"]
   },
-  // Formatter and assist stay OFF. ESLint never formatted this codebase, so turning
-  // Biome's formatter on would rewrite all 1859 files in one unreviewable diff.
-  // This config is a like-for-like replacement for the old ESLint setup: lint only.
-  "formatter": { "enabled": false },
-  "assist": { "enabled": false },
   "javascript": {
     // JSX lives in both .jsx and .js files in this tree.
     "parser": { "jsxEverywhere": true },
@@ -49,16 +45,13 @@
     ]
   },
   "linter": {
-    "enabled": true,
     // Accepted rules are errors; rejected rules stay off with rationale.
-    // The explicit preset avoids silently adopting new rules on a tool upgrade.
     // noEmptyBlockStatements stays off: empty test callbacks and deliberate
     // catches are valid; swallowed-error contracts have dedicated test guards.
     // noAssignInExpressions stays off: parenthesized regex iteration assignments
     // are deliberate. They do not justify banning assignments in all expressions.
     // Rules without Biome equivalents are not claimed as enforced here.
     "rules": {
-      "preset": "none",
       "a11y": {
         "useAltText": "error",
         "useAriaPropsForRole": "error",
@@ -70,81 +63,19 @@
         "useFocusableInteractive": "error",
         "noAriaHiddenOnFocusable": "error"
       },
-      "complexity": {
-        // eslint: no-regex-spaces
-        "noAdjacentSpacesInRegex": "error",
-        // eslint: no-extra-boolean-cast
-        "noExtraBooleanCast": "error",
-        // eslint: no-useless-catch
-        "noUselessCatch": "error",
-        // eslint: no-useless-escape (regex half)
-        "noUselessEscapeInRegex": "error"
-      },
       "correctness": {
         // @eslint-react/jsx-no-children-prop
         "noChildrenProp": "error",
-        // eslint: no-const-assign
-        "noConstAssign": "error",
-        // eslint: no-constant-condition
-        "noConstantCondition": "error",
-        // eslint: no-empty-character-class
-        "noEmptyCharacterClassInRegex": "error",
-        // eslint: no-empty-pattern
-        "noEmptyPattern": "error",
-        // eslint: no-obj-calls
-        "noGlobalObjectCalls": "error",
-        // eslint: no-new-native-nonconstructor
-        "noInvalidBuiltinInstantiation": "error",
-        // eslint: constructor-super
-        "noInvalidConstructorSuper": "error",
-        // eslint: no-nonoctal-decimal-escape
-        "noNonoctalDecimalEscape": "error",
-        // eslint: no-loss-of-precision
-        "noPrecisionLoss": "error",
         // @eslint-react/dom-no-render-return-value
         "noRenderReturnValue": "error",
-        // eslint: no-self-assign
-        "noSelfAssign": "error",
-        // eslint: no-setter-return
-        "noSetterReturn": "error",
-        // eslint: no-case-declarations
-        "noSwitchDeclarations": "error",
-        // eslint: no-undef (backed by javascript.globals above)
-        "noUndeclaredVariables": "error",
-        // eslint: no-unreachable
-        "noUnreachable": "error",
-        // eslint: no-this-before-super
-        "noUnreachableSuper": "error",
-        // eslint: no-unsafe-finally
-        "noUnsafeFinally": "error",
-        // eslint: no-unsafe-optional-chaining
-        "noUnsafeOptionalChaining": "error",
-        // eslint: no-unused-vars (args half; `^_` ignored by default)
         "noUnusedFunctionParameters": "error",
-        // eslint: no-unused-vars (unused imports)
-        "noUnusedImports": "error",
-        // eslint: no-unused-labels
-        "noUnusedLabels": "error",
-        // eslint: no-unused-private-class-members
-        "noUnusedPrivateClassMembers": "error",
-        // eslint: no-unused-vars (vars + caught errors; `^_` ignored by default)
-        "noUnusedVariables": "error",
         // react-hooks/rules-of-hooks
         "useHookAtTopLevel": "error",
-        // eslint: use-isnan
-        "useIsNan": "error",
         // @eslint-react/no-missing-key
-        "useJsxKeyInIterable": "error",
-        // eslint: for-direction
-        "useValidForDirection": "error",
-        // eslint: valid-typeof
-        "useValidTypeof": "error",
-        // eslint: require-yield
-        "useYield": "error"
+        "useJsxKeyInIterable": "error"
       },
       "style": {
-        // eslint: preserve-caught-error — re-throwing without `{ cause }` loses the
-        // original error. 0 hits on today's src, so enforcing it is free.
+        // Preserve the original error when rethrowing.
         "useErrorCause": "error"
       },
       "security": {
@@ -156,65 +87,7 @@
       "suspicious": {
         // Use inline confirmations or toasts for browser interactions.
         "noAlert": "error",
-        // eslint: no-async-promise-executor
-        "noAsyncPromiseExecutor": "error",
-        // eslint: no-ex-assign
-        "noCatchAssign": "error",
-        // eslint: no-class-assign
-        "noClassAssign": "error",
-        // eslint: no-compare-neg-zero
-        "noCompareNegZero": "error",
-        // eslint: no-constant-binary-expression — 0 hits on today's src, so
-        // enforcing it is free and closes one of the recommended-set gaps above.
-        "noConstantBinaryExpressions": "error",
-        // eslint: no-control-regex
-        "noControlCharactersInRegex": "error",
-        // eslint: no-debugger
-        "noDebugger": "error",
-        // eslint: no-duplicate-case
-        "noDuplicateCase": "error",
-        // eslint: no-dupe-class-members
-        "noDuplicateClassMembers": "error",
-        // eslint: no-dupe-else-if
-        "noDuplicateElseIf": "error",
-        // eslint: no-dupe-keys
-        "noDuplicateObjectKeys": "error",
-        // eslint: no-dupe-args
-        "noDuplicateParameters": "error",
-        // eslint: no-fallthrough
-        "noFallthroughSwitchClause": "error",
-        // eslint: no-func-assign
-        "noFunctionAssign": "error",
-        // eslint: no-global-assign
-        "noGlobalAssign": "error",
-        // eslint: no-import-assign
-        "noImportAssign": "error",
-        // eslint: no-irregular-whitespace
-        "noIrregularWhitespace": "error",
-        // eslint: no-misleading-character-class
-        "noMisleadingCharacterClass": "error",
-        // eslint: no-octal / no-octal-escape
-        "noOctalEscape": "error",
-        // eslint: no-prototype-builtins
-        "noPrototypeBuiltins": "error",
-        // eslint: no-redeclare
-        "noRedeclare": "error",
-        // eslint: no-shadow-restricted-names
-        "noShadowRestrictedNames": "error",
-        // eslint: no-sparse-arrays
-        "noSparseArray": "error",
-        // eslint: no-unassigned-vars
-        "noUnassignedVariables": "error",
-        // eslint: no-unsafe-negation
-        "noUnsafeNegation": "error",
-        // eslint: no-useless-escape (string half)
-        "noUselessEscapeInString": "error",
-        // eslint: no-useless-backreference
-        "noUselessRegexBackrefs": "error",
-        // eslint: no-with
-        "noWith": "error",
-        // eslint: getter-return
-        "useGetterReturn": "error"
+        "noControlCharactersInRegex": "error"
       }
     }
   },
@@ -240,26 +113,19 @@
     {
       "path": "./lint-use-shared-number-formatters.grit",
       "includes": ["src/**", "!src/utils/formatters.js", "!src/**/*.test.js", "!src/**/*.test.jsx"]
-    }
-  ],
-  "overrides": [
+    },
     {
-      // The randomUUID ban (formerly `no-restricted-syntax`) is scoped by negated
-      // globs rather than by an `overrides` entry that turns it off, because an
-      // override's `plugins` list is ADDITIVE to the top-level one — `plugins: []`
-      // in an override does not disable an inherited plugin. So the exemptions for
-      // `lib/uuid.js` (the wrapper that is allowed to probe crypto.randomUUID) and
-      // for tests (which simulate an insecure origin) live in these `!` patterns.
+      "path": "./lint-no-random-uuid.grit",
       "includes": [
         "src/**/*.js",
         "src/**/*.jsx",
         "!src/lib/uuid.js",
         "!src/**/*.test.js",
         "!src/**/*.test.jsx"
-      ],
-      "plugins": ["./lint-no-random-uuid.grit"]
+      ]
     },
     {
+      "path": "./lint-no-raw-web-storage.grit",
       // Raw Web Storage ban (#5689, formerly storageConventions.test.js). Exempt:
       // the wrapper itself, timeWindow.js (enumerates keys via .length/.key(i),
       // which safeStorage deliberately does not expose; it keeps its own
@@ -272,8 +138,7 @@
         "!src/test/**",
         "!src/**/*.test.js",
         "!src/**/*.test.jsx"
-      ],
-      "plugins": ["./lint-no-raw-web-storage.grit"]
+      ]
     }
   ]
 }
