@@ -32,7 +32,7 @@ export const POST_ITEM_SHADOW_SAMPLE = 16;
 /** Items one prefer submission asks the classifier before the chat call. */
 export const POST_ITEM_PREFER_LIMIT = 32;
 
-const valueOf = (valid) => (valid ? 'valid' : 'invalid');
+const optionValue = (valid) => (valid ? 'valid' : 'invalid');
 
 /** `count` indices spread evenly over `length`, the same ones for the same submission size. */
 function sampleIndices(length, count) {
@@ -73,7 +73,7 @@ export async function classifyPostItems(premises) {
  */
 export function measurePostItems({ mode, premises, acting, chatValid }) {
   if (mode === 'disabled') return Promise.resolve([]);
-  const chatValue = (index) => (typeof chatValid[index] === 'boolean' ? valueOf(chatValid[index]) : null);
+  const chatValue = (index) => (typeof chatValid[index] === 'boolean' ? optionValue(chatValid[index]) : null);
   const entries = mode === 'prefer' && !acting.at(-1)?.measurable
     ? acting.map((outcome, index) => ({ premise: premises[index], acting: outcome, chatValue: chatValue(index) }))
     : sampleIndices(premises.length, POST_ITEM_SHADOW_SAMPLE).map((index) => ({ premise: premises[index], chatValue: chatValue(index) }));
