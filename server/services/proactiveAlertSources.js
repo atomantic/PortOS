@@ -14,6 +14,8 @@ import { listProcesses } from './pm2.js';
 import { annotateExpectedExit } from './appProcessStatus.js';
 import { getCareSummary } from './tribe.js';
 import { findUnansweredTribeThreads } from './tribeOutreach.js';
+import { getNativeWatchHealth, nativeFileNotificationsUnavailable, nativeWatchRepairHint } from './nativeWatchHealth.js';
+import { formatBytes } from '../lib/fileCore.js';
 
 const STALL_THRESHOLD_DAYS = 14;
 
@@ -142,6 +144,34 @@ async function checkSystemHealth() {
   return alerts;
 }
 
+/**
+ * The host stopped delivering native file-change notifications. Nothing else
+ * surfaces this: watchers open without error and stay silent, so file-driven
+ * features stall and watcher tests fail on every branch until the OS service
+ * is restarted, which needs the user (root).
+ */
+function checkNativeFileNotifications(health = getNativeWatchHealth()) {
+  if (!nativeFileNotificationsUnavailable(health)) return [];
+  const { daemon } = health;
+  const daemonNote = daemon
+    ? ` The file-event daemon is using ${Math.round(daemon.cpuPercent)}% CPU and ${formatBytes(daemon.rssBytes)} of memory.`
+    : '';
+  return [{
+    id: alertId('native_file_notifications', 'host'),
+    type: 'host_file_notifications',
+    severity: 'high',
+    title: 'File-change notifications stopped on this machine',
+    detail: `File watchers and watcher tests get no events, so agent work that depends on them stalls.${daemonNote} ${nativeWatchRepairHint()}`,
+    link: '/system-resources/overview',
+    // The repair is a root-owned service restart, which an agent cannot do.
+    investigationUnavailable: 'The repair needs an administrator on this machine, so no agent task is offered. Mark resolved once events return; the alert also clears by itself.',
+    // Keyed on the outage start, not on daemon readings that change every check:
+    // a dismissal holds for this outage and a later outage alerts again.
+    evidence: { since: health.changedAt },
+    metadata: { since: health.changedAt, checkedAt: health.checkedAt, daemon },
+  }];
+}
+
 /** Detect Tribe relationships overdue for contact. */
 async function checkTribeCadence() {
   const summary = await getCareSummary(3).catch(() => null);
@@ -220,6 +250,7 @@ export async function generateNonProductAlerts() {
     ...systemAlerts,
     ...tribeAlerts,
     ...unansweredAlerts,
+    ...checkNativeFileNotifications(),
   ].filter(alert => {
     // Run-based alerts have already excluded every outcome before resolution.
     if (alert.type === 'success_drop' || alert.type === 'learning_health') return true;

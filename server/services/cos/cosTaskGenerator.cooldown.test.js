@@ -25,6 +25,13 @@ vi.mock('./cosTaskStore.js', async (importActual) => ({
 const advanceGithubCiWait = vi.fn();
 vi.mock('../githubCiWait.js', () => ({ advanceGithubCiWait: (...args) => advanceGithubCiWait(...args) }));
 
+const refreshNativeWatchHealth = vi.fn(async () => ({ available: true }));
+vi.mock('../nativeWatchHealth.js', async (importActual) => ({
+  ...(await importActual()),
+  getNativeWatchHealth: () => ({ available: null, checkedAt: null }),
+  refreshNativeWatchHealth: (...args) => refreshNativeWatchHealth(...args),
+}));
+
 import { unblockExpiredCooldowns } from './cosTaskGenerator.js';
 
 const EXPIRED = new Date(Date.now() - 60_000).toISOString();
@@ -181,6 +188,25 @@ describe('unblockExpiredCooldowns', () => {
     await expect(unblockExpiredCooldowns(store([row]), store([]))).resolves.toBe(1);
     expect(updateTaskMock).toHaveBeenCalledExactlyOnceWith('claim-1', { status: 'pending', metadata: { cooldownUntil: undefined } },
       'user', expect.objectContaining({ expectedStatus: 'blocked', expectedTask: { metadata: row.metadata } }));
+  });
+
+  it('holds a task waiting on lost file notifications until the host delivers them again', async () => {
+    const block = { blockedCategory: 'task-blocked-wait', blockedAt: EXPIRED, cooldownUntil: EXPIRED,
+      hostCapabilityWait: 'native-file-notifications' };
+    const row = cooldownTask('claim-2', EXPIRED, { metadata: block });
+    refreshNativeWatchHealth.mockResolvedValueOnce({ available: false }).mockResolvedValueOnce({ available: true });
+
+    await expect(unblockExpiredCooldowns(store([]), store([row]))).resolves.toBe(0);
+    // Still down: the recheck moves out and the task stays blocked.
+    expect(updateTaskMock).toHaveBeenCalledExactlyOnceWith('claim-2', { metadata: { cooldownUntil: expect.any(String) } },
+      'internal', expect.objectContaining({ expectedStatus: 'blocked',
+        expectedMetadata: { blockedCategory: block.blockedCategory, blockedAt: EXPIRED, cooldownUntil: EXPIRED } }));
+    expect(Date.parse(updateTaskMock.mock.calls[0][1].metadata.cooldownUntil)).toBeGreaterThan(Date.now());
+
+    updateTaskMock.mockClear();
+    await expect(unblockExpiredCooldowns(store([]), store([row]))).resolves.toBe(1);
+    expect(updateTaskMock).toHaveBeenCalledExactlyOnceWith('claim-2', { status: 'pending', metadata: { cooldownUntil: undefined } },
+      'internal', expect.objectContaining({ expectedStatus: 'blocked' }));
   });
 
   it('leaves a task with an unparseable cooldownUntil blocked rather than reviving it', async () => {

@@ -14,6 +14,7 @@ import { emitLog } from '../cos/cosEvents.js';
 import { addTask, updateTask } from '../cos/cosTaskStore.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
+import { HOST_WAIT_RECHECK_MS, nativeFileNotificationsUnavailable } from '../nativeWatchHealth.js';
 import { stripAnsi } from '../../lib/ansiStrip.js';
 import { clearedRetryHoldMetadata, retryHoldMetadata } from '../../lib/taskRetryHold.js';
 import { isReleaseTask, postReleaseCheckpoint, RELEASE_REMEDIATION_REQUIRED } from '../../lib/agent/agentOutcome.js';
@@ -922,7 +923,20 @@ export function resolveFailedTaskDecision(task, errorAnalysis, { agentId = null,
  * Reuse the existing bounded retry/cleanup fence, without spawning investigations
  * about an agent's prose. Cleanup-only handoffs are settled by repository proofs.
  */
-export function resolveUndeliveredTaskUpdate(task, outcome, agentId, now = Date.now()) {
+export function resolveUndeliveredTaskUpdate(task, outcome, agentId, now = Date.now(), { hostUnavailable = nativeFileNotificationsUnavailable } = {}) {
+  if (outcome.recovery?.mode === 'host') {
+    // The run named a host capability this machine has lost. Hold the task without
+    // spending its retry budget; the cooldown sweeper resumes it once the probe sees
+    // events again. When the probe says the host is fine, the claim is not evidence:
+    // fall back to the ordinary blocked handling, which does count.
+    if (!hostUnavailable()) return resolveUndeliveredTaskUpdate(task, { ...outcome, recovery: undefined }, agentId, now, { hostUnavailable });
+    return { status: 'blocked', metadata: { ...task.metadata, ...clearedRetryHoldMetadata(),
+      deliveryDecisionAgentId: agentId, deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined, taskOutcome: outcome,
+      blockedCategory: TASK_BLOCKED_WAIT_CATEGORY, hostCapabilityWait: outcome.recovery.capability,
+      blockedReason: `${outcome.reason}\nWaiting for this machine's ${outcome.recovery.capability} to return; the retry budget is unchanged.`,
+      blockedAt: new Date(now).toISOString(), cooldownUntil: new Date(now + HOST_WAIT_RECHECK_MS).toISOString(),
+    } };
+  }
   const approval = outcome.recovery?.mode === 'approval';
   const decision = resolveFailedTaskDecision(task, { category: `task-${outcome.status}`, message: outcome.reason }, { agentId, now });
   if (!approval && outcome.recovery?.mode === 'cleanup') {
