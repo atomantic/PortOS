@@ -108,7 +108,7 @@ function grepCandidates(targets, files, workingTreeFiles) {
   const args = names.flatMap(name => ['-e', name]);
   const testOnly = files.every(file => TEST_FILE.test(file));
   const pathspecs = [...new Set(files.map(file => `*${testOnly ? '.test' : ''}${file.slice(file.lastIndexOf('.'))}`))];
-  const result = spawnSync('git', ['grep', '--cached', '-F', '-l', '-z', '--no-textconv', ...args, '--', ...pathspecs], {
+  const result = spawnSync('git', ['grep', '-F', '-l', '-z', '--no-textconv', ...args, '--', ...pathspecs], {
     cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
   });
   if (result.error || result.stderr || (result.status !== 0 && result.status !== 1)) return files;
