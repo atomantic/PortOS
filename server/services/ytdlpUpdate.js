@@ -7,6 +7,7 @@
 import { realpath } from 'fs/promises';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
+import { createSoftwareJobRunner } from '../lib/softwareJobLog.js';
 import { findCommandOnPath } from '../lib/processEnv.js';
 import { findYtDlp, resetYtDlpCache } from '../lib/ytdlp.js';
 
@@ -18,6 +19,7 @@ const GITHUB_TIMEOUT_MS = 8_000;
 
 const findInstallBrew = () => process.platform === 'darwin' ? findCommandOnPath('brew') : null;
 let installInProgress = false;
+export const ytDlpJobs = createSoftwareJobRunner();
 
 export const YTDLP_DOWNLOAD_URL = 'https://github.com/yt-dlp/yt-dlp#installation';
 
@@ -130,6 +132,11 @@ const isNewer = (latest, installed) => Boolean(latest && installed && latest > i
  * installs) a GitHub round-trip, neither of which a download should wait on.
  */
 export async function getYtDlpUpdateStatus() {
+  const status = await probeYtDlpUpdateStatus();
+  return { ...status, ...ytDlpJobs.status() };
+}
+
+async function probeYtDlpUpdateStatus() {
   const binaryPath = await findYtDlp();
   if (!binaryPath) {
     const canInstall = Boolean(findInstallBrew());
@@ -204,7 +211,7 @@ export async function getYtDlpUpdateStatus() {
  * now rather than what the command claimed.
  */
 export async function updateYtDlp({ onProgress = () => {} } = {}) {
-  const status = await getYtDlpUpdateStatus();
+  const status = await probeYtDlpUpdateStatus();
   if (!status.installed) return { success: false, error: status.blockedReason };
   if (!status.canUpdate) return { success: false, error: status.blockedReason };
 
@@ -231,7 +238,7 @@ export async function updateYtDlp({ onProgress = () => {} } = {}) {
   // — drop the discovery cache so the next download spawns the new one.
   resetYtDlpCache();
   resetYtDlpLatestCache();
-  const after = await getYtDlpUpdateStatus();
+  const after = await probeYtDlpUpdateStatus();
   return {
     success: true,
     version: after.version,
