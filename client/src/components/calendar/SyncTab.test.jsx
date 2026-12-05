@@ -9,7 +9,6 @@ const api = vi.hoisted(() => ({
   clearCalendarToken: vi.fn(),
   syncCalendarAccount: vi.fn(),
   apiSyncGoogleCalendar: vi.fn(),
-  mcpSyncGoogleCalendar: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }));
 const listeners = vi.hoisted(() => new Map());
@@ -18,7 +17,6 @@ vi.mock('../../services/apiCalendar.js', () => ({
   clearCalendarToken: api.clearCalendarToken,
   syncCalendarAccount: api.syncCalendarAccount,
   apiSyncGoogleCalendar: api.apiSyncGoogleCalendar,
-  mcpSyncGoogleCalendar: api.mcpSyncGoogleCalendar,
 }));
 vi.mock('../ui/Toast', () => ({ default: toast }));
 vi.mock('../../services/socket', () => ({ default: {
@@ -129,7 +127,8 @@ describe('Calendar sync lifecycle', () => {
     const onRefresh = vi.fn();
     api.apiSyncGoogleCalendar.mockRejectedValue(new Error('Google OAuth not configured'));
     let resolve;
-    api.mcpSyncGoogleCalendar.mockImplementation(() => new Promise(done => { resolve = done; }));
+    api.apiSyncGoogleCalendar.mockImplementationOnce(() => Promise.reject(new Error('Google OAuth not configured')))
+      .mockImplementationOnce(() => new Promise(done => { resolve = done; }));
     const { rerender, unmount } = render(<SyncTab accounts={[{ ...account, type: 'google-calendar', syncMethod: 'google-api' }]} onRefresh={onRefresh} />);
     fireEvent.click(screen.getByRole('button', { name: 'Sync (API)' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Google OAuth not configured')));
@@ -137,7 +136,9 @@ describe('Calendar sync lifecycle', () => {
     expect(screen.queryByText('Starting Google Calendar sync...')).toBeNull();
 
     rerender(<SyncTab accounts={[{ ...account, type: 'google-calendar' }]} onRefresh={onRefresh} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Sync (Claude)' }));
+    expect(screen.getByRole('button', { name: 'Google setup required' })).toBeDisabled();
+    rerender(<SyncTab accounts={[{ ...account, type: 'google-calendar', syncMethod: 'google-api' }]} onRefresh={onRefresh} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sync (API)' }));
     emit('started');
     emit('progress', { message: 'Fetching calendars' });
     expect(screen.getByText('Fetching calendars')).toBeTruthy();

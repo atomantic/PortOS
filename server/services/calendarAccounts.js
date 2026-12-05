@@ -58,10 +58,7 @@ export async function createAccount(data) {
         goalIds: sc.goalIds || [],
         addedAt: sc.addedAt || new Date().toISOString()
       }));
-      // Default to google-api if OAuth is configured, otherwise claude-mcp
-      const { getAuthStatus } = await import('./googleAuth.js');
-      const authStatus = await getAuthStatus().catch(() => ({}));
-      accounts[id].syncMethod = authStatus.hasTokens ? 'google-api' : 'claude-mcp';
+      accounts[id].syncMethod = 'google-api';
     }
     await saveAccounts(accounts);
     console.log(`📅 Calendar account created: ${id} (${data.type})`);

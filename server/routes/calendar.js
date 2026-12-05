@@ -7,7 +7,6 @@ import { INVALID_OAUTH_STATE_MESSAGE } from '../lib/oauthState.js';
 import { UUID_RE } from '../lib/fileUtils.js';
 import * as calendarAccounts from '../services/calendarAccounts.js';
 import * as calendarSync from '../services/calendarSync.js';
-import * as calendarGoogleSync from '../services/calendarGoogleSync.js';
 import * as dailyReview from '../services/dailyReview.js';
 import * as googleAuth from '../services/googleAuth.js';
 import * as calendarGoogleApiSync from '../services/calendarGoogleApiSync.js';
@@ -155,25 +154,19 @@ router.put('/accounts/:id/subcalendars', asyncHandler(async (req, res) => {
   res.json(account);
 }));
 
-// === MCP Discover Calendars Route ===
+// Explicit retirement for older clients; never fall back to the Claude connector.
 router.post('/sync/:accountId/discover', asyncHandler(async (req, res) => {
   if (!UUID_RE.test(req.params.accountId)) {
     throw new ServerError('Invalid account ID format', { status: 400, code: 'VALIDATION_ERROR' });
   }
-  const io = req.app.get('io');
-  const result = await calendarGoogleSync.mcpDiscoverCalendars(req.params.accountId, io);
-  emitToOperatorsOn(req.app.get('io'), 'calendar:changed', {});
-  res.json(result);
+  throw new ServerError('Claude Calendar sync was retired. Switch to Google OAuth in Calendar → Config.', { status: 410, code: 'GOOGLE_CALENDAR_LEGACY_SYNC_RETIRED' });
 }));
 
-// === MCP Sync Route ===
 router.post('/sync/:accountId/google', asyncHandler(async (req, res) => {
   if (!UUID_RE.test(req.params.accountId)) {
     throw new ServerError('Invalid account ID format', { status: 400, code: 'VALIDATION_ERROR' });
   }
-  const io = req.app.get('io');
-  const result = await calendarGoogleSync.mcpSyncAccount(req.params.accountId, io);
-  res.json(result);
+  throw new ServerError('Claude Calendar sync was retired. Switch to Google OAuth in Calendar → Config.', { status: 410, code: 'GOOGLE_CALENDAR_LEGACY_SYNC_RETIRED' });
 }));
 
 // === Google OAuth Routes ===
