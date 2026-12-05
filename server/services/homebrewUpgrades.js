@@ -11,6 +11,7 @@
  * found and the request goes ahead with `acknowledgeRisk` / `acknowledgeBusy`.
  * The same check-and-repair runs on its own for an upgrade made in a terminal.
  */
+import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from './socketIo.js';
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readdir, rename, rm } from 'node:fs/promises';
@@ -475,6 +476,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
       currentJob = null;
       release();
       emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
+      runtimeUpdateEvents.emit('changed');
     }
   });
   return { started: true, jobId: log.id, kind, names: selected.map((pkg) => pkg.name) };
@@ -493,13 +495,14 @@ export async function setHomebrewHold({ names, hold, io, deps = {} }) {
     await run(brew, [hold ? 'pin' : 'unpin', ...names], safeChildProcessOptions({ env: brewEnv(), timeout: READ_TIMEOUT_MS })).catch((error) => {
       throw new ServerError(`brew ${hold ? 'pin' : 'unpin'} failed: ${String(error.stderr || error.message).trim()}`, { status: 502, code: 'HOMEBREW_PIN_FAILED' });
     });
-    console.log(`🍺 Homebrew ${hold ? 'held' : 'released'}: ${names.join(', ')}`);
-    statusCache = null;
-    emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
-    return { names, held: hold };
   } finally {
     release();
   }
+  console.log(`🍺 Homebrew ${hold ? 'held' : 'released'}: ${names.join(', ')}`);
+  statusCache = null;
+  emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
+  runtimeUpdateEvents.emit('changed');
+  return { names, held: hold };
 }
 
 export const __testing = {
