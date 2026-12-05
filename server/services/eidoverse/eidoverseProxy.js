@@ -12,8 +12,8 @@ import {
   EIDOVERSE_HOST_PATH_PREFIX,
   isEidoverseRootProxyPath,
   stripEidoverseHostPrefix,
-} from '../../lib/eidoverseProxyRoutes.js';
-import { EIDOVERSE_GUEST_COOKIE_NAME } from '../../lib/eidoverseGuestCookie.js';
+} from '../../lib/eidoverse/eidoverseProxyRoutes.js';
+import { EIDOVERSE_GUEST_COOKIE_NAME } from '../../lib/eidoverse/eidoverseGuestCookie.js';
 import { hasAmbiguousSegment } from '../../lib/apiAccessPolicy.js';
 import {
   browserRequestRefusal,
@@ -27,7 +27,7 @@ import { PORTS } from '../../lib/ports.js';
 import { isRemoteRequest } from '../../lib/requestOrigin.js';
 import { logSecurityEvent } from '../../lib/securityAuditLog.js';
 import { markUpgradeClaimed } from '../../lib/upgradeFallback.js';
-import { EIDOVERSE_PORT } from '../../lib/eidoversePort.js';
+import { EIDOVERSE_PORT } from '../../lib/eidoverse/eidoversePort.js';
 import { proxyGuestWebSocket } from './guestWebSocket.js';
 
 export { EIDOVERSE_HOST_PATH_PREFIX, isEidoverseRootProxyPath, stripEidoverseHostPrefix };

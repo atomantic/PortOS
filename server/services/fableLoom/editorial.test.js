@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { analyzeLoomPlaythroughs } from '../../lib/fableLoomPlaytest.js';
+import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import {
   applyFableLoomEditorialPatch,
   collectFableLoomEditorialDiagnostics,

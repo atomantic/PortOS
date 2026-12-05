@@ -1,6 +1,6 @@
 /** Restore the opted-in, installed world at boot without installing or inferring. */
 import { createSingleFlight } from '../../lib/singleFlight.js';
-import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoversePort.js';
+import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
 const startup = createSingleFlight();

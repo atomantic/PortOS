@@ -35,17 +35,60 @@ async function retireLegacyDashboard() {
   }
 }
 
+async function loadHistory(stagedFixes) {
+  let history;
+  try {
+    const data = await readFile(INDEX_FILE, 'utf8').catch(error => {
+      if (error.code === 'ENOENT') return '[]';
+      throw error;
+    });
+    history = JSON.parse(data);
+    if (!Array.isArray(history) || history.some(entry => typeof entry?.sessionId !== 'string')) {
+      throw new Error('Invalid history index');
+    }
+  } catch {
+    throw Object.assign(new Error('Autofixer history unavailable'), { code: 'HISTORY_UNAVAILABLE' });
+  }
+  return stagedFixes.decorateHistory(history);
+}
+
+async function sendRecentLogs(processName, { signal, closed, send }) {
+  const initialChild = spawn(process.execPath, [PM2_BIN, 'logs', processName, '--lines', '50', '--nostream', '--raw'], {
+    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const initial = await waitForChild(initialChild, { signal });
+  if (closed()) return false;
+  if (initial.error || initial.timedOut || initial.code !== 0) {
+    send(`[ERROR] Failed to read pm2 logs: ${initial.error?.message || (initial.timedOut ? 'command timed out' : initial.stderr || `exit ${initial.code}`)}`, 'err');
+    return false;
+  }
+  send(initial.stdout);
+  return true;
+}
+
+async function followLogs(processName, { signal, send }) {
+  const streamChild = spawn(process.execPath, [PM2_BIN, 'logs', processName, '--lines', '0', '--raw'], {
+    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const onStdout = data => send(data);
+  const onStderr = data => send(data, 'err');
+  streamChild.stdout.on('data', onStdout);
+  streamChild.stderr.on('data', onStderr);
+  try {
+    const result = await waitForChild(streamChild, { signal, timeoutMs: null, capture: false });
+    if (result.error) send(`[ERROR] Failed to spawn pm2: ${result.error.message}`, 'err');
+  } finally {
+    streamChild.stdout.removeListener('data', onStdout);
+    streamChild.stderr.removeListener('data', onStderr);
+  }
+}
+
 export async function startAutofixerUi(stagedFixes, port = process.env.PORT || PORTS.AUTOFIXER_UI) {
   await retireLegacyDashboard();
   const app = express();
   const logStreams = new Map();
   let logDrain;
   const html = await readFile(UI_TEMPLATE_FILE, 'utf8');
-
-  async function loadHistory() {
-    const data = await readFile(INDEX_FILE, 'utf8').catch(() => '[]');
-    return stagedFixes.decorateHistory(JSON.parse(data));
-  }
 
   // Reads honour the optional instance password. Process mutations additionally
   // require an operator session, or a genuine local connection without a password.
@@ -75,7 +118,7 @@ export async function startAutofixerUi(stagedFixes, port = process.env.PORT || P
 
   // API: Get autofixer history
   app.get('/api/history', async (req, res) => {
-    const history = await loadHistory();
+    const history = await loadHistory(stagedFixes);
     res.json(history);
   });
 
@@ -190,38 +233,13 @@ export async function startAutofixerUi(stagedFixes, port = process.env.PORT || P
         cleanup();
       }
     };
-    let streamChild;
-    let onStdout;
-    let onStderr;
     try {
       if (closed()) return;
-      const initialChild = spawn(process.execPath, [PM2_BIN, 'logs', processName, '--lines', '50', '--nostream', '--raw'], {
-        windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      const initial = await waitForChild(initialChild, { signal: controller.signal });
-      if (closed()) return;
-      if (initial.error || initial.timedOut || initial.code !== 0) {
-        send(`[ERROR] Failed to read pm2 logs: ${initial.error?.message || (initial.timedOut ? 'command timed out' : initial.stderr || `exit ${initial.code}`)}`, 'err');
-        return;
-      }
-      send(initial.stdout);
-      if (closed()) return;
-      streamChild = spawn(process.execPath, [PM2_BIN, 'logs', processName, '--lines', '0', '--raw'], {
-        windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      onStdout = data => send(data);
-      onStderr = data => send(data, 'err');
-      streamChild.stdout.on('data', onStdout);
-      streamChild.stderr.on('data', onStderr);
-      const result = await waitForChild(streamChild, { signal: controller.signal, timeoutMs: null, capture: false });
-      if (result.error) send(`[ERROR] Failed to spawn pm2: ${result.error.message}`, 'err');
+      const stream = { signal: controller.signal, closed, send };
+      if (await sendRecentLogs(processName, stream) && !closed()) await followLogs(processName, stream);
     } catch (error) {
       send(`[ERROR] Failed to spawn pm2: ${error.message}`, 'err');
     } finally {
-      if (streamChild) {
-        streamChild.stdout.removeListener('data', onStdout);
-        streamChild.stderr.removeListener('data', onStderr);
-      }
       req.removeListener('aborted', cleanup);
       res.removeListener('close', cleanup);
       logStreams.delete(controller);
@@ -230,12 +248,15 @@ export async function startAutofixerUi(stagedFixes, port = process.env.PORT || P
     }
   });
 
-  // Registry failures reach every consumer (apps, process controls and staged
-  // fixes) through Express's error boundary, before any mutation can run.
   app.use((error, req, res, next) => {
-    if (error.code !== 'APPS_UNAVAILABLE') return next(error);
-    console.error(`❌ [Autofixer UI] App registry unavailable`);
-    res.status(503).json({ error: 'App registry unavailable', code: 'APPS_UNAVAILABLE' });
+    const messages = {
+      APPS_UNAVAILABLE: 'App registry unavailable',
+      HISTORY_UNAVAILABLE: 'Autofixer history unavailable',
+    };
+    if (!Object.hasOwn(messages, error.code)) return next(error);
+    const message = messages[error.code];
+    console.error(`❌ [Autofixer UI] ${message}`);
+    res.status(503).json({ error: message, code: error.code });
   });
 
   // Serve HTTPS with the same Tailscale cert the main PortOS server uses when one

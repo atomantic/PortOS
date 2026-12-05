@@ -3,8 +3,8 @@
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { renderCharacterEvolutionListForPrompt } from '../../lib/characterEvolution.js';
-import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoomGraph.js';
-import { describeStoryOutlineForPrompt, fableLoomPlotPointKind } from '../../lib/fableLoomOutline.js';
+import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
+import { describeStoryOutlineForPrompt, fableLoomPlotPointKind } from '../../lib/fableLoom/fableLoomOutline.js';
 import { LOOM_LIMITS, fableLoomEvolutionEvidenceRefs, findEpisode, mutateLoom } from './records.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { aiShapeError, requireLoom, createLoomAiStatus, runLoomAi } from './weaveShared.js';

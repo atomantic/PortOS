@@ -1,6 +1,6 @@
 /**
  * Three.js construction helpers for the validated procedural sculpt spec
- * (`server/lib/threejsModel.js`).
+ * (`server/lib/threejs/threejsModel.js`).
  *
  * These mirror the `createGeometry` / `createMaterial` bodies that
  * `buildThreejsFactorySource()` emits into the downloadable standalone factory,

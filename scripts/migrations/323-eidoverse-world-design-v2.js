@@ -10,7 +10,7 @@
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite, safeJSONParse } from '../../server/lib/fileUtils.js';
-import { migrateEidoverseWorldState, EIDOVERSE_WORLD_DESIGN_VERSION, EIDOVERSE_WORLD_STATE_SCHEMA_VERSION } from '../../server/lib/eidoverseWorldDesign.js';
+import { migrateEidoverseWorldState, EIDOVERSE_WORLD_DESIGN_VERSION, EIDOVERSE_WORLD_STATE_SCHEMA_VERSION } from '../../server/lib/eidoverse/eidoverseWorldDesign.js';
 
 /** Derived paths relative to `data/`; never ship reference seeds. */
 export const OWNED_OUTPUT_PATHS = ['eidoverse/portos-world.json'];
