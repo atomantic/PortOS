@@ -418,13 +418,32 @@ them invalid answers read as valid, four at margins of 0.8 or more.
 Nothing in the code changed but the flag: `server/lib/jev.js` keeps its pin and
 adopted heads keep applying.
 
-## The tracked gap: an embedding-plus-head engine
+## Addendum: the embedding-plus-head engine (#21702)
 
 The missing engine class is a trained linear head on a small embedding model:
-cross-platform, cheap, with an 8k-token context. It is the only option for
-Windows and low-memory hosts, which today get no local engine, and for
-high-volume decisions whose labels come from outcomes. It is tracked as #21702,
-a child of #21691, and does not block this decision.
+cross-platform and cheap. It is the only option for Windows and low-memory
+hosts, which otherwise get no local engine, and for high-volume decisions whose
+labels come from outcomes. #21702 adds it as a third engine, `embedding-head`,
+with the role `trained`:
+
+- It runs only over an embeddings provider on this machine (a loopback
+  endpoint). Any other endpoint makes it unsupported, and it is never called.
+- A head is a logistic regression with a fitted temperature, trained per
+  decision by an explicit operator action. Adoption needs the Jev head gate
+  (strictly beat the majority class and the zero-shot engine on the held-out
+  split) and a guarded-option veto: at the shipped floors, no held-out item
+  decided wrong toward an option whose floor is wider than the decision's.
+- Under `auto` an adopted head is tried first for its decision on either
+  profile; an abstention is final, and a head that cannot run passes to the
+  next engine. A `jev` or `laya-mlx` pin skips it. It acts as Jev does.
+- A head names the embeddings model and vector length it was trained on; any
+  change makes it stale and unused until retrained.
+- It is recommended as the primary engine only on a host where neither Jev nor
+  Laya-MLX is recommended, with a local provider and at least one adopted head.
+
+Only scope adherence has a corpus builder today, so on most installs the
+engine has nothing to train on until a decision gains a corpus. See
+[the setup guide](../JEV_SETUP.md#embedding-head).
 
 ## Alternatives rejected
 

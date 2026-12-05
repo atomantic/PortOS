@@ -387,6 +387,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.models.3d', path: '/models/3d', label: '3D', section: 'Models', tabId: '3d', navGroup: 'Library' },
   { id: 'nav.models.decision-classifiers', path: '/models/decision-classifiers', label: 'Decision Classifiers', section: 'Models', tabId: 'decision-classifiers', navGroup: 'Policies' },
   { id: 'nav.models.laya-mlx', path: '/models/decision-classifiers/laya-mlx', label: 'Laya-MLX', section: 'Models' },
+  { id: 'nav.models.embedding-head', path: '/models/decision-classifiers/embedding-head', label: 'Embedding head', section: 'Models' },
   { id: 'nav.models.code-reviewers', path: '/models/code-reviewers', label: 'Code Reviewers', section: 'Models', tabId: 'code-reviewers', navGroup: 'Policies', previousPaths: ['/settings/code-reviewers'] },
   // A task view of Code Reviewers, not a second sidebar destination. No tabId,
   // so the section navigator stays on Code Reviewers while ⌘K and voice can

@@ -7,7 +7,8 @@ import {
   adHocDecisionFailureMessage, adHocDecisionFailureStatus, adHocDecisionRequestSchema, isHandledAdHocDecisionRefusal,
 } from '../../lib/adHocDecision.js'
 import { DECISION_CLASSIFIER_ENGINES, DECISION_CLASSIFIERS_FEATURE_ID, recommendDecisionClassifiers } from '../../lib/decisionClassifiers.js'
-import { DECISION_ENGINE_PINS, decisionEnginePinRequestSchema, resolveDecisionEnginePin } from '../../lib/decisionEngineSettings.js'
+import { DECISION_ENGINE_EMBEDDING_HEAD, DECISION_ENGINE_PINS, decisionEnginePinRequestSchema, resolveDecisionEnginePin } from '../../lib/decisionEngineSettings.js'
+import { embeddingHeadActionRequestSchema, embeddingHeadTrainRequestSchema } from '../../lib/embeddingHead.js'
 import { describeMachineSpecs } from '../../lib/recommendedLocalModel.js'
 import { detectSystemCapabilities } from '../../lib/systemCapabilities.js'
 import { readSettingsStrict, updateSettingsWith } from '../../services/settings.js'
@@ -31,12 +32,13 @@ async function readEngines() {
 router.get('/decision-classifiers', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query)
   const [capabilities, { statuses, availability }] = await Promise.all([detectSystemCapabilities(), readEngines()])
+  const embeddingHead = statuses[DECISION_CLASSIFIER_ENGINES.findIndex((engine) => engine.id === DECISION_ENGINE_EMBEDDING_HEAD)]
   res.json({
     feature: { id: DECISION_CLASSIFIERS_FEATURE_ID, enabled: availability.enabled },
     availability,
     recommendation: {
       machine: describeMachineSpecs(capabilities, { chipModel: cpus()[0]?.model ?? null }),
-      ...recommendDecisionClassifiers(capabilities),
+      ...recommendDecisionClassifiers(capabilities, { embeddingHead }),
     },
     engines: DECISION_CLASSIFIER_ENGINES.map((engine, index) => ({ ...engine, status: statuses[index] })),
   })
@@ -61,6 +63,58 @@ router.put('/decision-classifiers/engine', asyncHandler(async (req, res) => {
     ...current, decisionClassifiers: { ...current.decisionClassifiers, engine },
   }), { actor: 'user' })
   res.json(presentEnginePin(updated))
+}))
+
+// ── Embedding heads ───────────────────────────────────────────────────────
+// A head is a derived record of this install's own premises. These routes report counts, metrics and the held-out
+// table; none returns a corpus row, a premise, a weight or a path. Deferred: the store and the trainer stay out of
+// every local-LLM suite's static closure.
+const embeddingHeadStore = () => import('../../services/embeddingHeads.js')
+const embeddingHeadTrainer = () => import('../../services/embeddingHeadTraining.js')
+
+router.get('/decision-classifiers/embedding-heads', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query)
+  const [{ describeEmbeddingHeads }, { getEmbeddingHeadTraining, listEmbeddingHeadCorpora }] = await Promise.all([embeddingHeadStore(), embeddingHeadTrainer()])
+  const [described, corpora] = await Promise.all([describeEmbeddingHeads(), listEmbeddingHeadCorpora()])
+  res.json({ ...described, corpora, training: getEmbeddingHeadTraining() })
+}))
+
+// An explicit operator action, and the only path that trains: one embedding call per corpus premise, to a provider on
+// this machine. Writes a candidate and never adopts it.
+router.post('/decision-classifiers/embedding-heads/train', asyncHandler(async (req, res) => {
+  const { decisionId } = validateRequest(embeddingHeadTrainRequestSchema, req.body || {})
+  const { trainEmbeddingHead } = await embeddingHeadTrainer()
+  const result = await trainEmbeddingHead({ decisionId })
+  if (!result?.ok && !result?.cancelled) {
+    // The provider failing mid-run is a fault to look at; a missing corpus, a short one or a provider off this machine is an answered refusal.
+    const fault = result?.code === 'embedding-head-embedding-failed'
+    throw new ServerError('Training an embedding head failed.', {
+      status: fault ? 502 : 422, code: result?.code || 'embedding-head-embedding-failed', ...(fault ? {} : { severity: 'warning' }),
+    })
+  }
+  res.json(result)
+}))
+
+router.post('/decision-classifiers/embedding-heads/train/cancel', asyncHandler(async (_req, res) => {
+  const { cancelEmbeddingHeadTraining } = await embeddingHeadTrainer()
+  res.json(cancelEmbeddingHeadTraining())
+}))
+
+// THE ADOPTION GATE is in `adoptEmbeddingHead`: a head that loses to a baseline, decided a held-out item wrong toward a
+// guarded option, or was trained on another embeddings model cannot be adopted through any surface.
+router.post('/decision-classifiers/embedding-heads/adopt', asyncHandler(async (req, res) => {
+  const { decisionId } = validateRequest(embeddingHeadActionRequestSchema, req.body || {})
+  const { adoptEmbeddingHead } = await embeddingHeadStore()
+  const result = await adoptEmbeddingHead(decisionId)
+  if (!result?.ok) throw new ServerError('This embedding head cannot be adopted.', { status: 400, code: result?.code || 'embedding-head-invalid', severity: 'warning' })
+  res.json({ adopted: true, decisionId, metrics: result.head.metrics })
+}))
+
+// Discarding the adopted head returns the decision to the engines it had before.
+router.post('/decision-classifiers/embedding-heads/discard', asyncHandler(async (req, res) => {
+  const { decisionId, adopted } = validateRequest(embeddingHeadActionRequestSchema, req.body || {})
+  const { discardEmbeddingHead } = await embeddingHeadStore()
+  res.json(await discardEmbeddingHead(decisionId, { candidate: adopted !== true }))
 }))
 
 // One closed-set question about one text, answered by the engine the profile and the engine pin select, or

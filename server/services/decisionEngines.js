@@ -1,19 +1,24 @@
 /**
  * The one scoring seam under the classifier rung: a closed-set question goes to
- * Jev, to Laya-MLX, or to one and then the other.
+ * an adopted embedding head, to Jev, to Laya-MLX, or to one and then the next.
  *
- *     scoreClosedSet({ decisionKey, profile, premise, jev: { hypotheses, head }, laya: { question, choices }, minMargin, measureOnly })
+ *     scoreClosedSet({ decisionKey, profile, premise, jev: { hypotheses, head }, laya: { question, choices }, embedding: { head }, minMargin, measureOnly })
  *       → { ok: true,  kind: 'decided',   index, margin, confidence, engine }
  *         { ok: true,  kind: 'abstained', margin, engine, leading? }
  *         { ok: false, kind: 'unavailable', code, measurable? }
  *
  * `index` is the position in the option list, which is the same position in
- * `jev.hypotheses` and `laya.choices`.
+ * `jev.hypotheses` and `laya.choices`, and the same row of an embedding head.
  *
  * `leading` is the index of the option that led an abstention, and ONLY a
  * `measureOnly` run carries it: the agreement counters compare it with the chat
  * model's answer so the low margin bins fill (`lib/decisionAgreement.js`). An
  * acting run never sees a leader under its floor, so nothing can act on one.
+ *
+ * THE EMBEDDING HEAD IS ASKED ONLY WITH A HEAD. `embedding.head` is the adopted,
+ * current head for this decision (`services/embeddingHeads.js`); with none the
+ * engine is skipped and nothing is embedded. It makes one embedding call to a
+ * provider on this machine and no model forward pass.
  *
  * LAYA-MLX ACTS ONLY ON `fast` DECISIONS. A run whose verdict can change an
  * outcome asks only the engines that may act on the decision's profile; a
@@ -33,13 +38,16 @@
  * so an install with no working engine starts no sidecar and no worker, and a
  * repair is seen on the next call. A status read never loads a model.
  *
- * Both runtimes sit behind deferred imports so an install with no engine keeps
- * the sidecar lifecycle and the worker out of its static import closure.
+ * Every runtime sits behind a deferred import so an install with no engine keeps
+ * the sidecar lifecycle, the worker and the embedding head out of its static
+ * import closure.
  */
 
-import { DECISION_CLASSIFIERS_FEATURE_ID, decisionEngineState, reduceJevStatus, reduceLayaStatus } from '../lib/decisionClassifiers.js';
 import {
-  DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, LAYA_DECISION_MIN_MARGIN,
+  DECISION_CLASSIFIERS_FEATURE_ID, decisionEngineState, reduceEmbeddingHeadStatus, reduceJevStatus, reduceLayaStatus,
+} from '../lib/decisionClassifiers.js';
+import {
+  DECISION_ENGINE_ALL_IDS, DECISION_ENGINE_EMBEDDING_HEAD, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, LAYA_DECISION_MIN_MARGIN,
   decisionClassifierAvailability, decisionEngineOrder, resolveDecisionEnginePin,
 } from '../lib/decisionEngineSettings.js';
 import { JEV_DEFAULT_MIN_MARGIN } from '../lib/jev.js';
@@ -60,13 +68,15 @@ const abstained = (margin, engine, leading = -1) => ({ ok: true, kind: 'abstaine
 const PASSES_TO_NEXT_ENGINE = new Set([
   'jev-not-installed', 'jev-start-failed', 'jev-unavailable', 'jev-premise-too-large',
   'laya-unsupported', 'laya-not-ready', 'laya-busy', 'laya-start-failed', 'laya-unavailable', 'laya-context-too-long',
+  'embedding-head-not-ready', 'embedding-head-unavailable', 'embedding-head-premise-too-large', 'embedding-head-model-changed',
+  'embedding-head-no-provider', 'embedding-head-no-model', 'embedding-head-provider-not-local',
 ]);
 
 /** No engine that may act on this decision is in the order: the pinned engine is one that is only measured on it. */
 const MEASURE_ONLY_CODE = 'laya-measure-only';
 
 /** The input does not fit the engine. The engine itself is fine, so its state is kept. */
-const INPUT_DOES_NOT_FIT = new Set(['jev-premise-too-large', 'laya-context-too-long']);
+const INPUT_DOES_NOT_FIT = new Set(['jev-premise-too-large', 'laya-context-too-long', 'embedding-head-premise-too-large']);
 
 /**
  * What an engine that is not ready reports without being asked: the code its own
@@ -76,6 +86,10 @@ const INPUT_DOES_NOT_FIT = new Set(['jev-premise-too-large', 'laya-context-too-l
 const NOT_READY_CODES = {
   [DECISION_ENGINE_JEV]: { 'not-installed': 'jev-not-installed', 'needs-repair': 'jev-start-failed', installing: 'jev-not-installed', unsupported: 'jev-unavailable' },
   [DECISION_ENGINE_LAYA]: { 'not-installed': 'laya-not-ready', 'needs-repair': 'laya-not-ready', installing: 'laya-busy', unsupported: 'laya-unsupported' },
+  [DECISION_ENGINE_EMBEDDING_HEAD]: {
+    'not-installed': 'embedding-head-not-ready', 'needs-repair': 'embedding-head-not-ready', installing: 'embedding-head-not-ready',
+    unsupported: 'embedding-head-provider-not-local',
+  },
 };
 
 const WORDING_MISSING = { [DECISION_ENGINE_JEV]: 'jev-wording-missing', [DECISION_ENGINE_LAYA]: 'laya-wording-missing' };
@@ -83,6 +97,7 @@ const WORDING_MISSING = { [DECISION_ENGINE_JEV]: 'jev-wording-missing', [DECISIO
 const isOptionList = (value) => Array.isArray(value) && value.length >= 2 && value.every((entry) => typeof entry === 'string' && entry);
 const hasJevWording = (jev) => isOptionList(jev?.hypotheses);
 const hasLayaWording = (laya) => typeof laya?.question === 'string' && laya.question.trim() !== '' && isOptionList(laya?.choices);
+const hasEmbeddingHead = (embedding) => isOptionList(embedding?.head?.options);
 
 /** The operator's engine pin. An unreadable settings file reads as `auto`: the ladder above already refuses it. */
 async function readEnginePin() {
@@ -101,11 +116,12 @@ const STATUS_UNREADABLE = Object.freeze({
 const STATUS_READS = {
   [DECISION_ENGINE_JEV]: async () => reduceJevStatus(await (await import('./jev.js')).getJevStatus({ reuseProbe: true })),
   [DECISION_ENGINE_LAYA]: async () => reduceLayaStatus(await (await import('./layaMlx.js')).getLayaStatus()),
+  [DECISION_ENGINE_EMBEDDING_HEAD]: async () => reduceEmbeddingHeadStatus(await (await import('./embeddingHeads.js')).getEmbeddingHeadStatus()),
 };
 
 const ENGINE_STATE_TTL_MS = 60_000;
 const newEngineEntry = () => ({ generation: 0, state: null, checkedAt: 0, reading: null });
-const engineEntries = new Map(DECISION_ENGINE_IDS.map((engine) => [engine, newEngineEntry()]));
+const engineEntries = new Map(DECISION_ENGINE_ALL_IDS.map((engine) => [engine, newEngineEntry()]));
 
 /** Drop one engine's remembered state. A read already under way then reports its result without storing it. */
 function forgetEngineState(engine) {
@@ -118,9 +134,11 @@ function forgetEngineState(engine) {
 // Each engine announces here when an install or repair ends and when its runtime loads or unloads.
 jevEvents.on('status', () => forgetEngineState(DECISION_ENGINE_JEV));
 layaMlxEvents.on('updated', () => forgetEngineState(DECISION_ENGINE_LAYA));
+// A head adopted, discarded or trained.
+jevEvents.on('heads', () => forgetEngineState(DECISION_ENGINE_EMBEDDING_HEAD));
 
 /** Test seam: forget every engine's state, as a status event from each would. */
-export const resetDecisionEngineStates = () => DECISION_ENGINE_IDS.forEach(forgetEngineState);
+export const resetDecisionEngineStates = () => DECISION_ENGINE_ALL_IDS.forEach(forgetEngineState);
 
 /**
  * One engine's reduced status (`{ supported, ready, setupState, issue }`), read now, and remembered as its
@@ -162,9 +180,9 @@ export async function getDecisionClassifierAvailability() {
   const [enabled, pin, states] = await Promise.all([
     isInstanceFeatureEnabled(DECISION_CLASSIFIERS_FEATURE_ID).catch(() => false),
     readEnginePin(),
-    Promise.all(DECISION_ENGINE_IDS.map(engineState)),
+    Promise.all(DECISION_ENGINE_ALL_IDS.map(engineState)),
   ]);
-  return decisionClassifierAvailability({ enabled, pin, engines: Object.fromEntries(DECISION_ENGINE_IDS.map((engine, index) => [engine, states[index]])) });
+  return decisionClassifierAvailability({ enabled, pin, engines: Object.fromEntries(DECISION_ENGINE_ALL_IDS.map((engine, index) => [engine, states[index]])) });
 }
 
 async function askJev({ premise, jev, minMargin, measureOnly }) {
@@ -206,17 +224,44 @@ async function askLaya({ premise, laya, minMargin, measureOnly }) {
 
 const leaderIndex = (scores) => scores.reduce((best, row, index) => (row.probability > scores[best].probability ? index : best), 0);
 
-const ASK = { [DECISION_ENGINE_JEV]: askJev, [DECISION_ENGINE_LAYA]: askLaya };
+/**
+ * One embedding call to the local provider, then the head's own arithmetic. The provider is resolved again here, so a
+ * provider moved off this machine since the head was read is refused before anything is sent, and a head that no longer
+ * matches the configured model is not applied.
+ */
+async function askEmbeddingHead({ premise, embedding, minMargin, measureOnly }) {
+  const [{ EMBEDDING_HEAD_MAX_PREMISE_CHARS, embeddingHeadStaleReason, scoreEmbeddingHead }, { embedDecisionText, resolveDecisionEmbeddings }] = await Promise.all([
+    import('../lib/embeddingHead.js'), import('./decisionEmbeddings.js'),
+  ]);
+  if (premise.length > EMBEDDING_HEAD_MAX_PREMISE_CHARS) return unavailable('embedding-head-premise-too-large');
+  const resolved = await resolveDecisionEmbeddings();
+  if (!resolved.ok) return unavailable(resolved.code);
+  const { head } = embedding;
+  if (embeddingHeadStaleReason(head, resolved)) return unavailable('embedding-head-model-changed');
+  const embedded = await embedDecisionText(premise, resolved);
+  if (!embedded.ok) return unavailable(embedded.code);
+  if (embedded.vector.length !== head.embedding.dimensions) return unavailable('embedding-head-model-changed');
+  const probabilities = scoreEmbeddingHead(head, embedded.vector);
+  const [top, runnerUp] = [...probabilities].sort((a, b) => b - a);
+  const index = probabilities.indexOf(top);
+  const margin = top - runnerUp;
+  const floor = Number.isFinite(minMargin) ? minMargin : JEV_DEFAULT_MIN_MARGIN;
+  if (margin < floor) return abstained(margin, DECISION_ENGINE_EMBEDDING_HEAD, measureOnly ? index : -1);
+  return { ok: true, kind: 'decided', index, margin, confidence: probabilities[index], engine: DECISION_ENGINE_EMBEDDING_HEAD };
+}
+
+const ASK = { [DECISION_ENGINE_JEV]: askJev, [DECISION_ENGINE_LAYA]: askLaya, [DECISION_ENGINE_EMBEDDING_HEAD]: askEmbeddingHead };
 
 /**
  * Score one closed-set question on the first engine in the decision's order that can run.
  *
- * `profile` sets the order (`accurate`: Jev then Laya; `fast`: Laya then Jev) and
- * the operator's engine pin replaces it with a single engine. An engine with no
- * wording for this decision is skipped, and one that is not ready is not asked:
- * it reports its not-ready code and the question passes on. `jev.head` applies
- * only when Jev answers. `minMargin` is the decision's floor; Laya never goes
- * below its own floor.
+ * `profile` sets the order (`accurate`: Jev then Laya; `fast`: Laya then Jev), an
+ * adopted embedding head goes before both under `auto`, and the operator's engine
+ * pin replaces the order with a single zero-shot engine. An engine with no wording
+ * for this decision (for the embedding head: no `embedding.head`) is skipped, and
+ * one that is not ready is not asked: it reports its not-ready code and the
+ * question passes on. `jev.head` applies only when Jev answers. `minMargin` is the
+ * decision's floor; Laya never goes below its own floor.
  *
  * `measureOnly` says the verdict will only be compared with the chat model's, and
  * an abstention then names its `leading` option for that comparison.
@@ -230,14 +275,18 @@ const ASK = { [DECISION_ENGINE_JEV]: askJev, [DECISION_ENGINE_LAYA]: askLaya };
  * Ungated on the feature: the callers own that check. A caller MUST treat
  * `abstained` and `ok: false` alike as "no answer".
  */
-export async function scoreClosedSet({ decisionKey, profile, premise, jev = null, laya = null, minMargin, measureOnly = false } = {}) {
+export async function scoreClosedSet({ decisionKey, profile, premise, jev = null, laya = null, embedding = null, minMargin, measureOnly = false } = {}) {
   if (typeof decisionKey !== 'string' || !decisionKey) return unavailable('jev-request-invalid');
   if (typeof premise !== 'string' || !premise.trim()) return unavailable('jev-request-invalid');
-  const wording = { [DECISION_ENGINE_JEV]: hasJevWording(jev), [DECISION_ENGINE_LAYA]: hasLayaWording(laya) };
-  // `index` has to mean the same option on both engines.
-  if (wording[DECISION_ENGINE_JEV] && wording[DECISION_ENGINE_LAYA] && jev.hypotheses.length !== laya.choices.length) {
-    return unavailable('jev-request-invalid');
-  }
+  const wording = {
+    [DECISION_ENGINE_JEV]: hasJevWording(jev), [DECISION_ENGINE_LAYA]: hasLayaWording(laya), [DECISION_ENGINE_EMBEDDING_HEAD]: hasEmbeddingHead(embedding),
+  };
+  // `index` has to mean the same option on every engine.
+  const optionCounts = new Set([
+    wording[DECISION_ENGINE_JEV] && jev.hypotheses.length, wording[DECISION_ENGINE_LAYA] && laya.choices.length,
+    wording[DECISION_ENGINE_EMBEDDING_HEAD] && embedding.head.options.length,
+  ].filter(Boolean));
+  if (optionCounts.size > 1) return unavailable('jev-request-invalid');
   const pin = await readEnginePin();
   const order = decisionEngineOrder(profile, pin, { measureOnly });
   if (!order) return unavailable('jev-request-invalid');
@@ -251,11 +300,12 @@ export async function scoreClosedSet({ decisionKey, profile, premise, jev = null
   const measurable = heldBack.length ? { measurable: true } : {};
   if (!order.length) return { ...unavailable(MEASURE_ONLY_CODE), ...measurable };
   const engines = order.filter((engine) => wording[engine]);
-  if (!engines.length) return { ...unavailable(WORDING_MISSING[order[0]]), ...measurable };
+  // A decision with no head is not missing wording: the first zero-shot engine names what is.
+  if (!engines.length) return { ...unavailable(WORDING_MISSING[order.find((engine) => Object.hasOwn(WORDING_MISSING, engine))]), ...measurable };
   let firstRefusal = null;
   for (const engine of engines) {
     const state = await engineState(engine);
-    const result = state === 'ready' ? await ASK[engine]({ premise, jev, laya, minMargin, measureOnly }) : unavailable(NOT_READY_CODES[engine][state]);
+    const result = state === 'ready' ? await ASK[engine]({ premise, jev, laya, embedding, minMargin, measureOnly }) : unavailable(NOT_READY_CODES[engine][state]);
     if (state === 'ready' && !result.ok && !INPUT_DOES_NOT_FIT.has(result.code)) forgetEngineState(engine);
     if (result.ok || !PASSES_TO_NEXT_ENGINE.has(result.code)) return result;
     // The preferred engine's reason is the one an operator can act on.

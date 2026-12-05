@@ -8,10 +8,11 @@ import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
-const mocks = vi.hoisted(() => ({ score: vi.fn(), head: vi.fn(), availability: vi.fn(), feature: vi.fn() }));
+const mocks = vi.hoisted(() => ({ score: vi.fn(), head: vi.fn(), embeddingHead: vi.fn(), availability: vi.fn(), feature: vi.fn() }));
 vi.mock('./decisionEngines.js', () => ({ scoreClosedSet: mocks.score, getDecisionClassifierAvailability: mocks.availability }));
 vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.feature }));
 vi.mock('./jevHeads.js', () => ({ getAdoptedJevHeadSlug: mocks.head }));
+vi.mock('./embeddingHeads.js', () => ({ getAdoptedEmbeddingHead: mocks.embeddingHead }));
 const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-jev-router-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
 
@@ -37,6 +38,7 @@ const decided = (decisionId, value, margin, engine = 'jev') => ({ ok: true, kind
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.head.mockResolvedValue(null);
+  mocks.embeddingHead.mockResolvedValue(null);
   mocks.feature.mockResolvedValue(true);
   mocks.availability.mockResolvedValue({ active: true });
   await rm(shadowFile, { force: true });
@@ -89,6 +91,8 @@ describe('runJevDecision', () => {
       premise: 'Synthetic premise.',
       jev: { hypotheses: jevHypotheses('scope-adherence'), head: 'scope-adherence' },
       laya: { question: decision.question, choices: decision.options.map((option) => option.choice) },
+      // No adopted embedding head: that engine is skipped.
+      embedding: { head: null },
       // The operator setting can only raise the decision floor.
       minMargin: 0.4,
       // A caller that does not say otherwise acts on the verdict.
@@ -104,7 +108,7 @@ describe('runJevDecision', () => {
       .toEqual({ ok: true, kind: 'abstained', abstained: true, margin: 0.3, engine: 'laya-mlx' });
   });
 
-  it.each(['jev', 'laya-mlx'])('holds a destructive option to its own floor when %s answers', async (engine) => {
+  it.each(['jev', 'laya-mlx', 'embedding-head'])('holds a destructive option to its own floor when %s answers', async (engine) => {
     // 0.55 clears the decision floor and Laya's one half, but not `delete`'s 0.6.
     mocks.score.mockResolvedValue(decided('message-triage', 'delete', 0.55, engine));
     expect(await runJevDecision({ decisionId: 'message-triage', premise: 'p' }))
@@ -181,6 +185,7 @@ describe('per-engine agreement counters', () => {
       { decisionId: 'message-triage', kind: 'decided', engine: 'jev', agreed: true, bin: 7 },
       { decisionId: 'message-triage', kind: 'decided', engine: 'laya-mlx', agreed: false, bin: 9 },
       { decisionId: 'message-triage', kind: 'abstained', engine: 'laya-mlx' },
+      { decisionId: 'message-triage', kind: 'decided', engine: 'embedding-head', agreed: true, bin: 8 },
       { decisionId: 'message-triage', kind: 'unavailable' },
       { decisionId: 'message-triage', kind: 'decided', engine: 'not-an-engine' },
       { decisionId: 'no-such-decision', kind: 'decided', engine: 'jev' },
@@ -191,8 +196,13 @@ describe('per-engine agreement counters', () => {
       'message-triage': {
         jev: tally({ observed: 3, decided: 2, unavailable: 1, compared: 1, agreed: 1, bins: { 7: [1, 1] } }),
         'laya-mlx': tally({ observed: 2, decided: 1, abstained: 1, compared: 1, agreed: 0, bins: { 9: [1, 0] } }),
+        'embedding-head': tally({ observed: 1, decided: 1, compared: 1, agreed: 1, bins: { 8: [1, 1] } }),
       },
     });
+    // The read gives the head its own row, its bins and the decision's shipped floor.
+    const [row] = (await readJevDecisionStats()).decisions;
+    expect(row.engines['embedding-head']).toMatchObject({ observed: 1, agreementRate: 1, minMargin: row.engines.jev.minMargin });
+    expect(row.engines['embedding-head'].bins[8]).toEqual({ compared: 1, agreed: 1, agreementRate: 1 });
   });
 
   it('bins every comparison but counts only a verdict in the agreement totals', async () => {

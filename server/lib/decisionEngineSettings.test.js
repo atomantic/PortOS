@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { DECISION_CLASSIFIER_ENGINE_IDS, DECISION_ENGINE_STATES } from './decisionClassifiers.js';
 import {
   CLASSIFIERS_DISABLED, CLASSIFIERS_NOT_INSTALLED, CLASSIFIERS_NOT_READY,
-  DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, DECISION_ENGINE_PINS, DECISION_PROFILES, LAYA_DECISION_MIN_MARGIN,
+  DECISION_ENGINE_ALL_IDS, DECISION_ENGINE_EMBEDDING_HEAD, DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, DECISION_ENGINE_PINS,
+  DECISION_PROFILES, LAYA_DECISION_MIN_MARGIN,
   OWN_TEXT_DECISION_MODES, OWN_TEXT_MODE_DECISION_IDS,
   decisionClassifierAvailability, decisionClassifierSettingsSchema, decisionEngineOrder, decisionEnginePinRequestSchema, ownTextDecisionModesSchema,
   resolveDecisionEnginePin, resolveOwnTextDecisionMode,
@@ -12,30 +13,32 @@ import { SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot } from './settingsSlices
 
 describe('decision engine order', () => {
   it('names the engines the classifier registry lists, and no others', () => {
-    expect([DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA]).toEqual(DECISION_CLASSIFIER_ENGINE_IDS);
-    expect(DECISION_ENGINE_IDS).toBe(DECISION_CLASSIFIER_ENGINE_IDS);
+    expect([DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, DECISION_ENGINE_EMBEDDING_HEAD]).toEqual(DECISION_CLASSIFIER_ENGINE_IDS);
+    expect(DECISION_ENGINE_ALL_IDS).toBe(DECISION_CLASSIFIER_ENGINE_IDS);
+    // The zero-shot engines: the ones a pin names and the wording evaluation scores.
+    expect(DECISION_ENGINE_IDS).toEqual([DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA]);
   });
 
   const measuring = { measureOnly: true };
 
   it('measures on Jev first for accurate decisions and on Laya first for fast ones', () => {
     expect(DECISION_PROFILES).toEqual(['accurate', 'fast']);
-    expect(decisionEngineOrder('accurate', 'auto', measuring)).toEqual(['jev', 'laya-mlx']);
-    expect(decisionEngineOrder('fast', 'auto', measuring)).toEqual(['laya-mlx', 'jev']);
+    expect(decisionEngineOrder('accurate', 'auto', measuring)).toEqual(['embedding-head', 'jev', 'laya-mlx']);
+    expect(decisionEngineOrder('fast', 'auto', measuring)).toEqual(['embedding-head', 'laya-mlx', 'jev']);
     for (const profile of DECISION_PROFILES) {
       for (const engine of DECISION_ENGINE_IDS) expect(decisionEngineOrder(profile, engine, measuring)).toEqual([engine]);
     }
   });
 
   it('lets both engines act on a fast decision, in the same order', () => {
-    expect(decisionEngineOrder('fast')).toEqual(['laya-mlx', 'jev']);
-    expect(decisionEngineOrder('fast', 'auto')).toEqual(['laya-mlx', 'jev']);
+    expect(decisionEngineOrder('fast')).toEqual(['embedding-head', 'laya-mlx', 'jev']);
+    expect(decisionEngineOrder('fast', 'auto')).toEqual(['embedding-head', 'laya-mlx', 'jev']);
     expect(decisionEngineOrder('fast', 'laya-mlx')).toEqual(['laya-mlx']);
     expect(decisionEngineOrder('fast', 'jev')).toEqual(['jev']);
   });
 
-  it('lets only Jev act on an accurate decision, with or without a pin', () => {
-    expect(decisionEngineOrder('accurate')).toEqual(['jev']);
+  it('lets only Jev and an adopted embedding head act on an accurate decision, the head first under auto', () => {
+    expect(decisionEngineOrder('accurate')).toEqual(['embedding-head', 'jev']);
     expect(decisionEngineOrder('accurate', 'jev')).toEqual(['jev']);
     // Pinned to an engine that is only measured here: nothing may act.
     expect(decisionEngineOrder('accurate', 'laya-mlx')).toEqual([]);
@@ -54,7 +57,20 @@ describe('decision engine order', () => {
     expect(decisionEngineOrder('thorough')).toBeNull();
     expect(decisionEngineOrder(undefined, 'jev')).toBeNull();
     expect(decisionEngineOrder(undefined, 'laya-mlx', measuring)).toBeNull();
-    expect(decisionEngineOrder('fast', 'gpt')).toEqual(['laya-mlx', 'jev']);
+    expect(decisionEngineOrder('fast', 'gpt')).toEqual(['embedding-head', 'laya-mlx', 'jev']);
+  });
+
+  it('skips the embedding head under a pin to either zero-shot engine, and offers no pin to it', () => {
+    for (const profile of DECISION_PROFILES) {
+      for (const pin of DECISION_ENGINE_IDS) {
+        expect(decisionEngineOrder(profile, pin, measuring)).not.toContain('embedding-head');
+        expect(decisionEngineOrder(profile, pin)).not.toContain('embedding-head');
+      }
+    }
+    expect(DECISION_ENGINE_PINS).not.toContain('embedding-head');
+    // A stored pin to the head is not a pin: it reads as auto, where the head is tried first only where adopted.
+    expect(resolveDecisionEnginePin({ engine: 'embedding-head' })).toBe('auto');
+    expect(decisionClassifierSettingsSchema.safeParse({ engine: 'embedding-head' }).success).toBe(false);
   });
 });
 
@@ -98,15 +114,17 @@ describe('decision classifier availability', () => {
   for (const enabled of [true, false]) {
     for (const pin of DECISION_ENGINE_PINS) {
       for (const jev of DECISION_ENGINE_STATES) {
-        for (const laya of DECISION_ENGINE_STATES) cases.push({ enabled, pin, engines: { jev, 'laya-mlx': laya } });
+        for (const laya of DECISION_ENGINE_STATES) {
+          for (const head of DECISION_ENGINE_STATES) cases.push({ enabled, pin, engines: { jev, 'laya-mlx': laya, 'embedding-head': head } });
+        }
       }
     }
   }
-  const label = ({ enabled, pin, engines }) => `enabled=${enabled} pin=${pin} jev=${engines.jev} laya=${engines['laya-mlx']}`;
+  const label = ({ enabled, pin, engines }) => `enabled=${enabled} pin=${pin} jev=${engines.jev} laya=${engines['laya-mlx']} head=${engines['embedding-head']}`;
   const isReady = (input, engine) => input.engines[engine] === 'ready';
 
   it('answers only with the feature on and a ready engine that may act, for every feature, pin and engine state', () => {
-    expect(cases).toHaveLength(2 * 3 * 5 * 5);
+    expect(cases).toHaveLength(2 * 3 * 5 * 5 * 5);
     for (const input of cases) {
       const result = decisionClassifierAvailability(input);
       expect(result).toMatchObject(input);
@@ -129,7 +147,7 @@ describe('decision classifier availability', () => {
       // Laya-MLX never answers an accurate decision, pinned or not.
       expect(result.profiles.accurate.available && result.profiles.accurate.engine === 'laya-mlx', label(input)).toBe(false);
       // The rung has something to ask exactly when the feature is on and a ready engine is one the pin allows.
-      const allowed = input.pin === 'auto' ? DECISION_ENGINE_IDS : [input.pin];
+      const allowed = input.pin === 'auto' ? DECISION_ENGINE_ALL_IDS : [input.pin];
       expect(result.active, label(input)).toBe(input.enabled && allowed.some((engine) => isReady(input, engine)));
     }
   });
@@ -154,6 +172,20 @@ describe('decision classifier availability', () => {
     expect(result.profiles.fast).toEqual({ available: true, measureOnly: false, engine: 'laya-mlx', code: null });
     expect(result.active).toBe(true);
     expect(result.summary).toEqual({ state: 'measure-only', engines: ['laya-mlx'] });
+  });
+
+  it('answers either profile with an adopted embedding head on a host with no other engine, unless a pin names another', () => {
+    const engines = { jev: 'unsupported', 'laya-mlx': 'unsupported', 'embedding-head': 'ready' };
+    const result = decisionClassifierAvailability({ enabled: true, pin: 'auto', engines });
+    for (const profile of DECISION_PROFILES) expect(result.profiles[profile]).toEqual({ available: true, measureOnly: false, engine: 'embedding-head', code: null });
+    expect(result.active).toBe(true);
+    expect(result.summary).toEqual({ state: 'ready', engines: ['embedding-head'] });
+    const pinned = decisionClassifierAvailability({ enabled: true, pin: 'jev', engines });
+    expect(pinned.active).toBe(false);
+    expect(pinned.profiles.accurate.code).toBe(CLASSIFIERS_NOT_INSTALLED);
+    // Stale heads read as an engine to repair: retraining them is what lets it answer again.
+    expect(decisionClassifierAvailability({ enabled: true, pin: 'auto', engines: { ...engines, 'embedding-head': 'needs-repair' } }).profiles.accurate.code)
+      .toBe(CLASSIFIERS_NOT_READY);
   });
 
   it('summarizes what the shipped integrations get from the engines, whatever the toggle says', () => {

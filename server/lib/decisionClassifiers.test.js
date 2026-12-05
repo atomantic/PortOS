@@ -5,6 +5,7 @@ import {
   DECISION_ENGINE_STATES,
   decisionEngineState,
   recommendDecisionClassifiers,
+  reduceEmbeddingHeadStatus,
   reduceJevStatus,
   reduceLayaStatus,
 } from './decisionClassifiers.js';
@@ -14,11 +15,12 @@ const cudaHost = (platform, maxVramGb, status = 'available') => ({ platform, arc
 const engine = (result, id) => result.engines.find((entry) => entry.id === id);
 
 describe('decision-classifier engine registry', () => {
-  it('lists Jev as the accurate engine and Laya-MLX as the fast one, each with its manage path', () => {
-    expect(DECISION_CLASSIFIER_ENGINE_IDS).toEqual(['jev', 'laya-mlx']);
+  it('lists Jev as the accurate engine, Laya-MLX as the fast one and the trained embedding head, each with its manage path', () => {
+    expect(DECISION_CLASSIFIER_ENGINE_IDS).toEqual(['jev', 'laya-mlx', 'embedding-head']);
     expect(DECISION_CLASSIFIER_ENGINES.map(({ id, role, managePath }) => ({ id, role, managePath }))).toEqual([
       { id: 'jev', role: 'accurate', managePath: '/models/decision-classifiers/jev' },
       { id: 'laya-mlx', role: 'fast', managePath: '/models/decision-classifiers/laya-mlx' },
+      { id: 'embedding-head', role: 'trained', managePath: '/models/decision-classifiers/embedding-head' },
     ]);
     for (const descriptor of DECISION_CLASSIFIER_ENGINES) {
       expect(descriptor).toMatchObject({ name: expect.any(String), footprint: expect.any(String), contextLimit: expect.any(String), platform: expect.any(String) });
@@ -85,6 +87,66 @@ describe('recommendDecisionClassifiers', () => {
       expect(result.engines.map((entry) => entry.id)).toEqual(DECISION_CLASSIFIER_ENGINE_IDS);
       for (const entry of result.engines) expect(entry.reason).toMatch(/\S.*\.$/);
     }
+  });
+});
+
+describe('the embedding head in the recommendation', () => {
+  const noEngineHost = cudaHost('win32', null, 'absent');
+  const local = (adoptedHeads) => ({ embeddingHead: { localProvider: true, adoptedHeads } });
+
+  it('is primary only on a host no model engine fits, with a local provider and an adopted head', () => {
+    const result = recommendDecisionClassifiers(noEngineHost, local(2));
+    expect(result).toMatchObject({ primary: 'embedding-head', companion: null });
+    expect(result.reason).toContain('chat provider');
+    expect(engine(result, 'embedding-head')).toMatchObject({ supported: true, recommended: true });
+    expect(engine(result, 'embedding-head').reason).toContain('2 decisions');
+  });
+
+  it('is listed as available, never primary, beside a model engine that fits', () => {
+    for (const host of [appleSilicon(64), appleSilicon(16), cudaHost('linux', 24)]) {
+      const result = recommendDecisionClassifiers(host, local(1));
+      expect(result.primary).not.toBe('embedding-head');
+      expect(engine(result, 'embedding-head')).toMatchObject({ supported: true, recommended: false });
+      expect(engine(result, 'embedding-head').reason).toMatch(/^Available: /);
+    }
+  });
+
+  it('is not primary without an adopted head or without a provider on this machine', () => {
+    for (const embeddingHead of [{ localProvider: true, adoptedHeads: 0 }, { localProvider: false, adoptedHeads: 3 }, null]) {
+      const result = recommendDecisionClassifiers(noEngineHost, { embeddingHead });
+      expect(result.primary).toBeNull();
+      expect(engine(result, 'embedding-head').recommended).toBe(false);
+    }
+    expect(engine(recommendDecisionClassifiers(noEngineHost, { embeddingHead: { localProvider: false } }), 'embedding-head').supported).toBe(false);
+  });
+});
+
+describe('reduceEmbeddingHeadStatus', () => {
+  const ok = { ok: true, provider: 'ollama', model: 'example-embed' };
+
+  it('is unsupported with a reason when the provider is not on this machine', () => {
+    const reduced = reduceEmbeddingHeadStatus({ embeddings: { ok: false, code: 'embedding-head-provider-not-local' }, adopted: 0, stale: 0 });
+    expect(reduced).toMatchObject({ supported: false, ready: false, setupState: 'unsupported', localProvider: false, adoptedHeads: 0 });
+    expect(reduced.issue.message).toContain('never leave');
+    expect(decisionEngineState(reduced)).toBe('unsupported');
+  });
+
+  it('is not installed with no provider, no model or no adopted head, and ready with one current head', () => {
+    for (const code of ['embedding-head-no-provider', 'embedding-head-no-model']) {
+      const reduced = reduceEmbeddingHeadStatus({ embeddings: { ok: false, code } });
+      expect(reduced).toMatchObject({ supported: true, ready: false, setupState: 'not-installed', issue: { code } });
+      expect(decisionEngineState(reduced)).toBe('not-installed');
+    }
+    expect(decisionEngineState(reduceEmbeddingHeadStatus({ embeddings: ok, adopted: 0, stale: 0 }))).toBe('not-installed');
+    const ready = reduceEmbeddingHeadStatus({ embeddings: ok, adopted: 1, stale: 2 });
+    expect(ready).toMatchObject({ ready: true, setupState: 'ready', issue: null, localProvider: true, adoptedHeads: 1 });
+    expect(decisionEngineState(ready)).toBe('ready');
+  });
+
+  it('needs a repair when every adopted head is stale', () => {
+    const reduced = reduceEmbeddingHeadStatus({ embeddings: ok, adopted: 0, stale: 1 });
+    expect(reduced).toMatchObject({ ready: false, setupState: 'incomplete', issue: { code: 'embedding-head-stale' } });
+    expect(decisionEngineState(reduced)).toBe('needs-repair');
   });
 });
 

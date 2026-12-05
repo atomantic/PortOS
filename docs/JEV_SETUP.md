@@ -2,12 +2,13 @@
 
 Decision classifiers answer closed-set questions (reply or not, which
 bucket, how urgent) locally, in place of a chat call, and abstain when
-they cannot separate the options. PortOS manages two engines:
+they cannot separate the options. PortOS manages three engines:
 
 | Engine | Role | Footprint | Input limit | Runs on |
 |---|---|---|---|---|
 | **Jev** (OpenJEV Qwen3.5 4B NLI) | Accurate | About 9 GB download, about 9 GB resident | 32,000-character premise | Any platform with Python 3.11+; fast on Apple Silicon or an NVIDIA GPU |
 | **Laya-MLX** (multilingual) | Fast | About 650 MB download | 1,024 tokens for text, question and options together | Apple Silicon, macOS 14+, native Python 3.11+ |
+| **Embedding head** | Trained per decision | No download: the embeddings model already configured, and a few hundred KB per head | 5,000-character premise | Any platform with Ollama or LM Studio embeddings on this machine |
 
 One feature, **Decision classifiers**, turns automated integrations on
 or off. Change it in **Settings → Features** or at the top of
@@ -56,9 +57,10 @@ The page recommends an engine for the machine it runs on:
 | Apple Silicon, 32 GB or more | Jev, with Laya-MLX as its companion |
 | Apple Silicon, under 32 GB | Laya-MLX. Jev is supported but holds about 9 GB |
 | Windows or Linux with an NVIDIA GPU of 12 GB VRAM or more | Jev |
+| Anything else, with a local embeddings provider and an adopted embedding head | The embedding head |
 | Anything else | No local engine; decisions stay on the chat provider |
 
-**Settings → Software** lists Jev, Laya-MLX and Prompt Guard under Local
+**Settings → Software** lists Jev, Laya-MLX, the embedding head and Prompt Guard under Local
 AI with their install state and pinned model revision. A broken runtime
 shows as **Needs attention** with its repair message, and the row links
 to the page that repairs it. An engine that is not installed is listed
@@ -261,13 +263,16 @@ first cannot run: it is not installed, unsupported on this machine,
 failed to start, or the input is too long for it. An abstention is a
 final answer and never moves to the other engine. Laya-MLX must win by a
 margin of at least 0.5, or by the decision's own floor when that is
-higher. Per-option floors apply to both engines. A trained head applies
-only when Jev answers. An item whose decisions were answered by
+higher. Per-option floors apply to every engine. A trained Jev head applies
+only when Jev answers. An adopted [embedding head](#embedding-head) is
+tried first for its own decision under `auto`, on either profile, and
+acts as Jev does there. An item whose decisions were answered by
 different engines stays with chat.
 
 The engine pin chooses which engine is asked. `auto` follows each
 decision's profile. `jev` or `laya-mlx` makes that engine the only one
-tried. A `laya-mlx` pin does not let Laya-MLX act on an `accurate`
+tried, so no embedding head answers under a pin. The embedding head
+cannot be pinned: it answers only the decisions it was trained for. A `laya-mlx` pin does not let Laya-MLX act on an `accurate`
 decision: those go to chat and are measured.
 
 Set the pin with **Engine** in the overview at the top of
@@ -485,6 +490,80 @@ no answer: the caller decides, and never takes the leading option.
 - The route logs none of the request's text, and ad-hoc calls are not
   counted in the agreement counters: no chat answer exists to compare
   them with.
+
+## Embedding head
+
+An embedding head is a logistic regression over the vector the install's
+own embeddings model gives a premise, trained for one decision on that
+decision's corpus. Answering costs one embedding call and no model
+forward pass, so it suits a host with no other engine and high-volume
+decisions. **Models → Decision Classifiers → Embedding head** trains,
+adopts and discards heads.
+
+### Requirements
+
+- An embeddings provider (Ollama or LM Studio) and an explicit model in
+  **Models → Embeddings**. Premises never leave the machine: the engine
+  is used only when the provider's endpoint is a loopback address. A LAN,
+  tailnet or hosted endpoint makes it **unsupported**, and it is never
+  called for a premise.
+- A corpus for the decision under `data/jev/corpora/`, in the format the
+  [Jev head](#jev) uses. Scope adherence is rebuilt from the repository's
+  history on each run. Every option needs at least 20 examples (the Jev
+  head's 60-example minimum spread over its three labels), every option
+  must appear in the training split, and the held-out split needs 20
+  rows.
+
+### Training and adoption
+
+Training is an explicit action: **Train a head** on the page, or
+`POST /api/local-llm/decision-classifiers/embedding-heads/train` with
+`{ decisionId }`. Nothing schedules it. One run trains at a time, its
+progress is published on `jev:heads`, and **Cancel** stops it with
+nothing written. A run embeds each corpus premise once, measures the
+zero-shot engine on the held-out split (Jev, with its adopted head, when
+Jev is ready; otherwise the embeddings model's own similarity to each
+hypothesis), fits the head and writes a **candidate**. It never adopts.
+
+The fit is deterministic: the corpus's content-hash split, standardized
+features, full-batch Adam from zero weights for 400 iterations with L2
+0.01 and inverse-frequency class weights, then a softmax temperature
+fitted on a quarter of the training split chosen by content hash, with
+the weights refit on all of it.
+
+A candidate can be adopted only when, on the held-out split:
+
+1. it strictly beats always answering the most common option, and the
+   zero-shot engine, as a Jev head must; and
+2. at the decision's shipped floors, per-option floors included, it
+   decided no item wrong toward a guarded option, an option whose own
+   floor is wider than the decision's (`message-triage`'s `delete`, for
+   one).
+
+The held-out table is stored with the head and shown beside it: right,
+wrong, wrong toward a guarded option and abstained at the shipped
+floors. A head that fails either rule is discarded, which is an ordinary
+result.
+
+### Answering
+
+An adopted head is tried first for its decision under `auto`. An
+abstention is final. A head that cannot run (the provider is down or too
+slow, the premise is longer than 5,000 characters, or the vector has
+another length) passes the question to the next engine. The decision's
+stored mode decides whether the verdict acts or is only measured, as it
+does for Jev, and agreement is counted under its own `embedding-head`
+row with margin bins.
+
+A head stores the provider, model and vector length it was trained on,
+and the decision's option values. Changing the embeddings provider or
+model, or the decision's options, makes it **stale**: it is not applied,
+and the page asks for retraining.
+
+Heads live in `data/jev/embedding-heads/` (`<decisionId>.json` adopted,
+`<decisionId>.candidate.json` candidate). They are machine-local, never
+federate and are kept in backups, as Jev heads are: a head does not
+re-derive once its corpus has moved on.
 
 ## Laya-MLX
 

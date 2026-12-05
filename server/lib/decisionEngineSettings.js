@@ -13,10 +13,22 @@
 import { DECISION_CLASSIFIER_ENGINES, DECISION_CLASSIFIER_ENGINE_IDS } from './decisionClassifiers.js';
 import { z } from './schema/index.js';
 
-/** The engines are the ones `decisionClassifiers.js` registers. The names exist so a call site reads as the engine it means. */
-export const DECISION_ENGINE_IDS = DECISION_CLASSIFIER_ENGINE_IDS;
+/** The names exist so a call site reads as the engine it means. */
 export const DECISION_ENGINE_JEV = 'jev';
 export const DECISION_ENGINE_LAYA = 'laya-mlx';
+export const DECISION_ENGINE_EMBEDDING_HEAD = 'embedding-head';
+
+/**
+ * Every engine `decisionClassifiers.js` registers: each has an availability state and agreement counters.
+ */
+export const DECISION_ENGINE_ALL_IDS = DECISION_CLASSIFIER_ENGINE_IDS;
+
+/**
+ * The zero-shot engines: each answers one profile first, a pin can name it, and the
+ * wording evaluation scores it. The embedding head is none of these: it answers only
+ * a decision it was trained on, so a pin to it would silence every other decision.
+ */
+export const DECISION_ENGINE_IDS = Object.freeze(DECISION_ENGINE_ALL_IDS.filter((id) => id !== DECISION_ENGINE_EMBEDDING_HEAD));
 
 /** `auto` follows each decision's profile; an engine id makes that engine the only one tried. */
 export const DECISION_ENGINE_AUTO = 'auto';
@@ -26,7 +38,7 @@ export const DECISION_ENGINE_PINS = Object.freeze([DECISION_ENGINE_AUTO, ...DECI
  * A decision's profile is the engine role it asks first: `accurate` (Jev) for long
  * or consequential text, `fast` (Laya-MLX) for short, high-volume text.
  */
-export const DECISION_PROFILES = Object.freeze(DECISION_CLASSIFIER_ENGINES.map((engine) => engine.role));
+export const DECISION_PROFILES = Object.freeze(DECISION_CLASSIFIER_ENGINES.filter((engine) => DECISION_ENGINE_IDS.includes(engine.id)).map((engine) => engine.role));
 
 /**
  * Laya's probabilities are a softmax over the options from a checkpoint that ships
@@ -77,11 +89,18 @@ export function resolveDecisionEnginePin(slice) {
   return DECISION_ENGINE_IDS.includes(slice?.engine) ? slice.engine : DECISION_ENGINE_AUTO;
 }
 
-/** Whether a verdict from this engine may stand in for the chat model's on a decision of this profile. */
+/**
+ * Whether a verdict from this engine may stand in for the chat model's on a decision of this profile. An adopted
+ * embedding head acts as Jev does: it passed its decision's held-out gate, including the guarded-option veto.
+ */
 const mayAct = (engine, profile) => engine !== DECISION_ENGINE_LAYA || profile === 'fast';
 
 /**
  * The engines to try, in order, or null for an unknown profile. A pinned engine is the only engine tried.
+ *
+ * Under `auto` the embedding head comes first on either profile: it is the cheapest
+ * engine, and it is asked only for a decision with an adopted head, so for every
+ * other decision the order is the profile's own.
  *
  * `measureOnly` is a run whose verdict is only compared with the chat model's and
  * changes no outcome: every engine may take part. Otherwise the verdict acts, and
@@ -91,7 +110,9 @@ const mayAct = (engine, profile) => engine !== DECISION_ENGINE_LAYA || profile =
 export function decisionEngineOrder(profile, pin = DECISION_ENGINE_AUTO, { measureOnly = false } = {}) {
   if (!DECISION_PROFILES.includes(profile)) return null;
   const first = DECISION_CLASSIFIER_ENGINES.find((engine) => engine.role === profile).id;
-  const order = DECISION_ENGINE_IDS.includes(pin) ? [pin] : [first, ...DECISION_ENGINE_IDS.filter((id) => id !== first)];
+  const order = DECISION_ENGINE_IDS.includes(pin)
+    ? [pin]
+    : [DECISION_ENGINE_EMBEDDING_HEAD, first, ...DECISION_ENGINE_IDS.filter((id) => id !== first)];
   return measureOnly ? order : order.filter((engine) => mayAct(engine, profile));
 }
 

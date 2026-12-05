@@ -91,6 +91,17 @@ describe('decision classifier and Prompt Guard rows', () => {
     expect(decisionEngineRow('laya-mlx', { ...base, ready: true, installError: 'laya-install-python-failed' })).toMatchObject({ state: 'current', version: 'ba40c87' });
   });
 
+  it('maps the embedding head to unsupported off this machine, current with an adopted head, attention when every head is stale, and missing', () => {
+    const local = { ok: true, provider: 'ollama', model: 'example-embed' };
+    expect(decisionEngineRow('embedding-head', { embeddings: { ok: false, code: 'embedding-head-provider-not-local' } })).toMatchObject({
+      id: 'embedding-head', name: 'Embedding-head decision engine', group: 'Local AI', state: 'unsupported', installed: false,
+      home: { path: '/models/decision-classifiers/embedding-head', label: 'Embedding head' }, summary: expect.stringContaining('never leave'),
+    });
+    expect(decisionEngineRow('embedding-head', { embeddings: local, adopted: 1, stale: 0 })).toMatchObject({ state: 'current', installed: true, version: null, action: null });
+    expect(decisionEngineRow('embedding-head', { embeddings: local, adopted: 0, stale: 2 })).toMatchObject({ state: 'attention', summary: expect.stringContaining('Retrain') });
+    expect(decisionEngineRow('embedding-head', { embeddings: local, adopted: 0, stale: 0 })).toMatchObject({ state: 'missing', installed: false });
+  });
+
   it('maps the Prompt Guard status to current, attention for a failed self-test or incomplete setup, and missing', () => {
     const base = { revision: GUARD_REVISION, ready: false, selfTestFailed: false, setupState: 'not-installed', runtimeIssue: null, lastInstallFailure: null };
     expect(promptGuardRow({ ...base, ready: true, setupState: 'ready' })).toMatchObject({

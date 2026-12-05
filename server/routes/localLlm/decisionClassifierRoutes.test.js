@@ -66,7 +66,7 @@ describe('GET /api/local-llm/decision-classifiers', () => {
     expect(getLayaStatus).toHaveBeenCalledTimes(1);
     expect(res.body.feature).toEqual({ id: 'decision-classifiers', enabled: false });
     expect(res.body.availability).toEqual({
-      enabled: false, pin: 'auto', engines: { jev: 'ready', 'laya-mlx': 'not-installed' }, active: false,
+      enabled: false, pin: 'auto', engines: { jev: 'ready', 'laya-mlx': 'not-installed', 'embedding-head': 'not-installed' }, active: false,
       profiles: {
         accurate: { available: false, measureOnly: false, engine: null, code: 'classifiers-disabled' },
         fast: { available: false, measureOnly: false, engine: null, code: 'classifiers-disabled' },
@@ -81,11 +81,17 @@ describe('GET /api/local-llm/decision-classifiers', () => {
       engines: [
         { id: 'jev', supported: true, recommended: true, reason: expect.any(String) },
         { id: 'laya-mlx', supported: true, recommended: true, reason: expect.any(String) },
+        // No embeddings provider is configured, so it cannot run here.
+        { id: 'embedding-head', supported: false, recommended: false, reason: expect.any(String) },
       ],
     });
     expect(res.body.engines).toEqual([
       expect.objectContaining({ id: 'jev', role: 'accurate', managePath: '/models/decision-classifiers/jev', status: { supported: true, ready: true, setupState: 'ready', issue: null } }),
       expect.objectContaining({ id: 'laya-mlx', role: 'fast', managePath: '/models/decision-classifiers/laya-mlx', status: { supported: true, ready: false, setupState: 'not-installed', issue: null } }),
+      expect.objectContaining({
+        id: 'embedding-head', role: 'trained', managePath: '/models/decision-classifiers/embedding-head',
+        status: expect.objectContaining({ supported: true, ready: false, setupState: 'not-installed', issue: expect.objectContaining({ code: 'embedding-head-no-provider' }) }),
+      }),
     ]);
     // The reduction is the contract: no port, package list or repository leaks from the raw status reads.
     expect(JSON.stringify(res.body)).not.toMatch(/5566|torch==|example\/repository/);
@@ -154,7 +160,7 @@ describe('GET /api/local-llm/decision-classifiers', () => {
     expect(res.status).toBe(200);
     expect(res.body.engines[0].status.setupState).toBe('ready');
     expect(res.body.engines[1].status).toEqual({ supported: null, ready: false, setupState: 'unknown', issue: { code: 'status-unavailable', message: 'Status could not be read.', action: null } });
-    expect(res.body.availability.engines).toEqual({ jev: 'ready', 'laya-mlx': 'needs-repair' });
+    expect(res.body.availability.engines).toEqual({ jev: 'ready', 'laya-mlx': 'needs-repair', 'embedding-head': 'not-installed' });
     expect(res.body.recommendation.primary).toBe('jev');
   });
 

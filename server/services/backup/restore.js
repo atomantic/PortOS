@@ -832,6 +832,12 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     appliesTo: scope => scope === 'jev' || touchesDirectory(scope, 'jev/heads'),
     hold: async inner => (await import('../jevHeads.js')).withLiveRestore(inner),
   },
+  {
+    name: 'embedding heads',
+    refreshLabel: 'embedding adopted-head cache invalidation',
+    appliesTo: scope => scope === 'jev' || touchesDirectory(scope, 'jev/embedding-heads'),
+    hold: async inner => (await import('../embeddingHeads.js')).withLiveRestore(inner),
+  },
   cachedStoreOwner('local-llm/abuse-guard-shadow.json', () => import('../modelAbuseGuardShadow.js')),
   cachedStoreOwner('local-llm/jev-shadow.json', () => import('../jevRouter.js')),
   cachedStoreOwner('meatspace/daily-log.json', () => import('../meatspace/meatspaceDailyLog.js')),

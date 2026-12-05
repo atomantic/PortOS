@@ -27,6 +27,8 @@ const NO_ANSWER = {
 /** What a decision of one profile gets on this machine, from the server's availability read. */
 function profileOutcome(profile) {
   if (!profile) return 'unknown';
+  // A head answers only the decision it was trained for.
+  if (profile.available && profile.engine === 'embedding-head') return 'an adopted embedding head answers its decision; the chat model answers the rest';
   if (profile.available) return `${engineName(profile.engine)} answers`;
   if (profile.measureOnly) return `${engineName(profile.engine)} is measured and does not answer; the chat model answers`;
   return NO_ANSWER[profile.code] || 'no engine answers';
@@ -37,7 +39,10 @@ const formatRate = (rate) => formatPercent(rate === null || rate === undefined ?
 // Laya-MLX answers only `fast` decisions. On every other decision its row is a comparison with the chat model.
 const answers = (engineId, profile) => engineId !== 'laya-mlx' || profile === 'fast';
 
-/** One row per decision and engine: every fixed decision, then any counted decision that is not one. */
+/**
+ * One row per decision and engine: every fixed decision, then any counted decision that is not one. An embedding head
+ * answers only the decision it was trained for, so its row appears only where it has counted something.
+ */
 function agreementRows(stats) {
   const counted = new Map((stats?.decisions || []).map(row => [row.decisionId, row]));
   const fixed = Object.entries(stats?.registry || {}).map(([id, definition]) => ({ id, label: definition.label, profile: definition.profile, source: definition.source ?? null }));
@@ -45,7 +50,7 @@ function agreementRows(stats) {
     .map(row => ({ id: row.decisionId, label: row.label, profile: row.profile, source: null }));
   return [...fixed, ...others].flatMap(decision => DECISION_CLASSIFIER_ENGINES.map(engine => ({
     key: `${decision.id}:${engine.id}`, decision, engine, counters: counted.get(decision.id)?.engines?.[engine.id] || null,
-  })));
+  })).filter(row => row.engine.id !== 'embedding-head' || row.counters));
 }
 
 const formatMargin = (margin) => margin.toFixed(2);
@@ -216,7 +221,7 @@ export default function DecisionEngineControls({ availability, onPinChanged }) {
           <li key={id} className="break-words">{label}: {profileOutcome(availability?.profiles?.[id])}.</li>
         ))}
       </ul>
-      <p className="text-xs text-gray-400">Auto asks Jev for accurate decisions and Laya-MLX first for fast ones. Pinning an engine makes it the only one asked. Laya-MLX never answers an accurate decision, pinned or not: it is compared with the chat model there.</p>
+      <p className="text-xs text-gray-400">Auto asks an adopted embedding head first for its decision, then Jev for accurate decisions and Laya-MLX first for fast ones. Pinning Jev or Laya-MLX makes it the only one asked, so no embedding head answers. Laya-MLX never answers an accurate decision, pinned or not: it is compared with the chat model there.</p>
       <CollapsibleSection label="Agreement by decision and engine" size="bar" id="decision-engine-agreement-panel"
         className="border-t border-port-border" bodyClassName="pb-2">
         <AgreementTable />
