@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { requiresInstallWideTarget } from '../../../../../../server/lib/taskTargetScope.js';
 import Drawer from '../../../Drawer';
 import GuidedSteps from '../../../setup/GuidedSteps.jsx';
 import { formatDateTime } from '../../../../utils/formatters';
@@ -83,7 +84,7 @@ export default function TaskConfigDrawer({
         <div className="space-y-6">
           <TaskHeader taskType={taskType} config={config} orderStep={orderStep} />
 
-          {activeTab === 'guide' && <ScheduleSetupGuide {...{ config, hasOverrides, hasStages, hasVideoSettings, improvementDisabled }}
+          {activeTab === 'guide' && <ScheduleSetupGuide {...{ taskType, config, hasOverrides, hasStages, hasVideoSettings, improvementDisabled }}
             onOpen={setActiveTab} />}
 
           {activeTab === 'stages' && hasStages && (
@@ -148,22 +149,23 @@ export default function TaskConfigDrawer({
 }
 
 // Configuration preview only. The scheduler owns timings, policy and execution.
-function ScheduleSetupGuide({ config, hasOverrides, hasStages, hasVideoSettings, improvementDisabled, onOpen }) {
+function ScheduleSetupGuide({ taskType, config, hasOverrides, hasStages, hasVideoSettings, improvementDisabled, onOpen }) {
   const next = describeNextRun(config);
   const nextAt = getTaskStatusGroup(config) === 'active' && !config.perpetual ? config.status?.nextRunAt : null;
-  const scope = config.installWide ? 'This PortOS instance'
+  const instanceOnly = requiresInstallWideTarget(taskType);
+  const scope = instanceOnly ? 'This PortOS instance. This task doesn’t take a managed app target.'
+    : config.installWide ? 'This task runs across the instance.'
     : Number.isInteger(config.enabledAppCount) && Number.isInteger(config.totalAppCount)
       ? `${config.enabledAppCount} of ${config.totalAppCount} apps enabled`
       : 'App scope not verified';
   const runState = improvementDisabled ? 'App improvement is off for this instance.' : next.text;
   const model = hasStages ? 'Provider and model are set per stage.'
-    : config.programmatic ? 'This task can run without a model; see its settings.'
     : config.model ? `Global model: ${config.model}. Check per-app overrides for exceptions.`
     : 'No global model pin. Check inherited settings and per-app overrides.';
   const steps = [
-    { id: 'scope', title: 'Choose where it runs', detail: scope, status: 'todo', statusLabel: 'Scope', tab: hasOverrides ? 'overrides' : 'global' },
+    { id: 'scope', title: 'Choose where it runs', detail: scope, status: 'todo', statusLabel: 'Scope', tab: hasOverrides && !instanceOnly ? 'overrides' : 'global' },
     { id: 'settings', title: 'Review how it runs', detail: model, status: 'todo', statusLabel: 'Configuration', tab: hasStages ? 'stages' : hasVideoSettings ? 'video' : 'global' },
-    { id: 'activate', title: 'Review cadence and activation', detail: nextAt && !improvementDisabled ? `${runState} · Global next run: ${formatDateTime(nextAt)} (local)` : runState, status: 'todo', statusLabel: 'Schedule', tab: 'global' },
+    { id: 'activate', title: 'Review cadence and activation', detail: nextAt && !improvementDisabled ? `${runState} · Global next eligible time: ${formatDateTime(nextAt)} (local)` : runState, status: 'todo', statusLabel: 'Schedule', tab: 'global' },
   ];
   return <div className="space-y-3">
     <p className="text-sm text-port-text-muted">This is a preview of saved settings. It doesn’t enable, schedule, or run the task.</p>

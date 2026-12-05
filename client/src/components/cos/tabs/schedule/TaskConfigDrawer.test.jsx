@@ -133,6 +133,19 @@ describe('TaskConfigDrawer tabbed layout', () => {
     expect(screen.queryByRole('tab', { name: /Video settings/ })).not.toBeInTheDocument();
   });
 
+  it('shows an instance-only handler’s pinned model without sending scope review to managed apps', () => {
+    renderDrawer({
+      taskType: 'universe-bible-describe',
+      config: { type: 'on-demand', programmatic: true, model: 'demo-model', enabledAppCount: 2, totalAppCount: 3 },
+    });
+    expect(screen.getByText(/doesn’t take a managed app target/)).toBeInTheDocument();
+    expect(screen.getByText(/Global model: demo-model/)).toBeInTheDocument();
+    expect(screen.queryByText(/2 of 3 apps/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Review scope' }));
+    expect(screen.getByTestId('global-config')).toBeInTheDocument();
+    expect(screen.queryByTestId('override-list')).not.toBeInTheDocument();
+  });
+
   it('renders nothing when config is not yet loaded', () => {
     const { container } = renderDrawer({ config: null });
     expect(container.querySelector('[role="dialog"]')).toBeNull();
