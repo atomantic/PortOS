@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AD_HOC_DECISION_ID, AD_HOC_DECISION_TOOL_DESCRIPTION, adHocDecisionFailureMessage, adHocDecisionFailureStatus,
+  AD_HOC_DECISION_ID, AD_HOC_DECISION_REGISTERED_IDS, AD_HOC_DECISION_TOOL_DESCRIPTION, adHocDecisionFailureMessage, adHocDecisionFailureStatus,
   adHocDecisionRequestSchema, adHocDecisionToolInputSchema, isHandledAdHocDecisionRefusal,
 } from './adHocDecision.js';
+import { OWN_TEXT_MODE_DECISION_IDS } from './decisionEngineSettings.js';
 import { JEV_MAX_HYPOTHESIS_CHARS, jevDecideRequestSchema } from './jev.js';
 import { getJevTemplateDecision, jevTemplateHypotheses, jevTemplateLayaWording } from './jevDecisions.js';
 import { layaScoreRequestSchema } from './layaMlx.js';
@@ -59,8 +60,29 @@ describe('the decide request', () => {
 
   it('trims the text it scores and defaults to an accurate, unscreened request on the route', () => {
     expect(adHocDecisionRequestSchema.parse(body)).toEqual({
-      premise: 'Synthetic text.', question, options: ['billing', 'sales'], profile: 'accurate', untrusted: false,
+      premise: 'Synthetic text.', question, options: ['billing', 'sales'], untrusted: false,
     });
+  });
+
+  it('asks a registered own-text decision by id in place of a question, and never both', () => {
+    expect(AD_HOC_DECISION_REGISTERED_IDS).toEqual(OWN_TEXT_MODE_DECISION_IDS);
+    expect(adHocDecisionRequestSchema.parse({ premise: ' Synthetic note. ', decisionId: 'brain-destination', minMargin: 0.5 }))
+      .toEqual({ premise: 'Synthetic note.', decisionId: 'brain-destination', minMargin: 0.5, untrusted: false });
+    expect(adHocDecisionToolInputSchema.parse({ premise: 'Synthetic note.', decisionId: 'brain-destination' }).untrusted).toBe(true);
+    for (const invalid of [
+      { premise: 'p', decisionId: 'brain-destination', question },
+      { premise: 'p', decisionId: 'brain-destination', options: ['a', 'b'] },
+      { premise: 'p', decisionId: 'brain-destination', profile: 'fast' },
+      // A decision over an ingress source keeps its own policy and screen: it is not reachable here.
+      { premise: 'p', decisionId: 'message-triage' },
+      { premise: 'p', decisionId: 'ad-hoc-choice' },
+      { premise: 'p', decisionId: '__proto__' },
+      { premise: 'p' },
+      { premise: 'p', question },
+      { premise: 'p', options: ['a', 'b'] },
+    ]) {
+      expect(adHocDecisionRequestSchema.safeParse(invalid).success, JSON.stringify(invalid)).toBe(false);
+    }
   });
 
   it('screens by default on the agent tool and lets the agent state the text is its own', () => {
@@ -96,6 +118,7 @@ describe('decide refusals', () => {
       ['decide-screening-unavailable', 503, true],
       ['decide-content-blocked', 422, true],
       ['decide-wording-too-long', 400, true],
+      ['decide-decision-not-preferred', 409, true],
       ['laya-context-too-long', 400, true],
       ['jev-premise-too-large', 400, true],
       ['jev-timeout', 504, false],
@@ -122,6 +145,8 @@ describe('the tool description', () => {
       /Laya-MLX first: it is quicker and less accurate/,
       /weaker signal than Jev's/,
       /screened by the abuse guard .* unless you set untrusted to false/,
+      /decisionId \(brain-destination, importer-content-type, memory-worth-extracting\)/,
+      /answered only while the operator has set that decision to prefer/,
     ]) {
       expect(AD_HOC_DECISION_TOOL_DESCRIPTION).toMatch(clause);
     }

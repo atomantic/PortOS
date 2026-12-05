@@ -32,7 +32,7 @@ For an outside terminal agent, use the assigned GitHub/GitLab repository and you
 
 For durable state across runs of a recurring Autonomous Job (a watermark, cursor or digest hash), use the job's machine-local notepad: `notepad list|get|set|delete|clear JOB_ID [KEY] [VALUE|@file|-]`. Caps: 128-char key, 16 KB value, 64 KB per job; an overflow is a 400 that changes nothing. A job's non-empty notepad is appended to its prompt.
 
-For a closed-set judgement about a text, `decide --question Q --option A --option B [--premise-file FILE] [--profile accurate|fast]` asks a local decision classifier (text from the file or stdin, screened by the abuse guard unless `--untrusted false`). The answer is advisory only, never an authorization or a safety check; `"kind":"abstained"` or an error means decide yourself. See `docs/JEV_SETUP.md`.
+For a closed-set judgement about a text, `decide --question Q --option A --option B [--premise-file FILE] [--profile accurate|fast]` asks a local decision classifier (text from the file or stdin, screened by the abuse guard unless `--untrusted false`). The answer is advisory only, never an authorization or a safety check; `"kind":"abstained"` or an error means decide yourself. `decide --decision ID` asks a registered own-text decision instead, answered only while the operator set it to prefer. See `docs/JEV_SETUP.md`.
 
 For FableLoom static package handoff, use `fableloom-export preflight|start LOOM`
 with `--episodes EP1,EP2`, `--player true`, `--characters true`, `--voice true`,

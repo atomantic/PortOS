@@ -79,7 +79,9 @@ render. The shot's saved audit settings authorize post-render inference.
 `portos.decide` asks a local decision classifier to pick one of 2 to 12
 options the caller supplies for a question about a text, or to abstain.
 Arguments are `premise`, `question`, `options`, and optional `profile`
-(`accurate` by default, or `fast`), `minMargin` and `untrusted`. Access uses
+(`accurate` by default, or `fast`), `minMargin` and `untrusted`. `decisionId`
+in place of `question`, `options` and `profile` asks a registered own-text
+decision, which answers only while the operator set its mode to prefer. Access uses
 the existing `readPortos` grant in the agent and Persistent Mind scopes.
 
 The answer is advisory: never an authorization, a safety verdict or a check

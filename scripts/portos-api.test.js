@@ -385,6 +385,14 @@ describe('decide CLI', () => {
     expect(parseArgs(['decide', '--question', '--option', '--option', 'yes', '--option', 'no']).body.decide)
       .toMatchObject({ question: '--option', options: ['yes', 'no'] });
     expect(() => parseArgs(['decide', '--option', 'yes', '--option', 'no'])).toThrow(/needs --question/);
+    // A registered decision brings its own wording.
+    expect(parseArgs(['decide', '--decision', 'brain-destination', '--premise-file', 'note.txt', '--min-margin', '0.5'])).toEqual({
+      method: 'POST', path: '/api/local-llm/decide',
+      body: { file: 'note.txt', decide: { decisionId: 'brain-destination', untrusted: true, minMargin: 0.5 } },
+    });
+    for (const extra of [['--question', 'q'], ['--option', 'yes'], ['--profile', 'fast']]) {
+      expect(() => parseArgs(['decide', '--decision', 'brain-destination', ...extra])).toThrow(/brings its own question, options and profile/);
+    }
     expect(() => parseArgs(['decide', '--question', 'q', '--option', 'yes'])).toThrow(/needs at least two --option/);
     expect(() => parseArgs([...base, 'the text itself'])).toThrow(/--premise-file or stdin/);
     expect(() => parseArgs([...base, '--premise', 'the text itself'])).toThrow(/--premise-file or stdin/);

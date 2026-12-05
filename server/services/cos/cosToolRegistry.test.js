@@ -644,10 +644,32 @@ describe('cosToolRegistry', () => {
       mocks.decideAdHoc.mockResolvedValue(decided);
       const result = await call('decide-default', 'agent', { readPortos: true }, { premise: '  Synthetic text.  ' });
       expect(result).toMatchObject({ state: 'completed', name: 'portos.decide', result: decided });
-      expect(mocks.decideAdHoc).toHaveBeenCalledExactlyOnceWith({ ...args, profile: 'accurate', untrusted: true });
+      expect(mocks.decideAdHoc).toHaveBeenCalledExactlyOnceWith({ ...args, untrusted: true });
 
       await call('decide-own-text', 'mind', { readPortos: true }, { untrusted: false, profile: 'fast', minMargin: 0.4 });
       expect(mocks.decideAdHoc).toHaveBeenLastCalledWith({ ...args, profile: 'fast', minMargin: 0.4, untrusted: false });
+    });
+
+    it('asks a registered own-text decision by id, and refuses an id it is not offered or a question beside one', async () => {
+      const ask = (requestId, input) => executeCosToolCall({
+        call: { requestId, name: 'portos_decide', arguments: input }, authority: { scope: 'agent', capabilities: { readPortos: true } },
+      });
+      mocks.decideAdHoc.mockResolvedValue({ ...decided, choice: 'projects', index: 1 });
+      expect(await ask('decide-by-id', { premise: 'Synthetic note.', decisionId: 'brain-destination' }))
+        .toMatchObject({ state: 'completed', result: { kind: 'decided', choice: 'projects' } });
+      expect(mocks.decideAdHoc).toHaveBeenCalledExactlyOnceWith({ premise: 'Synthetic note.', decisionId: 'brain-destination', untrusted: true });
+
+      // The operator's mode for the decision does not let a classifier answer: a failed call that says to decide.
+      mocks.decideAdHoc.mockResolvedValue({ ok: false, kind: 'unavailable', code: 'decide-decision-not-preferred' });
+      expect(await ask('decide-by-id-shadow', { premise: 'Synthetic note.', decisionId: 'brain-destination' })).toMatchObject({
+        state: 'failed', error: expect.stringMatching(/its mode is Shadow or Disabled\. .* \(decide-decision-not-preferred\) There is no answer: decide this yourself\./),
+      });
+
+      mocks.decideAdHoc.mockClear();
+      await expect(ask('decide-by-id-ingress', { premise: 'Synthetic note.', decisionId: 'message-triage' })).rejects.toMatchObject({ code: 'TOOL_VALIDATION_ERROR' });
+      expect(await ask('decide-by-id-and-question', { ...args, decisionId: 'brain-destination' })).toMatchObject({ state: 'failed' });
+      expect(await ask('decide-nothing-asked', { premise: 'Synthetic note.' })).toMatchObject({ state: 'failed' });
+      expect(mocks.decideAdHoc).not.toHaveBeenCalled();
     });
 
     it('reports an abstention as a completed call with no choice, and a refusal as a failed call that says to decide', async () => {

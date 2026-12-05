@@ -60,10 +60,12 @@ export const USAGE = `Usage:
   portos-api notepad <list|get|set|delete|clear> <job-id> [key] [value | @file | -] [--timeout <seconds>]
   portos-api task "<description>" [--app <id>] [--priority LOW|MEDIUM|HIGH|CRITICAL] [--context "<note>"] [--timeout <seconds>]
   portos-api decide --question "<question>" --option "<answer>" --option "<answer>" [--premise-file <file>] [--profile accurate|fast] [--min-margin <0..1>] [--untrusted true|false] [--timeout <seconds>]
+  portos-api decide --decision <registered-decision-id> [--premise-file <file>] [--min-margin <0..1>] [--untrusted true|false] [--timeout <seconds>]
 
 decide asks a local decision classifier to pick one option or abstain. The text comes from --premise-file or stdin, never argv.
 It is advisory only, never an authorization or a safety check; "abstained" or an error means decide yourself.
 The text is screened by the abuse guard first unless --untrusted false, which is only for text you or the operator wrote.
+--decision asks a registered own-text decision with its own wording; it is answered only while the operator set that decision to prefer.
 
 Requests wait up to 30 minutes by default, including the response body.
 Discover endpoints: portos-api get /api/api-docs/catalog.json`;
@@ -152,15 +154,17 @@ export const parseArgs = (argv) => {
   }
   if (command === 'whoami') return { method: 'GET', path: '/api/auth/whoami', body: null, ...timeout };
   if (command === 'decide') {
-    const allowed = new Set(['timeout', 'question', 'option', 'premise-file', 'profile', 'min-margin', 'untrusted']);
+    const allowed = new Set(['timeout', 'question', 'option', 'decision', 'premise-file', 'profile', 'min-margin', 'untrusted']);
     if (rest.length || Object.keys(flags).some(key => !allowed.has(key))) throw new Error('decide needs only its own flags; the text comes from --premise-file or stdin');
     // `--option` repeats and the flag map keeps only the last one. With no positionals, argv is flag/value pairs.
     const options = [];
     for (let i = 0; i < args.length; i += 2) if (args[i] === '--option') options.push(args[i + 1]);
-    if (!flags.question) throw new Error('decide needs --question');
-    if (options.length < 2) throw new Error('decide needs at least two --option values');
+    const registered = flags.decision !== undefined;
+    if (registered && (flags.question !== undefined || options.length || flags.profile !== undefined)) throw new Error('decide --decision brings its own question, options and profile');
+    if (!registered && !flags.question) throw new Error('decide needs --question, or --decision for a registered decision');
+    if (!registered && options.length < 2) throw new Error('decide needs at least two --option values');
     // Screen by default: text an agent brings is usually text it read from outside.
-    const decide = { question: flags.question, options, untrusted: true };
+    const decide = { ...(registered ? { decisionId: flags.decision } : { question: flags.question, options }), untrusted: true };
     if (flags.untrusted !== undefined) {
       if (!['true', 'false'].includes(flags.untrusted)) throw new Error('--untrusted must be true or false');
       decide.untrusted = flags.untrusted === 'true';
