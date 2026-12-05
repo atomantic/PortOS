@@ -28,7 +28,14 @@ vi.mock('./settings.js', () => ({
 const unknownWindows = { lmstudio: null, mtplx: null, ollamaTrained: null, ollamaResident: null, ollamaRecord: null,
   ollamaRegistration: async () => () => {} }
 const mockedWindows = { ...unknownWindows }
-beforeEach(() => { Object.assign(mockedWindows, unknownWindows) })
+// The window resolver falls back to an ambient OLLAMA_CONTEXT_LENGTH, which a
+// developer machine running Ollama often exports; pin it unset so the mocked
+// windows below are the only input.
+beforeEach(() => {
+  Object.assign(mockedWindows, unknownWindows)
+  vi.stubEnv('OLLAMA_CONTEXT_LENGTH', '')
+})
+afterEach(() => { vi.unstubAllEnvs() })
 vi.mock('./lmStudioManager.js', () => ({
   getBaseUrl: () => 'http://localhost:1234',
   getLoadedModelsAt: async () => ({ models: mockedWindows.lmstudio ? [{ id: 'm', maxContextLength: mockedWindows.lmstudio }] : [], error: null }),
