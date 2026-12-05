@@ -174,7 +174,8 @@ export default function SoftwareTab() {
   const [pending, setPending] = useState(null);
   const [batch, setBatch] = useState(null);
   const [filter, setFilter] = useState('');
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState(null);
+  const [historyError, setHistoryError] = useState(false);
   const [brewNonce, setBrewNonce] = useState(0);
   const [brewActivity, setBrewActivity] = useState({ outdated: 0, checking: false });
   const [refreshing, setRefreshing] = useState(false);
@@ -239,8 +240,12 @@ export default function SoftwareTab() {
   useEffect(() => {
     let live = true;
     const load = () => getSoftwareHistory({ silent: true })
-      .then((payload) => { if (live) setHistory(payload?.runs || []); })
-      .catch(() => { if (live) setHistory([]); });
+      .then((payload) => {
+        if (!live) return;
+        setHistoryError(false);
+        setHistory(Array.isArray(payload?.runs) ? payload.runs : []);
+      })
+      .catch(() => { if (live) setHistoryError(true); });
     load();
     const stop = EVENTS.map((event) => subscribeSocketEvent(event, load));
     return () => { live = false; stop.forEach((unsubscribe) => unsubscribe()); };
@@ -442,19 +447,21 @@ export default function SoftwareTab() {
       </div>
       <details className="rounded-lg border border-port-border bg-port-card">
         <summary className="cursor-pointer px-3 py-2 text-xs font-medium uppercase tracking-wide text-gray-400">Recent activity</summary>
-        {history.length === 0
-          ? <p className="px-3 pb-3 text-xs text-gray-500">No software maintenance runs yet.</p>
-          : (
-            <ul className="divide-y divide-port-border/60">
-              {history.map((run, index) => (
-                <li key={`${run.at}-${index}`} className="space-y-1 px-3 py-2 text-xs">
-                  <p className="text-gray-300">{formatDateTime(run.at)} · {run.component || run.packages?.join(', ') || run.area} · {run.kind}</p>
-                  {(run.before || run.after) && <p className="font-mono text-gray-400">{run.before || '—'} → {run.after || '—'}</p>}
-                  {run.error && <p className="text-port-error break-words">{run.error}</p>}
-                </li>
-              ))}
-            </ul>
-          )}
+        {historyError && <p role="status" className="px-3 pb-2 text-xs text-port-error">Recent activity could not be read.</p>}
+        {history === null && !historyError ? null
+          : history?.length
+            ? (
+              <ul className="divide-y divide-port-border/60">
+                {history.map((run, index) => (
+                  <li key={`${run.at}-${index}`} className="space-y-1 px-3 py-2 text-xs">
+                    <p className="text-gray-300">{formatDateTime(run.at)} · {run.component || run.packages?.join(', ') || run.area} · {run.kind}</p>
+                    {(run.before || run.after) && <p className="font-mono text-gray-400">{run.before || '—'} → {run.after || '—'}</p>}
+                    {run.error && <p role="status" className="text-port-error break-words">{run.error}</p>}
+                  </li>
+                ))}
+              </ul>
+            )
+            : !historyError && <p className="px-3 pb-3 text-xs text-gray-500">No software maintenance runs yet.</p>}
       </details>
     </div>
   );
