@@ -15,15 +15,15 @@ import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const mocks = vi.hoisted(() => ({
   scan: vi.fn(), fetch: vi.fn(), read: vi.fn(), providers: vi.fn(),
-  decide: vi.fn(), feature: vi.fn(), laya: vi.fn(),
+  decide: vi.fn(), feature: vi.fn(), laya: vi.fn(), jevStatus: vi.fn(), layaStatus: vi.fn(),
 }));
 vi.mock('./modelAbuseGuard.js', () => ({ runModelAbuseScan: mocks.scan }));
 vi.mock('./settings.js', () => ({ readSettingsStrict: mocks.read }));
 vi.mock('./provider/providers.js', () => ({ getAllProviders: mocks.providers }));
 vi.mock('./provider/providerExecutionReadiness.js', () => ({ ensureProviderReadyForExecution: async () => ({ success: true }) }));
-vi.mock('./jev.js', () => ({ decide: mocks.decide }));
+vi.mock('./jev.js', () => ({ decide: mocks.decide, getJevStatus: mocks.jevStatus }));
 // The second engine is doubled so no case can reach a real Laya runtime on the host.
-vi.mock('./layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya }));
+vi.mock('./layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya, getLayaStatus: mocks.layaStatus }));
 vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.feature }));
 // The counters store runs for real against a temp data root, so these
 // assertions describe the bytes an install would actually keep — which is the
@@ -36,6 +36,7 @@ import { JEV_DECISIONS, jevHypotheses, jevTemplateHypotheses, jevTemplateLayaWor
 // mock factory would run before the temp data root exists.
 const { jevBatchGate, runUntrustedContentAnalysis } = await import('./untrustedContent.js');
 const jevRouter = await import('./jevRouter.js');
+const { resetDecisionEngineStates } = await import('./decisionEngines.js');
 const { resetJevShadowCache, recordJevObservations, readJevDecisionStats, runJevDecision, runJevTemplateDecision } = jevRouter;
 
 const local = { id: 'local', type: 'api', enabled: true, endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'example-text' };
@@ -68,6 +69,23 @@ const withPolicy = (policy) => mocks.read.mockResolvedValue({
   corrupt: false, settings: { untrustedContent: { defaults: policy } },
 });
 
+const JEV_STATUS = {
+  ready: { ready: true, setupState: 'ready' },
+  'not-installed': { ready: false, setupState: 'not-installed' },
+  'needs-repair': { ready: false, setupState: 'incomplete' },
+};
+const LAYA_STATUS = {
+  ready: { supported: true, ready: true, installing: false, installError: null },
+  'not-installed': { supported: true, ready: false, installing: false, installError: null },
+  'needs-repair': { supported: true, ready: false, installing: false, installError: 'laya-install-model-failed' },
+};
+/** Put each engine in a state the status reads report, and forget what the seam remembered. */
+const engines = (jev, laya) => {
+  mocks.jevStatus.mockResolvedValue(JEV_STATUS[jev]);
+  mocks.layaStatus.mockResolvedValue(LAYA_STATUS[laya]);
+  resetDecisionEngineStates();
+};
+
 beforeEach(async () => {
   vi.clearAllMocks();
   vi.stubGlobal('fetch', mocks.fetch);
@@ -75,6 +93,7 @@ beforeEach(async () => {
   mocks.providers.mockResolvedValue({ providers: [local] });
   mocks.scan.mockResolvedValue({ ok: true, safe: true });
   mocks.feature.mockResolvedValue(true);
+  engines('ready', 'ready');
   mocks.laya.mockResolvedValue({ ok: false, code: 'laya-not-ready' });
   mocks.fetch.mockImplementation(async () => completion('{"disposition":"defer","concerns":[]}'));
   await rm(shadowFile, { force: true });
@@ -271,7 +290,8 @@ describe('the second engine on the classifier rung', () => {
   };
 
   const forge = 'forge-maintenance-disposition';
-  const onlyLaya = () => mocks.decide.mockResolvedValue({ ok: false, code: 'jev-not-installed' });
+  // Jev is not installed, so it is never asked: the status read says so before any scoring call.
+  const onlyLaya = () => engines('not-installed', 'ready');
   const withPin = (policy, engine) => mocks.read.mockResolvedValue({
     corrupt: false, settings: { untrustedContent: { defaults: policy }, decisionClassifiers: { engine } },
   });
@@ -298,6 +318,7 @@ describe('the second engine on the classifier rung', () => {
     // Its verdict is recorded against the chat answer it disagreed with, and nothing is counted twice.
     expect((await readShadow()).decisions[forge])
       .toEqual({ 'laya-mlx': { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 1, agreed: 0 } });
+    expect(mocks.decide).not.toHaveBeenCalled();
   });
 
   it('with only Laya, an only source skips instead of acting on Laya or calling a provider', async () => {
@@ -310,6 +331,9 @@ describe('the second engine on the classifier rung', () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
     // No chat answer exists to compare with, so Laya is not woken at all.
     expect(mocks.laya).not.toHaveBeenCalled();
+    expect(mocks.decide).not.toHaveBeenCalled();
+    // The skip is counted: an `only` source getting nothing is something the operator has to see.
+    expect((await readShadow()).decisions[forge]).toEqual({ jev: expect.objectContaining({ observed: 1, unavailable: 1, compared: 0 }) });
   });
 
   it('fills the Laya counters in shadow mode without changing the chat answer', async () => {
@@ -425,13 +449,89 @@ describe('the second engine on the classifier rung', () => {
     }
   });
 
-  it('counts a run no engine could take as unavailable, and lets the chat model answer', async () => {
+  it('counts a ready engine that fails mid-call as unavailable, lets the chat model answer, and checks the engine again', async () => {
     withPolicy({ jevMode: 'prefer' });
-    mocks.decide.mockResolvedValue({ ok: false, code: 'jev-not-installed' });
+    engines('ready', 'not-installed');
+    mocks.decide.mockResolvedValue({ ok: false, code: 'jev-start-failed' });
     const result = await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
     expect(result).toMatchObject({ ok: true, providerId: 'local' });
-    expect(mocks.laya).toHaveBeenCalledOnce();
+    expect(result.via).toBeUndefined();
+    expect((await readShadow()).decisions[forge]).toEqual({ jev: expect.objectContaining({ observed: 1, unavailable: 1, compared: 0 }) });
+    // That failure dropped the remembered state: the next analysis reads the status again, finds
+    // the engine broken, and asks nothing and counts nothing.
+    expect(mocks.jevStatus).toHaveBeenCalledTimes(1);
+    mocks.jevStatus.mockResolvedValue(JEV_STATUS['needs-repair']);
+    mocks.decide.mockClear();
+    expect(await runUntrustedContentAnalysis({ ...args, jev: jevPlan })).toMatchObject({ ok: true, providerId: 'local' });
+    expect(mocks.jevStatus).toHaveBeenCalledTimes(2);
+    expect(mocks.decide).not.toHaveBeenCalled();
+    expect((await readShadow()).decisions[forge].jev).toMatchObject({ observed: 1, unavailable: 1 });
+  });
+});
+
+describe('the feature is on and no engine is ready', () => {
+  const item = { key: 'a', premise: 'x', decisionIds: ['issue-comment-reply'] };
+  const stats = vi.fn();
+  beforeEach(() => { stats.mockClear(); jevEvents.on('stats', stats); });
+  afterEach(() => jevEvents.off('stats', stats));
+
+  const nothingHappened = async () => {
+    expect(mocks.decide).not.toHaveBeenCalled();
+    expect(mocks.laya).not.toHaveBeenCalled();
+    expect(stats).not.toHaveBeenCalled();
+    await expect(readFile(shadowFile, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  };
+
+  it.each([
+    ['no engine is installed', 'not-installed', 'not-installed'],
+    ['the installed engine needs repair', 'needs-repair', 'not-installed'],
+    ['both engines need repair', 'needs-repair', 'needs-repair'],
+  ])('answers from the chat model and records nothing when %s, in every mode that may call a provider', async (_label, jev, laya) => {
+    for (const jevMode of ['off', 'prefer']) {
+      withPolicy({ jevMode });
+      engines(jev, laya);
+      mocks.fetch.mockClear();
+      const result = await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
+      expect(result).toMatchObject({ ok: true, providerId: 'local', value: { disposition: 'defer', concerns: [] } });
+      expect(result.via).toBeUndefined();
+      expect(mocks.fetch).toHaveBeenCalledTimes(1);
+      // The batch gate leaves every item to the chat model, and its measurement is a no-op.
+      const gate = await jevBatchGate({ content: args.content, source: args.source, items: [item] });
+      expect(gate.decided.size).toBe(0);
+      expect(gate.pending).toEqual([item]);
+      expect(gate.skipped).toEqual([]);
+      expect(await gate.measure({ a: { 'issue-comment-reply': 'none' } })).toBeNull();
+      await nothingHappened();
+    }
+    // The readiness came from the status reads, at most once per engine per state.
+    expect(mocks.jevStatus).toHaveBeenCalledWith({ reuseProbe: true });
+  });
+
+  it('keeps an only source skipping instead of handing it to the chat model, and asks no engine', async () => {
+    withPolicy({ jevMode: 'only' });
+    engines('needs-repair', 'not-installed');
+    const skipped = await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
+    expect(skipped).toMatchObject({ ok: false, code: 'untrusted-content-jev-abstained' });
+    const gate = await jevBatchGate({ content: args.content, source: args.source, items: [item] });
+    expect(gate.pending).toEqual([]);
+    expect(gate.skipped).toEqual([item]);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.decide).not.toHaveBeenCalled();
+    expect(mocks.laya).not.toHaveBeenCalled();
+    // Counted, so the operator can see the source is getting nothing.
     expect((await readShadow()).decisions['forge-maintenance-disposition'].jev).toMatchObject({ observed: 1, unavailable: 1 });
+  });
+
+  it('starts answering after an install without a restart', async () => {
+    withPolicy({ jevMode: 'prefer' });
+    engines('not-installed', 'not-installed');
+    expect((await runUntrustedContentAnalysis({ ...args, jev: jevPlan })).via).toBeUndefined();
+    await nothingHappened();
+    // The install's own status event is what the seam listens for.
+    mocks.jevStatus.mockResolvedValue(JEV_STATUS.ready);
+    jevEvents.emit('status', {});
+    mocks.decide.mockResolvedValue(chose('forge-maintenance-disposition', 'defer', 0.8));
+    expect(await runUntrustedContentAnalysis({ ...args, jev: jevPlan })).toMatchObject({ ok: true, via: 'jev', engine: 'jev' });
   });
 });
 

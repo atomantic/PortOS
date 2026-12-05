@@ -172,9 +172,9 @@ export async function screenLinkedContribution({ source, content } = {}) {
   return { ok: result.ok === true, safe: result.ok === true && result.safe === true, code: result.code || null };
 }
 
-// A premise may be given as a thunk. The default install never opts in, so the
-// callers would otherwise re-serialize every message body in the batch on every
-// run just to build a request the gate discards on its first check.
+// A premise may be given as a thunk. An install with no ready engine never scores,
+// so the callers would otherwise re-serialize every message body in the batch on
+// every run just to build a request the gate discards on its first check.
 const premiseOf = (item) => (typeof item.premise === 'function' ? item.premise() : item.premise);
 
 const itemPlan = (item) => ({
@@ -188,9 +188,10 @@ const batchRows = (items) => (Array.isArray(items)
 /** The resolved policy for a batch, plus whether jev may answer for it. */
 async function jevBatchContext(source) {
   const { isJevFeatureEnabled, resolveJevMode } = await import('./jevRouter.js');
-  // The feature toggle first, deliberately: it ships OFF, so the common answer
-  // costs one cached lookup instead of a settings read and a policy resolution
-  // this function would then throw away.
+  // The feature toggle first, deliberately: an install that turned it off answers
+  // from one cached lookup instead of a settings read and a policy resolution this
+  // function would then throw away. The toggle is not readiness: `resolveJevMode`
+  // below also needs a ready engine.
   if (!await isJevFeatureEnabled()) return { mode: 'disabled', config: null };
   const state = await readSettingsStrict();
   const config = state.corrupt ? null : resolveUntrustedContentPolicy(state.settings.untrustedContent, source);
@@ -299,8 +300,8 @@ export async function runUntrustedContentAnalysis({ provider, model, content, pr
   const config = screened.policy;
   // All required admission checks passed, so this is the one
   // point where the local scorer may answer instead. A caller that supplies no
-  // plan — or an install with the feature off — takes exactly the path it took
-  // before jev existed, down to the provider selection below.
+  // plan — or an install with the feature off or no ready engine — takes exactly
+  // the path it took before jev existed, down to the provider selection below.
   const plan = Array.isArray(jev?.decisions) && jev.decisions.length ? jev : null;
   const jevRouter = plan ? await import('./jevRouter.js') : null;
   // `screened.policy` is already resolved, so this costs no second settings read.

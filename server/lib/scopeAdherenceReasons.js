@@ -7,6 +7,9 @@
 /** The codes `scoreAdherence` adds on top of the shared `JEV_FAILURE_CODES` and untrusted-content ones (forwarded unchanged). Declared HERE rather than in the service: the sibling test asserts every code has a label, and importing the service would drag its closure into a leaf test (the shape `lib/importScoping.test.js` budgets against); the service imports this. */
 export const SCOPE_ADHERENCE_FAILURE_CODES = Object.freeze([
   'scope-adherence-disabled',
+  // The availability read's codes (`lib/decisionEngineSettings.js`), spelled out because this leaf has no imports: the feature is on and no engine can answer.
+  'classifiers-not-installed',
+  'classifiers-not-ready',
   'scope-adherence-change-empty',
   'scope-adherence-corpus-missing',
   'scope-adherence-corpus-unreadable',
@@ -18,6 +21,9 @@ export const SCOPE_ADHERENCE_FAILURE_CODES = Object.freeze([
 export const SCOPE_ADHERENCE_REASONS = Object.freeze({
   // Reachable only in a race: the panel hides itself when the feature is off, but the toggle can move between render and response.
   'scope-adherence-disabled': 'The local scope scorer is turned off for this install.',
+  // The same race: the panel shows only while an engine can answer.
+  'classifiers-not-installed': 'No decision classifier that answers this is installed. Set up Jev in Models > Decision Classifiers.',
+  'classifiers-not-ready': 'The decision classifier is not ready. Repair it in Models > Decision Classifiers, or wait for its install to finish.',
   'scope-adherence-change-empty': 'This row has no title or description to score.',
   'scope-adherence-corpus-missing': 'This repository has no PRD.md or GOALS.md to score against.',
   'scope-adherence-corpus-unreadable': 'This repository\'s PRD.md / GOALS.md could not be read.',

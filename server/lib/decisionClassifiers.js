@@ -133,10 +133,16 @@ export function reduceJevStatus(status) {
 
 const LAYA_INSTALL_STAGE = /^laya-install-(python|runtime|model|verify)-failed$/;
 
-/** Reduce `getLayaStatus()` to the shared engine status. `installError` is a code, never a path or an exception message. */
+/**
+ * Reduce `getLayaStatus()` to the shared engine status. `installError` is a code, never a path or an exception message.
+ * An isolated server reads `setupState: 'unavailable'` exactly as Jev does: its worker refuses every score there.
+ */
 export function reduceLayaStatus(status) {
   if (status?.supported !== true) {
     return { supported: false, ready: false, setupState: 'unsupported', issue: issue('laya-unsupported', 'Laya-MLX requires Apple Silicon and macOS 14 or newer.') };
+  }
+  if (status.available === false) {
+    return { supported: true, ready: false, setupState: 'unavailable', issue: issue('laya-unavailable', textOr(status.reason, 'Laya-MLX status is not available on this server.')) };
   }
   const ready = status.ready === true;
   if (status.installing === true) return { supported: true, ready, setupState: 'installing', issue: null };
@@ -150,4 +156,21 @@ export function reduceLayaStatus(status) {
     };
   }
   return { supported: true, ready, setupState: ready ? 'ready' : 'not-installed', issue: null };
+}
+
+/** What the availability read reports for one engine. Only a `ready` engine is ever asked to score. */
+export const DECISION_ENGINE_STATES = Object.freeze(['ready', 'not-installed', 'needs-repair', 'installing', 'unsupported']);
+
+/**
+ * One engine's availability state, from its reduced status.
+ *
+ * `unsupported` covers a platform the engine cannot run on and a server that may not use the install's engines. An engine
+ * mid-install is `installing` even while its previous files still pass the readiness check: it refuses scores until the
+ * install ends. A status that could not be read is `needs-repair`, never `not-installed`: something is there and it is broken.
+ */
+export function decisionEngineState(status) {
+  if (status?.supported === false || status?.setupState === 'unavailable') return 'unsupported';
+  if (status?.setupState === 'installing') return 'installing';
+  if (status?.ready === true) return 'ready';
+  return status?.setupState === 'not-installed' ? 'not-installed' : 'needs-repair';
 }

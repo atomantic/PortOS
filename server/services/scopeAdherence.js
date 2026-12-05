@@ -140,6 +140,13 @@ export async function scoreAdherence({
   if (settingsState.corrupt || settingsState.settings.untrustedContent?.scopeAdherenceEnabled === false) {
     return failure('scope-adherence-disabled');
   }
+  // The feature being on is not an engine being ready. Refused here, naming the missing
+  // condition, before the corpus read, the screening and any counter row.
+  const [{ getDecisionClassifierAvailability }, { getJevDecision }] = await Promise.all([
+    import('./decisionEngines.js'), import('../lib/jevDecisions.js'),
+  ]);
+  const availability = (await getDecisionClassifierAvailability()).profiles[getJevDecision(SCOPE_ADHERENCE_DECISION_ID).profile];
+  if (!availability.available) return failure(availability.code);
 
   // Normalized ONCE, here. The route's schema has already trimmed what it
   // validates, but this is also the entry point for a direct service caller.

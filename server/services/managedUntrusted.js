@@ -5,6 +5,7 @@
  * `untrustedContent.js`, whose tool-free transport this layer never bypasses.
  * Every function takes the authenticated grant (`req.managedUntrustedAuth`).
  */
+import { CLASSIFIERS_DISABLED, CLASSIFIERS_NOT_INSTALLED, CLASSIFIERS_NOT_READY } from '../lib/decisionEngineSettings.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { getJevTemplateDecision } from '../lib/jevDecisions.js';
 import { compileCallerSchema, normalizeManagedRepoUrl } from '../lib/managedUntrustedValidation.js';
@@ -64,15 +65,15 @@ const notReady = code => ({ ready: false, code });
 
 /** GET /status. Readiness codes only: no endpoints, credentials, paths or model names. */
 export async function readinessForApp(auth) {
-  const [{ readSettingsStrict }, { getAllProviders }, { getModelAbuseGuardStatus }, jevRouter] = await Promise.all([
-    import('./settings.js'), import('./provider/providers.js'), import('./modelAbuseGuard.js'), import('./jevRouter.js'),
+  const [{ readSettingsStrict }, { getAllProviders }, { getModelAbuseGuardStatus }] = await Promise.all([
+    import('./settings.js'), import('./provider/providers.js'), import('./modelAbuseGuard.js'),
   ]);
   const guardStatus = await getModelAbuseGuardStatus().catch(() => null);
   const guard = guardStatus?.ready ? ready() : notReady(guardStatus ? `guard-${guardStatus.setupState}` : 'guard-status-unavailable');
   const state = await readSettingsStrict();
   if (state.corrupt) {
     const unreadable = notReady('untrusted-content-settings-unreadable');
-    return { guard, sources: Object.fromEntries(auth.sources.map(source => [source, unreadable])), actorPresets: Object.fromEntries(auth.actorPresets.map(id => [id, unreadable])), classifier: await classifierReadiness(jevRouter) };
+    return { guard, sources: Object.fromEntries(auth.sources.map(source => [source, unreadable])), actorPresets: Object.fromEntries(auth.actorPresets.map(id => [id, unreadable])), classifier: await classifierReadiness() };
   }
   const settings = state.settings.untrustedContent;
   const providers = (await getAllProviders()).providers || [];
@@ -89,21 +90,29 @@ export async function readinessForApp(auth) {
     const eligibleSources = auth.sources.filter(source => isUntrustedContentProvider(provider, source));
     return [id, eligibleSources.length ? { ready: true, eligibleSources } : notReady('untrusted-content-provider-unavailable')];
   }));
-  return { guard, sources, actorPresets, classifier: await classifierReadiness(jevRouter) };
+  return { guard, sources, actorPresets, classifier: await classifierReadiness() };
 }
 
+// The availability read's missing-condition codes under the names this API already publishes.
+const CLASSIFIER_READINESS_CODES = {
+  [CLASSIFIERS_DISABLED]: 'classifier-feature-disabled',
+  [CLASSIFIERS_NOT_INSTALLED]: 'classifier-not-installed',
+  [CLASSIFIERS_NOT_READY]: 'classifier-not-ready',
+};
+
 /**
- * Ready when any engine in the template decision's order is ready, as codes
- * only (no engine names). Gated only through `isJevFeatureEnabled`. An engine
- * pin narrows the order to the pinned engine.
+ * Ready when the feature is on and an engine that may answer the template
+ * decision is installed and ready, from the one availability read. Codes only
+ * (no engine names): which of the three conditions is missing. An engine pin
+ * narrows the answer to the pinned engine.
  */
-async function classifierReadiness(jevRouter) {
-  if (!await jevRouter.isJevFeatureEnabled()) return notReady('classifier-feature-disabled');
-  const [{ isClosedSetEngineReady }, { MANAGED_REPLY_TEMPLATE_DECISION }] = await Promise.all([
+async function classifierReadiness() {
+  const [{ getDecisionClassifierAvailability }, { MANAGED_REPLY_TEMPLATE_DECISION }] = await Promise.all([
     import('./decisionEngines.js'), import('./untrustedContent.js'),
   ]);
-  const profile = getJevTemplateDecision(MANAGED_REPLY_TEMPLATE_DECISION)?.profile;
-  return await isClosedSetEngineReady(profile) ? ready() : notReady('classifier-not-installed');
+  const availability = await getDecisionClassifierAvailability();
+  const profile = availability.profiles[getJevTemplateDecision(MANAGED_REPLY_TEMPLATE_DECISION)?.profile];
+  return profile?.available ? ready() : notReady(CLASSIFIER_READINESS_CODES[profile?.code] ?? 'classifier-not-installed');
 }
 
 /**

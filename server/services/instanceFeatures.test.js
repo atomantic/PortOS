@@ -337,8 +337,16 @@ describe('instance features', () => {
     expect(Object.fromEntries(features.map((f) => [f.id, f.enabled]))).toEqual({
       post: true, autobiography: true, datadog: true, jira: false, eidoverse: false, gsd: false, 'cos-task-templates': false, openclaw: false, health: true,
       iterm: false, rigging: false, 'docker-containment': false, facetime: false, imessage: true, signal: true, x: true, 'stacker-news': true, beeper: false,
-      'decision-classifiers': false,
+      'decision-classifiers': true,
     });
+  });
+
+  it('resolves decision classifiers on by default with no detector run, and off once the operator turns them off', async () => {
+    expect(byId((await getInstanceFeatures()).features, 'decision-classifiers')).toMatchObject({ enabled: true, source: 'default' });
+    expect(await isInstanceFeatureEnabled('decision-classifiers')).toBe(true);
+    mock.settings = { instanceFeatures: { 'decision-classifiers': { enabled: false } } };
+    expect(byId((await getInstanceFeatures()).features, 'decision-classifiers')).toMatchObject({ enabled: false, source: 'explicit' });
+    expect(await isInstanceFeatureEnabled('decision-classifiers')).toBe(false);
   });
 
   it('rejects an unknown feature id', async () => {

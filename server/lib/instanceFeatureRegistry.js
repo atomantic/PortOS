@@ -67,10 +67,14 @@ export const INSTANCE_FEATURES = Object.freeze([
   Object.freeze({
     id: 'decision-classifiers',
     label: 'Decision classifiers',
-    description: `Local models that answer closed-set questions (reply or not, which bucket, how urgent) in place of a chat call, and abstain when they cannot separate the options. Install an engine under ${DECISION_CLASSIFIERS_PAGE_BREADCRUMB}.`,
+    description: `Local models that answer closed-set questions (reply or not, which bucket, how urgent) in place of a chat call, and abstain when they cannot separate the options. On by default, and does nothing until an engine is installed and ready: install one under ${DECISION_CLASSIFIERS_PAGE_BREADCRUMB}.`,
     // Gates automated integrations only: installing an engine, scoring by hand and
     // training stay explicit actions, and the management page stays visible.
-    defaultEnabled: false,
+    // On by default because the toggle is one of three conditions, never readiness:
+    // a classifier answers only when this is on AND an engine is installed AND that
+    // engine is ready (`getDecisionClassifierAvailability`), and every source starts
+    // in shadow, where the chat model still gives every answer.
+    defaultEnabled: true,
   }),
   Object.freeze({
     id: 'gsd',

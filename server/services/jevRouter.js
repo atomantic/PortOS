@@ -27,6 +27,7 @@
 
 import { notifyJevChanged } from './jevEvents.js';
 import { join } from 'path';
+import { DECISION_CLASSIFIERS_FEATURE_ID } from '../lib/decisionClassifiers.js';
 import { DECISION_ENGINE_IDS, DECISION_ENGINE_JEV } from '../lib/decisionEngineSettings.js';
 import { createCachedStore, PATHS } from '../lib/fileUtils.js';
 import {
@@ -82,25 +83,42 @@ function countersByEngine(stored) {
 }
 
 /**
- * Whether this install runs the scorer at all. Checked before any settings read (the
- * feature ships off). Deferred import: `instanceFeatures.js` reaches the Eidoverse, settings
- * and user-action graph (`server/lib/importScoping.test.js`).
+ * The feature toggle alone. It ships on and is ONE of three conditions: it says nothing
+ * about whether an engine is installed or ready, so nothing may read it as permission to
+ * score. Deferred import: `instanceFeatures.js` reaches the Eidoverse, settings and
+ * user-action graph (`server/lib/importScoping.test.js`).
  */
 export async function isJevFeatureEnabled() {
   const { isInstanceFeatureEnabled } = await import('./instanceFeatures.js');
-  return isInstanceFeatureEnabled('decision-classifiers').catch(() => false);
+  return isInstanceFeatureEnabled(DECISION_CLASSIFIERS_FEATURE_ID).catch(() => false);
 }
 
 /**
- * Whether jev may answer for this policy: both the per-install feature toggle and the
- * per-source `jevMode` must be open. `disabled` suppresses even shadow scoring; `shadow`
- * is the UI label for the legacy stored `off` and changes no behavior.
+ * Whether the rung may be consulted for this policy, and how. `disabled` means no scoring,
+ * no counter row and no event; `shadow` is the UI label for the legacy stored `off`.
+ *
+ * Three things must hold for anything but `disabled`: the per-source `jevMode` is open, the
+ * feature is on, and an engine the engine pin allows is ready. The last is what keeps an
+ * install with no working engine from recording an `unavailable` row for every item. It
+ * holds when the only ready engine is one that is merely measured on a decision (Laya-MLX
+ * on an `accurate` one): a shadow run still compares it with the chat model, and
+ * `scoreClosedSet` keeps it from answering.
+ *
+ * `only` is exempt from the engine check. It is the operator's zero-quota posture: with no
+ * ready engine the source must keep skipping, and be counted as unavailable, instead of
+ * handing its items to the chat model. `scoreClosedSet` asks no engine that is not ready,
+ * so that skip starts nothing.
+ *
+ * The toggle is read before the engines so an install that turned the feature off reads
+ * no engine status.
  */
 export async function resolveJevMode(policy) {
   if (policy?.jevMode === 'disabled') return 'disabled';
-  const configured = policy?.jevMode === 'prefer' || policy?.jevMode === 'only' ? policy.jevMode : 'off';
   if (!await isJevFeatureEnabled()) return 'disabled';
-  return configured === 'off' ? 'shadow' : configured;
+  if (policy?.jevMode === 'only') return 'only';
+  const { getDecisionClassifierAvailability } = await import('./decisionEngines.js');
+  if (!(await getDecisionClassifierAvailability()).active) return 'disabled';
+  return policy?.jevMode === 'prefer' ? 'prefer' : 'shadow';
 }
 
 /**
@@ -121,7 +139,7 @@ export async function runJevDecision({ decisionId, premise, policyMinMargin = nu
   const decision = getJevDecision(decisionId);
   if (!decision) return unavailable('jev-request-invalid');
   if (typeof premise !== 'string' || !premise.trim()) return unavailable('jev-request-invalid');
-  // Deferred so an install that never opts in keeps both runtimes, the `PORTS`
+  // Deferred so an install with no engine keeps both runtimes, the `PORTS`
   // table and the model contracts out of its static import closure.
   const { scoreClosedSet } = await import('./decisionEngines.js');
   // An adopted project-specific head's slug, or null (stock zero-shot classifier). The
