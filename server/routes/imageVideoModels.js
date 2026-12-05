@@ -112,7 +112,7 @@ router.get('/registry', asyncHandler(async (_req, res) => {
 
 router.patch('/registry/:id/availability', asyncHandler(async (req, res) => {
   const { enabled } = validateRequest(availabilitySchema, req.body);
-  res.json(setMediaModelEnabled(req.params.id, enabled));
+  res.json(await setMediaModelEnabled(req.params.id, enabled));
 }));
 
 router.post('/support-request', asyncHandler(async (req, res) => {
@@ -141,14 +141,14 @@ router.post('/install/huggingface', asyncHandler(async (req, res) => {
 
 router.patch('/custom/:id', asyncHandler(async (req, res) => {
   const patch = validateRequest(patchModelSchema, req.body);
-  res.json(patchUserModelEntry(req.params.id, patch));
+  res.json(await patchUserModelEntry(req.params.id, patch));
 }));
 
 // DELETE /custom/:id — remove a user-added model. Built-ins return 403
 // MODEL_READONLY; unknown ids 404. This removes the registry ENTRY only; any
 // downloaded weights stay in the HF cache (deletable via DELETE /hf/:dirName).
 router.delete('/custom/:id', asyncHandler(async (req, res) => {
-  res.json(removeUserModelEntry(req.params.id));
+  res.json(await removeUserModelEntry(req.params.id));
 }));
 
 router.delete('/hf/:dirName', asyncHandler(async (req, res) => {

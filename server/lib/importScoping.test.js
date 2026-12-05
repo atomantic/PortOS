@@ -339,7 +339,7 @@ describe('CI-selection cuts stay cut (#12285)', () => {
     expect(importTargets('services/musicVideo/projects/projectBoardEdits.js').filter(target => MUSIC_VIDEO_STORE_UPWARD.test(target)))
       .toEqual(expect.arrayContaining(['services/storyboards/followShots.js', 'services/musicVideo/editResult.js', 'services/musicVideo/plateReview.js']));
     expect(importTargets('services/musicVideo/projects/projectFilmActions.js').filter(target => MUSIC_VIDEO_STORE_UPWARD.test(target)))
-      .toEqual(expect.arrayContaining(['services/musicVideo/blender/fork.js', 'services/film/fork.js', 'services/trackSunoImport.js']));
+      .toEqual(expect.arrayContaining(['services/musicVideo/blender/filmAdapter.js', 'services/film/fork.js', 'services/trackSunoImport.js']));
     expect(importTargets('services/musicVideo/mediaPoolDelete.js')).toContainEqual(expect.stringMatching(MUSIC_VIDEO_STORE));
   });
 
