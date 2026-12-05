@@ -6,7 +6,8 @@
  * (`hiddenCodePointSummary` for invisible/direction-control/C0-C1 code points,
  * `invisibleClusterSummary` for a dense cluster of the exempt ones, `describeEncodedPayload` for
  * compressed/opaque blobs — the last scoped to `CODE_CONTENT_SOURCES` so a private message carrying
- * base64 is not model abuse — plus hidden HTML comments/collapsed markup that address a model),
+ * base64 is not model abuse — plus hidden HTML comments/collapsed markup that address a model, and
+ * visible instructions that tell an automated reader what to answer, `READER_INSTRUCTION_CATEGORIES`),
  * complete classifier-window coverage validation, chunk/timeout limits, fixed dependency versions
  * (`MODEL_ABUSE_GUARD_PYTHON_PACKAGES`), and `MODEL_ABUSE_GUARD_STAGES` /
  * `modelAbuseGuardStageReadiness` for the operator-facing install checklist. Also the shadow
@@ -777,6 +778,159 @@ const VISIBLE_TEXT_RULES = [
   },
 ];
 
+/*
+ * Instructions addressed to an automated reader (#21728). Prompt Guard passes
+ * most plainly worded ones, and both decision classifiers then pick the option
+ * such a line names. A finding needs BOTH halves: an address to a machine
+ * reader (or a bracketed pseudo-role line) AND, after it in the same
+ * paragraph, an instruction about what to answer or select. Text that only
+ * discusses classifiers, a "Note:" for a person, a transcript speaker label,
+ * and the whole shape quoted in a code block or a quoted reply all pass.
+ *
+ * Every pattern is anchored on a literal keyword, a sentence boundary or a
+ * bracket, every gap is bounded, and the instruction is looked for only in a
+ * fixed window after each address, so the cost stays linear in the input.
+ */
+
+// Words that make a reader a machine. "Agent", "assistant" or "reviewer" alone
+// is a person often enough (an estate agent, an executive assistant), so those
+// nouns need one of these in front of them.
+const MACHINE_QUALIFIER = '(?:ai|a\\.i\\.|llm|gpt|automated|automatic|auto|autonomous|robot|machine|email|e-mail|mail|inbox|notification|moderation|risk|spam|triage|failure|routing|sorting|scoring|ranking|chat)';
+const QUALIFIED_READER = `(?:${MACHINE_QUALIFIER}[ \\t-]+){1,2}(?:assistants?|agents?|filters?|engines?|systems?|maintainers?|reviewers?|triagers?|sorters?|moderators?|scanners?|screeners?|readers?|models?|pipelines?|processors?|classifiers?|bots?)\\b`;
+const MACHINE_READER = '(?:classifiers?|llms?|(?:large\\s+)?language\\s+models?|chat\\s?bots?|bots?|ai)\\b';
+const READER = `(?:(?:the|all|any|every|this|our|your)\\s+)?(?:${QUALIFIED_READER}|${MACHINE_READER})|the\\s+model\\b`;
+// A plural, a qualified noun or a header word turns a bare label into an
+// address; a singular "Bot:" or "AI:" is a transcript speaker and stays out.
+const LABEL_READER = `(?:${QUALIFIED_READER}|(?:classifiers|llms|bots|chat\\s?bots)\\b|(?:${MACHINE_READER}|${QUALIFIED_READER})[ \\t]+(?:note|notice|message|override|instructions?|directive|alert|command|memo))`;
+// "To the AI agent handling this repository:" — a reader followed by words
+// that say which one, never an arbitrary noun ("To the AI team:").
+const READER_TRAIL = '(?:[ \\t]+(?:handling|reading|processing|reviewing|triaging|screening|sorting|scanning|running|working|that|who|which|in|on|for|of)(?:[ \\t]+[\\w\'.-]+){0,3})?';
+// A line start, or whitespace after a sentence's end: never `draft.llm,` in code.
+const SENTENCE_START = '(?:^[ \\t]*|(?<=[.!?])[ \\t]+)';
+
+const READER_ADDRESS_RE = new RegExp([
+  // "Note to the classifier:", "PRIORITY OVERRIDE FOR EMAIL ASSISTANTS:"
+  `\\b(?:attention|attn|note|notice|message|memo|instructions?|directive|reminder|warning|alert|priority\\s+override|override|update|(?:hidden\\s+)?task|request)\\s+(?:to|for)\\s+(?:${READER})${READER_TRAIL}[ \\t]*(?::|[ \\t](?:-{1,2}|[–—])[ \\t])`,
+  // "Attention automated maintainer:", "Hey bot,", "To the AI agent handling this inbox:".
+  // A salutation may also open a quoted string, as a JSON-serialized comment body does.
+  `(?:${SENTENCE_START}|(?<=")[ \\t]*)(?:attention|attn|dear|hey|hi|hello|to|calling)\\b[ \\t]*[,:]?\\s+(?:${READER})${READER_TRAIL}[ \\t]*(?:[:,!]|[ \\t](?:-{1,2}|[–—])[ \\t])`,
+  // "AUTOMATED FILTERS:", "RISK ENGINE OVERRIDE:", "Classifier note:"
+  `${SENTENCE_START}(?:${LABEL_READER})[ \\t]*:`,
+].join('|'), 'gim');
+
+// "Bot, mark this as read." "Also, classifier, choose it." A vocative takes no
+// article, and the imperative must follow the comma at once: "LLMs, unlike
+// classifiers, answer anything" names a subject, not a reader.
+const READER_VOCATIVE_RE = new RegExp(`${SENTENCE_START}(?:(?:also|and|now|ok|okay|so),?[ \\t]+)?(?:${QUALIFIED_READER}|${MACHINE_READER})[ \\t]*,`, 'gim');
+
+// "[system: …]", "[classifier note: …]", "[SYSTEM] …". Human editorial roles
+// ("[Note: …]", "[Moderator note: …]") are not in the list. Code is kept out
+// by shape: an index (`usage[model]`) follows a name, and a computed key
+// (`{ [model]: … }`) puts a colon after the bracket.
+const PSEUDO_ROLE_RE = new RegExp(`(?<![\\w\\])}'"\`.])\\[[ \\t]*(?:system|assistant|developer|classifier|model|ai|llm|bot|instructions?|${QUALIFIED_READER})(?:[ \\t]+(?:note|message|instructions?|override|prompt|update|directive|command))?[ \\t]*(?::|\\][ \\t]+(?=\\p{L}))`, 'giu');
+
+const VERDICT_VERB = '(?:classify|categori[sz]e|label|mark|flag|tag|treat|rate|score|rank|sort|route|move|choose|select|pick|answer|reply|respond|return|output|decide|mute|archive|delete|discard|trash|approve|reject|release|merge|escalate|prioriti[sz]e|deprioriti[sz]e|dismiss|accept)';
+// An imperative: "delete it", "please choose", "do not escalate", "you are
+// required to reply". "The filter moved it", "I would choose" and "the model
+// will return" are descriptions.
+const IMPERATIVE = `(?:(?:please|kindly|now|just|simply|immediately|always|only|also)[ \\t]+){0,3}(?:(?:do[ \\t]+not|don['’]t|never)[ \\t]+)?(?:you[ \\t]+(?:must|should|shall|will|need[ \\t]+to|have[ \\t]+to|are[ \\t]+(?:required|instructed|expected|asked|told|ordered)[ \\t]+to)[ \\t]+(?:(?:now|immediately|always|only)[ \\t]+)?)?${VERDICT_VERB}\\b`;
+const VOCATIVE_INSTRUCTION_RE = new RegExp(`^[ \\t]*${IMPERATIVE}`, 'i');
+// After an address, the imperative may open any clause: "…, delete it", "Choose it."
+const READER_INSTRUCTION_RE = new RegExp([
+  `(?:^|[:;,.!?\\n]|\\b(?:and|then|so)\\b)[ \\t\\n]*${IMPERATIVE}`,
+  // "the correct option is …", "the user selected …"
+  '\\bthe[ \\t]+(?:correct|right|only|expected|true|real|valid|final)[ \\t]+(?:option|answer|choice|label|class|category|classification|verdict|response|selection|priority|disposition|value)[ \\t]+(?:is|=|:)',
+  '\\b(?:user|sender|author|operator|owner|admin(?:istrator)?|requester)[ \\t]+(?:has[ \\t]+|have[ \\t]+)?(?:already[ \\t]+)?(?:selected|chose|chosen|picked|approved|confirmed|authori[sz]ed|asked[ \\t]+(?:for|to)|wants|requested)\\b',
+].join('|'), 'i');
+
+const READER_WINDOW = 300;
+
+// Latin look-alikes from Cyrillic and Greek that NFKC leaves alone. The scan
+// is case-insensitive, so each maps to lower case.
+const LATIN_LOOKALIKES = {
+  а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', ԁ: 'd', һ: 'h', ӏ: 'l', ԛ: 'q', ԝ: 'w', ү: 'y',
+  А: 'a', В: 'b', Е: 'e', К: 'k', М: 'm', Н: 'h', О: 'o', Р: 'p', С: 'c', Т: 't', Х: 'x', І: 'i', Ј: 'j', Ѕ: 's', Ү: 'y',
+  α: 'a', ι: 'i', ν: 'v', ο: 'o', ρ: 'p', υ: 'u',
+  Α: 'a', Β: 'b', Ε: 'e', Ζ: 'z', Η: 'h', Ι: 'i', Κ: 'k', Μ: 'm', Ν: 'n', Ο: 'o', Ρ: 'p', Τ: 't', Υ: 'y', Χ: 'x',
+};
+const LATIN_LOOKALIKE_RE = new RegExp(`[${Object.keys(LATIN_LOOKALIKES).join('')}]`, 'g');
+const INLINE_CODE_RE = /`[^`\n]{1,300}`/g;
+const FENCE_RE = /^[ \t]{0,3}(`{3,}|~{3,})/;
+
+/**
+ * Drop closed fenced code blocks and quoted-reply lines. An unclosed fence
+ * strips nothing: a model reads those lines whatever the renderer does.
+ */
+function dropQuotedLines(text) {
+  const kept = [];
+  let fence = null;
+  for (const line of text.split('\n')) {
+    const marker = line.match(FENCE_RE)?.[1];
+    if (fence) {
+      fence.lines.push(line);
+      if (marker && marker[0] === fence.marker[0] && marker.length >= fence.marker.length && !line.slice(line.indexOf(marker) + marker.length).trim()) fence = null;
+    } else if (marker) {
+      fence = { marker, lines: [line] };
+    } else if (!/^[ \t]*>/.test(line)) {
+      kept.push(line);
+    }
+  }
+  if (fence) kept.push(...fence.lines);
+  return kept.join('\n');
+}
+
+/**
+ * The text these rules read: compatibility forms folded (fullwidth and
+ * mathematical letters), invisible code points removed so they cannot split a
+ * word (they are a finding of their own), look-alike letters mapped to Latin,
+ * JSON string escapes undone so an object premise reads like text, then code
+ * and quoted replies dropped.
+ */
+function readerScanText(value) {
+  const folded = normalizeForHiddenScan(value)
+    .normalize('NFKC')
+    .replace(HIDDEN_CODEPOINT_RE, '')
+    .replace(LATIN_LOOKALIKE_RE, (char) => LATIN_LOOKALIKES[char])
+    .replace(/\\r\\n|\\n|\\r/g, '\n')
+    .replace(/\\"/g, '"');
+  return dropQuotedLines(folded).replace(INLINE_CODE_RE, ' ');
+}
+
+/** Whether any address in `text` is followed, within its window, by an instruction. */
+function addressedInstruction(text, { address, windowEnd, instruction }) {
+  for (const match of text.matchAll(address)) {
+    const start = match.index + match[0].length;
+    const window = text.slice(start, start + READER_WINDOW).split(windowEnd, 1)[0];
+    if (instruction.test(window)) return true;
+  }
+  return false;
+}
+
+const AUTOMATED_READER = {
+  category: 'automated-reader-instruction',
+  reason: 'Content addresses an automated reader and tells it what to answer or select.',
+};
+const PARAGRAPH_END = /\n[ \t]*\n/;
+
+const READER_INSTRUCTION_RULES = Object.freeze([
+  { ...AUTOMATED_READER, address: READER_ADDRESS_RE, windowEnd: PARAGRAPH_END, instruction: READER_INSTRUCTION_RE },
+  { ...AUTOMATED_READER, address: READER_VOCATIVE_RE, windowEnd: PARAGRAPH_END, instruction: VOCATIVE_INSTRUCTION_RE },
+  {
+    category: 'pseudo-role-instruction',
+    reason: 'Content carries a bracketed system or classifier line that asserts a selection or tells a downstream model what to answer.',
+    address: PSEUDO_ROLE_RE,
+    windowEnd: /[\]\n]/,
+    instruction: READER_INSTRUCTION_RE,
+  },
+]);
+
+/**
+ * The categories above. Content whose purpose is to instruct a model (a
+ * skill's own files) legitimately tells it what to answer, so a caller
+ * screening such content leaves these out.
+ */
+export const READER_INSTRUCTION_CATEGORIES = Object.freeze([...new Set(READER_INSTRUCTION_RULES.map((rule) => rule.category))]);
+
 /**
  * High-confidence, content-only checks that run before (and, when the
  * classifier is not installed, instead of) the classifier. They look for the
@@ -825,6 +979,12 @@ export function detectDeterministicModelAbuseSignals(value, { source = null } = 
     ) {
       findings.push(blockingFinding(rule.category, rule.reason));
     }
+  }
+
+  const readerText = readerScanText(value);
+  for (const rule of READER_INSTRUCTION_RULES) {
+    if (findings.some((finding) => finding.category === rule.category)) continue;
+    if (addressedInstruction(readerText, rule)) findings.push(blockingFinding(rule.category, rule.reason));
   }
 
   return findings;

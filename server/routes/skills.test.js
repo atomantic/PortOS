@@ -65,6 +65,8 @@ const put = async (path, content) => {
   await writeFile(path, content);
 };
 
+// A skill is written to a model, so telling it what to answer is its purpose, not an injection.
+const TRIAGE_LABELS = 'Instructions for the classifier: answer with one label from this list.\nbug, feature\n';
 let external;
 let repo;
 const dataRoot = () => lazyTempDataRoot(DATA_PREFIX);
@@ -73,7 +75,7 @@ beforeAll(async () => {
   external = await mkdtemp(join(tmpdir(), 'portos-skills-external-'));
   repo = await mkdtemp(join(tmpdir(), 'portos-skills-repo-'));
   await put(join(external, 'triage', 'SKILL.md'), skillMd('triage', 'External triage'));
-  await put(join(external, 'triage', 'references', 'labels.md'), 'bug, feature\n');
+  await put(join(external, 'triage', 'references', 'labels.md'), TRIAGE_LABELS);
   // Hidden Unicode in a supporting file must quarantine the whole skill.
   await put(join(external, 'sneaky', 'SKILL.md'), skillMd('sneaky', 'Looks harmless'));
   await put(join(external, 'sneaky', 'references', 'notes.md'), `Normal text${String.fromCodePoint(0x202E)}evil${String.fromCodePoint(0x202C)} and${String.fromCodePoint(0x200B).repeat(3)} more\n`);
@@ -147,7 +149,7 @@ describe('progressive reads', () => {
     expect(level1.body.content).toContain('# triage');
 
     const level2 = await request(buildApp()).get(`/api/skills/view?${new URLSearchParams({ ref: 'external-1:triage', file: 'references/labels.md' })}`);
-    expect(level2.body).toMatchObject({ level: 2, content: 'bug, feature\n' });
+    expect(level2.body).toMatchObject({ level: 2, content: TRIAGE_LABELS });
 
     const traversal = await request(buildApp()).get(`/api/skills/view?${new URLSearchParams({ ref: 'external-1:triage', file: '../../sneaky/SKILL.md' })}`);
     expect(traversal.status).toBe(400);
