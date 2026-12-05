@@ -6,8 +6,10 @@ import { decide } from '../../services/apiLocalLlm.js';
 const ENGINE_NAMES = Object.fromEntries(DECISION_CLASSIFIER_ENGINES.map(engine => [engine.id, engine.name]));
 const ABUSE_GUARD_PATH = '/models/llms/abuse';
 // Jev's Install and Repair live on its Setup view; Laya-MLX's are on its page.
-const JEV_SETUP_PATH = `${DECISION_CLASSIFIERS_PATH}/jev/setup`;
-const LAYA_PATH = `${DECISION_CLASSIFIERS_PATH}/laya-mlx`;
+import { classifierControlsLink } from './decisionClassifierLinks.js';
+
+const JEV_SETUP_PATH = classifierControlsLink(`${DECISION_CLASSIFIERS_PATH}/jev/setup`);
+const LAYA_PATH = classifierControlsLink(`${DECISION_CLASSIFIERS_PATH}/laya-mlx`);
 const FIELD_CLASS = 'w-full rounded border border-port-border bg-port-bg p-2 text-sm text-white disabled:opacity-50';
 
 // What is missing when no engine can answer the chosen profile, named beside the Run button.

@@ -121,6 +121,13 @@ describe('JevPanel install', () => {
     expect(await screen.findByText('Python 3.11 or newer, with a supported PyTorch wheel for this machine.')).toBeInTheDocument();
   });
 
+  it.each([true, false])('does not offer repair or install when healthy with resident=%s', async (resident) => {
+    getJevStatus.mockResolvedValue(status({ ready: true, setupState: 'ready', resident }));
+    await renderPanel();
+    expect(await screen.findByText('Installed from the pinned model revision.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^(repair|install) jev$/i })).not.toBeInTheDocument();
+  });
+
   it('offers repair for a partial setup and blocks installation without host Python', async () => {
     getJevStatus.mockResolvedValue(status({ setupState: 'incomplete' }));
     await renderPanel();

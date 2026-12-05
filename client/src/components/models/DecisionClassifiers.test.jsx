@@ -6,7 +6,12 @@ const mocks = vi.hoisted(() => ({
   overview: vi.fn(), toggle: vi.fn(), publish: vi.fn(), enabled: false,
   pin: vi.fn(), savePin: vi.fn(), laya: vi.fn(), unload: vi.fn(), stats: vi.fn(), decide: vi.fn(),
 }));
-vi.mock('./JevPanel', () => ({ default: () => <div>Jev controls</div> }));
+vi.mock('./JevPanel', async () => {
+  const { useParams: useMockParams } = await import('../../lib/router/index.js');
+  return { default: function MockJevPanel() {
+    return <div>{useMockParams().taskView === 'setup' ? 'Jev setup view' : 'Jev controls'}</div>;
+  } };
+});
 vi.mock('./LayaMlxPanel', () => ({ default: () => <div>Laya controls</div> }));
 vi.mock('./EmbeddingHeadPanel', () => ({ default: ({ status }) => <div>Embedding head controls: {status?.issue?.code ?? 'no issue'}</div> }));
 vi.mock('../../services/apiLocalLlm.js', () => ({
@@ -53,7 +58,8 @@ const overview = ({ primary = 'jev', companion = null, jevStatus, layaStatus, av
 const Page = () => <DecisionClassifiers view={useParams().view} />;
 const renderAt = (path) => render(<MemoryRouter initialEntries={[path]}><Routes>
   <Route path="/models/decision-classifiers/:view?" element={<Page />} />
-  <Route path="/models/decision-classifiers/jev/setup" element={<div>Jev setup view</div>} />
+  <Route path="/models/decision-classifiers/jev/:taskView" element={<DecisionClassifiers view="jev" />} />
+  <Route path="/models/embeddings" element={<h1>Local embeddings settings</h1>} />
 </Routes></MemoryRouter>);
 
 afterEach(cleanup);
@@ -104,37 +110,88 @@ it.each([
   expect(await screen.findByText('Jev controls')).toBeInTheDocument();
 });
 
-it('shows the machine line and one card per engine with its role, footprint, install state and recommendation', async () => {
+it('shows concise engine states and puts specs in a collapsed disclosure', async () => {
   mocks.overview.mockResolvedValue(overview({
     primary: 'jev', companion: 'laya-mlx',
     jevStatus: { supported: true, ready: false, setupState: 'incomplete', issue: { code: 'package-version-mismatch', message: 'Package versions do not match.', action: 'Repair jev.' } },
   }));
   renderAt('/models/decision-classifiers/laya-mlx');
-  expect(await screen.findByText('This machine: macOS · Apple Silicon · 64 GB RAM. Example reason for this machine.')).toBeInTheDocument();
+  expect(await screen.findByText('macOS · Apple Silicon · 64 GB RAM')).toBeInTheDocument();
+  expect(screen.queryByText('Example reason for this machine.')).not.toBeInTheDocument();
 
   const jev = within(screen.getByTestId('decision-engine-jev'));
   expect(jev.getByRole('heading', { name: 'Jev' })).toBeInTheDocument();
-  expect(jev.getByText('Accurate')).toBeInTheDocument();
   expect(jev.getByText('Needs repair')).toBeInTheDocument();
-  expect(jev.getByText('Recommended for this machine')).toBeInTheDocument();
-  expect(jev.getByText(/Jev footprint\. Input limit: Jev limit\./)).toBeInTheDocument();
-  expect(jev.getByText('Package versions do not match. Repair jev.')).toBeInTheDocument();
-  expect(jev.getByRole('link', { name: 'Set up Jev' })).toHaveAttribute('href', '/models/decision-classifiers/jev/setup');
+  expect(jev.getByText('Recommended')).toBeInTheDocument();
+  expect(jev.getByText('Package versions do not match.')).toBeVisible();
+  expect(jev.getByText(/Jev footprint\. Input limit: Jev limit\./)).not.toBeVisible();
+  expect(jev.getByText('Model details').closest('details')).not.toHaveAttribute('open');
+  expect(jev.getByRole('link', { name: 'Repair Jev' })).toHaveAttribute('href', '/models/decision-classifiers/jev/setup#decision-classifier-controls');
 
   const laya = within(screen.getByTestId('decision-engine-laya-mlx'));
-  expect(laya.getByText('Fast')).toBeInTheDocument();
   expect(laya.getByText('Not installed')).toBeInTheDocument();
-  expect(laya.getByText('Recommended for this machine')).toBeInTheDocument();
-  expect(laya.getByRole('link', { name: 'Set up Laya-MLX' })).toHaveAttribute('href', '/models/decision-classifiers/laya-mlx');
+  expect(laya.queryByText('Recommended')).not.toBeInTheDocument();
+  expect(laya.getAllByRole('link')).toHaveLength(1);
 });
 
-it('badges only the recommended engine and offers no setup link for an installed, selected one', async () => {
+it('opens and focuses the Jev Setup controls, even when starting on Jev', async () => {
+  mocks.overview.mockResolvedValue(overview({
+    jevStatus: { supported: true, ready: false, setupState: 'not-installed' },
+  }));
+  renderAt('/models/decision-classifiers/jev');
+  fireEvent.click(await screen.findByRole('link', { name: 'Set up Jev' }));
+  const setup = await screen.findByText('Jev setup view');
+  expect(setup.closest('#decision-classifier-controls')).toHaveFocus();
+});
+
+it('focuses the engine controls on both cross-engine and same-engine Laya setup clicks', async () => {
+  renderAt('/models/decision-classifiers/jev');
+  fireEvent.click(await screen.findByRole('link', { name: 'Set up Laya-MLX' }));
+  const target = (await screen.findByText('Laya controls')).closest('#decision-classifier-controls');
+  expect(target).toHaveFocus();
+  const link = screen.getByRole('link', { name: 'Set up Laya-MLX' });
+  link.focus();
+  fireEvent.click(link);
+  expect(target).toHaveFocus();
+});
+
+it('focuses training rather than offering an install for a local embedding head', async () => {
+  const base = overview();
+  base.engines.push(engine('embedding-head', 'Embedding head', 'trained', { supported: true, ready: false, setupState: 'not-installed' }));
+  mocks.overview.mockResolvedValue(base);
+  renderAt('/models/decision-classifiers/embedding-head');
+  expect(await screen.findByText('Not trained')).toBeVisible();
+  fireEvent.click(screen.getByRole('link', { name: 'Open training' }));
+  expect(screen.getByText('Embedding head controls: no issue').closest('#decision-classifier-controls')).toHaveFocus();
+});
+
+it.each(['embedding-head-no-provider', 'embedding-head-no-model', 'embedding-head-provider-not-local'])(
+  'opens Embeddings settings for the missing prerequisite %s',
+  async (code) => {
+    const base = overview();
+    base.engines.push(engine('embedding-head', 'Embedding head', 'trained', {
+      supported: code !== 'embedding-head-provider-not-local', ready: false, setupState: 'not-installed', issue: { code },
+    }));
+    mocks.overview.mockResolvedValue(base);
+    renderAt('/models/decision-classifiers/embedding-head');
+    expect(await screen.findByText('Needs local embeddings')).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: 'Configure local embeddings' }));
+    expect(await screen.findByRole('heading', { name: 'Local embeddings settings' })).toBeVisible();
+  },
+);
+
+it('does not show setup for an unsupported or unavailable model engine', async () => {
+  mocks.overview.mockResolvedValue(overview({
+    jevStatus: { supported: true, ready: false, setupState: 'unavailable', issue: { message: 'Run on the primary instance.' } },
+    layaStatus: { supported: false, ready: false, setupState: 'unsupported', issue: { message: 'Requires Apple Silicon.' } },
+  }));
   renderAt('/models/decision-classifiers/jev');
   const jev = within(await screen.findByTestId('decision-engine-jev'));
-  expect(jev.getByText('Installed')).toBeInTheDocument();
-  expect(jev.getByText('Recommended for this machine')).toBeInTheDocument();
+  expect(jev.getByText('Run on the primary instance.')).toBeVisible();
   expect(jev.queryByRole('link')).not.toBeInTheDocument();
-  expect(within(screen.getByTestId('decision-engine-laya-mlx')).queryByText('Recommended for this machine')).not.toBeInTheDocument();
+  const laya = within(screen.getByTestId('decision-engine-laya-mlx'));
+  expect(laya.getByText('Requires Apple Silicon.')).toBeVisible();
+  expect(laya.queryByRole('link')).not.toBeInTheDocument();
 });
 
 const statusLine = () => screen.getByText(/^Automated integrations:/);
@@ -145,16 +202,16 @@ it.each([
   ['on, no engine installed', availability('not-installed', 'not-installed', { state: 'not-installed', engines: [] })],
   ['on, Jev needs repair', availability('needs-repair', 'not-installed', { state: 'needs-repair', engines: ['jev'] })],
   ['on, Laya-MLX is installing', availability('not-installed', 'installing', { state: 'installing', engines: ['laya-mlx'] })],
-  ['on, measuring only (Laya-MLX does not answer these decisions; install Jev to answer them)', availability('not-installed', 'ready', { state: 'measure-only', engines: ['laya-mlx'] })],
-  ['on, measuring only (Laya-MLX does not answer these decisions; repair Jev to answer them)', availability('needs-repair', 'ready', { state: 'measure-only', engines: ['laya-mlx'] })],
-  ['on, measuring only (Laya-MLX does not answer these decisions; the engine setting pins Laya-MLX)', availability('ready', 'ready', { state: 'measure-only', engines: ['laya-mlx'] }, 'laya-mlx')],
+  ['on, measuring only (set up Jev to enable answers)', availability('not-installed', 'ready', { state: 'measure-only', engines: ['laya-mlx'] })],
+  ['on, measuring only (repair Jev to enable answers)', availability('needs-repair', 'ready', { state: 'measure-only', engines: ['laya-mlx'] })],
+  ['on, measuring only (Laya-MLX pinned)', availability('ready', 'ready', { state: 'measure-only', engines: ['laya-mlx'] }, 'laya-mlx')],
 ])('states which condition is missing: "%s"', async (line, available) => {
   mocks.enabled = true;
   mocks.overview.mockResolvedValue(overview({ available }));
   renderAt('/models/decision-classifiers/laya-mlx');
   await screen.findByTestId('decision-engine-jev');
   expect(statusLine()).toHaveTextContent(`Automated integrations: ${line}.`);
-  expect(statusLine()).toHaveTextContent('A classifier answers only when this is on and an engine is installed and ready.');
+  expect(within(statusLine()).queryByRole('link')).not.toBeInTheDocument();
 });
 
 it('says off when the operator turned the feature off, whatever the engines are, and offers no setup link there', async () => {
@@ -162,39 +219,6 @@ it('says off when the operator turned the feature off, whatever the engines are,
   renderAt('/models/decision-classifiers/laya-mlx');
   await screen.findByTestId('decision-engine-jev');
   expect(statusLine()).toHaveTextContent('Automated integrations: off.');
-  expect(within(statusLine()).queryByRole('link')).not.toBeInTheDocument();
-});
-
-it('puts the Set up link for the recommended engine, or the Repair link for the broken one, beside a not-ready status', async () => {
-  mocks.enabled = true;
-  mocks.overview.mockResolvedValue(overview({ primary: 'laya-mlx', available: availability('not-installed', 'not-installed', { state: 'not-installed', engines: [] }) }));
-  const first = renderAt('/models/decision-classifiers/jev');
-  await screen.findByTestId('decision-engine-jev');
-  expect(within(statusLine()).getByRole('link', { name: 'Set up Laya-MLX' })).toHaveAttribute('href', '/models/decision-classifiers/laya-mlx');
-  first.unmount();
-
-  mocks.overview.mockResolvedValue(overview({ primary: 'laya-mlx', available: availability('needs-repair', 'not-installed', { state: 'needs-repair', engines: ['jev'] }) }));
-  const second = renderAt('/models/decision-classifiers/laya-mlx');
-  await screen.findByTestId('decision-engine-jev');
-  expect(within(statusLine()).getByRole('link', { name: 'Repair Jev' })).toHaveAttribute('href', '/models/decision-classifiers/jev/setup');
-  second.unmount();
-
-  // Ready, measuring or installing: nothing for the operator to fix from here. No recommended engine: nothing to point at.
-  for (const available of [
-    availability('ready', 'not-installed', { state: 'ready', engines: ['jev'] }),
-    availability('not-installed', 'ready', { state: 'measure-only', engines: ['laya-mlx'] }),
-    availability('not-installed', 'installing', { state: 'installing', engines: ['laya-mlx'] }),
-  ]) {
-    mocks.overview.mockResolvedValue(overview({ available }));
-    const view = renderAt('/models/decision-classifiers/jev');
-    await screen.findByTestId('decision-engine-jev');
-    expect(within(statusLine()).queryByRole('link')).not.toBeInTheDocument();
-    view.unmount();
-  }
-  mocks.overview.mockResolvedValue(overview({ primary: null, available: availability('not-installed', 'unsupported', { state: 'not-installed', engines: [] }) }));
-  renderAt('/models/decision-classifiers/jev');
-  await screen.findByTestId('decision-engine-jev');
-  expect(statusLine()).toHaveTextContent('Automated integrations: on, no engine installed.');
   expect(within(statusLine()).queryByRole('link')).not.toBeInTheDocument();
 });
 
@@ -257,7 +281,11 @@ const bothReady = (pin = 'auto', profiles = { accurate: answers('jev'), fast: an
   layaStatus: { supported: true, ready: true, setupState: 'ready', issue: null },
   available: availability('ready', 'ready', { state: 'ready', engines: ['jev', 'laya-mlx'] }, pin, profiles),
 });
-const controls = async () => within(await screen.findByTestId('decision-engine-controls'));
+const controls = async () => {
+  const disclosure = await screen.findByRole('button', { name: 'Automated engine settings' });
+  if (disclosure.getAttribute('aria-expanded') === 'false') fireEvent.click(disclosure);
+  return within(await screen.findByTestId('decision-engine-controls'));
+};
 
 it('shows the saved engine pin and which engine each profile resolves to on this machine', async () => {
   mocks.enabled = true;
@@ -508,7 +536,7 @@ it.each([
   expect(form.getByRole('button', { name: 'Decide' })).toBeDisabled();
   const note = form.getByText(new RegExp(`^${message.replace(/[.]/g, '\\.')}`));
   expect(within(note).queryAllByRole('link').map(link => link.textContent)).toEqual(links);
-  if (links.length) expect(within(note).getByRole('link', { name: 'Set up or repair Jev' })).toHaveAttribute('href', '/models/decision-classifiers/jev/setup');
+  if (links.length) expect(within(note).getByRole('link', { name: 'Set up or repair Jev' })).toHaveAttribute('href', '/models/decision-classifiers/jev/setup#decision-classifier-controls');
   expect(mocks.decide).not.toHaveBeenCalled();
 });
 
