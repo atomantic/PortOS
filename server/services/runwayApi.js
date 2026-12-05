@@ -16,6 +16,7 @@ import { assertRunwayCatalogModel } from './runwayModelCatalog.js';
  */
 
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { openAsBlob } from 'node:fs';
@@ -81,32 +82,22 @@ function runwayErrorDetail(payload) {
   return reason.replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
-/** Per-request bookkeeping shared by `cancelRunwayTask` and `awaitRunwayTask`. */
-export const createRunwayTaskEntry = (apiKey) => ({
-  apiKey, controller: new AbortController(), aborted: false, taskId: null, remoteTerminal: false, cancelPromise: null,
-});
+export const createRunwayTaskEntry = (apiKey) => createRemoteJobEntry({ apiKey, taskId: null });
 
-/**
- * Best-effort, idempotent cancellation of the remote task. Never rethrows: the
- * local job still finalizes as failed/canceled either way. Never fires once
- * Runway reported a terminal status (DELETE would then delete the finished task).
- */
+// Runway DELETE removes a finished task, so cancellation must respect the terminal latch.
 export async function cancelRunwayTask(entry) {
-  if (!entry) return;
-  if (!entry.cancelPromise) {
-    if (entry.remoteTerminal || !entry.taskId || !entry.apiKey) return;
-    entry.cancelPromise = fetchWithTimeout(`${RUNWAY_API_BASE}/v1/tasks/${encodeURIComponent(entry.taskId)}`, {
-      method: 'DELETE', headers: headers(entry.apiKey),
-    }, RUNWAY_POLL_TIMEOUT_MS)
-      .then(async (res) => {
-        if (!res.ok && res.status !== 404) console.error(`❌ Runway cancellation request failed: HTTP ${res.status}`);
-        await res.body?.cancel?.();
-      })
-      .catch((err) => console.error(`❌ Runway cancellation request failed: ${err?.message || err}`));
-  }
-  await entry.cancelPromise;
-  // An accepted cancel does not prove the paid render stopped.
-  if (!entry.remoteTerminal) maintenance.markCurrentUnsettled();
+  if (!entry?.taskId || !entry.apiKey) return;
+  return cancelRemoteJobOnce(entry, async () => {
+    try {
+      const res = await fetchWithTimeout(`${RUNWAY_API_BASE}/v1/tasks/${encodeURIComponent(entry.taskId)}`, {
+        method: 'DELETE', headers: headers(entry.apiKey),
+      }, RUNWAY_POLL_TIMEOUT_MS);
+      if (!res.ok && res.status !== 404) console.error(`❌ Runway cancellation request failed: HTTP ${res.status}`);
+      await res.body?.cancel?.();
+    } catch (err) {
+      console.error(`❌ Runway cancellation request failed: ${err?.message || err}`);
+    }
+  });
 }
 
 /**
@@ -165,50 +156,22 @@ async function getRunwayTask({ apiKey, taskId }) {
 export async function awaitRunwayTask({
   entry, apiKey, deadline, timeoutMs, onPoll = () => {}, onStatus = () => {}, pollIntervalMs = RUNWAY_POLL_INTERVAL_MS, verbatimFailure = false,
 }) {
-  let statusFailures = 0;
-  // A cancel (entry.controller.abort()) ends the wait at once rather than after the next interval.
-  const wait = () => new Promise((resolve) => {
-    const signal = entry.controller.signal;
-    if (signal.aborted) return resolve();
-    const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
-    const timer = setTimeout(done, pollIntervalMs);
-    signal.addEventListener('abort', done, { once: true });
-  });
-  while (Date.now() < deadline) {
-    if (entry.aborted) {
-      await cancelRunwayTask(entry);
-      return { outcome: 'canceled' };
-    }
-    onPoll();
-    let task;
-    try {
-      task = await getRunwayTask({ apiKey, taskId: entry.taskId });
-    } catch (err) {
-      statusFailures += 1;
-      if (statusFailures > RUNWAY_MAX_STATUS_RETRIES) {
-        await cancelRunwayTask(entry);
-        return { outcome: 'failed', reason: `Runway status checks failed ${statusFailures} times in a row: ${err?.message || err}` };
+  return pollRemoteJob({
+    entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Runway',
+    maxStatusRetries: RUNWAY_MAX_STATUS_RETRIES,
+    fetchStatus: () => getRunwayTask({ apiKey, taskId: entry.taskId }),
+    interpretStatus: task => {
+      if (task?.status === 'SUCCEEDED') {
+        const outputUrl = Array.isArray(task.output) ? task.output.find((url) => typeof url === 'string' && url.trim()) : null;
+        return outputUrl ? { outcome: 'completed', outputUrl } : { outcome: 'failed', reason: 'Runway finished but returned no output URL' };
       }
-      await wait();
-      continue;
-    }
-    statusFailures = 0;
-    if (task?.status === 'SUCCEEDED') {
-      entry.remoteTerminal = true;
-      if (entry.aborted) return { outcome: 'canceled' };
-      const outputUrl = Array.isArray(task.output) ? task.output.find((url) => typeof url === 'string' && url.trim()) : null;
-      return outputUrl ? { outcome: 'completed', outputUrl } : { outcome: 'failed', reason: 'Runway finished but returned no output URL' };
-    }
-    if (task?.status === 'FAILED' || task?.status === 'CANCELLED' || task?.status === 'CANCELED') {
-      entry.remoteTerminal = true;
-      if (entry.aborted) return { outcome: 'canceled' };
-      const code = typeof task.failureCode === 'string' ? ` (${task.failureCode})` : '';
-      return { outcome: 'failed', reason: verbatimFailure && task.failure ? task.failure : `Runway render failed: ${task.failure || task.status.toLowerCase()}${code}` };
-    }
-    onStatus(task?.status, Number.isFinite(task?.progress) ? task.progress : null);
-    await wait();
-  }
-  await cancelRunwayTask(entry);
-  if (entry.aborted) return { outcome: 'canceled' };
-  return { outcome: 'failed', reason: `Runway did not finish within ${Math.round(timeoutMs / 1000)}s` };
+      if (task?.status === 'FAILED' || task?.status === 'CANCELLED' || task?.status === 'CANCELED') {
+        const code = typeof task.failureCode === 'string' ? ` (${task.failureCode})` : '';
+        return { outcome: 'failed', reason: verbatimFailure && task.failure ? task.failure : `Runway render failed: ${task.failure || task.status.toLowerCase()}${code}` };
+      }
+    },
+    onAbandon: cancelRunwayTask,
+    onPoll,
+    onStatus: task => onStatus(task?.status, Number.isFinite(task?.progress) ? task.progress : null),
+  });
 }
