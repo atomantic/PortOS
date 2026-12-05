@@ -345,7 +345,7 @@ function assertSupported(platform, brew) {
  */
 export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = false, acknowledgeBusy = false, io, deps = {} }) {
   const {
-    platform = process.platform, query = defaultQuery, readPostgres = readPostgresStatus, listPythons = portosPythons,
+    platform = process.platform, query = defaultQuery, listPythons = portosPythons,
     assertIdle = (await import('./nodeRuntime.js')).assertIdleUnlessAcknowledged,
     checkHealth = async () => (await import('../lib/db.js')).checkHealth(),
     stream = runStreamingCommand, probe = runFile, readStatus = getHomebrewStatus,
