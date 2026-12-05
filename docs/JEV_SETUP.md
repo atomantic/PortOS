@@ -137,6 +137,28 @@ only** it stays with you.
 On-demand scope adherence produces issue and PR advisories. Completion
 goal fidelity stays with the separate Code Reviewers setting.
 
+Two decisions read the operator's own text and have no source policy.
+Each has its own mode, **Shadow** by default, and **Disabled** asks no
+engine. Both are `accurate`: only Jev's verdict can change an outcome,
+and Laya-MLX is only measured.
+
+- **Brain capture second opinion.** In **Shadow** the chat classifier
+  files the capture as it does without the classifier, and the
+  classifier's destination is compared afterwards. Nothing about the
+  capture changes. **Hold disputed captures for review** is the opt-in:
+  a capture waits in **Needs Review** with both destinations named when
+  Jev chooses a different destination and the chat classifier's
+  confidence is under 0.8. Agreement, an abstention or a fault changes
+  nothing. In no mode does the classifier file, move or reclassify a
+  capture.
+- **Importer content-type auto-detect.** In **Shadow** the chat model
+  answers and the classifier is compared afterwards. **Prefer local**
+  returns a decided answer with no chat call and uses chat on abstention
+  or failure. The content-type control stays editable either way.
+
+Neither sends text anywhere but the local engine. Counters hold the
+decision, the engine and whether the two agreed.
+
 The panel displays the shipped hypotheses and margin floors. Agreement
 measures comparison with chat. Trained heads have separate held-out
 evaluation. Prompt Guard continues to screen external content upstream.

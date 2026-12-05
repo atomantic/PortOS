@@ -72,6 +72,40 @@ describe('Jev integration management', () => {
     expect(screen.getByLabelText('Issue replies and forge maintenance')).toHaveValue('off');
   });
 
+  it('shows the importer auto-detect in shadow until the operator chooses, and saves only that mode', async () => {
+    updateJevPolicy.mockResolvedValue({ ...policy, decisionModes: { 'importer-content-type': 'prefer' } });
+    render(<JevIntegrations />);
+    const control = await screen.findByLabelText('Importer content-type auto-detect');
+    await waitFor(() => expect(control).toBeEnabled());
+    // A policy read with no stored mode is shadow: the chat model keeps answering.
+    expect(control).toHaveValue('shadow');
+    expect(screen.getByText('The chat model detects the content type; the classifier is compared afterwards.')).toBeInTheDocument();
+    expect([...control.options].map(option => option.value)).toEqual(['disabled', 'shadow', 'prefer']);
+    fireEvent.change(control, { target: { value: 'prefer' } });
+    expect(updateJevPolicy).toHaveBeenCalledWith({ decisionModes: { 'importer-content-type': 'prefer' } }, { silent: true });
+    await waitFor(() => expect(control).toHaveValue('prefer'));
+    expect(screen.getByText('The classifier answers without a chat call; chat answers when it abstains or cannot run.')).toBeInTheDocument();
+  });
+
+  it('keeps the Brain second opinion in shadow until the operator opts in to holding disputed captures', async () => {
+    updateJevPolicy.mockResolvedValue({ ...policy, decisionModes: { 'brain-destination': 'prefer' } });
+    render(<JevIntegrations />);
+    const control = await screen.findByLabelText('Brain capture second opinion');
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(control).toHaveValue('shadow');
+    expect(screen.getByText('The chat classifier files captures; the classifier is compared afterwards and changes nothing.')).toBeInTheDocument();
+    // The acting option is named by what it does.
+    expect([...control.options].map(option => [option.value, option.textContent])).toEqual([
+      ['disabled', 'Disabled'], ['shadow', 'Shadow'], ['prefer', 'Hold disputed captures for review'],
+    ]);
+    fireEvent.change(control, { target: { value: 'prefer' } });
+    expect(updateJevPolicy).toHaveBeenCalledWith({ decisionModes: { 'brain-destination': 'prefer' } }, { silent: true });
+    await waitFor(() => expect(control).toHaveValue('prefer'));
+    expect(screen.getByText(/the capture waits in Needs Review with both destinations named/)).toBeInTheDocument();
+    // The Importer's mode is its own.
+    expect(screen.getByLabelText('Importer content-type auto-detect')).toHaveValue('shadow');
+  });
+
   it('keeps the saved setting and reports failed writes', async () => {
     updateJevPolicy.mockRejectedValue(new Error('offline'));
     render(<JevIntegrations />);

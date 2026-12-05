@@ -8,6 +8,7 @@
  */
 
 import { z } from './schema/index.js';
+import { ownTextDecisionModesSchema } from './decisionEngineSettings.js';
 import { MODEL_ABUSE_GUARD_MAX_INPUT_CHARS } from './modelAbuseGuard.js';
 import { PRIVATE_UNTRUSTED_CONTENT_SOURCES, UNTRUSTED_CONTENT_SOURCES } from './untrustedContentSources.js';
 
@@ -69,6 +70,8 @@ export const untrustedContentSettingsSchema = z.object({
 // Narrow management writes preserve screening and provider settings owned by other panels.
 export const jevPolicyPatchSchema = z.object({
   scopeAdherenceEnabled: z.boolean().optional(),
+  // Modes of the decisions over the operator's own text; stored in the `decisionClassifiers` slice.
+  decisionModes: ownTextDecisionModesSchema.optional(),
   sources: z.object(Object.fromEntries(['github-issue', 'github-notification', 'email', 'stacker-news', 'social-message', 'social-reply'].map(source => [
     source, untrustedContentPolicySchema.pick({ jevMode: true, jevMinMargin: true }).optional(),
   ]))).strict().optional(),

@@ -3,8 +3,11 @@ import { DECISION_CLASSIFIER_ENGINE_IDS, DECISION_ENGINE_STATES } from './decisi
 import {
   CLASSIFIERS_DISABLED, CLASSIFIERS_NOT_INSTALLED, CLASSIFIERS_NOT_READY,
   DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, DECISION_ENGINE_PINS, DECISION_PROFILES, LAYA_DECISION_MIN_MARGIN,
-  decisionClassifierAvailability, decisionClassifierSettingsSchema, decisionEngineOrder, decisionEnginePinRequestSchema, resolveDecisionEnginePin,
+  OWN_TEXT_DECISION_MODES, OWN_TEXT_MODE_DECISION_IDS,
+  decisionClassifierAvailability, decisionClassifierSettingsSchema, decisionEngineOrder, decisionEnginePinRequestSchema, ownTextDecisionModesSchema,
+  resolveDecisionEnginePin, resolveOwnTextDecisionMode,
 } from './decisionEngineSettings.js';
+import { JEV_DECISIONS } from './jevDecisions.js';
 import { SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot } from './settingsSlices.js';
 
 describe('decision engine order', () => {
@@ -174,6 +177,41 @@ describe('decision classifier availability', () => {
     expect(decisionClassifierAvailability({ enabled: true, engines }).pin).toBe('auto');
     for (const enabled of [undefined, null, 'true', 1]) {
       expect(decisionClassifierAvailability({ enabled, pin: 'auto', engines })).toMatchObject({ enabled: false, active: false });
+    }
+  });
+});
+
+describe('own-text decision modes', () => {
+  it('offers a mode only for registered decisions that have no ingress channel', () => {
+    expect(OWN_TEXT_DECISION_MODES).toEqual(['disabled', 'shadow', 'prefer']);
+    expect(OWN_TEXT_MODE_DECISION_IDS).toEqual(['brain-destination', 'importer-content-type']);
+    for (const id of OWN_TEXT_MODE_DECISION_IDS) expect(JEV_DECISIONS[id]?.source, id).toBeNull();
+  });
+
+  it.each(OWN_TEXT_MODE_DECISION_IDS)('reads an absent or unrecognized %s mode as shadow, never as permission to act', (id) => {
+    for (const slice of [undefined, null, {}, { modes: null }, { modes: {} }, { modes: { [id]: 'only' } }, { modes: { [id]: true } }, { [id]: 'prefer' }]) {
+      expect(resolveOwnTextDecisionMode(slice, id), JSON.stringify(slice)).toBe('shadow');
+    }
+    for (const mode of OWN_TEXT_DECISION_MODES) expect(resolveOwnTextDecisionMode({ modes: { [id]: mode } }, id)).toBe(mode);
+    // One decision's mode says nothing about the other's.
+    const other = OWN_TEXT_MODE_DECISION_IDS.find((candidate) => candidate !== id);
+    expect(resolveOwnTextDecisionMode({ modes: { [other]: 'prefer' } }, id)).toBe('shadow');
+  });
+
+  it('never gives a mode to a decision the operator cannot set one for', () => {
+    expect(resolveOwnTextDecisionMode({ modes: { 'scope-adherence': 'prefer' } }, 'scope-adherence')).toBe('shadow');
+    expect(resolveOwnTextDecisionMode({ modes: { 'no-such-decision': 'prefer' } }, 'no-such-decision')).toBe('shadow');
+  });
+
+  it.each(OWN_TEXT_MODE_DECISION_IDS)('validates the stored %s mode and the policy patch strictly', (id) => {
+    for (const mode of OWN_TEXT_DECISION_MODES) {
+      expect(decisionClassifierSettingsSchema.safeParse({ engine: 'jev', modes: { [id]: mode } }).success).toBe(true);
+      expect(ownTextDecisionModesSchema.safeParse({ [id]: mode }).success).toBe(true);
+    }
+    expect(ownTextDecisionModesSchema.safeParse({}).success).toBe(true);
+    for (const modes of [{ [id]: 'only' }, { [id]: 'off' }, { 'scope-adherence': 'prefer' }, { 'message-triage': 'prefer' }]) {
+      expect(ownTextDecisionModesSchema.safeParse(modes).success, JSON.stringify(modes)).toBe(false);
+      expect(decisionClassifierSettingsSchema.safeParse({ modes }).success, JSON.stringify(modes)).toBe(false);
     }
   });
 });
