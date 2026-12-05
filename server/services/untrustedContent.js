@@ -491,7 +491,7 @@ export async function runManagedUntrustedAnalysis({ source, evidence, task, anal
   return done({ actor: { ran: true, preset: preset.id, value: output.value, providerId: output.providerId, model: output.model } });
 }
 
-const MANAGED_REPLY_TEMPLATE_DECISION = 'reply-option-choice';
+export const MANAGED_REPLY_TEMPLATE_DECISION = 'reply-option-choice';
 
 /** The fixed task for classifying a reply against caller-offered options. */
 function replyChoiceTask(options) {

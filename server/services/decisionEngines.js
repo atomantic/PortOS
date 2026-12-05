@@ -118,3 +118,24 @@ export async function scoreClosedSet({ decisionKey, profile, premise, jev = null
   }
   return firstRefusal;
 }
+
+const ENGINE_READY = {
+  [DECISION_ENGINE_JEV]: async () => (await (await import('./jev.js')).getJevStatus()).ready === true,
+  [DECISION_ENGINE_LAYA]: async () => {
+    const status = await (await import('./layaMlx.js')).getLayaStatus();
+    return status.supported === true && status.ready === true && status.available !== false;
+  },
+};
+
+/**
+ * Whether some engine that `scoreClosedSet` would try for this profile is installed and ready.
+ * Reads status only: it never installs, loads a model or scores. A status read that fails counts as not ready.
+ */
+export async function isClosedSetEngineReady(profile) {
+  const order = decisionEngineOrder(profile, await readEnginePin());
+  if (!order) return false;
+  for (const engine of order) {
+    if (await ENGINE_READY[engine]().catch(() => false)) return true;
+  }
+  return false;
+}

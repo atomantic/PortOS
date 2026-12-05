@@ -5,12 +5,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYA_MAX_PREMISE_CHARS } from '../lib/layaMlx.js';
 
-const mocks = vi.hoisted(() => ({ decide: vi.fn(), laya: vi.fn(), read: vi.fn() }));
-vi.mock('./jev.js', () => ({ decide: mocks.decide }));
-vi.mock('./layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya }));
+const mocks = vi.hoisted(() => ({ decide: vi.fn(), laya: vi.fn(), read: vi.fn(), jevStatus: vi.fn(), layaStatus: vi.fn() }));
+vi.mock('./jev.js', () => ({ decide: mocks.decide, getJevStatus: mocks.jevStatus }));
+vi.mock('./layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya, getLayaStatus: mocks.layaStatus }));
 vi.mock('./settings.js', () => ({ readSettingsStrict: mocks.read }));
 
-import { scoreClosedSet } from './decisionEngines.js';
+import { isClosedSetEngineReady, scoreClosedSet } from './decisionEngines.js';
 
 const hypotheses = ['The message needs a reply.', 'The message needs no reply.', 'The message is junk.'];
 const choices = ['reply: needs an answer', 'none: needs no answer', 'junk: spam'];
@@ -205,5 +205,37 @@ describe('operator engine pin', () => {
       mocks.read.mockResolvedValue(state);
       expect(await scoreClosedSet(request())).toMatchObject({ engine: 'jev' });
     }
+  });
+});
+
+describe('engine readiness for a profile', () => {
+  const engines = (jev, laya) => {
+    mocks.jevStatus.mockResolvedValue({ ready: jev });
+    mocks.layaStatus.mockResolvedValue({ supported: true, ready: laya });
+  };
+
+  it('is ready when any engine in the order is installed, and reads status without scoring', async () => {
+    for (const [jev, laya, expected] of [[true, false, true], [false, true, true], [true, true, true], [false, false, false]]) {
+      engines(jev, laya);
+      expect(await isClosedSetEngineReady('fast'), `${jev}/${laya}`).toBe(expected);
+      expect(await isClosedSetEngineReady('accurate'), `${jev}/${laya}`).toBe(expected);
+    }
+    expect(mocks.decide).not.toHaveBeenCalled();
+    expect(mocks.laya).not.toHaveBeenCalled();
+  });
+
+  it('counts only the pinned engine, and an unsupported, isolated or unreadable engine as not ready', async () => {
+    engines(true, false);
+    pin('laya-mlx');
+    expect(await isClosedSetEngineReady('accurate')).toBe(false);
+    pin('jev');
+    expect(await isClosedSetEngineReady('fast')).toBe(true);
+    pin('auto');
+    mocks.jevStatus.mockRejectedValue(new Error('status unavailable'));
+    mocks.layaStatus.mockResolvedValue({ supported: false, ready: true });
+    expect(await isClosedSetEngineReady('fast')).toBe(false);
+    mocks.layaStatus.mockResolvedValue({ supported: true, ready: true, available: false });
+    expect(await isClosedSetEngineReady('fast')).toBe(false);
+    expect(await isClosedSetEngineReady('thorough')).toBe(false);
   });
 });

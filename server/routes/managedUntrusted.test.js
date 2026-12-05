@@ -14,6 +14,7 @@ registerLateBoundService('managedUntrustedCredentials', () => import('../service
 const shared = vi.hoisted(() => ({
   enabled: false, store: null, settings: {}, providers: [], jevMode: 'disabled',
   scan: null, fetch: null, jevDecision: null, links: new Map(), createLink: null, queueScan: null,
+  engines: { jev: true, laya: false }, enginePin: undefined,
 }));
 vi.mock('../services/auth.js', () => ({
   isAuthEnabled: async () => shared.enabled, extractToken: req => req.headers.authorization?.slice(7),
@@ -23,7 +24,7 @@ vi.mock('../services/auth.js', () => ({
 }));
 vi.mock('../services/settings.js', () => ({
   getSettings: async () => ({}), settingsEvents: new EventEmitter(),
-  readSettingsStrict: async () => ({ corrupt: false, settings: { untrustedContent: shared.settings } }),
+  readSettingsStrict: async () => ({ corrupt: false, settings: { untrustedContent: shared.settings, decisionClassifiers: { engine: shared.enginePin } } }),
 }));
 vi.mock('../services/provider/providers.js', () => ({ getAllProviders: async () => ({ providers: shared.providers }) }));
 vi.mock('../services/provider/providerExecutionReadiness.js', () => ({ ensureProviderReadyForExecution: async () => ({ success: true }) }));
@@ -37,7 +38,8 @@ vi.mock('../services/jevRouter.js', () => ({
   runJevTemplateDecision: (...args) => shared.jevDecision(...args),
   recordJevObservations: vi.fn(async () => null),
 }));
-vi.mock('../services/jev.js', () => ({ getJevStatus: async () => ({ ready: true }) }));
+vi.mock('../services/jev.js', () => ({ getJevStatus: async () => ({ ready: shared.engines.jev }) }));
+vi.mock('../services/layaMlx.js', () => ({ getLayaStatus: async () => ({ supported: true, ready: shared.engines.laya }) }));
 vi.mock('../services/managedUntrustedCredentials.js', async () => {
   const actual = await vi.importActual('../services/managedUntrustedCredentials.js');
   return { ...actual, getManagedUntrustedCredentialStore: () => shared.store,
@@ -85,6 +87,8 @@ beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'portos-managed-untrusted-'));
   shared.enabled = false;
   shared.jevMode = 'disabled';
+  shared.engines = { jev: true, laya: false };
+  shared.enginePin = undefined;
   shared.providers = [local, cloud, cli];
   shared.settings = {
     sources: { 'social-message': { providerId: 'local' }, 'social-reply': { providerId: 'cloud' } },
@@ -316,6 +320,22 @@ describe('GET /status', () => {
     });
     expect(response.body).not.toHaveProperty('jev');
     expect(JSON.stringify(response.body)).not.toMatch(/https?:|127\.0\.0\.1|jev/);
+  });
+
+  it('reports the classifier ready when either engine in the reply decision\'s order is installed', async () => {
+    shared.jevMode = 'prefer';
+    const classifier = async () => (await request(app).get('/api/managed-untrusted/v1/status').set('Authorization', auth())).body.classifier;
+    expect(await classifier()).toEqual({ ready: true });
+    shared.engines = { jev: false, laya: true };
+    expect(await classifier()).toEqual({ ready: true });
+    shared.engines = { jev: true, laya: false };
+    expect(await classifier()).toEqual({ ready: true });
+    shared.engines = { jev: false, laya: false };
+    expect(await classifier()).toEqual({ ready: false, code: 'classifier-not-installed' });
+    // A pin narrows readiness to the pinned engine.
+    shared.engines = { jev: true, laya: false };
+    shared.enginePin = 'laya-mlx';
+    expect(await classifier()).toEqual({ ready: false, code: 'classifier-not-installed' });
   });
 });
 
