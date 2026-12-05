@@ -402,6 +402,20 @@ describe('POST /api/update/execute — lock handling and socket progress', () =>
     });
   });
 
+  it.each([true, false])('reports a typed maintenance refusal when the launch was pending: %s', async started => {
+    const errorMessage = 'No update was started: another maintenance operation is holding update admission. Wait for maintenance to finish, then update again.';
+    const result = { success: false, failedStep: 'starting', errorCode: 'MAINTENANCE_HELD', errorMessage };
+    launchUpdate.mockResolvedValue(started ? { started, completion: Promise.resolve(result) } : { started, result });
+
+    const response = await request(makeApp()).post('/api/update/execute').send({});
+
+    expect(response.status).toBe(started ? 200 : 409);
+    if (!started) expect(response.body.code).toBe('MAINTENANCE_HELD');
+    await vi.waitFor(() => expect(mockIo.emit).toHaveBeenCalledWith('portos:update:error', {
+      step: 'starting', code: 'MAINTENANCE_HELD', message: errorMessage,
+    }));
+  });
+
   // The `emit` callback the route hands launchUpdate is what turns update.sh's
   // STEP: lines into the client's progress bar.
   it('forwards launchUpdate progress callbacks as portos:update:step events', async () => {

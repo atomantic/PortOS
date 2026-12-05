@@ -143,6 +143,33 @@ describe('executeUpdate', () => {
     else expect(launch.result).toMatchObject({ success: false });
   });
 
+  it.each([
+    ['MAINTENANCE_HELD', 'updater', /another PortOS update.*Wait for it to finish, then update again/],
+    ['MAINTENANCE_HELD', 'database-restore', /database restore or cutover.*complete recovery, then update again/],
+    ['MAINTENANCE_HELD', 'admission', /another maintenance operation.*Wait for maintenance to finish, then update again/],
+    ['UPDATE_INTERRUPTION_REQUIRED', undefined, /Save your work, then explicitly continue the update/],
+    ['MAINTENANCE_HELD', 'constructor', null],
+    ['UNKNOWN_REFUSAL', 'updater', null],
+  ])('records and reports a settled refusal with code %s and blocker %s', async (code, blocker, messagePattern) => {
+    const child = createMockChild();
+    child.pid = null;
+    spawnDetached.mockResolvedValue(child);
+    const id = '00000000-0000-4000-8000-000000000001';
+    const completedAt = '2026-11-03T00:00:00.000Z';
+    maintenance.deferredUpdate.cancelLaunch.mockReturnValue({ state: 'finished', result: { id, success: false, completedAt } });
+    readFile.mockResolvedValueOnce(JSON.stringify({ id, code, blocker }));
+    const emit = vi.fn();
+
+    const { started, result } = await launchUpdate('v1.0.0', emit);
+
+    expect(started).toBe(false);
+    expect(result).toEqual({ success: false, failedStep: 'starting',
+      errorMessage: messagePattern ? expect.stringMatching(messagePattern) : 'The update did not finish successfully',
+      ...(messagePattern ? { errorCode: code } : {}) });
+    expect(recordUpdateResult).toHaveBeenCalledWith({ version: '1.0.0', success: false, completedAt, log: result.errorMessage });
+    expect(emit).toHaveBeenCalledWith('starting', 'error', result.errorMessage);
+  });
+
   it('observes a claimed PID-less supervisor until its journal transaction has settled', async () => {
     const root = mkdtempSync(join(tmpdir(), 'update-ticket-test-'));
     const admission = createMaintenanceAdmission(root);

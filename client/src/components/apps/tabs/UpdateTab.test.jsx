@@ -256,6 +256,21 @@ describe('UpdateTab fork sync', () => {
 });
 
 describe('UpdateTab — active CoS manual update availability', () => {
+  it('shows a maintenance refusal and leaves the regular update action available', async () => {
+    mockGetUpdateStatus.mockReset().mockResolvedValue(OUT_OF_SYNC_STATUS);
+    mockExecutePortosUpdate.mockResolvedValueOnce({ started: true });
+    render(<UpdateTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reconcile Now' }));
+    await waitFor(() => expect(mockExecutePortosUpdate).toHaveBeenCalledOnce());
+
+    const message = 'No update was started: another PortOS update or one of its install steps is still running. Wait for it to finish, then update again.';
+    act(() => handlers.get('portos:update:error')({ code: 'MAINTENANCE_HELD', message }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('button', { name: 'Reconcile Now' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Update now and interrupt active work' })).toBeNull();
+  });
+
   it('offers late asynchronous continuation and retains reconcile, fork and image-backup acknowledgments', async () => {
     mockGetUpdateStatus.mockReset().mockResolvedValue({ ...OUT_OF_SYNC_STATUS,
       remoteInfo: { isFork: true, hasOrigin: true, fullName: 'example/PortOS' } });

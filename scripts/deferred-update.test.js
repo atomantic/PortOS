@@ -43,7 +43,30 @@ describe('deferred update admission', () => {
       legacySnapshot: async () => [{ pid: process.pid, command: 'node updater' }, ...(work === 'none' ? [] : [{ pid: 2468, command }])],
       legacyCwds: async () => new Map([[2468, root]]), legacyGroups: async () => [], absent: () => true, emit: vi.fn() });
     if (work === 'none') { await expect(update).resolves.toBe(0); expect(launch).toHaveBeenCalledOnce(); }
-    else { await expect(update).rejects.toMatchObject({ code: 'MAINTENANCE_HELD' }); expect(launch).not.toHaveBeenCalled(); }
+    else {
+      const blocker = work === 'installer' ? 'updater' : 'database-restore';
+      await expect(update).rejects.toMatchObject({ code: 'MAINTENANCE_HELD', blocker });
+      expect(launch).not.toHaveBeenCalled();
+      const { id } = admission.deferredUpdate.get().result;
+      expect(JSON.parse(readFileSync(join(admission.directory, `update-refusal-${id}.json`), 'utf8')))
+        .toEqual({ id, code: 'MAINTENANCE_HELD', blocker });
+    }
+  });
+  it('records an admission refusal when maintenance begins before acquisition', async () => {
+    const { root, admission } = fixture();
+    const launch = vi.fn();
+    await expect(runDeferredUpdate({ admission, cwd: root, policy: 'manual', launch,
+      observeWork: async () => {
+        admission.begin({ reason: 'Test maintenance', owner: 'test' });
+        return [];
+      },
+      legacyRunning: async () => false, emit: vi.fn() }))
+      .rejects.toMatchObject({ code: 'MAINTENANCE_HELD', blocker: 'admission' });
+    expect(launch).not.toHaveBeenCalled();
+    const { id } = admission.deferredUpdate.get().result;
+    expect(JSON.parse(readFileSync(join(admission.directory, `update-refusal-${id}.json`), 'utf8')))
+      .toEqual({ id, code: 'MAINTENANCE_HELD', blocker: 'admission' });
+    expect(admission.held()).toBe(true);
   });
   it('allows the first handoff activity cache to refresh before asking an idle manual caller to interrupt', async () => {
     const { root, admission } = fixture(); let clock = 0;

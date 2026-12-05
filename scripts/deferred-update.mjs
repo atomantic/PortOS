@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createInterface } from 'node:readline/promises';
 import { assertUpdateImageSafety } from '../server/lib/updateImageGuard.js';
 import { createMaintenanceJournal, maintenanceError, syncMaintenanceDirectory } from '../server/lib/maintenanceJournal.js';
-import { createDeferredUpdateAdmission, processAbsent, reconcileReusedLaunch } from '../server/lib/maintenanceDeferredUpdate.js';
+import { createDeferredUpdateAdmission, maintenanceRefusalMessage, processAbsent, reconcileReusedLaunch } from '../server/lib/maintenanceDeferredUpdate.js';
 import * as fs from 'node:fs';
 import { canonicalPath, legacyLauncherGroups, legacyProcessCwds, observedDatabaseRestoreProcess, observedLegacyUpdate, observedLocalMediaProcesses, snapshotLegacyProcesses } from './lib/legacyUpdateActivity.mjs';
 import { isCompletedLocalClaim, isEmptyLegacyMediaJob, isValidPersistedMediaJob, remoteMediaRecoveryPending } from '../server/lib/mediaRecoveryActivity.js';
@@ -91,11 +91,14 @@ function checkDatabaseMaintenanceMarkers(admission) {
   return null;
 }
 
+const maintenanceHeld = (blocker, message = maintenanceRefusalMessage(blocker)) =>
+  Object.assign(maintenanceError('MAINTENANCE_HELD', message), { blocker });
+
 function checkSavedWork(admission, { stopFirst, processes, absent, heavyObservation, emit }) {
   try {
     const marker = checkDatabaseMaintenanceMarkers(admission);
-    if (marker === 'database-maintenance') throw maintenanceError('MAINTENANCE_HELD', 'Database cutover maintenance is active or needs recovery. Inspect scripts/database-maintenance.mjs status.');
-    if (marker && stopFirst) throw maintenanceError('MAINTENANCE_HELD', 'Database restore recovery must finish before updating.');
+    if (marker === 'database-maintenance') throw maintenanceHeld('database-restore', 'Database cutover maintenance is active or needs recovery. Inspect scripts/database-maintenance.mjs status.');
+    if (marker && stopFirst) throw maintenanceHeld('database-restore', 'Database restore recovery must finish before updating.');
     return Boolean(marker) || (!stopFirst && (savedMediaPending(admission) || legacyHeavyClaimPending(admission, processes, absent, heavyObservation, emit)));
   } catch (error) {
     if (error.code === 'MAINTENANCE_HELD') throw error;
@@ -123,7 +126,7 @@ function createLegacyWorkChecker({ admission, cwd, platform, legacySnapshot, leg
     const rows = await legacySnapshot(platform);
     const observed = await observedLegacyUpdate({ root: cwd, priorPid: pid, priorAt, groups, settledControl, platform,
       snapshot: async () => rows, probeCwds: legacyCwds });
-    const exclusive = observed.running || observedDatabaseRestoreProcess(rows);
+    const exclusive = observed.running ? 'updater' : observedDatabaseRestoreProcess(rows) ? 'database-restore' : null;
     if (exclusive && (observed.limitations.length || groupInspectionUnavailable) && !reportedLegacyLimit) {
       reportedLegacyLimit = true;
       emit('STEP:waiting:running:Some legacy work could not be inspected fully');
@@ -137,14 +140,17 @@ function createLegacyWorkChecker({ admission, cwd, platform, legacySnapshot, leg
     }
     if (policy === 'manual') {
       manualLegacyWork = localMedia.running;
-      return false;
+      return null;
     }
     return localMedia.running;
   };
   return {
     async checkExclusiveWork(policy) {
       manualLegacyWork = false;
-      try { return await (legacyRunning == null ? checkLegacy(policy) : legacyRunning()); }
+      try {
+        if (legacyRunning == null) return await checkLegacy(policy);
+        return await legacyRunning() ? 'updater' : null;
+      }
       catch (error) { signal?.throwIfAborted(); if (policy === 'automatic') throw error; return false; }
     },
     manualBlockers: () => manualLegacyWork ? [{ kind: 'media-worker', label: 'A media worker is running', count: 1 }] : [],
@@ -252,7 +258,8 @@ export async function runDeferredUpdate({ admission = maintenance, launch = spaw
           }
         }
       }
-      const externalWorkPending = recoveryBlocked || await checkExclusiveWork(policy);
+      const externalWork = recoveryBlocked ? null : await checkExclusiveWork(policy);
+      const externalWorkPending = recoveryBlocked || Boolean(externalWork);
       if (policy === 'manual') {
         const blockers = [...await observedWork(), ...manualBlockers()];
         if (blockers.length) {
@@ -269,7 +276,8 @@ export async function runDeferredUpdate({ admission = maintenance, launch = spaw
         checkExternal: () => checkSavedWork(admission, { stopFirst, processes, absent, heavyObservation, emit }),
       });
       if (acquired) {
-        if (stopFirst && await checkExclusiveWork(policy)) throw maintenanceError('MAINTENANCE_HELD', 'Another installer or database restore is still running; no update was started.');
+        const racedBlocker = stopFirst && await checkExclusiveWork(policy);
+        if (racedBlocker) throw maintenanceHeld(racedBlocker);
         if (policy === 'manual') {
           const raced = [...await observedWork(), ...manualBlockers()];
           if (raced.length) await requestInterruption(raced);
@@ -278,7 +286,7 @@ export async function runDeferredUpdate({ admission = maintenance, launch = spaw
       }
       if (stopFirst) {
         if (waitingTakeover && ++takeoverChecks <= 30) { await wait(); continue; }
-        throw maintenanceError('MAINTENANCE_HELD', 'Another installer or database restore is still running; no update was started.');
+        throw maintenanceHeld(externalWork || 'admission');
       }
       signal?.throwIfAborted();
       await wait();
@@ -300,7 +308,7 @@ export async function runDeferredUpdate({ admission = maintenance, launch = spaw
   } catch (err) {
     // A spawn error proves no child started. Once launched, unknown settlement
     // remains held for the process-group reconciler instead of timing out.
-    if (!childStarted || err.code === 'ENOENT' || err.code === 'EACCES') admission.deferredUpdate.finish(operation.id, false, { errorCode: err.code });
+    if (!childStarted || err.code === 'ENOENT' || err.code === 'EACCES') admission.deferredUpdate.finish(operation.id, false, { errorCode: err.code, blocker: err.blocker });
     throw err;
   } finally {
     try { await recovery?.close(); }

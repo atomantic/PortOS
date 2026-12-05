@@ -7,7 +7,7 @@ import { PATHS } from '../lib/fileUtils.js';
 import { NODE_INTERPRETER_ENV_KEY, resolvePinnedNodeInterpreter, withNodeBinOnPath } from '../lib/nodeInterpreterPin.js';
 import { spawnDetached, isDetachedRunning } from '../lib/detachedSpawn.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
-import { processAbsent, reconcileReusedLaunch } from '../lib/maintenanceDeferredUpdate.js';
+import { maintenanceRefusalMessage, processAbsent, reconcileReusedLaunch } from '../lib/maintenanceDeferredUpdate.js';
 import { isSettledProcessState } from '../lib/processSettledState.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { getCurrentVersion, recordUpdateResult } from './updateChecker.js';
@@ -494,13 +494,19 @@ async function waitForClaimedUpdate(admission, id, existingResult, targetVersion
   }
 
   let errorCode;
+  let refusalMessage;
   try {
     const refusal = JSON.parse(await readFile(join(admission.directory, `update-refusal-${id}.json`), 'utf8'));
-    if (refusal.id === id && refusal.code === 'UPDATE_INTERRUPTION_REQUIRED') errorCode = refusal.code;
+    if (refusal.id === id) {
+      if (refusal.code === 'UPDATE_INTERRUPTION_REQUIRED') {
+        refusalMessage = 'Updating restarts PortOS and Chrome. Active work may fail or lose unsaved progress. Save your work, then explicitly continue the update.';
+      } else if (refusal.code === 'MAINTENANCE_HELD') {
+        refusalMessage = maintenanceRefusalMessage(refusal.blocker);
+      }
+      if (refusalMessage) errorCode = refusal.code;
+    }
   } catch { /* Older scripts have no typed refusal metadata. */ }
-  const errorMessage = errorCode === 'UPDATE_INTERRUPTION_REQUIRED'
-    ? 'Updating restarts PortOS and Chrome. Active work may fail or lose unsaved progress. Save your work, then explicitly continue the update.'
-    : 'The update did not finish successfully';
+  const errorMessage = refusalMessage ?? 'The update did not finish successfully';
   if (supersededUpdates.has(id)) return { success: false, superseded: true, interrupted: true };
   await recordUpdateResult({ version: targetVersion, success: false, completedAt: result.completedAt, log: errorMessage }).catch(() => {});
   if (supersededUpdates.has(id)) return { success: false, superseded: true, interrupted: true };
