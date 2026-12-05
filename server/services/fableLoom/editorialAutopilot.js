@@ -11,7 +11,7 @@
 import { fableLoomRunEvents } from './runEvents.js';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { LOOM_LIMITS } from '../../lib/fableLoomLimits.js';
+import { LOOM_LIMITS } from '../../lib/fableLoom/fableLoomLimits.js';
 import { getLoom, mutateLoom } from './records.js';
 import {
   evaluateAndRemediateFableLoom,
@@ -22,7 +22,7 @@ import {
   shouldDiagnoseFableLoomEditorial,
 } from './editorialSelfImprove.js';
 import { trimTo } from '../../lib/textUtils.js';
-import { analyzeSeriesStoryOutlines } from '../../lib/fableLoomOutline.js';
+import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 
 export const FABLELOOM_EDITORIAL_AUTOPILOT_LIMITS = Object.freeze({
   DEFAULT_ROUNDS: 3,

@@ -1,9 +1,9 @@
-import { estimatedShotSeconds } from '../../../../server/lib/fableLoomShots.js';
+import { estimatedShotSeconds } from '../../../../server/lib/fableLoom/fableLoomShots.js';
 import { FormField } from '../ui/FormField.jsx';
 import { fieldClass, labelClass, sceneFieldClass } from './fieldStyles';
 import { isTeleplayFormat } from './loomFormats';
-import { FABLELOOM_PLAYBACK_MODES, FABLELOOM_PROTAGONIST_PRESENCE } from '../../../../server/lib/fableLoomPlayback.js';
-import { FABLELOOM_AUDIENCE_CONNECTION_STATES } from '../../../../server/lib/fableLoomParticipation.js';
+import { FABLELOOM_PLAYBACK_MODES, FABLELOOM_PROTAGONIST_PRESENCE } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
+import { FABLELOOM_AUDIENCE_CONNECTION_STATES } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
 
 export default function NodeMetadataFields({
   loom, form, setForm, patchNode, saveField, helperMode, audienceConnected,

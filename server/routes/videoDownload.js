@@ -74,9 +74,9 @@ const runYtDlpAction = (action, verb) => (req, res) => {
   const result = ytDlpJobs.start({
     kind: `ytdlp-${verb}`,
     current: 'yt-dlp',
-    work: (onProgress) => {
+    work: (onProgress, lease) => {
       onProgress({ event: 'start', message: `Preparing yt-dlp ${verb}…` });
-      return action({ onProgress });
+      return action({ onProgress }, lease);
     },
     completeMessage: ({ note, version }) => `yt-dlp ${note || `${verb} completed${version ? ` (${version})` : ''}`}`,
     failureMessage: `yt-dlp ${verb} failed`,

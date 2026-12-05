@@ -5,7 +5,7 @@ import MediaImage from '../MediaImage';
 import { listStoryboards, makeStoryboardFromFableLoom } from '../../services/apiStoryboards.js';
 import { aspectClass } from '../storyboards/storyboardArt';
 import { formatCount, formatTimecode } from '../../lib/formatters';
-import { fableLoomBoardPath } from '../../../../server/lib/fableLoomBoard.js';
+import { fableLoomBoardPath } from '../../../../server/lib/fableLoom/fableLoomBoard.js';
 
 const END_LABELS = {
   ending: 'The path reaches an ending.',

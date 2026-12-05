@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createSoftwareJobLog, createSoftwareJobRunner } from './softwareJobLog.js';
 
 describe('software job logs', () => {
@@ -16,16 +16,19 @@ describe('software job logs', () => {
   });
 
   it('retains a thrown failure and releases the slot before emitting a terminal frame', async () => {
-    const runner = createSoftwareJobRunner();
+    const lease = { release: vi.fn() };
+    const runner = createSoftwareJobRunner({ reserve: () => lease });
     const { promise, resolve } = Promise.withResolvers();
     const result = runner.start({
       kind: 'upgrade',
       current: 'Example',
-      work: () => { throw new Error('Download failed'); },
+      work: () => { throw Object.assign(new Error('Busy'), { code: 'SYSTEM_BUSY' }); },
       emit: resolve,
     });
     expect(runner.status().job.id).toBe(result.jobId);
-    expect(await promise).toMatchObject({ event: 'error', message: 'Download failed', jobId: result.jobId });
+    expect(lease.release).not.toHaveBeenCalled();
+    expect(await promise).toMatchObject({ event: 'error', message: 'Busy', code: 'SYSTEM_BUSY', jobId: result.jobId });
+    expect(lease.release).toHaveBeenCalledOnce();
     expect(runner.status()).toMatchObject({ job: null, lastJob: { id: result.jobId } });
   });
 });

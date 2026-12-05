@@ -1,6 +1,6 @@
 /**
  * Disassembly + part-picking maths for the procedural sculpt spec
- * (`server/lib/threejsModel.js`), shared by the Three.js Models preview.
+ * (`server/lib/threejs/threejsModel.js`), shared by the Three.js Models preview.
  *
  * Explode and the picker MUST agree on what "a part" is — if they disagree,
  * both are wrong (you separate one thing and select another). That single

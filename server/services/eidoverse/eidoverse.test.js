@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { commandOutput } from '../../lib/commandExists.js';
-import { eidoverseStartCommand } from '../../lib/eidoverseStartCommand.js';
+import { eidoverseStartCommand } from '../../lib/eidoverse/eidoverseStartCommand.js';
 
 const mock = vi.hoisted(() => ({
   existing: new Set(),

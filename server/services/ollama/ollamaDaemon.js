@@ -6,6 +6,7 @@ import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js'
 import { readResponseJson } from '../../lib/readResponseJson.js'
 import { describeFetchError } from '../../lib/fetchErrorChain.js'
 import { sleep } from '../../lib/fileUtils.js'
+import { softwareInstallerEnv } from '../../lib/processEnv.js'
 import { commandExists } from '../../lib/commandExists.js'
 import {
   OLLAMA_CONTEXT_ENV_VAR,
@@ -19,7 +20,8 @@ import { localRuntimeKind } from '../../lib/modelPinMembership.js'
 import { createSingleFlight } from '../../lib/singleFlight.js'
 import { resetModelListCache } from './ollamaModelCache.js'
 
-const execFileAsync = promisify(execFile)
+const runFile = promisify(execFile)
+const runDaemonCommand = (cmd, args, options) => runFile(cmd, args, { ...options, env: softwareInstallerEnv() })
 const AVAILABILITY_CACHE_TTL_MS = 30_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000
 
@@ -193,7 +195,7 @@ function getServiceController() {
 }
 
 async function probeServiceController() {
-  if (process.platform === 'darwin' && await commandExists('brew', ['--version'])) {
+  if (process.platform === 'darwin' && await commandExists('brew', ['--version'], { env: softwareInstallerEnv() })) {
     return {
       supported: true,
       manager: 'homebrew',
@@ -203,7 +205,7 @@ async function probeServiceController() {
       list: ['brew', ['services', 'list']]
     }
   }
-  if (process.platform === 'linux' && await commandExists('systemctl', ['--version'])) {
+  if (process.platform === 'linux' && await commandExists('systemctl', ['--version'], { env: softwareInstallerEnv() })) {
     return {
       supported: true,
       manager: 'systemd',
@@ -255,7 +257,7 @@ async function readServiceStatus() {
 
   if (controller.manager === 'homebrew') {
     const [cmd, args] = controller.list
-    const { stdout } = await execFileAsync(cmd, args, { timeout: SERVICE_COMMAND_TIMEOUT_MS }).catch(() => ({ stdout: '' }))
+    const { stdout } = await runDaemonCommand(cmd, args, { timeout: SERVICE_COMMAND_TIMEOUT_MS }).catch(() => ({ stdout: '' }))
     const line = stdout.split('\n').find((entry) => entry.trim().startsWith('ollama '))
     const serviceStatus = line?.trim().split(/\s+/)[1] || 'none'
     const running = serviceStatus === 'started'
@@ -272,8 +274,8 @@ async function readServiceStatus() {
     const [activeCmd, activeArgs] = controller.active
     const [enabledCmd, enabledArgs] = controller.enabled
     const [{ stdout: activeOut }, { stdout: enabledOut }] = await Promise.all([
-      execFileAsync(activeCmd, activeArgs, { timeout: SERVICE_COMMAND_TIMEOUT_MS }).catch(() => ({ stdout: '' })),
-      execFileAsync(enabledCmd, enabledArgs, { timeout: SERVICE_COMMAND_TIMEOUT_MS }).catch(() => ({ stdout: '' })),
+      runDaemonCommand(activeCmd, activeArgs, { timeout: SERVICE_COMMAND_TIMEOUT_MS }).catch(() => ({ stdout: '' })),
+      runDaemonCommand(enabledCmd, enabledArgs, { timeout: SERVICE_COMMAND_TIMEOUT_MS }).catch(() => ({ stdout: '' })),
     ])
     const activeStatus = activeOut.trim() || 'inactive'
     const enabledStatus = enabledOut.trim() || 'disabled'
@@ -423,7 +425,7 @@ async function spawnServer(env) {
   const child = spawn('ollama', ['serve'], {
     detached: true,
     stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, ...(env || {}) }
+    env: softwareInstallerEnv({ ...process.env, ...env })
   })
   rememberManagedProcess(child)
   child.stderr?.on('data', (chunk) => {
@@ -491,7 +493,7 @@ function isBootstrapConflictError(message) {
 
 async function runServiceStart(controller) {
   const [cmd, args] = controller.start
-  return execFileAsync(cmd, args, { timeout: SERVICE_COMMAND_TIMEOUT_MS })
+  return runDaemonCommand(cmd, args, { timeout: SERVICE_COMMAND_TIMEOUT_MS })
     .then(() => ({ success: true }))
     .catch((err) => ({ success: false, error: err.stderr?.trim() || err.stdout?.trim() || err.message }))
 }
@@ -515,7 +517,7 @@ async function startPersistentService() {
   if (!result.success && controller.manager === 'homebrew' && isBootstrapConflictError(result.error)) {
     console.warn(`♻️ Ollama service start hit a stale launchd registration (${result.error}); booting out and retrying`)
     const [stopCmd, stopArgs] = controller.stop
-    await execFileAsync(stopCmd, stopArgs, { timeout: SERVICE_COMMAND_TIMEOUT_MS }).catch(() => {})
+    await runDaemonCommand(stopCmd, stopArgs, { timeout: SERVICE_COMMAND_TIMEOUT_MS }).catch(() => {})
     result = await runServiceStart(controller)
   }
 
@@ -552,7 +554,7 @@ async function stopPersistentService() {
   }
 
   const [cmd, args] = controller.stop
-  const result = await execFileAsync(cmd, args, { timeout: SERVICE_COMMAND_TIMEOUT_MS })
+  const result = await runDaemonCommand(cmd, args, { timeout: SERVICE_COMMAND_TIMEOUT_MS })
     .then(() => ({ success: true }))
     .catch((err) => ({ success: false, error: err.stderr?.trim() || err.stdout?.trim() || err.message }))
 
@@ -615,7 +617,7 @@ async function bringUp(preferPersistent) {
  */
 async function getOllamaProcessIdentity() {
   if (process.platform === 'win32') {
-    const { stdout } = await execFileAsync(
+    const { stdout } = await runDaemonCommand(
       'tasklist',
       ['/FI', 'IMAGENAME eq ollama.exe', '/FO', 'CSV', '/NH'],
       { timeout: PROCESS_IDENTITY_TIMEOUT_MS },
@@ -630,7 +632,7 @@ async function getOllamaProcessIdentity() {
     return pids.length ? pids.join(',') : null
   }
 
-  const { stdout } = await execFileAsync(
+  const { stdout } = await runDaemonCommand(
     'ps',
     ['-Ao', 'pid=,command='],
     { timeout: PROCESS_IDENTITY_TIMEOUT_MS },
@@ -693,7 +695,7 @@ async function restartServiceWithEnv(service, env) {
   return { applied: true, reason: 'service-restarted' }
 }
 
-const runLaunchctl = (args) => execFileAsync('launchctl', args, { timeout: SERVICE_COMMAND_TIMEOUT_MS })
+const runLaunchctl = (args) => runDaemonCommand('launchctl', args, { timeout: SERVICE_COMMAND_TIMEOUT_MS })
   .then(() => ({ success: true }))
   .catch((err) => ({ success: false, error: err.stderr?.trim() || err.message }))
 
@@ -720,7 +722,7 @@ async function bounceService() {
   const controller = await getServiceController()
   resetAvailabilityCache()
   const [cmd, args] = controller.restart
-  const restarted = await execFileAsync(cmd, args, { timeout: SERVICE_COMMAND_TIMEOUT_MS })
+  const restarted = await runDaemonCommand(cmd, args, { timeout: SERVICE_COMMAND_TIMEOUT_MS })
     .then(() => ({ success: true }))
     .catch((err) => ({ success: false, error: err.stderr?.trim() || err.stdout?.trim() || err.message }))
   invalidateServiceStatus()
@@ -1017,7 +1019,7 @@ async function stopOllamaProcess() {
   }
 
   if (process.platform === 'darwin' || process.platform === 'linux') {
-    const killed = await execFileAsync('pkill', ['-TERM', '-x', 'ollama'], { timeout: 5_000 })
+    const killed = await runDaemonCommand('pkill', ['-TERM', '-x', 'ollama'], { timeout: 5_000 })
       .then(() => true)
       .catch(() => false)
     if (killed && await waitForAvailability(false, STOP_TIMEOUT_MS)) {

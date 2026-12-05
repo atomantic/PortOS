@@ -47,7 +47,7 @@ const REAL_TREE_SOURCES = [
   'client/src/lib/musicVideoFrameCapture.js', 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx',
   'client/src/components/musicVideo/FrameStepper.jsx', 'client/src/components/musicVideo/PreviewVideo.jsx',
   'client/src/components/musicVideo/ProductionReviewPanel.jsx',
-  'server/lib/eidoversePort.js', 'server/services/eidoverse/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/documentRender.js',
+  'server/lib/eidoverse/eidoversePort.js', 'server/services/eidoverse/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/documentRender.js',
   'server/services/maintenanceRun.js', 'scripts/lib/guardBudget.js', 'scripts/pregate.js', 'server/test/admissionSetup.js',
   'server/lib/testHelper.js',
 ];
@@ -476,7 +476,7 @@ describe('late-bound hubs keep unrelated suites out of browser and DB plans (#17
   });
 
   it('keeps DB and browser jobs isolated from the late-bound managed visitor credential restore port', () => {
-    expect(planFor('server/lib/eidoversePort.js')).toMatchObject({
+    expect(planFor('server/lib/eidoverse/eidoversePort.js')).toMatchObject({
       full: false, db: false, dbLiveRestore: false, browserFiles: [],
     });
   });

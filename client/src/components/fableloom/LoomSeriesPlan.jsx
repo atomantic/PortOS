@@ -32,7 +32,7 @@ import { effectiveModelFor, effortAwareModelOptions } from '../../lib/providers/
 import { fieldClass, labelClass } from './fieldStyles';
 import LoomAiRunStatus from './LoomAiRunStatus';
 import LoomEditorialAutomation from './LoomEditorialAutomation';
-import { fableLoomPlotPointKind } from '../../../../server/lib/fableLoomOutline.js';
+import { fableLoomPlotPointKind } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
 import CharacterEvolutionLens from '../character/CharacterEvolutionLens';
 import SeriesDesignEditor from '../pipeline/arcCanvas/SeriesDesignEditor.jsx';
 import { EVOLUTION_STAGES, isDeclaredEvolution } from '../../lib/characterEvolution.js';

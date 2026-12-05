@@ -44,7 +44,7 @@ const ACTIONS = {
   'pm2-sync': (action, opts) => updatePm2Runtime({ ...opts, ...(action.applyPrivacy ? { applyPrivacy: true } : {}) }),
   'pm2-boot-privacy': (_action, { silent }) => repairPm2BootPrivacy({ silent }),
   'ytdlp-update': (_action, { silent }) => updateYtDlp({ silent }),
-  'ollama-upgrade': (_action, { silent }) => upgradeLocalLlmBackend('ollama', { silent }),
+  'ollama-upgrade': (_action, options) => upgradeLocalLlmBackend('ollama', options),
   'blender-install': (_action, opts) => installManagedBlender(opts),
   'managed-local-runtime': ({ runtime, verb }, opts) => controlManagedInklingRuntime(runtime, verb, opts),
 };
@@ -198,7 +198,8 @@ export default function SoftwareTab() {
     setBackgroundJob(null);
     setProgress(null);
     if (quiet) return;
-    if (job.error !== undefined) toast.error(`${job.name} update failed${job.error ? `: ${job.error}` : ''}`);
+    if (job.errorCode === 'SYSTEM_BUSY') setBusyPrompt({ id: job.id, message: job.error });
+    else if (job.error !== undefined) toast.error(`${job.name} update failed${job.error ? `: ${job.error}` : ''}`);
     else toast.success(job.success || `${job.name} updated`);
   };
   const settleRef = useRef(settleJob);
@@ -217,6 +218,7 @@ export default function SoftwareTab() {
       if (event === error[0] && error[1](frame) && job.error === undefined) {
         job.terminalId = frame.jobId;
         job.error = frame.message || '';
+        job.errorCode = frame.code;
         if (job.started) settleRef.current(job);
       } else if (event === finish[0] && finish[1](frame)) {
         job.terminalId = frame.jobId;
@@ -242,7 +244,10 @@ export default function SoftwareTab() {
     if (job.jobId && terminal?.jobId === job.jobId) {
       job.finished = terminal.event === 'complete';
       if (job.finished) job.success = terminal.message;
-      if (terminal.event === 'error') job.error = terminal.message;
+      if (terminal.event === 'error') {
+        job.error = terminal.message;
+        job.errorCode = terminal.code;
+      }
     }
     settleRef.current(job, { quiet: !job.finished && job.error === undefined });
   }, [data]);
@@ -286,6 +291,7 @@ export default function SoftwareTab() {
       if (job.jobId && job.terminalId !== job.jobId) {
         job.finished = false;
         job.error = undefined;
+        job.errorCode = undefined;
       }
       if (job.finished || job.error !== undefined) settleJob(job);
       else setBackgroundJob(job);

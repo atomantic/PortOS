@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildEidoverseWorldSignals, eidoversePeerId } from '../eidoverseWorldSignals.js';
-import { buildEidoverseObservation } from '../eidoverseObservation.js';
+import { buildEidoverseWorldSignals, eidoversePeerId } from '../eidoverse/eidoverseWorldSignals.js';
+import { buildEidoverseObservation } from '../eidoverse/eidoverseObservation.js';
 import {
   PERSISTENT_MIND_PLAYBOOK_PHASES,
   derivePersistentMindPlaybookPhaseSignals,

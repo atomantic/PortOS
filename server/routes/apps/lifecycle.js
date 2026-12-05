@@ -26,7 +26,7 @@ import { parseEcosystemFromPath } from '../../services/streamingDetect.js';
 import { usesPm2, isDesktopType } from '../../services/appProcessTypes.js';
 import { detectAppIcon, isUsableSvg, resolveContainedIcon } from '../../services/appIconDetect.js';
 import { loadApp, pathExists, deriveUiPort } from './shared.js';
-import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoversePort.js';
+import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
 import { launchEidoverseProcess, restartEidoverseProcess } from '../../services/eidoverse/eidoverseLaunch.js';
 import { logsQuerySchema, pm2ProcessNameSchema } from '../../lib/sharedSchemas.js';
 

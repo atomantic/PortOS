@@ -82,6 +82,7 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'eidoverse', label: 'Eidoverse', instanceFeatureId: 'eidoverse',
     codeGlobs: [
       'server/{lib,routes,services}/eidoverse*',
+      'server/lib/eidoverse/**',
       'server/services/eidoverse*/**',
       'server/sockets/eidoverse*',
       'client/src/pages/Eidoverse*',
@@ -251,7 +252,7 @@ export const FEATURE_AREAS = Object.freeze([
     navPathPrefixes: ['/media', '/video', '/html-pages', '/code-animation', '/sprites', '/3d'],
     codeGlobs: [
       'server/routes/{image,media,video,htmlPages,htmlComposition,codeAnimation,sprites,threejs,loras,runwayCreative}*',
-      'server/lib/mediaModels/**',
+      'server/lib/{mediaModels,threejs}/**',
       'server/lib/{image,media,video,threejs,sprite,html,lora,flux,runway,higgsfield,grok,fal,photoreal}*',
       'server/services/{image,media,video,htmlPages,codeAnimation,lora,sprite,threejs,runway,higgsfield,fal,grok}*',
       'server/services/{imageGen,imageTo3d,mediaCollections,mediaJobQueue,mediaAssetIndex,videoGen,videoTimeline,htmlPages,htmlComposition,codeAnimation,sprites,threejsModels,blenderModels,blenderWorkspace,generatedPreview,runwayCreative}/**',
@@ -272,7 +273,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/{pipeline,universeBuilder}/**',
       'server/routes/{pipeline,rounds,writersRoom,storyBuilder,universeBuilder,storyboards,decks,moodBoard,fableLoom,games,importer,authors,sharing}*',
       'server/lib/{story,storyboard,universe,fable,series,editorial,manuscript,deck,mood,pipeline,writers,rounds,bible}*',
-      'server/lib/editorial/**',
+      'server/lib/{editorial,fableLoom}/**',
       'server/services/{pipeline,rounds,writersRoom,storyBuilder,universe,storyboard,deck,mood,fableLoom,games,importer,authors,sharing,bible,series}*',
       'server/services/{pipeline,writersRoom,storyBuilderStore,universeBuilder,storyboards,moodBoard,fableLoom,games,importer,authors,sharing}/**',
       'client/src/pages/{Pipeline,Rounds,RoundEditor,RoundsGuide,WritersRoom,StoryBuilder,Storyboard,Universe,Deck,Mood,FableLoom,Game,Importer,Authors,Sharing,StartStory}*',

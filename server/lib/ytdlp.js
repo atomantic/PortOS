@@ -9,7 +9,7 @@ import { whichFirst } from './processEnv.js';
 const IS_WIN = process.platform === 'win32';
 
 let cachedYtDlpPath;
-export const findYtDlp = async () => {
+export const findYtDlp = async (options) => {
   if (cachedYtDlpPath !== undefined) return cachedYtDlpPath;
   const candidates = IS_WIN
     ? ['C:\\Program Files\\yt-dlp\\yt-dlp.exe']
@@ -17,7 +17,7 @@ export const findYtDlp = async () => {
   for (const p of candidates) {
     if (existsSync(p)) { cachedYtDlpPath = p; return p; }
   }
-  cachedYtDlpPath = await whichFirst('yt-dlp');
+  cachedYtDlpPath = await whichFirst('yt-dlp', options);
   return cachedYtDlpPath;
 };
 
