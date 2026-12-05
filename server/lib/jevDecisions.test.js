@@ -95,6 +95,23 @@ describe('shipped jev decisions', () => {
     ]) expect(isValidJevDecision(broken), label).toBe(false);
   });
 
+  // A flag that is anything but a boolean would read as "screen" or "do not screen" by accident.
+  it('accepts screenPremise only as a boolean, and marks exactly the channel-free decisions whose integration screens', () => {
+    const valid = {
+      minMargin: 0.2, profile: 'accurate', question: 'Which one?',
+      options: [{ value: 'a', hypothesis: 'It is a.', choice: 'a: the first' }, { value: 'b', hypothesis: 'It is b.', choice: 'b: the second' }],
+    };
+    for (const screenPremise of [true, false]) expect(isValidJevDecision({ ...valid, screenPremise })).toBe(true);
+    for (const screenPremise of ['true', 1, null, {}]) expect(isValidJevDecision({ ...valid, screenPremise }), String(screenPremise)).toBe(false);
+    const marked = JEV_DECISION_IDS.filter((id) => JEV_DECISIONS[id].screenPremise !== undefined);
+    expect(marked).toEqual(['agent-failure-class']);
+    for (const id of marked) {
+      expect(JEV_DECISIONS[id].screenPremise, id).toBe(true);
+      // A decision with an ingress source is screened by its source policy, not by this flag.
+      expect(JEV_DECISIONS[id].source, id).toBeNull();
+    }
+  });
+
   it('round-trips a hypothesis back to the enum value it stands for', () => {
     for (const id of JEV_DECISION_IDS) {
       const hypotheses = jevHypotheses(id);
