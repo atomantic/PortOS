@@ -406,6 +406,64 @@ export const JEV_DECISIONS = Object.freeze({
       }),
     ]),
   }),
+
+  // Asked only about an agent failure the rule table left `unknown`, over the
+  // tail of its transcript (`services/agent/agentFailureClass.js`). `transient`
+  // is what `unknown` already does, a bounded retry, so it takes the decision
+  // floor. `needs-human` parks the task and files an investigation, which is a
+  // second look at the same failure. `task-defect` parks it with neither a retry
+  // nor an investigation, so it alone clears a wider separation.
+  'agent-failure-class': Object.freeze({
+    source: null,
+    label: 'Unrecognized agent failure',
+    minMargin: 0.3,
+    profile: 'accurate',
+    question: 'Why did this agent run fail?',
+    options: Object.freeze([
+      Object.freeze({
+        value: 'transient',
+        hypothesis: 'The run was cut short by a temporary fault outside the task, such as a dropped connection, an unavailable service, or an interrupted download.',
+        choice: 'transient: a temporary outside fault such as a dropped connection, an unavailable service, or an interrupted download',
+      }),
+      Object.freeze({
+        value: 'needs-human',
+        hypothesis: 'The run is waiting on a person: someone has to answer a question, approve something, grant a permission, or supply a credential before it can continue.',
+        choice: 'needs_human: a person has to answer a question, approve something, grant a permission, or supply a credential',
+      }),
+      Object.freeze({
+        value: 'task-defect',
+        hypothesis: 'The request in this task cannot be carried out at all, because the thing it refers to does not exist, it does not fit this project, or its requirements contradict each other.',
+        choice: 'task_defect: the task cannot be carried out because what it refers to does not exist, does not fit this project, or contradicts itself',
+        minMargin: 0.4,
+      }),
+    ]),
+  }),
+
+  // Measured, never acted on: asked about a generated task's own prompt when the
+  // safety-kind keyword signatures found no public action in it
+  // (`services/cos/cosPublicActionSignal.js`). The counters say how often the
+  // classifier would have flagged what the keywords passed. `internal` names
+  // releases beside code and files because shipping the user's own software is
+  // not an approval point (ETHOS §4).
+  'task-acts-in-public': Object.freeze({
+    source: null,
+    label: 'Task acts in public (measured only)',
+    minMargin: 0.4,
+    profile: 'accurate',
+    question: 'Does this task act in public as the user?',
+    options: Object.freeze([
+      Object.freeze({
+        value: 'internal',
+        hypothesis: 'The work in this task is internal: it reads, organizes, or changes code, files, or data, or builds and releases software.',
+        choice: 'internal: it reads, organizes, or changes code, files, or data, or builds and releases software',
+      }),
+      Object.freeze({
+        value: 'acts-in-public',
+        hypothesis: 'This task posts something in public, sends an email or message to another person from the user\'s account, or publishes media such as a video or a song to a public audience.',
+        choice: 'acts_in_public: it posts in public, sends an email or message to another person, or publishes media to a public audience',
+      }),
+    ]),
+  }),
 });
 
 export const JEV_DECISION_IDS = Object.freeze(Object.keys(JEV_DECISIONS));
