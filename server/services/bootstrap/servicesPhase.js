@@ -64,7 +64,7 @@ import { peekFallbackChain } from '../../lib/provider/providerFallbackChainCache
 import { initFallbackChain } from '../provider/providerFallbackChain.js';
 import { localCachedModelIds } from '../localCachedModels.js';
 import { logFailureWithStack as logBootstrapFailure } from '../../lib/failureLogging.js';
-import { logEidoverseStartupDeferred } from '../../lib/eidoverseStartupLog.js';
+import { logEidoverseStartupDeferred } from '../../lib/eidoverse/eidoverseStartupLog.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
 import { preRouteStorageSteps } from './storagePhase.js';
 import { startBackgroundSchedulers } from './schedulersPhase.js';

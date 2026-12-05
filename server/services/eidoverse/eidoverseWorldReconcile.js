@@ -1,7 +1,7 @@
 /** World projection and augmentation, including checkpoints and compensation. */
 
-import { EIDOVERSE_ASSET_RECIPE_VERSION, EIDOVERSE_WORLD_DESIGN_VERSION } from '../../lib/eidoverseWorldDesign.js';
-import { eidoverseHostId } from '../../lib/eidoverseWorldSignals.js';
+import { EIDOVERSE_ASSET_RECIPE_VERSION, EIDOVERSE_WORLD_DESIGN_VERSION } from '../../lib/eidoverse/eidoverseWorldDesign.js';
+import { eidoverseHostId } from '../../lib/eidoverse/eidoverseWorldSignals.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { getEidoverseStatus } from './eidoverse.js';

@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, Trash2 } from '../icons';
 import { FormField } from '../ui/FormField.jsx';
 import { fieldClass, labelClass } from './fieldStyles';
-import { FABLELOOM_CHALLENGE_PHASES, fableLoomPlotPointKind } from '../../../../server/lib/fableLoomOutline.js';
+import { FABLELOOM_CHALLENGE_PHASES, fableLoomPlotPointKind } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
 
 export default function OutlineBeat({

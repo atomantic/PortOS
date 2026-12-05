@@ -10,7 +10,7 @@
 a full-sync peer pulls the promote candidates this install has promoted to its
 shared `baseline` layer and inherits the ones that pass the accept-side gate.
 Four places in the code — `server/lib/schemaVersions.js`,
-`server/routes/peerSync.js`, `server/lib/eidoverseFoundations.js`, and
+`server/routes/peerSync.js`, `server/lib/eidoverse/eidoverseFoundations.js`, and
 `server/services/eidoverse/eidoverseFoundationLedger.js` — cited "the machine-local
 privacy ADR" as the authorization for this crossing. That ADR
 (`2026-08-08-privacy-records-machine-local.md`) never mentions foundations; its
@@ -30,7 +30,7 @@ Eidoverse guest chat — each independently gated, none implying the others.
 ### What crosses
 
 Only the promote envelope built by `packageFoundationCandidate()`
-(`server/lib/eidoverseFoundations.js`) and validated against
+(`server/lib/eidoverse/eidoverseFoundations.js`) and validated against
 `eidoverseFoundationCandidateSchema`:
 
 - `kind`, `title`, `summary`, `contributionId`, `body`, `disclosure` — the
@@ -101,7 +101,7 @@ its origin) is refused.
 
 - **Pull-only.** A full-sync peer fetches `GET /api/peer-sync/eidoverse-foundations`;
   nothing pushes a foundation unsolicited.
-- **`EIDOVERSE_FOUNDATION_CANDIDATE_VERSION`** (`server/lib/eidoverseFoundations.js`)
+- **`EIDOVERSE_FOUNDATION_CANDIDATE_VERSION`** (`server/lib/eidoverse/eidoverseFoundations.js`)
   pins the envelope's own shape, independent of the transport's schema
   category.
 - **`PORTOS_SCHEMA_VERSIONS.eidoverseFoundations`** (`server/lib/schemaVersions.js`)

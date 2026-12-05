@@ -14,7 +14,7 @@ import * as jsonIo from '../../lib/jsonIo.js';
 import { findFfmpeg, findFfprobe, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import {
   FABLELOOM_EXPORT_LIMITS, inspectFableLoomExportCharacters,
-} from '../../lib/fableLoomExport.js';
+} from '../../lib/fableLoom/fableLoomExport.js';
 import { FABLELOOM_STATIC_PLAYER_FILES } from './staticPlayerFiles.js';
 import { execFileSync } from '../../lib/childProcess.js';
 
@@ -22,7 +22,7 @@ vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(),
   dataRoot: () => lazyTempDataRoot('portos-fableloom-export-'),
 }));
 const exportBudget = vi.hoisted(() => ({ maxPackageBytes: null }));
-vi.mock('../../lib/fableLoomExport.js', async original => {
+vi.mock('../../lib/fableLoom/fableLoomExport.js', async original => {
   const module = await original();
   return { ...module, FABLELOOM_EXPORT_LIMITS: {
     ...module.FABLELOOM_EXPORT_LIMITS,

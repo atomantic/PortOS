@@ -39,6 +39,14 @@ describe('areaForNavPath', () => {
 });
 
 describe('areasForFile', () => {
+  it.each([
+    ['server/lib/eidoverse/eidoverseFoundations.js', 'eidoverse'],
+    ['server/lib/fableLoom/fableLoomPlayback.js', 'story-studio'],
+    ['server/lib/threejs/threejsModel.js', 'media-gen'],
+  ])('keeps %s discoverable in its feature area', (path, areaId) => {
+    expect(areasForFile(path).map((entry) => entry.id)).toContain(areaId);
+  });
+
   it('returns the owning area for a representative file of each layer', () => {
     expect(areasForFile('server/routes/jira.js').map((entry) => entry.id)).toEqual(['jira']);
     expect(areasForFile('server/services/meatspace/meatspacePostMorse.js').map((entry) => entry.id)).toEqual(['post']);
