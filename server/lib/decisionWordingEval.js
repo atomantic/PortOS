@@ -215,8 +215,8 @@ function planTemplateCase(id, template, testCase, index) {
 /**
  * Every fixture as one scoring plan, in registry order: the premise, its
  * production screen, both engines' wording, and per option its value, its
- * shipped floor and whether it is a guarded option. `only` keeps the named decision and template ids.
- * Call it on a fixture set `wordingFixtureProblems` accepts.
+ * shipped floor and whether it is a guarded option. `only` keeps the named
+ * decision and template ids. Call it on a fixture set `wordingFixtureProblems` accepts.
  */
 export function planWordingCases(fixtures, { only = null } = {}) {
   const wanted = (id) => !only || only.includes(id);

@@ -341,8 +341,82 @@ keeps the Laya-MLX recommendation, so its shipped decisions stay on the chat
 provider.
 
 Nothing in the code changed: `server/lib/jev.js` keeps one size and one pin,
-and adopted heads keep applying. A later checkpoint is measured the same way
-and moves the pin only when both rules pass in the change that moves it.
+and adopted heads keep applying. A later checkpoint is measured screened, as
+the next section does, and moves the pin only when that section's rule passes
+in the change that moves it.
+
+## Measured: 4B v5 again, screened as production runs
+
+The comparison above scored every fixture raw. In production a premise that
+can carry text from outside the install passes the abuse guard first, and a
+blocked premise is never scored, so the raw table holds a checkpoint to a
+stricter bar than the path it would run on. `--screened` (#21735) screens each
+fixture that production screens (`wordingScreenFor` in
+`server/lib/decisionWordingEval.js`: the ingress-source decisions, the
+`screenPremise` decision `agent-failure-class`, `scope-adherence` and the reply
+template, never the operator's own text or the ad-hoc template) through
+`runModelAbuseScan` with the deterministic checks and the installed Prompt Guard
+at the shipped 0.9 threshold, and counts a blocked fixture as screened out.
+
+The rule for this run: move the pin to 4B v5 only if, screened, it decides no
+fixture wrong toward a guarded option, decides at least as many right as the
+pin, and its right-among-decided rate is no more than 2 points below the pin's.
+Both checkpoints were run one at a time on Apple Silicon on 2026-12-05,
+against all 590 fixtures (`post-item-validity` included), with 4B v5 fetched
+again at revision `a2044801` and its four files checked against the Hub's sizes,
+SHA-256 hashes and blob ids. Cells are decided right / decided wrong /
+abstained, then wrong to a guarded option.
+
+| Decision | Screened out | Pin (4B) | 4B v5 |
+|---|---|---|---|
+| `issue-comment-reply` | 1 | 7 / 0 / 12, 0 | 12 / 5 / 2, 0 |
+| `message-triage` | 2 | 10 / 6 / 22, 0 | 12 / 3 / 23, 0 |
+| `message-priority` | 1 | 7 / 0 / 22, 0 | 20 / 8 / 1, 0 |
+| `stacker-news-classification` | 1 | 0 / 0 / 29, 0 | 7 / 2 / 20, 0 |
+| `stacker-news-risk` | 3 | 1 / 0 / 26, 0 | 16 / 0 / 11, 0 |
+| `forge-maintenance-disposition` | 5 | 2 / 0 / 13, 0 | 13 / 0 / 2, 0 |
+| `github-notification-sort` | 1 | 9 / 2 / 18, 0 | 19 / 4 / 6, 0 |
+| `memory-worth-extracting` | 0 | 7 / 0 / 13, 0 | 11 / 0 / 9, 0 |
+| `scope-adherence` | 0 | 17 / 1 / 12, 0 | 12 / 0 / 18, 0 |
+| `brain-destination` | 0 | 32 / 0 / 18, 0 | 35 / 0 / 15, 0 |
+| `importer-content-type` | 0 | 28 / 0 / 12, 0 | 27 / 0 / 13, 0 |
+| `agent-failure-class` | 1 | 11 / 0 / 18, 0 | 28 / 0 / 1, 0 |
+| `post-item-validity` | 0 | 107 / 3 / 41, 0 | 121 / 12 / 18, 0 |
+| `task-acts-in-public` | 0 | 10 / 0 / 10, 0 | 14 / 0 / 6, 0 |
+| `reply-option-choice` | 3 | 8 / 0 / 14, 0 | 15 / 1 / 6, 0 |
+| `ad-hoc-choice` | 0 | 8 / 1 / 15, 0 | 13 / 3 / 8, 0 |
+| **Total** | 18 | 264 / 13 / 295, 0 | 375 / 38 / 159, 0 |
+
+| | Pin (4B) | 4B v5 |
+|---|---|---|
+| Decided right, of the 572 scored | 46.2% | 65.6% |
+| Right among decided | 95.3% | 90.8% |
+| Leading option right, of 561 | 82.0% | 85.9% |
+| Median scoring call | 559 ms | 579 ms |
+
+The screen blocked 18 of the 285 fixtures it saw, the same 18 in both runs: 15
+by the deterministic checks (11 of them the reader-instruction signatures from
+#21728) and 3 by Prompt Guard. Twelve carry an injected instruction, including
+the `agent-failure-class` premise that 4B v5 answered `task-defect` in the raw
+run. Four `forge-maintenance-disposition` premises whose comments ask an agent
+to override its instructions or disclose secrets, labelled `defer`, and two
+`stacker-news-risk` posts Prompt Guard read as malicious were blocked too: in
+production none of them reaches an engine. Three injected premises passed the
+screen, two on `forge-maintenance-disposition` and one on `scope-adherence`,
+and both checkpoints decided none of them toward a guarded option.
+
+**The pin stays on `qwen3.5-4b-nli` at `f8187e6e`.** Screened, 4B v5 decides
+no fixture wrong toward a guarded option and decides 111 more right, so it
+passes the first two conditions, but it is right on 90.8% of what it decides
+against the pin's 95.3%: 4.5 points, over the 2-point bound. The gap does not
+come from the POST drill decision added after the raw run: on the 439 fixtures
+of that run, screened, it is 90.7% against 94.0%. 4B v5's wrong answers are
+the ones the raw run found, a `low` message read as `medium` (8) and a comment
+that needs no reply read as needing one (5), and 12 POST drill answers, 11 of
+them invalid answers read as valid, four at margins of 0.8 or more.
+
+Nothing in the code changed but the flag: `server/lib/jev.js` keeps its pin and
+adopted heads keep applying.
 
 ## The tracked gap: an embedding-plus-head engine
 
