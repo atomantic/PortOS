@@ -2,7 +2,7 @@ import { Cloud, Cpu, Layers, Loader2, Sparkles } from '../icons';
 import BackendChipStrip from '../media/BackendChipStrip';
 import ListLoadError from '../ui/ListLoadError';
 import { modelOptions } from './loomModelOptions';
-import { FABLELOOM_RENDER_FORMATS } from '../../../../server/lib/fableLoomProduction.js';
+import { FABLELOOM_RENDER_FORMATS } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
 
 const IMAGE_BACKENDS = [
   { id: 'auto', label: 'Auto', icon: Layers },

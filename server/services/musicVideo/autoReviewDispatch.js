@@ -24,9 +24,9 @@ import { QUEUEABLE_IMAGE_MODES, IMAGE_GEN_MODE } from '../../lib/generationModes
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
 import { getProject } from './projects.js';
 import { releaseRevisionSection } from './revisionService.js';
-import { dispatchProductionStep } from './productionDispatch.js';
-import { loadPoolEnv, routeUnavailableReason, sceneRequirement } from './productionPool.js';
-import { loadSceneCastMedia } from './castGuideMedia.js';
+import { dispatchProductionStep } from './production/productionDispatch.js';
+import { loadPoolEnv, routeUnavailableReason, sceneRequirement } from './production/productionPool.js';
+import { loadSceneCastMedia } from './cast/castGuideMedia.js';
 
 import { resolveVideoMode } from '../videoGen/modes.js';
 const unavailable = (reason) => ({ reason });

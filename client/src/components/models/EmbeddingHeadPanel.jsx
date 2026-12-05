@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from '../../lib/router/index.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -31,6 +32,7 @@ const REASONS = {
 };
 const reasonLabel = (code) => REASONS[code] || `Refused (${code}).`;
 const PHASES = { corpus: 'reading the corpus', embedding: 'embedding premises', 'zero-shot': 'measuring the zero-shot engine', fitting: 'fitting the head' };
+const MISSING_EMBEDDINGS = new Set(['embedding-head-no-provider', 'embedding-head-no-model', 'embedding-head-provider-not-local']);
 const ZERO_SHOT = { jev: 'Jev', 'embedding-similarity': 'embedding similarity' };
 
 function TrainingStatus({ training, onCancel, cancelling }) {
@@ -73,7 +75,8 @@ export default function EmbeddingHeadPanel({ status }) {
   const decisionId = selected || corpora[0]?.decisionId || '';
   const collected = corpora.find((corpus) => corpus.decisionId === decisionId)?.collected ?? 0;
   const examplesKey = `examples-${decisionId}`;
-  const usable = status?.supported === true && status?.issue?.code !== 'embedding-head-no-provider' && status?.issue?.code !== 'embedding-head-no-model';
+  const needsEmbeddings = MISSING_EMBEDDINGS.has(status?.issue?.code);
+  const usable = status?.supported === true && !needsEmbeddings;
 
   const act = (promise) => {
     setActionError('');
@@ -98,17 +101,28 @@ export default function EmbeddingHeadPanel({ status }) {
     <section className="min-w-0 space-y-4" aria-label="Embedding head">
       <div className="space-y-1">
         <h3 className="font-semibold text-white">Embedding head</h3>
-        <p className="max-w-3xl text-sm text-gray-300">A logistic head per decision over the embeddings model this install already runs. One embedding call answers a decision, with no model forward pass, so it suits hosts with no other engine and high-volume decisions.</p>
-        <p className="max-w-3xl text-xs text-gray-400">It answers only a decision whose head is adopted, and is tried first there unless the engine setting pins Jev or Laya-MLX. A head is adoptable only when it beats both the zero-shot engine and always answering the most common option on a held-out split, and decided no held-out item wrong toward a guarded option at the shipped floors. Premises are embedded only by a provider on this machine; the corpus and the heads never leave it.</p>
-        {status?.issue && <p className="break-words text-xs text-port-warning">{[status.issue.message, status.issue.action].filter(Boolean).join(' ')}</p>}
+        <p className="text-sm text-gray-300">Teach one recurring decision from examples. No new model download.</p>
+        {needsEmbeddings ? (
+          <div>
+            <p className="text-xs text-port-warning">{status.issue.message}</p>
+            <Link to="/models/embeddings" className="inline-flex min-h-11 items-center text-sm text-port-accent underline">Configure local embeddings</Link>
+          </div>
+        ) : status?.issue && <p className="break-words text-xs text-port-warning">{status.issue.message}</p>}
       </div>
 
       {error && <p role="alert" className="text-xs text-port-warning">Embedding heads could not be read. <button type="button" onClick={refetch} className="underline">Retry</button></p>}
       {actionError && <p role="alert" className="text-xs text-port-warning">{actionError}</p>}
 
       <div className="space-y-2">
-        <h4 className="text-sm font-medium text-white">Train</h4>
-        <p className="max-w-3xl text-xs text-gray-400">Training makes one embedding call per corpus premise and writes a candidate; it never adopts. Scope adherence is rebuilt from this repository’s history on each run. Every other decision trains on the examples kept from its comparisons: the chat model’s answer beside the classifier’s, or your correction where you made one. They stay on this machine and out of backups.</p>
+        <h4 className="text-sm font-medium text-white">1. Choose a decision and train</h4>
+        <details className="text-xs text-gray-400">
+          <summary className="min-h-8 cursor-pointer py-2">How training and adoption work</summary>
+          <div className="max-w-3xl space-y-2">
+            <p>Training writes a candidate. Only an adopted head answers a decision, and it is tried first unless a different engine is pinned.</p>
+            <p>A candidate has to beat the zero-shot and majority baselines on a held-out split, without any wrong guarded choice. Examples and heads stay on this machine.</p>
+            <p>Scope adherence uses repository history. Other decisions train on answers from earlier comparisons or your corrections.</p>
+          </div>
+        </details>
         {data && (
           <label className="flex min-h-[40px] items-center gap-2 text-xs text-gray-300">
             <input type="checkbox" checked={data.collectExamples === true} onChange={(event) => setCollection(event.target.checked)}
@@ -154,7 +168,7 @@ export default function EmbeddingHeadPanel({ status }) {
       </div>
 
       <div className="space-y-2">
-        <h4 className="text-sm font-medium text-white">Heads</h4>
+        <h4 className="text-sm font-medium text-white">2. Review and adopt</h4>
         {data && !data.heads.length && <p className="text-xs text-gray-500">No head trained on this machine. Every decision is answered as before.</p>}
         {!data && !error && <p className="text-xs text-gray-400">Loading embedding heads…</p>}
         {data?.heads.length > 0 && (

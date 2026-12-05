@@ -5,7 +5,7 @@
  * identical environment, infrastructure, live, ambient, and cleanup verbs.
  */
 
-import { eidoverseCityRoofHeight, eidoverseCityTravelPod, eidoverseCityArchitecture, eidoverseCityFurniture, eidoverseCitySignalPosition, eidoverseModelPlacement, eidoverseDistrictPoint, eidoverseDistrictYaw, eidoverseDesktopHeight } from '../../lib/eidoverseCityLayout.js';
+import { eidoverseCityRoofHeight, eidoverseCityTravelPod, eidoverseCityArchitecture, eidoverseCityFurniture, eidoverseCitySignalPosition, eidoverseModelPlacement, eidoverseDistrictPoint, eidoverseDistrictYaw, eidoverseDesktopHeight } from '../../lib/eidoverse/eidoverseCityLayout.js';
 import { createHash } from 'node:crypto';
 import { canonicalStringify } from '../../lib/objects.js';
 import {
@@ -22,12 +22,12 @@ import {
   migrateEidoverseWorldState,
   resolveEidoverseDesign,
   stableEidoverseUnit,
-} from '../../lib/eidoverseWorldDesign.js';
+} from '../../lib/eidoverse/eidoverseWorldDesign.js';
 import {
   buildEidoverseLabel,
   EIDOVERSE_LABEL_COMPONENT_TYPE,
   safeWorldText,
-} from '../../lib/eidoverseWorldLabels.js';
+} from '../../lib/eidoverse/eidoverseWorldLabels.js';
 
 const LEGACY_PROJECTION_ID_PREFIX = 'portos-projection-';
 const PROJECTION_ID_PREFIX = EIDOVERSE_PROJECTION_PREFIX;

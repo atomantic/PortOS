@@ -277,7 +277,7 @@ describe('mediaJobQueue', () => {
   });
 
   it('rejects an unreviewed music-video scene before queue admission and rechecks delayed dispatch', async () => {
-    const { assertMusicVideoSceneReview } = await import('../musicVideo/productionReviewService.js');
+    const { assertMusicVideoSceneReview } = await import('../musicVideo/production/productionReviewService.js');
     const request = { kind: 'video', params: { prompt: 'Synthetic scene', musicVideo: { projectId: 'mv-example', sceneId: 'scene-example' } } };
     assertMusicVideoSceneReview.mockRejectedValueOnce(new Error('Storyboard approval required'));
     await expect(mediaJobQueue.enqueueJob(request)).rejects.toThrow('Storyboard approval required');

@@ -1,6 +1,6 @@
 /** FableLoom format labels, option hints and episode rewrite counts for the editor. */
 
-import { asLoomFormat, LOOM_FORMATS as FORMAT_IDS, sceneNeedsReformat } from '../../../../server/lib/fableLoomFormats.js';
+import { asLoomFormat, LOOM_FORMATS as FORMAT_IDS, sceneNeedsReformat } from '../../../../server/lib/fableLoom/fableLoomFormats.js';
 
 const FORMAT_PRESENTATION = {
   prose: { label: 'Narrated prose', hint: 'Second-person interactive fiction — flowing paragraphs.' },

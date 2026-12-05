@@ -6,7 +6,7 @@
  * `productionReview` is rewritten; approvals, scenes and both update
  * timestamps stay as stored, so the record does not look edited to sync.
  */
-import { slimProjectReview } from '../../services/musicVideo/productionReviewRecords.js';
+import { slimProjectReview } from '../../services/musicVideo/production/productionReviewRecords.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
 export async function up(client) {

@@ -99,7 +99,7 @@ vi.mock('../services/socket', () => {
 });
 import socket from '../services/socket';
 
-import GitHub from './GitHub';
+import GitHub, { GITHUB_PAGE_TABS } from './GitHub';
 
 const renderTab = (tab) => render(
   <MemoryRouter initialEntries={[`/devtools/github/${tab}`]}>
@@ -1289,5 +1289,43 @@ describe('GitHub audit tab', () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(screen.getByLabelText(/Send me this audit monthly/).checked).toBe(true));
     expect(mock.updateGitHubAccount).toHaveBeenCalledWith('github-com', { auditReport: true });
+  });
+});
+
+describe('GitHub page shell and nav manifest tabs', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mock.getGitHubRepos.mockResolvedValue({});
+    mock.getGitHubSecrets.mockResolvedValue({});
+    mock.getGitHubStatus.mockResolvedValue({
+      authenticated: false,
+      status: 'not-authenticated',
+      login: null,
+      remedy: 'Run `gh auth login`.',
+      githubUser: null,
+      lastRepoSync: null,
+    });
+  });
+
+  it('derives its tab bar from the nav manifest github tabGroup in page order', () => {
+    expect(GITHUB_PAGE_TABS.map((tab) => `${tab.id}:${tab.label}:${tab.to}`)).toEqual([
+      'inbox:Inbox:/devtools/github/inbox',
+      'automations:Automations:/devtools/github/automations',
+      'audit:Audit:/devtools/github/audit',
+      'repos:Repos:/devtools/github/repos',
+      'accounts:Accounts:/devtools/github/accounts',
+    ]);
+  });
+
+  it('renders the route tab strip as a PageLayout navigation sibling outside PageHeader', async () => {
+    const { container } = renderTab('repos');
+    await screen.findByRole('heading', { level: 1, name: 'GitHub' });
+
+    const shell = container.firstElementChild;
+    const headerBar = shell.children[0];
+    const navBar = shell.children[1];
+    expect(headerBar).toContainElement(screen.getByRole('heading', { level: 1, name: 'GitHub' }));
+    expect(headerBar).not.toContainElement(screen.getByLabelText('GitHub views'));
+    expect(navBar).toContainElement(screen.getByLabelText('GitHub views'));
   });
 });

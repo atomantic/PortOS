@@ -15,7 +15,7 @@ import {
   foundationCandidateFingerprint,
   inheritedFoundationStorageKey,
   verifyFoundationCandidate,
-} from '../../lib/eidoverseFoundations.js';
+} from '../../lib/eidoverse/eidoverseFoundations.js';
 import { RESILIENCE_DISTURBANCES } from './eidoverseResilienceAssay.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {

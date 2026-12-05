@@ -7,6 +7,7 @@
  */
 import { lstat, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { registerShutdownHook } from './lifecycle/shutdownHooks.js';
 import { spawn } from './childProcess.js';
 import { ServerError } from './errorHandler.js';
 import { isHostShuttingDown } from './hostShutdown.js';
@@ -171,3 +172,5 @@ export async function runInstallStep(command, args, {
   signal.throwIfAborted();
   if (!result.success) throw fail(message, result);
 }
+
+registerShutdownHook('runtimeInstall:cancel', cancelAllRuntimeInstalls);

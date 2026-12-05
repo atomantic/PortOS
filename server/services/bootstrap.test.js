@@ -8,6 +8,7 @@ import { ERROR_CATEGORIES } from '../lib/aiToolkit/errorDetection.js';
 import { errorEvents } from '../lib/errorHandler.js';
 import { __createManualClock, createEventLoopLagProbe } from '../lib/eventLoopLagProbe.js';
 import { isHostShuttingDown, resetHostShutdownFlagForTests } from '../lib/hostShutdown.js';
+import { registerShutdownHook, resetShutdownHooksForTests } from '../lib/lifecycle/shutdownHooks.js';
 import { activeAgents, dispatchingAgentIds, dropRunnerAgent, trackRunnerAgent } from './agent/agentState.js';
 import { bootstrapServices, registerShutdownHandlers, runBootSequence } from './bootstrap.js';
 import { resetSystemActivityNotifyForTests } from './systemActivityNotify.js';
@@ -260,7 +261,7 @@ vi.mock('./imageGenQuota.js', () => ({ initImageGenQuotaHook: steps.initImageQuo
 vi.mock('./universeBuilder.js', () => ({ universeStore: collectionStore }));
 vi.mock('./pipeline/series.js', () => ({ seriesStore: collectionStore }));
 vi.mock('./pipeline/issues.js', () => ({ issueStore: collectionStore }));
-vi.mock('./storyBuilder.js', () => ({ storyBuilderStore: collectionStore }));
+vi.mock('./storyBuilderStore/store.js', () => ({ getStoryBuilderStore: collectionStore }));
 vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: collectionStore }));
 vi.mock('./mediaCollections.js', () => ({ mediaCollectionStore: collectionStore }));
 vi.mock('./rapidReaderLibrary.js', () => ({ rapidReaderLibraryStore: {} }));
@@ -325,6 +326,7 @@ afterEach(async () => {
   await vi.dynamicImportSettled();
   resetSystemActivityNotifyForTests();
   resetHostShutdownFlagForTests();
+  resetShutdownHooksForTests();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -465,8 +467,6 @@ describe('boot wiring', () => {
     expect(steps.initMediaQueue).toHaveBeenCalledExactlyOnceWith({
       deferCompletionRecovery: true, prepareTerminalHooks: expect.any(Function),
     });
-    expect(steps.initMediaQueue).toHaveBeenCalledBefore(steps.initImageQuotaHook);
-    expect(steps.initImageQuotaHook).toHaveBeenCalledBefore(steps.resumeMediaCompletions);
     expect(steps.checkHealth).toHaveBeenCalledBefore(steps.migrateDb);
     expect(steps.migrateDb).toHaveBeenCalledBefore(steps.pruneLegacyFiles);
     expect(steps.pruneLegacyFiles).toHaveBeenCalledBefore(steps.initProviderGraph);
@@ -477,12 +477,14 @@ describe('boot wiring', () => {
     expect(steps.setupProcessErrors).toHaveBeenCalledBefore(steps.backfillOrigin);
     const gated = [
       steps.initLocalProvider, steps.initAutoFixer, steps.initSpawner, steps.initCos, steps.startHostedSessions,
-      steps.recoverClones, steps.initSharing, steps.relayBrain, steps.startPolling, steps.initSyncOrchestrator, steps.startBrainScheduler,
+      steps.initImageQuotaHook, steps.recoverClones, steps.initSharing, steps.relayBrain, steps.startPolling, steps.initSyncOrchestrator, steps.startBrainScheduler,
     ];
     if (smokeBoot) {
       for (const step of gated) expect(step).not.toHaveBeenCalled();
     } else {
       for (const step of gated) expect(step).toHaveBeenCalledOnce();
+      expect(steps.initMediaQueue).toHaveBeenCalledBefore(steps.initImageQuotaHook);
+      expect(steps.initImageQuotaHook).toHaveBeenCalledBefore(steps.resumeMediaCompletions);
       expect(steps.startHostedSessions).toHaveBeenCalledExactlyOnceWith({ io });
       expect(reconcileReviewIncidents).toHaveBeenCalledExactlyOnceWith();
       expect(steps.initSharing).toHaveBeenCalledExactlyOnceWith({ io });
@@ -517,9 +519,41 @@ const createServer = () => Object.assign(new EventEmitter(), {
   closeAllConnections: vi.fn(),
 });
 
+const registerAllTestShutdownHooks = () => {
+  registerShutdownHook('mediaJobQueue:quiesce', steps.quiesceMedia);
+  registerShutdownHook('mediaJobQueue:flush', steps.flushMedia);
+  registerShutdownHook('usageBackfill:stop', steps.stopUsageBackfill);
+  registerShutdownHook('harnessActionRecovery:stop', steps.stopHarnessRecovery);
+  registerShutdownHook('automaticUpdateReservationRecovery:stop', steps.stopUpdateRecovery);
+  registerShutdownHook('hostedSession:stop', steps.stopHostedSessions);
+  registerShutdownHook('beeperSocket:stop', noop);
+  registerShutdownHook('jev:stop', steps.stopJevSidecar);
+  registerShutdownHook('jev:drain', steps.drainJevSidecarStops);
+  registerShutdownHook('layaWorker:stop', steps.stopLayaWorker);
+  registerShutdownHook('layaWorker:drain', steps.drainLayaWorkerStops);
+  registerShutdownHook('guardCandidateWorker:stop', steps.stopGuardCandidateWorker);
+  registerShutdownHook('guardCandidateWorker:drain', steps.drainGuardCandidateWorkerStops);
+  registerShutdownHook('avatarRuntime:stop', steps.stopAvatarForShutdown);
+  registerShutdownHook('realtimeSidecar:stop', asyncNoop);
+  registerShutdownHook('runtimeInstall:cancel', asyncNoop);
+  registerShutdownHook('mediaCapture:stop', steps.stopMediaCapture);
+  registerShutdownHook('mediaCapture:drain', steps.drainMediaCaptureStops);
+  registerShutdownHook('tailcatPeer:stop', steps.stopTailcatForwards);
+  registerShutdownHook('tailcatServe:stop', asyncNoop);
+  registerShutdownHook('fleetLlmHost:stop', steps.stopModelHost);
+  registerShutdownHook('tailcatIngress:stop', asyncNoop);
+  registerShutdownHook('codexAppServer:stop', asyncNoop);
+  registerShutdownHook('idealoomAutoSync:flush', steps.flushIdeaLoom);
+  registerShutdownHook('catalogUniverseFiling:flush', steps.flushCatalogFiling);
+  registerShutdownHook('sharing:quiesce', steps.quiesceSharing);
+  registerShutdownHook('sharing:drain', steps.drainPeerSync);
+};
+
 const registerTestShutdown = ({
   httpServer = createServer(), localHttpServer = createServer(), io = { close: vi.fn(done => done()) }, createLagProbe,
+  registerHooks = true,
 } = {}) => {
+  if (registerHooks) registerAllTestShutdownHooks();
   const hostProcess = Object.assign(new EventEmitter(), { exit: vi.fn(), env: {}, stdin: {}, pid: 1, ppid: 2 });
   registerShutdownHandlers({ io, httpServer, localHttpServer }, { hostProcess, createLagProbe });
   expect(hostProcess.listenerCount('SIGTERM')).toBe(1);
@@ -835,6 +869,17 @@ describe('signal-driven shutdown', () => {
     expect(slowShutdownLogs()).toEqual([
       expect.stringMatching(/^🐢 Graceful shutdown slow totalMs=6200 slowestStep=peerSync .*peerSyncMs=6200 peerSyncLagMs=5900 .*markerSettledMs=0 .*mediaFlushSettledMs=0/),
     ]);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it('completes cleanly when no optional shutdown hooks were registered', async () => {
+    const { signal, exit } = registerTestShutdown({ registerHooks: false });
+    await signal();
+    expect(steps.closeDb).toHaveBeenCalledOnce();
+    expect(steps.quiesceMedia).not.toHaveBeenCalled();
+    expect(steps.quiesceSharing).not.toHaveBeenCalled();
+    expect(steps.stopJevSidecar).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
     expect(exit).toHaveBeenCalledExactlyOnceWith(0);
   });
 });

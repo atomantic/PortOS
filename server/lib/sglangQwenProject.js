@@ -2,8 +2,7 @@
  * Where the SGLang Qwen3.8-27B compose project lives, and whether its weights are already on disk.
  *
  * Like `lib/vllmQwenProject.js`, the readiness check inspects local checkpoint files. Download the weights separately before starting the service.
- * Difference: SGLang publishes an official image and no compose project, so the launch line is PortOS's own (`lib/sglangQwenRecipe.js` generates the `docker-compose.yml`; `docs/features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell`
- * carries it verbatim), and refusals point at that doc rather than a `git clone`.
+ * Difference: SGLang publishes an official image and no compose project, so the launch line is documented in `docs/features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell`, and refusals point at that doc rather than a `git clone`.
  *
  * `hasWeights` is tri-state: `true` (a complete checkpoint was found), `false` (a candidate root was readable but no complete checkpoint was found), `null` (no candidate root could be read). Start treats anything but `true` as
  * "not verified" and refuses with different copy per case. `null` is a real deployment shape (a docker named-volume cache is invisible outside the container; on Windows the project usually lives in a WSL2
@@ -12,12 +11,10 @@
  * SGLang gets detect + record only, never placement (no provisioner), so an unanswerable host still gets a refusal pointing at the doc.
  */
 
-import { constants } from 'fs';
-import { access, lstat, readFile, readdir, stat } from 'fs/promises';
-import { homedir } from 'os';
+import { readdir } from 'fs/promises';
 import { join } from 'path';
 
-import { isSafeHfRepoRelativePath, verifySafetensorsStructure } from './hfCache.js';
+import { completeSafetensorsCheckpoint, findComposeFile, isDirectory, resolveHubMainSnapshot, resolveUserHome } from './composeCheckpoint.js';
 import {
   projectDirIsSettled,
   readRecordedProjectDir,
@@ -33,15 +30,11 @@ export const SGLANG_PROJECT_DIR_ENV = 'SGLANG_QWEN_PROJECT_DIR';
 /** Operator override for the HuggingFace cache holding the weights. */
 export const SGLANG_WEIGHTS_DIR_ENV = 'SGLANG_QWEN_WEIGHTS_DIR';
 
-/** The user's home, read from the passed env before the OS, so every derived path is injectable and a test is never answered by the developer's real HF cache. */
-const resolveHome = (env) =>
-  String(env?.HOME || env?.USERPROFILE || '').trim() || homedir();
-
 /** The directory name the feature doc uses, inside whichever home holds it. */
 export const SGLANG_PROJECT_LEAF = 'sglang-qwen38';
 
 /** Where `docs/features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell` tells the operator to create it. */
-export const sglangDefaultProjectDir = (env = process.env) => join(resolveHome(env), SGLANG_PROJECT_LEAF);
+export const sglangDefaultProjectDir = (env = process.env) => join(resolveUserHome(env), SGLANG_PROJECT_LEAF);
 
 /**
  * This stack's view of the shared `.env` record (`lib/recordedProjectDir.js`), keyed on `SGLANG_QWEN_PROJECT_DIR`.
@@ -74,62 +67,17 @@ export function sglangProjectDirIsSettled(env = process.env, envPath = PORTOS_EN
   return projectDirIsSettled(SGLANG_PROJECT_DIR_ENV, env, envPath);
 }
 
-/** Compose file names docker itself accepts, in its own precedence order. */
-const COMPOSE_FILENAMES = ['docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml'];
-
 /** The recipe uses FP8 on Hopper and NVFP4 on Blackwell. */
 const QWEN_CACHE_ENTRY = /^models--Qwen--Qwen3\.8-27B-(FP8|NVFP4)$/;
 
 /** The `--local-dir` layout, for an operator who downloaded weights by hand. */
 const QWEN_LOCAL_ENTRY = /^Qwen3\.8-27B(?:-|$)/i;
 
-const CHECKPOINT_METADATA = ['config.json', 'tokenizer.json', 'tokenizer_config.json'];
-
-const isDirectory = (path) => stat(path).then((s) => s.isDirectory(), () => false);
-const isFile = (path) => stat(path).then((s) => s.isFile(), () => false);
-
-async function readableFile(path) {
-  const info = await stat(path);
-  if (!info.isFile() || !info.size) return null;
-  await access(path, constants.R_OK);
-  return info;
-}
-
-async function completeTensor(path) {
-  const info = await readableFile(path);
-  return Boolean(info && (await verifySafetensorsStructure(path, info.size)).ok);
-}
-
-async function completeCheckpoint(dir) {
-  for (const name of CHECKPOINT_METADATA) {
-    if (!await readableFile(join(dir, name))) return false;
-  }
-
-  const indexPath = join(dir, 'model.safetensors.index.json');
-  const indexEntry = await lstat(indexPath).catch((err) => {
-    if (err.code === 'ENOENT') return null;
-    throw err;
-  });
-  if (!indexEntry) return completeTensor(join(dir, 'model.safetensors'));
-  if (!await readableFile(indexPath)) return false;
-
-  const weightMap = JSON.parse(await readFile(indexPath, 'utf8'))?.weight_map;
-  if (!weightMap || typeof weightMap !== 'object' || Array.isArray(weightMap)) return false;
-  const shards = new Set(Object.values(weightMap));
-  if (!shards.size) return false;
-  for (const shard of shards) {
-    if (!isSafeHfRepoRelativePath(shard) || !shard.endsWith('.safetensors')
-      || !await completeTensor(join(dir, shard))) return false;
-  }
-  return true;
-}
+const completeCheckpoint = (dir) => completeSafetensorsCheckpoint(dir, { rejectDanglingIndex: true });
 
 async function completeHubCheckpoint(repo) {
-  // A complete old snapshot cannot serve the repo's current main ref.
-  const refPath = join(repo, 'refs', 'main');
-  if (!await readableFile(refPath)) return false;
-  const ref = (await readFile(refPath, 'utf8')).trim();
-  return /^[a-f0-9]{40}$/i.test(ref) && completeCheckpoint(join(repo, 'snapshots', ref));
+  const snapshot = await resolveHubMainSnapshot(repo, { requireReadableRef: true });
+  return Boolean(snapshot && await completeCheckpoint(snapshot));
 }
 
 /**
@@ -138,14 +86,14 @@ async function completeHubCheckpoint(repo) {
  *
  * @param {NodeJS.ProcessEnv} [env]
  * @param {string} [envPath] - which `.env` holds the record; a parameter for the
- *   same reason `resolveHome` reads the passed env — so a test's sandbox answers
+ *   same reason `resolveUserHome` reads the passed env — so a test's sandbox answers
  *   instead of whatever the developer's own install happens to have recorded.
  */
 export function resolveSglangProjectDir(env = process.env, envPath = PORTOS_ENV_PATH) {
   return resolveRecordedProjectDir(SGLANG_PROJECT_DIR_ENV, () => sglangDefaultProjectDir(env), env, envPath);
 }
 
-/** Candidate HF caches, most specific first: operator override, caches the compose file may bind-mount from the project dir (the generated one uses `./hf-cache`), then `HF_HOME` and the user default. */
+/** Candidate HF caches, most specific first: operator override, caches the compose file may bind-mount from the project dir (the documented example uses `./hf-cache`), then `HF_HOME` and the user default. */
 function weightsCandidateRoots(projectDir, env = process.env) {
   const override = String(env?.[SGLANG_WEIGHTS_DIR_ENV] || '').trim();
   const hfHome = String(env?.HF_HOME || '').trim();
@@ -155,7 +103,7 @@ function weightsCandidateRoots(projectDir, env = process.env) {
     join(projectDir, 'hf-cache'),
     join(projectDir, 'models'),
     ...(hfHome ? [join(hfHome, 'hub')] : []),
-    join(resolveHome(env), '.cache', 'huggingface', 'hub'),
+    join(resolveUserHome(env), '.cache', 'huggingface', 'hub'),
   ];
 }
 
@@ -189,13 +137,7 @@ export async function inspectSglangQwenProject(env = process.env, envPath = PORT
   const dir = resolveSglangProjectDir(env, envPath);
   const hasProject = await isDirectory(dir);
 
-  let composeFile = null;
-  if (hasProject) {
-    for (const name of COMPOSE_FILENAMES) {
-      // four stats on one directory
-      if (await isFile(join(dir, name))) { composeFile = name; break; }
-    }
-  }
+  const composeFile = hasProject ? await findComposeFile(dir) : null;
 
   let readAnyRoot = false;
   let weightsRoot = null;

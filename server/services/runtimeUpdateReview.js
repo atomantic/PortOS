@@ -246,6 +246,24 @@ function reconcileHarnesses(rows, harnesses, removedHarnesses, removalsBeforeRea
   for (const id of priorIds) rows.set(id, { ...unknown(rows.get(id)), retrySoon: true });
 }
 
+const SOFTWARE_REVIEW_STATES = new Set(['update', 'security', 'attention']);
+const SOFTWARE_PAGE = '/settings/software';
+
+function softwareReviewRow(component) {
+  const security = component.state === 'security';
+  const attention = component.state === 'attention';
+  const versionSummary = `Installed ${component.version || 'version unknown'}${component.latest ? `; target ${component.latest}` : ''}.`;
+  const id = `software:${component.id}`;
+  return {
+    ...row(id, `${component.name} ${security ? 'security update needed' : attention ? 'needs attention' : 'update available'}`,
+      attention ? (component.summary || versionSummary) : versionSummary,
+      component.home?.path || SOFTWARE_PAGE, `${component.version}:${component.latest}:${component.state}`, security ? 'high' : 'normal'),
+    required: security,
+    drillLabel: component.home?.label ? `Open ${component.home.label}` : 'Open Software',
+    nextAction: attention ? `Review ${component.name}` : `Review ${component.name} update`,
+  };
+}
+
 function reconcileSoftware(rows, components) {
   const prior = new Set([...rows.keys()].filter(id => id.startsWith('software:')));
   for (const component of components || []) {
@@ -255,22 +273,64 @@ function reconcileSoftware(rows, components) {
       if (rows.has(id)) rows.set(id, unknown(rows.get(id)));
       continue;
     }
-    if (component.installed !== true || !['update', 'security'].includes(component.state) || !component.home?.path) {
+    if (component.installed !== true || !SOFTWARE_REVIEW_STATES.has(component.state)) {
       rows.delete(id);
       continue;
     }
-    const security = component.state === 'security';
-    rows.set(id, {
-      ...row(id, `${component.name} ${security ? 'security update needed' : 'update available'}`,
-        `Installed ${component.version || 'version unknown'}${component.latest ? `; target ${component.latest}` : ''}.`,
-        component.home.path, `${component.version}:${component.latest}:${component.state}`, security ? 'high' : 'normal'),
-      required: security,
-      drillLabel: `Open ${component.home.label}`,
-      nextAction: `Review ${component.name} update`,
-    });
+    rows.set(id, softwareReviewRow(component));
   }
   // Failed reads keep the last known offer, without claiming it is current.
   for (const id of prior) rows.set(id, unknown(rows.get(id)));
+}
+
+function homebrewProblemRow(problem) {
+  const id = `homebrew:problem:${problem.id}`;
+  return {
+    ...row(id, problem.label, problem.repair || `${problem.label}. Repair it from Software settings.`,
+      SOFTWARE_PAGE, problem.id, 'high'),
+    drillLabel: 'Open Software',
+    nextAction: 'Repair Homebrew fallout',
+  };
+}
+
+function homebrewOutdatedRow(packages) {
+  const breaking = packages.filter((pkg) => pkg.risk === 'breaking').length;
+  const count = packages.length;
+  return {
+    ...row('homebrew:outdated', `${count} Homebrew package ${count === 1 ? 'update' : 'updates'} available`,
+      breaking ? `${breaking} breaking ${breaking === 1 ? 'upgrade' : 'upgrades'} among them.` : 'Outdated Homebrew packages are ready to review.',
+      SOFTWARE_PAGE, `${count}:${breaking}:${packages.map((pkg) => pkg.name).sort().join(',')}`),
+    required: false,
+    drillLabel: 'Open Software',
+    nextAction: 'Review Homebrew updates',
+  };
+}
+
+/** macOS Homebrew problems and one outdated-package rollup. `fresh: false` never runs `brew update`. */
+function reconcileHomebrew(rows, result) {
+  const prior = [...rows.keys()].filter((id) => id.startsWith('homebrew:'));
+  if (!result || result.status === 'rejected') {
+    for (const id of prior) rows.set(id, { ...unknown(rows.get(id)), retrySoon: true });
+    return;
+  }
+  const status = result.value;
+  if (!status?.supported) {
+    for (const id of prior) rows.delete(id);
+    return;
+  }
+  const next = new Map();
+  for (const problem of status.problems || []) {
+    if (!problem?.id || typeof problem.label !== 'string' || !problem.label) continue;
+    const entry = homebrewProblemRow(problem);
+    next.set(entry.id, entry);
+  }
+  const packages = Array.isArray(status.packages) ? status.packages.filter((pkg) => pkg?.name) : [];
+  if (packages.length) {
+    const entry = homebrewOutdatedRow(packages);
+    next.set(entry.id, entry);
+  }
+  for (const id of prior) if (!next.has(id)) rows.delete(id);
+  for (const [id, entry] of next) rows.set(id, entry);
 }
 
 function reconcileRelease(rows, result) {
@@ -286,7 +346,7 @@ function reconcileRelease(rows, result) {
 }
 
 /** One refresh at a time; a mutation during a refresh forces another observation. */
-function createRuntimeUpdateReviewMonitor({ readRuntime, readHarnesses, readBrowser, readSoftware, readRelease, notify, load, save } = {}) {
+function createRuntimeUpdateReviewMonitor({ readRuntime, readHarnesses, readBrowser, readSoftware, readHomebrew, readRelease, notify, load, save } = {}) {
   let rows = new Map();
   let inflight = null;
   let again = false;
@@ -324,10 +384,11 @@ function createRuntimeUpdateReviewMonitor({ readRuntime, readHarnesses, readBrow
         const previousBrowserStatus = browserStatus;
         const browserReadRevision = browserRevision;
         const removalsBeforeRead = new Set(removedHarnesses);
-        const [runtime, harnesses, browser, software, release] = await Promise.allSettled([
+        const [runtime, harnesses, browser, software, homebrew, release] = await Promise.allSettled([
           Promise.resolve().then(readRuntime), Promise.resolve().then(readHarnesses),
           readBrowser ? Promise.resolve().then(readBrowser) : Promise.resolve(null),
           readSoftware ? Promise.resolve().then(readSoftware) : Promise.resolve(null),
+          readHomebrew ? Promise.resolve().then(readHomebrew) : Promise.resolve(null),
           readRelease ? Promise.resolve().then(readRelease) : Promise.resolve(null),
         ]);
         const runtimeValue = runtime.status === 'fulfilled' ? runtime.value : null;
@@ -339,11 +400,13 @@ function createRuntimeUpdateReviewMonitor({ readRuntime, readHarnesses, readBrow
         }
         sourceReadIncomplete = !runtimeValue?.node?.version || !runtimeValue?.pm2 || !Array.isArray(harnessValues)
           || (Boolean(readBrowser) && browserStatus.state === 'unverified')
-          || software.status === 'rejected' || release.status === 'rejected';
+          || software.status === 'rejected' || (Boolean(readHomebrew) && homebrew.status === 'rejected')
+          || release.status === 'rejected';
         reconcileRuntime(rows, runtimeValue);
         reconcileHarnesses(rows, harnessValues, removedHarnesses, removalsBeforeRead);
         if (readBrowser) reconcileBrowser(rows, browserStatus);
         if (readSoftware) reconcileSoftware(rows, software.value);
+        if (readHomebrew) reconcileHomebrew(rows, homebrew);
         if (readRelease) reconcileRelease(rows, release);
         const wasChecked = checked;
         checked = true;
@@ -415,6 +478,8 @@ const monitor = createRuntimeUpdateReviewMonitor({
   readRuntime: async () => (await import('./nodeRuntime.js')).getNodeRuntimeStatus(),
   readHarnesses: () => readReviewHarnesses(),
   readSoftware: async () => (await import('./softwareInventory.js')).getAdditionalSoftwareUpdateEvidence(),
+  // `fresh: false` reuses Homebrew's status TTL and never runs `brew update` on the 6h tick.
+  readHomebrew: async () => (await import('./homebrewUpgrades.js')).getHomebrewStatus({ fresh: false }),
   readRelease: async () => (await import('./updateChecker.js')).getReleaseActionEvidence(),
   readBrowser: async () => {
     const status = await (await import('./browserUpdateStatus.js')).readBrowserUpdateStatus({ includeProof: true });

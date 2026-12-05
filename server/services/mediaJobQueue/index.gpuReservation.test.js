@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { sanitizeJob } from './sanitizeJob.js';
 import { join } from 'node:path';
 import { request } from '../../lib/testHelper.js';
-import { hostControlApp, REMOTE_ADDRESS } from '../../routes/hostControlTestHarness.js';
+import { hostControlApp, REMOTE_ADDRESS } from '../../test/helpers/hostControlTestHarness.js';
 
 vi.mock('../userActions.js', () => ({ recordUserAction: vi.fn() }));
 

@@ -1,7 +1,7 @@
 // One canvas's scene state — renderer, camera, size, pixel ratio, frame callbacks and pointer dispatch — as a small subscribable store the React host and hooks read.
 //
 // Renderer and camera defaults reproduce the react-three-fiber `<Canvas>` the
-// scenes were authored against (and that `server/lib/threejsModelEnvironment.js`
+// scenes were authored against (and that `server/lib/threejs/threejsModelEnvironment.js`
 // stamps onto exported models): an antialiased, alpha, high-performance
 // `WebGLRenderer` with sRGB output and ACES Filmic tone mapping, and a 75°
 // perspective camera at z=5 looking at the origin unless options say otherwise.

@@ -7,7 +7,7 @@ import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.j
 
 import { isNonBlankStr as text } from '../../lib/textUtils.js';
 import { cameraMovementFromText, getCameraMovement, shotCameraLabel } from '../../lib/cameraMovements.js';
-import { cameraVarietyReport } from './shotCamera.js';
+import { cameraVarietyReport } from './shots/shotCamera.js';
 import { overlayTextReport } from './overlayText.js';
 import { hasPlayableLyricWordTimings } from './timedText.js';
 import { cuesSungWithin, lyricAnchorOnset } from '../../lib/musicVideo/musicVideoLyricAnchors.js';
@@ -19,16 +19,16 @@ import {
   alignmentBasisMatches, ALIGNMENT_UNVERIFIED_PROBLEM, artifact, castAndSetsApprovalInputs, changedInputs,
   documentStoryboardBasis, overlayTextBasis, pickReviewFields, productionAlignmentBasis, productionApprovalInputs,
   productionReviewBasis, reviewInputHash, staleApproval, storyboardApprovalCurrent, withRevertible,
-} from './productionReviewBasis.js';
-import { SHOT_APPROVER_FIELDS, storeProductionApproval } from './productionReviewRecords.js';
-import { carryApprovedProductionStages, productionApprovalValues, restoreApprovedInput, unavailableRevert } from './productionReviewRevisions.js';
+} from './production/productionReviewBasis.js';
+import { SHOT_APPROVER_FIELDS, storeProductionApproval } from './production/productionReviewRecords.js';
+import { carryApprovedProductionStages, productionApprovalValues, restoreApprovedInput, unavailableRevert } from './production/productionReviewRevisions.js';
 
 export {
   alignmentBasisMatches, ALIGNMENT_UNVERIFIED_PROBLEM, castAndSetsApprovalInputs, documentStoryboardBasis,
   overlayTextBasis, productionAlignmentBasis, productionReviewBasis,
-} from './productionReviewBasis.js';
-export { productionFeedbackContext, recordProductionFeedback, resolveProductionFeedback, slimProjectReview } from './productionReviewRecords.js';
-export { carryReviewThroughSceneOrder, carryStoryboardApproval, castAndSetsApprovalValues } from './productionReviewRevisions.js';
+} from './production/productionReviewBasis.js';
+export { productionFeedbackContext, recordProductionFeedback, resolveProductionFeedback, slimProjectReview } from './production/productionReviewRecords.js';
+export { carryReviewThroughSceneOrder, carryStoryboardApproval, castAndSetsApprovalValues } from './production/productionReviewRevisions.js';
 
 // Share the evidence contract between new decisions and persisted approvals:
 // a legacy automatic waiver must not become production-ready after an upgrade.

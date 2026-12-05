@@ -12,13 +12,13 @@ vi.mock('./productionReview.js', async (load) => {
   };
 });
 // Footage needs image-to-video: one fake model is text-only, every other id is not installed.
-vi.mock('./productionPool.js', async (load) => ({
+vi.mock('./production/productionPool.js', async (load) => ({
   ...(await load()),
   loadPoolEnv: async () => ({
     resolveVideoModel: async (id) => ({ modelId: id, model: id === 'example-text-only' ? { id, name: 'Example Text Model', supportedModes: ['text'] } : null }),
   }),
 }));
-vi.mock('./productionReviewService.js', () => ({
+vi.mock('./production/productionReviewService.js', () => ({
   prepareProductionReview: vi.fn(async () => {}),
   renderProductionProof: vi.fn(async () => ({ jobId: 'proof-example' })),
   attachProductionPilotProof: vi.fn(async () => {}),
@@ -233,7 +233,7 @@ describe('startAutonomousVideo', () => {
     { mediaMode: 'code-images-video', explicit: false },
   ])('passes the $mediaMode authoring pin through the real production preflight', async ({ mediaMode, explicit }) => {
     const { buildProjectRecord } = await import('./projectsLogic.js');
-    const production = await import('./productionService.js');
+    const production = await import('./production/productionService.js');
     const runner = await import('../promptRunner.js');
     const authoring = { providerId: 'fixture-author', model: 'fixture-model', effort: 'high' };
     const resolve = vi.spyOn(runner, 'resolveProviderAndModel').mockResolvedValue({
@@ -778,7 +778,7 @@ describe('starting on an existing project\'s song (fromProjectId)', () => {
 
   it.each([{ endSec: 20, blocked: false }, { endSec: 21, blocked: true }])(
     'compiles the code-first board with the direction model (blocked: $blocked)', async ({ endSec, blocked }) => {
-      const { prepareProductionReview } = await import('./productionReviewService.js');
+      const { prepareProductionReview } = await import('./production/productionReviewService.js');
       const runner = await import('../promptRunner.js');
       const llm = { providerId: 'fixture-direction', model: 'fixture-model' };
       const provider = { id: llm.providerId, type: 'api', enabled: true };
@@ -1063,7 +1063,7 @@ describe('stage completion after ownership is released (#12064)', () => {
 
   // Uniquely catches production being dispatched after a cancel during the preceding preparation/review.
   it('does not start production when preparation returns after cancellation', async () => {
-    const { prepareProductionReview } = await import('./productionReviewService.js');
+    const { prepareProductionReview } = await import('./production/productionReviewService.js');
     const prepare = Promise.withResolvers();
     prepareProductionReview.mockImplementationOnce(() => prepare.promise);
     await service.startAutonomousVideo({ prompt: 'p' });
@@ -1543,7 +1543,7 @@ describe('events and process pinning', () => {
 it('parks standalone code at the art and storyboard gates, then renders the final without an animated proof', async () => {
   creativeReview.real = true;
   const { approveProductionStage, productionReviewBasis } = await vi.importActual('./productionReview.js');
-  const { renderProductionProof } = await import('./productionReviewService.js');
+  const { renderProductionProof } = await import('./production/productionReviewService.js');
   doubles.analyzeSong.mockImplementation(async () => {
     Object.assign(store.get('mv-auto'), {
       audioAnalysis: { durationSec: 20, sections: [{ id: 'chorus', label: 'Chorus', startSec: 18, endSec: 20 }] },
@@ -1672,7 +1672,7 @@ describe('auto-approve the rest (brief.autoApprove)', () => {
 
   it('ignores a legacy proof grant: code renders the final without rendering or approving a proof', async () => {
     reviewFixture();
-    const { renderProductionProof } = await import('./productionReviewService.js');
+    const { renderProductionProof } = await import('./production/productionReviewService.js');
     await service.startAutonomousVideo({ prompt: 'p', tools: ['code:render'], authoring: { providerId: 'example', model: 'example-code' },
       autoApprove: ['art', 'storyboard', 'proof'] }, { autoApproveAuthorized: true });
     await vi.waitFor(() => expect(doubles.renderVideo).toHaveBeenCalledOnce());
@@ -1737,7 +1737,7 @@ describe('autopilot clears the gates it was granted on its own', () => {
   beforeEach(async () => {
     creativeReview.real = true;
     actual = await vi.importActual('./productionReview.js');
-    ({ prepareProductionReview: prepare } = await import('./productionReviewService.js'));
+    ({ prepareProductionReview: prepare } = await import('./production/productionReviewService.js'));
     doubles.approveProductionReview = stub('approve', async (id, input) => {
       store.set(id, clone(actual.approveProductionStage(clone(store.get(id)), input)));
     });

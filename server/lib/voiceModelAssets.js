@@ -8,7 +8,7 @@
 // setup-script-owned files from user-supplied ones. `whisperModelUrl`, `piperVoiceBaseUrl`, and
 // `verifyVoiceModelSha256` pin immutable 40-char HuggingFace commits and verify curated catalog
 // digests before promotion. Shared by `voice/bootstrap.js`, `voice/health.js`,
-// `musicVideo/lyricTranscriber.js`, and `scripts/voice-asset.js`.
+// `musicVideo/lyrics/lyricTranscriber.js`, and `scripts/voice-asset.js`.
 //
 // Completion contract for downloaded voice model assets (Whisper .bin, Piper
 // .onnx + .onnx.json pair). The setup scripts download into temp siblings,

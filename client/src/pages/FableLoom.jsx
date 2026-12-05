@@ -31,7 +31,7 @@ import { LOOM_FORMATS, isTeleplayFormat, loomFormatLabel } from '../components/f
 import { createLoom, deleteLoom, generateLoomSeriesPlan, listLooms } from '../services/apiFableLoom.js';
 import { listPipelineSeriesNames } from '../services/apiNavNames.js';
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
-import { FABLELOOM_PARTICIPATION_MODES } from '../../../server/lib/fableLoomParticipation.js';
+import { FABLELOOM_PARTICIPATION_MODES } from '../../../server/lib/fableLoom/fableLoomParticipation.js';
 
 const emptyForm = () => ({
   name: '', logline: '', premise: '', styleNotes: '', format: 'prose',

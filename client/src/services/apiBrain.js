@@ -4,6 +4,7 @@
  */
 
 import { request } from './apiCore.js';
+import { getGoals } from './apiGoals.js';
 
 // Brain - Second Brain Feature
 
@@ -362,8 +363,8 @@ export const reorderBrainBuckets = (ids, options = {}) => request('/brain/bucket
 });
 
 // Brain - Goals (identity system, read-only view for the graph detail panel)
-export const getBrainGoal = (id) =>
-  request('/digital-twin/identity/goals').then(data =>
+export const getBrainGoal = (id, options) =>
+  getGoals(options).then(data =>
     (data?.goals ?? []).find(g => g.id === id) ?? null
   );
 

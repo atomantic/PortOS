@@ -92,7 +92,7 @@ describe('release cover art', () => {
 
   it('clears a cover render whose job the queue no longer knows on project read and preserves a held one', async () => {
     const { id } = await projectWithThumbnail();
-    const { presentProjectForRead } = await import('./projectPresentation.js');
+    const { presentProjectForRead } = await import('./projects/projectPresentation.js');
     const pending = { requestId: 'req-cover', jobId: 'job-cover', mode: 'codex', requestedAt: '2020-01-01T00:00:00.000Z' };
     const coverArt = { pending, lastError: null };
     await projects.mutateProjectRecord(id, (current) => ({

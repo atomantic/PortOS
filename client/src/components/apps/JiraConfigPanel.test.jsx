@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
   updateApp: vi.fn(),
 }));
 
-vi.mock('../../services/apiSystem.js', () => ({
+vi.mock('../../services/apiJira.js', () => ({
   getJiraInstances: api.getJiraInstances,
   getJiraProjects: api.getJiraProjects,
   getJiraBoards: api.getJiraBoards,

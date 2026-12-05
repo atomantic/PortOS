@@ -14,7 +14,7 @@ vi.mock('../services/musicVideo/projects.js', async importOriginal => ({ ...awai
 vi.mock('../services/mediaJobQueue/index.js', () => ({ getJob: id => jobs.get(id) }));
 import musicVideoRoutes from './musicVideo.js';
 import { compileMakingOf, getMakingOfCatalog } from '../services/musicVideo/makingOf.js';
-import { renderCastAndSetsSheet } from '../services/musicVideo/castAndSetsSheet.js';
+import { renderCastAndSetsSheet } from '../services/musicVideo/cast/castAndSetsSheet.js';
 
 const root = () => lazyTempDataRoot('portos-making-of-');
 const app = express();

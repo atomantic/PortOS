@@ -6,7 +6,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { formatReachSummary, importEdges, importReachReport, measureRepoImportReach } from './importReach.js';
+import {
+  clientBrowserSuiteReach, formatReachSummary, importEdges, importReachReport, measureRepoImportReach,
+} from './importReach.js';
 import { createModuleGraph } from './moduleGraph.js';
 import { buildCiTestPlan } from '../ci-test-plan.js';
 
@@ -40,6 +42,58 @@ it('reuses the inspected edges within a graph and inspects a new graph independe
 
   const otherGraph = createModuleGraph(['other.js'], () => 'export {};');
   expect([...importEdges(otherGraph).edges.keys()]).toEqual(['other.js']);
+});
+
+it('filters inspected modules by workspace predicate without reading excluded files and caches per filter (#21766)', () => {
+  const readLog = [];
+  const files = new Map([
+    ['client/src/a.js', "import { shared } from '../../server/lib/shared.js';\nexport const a = shared;\n"],
+    ['server/lib/shared.js', 'export const shared = 1;\n'],
+    ['server/services/onlyServer.js', 'export const s = 2;\n'],
+    ['scripts/migrations/001-init.js', 'export const m = 3;\n'],
+  ]);
+  const moduleGraph = createModuleGraph([...files.keys()], (rel) => {
+    readLog.push(rel);
+    return files.get(rel) ?? null;
+  });
+  const clientFilter = (path) => path.startsWith('client/') || path.startsWith('server/lib/');
+  const serverFilter = (path) => !path.startsWith('client/');
+
+  const clientEdges = importEdges(moduleGraph, clientFilter);
+  expect([...clientEdges.edges.keys()].sort()).toEqual(['client/src/a.js', 'server/lib/shared.js']);
+  expect(readLog).not.toContain('server/services/onlyServer.js');
+  expect(readLog).not.toContain('scripts/migrations/001-init.js');
+  expect(importEdges(moduleGraph, clientFilter)).toBe(clientEdges);
+
+  const serverEdges = importEdges(moduleGraph, serverFilter);
+  expect([...serverEdges.edges.keys()].sort()).toEqual([
+    'scripts/migrations/001-init.js', 'server/lib/shared.js', 'server/services/onlyServer.js',
+  ]);
+  expect(importEdges(moduleGraph, serverFilter)).toBe(serverEdges);
+  expect(serverEdges).not.toBe(clientEdges);
+});
+
+describe('clientBrowserSuiteReach', () => {
+  it('matches rendered closures without spreading and treats direct client manifests as shared inputs', () => {
+    const files = new Map([
+      ['client/package.json', '{"name":"client"}\n'],
+      ['client/src/Menu.jsx', 'export const Menu = () => null;\n'],
+      ['client/src/Other.jsx', 'export const Other = () => null;\n'],
+      ['client/src/Menu.browser.test.js', "const entry = '/src/Menu.jsx';\n"],
+      ['client/src/Other.browser.test.js', "const entry = '/src/Other.jsx';\n"],
+      ['server/services/ignored.js', 'const broken = <Unknown>\n'],
+    ]);
+    const moduleGraph = createModuleGraph([...files.keys()], (rel) => files.get(rel) ?? null);
+    const filter = (path) => path.startsWith('client/');
+    const read = (path) => files.get(path) ?? '';
+
+    expect(clientBrowserSuiteReach({ graph: moduleGraph, changedFiles: ['client/package.json'], read, filter }))
+      .toEqual({ selected: 2, suites: ['client/src/Menu.browser.test.js', 'client/src/Other.browser.test.js'] });
+    expect(clientBrowserSuiteReach({ graph: moduleGraph, changedFiles: ['client/src/Menu.jsx'], read, filter }))
+      .toEqual({ selected: 1, suites: ['client/src/Menu.browser.test.js'] });
+    expect(clientBrowserSuiteReach({ graph: moduleGraph, changedFiles: ['server/services/ignored.js'], read, filter }))
+      .toEqual({ selected: 0, suites: [] });
+  });
 });
 
 describe('importReachReport', () => {

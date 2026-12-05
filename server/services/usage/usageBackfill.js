@@ -1,4 +1,5 @@
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { notifyUsageBackfillUpdated } from './usageBackfillEvents.js';
 import { Worker } from 'worker_threads';
 import { randomUUID } from 'node:crypto';
@@ -301,3 +302,5 @@ export function __resetHistoricalUsageBackfillForTests() {
   job = idleJob();
   stopActiveWorker = null;
 }
+
+registerShutdownHook('usageBackfill:stop', stopHistoricalUsageBackfill);

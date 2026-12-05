@@ -19,10 +19,10 @@ import {
   musicVideoShotReferenceRepairSchema,
 } from '../lib/musicVideo/routeValidation/castAndSets.js';
 import { Router } from '../lib/http/index.js';
-import { requireProductionReviewer } from '../services/musicVideo/productionReviewService.js';
+import { requireProductionReviewer } from '../services/musicVideo/production/productionReviewService.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { startCastAndSets, editCastAndSetsDirection, editCastAndSetsDirectionText, applyCastAndSetsFeedback, renderCastAndSetsFeedback, refreshCastAndSetsFeedbackRenderer, removeCastAndSetsFeedbackEntry, removeCastAndSetsImageFeedback, editCastAndSetsImage, previewCastAndSetsImageEdit, acceptCastAndSetsImageEdit, discardCastAndSetsImageEdit, regenerateCastAndSets, resumeCastAndSets, approveCastAndSets, useCastAndSetsImage, acknowledgeCastAndSetsImage, reinspectCastAndSetsImages, reconfirmCastAndSets, skipCastAndSets, discardCastAndSets, getCastAndSets, getCastAndSetsCastingChanges, useCatalogCheckin, rebuildCatalogGuide, repairShotReference } from '../services/musicVideo/castAndSetsService.js';
+import { startCastAndSets, editCastAndSetsDirection, editCastAndSetsDirectionText, applyCastAndSetsFeedback, renderCastAndSetsFeedback, refreshCastAndSetsFeedbackRenderer, removeCastAndSetsFeedbackEntry, removeCastAndSetsImageFeedback, editCastAndSetsImage, previewCastAndSetsImageEdit, acceptCastAndSetsImageEdit, discardCastAndSetsImageEdit, regenerateCastAndSets, resumeCastAndSets, approveCastAndSets, useCastAndSetsImage, acknowledgeCastAndSetsImage, reinspectCastAndSetsImages, reconfirmCastAndSets, skipCastAndSets, discardCastAndSets, getCastAndSets, getCastAndSetsCastingChanges, useCatalogCheckin, rebuildCatalogGuide, repairShotReference } from '../services/musicVideo/cast/castAndSetsService.js';
 
 const router = Router();
 

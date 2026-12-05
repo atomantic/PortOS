@@ -42,8 +42,8 @@ import { renumberShotLabels } from '../../lib/musicVideo/musicVideoColdOpen.js';
 // memoryBackend.js) so the backend is self-sufficient regardless of boot ordering.
 const { selectBackend, getBackendName } = createRecordStoreBackendSelector({
   label: 'Music Video',
-  loadFileBackend: () => import('./projectsFile.js'),
-  loadDbBackend: () => import('./projectsDB.js'),
+  loadFileBackend: () => import('./projects/projectsFile.js'),
+  loadDbBackend: () => import('./projects/projectsDB.js'),
   requireDbMessage: 'Music Video requires PostgreSQL — run `npm run setup:db` (dev/test only: set PGMODE=file in .env)',
 });
 

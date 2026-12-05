@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 import BoardStage from './BoardStage.jsx';
 import { blenderFilmState } from '../../../test/blenderFilmFixture.js';
-import { warmSceneCard } from '../sceneCardTestWarmup.jsx';
+import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);
 
 vi.mock('../../../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));

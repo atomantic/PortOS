@@ -57,7 +57,7 @@
     "server/services/fableLoom/shots.js"
   ],
   "fableloom-play-turn": [
-    "server/lib/fableLoomExport.js",
+    "server/lib/fableLoom/fableLoomExport.js",
     "server/services/fableLoom/weavePlayReformat.js"
   ],
   "fableloom-reformat-scenes": [

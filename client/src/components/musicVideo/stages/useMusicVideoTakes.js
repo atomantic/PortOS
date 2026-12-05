@@ -29,10 +29,10 @@ import {
   getMusicVideoHandoffBundle,
   importMusicVideoHandoff,
 } from '../../../services/apiMusicVideo.js';
-import { uploadGalleryImage } from '../../../services/apiSystem.js';
+
 import { ownWrite } from '../../../services/socketWriteOrigin.js';
 import { selectTakePatch, reviewTakePatch, markTakeAssetMarks, takeControl, reviewTakeControl } from '../../../lib/musicVideoTakes.js';
-import { handheldVideo, trimVideo, uploadGalleryVideo } from '../../../services/apiImageVideo.js';
+import { handheldVideo, trimVideo, uploadGalleryVideo, uploadGalleryImage } from '../../../services/apiImageVideo.js';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
 import { validateImageFile } from '../../../utils/fileUpload.js';
 

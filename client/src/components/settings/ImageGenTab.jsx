@@ -12,6 +12,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
+import { getImageGenStatus } from '../../services/apiImageVideo.js';
 import {
   Save, Image as ImageIcon, Zap, Wrench, Cloud, Cpu,
   Sparkles, Terminal, Clapperboard, CloudCog, Key, SlidersHorizontal, Bot, FlaskConical,
@@ -23,15 +24,7 @@ import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
-import {
-  getSettings,
-  patchSettingsSlice,
-  getImageGenStatus,
-  registerTool,
-  updateTool,
-  getToolsList,
-  getCredentialInventory,
-} from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice, registerTool, updateTool, getToolsList, getCredentialInventory } from '../../services/apiSystem.js';
 import {
   isLocalImageConfigured, imageGenReadiness, IMAGE_GEN_MODE, isPlausibleFalEndpointId, higgsfieldImageFamily, googleImageFamily, LOCAL_IMAGEGEN_DEFAULT_MODEL,
   RENDER_TARGET_BACKEND_AUTO, RENDER_TARGET_OPTIONS, normalizeRenderPinValue,

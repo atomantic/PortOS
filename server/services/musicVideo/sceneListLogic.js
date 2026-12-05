@@ -16,7 +16,7 @@ import { normalizeShotSheet } from '../../lib/musicVideo/musicVideoShotSheet.js'
 import { coldOpenScenes, isPreMusicShot, normalizePreMusic, songScenes, timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { fillSceneFromCameo, findMusicVideoCameo, cameoStillFor } from '../../lib/musicVideo/musicVideoCameos.js';
 import { SCENE_SHOT_EDIT_FIELDS, replanCarry, splitSeedInput, splitSeedPatch } from '../../lib/musicVideo/sceneFieldRules.js';
-import { touchProjectRecord } from './projectRecordUpdate.js';
+import { touchProjectRecord } from './projects/projectRecordUpdate.js';
 
 /** safeParse a scene payload, throwing a 400 ServerError with field detail on failure. */
 function parseSceneOrThrow(schema, input) {

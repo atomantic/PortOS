@@ -3,8 +3,8 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveStageRoute, runStagedLLM } from '../stageRunner.js';
 import { resolveLlmRoutePin } from '../../lib/llmRoutePin.js';
-import { resolveFableLoomProtagonistPresence } from '../../lib/fableLoomPlayback.js';
-import { asFableLoomAudienceConnection, audienceCanParticipate } from '../../lib/fableLoomParticipation.js';
+import { resolveFableLoomProtagonistPresence } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { asFableLoomAudienceConnection, audienceCanParticipate } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { findEpisode, findNode, getLoom, mutateLoom } from './records.js';
 import {
   asLoomFormat,
@@ -12,7 +12,7 @@ import {
   narrationFormatContract,
   sceneFormatContract,
   sceneNeedsReformat,
-} from '../../lib/fableLoomFormats.js';
+} from '../../lib/fableLoom/fableLoomFormats.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { aiShapeError, requireLoom, llmOptions, createLoomAiStatus, runLoomAi } from './weaveShared.js';
 import { buildCanonDigest, storyContext } from './weaveContext.js';

@@ -52,8 +52,8 @@ import { buildFalH3MaxPrompt } from '../lib/falVideoHandoff';
 import { composeStyledPrompt } from '../lib/composeStyledPrompt';
 import { universeStylePreset } from '../lib/universeStylePreset';
 import { LOOM_ORIENTATION, LOOM_STACK_WIDTH } from '../lib/loomLayout';
-import { asFableLoomRenderSettings } from '../../../server/lib/fableLoomProduction.js';
-import { fableLoomBoardPick } from '../../../server/lib/fableLoomBoard.js';
+import { asFableLoomRenderSettings } from '../../../server/lib/fableLoom/fableLoomProduction.js';
+import { fableLoomBoardPick } from '../../../server/lib/fableLoom/fableLoomBoard.js';
 import {
   addLoomEpisode,
   addLoomNode,
@@ -66,8 +66,8 @@ import {
   cancelLoomFalVideo,
   weaveLoomEpisode,
 } from '../services/apiFableLoom.js';
-import { generateImage } from '../services/apiSystem.js';
-import { generateVideo } from '../services/apiImageVideo.js';
+
+import { generateVideo, generateImage } from '../services/apiImageVideo.js';
 import { getPipelineSeries } from '../services/apiPipeline.js';
 import { getUniverse } from '../services/apiUniverseBuilder.js';
 

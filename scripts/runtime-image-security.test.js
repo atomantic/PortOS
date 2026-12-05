@@ -6,15 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PINNED_DB_IMAGE } from './lib/dbImage.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 import {
+  SCAN_MATRIX,
   UNAVAILABLE_TARGETS,
   deriveTargets,
   loadTargets,
   markActionable,
+  planMatrix,
   runCli,
   validateSbom,
   validateScan,
   verifyRun,
 } from './runtime-image-security.js';
+import { moduleSpecifiers } from './lib/moduleGraph.js';
 
 vi.mock('node:child_process', async (importOriginal) => ({
   ...await importOriginal(),
@@ -239,6 +242,53 @@ it.each([
   expect(argv.slice(0, argv.indexOf('--tag'))).toEqual(expectedArgv);
 });
 
+describe('planMatrix and plan CLI', () => {
+  it('scans all 5 targets on schedule and workflow_dispatch', () => {
+    for (const eventName of ['schedule', 'workflow_dispatch']) {
+      expect(planMatrix({ eventName, changedFiles: ['docker-compose.yml'] })).toEqual(SCAN_MATRIX);
+    }
+  });
+
+  it('omits supercollider on pull requests that do not touch SuperCollider or scanner inputs', () => {
+    for (const changedFiles of [['docker-compose.yml'], ['docker/vllm-qwen/Dockerfile'], ['docker/eidoverse-video/Dockerfile']]) {
+      const planned = planMatrix({ eventName: 'pull_request', changedFiles });
+      expect(planned.map((r) => `${r.target}:${r.arch}`)).toEqual(['pgvector:amd64', 'pgvector:arm64', 'eidoverse-rapier:any']);
+    }
+  });
+
+  it.each([
+    'docker/supercollider/Dockerfile',
+    'docker/supercollider/sclang_conf.yaml',
+    'server/lib/superColliderRuntime.js',
+    'scripts/runtime-image-security.js',
+    '.github/workflows/runtime-image-security.yml',
+  ])('includes supercollider on pull requests touching %s', (path) => {
+    expect(planMatrix({ eventName: 'pull_request', changedFiles: [path] })).toEqual(SCAN_MATRIX);
+  });
+
+  it('fails safe to all 5 targets when pull-request diff files cannot be determined', () => {
+    expect(planMatrix({ eventName: 'pull_request', changedFiles: null })).toEqual(SCAN_MATRIX);
+  });
+
+  it('writes matrix and UTC grype_db_day outputs from the plan subcommand', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rts-plan-'));
+    const outputFile = join(dir, 'github_output');
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    vi.mocked(execFileSync)
+      .mockReturnValueOnce('deadbeef\n')
+      .mockReturnValueOnce('docker-compose.yml\n');
+    expect(runCli(['plan'], { GITHUB_EVENT_NAME: 'pull_request', GITHUB_OUTPUT: outputFile })).toBe(0);
+    stdout.mockRestore();
+    const lines = Object.fromEntries(readFileSync(outputFile, 'utf8').trim().split('\n').map((l) => {
+      const idx = l.indexOf('=');
+      return [l.slice(0, idx), l.slice(idx + 1)];
+    }));
+    expect(JSON.parse(lines.matrix).map((r) => r.target)).toEqual(['pgvector', 'pgvector', 'eidoverse-rapier']);
+    expect(lines.grype_db_day).toMatch(/^\d{8}$/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
 describe('workflow contract', () => {
   const jobs = workflowJobs(workflow);
 
@@ -260,11 +310,37 @@ describe('workflow contract', () => {
   });
 
   it('scans every derived target on each supported architecture, on a runner of that architecture', () => {
-    const included = [...workflow.matchAll(/\{ target: (\S+), arch: (\S+), runner: (\S+) \}/g)].map(([, target, arch, runner]) => ({ target, arch, runner }));
+    expect(jobs.scan).toContain('needs: plan');
+    expect(jobs.scan).toContain('include: ${{ fromJSON(needs.plan.outputs.matrix) }}');
     for (const target of Object.values(targets)) {
-      expect(included.filter((row) => row.target === target.id).map((row) => row.arch).sort()).toEqual([...target.architectures].sort());
+      expect(SCAN_MATRIX.filter((row) => row.target === target.id).map((row) => row.arch).sort()).toEqual([...target.architectures].sort());
     }
-    for (const row of included.filter((r) => r.arch === 'arm64')) expect(row.runner).toBe('ubuntu-24.04-arm');
+    for (const row of SCAN_MATRIX.filter((r) => r.arch === 'arm64')) expect(row.runner).toBe('ubuntu-24.04-arm');
+  });
+
+  it('caches pinned scanner binaries by arch + version and Grype DB daily, saving only off pull requests', () => {
+    expect(jobs.scan).toContain('key: scanners-${{ env.TOOL_ARCH }}-${{ env.SYFT_VERSION }}-${{ env.GRYPE_VERSION }}');
+    expect(jobs.scan).toContain("if: steps.scanner-cache.outputs.cache-hit != 'true'");
+    expect(jobs.scan).toContain("if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.scanner-cache.outputs.cache-hit != 'true'");
+    expect(jobs.scan).toContain('path: ~/.cache/grype/db');
+    expect(jobs.scan).toContain('key: grype-db-${{ needs.plan.outputs.grype_db_day }}');
+    expect(jobs.scan).toContain('grype-db-');
+    expect(jobs.scan).toContain("if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.grype-db-cache.outputs.cache-hit != 'true'");
+  });
+
+  it('uses sparse-checkout: scripts without setup-node in plan and unavailable, with no static imports outside scripts/', () => {
+    for (const job of [jobs.plan, jobs.unavailable]) {
+      expect(job).toContain('sparse-checkout: scripts');
+      expect(job).not.toContain('actions/setup-node');
+    }
+    expect(jobs.plan).toContain('fetch-depth: 2');
+    expect(jobs.plan.indexOf('node scripts/ci-dependabot-admission.js'))
+      .toBeLessThan(jobs.plan.indexOf('node scripts/runtime-image-security.js plan'));
+    expect(jobs.unavailable).toContain('needs: plan');
+    const source = read('scripts/runtime-image-security.js');
+    expect(source).not.toContain('DIGEST_SUFFIX_RE');
+    const externalStatic = moduleSpecifiers(source).statics.filter((s) => s.startsWith('..'));
+    expect(externalStatic).toEqual([]);
   });
 
   // The runner's default `docker` driver cannot export the local layer cache,

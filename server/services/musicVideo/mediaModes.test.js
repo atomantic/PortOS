@@ -83,12 +83,12 @@ vi.mock('./devArtifactStore.js', async (original) => {
   };
 });
 const projects = await import('./projects.js');
-const filmActions = await import('./projectFilmActions.js');
+const filmActions = await import('./projects/projectFilmActions.js');
 const { importDocumentDirectory } = await import('./compositionDocument.js');
 const { PATHS } = await import('../../lib/paths.js');
 const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');
 const { assertMusicVideoMedia, musicVideoMediaMode } = await import('../../lib/musicVideo/musicVideoMediaPolicy.js');
-const { castAndSetsAllowsImages, castAndSetsMedium } = await import('./castAndSetsDirection.js');
+const { castAndSetsAllowsImages, castAndSetsMedium } = await import('./cast/castAndSetsDirection.js');
 const { migrateMediaMode } = await import('../../../scripts/migrations/421-music-video-media-modes.js');
 afterAll(() => cleanupTempDataRoots());
 
@@ -225,7 +225,7 @@ it('drains development artifact bytes and their project record before a backup c
 
 it('blocks reselecting or approving retained raster guides, including embedded HTML, after narrowing', async () => {
   const { importDevArtifact, saveGeneratedDevArtifact } = await import('./devArtifactService.js');
-  const { saveProductionDraft, approveProductionReview } = await import('./productionReviewService.js');
+  const { saveProductionDraft, approveProductionReview } = await import('./production/productionReviewService.js');
   const { productionReadiness, productionReviewBasis } = await import('./productionReview.js');
   const project = await projects.createProject({ name: 'Retained guide', mediaMode: 'code-images' });
   const tempPath = join(PATHS.data, 'retained-guide.png');

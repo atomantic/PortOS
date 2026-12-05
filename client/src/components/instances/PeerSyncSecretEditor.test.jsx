@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { pairPeerSyncSecret } from '../../services/apiInstances.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PeerSyncSecretEditor from './PeerSyncSecretEditor';
-import { pairPeerSyncSecret } from '../../services/apiSystem.js';
-vi.mock('../../services/apiSystem.js', () => ({
+
+vi.mock('../../services/apiInstances.js', () => ({
   pairPeerSyncSecret: vi.fn(),
 }));
 vi.mock('../ui/Toast');

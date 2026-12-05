@@ -152,7 +152,7 @@ it.each([
 // neither way. Re-measure with `node scripts/lib/importReach.js <source>`.
 // The project store and the modules above it that it must never load (#17577).
 const MUSIC_VIDEO_STORE = /^services\/musicVideo\/(?:projects|requireProject)\.js$/;
-const MUSIC_VIDEO_STORE_UPWARD = /^services\/(?:musicVideo\/(?:projectPresentation|editResult|plateReview|shotSegments|pacingRecut|handoff|projectBoardEdits|projectFilmActions|blender\/[^/]+)\.js|storyboards\/followShots\.js|trackSunoImport\.js|imageGen\/local\.js|film\/[^/]+\.js)$/;
+const MUSIC_VIDEO_STORE_UPWARD = /^services\/(?:musicVideo\/(?:projects\/(?:projectPresentation|projectBoardEdits|projectFilmActions)|editResult|plateReview|shotSegments|pacingRecut|handoff|blender\/[^/]+)\.js|storyboards\/followShots\.js|trackSunoImport\.js|imageGen\/local\.js|film\/[^/]+\.js)$/;
 const SELECTION_CUTS = [
   ['lib/localProviderRuntime.js', 'lib/opencodeConfig.js',
     'reads default base URLs from the opencodeLocalProviders.js leaf so the OpenCode config builder stays out of runtime checks (#18697)'],
@@ -209,8 +209,8 @@ const SELECTION_CUTS = [
   // #17578: music video modules that resolve the master or plan a cut, not render it.
   ...[
     'services/musicVideo/performanceShot.js', 'services/musicVideo/vocalStem.js', 'services/federatedMedia/sourceAudio.js',
-    'services/musicVideo/audioTiming.js', 'services/musicVideo/lyricAlign.js', 'services/musicVideo/lyricAlignCore.js',
-    'services/musicVideo/lyricVerify.js', 'services/musicVideo/performanceRepair.js', 'services/musicVideo/revisionService.js',
+    'services/musicVideo/audioTiming.js', 'services/musicVideo/lyrics/lyricAlign.js', 'services/musicVideo/lyrics/lyricAlignCore.js',
+    'services/musicVideo/lyrics/lyricVerify.js', 'services/musicVideo/performanceRepair.js', 'services/musicVideo/revisionService.js',
     'services/musicVideo/vocalSeparation.js', 'services/musicVideo/renderPlan.js', 'services/musicVideo/renderCleanup.js',
     'services/musicVideo/masterAudioPath.js', 'services/musicVideo/renderActivityState.js', 'services/musicVideo/blender/song.js',
   ].map(entry => [entry, 'services/musicVideo/render.js', 'resolves the master through masterAudioPath.js and render activity through renderActivityState.js']),
@@ -228,6 +228,7 @@ const SELECTION_CUTS = [
     ['services/instanceFeatures.js', /^services\/eidoverse(?:Runtime)?\.js$/],
     ['services/mindToolRecipes.js', 'services/cos/cosToolRegistry.js'],
     ['services/prWatcher.js', 'services/agent/agentWorktreeCleanup.js'],
+    ['services/telegram.js', 'services/agent/agentManagement.js'],
   ].map(([entry, target]) => [entry, target, 'loads it by name through lib/lateBoundServices.js']),
   ['services/apps.js', 'services/layeredIntelligence.js',
     'reads the effective config from layeredIntelligence/config.js'],
@@ -268,22 +269,22 @@ const SELECTION_CUTS = [
   ['services/codeAnimation/films.js', 'services/socket.js',
     'emits film frames through codeAnimation/events.js'],
   // #17576: a project read presents process pins without the stage orchestrators.
-  ['services/musicVideo/projectPresentation.js', 'services/musicVideo/castAndSetsService.js',
+  ['services/musicVideo/projects/projectPresentation.js', 'services/musicVideo/cast/castAndSetsService.js',
     'presents Cast & Sets through the processPins.js leaf'],
-  ['services/musicVideo/projectPresentation.js', /^services\/musicVideo\/(?:autonomousService\.js|autonomous\/autonomousRunStore\.js)$/,
+  ['services/musicVideo/projects/projectPresentation.js', /^services\/musicVideo\/(?:autonomousService\.js|autonomous\/autonomousRunStore\.js)$/,
     'presents an autonomous run through the processPins.js leaf'],
-  ['services/musicVideo/processPins.js', /^services\/musicVideo\/(?:projects\.js|castAndSetsService\.js|autonomousService\.js|autonomous\/autonomousRunStore\.js)$/,
+  ['services/musicVideo/processPins.js', /^services\/musicVideo\/(?:projects\.js|cast\/castAndSetsService\.js|autonomousService\.js|autonomous\/autonomousRunStore\.js)$/,
     'owns the process pins without the stage orchestrators or the project store'],
   // #17579: sibling pairs inside musicVideo/ are one-way, not hidden behind lazy import().
   ['services/musicVideo/compositionDocument.js', 'services/musicVideo/documentRender.js',
     'leaves the native-playback verdict to documentRender.js, which sits above it'],
-  ['services/musicVideo/compositionRender.js', /^services\/musicVideo\/(?:compositionDocument|lyricPlaythrough)\.js$/,
+  ['services/musicVideo/compositionRender.js', /^services\/musicVideo\/(?:compositionDocument|lyrics\/lyricPlaythrough)\.js$/,
     'receives the lyric overlay stager from lyricOverlayStage.js through its caller'],
   ['services/musicVideo/youtubeThumbnail.js', 'services/musicVideo/coverArt.js',
     'shares the cover helpers through the coverArtShared.js leaf'],
   ['services/musicVideo/blender/song.js', 'services/musicVideo/blender/owner.js',
     'builds the song context while blender/owner.js owns the workspace write'],
-  ['services/musicVideo/lyricAlignJob.js', 'services/musicVideo/songRevision.js',
+  ['services/musicVideo/lyrics/lyricAlignJob.js', 'services/musicVideo/songRevision.js',
     'runs the re-time handler songRevision.js and the route hand in'],
 ];
 
@@ -335,9 +336,9 @@ describe('CI-selection cuts stay cut (#12285)', () => {
 
   // Positive control for the Music Video cuts: the workflows above the store still import what it no longer does.
   it('sees the upward imports the Music Video workflow modules own', () => {
-    expect(importTargets('services/musicVideo/projectBoardEdits.js').filter(target => MUSIC_VIDEO_STORE_UPWARD.test(target)))
+    expect(importTargets('services/musicVideo/projects/projectBoardEdits.js').filter(target => MUSIC_VIDEO_STORE_UPWARD.test(target)))
       .toEqual(expect.arrayContaining(['services/storyboards/followShots.js', 'services/musicVideo/editResult.js', 'services/musicVideo/plateReview.js']));
-    expect(importTargets('services/musicVideo/projectFilmActions.js').filter(target => MUSIC_VIDEO_STORE_UPWARD.test(target)))
+    expect(importTargets('services/musicVideo/projects/projectFilmActions.js').filter(target => MUSIC_VIDEO_STORE_UPWARD.test(target)))
       .toEqual(expect.arrayContaining(['services/musicVideo/blender/filmAdapter.js', 'services/film/fork.js', 'services/trackSunoImport.js']));
     expect(importTargets('services/musicVideo/mediaPoolDelete.js')).toContainEqual(expect.stringMatching(MUSIC_VIDEO_STORE));
   });
@@ -349,6 +350,7 @@ describe('CI-selection cuts stay cut (#12285)', () => {
       'services/provider/providerRecoveryHooks.js',
       'services/bootHookRegistry.js',
       'lib/socketAudience.js',
+      'lib/lifecycle/shutdownHooks.js',
     ]) expect(importTargets(leaf), leaf).toEqual([]);
   });
 
@@ -362,8 +364,8 @@ describe('CI-selection cuts stay cut (#12285)', () => {
   });
 
   it('still sees the processPins.js edge a project read keeps (#17576)', () => {
-    expect(importTargets('services/musicVideo/projectPresentation.js')).toContain('services/musicVideo/processPins.js');
-    expect(importTargets('services/musicVideo/processPins.js')).toContain('services/musicVideo/castAndSets.js');
+    expect(importTargets('services/musicVideo/projects/projectPresentation.js')).toContain('services/musicVideo/processPins.js');
+    expect(importTargets('services/musicVideo/processPins.js')).toContain('services/musicVideo/cast/castAndSets.js');
   });
 
   it('keeps the auto-review orchestrator out of boot hook registration', () => {
@@ -627,6 +629,19 @@ describe('heavy single-feature packages stay out of the boot closure', () => {
   });
   // The owned PDF writer (#20675) and its font metrics load only when an export runs.
   it.each(['lib/pdfWriter.js', 'lib/pdfStandardFonts.js', 'lib/pngDecode.js'])('loads %s on demand', (file) => {
+    expect(closure.files.has(abs(file))).toBe(false);
+  });
+  // Post-route background services, shutdown-only trees, and storyBuilder stay off static boot (#21773).
+  it.each([
+    'services/bootstrap/backgroundPhase.js',
+    'services/bootstrap/schedulersPhase.js',
+    'services/sharing/index.js',
+    'services/storyBuilder.js',
+    'services/jev.js',
+    'services/idealoomAutoSync.js',
+    'services/catalog/catalogUniverseFiling.js',
+    'services/beeper/beeperSocket.js',
+  ])('keeps %s outside the static boot closure', (file) => {
     expect(closure.files.has(abs(file))).toBe(false);
   });
   // Base-relative boot-closure growth guard (#18119): replaces the fixed 1,448

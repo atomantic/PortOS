@@ -28,7 +28,7 @@ vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 // Preparing a visual guide may call a provider. Keep that authoring boundary
 // inert; persisted review readiness and the HTTP approval transitions are real.
-vi.mock('../services/musicVideo/productionReviewService.js', async load => ({
+vi.mock('../services/musicVideo/production/productionReviewService.js', async load => ({
   ...await load(), prepareProductionReview: vi.fn(async () => {}),
 }));
 const direction = vi.hoisted(() => ({ type: 'cli' }));
@@ -53,14 +53,14 @@ const { pcmToWavBuffer } = await import('../lib/chiptuneRender.js');
 const { findFfmpeg, probeVideoDuration } = await import('../lib/ffmpeg.js');
 const { default: musicVideoRoutes } = await import('./musicVideo.js');
 const projects = await import('../services/musicVideo/projects.js');
-const filmActions = await import('../services/musicVideo/projectFilmActions.js');
+const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 const service = await import('../services/musicVideo/autonomousService.js');
 const tracks = await import('../services/tracks/index.js');
 const { attachAudioAsRender } = await import('../services/trackAudioAttach.js');
 const { analyzeProjectSong } = await import('../services/musicVideo/projectAudio.js');
 const { generateLocalSong } = await import('../services/musicVideo/autonomousLocalSong.js');
 const ffmpeg = await findFfmpeg();
-const { assertReviewerEligible } = await import('../services/musicVideo/productionService.js');
+const { assertReviewerEligible } = await import('../services/musicVideo/production/productionService.js');
 const { stripMusicVideoLocalRenderPins } = await import('../lib/syncWire.js');
 
 const app = express();

@@ -48,9 +48,10 @@ export function operators(a, b) {
   write('src/many.js', Array.from({ length: 25 }, (_, i) => `export function spare${i}() {}`).join('\n'));
   write('src/widget.test.js', Array.from({ length: 8 }, (_, i) => `function test${i}(v) { if (v) return v; }`).join('\n'));
   write('tests/helpers.js', 'export function helper(x) { if (x) return x; }');
-  for (const path of ['vendor/skip.js', 'server/lib/aiToolkit/skip.js', 'dist/skip.js', 'src/generated/skip.js', 'src/code.generated.js', 'scripts/migrations/skip.js', 'ignored/skip.js']) {
+  for (const path of ['vendor/skip.js', 'dist/skip.js', 'src/generated/skip.js', 'src/code.generated.js', 'scripts/migrations/skip.js', 'ignored/skip.js']) {
     write(path, 'export function mustNotAppear(a) { if (a) return a; }');
   }
+  write('server/lib/aiToolkit/tool.js', 'export function toolkit(a) { if (a) return a; }');
   write('.gitignore', 'ignored/\n');
   write('src/deleted.js', 'export function deleted() {}');
   execFileSync('git', ['add', 'src/alpha.js', 'src/deleted.js'], { cwd: dir });
@@ -64,7 +65,7 @@ export function operators(a, b) {
   expect(first.stdout).toContain('classic variant');
   expect(first.stdout).toContain('Other languages are not scanned');
   const [source, tests] = first.stdout.split('Tests and fixtures:');
-  expect(source).toContain('Source: 5/5 files scanned');
+  expect(source).toContain('Source: 6/6 files scanned');
   expect(source).toMatch(/8\s+src\/alpha\.js:2:\d+\s+Function 'branching'/);
   expect(source.indexOf('src/alpha.js:2:')).toBeLessThan(source.indexOf('src/zeta.js:2:'));
   expect(source).toMatch(/6\s+src\/alpha\.js:10:\d+\s+Function 'operators'/);
@@ -72,6 +73,7 @@ export function operators(a, b) {
   expect(source).toMatch(/2\s+src\/alpha\.js:6:\d+\s+Function 'outer'/);
   expect(source).toContain('src/view.jsx');
   expect(source).toContain('src/common.cjs');
+  expect(source).toContain('server/lib/aiToolkit/tool.js');
   expect(source).not.toContain('widget.test.js');
   expect(tests).toContain('src/widget.test.js');
   expect(source.match(/^\s+\d+\s+/gm)).toHaveLength(20);
@@ -175,4 +177,18 @@ it('fails on a mistyped flag or a missing glob instead of scanning unfiltered', 
     expect(result.stderr).toMatch(/Complexity scan failed: (unknown argument|--exclude needs a glob)/);
     expect(result.stdout).toBe('');
   }
+});
+
+it('reports a limited JSON shortlist from multiple directory trees', () => {
+  const { write, run } = fixtureRepo();
+  for (const dir of ['src/ui', 'src/ui-extra', 'server/lib/aiToolkit']) {
+    write(`${dir}/tool.js`, 'export function first() {} export function second() {}');
+  }
+  const result = run('--dir', 'src/ui/', '--dir', 'server/lib/aiToolkit', '--limit', '1', '--json');
+  expect(result.status, result.stderr).toBe(0);
+  const report = JSON.parse(result.stdout);
+  expect(report.source).toMatchObject({ files: 2, scanned: 2, count: 4, limit: 1 });
+  expect(report.source.entries).toHaveLength(1);
+  expect(report.source.entries[0].path).toBe('server/lib/aiToolkit/tool.js');
+  expect(report.failures).toEqual([]);
 });

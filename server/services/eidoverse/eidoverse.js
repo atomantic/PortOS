@@ -12,9 +12,9 @@ import { parseGitHubUrl } from '../../lib/repoUrl.js';
 import { cloneRepo } from '../repoCloner.js';
 import { createApp, getAllApps, notifyAppsChanged, updateApp } from '../apps.js';
 import { getAppStatusStrict } from '../pm2.js';
-import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../../lib/eidoversePort.js';
-import { eidoverseStartCommand } from '../../lib/eidoverseStartCommand.js';
-import { DEFAULT_EIDOVERSE_WORLDS_REPO, normalizeEidoverseWorldsRepo } from '../../lib/eidoverseWorldsRepo.js';
+import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
+import { eidoverseStartCommand } from '../../lib/eidoverse/eidoverseStartCommand.js';
+import { DEFAULT_EIDOVERSE_WORLDS_REPO, normalizeEidoverseWorldsRepo } from '../../lib/eidoverse/eidoverseWorldsRepo.js';
 import { compareSemver } from '../../lib/versionUtils.js';
 
 export { DEFAULT_EIDOVERSE_WORLDS_REPO, normalizeEidoverseWorldsRepo };

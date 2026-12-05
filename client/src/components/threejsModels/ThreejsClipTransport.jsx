@@ -3,7 +3,7 @@ import { Pause, Play, Square } from '../icons';
 
 /**
  * Timeline controls for the declarative clips a Three.js model spec may declare
- * (`server/lib/threejsModel.js`). Presentation only: the playhead, the clip
+ * (`server/lib/threejs/threejsModel.js`). Presentation only: the playhead, the clip
  * selection, and the cue callback all live in the preview, so this stays a pure
  * render of the transport state and never owns a clock.
  */
