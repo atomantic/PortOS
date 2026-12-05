@@ -85,6 +85,19 @@ describe('relativeSpecifiers ignores non-executable text', () => {
     ].join('\n');
     expect(relativeSpecifiers(source)).toEqual(['./AfterReturn.js', './AfterTypeof.js', './AfterIf.js', './AfterProp.js', './AfterGroup.js', './AfterOf.js', './AfterForOf.js']);
   });
+  it('treats of as a regex separator inside for headers', () => {
+    const source = [
+      "const f = () => { return of / 2 + import('./AfterReturnOf.js'); };",
+      "const g = function* () { yield of / 2 + import('./AfterYieldOf.js'); };",
+      "const h = typeof of / 2 + import('./AfterTypeofOf.js');",
+      "fn()\nof / 2 + import('./AfterCallOf.js');",
+      "for await (const target of /x'/) await import('./AfterForAwait.js');",
+    ].join('\n');
+    expect(relativeSpecifiers(source)).toEqual([
+      './AfterReturnOf.js', './AfterYieldOf.js', './AfterTypeofOf.js', './AfterCallOf.js', './AfterForAwait.js',
+    ]);
+  });
+
 });
 
 describe('importCaseMismatches', () => {

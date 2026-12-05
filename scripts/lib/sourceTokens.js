@@ -13,32 +13,42 @@ const IMPORT_KEYWORD = `import`;
 const isIdentStart = (c) => /[A-Za-z_$]/.test(c);
 const isIdentPart = (c) => /[\w$]/.test(c);
 
+function enclosingParen(tokens, from) {
+  let depth = 0;
+  for (let i = from; i >= 0; i -= 1) {
+    const token = tokens[i];
+    if (token.t !== 'p') continue;
+    if (token.v === ')') depth += 1;
+    if (token.v === '(' && depth-- === 0) return i;
+  }
+  return -1;
+}
+
+function isMember(tokens, i) {
+  const before = tokens[i - 1];
+  return before?.t === 'p' && ['.', '?.'].includes(before.v);
+}
+
 function regexAllowed(tokens) {
   const prev = tokens.at(-1);
+  if (!prev) return true;
   // A control-condition close starts a statement, where a regex is valid.
   // Ordinary call/group closes still precede division.
-  if (prev?.t === 'p' && prev.v === ')') {
-    let depth = 0;
-    for (let i = tokens.length - 1; i >= 0; i -= 1) {
-      if (tokens[i].t !== 'p') continue;
-      if (tokens[i].v === ')') depth += 1;
-      if (tokens[i].v === '(' && --depth === 0) {
-        return tokens[i - 1]?.t === 'id' && ['if', 'while', 'for', 'with', 'switch', 'catch'].includes(tokens[i - 1].v)
-          && !(tokens[i - 2]?.t === 'p' && ['.', '?.'].includes(tokens[i - 2].v));
-      }
-    }
-    return false;
+  if (prev.t === 'p' && prev.v === ')') {
+    const header = enclosingParen(tokens, tokens.length - 2) - 1;
+    return tokens[header]?.t === 'id' && ['if', 'while', 'for', 'with', 'switch', 'catch'].includes(tokens[header].v)
+      && !isMember(tokens, header);
   }
-  if (!prev) return true;
-  if (prev.t === 'p') return ![')', ']', '}', '++', '--'].includes(prev.v);
-  if (prev.t === 'id') {
-    const before = tokens.at(-2);
-    if (before?.t === 'p' && ['.', '?.'].includes(before.v)) return false;
-    // The contextual for-of separator follows a binding or assignment target.
-    if (prev.v === 'of') return before?.t === 'id' || (before?.t === 'p' && [')', ']', '}'].includes(before.v));
-    return REGEX_PRECEDING_KEYWORDS.has(prev.v);
-  }
-  return false;
+  if (prev.t === 'p') return ![']', '}', '++', '--'].includes(prev.v);
+  if (prev.t !== 'id' || isMember(tokens, tokens.length - 1)) return false;
+  if (prev.v !== 'of') return REGEX_PRECEDING_KEYWORDS.has(prev.v);
+
+  // The contextual separator follows an assignment target inside a for header.
+  const before = tokens.at(-2);
+  if (before?.t !== 'id' && !(before?.t === 'p' && [')', ']', '}'].includes(before.v))) return false;
+  let header = enclosingParen(tokens, tokens.length - 2) - 1;
+  if (tokens[header]?.t === 'id' && tokens[header].v === 'await') header -= 1;
+  return tokens[header]?.t === 'id' && tokens[header].v === 'for' && !isMember(tokens, header);
 }
 
 function unescapeChar(ch) {
