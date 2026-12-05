@@ -40,6 +40,14 @@ describe('instance feature registry', () => {
       defaultEnabled: false,
     });
   });
+
+  it('gates decision classifiers behind one opt-in feature that replaces the per-engine flags', () => {
+    const feature = INSTANCE_FEATURES.find((entry) => entry.id === 'decision-classifiers');
+    expect(feature).toMatchObject({ label: 'Decision classifiers', defaultEnabled: false });
+    expect(feature.description).toBe('Local models that answer closed-set questions (reply or not, which bucket, how urgent) in place of a chat call, and abstain when they cannot separate the options. Install an engine under Models → Decision Classifiers.');
+    expect(INSTANCE_FEATURE_IDS).not.toContain('jev');
+    expect(INSTANCE_FEATURE_IDS).not.toContain('laya-mlx');
+  });
 });
 
 describe('instance feature groups (#40)', () => {

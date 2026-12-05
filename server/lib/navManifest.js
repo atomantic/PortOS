@@ -25,6 +25,7 @@
 // the same pattern match (client/src/lib/previousPaths.js).
 
 import { PORTOS_APP_ID } from './appIdentity.js';
+import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers.js';
 
 // Sections whose every page belongs to one optional instance feature, so a page
 // added there inherits the gate with no edit. A single page inside an otherwise
@@ -598,6 +599,7 @@ export const PROVIDERS_PAGE_BREADCRUMB = getNavPageForPath(PROVIDERS_PAGE_PATH)?
 export const ABUSE_GUARD_PAGE_BREADCRUMB = getNavPageForPath(ABUSE_GUARD_PAGE_PATH)?.breadcrumb ?? 'the Abuse Guard page';
 export const CODE_REVIEWERS_PAGE_BREADCRUMB = getNavPageForPath(CODE_REVIEWERS_PAGE_PATH)?.breadcrumb ?? 'the Code Reviewers page';
 export const EMBEDDINGS_PAGE_BREADCRUMB = getNavPageForPath(EMBEDDINGS_PAGE_PATH)?.breadcrumb ?? 'the Embeddings page';
+export const DECISION_CLASSIFIERS_PAGE_BREADCRUMB = getNavPageForPath(DECISION_CLASSIFIERS_PATH)?.breadcrumb ?? 'the Decision Classifiers page';
 
 // Expand the `{page}` token user-facing copy writes instead of a breadcrumb,
 // resolved from `runtime.manageUrl` (or any object carrying that field) via
