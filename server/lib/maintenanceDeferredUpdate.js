@@ -8,6 +8,14 @@
 
 import { join } from 'node:path';
 
+const maintenanceRefusalMessages = new Map([
+  ['updater', 'No update was started: another PortOS update or one of its install steps is still running. Wait for it to finish, then update again.'],
+  ['database-restore', 'No update was started: database restore or cutover work is active or needs recovery. Let it finish or complete recovery, then update again.'],
+  ['admission', 'No update was started: another maintenance operation is holding update admission. Wait for maintenance to finish, then update again.'],
+]);
+
+export const maintenanceRefusalMessage = blocker => maintenanceRefusalMessages.get(blocker);
+
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 const isUpdateId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const isProcessId = value => Number.isSafeInteger(value) && value > 0;
@@ -199,9 +207,9 @@ export function createDeferredUpdateAdmission({ transaction, read, makeId, error
   const waitingState = (state, id, drainsAfterShutdown, externalWorkPending) => {
     const operation = current(state, id);
     if (operation.phase !== 'waiting' || operation.ownerPid !== process.pid) stale();
-    if (state.hold) throw error('MAINTENANCE_HELD', 'Another maintenance request superseded the waiting update.');
+    if (state.hold) throw Object.assign(error('MAINTENANCE_HELD', 'Another maintenance request superseded the waiting update.'), { blocker: 'admission' });
     if (drainsAfterShutdown && state.operations.some(op => op.kind === 'backup' && /^restore(?:-db|-recovery)?:/.test(op.resource)))
-      throw error('MAINTENANCE_HELD', 'A database restore is active; finish or recover it before updating.');
+      throw Object.assign(error('MAINTENANCE_HELD', 'A database restore is active; finish or recover it before updating.'), { blocker: 'database-restore' });
     return { operation, blocked: externalWorkPending || (!drainsAfterShutdown && state.operations.some(op => op.id !== id)) || state.exclusive };
   };
   const acquire = (id, { externalWorkPending = false, checkExternal = () => false, interrupt = false, stopFirst = false } = {}) => {
@@ -248,13 +256,15 @@ export function createDeferredUpdateAdmission({ transaction, read, makeId, error
   });
   // Only the owning supervisor calls this after its child closes and its
   // process group drains. A crashed supervisor uses reconcile(), never age.
-  const finish = (id, success, { errorCode } = {}) => transaction(state => {
+  const finish = (id, success, { errorCode, blocker } = {}) => transaction(state => {
     const operation = current(state, id);
     if (operation.ownerPid !== process.pid) stale();
     if (errorCode === 'UPDATE_INTERRUPTION_REQUIRED') {
       // Per-attempt metadata keeps the four-field result readable by older
       // running servers during a bootstrap update.
       publishReceipt(`update-refusal-${id}.json`, { id, code: errorCode });
+    } else if (errorCode === 'MAINTENANCE_HELD' && maintenanceRefusalMessage(blocker)) {
+      publishReceipt(`update-refusal-${id}.json`, { id, code: errorCode, blocker });
     }
     return settle(state, operation, success, false);
   });

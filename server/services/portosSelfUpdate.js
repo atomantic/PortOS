@@ -132,7 +132,8 @@ async function startSelfUpdate({
   });
   if (!launch.started) {
     const result = launch.result;
-    emitToOperatorsOn(io, 'portos:update:error', { message: result.errorMessage ?? 'Update failed', step: result.failedStep ?? 'unknown' });
+    emitToOperatorsOn(io, 'portos:update:error', { message: result.errorMessage ?? 'Update failed', step: result.failedStep ?? 'unknown',
+      ...(result.errorCode === 'MAINTENANCE_HELD' ? { code: result.errorCode } : {}) });
     throw new ServerError(result.errorMessage || 'PortOS update failed to launch',
       { status: 409, code: result.errorCode || 'UPDATE_LAUNCH_FAILED' });
   }

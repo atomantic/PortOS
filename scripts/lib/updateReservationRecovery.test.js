@@ -149,6 +149,10 @@ describe('fresh updater recovery against a running server', () => {
     const result = JSON.parse(readFileSync(resultPath, 'utf8'));
     writeFileSync(resultPath, JSON.stringify({ ...result, id: randomUUID() }));
     await expect(continueManualUpdateRecovery({ id, root: f.root, directory: f.gate.directory, launch: continued })).rejects.toThrow('newer update attempt');
+    writeFileSync(resultPath, JSON.stringify(result));
+    writeFileSync(join(f.gate.directory, `update-refusal-${id}.json`),
+      JSON.stringify({ id, code: 'MAINTENANCE_HELD', blocker: 'admission' }));
+    await expect(continueManualUpdateRecovery({ id, root: f.root, directory: f.gate.directory, launch: continued })).rejects.toThrow('newer update attempt');
     expect(continued).toHaveBeenCalledOnce();
   });
 
