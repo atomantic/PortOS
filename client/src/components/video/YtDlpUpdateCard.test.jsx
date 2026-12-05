@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import YtDlpUpdateCard from './YtDlpUpdateCard';
 
@@ -10,12 +10,13 @@ vi.mock('../../services/apiVideoDownload.js', () => ({
 }));
 vi.mock('../ui/Toast');
 
-const handlers = new Map();
-vi.mock('../../hooks/useSocket.js', () => ({
-  useSocket: () => ({
+const handlers = vi.hoisted(() => new Map());
+vi.mock('../../services/socket', () => ({
+  default: {
+    connected: true,
     on: (event, fn) => handlers.set(event, fn),
     off: (event) => handlers.delete(event),
-  }),
+  },
 }));
 
 import { getYtDlpStatus, installYtDlp, updateYtDlp } from '../../services/apiVideoDownload.js';
@@ -37,28 +38,44 @@ describe('YtDlpUpdateCard', () => {
     expect(screen.getByRole('button', { name: /update yt-dlp/i })).toBeInTheDocument();
   });
 
-  it('updates on click and re-reads the status so the card shows what landed', async () => {
-    getYtDlpStatus
-      .mockResolvedValueOnce(STALE)
-      .mockResolvedValue({ ...STALE, version: '2026.08.19', updateAvailable: false });
-    updateYtDlp.mockResolvedValue({ success: true, version: '2026.08.19' });
-
+  it('restores an active update and refreshes the installed version after socket completion', async () => {
+    const frame = { jobId: 'update-job', startedAt: '2026-11-03T21:00:00Z', sequence: 1, event: 'progress', message: 'Updating from Homebrew' };
+    getYtDlpStatus.mockResolvedValue({ ...STALE, job: { id: frame.jobId, lines: [frame] } });
     render(<YtDlpUpdateCard />);
-    await userEvent.click(await screen.findByRole('button', { name: /update yt-dlp/i }));
+    expect(await screen.findByText(frame.message)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Updating…' })).toBeDisabled();
+    expect(toast.success).not.toHaveBeenCalled();
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(await screen.findByText(/Up to date via Homebrew/)).toBeInTheDocument();
+    const terminal = { ...frame, sequence: 2, event: 'complete', message: 'yt-dlp update completed' };
+    getYtDlpStatus.mockResolvedValue({ ...STALE, version: '2026.08.19', updateAvailable: false, job: null, lastJob: { id: frame.jobId, lines: [frame, terminal] } });
+    await act(async () => {
+      handlers.get('ytdlp:update')(terminal);
+      handlers.get('software:changed')({ reason: 'yt-dlp' });
+    });
+    expect(toast.success).toHaveBeenCalledWith(terminal.message);
+    expect(await screen.findByText('yt-dlp 2026.08.19')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /update yt-dlp/i })).toBeEnabled();
   });
 
-  it('reports a failed update instead of leaving the card claiming success', async () => {
+  it('stays busy after 202 and reports a later refusal from the job', async () => {
     getYtDlpStatus.mockResolvedValue(STALE);
-    updateYtDlp.mockRejectedValue(new Error('yt-dlp is pinned in Homebrew.'));
+    updateYtDlp.mockImplementation(async () => {
+      getYtDlpStatus.mockResolvedValue({ ...STALE, job: { id: 'update-job', lines: [] } });
+      return { started: true, jobId: 'update-job' };
+    });
 
     render(<YtDlpUpdateCard />);
     await userEvent.click(await screen.findByRole('button', { name: /update yt-dlp/i }));
-
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('yt-dlp is pinned in Homebrew.'));
-    expect(screen.getByRole('button', { name: /update yt-dlp/i })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Updating…' })).toBeDisabled();
+    expect(toast.success).not.toHaveBeenCalled();
+    const message = 'yt-dlp is pinned in Homebrew.';
+    getYtDlpStatus.mockResolvedValue({ ...STALE, job: null });
+    await act(async () => {
+      handlers.get('ytdlp:update')({ jobId: 'update-job', sequence: 1, event: 'error', message });
+      handlers.get('software:changed')({ reason: 'yt-dlp' });
+    });
+    expect(toast.error).toHaveBeenCalledWith(message);
+    expect(await screen.findByRole('button', { name: /update yt-dlp/i })).toBeEnabled();
   });
 
   // A blocked install (pinned formula, unlinked keg) must not offer a button
@@ -74,7 +91,7 @@ describe('YtDlpUpdateCard', () => {
     getYtDlpStatus
       .mockResolvedValueOnce({ installed: false, canInstall: true })
       .mockResolvedValue({ ...STALE, version: '2026.08.19', updateAvailable: false });
-    installYtDlp.mockResolvedValue({ success: true, version: '2026.08.19' });
+    installYtDlp.mockResolvedValue({ started: true, jobId: 'install-job' });
 
     render(<YtDlpUpdateCard />);
     await userEvent.click(await screen.findByRole('button', { name: 'Install yt-dlp' }));

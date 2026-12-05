@@ -58,6 +58,14 @@ describe('Laya manual scoring workflow', () => {
     expect(mocks.request).not.toHaveBeenCalled();
     expect(notifications).not.toHaveBeenCalled();
   });
+  it('distinguishes missing installation from existing artifacts that need repair', async () => {
+    mocks.read.mockRejectedValue(new Error('No marker'));
+    mocks.exists.mockReturnValue(false);
+    expect(await getLayaStatus()).toMatchObject({ supported: true, ready: false, incomplete: false });
+    mocks.exists.mockImplementation(path => path.endsWith('model'));
+    expect(await getLayaStatus()).toMatchObject({ supported: true, ready: false, incomplete: true });
+    expect(mocks.exec).not.toHaveBeenCalled();
+  });
   it('says so in status when this server does not own the install sidecars', async () => {
     expect(await getLayaStatus()).not.toHaveProperty('available');
     vi.stubEnv('PORTOS_SHARED_SIDECARS', '0');

@@ -16,12 +16,15 @@ import { isBackend } from '../lib/localLlmCatalog.js'
 import { whichFirst } from '../lib/processEnv.js'
 import { verifyMacAppSignature } from '../lib/macCodesign.js'
 import { runStreamingCommand } from '../lib/streamingSpawn.js'
+import { createSoftwareJobRunner } from '../lib/softwareJobLog.js'
 import { compareSemver } from '../lib/versionUtils.js'
 import * as ollamaManager from './ollamaManager.js'
 
 // Backend (app/binary) installs go through a package manager and can pull a
 // large cask; bound them so a wedged installer can't hang the request forever.
 const BACKEND_INSTALL_TIMEOUT_MS = 30 * 60 * 1000
+
+export const ollamaUpgradeJobs = createSoftwareJobRunner()
 
 export const DOWNLOAD_URL = { ollama: 'https://ollama.com/download', lmstudio: 'https://lmstudio.ai/download' }
 

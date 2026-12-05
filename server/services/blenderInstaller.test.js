@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { __testing, startBlenderInstall } from './blenderInstaller.js';
+import { __testing, getBlenderJob, getLastBlenderJob, startBlenderInstall } from './blenderInstaller.js';
 
 const { createOfferReader, managedBlenderExecutable } = __testing;
 const HASH = 'a'.repeat(64);
@@ -81,6 +81,23 @@ describe('startBlenderInstall', () => {
     expect(existsSync(managedBlenderExecutable('5.2.3', HOME))).toBe(true);
     expect(run).toHaveBeenCalledWith('/usr/bin/hdiutil', expect.arrayContaining(['detach']));
     expect(events.find(([, frame]) => frame?.step === 'complete')).toBeTruthy();
+  });
+
+  it('keeps download output available during the install and its terminal output after', async () => {
+    const { deps, io, done } = setup();
+    const { promise, resolve } = Promise.withResolvers();
+    deps.download.mockReturnValue(promise);
+    await startBlenderInstall({ io, deps });
+    await vi.waitFor(() => expect(deps.download).toHaveBeenCalledOnce());
+    const job = getBlenderJob();
+    expect(job).toMatchObject({
+      kind: 'blender-install', current: offer.version,
+      lines: [expect.objectContaining({ jobId: job.id, message: 'Downloading Blender 5.2.3…' })],
+    });
+    resolve();
+    await done();
+    expect(getBlenderJob()).toBeNull();
+    expect(getLastBlenderJob().lines.at(-1)).toMatchObject({ jobId: job.id, step: 'complete' });
   });
 
   it('restores the previous Blender and re-checks it when the new one fails the execution check', async () => {

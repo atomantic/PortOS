@@ -20,6 +20,7 @@ import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { syncDirectory } from '../lib/fileCore.js';
+import { createSoftwareJobLog } from '../lib/softwareJobLog.js';
 import { homebrewPackageFor } from '../lib/homebrewPackage.js';
 import { classifyHomebrewOutdated, postgresFormulaFor } from '../lib/homebrewUpgradeRisk.js';
 import { PATHS } from '../lib/paths.js';
@@ -47,6 +48,9 @@ const PYTHON_PROBE = 'import ssl, ctypes, sqlite3';
 
 let statusCache = null; // { at, value }
 let currentJob = null;
+const getJob = () => currentJob ? {
+  ...currentJob.log.snapshot(currentJob.current), names: [...currentJob.names],
+} : null;
 // A PortOS update would kill brew mid-upgrade and leave a formula unlinked.
 const liveRuns = trackedRenderMap('homebrew', { noun: 'Homebrew job', link: () => '/settings/software' });
 let lastRun = null;
@@ -195,7 +199,7 @@ export async function getHomebrewStatus({ fresh = false, deps = {} } = {}) {
   const brew = deps.brew === undefined ? findBrew({ platform }) : deps.brew;
   if (platform !== 'darwin') return { supported: false, reason: 'The Homebrew upgrade manager runs on macOS.', job: null, lastRun: null };
   if (!brew) return { supported: false, reason: 'Homebrew is not installed.', job: null, lastRun: null };
-  if (!fresh && statusCache && now() - statusCache.at < STATUS_TTL_MS) return { ...statusCache.value, job: currentJob, lastRun };
+  if (!fresh && statusCache && now() - statusCache.at < STATUS_TTL_MS) return { ...statusCache.value, job: getJob(), lastRun };
 
   if (fresh) {
     const update = await stream(brew, ['update', '--quiet'], null, { timeoutMs: UPDATE_TIMEOUT_MS, env: brewEnv() });
@@ -210,7 +214,7 @@ export async function getHomebrewStatus({ fresh = false, deps = {} } = {}) {
   const problems = await readProblems({ query, pythons, postgres });
   const value = { supported: true, packages, problems, postgresFormula: uses.postgresFormula, checkedAt: new Date(now()).toISOString() };
   statusCache = { at: now(), value };
-  return { ...value, job: currentJob, lastRun };
+  return { ...value, job: getJob(), lastRun };
 }
 
 /** Wait until the database answers again after a restart. */
@@ -375,7 +379,10 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
   await assertIdle({ acknowledgeBusy, action: 'Homebrew upgrades and repairs can restart the database and tools PortOS is using' });
   if (currentJob) throw busyError();
 
-  const emit = (step, status, message, name = null) => emitToOperatorsOn(io, HOMEBREW_PROGRESS_EVENT, { step, status, message, name, kind });
+  const log = createSoftwareJobLog(kind);
+  const emit = (step, status, message, name = null) => emitToOperatorsOn(
+    io, HOMEBREW_PROGRESS_EVENT, log.append({ step, status, message, name, kind }),
+  );
   const run = async (cmd, args, label, timeoutMs, options = {}) => {
     if (label) emit('run', 'running', label);
     let last = '';
@@ -389,7 +396,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
     return result;
   };
 
-  currentJob = { kind, names: selected.map((pkg) => pkg.name), startedAt: new Date().toISOString() };
+  currentJob = { log, names: selected.map((pkg) => pkg.name), current: null };
   liveRuns.set('brew', kind);
   Promise.resolve().then(async () => {
     const upgraded = [];
@@ -421,7 +428,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
           emit('upgrade', 'error', `Skipped ${pkg.name} because ${postgresFormula} did not upgrade and restart successfully.`, pkg.name);
           continue;
         }
-        currentJob = { ...currentJob, current: pkg.name };
+        currentJob.current = pkg.name;
         emit('upgrade', 'running', `Upgrading ${pkg.name} ${pkg.installed} → ${pkg.current}…`, pkg.name);
         const args = pkg.kind === 'cask' ? ['upgrade', '--cask', pkg.name] : ['upgrade', '--formula', pkg.name];
         // Defer Homebrew's automatic upgrades of installed dependents until
@@ -442,7 +449,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
         if (result.success) { upgraded.push(pkg.name); emit('upgrade', 'done', `${pkg.name} upgraded to ${pkg.current}`, pkg.name); }
         else { failed.push(pkg.name); emit('upgrade', 'error', `${pkg.name} did not upgrade: ${result.error}`, pkg.name); }
       }
-      currentJob = { ...currentJob, current: null };
+      currentJob.current = null;
       emit('check', 'running', 'Checking what PortOS runs on…');
       if (restartFailure) results.push({ id: 'postgres', label: 'Database restart', ok: false, detail: restartFailure, repaired: false });
       results.push(...await checkAndRepair({ emit, brew, query, run, listPythons, checkHealth, probe, findCommand, repairDatabase: postgresReady, pyenv: deps.pyenv }));
@@ -458,14 +465,17 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
       console.error(`❌ Homebrew ${kind} failed: ${error.message}`);
       emit('error', 'error', error.message);
     } finally {
-      lastRun = { kind, finishedAt: new Date().toISOString(), upgraded, failed, results, ...(checkpointRetry ? { checkpointRetry } : {}) };
+      lastRun = {
+        ...log.snapshot(), finishedAt: new Date().toISOString(), upgraded, failed, results,
+        ...(checkpointRetry ? { checkpointRetry } : {}),
+      };
       statusCache = null;
       currentJob = null;
       liveRuns.delete('brew');
       emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
     }
   });
-  return { started: true, kind, names: selected.map((pkg) => pkg.name) };
+  return { started: true, jobId: log.id, kind, names: selected.map((pkg) => pkg.name) };
 }
 
 /**
@@ -488,6 +498,6 @@ export async function setHomebrewHold({ names, hold, io, deps = {} }) {
 
 export const __testing = {
   reset: () => { statusCache = null; currentJob = null; lastRun = null; liveRuns.delete('brew'); },
-  getJob: () => currentJob,
+  getJob,
   linkedFormulae,
 };

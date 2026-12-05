@@ -1,9 +1,14 @@
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Loader2, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
-import { useSocket } from '../../hooks/useSocket.js';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { appendSoftwareJobLine, mergeSoftwareJobLines } from '../../lib/softwareJobLines.js';
 import { getYtDlpStatus, installYtDlp, updateYtDlp } from '../../services/apiVideoDownload.js';
+
+const EVENTS = ['software:changed'];
+const readStatus = () => getYtDlpStatus({ silent: true });
+const matchesEvent = (frame) => frame?.reason === 'yt-dlp';
 
 /**
  * yt-dlp version + one-click installation and update, on the Video Downloader page.
@@ -15,43 +20,31 @@ import { getYtDlpStatus, installYtDlp, updateYtDlp } from '../../services/apiVid
  * LLMs page gives llama.cpp and Ollama.
  */
 export default function YtDlpUpdateCard() {
-  const socket = useSocket();
-  const [status, setStatus] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState('');
+  const { data: status, refetch } = useSocketResource(readStatus, { events: EVENTS, matchesEvent });
+  const [starting, setStarting] = useState(false);
+  const [liveLines, setLiveLines] = useState([]);
+  const busy = starting || Boolean(status?.job);
+  const lines = mergeSoftwareJobLines(status?.job ? status.job.lines : status?.lastJob?.lines, liveLines);
 
-  const refresh = useCallback(
-    () => getYtDlpStatus({ silent: true }).then(setStatus).catch(() => setStatus(null)),
-    [],
-  );
-
-  useEffect(() => { refresh(); }, [refresh]);
-
-  // Homebrew streams output while a package change is running.
-  useEffect(() => {
-    const onFrame = (frame) => {
-      if (frame?.event === 'progress' && frame.message) setProgress(String(frame.message).trim());
-    };
-    const stopYtdlpUpdate = subscribeSocketEvent('ytdlp:update', onFrame, socket);
-    return () => stopYtdlpUpdate();
-  }, [socket]);
+  useEffect(() => subscribeSocketEvent('ytdlp:update', (frame) => {
+    if (!frame?.message) return;
+    setLiveLines((previous) => appendSoftwareJobLine(previous, frame));
+    if (frame.event === 'complete') toast.success(frame.message);
+    if (frame.event === 'error') toast.error(frame.message);
+  }), []);
 
   const onAction = async () => {
     const installing = !status.installed;
     const action = installing ? installYtDlp : updateYtDlp;
-    setBusy(true);
-    setProgress('');
-    await action({ silent: true })
-      .then((result) => {
-        const verb = installing ? 'installed' : 'updated';
-        toast.success(result?.note ? `yt-dlp ${result.note}` : `yt-dlp ${verb}${result?.version ? ` (${result.version})` : ''}`);
-        return refresh();
-      })
-      .catch((err) => toast.error(err?.message || `yt-dlp ${installing ? 'installation' : 'update'} failed`))
-      .finally(() => {
-        setBusy(false);
-        setProgress('');
-      });
+    setStarting(true);
+    try {
+      await action({ silent: true });
+      await refetch();
+    } catch (error) {
+      toast.error(error.message || `yt-dlp ${installing ? 'installation' : 'update'} failed`);
+    } finally {
+      setStarting(false);
+    }
   };
 
   // Nothing known yet — stay silent rather than flashing a "not installed" claim
@@ -60,7 +53,7 @@ export default function YtDlpUpdateCard() {
 
   const canInstall = !status.installed && status.canInstall;
   const actionLabel = canInstall ? 'Install yt-dlp' : 'Update yt-dlp';
-  const busyLabel = canInstall ? 'Installing…' : 'Updating…';
+  const busyLabel = canInstall || status.job?.kind === 'ytdlp-install' ? 'Installing…' : 'Updating…';
   const ActionIcon = canInstall ? Download : RefreshCw;
   const outdated = status.installed && status.updateAvailable;
 
@@ -83,7 +76,7 @@ export default function YtDlpUpdateCard() {
           </span>
         </p>
         <p className="text-[11px] text-gray-500 mt-0.5 truncate">
-          {progress
+          {lines.at(-1)?.message
             || status.blockedReason
             || (outdated
               ? 'A stale yt-dlp is the usual cause of a failed YouTube download.'

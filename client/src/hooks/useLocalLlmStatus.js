@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLocalLlmStatus, installLocalLlmBackend } from '../services/apiLocalLlm.js';
-import { subscribeSocketEvent } from './useSocketEvent';
+import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 import toast from '../components/ui/Toast';
 import { localLlmBackendLabel } from '../lib/localLlmBackends.js';
 
@@ -81,6 +81,11 @@ export default function useLocalLlmStatus({ onRefresh, onReload, onProgress, inl
       // Hugging Face catalog once per measured model, all night. This tab owns
       // the unscoped install/migrate/upgrade frames only.
       if (data?.scope === 'assessment' || data?.scope === 'assessment-sweep' || data?.scope === 'security-guard' || data?.scope === 'jev') return;
+      if (data?.kind === 'ollama-upgrade') {
+        if (data.event === 'start') loadStatus();
+        if (data.event === 'complete') toast.success(data.message);
+        if (data.event === 'error') toast.error(data.message);
+      }
       onProgress?.(data);
       clearTimeout(progressTimer.current);
       const canceled = data.event === 'canceled';
@@ -97,8 +102,10 @@ export default function useLocalLlmStatus({ onRefresh, onReload, onProgress, inl
       }
     };
     const stopLocalLlmProgress = subscribeSocketEvent('localLlm:progress', handleProgress);
+    const stopReconcile = subscribeSocketReconcile(loadStatus);
     return () => {
       stopLocalLlmProgress();
+      stopReconcile();
       clearTimeout(progressTimer.current);
     };
   }, [loadStatus, onReload, onProgress]);
@@ -126,7 +133,7 @@ export default function useLocalLlmStatus({ onRefresh, onReload, onProgress, inl
           }) : prev);
         }
         loadStatus();
-        onReload?.();
+        if (!result?.started) onReload?.();
         return result;
       })
       .catch((err) => {
@@ -136,7 +143,7 @@ export default function useLocalLlmStatus({ onRefresh, onReload, onProgress, inl
         // through fn — onError just gets to consume the structured code/context.
         if (typeof onError === 'function') onError(err);
       })
-      .finally(() => setActionInProgress(null));
+      .finally(() => setActionInProgress((current) => current === key ? null : current));
   }, [loadStatus, onReload]);
 
   // Both views offer "install the missing backend" — the Runtimes card as a row
@@ -158,8 +165,8 @@ export default function useLocalLlmStatus({ onRefresh, onReload, onProgress, inl
     runAction,
     installBackend,
     actionInProgress,
-    busy: actionInProgress != null,
-    progressMsg,
+    busy: actionInProgress != null || Boolean(status?.ollama?.job),
+    progressMsg: progressMsg || status?.ollama?.job?.lines?.at(-1)?.message || '',
     setProgressMsg,
     confirmAction,
     setConfirmAction,

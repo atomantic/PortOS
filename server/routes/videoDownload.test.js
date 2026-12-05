@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
+import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { request } from '../lib/testHelper.js';
 
 vi.mock('../services/videoDownload.js', () => ({
@@ -10,20 +11,29 @@ vi.mock('../services/videoDownload.js', () => ({
   deleteDownload: vi.fn(async () => ({ ok: true })),
 }));
 
-vi.mock('../services/ytdlpUpdate.js', () => ({
-  getYtDlpUpdateStatus: vi.fn(async () => ({ installed: true, version: '2026.08.19', canUpdate: true })),
-  installYtDlp: vi.fn(),
-  updateYtDlp: vi.fn(async () => ({ success: true, version: '2026.08.19' })),
-}));
+vi.mock('../services/ytdlpUpdate.js', async (importOriginal) => {
+  const { ytDlpJobs } = await importOriginal();
+  return {
+    ytDlpJobs,
+    getYtDlpUpdateStatus: vi.fn(async () => ({ installed: true, version: '2026.08.19', canUpdate: true, ...ytDlpJobs.status() })),
+    installYtDlp: vi.fn(),
+    updateYtDlp: vi.fn(),
+  };
+});
 
 import * as svc from '../services/videoDownload.js';
 import * as ytdlpUpdate from '../services/ytdlpUpdate.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorEvents, errorMiddleware } from '../lib/errorHandler.js';
 import videoDownloadRoutes from './videoDownload.js';
+
+const onRouteError = () => {};
+beforeAll(() => { errorEvents.on('error', onRouteError); });
+afterAll(() => { errorEvents.off('error', onRouteError); });
 
 function makeApp() {
   const app = express();
   app.use(express.json());
+  app.set('io', recordingOperatorIo());
   app.use('/api/devtools/video-download', videoDownloadRoutes);
   app.use(errorMiddleware);
   return app;
@@ -105,20 +115,41 @@ describe('video download routes (#1946)', () => {
     expect(svc.attachDownloadSseClient).not.toHaveBeenCalled();
   });
 
-  it('POST /yt-dlp/update returns the update result', async () => {
-    const r = await request(app).post('/api/devtools/video-download/yt-dlp/update');
-    expect(r.status).toBe(200);
-    expect(r.body).toEqual({ success: true, version: '2026.08.19' });
-    expect(svc.cancelVideoDownload).not.toHaveBeenCalled();
+  it.each(['install', 'update'])('POST /yt-dlp/%s returns 202 before work finishes and exposes its buffered progress', async (verb) => {
+    const { promise, resolve } = Promise.withResolvers();
+    const action = verb === 'install' ? ytdlpUpdate.installYtDlp : ytdlpUpdate.updateYtDlp;
+    action.mockImplementationOnce(({ onProgress }) => {
+      onProgress({ event: 'progress', message: 'Downloading package' });
+      return promise;
+    });
+
+    const accepted = await request(app).post(`/api/devtools/video-download/yt-dlp/${verb}`);
+    expect(accepted.status).toBe(202);
+    const { jobId } = accepted.body;
+    expect(accepted.body).toEqual({ started: true, jobId: expect.any(String) });
+    await vi.waitFor(() => expect(action).toHaveBeenCalledOnce());
+    const status = await request(app).get('/api/devtools/video-download/yt-dlp');
+    expect(status.body.job).toMatchObject({
+      id: jobId, kind: `ytdlp-${verb}`, lines: expect.arrayContaining([expect.objectContaining({ jobId, message: 'Downloading package' })]),
+    });
+
+    const other = verb === 'install' ? 'update' : 'install';
+    expect((await request(app).post(`/api/devtools/video-download/yt-dlp/${other}`)).status).toBe(409);
+
+    resolve({ success: true, version: '2026.08.19' });
+    await vi.waitFor(() => expect(app.get('io').emit).toHaveBeenCalledWith('ytdlp:update', expect.objectContaining({ jobId, event: 'complete' })));
+    const done = await request(app).get('/api/devtools/video-download/yt-dlp');
+    expect(done.body.job).toBeNull();
+    expect(done.body.lastJob.id).toBe(jobId);
   });
 
-  // A refusal (Homebrew pin, missing binary, failed upgrade) is returned rather
-  // than thrown by the service, so the route is the only place it can become an
-  // error the page renders — a 200 here would report a failed update as done.
-  it('POST /yt-dlp/update surfaces a refusal as an error, not a success', async () => {
-    ytdlpUpdate.updateYtDlp.mockResolvedValueOnce({ success: false, error: 'yt-dlp is pinned in Homebrew.' });
-    const r = await request(app).post('/api/devtools/video-download/yt-dlp/update');
-    expect(r.status).toBe(502);
-    expect(r.body.error ?? r.body.message).toContain('pinned');
+  it('broadcasts a refusal as a terminal error after accepting the job', async () => {
+    const message = 'yt-dlp is pinned in Homebrew.';
+    ytdlpUpdate.updateYtDlp.mockResolvedValueOnce({ success: false, error: message });
+    const response = await request(app).post('/api/devtools/video-download/yt-dlp/update');
+    expect(response.status).toBe(202);
+    await vi.waitFor(() => expect(app.get('io').emit).toHaveBeenCalledWith(
+      'ytdlp:update', expect.objectContaining({ event: 'error', jobId: response.body.jobId, message }),
+    ));
   });
 });
