@@ -25,7 +25,7 @@ import {
   openAppFolder,
 } from '../../../services/apiApps.js';
 import { PORTOS_APP_ID as apiPORTOS_APP_ID } from '../../../services/apiCore.js';
-import { formatBytes } from '../../../utils/formatters';
+import { formatBytes } from '../../../lib/formatters';
 
 const SCRIPT_ICONS = {
   'deploy.sh': Rocket,

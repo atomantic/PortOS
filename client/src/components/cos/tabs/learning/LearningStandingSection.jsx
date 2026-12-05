@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, BookOpen, Sparkles, User } from '../../../icons';
-import { formatDateTime } from '../../../../utils/formatters';
+import { formatDateTime } from '../../../../lib/formatters';
 
 export default function LearningStandingSection({ notes, expanded, onToggle }) {
   if (!notes?.length) return null;

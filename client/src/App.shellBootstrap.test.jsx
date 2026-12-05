@@ -34,7 +34,7 @@ const SidebarConsumer = memo(function SidebarConsumer() {
   return null;
 });
 
-vi.mock('./utils/lazyWithReload', () => ({
+vi.mock('./lib/lazyWithReload', () => ({
   lazyWithReload: () => function ActivePage() {
     const { pathname } = useLocation();
     mock.pageRender(pathname);

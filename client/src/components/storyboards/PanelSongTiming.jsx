@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboardVocabulary.js';
-import { formatTimecode } from '../../utils/formatters';
+import { formatTimecode } from '../../lib/formatters';
 
 const labelClass = 'block text-[11px] text-gray-500 mb-0.5';
 const inputClass = 'w-full min-h-[44px] bg-port-bg border border-port-border rounded px-2 text-sm text-white tabular-nums';

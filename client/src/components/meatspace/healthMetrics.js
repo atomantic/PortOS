@@ -6,7 +6,7 @@
  * Each category contains metrics with their label, unit, color, and aggregation type.
  */
 
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 export const METRIC_CATEGORIES = [
   {

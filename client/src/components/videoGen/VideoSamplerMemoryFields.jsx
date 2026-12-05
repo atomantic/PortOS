@@ -1,6 +1,6 @@
 import { FormField } from '../ui/FormField';
 import ModelDownloadBadge from '../media/ModelDownloadBadge.jsx';
-import { formatDownloadGb } from '../../utils/formatters.js';
+import { formatDownloadGb } from '../../lib/formatters.js';
 import {
   isMiniMaxH3SpeedProfile, DEFAULT_SPEED_PROFILE_ID, speedProfilesForMode, videoChainChunkModes,
 } from '../../lib/videoGenParams.js';

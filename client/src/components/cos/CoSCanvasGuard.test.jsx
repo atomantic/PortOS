@@ -8,7 +8,7 @@ const webgl = vi.hoisted(() => ({ available: true }));
 vi.mock('../../lib/webglSupport', () => ({ isWebGLAvailable: () => webgl.available }));
 
 const recovery = vi.hoisted(() => ({ attempt: vi.fn() }));
-vi.mock('../../utils/staleChunkReload', async (importOriginal) => {
+vi.mock('../../lib/staleChunkReload', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, reloadOnceForStaleChunk: recovery.attempt };
 });

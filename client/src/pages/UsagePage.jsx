@@ -5,7 +5,7 @@ import { BarChart3 } from '../components/icons';
 import { getUsageBackfillStatus, startUsageBackfill } from '../services/apiSystem.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import Pill from '../components/ui/Pill';
-import { formatCompactCountOrDash as formatNumber } from '../utils/formatters';
+import { formatCompactCountOrDash as formatNumber } from '../lib/formatters';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useSocketResource } from '../hooks/useSocketResource';
 import SubscriptionSavingsCard from '../components/usage/SubscriptionSavingsCard';

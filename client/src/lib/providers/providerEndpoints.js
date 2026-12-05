@@ -3,8 +3,6 @@
  *
  * `isPrivateNetworkEndpoint` is re-exported from `server/lib/localEndpoint.js` (authoritative, not a browser copy). The rest is a browser MIRROR of `localBackendForProvider` in
  * `server/lib/localProviderRuntime.js` and `isLocalInstanceEndpoint` in `server/lib/localEndpoint.js`; the server copies are stricter (they gate actions), these only label UI.
- *
- * Re-exported by `./providers.js` for existing `utils/providers` imports.
  */
 
 /**
@@ -41,7 +39,7 @@ export const isLocalEndpoint = isLoopbackEndpoint;
 
 // THE private-network classification (RFC1918, link-local, Tailscale CGNAT, `.local`/`.ts.net`/`.internal`, single-label hosts), imported from the server leaf rather than a
 // browser copy so edge cases (`http://127.1`, bracketless IPv6) can't disagree. Imported, not re-exported directly, because isFleetProvider reads it too.
-import { isLoopbackEndpoint, isPrivateNetworkEndpoint } from '../../../server/lib/localEndpoint.js';
+import { isLoopbackEndpoint, isPrivateNetworkEndpoint } from '../../../../server/lib/localEndpoint.js';
 export { isPrivateNetworkEndpoint };
 
 /**

@@ -1,5 +1,5 @@
 import { Server, Timer, TrendingUp } from '../../icons';
-import { formatDurationMin } from '../../../utils/formatters';
+import { formatDurationMin } from '../../../lib/formatters';
 import { describeEstimateBasis } from '../../../lib/cosDurationEstimate';
 
 // Get success rate styling based on percentage

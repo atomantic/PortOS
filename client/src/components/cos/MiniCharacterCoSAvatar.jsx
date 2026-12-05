@@ -12,7 +12,7 @@ import CoSCanvasGuard from './CoSCanvasGuard';
 import CoSInvalidateOnStateChange from './CoSInvalidateOnStateChange';
 import CoSLoadingPlaceholder from './CoSLoadingPlaceholder';
 import { resolvePlaybackClip } from '../../hooks/useAvatarCapabilities';
-import { fitModelToHeight } from '../../utils/modelFit';
+import { fitModelToHeight } from '../../lib/modelFit';
 import { graphMotionSettings } from '../graph3d/GraphScene';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 

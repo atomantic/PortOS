@@ -1,5 +1,5 @@
 /** Builds and compares the playable source list for the Music Video preview dock. */
-import { formatTimecode } from '../utils/formatters.js';
+import { formatTimecode } from './formatters.js';
 import { isNonBlankStr } from './textUtils';
 import { projectHasAudio } from './musicVideoStageProgress.js';
 import { projectPreviz } from '../../../server/lib/musicVideo/musicVideoPreviz.js';

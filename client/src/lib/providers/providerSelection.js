@@ -14,8 +14,8 @@
 
 import { localBackendForProvider } from './providerEndpoints.js';
 import { isProcessProvider } from './providerTypes.js';
-import { isHardwareCompatible } from './systemCapabilities.js';
-import { CALLER_MODE_POLICIES } from '../../../server/lib/callerModePolicy.js';
+import { isHardwareCompatible } from '../systemCapabilities.js';
+import { CALLER_MODE_POLICIES } from '../../../../server/lib/callerModePolicy.js';
 
 /** One-shot authoring permits direct APIs or a server-verified tool-free CLI.
  * Never infer CLI support from a command name, and never admit a TUI session.

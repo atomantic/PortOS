@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { countWords } from '../../lib/textUtils';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import ProseEditor from '../ui/ProseEditor';
 import ProseReader from './ProseReader';
 import SyncedReview from './SyncedReview';

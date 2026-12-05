@@ -8,7 +8,7 @@ import { getCosQuickSummary, getCosGoalProgressSummary } from '../services/apiAg
 import { getCalendarEvents } from '../services/apiCalendar.js';
 import { checkHealth } from '../services/apiSystem.js';
 import socket from '../services/socket';
-import { formatClockTime, formatDateFull } from '../utils/formatters';
+import { formatClockTime, formatDateFull } from '../lib/formatters';
 
 vi.mock('../services/apiMeatspace.js', () => ({
   getDeathClock: vi.fn(),

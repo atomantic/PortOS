@@ -36,7 +36,7 @@ import { decodeXmlEntities } from '../../../server/lib/xmlEntities.js';
 //                  values populate meta, renderers hide the raw line
 //   'text'       — everything else (incl. non-meta {directive} lines)
 
-import { capitalize } from '../utils/formatters.js';
+import { capitalize } from './formatters.js';
 
 // ---------------------------------------------------------------------------
 // Chord tokens

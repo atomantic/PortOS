@@ -4,7 +4,7 @@ import { Sparkles, Wand2, AlertTriangle, Plus, Trash2, RefreshCw } from '../icon
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 import MediumPlanSummary from './MediumPlanSummary.jsx';
 import TreatmentShotList from './TreatmentShotList.jsx';
 import TreatmentApplyReview from './TreatmentApplyReview.jsx';

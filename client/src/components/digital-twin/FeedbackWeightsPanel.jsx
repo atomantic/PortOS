@@ -7,7 +7,7 @@ import {
 } from '../../services/apiDigitalTwin.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 
 const VALIDATION_LABEL = {
   sounds_like_me: 'Sounds like me',

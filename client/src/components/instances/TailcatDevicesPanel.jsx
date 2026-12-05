@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { approveTailcatDevice, revokeTailcatDevice, setTailcatDeviceEnforcement } from '../../services/apiInstances.js';
 
 import { useTailcatServe } from './TailcatServeProvider';
-import { formatCount, timeAgo } from '../../utils/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 
 export default function TailcatDevicesPanel() {
   const { status, busy, run, error } = useTailcatServe();

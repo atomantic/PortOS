@@ -17,8 +17,8 @@ import StepSettings from './StepSettings';
 import TaskRefPicker from './TaskRefPicker';
 import { quotaBurnJobIsSpent } from '../../lib/quotaBurnPatch';
 import { findTaskEntry, stepFromTaskEntry, taskEntryNeedsApp, taskRefKey } from '../../lib/quotaBurnTasks';
-import { timeAgo } from '../../utils/formatters';
-import { familyForProvider, isProcessProvider } from '../../utils/providerTypes';
+import { timeAgo } from '../../lib/formatters';
+import { familyForProvider, isProcessProvider } from '../../lib/providers/providerTypes';
 import { inputClass } from './fields';
 
 /**

@@ -6,7 +6,7 @@ import TabPills from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
 import { deleteMusicVideoPoolAssets, getMusicVideoMediaPool, markMusicVideoPoolAssets, searchMusicVideoMediaPool } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import { mediaDeleteOutcome } from '../../../lib/mediaDeleteOutcome.js';
 import toast from '../../ui/Toast';
 

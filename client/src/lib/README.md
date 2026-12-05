@@ -5,7 +5,7 @@ Pure / side-effect-free helpers used by pages, components, and hooks.
 extend it. There is no barrel: import the module directly.
 
 Hooks (state + lifecycle) live in `client/src/hooks/`. HTTP/socket clients live in
-`client/src/services/`. Pure formatting helpers live in `client/src/utils/`.
+`client/src/services/`. Provider helpers live in `client/src/lib/providers/`.
 
 **One pure module, one definition.** When the browser and the server need the same pure
 logic, the client imports the `server/lib` leaf — `export { a, b } from '../../../server/lib/x.js'`
@@ -26,7 +26,7 @@ node scripts/lib-catalog.js <term> --dir client/src/lib
 ```
 
 Each module opens with a one-sentence summary comment (at most 200 characters) that the catalog
-prints; `client/src/lib/moduleSummaries.test.js` enforces it.
+prints. The module summary tests in `lib/` and `lib/providers/` enforce it.
 
 
 For Music Video stages, search for `musicVideoStageProgress`, `musicVideoChecklists`,

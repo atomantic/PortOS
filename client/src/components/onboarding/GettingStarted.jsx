@@ -3,7 +3,7 @@ import { Link, useNavigate } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { decideSetupRecipe, getGettingStarted, recordRecoveryCoverage } from '../../services/apiAppShell.js';
 import { RecommendedLocalSteps } from '../providers/RecommendedLocalModelCard.jsx';
-import { formatDate } from '../../utils/formatters.js';
+import { formatDate } from '../../lib/formatters.js';
 
 // The guided Voice setup is the same stateful VoiceTab the Voice settings page
 // uses, so choices, installs and status stay owned by one implementation.

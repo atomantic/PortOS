@@ -1,7 +1,7 @@
 /** Manage user-authorized screen sharing and send requested screenshot frames to the voice server. */
 
 import socket from './socket';
-import { sleep } from '../utils/sleep.js';
+import { sleep } from '../lib/sleep.js';
 import { MAX_VOICE_AUDIO_BYTES } from '../lib/audioRecorder.js';
 
 // Persistent, user-authorized screen-capture stream for the voice agent's

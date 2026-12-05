@@ -10,7 +10,7 @@ import {
   normalizeModelAccess,
   providerConfiguredModels,
   scopeModelsByAccess,
-} from '../../../server/lib/aiToolkit/internal/modelAccess.js';
+} from '../../../../server/lib/aiToolkit/internal/modelAccess.js';
 
 export {
   // The mode enum and pattern cap, so the editor's controls and the server's
@@ -25,7 +25,7 @@ export {
   // The scoping primitive itself, so other model pickers (Default Model, tier
   // selects) can apply the same policy the editor already previews.
   scopeModelsByAccess,
-} from '../../../server/lib/aiToolkit/internal/modelAccess.js';
+} from '../../../../server/lib/aiToolkit/internal/modelAccess.js';
 
 /** How each mode reads in the editor. Ordered as the mode selector renders them. */
 export const MODEL_ACCESS_MODE_LABELS = Object.freeze({

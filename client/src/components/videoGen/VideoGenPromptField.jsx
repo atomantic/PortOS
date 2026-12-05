@@ -1,7 +1,7 @@
 import { FormField } from '../ui/FormField';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import ModelInputPreview from '../media/ModelInputPreview';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 /**
  * The VideoGen prompt box with its submitted-length counter, the backend cap

@@ -10,7 +10,7 @@ import ToolPicker from '../../../musicVideo/ToolPicker';
 import MoodBoardPicker from '../../../musicVideo/MoodBoardPicker';
 import SongSourcePicker from '../../../musicVideo/SongSourcePicker';
 import useProviderModels from '../../../../hooks/useProviderModels';
-import { filterSelectableModels, providerModelList } from '../../../../utils/providerModels.js';
+import { filterSelectableModels, providerModelList } from '../../../../lib/providers/providerModels.js';
 import {
   AUTONOMOUS_AUTO_APPROVE_STAGES, AUTONOMOUS_AUTO_APPROVE_LABELS, AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_CHECKPOINT_LABELS, AUTONOMOUS_TARGET_DURATION, autopilotDraftFromParams, autopilotParamsFromDraft,
 } from '../../../../lib/musicVideoAutonomous';

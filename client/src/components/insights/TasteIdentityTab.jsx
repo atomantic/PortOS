@@ -7,7 +7,7 @@ import { getInsightThemes, refreshInsightThemes } from '../../services/apiSystem
 import InsightCard from './InsightCard';
 import ConfidenceBadge from './ConfidenceBadge';
 import EmptyState from '../EmptyState';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 
 // Map theme strength to confidence level
 const STRENGTH_TO_LEVEL = {

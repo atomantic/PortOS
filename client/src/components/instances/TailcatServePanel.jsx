@@ -14,7 +14,7 @@ import { useTailcatServe } from './TailcatServeProvider';
 import TailcatAddress from './TailcatAddress';
 import TailcatDevicesPanel from './TailcatDevicesPanel';
 import { PORTS } from '../../lib/ports';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 
 const STATUS_TONE = { active: 'success', pending: 'muted', failed: 'warning', stopped: 'muted' };
 const STATUS_ICON = { active: CheckCircle2, pending: Clock, failed: AlertCircle, stopped: Clock };

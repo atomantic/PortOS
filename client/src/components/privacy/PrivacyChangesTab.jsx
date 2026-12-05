@@ -15,8 +15,8 @@ import {
 import toast from '../ui/Toast';
 import DeclareChangeDrawer from './DeclareChangeDrawer';
 import { VAULT_TYPES, CHANGE_KINDS, labelFor } from './constants';
-import { isHttpUrl } from '../../utils/urlNormalize';
-import { formatDateNumeric } from '../../utils/formatters';
+import { isHttpUrl } from '../../lib/urlNormalize';
+import { formatDateNumeric } from '../../lib/formatters';
 import useLatestRequest from '../../hooks/useLatestRequest';
 
 // A slim progress bar over pending/updated/removed. Done = zero pending.

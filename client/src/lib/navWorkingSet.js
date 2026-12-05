@@ -13,7 +13,7 @@
 // this logic is testable in node. Lists are plain string[] of route paths,
 // most-recent-first for Recent and insertion-order for Pinned.
 
-import { matchesPreviousPath, previousPathRedirects, previousPathStaticDepth, previousPathTarget } from '../lib/previousPaths.js';
+import { matchesPreviousPath, previousPathRedirects, previousPathStaticDepth, previousPathTarget } from './previousPaths.js';
 
 export const RECENT_KEY = 'portos-nav-recent';
 export const PINNED_KEY = 'portos-nav-pinned';

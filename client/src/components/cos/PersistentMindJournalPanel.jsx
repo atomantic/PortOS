@@ -3,7 +3,7 @@ import { CheckCircle2, ListChecks, RefreshCw, Undo2 } from '../icons';
 import { getPersistentMindJournal, correctPersistentMindJournalEvent } from '../../services/apiAgents.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
-import { formatCount, timeAgo } from '../../utils/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 
 // Mirrors PERSISTENT_MIND_JOURNAL_KINDS. The server ships the authoritative
 // list in the response; this map only supplies the human labels and the order

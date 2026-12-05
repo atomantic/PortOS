@@ -70,7 +70,7 @@ export const DEFAULT_AVATAR = {
 };
 
 // Re-export shared cron presets for agent scheduling
-export { CRON_PRESETS } from '../../utils/cronHelpers';
+export { CRON_PRESETS } from '../../lib/cronHelpers';
 
 // Interval presets (in milliseconds)
 export const INTERVAL_PRESETS = [

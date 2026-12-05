@@ -33,10 +33,10 @@ const observedError = 'The superclass is not a constructor.'
 const chunkRecoveryDiff = [
   'diff --git a/client/vite.config.js b/client/vite.config.js',
   '+// Keep dependent runtime chunks in strict execution order.',
-  'diff --git a/client/src/utils/staleChunkReload.js b/client/src/utils/staleChunkReload.js',
+  'diff --git a/client/src/lib/staleChunkReload.js b/client/src/lib/staleChunkReload.js',
   '+// Recover a stale lazy chunk when module evaluation fails on a missing superclass export.',
   '+if (error.message.includes("The superclass is not a constructor")) reloadStaleChunk();',
-  'diff --git a/client/src/utils/staleChunkReload.test.js b/client/src/utils/staleChunkReload.test.js',
+  'diff --git a/client/src/lib/staleChunkReload.test.js b/client/src/lib/staleChunkReload.test.js',
   '+it("recovers from a superclass module-evaluation failure", ...)',
 ].join('\n')
 

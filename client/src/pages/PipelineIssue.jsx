@@ -33,7 +33,7 @@ import {
 import { usePipelineProgress } from '../hooks/usePipelineProgress';
 import { isTerminalSseFrame } from '../hooks/useSseProgress';
 import { useLockToggle } from '../hooks/useLockToggle';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import IssueJudgePanel from '../components/pipeline/IssueJudgePanel';
 import SeriesLlmPicker from '../components/pipeline/SeriesLlmPicker';
 import LengthProfilePicker from '../components/pipeline/LengthProfilePicker';

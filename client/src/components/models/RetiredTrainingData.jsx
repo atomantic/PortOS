@@ -3,7 +3,7 @@ import { Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
 import { getRetiredDataInventory, deleteRetiredData } from '../../services/apiSystem.js';
-import { formatBytes, formatCount } from '../../utils/formatters';
+import { formatBytes, formatCount } from '../../lib/formatters';
 
 // Leftovers of the retired LoRA-training feature (#13536). Rendered only while
 // either allowlisted directory still holds data, so a clean install never sees it.

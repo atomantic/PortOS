@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import useKeyCapture from '../../../hooks/useKeyCapture.js';
 import useMediaQuery from '../../../hooks/useMediaQuery.js';
 import { noPointerFocusSurfaceProps } from '../../../lib/a11yKeyboard.js';
-import { formatTimecode } from '../../../utils/formatters.js';
+import { formatTimecode } from '../../../lib/formatters.js';
 import Modal from '../../ui/Modal.jsx';
 import { SECONDARY_BUTTON } from './sceneCardProps.js';
 import TakeComparePane from '../TakeComparePane.jsx';

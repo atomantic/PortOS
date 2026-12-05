@@ -10,8 +10,8 @@ import MaintenanceRunStatus, { maintenanceRunProgress } from './cos/tabs/schedul
 import toast from './ui/Toast';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
-import { timeUntil } from '../utils/formatters';
-import { formatLiReason } from '../utils/layeredIntelligenceReasons';
+import { timeUntil } from '../lib/formatters';
+import { formatLiReason } from '../lib/layeredIntelligenceReasons';
 import { formatSkipCauses } from '../lib/perpetualSkipCauses';
 
 // Humanize a perpetual work-detector park reason for a user-facing toast. The

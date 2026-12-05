@@ -6,7 +6,7 @@ import useClickOutside from '../../hooks/useClickOutside';
 import useEscapeKey from '../../hooks/useEscapeKey';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
 import { tokenizeQuery, matchHaystack } from '../../lib/mediaSearch.js';
-import { isLaunchableTuiProvider } from '../../utils/providerTypes';
+import { isLaunchableTuiProvider } from '../../lib/providers/providerTypes';
 
 import ExecutionOptionsSelect from '../providers/ExecutionOptionsSelect.jsx';
 import { saveExecutionOptionSelection } from '../../services/apiProviders.js';

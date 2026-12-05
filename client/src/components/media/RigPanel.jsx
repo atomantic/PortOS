@@ -9,7 +9,7 @@ import {
 import { riggingReasonLabel } from '../../lib/riggingReasons.js';
 import useMounted from '../../hooks/useMounted';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
-import { formatBytes, formatCount, formatPercent } from '../../utils/formatters';
+import { formatBytes, formatCount, formatPercent } from '../../lib/formatters';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';

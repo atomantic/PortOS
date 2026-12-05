@@ -2,12 +2,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import useProviderModels from '../../hooks/useProviderModels';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import useLocalModels from '../../hooks/useLocalModels';
-import { modelCapabilityInfo } from '../../utils/localModelHeuristics.js';
+import { modelCapabilityInfo } from '../../lib/localModelHeuristics.js';
 import ModelCapabilitySummary from '../models/ModelCapabilitySummary.jsx';
 import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';
 import { mindProviderSelectionPolicy } from '../../lib/mindThinkingPresets.js';
-import { supportsToolFreeOneShot, supportsStrictToolFreeOneShot } from '../../utils/providerSelection.js';
+import { supportsToolFreeOneShot, supportsStrictToolFreeOneShot } from '../../lib/providers/providerSelection.js';
 import LocalPersistentMindSetupCard from '../settings/LocalPersistentMindSetupCard.jsx';
 
 const DEFAULT_PROFILE = {

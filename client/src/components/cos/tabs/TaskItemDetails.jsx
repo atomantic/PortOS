@@ -1,6 +1,6 @@
 import { GITHUB_WORKFLOW_SCOPE_REMEDY, isGitHubWorkflowScopeBlock } from '../../../../../server/lib/agent/agentOutcome.js';
 import { AlertCircle, Ban, CheckCircle, ExternalLink, FileText, Paperclip, Scale } from '../../icons';
-import { formatBytes, formatDateTime } from '../../../utils/formatters';
+import { formatBytes, formatDateTime } from '../../../lib/formatters';
 import CollapsibleText from '../../ui/CollapsibleText';
 import PreflightProgress from './PreflightProgress';
 import BlockedSystemRecovery from '../BlockedSystemRecovery';

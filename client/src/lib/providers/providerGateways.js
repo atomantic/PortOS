@@ -17,8 +17,6 @@
  * carry NO key (`server/lib/aiToolkit/providers.js` `withGatewayApiKey`
  * attaches the sibling's at spawn time), so the one place a user pastes it is
  * that API provider, not the wrapper form.
- *
- * Re-exported by `./providers.js` for existing `utils/providers` imports.
  */
 
-export { PROVIDER_GATEWAYS, gatewayById, gatewayForProvider, isGatewayBackedProvider } from '../../../server/lib/provider/providerGateways.js';
+export { PROVIDER_GATEWAYS, gatewayById, gatewayForProvider, isGatewayBackedProvider } from '../../../../server/lib/provider/providerGateways.js';

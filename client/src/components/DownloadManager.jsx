@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Modal from './ui/Modal.jsx';
 import ProgressBar from './ui/ProgressBar.jsx';
 import { SHARE_SHEET_MAX_BYTES, assetDownloadUrl, installStandaloneDownloadHandler, prepareDownload } from '../lib/standaloneDownload.js';
-import { formatBytes } from '../utils/formatters.js';
+import { formatBytes } from '../lib/formatters.js';
 
 // One app-level surface for all same-origin download links on share-capable
 // touch browsers and Home Screen apps. The file stays available after canceling

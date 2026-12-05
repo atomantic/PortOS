@@ -23,7 +23,7 @@ import { listUniverseNames } from '../../services/apiUniverseBuilder';
 
 import {
   validateImageFile, UPLOAD_IMAGE_ACCEPT,
-} from '../../utils/fileUpload';
+} from '../../lib/fileUpload';
 import { useGalleryPage } from '../../hooks/useGalleryPage';
 import { humanizeCategory } from '../../lib/universeBuilderShared';
 import toast from '../ui/Toast';

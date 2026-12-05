@@ -13,7 +13,7 @@ import ProjectVoiceOver from '../voice/ProjectVoiceOver.jsx';
 import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 import SoundBedControl from './SoundBedControl.jsx';
 import { trackSourceLabel } from '../../lib/trackProvenance.js';
-import { trackOptionLabels } from '../../utils/trackOptionLabels.js';
+import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
 
 const hasTime = (e) => Number.isFinite(e?.startSec) || Number.isFinite(e?.endSec);
 

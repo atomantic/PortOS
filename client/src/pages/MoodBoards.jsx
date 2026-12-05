@@ -20,7 +20,7 @@ import toast from '../components/ui/Toast';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import EmptyState from '../components/EmptyState';
 import MediaImage from '../components/MediaImage';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import { listMoodBoards, createMoodBoard, deleteMoodBoard } from '../services/apiMoodBoard.js';
 import { moodBoardItemSrc, moodBoardPosterSrc } from '../lib/moodBoardItemSrc';
 

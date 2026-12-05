@@ -4,7 +4,7 @@ import { useInsightRead } from './useInsightRead.js';
 import ListLoadError from '../ui/ListLoadError';
 import { RefreshCw, GitCompare } from '../icons';
 import { getInsightNarrative, refreshInsightNarrative } from '../../services/apiSystem.js';
-import { formatDate, timeAgo } from '../../utils/formatters';
+import { formatDate, timeAgo } from '../../lib/formatters';
 import InlineDiff from '../ui/InlineDiff';
 
 export default function CrossDomainTab() {

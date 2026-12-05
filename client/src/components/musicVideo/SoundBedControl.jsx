@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Waves } from '../icons';
 import toast from '../ui/Toast';
 import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
-import { trackOptionLabels } from '../../utils/trackOptionLabels.js';
+import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
 
 const DEFAULT_VOLUME = 0.3;
 

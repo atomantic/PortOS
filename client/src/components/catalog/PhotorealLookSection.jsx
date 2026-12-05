@@ -6,7 +6,7 @@ import SentPromptPanel from '../media/SentPromptPanel';
 import PhotorealTexturesSection from './PhotorealTexturesSection';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { draftCatalogPhotorealLook, previewCatalogPhotorealLookPrompt, saveCatalogPhotorealLook } from '../../services/apiCatalog';
-import { formatPercent } from '../../utils/formatters';
+import { formatPercent } from '../../lib/formatters';
 
 const actionButton = 'min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
 const EMPTY_LLM = { providerId: '', model: '', effort: '' };

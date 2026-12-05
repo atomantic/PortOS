@@ -1,5 +1,5 @@
 import { useAppOperation } from '../../../hooks/useAppOperation';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 
 export default function ManagedPackagesTab({ app, onRefresh }) {

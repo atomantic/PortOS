@@ -23,7 +23,7 @@ import { lastRenderTarget } from './SceneRenderTarget.jsx';
 import SceneHeaderControls from './SceneHeaderControls.jsx';
 import { ScenePromptField } from './ScenePromptField.jsx';
 import SceneVideoTakesSection from './SceneVideoTakesSection.jsx';
-import { lazyWithReload } from '../../../utils/lazyWithReload.js';
+import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import { DOWNLOAD_FIELDS, normalizeSceneCardProps } from './sceneCardProps.js';
 import { buildSceneRenderPlan } from './sceneCardRenderPlan.js';
 

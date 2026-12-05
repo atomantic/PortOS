@@ -2,7 +2,7 @@ import { Link, useNavigate } from '../../lib/router/index.js';
 import { ExternalLink } from '../icons';
 import Drawer from '../Drawer';
 import Pill from '../ui/Pill';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import { getGitHubNotification } from '../../services/apiGithub.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { AI_SKIP_LABELS, DECISION_VIEW, HANDOFF_SKIP_LABELS, LANE_VIEW, notificationAudienceLabel, RULE_LABELS, SIGNAL_LABELS, TRUST_VIEW } from './githubTriageLabels';

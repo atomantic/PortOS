@@ -3,7 +3,7 @@ import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';
 import EstimationPrecision from './EstimationPrecision';
 
 // Sub-second precision — most drill response times are under a few seconds,
-// so the shared `formatDurationMs` (client/src/utils/formatters.js), which
+// so the shared `formatDurationMs` (client/src/lib/formatters.js), which
 // floors to whole seconds and shows "0s" for anything under 1000ms, is too
 // coarse for a per-question review. This is a deliberately separate,
 // narrower formatter for that reason.

@@ -8,7 +8,7 @@ import BeeperAvatar from './BeeperAvatar';
 import BeeperNewConversation from './BeeperNewConversation';
 import ConnectionStatusDot from '../../ui/ConnectionStatusDot';
 import { messagePreviewText } from '../../../lib/beeperMessageBody';
-import { formatClockTime } from '../../../utils/formatters';
+import { formatClockTime } from '../../../lib/formatters';
 
 const PINNED_GRID_CAP = 6;
 // #81: how long a conversation with no mirrored message is still read as

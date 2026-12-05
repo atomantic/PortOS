@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link2, Loader2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { setMusicVideoShotSync, syncMusicVideoShots } from '../../services/apiStoryboards.js';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { storyboardFitSong } from '../../../../server/lib/storyboardFit.js';
 import { storyboardShotSyncPlan } from '../../../../server/lib/storyboardShotSync.js';
 

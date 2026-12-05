@@ -7,7 +7,7 @@ import { GripVertical } from '../icons';
 import ReviewerPicker from './ReviewerPicker';
 import { createFreeDroppableKeyboardCoordinates } from '../../lib/dndKeyboardCoordinates';
 import { dndTransformToCss } from '../../lib/dndTransform';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import { activeReviewerGroupIndex } from '../../../../server/lib/reviewerHealth.js';
 import { prioritizeToolFreeReviewers } from '../../../../server/lib/reviewerConfig.js';
 

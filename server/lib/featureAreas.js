@@ -445,6 +445,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/models/!(Jev*|LayaMlx*|DecisionClassifiers*)',
       'client/src/components/{providers,localLlm,quotaBurn,usage}/**',
       'client/src/{lib,hooks}/{local,quota,usage,provider}*',
+      'client/src/lib/providers/**',
     ],
   }),
   area({

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Edit3, Plus, Trash2 } from '../icons';
 import { getCosJobNotepad, setCosJobNote, deleteCosJobNote, clearCosJobNotepad } from '../../services/apiAgents.js';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { MAX_KEY_CHARS, NOTE_KEY_PATTERN } from '../../../../server/lib/autonomousJobNotepadLimits.js';
 

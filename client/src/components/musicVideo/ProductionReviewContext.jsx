@@ -1,6 +1,6 @@
 import { ChevronRight, Play } from '../icons';
 import DevArtifactPreview from './DevArtifactPreview.jsx';
-import { formatTimecode, formatCount } from '../../utils/formatters.js';
+import { formatTimecode, formatCount } from '../../lib/formatters.js';
 
 const FOLD = 'min-h-[44px] cursor-pointer py-2 text-sm';
 

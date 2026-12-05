@@ -4,7 +4,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import { getPersistentMind } from '../../../services/apiAgents.js';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { useTimeTick } from '../../../hooks/useTimeTick.js';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { eventLabel, eventText } from '../tabs/MindPanelParts.jsx';
 import DashboardPanel, { PanelEmpty } from './DashboardPanel';
 

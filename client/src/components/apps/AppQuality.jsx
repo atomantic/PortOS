@@ -7,7 +7,7 @@ import QualityPeerWarning, { instancePeerLink } from './QualityPeerWarning';
 import { useState } from 'react';
 import { CalendarClock, Play } from '../icons';
 import { Link, useSearchParams } from '../../lib/router/index.js';
-import { formatDateShort } from '../../utils/formatters';
+import { formatDateShort } from '../../lib/formatters';
 import { publishAppQualitySnapshot } from '../../services/apiApps';
 import toast from '../ui/Toast';
 import InfoTooltip from '../ui/InfoTooltip';

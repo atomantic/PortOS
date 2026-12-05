@@ -16,7 +16,7 @@ import {
 import { triggerCosJob, getCosBriefings, getCosBriefing, getCosLatestBriefing } from '../../../services/apiAgents.js';
 import { RapidReaderTrigger } from '../../RapidReader';
 import BrailleSpinner from '../../BrailleSpinner';
-import { formatWeekdayDate } from '../../../utils/formatters';
+import { formatWeekdayDate } from '../../../lib/formatters';
 import EmptyState from '../../EmptyState';
 import LoadFailedState from '../../ui/LoadFailedState';
 import ListLoadError from '../../ui/ListLoadError';

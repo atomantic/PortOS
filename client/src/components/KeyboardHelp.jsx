@@ -2,7 +2,7 @@ import { useRef, useCallback } from 'react';
 import { Keyboard, X } from './icons';
 import { useKeyboardHelp } from '../hooks/useKeyboardHelp';
 import { useScrollLock } from '../hooks/useScrollLock';
-import { modKey } from '../utils/platform';
+import { modKey } from '../lib/platform';
 import Modal from './ui/Modal';
 import Kbd from './ui/Kbd';
 

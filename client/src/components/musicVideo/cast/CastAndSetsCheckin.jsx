@@ -4,7 +4,7 @@ import { castSetsInspectionBlockers, castSetsInspectionInputs, currentCastSetsIn
 import { castAndSetsGreyboxPending, musicVideoGreyboxReference } from '../../../../../server/lib/musicVideo/musicVideoGreybox.js';
 import useMusicVideoGreyboxPlaces from '../../../hooks/useMusicVideoGreyboxPlaces.js';
 import { staleApprovalText } from '../../../lib/musicVideoStages.js';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import CastAndSetsActionBar from './CastAndSetsActionBar.jsx';
 import CastAndSetsBanners, { CastAndSetsStatus } from './CastAndSetsBanners.jsx';
 import CastAndSetsFeedback from './CastAndSetsFeedback.jsx';

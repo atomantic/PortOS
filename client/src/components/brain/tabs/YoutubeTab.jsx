@@ -5,7 +5,7 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import FormField from '../../ui/FormField';
 import BrailleSpinner from '../../BrailleSpinner';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 import { useSyncSourceSettings } from '../../../hooks/useSyncSourceSettings';
 import useVideoDownload from '../../../hooks/useVideoDownload.js';
 import {

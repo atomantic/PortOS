@@ -3,7 +3,7 @@ import EntityCombobox from '../EntityCombobox';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ListLoadError from '../ui/ListLoadError';
 import { IMPORTER_CONTENT_TYPES } from '../../services/apiImporter';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { CONTENT_TYPE_LABELS } from './importerHelpers';
 import ImporterProgress from './ImporterProgress';
 

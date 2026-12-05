@@ -10,7 +10,7 @@ import ContinuityReportBadge from '../continuity/ContinuityReportBadge.jsx';
 import { memo } from 'react';
 import { Music, Trash2 } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft';
-import { clamp } from '../../utils/formatters';
+import { clamp } from '../../lib/formatters';
 import { assetUrl, clampTrim, fitFadePatch, MAX_FADE_SEC, segmentDuration } from '../../lib/videoTimelineModel';
 
 /**

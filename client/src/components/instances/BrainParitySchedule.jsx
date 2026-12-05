@@ -21,8 +21,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, ToggleLeft, ToggleRight } from '../icons';
 import toast from '../ui/Toast';
 import { getCosJob, toggleCosJob, updateCosJob } from '../../services/apiAgents.js';
-import { JOB_INTERVAL_OPTIONS } from '../../utils/cronHelpers';
-import { timeAgo } from '../../utils/formatters';
+import { JOB_INTERVAL_OPTIONS } from '../../lib/cronHelpers';
+import { timeAgo } from '../../lib/formatters';
 
 export const PARITY_SWEEP_JOB_ID = 'job-brain-parity-sweep';
 

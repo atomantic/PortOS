@@ -2,9 +2,9 @@ import { useRef, useState } from 'react';
 import { RotateCw, ExternalLink, CheckCircle2, XCircle, ListChecks, Eraser } from '../icons';
 import Drawer from '../Drawer';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
-import { timeAgo, formatDateShort } from '../../utils/formatters';
+import { timeAgo, formatDateShort } from '../../lib/formatters';
 import { CASE_STATE_TONE, ACTION_TONES, manualCaseActions, labelFor, CASE_STATES } from './constants';
-import { isHttpUrl } from '../../utils/urlNormalize';
+import { isHttpUrl } from '../../lib/urlNormalize';
 
 // Action icon by descriptor `icon` token (positive resolution vs dismiss).
 const ACTION_ICONS = { check: CheckCircle2, x: XCircle };

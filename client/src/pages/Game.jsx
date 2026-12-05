@@ -34,7 +34,7 @@ import { getApps, launchNativeApp, startApp } from '../services/apiApps.js';
 import { getGalleryImages } from '../services/apiImageVideo.js';
 import { listSpriteRecords } from '../services/apiSprites.js';
 import { listTracks } from '../services/apiTracks.js';
-import { timeAgo } from '../utils/formatters.js';
+import { timeAgo } from '../lib/formatters.js';
 
 const silent = { silent: true };
 const DETAIL_TABS = [

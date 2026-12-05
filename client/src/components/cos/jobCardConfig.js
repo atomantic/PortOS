@@ -1,4 +1,4 @@
-import { ON_DEMAND_INTERVAL } from '../../utils/cronHelpers';
+import { ON_DEMAND_INTERVAL } from '../../lib/cronHelpers';
 import { normalizeJobSchedule } from './JobScheduleFields';
 
 export const JOB_TYPE_OPTIONS = [

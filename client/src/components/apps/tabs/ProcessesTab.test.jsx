@@ -20,7 +20,7 @@ vi.mock('../../../lib/clipboard', () => ({ copyToClipboard: vi.fn() }));
 vi.mock('../../BrailleSpinner', () => ({ default: () => null }));
 // `formatCount` is deliberately NOT stubbed — a stub that returns the raw
 // number would make the "N lines" assertions blind to a grouping regression.
-vi.mock('../../../utils/formatters', async (importOriginal) => ({
+vi.mock('../../../lib/formatters', async (importOriginal) => ({
   ...(await importOriginal()),
   formatBytes: vi.fn(() => '0 B'),
   formatDurationMs: vi.fn(),

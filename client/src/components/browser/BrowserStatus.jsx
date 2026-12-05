@@ -1,5 +1,5 @@
 import { Activity, Clock, Cpu, MemoryStick, Wifi, WifiOff } from '../icons';
-import { formatBytes, formatDurationMs } from '../../utils/formatters';
+import { formatBytes, formatDurationMs } from '../../lib/formatters';
 import { pluralize } from '../../lib/textUtils';
 import { PORTS } from '../../lib/ports.js';
 

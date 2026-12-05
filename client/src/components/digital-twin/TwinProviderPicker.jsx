@@ -20,7 +20,7 @@
  * @param {string} [props.className]
  */
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
-import { providerModelList } from '../../utils/providerModels.js';
+import { providerModelList } from '../../lib/providers/providerModels.js';
 
 const modelsFor = (provider) => (provider ? providerModelList(provider).filter(Boolean) : []);
 

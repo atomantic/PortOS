@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { useParams, Navigate } from '../lib/router/index.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 const AgentList = lazyWithReload(() => import('../components/agents/AgentList'));
 const AgentDetail = lazyWithReload(() => import('../components/agents/AgentDetail'));

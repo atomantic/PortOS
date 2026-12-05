@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import Drawer from '../../Drawer.jsx';
 import InlineConfirmRow from '../../ui/InlineConfirmRow.jsx';
-import { formatDateTime } from '../../../utils/formatters.js';
+import { formatDateTime } from '../../../lib/formatters.js';
 import { previewSourceWatch, removeSourceWatch, saveSourceWatch } from '../../../services/apiSourceWatches.js';
 import { watchStatus } from './SourceWatchButton.jsx';
 

@@ -4,7 +4,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import {
   cancelCodeAnimationStageRun, preflightCodeAnimationProject, startCodeAnimationStageRun,
 } from '../../services/apiCodeAnimation';
-import { formatCount, formatRuntime, timeAgo } from '../../utils/formatters';
+import { formatCount, formatRuntime, timeAgo } from '../../lib/formatters';
 
 const buttonClass = 'rounded border border-port-border px-3 py-2 text-sm hover:border-port-accent disabled:opacity-50';
 const STAGE_LABELS = { 'style-frame': 'Style frames', pilot: 'Pilot', review: 'Visual review', inspect: 'Inspection', repair: 'Repair', soundtrack: 'Offline soundtrack', final: 'Final render' };

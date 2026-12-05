@@ -1,11 +1,5 @@
-// Exercised THROUGH the `providers.js` facade on purpose: the helpers under test
-// are declared across the nine `provider*` / `localModelHeuristics` modules it
-// re-exports, so a helper that drops out of the facade fails here before any of
-// the 69 `utils/providers` importers notices. The declaring modules re-export
-// their shared tables from `server/lib`, so what is pinned here is the
-// client-side behaviour built on top of them.
 import { SHIPPED_PROVIDERS } from './providers.test.fixture.js';
-import * as serverProviderTypes from '../../../server/lib/provider/providerTypes.js';
+import * as serverProviderTypes from '../../../../server/lib/provider/providerTypes.js';
 import { describe, it, expect } from 'vitest';
 import {
   providerDisplayName,
@@ -25,9 +19,9 @@ import {
 import { gatewayForProvider, isGatewayBackedProvider } from './providerGateways.js';
 import { effortLevelsForProvider, CURSOR_EFFORT_LEVELS } from './providerModels.js';
 import * as providerTypes from './providerTypes.js';
-import * as serverProviderModels from '../../../server/lib/provider/providerModels.js';
-import * as serverOllamaBacked from '../../../server/lib/aiToolkit/internal/ollamaBacked.js';
-import * as serverToolkitConstants from '../../../server/lib/aiToolkit/constants.js';
+import * as serverProviderModels from '../../../../server/lib/provider/providerModels.js';
+import * as serverOllamaBacked from '../../../../server/lib/aiToolkit/internal/ollamaBacked.js';
+import * as serverToolkitConstants from '../../../../server/lib/aiToolkit/constants.js';
 
 const {
   PROVIDER_TYPES,

@@ -6,7 +6,7 @@ import {
 import { isIncludedShotReference } from '../../../../../server/lib/musicVideo/musicVideoCastSelection.js';
 import MediaImage from '../../MediaImage';
 import SceneReferencePicker from './SceneReferencePicker.jsx';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import { localModelTakesSongAudio } from '../../../../../server/lib/musicVideo/musicVideoLocalModels.js';
 import { isPerformanceScene } from '../../../../../server/lib/musicVideo/musicVideoShotTiming.js';
 

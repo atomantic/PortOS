@@ -12,7 +12,7 @@ import Modal from '../../ui/Modal';
 import InlineDiff from '../../ui/InlineDiff';
 import { restorePipelineStageVersion, PIPELINE_STAGE_LABELS } from '../../../services/apiPipeline.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import toast from '../../ui/Toast';
 
 export default function StageHistoryModal({

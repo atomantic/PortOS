@@ -38,7 +38,7 @@ import ExecutionOptionsSelect from './ExecutionOptionsSelect.jsx';
  */
 import { useEffect, useId, useMemo, useState } from 'react';
 import Modal from '../ui/Modal.jsx';
-import { sortProviderModels } from '../../utils/providerModels.js';
+import { sortProviderModels } from '../../lib/providers/providerModels.js';
 import { FormField } from '../ui/FormField.jsx';
 import EffortSelect from '../cos/EffortSelect.jsx';
 import useProviderCatalog from '../../hooks/useProviderCatalog.js';

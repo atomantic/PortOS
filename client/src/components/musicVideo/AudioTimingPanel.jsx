@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { previewMusicVideoAudioTiming, applyMusicVideoAudioTiming } from '../../services/apiMusicVideo.js';
-import { formatCount } from '../../utils/formatters.js';
-import { trackOptionLabels } from '../../utils/trackOptionLabels.js';
+import { formatCount } from '../../lib/formatters.js';
+import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
 
 const seconds = (value) => value == null ? '—' : `${Number(value).toFixed(2)}s`;
 

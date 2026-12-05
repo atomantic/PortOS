@@ -1,5 +1,5 @@
 /** Maps local provider runtimes to shared badge labels, colors, and descriptions. */
-import { localRuntimeKind } from '../../../server/lib/modelPinMembership.js';
+import { localRuntimeKind } from '../../../../server/lib/modelPinMembership.js';
 
 const GPU_MEMORY_NOTE = 'It holds the whole GPU, so stop it before running local image/video generation.';
 

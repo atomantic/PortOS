@@ -5,7 +5,7 @@
  * Validation and payload shaping live here so the three surfaces cannot drift apart.
  */
 
-import { parseCronToRecurrence } from '../../utils/cronHelpers';
+import { parseCronToRecurrence } from '../../lib/cronHelpers';
 import { hasRunnableAgentProvider } from './AgentJobProviderFields';
 import { missingRequiredJobFormFields } from './JobFormFields';
 import { isAgentJobType, normalizeJobPayload } from './jobCardConfig';

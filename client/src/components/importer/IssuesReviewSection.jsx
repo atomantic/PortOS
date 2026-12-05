@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from '../icons';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { makePatcher } from './importerHelpers';
 
 const IssueCard = memo(function IssueCard({ idx, issue, onPatch, arcRoles, seasonOptions, excerptLabel }) {

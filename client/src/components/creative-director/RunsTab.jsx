@@ -1,5 +1,5 @@
 import { Link } from '../../lib/router/index.js';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 
 const STATUS_BADGE = {
   running: 'bg-port-accent/30 text-port-accent',

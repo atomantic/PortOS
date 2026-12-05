@@ -6,12 +6,12 @@ import {
   Sword, Star, Moon, ScrollText, Heart, UserRound, Cake, AlertTriangle,
   Sparkles, RefreshCw, Dices, X, ChevronDown, Zap, Image, Activity
 } from '../components/icons';
-import { birthDateCta } from '../utils/characterXp';
+import { birthDateCta } from '../lib/characterXp';
 import BrailleSpinner from '../components/BrailleSpinner';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import GoalsCard from '../components/character/GoalsCard';
 import toast from '../components/ui/Toast';
-import { timeAgo, formatCompactCount, formatCount } from '../utils/formatters';
+import { timeAgo, formatCompactCount, formatCount } from '../lib/formatters';
 import api from '../services/apiCore.js';
 
 import { useImageGenProgress } from '../components/imageGen/useImageGenProgress';
@@ -93,7 +93,7 @@ function SkillsCard({ skills }) {
 // are 0-100 by construction. Only called for tiles with a real numeric value — the null
 // states are handled by the caller.
 //
-// Deliberately page-local rather than hoisted into utils/formatters.js: it defines no new
+// Deliberately page-local rather than hoisted into lib/formatters.js: it defines no new
 // number formatting (it dispatches to the shared formatter), and it is coupled to the metric
 // payload shape that characterMetrics.js owns — so it belongs with the card that renders it,
 // which Slice 5 (#2677) will restyle or relocate wholesale. Exported only for its unit test.

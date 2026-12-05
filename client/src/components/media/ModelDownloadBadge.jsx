@@ -20,7 +20,7 @@ import ProgressBar from '../ui/ProgressBar.jsx';
 //                   pull is politely waiting for.
 
 import { AlertTriangle, CheckCircle, Clock, Download, Loader2, Wrench } from '../icons';
-import { formatBytes } from '../../utils/formatters.js';
+import { formatBytes } from '../../lib/formatters.js';
 
 const STAGE_LABELS = {
   starting: 'Starting…',

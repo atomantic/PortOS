@@ -16,7 +16,7 @@ import SortableTaskItem from './SortableTaskItem';
 import TaskAddForm from '../TaskAddForm';
 import { MicroGlyph, SchematicLabel } from '../../micrographics';
 import useAssignableInstances from '../../../hooks/useAssignableInstances';
-import { formatCount } from '../../../utils/formatters';
+import { formatCount } from '../../../lib/formatters';
 import { runningAgentsByTaskId, isSpawningTask } from '../../../lib/cosSpawnWindow';
 import { retryHoldOwnerId } from '../../../../../server/lib/taskRetryHold.js';
 import { isTruthyMeta } from '../../../../../server/lib/metadataFlags.js';

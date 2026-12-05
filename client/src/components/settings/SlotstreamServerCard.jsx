@@ -4,7 +4,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ProgressBar from '../ui/ProgressBar';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import { PORTS } from '../../lib/ports.js';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 

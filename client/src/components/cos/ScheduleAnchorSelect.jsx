@@ -1,4 +1,4 @@
-import { WEEKDAYS, scheduleAnchorKindForInterval } from '../../utils/cronHelpers';
+import { WEEKDAYS, scheduleAnchorKindForInterval } from '../../lib/cronHelpers';
 
 const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, index) => index + 1);
 

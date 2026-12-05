@@ -14,7 +14,7 @@ import {
   getModelPerformanceBenchmarks,
   runModelPerformanceBenchmark,
 } from '../../services/apiModelPerformance';
-import { formatCount, formatUsd } from '../../utils/formatters';
+import { formatCount, formatUsd } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
 

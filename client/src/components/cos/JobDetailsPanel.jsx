@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Terminal, Trash2 } from '../icons';
-import { formatDateNumeric } from '../../utils/formatters';
+import { formatDateNumeric } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import JobNotepad from './JobNotepad';
 import { BRIEFING_CONFIG_OPTIONS, isAgentJobType } from './jobCardConfig';

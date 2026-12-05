@@ -14,7 +14,7 @@ import CatalogUnlockNotice from '../CatalogUnlockNotice';
 import { isSheetMedia, isPlateMedia, lookIdOf } from '../../../lib/creativeLibraries';
 import { listSheetPointers } from '../../../lib/sheetPointers';
 import { formsOf } from '../../../lib/catalogForms';
-import { lazyWithReload } from '../../../utils/lazyWithReload';
+import { lazyWithReload } from '../../../lib/lazyWithReload';
 
 const CatalogSheetsPanel = lazyWithReload(() => import('../CatalogSheetsPanel'));
 const CatalogPlatesPanel = lazyWithReload(() => import('../CatalogPlatesPanel'));

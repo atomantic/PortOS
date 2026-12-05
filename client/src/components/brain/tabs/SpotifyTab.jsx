@@ -6,7 +6,7 @@ import { useSearchParams } from '../../../lib/router/index.js';
 import { Save, Loader2, Music, Link2, LogOut, RefreshCw, CheckCircle2, AlertCircle, ExternalLink, Search } from '../../icons';
 import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 import { useSyncSourceSettings } from '../../../hooks/useSyncSourceSettings';
 import {
   getSpotifyStatus,

@@ -1,7 +1,7 @@
 // Shared constants and pure helpers for the CoS Schedule tab subcomponents.
-import { PUBLIC_REVIEW_ACTIONS_POSTURE, PUBLIC_REVIEW_NO_TOOL_POSTURE } from '../../../../utils/providerSelection';
-import { formatDateTime, timeAgo, timeUntil } from '../../../../utils/formatters';
-import { describeCron, summarizeAppSchedules } from '../../../../utils/cronHelpers';
+import { PUBLIC_REVIEW_ACTIONS_POSTURE, PUBLIC_REVIEW_NO_TOOL_POSTURE } from '../../../../lib/providers/providerSelection';
+import { formatDateTime, timeAgo, timeUntil } from '../../../../lib/formatters';
+import { describeCron, summarizeAppSchedules } from '../../../../lib/cronHelpers';
 import { formatSkipCauses } from '../../../../lib/perpetualSkipCauses';
 import { TASK_READINESS_REASON } from '../../../../../../server/lib/taskReadinessReasons.js';
 

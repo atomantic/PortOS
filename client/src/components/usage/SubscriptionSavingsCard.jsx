@@ -1,7 +1,7 @@
 import { PiggyBank } from '../icons';
 import Pill from '../ui/Pill';
 import { Link } from '../../lib/router/index.js';
-import { formatUsd } from '../../utils/formatters';
+import { formatUsd } from '../../lib/formatters';
 
 export const savingsTone = (savings) => (savings >= 0 ? 'text-port-success' : 'text-port-error');
 
