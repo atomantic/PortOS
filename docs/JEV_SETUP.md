@@ -11,10 +11,43 @@ they cannot separate the options. PortOS manages two engines:
 
 One feature, **Decision classifiers**, turns automated integrations on
 or off. Change it in **Settings → Features** or at the top of
-**Models → Decision Classifiers**. It is off by default. Installing an
+**Models → Decision Classifiers**. It is on by default. Installing an
 engine, scoring by hand and training a head are explicit actions and
 work with the feature off. Opening the page has no installation or
 model-loading side effects.
+
+The switch is one of three conditions. A classifier answers only when:
+
+1. the feature is on,
+2. an engine that may answer the decision is installed, and
+3. that engine is ready.
+
+With the feature on and no ready engine, PortOS scores nothing, records
+nothing and starts no process: every decision goes to the chat provider
+as it did before. The status line at the top of the page says which
+condition is missing:
+
+| Status line | Meaning |
+|---|---|
+| on and ready (Jev) | The named engines are installed and ready |
+| on, no engine installed | Set up the engine recommended for this machine |
+| on, Jev needs repair | An engine is installed and broken. Repair it |
+| on, Laya-MLX is installing | Wait for the install to finish |
+| on, measuring only | Only Laya-MLX is ready. It is compared with the chat provider on the shipped decisions and never answers them. Install Jev to answer them |
+| off | You turned automated integrations off |
+
+Installing or repairing an engine takes effect on the next decision,
+with no restart. PortOS reads each engine's status at most once a
+minute, and again as soon as the engine reports an install, repair or
+failure. An engine that fails during a scoring call is counted as
+unavailable for that call and is checked again before the next one.
+
+`GET /api/local-llm/decision-classifiers` returns the same answer as
+`availability`: the state of each engine (`ready`, `not-installed`,
+`needs-repair`, `installing` or `unsupported`), and for each decision
+profile whether a classifier answers it. When none does, `code` names
+the missing condition: `classifiers-disabled`,
+`classifiers-not-installed` or `classifiers-not-ready`.
 
 The page recommends an engine for the machine it runs on:
 
@@ -89,6 +122,11 @@ Installs, residency and the feature switch have separate controls.
 **Shadow** (legacy stored `off`) scores alongside chat.
 **Disabled** suppresses scoring for that source. **Prefer local** uses chat
 on abstention or failure. **Local only** skips unresolved items.
+Every source starts in Shadow, so with all three conditions met the chat
+provider still gives every answer until you choose another mode. With no
+ready engine, Shadow and Prefer local behave as Disabled. Local only
+keeps skipping, and counts each skip as unavailable: an engine that
+breaks never sends that source's items to a chat provider.
 The GitHub issue policy covers replies and maintenance. Email shares
 action and priority policy. Stacker News remains escalation-only.
 The GitHub notification policy covers the sort that Assist and Autopilot

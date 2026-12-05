@@ -91,7 +91,15 @@ Readiness for this credential, as codes only. It never returns endpoints, creden
 }
 ```
 
-`classifier` is ready when any engine in the template decision's order is ready. It names no engine.
+`classifier` is ready when the decision classifiers feature is on and an engine that may answer the reply decision is installed and ready. It names no engine. When it is not ready, `code` says which condition is missing:
+
+| `code` | Meaning |
+| --- | --- |
+| `classifier-feature-disabled` | The operator turned the feature off. |
+| `classifier-not-installed` | No engine that may answer is installed. |
+| `classifier-not-ready` | An engine is installed and needs repair, or is still installing. |
+
+The feature is on by default, so `classifier-feature-disabled` never means "not set up": check `ready`, not the absence of that code.
 
 ## `POST /classify-batch`
 
