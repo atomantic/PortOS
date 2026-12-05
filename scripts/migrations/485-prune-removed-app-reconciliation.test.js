@@ -64,7 +64,7 @@ it('leaves the schedule intact when no authoritative registry is available', asy
   await migration.up({ rootDir });
   expect(await readSchedule()).toBe(JSON.stringify(original));
   await writeFile(registryPath, '{"apps":');
-  await expect(migration.up({ rootDir })).rejects.toThrow();
+  await migration.up({ rootDir });
   expect(await readSchedule()).toBe(JSON.stringify(original));
 });
 
@@ -72,4 +72,11 @@ it('is a no-op for a fresh install without a schedule file', async () => {
   await rm(schedulePath);
   await expect(migration.up({ rootDir })).resolves.toBeUndefined();
   await expect(readSchedule()).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('leaves an unreadable JSON schedule untouched instead of failing the upgrade', async () => {
+  await writeFile(registryPath, JSON.stringify({ apps: { active: {} } }));
+  await writeFile(schedulePath, '{"executions":');
+  await migration.up({ rootDir });
+  expect(await readSchedule()).toBe('{"executions":');
 });
