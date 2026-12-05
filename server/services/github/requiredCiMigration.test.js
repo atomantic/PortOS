@@ -38,7 +38,7 @@ function fixture() {
     [`${root}/rules/branches/main?per_page=100`]: rules,
     [`${root}/pulls/7/files?per_page=100`]: files,
     [`${root}/commits/${head}/check-runs?filter=latest&per_page=100`]: checks,
-    [`${root}/commits/main/check-runs?filter=latest&per_page=100`]: baseChecks,
+    [`${root}/commits/${baseHead}/check-runs?filter=latest&per_page=100`]: baseChecks,
     [`${root}/actions/runs?event=pull_request&head_sha=${head}&per_page=100`]: { total_count: 1, workflow_runs: [run] },
     [`${root}/rulesets/25`]: ruleset,
     [`${root}/branches/main/protection/required_status_checks`]: classic,

@@ -73,7 +73,9 @@ export async function verifyRequiredCiMigration(api, { repository, pullNumber, h
     api(`${root}/commits/${head}/check-runs?filter=latest&per_page=100`),
     api(`${root}/actions/runs?event=pull_request&head_sha=${head}&per_page=100`),
     api(rulesPath),
-    api(`${root}/commits/${encodeURIComponent(base)}/check-runs?filter=latest&per_page=100`),
+    // Use the recorded PR base revision: the named main ref can advance
+    // independently of this PR and its baseline CI evidence.
+    api(`${root}/commits/${pr.base.sha}/check-runs?filter=latest&per_page=100`),
     api(`${root}/branches/${encodeURIComponent(base)}/protection/required_status_checks`).catch(err => {
       if (/^gh: (Branch not protected|Required status checks not enabled) \(HTTP 404\)$/i.test(err.ghStderr || err.message)) {
         return { contexts: [] };
