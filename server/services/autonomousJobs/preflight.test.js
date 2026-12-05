@@ -62,3 +62,20 @@ describe('runJobPreflight', () => {
     expect(await runJobPreflight({ type: 'script', scriptHandler: 'no-such-handler' })).toMatchObject({ ok: false, reason: expect.stringContaining('not registered') });
   });
 });
+
+it('suppresses only a previously confirmed v4 enrollment failure until the local prerequisite is configured', async () => {
+  const job = { type: 'script', scriptHandler: 'eidoverse-projection' };
+  const previous = { ...job, lastStatus: 'blocked_config', lastStatusCode: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED' };
+  vi.stubEnv('PORTOS_EIDOVERSE_AGENT_TOKEN', undefined);
+  try {
+    expect(await runJobPreflight(job)).toEqual({ ok: true });
+    expect(await runJobPreflight(previous)).toMatchObject({
+      ok: false, code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED', link: '/eidoverse',
+      remedy: expect.stringContaining('PORTOS_EIDOVERSE_AGENT_TOKEN'),
+    });
+    vi.stubEnv('PORTOS_EIDOVERSE_AGENT_TOKEN', 'fake-test-enrollment-token');
+    expect(await runJobPreflight(previous)).toEqual({ ok: true });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

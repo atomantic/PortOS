@@ -62,9 +62,22 @@ async function executeScriptJobAdmitted(job, { manual = false } = {}) {
     throw jobExecutionError(err?.message || 'Script job failed', { cause: err, exitCode: err?.exitCode })
   }
 
+  // Some script handlers report failure as a result rather than throwing.
+  // Use the same success contract for Run now, scheduled work and recovery.
+  if (result?.success === false) {
+    const reason = [result.error, result.reason].find(value => typeof value === 'string' && value.trim())
+    throw jobExecutionError(reason || 'Script job reported failure', { exitCode: result.exitCode })
+  }
+
   // Record the job execution
   await recordJobExecution(job.id).catch(err => { maintenance.markCurrentUnsettled(); throw err })
 
+  if (manual) {
+    const { resolveJobIncidents } = await import('./incidents.js')
+    await resolveJobIncidents(job.id).catch(err =>
+      console.error(`❌ Failed to resolve incidents for ${job.id}: ${err.message}`)
+    )
+  }
   console.log(`✅ Script job completed: ${job.name}`)
 
   return result

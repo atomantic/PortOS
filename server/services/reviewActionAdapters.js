@@ -1,4 +1,5 @@
-import { NOTIFICATION_ACTION_POLICY } from '../lib/notificationTypes.js';
+import { NOTIFICATION_ACTION_POLICY, NOTIFICATION_TYPES } from '../lib/notificationTypes.js';
+import { buildScheduledJobIncidentInvestigation } from './healthAlertAgentTask.js';
 
 const toText = (value) => (typeof value === 'string' ? value.trim() : '');
 
@@ -179,11 +180,22 @@ export const notificationReference = (notification, policy) => {
   return values[0] || '';
 };
 
+const SYSTEM_JOB_INCIDENT_POLICY = Object.freeze({
+  label: 'Scheduled system task needs attention',
+  category: 'autonomous-job-incident',
+  actionSource: 'cos-job',
+  actionKind: 'cos.job-incident',
+  referenceFields: ['incidentId'],
+  required: true,
+  operations: [],
+});
+
 export function adaptNotification(notification) {
   // Read and clear apply to event history, never to the source obligation.
   if (!notification || notification.actionCompleted === true) return null;
 
-  const policy = NOTIFICATION_ACTION_POLICY[notification.type];
+  const policy = notification.type === NOTIFICATION_TYPES.AGENT_WARNING && notification.metadata?.kind === 'autonomous-job-incident'
+    ? SYSTEM_JOB_INCIDENT_POLICY : NOTIFICATION_ACTION_POLICY[notification.type];
   if (!policy || (policy.accepts && !policy.accepts(notification))) return null;
 
   const sourceRef = notificationReference(notification, policy);
@@ -194,6 +206,9 @@ export function adaptNotification(notification) {
   return {
     id: canonicalActionId(policy.actionSource, sourceRef),
     sourceRef,
+    ...(policy === SYSTEM_JOB_INCIDENT_POLICY ? {
+      investigation: buildScheduledJobIncidentInvestigation({ id: sourceRef, jobId: notification.metadata?.jobId }),
+    } : {}),
     actionKind: policy.actionKind,
     required: policy.required,
     sourceOwned: true,

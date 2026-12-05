@@ -334,6 +334,7 @@ function clearTransientJobStatus(job) {
   if (job.lastStatus === 'blocked_config') {
     delete job.lastStatus
     delete job.lastStatusReason
+    delete job.lastStatusCode
   }
 }
 
@@ -341,7 +342,7 @@ function clearTransientJobStatus(job) {
  * Record a pre-dispatch configuration block: `lastStatus = 'blocked_config'` and, like a gate skip, advance lastRun
  * so the job re-arms at its next real period instead of re-firing every second.
  */
-async function recordJobBlockedConfig(jobId, reason) {
+async function recordJobBlockedConfig(jobId, reason, code = null) {
   return withLock(async () => {
     const data = await loadJobs()
     const job = data.jobs.find(j => j.id === jobId)
@@ -350,6 +351,9 @@ async function recordJobBlockedConfig(jobId, reason) {
     job.lastRun = new Date().toISOString()
     job.lastStatus = 'blocked_config'
     job.lastStatusReason = reason
+    if (code) job.lastStatusCode = code
+    else delete job.lastStatusCode
+    delete job.unreachableRetryStep
     job.updatedAt = job.lastRun
 
     await saveJobs(data)
@@ -366,6 +370,7 @@ async function clearJobBlockedConfig(jobId) {
 
     delete job.lastStatus
     delete job.lastStatusReason
+    delete job.lastStatusCode
     job.updatedAt = new Date().toISOString()
 
     await saveJobs(data)
