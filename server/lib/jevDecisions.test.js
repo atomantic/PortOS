@@ -156,6 +156,9 @@ describe('shipped jev decisions', () => {
       // Every collection a capture can be filed to: `unknown` is an abstention, not an option.
       'brain-destination': manualDestinationEnum,
       'importer-content-type': z.enum(IMPORTER_CONTENT_TYPES),
+      // `services/agent/agentFailureClass.test.js` holds this set to the handling table.
+      'agent-failure-class': z.enum(['transient', 'needs-human', 'task-defect']),
+      'task-acts-in-public': z.enum(['internal', 'acts-in-public']),
     };
     expect(Object.keys(enums).sort()).toEqual([...JEV_DECISION_IDS].sort());
     for (const [id, contract] of Object.entries(enums)) {
