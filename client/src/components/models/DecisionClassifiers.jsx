@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from '../../lib/router/index.js';
 import { BadgeCheck, Gauge, Scale } from '../icons';
+import CollapsibleSection from '../ui/CollapsibleSection';
 import Pill from '../ui/Pill';
 import TabPills from '../ui/TabPills';
+import DecideTryForm from './DecideTryForm';
+import DecisionEngineControls from './DecisionEngineControls';
 import JevPanel from './JevPanel';
 import LayaMlxPanel from './LayaMlxPanel';
 import { DECISION_CLASSIFIERS_FEATURE_ID, DECISION_CLASSIFIERS_PATH } from '../../../../server/lib/decisionClassifiers.js';
@@ -18,7 +21,8 @@ export const CLASSIFIERS = [
 ];
 const isClassifier = (id) => CLASSIFIERS.some(item => item.id === id);
 
-const OVERVIEW_EVENTS = ['jev:status', 'laya:status'];
+// `jev:policy` follows every settings write: the engine pin changes what each profile resolves to.
+const OVERVIEW_EVENTS = ['jev:status', 'laya:status', 'jev:policy'];
 const readOverview = ({ signal }) => getDecisionClassifiers({ silent: true, signal });
 
 const ROLES = { accurate: 'Accurate', fast: 'Fast' };
@@ -157,6 +161,11 @@ export default function DecisionClassifiers({ view }) {
             ))}
           </ul>
         )}
+        {overview && <DecisionEngineControls availability={overview.availability} onPinChanged={refetch} />}
+        <CollapsibleSection label="Try a decision on either engine" size="bar" id="decide-try-panel" keepMounted
+          className="border-t border-port-border" bodyClassName="pb-2">
+          <DecideTryForm availability={overview?.availability} />
+        </CollapsibleSection>
       </section>
       <TabPills tabs={CLASSIFIERS} activeTab={view} onChange={id => navigate(`${DECISION_CLASSIFIERS_PATH}/${id}`)}
         ariaLabel="Decision classifiers" controlsIdPrefix="decision-classifier" mobileCompact />
