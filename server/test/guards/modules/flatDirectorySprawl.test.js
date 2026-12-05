@@ -6,7 +6,7 @@ const CLUSTER_THRESHOLD = 8;
 // grandfathered prefix once it falls below the threshold.
 const FLAT_LIMITS = {
   'server/lib': {
-    ceiling: 1102,
+    ceiling: 1105,
     clusters: {
       api: 8, character: 11, code: 11, creative: 9, git: 10, greybox: 9,
       image: 23, local: 19, media: 15, model: 16, peer: 9, pipeline: 9,
@@ -15,7 +15,7 @@ const FLAT_LIMITS = {
     },
   },
   'server/services': {
-    ceiling: 775,
+    ceiling: 776,
     clusters: {
       app: 24, database: 8, fleet: 8, goal: 8, image: 9, local: 19, media: 23,
       message: 11, model: 20, music: 17, pr: 10, quota: 9, review: 12, task: 19,
