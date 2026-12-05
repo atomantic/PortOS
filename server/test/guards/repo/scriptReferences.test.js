@@ -1,5 +1,5 @@
 /**
- * Tree-wide guard: every top-level, ML, operator and fixture/experiment script must be
+ * Tree-wide guard: every top-level, ML, operator, fixture, experiment, library, and performance script must be
  * referenced by something live in the repo (code, a workflow, package.json or a doc),
  * so a script no one can find or run is either documented in docs/SCRIPTS.md or
  * deleted (#16089, #16909).
@@ -16,7 +16,7 @@ import { basename, dirname } from 'path';
 import { describe, expect, it } from 'vitest';
 import { guardCorpus, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
-export const CANDIDATE_SCRIPT = /^scripts\/(?:[^/]+|(?:ml|ops|fixtures|experiments)\/.+)$/;
+export const CANDIDATE_SCRIPT = /^scripts\/(?:[^/]+|(?:ml|ops|fixtures|experiments|lib|perf)\/.+)$/;
 export const VITEST_COLLECTED = /\.test\.js$/;
 export const HISTORICAL = /^(?:\.changelog|docs\/decisions|scripts\/migrations)\//;
 const LIKELY_POINTER = /^(?:\.github\/|docs\/|scripts\/|server\/(?:AGENTS\.md$|lib\/|routes\/|services\/)|package\.json$)/;
@@ -121,20 +121,20 @@ describe('scripts/ reference guard (#16089, #16909)', () => {
     expect(HISTORICAL.test('server/index.js')).toBe(false);
   });
 
-  it('catches scripts only referenced by their own sibling test or decision records, and covers scripts/{fixtures,experiments}/**', () => {
+  it('catches scripts only referenced by their own sibling test or decision records, and covers the selected script trees', () => {
     // Sibling test reference is ignored by isSiblingTest
     expect(isSiblingTest('scripts/orphan.js', 'scripts/orphan.test.js')).toBe(true);
     expect(isSiblingTest('scripts/orphan.py', 'scripts/orphan_test.py')).toBe(true);
     // Historical paths and migrations are rejected by the corpus filter
     expect(HISTORICAL.test('docs/decisions/design.md')).toBe(true);
     expect(HISTORICAL.test('scripts/migrations/001-init.js')).toBe(true);
-    // Candidate pattern covers subdirectories fixtures and experiments
     expect(CANDIDATE_SCRIPT.test('scripts/fixtures/minimax_h3_history.py')).toBe(true);
     expect(CANDIDATE_SCRIPT.test('scripts/experiments/synthid_jamming_eval.py')).toBe(true);
     expect(CANDIDATE_SCRIPT.test('scripts/ml/generate_ltx2.py')).toBe(true);
     expect(CANDIDATE_SCRIPT.test('scripts/ml/requirements/requirements-lyric-align.lock.txt')).toBe(true);
     expect(CANDIDATE_SCRIPT.test('scripts/ops/backfill-codex-image-usage.js')).toBe(true);
-    expect(CANDIDATE_SCRIPT.test('scripts/lib/directInvocation.js')).toBe(false);
+    expect(CANDIDATE_SCRIPT.test('scripts/lib/directInvocation.js')).toBe(true);
+    expect(CANDIDATE_SCRIPT.test('scripts/perf/audit.js')).toBe(true);
   });
 
   it('files Python sidecars and requirements under scripts/ml', () => {

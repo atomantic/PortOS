@@ -1,5 +1,5 @@
 /** Manage disposable Git worktrees and apply or reverse validated patches. */
-import { spawn } from 'node:child_process';
+import { spawn } from '../server/lib/childProcess.js';
 import { writeFile, rm, mkdir, readdir } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -18,7 +18,7 @@ export async function execGit(gitArgs, cwd, { timeoutMs = COMMAND_TIMEOUT_MS } =
   let child;
   try {
     child = spawn('git', gitArgs, {
-      cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      cwd, stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
     });
   } catch (error) {

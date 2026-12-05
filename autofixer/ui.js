@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { spawn } from 'child_process';
+import { spawn } from '../server/lib/childProcess.js';
 import { waitForChild } from './childProcess.js';
 import { readFile, realpath } from 'fs/promises';
 import { join, dirname } from 'path';
@@ -54,7 +54,7 @@ async function loadHistory(stagedFixes) {
 
 async function sendRecentLogs(processName, { signal, closed, send }) {
   const initialChild = spawn(process.execPath, [PM2_BIN, 'logs', processName, '--lines', '50', '--nostream', '--raw'], {
-    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   const initial = await waitForChild(initialChild, { signal });
   if (closed()) return false;
@@ -68,7 +68,7 @@ async function sendRecentLogs(processName, { signal, closed, send }) {
 
 async function followLogs(processName, { signal, send }) {
   const streamChild = spawn(process.execPath, [PM2_BIN, 'logs', processName, '--lines', '0', '--raw'], {
-    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   const onStdout = data => send(data);
   const onStderr = data => send(data, 'err');
