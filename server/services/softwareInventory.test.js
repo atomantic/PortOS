@@ -294,3 +294,19 @@ describe('component rows', () => {
     });
   });
 });
+
+describe('managed runtime Software rows', () => {
+  const fixture = { supported: true, installed: true, version: '1.2.2', targetVersion: '1.2.3', updateAvailable: true };
+  it.each([['splash', 'Splash'], ['omlx', 'oMLX']])('offers the safe %s lifecycle', (id, name) => {
+    const row = (status) => __testing.managedRuntimeRow({ id, name, home: null }, status);
+    expect(row(fixture)).toMatchObject({
+      state: 'update', action: { kind: 'managed-local-runtime', runtime: id, verb: 'upgrade' },
+    });
+    expect(row({ ...fixture, managed: true, state: 'running' })).toMatchObject({
+      state: 'update', action: { verb: 'stop' }, summary: expect.stringContaining('Stop'),
+    });
+    expect(row({ ...fixture, state: 'external' }).action).toBeNull();
+    expect(row({ ...fixture, operation: 'install' })).toMatchObject({ busy: expect.any(String), action: null });
+    expect(row({ supported: true, state: 'missing', installed: false })).toMatchObject({ action: { verb: 'install' } });
+  });
+});

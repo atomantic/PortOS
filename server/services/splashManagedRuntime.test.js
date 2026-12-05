@@ -138,7 +138,7 @@ describe('Splash model table', () => {
     const args = splashLaunchArgs(SPLASH_VERSION, 'qwen4-35b-a3b', 65536, 8001);
     expect(args).toEqual(expect.arrayContaining([
       '--model', 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M', '--revision', '85a51187d937d87d799be9a10fa30732ee31432c',
-      '--served-model-name', 'qwen4-35b-a3b', '--offline',
+      '--served-model-name', 'qwen4-35b-a3b', '--offline', '--persistent-cache',
     ]));
     expect(() => splashLaunchArgs(SPLASH_VERSION, 'example/unlisted', 65536, 8001)).toThrow('Choose a supported Splash model');
   });

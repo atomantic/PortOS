@@ -395,6 +395,32 @@ function condaRows({ resolve = resolveCondaEnvPython, platform = process.platfor
   });
 }
 
+const MANAGED_SOFTWARE_RUNTIMES = [
+  { id: 'splash', name: 'Splash', home: HOMES.localLlm,
+    readStatus: async () => (await import('./splashRuntimeStatus.js')).getSplashRuntimeStatus({ includeLogs: false }) },
+  { id: 'omlx', name: 'oMLX', home: null,
+    readStatus: async () => (await import('./omlxServerManager.js')).getOmlxRuntimeStatus() },
+];
+
+function managedRuntimeRow({ id, name, home }, runtime) {
+  const { supported, version, targetVersion, installed, updateAvailable, managed } = runtime;
+  const busy = runtime.operation || runtime.installing ? 'Runtime operation in progress' : null;
+  const external = runtime.state === 'external';
+  const unknown = ['unavailable', 'unknown'].includes(runtime.state);
+  const state = unknown ? 'unknown' : !supported ? 'unsupported' : updateAvailable ? 'update'
+    : external ? 'attention' : installed ? 'current' : 'missing';
+  const verb = managed ? 'stop' : updateAvailable ? 'upgrade' : installed ? 'start' : 'install';
+  const label = { stop: `Stop ${name}`, upgrade: `Update to ${targetVersion}`, start: `Start ${name}`, install: `Install ${name}` }[verb];
+  const summary = runtime.reason || (external ? 'An external server is using this port. PortOS will not replace it.'
+    : busy ? null : updateAvailable && managed ? 'Stop this runtime before applying the update.'
+    : id === 'omlx' && !installed ? 'Installs the pinned vendor bundle. Models are added separately.'
+    : managed ? 'Managed server running.' : installed ? 'Managed server stopped.' : null);
+  return entry({
+    id, name, group: 'Local AI', home, installed, version, latest: targetVersion, busy, state, summary,
+    action: supported && !unknown && !busy && !external ? { kind: 'managed-local-runtime', runtime: id, verb, label, restarts: false } : null,
+  });
+}
+
 const COLLECTORS = [
   { id: 'node', name: 'Node.js', group: 'Runtime', home: HOMES.update,
     read: async () => nodeRows(await (await import('./nodeRuntime.js')).getNodeRuntimeStatus()) },
@@ -406,6 +432,9 @@ const COLLECTORS = [
     read: async ({ fresh }) => harnessRows(await (await import('./harnesses.js')).listHarnesses({ fresh })) },
   { id: 'local-llm', name: 'Ollama / LM Studio', group: 'Local AI', home: HOMES.localLlm,
     read: async () => localLlmRows(await (await import('./localLlm.js')).getStatus()) },
+  ...MANAGED_SOFTWARE_RUNTIMES.map(({ id, name, home, readStatus }) => ({
+    id, name, group: 'Local AI', home, read: async () => [managedRuntimeRow({ id, name, home }, await readStatus())],
+  })),
   // `reuseProbe`: a runtime whose package probe just failed answers from that verdict instead of importing torch on every page load.
   { id: 'jev', name: DECISION_ENGINE_ROWS.jev.name, group: 'Local AI', home: HOMES.jev,
     read: async ({ fresh }) => [decisionEngineRow('jev', await (await import('./jev.js')).getJevStatus({ reuseProbe: !fresh }))] },
@@ -454,4 +483,4 @@ export async function getAdditionalSoftwareUpdateEvidence() {
     .map(component => component.id === 'local-llm' ? { ...component, id: 'ollama' } : component);
 }
 
-export const __testing = { COLLECTORS, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows, decisionEngineRow, promptGuardRow, guardCandidateRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows };
+export const __testing = { COLLECTORS, managedRuntimeRow, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows, decisionEngineRow, promptGuardRow, guardCandidateRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows };

@@ -103,7 +103,7 @@ export function createBundleDaemon({
         // Verify ownership before crediting a response on the preset port.
         const status = await requireStatus(identity);
         if (!status.owned || !status.active) throw exited(status);
-        if (await probe()) return;
+        if (await probe(status)) return;
         await sleep(pollMs);
       } while (performance.now() < deadline);
       throw timedOut();

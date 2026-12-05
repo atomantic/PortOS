@@ -106,6 +106,17 @@ export const LOCAL_RUNTIMES = Object.freeze({
     standbyWhenStopped: true,
     standbyDetail: 'Start Splash here or on {page} when you want to use its cached Inkling 2 Mini model.',
   }),
+  omlx: Object.freeze({
+    id: 'omlx',
+    label: LOCAL_RUNTIME_LABELS.omlx,
+    command: 'omlx-cli',
+    defaultBaseUrl: opencodeLocalBaseUrl('omlx'),
+    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.omlx,
+    docsUrl: 'https://github.com/jundot/omlx',
+    modelsHint: 'Install and start oMLX from {page}, then add a local model.',
+    standbyWhenStopped: true,
+    standbyDetail: 'Start oMLX from {page} to serve installed models.',
+  }),
   mkserve: Object.freeze({
     id: 'mkserve',
     label: LOCAL_RUNTIME_LABELS.mkserve,
@@ -150,13 +161,13 @@ export const LOCAL_RUNTIMES = Object.freeze({
  * OpenAI-compatible protocol. MANAGED runtimes have a provider record and installed-model catalog (run lands in `/runs`); ENDPOINT runtimes are bare loopback
  * daemons whose models are whatever `GET /v1/models` reports and are measured directly.
  */
-export const ASSESSABLE_RUNTIMES = Object.freeze(['ollama', 'lmstudio', 'llama', 'mtplx', 'vllm', 'sglang', 'slotstream', 'splash', 'mkserve']);
+export const ASSESSABLE_RUNTIMES = Object.freeze(['ollama', 'lmstudio', 'llama', 'mtplx', 'vllm', 'sglang', 'slotstream', 'splash', 'mkserve', 'omlx']);
 
 /** Assessable runtimes PortOS holds a provider record and model catalog for. */
 export const MANAGED_ASSESSMENT_BACKENDS = Object.freeze(['ollama', 'lmstudio']);
 
 /** True for an assessable runtime reached as a bare OpenAI-compatible endpoint. */
-export const isInstallSidecarRuntime = (id) => ['llama', 'slotstream', 'splash', 'mkserve'].includes(id);
+export const isInstallSidecarRuntime = (id) => ['llama', 'slotstream', 'splash', 'mkserve', 'omlx'].includes(id);
 
 export const isEndpointRuntime = (id) =>
   ASSESSABLE_RUNTIMES.includes(id) && !MANAGED_ASSESSMENT_BACKENDS.includes(id);

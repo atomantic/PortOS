@@ -15,6 +15,7 @@ export const LOCAL_RUNTIME_LABELS = Object.freeze({
   sglang: 'SGLang (Qwen3.8-27B)',
   splash: 'Splash',
   mkserve: 'mkserve',
+  omlx: 'oMLX',
   slotstream: 'Slotstream',
   mtplx: 'MTPLX',
 });
@@ -32,6 +33,7 @@ export const LOCAL_RUNTIME_MANAGE_URLS = Object.freeze({
   slotstream: '/models/llms-runtimes/slotstream',
   splash: '/models/llms-runtimes/splash',
   mkserve: '/models/llms-runtimes/mkserve',
+  omlx: '/settings/software',
   mtplx: '/models/llms-runtimes/mtplx',
 });
 
@@ -60,7 +62,7 @@ export function localBackendForProvider(provider) {
  * Local-runtime kind: authoritative `*Backed` markers first, endpoint/name as fallback. Hosted gateways
  * (`providerGateways.js`) are excluded: remote APIs with no local daemon.
  * @param {object|null|undefined} provider
- * @returns {'llama'|'ollama'|'lmstudio'|'mtplx'|'vllm'|'sglang'|'slotstream'|'splash'|'mkserve'|null}
+ * @returns {'llama'|'ollama'|'lmstudio'|'mtplx'|'vllm'|'sglang'|'slotstream'|'splash'|'mkserve'|'omlx'|null}
  */
 export function localRuntimeKind(provider) {
   if (!provider || typeof provider !== 'object') return null;
@@ -69,6 +71,7 @@ export function localRuntimeKind(provider) {
   if (namespace) return namespace;
   if (provider?.id === 'slotstream' || /slotstream/i.test(provider?.name || '')) return 'slotstream';
   if (Number(localEndpointPort(provider?.endpoint)) === PORTS.SLOTSTREAM) return 'slotstream';
+  if (Number(localEndpointPort(provider?.endpoint)) === PORTS.OMLX) return 'omlx';
   // Older custom mkserve records can predate the marker.
   if (provider?.id === 'mkserve' || /mkserve/i.test(provider?.name || '') || Number(localEndpointPort(provider?.endpoint)) === PORTS.MKSERVE) return 'mkserve';
   // The shipped `mtplx` record carries no marker (`mtplxBacked` only rides the CLI wrappers); `id` is its

@@ -1,0 +1,115 @@
+/** Loopback-only oMLX lifecycle; a pre-existing/external endpoint is never claimed. */
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createBundleDaemon } from '../lib/managedDaemon.js';
+import { MANAGED_RUNTIME_APPS } from '../lib/managedRuntimeApps.js';
+import { PORTS } from '../lib/ports.js';
+import { isPortInUse } from '../lib/platform.js';
+import { usesInstallSidecars, ISOLATED_SIDECARS_REASON } from '../lib/runtimeEnv.js';
+import { ServerError } from '../lib/errorHandler.js';
+import { clearJlistCache, execPm2, getAppStatusStrict } from './pm2.js';
+import { installPinnedOmlx, omlxData, omlxExecutable, omlxRelease, readInstalledOmlxVersion, OMLX_VERSION } from './omlxManagedRuntime.js';
+
+const HOST = '127.0.0.1';
+const PORT = PORTS.OMLX;
+const ENDPOINT = `http://${HOST}:${PORT}`;
+const fail = (message, status = 409) => new ServerError(message, { status, code: 'OMLX_RUNTIME' });
+
+export function omlxLaunchArgs(version, state = omlxData()) {
+  return ['-i', `HOME=${state}`, 'PATH=/usr/bin:/bin:/usr/sbin:/sbin', 'PYTHONNOUSERSITE=1',
+    'HF_HUB_DISABLE_IMPLICIT_TOKEN=1', omlxExecutable(version), 'serve',
+    '--host', HOST, '--port', String(PORT), '--base-path', state,
+    '--model-dir', join(state, 'models'), '--paged-ssd-cache-dir', join(state, 'paged-cache')];
+}
+
+const daemon = createBundleDaemon({
+  appName: MANAGED_RUNTIME_APPS.omlx.app, port: PORT, sleep, timeoutMs: 90_000, pollMs: 750,
+  busy: () => fail('Another oMLX operation is in progress.'),
+  matchesLaunch: (processInfo, version) => Boolean(version && Array.isArray(processInfo.args)
+    && processInfo.args.length === omlxLaunchArgs(version).length
+    && omlxLaunchArgs(version).every((arg, i) => processInfo.args[i] === arg)),
+  pm2Unavailable: () => fail('Could not verify PM2 process ownership.', 503),
+  nameInUse: () => fail('The oMLX PM2 application belongs to another installation.'),
+  portInUse: () => fail(`Port ${PORT} is in use. PortOS will not stop an external server.`),
+  unsupportedStop: () => fail('No PortOS-owned oMLX process to stop.'),
+  getAppStatusStrict, clearJlistCache, execPm2, isPortInUse,
+});
+
+export async function probeOmlxEndpoint(pid, request = fetch) {
+  if (!Number.isSafeInteger(pid) || pid < 1) return false;
+  const health = await request(`${ENDPOINT}/health`, {
+    signal: AbortSignal.timeout(1200), redirect: 'error',
+  }).then((response) => response.ok ? response.json() : null).catch(() => null);
+  return health?.status === 'healthy' && health.pid === pid;
+}
+const unsupported = 'Managed oMLX requires Apple Silicon and macOS 15, 26, or 27.';
+export async function getOmlxRuntimeStatus() {
+  if (!usesInstallSidecars()) return { supported: false, state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
+  if (!await omlxRelease()) return { supported: false, state: 'unsupported', reason: unsupported };
+  const version = await readInstalledOmlxVersion();
+  const status = await daemon.read(version);
+  const managed = status.owned && status.active;
+  const online = managed && await probeOmlxEndpoint(status.app.pid);
+  // An HTTP error or a non-oMLX listener still occupies this port.
+  const occupied = !managed && await daemon.hasListener();
+  return {
+    supported: true, installed: version != null, version, targetVersion: OMLX_VERSION,
+    updateAvailable: version != null && version !== OMLX_VERSION,
+    managed, installing: daemon.operation() === 'install',
+    operation: daemon.operation(), endpoint: `${ENDPOINT}/v1`,
+    state: !status.app ? 'unknown' : managed ? (online ? 'running' : 'starting')
+      : occupied ? 'external' : version ? 'stopped' : 'missing',
+  };
+}
+
+function perform(operation, run) {
+  if (!usesInstallSidecars()) throw fail(ISOLATED_SIDECARS_REASON, 503);
+  return daemon.withOperation(operation, async () => {
+    const release = await omlxRelease();
+    if (!release) throw fail(unsupported, 400);
+    return run(release);
+  });
+}
+
+export function installOmlxRuntime({ onProgress, signal } = {}) {
+  return perform('install', async (release) => {
+    const version = await readInstalledOmlxVersion();
+    const status = await daemon.requireStatus(version);
+    daemon.assertNameAvailable(status);
+    if (status.active) throw fail('Stop the managed oMLX server before upgrading.');
+    if (status.owned) await daemon.remove(status);
+    return { version: await installPinnedOmlx({ release, onProgress, signal }) };
+  });
+}
+
+export function startOmlxServer() {
+  return perform('start', async () => {
+    const version = await readInstalledOmlxVersion();
+    if (!version) throw fail('Install oMLX first.');
+    const status = await daemon.requireStatus(version);
+    daemon.assertNameAvailable(status);
+    if (!status.active) {
+      await daemon.assertPortFree();
+      if (status.owned) await daemon.remove(status);
+      const state = omlxData();
+      await mkdir(join(state, 'models'), { recursive: true, mode: 0o700 });
+      await mkdir(join(state, 'paged-cache'), { recursive: true, mode: 0o700 });
+      await daemon.launch(omlxLaunchArgs(version), { killTimeoutMs: 15_000, force: true });
+    }
+    await daemon.waitUntilReady({
+      identity: version, probe: ({ app }) => probeOmlxEndpoint(app.pid),
+      exited: () => fail('oMLX exited before its API was ready.', 502),
+      timedOut: () => fail('oMLX did not answer its readiness check.', 504),
+    });
+    return { endpoint: `${ENDPOINT}/v1`, online: true };
+  });
+}
+
+export function stopOmlxServer() {
+  return perform('stop', async () => {
+    const status = await daemon.requireStatus(await readInstalledOmlxVersion());
+    await daemon.remove(status);
+    return { success: true };
+  });
+}

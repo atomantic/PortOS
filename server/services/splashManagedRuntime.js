@@ -110,7 +110,7 @@ export function splashLaunchArgs(version, modelId, context, port) {
   return [
     ...splashLaunchPrefix(version), ...modelArgs(model),
     '--host', '127.0.0.1', '--port', String(port), '--served-model-name', model.id,
-    '--announce-served-name', '--max-context', String(context), '--offline',
+    '--announce-served-name', '--max-context', String(context), '--offline', '--persistent-cache',
   ];
 }
 

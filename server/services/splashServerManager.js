@@ -80,6 +80,7 @@ export async function getSplashManagedState({ includeLogs = false } = {}) {
     updateAvailable: version !== null && version !== SPLASH_VERSION,
     managed: owned && active,
     installing: daemon.operation() === 'install',
+    operation: daemon.operation(),
     recentLogs: includeLogs ? await daemon.recentLogs(status) : [],
     startTimedOut: owned && startTimedOut,
     repairRecommended,
