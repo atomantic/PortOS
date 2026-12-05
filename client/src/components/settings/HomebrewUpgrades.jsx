@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowUpCircle, Lock, RefreshCw, Unlock, Wrench } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
@@ -73,12 +73,13 @@ function PackageRow({ pkg, checked, disabled, onToggle, onHold }) {
  * PortOS depends on, and the post-upgrade check-and-repair. Renders nothing where
  * Homebrew is not supported.
  */
-export default function HomebrewUpgrades({ className = '' }) {
+export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onActivity }) {
   const { data, refetch, updateData } = useSocketResource(readStatus, { events: EVENTS });
   const [selected, setSelected] = useState(null);
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
   const [log, setLog] = useState([]);
+  const [showFullLog, setShowFullLog] = useState(false);
   // A 409 warning the owner can go ahead past: { message, retry }.
   const [prompt, setPrompt] = useState(null);
   const running = Boolean(data?.job) || starting;
@@ -86,7 +87,7 @@ export default function HomebrewUpgrades({ className = '' }) {
   useEffect(() => {
     const onProgress = (frame = {}) => {
       if (!frame.message) return;
-      setLog((lines) => [...lines, frame].slice(-LOG_LINES));
+      setLog((lines) => [...lines, frame]);
       if (frame.step === 'complete') toast.success(frame.message);
       else if (frame.step === 'error') toast.error(frame.message);
     };
@@ -95,6 +96,14 @@ export default function HomebrewUpgrades({ className = '' }) {
   }, []);
 
   const packages = data?.packages || [];
+  const checkRef = useRef(async () => {});
+  useEffect(() => {
+    onActivity?.({ outdated: data?.supported ? packages.length : 0, checking });
+  }, [data, packages.length, checking, onActivity]);
+  useEffect(() => {
+    if (!refreshNonce || !data?.supported) return;
+    checkRef.current();
+  }, [refreshNonce, data?.supported]);
   // The selection follows the list until the owner changes it.
   const chosen = selected ?? preselected(packages);
   const chosenNames = packages.filter((pkg) => chosen.has(pkg.name) && pkg.risk !== 'pinned').map((pkg) => pkg.name);
@@ -126,6 +135,17 @@ export default function HomebrewUpgrades({ className = '' }) {
     if (fresh) { updateData(fresh); setSelected(null); }
     setChecking(false);
   };
+  checkRef.current = checkNow;
+
+  const selectSafe = () => setSelected(new Set(packages.filter((pkg) => pkg.risk === 'safe').map((pkg) => pkg.name)));
+  const breakingNames = packages.filter((pkg) => pkg.risk === 'breaking' && pkg.kind === 'formula').map((pkg) => pkg.name);
+  const holdBreaking = async () => {
+    if (!breakingNames.length) return;
+    const result = await holdHomebrewPackages(breakingNames, true).catch(() => null);
+    if (!result) return;
+    toast.success(`Held ${breakingNames.join(', ')}`);
+    refetch();
+  };
 
   const toggle = (name) => setSelected(() => {
     const next = new Set(chosen);
@@ -145,6 +165,7 @@ export default function HomebrewUpgrades({ className = '' }) {
     .map((risk) => [risk, packages.filter((pkg) => pkg.risk === risk).length])
     .filter(([, count]) => count > 0);
   const failedChecks = (data.lastRun?.results || []).filter((result) => !result.ok);
+  const shownLog = showFullLog ? log : log.slice(-LOG_LINES);
 
   return (
     <section className={`@container/brew min-w-0 overflow-hidden rounded-lg border border-port-border bg-port-card ${className}`}>
@@ -187,9 +208,14 @@ export default function HomebrewUpgrades({ className = '' }) {
       {(running || log.length > 0) && (
         <div className="space-y-0.5 border-b border-port-border px-3 py-2 font-mono text-xs">
           {running && <p className="flex items-center gap-2 text-port-accent"><BrailleSpinner /> {data.job?.kind === 'repair' ? 'Checking and repairing…' : `Upgrading${data.job?.current ? ` ${data.job.current}` : ''}…`}</p>}
-          {log.map((frame, index) => (
-            <p key={index} className={`break-words ${frame.status === 'error' ? 'text-port-error' : 'text-gray-400'}`}>{frame.message}</p>
+          {shownLog.map((frame, index) => (
+            <p key={`${frame.message}-${index}`} className={`break-words ${frame.status === 'error' ? 'text-port-error' : 'text-gray-400'}`}>{frame.message}</p>
           ))}
+          {log.length > LOG_LINES && (
+            <button type="button" onClick={() => setShowFullLog((open) => !open)} className="min-h-[32px] text-port-accent hover:text-white">
+              {showFullLog ? 'Hide full log' : `Show full log (${log.length} lines)`}
+            </button>
+          )}
         </div>
       )}
 
@@ -214,6 +240,9 @@ export default function HomebrewUpgrades({ className = '' }) {
               <button type="button" onClick={upgrade} disabled={running || chosenNames.length === 0} className={primaryButton}>
                 {running ? <BrailleSpinner /> : <ArrowUpCircle size={13} />} Upgrade {formatCount(chosenNames.length)}
               </button>
+              <button type="button" onClick={selectSafe} disabled={running} className={secondaryButton}>Select safe</button>
+              <button type="button" onClick={() => setSelected(new Set())} disabled={running} className={secondaryButton}>Clear</button>
+              <button type="button" onClick={holdBreaking} disabled={running || breakingNames.length === 0} className={secondaryButton}>Hold all breaking</button>
               <span className="text-xs text-gray-500">PortOS checks and repairs its database, ffmpeg and Python after.</span>
             </div>
           </>

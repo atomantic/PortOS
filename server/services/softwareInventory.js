@@ -35,8 +35,33 @@ const SOFTWARE_GROUPS = Object.freeze([
 ]);
 
 
+const USED_BY = Object.freeze({
+  node: 'PortOS server',
+  nvm: 'Node installs',
+  pm2: 'Process manager',
+  'pm2-boot-privacy': 'Boot service',
+  browser: 'Browsing',
+  postgresql: 'PortOS database',
+  ollama: 'Local models',
+  lmstudio: 'Local models',
+  splash: 'Local models',
+  omlx: 'Local models',
+  jev: 'Decisions',
+  'laya-mlx': 'Decisions',
+  'embedding-head': 'Decisions',
+  'prompt-guard': 'Untrusted content',
+  'prompt-guard-candidate': 'Shadow scoring',
+  'yt-dlp': 'Video download',
+  blender: 'Code animation',
+  supercollider: 'Music',
+  docker: 'Contained renders',
+});
+
+const usedByFor = (id) => USED_BY[id] || (id?.startsWith('harness:') ? 'Agent runs' : id?.startsWith('conda:') ? '3D and rigging' : null);
+
 const entry = (fields) => ({
   installed: null, version: null, latest: null, summary: null, action: null, busy: null, home: null, ...fields,
+  usedBy: fields.usedBy ?? usedByFor(fields.id),
 });
 
 const unknownRow = (id, name, group, home, error) => entry({
@@ -150,6 +175,8 @@ function browserRow(status, arch = process.arch) {
     id: 'browser', name: 'PortOS Browser (Chrome)', group: 'Browser', home: HOMES.browser,
     installed: status?.installedVersion ? true : null, version: status?.runningVersion || null,
     latest: published || status?.installedVersion || null, state, summary,
+    action: status?.state === 'restart-required'
+      ? { kind: 'restart-browser', label: 'Restart browser', restarts: false } : null,
   });
 }
 
@@ -197,6 +224,9 @@ function harnessRows(harnesses) {
     summary: harness.latestVersionSource === 'homebrew' && harness.installChannel
       ? homebrewSummary(harness.installChannel, 'npm', harness.npmAheadVersion)
       : harness.package ? `npm ${harness.package}` : null,
+    action: harness.installed === true && harness.updateAvailable && harness.latestVersion
+      ? { kind: 'harness-update', runtime: harness.id, label: `Update to ${harness.latestVersion}`, restarts: false }
+      : null,
   }));
 }
 
@@ -207,7 +237,10 @@ function ytDlpRow(status) {
     state: !status.installed ? 'missing' : status.updateAvailable ? 'update' : status.version ? 'current' : 'unknown',
     summary: status.installed ? (status.blockedReason || (status.methodLabel ? `Updates with ${status.methodLabel}.` : null)) : status.blockedReason,
     action: status.installed && status.updateAvailable && status.canUpdate
-      ? { kind: 'ytdlp-update', label: `Update to ${status.latestVersion}`, restarts: false } : null,
+      ? { kind: 'ytdlp-update', label: `Update to ${status.latestVersion}`, restarts: false }
+      : !status.installed && status.canInstall
+        ? { kind: 'ytdlp-install', label: 'Install yt-dlp', restarts: false }
+        : null,
   });
 }
 

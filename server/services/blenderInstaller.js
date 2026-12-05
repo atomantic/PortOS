@@ -6,6 +6,7 @@
  * and re-runs the execution check. A failed check restores the previous executable;
  * the previous install is never removed.
  */
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from './socketIo.js';
 import { createHash } from 'node:crypto';
@@ -156,6 +157,7 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
     const dmg = join(work, offer.file);
     const mount = join(work, 'mount');
     let mounted = false;
+    let failure = null;
     try {
       const destination = managedBlenderApp(offer.version, home);
       const executable = managedBlenderExecutable(offer.version, home);
@@ -222,11 +224,15 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
       emit('complete', 'done', `Blender ${offer.version} is installed and passed the execution check.`);
       console.log(`🎬 Blender ${offer.version} installed and selected for Code Animation`);
     } catch (error) {
+      failure = error;
       console.error(`❌ Blender install failed: ${error.message}`);
       emit('error', 'error', error.message);
     } finally {
       if (mounted) await run('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => null);
       await rm(work, { recursive: true, force: true }).catch(() => null);
+      await recordSoftwareMaintenance({
+        area: 'software', component: 'Blender', kind: 'blender-install', after: offer.version, error: failure?.message || null,
+      });
       currentJob = null;
       runtimeUpdateEvents.emit('changed');
       emitToOperatorsOn(io, 'software:changed', { reason: 'blender' });

@@ -24,6 +24,7 @@ import { PATHS } from '../lib/paths.js';
 import { findCommandOnPath, safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { trackedRenderMap } from './renderActivity.js';
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 
 const runFile = promisify(execFile);
 export const HOMEBREW_PROGRESS_EVENT = 'software:homebrew';
@@ -340,6 +341,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
     const upgraded = [];
     const failed = [];
     let results = [];
+    let failure = null;
     try {
       for (const pkg of selected) {
         currentJob = { ...currentJob, current: pkg.name };
@@ -361,10 +363,24 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
       emit(broken.length || failed.length ? 'error' : 'complete', broken.length || failed.length ? 'error' : 'done', summary);
       console.log(`🍺 Homebrew ${kind}: ${summary}`);
     } catch (error) {
+      failure = error;
       console.error(`❌ Homebrew ${kind} failed: ${error.message}`);
       emit('error', 'error', error.message);
     } finally {
       lastRun = { kind, finishedAt: new Date().toISOString(), upgraded, failed, results };
+      const broken = results.filter((result) => !result.ok);
+      await recordSoftwareMaintenance({
+        area: 'homebrew',
+        component: 'Homebrew',
+        packages: selected.map((pkg) => pkg.name),
+        kind,
+        before: selected.length ? selected.map((pkg) => `${pkg.name} ${pkg.installed || '?'}`).join(', ') : null,
+        after: selected.length ? selected.map((pkg) => `${pkg.name} ${pkg.current || '?'}`).join(', ') : null,
+        checks: results.map(({ id, label, ok }) => ({ id, label, ok })),
+        error: failure?.message || (failed.length || broken.length
+          ? [failed.length ? `${failed.length} failed (${failed.join(', ')})` : null, broken.map((result) => result.label).join(', ') || null].filter(Boolean).join('; ')
+          : null),
+      });
       statusCache = null;
       currentJob = null;
       liveRuns.delete('brew');

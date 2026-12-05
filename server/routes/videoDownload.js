@@ -15,6 +15,7 @@
  */
 
 import { assertCancelResult } from '../lib/cancelResponse.js';
+import { recordSoftwareMaintenance } from '../services/softwareHistory.js';
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from '../services/socketIo.js';
 import { Router } from '../lib/http/index.js';
@@ -73,6 +74,14 @@ const runYtDlpAction = (action, verb) => asyncHandler(async (req, res) => {
   const io = req.app.get('io');
   const emit = (frame) => emitToOperatorsOn(io, 'ytdlp:update', frame);
   const result = await action({ onProgress: emit });
+  await recordSoftwareMaintenance({
+    area: 'software',
+    component: 'yt-dlp',
+    kind: `ytdlp-${verb}`,
+    before: result.previousVersion || null,
+    after: result.version || null,
+    error: result.success ? null : result.error,
+  });
   if (!result.success) {
     emit({ event: 'error', message: result.error });
     throw new ServerError(result.error || `yt-dlp ${verb} failed`, { status: 502 });

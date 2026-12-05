@@ -24,6 +24,7 @@
  */
 
 import { emitToOperatorsOn } from './socketIo.js';
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { existsSync } from 'fs';
 import { readdir, readFile } from 'fs/promises';
 import { homedir, userInfo } from 'os';
@@ -495,7 +496,7 @@ async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false, ap
   });
 }
 
-function launchJob(kind, io, work, { restart = true } = {}) {
+function launchJob(kind, io, work, { restart = true, record = null } = {}) {
   if (currentJob) {
     throw new ServerError('A Node or pm2 update is already running.', { status: 409, code: 'NODE_RUNTIME_BUSY' });
   }
@@ -504,18 +505,27 @@ function launchJob(kind, io, work, { restart = true } = {}) {
   // Runs past the response: nvm downloads take minutes, and the restart this
   // ends in outlives the request anyway. Progress and failure go out on the
   // same `portos:update:*` channel the Update tab already renders.
+  let failure = null;
   Promise.resolve()
     .then(() => work(emit))
     .catch((error) => {
+      failure = error;
       console.error(`❌ ${kind} failed: ${error.message}`);
       emitToOperatorsOn(io, 'portos:update:error', { message: error.message, step: kind });
     })
-    .finally(() => {
+    .finally(() => recordSoftwareMaintenance({
+      area: 'software',
+      component: record?.component || kind,
+      kind,
+      before: record?.before || null,
+      after: failure ? null : record?.after || null,
+      error: failure?.message || null,
+    }).finally(() => {
       currentJob = null;
       runtimeUpdateEvents.emit('changed');
       // After the job slot clears, so a status read on this event sees it finished.
       emitToOperatorsOn(io, 'portos:node-runtime:changed', { reason: 'job-finished', kind });
-    });
+    }));
   // `restart: false` tells the Update tab not to wait for a restart.
   return { started: true, restart };
 }
@@ -550,7 +560,7 @@ export async function startNodeUpdate({ version, io, acknowledgeBusy = false }) 
       { timeoutMs: 60_000, env: withoutServerSecretsEnv(process.env) });
     if (status.pm2.shipped) await installGlobalPm2(emit, nodeBinary, status.pm2.shipped);
     await pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy });
-  });
+  }, { record: { component: 'Node.js', before: status.node.version, after: version } });
 }
 
 const PM2_RESTART_ACTION = 'Restarting the PM2 daemon restarts every app it manages, including apps outside PortOS';
@@ -578,7 +588,7 @@ export async function startPm2Update({ io, acknowledgeBusy = false, applyPrivacy
     } else {
       emitToOperatorsOn(io, 'portos:node-runtime:changed', { reason: 'pm2-cli' });
     }
-  }, { restart });
+  }, { restart, record: { component: 'pm2', before: status.pm2.cli || status.pm2.daemon?.pm2Version || null, after: shipped } });
 }
 
 export const __testing = {

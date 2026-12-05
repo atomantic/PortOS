@@ -103,6 +103,7 @@ export const getBrowserUpdateStatus = (options) => request('/update/browser', op
 // Settings › Software: every additional component PortOS manages, one row each.
 export const getSoftwareInventory = ({ fresh = false, ...options } = {}) =>
   request(`/update/software${fresh ? '?fresh=1' : ''}`, options);
+export const getSoftwareHistory = (options) => request('/update/software/history', options);
 // `acknowledgeBusy` proceeds although PortOS is busy (the owner override).
 export const updateNodeRuntime = (version, { acknowledgeBusy = false, ...options } = {}) => request('/update/node-runtime', {
   method: 'POST',

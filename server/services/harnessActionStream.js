@@ -25,6 +25,7 @@ import { createInstallLogger } from '../lib/installLogger.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 import { escapeRegExp } from '../lib/textUtils.js';
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { processAbsent } from '../lib/maintenanceDeferredUpdate.js';
@@ -433,7 +434,17 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
       // action just changed.
       const after = await getProviderRuntimeStatus(row.id, { fresh: true });
       if (action === 'uninstall' && code === 0 && after?.probeState === 'missing') removedHarness = row.id;
-      emit(terminalFrame({ action, code, status: after, copy, command: row.command, before: status.version }));
+      const frame = terminalFrame({ action, code, status: after, copy, command: row.command, before: status.version });
+      emit(frame);
+      await recordSoftwareMaintenance({
+        area: 'software',
+        component: status.label,
+        packages: [row.id],
+        kind: `harness-${action}`,
+        before: status.version || null,
+        after: after?.version || null,
+        error: frame.type === 'error' ? frame.message : null,
+      });
       safeEnd();
     } catch (err) {
       // Child-process completion runs outside Express's request lifecycle.
