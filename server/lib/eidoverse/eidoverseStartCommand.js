@@ -1,6 +1,6 @@
 // Builds and upgrades the managed Eidoverse start command so it always loads the loopback preload.
 import { fileURLToPath } from 'node:url';
-import { parseCommandArgs } from './commandSecurity.js';
+import { parseCommandArgs } from '../commandSecurity.js';
 
 const PRELOAD_FILE = 'eidoverseLoopbackPreload.js';
 export const EIDOVERSE_LOOPBACK_PRELOAD = fileURLToPath(new URL(`./${PRELOAD_FILE}`, import.meta.url));

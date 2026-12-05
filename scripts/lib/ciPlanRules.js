@@ -622,7 +622,7 @@ const WORKSPACE_CACHE_CLIENT_INPUTS = new Set([
   'client/vite.react.js', 'client/vitest.config.js', 'client/src/test/timeouts.js',
   'scripts/dev-start.js', 'scripts/publish-client-build.js',
   'scripts/lib/envFile.cjs', 'scripts/lib/databaseSettings.cjs',
-  'lib/portosAuthCore.js', 'server/lib/eidoverseProxyRoutes.js',
+  'lib/portosAuthCore.js', 'server/lib/eidoverse/eidoverseProxyRoutes.js',
 ]);
 
 const ENSURE_DEPS_INPUTS = new Set([

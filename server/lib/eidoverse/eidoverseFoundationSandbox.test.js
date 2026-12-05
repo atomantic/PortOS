@@ -15,9 +15,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { z } from './schema/index.js';
-import { RESILIENCE_DISTURBANCES, runResilienceAssay } from '../services/eidoverse/eidoverseResilienceAssay.js';
-import { findControllerDefinitionById } from '../services/eidoverse/eidoverseControllerRegistry.js';
+import { z } from '../schema/index.js';
+import { RESILIENCE_DISTURBANCES, runResilienceAssay } from '../../services/eidoverse/eidoverseResilienceAssay.js';
+import { findControllerDefinitionById } from '../../services/eidoverse/eidoverseControllerRegistry.js';
 import { buildDistrictTemplateFoundationDraft, generateDistrictTemplatePlacement } from './eidoverseCreativeToolkit.js';
 import { controllerDefinitionIdFromBody, derivedContributionId } from './eidoverseFoundations.js';
 import { foundationSandbox } from './eidoverseFoundationSandbox.js';

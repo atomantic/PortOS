@@ -42,7 +42,7 @@
  * `{layoutId, anchor, seed}` rather than trusting a caller-supplied one.
  */
 
-import { z } from './schema/index.js';
+import { z } from '../schema/index.js';
 import { eidoverseFoundationInputSchema } from './eidoverseFoundations.js';
 
 const clampInt = (value, min, max) => Math.min(max, Math.max(min, Math.round(value)));

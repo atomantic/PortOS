@@ -10,8 +10,8 @@
 
 import { asArray } from '../../lib/arrayUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { analyzeEpisodeContinuity, CONTINUITY_CODES } from '../../lib/fableLoomContinuity.js';
-import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoomGraph.js';
+import { analyzeEpisodeContinuity, CONTINUITY_CODES } from '../../lib/fableLoom/fableLoomContinuity.js';
+import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
 import {
   analyzeSeriesStoryOutlines,
   analyzeStoryOutline,
@@ -19,12 +19,12 @@ import {
   describeStoryOutlineForPrompt,
   fableLoomEpisodeChallenges,
   sanitizeStoryOutline,
-} from '../../lib/fableLoomOutline.js';
+} from '../../lib/fableLoom/fableLoomOutline.js';
 import {
   analyzeLoomPlaythroughs,
   buildLoomPlaythroughPromptDigest,
-} from '../../lib/fableLoomPlaytest.js';
-import { computeTopologicalNodeOrder } from '../../lib/fableLoomProduction.js';
+} from '../../lib/fableLoom/fableLoomPlaytest.js';
+import { computeTopologicalNodeOrder } from '../../lib/fableLoom/fableLoomProduction.js';
 import { CHARS_PER_TOKEN, usableInputTokens } from '../../lib/contextBudget.js';
 import { buildCastIntegrityReport } from '../../lib/characterIntegrity.js';
 import { analyzeCharacterEvolutionCoverage } from '../../lib/characterEvolutionCoverage.js';
@@ -32,10 +32,10 @@ import { renderCastIntegrity } from '../../lib/castIntegrityPrompt.js';
 import {
   isFableLoomPlaybackMode,
   FABLELOOM_PROTAGONIST_PRESENCE,
-} from '../../lib/fableLoomPlayback.js';
+} from '../../lib/fableLoom/fableLoomPlayback.js';
 import { renderStoryCanonDigest } from '../../lib/universePromptRenderers.js';
 import { renderSeriesDesign } from '../../lib/storyArc.js';
-import { normalizeFableLoomCameraMovement } from '../../lib/fableLoomCameraMovements.js';
+import { normalizeFableLoomCameraMovement } from '../../lib/fableLoom/fableLoomCameraMovements.js';
 import { startAIOp } from '../aiStatusEvents.js';
 import { buildPrompt } from '../promptService.js';
 import { resolveStageContext, runStageScopedInlineLLM } from '../stageRunner.js';

@@ -12,7 +12,7 @@ import {
   EIDOVERSE_HOST_PATH_PREFIX,
   EIDOVERSE_ROOT_EXACT_PATHS,
   EIDOVERSE_ROOT_PREFIX_PATHS,
-} from '../server/lib/eidoverseProxyRoutes.js';
+} from '../server/lib/eidoverse/eidoverseProxyRoutes.js';
 
 const ANALYZE_BUNDLE = process.env.ANALYZE === 'true';
 const CONFIG_DIR = import.meta.dirname;

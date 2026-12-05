@@ -37,12 +37,12 @@ import { listImageModels, listVideoModels } from '../../services/apiImageVideo.j
 import { reformatLoomEpisode, updateLoom } from '../../services/apiFableLoom.js';
 import { fieldClass, labelClass } from './fieldStyles';
 import { LOOM_FORMATS, episodesNeedingReformat, loomFormatHint, loomFormatLabel } from './loomFormats';
-import { FABLELOOM_PARTICIPATION_MODES } from '../../../../server/lib/fableLoomParticipation.js';
+import { FABLELOOM_PARTICIPATION_MODES } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
 import {
   asFableLoomRenderPreferences,
   asFableLoomRenderSettings,
   FABLELOOM_RENDER_FORMATS,
-} from '../../../../server/lib/fableLoomProduction.js';
+} from '../../../../server/lib/fableLoom/fableLoomProduction.js';
 
 const IMAGE_RENDER_BACKENDS = [
   { id: 'auto', label: 'Auto', icon: Layers },

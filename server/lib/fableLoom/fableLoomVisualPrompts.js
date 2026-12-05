@@ -9,12 +9,12 @@
  * their resolved inputs, preserving Reactor errors.
  */
 
-import { ServerError } from './errorHandler.js';
-import { promptAddition } from './modelInput.js';
-import { REACTOR_MAX_PROMPT_LENGTH } from './reactorVideoClip.js';
+import { ServerError } from '../errorHandler.js';
+import { promptAddition } from '../modelInput.js';
+import { REACTOR_MAX_PROMPT_LENGTH } from '../reactorVideoClip.js';
 import {
   mergeNegativePromptTokens, stripStyleClause, universeStylePreset, universeVisualStyleTokens,
-} from './universeVisualStyle.js';
+} from '../universeVisualStyle.js';
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 const compact = (values) => values.map(text).filter(Boolean);

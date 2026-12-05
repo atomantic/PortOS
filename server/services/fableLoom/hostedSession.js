@@ -30,7 +30,7 @@ import {
   FABLELOOM_RUNTIME_VERSION,
   evaluateFableLoomLiveInput,
   resolvePlaybackPhaseAsset,
-} from '../../lib/fableLoomPlayback.js';
+} from '../../lib/fableLoom/fableLoomPlayback.js';
 import {
   findEpisode,
   getLoom,

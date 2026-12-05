@@ -33,7 +33,7 @@
  * `services/eidoverse/eidoverseControllerRuntime.js`.
  */
 
-import { z } from './schema/index.js';
+import { z } from '../schema/index.js';
 import { eidoverseWorldAugmentSchema } from './eidoverseValidation.js';
 import { foundationDerivationEdgeSchema } from './eidoverseFoundations.js';
 

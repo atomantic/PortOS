@@ -1,21 +1,21 @@
 /** Explicit guest travel over registered federation peers. No record sync or AI wake. */
 import { randomBytes } from 'node:crypto';
 import { parseCookie } from '../../../lib/portosAuthCore.js';
-import { EIDOVERSE_GUEST_COOKIE_NAME } from '../../lib/eidoverseGuestCookie.js';
+import { EIDOVERSE_GUEST_COOKIE_NAME } from '../../lib/eidoverse/eidoverseGuestCookie.js';
 import { scrubSecretTokens } from '../../lib/secretText.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { peerFetch } from '../../lib/peerHttpClient.js';
 import { peerBaseUrl } from '../../lib/peerUrl.js';
 import { isPairedPeer } from '../../lib/peerPairing.js';
 import { readCallerInstanceId } from '../sharing/peerPullAuthorization.js';
-import { eidoverseChatResultSchema } from '../../lib/eidoverseValidation.js';
+import { eidoverseChatResultSchema } from '../../lib/eidoverse/eidoverseValidation.js';
 import { getPeers } from '../instances.js';
 import { instanceEvents } from '../instanceEvents.js';
 import { getInstanceFeatures } from '../instanceFeatures.js';
 import { ensureEidoverseHost } from './eidoverseHost.js';
 import { admitEidoverseGuest, revokeEidoverseGuest, ensureEidoverseWorldConfig, supportsEidoverseGuestEntry, getEidoverseWorldStatus } from './eidoverseWorld.js';
-import { eidoversePeerId } from '../../lib/eidoverseWorldSignals.js';
-import { EIDOVERSE_MANAGED_PREFIX } from '../../lib/eidoverseWorldDesign.js';
+import { eidoversePeerId } from '../../lib/eidoverse/eidoverseWorldSignals.js';
+import { EIDOVERSE_MANAGED_PREFIX } from '../../lib/eidoverse/eidoverseWorldDesign.js';
 
 const VERSION = 1;
 const TTL = 30 * 60 * 1000;
@@ -214,7 +214,7 @@ export async function visitEidoversePeer({ peerId, agent = true }) {
     visitId, peerId, expiresAt: result.expiresAt,
     // Vernacular labeling (#7459, corrected by #7634): most of what a visit
     // renders is the shared, install-portable PortOS world design every
-    // install resolves identically (server/lib/eidoverseWorldDesign.js) —
+    // install resolves identically (server/lib/eidoverse/eidoverseWorldDesign.js) —
     // entity ids under EIDOVERSE_MANAGED_PREFIX are the tell. Only what falls
     // OUTSIDE that prefix is this host's own vernacular build. The promoted
     // baseline population is a third thing again, with no visit surface of

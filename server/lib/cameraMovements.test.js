@@ -4,7 +4,7 @@ import {
   cameraMovementCatalogForPrompt, cameraMovementFromText, cameraMovementId, getCameraMovement,
   normalizeCameraMovement, shotCameraLabel, shotCameraPrompt, stillMoveForCamera,
 } from './cameraMovements.js';
-import { FABLELOOM_CAMERA_MOVEMENTS, normalizeFableLoomCameraMovement } from './fableLoomCameraMovements.js';
+import { FABLELOOM_CAMERA_MOVEMENTS, normalizeFableLoomCameraMovement } from './fableLoom/fableLoomCameraMovements.js';
 
 describe('camera movement catalog', () => {
   it('has unique ids and complete structured fields on every move', () => {

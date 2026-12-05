@@ -4,8 +4,8 @@
  * A leaf so `services/instanceFeatures.js` can resolve the configured source
  * without the `services/eidoverse/eidoverse.js` install graph.
  */
-import { ServerError } from './errorHandler.js';
-import { parseGitHubUrl } from './repoUrl.js';
+import { ServerError } from '../errorHandler.js';
+import { parseGitHubUrl } from '../repoUrl.js';
 
 export const DEFAULT_EIDOVERSE_WORLDS_REPO = 'https://github.com/atomantic/eidoverse-worlds';
 

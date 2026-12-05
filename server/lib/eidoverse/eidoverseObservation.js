@@ -36,7 +36,7 @@
  * digest), and nothing here reads a record body.
  */
 
-import { asArray } from './arrayUtils.js';
+import { asArray } from '../arrayUtils.js';
 import {
   EIDOVERSE_SCALAR_SOURCE_KEYS,
   EIDOVERSE_SOURCE_KEYS,

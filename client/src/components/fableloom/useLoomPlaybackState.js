@@ -5,11 +5,11 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { playLoomTurn } from '../../services/apiFableLoom.js';
 import toast from '../ui/Toast';
 import { abortHostedSpeech, playHostedSpeech, releaseDroppedHostedSpeech } from './hostedSpeechPlayback';
-import { audienceCanParticipate } from '../../../../server/lib/fableLoomParticipation.js';
+import { audienceCanParticipate } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
 import {
   resolveFableLoomProtagonistPresence,
   resolvePlaybackPhaseAsset,
-} from '../../../../server/lib/fableLoomPlayback.js';
+} from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 
 const findNode = (episode, id) => episode?.nodes.find((n) => n.id === id) || null;
 const hasPlayableStart = (episode) => !!findNode(episode, episode?.startNodeId);

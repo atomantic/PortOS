@@ -6,7 +6,7 @@ import * as gitService from './git/sync.js';
 import * as pm2Service from './pm2.js';
 import { bufferedSpawnOrThrow, prepareCliSpawn } from '../lib/bufferedSpawn.js';
 import { parseCommandArgs, validateCommand } from '../lib/commandSecurity.js';
-import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoversePort.js';
+import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoverse/eidoversePort.js';
 import { isDetachedRunning, spawnDetached } from '../lib/detachedSpawn.js';
 import { PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';

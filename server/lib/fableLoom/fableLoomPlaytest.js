@@ -10,9 +10,9 @@
  * the resulting narrative paths. The service layer owns that AI review.
  */
 
-import { asArray } from './arrayUtils.js';
+import { asArray } from '../arrayUtils.js';
 import { analyzeEpisodeGraph } from './fableLoomGraph.js';
-import { isNonBlankStr } from './textUtils.js';
+import { isNonBlankStr } from '../textUtils.js';
 
 export const FABLELOOM_PLAYTEST_LIMITS = Object.freeze({
   DEFAULT_MAX_PATHS: 96,

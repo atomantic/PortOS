@@ -49,7 +49,7 @@
  * injected so this module never imports the service layer.
  */
 
-import { canonicalStringify, isPlainObject } from './objects.js';
+import { canonicalStringify, isPlainObject } from '../objects.js';
 import { generateDistrictTemplatePlacement } from './eidoverseCreativeToolkit.js';
 // Declared beside the schemas that carry the label rather than here, so this
 // module can keep reaching the creative toolkit without closing an ESM cycle

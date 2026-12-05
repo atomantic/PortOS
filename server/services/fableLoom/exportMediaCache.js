@@ -3,8 +3,8 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite, ensureDir, rmGuarded } from '../../lib/fileCore.js';
 import { canonicalStringify } from '../../lib/objects.js';
-import { FABLELOOM_EXPORT_LIMITS } from '../../lib/fableLoomExport.js';
-import { FABLELOOM_MEDIA_PROFILES } from '../../lib/fableLoomMediaProfiles.js';
+import { FABLELOOM_EXPORT_LIMITS } from '../../lib/fableLoom/fableLoomExport.js';
+import { FABLELOOM_MEDIA_PROFILES } from '../../lib/fableLoom/fableLoomMediaProfiles.js';
 import { checkExportCancelled, fableLoomExportEncoder, prepareFableLoomExportMedia } from './exportMedia.js';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');

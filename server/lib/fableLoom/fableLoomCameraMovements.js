@@ -14,7 +14,7 @@ import {
   CAMERA_MOVEMENT_VALUES,
   cameraMovementCatalogForPrompt,
   normalizeCameraMovement,
-} from './cameraMovements.js';
+} from '../cameraMovements.js';
 
 export const FABLELOOM_CAMERA_MOVEMENTS = CAMERA_MOVEMENTS;
 export const FABLELOOM_CAMERA_MOVEMENT_VALUES = CAMERA_MOVEMENT_VALUES;

@@ -8,11 +8,11 @@
 
 import { analyzeEpisodeShots } from './fableLoomShots.js';
 import { computeGraphLayers } from './fableLoomGraph.js';
-import { EFFORT_LEVELS } from './provider/providerModels.js';
+import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { validateAudioOccupancy } from './fableLoomPlayback.js';
-import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from './generationModes.js';
-import { isNonBlankStr } from './textUtils.js';
-import { isPlainObject } from './objects.js';
+import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
+import { isNonBlankStr } from '../textUtils.js';
+import { isPlainObject } from '../objects.js';
 
 export const FABLELOOM_PRODUCTION_MODES = Object.freeze(['current_canon', 'exact_inputs']);
 export const FABLELOOM_PRODUCTION_MODE_DEFAULT = 'current_canon';

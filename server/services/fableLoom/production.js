@@ -11,7 +11,7 @@
 import { fableLoomRunEvents } from './runEvents.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
-import { sanitizeVisualConditioning } from '../../lib/fableLoomPlayback.js';
+import { sanitizeVisualConditioning } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { weaveLoraTriggers } from '../../lib/loraTriggers.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { prepareFableLoomImageParams } from '../imageGen/fableLoomParams.js';
@@ -52,9 +52,9 @@ import {
   exactRenderParameterIssues,
   FABLELOOM_PRODUCTION_MODE_DEFAULT,
   inspectEpisodeProductionOrder,
-} from '../../lib/fableLoomProduction.js';
-import { analyzeEpisodeContinuity } from '../../lib/fableLoomContinuity.js';
-import { analyzeSeriesStoryOutlines } from '../../lib/fableLoomOutline.js';
+} from '../../lib/fableLoom/fableLoomProduction.js';
+import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
+import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { getUniverse } from '../universeBuilder.js';
 import { listVoiceProfiles } from '../voice/profiles.js';
 import { listLoras, readTriggerWordsByFilename } from '../loras.js';

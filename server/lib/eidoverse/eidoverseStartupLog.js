@@ -3,7 +3,7 @@
  * resident enrollment is a setup step (stdout, no stack); anything else is a
  * real fault and stays on stderr.
  */
-import { logFailureWithStack } from './failureLogging.js';
+import { logFailureWithStack } from '../failureLogging.js';
 
 // Mirrors the ServerError code eidoverseWorldConnection.js throws from v4Join.
 // Duplicated as a string so boot/settings paths do not import the world client.

@@ -4,7 +4,7 @@ import {
   analyzeCharacterEvolutionCoverage,
   EVOLUTION_COVERAGE_CODES,
 } from './characterEvolutionCoverage.js';
-import { analyzeLoomPlaythroughs, FABLELOOM_PLAYTEST_LIMITS } from './fableLoomPlaytest.js';
+import { analyzeLoomPlaythroughs, FABLELOOM_PLAYTEST_LIMITS } from './fableLoom/fableLoomPlaytest.js';
 
 const EPISODE_ID = 'ep-00000000-0000-4000-8000-000000000001';
 
