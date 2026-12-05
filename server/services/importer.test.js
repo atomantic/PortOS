@@ -887,7 +887,7 @@ describe('classifyImportContent with the decision classifier', () => {
     await measured();
     // A measuring run: its verdict changes no outcome.
     expect(classifierRung.runJevDecision.mock.calls).toEqual([[{ decisionId: 'importer-content-type', premise: SOURCE, measureOnly: true }]]);
-    expect(observations()).toEqual([[{ decisionId: 'importer-content-type', kind: 'decided', engine: 'jev', agreed: false }]]);
+    expect(observations()).toEqual([[{ decisionId: 'importer-content-type', kind: 'decided', engine: 'jev', agreed: false, bin: 5 }]]);
   });
 
   it('in prefer, returns a decided answer in the same shape with no provider call', async () => {
@@ -942,7 +942,7 @@ describe('classifyImportContent with the decision classifier', () => {
     expect(result.contentType).toBe('screenplay');
     await measured();
     expect(classifierRung.runJevDecision.mock.calls.map(([call]) => call.measureOnly)).toEqual([false, true]);
-    expect(observations()).toEqual([[{ decisionId: 'importer-content-type', kind: 'decided', engine: 'laya-mlx', agreed: false }]]);
+    expect(observations()).toEqual([[{ decisionId: 'importer-content-type', kind: 'decided', engine: 'laya-mlx', agreed: false, bin: 9 }]]);
   });
 
   it.each([

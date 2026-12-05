@@ -98,13 +98,20 @@ describe('measureOwnTextDecision', () => {
     await measureOwnTextDecision({ decisionId: DECISION, premise: PREMISE, acting });
     expect(router.runJevDecision).not.toHaveBeenCalled();
     expect(recorded()).toEqual([
-      [{ decisionId: DECISION, kind: 'decided', engine: 'jev', agreed: true }],
-      [{ decisionId: DECISION, kind: 'decided', engine: 'jev', agreed: false }],
+      [{ decisionId: DECISION, kind: 'decided', engine: 'jev', agreed: true, bin: 6 }],
+      [{ decisionId: DECISION, kind: 'decided', engine: 'jev', agreed: false, bin: 6 }],
       [{ decisionId: DECISION, kind: 'decided', engine: 'jev' }],
     ]);
   });
 
-  it('never compares an abstention or a fault with the chat answer', async () => {
+  it('compares the leader of a measured abstention in its margin bin, and never hands that leader back', async () => {
+    router.runJevDecision.mockResolvedValue({ ok: true, kind: 'abstained', abstained: true, margin: 0.12, engine: 'jev', leading: 'screenplay' });
+    const counted = await measureOwnTextDecision({ decisionId: DECISION, premise: PREMISE, chatValue: 'screenplay' });
+    expect(counted).toEqual({ ok: true, kind: 'abstained', abstained: true, margin: 0.12, engine: 'jev' });
+    expect(recorded()).toEqual([[{ decisionId: DECISION, kind: 'abstained', engine: 'jev', agreed: true, bin: 1 }]]);
+  });
+
+  it('never compares an acting abstention or a fault with the chat answer', async () => {
     await measureOwnTextDecision({
       decisionId: DECISION, premise: PREMISE, chatValue: 'novel',
       acting: { ok: true, kind: 'abstained', abstained: true, margin: 0.1, engine: 'jev' },
@@ -133,16 +140,17 @@ describe('measureOwnTextDecision', () => {
       [{ decisionId: DECISION, premise: PREMISE, measureOnly: true }],
     ]);
     expect(recorded()).toEqual([
-      [{ decisionId: DECISION, kind: 'decided', engine: 'laya-mlx', agreed: true }],
-      [{ decisionId: DECISION, kind: 'decided', engine: 'laya-mlx', agreed: false }],
+      [{ decisionId: DECISION, kind: 'decided', engine: 'laya-mlx', agreed: true, bin: 9 }],
+      [{ decisionId: DECISION, kind: 'decided', engine: 'laya-mlx', agreed: false, bin: 9 }],
     ]);
   });
 
-  it('records ids, an engine and a flag only: never the premise, the value or the margin', async () => {
+  it('records ids, an engine, a flag and a bin index only: never the premise, the value or the margin', async () => {
     router.runJevDecision.mockResolvedValue({ ok: true, kind: 'decided', value: 'novel', margin: 0.61, confidence: 0.7, engine: 'jev' });
     await measureOwnTextDecision({ decisionId: DECISION, premise: PREMISE, chatValue: 'novel' });
     const [row] = recorded()[0];
-    expect(Object.keys(row).sort()).toEqual(['agreed', 'decisionId', 'engine', 'kind']);
+    expect(Object.keys(row).sort()).toEqual(['agreed', 'bin', 'decisionId', 'engine', 'kind']);
+    expect(row.bin).toBe(6);
     expect(JSON.stringify(recorded())).not.toContain(PREMISE);
   });
 

@@ -20,15 +20,18 @@
  * Storage: `ephemeral-file` — `data/local-llm/jev-shadow.json` agreement counters,
  * machine-local, never federated, holding only decision ids, engine ids and integer
  * counters. Written via `createCachedStore`'s serialized `mutate` because two
- * schedules fold into it; absent is the empty state, so no seed. Schema 2 keys the
- * counters by decision and engine; a schema 1 file is read as Jev's counters and
- * rewritten by the next record, so no migration either.
+ * schedules fold into it; absent is the empty state, so no seed. Schema 3 keys the
+ * counters by decision and engine, each with ten margin bins. Older files are upgraded
+ * on read, as 1 → 2 was: a schema 1 file is read as Jev's counters, a schema 1 or 2
+ * row gets empty bins, and the next record rewrites the file as schema 3, so no
+ * migration either.
  */
 
 import { notifyJevChanged } from './jevEvents.js';
 import { join } from 'path';
 import { DECISION_CLASSIFIERS_FEATURE_ID } from '../lib/decisionClassifiers.js';
-import { DECISION_ENGINE_IDS, DECISION_ENGINE_JEV } from '../lib/decisionEngineSettings.js';
+import { emptyAgreementBins, readAgreementBins, suggestMinMargin } from '../lib/decisionAgreement.js';
+import { DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, LAYA_DECISION_MIN_MARGIN } from '../lib/decisionEngineSettings.js';
 import { createCachedStore, PATHS } from '../lib/fileUtils.js';
 import {
   JEV_DECISIONS, getJevDecision, getJevTemplateDecision, jevHypotheses, jevLayaWording, jevMinMarginFor,
@@ -38,7 +41,7 @@ import {
 /** A fixed or template decision: both fold into the same agreement counters. */
 const countedDecision = (id) => getJevDecision(id) || getJevTemplateDecision(id);
 
-const SHADOW_SCHEMA_VERSION = 2;
+const SHADOW_SCHEMA_VERSION = 3;
 const emptyShadow = () => ({ schemaVersion: SHADOW_SCHEMA_VERSION, decisions: {}, updatedAt: null });
 
 /**
@@ -59,23 +62,27 @@ export const resetJevShadowCache = () => store?.invalidateCache();
 export const withLiveRestore = restore => shadowStore().withLiveRestore(restore);
 
 const COUNTER_KEYS = ['observed', 'decided', 'abstained', 'unavailable', 'compared', 'agreed'];
-const emptyCounters = () => Object.fromEntries(COUNTER_KEYS.map((key) => [key, 0]));
+const emptyTotals = () => Object.fromEntries(COUNTER_KEYS.map((key) => [key, 0]));
+const emptyCounters = () => ({ ...emptyTotals(), bins: emptyAgreementBins() });
 const isRecord = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
-const readCounters = (raw) => Object.fromEntries(COUNTER_KEYS.map((key) => [key, Number.isInteger(raw?.[key]) && raw[key] > 0 ? raw[key] : 0]));
+const readCounters = (raw) => ({
+  ...Object.fromEntries(COUNTER_KEYS.map((key) => [key, Number.isInteger(raw?.[key]) && raw[key] > 0 ? raw[key] : 0])),
+  bins: readAgreementBins(raw?.bins),
+});
 
 /**
  * The stored counters as `{ [decisionId]: { [engine]: counters } }`.
  *
  * Schema 1 predates Laya and kept one counter set per decision, all of it Jev's.
- * Anything else, including a newer schema, restarts the counters: they are
- * regenerable telemetry.
+ * Schema 2 predates the margin bins, which read as empty. Anything else,
+ * including a newer schema, restarts the counters: they are regenerable telemetry.
  */
 function countersByEngine(stored) {
   if (!isRecord(stored?.decisions)) return {};
   if (stored.schemaVersion === 1) {
     return Object.fromEntries(Object.entries(stored.decisions).map(([id, raw]) => [id, { [DECISION_ENGINE_JEV]: readCounters(raw) }]));
   }
-  if (stored.schemaVersion !== SHADOW_SCHEMA_VERSION) return {};
+  if (stored.schemaVersion !== 2 && stored.schemaVersion !== SHADOW_SCHEMA_VERSION) return {};
   return Object.fromEntries(Object.entries(stored.decisions).map(([id, engines]) => [
     id,
     Object.fromEntries(DECISION_ENGINE_IDS.filter((engine) => isRecord(engines?.[engine])).map((engine) => [engine, readCounters(engines[engine])])),
@@ -124,7 +131,7 @@ export async function resolveJevMode(policy) {
 /**
  * Ask the classifier rung to resolve one closed-set decision. Returns one of:
  *   { ok: true,  kind: 'decided',     value, margin, confidence, engine }
- *   { ok: true,  kind: 'abstained',   abstained: true, margin, engine }
+ *   { ok: true,  kind: 'abstained',   abstained: true, margin, engine, leading? }
  *   { ok: false, kind: 'unavailable', code, measurable? }
  * A caller MUST NOT treat `abstained` or `ok: false` as permission to take the leading
  * option: both mean "ask the chat model, or do nothing". `kind` is the counter bucket
@@ -134,6 +141,10 @@ export async function resolveJevMode(policy) {
  * A caller that acts on the verdict MUST leave it false: Laya-MLX is then asked only on
  * `fast` decisions. `measurable` on an unavailable result says a `measureOnly` run could
  * still be answered.
+ *
+ * `leading` is the option that led an abstention, for the agreement bins. Only a
+ * `measureOnly` run carries it, so a caller that can act on the result never holds a
+ * below-floor leader.
  */
 export async function runJevDecision({ decisionId, premise, policyMinMargin = null, measureOnly = false } = {}) {
   const decision = getJevDecision(decisionId);
@@ -158,18 +169,21 @@ export async function runJevDecision({ decisionId, premise, policyMinMargin = nu
   });
   if (!scored.ok) return unavailable(scored.code, scored.measurable);
   const { engine, margin } = scored;
-  if (scored.kind === 'abstained') return { ok: true, kind: 'abstained', abstained: true, margin, engine };
+  if (scored.kind === 'abstained') return abstention(scored, measureOnly ? decision.options[scored.leading]?.value : undefined);
   const value = decision.options[scored.index]?.value ?? null;
   if (value === null) return unavailable('jev-response-invalid');
   // Asymmetric floor: `delete` and `inspect-trusted-change` need a far wider separation
   // since they discard something or release a task. It holds on either engine.
   if (margin < jevMinMarginFor(decisionId, { optionValue: value, policyMinMargin })) {
-    return { ok: true, kind: 'abstained', abstained: true, margin, engine };
+    return abstention(scored, measureOnly ? value : undefined);
   }
   return { ok: true, kind: 'decided', value, margin, confidence: scored.confidence, engine };
 }
 
 const unavailable = (code, measurable = false) => ({ ok: false, kind: 'unavailable', code, ...(measurable ? { measurable: true } : {}) });
+const abstention = ({ margin, engine }, leading) => ({
+  ok: true, kind: 'abstained', abstained: true, margin, engine, ...(leading === undefined ? {} : { leading }),
+});
 
 /**
  * `runJevDecision` for a template decision (`JEV_TEMPLATE_DECISIONS`): the caller
@@ -205,13 +219,15 @@ export async function runJevTemplateDecision({ templateId, options, premise, pol
     measureOnly,
   });
   if (!scored.ok) return unavailable(scored.code, scored.measurable);
-  const { engine, margin } = scored;
-  // The floor is held here as well as by the engine: a verdict under it is never a decision.
-  if (scored.kind === 'abstained' || margin < minMargin) return { ok: true, kind: 'abstained', abstained: true, margin, engine };
+  const { margin } = scored;
   // The none option is scored last on both engines.
-  const value = scored.index === options.length ? 'none' : options[scored.index]?.id ?? null;
+  const valueAt = (index) => (index === options.length ? 'none' : options[index]?.id);
+  if (scored.kind === 'abstained') return abstention(scored, measureOnly && scored.leading !== undefined ? valueAt(scored.leading) : undefined);
+  const value = valueAt(scored.index) ?? null;
+  // The floor is held here as well as by the engine: a verdict under it is never a decision.
+  if (margin < minMargin) return abstention(scored, measureOnly && value !== null ? value : undefined);
   if (value === null) return unavailable('jev-response-invalid');
-  return { ok: true, kind: 'decided', value, margin, confidence: scored.confidence, engine };
+  return { ok: true, kind: 'decided', value, margin, confidence: scored.confidence, engine: scored.engine };
 }
 
 /**
@@ -220,8 +236,11 @@ export async function runJevTemplateDecision({ templateId, options, premise, pol
  * diff or margin, so the file is safe to publish. Never rejects: measurement must not
  * fail a succeeded analysis.
  *
- * `engine` on a row is the engine that answered. An `unavailable` row has none, since no
- * engine answered, and is counted under Jev like every row that names no engine.
+ * A row is `decisionObservation`'s shape (`lib/decisionAgreement.js`). `engine` on a row
+ * is the engine that answered. An `unavailable` row has none, since no engine answered,
+ * and is counted under Jev like every row that names no engine. A compared row's `bin`
+ * is the margin bin it counts in; `compared` and `agreed` count verdicts only, the bins
+ * every comparison.
  */
 export async function recordJevObservations(observations) {
   const rows = (Array.isArray(observations) ? observations : [observations])
@@ -231,13 +250,21 @@ export async function recordJevObservations(observations) {
     const decisions = countersByEngine(current);
     for (const row of rows) {
       const engine = DECISION_ENGINE_IDS.includes(row.engine) ? row.engine : DECISION_ENGINE_JEV;
-      const counters = { ...emptyCounters(), ...decisions[row.decisionId]?.[engine] };
+      const stored = decisions[row.decisionId]?.[engine] ?? emptyCounters();
+      const counters = { ...stored, bins: stored.bins.map((bin) => ({ ...bin })) };
       counters.observed += 1;
       if (row.kind === 'decided' || row.kind === 'abstained' || row.kind === 'unavailable') counters[row.kind] += 1;
       // `agreed` needs BOTH to have answered; a classifier-resolved `prefer` run never woke the chat model.
       if (typeof row.agreed === 'boolean') {
-        counters.compared += 1;
-        if (row.agreed) counters.agreed += 1;
+        if (row.kind === 'decided') {
+          counters.compared += 1;
+          if (row.agreed) counters.agreed += 1;
+        }
+        const bin = Number.isInteger(row.bin) ? counters.bins[row.bin] : undefined;
+        if (bin) {
+          bin.compared += 1;
+          if (row.agreed) bin.agreed += 1;
+        }
       }
       decisions[row.decisionId] = { ...decisions[row.decisionId], [engine]: counters };
     }
@@ -259,10 +286,32 @@ const withRates = (counters) => ({
 });
 
 /**
+ * The floor an engine holds a decision to before any operator setting: the decision's own
+ * floor, and Laya-MLX's where that is higher. Per-option floors sit above it and stay.
+ */
+function shippedMinMargin(id, engine) {
+  const floor = getJevDecision(id) ? jevMinMarginFor(id) : getJevTemplateDecision(id).minMargin;
+  return engine === DECISION_ENGINE_LAYA ? Math.max(floor, LAYA_DECISION_MIN_MARGIN) : floor;
+}
+
+const withBinRates = (id, engine, counters) => ({
+  ...withRates(counters),
+  bins: counters.bins.map((bin) => ({ ...bin, agreementRate: rate(bin.agreed, bin.compared) })),
+  minMargin: shippedMinMargin(id, engine),
+  suggestedMinMargin: suggestMinMargin(counters.bins, shippedMinMargin(id, engine)),
+});
+
+/**
  * Agreement and abstention rates per decision, with the same figures per engine under
  * `engines`. The decision row's own numbers are the totals across engines. A rate with no
  * evidence is `null` (no data, not "0% agreement"). `profile` says which engines may answer
  * the decision: on an `accurate` one Laya-MLX's row is a measurement only.
+ *
+ * Each engine row also has its ten margin `bins` with their agreement rates, its shipped
+ * `minMargin` and `suggestedMinMargin` (`suggestMinMargin`): never below the shipped floor,
+ * and null until the bins hold enough evidence. A suggestion is information. Nothing here
+ * changes a floor, and the bins are per engine because the two engines' margins are on
+ * different scales.
  */
 export async function readJevDecisionStats() {
   const stored = await shadowStore().load().catch(() => null);
@@ -271,7 +320,7 @@ export async function readJevDecisionStats() {
     updatedAt: stored?.updatedAt || null,
     registry: JEV_DECISIONS,
     decisions: Object.entries(decisions).filter(([id]) => countedDecision(id)).map(([id, engines]) => {
-      const totals = emptyCounters();
+      const totals = emptyTotals();
       for (const counters of Object.values(engines)) {
         for (const key of COUNTER_KEYS) totals[key] += counters[key];
       }
@@ -280,7 +329,7 @@ export async function readJevDecisionStats() {
         label: countedDecision(id).label,
         profile: countedDecision(id).profile ?? null,
         ...withRates(totals),
-        engines: Object.fromEntries(Object.entries(engines).map(([engine, counters]) => [engine, withRates(counters)])),
+        engines: Object.fromEntries(Object.entries(engines).map(([engine, counters]) => [engine, withBinRates(id, engine, counters)])),
       };
     }),
   };

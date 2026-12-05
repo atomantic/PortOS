@@ -4,11 +4,16 @@
  *
  *     scoreClosedSet({ decisionKey, profile, premise, jev: { hypotheses, head }, laya: { question, choices }, minMargin, measureOnly })
  *       → { ok: true,  kind: 'decided',   index, margin, confidence, engine }
- *         { ok: true,  kind: 'abstained', margin, engine }
+ *         { ok: true,  kind: 'abstained', margin, engine, leading? }
  *         { ok: false, kind: 'unavailable', code, measurable? }
  *
  * `index` is the position in the option list, which is the same position in
  * `jev.hypotheses` and `laya.choices`.
+ *
+ * `leading` is the index of the option that led an abstention, and ONLY a
+ * `measureOnly` run carries it: the agreement counters compare it with the chat
+ * model's answer so the low margin bins fill (`lib/decisionAgreement.js`). An
+ * acting run never sees a leader under its floor, so nothing can act on one.
  *
  * LAYA-MLX ACTS ONLY ON `fast` DECISIONS. A run whose verdict can change an
  * outcome asks only the engines that may act on the decision's profile; a
@@ -37,12 +42,14 @@ import {
   DECISION_ENGINE_IDS, DECISION_ENGINE_JEV, DECISION_ENGINE_LAYA, LAYA_DECISION_MIN_MARGIN,
   decisionClassifierAvailability, decisionEngineOrder, resolveDecisionEnginePin,
 } from '../lib/decisionEngineSettings.js';
+import { JEV_DEFAULT_MIN_MARGIN } from '../lib/jev.js';
 import { LAYA_MAX_PREMISE_CHARS } from '../lib/layaMlx.js';
 import { jevEvents } from './jevEvents.js';
 import { layaMlxEvents } from './layaMlxEvents.js';
 
 const unavailable = (code) => ({ ok: false, kind: 'unavailable', code });
-const abstained = (margin, engine) => ({ ok: true, kind: 'abstained', margin, engine });
+// A tie has no leader. `leading` is passed only by a measuring run.
+const abstained = (margin, engine, leading = -1) => ({ ok: true, kind: 'abstained', margin, engine, ...(leading >= 0 && margin > 0 ? { leading } : {}) });
 
 /**
  * The failures that mean "this engine cannot take the question": not installed,
@@ -160,18 +167,21 @@ export async function getDecisionClassifierAvailability() {
   return decisionClassifierAvailability({ enabled, pin, engines: Object.fromEntries(DECISION_ENGINE_IDS.map((engine, index) => [engine, states[index]])) });
 }
 
-async function askJev({ premise, jev, minMargin }) {
+async function askJev({ premise, jev, minMargin, measureOnly }) {
   const { decide } = await import('./jev.js');
-  const scored = await decide({ premise, options: jev.hypotheses, head: jev.head ?? null, minMargin });
+  const floor = Number.isFinite(minMargin) ? minMargin : JEV_DEFAULT_MIN_MARGIN;
+  // Jev names no leader when it abstains, so a measuring run asks with no floor and holds the floor here.
+  const scored = await decide({ premise, options: jev.hypotheses, head: jev.head ?? null, minMargin: measureOnly ? 0 : floor });
   if (!scored.ok) return unavailable(scored.code);
   if (scored.abstained) return abstained(scored.margin, DECISION_ENGINE_JEV);
   const index = jev.hypotheses.indexOf(scored.choice);
   // A winner outside the option list is a contract break (`normalizeJevScores` rejects it), not a verdict.
   if (index === -1) return unavailable('jev-response-invalid');
+  if (scored.margin < floor) return abstained(scored.margin, DECISION_ENGINE_JEV, index);
   return { ok: true, kind: 'decided', index, margin: scored.margin, confidence: scored.confidence, engine: DECISION_ENGINE_JEV };
 }
 
-async function askLaya({ premise, laya, minMargin }) {
+async function askLaya({ premise, laya, minMargin, measureOnly }) {
   // Refused before the worker is asked, so a long premise passes to the next engine without a round trip.
   if (premise.length > LAYA_MAX_PREMISE_CHARS) return unavailable('laya-context-too-long');
   const { scoreLayaQuestions } = await import('./layaMlx.js');
@@ -187,12 +197,14 @@ async function askLaya({ premise, laya, minMargin }) {
   if (!scored.ok) return unavailable(scored.code);
   const answer = scored.answers.decision;
   if (!answer.ok) return unavailable(answer.code);
-  if (answer.abstained) return abstained(answer.margin, DECISION_ENGINE_LAYA);
-  // Scores come back in option order, so the winner's position is the option index.
+  // Scores come back in option order, so the leader's position is the option index.
+  if (answer.abstained) return abstained(answer.margin, DECISION_ENGINE_LAYA, measureOnly ? leaderIndex(answer.scores) : -1);
   const index = answer.scores.findIndex((row) => row.option === answer.choice);
   if (index === -1) return unavailable('laya-response-invalid');
   return { ok: true, kind: 'decided', index, margin: answer.margin, confidence: answer.scores[index].probability, engine: DECISION_ENGINE_LAYA };
 }
+
+const leaderIndex = (scores) => scores.reduce((best, row, index) => (row.probability > scores[best].probability ? index : best), 0);
 
 const ASK = { [DECISION_ENGINE_JEV]: askJev, [DECISION_ENGINE_LAYA]: askLaya };
 
@@ -206,7 +218,8 @@ const ASK = { [DECISION_ENGINE_JEV]: askJev, [DECISION_ENGINE_LAYA]: askLaya };
  * only when Jev answers. `minMargin` is the decision's floor; Laya never goes
  * below its own floor.
  *
- * `measureOnly` says the verdict will only be compared with the chat model's.
+ * `measureOnly` says the verdict will only be compared with the chat model's, and
+ * an abstention then names its `leading` option for that comparison.
  * Without it the verdict acts, and an engine that may not act on this profile is
  * not asked. An unavailable result then carries `measurable: true` when such an
  * engine was left out, is ready, and a `measureOnly` run could reach it.
@@ -242,7 +255,7 @@ export async function scoreClosedSet({ decisionKey, profile, premise, jev = null
   let firstRefusal = null;
   for (const engine of engines) {
     const state = await engineState(engine);
-    const result = state === 'ready' ? await ASK[engine]({ premise, jev, laya, minMargin }) : unavailable(NOT_READY_CODES[engine][state]);
+    const result = state === 'ready' ? await ASK[engine]({ premise, jev, laya, minMargin, measureOnly }) : unavailable(NOT_READY_CODES[engine][state]);
     if (state === 'ready' && !result.ok && !INPUT_DOES_NOT_FIT.has(result.code)) forgetEngineState(engine);
     if (result.ok || !PASSES_TO_NEXT_ENGINE.has(result.code)) return result;
     // The preferred engine's reason is the one an operator can act on.

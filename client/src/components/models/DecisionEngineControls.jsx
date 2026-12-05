@@ -40,12 +40,62 @@ const answers = (engineId, profile) => engineId !== 'laya-mlx' || profile === 'f
 /** One row per decision and engine: every fixed decision, then any counted decision that is not one. */
 function agreementRows(stats) {
   const counted = new Map((stats?.decisions || []).map(row => [row.decisionId, row]));
-  const fixed = Object.entries(stats?.registry || {}).map(([id, definition]) => ({ id, label: definition.label, profile: definition.profile }));
+  const fixed = Object.entries(stats?.registry || {}).map(([id, definition]) => ({ id, label: definition.label, profile: definition.profile, source: definition.source ?? null }));
   const others = [...counted.values()].filter(row => !Object.hasOwn(stats?.registry || {}, row.decisionId))
-    .map(row => ({ id: row.decisionId, label: row.label, profile: row.profile }));
+    .map(row => ({ id: row.decisionId, label: row.label, profile: row.profile, source: null }));
   return [...fixed, ...others].flatMap(decision => DECISION_CLASSIFIER_ENGINES.map(engine => ({
     key: `${decision.id}:${engine.id}`, decision, engine, counters: counted.get(decision.id)?.engines?.[engine.id] || null,
   })));
+}
+
+const formatMargin = (margin) => margin.toFixed(2);
+const binLabel = (index, count) => `${formatMargin(index / count)}–${formatMargin((index + 1) / count)}`;
+
+/**
+ * Where a suggested floor could be applied. Only Jev's floor on a decision that has a source can be raised, by that
+ * source's minimum decision margin; Laya-MLX is measured everywhere, so its suggestion is information only.
+ */
+function suggestionNote(engineId, decision) {
+  if (engineId === 'laya-mlx') return 'information only';
+  return decision.source ? 'the source’s minimum decision margin can raise it' : 'no setting applies it';
+}
+
+/** The shipped floor, the floor the margin bins support, and the bins themselves on request. */
+function FloorCell({ counters, engineId, decision }) {
+  if (!counters?.bins || typeof counters.minMargin !== 'number') return '—';
+  const { bins, minMargin, suggestedMinMargin } = counters;
+  return (
+    <div className="space-y-0.5">
+      <div>{formatMargin(minMargin)}</div>
+      {suggestedMinMargin !== null && (
+        <div className="text-gray-400">
+          {suggestedMinMargin > minMargin ? `suggested ${formatMargin(suggestedMinMargin)}` : 'bins support it'}
+          <span className="text-gray-500"> · {suggestionNote(engineId, decision)}</span>
+        </div>
+      )}
+      {bins.some(bin => bin.compared > 0) && (
+        <details>
+          <summary className="cursor-pointer text-gray-400 hover:text-white">Margin bins</summary>
+          <table className="mt-1 text-xs" aria-label={`${decision.label}, ${engineName(engineId)}: agreement by margin`}>
+            <thead>
+              <tr className="text-left text-gray-500">
+                <th scope="col" className="pr-3 font-medium">Margin</th>
+                <th scope="col" className="font-medium">Agreed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bins.map((bin, index) => (
+                <tr key={binLabel(index, bins.length)}>
+                  <th scope="row" className="pr-3 text-left font-normal">{binLabel(index, bins.length)}</th>
+                  <td>{formatRate(bin.agreementRate)}<span className="text-gray-500"> of {formatCount(bin.compared, { fallback: '0' })}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+    </div>
+  );
 }
 
 function AgreementTable() {
@@ -54,6 +104,7 @@ function AgreementTable() {
   return (
     <div className="space-y-2">
       <p className="text-xs text-gray-400">Each engine’s verdicts compared with the chat model’s answer, per decision. Counts only: no text is recorded. Agreement measures consistency with the chat model, not correctness. Decisions made through Try a decision or the agent tool are not counted.</p>
+      <p className="text-xs text-gray-400">Floor is the margin a verdict must clear on that engine; a decision’s per-option floors stay above it. Margin bins also compare the leading option of a shadow run that fell under the floor. A floor is suggested from the lowest bin where at least 95% of 50 or more comparisons from there up agreed, and never below the floor shipped. Nothing changes a floor on its own, and nothing lowers one.</p>
       {error && <p role="alert" className="text-xs text-port-warning">Agreement counts could not be read; any displayed counts may be stale.</p>}
       {!stats && !error && <p className="text-xs text-gray-400">Loading agreement counts…</p>}
       {stats && (
@@ -68,6 +119,7 @@ function AgreementTable() {
                 <th scope="col" className="py-1 pr-3 font-medium">Abstained</th>
                 <th scope="col" className="py-1 pr-3 font-medium">Unavailable</th>
                 <th scope="col" className="py-1 pr-3 font-medium">Agreed</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Floor</th>
               </tr>
             </thead>
             <tbody>
@@ -87,6 +139,7 @@ function AgreementTable() {
                     {formatRate(counters?.agreementRate)}
                     <span className="text-gray-500"> of {formatCount(counters?.compared, { fallback: '0' })}</span>
                   </td>
+                  <td className="py-1.5 pr-3 align-top"><FloorCell counters={counters} engineId={engine.id} decision={decision} /></td>
                 </tr>
               ))}
             </tbody>

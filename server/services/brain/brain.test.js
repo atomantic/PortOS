@@ -391,7 +391,7 @@ describe('brain service', () => {
         await counted();
         // A measuring run: every engine may take part, and the verdict changes nothing.
         expect(classifierRung.runJevDecision.mock.calls).toEqual([[{ decisionId: 'brain-destination', premise: NOTE, measureOnly: true }]]);
-        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: false }]]);
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: false, bin: 5 }]]);
         // Nothing from the note reaches a log line or a counter row.
         expect(logSpy.mock.calls.flat().join('\n')).not.toContain(NOTE);
         expect(JSON.stringify(observations())).not.toContain(NOTE);
@@ -405,7 +405,7 @@ describe('brain service', () => {
         expect(await capture()).toEqual(filedAsChatSaid);
 
         await counted();
-        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'laya-mlx', agreed: true }]]);
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'laya-mlx', agreed: true, bin: 9 }]]);
       });
 
       it('leaves a capture the confidence threshold holds as it was, with no added reason', async () => {
@@ -435,7 +435,7 @@ describe('brain service', () => {
         await counted();
         // An acting run over the captured text: Laya-MLX is not asked on this `accurate` decision.
         expect(classifierRung.runJevDecision.mock.calls).toEqual([[{ decisionId: 'brain-destination', premise: NOTE, measureOnly: false }]]);
-        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: true }]]);
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: true, bin: 5 }]]);
       });
 
       it('holds a disputed capture for review, naming both destinations, when chat confidence is under 0.8', async () => {
@@ -463,7 +463,7 @@ describe('brain service', () => {
         expect(storage.createProject).not.toHaveBeenCalled();
         expect(storage.createIdea).not.toHaveBeenCalled();
         await counted();
-        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: false }]]);
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: false, bin: 5 }]]);
         expect(logSpy.mock.calls.flat().join('\n')).not.toContain(NOTE);
         logSpy.mockRestore();
       });
@@ -478,7 +478,7 @@ describe('brain service', () => {
         expect(storage.createProject).toHaveBeenCalledTimes(1);
         // The disagreement is still counted.
         await counted();
-        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: false }]]);
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'jev', agreed: false, bin: 5 }]]);
       });
 
       it.each([
@@ -514,7 +514,7 @@ describe('brain service', () => {
         await counted();
         expect(classifierRung.runJevDecision.mock.calls.map(([call]) => call.measureOnly)).toEqual([false, true]);
         expect(storedRecord('inbox', 'inbox-so').classification.reasons).toEqual(['Multi-step work']);
-        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'laya-mlx', agreed: false }]]);
+        expect(observations()).toEqual([[{ decisionId: 'brain-destination', kind: 'decided', engine: 'laya-mlx', agreed: false, bin: 9 }]]);
       });
 
       it('names the second opinion on a capture the confidence threshold already holds', async () => {

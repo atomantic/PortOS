@@ -45,6 +45,11 @@ const row = {
 const local = { id: 'local', type: 'api', enabled: true, endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'example-text' };
 const shadowFile = join(tempRoot, 'local-llm', 'jev-shadow.json');
 const counters = async () => JSON.parse(await readFile(shadowFile, 'utf8')).decisions[SORT];
+/** One engine's stored counters. `bins` maps a margin bin to its `[compared, agreed]` counts. */
+const tally = ({ bins = {}, ...row }) => ({
+  observed: 0, decided: 0, abstained: 0, unavailable: 0, compared: 0, agreed: 0, ...row,
+  bins: Array.from({ length: 10 }, (_, bin) => ({ compared: bins[bin]?.[0] ?? 0, agreed: bins[bin]?.[1] ?? 0 })),
+});
 
 const withMode = (jevMode) => mocks.read.mockResolvedValue({
   corrupt: false, settings: { untrustedContent: { sources: { 'github-notification': { jevMode } } } },
@@ -122,14 +127,14 @@ describe('Assist sorting on the classifier rung', () => {
     expect(JSON.parse(screened.content)).toMatchObject({ title: 'Example thread', latestComment: { author: 'example-user' } });
     expect(mocks.decide).toHaveBeenCalledTimes(1);
     expect(mocks.decide).toHaveBeenCalledWith(expect.objectContaining({ premise: screened.content, options: jevHypotheses(SORT) }));
-    expect(await counters()).toEqual({ jev: { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 1, agreed: 0 } });
+    expect(await counters()).toEqual({ jev: tally({ observed: 1, decided: 1, compared: 1, agreed: 0, bins: { 9: [1, 0] } }) });
   });
 
   it('records shadow agreement under the engine that answered, and never lets Laya-MLX act', async () => {
     enginesReady({ jev: false, laya: true });
     layaSays('done', 0.95);
     expect(await sortOnce()).toMatchObject({ decision: 'suggest-done', ai: { verdict: 'done' } });
-    expect(await counters()).toEqual({ 'laya-mlx': { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 1, agreed: 1 } });
+    expect(await counters()).toEqual({ 'laya-mlx': tally({ observed: 1, decided: 1, compared: 1, agreed: 1, bins: { 9: [1, 1] } }) });
 
     // Under prefer a confident Laya verdict still does not sort the thread: the chat model does.
     withMode('prefer');
@@ -146,7 +151,7 @@ describe('Assist sorting on the classifier rung', () => {
       sorted: 1, decision: 'suggest-done', rule: 'ai-done', ai: { verdict: 'done', engine: 'jev' }, triagedEvent: true,
     });
     expect(mocks.fetch).not.toHaveBeenCalled();
-    expect(await counters()).toEqual({ jev: { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 0, agreed: 0 } });
+    expect(await counters()).toEqual({ jev: tally({ observed: 1, decided: 1 }) });
   });
 
   it('under prefer, an abstention falls back to the chat model', async () => {

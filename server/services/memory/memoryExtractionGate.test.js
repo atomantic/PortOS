@@ -89,7 +89,11 @@ const premiseOf = (description, report) => `Task description:\n${description}\n\
 
 const shadowFile = join(tempRoot, 'local-llm', 'jev-shadow.json');
 const counters = async () => JSON.parse(await readFile(shadowFile, 'utf8').catch(() => '{"decisions":{}}')).decisions[GATE] ?? null;
-const tally = (row) => ({ observed: 0, decided: 0, abstained: 0, unavailable: 0, compared: 0, agreed: 0, ...row });
+/** One engine's stored counters. `bins` maps a margin bin to its `[compared, agreed]` counts. */
+const tally = ({ bins = {}, ...row }) => ({
+  observed: 0, decided: 0, abstained: 0, unavailable: 0, compared: 0, agreed: 0, ...row,
+  bins: Array.from({ length: 10 }, (_, bin) => ({ compared: bins[bin]?.[0] ?? 0, agreed: bins[bin]?.[1] ?? 0 })),
+});
 
 /** The stored settings: the gate's mode (absent when the operator never chose one) and the extraction model. */
 const installIs = ({ mode = null, classifier = {} } = {}) => mocks.settings.mockResolvedValue({
@@ -180,10 +184,11 @@ describe('shadow', () => {
     expect(mocks.chat).toHaveBeenCalledTimes(1);
     expect(readSummary).toHaveBeenCalledTimes(1);
     expect(mocks.decide).toHaveBeenCalledExactlyOnceWith({
-      premise: premiseOf(task.description, summary), options: jevHypotheses(GATE), head: null, minMargin: 0.3,
+      // A measuring run asks Jev for its leader under any margin and holds the 0.3 floor itself.
+      premise: premiseOf(task.description, summary), options: jevHypotheses(GATE), head: null, minMargin: 0,
     });
     expect(mocks.chat.mock.invocationCallOrder[0]).toBeLessThan(mocks.decide.mock.invocationCallOrder[0]);
-    expect(await counters()).toEqual({ jev: tally({ observed: 1, decided: 1, compared: 1, agreed: 1 }) });
+    expect(await counters()).toEqual({ jev: tally({ observed: 1, decided: 1, compared: 1, agreed: 1, bins: { 5: [1, 1] } }) });
   });
 
   it.each([
@@ -203,7 +208,7 @@ describe('shadow', () => {
 
     expect(mocks.chat).toHaveBeenCalledTimes(1);
     expect(mocks.createMemory).toHaveBeenCalledTimes(stored);
-    expect(await counters()).toEqual({ jev: tally({ observed: 1, decided: 1, compared: 1, agreed }) });
+    expect(await counters()).toEqual({ jev: tally({ observed: 1, decided: 1, compared: 1, agreed, bins: { 8: [1, agreed] } }) });
     // The one disagreement that would have lost a memory is named in the log.
     expect(gateLines()).toEqual(verdict === 'skip' && stored
       ? [`🧠 Memory gate: the decision classifier (jev) read agent ${agentId}'s report as routine, and its extraction stored a memory`]
@@ -211,10 +216,11 @@ describe('shadow', () => {
   });
 
   it.each([
-    { name: 'a skip below its own floor', arrange: () => jevSays('skip', 0.59), row: { jev: tally({ observed: 1, abstained: 1 }) } },
+    // Its leader is still compared with the chat answer, in its margin bin only: no verdict was given.
+    { name: 'a skip below its own floor', arrange: () => jevSays('skip', 0.59), row: { jev: tally({ observed: 1, abstained: 1, bins: { 5: [1, 0] } }) } },
     { name: 'an abstention', arrange: () => jevAbstains(), row: { jev: tally({ observed: 1, abstained: 1 }) } },
     { name: 'a ready engine that fails to answer', arrange: () => mocks.decide.mockResolvedValue({ ok: false, code: 'jev-timeout' }), row: { jev: tally({ observed: 1, unavailable: 1 }) } },
-  ])('counts $name without comparing it', async ({ arrange, row }) => {
+  ])('counts $name without comparing a verdict', async ({ arrange, row }) => {
     arrange();
     chatExtracts(preference);
 
@@ -230,11 +236,11 @@ describe('shadow', () => {
     expect(mocks.laya).toHaveBeenCalledExactlyOnceWith({ premise: premiseOf(task.description, summary), questions: [expect.objectContaining({
       instructions: JEV_DECISIONS[GATE].question, options: JEV_DECISIONS[GATE].options.map((option) => option.choice),
     })] });
-    expect(await counters()).toEqual({ 'laya-mlx': tally({ observed: 1, decided: 1, compared: 1, agreed: 1 }) });
+    expect(await counters()).toEqual({ 'laya-mlx': tally({ observed: 1, decided: 1, compared: 1, agreed: 1, bins: { 7: [1, 1] } }) });
 
     layaSays('skip', 0.55);
     await extract();
-    expect((await counters())['laya-mlx']).toEqual(tally({ observed: 2, decided: 1, abstained: 1, compared: 1, agreed: 1 }));
+    expect((await counters())['laya-mlx']).toEqual(tally({ observed: 2, decided: 1, abstained: 1, compared: 1, agreed: 1, bins: { 7: [1, 1], 5: [1, 1] } }));
   });
 
   it.each([
@@ -283,7 +289,7 @@ describe('prefer', () => {
 
   it.each([
     { name: 'a skip just below its floor', arrange: () => jevSays('skip', 0.59), row: { jev: tally({ observed: 1, abstained: 1 }) } },
-    { name: 'extract', arrange: () => jevSays('extract', 0.5), row: { jev: tally({ observed: 1, decided: 1, compared: 1, agreed: 1 }) } },
+    { name: 'extract', arrange: () => jevSays('extract', 0.5), row: { jev: tally({ observed: 1, decided: 1, compared: 1, agreed: 1, bins: { 5: [1, 1] } }) } },
     { name: 'an abstention', arrange: () => jevAbstains(), row: { jev: tally({ observed: 1, abstained: 1 }) } },
     { name: 'an engine that fails to answer', arrange: () => mocks.decide.mockResolvedValue({ ok: false, code: 'jev-timeout' }), row: { jev: tally({ observed: 1, unavailable: 1 }) } },
     { name: 'a fault in the engine', arrange: () => mocks.decide.mockRejectedValue(new Error('synthetic engine fault')), row: { jev: tally({ observed: 1, unavailable: 1 }) } },
@@ -305,7 +311,7 @@ describe('prefer', () => {
     await extract();
 
     expect(mocks.decide).toHaveBeenCalledTimes(1);
-    expect(await counters()).toEqual({ jev: tally({ observed: 1, decided: 1, compared: 1, agreed: 0 }) });
+    expect(await counters()).toEqual({ jev: tally({ observed: 1, decided: 1, compared: 1, agreed: 0, bins: { 5: [1, 0] } }) });
   });
 
   it('never lets Laya-MLX skip an extraction: its verdict is only measured after the chat call', async () => {
@@ -318,7 +324,7 @@ describe('prefer', () => {
     expect(mocks.chat).toHaveBeenCalledTimes(1);
     expect(mocks.laya).toHaveBeenCalledTimes(1);
     expect(mocks.chat.mock.invocationCallOrder[0]).toBeLessThan(mocks.laya.mock.invocationCallOrder[0]);
-    expect(await counters()).toEqual({ 'laya-mlx': tally({ observed: 1, decided: 1, compared: 1, agreed: 0 }) });
+    expect(await counters()).toEqual({ 'laya-mlx': tally({ observed: 1, decided: 1, compared: 1, agreed: 0, bins: { 9: [1, 0] } }) });
   });
 
   it('asks no engine when the extraction model is disabled, since there is no call to avoid', async () => {
