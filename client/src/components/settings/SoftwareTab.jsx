@@ -50,16 +50,37 @@ const ACTIONS = {
 
 // Actions whose request answers `started` while the work continues on the server,
 // and the socket events that end it (`error` before `finish` when it failed).
+const isUpgradeFrame = (frame, backend) => frame.scope === 'backend-upgrade' && frame.backend === backend;
 const BACKGROUND_JOBS = {
   'pm2-sync': {
     error: ['portos:update:error', (frame) => frame.step === 'pm2-update'],
     finish: ['portos:node-runtime:changed', (frame) => frame.reason === 'job-finished' && frame.kind === 'pm2-update'],
+    progress: 'portos:update:step',
+    isProgress: (frame) => Boolean(frame.message),
   },
   'blender-install': {
     error: ['software:blender', (frame) => frame.step === 'error'],
     finish: ['software:changed', (frame) => frame.reason === 'blender'],
     progress: 'software:blender',
+    isProgress: (frame) => frame.step !== 'error' && Boolean(frame.message),
   },
+  'ollama-upgrade': {
+    error: ['localLlm:progress', (frame) => isUpgradeFrame(frame, 'ollama') && frame.event === 'error'],
+    finish: ['localLlm:progress', (frame) => isUpgradeFrame(frame, 'ollama') && frame.event === 'complete'],
+    progress: 'localLlm:progress',
+    isProgress: (frame) => isUpgradeFrame(frame, 'ollama') && frame.event !== 'complete' && frame.event !== 'error' && Boolean(frame.message),
+  },
+  'ytdlp-update': {
+    error: ['ytdlp:update', (frame) => frame.event === 'error'],
+    finish: ['ytdlp:update', (frame) => frame.event === 'complete'],
+    progress: 'ytdlp:update',
+    isProgress: (frame) => frame.event === 'progress' && Boolean(frame.message),
+  },
+};
+const appendLine = (lines, message) => {
+  const text = String(message ?? '').trim();
+  if (!text || lines.at(-1) === text) return lines;
+  return [...lines, text].slice(-200);
 };
 function localRuntimeJob(runtime) {
   const event = 'localLlm:progress';
@@ -100,7 +121,9 @@ function SoftwareRow({ row, pending, progress, busyPrompt, onAction, onDismissBu
         </div>
         {row.summary && <p className="text-xs text-gray-400 break-words">{row.summary}</p>}
         {row.detail && <p className="whitespace-pre-line break-words text-xs text-gray-300">{row.detail}</p>}
-        {progress && <p className="text-xs text-port-accent break-words">{progress}</p>}
+        {progress?.length > 0 && (
+          <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-gray-400">{progress.join('\n')}</pre>
+        )}
         {busyPrompt && (
           <div className="flex flex-wrap items-center gap-2 rounded border border-port-warning/30 bg-port-warning/10 px-2 py-1.5 text-xs text-port-warning">
             <span className="min-w-0 flex-1 break-words">{busyPrompt}</span>
@@ -180,7 +203,10 @@ export default function SoftwareTab() {
         job.finished = true;
         if (job.started) settleRef.current(job);
       } else if (event === progressEvent && frame.message && (!job.spec.isProgress || job.spec.isProgress(frame))) {
-        setProgress({ id: job.id, message: frame.message });
+        setProgress((prev) => {
+          const lines = prev?.id === job.id ? prev.lines : [];
+          return { id: job.id, lines: appendLine(lines, frame.message) };
+        });
       }
     }]);
     const unsubscribe = handlers.map(([event, handler]) => subscribeSocketEvent(event, handler));
@@ -224,8 +250,12 @@ export default function SoftwareTab() {
     jobRef.current = job;
     const result = await launch(row.action, { silent: true, acknowledgeBusy }).catch((err) => {
       // The busy guard warns; the owner decides whether to go ahead anyway.
+      // A background job's socket handler owns its toast once it has an outcome,
+      // including when that frame beat the response that marks the job started.
       if (err?.code === 'SYSTEM_BUSY') setBusyPrompt({ id: row.id, message: err.message });
-      else toast.error(err?.message || `${row.name} update failed`);
+      else if (job && (job.error !== undefined || job.finished)) {
+        if (jobRef.current === job) settleJob(job);
+      } else if (!err?.toasted) toast.error(err?.message || `${row.name} update failed`);
       return null;
     });
     if (!result || result.restart === false) setRestarting(false);
@@ -297,7 +327,7 @@ export default function SoftwareTab() {
                       key={row.id}
                       row={row}
                       pending={pending ?? backgroundJob?.id ?? null}
-                      progress={progress?.id === row.id ? progress.message : null}
+                      progress={progress?.id === row.id && progress.lines.length ? progress.lines : (row.busy && row.activeJobLines?.length ? row.activeJobLines : null)}
                       busyPrompt={busyPrompt?.id === row.id ? busyPrompt.message : null}
                       onAction={runAction}
                       onDismissBusy={() => setBusyPrompt(null)}

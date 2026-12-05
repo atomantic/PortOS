@@ -1,5 +1,5 @@
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Loader2, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
 import { useSocket } from '../../hooks/useSocket.js';
@@ -19,6 +19,7 @@ export default function YtDlpUpdateCard() {
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
+  const clickOwned = useRef(false);
 
   const refresh = useCallback(
     () => getYtDlpStatus({ silent: true }).then(setStatus).catch(() => setStatus(null)),
@@ -27,18 +28,38 @@ export default function YtDlpUpdateCard() {
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  // A job already running when this card mounts (or after a reload) keeps the
+  // button busy and shows the last buffered line until its terminal frame.
+  useEffect(() => {
+    if (!status) return;
+    if (status.job) {
+      setBusy(true);
+      const last = status.job.lines?.at(-1);
+      if (last) setProgress((current) => current || last);
+      return;
+    }
+    if (!clickOwned.current) setBusy(false);
+  }, [status]);
+
   // Homebrew streams output while a package change is running.
   useEffect(() => {
     const onFrame = (frame) => {
       if (frame?.event === 'progress' && frame.message) setProgress(String(frame.message).trim());
+      if (clickOwned.current || (frame?.event !== 'complete' && frame?.event !== 'error')) return;
+      if (frame.event === 'error') toast.error(frame.message || 'yt-dlp update failed');
+      else toast.success(frame.message || 'yt-dlp updated');
+      setBusy(false);
+      setProgress('');
+      refresh();
     };
     const stopYtdlpUpdate = subscribeSocketEvent('ytdlp:update', onFrame, socket);
     return () => stopYtdlpUpdate();
-  }, [socket]);
+  }, [refresh, socket]);
 
   const onAction = async () => {
     const installing = !status.installed;
     const action = installing ? installYtDlp : updateYtDlp;
+    clickOwned.current = true;
     setBusy(true);
     setProgress('');
     await action({ silent: true })
@@ -47,8 +68,9 @@ export default function YtDlpUpdateCard() {
         toast.success(result?.note ? `yt-dlp ${result.note}` : `yt-dlp ${verb}${result?.version ? ` (${result.version})` : ''}`);
         return refresh();
       })
-      .catch((err) => toast.error(err?.message || `yt-dlp ${installing ? 'installation' : 'update'} failed`))
+      .catch((err) => { if (!err?.toasted) toast.error(err?.message || `yt-dlp ${installing ? 'installation' : 'update'} failed`); })
       .finally(() => {
+        clickOwned.current = false;
         setBusy(false);
         setProgress('');
       });

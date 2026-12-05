@@ -9,7 +9,7 @@ import {
   updateNodeRuntime,
   updatePm2Runtime,
 } from '../../services/apiSystem.js';
-import { controlManagedInklingRuntime } from '../../services/apiLocalLlm.js';
+import { controlManagedInklingRuntime, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
 import { updateYtDlp } from '../../services/apiVideoDownload.js';
 
 const listeners = vi.hoisted(() => new Map());
@@ -99,6 +99,8 @@ describe('Settings › Software', () => {
     fireEvent.click(sync);
     await waitFor(() => expect(updatePm2Runtime).toHaveBeenCalled());
     await waitFor(() => expect(sync).toBeDisabled());
+    await act(async () => fire('portos:update:step', { step: 'pm2-update', status: 'running', message: 'npm install pm2' }));
+    expect(screen.getByText('npm install pm2')).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
     await act(async () => fire('portos:node-runtime:changed', { reason: 'pm2-cli' }));
     expect(toast.success).not.toHaveBeenCalled();
@@ -186,6 +188,50 @@ describe('Settings › Software', () => {
     expect(screen.queryByText('Downloading Blender… 40%')).not.toBeInTheDocument();
   });
 
+  it('streams an Ollama upgrade and a yt-dlp update until each job completes', async () => {
+    upgradeLocalLlmBackend.mockResolvedValue({ started: true });
+    updateYtDlp.mockResolvedValue({ started: true });
+    getSoftwareInventory.mockResolvedValue({
+      groups: ['Local AI', 'Media tools'],
+      components: [
+        { id: 'ollama', name: 'Ollama', group: 'Local AI', state: 'update', version: '0.1.0', latest: '0.2.0',
+          action: { kind: 'ollama-upgrade', label: 'Update to 0.2.0', restarts: false } },
+        inventory.components.find((row) => row.id === 'yt-dlp'),
+      ],
+    });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: /Update to 0.2.0/ }));
+    await waitFor(() => expect(upgradeLocalLlmBackend).toHaveBeenCalledWith('ollama', { silent: true }));
+    await act(async () => fire('localLlm:progress', { scope: 'backend-upgrade', backend: 'ollama', event: 'start', message: 'Downloading update' }));
+    expect(screen.getByText('Downloading update')).toBeInTheDocument();
+    await act(async () => fire('localLlm:progress', { runtime: 'omlx', event: 'progress', message: 'not this upgrade' }));
+    expect(screen.queryByText('not this upgrade')).not.toBeInTheDocument();
+    await act(async () => fire('localLlm:progress', { scope: 'backend-upgrade', backend: 'ollama', event: 'complete', message: 'Ollama upgraded' }));
+    expect(toast.success).toHaveBeenCalledWith('Ollama updated');
+
+    fireEvent.click(screen.getByRole('button', { name: /Update to 2026.02.01/ }));
+    await waitFor(() => expect(updateYtDlp).toHaveBeenCalled());
+    await act(async () => fire('ytdlp:update', { event: 'progress', message: 'Pouring yt-dlp' }));
+    expect(screen.getByText('Pouring yt-dlp')).toBeInTheDocument();
+    await act(async () => fire('ytdlp:update', { event: 'complete', message: 'done' }));
+    expect(toast.success).toHaveBeenCalledWith('yt-dlp updated');
+    expect(screen.queryByText('Pouring yt-dlp')).not.toBeInTheDocument();
+  });
+
+  it('restores buffered progress when the inventory still reports the job', async () => {
+    getSoftwareInventory.mockResolvedValue({
+      groups: ['Media tools'],
+      components: [{
+        id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', state: 'update',
+        busy: 'yt-dlp update running',
+        activeJobLines: ['Updating yt-dlp via Homebrew…', '==> Pouring yt-dlp'],
+      }],
+    });
+    renderTab();
+    expect(await screen.findByText(/Pouring yt-dlp/)).toBeInTheDocument();
+    expect(screen.getByText('yt-dlp update running')).toBeInTheDocument();
+  });
+
   it('shows a retryable failure instead of an empty page', async () => {
     getSoftwareInventory.mockRejectedValue(new Error('down'));
     renderTab();
@@ -206,6 +252,8 @@ it.each([['splash', 'Splash'], ['omlx', 'oMLX']])('uses the %s upgrade route and
   fireEvent.click(await screen.findByRole('button', { name: 'Update runtime' }));
   await waitFor(() => expect(controlManagedInklingRuntime).toHaveBeenCalledWith(runtime, 'upgrade', { silent: true, acknowledgeBusy: false }));
   await screen.findByText('Updating');
+  await act(async () => fire('localLlm:progress', { runtime, event: 'progress', message: 'Installing runtime' }));
+  expect(screen.getByText('Installing runtime')).toBeInTheDocument();
   await act(async () => fire('localLlm:progress', { runtime: 'mkserve', event: 'complete' }));
   expect(toast.success).not.toHaveBeenCalled();
   await act(async () => fire('localLlm:progress', { runtime, event: 'complete' }));

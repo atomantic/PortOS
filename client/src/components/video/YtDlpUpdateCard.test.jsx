@@ -50,6 +50,13 @@ describe('YtDlpUpdateCard', () => {
     expect(await screen.findByText(/Up to date via Homebrew/)).toBeInTheDocument();
   });
 
+  it('restores the running job line when status already has one', async () => {
+    getYtDlpStatus.mockResolvedValue({ ...STALE, job: { id: 'ytdlp-update', kind: 'update', lines: ['Pouring yt-dlp'] } });
+    render(<YtDlpUpdateCard />);
+    expect(await screen.findByText('Pouring yt-dlp')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Updating/ })).toBeDisabled();
+  });
+
   it('reports a failed update instead of leaving the card claiming success', async () => {
     getYtDlpStatus.mockResolvedValue(STALE);
     updateYtDlp.mockRejectedValue(new Error('yt-dlp is pinned in Homebrew.'));

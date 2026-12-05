@@ -6,6 +6,7 @@
 
 import { realpath } from 'fs/promises';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
+import { softwareJobLog } from '../lib/softwareJobLog.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { findCommandOnPath } from '../lib/processEnv.js';
 import { findYtDlp, resetYtDlpCache } from '../lib/ytdlp.js';
@@ -133,7 +134,7 @@ export async function getYtDlpUpdateStatus() {
   const binaryPath = await findYtDlp();
   if (!binaryPath) {
     const canInstall = Boolean(findInstallBrew());
-    return {
+    return withJob({
       installed: false,
       path: null,
       version: null,
@@ -146,7 +147,7 @@ export async function getYtDlpUpdateStatus() {
       updateCommand: null,
       blockedReason: canInstall ? null : 'yt-dlp is not on PATH. Follow the install instructions to make it available.',
       downloadUrl: YTDLP_DOWNLOAD_URL,
-    };
+    });
   }
 
   const [version, brew] = await Promise.all([readYtDlpVersion(binaryPath), readBrewInfo()]);
@@ -160,7 +161,7 @@ export async function getYtDlpUpdateStatus() {
       : !brew.linked
         ? 'Homebrew has yt-dlp installed but its keg is not linked. Link the formula before asking PortOS to update it.'
         : null;
-    return {
+    return withJob({
       installed: true,
       path: binaryPath,
       version: version || brew.installedVersion,
@@ -172,7 +173,7 @@ export async function getYtDlpUpdateStatus() {
       updateCommand: 'brew upgrade yt-dlp',
       blockedReason,
       downloadUrl: YTDLP_DOWNLOAD_URL,
-    };
+    });
   }
 
   // Everything else — a standalone binary, pip, pipx — goes through yt-dlp's own
@@ -180,7 +181,7 @@ export async function getYtDlpUpdateStatus() {
   // install with an accurate message naming the manager that owns it. PortOS
   // can't tell those two apart reliably, and yt-dlp can, so it decides.
   const latestVersion = await getLatestYtDlpVersion();
-  return {
+  return withJob({
     installed: true,
     path: binaryPath,
     version,
@@ -192,8 +193,10 @@ export async function getYtDlpUpdateStatus() {
     updateCommand: 'yt-dlp -U',
     blockedReason: null,
     downloadUrl: YTDLP_DOWNLOAD_URL,
-  };
+  });
 }
+
+const withJob = (status) => ({ ...status, job: softwareJobLog('ytdlp').active() });
 
 /**
  * Update yt-dlp in place, streaming the package manager's own output so the

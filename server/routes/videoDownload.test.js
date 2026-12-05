@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
+import { softwareJobLog } from '../lib/softwareJobLog.js';
 import { request } from '../lib/testHelper.js';
+import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 
 vi.mock('../services/videoDownload.js', () => ({
   startVideoDownload: vi.fn(async () => ({ jobId: 'job-1' })),
@@ -18,16 +20,25 @@ vi.mock('../services/ytdlpUpdate.js', () => ({
 
 import * as svc from '../services/videoDownload.js';
 import * as ytdlpUpdate from '../services/ytdlpUpdate.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorEvents, errorMiddleware } from '../lib/errorHandler.js';
+
+// asyncHandler emits `error` whenever the app has `io`. A listener keeps Node
+// from treating that as an unhandled error event and dropping the response.
+errorEvents.on('error', () => {});
 import videoDownloadRoutes from './videoDownload.js';
 
 function makeApp() {
   const app = express();
   app.use(express.json());
+  app.set('io', recordingOperatorIo());
   app.use('/api/devtools/video-download', videoDownloadRoutes);
   app.use(errorMiddleware);
   return app;
 }
+
+const ytdlpFrames = (app) => app.get('io').emit.mock.calls
+  .filter(([topic]) => topic === 'ytdlp:update')
+  .map(([, frame]) => frame);
 
 describe('video download routes (#1946)', () => {
   it('rejects a repeated query key with 400 (downloads, #16428)', async () => {
@@ -36,7 +47,7 @@ describe('video download routes (#1946)', () => {
   });
 
   let app;
-  beforeEach(() => { app = makeApp(); vi.clearAllMocks(); });
+  beforeEach(() => { app = makeApp(); vi.clearAllMocks(); softwareJobLog('ytdlp').reset(); });
 
   it('POST / starts a job for a valid URL', async () => {
     const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
@@ -105,20 +116,51 @@ describe('video download routes (#1946)', () => {
     expect(svc.attachDownloadSseClient).not.toHaveBeenCalled();
   });
 
-  it('POST /yt-dlp/update returns the update result', async () => {
+  it('POST /yt-dlp/update accepts the job and reports completion on the socket', async () => {
     const r = await request(app).post('/api/devtools/video-download/yt-dlp/update');
-    expect(r.status).toBe(200);
-    expect(r.body).toEqual({ success: true, version: '2026.08.19' });
+    expect(r.status).toBe(202);
+    expect(r.body).toEqual({ started: true, jobId: 'ytdlp-update', kind: 'update' });
+    await vi.waitFor(() => expect(ytdlpFrames(app)).toEqual([
+      expect.objectContaining({ event: 'complete', version: '2026.08.19' }),
+    ]));
     expect(svc.cancelVideoDownload).not.toHaveBeenCalled();
+    expect(softwareJobLog('ytdlp').active()).toBeNull();
+  });
+
+  it('POST /yt-dlp/install accepts the job without waiting for Homebrew', async () => {
+    ytdlpUpdate.installYtDlp.mockResolvedValueOnce({ success: true, version: '2026.08.19' });
+    const r = await request(app).post('/api/devtools/video-download/yt-dlp/install');
+    expect(r.status).toBe(202);
+    expect(r.body).toEqual({ started: true, jobId: 'ytdlp-install', kind: 'install' });
+    await vi.waitFor(() => expect(ytdlpUpdate.installYtDlp).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(softwareJobLog('ytdlp').active()).toBeNull());
   });
 
   // A refusal (Homebrew pin, missing binary, failed upgrade) is returned rather
-  // than thrown by the service, so the route is the only place it can become an
-  // error the page renders — a 200 here would report a failed update as done.
-  it('POST /yt-dlp/update surfaces a refusal as an error, not a success', async () => {
+  // than thrown by the service. The HTTP response only means the job started;
+  // the page learns it failed from the error frame.
+  it('POST /yt-dlp/update reports a refusal on the socket', async () => {
     ytdlpUpdate.updateYtDlp.mockResolvedValueOnce({ success: false, error: 'yt-dlp is pinned in Homebrew.' });
     const r = await request(app).post('/api/devtools/video-download/yt-dlp/update');
-    expect(r.status).toBe(502);
-    expect(r.body.error ?? r.body.message).toContain('pinned');
+    expect(r.status).toBe(202);
+    expect(r.body.started).toBe(true);
+    await vi.waitFor(() => expect(ytdlpFrames(app).at(-1)).toMatchObject({
+      event: 'error', message: 'yt-dlp is pinned in Homebrew.',
+    }));
+  });
+
+  it('POST /yt-dlp/update refuses a second job while the first is still running', async () => {
+    let release;
+    ytdlpUpdate.updateYtDlp.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ success: true, version: '2026.08.19' });
+    }));
+    const first = await request(app).post('/api/devtools/video-download/yt-dlp/update');
+    expect(first.status).toBe(202);
+    await vi.waitFor(() => expect(ytdlpUpdate.updateYtDlp).toHaveBeenCalledOnce());
+    const second = await request(app).post('/api/devtools/video-download/yt-dlp/update');
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe('YTDLP_BUSY');
+    release();
+    await vi.waitFor(() => expect(softwareJobLog('ytdlp').active()).toBeNull());
   });
 });

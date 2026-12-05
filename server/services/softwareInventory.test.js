@@ -177,10 +177,10 @@ describe('runtime rows', () => {
   });
 
   it('withholds Node and pm2 actions while one of their jobs is running', () => {
-    const rows = nodeRows(runtime({ job: { kind: 'pm2-update' }, pm2: { ...runtime().pm2, cliBehind: true },
+    const rows = nodeRows(runtime({ job: { kind: 'pm2-update', lines: ['npm install'] }, pm2: { ...runtime().pm2, cliBehind: true },
       releases: { latestInLine: { version: 'v26.13.0' }, offers: [{ version: 'v26.13.0' }] } }));
-    expect(rows[0]).toMatchObject({ busy: 'pm2 update running', action: null });
-    expect(rows[2]).toMatchObject({ state: 'attention', busy: 'pm2 update running', action: null });
+    expect(rows[0]).toMatchObject({ busy: 'pm2 update running', action: null, activeJobLines: null });
+    expect(rows[2]).toMatchObject({ state: 'attention', busy: 'pm2 update running', action: null, activeJobLines: ['npm install'] });
   });
 
   it('offers a pm2 sync that says whether it restarts PortOS', () => {
@@ -245,7 +245,10 @@ describe('component rows', () => {
     const ollama = { installed: true, available: true, modelCount: 3, version: '0.40.14', latestVersion: '0.40.14',
       latestVersionSource: 'homebrew', upstreamAheadVersion: '0.40.15', installChannel: { kind: 'formula', name: 'ollama' }, updateAvailable: false, canUpgrade: true };
     const [row] = localLlmRows({ ollama, lmstudio });
-    expect(row).toMatchObject({ state: 'current', latest: '0.40.14', action: null });
+    expect(row).toMatchObject({ state: 'current', latest: '0.40.14', action: null, busy: null, activeJobLines: null });
+    expect(localLlmRows({ ollama: { ...ollama, updateAvailable: true, job: { lines: ['Downloading update'] } }, lmstudio })[0]).toMatchObject({
+      busy: 'Ollama update running', activeJobLines: ['Downloading update'], action: null,
+    });
     expect(row.summary).toBe('3 models. Homebrew formula ollama. GitHub has 0.40.15; it can be installed once Homebrew publishes it.');
     expect(localLlmRows({ ollama: { ...ollama, latestVersionSource: 'github', upstreamAheadVersion: null, installChannel: null }, lmstudio })[0].summary).toBe('3 models.');
 
@@ -259,6 +262,9 @@ describe('component rows', () => {
     const status = { installed: true, version: '2026.01.01', latestVersion: '2026.02.01', updateAvailable: true, canUpdate: true };
     expect(ytDlpRow(status).action).toMatchObject({ kind: 'ytdlp-update' });
     expect(ytDlpRow({ ...status, canUpdate: false, blockedReason: 'pinned' })).toMatchObject({ action: null, summary: 'pinned' });
+    expect(ytDlpRow({ ...status, job: { lines: ['Pouring yt-dlp'] } })).toMatchObject({
+      busy: 'yt-dlp update running', activeJobLines: ['Pouring yt-dlp'], action: null,
+    });
   });
 
   it('lists CUDA conda envs only on Linux unless they exist', () => {
@@ -293,7 +299,9 @@ describe('component rows', () => {
     it('offers an update for an older patch, and none while installing or off macOS', async () => {
       const older = configured('/x/blender-5.2.1-macos/Blender');
       expect(await blenderRow(older, { offer, platform: 'darwin', read })).toMatchObject({ state: 'update', version: '5.2.1', action: { label: 'Update to 5.2.3' } });
-      expect(await blenderRow(older, { offer, platform: 'darwin', read, job: { version: '5.2.3' } })).toMatchObject({ busy: 'Installing Blender 5.2.3', action: null });
+      expect(await blenderRow(older, { offer, platform: 'darwin', read, job: { version: '5.2.3', lines: ['Downloading Blender… 40%'] } })).toMatchObject({
+        busy: 'Installing Blender 5.2.3', action: null, activeJobLines: ['Downloading Blender… 40%'],
+      });
       expect((await blenderRow(older, { offer, platform: 'linux', read })).action).toBeNull();
       expect(await blenderRow(configured('/x/blender-5.2.3-macos/Blender'), { offer, platform: 'darwin', read })).toMatchObject({ state: 'current', action: null });
     });

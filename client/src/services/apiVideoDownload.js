@@ -8,6 +8,7 @@
  */
 
 import { request } from './apiCore.js';
+import toast from '../components/ui/Toast';
 
 // Video downloader (#1946) — Dev Tools utility that downloads a full video from
 // a YouTube or x.com/Twitter URL via yt-dlp. Kickoff returns `{ jobId }`;
@@ -45,8 +46,54 @@ export const deleteVideoDownload = (id, options = {}) =>
 // the state and the one-click remedy next to the URL field.
 export const getYtDlpStatus = (options = {}) => request('/devtools/video-download/yt-dlp', options);
 
-export const updateYtDlp = (options = {}) =>
-  request('/devtools/video-download/yt-dlp/update', { method: 'POST', ...options });
+const YTDLP_WAIT_MS = 11 * 60 * 1000;
 
-export const installYtDlp = (options = {}) =>
-  request('/devtools/video-download/yt-dlp/install', { method: 'POST', ...options });
+function failYtDlp(message, silent) {
+  const error = new Error(message);
+  // A silent caller (Settings › Software) toasts from its own job listener.
+  if (!silent) {
+    error.toasted = true;
+    toast.error(message);
+  }
+  return error;
+}
+
+async function followYtDlp({ silent = false } = {}) {
+  const { subscribeSocketEvent } = await import('../hooks/useSocketEvent.js');
+  let stop = () => {};
+  let timer;
+  const promise = new Promise((resolve, reject) => {
+    const finish = (settle) => {
+      clearTimeout(timer);
+      stop();
+      settle();
+    };
+    timer = setTimeout(() => finish(() => reject(failYtDlp('The yt-dlp change did not finish', silent))), YTDLP_WAIT_MS);
+    stop = subscribeSocketEvent('ytdlp:update', (frame) => {
+      if (frame?.event === 'error') finish(() => reject(failYtDlp(frame.message || 'yt-dlp update failed', silent)));
+      else if (frame?.event === 'complete') {
+        finish(() => resolve({ started: true, success: true, version: frame.version || null, note: frame.note || null }));
+      }
+    });
+  });
+  return { promise, cancel() { clearTimeout(timer); stop(); } };
+}
+
+async function runYtDlp(path, options) {
+  const follow = await followYtDlp({ silent: options.silent });
+  try {
+    const accepted = await request(path, { method: 'POST', ...options });
+    if (!accepted?.started) {
+      follow.cancel();
+      return accepted;
+    }
+    return await follow.promise;
+  } catch (error) {
+    follow.cancel();
+    throw error;
+  }
+}
+
+export const updateYtDlp = (options = {}) => runYtDlp('/devtools/video-download/yt-dlp/update', options);
+
+export const installYtDlp = (options = {}) => runYtDlp('/devtools/video-download/yt-dlp/install', options);

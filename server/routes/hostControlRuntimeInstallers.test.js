@@ -75,8 +75,8 @@ describe('runtime installers behind the default-deny gate (#16114)', () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ['post', '/api/image-to-3d/targets/trellis2/install', {}, effects.isInstalled, 200],
       ['post', '/api/midi-runtime/install', {}, effects.isMuscriptorRuntimeReady, 200],
-      ['post', '/api/devtools/video-download/yt-dlp/install', undefined, effects.installYtDlp, 200],
-      ['post', '/api/devtools/video-download/yt-dlp/update', {}, effects.updateYtDlp, 200],
+      ['post', '/api/devtools/video-download/yt-dlp/install', undefined, effects.installYtDlp, 202],
+      ['post', '/api/devtools/video-download/yt-dlp/update', {}, effects.updateYtDlp, 202],
     ] });
   });
 });

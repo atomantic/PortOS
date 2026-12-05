@@ -3,7 +3,8 @@ import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { EventEmitter } from 'node:events';
 import os from 'node:os';
 import { invalidateModelObservation, registerModelObservationSocket } from '../services/modelObservation.js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { softwareJobLog } from '../lib/softwareJobLog.js';
 import express from '../lib/http/index.js';
 import { captureSystemCapabilities } from '../lib/systemCapabilities.js';
 import { request } from '../lib/testHelper.js';
@@ -1458,6 +1459,8 @@ describe('local LLM service and upgrade routes', () => {
     .filter(([topic]) => topic === 'localLlm:progress')
     .map(([, payload]) => payload.event);
 
+  afterEach(() => softwareJobLog('backend-upgrade').reset());
+
   describe.each([
     ['ollama-service', controlOllamaServer, 'enable', 'restart'],
     ['lmstudio-service', controlLmStudioServer, 'stop', 'enable'],
@@ -1510,26 +1513,47 @@ describe('local LLM service and upgrade routes', () => {
 
     const response = await request(app).post('/api/local-llm/upgrade-backend').send({ backend: 'ollama' });
 
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual(result);
-    expect(upgradeBackend).toHaveBeenCalledExactlyOnceWith('ollama', expect.any(Function), expect.any(AbortSignal));
-    expect(upgradeBackend.mock.calls[0][2].aborted).toBe(false);
-    expect(app.get('io').emit.mock.calls).toEqual(expect.arrayContaining([
-      ['localLlm:progress', { event: 'start', message: 'Downloading update' }],
-      ['localLlm:progress', { event: 'complete', message: 'Ollama upgraded — Version updated' }],
-    ]));
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual({ started: true, jobId: 'ollama-upgrade', backend: 'ollama' });
+    await vi.waitFor(() => expect(upgradeBackend).toHaveBeenCalledExactlyOnceWith('ollama', expect.any(Function)));
+    expect(upgradeBackend.mock.calls[0]).toHaveLength(2);
+    await vi.waitFor(() => expect(app.get('io').emit.mock.calls).toEqual(expect.arrayContaining([
+      ['localLlm:progress', { event: 'start', message: 'Downloading update', scope: 'backend-upgrade', backend: 'ollama' }],
+      ['localLlm:progress', { event: 'complete', message: 'Ollama upgraded — Version updated', scope: 'backend-upgrade', backend: 'ollama', note: 'Version updated' }],
+    ])));
+    expect(softwareJobLog('backend-upgrade').active()).toBeNull();
   });
 
-  it('returns 502 on upgrade failure and never emits completion', async () => {
+  it('reports an upgrade failure on the socket and never emits completion', async () => {
     const app = makeApp();
     const error = 'Upgrade unavailable';
     upgradeBackend.mockResolvedValueOnce({ success: false, error });
 
     const response = await request(app).post('/api/local-llm/upgrade-backend').send({ backend: 'lmstudio' });
 
-    expect(response.status).toBe(502);
-    expect(response.body.error).toBe(error);
-    expect(progressEvents(app)).toEqual(['error']);
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual({ started: true, jobId: 'lmstudio-upgrade', backend: 'lmstudio' });
+    await vi.waitFor(() => expect(progressEvents(app)).toEqual(['error']));
+    expect(app.get('io').emit.mock.calls).toContainEqual([
+      'localLlm:progress',
+      { event: 'error', message: error, scope: 'backend-upgrade', backend: 'lmstudio' },
+    ]);
+  });
+
+  it('refuses a second upgrade while one is still running', async () => {
+    const app = makeApp();
+    let release;
+    upgradeBackend.mockImplementationOnce(() => new Promise((resolve) => {
+      release = () => resolve({ success: true, note: 'done' });
+    }));
+    const first = await request(app).post('/api/local-llm/upgrade-backend').send({ backend: 'ollama' });
+    expect(first.status).toBe(202);
+    await vi.waitFor(() => expect(upgradeBackend).toHaveBeenCalledOnce());
+    const second = await request(app).post('/api/local-llm/upgrade-backend').send({ backend: 'ollama' });
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe('BACKEND_UPGRADE_BUSY');
+    release();
+    await vi.waitFor(() => expect(softwareJobLog('backend-upgrade').active()).toBeNull());
   });
 });
 

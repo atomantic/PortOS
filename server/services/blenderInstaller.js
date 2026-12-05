@@ -19,6 +19,7 @@ import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { blenderSeries, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { softwareJobLog } from '../lib/softwareJobLog.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
 
@@ -124,8 +125,8 @@ async function downloadVerified(url, destination, sha256, emit) {
 
 const command = (file, args) => runFile(file, args, safeChildProcessOptions({ timeout: COMMAND_TIMEOUT_MS, env: withoutServerSecretsEnv(process.env) }));
 
-let currentJob = null;
-export const getBlenderJob = () => (currentJob ? { ...currentJob } : null);
+const blenderLog = () => softwareJobLog('blender');
+export const getBlenderJob = () => blenderLog().active();
 
 /**
  * Start a managed install of the offered Blender. Resolves once the job is accepted;
@@ -144,13 +145,16 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
   if (platform !== 'darwin') {
     throw new ServerError('PortOS installs Blender on macOS. Install it from blender.org, then select it in Code Animation.', { status: 409, code: 'BLENDER_INSTALL_UNSUPPORTED' });
   }
-  if (currentJob) throw new ServerError('A Blender install is already running.', { status: 409, code: 'BLENDER_INSTALL_BUSY' });
+  if (blenderLog().active()) throw new ServerError('A Blender install is already running.', { status: 409, code: 'BLENDER_INSTALL_BUSY' });
   const offer = await readOffer({ fresh: true });
   if (!offer) throw new ServerError('Could not find a verified Blender release on download.blender.org.', { status: 502, code: 'BLENDER_RELEASE_UNAVAILABLE' });
   await assertIdle({ acknowledgeBusy, action: 'Switching Blender changes the renderer for new Code Animation renders' });
 
-  const emit = (step, status, message) => emitToOperatorsOn(io, BLENDER_PROGRESS_EVENT, { step, status, message, version: offer.version });
-  currentJob = { version: offer.version, startedAt: new Date().toISOString() };
+  const emit = (step, status, message) => {
+    if (message) blenderLog().note(message);
+    emitToOperatorsOn(io, BLENDER_PROGRESS_EVENT, { step, status, message, version: offer.version });
+  };
+  blenderLog().start({ id: 'blender-install', kind: 'install', current: offer.version, version: offer.version });
   Promise.resolve().then(async () => {
     const work = await mkdtemp(join(tmpdir(), 'portos-blender-'));
     const dmg = join(work, offer.file);
@@ -227,7 +231,7 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
     } finally {
       if (mounted) await run('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => null);
       await rm(work, { recursive: true, force: true }).catch(() => null);
-      currentJob = null;
+      blenderLog().finish();
       runtimeUpdateEvents.emit('changed');
       emitToOperatorsOn(io, 'software:changed', { reason: 'blender' });
     }

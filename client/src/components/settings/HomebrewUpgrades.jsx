@@ -84,6 +84,12 @@ export default function HomebrewUpgrades({ className = '' }) {
   const running = Boolean(data?.job) || starting;
 
   useEffect(() => {
+    const lines = data?.job?.lines;
+    if (!Array.isArray(lines) || lines.length === 0) return;
+    setLog((current) => (current.length > 0 ? current : lines.map((message) => ({ message, status: 'running' }))));
+  }, [data]);
+
+  useEffect(() => {
     const onProgress = (frame = {}) => {
       if (!frame.message) return;
       setLog((lines) => [...lines, frame].slice(-LOG_LINES));

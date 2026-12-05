@@ -36,7 +36,7 @@ const SOFTWARE_GROUPS = Object.freeze([
 
 
 const entry = (fields) => ({
-  installed: null, version: null, latest: null, summary: null, action: null, busy: null, home: null, ...fields,
+  installed: null, version: null, latest: null, summary: null, action: null, busy: null, activeJobLines: null, home: null, ...fields,
 });
 
 const unknownRow = (id, name, group, home, error) => entry({
@@ -55,6 +55,7 @@ function nodeRows(runtime) {
   const { node, nvm, pm2, releases } = runtime;
   // One Node/pm2 job runs at a time; while it does, neither row offers an action.
   const busy = runtime.job ? `${runtime.job.kind === 'pm2-update' ? 'pm2' : 'Node'} update running` : null;
+  const jobLines = (kind) => (runtime.job?.kind === kind ? runtime.job.lines ?? null : null);
   const offer = releases?.offers?.[0] || null;
   const security = node.securityBaseline?.compliant === false || releases?.securityUpdate === true;
   const nodeState = !releases ? 'unknown'
@@ -70,6 +71,7 @@ function nodeRows(runtime) {
         : security ? 'A security release is available for this Node line.'
           : node.pinned ? 'PortOS is pinned to this Node.' : null,
     busy,
+    activeJobLines: jobLines('node-update'),
     action: !busy && runtime.canUpdate && offer && nodeState !== 'current'
       ? { kind: 'node-update', label: `Update to ${offer.version}`, version: offer.version, restarts: true }
       : null,
@@ -104,6 +106,7 @@ function nodeRows(runtime) {
       restarts ? 'Restarting the PM2 daemon restarts every app it manages, including apps outside PortOS.' : null,
     ].filter(Boolean).join(' '),
     busy,
+    activeJobLines: jobLines('pm2-update'),
     action: !busy && pm2.shipped && pm2NeedsAttention
       ? {
         kind: 'pm2-sync',
@@ -201,18 +204,22 @@ function harnessRows(harnesses) {
 }
 
 function ytDlpRow(status) {
+  const busy = status.job ? 'yt-dlp update running' : null;
   return entry({
     id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', home: HOMES.ytdlp,
     installed: status.installed, version: status.version, latest: status.latestVersion,
     state: !status.installed ? 'missing' : status.updateAvailable ? 'update' : status.version ? 'current' : 'unknown',
     summary: status.installed ? (status.blockedReason || (status.methodLabel ? `Updates with ${status.methodLabel}.` : null)) : status.blockedReason,
-    action: status.installed && status.updateAvailable && status.canUpdate
+    busy,
+    activeJobLines: status.job?.lines ?? null,
+    action: !busy && status.installed && status.updateAvailable && status.canUpdate
       ? { kind: 'ytdlp-update', label: `Update to ${status.latestVersion}`, restarts: false } : null,
   });
 }
 
 function localLlmRows(status) {
   const { ollama, lmstudio } = status;
+  const ollamaBusy = ollama.job ? 'Ollama update running' : null;
   return [
     entry({
       id: 'ollama', name: 'Ollama', group: 'Local AI', home: HOMES.localLlm,
@@ -222,7 +229,9 @@ function localLlmRows(status) {
         ollama.available ? `${ollama.modelCount || 0} models.` : 'Installed but not running, so its version is unknown.',
         ollama.latestVersionSource === 'homebrew' && ollama.installChannel && homebrewSummary(ollama.installChannel, 'GitHub', ollama.upstreamAheadVersion),
       ].filter(Boolean).join(' '),
-      action: ollama.updateAvailable && ollama.canUpgrade
+      busy: ollamaBusy,
+      activeJobLines: ollama.job?.lines ?? null,
+      action: !ollamaBusy && ollama.updateAvailable && ollama.canUpgrade
         ? { kind: 'ollama-upgrade', label: `Update to ${ollama.latestVersion}`, restarts: false } : null,
     }),
     entry({
@@ -337,7 +346,8 @@ async function blenderRow(execution, { offer = null, job = null, candidates = []
   return entry({
     id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
     installed: blender.executable || found ? true : null, version: version || found?.version || null, latest, state, summary,
-    busy: job ? `Installing Blender ${job.version}` : null,
+    busy: job ? `Installing Blender ${job.version || job.current}` : null,
+    activeJobLines: job?.lines ?? null,
     action: offerable
       ? { kind: 'blender-install', label: blender.executable ? `Update to ${offer.version}` : `Install Blender ${offer.version}`, restarts: false }
       : null,

@@ -47,6 +47,7 @@ import { resolveModelFetcher } from '../lib/aiToolkit/internal/modelFetchers.js'
 import { ollamaBaseFromProvider } from '../lib/aiToolkit/internal/ollamaBacked.js'
 import { createSingleFlight } from '../lib/singleFlight.js'
 import { getSettings } from './settings.js'
+import { softwareJobLog } from '../lib/softwareJobLog.js'
 import { canAutoInstall, canAutoUpgrade, DOWNLOAD_URL, resolveLatestOllamaVersion } from './localLlmBackendInstall.js'
 import { migrateLocalModels } from './localLlmMigration.js'
 
@@ -292,6 +293,7 @@ export async function getStatus() {
   const ollamaUpdateAvailable = Boolean(
     ollamaStatus.version && latestOllamaVersion && compareSemver(latestOllamaVersion, ollamaStatus.version) > 0
   )
+  const upgradeJob = softwareJobLog('backend-upgrade').active()
   return {
     backend: getBackend(),
     installs: listActiveInstalls(),
@@ -318,7 +320,8 @@ export async function getStatus() {
       canControl: ollamaCli || ollamaStatus.available,
       service: ollamaStatus.service,
       canAutoInstall: canAutoInstall('ollama'),
-      downloadUrl: DOWNLOAD_URL.ollama
+      downloadUrl: DOWNLOAD_URL.ollama,
+      job: upgradeJob?.current === 'ollama' ? upgradeJob : null
     },
     lmstudio: {
       disabled: Boolean(settings.localLlm?.lmstudio?.disabled),

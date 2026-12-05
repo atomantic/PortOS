@@ -1,4 +1,5 @@
 import { runtimeUpdateEvents } from '../../services/runtimeUpdateEvents.js'
+import { softwareJobLog } from '../../lib/softwareJobLog.js'
 import { loadedObservation } from '../../services/localModelObservations.js'
 import { Router } from '../../lib/http/index.js'
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js'
@@ -217,26 +218,40 @@ router.post('/install/cancel', asyncHandler(async (req, res) => {
 }))
 
 // POST /api/local-llm/upgrade-backend — upgrade an existing backend install
-// (Homebrew on macOS, official script for Ollama on Linux). Streams progress
-// over the same `localLlm:progress` socket event the install/pull paths use.
+// (Homebrew on macOS, official script for Ollama on Linux). Answers as soon as
+// the job is accepted. Progress uses the same `localLlm:progress` event as
+// install and pull, scoped so those frames are not read as this upgrade.
 router.post('/upgrade-backend', asyncHandler(async (req, res) => {
   const { backend } = validateRequest(localLlmInstallBackendSchema, req.body)
-  const emit = emitter(req)
-  // Abort an in-flight download when the client goes away before we respond.
-  const ac = new AbortController()
-  res.on('close', () => { if (!res.writableFinished) ac.abort() })
-  const result = await upgradeBackend(backend, ({ event, message }) => emit(event, message), ac.signal)
-    .catch((err) => {
-      emit('error', `Upgrade failed: ${err.message}`)
-      throw err
-    })
-  if (!result.success) {
-    emit('error', result.error || 'Upgrade failed')
-    throw new ServerError(result.error || 'Upgrade failed', { status: 502, context: { backend } })
+  const log = softwareJobLog('backend-upgrade')
+  if (log.active()) {
+    throw new ServerError('A backend upgrade is already running.', { status: 409, code: 'BACKEND_UPGRADE_BUSY' })
   }
-  if (backend === 'ollama') runtimeUpdateEvents.emit('changed')
-  emit('complete', `${backend === 'ollama' ? 'Ollama' : 'LM Studio'} upgraded${result.note ? ` — ${result.note}` : ''}`)
-  res.json(result)
+  const job = log.start({ id: `${backend}-upgrade`, kind: 'upgrade', current: backend })
+  const io = req.app.get('io')
+  const emit = (event, message, extra) => {
+    if (message) log.note(message)
+    emitter(req)(event, message, { scope: 'backend-upgrade', backend, ...extra })
+  }
+  const run = Promise.resolve().then(async () => {
+    try {
+      const result = await upgradeBackend(backend, ({ event, message }) => emit(event, message))
+      if (!result?.success) {
+        emit('error', result?.error || 'Upgrade failed')
+        return
+      }
+      if (backend === 'ollama') runtimeUpdateEvents.emit('changed')
+      const label = backend === 'ollama' ? 'Ollama' : 'LM Studio'
+      emit('complete', `${label} upgraded${result.note ? ` — ${result.note}` : ''}`, { note: result.note || null })
+    } catch (err) {
+      emit('error', `Upgrade failed: ${err.message}`)
+    } finally {
+      log.finish()
+      emitToOperatorsOn(io, 'software:changed', { reason: 'backend-upgrade', backend })
+    }
+  })
+  void run.catch((err) => console.error(`❌ ${backend} upgrade failed: ${err.message}`))
+  res.status(202).json({ started: true, jobId: job.id, backend })
 }))
 
 // POST /api/local-llm/delete — remove an installed model

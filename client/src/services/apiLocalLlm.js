@@ -16,6 +16,7 @@
 
 import { request, API_BASE } from './apiCore.js';
 import { openStreamResponse, readStreamFrames } from './streamResponse.js';
+import toast from '../components/ui/Toast';
 
 // Local LLM backends (Ollama / LM Studio) — status, model management, migrate.
 // Installed models per backend come back inside getLocalLlmStatus().
@@ -162,11 +163,58 @@ export const deleteLocalLlmModel = (backend, modelId, options = {}) =>
 export const installLocalLlmBackend = (backend) =>
   request('/local-llm/install-backend', { method: 'POST', body: JSON.stringify({ backend }) });
 
+const UPGRADE_WAIT_MS = 31 * 60 * 1000;
+
+function failJob(message, silent) {
+  const error = new Error(message);
+  // A silent caller (Settings › Software) toasts from its own job listener.
+  if (!silent) {
+    error.toasted = true;
+    toast.error(message);
+  }
+  return error;
+}
+
+// The POST answers 202 immediately. This waits for the matching terminal frame
+// so a caller that used to treat the HTTP body as the finished upgrade still
+// retries or toasts only after the binary has actually been swapped.
+async function followBackendUpgrade(backend, { silent = false } = {}) {
+  const { subscribeSocketEvent } = await import('../hooks/useSocketEvent.js');
+  let stop = () => {};
+  let timer;
+  const promise = new Promise((resolve, reject) => {
+    const finish = (settle) => {
+      clearTimeout(timer);
+      stop();
+      settle();
+    };
+    timer = setTimeout(() => finish(() => reject(failJob('The upgrade did not finish', silent))), UPGRADE_WAIT_MS);
+    stop = subscribeSocketEvent('localLlm:progress', (frame) => {
+      if (frame?.scope !== 'backend-upgrade' || frame?.backend !== backend) return;
+      if (frame.event === 'error') finish(() => reject(failJob(frame.message || 'Upgrade failed', silent)));
+      else if (frame.event === 'complete') finish(() => resolve({ started: true, success: true, note: frame.note || null, backend }));
+    });
+  });
+  return { promise, cancel() { clearTimeout(timer); stop(); } };
+}
+
 // Upgrade an already-installed backend in place (Homebrew on macOS, official
 // Ollama script on Linux). The pull-model path uses this on the OLLAMA_OUTDATED
 // recovery flow so a stale binary doesn't keep the user from installing new models.
-export const upgradeLocalLlmBackend = (backend, options = {}) =>
-  request('/local-llm/upgrade-backend', { method: 'POST', body: JSON.stringify({ backend }), ...options });
+export async function upgradeLocalLlmBackend(backend, options = {}) {
+  const follow = await followBackendUpgrade(backend, { silent: options.silent });
+  try {
+    const accepted = await request('/local-llm/upgrade-backend', { method: 'POST', body: JSON.stringify({ backend }), ...options });
+    if (!accepted?.started) {
+      follow.cancel();
+      return accepted;
+    }
+    return await follow.promise;
+  } catch (error) {
+    follow.cancel();
+    throw error;
+  }
+}
 
 export const controlOllamaService = (action) =>
   request('/local-llm/ollama-service', { method: 'POST', body: JSON.stringify({ action }) });

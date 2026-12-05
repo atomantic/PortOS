@@ -24,6 +24,7 @@
  */
 
 import { emitToOperatorsOn } from './socketIo.js';
+import { softwareJobLog } from '../lib/softwareJobLog.js';
 import { existsSync } from 'fs';
 import { readdir, readFile } from 'fs/promises';
 import { homedir, userInfo } from 'os';
@@ -383,7 +384,10 @@ export async function getNodeRuntimeStatus() {
     startup: cli === null ? null : await getStartupStatus({ nodeBinary: cliNode }),
     canUpdate: blockedReason === null,
     blockedReason,
-    job: currentJob ? { kind: currentJob.kind, startedAt: currentJob.startedAt } : null,
+    job: currentJob ? {
+      id: currentJob.kind, kind: currentJob.kind, startedAt: currentJob.startedAt, current: null,
+      lines: softwareJobLog('node-runtime').active()?.lines || [],
+    } : null,
   };
 }
 
@@ -500,7 +504,11 @@ function launchJob(kind, io, work, { restart = true } = {}) {
     throw new ServerError('A Node or pm2 update is already running.', { status: 409, code: 'NODE_RUNTIME_BUSY' });
   }
   currentJob = { kind, startedAt: new Date().toISOString() };
-  const emit = (step, status, message) => emitToOperatorsOn(io, 'portos:update:step', { step, status, message, timestamp: Date.now() });
+  softwareJobLog('node-runtime').start({ id: kind, kind, current: null });
+  const emit = (step, status, message) => {
+    if (message) softwareJobLog('node-runtime').note(message);
+    emitToOperatorsOn(io, 'portos:update:step', { step, status, message, timestamp: Date.now() });
+  };
   // Runs past the response: nvm downloads take minutes, and the restart this
   // ends in outlives the request anyway. Progress and failure go out on the
   // same `portos:update:*` channel the Update tab already renders.
@@ -512,6 +520,7 @@ function launchJob(kind, io, work, { restart = true } = {}) {
     })
     .finally(() => {
       currentJob = null;
+      softwareJobLog('node-runtime').finish();
       runtimeUpdateEvents.emit('changed');
       // After the job slot clears, so a status read on this event sees it finished.
       emitToOperatorsOn(io, 'portos:node-runtime:changed', { reason: 'job-finished', kind });
