@@ -315,12 +315,15 @@ no answer: the caller decides, and never takes the leading option.
 - A question and option too long for Jev's sentence are refused with
   `decide-wording-too-long` (400) when Jev would answer.
 - `decisionId` in place of `question`, `options` and `profile` asks a
-  registered decision over your own text (`brain-destination`,
+  registered decision that has a mode of its own (`brain-destination`,
   `importer-content-type`, `memory-worth-extracting` or
   `agent-failure-class`) through the
   router its integration uses: its shipped wording, adopted head and
-  floors. `choice` is then one of that decision's option values. It
-  answers only while that decision's stored mode is `prefer`, the
+  floors. `choice` is then one of that decision's option values.
+  `agent-failure-class` is screened by the abuse guard whatever
+  `untrusted` says, as its integration does, because the end of a
+  failed run's output can quote text from outside the install. A
+  decision asked by id answers only while its stored mode is `prefer`, the
   setting past **Shadow** on the Integrations tab; in **Shadow** or
   **Disabled** the call is refused with `decide-decision-not-preferred`
   (409) and no engine is asked. Decisions

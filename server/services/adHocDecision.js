@@ -23,11 +23,14 @@
  * flagged or unscreenable premise is refused unscored. The question and options are the caller's own wording
  * and are not screened: a question about injection would trip the guard it is asking about.
  *
- * A REGISTERED DECISION. `decisionId` asks one of the decisions over the operator's own text through the
- * same router its integration uses (`runJevDecision`): its reviewed wording, option set, profile, adopted head
- * and per-option floors. `choice` is then the decision's option value. The operator's stored mode for that
- * decision holds here too: the call returns a verdict the caller will use, which is what `prefer` allows, so in
- * `shadow` or `disabled` it is refused and no engine is asked. This call never widens what a mode permits.
+ * A REGISTERED DECISION. `decisionId` asks one of the decisions that have an operator-set mode of their own
+ * through the same router its integration uses (`runJevDecision`): its reviewed wording, option set, profile,
+ * adopted head and per-option floors. `choice` is then the decision's option value. The operator's stored mode
+ * for that decision holds here too: the call returns a verdict the caller will use, which is what `prefer`
+ * allows, so in `shadow` or `disabled` it is refused and no engine is asked. This call never widens what a mode
+ * permits. It never narrows the integration's screen either: a decision that marks `screenPremise` in the
+ * registry, because its premise can carry text from outside the install, is screened even with
+ * `untrusted: false`.
  *
  * NOTHING IS KEPT. The call is never folded into the agreement counters: no chat answer exists to compare an
  * ad-hoc question with, and a caller's premise is not the text a registered decision is measured on. It emits
@@ -104,7 +107,8 @@ async function decideRegistered({ premise, decisionId, minMargin, untrusted }) {
   const { resolveOwnTextMode } = await import('./ownTextDecisions.js');
   if (await resolveOwnTextMode(decisionId) !== 'prefer') return refused(AD_HOC_DECISION_MODE_CLOSED);
 
-  const blocked = await screenRefusal(premise, untrusted);
+  // A decision whose integration screens its premise is screened here whatever the caller says about the text.
+  const blocked = await screenRefusal(premise, untrusted || decision.screenPremise === true);
   if (blocked) return blocked;
 
   // The caller acts on the verdict, so this is never a measure-only run: Laya-MLX is not asked on an accurate

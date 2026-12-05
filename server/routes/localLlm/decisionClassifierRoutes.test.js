@@ -507,6 +507,58 @@ describe('POST /api/local-llm/decide', () => {
       expect(decide).not.toHaveBeenCalled();
     });
 
+    // The failure classifier's integration screens the tail before scoring it (`agent/agentFailureClass.js`),
+    // so asking the same decision here cannot skip that screen by calling the text trusted.
+    describe('a decision whose integration screens its premise', () => {
+      const screened = 'agent-failure-class';
+      const tail = 'Synthetic tail: the deploy script asks for a passphrase nobody supplied. Stopping here.';
+      const hypothesesOf = (id) => jevHypotheses(id);
+      const askScreened = (extra = {}) => ask({ premise: tail, decisionId: screened, ...extra });
+
+      beforeEach(() => {
+        settings({ modes: { [screened]: 'prefer', 'memory-worth-extracting': 'prefer' } });
+        decide.mockResolvedValue({ ok: true, choice: hypothesesOf(screened)[1], margin: 0.6, confidence: 0.9, abstained: false });
+      });
+
+      it.each([
+        ['untrusted left at the route default', {}],
+        ['untrusted set to false', { untrusted: false }],
+      ])('asks the guard before the engine with %s', async (_label, extra) => {
+        const order = [];
+        runModelAbuseScan.mockImplementation(async () => { order.push('guard'); return { ok: true, safe: true }; });
+        decide.mockImplementation(async () => { order.push('engine'); return { ok: true, choice: hypothesesOf(screened)[1], margin: 0.6, confidence: 0.9, abstained: false }; });
+        const res = await askScreened(extra);
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ kind: 'decided', choice: 'needs-human' });
+        expect(order).toEqual(['guard', 'engine']);
+        expect(runModelAbuseScan).toHaveBeenCalledExactlyOnceWith({ content: tail, minBenignScore: expect.any(Number) });
+      });
+
+      it('refuses a flagged or unscreenable premise unscored, even with untrusted set to false', async () => {
+        runModelAbuseScan.mockResolvedValue({ ok: true, safe: false });
+        expect((await askScreened({ untrusted: false })).body).toMatchObject({ code: 'decide-content-blocked' });
+        runModelAbuseScan.mockResolvedValue({ ok: false, code: 'guard-not-installed' });
+        expect((await askScreened({ untrusted: false })).body).toMatchObject({ code: 'decide-screening-unavailable' });
+        expect(decide).not.toHaveBeenCalled();
+      });
+
+      it('holds the mode before the screen: in shadow nothing is screened or scored', async () => {
+        settings({ modes: { [screened]: 'shadow' } });
+        expect((await askScreened({ untrusted: false })).body).toMatchObject({ code: 'decide-decision-not-preferred' });
+        expect(runModelAbuseScan).not.toHaveBeenCalled();
+        expect(decide).not.toHaveBeenCalled();
+      });
+
+      it('leaves an unmarked decision unscreened when the caller calls the text trusted', async () => {
+        const unmarked = 'memory-worth-extracting';
+        decide.mockResolvedValue({ ok: true, choice: hypothesesOf(unmarked)[0], margin: 0.9, confidence: 0.9, abstained: false });
+        const res = await ask({ premise: tail, decisionId: unmarked, untrusted: false });
+        expect(res.status).toBe(200);
+        expect(runModelAbuseScan).not.toHaveBeenCalled();
+        expect(decide).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('reports an engine fault as a fault and never writes the agreement counters or the note to a log', async () => {
       const logs = ['log', 'warn', 'error'].map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
       await askById();

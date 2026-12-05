@@ -61,6 +61,12 @@ export const JEV_MAX_CHOICE_WORDS = 24;
  * choices side by side in one pass, so each one is short. Both floors apply on
  * either engine, on top of Laya's own. On an `accurate` decision the Laya
  * wording is measured against the chat model and never acts.
+ *
+ * `screenPremise: true` marks a channel-free decision whose integration screens
+ * its premise with the abuse guard before scoring it, because the premise can
+ * carry text from outside the install and the verdict changes an outcome. Any
+ * other caller that asks the decision screens the premise too, whatever the
+ * caller says about the text (`services/adHocDecision.js`).
  */
 export const JEV_DECISIONS = Object.freeze({
   // Every new external issue comment costs a chat completion today, and the
@@ -412,9 +418,11 @@ export const JEV_DECISIONS = Object.freeze({
   // is what `unknown` already does, a bounded retry, so it takes the decision
   // floor. `needs-human` parks the task and files an investigation, which is a
   // second look at the same failure. `task-defect` parks it with neither a retry
-  // nor an investigation, so it alone clears a wider separation.
+  // nor an investigation, so it alone clears a wider separation. The tail can
+  // quote text the agent read from outside, so every caller screens it first.
   'agent-failure-class': Object.freeze({
     source: null,
+    screenPremise: true,
     label: 'Unrecognized agent failure',
     minMargin: 0.3,
     profile: 'accurate',
@@ -534,6 +542,7 @@ export function isValidJevDecision(decision) {
   if (decision.options.length > LAYA_MAX_OPTIONS) return false;
   if (!DECISION_PROFILES.includes(decision.profile)) return false;
   if (!isWording(decision.question, LAYA_MAX_INSTRUCTIONS_CHARS)) return false;
+  if (decision.screenPremise !== undefined && typeof decision.screenPremise !== 'boolean') return false;
   const values = new Set();
   const hypotheses = new Set();
   const choices = new Set();
