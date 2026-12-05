@@ -1,5 +1,5 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
-import { formatCompactCountOrDash as formatNumber, formatCount, formatUsd } from '../../utils/formatters';
+import { formatCompactCountOrDash as formatNumber, formatCount, formatUsd } from '../../lib/formatters';
 
 /**
  * Shared leaderboard card for Top Providers and Top Models usage volume breakdowns.

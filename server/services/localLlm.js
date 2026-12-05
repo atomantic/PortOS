@@ -47,7 +47,7 @@ import { resolveModelFetcher } from '../lib/aiToolkit/internal/modelFetchers.js'
 import { ollamaBaseFromProvider } from '../lib/aiToolkit/internal/ollamaBacked.js'
 import { createSingleFlight } from '../lib/singleFlight.js'
 import { getSettings } from './settings.js'
-import { canAutoInstall, canAutoUpgrade, DOWNLOAD_URL, resolveLatestOllamaVersion } from './localLlmBackendInstall.js'
+import { canAutoInstall, canAutoUpgrade, DOWNLOAD_URL, ollamaUpgradeJobs, resolveLatestOllamaVersion } from './localLlmBackendInstall.js'
 import { migrateLocalModels } from './localLlmMigration.js'
 
 export { getLatestOllamaVersion, installBackend, upgradeBackend } from './localLlmBackendInstall.js'
@@ -296,6 +296,7 @@ export async function getStatus() {
     backend: getBackend(),
     installs: listActiveInstalls(),
     ollama: {
+      ...ollamaUpgradeJobs.status(),
       disabled: Boolean(settings.localLlm?.ollama?.disabled),
       installed: ollamaCli || ollamaStatus.available,
       available: ollamaStatus.available,

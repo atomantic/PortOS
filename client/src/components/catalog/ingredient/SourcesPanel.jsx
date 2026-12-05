@@ -1,7 +1,7 @@
 import { Link } from '../../../lib/router/index.js';
 import { CATALOG_BADGE_BY_ID } from '../../../lib/catalogTypes';
 import { ingredientPath } from '../../../lib/creativeLibraries';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 
 // Source scraps + "From the same source" siblings (#7617). Each source scrap's
 // TITLE is the click-through to `/catalog?scrap=<id>` — every other extraction

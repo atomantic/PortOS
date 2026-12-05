@@ -215,6 +215,16 @@ describe('nav contract — generated section child navigation', () => {
     expect(getSectionNavTabs('Settings').every((tab) => tab.navGroup)).toBe(true);
   });
 
+  it('exposes each decision classifier under its Models sidebar parent without extra section tabs', () => {
+    const parentPath = '/models/decision-classifiers';
+    const children = NAV_COMMANDS.filter(command => command.parentPath === parentPath);
+    expect(children.map(command => command.label)).toEqual(['Jev', 'Laya-MLX', 'Embedding head']);
+    for (const child of children) {
+      expect(getNavCommandForPath(child.path)?.id).toBe(child.id);
+      expect(getSectionNavTabForPath('Models', child.path)?.id).toBe('decision-classifiers');
+    }
+  });
+
   it('resolves a promoted drill-down as itself instead of its LLM parent', () => {
     expect(getSectionNavTabForPath('Models', '/models/llms/abuse')).toMatchObject({ id: 'abuse', label: 'Abuse Guard' });
     expect(getNavCommandForPath('/models/decision-classifiers/jev')).toMatchObject({ path: '/models/decision-classifiers/jev', label: 'Jev' });
@@ -498,6 +508,19 @@ describe('resolveNavCommand — fuzzy matching', () => {
     expect(resolveNavCommand('meatspace health')?.path).toBe('/meatspace/health');
     // The bare "health" input still resolves to System Resources (exact alias tier).
     expect(resolveNavCommand('take me to health')?.path).toBe('/system-resources/overview');
+  });
+
+  it.each([
+    ['series continuity', '/pipeline/continuity-bible'],
+    ['voice fingerprint', '/pipeline/voice-fingerprint'],
+    ['prose export', '/pipeline/export'],
+  ])('resolves "%s" to its own series tool route', (query, path) => {
+    expect(resolveNavCommand(query)?.path).toBe(path);
+  });
+
+  it('reserves the series index path for the Series Pipeline command', () => {
+    expect(NAV_COMMANDS.filter(({ path }) => path === '/pipeline').map(({ id }) => id))
+      .toEqual(['nav.create.pipeline']);
   });
 
   it('resolves "pipeline" to the new Create Pipeline page (not CoS Workflow)', () => {
@@ -916,9 +939,8 @@ describe('nav contract — POST Practice Library links are registered destinatio
     'client/src/components/meatspace/post/PracticeLibrary.jsx',
     'client/src/components/meatspace/post/PostSessionLauncher.jsx',
     'client/src/components/meatspace/post/BrowseCatalogLink.jsx',
-    // The sidebar's POST section — a link there that no command registers is
-    // unreachable from ⌘K and voice.
-    'client/src/components/SidebarNav.jsx',
+    // The sidebar gets its POST launcher path and saved destination icons here.
+    'client/src/lib/navPresentation.js',
   ];
   const navPaths = new Set(NAV_COMMANDS.map((c) => c.path));
 

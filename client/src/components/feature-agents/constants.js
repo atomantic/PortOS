@@ -1,5 +1,5 @@
 import { LayoutDashboard, Settings, Play, GitBranch, Terminal } from '../icons';
-export { timeAgo } from '../../utils/formatters';
+export { timeAgo } from '../../lib/formatters';
 
 export const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },

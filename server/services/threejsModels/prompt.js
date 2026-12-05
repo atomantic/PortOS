@@ -9,8 +9,8 @@ import {
   buildThreejsFamilyChecklist,
   GENERAL_FAMILY_ID,
   THREEJS_MODEL_FAMILY_IDS,
-} from '../../lib/threejsModelFamilies.js';
-export { THREEJS_REFERENCE_ROLES, MAX_THREEJS_REFERENCE_IMAGES } from '../../lib/threejsModelReferenceLimits.js';
+} from '../../lib/threejs/threejsModelFamilies.js';
+export { THREEJS_REFERENCE_ROLES, MAX_THREEJS_REFERENCE_IMAGES } from '../../lib/threejs/threejsModelReferenceLimits.js';
 
 const geometryContract = `
 Allowed geometry definitions:

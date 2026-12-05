@@ -4,7 +4,7 @@ import Pill from '../ui/Pill';
 import { DECISION_CLASSIFIER_ENGINES } from '../../../../server/lib/decisionClassifiers.js';
 import { getDecisionEngine, getJevDecisionStats, getLayaStatus, unloadLaya, updateDecisionEngine } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount, formatPercent } from '../../utils/formatters';
+import { formatCount, formatPercent } from '../../lib/formatters';
 
 // Every settings write announces `jev:policy`, the engine pin included.
 const PIN_EVENTS = ['jev:policy'];

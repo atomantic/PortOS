@@ -26,7 +26,7 @@ import { setProviderHarnessEnabled } from '../../services/apiProviders.js';
 import useProviderCatalog, { invalidateProviderCatalog } from '../../hooks/useProviderCatalog';
 import { pluralize } from '../../lib/textUtils';
 import { serviceReadinessCopy } from '../../lib/providerManagement';
-import { providerHarnessId } from '../../utils/providerHarnesses';
+import { providerHarnessId } from '../../lib/providers/providerHarnesses';
 import ProviderCredentialBootstraps from './ProviderCredentialBootstraps';
 import { HARNESS_GUIDES } from './harnessGuides';
 

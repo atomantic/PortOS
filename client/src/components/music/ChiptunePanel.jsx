@@ -20,7 +20,7 @@ import useProviderModels from '../../hooks/useProviderModels';
 import useMounted from '../../hooks/useMounted';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { buildChiptuneSchedule, createChiptunePlayer } from '../../lib/chiptunePlayback.js';
-import { formatTimecode } from '../../utils/formatters';
+import { formatTimecode } from '../../lib/formatters';
 import { generateTrackChiptune, renderTrackChiptune, publishTrackChiptune } from '../../services/apiTracks.js';
 import { getApps } from '../../services/apiApps.js';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';

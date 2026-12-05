@@ -1,6 +1,6 @@
 import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.js';
-import CastAndSetsReferenceProgress from '../CastAndSetsReferenceProgress.jsx';
-import CastAndSetsCheckin from '../CastAndSetsCheckin.jsx';
+import CastAndSetsReferenceProgress from '../cast/CastAndSetsReferenceProgress.jsx';
+import CastAndSetsCheckin from '../cast/CastAndSetsCheckin.jsx';
 import CatalogShotReferenceProblems from '../CatalogShotReferenceProblems.jsx';
 import DevArtifactsPanel from '../DevArtifactsPanel.jsx';
 import StageSection from '../StageSection.jsx';
@@ -10,7 +10,7 @@ import CatalogDirectionTextEditor from '../CatalogDirectionTextEditor.jsx';
 import VisualSpecPanel from '../VisualSpecPanel.jsx';
 import CameoRosterPanel from '../CameoRosterPanel.jsx';
 import DevArtifactPdfButton from '../DevArtifactPdfButton.jsx';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import useMusicVideoCastingChanges from './useMusicVideoCastingChanges.js';
 import { CAST_CHECKIN_ANCHOR, LOOK_GUIDES_ANCHOR } from '../../../lib/musicVideoStages.js';
 

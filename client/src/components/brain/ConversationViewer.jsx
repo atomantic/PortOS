@@ -5,7 +5,7 @@ import Banner from '../ui/Banner';
 import BrailleSpinner from '../BrailleSpinner';
 import MarkdownOutput from '../cos/MarkdownOutput';
 import CopyableId from '../ui/CopyableId';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 
 /**
  * Sidebar preview for handwritten memories and imported conversations. The Memory

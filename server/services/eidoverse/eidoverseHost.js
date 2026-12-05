@@ -5,7 +5,7 @@ import { isPortReachable } from '../../lib/connectivity.js';
 import { PATHS, sleep } from '../../lib/fileUtils.js';
 import { PORTS } from '../../lib/ports.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../../lib/eidoversePort.js';
+import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
 import { findManagedApp } from './eidoverse.js';
 import { getAllApps } from '../apps.js';
 import { listProcessesStrict } from '../pm2.js';

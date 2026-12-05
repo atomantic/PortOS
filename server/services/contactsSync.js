@@ -11,10 +11,10 @@
  * - LLM-free. Pure normalize + index; Tribe wins over Contacts on resolve.
  */
 import { DatabaseSync } from 'node:sqlite';
-import { readdirSync, statSync, existsSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { expandHome, dataPath, unlinkGuarded, tryReadFile, safeJSONParse } from '../lib/fileUtils.js';
+import { expandHome, dataPath, unlinkGuarded, tryReadFile, safeJSONParse, pathExists } from '../lib/fileUtils.js';
 import { writeSecureJson } from '../lib/secureAuthStore.js';
 import { scrubHomePath } from '../lib/homePath.js';
 import { identityFromHandle, normalizeIdentifier, normalizePhone } from '../lib/tribeMatch.js';
@@ -226,22 +226,21 @@ export function addressBookRoot() {
  * List every AddressBook-v22.abcddb under the root (root + Sources/*).
  * Pure-ish: uses readdir/stat only.
  */
-export function discoverAddressBookPaths(root = addressBookRoot()) {
+export async function discoverAddressBookPaths(root = addressBookRoot()) {
   const paths = [];
   const rootDb = join(root, 'AddressBook-v22.abcddb');
-  if (existsSync(rootDb)) paths.push(rootDb);
+  if (await pathExists(rootDb)) paths.push(rootDb);
   const sourcesDir = join(root, 'Sources');
-  if (!existsSync(sourcesDir)) return paths;
   let entries = [];
   try {
-    entries = readdirSync(sourcesDir, { withFileTypes: true });
+    entries = await readdir(sourcesDir, { withFileTypes: true });
   } catch {
     return paths;
   }
   for (const ent of entries) {
     if (!ent.isDirectory()) continue;
     const db = join(sourcesDir, ent.name, 'AddressBook-v22.abcddb');
-    if (existsSync(db)) paths.push(db);
+    if (await pathExists(db)) paths.push(db);
   }
   return paths;
 }
@@ -434,7 +433,7 @@ async function scanAddressBookSources() {
   const root = addressBookRoot();
   let paths = [];
   try {
-    paths = discoverAddressBookPaths(root);
+    paths = await discoverAddressBookPaths(root);
   } catch (err) {
     const fullDiskAccessRequired = isPermissionError(err);
     return scrubSyncValue({
@@ -460,7 +459,7 @@ async function scanAddressBookSources() {
   let best = { path: paths[0], n: 0 };
   for (const p of paths) {
     try {
-      const n = statSync(p).size || 0;
+      const n = (await stat(p)).size || 0;
       if (n > best.n) best = { path: p, n };
     } catch { /* skip */ }
   }

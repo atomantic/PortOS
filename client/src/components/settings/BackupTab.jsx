@@ -20,8 +20,8 @@ import {
   recoverDatabaseRestore,
   deleteBackupSnapshot,
 } from '../../services/apiSystem.js';
-import { formatBytes } from '../../utils/formatters';
-import { describeCron } from '../../utils/cronHelpers';
+import { formatBytes } from '../../lib/formatters';
+import { describeCron } from '../../lib/cronHelpers';
 import CronSchedulePicker from '../CronSchedulePicker';
 import { isSafeExcludePattern } from '../../lib/backupExcludes';
 import { pluralize } from '../../lib/textUtils';

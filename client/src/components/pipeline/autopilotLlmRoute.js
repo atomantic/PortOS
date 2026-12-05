@@ -1,5 +1,5 @@
-import { assignmentModelOptions } from '../../utils/providerAssignments';
-import { resolveCliEffort } from '../../utils/providerModels';
+import { assignmentModelOptions } from '../../lib/providers/providerAssignments';
+import { resolveCliEffort } from '../../lib/providers/providerModels';
 
 /**
  * Resolve one Autopilot LLM route that inherits from a base route: the run

@@ -3,7 +3,7 @@ import { AlertCircle } from '../icons';
 import FullDiskAccessSteps from '../ui/FullDiskAccessSteps.jsx';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { getShareBucket, retryShareBucketWatch } from '../../services/apiSharing.js';
-import { formatDateTime } from '../../utils/formatters.js';
+import { formatDateTime } from '../../lib/formatters.js';
 
 const WATCH_REASONS = new Map([
   ['UNREADABLE_JSON_FILE', 'PortOS could not read the bucket metadata'],

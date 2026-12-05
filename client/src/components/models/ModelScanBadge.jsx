@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw, Shield, ShieldAlert, ShieldCheck, ShieldQuestion } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
-import { timeAgo } from '../../utils/formatters.js';
+import { timeAgo } from '../../lib/formatters.js';
 import { getModelScan } from '../../services/apiModelScans.js';
 import { modelScanKey } from '../../lib/modelScanKey.js';
 import { useModelScans } from './ModelScanContext.jsx';

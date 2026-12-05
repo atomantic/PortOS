@@ -1,7 +1,7 @@
 import { Component } from 'react';
 import { AlertTriangle } from './icons';
 import Banner from './ui/Banner';
-import { isStaleChunkError, reloadOnceForStaleChunk } from '../utils/staleChunkReload';
+import { isStaleChunkError, reloadOnceForStaleChunk } from '../lib/staleChunkReload';
 
 export default class ErrorBoundary extends Component {
   constructor(props) {

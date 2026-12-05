@@ -7,12 +7,13 @@ import { resolve } from 'path';
 import { resolveBundleNodeEnv } from '../lib/viteBuildEnv.js';
 import { bundleReport } from './vite.bundleReport.js';
 import { CHUNK_GROUPS } from './vite.chunkGroups.js';
+import { splitIcons } from './vite.splitIcons.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER, devProxyForwardedOrigin } from '../lib/portosAuthCore.js';
 import {
   EIDOVERSE_HOST_PATH_PREFIX,
   EIDOVERSE_ROOT_EXACT_PATHS,
   EIDOVERSE_ROOT_PREFIX_PATHS,
-} from '../server/lib/eidoverseProxyRoutes.js';
+} from '../server/lib/eidoverse/eidoverseProxyRoutes.js';
 
 const ANALYZE_BUNDLE = process.env.ANALYZE === 'true';
 const CONFIG_DIR = import.meta.dirname;
@@ -247,6 +248,7 @@ export default defineConfig(({ command, mode }) => {
     },
     plugins: [
       react(),
+      splitIcons(),
       guardInitialApiBundle(),
       command === 'build' && ANALYZE_BUNDLE && bundleReport(),
     ].filter(Boolean),

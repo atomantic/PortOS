@@ -1,5 +1,6 @@
 import { noteFleetHostChanged } from './fleetHostSignal.js';
 import { join } from 'node:path';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { chmod, readFile } from 'node:fs/promises';
 import { detectSystemCapabilities } from '../lib/systemCapabilities.js';
 import { getCudaUtilization } from '../lib/cudaCapability.js';
@@ -394,3 +395,5 @@ async function configure({ emit, isCancelled }) {
   emit('Persistent container and shared API queue configured. Refresh host status until the model is loaded, then connect another instance. Docker must start with Windows for reboot recovery.');
   return { success: true };
 }
+
+registerShutdownHook('fleetLlmHost:stop', stopFleetLlmHost);

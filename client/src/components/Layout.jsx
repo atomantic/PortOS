@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigationType } from '../lib/router/index.js';
 import { Menu, Mic, Search } from './icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
@@ -10,6 +10,7 @@ import { useAIStatusNotifications } from './useAIStatusNotifications';
 import { openCmdKSearch } from '../hooks/useCmdKSearch.js';
 import ActionActivityBar from './ui/ActionActivityBar';
 import CmdKSearchGate from './CmdKSearchGate';
+import DocumentTitleContext from './DocumentTitleContext.js';
 import KeyboardHelpGate from './KeyboardHelpGate';
 import Logo from './Logo';
 import MaintenanceBanner from './MaintenanceBanner.jsx';
@@ -26,7 +27,9 @@ import VoiceWidgetGate from './voice/VoiceWidgetGate';
 
 const SIDEBAR_KEY = 'portos-sidebar-collapsed';
 
-export default function Layout({ documentTitle = '' }) {
+export default function Layout({ documentTitle: documentTitleOverride }) {
+  const routeTitle = useContext(DocumentTitleContext);
+  const documentTitle = documentTitleOverride === undefined ? routeTitle : documentTitleOverride;
   const location = useLocation();
   const navigationType = useNavigationType();
   const previousLocation = useRef(location);

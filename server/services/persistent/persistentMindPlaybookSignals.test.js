@@ -13,7 +13,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
-import { eidoversePeerId } from '../../lib/eidoverseWorldSignals.js';
+import { eidoversePeerId } from '../../lib/eidoverse/eidoverseWorldSignals.js';
 
 const dataRoot = () => lazyTempDataRoot('portos-playbook-phase-');
 

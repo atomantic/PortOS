@@ -8,7 +8,7 @@ import {
 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import { useAsyncAction } from '../hooks/useAsyncAction';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';

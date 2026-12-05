@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import express from '../../http/index.js';
-import { toolkitRouteOptions } from './testRouteOptions.js';
+import { toolkitRouteOptions } from '../../../test/helpers/testRouteOptions.js';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

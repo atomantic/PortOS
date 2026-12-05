@@ -21,7 +21,7 @@ import {
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useTimeTick } from '../hooks/useTimeTick';
 import { sameJsonShape } from '../lib/sameJsonShape';
-import { timeAgo, formatWeekdayDate, formatCount } from '../utils/formatters';
+import { timeAgo, formatWeekdayDate, formatCount } from '../lib/formatters';
 
 /**
  * The snapshot minus its volatile, unrendered fields. `status.lastEvaluation`

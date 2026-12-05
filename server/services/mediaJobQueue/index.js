@@ -9,6 +9,7 @@
 
 import { randomUUID } from 'crypto';
 import { join } from 'path';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { PATHS, UUID_RE, ensureDir } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { broadcastSse } from '../../lib/sseUtils.js';
@@ -34,6 +35,7 @@ import { workerState } from './workerSignal.js';
 import {
   admitCompletion, persistTerminalTransition, persist, restoreQueueSnapshot, isPersistBlocked,
   hasPendingTransitions, configureTerminalTransitions, settlePersistChain, resetPersistenceForTests,
+  flushMediaJobQueue,
 } from './persistence.js';
 import { ensureSseEntry, broadcastTerminalSse, recomputeQueuePositions, resetSseForTests } from './sse.js';
 import { assertMusicVideoJobPolicy, getGenModuleForJob, installVideoExecutionRecorder } from './execution.js';
@@ -599,3 +601,6 @@ export async function __drainForTests({ settleLanes = false } = {}) {
   await Promise.resolve();
   await settlePersistChain();
 }
+
+registerShutdownHook('mediaJobQueue:quiesce', quiesceMediaJobQueue);
+registerShutdownHook('mediaJobQueue:flush', flushMediaJobQueue);

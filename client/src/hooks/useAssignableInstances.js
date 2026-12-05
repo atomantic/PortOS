@@ -8,7 +8,8 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { getAssignableInstances } from '../services/apiSystem';
+import { getAssignableInstances } from '../services/apiInstances';
+
 import useMounted from './useMounted';
 
 // The federated instances a CoS task may be pinned to (#4520) — this machine

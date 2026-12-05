@@ -15,7 +15,7 @@ import useModelInstall from './useModelInstall';
 import UntrustedContentPolicyPanel from './UntrustedContentPolicyPanel.jsx';
 import ManagedUntrustedCredentialsCard from './ManagedUntrustedCredentialsCard.jsx';
 import GuardCandidateCard from './GuardCandidateCard.jsx';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 const INSTALLING_MESSAGE = 'Installing the dedicated guard…';
 const MANUAL_SCAN_MAX_CHARS = 2_000_000;

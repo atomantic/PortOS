@@ -7,7 +7,7 @@ import {
   proposeWritersRoomCharacterAugmentation,
   applyWritersRoomCharacterAugmentation,
 } from '../../services/apiWritersRoom';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 import useMounted from '../../hooks/useMounted';
 import useCharacterAugmentation from '../../hooks/useCharacterAugmentation';
 import AugmentPreview from '../castIntegrity/AugmentPreview';

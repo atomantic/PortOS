@@ -20,19 +20,8 @@
  * the default tier.
  */
 
-import { homedir } from 'os';
-import { dirname, join, resolve } from 'path';
-import { fileURLToPath } from 'url';
-import { PATHS } from '../../server/lib/fileUtils.js';
 import { summarizeGrokRepairAdditions } from '../../server/services/grokUsageRepair.js';
-import { withUsageRepairDatabase } from '../lib/usageRepairDatabase.js';
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-
-function argValue(argv, name) {
-  const index = argv.indexOf(name);
-  return index >= 0 ? argv[index + 1] : null;
-}
+import { runUsageRepairCli } from '../lib/usageRepairDatabase.js';
 
 function printPlan(plan) {
   const counts = summarizeGrokRepairAdditions(plan.additions);
@@ -46,32 +35,12 @@ function printPlan(plan) {
   console.log('Cache rates re-price themselves when you reload the Usage page. This script does not rewrite those tokens.');
 }
 
-async function main() {
-  const argv = process.argv.slice(2);
-  const apply = argv.includes('--apply');
-  const home = argValue(argv, '--home') || homedir();
-  const dataDir = argValue(argv, '--data') || PATHS.data;
-  if (apply && resolve(dataDir) !== resolve(PATHS.data)) {
-    console.error(`❌ --apply writes the active install ledger. Re-run without --data, or pass --data ${PATHS.data}.`);
-    process.exitCode = 1;
-    return;
-  }
-  await withUsageRepairDatabase({ root: ROOT, dataDir, activeDataDir: PATHS.data }, async () => {
+await runUsageRepairCli({
+  label: 'Grok',
+  load: async () => {
     const { applyGrokUsageRepair, planGrokUsageRepairFromDisk } = await import('../../server/services/grokUsageBackfill.js');
-    if (!apply) {
-      printPlan(await planGrokUsageRepairFromDisk({ home, dataDir }));
-      console.log('Dry run. Reconcile now on the Usage page applies this while PortOS is running. --apply writes the ledger only after PortOS is stopped.');
-      return;
-    }
-    const result = await applyGrokUsageRepair({ home, dataDir });
-    console.log(`Applied ${result.added} addition(s): ${result.turns} long-context turn(s), ${result.images} image row(s), ${result.videos} video row(s).`);
-    if (result.note) console.log(`Note: ${result.note}`);
-    if (result.backedUp) console.log(`Backed up the ledger to ${result.backupDir}`);
-    if (result.added === 0) console.log('Nothing to apply.');
-  });
-}
-
-main().catch((err) => {
-  console.error(`❌ Grok usage backfill failed: ${err.message}`);
-  process.exitCode = 1;
+    return { applyRepair: applyGrokUsageRepair, planRepair: planGrokUsageRepairFromDisk };
+  },
+  printPlan,
+  describeApplied: (result) => `${result.turns} long-context turn(s), ${result.images} image row(s), ${result.videos} video row(s).`,
 });

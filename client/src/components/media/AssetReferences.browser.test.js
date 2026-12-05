@@ -26,7 +26,7 @@ describe.skipIf(!executablePath)('asset references on touch cards', () => {
       name: 'asset-reference-cards', createServer, chromium: browserType, launchOptions: { executablePath },
       viteConfig: temp => ({
         cacheDir: join(temp, 'vite'),
-        optimizeDeps: { entries: ['src/components/media/MediaCard.jsx', 'src/components/musicVideo/SceneTakeStrip.jsx'], include: ['react', 'react-dom/client'] },
+        optimizeDeps: { entries: ['src/components/media/MediaCard.jsx', 'src/components/musicVideo/scene/SceneTakeStrip.jsx'], include: ['react', 'react-dom/client'] },
         configFile: false,
         root: fileURLToPath(new URL('../../..', import.meta.url)),
         plugins: [react(), {
@@ -39,7 +39,7 @@ describe.skipIf(!executablePath)('asset references on touch cards', () => {
               "import React from 'react';",
               "import { createRoot } from 'react-dom/client';",
               "import MediaCard from '/src/components/media/MediaCard.jsx';",
-              "import SceneTakeStrip from '/src/components/musicVideo/SceneTakeStrip.jsx';",
+              "import SceneTakeStrip from '/src/components/musicVideo/scene/SceneTakeStrip.jsx';",
               "import '/src/index.css';",
               "const image = { kind: 'image', filename: 'frame.png', key: 'image:frame.png', previewUrl: '/data/images/frame.png', downloadUrl: '/data/images/frame.png', prompt: 'Image' };",
               "const video = { kind: 'video', id: 'clip-1', filename: 'real.mp4', key: 'video:clip-1', previewUrl: '/data/video-thumbnails/clip-1.jpg', downloadUrl: '/data/videos/real.mp4', prompt: 'Video' };",

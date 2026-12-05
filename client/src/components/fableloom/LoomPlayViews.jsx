@@ -1,7 +1,7 @@
 import { Loader2, RotateCcw, Send, Flag, Volume2, Mic, CheckCircle2, AlertCircle, QrCode, Smartphone, X } from '../icons';
 import MediaImage from '../MediaImage';
 import { sceneProseClass } from './fieldStyles';
-import { audienceCanParticipate } from '../../../../server/lib/fableLoomParticipation.js';
+import { audienceCanParticipate } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
 import LoomHostedSessionModal from './LoomHostedSessionModal';
 
 export function LoomPlayEmpty({ onClose }) {

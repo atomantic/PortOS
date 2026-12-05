@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2 } from './icons';
-import { modKey } from '../utils/platform';
+import { modKey } from '../lib/platform';
 
 const MULTILINE_FIELDS = new Set(['text', 'prompt', 'negativePrompt', 'note', 'notes', 'question', 'task']);
 const FIELD_CLASS = 'w-full min-w-0 rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus-visible:outline-2 focus-visible:outline-port-accent';

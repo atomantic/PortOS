@@ -10,7 +10,7 @@ import { usePagedCollection } from '../../hooks/usePagedCollection';
 import useMounted from '../../hooks/useMounted';
 import { getSelfInstance } from '../../services/apiSystem';
 import { getCatalogIngredientDetails, listCatalogIngredients, previewCatalogMerge, applyCatalogMerge, listCatalogMergeHistory, getCatalogMergeReceipt, recoverCatalogMerge } from '../../services/apiCatalog';
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 import { humanizeIntegrityField } from '../../lib/characterIntegrity';
 
 const buttonClass = 'min-h-[44px] px-3 py-2 rounded border border-port-border text-sm text-port-accent disabled:opacity-50';

@@ -6,7 +6,7 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { runPath, runEventsPath, taskPath } from '../crossLinks.js';
-import { shortClaudeModelName } from '../../../utils/formatters';
+import { shortClaudeModelName } from '../../../lib/formatters';
 
 export default function AgentCardHeader({ agent, inactive, isSystemAgent, remote, peerName, paused, controls }) {
   return (

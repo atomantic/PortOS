@@ -7,7 +7,7 @@ import useListResource from '../../../hooks/useListResource.js';
 import TaskAddForm from '../../cos/TaskAddForm';
 import { getProviders } from '../../../services/apiProviders.js';
 import { getApps, getAppAgents } from '../../../services/apiApps.js';
-import { formatDurationMs, formatTime } from '../../../utils/formatters';
+import { formatDurationMs, formatTime } from '../../../lib/formatters';
 
 const STATUS_CONFIG = {
   running: { color: 'bg-port-accent', text: 'Running' },

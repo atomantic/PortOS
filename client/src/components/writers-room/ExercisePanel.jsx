@@ -9,7 +9,7 @@ import {
   discardWritersRoomExercise,
   promoteWritersRoomExercise,
 } from '../../services/apiWritersRoom';
-import { formatCount, formatCountdown } from '../../utils/formatters';
+import { formatCount, formatCountdown } from '../../lib/formatters';
 import { countWords, pluralize } from '../../lib/textUtils';
 import { FormField } from '../ui/FormField';
 import useListResource from '../../hooks/useListResource';

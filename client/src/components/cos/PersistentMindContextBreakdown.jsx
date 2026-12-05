@@ -1,6 +1,6 @@
 import { Gauge } from '../icons';
 import Banner from '../ui/Banner';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 // Static class names so Tailwind keeps them; order mirrors the server's fixed category order.
 const CATEGORY_STYLE = {

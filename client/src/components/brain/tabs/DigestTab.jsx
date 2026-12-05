@@ -18,7 +18,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 
 export default function DigestTab({ onRefresh }) {
   const [latestDigest, setLatestDigest] = useState(null);

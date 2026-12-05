@@ -2,7 +2,7 @@ import { memo, useState } from 'react';
 import { Layers, Square } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { BLENDER_BULK_CONFIRM_ABOVE, BLENDER_BULK_SCOPES, blenderBulkPlan, isBlenderJobActive } from '../../../lib/musicVideoBlender.js';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import { buttonCls, inputCls } from './blenderStyles.js';
 
 const QUALITY_NOUNS = { preview: 'previews', final: 'finals' };

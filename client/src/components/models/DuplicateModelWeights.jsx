@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { rectifyModelDuplicates } from '../../services/apiSystem.js';
-import { formatBytes } from '../../utils/formatters.js';
+import { formatBytes } from '../../lib/formatters.js';
 import toast from '../ui/Toast';
 
 async function applyCloneBatches(pairs) {

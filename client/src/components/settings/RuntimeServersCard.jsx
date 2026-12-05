@@ -4,7 +4,7 @@ import { Cpu, Box, Play, Square, Download, ArrowUpCircle, Power, PowerOff, Refre
 import BrailleSpinner from '../BrailleSpinner';
 import ContextWindowSelect from '../ui/ContextWindowSelect.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
-import { formatContextTokens, formatCount } from '../../utils/formatters';
+import { formatContextTokens, formatCount } from '../../lib/formatters';
 import { SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../../../../server/lib/splashRuntime.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 

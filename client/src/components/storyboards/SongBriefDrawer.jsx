@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Copy } from '../icons';
 import Drawer from '../Drawer';
 import { copyToClipboard } from '../../lib/clipboard';
-import { formatTimecode } from '../../utils/formatters';
+import { formatTimecode } from '../../lib/formatters';
 import { STORYBOARD_DEFAULT_HOLD_SEC, storyboardSongBriefText, storyboardSongSections } from '../../../../server/lib/storyboardSongBrief.js';
 
 /**

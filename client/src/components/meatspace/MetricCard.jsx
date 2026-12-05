@@ -3,7 +3,7 @@ import {
 } from '../ui/charts';
 import BrailleSpinner from '../BrailleSpinner';
 import useChartColors from '../../hooks/useChartColors.js';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 export default function MetricCard({ data = [], loading = false, config, latestValue }) {
   const { label, unit, color, aggregation, formatValue } = config;

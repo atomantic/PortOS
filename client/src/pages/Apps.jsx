@@ -1,4 +1,4 @@
-import { openExternalUrl } from '../utils/openExternalUrl.js';
+import { openExternalUrl } from '../lib/openExternalUrl.js';
 import { useState, useRef } from 'react';
 import { Link } from '../lib/router/index.js';
 import { ExternalLink, Gamepad2, Play, Square, RotateCcw, RefreshCw, Archive, ArchiveRestore, Trash2, AlertTriangle } from '../components/icons';
@@ -27,7 +27,7 @@ import {
 import { PORTOS_APP_ID } from '../services/apiCore.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { getLaunchUrls } from '../services/appUrls';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 import { NON_PM2_TYPES, PORTOS_STOP_WARNING, getAppTypeLabel } from '../components/apps/constants';
 
 const APP_EVENTS = ['apps:changed'];

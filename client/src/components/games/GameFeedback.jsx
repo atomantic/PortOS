@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { MessageSquareText, Send } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import useProviderModels from '../../hooks/useProviderModels.js';
-import { formatDateShort } from '../../utils/formatters.js';
+import { formatDateShort } from '../../lib/formatters.js';
 
 export default function GameFeedback({ history, submitting, onSubmit }) {
   const [prompt, setPrompt] = useState('');

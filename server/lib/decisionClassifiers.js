@@ -1,17 +1,19 @@
 /**
  * Decision-classifier engine registry, the per-machine engine recommendation and the shared status reduction behind Models › Decision Classifiers.
  *
- * Pure data and pure functions with no imports, so settings validation, the status route and the Software inventory can all read the same engine ids
+ * Pure data and pure functions with only leaf path constants, so settings validation, the status route and the Software inventory can all read the same engine ids
  * and the same `{ supported, ready, setupState, issue }` reduction without pulling a runtime service into their closure.
  *
  * The feature gates automated integrations only. Installing an engine, scoring by hand and training a head are explicit actions and are never gated on it.
  */
 
+import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers/paths.js';
+
 /** The single instance feature that gates automated decision-classifier integrations. */
 export const DECISION_CLASSIFIERS_FEATURE_ID = 'decision-classifiers';
 
 /** The page that owns the feature toggle and every engine's Install / Repair control. */
-export const DECISION_CLASSIFIERS_PATH = '/models/decision-classifiers';
+export { DECISION_CLASSIFIERS_PATH };
 
 // Jev holds about 9 GB resident: below these floors it crowds out the machine's other local models.
 const JEV_MIN_APPLE_MEMORY_GB = 32;
@@ -195,6 +197,10 @@ export function reduceLayaStatus(status) {
       setupState: ready ? 'ready' : 'incomplete',
       issue: issue(textOr(status.installError, 'laya-install-failed'), `The last Laya-MLX install failed${stage ? ` at the ${stage} stage` : ''}.`, 'Repair Laya-MLX to retry.'),
     };
+  }
+  if (!ready && status.incomplete === true) {
+    return { supported: true, ready, setupState: 'incomplete',
+      issue: issue('laya-install-incomplete', 'The existing Laya-MLX installation is incomplete or out of date.', 'Repair Laya-MLX to restore it.') };
   }
   return { supported: true, ready, setupState: ready ? 'ready' : 'not-installed', issue: null };
 }

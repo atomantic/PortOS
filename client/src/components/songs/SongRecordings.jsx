@@ -19,7 +19,7 @@ import toast from '../ui/Toast';
 import useMemoRecorder from '../../hooks/useMemoRecorder';
 import { createLayeredPlayer } from '../../lib/songPlayback';
 import { uploadFile, getUploadUrl } from '../../services/apiMedia.js';
-import { formatDurationMs } from '../../utils/formatters';
+import { formatDurationMs } from '../../lib/formatters';
 import { parseScore, scoreHasMusic } from '../../lib/scoreNotation';
 import { buildColorMatchTimeline, gradesFromPerNote } from '../../lib/colorMatch';
 import useColorMatch from '../../hooks/useColorMatch';

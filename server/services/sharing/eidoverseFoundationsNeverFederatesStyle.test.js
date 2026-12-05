@@ -18,7 +18,7 @@ import {
   eidoverseFoundationCandidateSchema,
   packageFoundationCandidate,
   styleLeakFindings,
-} from '../../lib/eidoverseFoundations.js';
+} from '../../lib/eidoverse/eidoverseFoundations.js';
 
 const DISTURBANCES = ['reconnect', 'restart-world-host', 'missing-optional-deps'];
 const NOW = '2026-03-04T05:06:07.000Z';

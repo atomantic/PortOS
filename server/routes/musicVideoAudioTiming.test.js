@@ -21,7 +21,7 @@ vi.mock('../lib/audioFingerprint.js', async (original) => ({
 }));
 const { default: routes } = await import('./musicVideo.js');
 const projects = await import('../services/musicVideo/projects.js');
-const filmActions = await import('../services/musicVideo/projectFilmActions.js');
+const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 const { windowFingerprint } = await import('../lib/audioFingerprint.js');
 const { compareSchemaVersions, PORTOS_SCHEMA_VERSIONS } = await import('../lib/schemaVersions.js');
 const app = express(); app.use(express.json()); app.use('/api/music-video', routes); app.use(errorMiddleware);

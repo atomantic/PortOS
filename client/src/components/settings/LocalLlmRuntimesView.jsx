@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
 import { RefreshCw, Link2, Copy } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useDownloadPreflightConfirm from '../../hooks/useDownloadPreflightConfirm';
 import useLocalLlmStatus from '../../hooks/useLocalLlmStatus';
@@ -268,7 +268,6 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   const runtimeUpgradeOllama = () => runAction(
     'runtime-upgrade-ollama',
     () => upgradeLocalLlmBackend('ollama'),
-    (r) => r?.note ? `Ollama updated — ${r.note}` : `Ollama updated to v${status?.ollama?.latestVersion}`,
   );
   const controlLmStudio = (action) => runAction(
     `runtime-${action}-lmstudio`,

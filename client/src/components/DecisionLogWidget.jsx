@@ -16,7 +16,7 @@ import {
 import { getCosDecisionSummary } from '../services/apiAgents.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useTimeTick } from '../hooks/useTimeTick';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import { equalByKeys, equalListByKeys } from '../lib/compareHelpers';
 import ProvenanceChip from './ui/ProvenanceChip';
 

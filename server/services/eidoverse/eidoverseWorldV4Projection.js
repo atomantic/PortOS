@@ -1,7 +1,7 @@
 /** Plan and confirm v4 projection writes using world-scoped entity IDs and verified authorship. */
 
 import { createHash } from 'node:crypto';
-import { EIDOVERSE_MANAGED_PREFIX } from '../../lib/eidoverseWorldDesign.js';
+import { EIDOVERSE_MANAGED_PREFIX } from '../../lib/eidoverse/eidoverseWorldDesign.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { v4Component, v4StateError } from './eidoverseWorldV4Replica.js';

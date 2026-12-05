@@ -11,7 +11,7 @@
 import { GEMINI_OMNI_WEB_MODEL } from '../../../server/lib/geminiWebVideo.js';
 import { renderTierVideoSettings, sceneRenderTierPlan } from '../../../server/lib/musicVideo/musicVideoRenderTier.js';
 import { meteredModelLabel, meteredSceneTake } from './musicVideoShotTiming.js';
-import { formatUsd } from '../utils/formatters.js';
+import { formatUsd } from './formatters.js';
 
 /**
  * Pure helpers for the Music Video "generate the missing frames / clips"

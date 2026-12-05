@@ -14,6 +14,13 @@ import { decide } from '../services/jev.js';
 import { installLaya, scoreLaya } from '../services/layaMlx.js';
 import { stopLayaWorker } from '../services/layaMlxWorker.js';
 import { runLocalLlmTest, compareLocalLlmModels } from '../services/localLlmPlayground.js';
+import { prepareBackendUpgrade } from '../services/localLlmBackendInstall.js';
+import { acquireSoftwareJob } from '../services/softwareJobLock.js';
+
+vi.mock('../services/localLlmBackendInstall.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  prepareBackendUpgrade: vi.fn(),
+}));
 import { listModels, listVisionModels, listToolUseModels, listContextPlans, installModel, cancelModelInstall, switchBackend, migrateBackend, controlOllamaServer, upgradeBackend } from '../services/localLlm.js';
 import { enrichCatalogWithVariants, applyMeasuredFit, searchHuggingFaceModels } from '../services/huggingFaceCatalog.js';
 import { getMeasuredFits } from '../services/localModelAssessmentStore.js';
@@ -1500,24 +1507,49 @@ describe('local LLM service and upgrade routes', () => {
     });
   });
 
-  it('forwards upgrade progress and completes with the service result', async () => {
-    const app = makeApp();
-    const result = { success: true, note: 'Version updated' };
-    upgradeBackend.mockReset().mockImplementationOnce(async (_backend, progress) => {
-      progress({ event: 'start', message: 'Downloading update' });
-      return result;
+  it('restores buffered Ollama output only for an operator session', async () => {
+    const { getStatus } = await import('../services/localLlm.js');
+    const job = { id: 'ollama-job', lines: [{ message: 'Downloading Ollama' }] };
+    const status = { ollama: { available: true, job, lastJob: job } };
+    getStatus.mockResolvedValueOnce(status).mockResolvedValueOnce(status);
+    const auth = { enabled: true, authenticated: true };
+    const operator = await request(makeApp({ ...auth, method: 'session' })).get('/api/local-llm/status');
+    const peer = await request(makeApp({ ...auth, method: 'peer' })).get('/api/local-llm/status');
+    expect(operator.body.ollama).toMatchObject({ job, lastJob: job });
+    expect(peer.body.ollama).toMatchObject({
+      available: true, job: { id: job.id, lines: [] }, lastJob: { id: job.id, lines: [] },
     });
+  });
 
-    const response = await request(app).post('/api/local-llm/upgrade-backend').send({ backend: 'ollama' });
+  it('accepts an Ollama upgrade while it is still running and broadcasts completion', async () => {
+    const app = makeApp();
+    const { promise, resolve } = Promise.withResolvers();
+    const run = vi.fn((progress) => {
+      progress({ event: 'start', message: 'Downloading update' });
+      return promise;
+    });
+    prepareBackendUpgrade.mockImplementation(async () => ({
+      ...acquireSoftwareJob('ollama', { label: 'An Ollama upgrade' }),
+      run,
+    }));
 
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual(result);
-    expect(upgradeBackend).toHaveBeenCalledExactlyOnceWith('ollama', expect.any(Function), expect.any(AbortSignal));
-    expect(upgradeBackend.mock.calls[0][2].aborted).toBe(false);
-    expect(app.get('io').emit.mock.calls).toEqual(expect.arrayContaining([
-      ['localLlm:progress', { event: 'start', message: 'Downloading update' }],
-      ['localLlm:progress', { event: 'complete', message: 'Ollama upgraded — Version updated' }],
-    ]));
+    const response = await request(app).post('/api/local-llm/upgrade-backend').send({ backend: 'ollama', acknowledgeBusy: true });
+    expect(response.status).toBe(202);
+    const { jobId } = response.body;
+    expect(response.body).toEqual({ started: true, jobId: expect.any(String) });
+    expect(prepareBackendUpgrade).toHaveBeenCalledWith('ollama', { acknowledgeBusy: true });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledExactlyOnceWith(expect.any(Function)));
+    expect(app.get('io').emit).toHaveBeenCalledWith('localLlm:progress', expect.objectContaining({
+      jobId, kind: 'ollama-upgrade', event: 'progress', message: 'Downloading update',
+    }));
+    const collision = await request(app).post('/api/local-llm/upgrade-backend').send({ backend: 'ollama' });
+    expect(collision.status).toBe(409);
+    expect(collision.body).toMatchObject({ code: 'SOFTWARE_JOB_BUSY', context: { job: { id: 'ollama' } } });
+    resolve({ success: true, note: 'Version updated' });
+    await vi.waitFor(() => expect(app.get('io').emit).toHaveBeenCalledWith('localLlm:progress', expect.objectContaining({
+      jobId, kind: 'ollama-upgrade', event: 'complete', message: 'Ollama upgraded — Version updated',
+    })));
+    prepareBackendUpgrade.mockReset();
   });
 
   it('returns 502 on upgrade failure and never emits completion', async () => {

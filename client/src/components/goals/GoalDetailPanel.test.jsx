@@ -30,7 +30,7 @@ import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 
-import { formatDateNumeric } from '../../utils/formatters';
+import { formatDateNumeric } from '../../lib/formatters';
 import GoalDetailPanel from './GoalDetailPanel';
 
 const baseGoal = {

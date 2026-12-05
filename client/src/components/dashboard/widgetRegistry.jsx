@@ -1,4 +1,4 @@
-import { lazyWithReload } from '../../utils/lazyWithReload';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 
 // Widgets are lazy-loaded so a layout only downloads the widgets it actually
 // uses. The Dashboard render path wraps each <Component> in <Suspense> with a

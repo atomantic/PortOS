@@ -13,7 +13,7 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { FormField } from '../../ui/FormField';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { ACTION_TYPES, SCHEDULE_TYPES, CRON_PRESETS, INTERVAL_PRESETS } from '../constants';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 import CronSchedulePicker from '../../CronSchedulePicker';
 
 export default function SchedulesTab({ agentId }) {

@@ -12,6 +12,7 @@
  * universe's canon.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { generateImage } from '../../services/apiImageVideo';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import {
   Library, Loader2, Users, MapPin, Package, Wand2, Filter, Lock, Unlock, ImagePlus, Sparkles, Plus, ShieldCheck,
@@ -34,7 +35,7 @@ import {
   removeUniverseCanonImageRef,
   expandUniverseCharacter,
 } from '../../services/apiUniverseBuilder';
-import { generateImage } from '../../services/apiSystem';
+
 import { composeStyledPrompt, composeCanonStyledPrompt } from '../../lib/composeStyledPrompt';
 import { composeCleanPlatePrompt } from '../../lib/cleanPlatePrompt';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
@@ -49,7 +50,7 @@ import { buildUniverseSectionRenderTag } from '../../lib/universeRunTag';
 import { universeStylePreset } from '../../lib/universeStylePreset';
 import { descriptorForCanonEntry } from '../../lib/canonPrompt';
 import { BIBLE_LIMITS, capImageRefs } from '../../lib/bibleLimits';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 // A universe's canon list for a kind is sometimes absent on a freshly-created

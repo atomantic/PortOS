@@ -3,7 +3,7 @@ import { Clapperboard, Loader2 } from '../icons';
 import toast from '../ui/Toast';
 import { extendVideoHistoryItem, getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import { falExtendModel } from '../../lib/falVideoModels.js';
-import { formatUsd } from '../../utils/formatters.js';
+import { formatUsd } from '../../lib/formatters.js';
 
 // One history lookup per clip: the offer depends on the model the clip was rendered with.
 const modelByClip = new Map();

@@ -24,14 +24,14 @@ import useListResource from '../hooks/useListResource';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useProviderModels from '../hooks/useProviderModels';
 import toast from '../components/ui/Toast';
-import { timeAgo } from '../utils/formatters';
-import { effectiveModelFor, effortAwareModelOptions } from '../utils/providerModels';
+import { timeAgo } from '../lib/formatters';
+import { effectiveModelFor, effortAwareModelOptions } from '../lib/providers/providerModels';
 import { fieldClass, labelClass } from '../components/fableloom/fieldStyles';
 import { LOOM_FORMATS, isTeleplayFormat, loomFormatLabel } from '../components/fableloom/loomFormats';
 import { createLoom, deleteLoom, generateLoomSeriesPlan, listLooms } from '../services/apiFableLoom.js';
 import { listPipelineSeriesNames } from '../services/apiNavNames.js';
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
-import { FABLELOOM_PARTICIPATION_MODES } from '../../../server/lib/fableLoomParticipation.js';
+import { FABLELOOM_PARTICIPATION_MODES } from '../../../server/lib/fableLoom/fableLoomParticipation.js';
 
 const emptyForm = () => ({
   name: '', logline: '', premise: '', styleNotes: '', format: 'prose',

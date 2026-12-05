@@ -14,8 +14,8 @@
  * are in-memory transport state, not a store.
  */
 import { randomUUID } from 'node:crypto';
-import { eidoverseModelBounds } from '../../lib/eidoverseCityLayout.js';
-import { buildEidoverseSceneInspection, eidoverseInspectSceneInputSchema } from '../../lib/eidoverseSceneInspection.js';
+import { eidoverseModelBounds } from '../../lib/eidoverse/eidoverseCityLayout.js';
+import { buildEidoverseSceneInspection, eidoverseInspectSceneInputSchema } from '../../lib/eidoverse/eidoverseSceneInspection.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { scrubSecretTokens } from '../../lib/secretText.js';
 import { getEidoverseStatus } from './eidoverse.js';
@@ -35,7 +35,7 @@ import {
 import { DEFAULT_HUMAN_AVATAR, resolveSuggestedCosId, safeText, updateWorldConfigState, validIdentity } from './eidoverseWorldState.js';
 import { getSelf } from '../instanceIdentity.js';
 
-export { projectedJiraTickets, projectedStorage } from '../../lib/eidoverseWorldSignals.js';
+export { projectedJiraTickets, projectedStorage } from '../../lib/eidoverse/eidoverseWorldSignals.js';
 export { supportsEidoverseGuestEntry } from './eidoverseWorldAssets.js';
 export { ensureEidoverseWorldConfig } from './eidoverseWorldConnection.js';
 export { buildProjectionPlan, DEFAULT_EIDOVERSE_PROJECTION_RECIPE } from './eidoverseWorldProjection.js';

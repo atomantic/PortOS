@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { getInstances } from '../../services/apiInstances.js';
 import { render as renderView, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
-vi.mock('../../services/apiSystem.js', () => ({
+vi.mock('../../services/apiInstances.js', () => ({
   getInstances: vi.fn(),
 }));
 vi.mock('../../services/apiPeerSync.js', () => ({
@@ -15,7 +16,6 @@ vi.mock('../../services/apiPeerSync.js', () => ({
 }));
 vi.mock('../ui/Toast');
 
-import { getInstances } from '../../services/apiSystem.js';
 import { listPeerSubscriptions, subscribeToPeer, unsubscribeFromPeer } from '../../services/apiPeerSync.js';
 import SyncToPeerButton from './SyncToPeerButton';
 

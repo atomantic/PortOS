@@ -171,7 +171,7 @@ function agentCounts(agents, cosStatus, pendingTaskIds) {
  * nvidia-smi and reads Ollama residency. Neither feeds the verdict.
  * The HTTP inspector opts into cached residency; safety checks omit it.
  */
-export async function getSystemActivity({ includeOllama = false, includeUpdateOwnership = false } = {}) {
+export async function getSystemActivity({ includeOllama = false, includeUpdateOwnership = false, ignoreRender } = {}) {
   const [jobs, models, pendingTaskIds, agents, mindState, llmState, backupInProgress, ollama, retiredTrainer] = await Promise.all([
     Promise.resolve(listJobs()).then((items) => items.filter((job) => LIVE_STATUSES.has(job.status))),
     // `null` = the read FAILED, distinct from `[]` = read fine, nothing
@@ -220,7 +220,7 @@ export async function getSystemActivity({ includeOllama = false, includeUpdateOw
     update: { inProgress: isUpdateInProgress(), ...(includeUpdateOwnership ? { handoffTracking: true } : {}) },
     // Final renders, draft excerpts and shot renders run their own ffmpeg and
     // browsers outside the media queue; an in-process count, no I/O.
-    renders: [...listActiveRenders(), ...retiredTrainer],
+    renders: [...listActiveRenders({ ignoreRender }), ...retiredTrainer],
     // No trusted contract needed: an in-process flag with no I/O once loaded.
     backup: { inProgress: backupInProgress },
   };

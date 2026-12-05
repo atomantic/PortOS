@@ -1,0 +1,57 @@
+import { ServerError } from '../../../lib/errorHandler.js';
+import { requireProject } from '../requireProject.js';
+import { activeLyricVerify as active, getActiveLyricVerifyJobId, getReservedLyricAlignJobId } from './lyricJobRegistry.js';
+import { createProjectJobRunner } from '../projectJobRunner.js';
+import { mutateProjectRecord } from '../projects.js';
+import { musicVideoEvents } from '../events.js';
+import { verifyLyricSheet, verifyPrerequisites } from './lyricVerify.js';
+
+const fingerprint = project => JSON.stringify([project.trackId, project.uploadedAudioFilename, project.vocalStemFilename, project.vocalStemMasterFilename, project.lyricCues]);
+const runner = createProjectJobRunner({ label: 'Lyric check', onBusy: 'reuse', active });
+const alignBusy = jobId => new ServerError('Lyric alignment is running.', { status: 409, code: 'LYRIC_ALIGN_BUSY', context: { jobId } });
+const canceled = () => Object.assign(new Error('cancelled'), { canceled: true });
+export const attachLyricVerifySseClient = runner.attachClient;
+export const cancelLyricVerify = runner.cancel;
+export async function startLyricVerify(projectId) {
+  const running = getActiveLyricVerifyJobId(projectId);
+  if (running) return { jobId: running, reused: true };
+  const alignJobId = getReservedLyricAlignJobId(projectId);
+  if (alignJobId) throw alignBusy(alignJobId);
+  const project = await requireProject(projectId);
+  const stem = await verifyPrerequisites(project);
+  const racedAlignJobId = getReservedLyricAlignJobId(projectId);
+  if (racedAlignJobId) throw alignBusy(racedAlignJobId);
+  // A start that raced this one resolves to the running job.
+  return runner.start(projectId, async ({ signal, broadcast, job }) => {
+    broadcast({ type: 'progress', stage: 'preparing' });
+    const result = await verifyLyricSheet(project, stem, { signal, isCancelled: () => signal.aborted, onProgress: frame => broadcast({ type: 'progress', ...frame }) });
+    if (signal.aborted) throw canceled();
+    const fresh = await requireProject(projectId);
+    if (fingerprint(fresh) !== fingerprint(project) || await verifyPrerequisites(fresh) !== stem) {
+      throw new ServerError('The song or lyrics changed during the check. Run it again.', { status: 409, code: 'LYRIC_VERIFY_CHANGED' });
+    }
+    if (signal.aborted) throw canceled();
+    // Past the last cancel check: a cancel is refused while the cues are saved.
+    job.committing = true;
+    const misplaced = new Set((result.misplacedCues || []).map(cue => cue.cueId));
+    let saved = fresh;
+    if (misplaced.size) {
+      const outcome = await mutateProjectRecord(projectId, current => {
+        if (fingerprint(current) !== fingerprint(project)) throw new ServerError('The song or lyrics changed during the check. Run it again.', { status: 409, code: 'LYRIC_VERIFY_CHANGED' });
+        return { project: { ...current,
+          lyricCues: current.lyricCues.map(cue => misplaced.has(cue.id) ? { ...cue, suspect: true } : cue),
+          ...(current.productionReview?.draft ? { productionReview: { ...current.productionReview,
+            draft: { ...current.productionReview.draft, timingStatus: 'provisional' }, alignmentBasis: null } } : {}),
+        } };
+      });
+      saved = outcome.project;
+    }
+    if (misplaced.size) {
+      // The cues are saved: a listener that throws must not turn this check into a failure.
+      try { musicVideoEvents.emit('dev-artifact', { projectId, artifactId: null, project: saved }); } catch (err) {
+        console.error(`❌ Lyric check dev-artifact listener failed: ${err?.message || err}`);
+      }
+    }
+    return { result, project: saved };
+  });
+}

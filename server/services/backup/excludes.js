@@ -42,6 +42,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/openclaw/', reason: 'Machine-local OpenClaw credentials', overridable: false },
   { path: '/backup-snapshot-index.json', reason: 'Regenerable backup snapshot summaries', overridable: false },
   { path: '/backup-snapshot-index.json.*.tmp', reason: 'Unpublished backup snapshot summaries', overridable: false },
+  { path: '/homebrew-checkpoints/', reason: 'Machine-local PostgreSQL rollback dump for Homebrew upgrades', overridable: false },
   { path: '/backup-admission/', reason: 'Machine-local publication ownership and snapshot fences', overridable: false },
   { path: '/image-thumbnails/', reason: 'Regenerable image grid previews', overridable: false },
   { path: '/python/', reason: 'Managed Python virtualenvs, the Laya-MLX runtime/weights and the abuse guard candidate runtime/weights — rebuilt by the next Python-backed run; a restored venv has absolute interpreter paths and is broken on another machine', overridable: false },
@@ -264,7 +265,7 @@ const RESTORE_PRESERVED_FILES = Object.freeze([
   'certs', 'tailcat-serve.json', 'tailcat-serve.addr', 'tailcat-forwards.json',
   'calendar/google-auth', 'spotify/credentials.json', 'spotify/tokens.json', 'spotify/cache', 'openclaw',
   'jira.json', 'datadog.json', 'auth-sessions.json', 'agents/accounts.json',
-  'database-authority.json', 'database-restore-recovery.json', 'database-maintenance',
+  'database-authority.json', 'database-restore-recovery.json', 'database-maintenance', 'homebrew-checkpoints',
   '.peer-execution-authority-lock', 'migrations.lock', 'peer-admin-grants.json', 'peer-execution', 'peer-execution-catalog.json', 'peer-execution-grants.json', 'peer-execution-authority.json', 'peer-execution-recovery.jsonl', 'workflow-maintenance', 'backup-admission', 'cos/agents/.branch-policy-revision',
 ]);
 // Matched case-insensitively (rsync has no such flag, so each letter becomes a

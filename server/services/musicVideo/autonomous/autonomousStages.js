@@ -1,9 +1,9 @@
 /** Executors for each autonomous stage and the dependencies each stage calls. */
 
 import { musicVideoMediaMode } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
-import { prepareProductionReview } from '../productionReviewService.js';
+import { prepareProductionReview } from '../production/productionReviewService.js';
 import { assertProductionApproval, productionReadiness } from '../productionReview.js';
-import { CAST_SETS_WORKING } from '../castAndSets.js';
+import { CAST_SETS_WORKING } from '../cast/castAndSets.js';
 import { codeFirstProductionAssets, MUSIC_VIDEO_MEDIA, musicVideoGenerationAllowance, summarizeMusicVideoMediumPlan } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
 import { applyTreatmentToProject, treatmentRevision } from '../treatment.js';
 import { trimTo } from '../../../lib/textUtils.js';

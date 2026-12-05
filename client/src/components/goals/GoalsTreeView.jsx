@@ -31,7 +31,7 @@ import useProviderModels from '../../hooks/useProviderModels';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import { graphMotionSettings } from '../graph3d/GraphScene';
 import ProviderModelSelector from '../ProviderModelSelector';
-import { enabledApiProviderFilter } from '../../utils/providerTypes';
+import { enabledApiProviderFilter } from '../../lib/providers/providerTypes';
 
 const EDGE_COLORS = {
   parent: '#3b82f6',

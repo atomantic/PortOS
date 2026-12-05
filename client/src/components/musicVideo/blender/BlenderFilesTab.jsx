@@ -7,7 +7,7 @@ import useListResource from '../../../hooks/useListResource.js';
 import BlenderModelsPanel from './BlenderModelsPanel.jsx';
 import { useFilmApi } from './FilmApiContext.jsx';
 import { BLENDER_SOURCE_PATH as SOURCE_PATH, BLENDER_TEXT_EXTENSIONS as TEXT_EXTENSIONS } from '../../../lib/musicVideoBlender.js';
-import { formatBytes, formatCount } from '../../../utils/formatters.js';
+import { formatBytes, formatCount } from '../../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls, primaryCls } from './blenderStyles.js';
 
 export const BLENDER_FILE_PARAM = 'bfile';

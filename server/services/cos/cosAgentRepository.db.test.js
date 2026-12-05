@@ -8,7 +8,7 @@ import { checkHealth, close, ensureSchema, query, withTransaction } from '../../
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { planAgentSave } from '../../lib/cos/cosAgentRows.js';
 import { __makePgCosAgentBackend } from './cosAgentRepository.js';
-import { __runCosAgentRepositoryContract } from '../_cosAgentRepositoryContract.js';
+import { __runCosAgentRepositoryContract } from '../_cosAgentRepositoryContract.testFixtures.js';
 
 const health = await checkHealth().catch(() => ({ connected: false }));
 if (health.connected) await ensureSchema();

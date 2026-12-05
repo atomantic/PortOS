@@ -4,7 +4,7 @@ import { Wrench, ArrowRight } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import { getAutoFixMetrics } from '../../../services/apiAgents.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
-import { formatDurationMs } from '../../../utils/formatters';
+import { formatDurationMs } from '../../../lib/formatters';
 
 const RESOURCE_EVENTS = ['cos:tasks:changed'];
 

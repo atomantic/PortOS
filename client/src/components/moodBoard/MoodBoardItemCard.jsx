@@ -9,7 +9,7 @@ import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource } 
 import {
   isMoodBoardItemAnalyzed, moodBoardItemHasPrompt, moodBoardItemPrompt, moodBoardItemSendLinks,
 } from '../../lib/moodBoardAnalysis';
-import { isHttpUrl } from '../../utils/urlNormalize';
+import { isHttpUrl } from '../../lib/urlNormalize';
 
 function MoodBoardItemTextField({ item, displayText, isAnalyzed, hasPrompt, onUpdate }) {
   const [draft, setDraft] = useState(displayText);

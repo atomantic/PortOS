@@ -21,6 +21,8 @@ describe('persistentMindPlaybook', () => {
 
   it('validates and merges playbook patches', () => {
     expect(persistentMindPlaybookSchema.safeParse({ mode: 'continuous-play' }).success).toBe(true);
+    expect(persistentMindPlaybookSchema.safeParse({ mode: 'instance-operator' }).success).toBe(true);
+    expect(playbookInstructionBlock({ mode: 'instance-operator' })).toMatch(/grants no access/);
     expect(persistentMindPlaybookSchema.safeParse({ mode: 'yolo' }).success).toBe(false);
     expect(mergePersistentMindPlaybook({ mode: 'default' }, { mode: 'continuous-play' }).mode).toBe('continuous-play');
   });

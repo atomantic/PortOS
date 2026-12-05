@@ -16,6 +16,7 @@ import { providerPrerequisites } from '../../lib/provider/providerPrerequisites.
 import { getProviderById } from '../provider/providers.js'
 import { getAppById } from '../apps.js'
 import { SCRIPT_HANDLERS } from './scriptHandlers.js'
+import { checkScriptRecoveryBlock } from './scriptRecovery.js'
 
 async function checkProvider(job) {
   if (!job.providerId) return null
@@ -50,9 +51,11 @@ function checkExecution(job) {
 
 /**
  * @param {object} job
- * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
+ * @returns {Promise<{ ok: true } | { ok: false, reason: string, code?: string, remedy?: string, link?: string }>}
  */
 export async function runJobPreflight(job) {
   const reason = checkExecution(job) ?? await checkApp(job) ?? await checkProvider(job)
-  return reason ? { ok: false, reason } : { ok: true }
+  if (reason) return { ok: false, reason }
+  const block = checkScriptRecoveryBlock(job)
+  return block ? { ok: false, ...block } : { ok: true }
 }

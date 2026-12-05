@@ -717,7 +717,6 @@ describe('runPostRouteSequence — post-route boot order', () => {
       'ensureSelf',
       'initSyncLog',
       'initMediaJobQueue',
-      'initMediaJobDependentHooks',
       'resumeMediaJobCompletions',
       'runDatabasePhase',
       'loadSeriesCoverBackfill',

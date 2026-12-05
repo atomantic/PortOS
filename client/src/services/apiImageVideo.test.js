@@ -138,33 +138,87 @@ describe('buildFormData', () => {
   });
 });
 
-describe('image-gen setup fetch wrappers', () => {
-  it('throws structured API errors on 401/non-OK responses', async () => {
-    const { checkImageGenSetup, detectImageGenPython, createImageGenVenv } = await import('./apiImageVideo.js');
-    const mockJsonResponse = (status, body) => ({
-      ok: status >= 200 && status < 300,
-      status,
-      json: async () => body,
+describe('image-gen setup and video-gen request() wrappers', () => {
+  it('checkImageGenSetup passes silent/signal to request, returns null on non-401/403 HTTP errors, and rethrows abort/auth/network errors', async () => {
+    const { checkImageGenSetup } = await import('./apiImageVideo.js');
+    const signal = new AbortController().signal;
+
+    request.mockResolvedValueOnce({ missing: [] });
+    expect(await checkImageGenSetup({ pythonPath: '/usr/bin/python3', signal })).toEqual({ missing: [] });
+    expect(request).toHaveBeenCalledWith(
+      '/image-gen/setup/check?pythonPath=%2Fusr%2Fbin%2Fpython3',
+      { silent: true, signal },
+    );
+
+    request.mockRejectedValueOnce(Object.assign(new Error('Internal error'), { status: 500 }));
+    expect(await checkImageGenSetup({ pythonPath: 'python3' })).toBeNull();
+
+    const abortErr = Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    request.mockRejectedValueOnce(abortErr);
+    await expect(checkImageGenSetup({ pythonPath: 'python3', signal })).rejects.toBe(abortErr);
+
+    request.mockRejectedValueOnce(Object.assign(new Error('Auth required'), { status: 401, code: 'AUTH_REQUIRED' }));
+    await expect(checkImageGenSetup({ pythonPath: 'python3' })).rejects.toMatchObject({
+      message: 'Auth required', status: 401, code: 'AUTH_REQUIRED',
     });
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    try {
-      fetchSpy.mockResolvedValueOnce(mockJsonResponse(401, { error: 'Auth required', code: 'AUTH_REQUIRED' }));
-      await expect(checkImageGenSetup({ pythonPath: 'python3' })).rejects.toMatchObject({
-        message: 'Auth required', status: 401, code: 'AUTH_REQUIRED',
-      });
 
-      fetchSpy.mockResolvedValueOnce(mockJsonResponse(401, { error: 'Auth required', code: 'AUTH_REQUIRED' }));
-      await expect(detectImageGenPython()).rejects.toMatchObject({
-        message: 'Auth required', status: 401, code: 'AUTH_REQUIRED',
-      });
+    request.mockRejectedValueOnce(Object.assign(new Error('Host control required'), { status: 403, code: 'HOST_CONTROL_FORBIDDEN' }));
+    await expect(checkImageGenSetup({ pythonPath: 'python3' })).rejects.toMatchObject({
+      message: 'Host control required', status: 403, code: 'HOST_CONTROL_FORBIDDEN',
+    });
 
-      fetchSpy.mockResolvedValueOnce(mockJsonResponse(403, { error: 'Host control required', code: 'HOST_CONTROL_FORBIDDEN' }));
-      await expect(createImageGenVenv()).rejects.toMatchObject({
-        message: 'Host control required', status: 403, code: 'HOST_CONTROL_FORBIDDEN',
-      });
-    } finally {
-      fetchSpy.mockRestore();
-    }
+    request.mockRejectedValueOnce(Object.assign(new Error('Server unreachable'), { code: 'SERVER_UNREACHABLE' }));
+    await expect(checkImageGenSetup({ pythonPath: 'python3' })).rejects.toMatchObject({
+      code: 'SERVER_UNREACHABLE',
+    });
+  });
+
+  it('detectImageGenPython uses silent request, returns null on non-401/403 HTTP errors, and rethrows 401/403', async () => {
+    const { detectImageGenPython } = await import('./apiImageVideo.js');
+
+    request.mockResolvedValueOnce({ path: '/opt/homebrew/bin/python3' });
+    expect(await detectImageGenPython()).toEqual({ path: '/opt/homebrew/bin/python3' });
+    expect(request).toHaveBeenCalledWith('/image-gen/setup/python', { silent: true });
+
+    request.mockRejectedValueOnce(Object.assign(new Error('Server error'), { status: 500 }));
+    expect(await detectImageGenPython()).toBeNull();
+
+    request.mockRejectedValueOnce(Object.assign(new Error('Auth required'), { status: 401, code: 'AUTH_REQUIRED' }));
+    await expect(detectImageGenPython()).rejects.toMatchObject({
+      message: 'Auth required', status: 401, code: 'AUTH_REQUIRED',
+    });
+  });
+
+  it('createImageGenVenv delegates to request() with POST and forwards options', async () => {
+    const { createImageGenVenv } = await import('./apiImageVideo.js');
+
+    request.mockResolvedValueOnce({ pythonPath: '/venv/bin/python' });
+    expect(await createImageGenVenv({ silent: true })).toEqual({ pythonPath: '/venv/bin/python' });
+    expect(request).toHaveBeenCalledWith('/image-gen/setup/create-venv', {
+      method: 'POST',
+      body: JSON.stringify({}),
+      silent: true,
+    });
+
+    request.mockRejectedValueOnce(Object.assign(new Error('Host control required'), { status: 403, code: 'HOST_CONTROL_FORBIDDEN' }));
+    await expect(createImageGenVenv()).rejects.toMatchObject({
+      message: 'Host control required', status: 403, code: 'HOST_CONTROL_FORBIDDEN',
+    });
+  });
+
+  it('generateVideo sends FormData through request() and forwards options', async () => {
+    const { generateVideo } = await import('./apiImageVideo.js');
+
+    request.mockResolvedValueOnce({ jobId: 'vid-1' });
+    expect(await generateVideo({ prompt: 'ocean waves', fps: 24 }, { silent: true })).toEqual({ jobId: 'vid-1' });
+
+    const [path, init] = request.mock.calls[0];
+    expect(path).toBe('/video-gen');
+    expect(init.method).toBe('POST');
+    expect(init.silent).toBe(true);
+    expect(init.body).toBeInstanceOf(FormData);
+    expect(init.body.get('prompt')).toBe('ocean waves');
+    expect(init.body.get('fps')).toBe('24');
   });
 });
 

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { getInstances } from '../../services/apiInstances.js';
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MusicGenPanel from './MusicGenPanel';
@@ -9,7 +10,7 @@ import {
   generateMusic,
   installAudioModel as apiInstallAudioModel,
 } from '../../services/apiMusic.js';
-import { getActiveProcessing, getInstances } from '../../services/apiSystem.js';
+import { getActiveProcessing } from '../../services/apiSystem.js';
 import { getTrack } from '../../services/apiTracks.js';
 import toast from '../ui/Toast';
 const socketHandlers = new Map();
@@ -27,7 +28,6 @@ const emitSocket = async (event, payload = {}) => act(async () => {
   for (const handler of socketHandlers.get(event) || []) handler(payload);
 });
 
-
 vi.mock('../../services/apiMusic.js', () => ({
   listMusicEngines: vi.fn(),
   generateMusic: vi.fn(),
@@ -35,8 +35,10 @@ vi.mock('../../services/apiMusic.js', () => ({
   installAudioModel: vi.fn(),
   removeAudioModel: vi.fn(),
 }));
-vi.mock('../../services/apiSystem.js', () => ({
+vi.mock('../../services/apiInstances.js', () => ({
   getInstances: vi.fn(),
+}));
+vi.mock('../../services/apiSystem.js', () => ({
   getActiveProcessing: vi.fn(),
 }));
 vi.mock('../../services/apiTracks.js', () => ({

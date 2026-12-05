@@ -1,4 +1,4 @@
-import { openExternalUrl } from '../../utils/openExternalUrl.js';
+import { openExternalUrl } from '../../lib/openExternalUrl.js';
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
@@ -7,8 +7,7 @@ import {
   Compass, CircleDot, GitPullRequest, Ticket, Cpu, ShieldCheck, BookOpen, Boxes,
   ListChecks, Clapperboard, Loader2,
 } from '../icons';
-import DeployPanel from './DeployPanel';
-import EditAppDrawer from './EditAppDrawer';
+import DeployControls from './DeployControls';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import BrailleSpinner from '../BrailleSpinner';
@@ -33,7 +32,9 @@ import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import DesktopLaunchProgress from './DesktopLaunchProgress';
 import OverviewTab from './tabs/OverviewTab';
 import TabPills from '../ui/TabPills';
-import { lazyWithReload } from '../../utils/lazyWithReload';
+import { lazyWithReload } from '../../lib/lazyWithReload';
+
+const EditAppDrawer = lazyWithReload(() => import('./EditAppDrawer'));
 
 // OverviewTab stays static as the default tab; every other tab is fetched on first visit so the route chunk carries only the tab being shown.
 const TasksTab = lazyWithReload(() => import('./tabs/TasksTab'));
@@ -532,7 +533,7 @@ function AppDetail() {
               </button>
             )}
             {app.hasDeployScript && (
-              <DeployPanel key={appId} appId={appId} appName={app.name} />
+              <DeployControls key={appId} appId={appId} appName={app.name} />
             )}
           </div>
         </div>
@@ -636,11 +637,13 @@ function AppDetail() {
       </div>
 
       {editing && app && (
-        <EditAppDrawer
-          app={app}
-          onClose={closeEditor}
-          onSave={() => { closeEditor(); refetch(); }}
-        />
+        <Suspense fallback={<BrailleSpinner text="Loading app editor" />}>
+          <EditAppDrawer
+            app={app}
+            onClose={closeEditor}
+            onSave={() => { closeEditor(); refetch(); }}
+          />
+        </Suspense>
       )}
     </div>
   );

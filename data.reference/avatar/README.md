@@ -53,7 +53,7 @@ advances to the next.
 The montage names real GLB clips. `Running` / `Walking` carry root translation,
 so the avatar auto-routes them to synthesized **"in place"** variants — cloned
 clips with their root-translation (`.position`) tracks stripped (the treadmill
-technique, in `client/src/utils/animationClips.js`) — so the gait animates
+technique, in `client/src/lib/animationClips.js`) — so the gait animates
 without drifting the fixed frame. A GLB missing the montage clips degrades to
 the list's **first** step (`Punch`), looped — the fallback is structural, so
 every state (montage or not) resolves the same way.

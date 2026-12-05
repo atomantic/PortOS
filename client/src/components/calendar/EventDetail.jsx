@@ -1,6 +1,6 @@
 import { MapPin, Clock, Users, Repeat, CalendarDays, Video } from '../icons';
-import { formatEventDateTime } from '../../utils/formatters';
-import { isHttpUrl } from '../../utils/urlNormalize';
+import { formatEventDateTime } from '../../lib/formatters';
+import { isHttpUrl } from '../../lib/urlNormalize';
 import Drawer from '../Drawer';
 
 const RSVP_STYLES = {

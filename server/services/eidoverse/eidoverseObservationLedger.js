@@ -1,7 +1,7 @@
 /**
  * The install-local visit marker behind observation-first discovery (#7457, epic
  * #7453): persistence, clock and collection around the pure report builder in
- * `server/lib/eidoverseObservation.js`. The marker must persist because each mind
+ * `server/lib/eidoverse/eidoverseObservation.js`. The marker must persist because each mind
  * wake is a new process, and the in-memory cursors do not survive that boundary.
  *
  * Storage: `file-primary` (`data/eidoverse/observation.json`), machine-local, never
@@ -12,12 +12,12 @@
 import { join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createMutex } from '../../lib/asyncMutex.js';
-import { extractEidoverseDesignOverrides, resolveEidoverseDesign } from '../../lib/eidoverseWorldDesign.js';
-import { summarizeControllerInstall } from '../../lib/eidoverseControllers.js';
+import { extractEidoverseDesignOverrides, resolveEidoverseDesign } from '../../lib/eidoverse/eidoverseWorldDesign.js';
+import { summarizeControllerInstall } from '../../lib/eidoverse/eidoverseControllers.js';
 import {
   EIDOVERSE_OBSERVATION_SCHEMA_VERSION,
   buildEidoverseObservation,
-} from '../../lib/eidoverseObservation.js';
+} from '../../lib/eidoverse/eidoverseObservation.js';
 
 // Read through `PATHS` per call, not `dataPath()`: suites redirect the data root by proxying this module's `fileUtils` import, which `dataPath()` never sees.
 const markerFile = () => join(PATHS.data, 'eidoverse', 'observation.json');

@@ -7,7 +7,7 @@ import Drawer from '../Drawer';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import { updateWritersRoomWork } from '../../services/apiWritersRoom';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
-import { formatDurationSec } from '../../utils/formatters';
+import { formatDurationSec } from '../../lib/formatters';
 import { STORYBOARD_TAB, STORYBOARD_TAB_VALUES } from './StoryboardPanel';
 import AnalysisHistory from './AnalysisHistory';
 import PolishPanel from './PolishPanel';

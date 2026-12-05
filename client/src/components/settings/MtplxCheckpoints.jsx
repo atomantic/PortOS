@@ -4,7 +4,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import ProgressBar from '../ui/ProgressBar';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
-import { formatAgeDays, formatBytes, formatCount, formatDateNumeric } from '../../utils/formatters';
+import { formatAgeDays, formatBytes, formatCount, formatDateNumeric } from '../../lib/formatters';
 
 /**
  * MTPLX checkpoint manager — search, download, and remove MTP model weights.

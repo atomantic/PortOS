@@ -28,7 +28,7 @@ import useAudioSessionClaim from '../../hooks/useAudioSessionClaim';
 import { createWaveSketchPlayer } from '../../lib/waveSketchPlayback.js';
 import { createSketchSynthesizer } from '../../lib/waveSketchSynth.js';
 import { safeRemoveStorage } from '../../lib/safeStorage.js';
-import { clamp, formatTimecode } from '../../utils/formatters';
+import { clamp, formatTimecode } from '../../lib/formatters';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import { drawTrackWaveform, getTrack, renderTrackWaveform } from '../../services/apiTracks.js';
 import { isPaintedCanvas, normalizeWaveSketch } from '../../../../server/lib/waveSketch.js';

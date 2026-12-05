@@ -2,7 +2,7 @@ import { AlertTriangle } from './icons';
 import { useEffect } from 'react';
 import { useNavigate, useRouteError, isRouteErrorResponse } from '../lib/router/index.js';
 import Banner from './ui/Banner';
-import { isStaleChunkError, reloadOnceForStaleChunk } from '../utils/staleChunkReload';
+import { isStaleChunkError, reloadOnceForStaleChunk } from '../lib/staleChunkReload';
 
 const getErrorMessage = (error) => {
   if (isRouteErrorResponse(error)) return error.statusText || `Request failed (${error.status})`;

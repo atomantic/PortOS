@@ -5,7 +5,7 @@
  */
 
 import toast from '../ui/Toast';
-import { formatDownloadGb } from '../../utils/formatters';
+import { formatDownloadGb } from '../../lib/formatters';
 import { installAudioModel } from '../../services/apiMusic.js';
 
 // The effective model for an engine: the requested id, else the engine default,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowUpCircle, Lock, RefreshCw, Unlock, Wrench } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
@@ -11,12 +11,12 @@ import {
 } from '../../services/apiSystem.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { mergeSoftwareJobLines } from '../../lib/softwareJobLines.js';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 
 const EVENTS = ['software:changed'];
 const PROGRESS_EVENT = 'software:homebrew';
 const readStatus = () => getHomebrewStatus({ silent: true });
-const LOG_LINES = 6;
 
 const RISKS = {
   breaking: { label: 'Breaks PortOS', tone: 'error' },
@@ -27,6 +27,8 @@ const RISKS = {
 // Breaking upgrades start unticked; everything else is repaired after if needed.
 const preselected = (packages) => new Set(packages.filter((pkg) => pkg.risk === 'safe' || pkg.risk === 'caution').map((pkg) => pkg.name));
 
+const LOG_LINES = 6;
+const LOG_KEEP = 200;
 const buttonClass = 'inline-flex min-h-[36px] items-center gap-1.5 rounded border px-3 text-xs disabled:opacity-50';
 const secondaryButton = `${buttonClass} border-port-border text-gray-300 hover:border-port-accent hover:text-white`;
 const primaryButton = `${buttonClass} border-port-accent/40 bg-port-accent/10 text-port-accent hover:bg-port-accent/20`;
@@ -73,20 +75,22 @@ function PackageRow({ pkg, checked, disabled, onToggle, onHold }) {
  * PortOS depends on, and the post-upgrade check-and-repair. Renders nothing where
  * Homebrew is not supported.
  */
-export default function HomebrewUpgrades({ className = '' }) {
+export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onActivity }) {
   const { data, refetch, updateData } = useSocketResource(readStatus, { events: EVENTS });
   const [selected, setSelected] = useState(null);
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [log, setLog] = useState([]);
+  const [liveLines, setLiveLines] = useState([]);
+  const [showFullLog, setShowFullLog] = useState(false);
   // A 409 warning the owner can go ahead past: { message, retry }.
   const [prompt, setPrompt] = useState(null);
   const running = Boolean(data?.job) || starting;
+  const log = mergeSoftwareJobLines(data?.job ? data.job.lines : data?.lastRun?.lines, liveLines, LOG_KEEP);
 
   useEffect(() => {
     const onProgress = (frame = {}) => {
       if (!frame.message) return;
-      setLog((lines) => [...lines, frame].slice(-LOG_LINES));
+      setLiveLines((lines) => mergeSoftwareJobLines(lines, [frame], LOG_KEEP));
       if (frame.step === 'complete') toast.success(frame.message);
       else if (frame.step === 'error') toast.error(frame.message);
     };
@@ -95,6 +99,14 @@ export default function HomebrewUpgrades({ className = '' }) {
   }, []);
 
   const packages = data?.packages || [];
+  const checkRef = useRef(async () => {});
+  useEffect(() => {
+    onActivity?.({ outdated: data?.supported ? packages.length : 0, checking });
+  }, [data, packages.length, checking, onActivity]);
+  useEffect(() => {
+    if (!refreshNonce || !data?.supported) return;
+    checkRef.current();
+  }, [refreshNonce, data?.supported]);
   // The selection follows the list until the owner changes it.
   const chosen = selected ?? preselected(packages);
   const chosenNames = packages.filter((pkg) => chosen.has(pkg.name) && pkg.risk !== 'pinned').map((pkg) => pkg.name);
@@ -104,7 +116,6 @@ export default function HomebrewUpgrades({ className = '' }) {
   const start = async (launch, acknowledgements = {}) => {
     setPrompt(null);
     setStarting(true);
-    setLog([]);
     const result = await launch({ silent: true, ...acknowledgements }).catch((err) => {
       if (err?.code === 'HOMEBREW_UPGRADE_RISK' || err?.code === 'SYSTEM_BUSY') {
         const key = err.code === 'SYSTEM_BUSY' ? 'acknowledgeBusy' : 'acknowledgeRisk';
@@ -114,10 +125,10 @@ export default function HomebrewUpgrades({ className = '' }) {
       }
       return null;
     });
-    if (result?.started) updateData((current) => ({ ...current, job: { kind: result.kind, names: result.names } }));
+    if (result?.started) await refetch();
     setStarting(false);
   };
-  const upgrade = () => start((opts) => upgradeHomebrewPackages(chosenNames, opts));
+  const upgrade = (names = chosenNames, acknowledgements) => start((opts) => upgradeHomebrewPackages(names, opts), acknowledgements);
   const repair = () => start((opts) => repairHomebrewFallout(opts));
 
   const checkNow = async () => {
@@ -125,6 +136,17 @@ export default function HomebrewUpgrades({ className = '' }) {
     const fresh = await getHomebrewStatus({ fresh: true, silent: true }).catch(() => null);
     if (fresh) { updateData(fresh); setSelected(null); }
     setChecking(false);
+  };
+  checkRef.current = checkNow;
+
+  const selectSafe = () => setSelected(new Set(packages.filter((pkg) => pkg.risk === 'safe').map((pkg) => pkg.name)));
+  const breakingNames = packages.filter((pkg) => pkg.risk === 'breaking' && pkg.kind === 'formula').map((pkg) => pkg.name);
+  const holdBreaking = async () => {
+    if (!breakingNames.length) return;
+    const result = await holdHomebrewPackages(breakingNames, true).catch(() => null);
+    if (!result) return;
+    toast.success(`Held ${breakingNames.join(', ')}`);
+    refetch();
   };
 
   const toggle = (name) => setSelected(() => {
@@ -145,6 +167,10 @@ export default function HomebrewUpgrades({ className = '' }) {
     .map((risk) => [risk, packages.filter((pkg) => pkg.risk === risk).length])
     .filter(([, count]) => count > 0);
   const failedChecks = (data.lastRun?.results || []).filter((result) => !result.ok);
+  const shownLog = showFullLog ? log : log.slice(-LOG_LINES);
+  const checkpointRetry = data.lastRun?.checkpointRetry;
+  const canRetryWithoutCheckpoint = checkpointRetry?.length === chosenNames.length
+    && checkpointRetry.every((name) => chosenNames.includes(name));
 
   return (
     <section className={`@container/brew min-w-0 overflow-hidden rounded-lg border border-port-border bg-port-card ${className}`}>
@@ -187,15 +213,25 @@ export default function HomebrewUpgrades({ className = '' }) {
       {(running || log.length > 0) && (
         <div className="space-y-0.5 border-b border-port-border px-3 py-2 font-mono text-xs">
           {running && <p className="flex items-center gap-2 text-port-accent"><BrailleSpinner /> {data.job?.kind === 'repair' ? 'Checking and repairing…' : `Upgrading${data.job?.current ? ` ${data.job.current}` : ''}…`}</p>}
-          {log.map((frame, index) => (
-            <p key={index} className={`break-words ${frame.status === 'error' ? 'text-port-error' : 'text-gray-400'}`}>{frame.message}</p>
+          {shownLog.map((frame, index) => (
+            <p key={`${frame.message}-${index}`} className={`break-words ${frame.status === 'error' ? 'text-port-error' : 'text-gray-400'}`}>{frame.message}</p>
           ))}
+          {log.length > LOG_LINES && (
+            <button type="button" onClick={() => setShowFullLog((open) => !open)} className="min-h-[32px] text-port-accent hover:text-white">
+              {showFullLog ? 'Hide full log' : `Show full log (${log.length} lines)`}
+            </button>
+          )}
         </div>
       )}
 
       {!running && failedChecks.length > 0 && (
         <div className="border-b border-port-border px-3 py-2 text-xs">
           {failedChecks.map((result) => <p key={result.id} className="text-port-error break-words">{result.label}: {result.detail}</p>)}
+          {canRetryWithoutCheckpoint && (
+            <button type="button" onClick={() => upgrade(chosenNames, { acknowledgeRisk: true })} className={secondaryButton}>
+              Allow upgrade if checkpoint fails
+            </button>
+          )}
         </div>
       )}
 
@@ -211,10 +247,13 @@ export default function HomebrewUpgrades({ className = '' }) {
               ))}
             </ul>
             <div className="flex flex-wrap items-center gap-2 border-t border-port-border px-3 py-2">
-              <button type="button" onClick={upgrade} disabled={running || chosenNames.length === 0} className={primaryButton}>
+              <button type="button" onClick={() => upgrade()} disabled={running || chosenNames.length === 0} className={primaryButton}>
                 {running ? <BrailleSpinner /> : <ArrowUpCircle size={13} />} Upgrade {formatCount(chosenNames.length)}
               </button>
-              <span className="text-xs text-gray-500">PortOS checks and repairs its database, ffmpeg and Python after.</span>
+              <button type="button" onClick={selectSafe} disabled={running} className={secondaryButton}>Select safe</button>
+              <button type="button" onClick={() => setSelected(new Set())} disabled={running} className={secondaryButton}>Clear</button>
+              <button type="button" onClick={holdBreaking} disabled={running || breakingNames.length === 0} className={secondaryButton}>Hold all breaking</button>
+              <span className="text-xs text-gray-500">PortOS checks its database and command-line tools after upgrading.</span>
             </div>
           </>
         )}

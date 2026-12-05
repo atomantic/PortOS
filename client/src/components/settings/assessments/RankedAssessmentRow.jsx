@@ -6,7 +6,7 @@ import { BarChart3, RefreshCw, SlidersHorizontal, Trash2 } from '../../icons';
 import { TestCell } from '../ModelTestCell.jsx';
 import CapabilityBadges from '../../models/CapabilityBadges.jsx';
 import { reasoningHiddenTitle } from '../ModelThroughputReport';
-import { formatContextTokens, formatDurationMs, throughputLabel } from '../../../utils/formatters';
+import { formatContextTokens, formatDurationMs, throughputLabel } from '../../../lib/formatters';
 import { localModelAssessmentPath } from '../../../lib/localModelAssessmentKey';
 import { StalePill, VerdictPill } from './AssessmentBadges';
 

@@ -10,7 +10,7 @@ import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
 import { DECISION_CLASSIFIERS_FEATURE_ID } from '../../../../server/lib/decisionClassifiers.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import BrailleSpinner from '../BrailleSpinner';
-import { formatBytes, formatCount, formatPercent } from '../../utils/formatters';
+import { formatBytes, formatCount, formatPercent } from '../../lib/formatters';
 import {
   adoptJevHead,
   cancelJevInstall,
@@ -223,6 +223,36 @@ export default function JevPanel() {
             <h3 className="text-sm font-semibold text-white">Installation</h3>
             <span className="text-xs text-gray-400">{stages.filter((stage) => stage.ready).length} of {stages.length} checks ready</span>
           </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button type="button" onClick={() => { loadStatus(); loadStats(); loadHeads(); }} disabled={installing} className="px-2.5 py-1 text-xs border border-port-border text-gray-300 rounded flex items-center gap-1 disabled:opacity-50">
+              <RefreshCw size={12} /> Refresh status
+            </button>
+            {ready ? (
+              <span className="text-xs text-port-success">Installed from the pinned model revision.</span>
+            ) : installing ? (
+              <>
+                <span className="flex items-center gap-1.5 text-xs text-gray-300"><BrailleSpinner /> {INSTALLING_MESSAGE}</span>
+                <button type="button" onClick={cancel} className="px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-gray-300 rounded">Cancel</button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={install}
+                disabled={!status || status.pythonAvailable !== true}
+                className="min-h-11 px-3 py-1 text-sm bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+              >
+                <Download size={12} /> {incomplete ? 'Repair jev' : 'Install jev'}
+              </button>
+            )}
+            {status?.resident && (
+              <>
+                <span className="text-xs text-gray-400">Model resident on port {status.port}</span>
+                <button type="button" onClick={unload} className="px-2.5 py-1 text-xs border border-port-border text-gray-300 rounded">Unload now</button>
+              </>
+            )}
+            {installing && progressMsg && !installingStage && <span className="text-[11px] text-gray-500">{progressMsg}</span>}
+          </div>
+
           <InstallStageList
             stages={stages}
             installing={installing}
@@ -247,36 +277,6 @@ export default function JevPanel() {
             </a>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <button type="button" onClick={() => { loadStatus(); loadStats(); loadHeads(); }} disabled={installing} className="px-2.5 py-1 text-xs border border-port-border text-gray-300 rounded flex items-center gap-1 disabled:opacity-50">
-              <RefreshCw size={12} /> Refresh status
-            </button>
-            {ready ? (
-              <span className="text-xs text-port-success">Installed from the pinned model revision.</span>
-            ) : installing ? (
-              <>
-                <span className="flex items-center gap-1.5 text-xs text-gray-300"><BrailleSpinner /> {INSTALLING_MESSAGE}</span>
-                <button type="button" onClick={cancel} className="px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-gray-300 rounded">Cancel</button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={install}
-                disabled={!status || status.pythonAvailable !== true}
-                className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
-              >
-                <Download size={12} /> {incomplete ? 'Repair jev' : 'Install jev'}
-              </button>
-            )}
-            {status?.resident && (
-              <>
-                <span className="text-xs text-gray-400">Model resident on port {status.port}</span>
-                <button type="button" onClick={unload} className="px-2.5 py-1 text-xs border border-port-border text-gray-300 rounded">Unload now</button>
-              </>
-            )}
-            {installing && progressMsg && !installingStage && <span className="text-[11px] text-gray-500">{progressMsg}</span>}
-          </div>
-
           {(installError || status?.lastInstallFailure) && (
             <div role="alert" className="text-xs text-port-warning space-y-1 break-words">
               {installError && <p>{installError}</p>}
@@ -284,10 +284,11 @@ export default function JevPanel() {
             </div>
           )}
           {status?.runtimeIssue && <p className="text-xs text-port-warning">{status.runtimeIssue.message} {status.runtimeIssue.action}</p>}
-          <p className="text-xs text-gray-400">
-            Install downloads Python packages and the pinned 4B weights only — the repository&rsquo;s larger variants are never fetched.
-            The scorer loads on the first question and unloads itself after ten idle minutes.
-          </p>
+          {ready ? (
+            <button type="button" onClick={() => openView('try')} className="min-h-11 rounded border border-port-border px-3 text-sm text-port-accent">
+              Next: try a decision
+            </button>
+          ) : <p className="text-xs text-gray-400">Install downloads the pinned 4B model and its runtime.</p>}
         </div>
 
       </div>
@@ -436,7 +437,7 @@ export default function JevPanel() {
               type="button"
               onClick={runTraining}
               disabled={!ready || trainingActive || cancellingTraining || !headState || headStatusError}
-              className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+              className="min-h-11 px-3 py-1 text-sm bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
             >
               <GraduationCap size={12} /> {trainingActive ? 'Training…' : 'Train a project head'}
             </button>
@@ -451,7 +452,6 @@ export default function JevPanel() {
               <option value="linear">Linear</option>
               <option value="mlp1">One hidden layer</option>
             </select>
-            {!ready && <span className="text-xs text-gray-500">Install jev first.</span>}
             {trainingActive && (
               <>
                 <span className="flex items-center gap-1.5 text-xs text-gray-300">
@@ -476,12 +476,19 @@ export default function JevPanel() {
       <div hidden={activeView !== 'try'} id="jev-task-try" role="tabpanel" aria-labelledby="tab-try">
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-white">Try a decision</h3>
-          <p className="text-xs text-gray-400 max-w-2xl">
-            Paste the text to reason over, then one option per line. At least two options: the confidence margin is the gap
-            between the best two, so a single option has nothing to be measured against.
-          </p>
-          {!ready && <button type="button" onClick={() => openView('setup')} className="text-sm text-port-accent underline">Open Setup to prepare the scorer</button>}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+          <p className="text-xs text-gray-400">Give Jev a text and at least two possible answers.</p>
+          {ready ? (
+            <button type="button" disabled={scoring} onClick={() => {
+              setPremise('A customer was charged twice for the same invoice.');
+              setHypothesesText('This is a billing question.\nThis is a request for a product demo.');
+              setDecision(null);
+            }} className="min-h-11 rounded border border-port-border px-3 text-sm text-port-accent">
+              Use a sample
+            </button>
+          ) : (
+            <button type="button" onClick={() => openView('setup')} className="min-h-11 text-sm text-port-accent underline">Open Setup to prepare the scorer</button>
+          )}
+          {ready && <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
           <div className="min-w-0 space-y-3">
           <div>
             <label htmlFor="jev-premise" className="block text-xs text-gray-400 mb-1">Premise</label>
@@ -510,11 +517,10 @@ export default function JevPanel() {
               type="button"
               onClick={runScore}
               disabled={!canScore || scoring}
-              className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed"
+              className="min-h-11 px-3 py-1 text-sm bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {scoring ? 'Scoring…' : 'Score'}
             </button>
-            {!ready && <span className="text-xs text-gray-500">Install jev first.</span>}
             {ready && hypotheses.length < 2 && <span className="text-xs text-gray-500">Add at least two options.</span>}
             {scoring && <span className="flex items-center gap-1.5 text-xs text-gray-300"><BrailleSpinner /> The first question loads the model, which can take a minute.</span>}
           </div>
@@ -540,7 +546,7 @@ export default function JevPanel() {
             </div>
           )}
           </div>
-          </div>
+          </div>}
         </div>
       </div>
     </section>

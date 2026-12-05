@@ -10,13 +10,17 @@ import { pinPlatform, resolveTestPython } from '../../lib/testHelper.js';
 const runtimeMocks = vi.hoisted(() => ({
   existsSync: vi.fn(() => true),
   spawn: vi.fn(),
-  statSync: vi.fn(),
+  stat: vi.fn(),
 }));
 
-vi.mock('fs', async (importOriginal) => ({
+vi.mock('fs/promises', async (importOriginal) => ({
   ...await importOriginal(),
-  existsSync: runtimeMocks.existsSync,
-  statSync: runtimeMocks.statSync,
+  access: async (path) => { if (!runtimeMocks.existsSync(path)) throw new Error('ENOENT'); },
+  stat: async (...args) => {
+    const value = runtimeMocks.stat(...args);
+    if (!value) throw Object.assign(new Error('Missing fixture'), { code: 'ENOENT' });
+    return value;
+  },
 }));
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -75,7 +79,7 @@ beforeEach(() => {
   runtimeMocks.existsSync.mockReset().mockReturnValue(true);
   runtimeMocks.spawn.mockReset();
   // No observable file state by default, so no currency verdict carries over.
-  runtimeMocks.statSync.mockReset();
+  runtimeMocks.stat.mockReset();
 });
 
 describe('retired runtime filtering', () => {
@@ -263,7 +267,7 @@ describe('stale lock verdict caching', () => {
 
   beforeEach(() => {
     mtimes = new Map([[lock, 1], [info.venvPython, 1]]);
-    runtimeMocks.statSync.mockImplementation((path) => (
+    runtimeMocks.stat.mockImplementation((path) => (
       mtimes.has(path) ? { mtimeMs: mtimes.get(path), size: 10 } : undefined
     ));
     runtimeMocks.spawn.mockImplementation(() => exitChild(78));
@@ -293,7 +297,7 @@ describe('stale lock verdict caching', () => {
   });
 
   it('still probes, without caching, when the venv state is unreadable', async () => {
-    runtimeMocks.statSync.mockImplementation(() => { throw new Error('EACCES'); });
+    runtimeMocks.stat.mockImplementation(() => { throw new Error('EACCES'); });
     await expect(read()).resolves.toBe(false);
     await expect(read()).resolves.toBe(false);
     expect(runtimeMocks.spawn).toHaveBeenCalledTimes(2);

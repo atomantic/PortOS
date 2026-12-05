@@ -6,7 +6,7 @@ import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ModelsTabsHeader, { ModelsSectionLayout, TABS } from '../components/models/ModelsTabsHeader';
 import { NAV_PRESENTATION } from '../lib/navPresentation.js';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 // The media-model panels moved in from the Media Gen tabs were each their own route
 // chunk before the move (#4728) — keep them split, or landing on Performance

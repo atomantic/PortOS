@@ -36,7 +36,8 @@ vi.mock('../lib/tailscale-https.js', () => ({
   watchCertReload: vi.fn(),
 }));
 vi.mock('./shared.js', () => ({
-  PM2_BIN: 'example-pm2', DATA_DIR: 'unused', AUTOFIXER_DIR: 'unused', INDEX_FILE: 'unused',
+  PM2_BIN: 'example-pm2', DATA_DIR: 'unused', AUTOFIXER_DIR: 'unused',
+  get INDEX_FILE() { return join(dataDir, 'index.json'); },
   execPm2: harness.execPm2, listProcessesStrict: harness.listProcessesStrict,
   loadApps: harness.loadApps,
 }));
@@ -169,6 +170,33 @@ describe('Autofixer process-control authority', () => {
     }
     expect(harness.execPm2).not.toHaveBeenCalled();
     expect(harness.spawn).not.toHaveBeenCalled();
+  });
+
+  it.each(['{broken', '{}', '[null]'])('returns sanitized history unavailability for %s', async (contents) => {
+    await loadUi();
+    await writeFile(join(dataDir, 'index.json'), contents);
+    const handler = harness.routes.get('/api/history').at(-1);
+    const errorBoundary = harness.gates.find(handler => handler.length === 4);
+    const res = response();
+    await handler({}, res).catch(error => errorBoundary(error, {}, res, vi.fn()));
+    expect(res.statusCode).toBe(503);
+    expect(res.body).toEqual({ error: 'Autofixer history unavailable', code: 'HISTORY_UNAVAILABLE' });
+  });
+
+  it('serves empty history before the first session and reads a valid index', async () => {
+    await loadUi();
+    const handler = harness.routes.get('/api/history').at(-1);
+    const empty = response();
+    await handler({}, empty);
+    expect(empty.statusCode).toBe(200);
+    expect(empty.body).toEqual([]);
+
+    const entries = [{ sessionId: 'autofixer_example_123', processName: 'example-process' }];
+    await writeFile(join(dataDir, 'index.json'), JSON.stringify(entries));
+    const populated = response();
+    await handler({}, populated);
+    expect(populated.statusCode).toBe(200);
+    expect(populated.body).toEqual(entries);
   });
 
   it('gates both staged patch actions before touching session files', async () => {

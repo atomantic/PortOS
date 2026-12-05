@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import { Check, ExternalLink, Save } from '../icons';
 import Drawer from '../Drawer';
+import RequiredCiMigrationApproval from './RequiredCiMigrationApproval';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
-import { localDateKey } from '../../utils/formatters';
+import { localDateKey } from '../../lib/formatters';
 import { getThread, updateThread } from '../../services/apiBrainThreads.js';
 import { updateReviewItem } from '../../services/apiReview.js';
 import {
@@ -122,6 +123,10 @@ export default function ActionDetailDrawer({
       closeLabel="Close action"
     >
       <div className="space-y-5">
+        {item.actionKind === 'github.required-ci-migration' && item.meta?.notificationId && (
+          <RequiredCiMigrationApproval key={item.meta.notificationId} notificationId={item.meta.notificationId} onApplied={onSaved} />
+        )}
+
         {item.source === 'github' && item.githubNotification ? (
           <GitHubNotificationCard
             key={item.id}

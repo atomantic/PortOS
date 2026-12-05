@@ -6,7 +6,7 @@ import MemoryManagement from '../settings/MemoryManagement.jsx';
 import Banner from '../ui/Banner.jsx';
 import CleanupControl from '../system-resources/CleanupControl.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
-import { formatBytes, timeAgo } from '../../utils/formatters.js';
+import { formatBytes, timeAgo } from '../../lib/formatters.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 
 const BACKEND_LABEL = {

@@ -12,6 +12,8 @@ vi.mock('../lib/processEnv.js', async (importOriginal) => ({
 }));
 vi.mock('../lib/ytdlp.js', () => ({ findYtDlp: vi.fn(), resetYtDlpCache: vi.fn() }));
 
+import { getHomebrewStatus } from './homebrewUpgrades.js';
+import { listActiveRenders } from './renderActivity.js';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { findCommandOnPath } from '../lib/processEnv.js';
@@ -63,7 +65,7 @@ describe('ytdlpUpdate', () => {
     expect(runStreamingCommand).not.toHaveBeenCalled();
 
     runStreamingCommand.mockImplementationOnce(async () => {
-      expect(await installYtDlp()).toMatchObject({ success: false, error: expect.stringMatching(/in progress/) });
+      await expect(installYtDlp()).rejects.toMatchObject({ status: 409, code: 'SOFTWARE_JOB_BUSY' });
       findYtDlp.mockResolvedValue(BREW_BINARY);
       return { success: true };
     });
@@ -134,6 +136,39 @@ describe('ytdlpUpdate', () => {
     findYtDlp.mockResolvedValue('/usr/local/bin/yt-dlp');
     stubProbes({ version: '2026.08.19.232702', brew: null });
     expect(await getYtDlpUpdateStatus()).toMatchObject({ updateAvailable: false });
+  });
+
+  it('blocks a Homebrew refresh and duplicate request while yt-dlp updates, and scrubs child environments', async () => {
+    vi.stubEnv('PORTOS_API_TOKEN', 'fake-test-token');
+    findYtDlp.mockResolvedValue(BREW_BINARY);
+    stubProbes({ brew: LINKED_CURRENT_BREW });
+    const gate = Promise.withResolvers();
+    runStreamingCommand.mockReturnValueOnce(gate.promise);
+    const update = updateYtDlp();
+    const refresh = { fresh: true, deps: {
+      platform: 'darwin', brew: '/opt/homebrew/bin/brew', stream: vi.fn(async () => ({ success: true })),
+      read: async () => ({ formulae: [] }), readPostgres: async () => ({}), listPythons: async () => [],
+    } };
+    try {
+      await vi.waitFor(() => expect(runStreamingCommand).toHaveBeenCalledOnce());
+      expect(listActiveRenders()).toContainEqual(expect.objectContaining({ kind: 'software', to: '/settings/software' }));
+      await expect(updateYtDlp()).rejects.toMatchObject({ status: 409, code: 'SOFTWARE_JOB_BUSY' });
+      await expect(getHomebrewStatus(refresh)).rejects.toMatchObject({
+        status: 409, code: 'SOFTWARE_JOB_BUSY', context: { job: { id: 'yt-dlp' } },
+      });
+      expect(refresh.deps.stream).not.toHaveBeenCalled();
+      const options = [...bufferedSpawn.mock.calls, ...runStreamingCommand.mock.calls].map(call => call.at(-1));
+      for (const { env } of options) {
+        expect(env).toMatchObject({ HOMEBREW_NO_AUTO_UPDATE: '1' });
+        expect(env).not.toHaveProperty('PORTOS_API_TOKEN');
+      }
+    } finally {
+      gate.resolve({ success: true });
+      await update;
+      vi.unstubAllEnvs();
+    }
+    expect(listActiveRenders()).toEqual([]);
+    await expect(getHomebrewStatus(refresh)).resolves.toMatchObject({ supported: true });
   });
 
   it('runs brew upgrade for a Homebrew install and reports the new version', async () => {

@@ -1,6 +1,6 @@
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { WORLD_ACTION_ICONS, summarizeWorldAction } from './worldActionDisplay';
 
 const HISTORY_FILTERS = [

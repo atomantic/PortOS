@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { History, RotateCcw } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import { humanizeIntegrityField } from '../../../lib/characterIntegrity';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { sameValue } from './ingredientDraft';
 
 const SOURCE_BADGE = {

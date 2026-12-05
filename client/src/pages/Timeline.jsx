@@ -9,7 +9,7 @@ import TimelineEventRow from '../components/timeline/TimelineEventRow';
 import TimelineSearch from '../components/timeline/TimelineSearch';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import { getTimelineDay } from '../services/apiTimeline.js';
-import { formatCount, formatWeekdayDate, localDateKey, shiftISODate } from '../utils/formatters';
+import { formatCount, formatWeekdayDate, localDateKey, shiftISODate } from '../lib/formatters';
 
 function Histogram({ histogram, hour, onSelect }) {
   const max = Math.max(1, ...histogram.map((bucket) => bucket.count));

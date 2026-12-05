@@ -3,14 +3,14 @@ import OtioExportPanel from '../OtioExportPanel.jsx';
 import DcpPanel from '../DcpPanel.jsx';
 import FestivalPacketPanel from '../FestivalPacketPanel.jsx';
 import FestivalVariantsPanel from '../FestivalVariantsPanel.jsx';
-import PublishCard from '../PublishCard.jsx';
-import PublishKitPanel from '../PublishKitPanel.jsx';
-import PublishPostingPanel from '../PublishPostingPanel.jsx';
-import PublishPlatformsPanel from '../PublishPlatformsPanel.jsx';
-import PublishCrossLinksPanel from '../PublishCrossLinksPanel.jsx';
-import PromotionPlanPanel from '../PromotionPlanPanel.jsx';
+import PublishCard from '../publish/PublishCard.jsx';
+import PublishKitPanel from '../publish/PublishKitPanel.jsx';
+import PublishPostingPanel from '../publish/PublishPostingPanel.jsx';
+import PublishPlatformsPanel from '../publish/PublishPlatformsPanel.jsx';
+import PublishCrossLinksPanel from '../publish/PublishCrossLinksPanel.jsx';
+import PromotionPlanPanel from '../publish/PromotionPlanPanel.jsx';
 import FlyerPanel from '../FlyerPanel.jsx';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 
 /**
  * Publish: the release kit made from the final render (encodes, thumbnails,

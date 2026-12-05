@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from '../lib/router/index.js';
 import ErrorBoundary from './ErrorBoundary';
-import { isStaleChunkError, reloadOnceForStaleChunk } from '../utils/staleChunkReload';
+import { isStaleChunkError, reloadOnceForStaleChunk } from '../lib/staleChunkReload';
 
 export default function PageErrorBoundary({ children }) {
   const location = useLocation();

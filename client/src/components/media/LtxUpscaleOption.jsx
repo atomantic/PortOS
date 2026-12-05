@@ -1,4 +1,4 @@
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 
 export default function LtxUpscaleOption({
   selected, onSelect, readiness: { plan, loading, error, ready, adapterMissing, reason, downloading, downloadFrame, downloadAdapter },

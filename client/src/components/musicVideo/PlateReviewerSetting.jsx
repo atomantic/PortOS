@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import useProviderModels from '../../hooks/useProviderModels.js';
-import { supportsImageReview } from '../../utils/providerSelection.js';
+import { supportsImageReview } from '../../lib/providers/providerSelection.js';
 import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 
 /**

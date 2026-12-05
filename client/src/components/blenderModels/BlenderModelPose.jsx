@@ -1,6 +1,6 @@
 import { RotateCcw } from '../icons';
 import { controlBlocked, jointLabel } from '../../lib/blenderModelPose.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import { buttonCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 
 const percent = (value) => Number(value.toFixed(2));

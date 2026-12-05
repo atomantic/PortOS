@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useOpenClawAttachments } from './useOpenClawAttachments';
 
-vi.mock('../utils/fileUpload', () => ({
+vi.mock('../lib/fileUpload', () => ({
   readFileAsBase64: vi.fn(async () => 'ZmFrZQ==')
 }));
 

@@ -11,8 +11,9 @@ Python ML runners and probes live under `scripts/ml/`. Their input and lock file
 | `npm run api -- <cmd> …` | Call this machine's PortOS API from a terminal agent without the instance password. See [AGENT_API_KEY.md](./AGENT_API_KEY.md). |
 | `npm run portos-acp -- [--mode ask\|mind\|--check]` | `scripts/portos-acp.js`, the Agent Client Protocol stdio adapter an ACP editor launches to reach Ask Yourself or the Persistent Mind. See [ACP.md](./ACP.md). |
 | `npm run audit:health` | Read-only local health report for oversized sources, directory sprawl, static server boot, relative import coverage, built client assets, and documentation/catalog drift. |
-| `npm run lint` | Biome over client, server, scripts, lib and autofixer, the same command pregate and CI run (`scripts/run-ci-lint.js`). Exits non-zero on any diagnostic. Use it as the local lint step, e.g. `npm run lint && npm test`. |
-| `npm run eval:agent-context` | Evaluate the agent instruction context (`server/services/agent/agentContextEval.js`). Takes `--fixture <path>` and `--failure-threshold <n>`. |
+| `npm run quality:complexity` | Reports cyclomatic complexity. Repeat `--dir <prefix>` to scope to repository-relative directories, use `--exclude <glob>` to omit paths, and set `--limit <n>` to cap each shortlist. Use `--json` for structured output. |
+| `npm run lint` | Biome over client, server, scripts, lib, autofixer and browser, the same command pregate and CI run (`scripts/run-ci-lint.js`). Exits non-zero on any diagnostic. Use it as the local lint step, e.g. `npm run lint && npm test`. |
+| `npm run eval:agent-context` | Evaluate the agent instruction context (`server/services/agent/agentContextEval.js`). Accepts `--fixture <path>` or `--fixture=<path>` and `--failure-threshold <n>`. Use `--help` for usage. |
 | `npm run prompt-surface:render` | Re-render the deterministic model-facing prompt/tool snapshot into `server/test/fixtures/prompt-surface/`; run after an intended prompt or tool-schema change. `node scripts/prompt-surface.js diff <baseDir> <headDir>` prints a Markdown token-delta table. Guarded by `promptSurfaceSnapshot.test.js`. |
 | `npm run setup` | The first-run install pipeline, `scripts/setup.js`; `install:all` is an alias and `setup.sh` / `setup.ps1` call the same file, so all three run the same ordered steps: version checks, git submodules, client and server dependency installs (cwd-based `npm install --no-save`, no `--prefix`, via the installer in `scripts/ensure-deps.js`) with the trusted native rebuilds, then data, database, local LLM, managed browser and certificate setup, then ffmpeg, slash-do and the setup walkthrough. It imports only Node builtins so it runs on a fresh clone. ffmpeg and slash-do are fail-soft. `PORTOS_DEFER_SETUP_GUIDE=1` holds the walkthrough back for the caller to print. |
 | `node scripts/ensure-ffmpeg.js [--non-interactive]` | The one ffmpeg installer (Homebrew, apt-get, dnf or pacman; a manual hint on Windows). Called by `scripts/setup.js`, `update.sh` and `update.ps1`; `--non-interactive` limits Linux to passwordless `sudo -n`. Always exits 0. |
@@ -43,6 +44,27 @@ Python ML runners and probes live under `scripts/ml/`. Their input and lock file
 | `scripts/ml/align_lyrics_ctc_accuracy.py --model-dir <dir>` | Opt-in accuracy check of the lyric aligner against the real MMS_FA checkpoint (about 1.2 GB, downloaded on first use). CI never runs it. Run it with the `lyric-align` venv's interpreter. |
 | `node scripts/decision-wording-eval.js --engine jev\|laya-mlx [--json] [--screened]` | Scores the labelled wording fixtures in `server/test/fixtures/decision-wording-eval.json` on an installed decision-classifier engine and prints, per decision, winner accuracy and the decided and abstained counts at the shipped floors. `--screened` first passes the fixtures production screens through the installed abuse guard and counts the blocked ones as screened out. Manual, read-only, runs with the feature off. See [JEV_SETUP.md](./JEV_SETUP.md#wording-evaluation). |
 | `scripts/prune-model-comparison-seed.js [--check]` | Prunes `data.reference/model-comparison.json` to models in provider scope and public benchmark observations. Run with `--check` in CI or after modifying `providers.json`. |
+
+The scheduled-task rename migrations share `scripts/lib/renameScheduledTaskType.js`.
+It preserves schedules, managed-app overrides, run history and ordering when
+a task type changes names during an upgrade.
+
+## Repository discovery
+
+Run `node scripts/lib-catalog.js <term>` to search module paths, exports, and
+header comments. Use `--dir <directory>` to narrow the module search or
+`--services` to include service directories.
+
+| Command | Output |
+| --- | --- |
+| `node scripts/lib-catalog.js --routes auth` | Mounted HTTP methods and paths with their owning route files. |
+| `node scripts/lib-catalog.js --nav "Review Hub"` | Navigation command IDs, paths, sections, and labels. |
+| `node scripts/lib-catalog.js --area post` | Feature area ID, label, and code ownership globs. |
+| `node scripts/lib-catalog.js --area client/src/pages/Post.jsx` | Each feature area matching a repository-relative file path and its code ownership globs. |
+
+Omit terms to list all routes or navigation commands. Multiple terms must all
+match the same row, ignoring case. Discovery reads the checked-in registries
+and runs without a PortOS server. No matches returns exit status 1.
 
 ## Test fixtures
 

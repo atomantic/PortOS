@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   getApps: vi.fn(),
 }));
 
-vi.mock('../services/apiSystem.js', () => ({
+vi.mock('../services/apiJira.js', () => ({
   getJiraReport: api.getJiraReport,
   getJiraReports: api.getJiraReports,
   generateJiraReport: api.generateJiraReport,

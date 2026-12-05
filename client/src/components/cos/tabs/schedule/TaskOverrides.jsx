@@ -1,5 +1,5 @@
 import CollapsibleSection from '../../../ui/CollapsibleSection';
-import { formatCount } from '../../../../utils/formatters';
+import { formatCount } from '../../../../lib/formatters';
 
 // One collapsible bar per group of task overrides; the summary counts how many
 // of the group's fields currently differ from the shipped defaults.

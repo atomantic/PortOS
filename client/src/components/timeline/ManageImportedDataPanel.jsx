@@ -4,7 +4,7 @@ import { getTimelineSources, eraseTimelineSource } from '../../services/apiTimel
 import toast from '../ui/Toast';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import useMounted from '../../hooks/useMounted';
-import { formatCount, formatDateNumeric } from '../../utils/formatters';
+import { formatCount, formatDateNumeric } from '../../lib/formatters';
 
 // Per-source counts with a typed-confirmation erase (#12987). Deleting is
 // irreversible locally, but importers are idempotent so re-importing the same

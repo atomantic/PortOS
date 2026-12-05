@@ -4,7 +4,7 @@ import HostedClipFields from './HostedClipFields.jsx';
 import { hostedVideoClipOptions } from '../../lib/hostedVideoClipOptions.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { checkHiggsfieldNewModels } from '../../services/apiImageVideo.js';
-import { formatUsd } from '../../utils/formatters';
+import { formatUsd } from '../../lib/formatters';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, HIGGSFIELD_VIDEO_MODELS, higgsfieldCapabilityHint } from '../../lib/higgsfieldVideoModels.js';
 
 const SELECT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent';

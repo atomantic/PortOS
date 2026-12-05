@@ -1,9 +1,9 @@
 import { useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, ChevronRight } from '../icons';
-import ScenePoster from './ScenePoster.jsx';
+import ScenePoster from './scene/ScenePoster.jsx';
 import { planShotRows } from '../../lib/musicVideoStages.js';
 import { musicVideoImageSrc, scenePosterSrc } from '../../lib/musicVideoPreview.js';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 import { preMusicSoundSummary } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 
 const FILTERS = [['all', 'All'], ['fix', 'Needs a fix']];

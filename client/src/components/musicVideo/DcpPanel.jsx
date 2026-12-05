@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from 'react';
 import { Film } from '../icons';
 import { inspectMusicVideoDcp, getMusicVideoDcpLocation, musicVideoDcpReportUrl } from '../../services/apiMusicVideo.js';
-import PublishCard from './PublishCard.jsx';
-import { formatCount, formatDateTime } from '../../utils/formatters.js';
+import PublishCard from './publish/PublishCard.jsx';
+import { formatCount, formatDateTime } from '../../lib/formatters.js';
 
 const button = 'rounded border border-port-border px-3 py-2 min-h-[44px] disabled:opacity-50';
 

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Gauge, RefreshCw, TrendingUp, TrendingDown } from '../icons';
 import { calculateDigitalTwinConfidence } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 
 const DIMENSION_LABELS = {
   openness: 'Openness',

@@ -15,7 +15,7 @@ const runtime = (overrides = {}) => ({
 });
 const harness = (overrides = {}) => ({ id: 'codex', label: 'Codex CLI', installed: true, probeState: 'available', package: '@openai/codex', version: '1.0.0', latestVersion: '1.1.0', ...overrides });
 
-function fixture({ node = runtime(), harnesses = [harness()], cached = [], browser, software, release } = {}) {
+function fixture({ node = runtime(), harnesses = [harness()], cached = [], browser, software, homebrew, release } = {}) {
   const deps = {
     readRuntime: vi.fn().mockResolvedValue(node),
     readHarnesses: vi.fn().mockResolvedValue(harnesses),
@@ -23,6 +23,7 @@ function fixture({ node = runtime(), harnesses = [harness()], cached = [], brows
     load: vi.fn().mockResolvedValue(cached),
     save: vi.fn().mockResolvedValue(undefined),
     ...(software ? { readSoftware: vi.fn().mockResolvedValue(software) } : {}),
+    ...(homebrew ? { readHomebrew: vi.fn().mockResolvedValue(homebrew) } : {}),
     ...(release ? { readRelease: vi.fn().mockResolvedValue(release) } : {}),
     ...(browser ? { readBrowser: vi.fn().mockResolvedValue(browser) } : {}),
   };
@@ -75,6 +76,55 @@ describe('runtime update review monitor', () => {
     deps.readSoftware.mockResolvedValue([{ ...ollama, state: 'current' }, { ...postgres, state: 'current' }]);
     await monitor.refresh();
     expect(monitor.snapshot()).toMatchObject({ items: [], incomplete: false });
+  });
+
+  it('surfaces installed software that needs attention, including a runtime with no home of its own', async () => {
+    const { monitor } = fixture({ node: status(), harnesses: [], software: [
+      { id: 'prompt-guard', name: 'Prompt Guard', installed: true, state: 'attention', summary: 'The installed classifier failed its self-test.', home: { path: '/models/llms/abuse', label: 'Abuse Guard' } },
+      { id: 'omlx', name: 'oMLX', installed: true, state: 'attention', summary: 'An external server is using this port. PortOS will not replace it.' },
+      { id: 'splash', name: 'Splash', installed: false, state: 'missing' },
+    ] });
+    await monitor.refresh();
+    expect(monitor.items()).toEqual([
+      expect.objectContaining({ id: 'software:prompt-guard', severity: 'normal', priority: 'MEDIUM', required: false, drillTo: '/models/llms/abuse', nextAction: 'Review Prompt Guard', summary: expect.stringContaining('self-test') }),
+      expect.objectContaining({ id: 'software:omlx', drillTo: '/settings/software', drillLabel: 'Open Software', nextAction: 'Review oMLX' }),
+    ]);
+  });
+
+  it('rolls Homebrew problems up as required repairs and outdated packages as one normal item', async () => {
+    const { monitor, deps } = fixture({ node: status(), harnesses: [], homebrew: {
+      supported: true,
+      problems: [
+        { id: 'postgres-extensions', label: 'pgvector does not load in PortOS\'s database', repair: 'Repair runs the database setup.' },
+        { id: 'python:pyenv-3.8.9', label: 'pyenv Python 3.8.9 does not start', repair: 'Repair rebuilds it with pyenv.' },
+      ],
+      packages: [{ name: 'wget', risk: 'safe' }, { name: 'postgresql@17', risk: 'breaking' }],
+    } });
+    await monitor.refresh();
+    expect(monitor.items()).toEqual([
+      expect.objectContaining({ id: 'homebrew:problem:postgres-extensions', severity: 'high', priority: 'HIGH', required: true, drillTo: '/settings/software', nextAction: 'Repair Homebrew fallout', summary: 'Repair runs the database setup.' }),
+      expect.objectContaining({ id: 'homebrew:problem:python:pyenv-3.8.9', severity: 'high', priority: 'HIGH', required: true, nextAction: 'Repair Homebrew fallout', summary: 'Repair rebuilds it with pyenv.' }),
+      expect.objectContaining({ id: 'homebrew:outdated', title: '2 Homebrew package updates available', severity: 'normal', priority: 'MEDIUM', required: false, summary: '1 breaking upgrade among them.', drillTo: '/settings/software' }),
+    ]);
+    deps.readHomebrew.mockResolvedValue({ supported: true, problems: [], packages: [] });
+    await monitor.refresh();
+    expect(monitor.items().filter(({ id }) => id.startsWith('homebrew:'))).toEqual([]);
+  });
+
+  it('keeps the last Homebrew observation when the check fails and drops it off macOS', async () => {
+    const { monitor, deps } = fixture({ node: status(), harnesses: [], homebrew: {
+      supported: true, problems: [], packages: [{ name: 'wget', risk: 'safe' }],
+    } });
+    await monitor.refresh();
+    deps.readHomebrew.mockRejectedValue(new Error('brew down'));
+    await monitor.refresh();
+    expect(monitor.snapshot()).toMatchObject({
+      incomplete: true,
+      items: [expect.objectContaining({ id: 'homebrew:outdated', summary: expect.stringContaining('Status unverified') })],
+    });
+    deps.readHomebrew.mockResolvedValue({ supported: false, reason: 'Homebrew is not installed.' });
+    await monitor.refresh();
+    expect(monitor.snapshot()).toMatchObject({ incomplete: false, items: [] });
   });
 
   it('raises only a confirmed installed Chrome update and clears it after the running version changes', async () => {

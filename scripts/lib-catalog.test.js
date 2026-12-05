@@ -84,6 +84,54 @@ it('prints `path — summary — exports` from the CLI and exits 1 on no match',
   expect(noFlag.status).toBe(2);
 });
 
+describe('repository discovery from the CLI', () => {
+  const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+
+  it('finds a mounted route by method and path, including its source file', () => {
+    const hit = run('--routes', 'get', '/API/AUTH/STATUS');
+    expect(hit.status, hit.stderr).toBe(0);
+    expect(hit.stdout.trim()).toBe('GET /api/auth/status — server/routes/auth.js');
+  });
+
+  it('finds navigation commands by label and section and lists them without a filter', () => {
+    const hit = run('--nav', 'Review Hub', 'main');
+    expect(hit.status, hit.stderr).toBe(0);
+    expect(hit.stdout.trim()).toBe('nav.review-hub — /review — Main — Review Hub');
+    const all = run('--nav');
+    expect(all.status, all.stderr).toBe(0);
+    expect(all.stdout).toContain('nav.dashboard — / — Main — Dashboard');
+    expect(all.stdout).toContain(hit.stdout);
+  });
+
+  it('prints the same ownership patterns for an area ID and a file it owns', () => {
+    const byId = run('--area', 'post');
+    const byFile = run('--area', '.\\client\\src\\pages\\Post.jsx');
+    expect(byId.status, byId.stderr).toBe(0);
+    expect(byFile.status, byFile.stderr).toBe(0);
+    expect(byId.stdout).toMatch(/^post — POST\n/);
+    expect(byId.stdout).toContain('  client/src/pages/Post.jsx\n');
+    expect(byFile.stdout).toBe(byId.stdout);
+  });
+
+  it.each([['--routes', 'catalogCliMissingProbe'], ['--nav', 'catalogCliMissingProbe'], ['--area', 'AGENTS.md']])(
+    'exits 1 when %s finds no match',
+    (...args) => {
+      const result = run(...args);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stdout).toBe('');
+    },
+  );
+
+  it.each([['--area'], ['--area', 'post', 'extra'], ['--routes', '--nav'], ['term', '--nav']])(
+    'exits 2 for invalid discovery arguments starting with %s',
+    (...args) => {
+      const result = run(...args);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('Usage:');
+    },
+  );
+});
+
 describe('auto-discovery', () => {
   const dirs = discoverSearchDirs();
 

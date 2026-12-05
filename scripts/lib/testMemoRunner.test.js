@@ -21,6 +21,7 @@ import {
 import { readMemoReads } from './testMemo/readCoverage.js';
 import { EXCLUSIVE_CAPTURE_TESTS, EXCLUSIVE_TESTS, vitestCaptureProjects } from '../vitestCiPool.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
+import { createFactsCache } from './testMemo/factsCache.js';
 import { createDiskFs } from './testMemo.js';
 import { readMemoEntry, readMemoRecord, writeMemoEntry, writeMemoRecord } from './testMemoStore.js';
 import { FULL_SUITE_SHARDS, shardIndexes } from './ciPlanOutput.js';
@@ -452,6 +453,7 @@ describe('planTestMemo and recordTestMemo', () => {
     writeRepo(root, FILES);
     const guard = 'server/lib/layering.guard.test.js';
     const source = 'server/lib/unrelated.js';
+    const rootSource = 'lib/unrelated.js';
     // Keep the real scanner and assertions; this standalone Vitest fixture
     // supplies globals instead of resolving its intentionally stubbed package,
     // and roots the check at the fixture instead of at this repository.
@@ -459,20 +461,28 @@ describe('planTestMemo and recordTestMemo', () => {
     const scanner = original.replace(/^import \{ describe, it, expect \} from 'vitest';\n/m, '')
       .replace(/^import \{[^}]*\} from '[^']*guardCorpus\.js';\n/m, [
         "import { readFileSync as readFixtureText } from 'node:fs';",
+        "import { createGuardCorpus } from '../../lib/guardCorpus.js';",
         `const REPO_ROOT = ${JSON.stringify(root)};`,
         "const readText = (path) => readFixtureText(path, 'utf8');",
+        "const guardCorpus = () => createGuardCorpus(REPO_ROOT);",
         '',
       ].join('\n'))
       .replace('../../../../scripts/lib/sourceTokens.js', '../../scripts/lib/sourceTokens.js');
     writeRepo(root, {
       [guard]: scanner,
       [source]: 'export const unrelated = true;\n',
+      [rootSource]: 'export const unrelated = true;\n',
       'scripts/lib/sourceTokens.js': readFileSync(new URL('./sourceTokens.js', import.meta.url), 'utf8'),
     });
+    for (const file of ['lib/guardCorpus.js', 'lib/gitWorktree.js', 'lib/trackedFiles.js']) {
+      writeFileSync(join(root, file), readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'));
+    }
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', '--', 'lib'], { cwd: root });
     const config = join(root, 'vitest.config.mjs');
     writeFileSync(config, 'export default { test: { globals: true, include: ["server/lib/layering.guard.test.js"], maxWorkers: 1 } };\n');
-    const planned = () => {
-      const impact = buildCiTestPlan([source], { trackedFiles: [guard, source] });
+    const planned = (changed = source) => {
+      const impact = buildCiTestPlan([changed], { trackedFiles: [guard, source, rootSource] });
       expect(impact.full).toBe(false);
       const memo = plan({ mode: impact.server.mode, repoFiles: impact.server.files, repoSources: impact.server.sources,
         listTests: () => ['lib/layering.guard.test.js'], readRecord: () => ({ modules: [guard], digests: null }), readEntry: () => true });
@@ -494,6 +504,15 @@ describe('planTestMemo and recordTestMemo', () => {
       expect(dirty.status, statement).toBe(1);
       expect(`${dirty.stdout}\n${dirty.stderr}`).toContain('unrelated.js');
       expect(`${dirty.stdout}\n${dirty.stderr}`).toContain('server/lib modules importing upward into services');
+    }
+
+    writeFileSync(join(root, source), 'export const unrelated = true;\n');
+    const forbidden = ['server', 'client', 'scripts', 'autofixer', 'browser'];
+    writeFileSync(join(root, rootSource), forbidden.map(layer => `import '../${layer}/feature.js';`).join('\n'));
+    const dirty = run(planned(rootSource));
+    expect(dirty.status, dirty.stderr).toBe(1);
+    for (const layer of forbidden) {
+      expect(`${dirty.stdout}\n${dirty.stderr}`).toContain(`${rootSource} imports '../${layer}/feature.js'`);
     }
   }, 120000);
 
@@ -877,18 +896,18 @@ describe('planTestMemo and recordTestMemo', () => {
     const mocked = 'server/services/bootstrap.test.js';
     const suite = 'server/services/backup.manifestScope.test.js';
     const reader = 'scripts/lib/fileMigrationRunner.js';
-    // Use the real server setup and isolate the depfile from the enclosing Vitest run.
+    // Keep the depfile and transform cache in the fixture while both full suites run.
     writeFileSync(config, `import server from ${JSON.stringify(pathToFileURL(join(server, 'vitest.config.js')).href)};
       const { projects, ...test } = server.test;
-      export default { ...server, cacheDir: ${JSON.stringify(cacheDir)}, test: { ...test, fsModuleCache: false } };`);
+      export default { ...server, cacheDir: ${JSON.stringify(cacheDir)}, test: { ...test, fsModuleCachePath: ${JSON.stringify(join(cacheDir, 'modules'))} } };`);
     const env = { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_PREGATE_MAX_WORKERS: '1' };
     delete env.PORTOS_TEST_TEMP_ROOT;
     delete env.VITEST_POOL_ID;
     delete env.VITEST_WORKER_ID;
     const result = spawnSync(process.execPath, [join(server, 'node_modules/vitest/vitest.mjs'),
       'run', posix.relative('server', suite), posix.relative('server', mocked), '--configLoader', 'native', '--config', config,
-      '--experimental.recordDependencies', '--maxWorkers', '1', '--reporter=dot'], { cwd: server, env, encoding: 'utf8', timeout: 120000 });
-    expect(result.status, result.error?.message ?? result.stdout + result.stderr).toBe(0);
+      '--experimental.recordDependencies', '--maxWorkers', '1', '--reporter=dot'], { cwd: server, env, encoding: 'utf8', timeout: 240_000 });
+    expect(result.status, [result.error?.message, result.stdout, result.stderr].filter(Boolean).join('\n')).toBe(0);
     const bySuite = readVitestDependencies(vitestDependenciesPath(root, 'server'), 'server');
     expect(bySuite.get(suite)).toContain('scripts/run-migrations.js');
     expect(bySuite.get(suite)).toContain(reader);
@@ -897,8 +916,11 @@ describe('planTestMemo and recordTestMemo', () => {
 
     const disk = createDiskFs(repoRootDir, nodeFs, nodePath);
     const tracked = listRepositoryFiles(repoRootDir);
+    // Each snapshot changes at most one file. Reuse parsed facts while still
+    // letting the analyzer validate the bytes and lookups for each snapshot.
+    const factsCache = createFactsCache();
     const verdict = (test, changed, appended = '\n') => computeTestMemoKeys([test], {
-      workspace: 'server', listFiles: () => tracked, records: new Map([[test, bySuite.get(test)]]),
+      workspace: 'server', listFiles: () => tracked, records: new Map([[test, bySuite.get(test)]]), factsCache,
       fs: { ...disk, read: rel => rel === changed ? Buffer.concat([disk.read(rel), Buffer.from(appended)]) : disk.read(rel) },
     }).get(test).recorded;
     const baseline = verdict(suite);
@@ -918,7 +940,7 @@ describe('planTestMemo and recordTestMemo', () => {
       memoizable: false,
       reasons: expect.arrayContaining([`${reader}: names a path through scripts/lib/migrationFiles.js, which the test mocks`]),
     });
-  }, 150000);
+  }, 270_000);
 
   // The cause #16545 found: a browser profile runs under `--testNamePattern`,
   // Vitest calls that run partial and writes no dependency record for a file
@@ -1301,7 +1323,7 @@ describe('planTestMemo and recordTestMemo', () => {
       'server/services/git.sharedRecovery.test.js': 2.85,
       'server/services/musicVideo/audioAnalysis.test.js': 22.34,
       'server/services/musicVideo/autonomousService.test.js': 9.15,
-      'server/services/musicVideo/castAndSetsService.test.js': 30.18,
+      'server/services/musicVideo/cast/castAndSetsService.test.js': 30.18,
       'server/services/musicVideo/documentGeneration.test.js': 7.55,
       'server/services/musicVideo/publishKit.test.js': 0.64,
       'server/services/musicVideo/sharingCopy.test.js': 0.22,

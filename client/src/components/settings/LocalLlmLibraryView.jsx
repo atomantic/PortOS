@@ -1,5 +1,5 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import { AlertTriangle, ExternalLink, X } from '../icons';
 import toast from '../ui/Toast';
@@ -50,36 +50,26 @@ export default function LocalLlmLibraryView() {
 
   // Active auto-upgrade flow (Ollama outdated → 412 on pull). Stays set while we
   // download / install / relaunch so the warning banner can show live status.
-  // `{ modelId, phase: 'upgrading' | 'retrying' | 'failed', error? }`.
+  // `{ modelId, phase: 'upgrading' | 'failed', error? }`.
   const [upgradeFlow, setUpgradeFlow] = useState(null);
 
   // The download this tab started, for the progress banner. Audio installs
   // share the action-key prefix but are not cancelable here, so they are not set.
   const [startedDownload, setStartedDownload] = useState(null);
 
-  const startInstall = useCallback(function startInstall(modelId, { force = false } = {}) {
+  const startInstall = useCallback(function startInstall(modelId, { force = false, afterUpgrade = false } = {}) {
     const download = { backend: selected, modelId };
     setStartedDownload(download);
 
     function upgradeOllamaAndRetry() {
-      setUpgradeFlow({ modelId, phase: 'upgrading' });
+      setUpgradeFlow({ modelId, force, phase: 'upgrading' });
       runAction(
         'upgrade-ollama',
-        () => upgradeLocalLlmBackend('ollama'),
-        (r) => r?.note ? `Ollama upgraded — ${r.note}` : 'Ollama upgraded'
-      ).then((r) => {
-        if (r?.success && modelId) {
-          setUpgradeFlow({ modelId, phase: 'retrying' });
-          startInstall(modelId);
-          // The retry either succeeds (its own success toast + status reload covers
-          // it) or re-enters the OLLAMA_OUTDATED branch above and resets the flow.
-          // Clear after a beat so the banner doesn't linger past the retry kickoff.
-          setTimeout(() => setUpgradeFlow((cur) => (cur?.phase === 'retrying' ? null : cur)), 1500);
-        } else if (!r?.success) {
-          setUpgradeFlow({ modelId, phase: 'failed', error: r?.error });
-        }
-      }).catch((err) => {
-        setUpgradeFlow({ modelId, phase: 'failed', error: err?.message });
+        () => upgradeLocalLlmBackend('ollama', { silent: true }),
+        null,
+        { onError: (error) => setUpgradeFlow({ modelId, phase: 'failed', error: error.message }) },
+      ).then((result) => {
+        if (result?.started) setUpgradeFlow({ modelId, force, phase: 'upgrading', jobId: result.jobId });
       });
     }
 
@@ -101,7 +91,8 @@ export default function LocalLlmLibraryView() {
             // Don't wait for a click — just upgrade. The user already said "install
             // this model"; needing a newer Ollama to do it is an implementation
             // detail, not a separate decision.
-            upgradeOllamaAndRetry();
+            if (afterUpgrade) setUpgradeFlow({ modelId, phase: 'failed', error: err.message });
+            else upgradeOllamaAndRetry();
           } else if (err?.code === 'SHARDED_GGUF') {
             // Ollama can't pull a multi-part GGUF (#5245). The catalog disables
             // Install for known-sharded quants, but a pull-by-name still lands here —
@@ -116,6 +107,18 @@ export default function LocalLlmLibraryView() {
       }
     ).finally(() => setStartedDownload((cur) => (cur === download ? null : cur)));
   }, [runAction, selected]);
+
+  const lastUpgrade = status?.ollama?.lastJob;
+  useEffect(() => {
+    if (!upgradeFlow?.jobId || upgradeFlow.jobId !== lastUpgrade?.id || upgradeFlow.phase !== 'upgrading') return;
+    const terminal = lastUpgrade.lines.at(-1);
+    if (terminal?.event === 'error') {
+      setUpgradeFlow({ modelId: upgradeFlow.modelId, phase: 'failed', error: terminal.message });
+    } else if (terminal?.event === 'complete') {
+      setUpgradeFlow(null);
+      if (selected === 'ollama') startInstall(upgradeFlow.modelId, { force: upgradeFlow.force, afterUpgrade: true });
+    }
+  }, [lastUpgrade, selected, startInstall, upgradeFlow]);
 
   const install = useCallback((modelId, opts = {}) => requestWeightDownload({
     title: opts.force ? 'Redownload local model' : 'Install local model',
@@ -241,7 +244,6 @@ export default function LocalLlmLibraryView() {
               </p>
               <p className="text-xs text-gray-300">
                 {upgradeFlow.phase === 'upgrading' && `${upgradeFlow.modelId} needs a newer Ollama than the one installed. Downloading the latest Ollama and replacing the installed app — this can take a minute.`}
-                {upgradeFlow.phase === 'retrying' && `Ollama is up to date — retrying the ${upgradeFlow.modelId} download now.`}
                 {upgradeFlow.phase === 'failed' && (upgradeFlow.error || 'See the server logs for details.')}
               </p>
               {progressMsg && upgradeFlow.phase !== 'failed' && (

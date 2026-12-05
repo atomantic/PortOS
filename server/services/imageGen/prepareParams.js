@@ -293,7 +293,7 @@ async function applyMusicVideoSceneInputs(data, { project, mode, localModel, clo
   const scene = project?.scenes?.find((entry) => entry.sceneId === tag.sceneId);
   const [{ loadMusicVideoGreybox }, { loadLinkedStoryboardPanel }, castGuideMedia, subjectScale] = await Promise.all([
     import('../musicVideo/greyboxReferences.js'), import('../musicVideo/linkedPanel.js'),
-    tag.compose ? import('../musicVideo/castGuideMedia.js') : null,
+    tag.compose ? import('../musicVideo/cast/castGuideMedia.js') : null,
     tag.compose ? import('../musicVideo/subjectScale.js') : null,
   ]);
   const [greybox, panel, castMedia, sizes] = await Promise.all([

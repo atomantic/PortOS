@@ -1,4 +1,5 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
+import { generateImage } from '../../services/apiImageVideo';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   Image as ImageIcon,
@@ -10,7 +11,7 @@ import {
   Crosshair,
 } from '../icons';
 import toast from '../ui/Toast';
-import { generateImage } from '../../services/apiSystem';
+
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { getWritersRoomAnalysis } from '../../services/apiWritersRoom';
 import useMediaJobReconnectSettle from '../../hooks/useMediaJobReconnectSettle';

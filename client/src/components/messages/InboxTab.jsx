@@ -12,7 +12,7 @@ import {
   executeMessageAction,
   fetchFullContent,
 } from '../../services/apiMessages.js';
-import { timeAgo, formatDateNumeric } from '../../utils/formatters';
+import { timeAgo, formatDateNumeric } from '../../lib/formatters';
 import { pluralize } from '../../lib/textUtils';
 import MessageDetail from './MessageDetail';
 import { supportedMessageActions } from './messageActionCapabilities';

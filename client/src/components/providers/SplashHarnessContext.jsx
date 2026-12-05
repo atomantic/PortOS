@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import ContextWindowSelect from '../ui/ContextWindowSelect.jsx';
 import { FormField } from '../ui/FormField';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { CONTEXT_CHOICES, parseHarnessContext } from './harnessContextForm.js';
 
 const OPTIONS = [

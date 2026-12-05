@@ -2,6 +2,7 @@
  * CoS Autonomous Jobs Routes
  */
 
+import { buildScheduledJobIncidentInvestigation } from '../services/healthAlertAgentTask.js';
 import { Router } from '../lib/http/index.js';
 import { addTask, reviveBlockedTask } from '../services/cos/cosTaskStore.js';
 import { forceSpawnTask } from '../services/cos/cos.js';
@@ -64,10 +65,11 @@ router.get('/jobs', asyncHandler(async (req, res) => {
     const nextRun = j.cronSchedule && !isValidRecurrence(j.cronSchedule)
       ? null
       : computeNextJobRun(j, timezone);
+    const incident = openIncidentByJob.get(j.id);
     return {
       ...j,
       hasGate: hasGate(j.id),
-      openIncident: openIncidentByJob.get(j.id) || null,
+      openIncident: incident ? { ...incident, investigation: buildScheduledJobIncidentInvestigation(incident) } : null,
       nextRunAt: Number.isFinite(nextRun) ? new Date(nextRun).toISOString() : null
     };
   });

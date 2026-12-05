@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { BarChart3 } from '../icons';
 import Banner from '../ui/Banner';
 import { getAppLayeredIntelligenceOutcomes } from '../../services/apiApps.js';
-import { formatDurationMs, timeAgo } from '../../utils/formatters';
-import { formatLiRejectionReason } from '../../utils/layeredIntelligenceReasons';
+import { formatDurationMs, timeAgo } from '../../lib/formatters';
+import { formatLiRejectionReason } from '../../lib/layeredIntelligenceReasons';
 
 // Read-only dashboard (#2689): how this app's filed Layered Intelligence proposals
 // fared. Display-only, so it fetches its own data OUTSIDE the drawer's controlled

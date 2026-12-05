@@ -1,5 +1,5 @@
 import { MUSIC_VIDEO_MEDIUM_LABELS, summarizeMusicVideoMediumPlan } from '../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
-import { formatCount, formatTimecode } from '../../utils/formatters.js';
+import { formatCount, formatTimecode } from '../../lib/formatters.js';
 
 /** Same interval accounting as Apply; these are edit seconds, never a spend estimate. */
 export default function MediumPlanSummary({ project, plan = summarizeMusicVideoMediumPlan(project) }) {

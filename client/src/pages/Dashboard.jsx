@@ -21,7 +21,7 @@ import { getSystemHealth } from '../services/apiSystem.js';
 import { getTribeCareSummary } from '../services/apiTribe.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import toast from '../components/ui/Toast';
-import { pickActiveLayoutId, recordManualLayoutPick } from '../utils/timeWindow.js';
+import { pickActiveLayoutId, recordManualLayoutPick } from '../lib/timeWindow.js';
 import { createLayoutSwitcher } from '../lib/layoutSwitch.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 

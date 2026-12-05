@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { TrendingUp, TrendingDown, Minus, Clock } from '../icons';
-import { formatDurationMin, formatDateNumeric } from '../../utils/formatters';
+import { formatDurationMin, formatDateNumeric } from '../../lib/formatters';
 
 export default function ProgressSlider({ goal, onCommit }) {
   const stored = goal.progress ?? 0;

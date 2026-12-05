@@ -1,6 +1,6 @@
 /** Duration mode/value inputs and the lyric-pacing guidance for MusicGenPanel. */
 
-import { formatDurationSec } from '../../utils/formatters.js';
+import { formatDurationSec } from '../../lib/formatters.js';
 
 export default function MusicDurationControls({ engine, autoDurationAvailable, usingAutoDuration, durationMode, setDurationMode, durationSec, setDurationSec, lyricDuration }) {
   if (engine?.durationFixed) {

@@ -10,7 +10,8 @@
  */
 
 import { spawn } from '../../lib/childProcess.js';
-import { existsSync, readdirSync, statSync } from 'fs';
+import { readdir, stat } from 'fs/promises';
+import { pathExists } from '../../lib/fileCore.js';
 import { dirname, join } from 'path';
 import { homedir, cpus, type as osType, release as osRelease } from 'os';
 import { PATHS } from '../../lib/fileUtils.js';
@@ -445,10 +446,10 @@ export { LAST_FRAME_ANCHORED_RUNTIMES };
 
 export const modelAnchorsLastFrame = (model) => LAST_FRAME_ANCHORED_RUNTIMES.has(model?.runtime);
 
-export function isByovRuntimeInstalled(runtimeId) {
+export async function isByovRuntimeInstalled(runtimeId) {
   const info = BYOV_RUNTIME_INFO[runtimeId];
   if (!info) return false;
-  return existsSync(info.venvPython);
+  return pathExists(info.venvPython);
 }
 
 // Cache the import-probe result per runtime for the life of the server
@@ -472,24 +473,30 @@ export function invalidateByovReadyCache(runtimeId) {
 // `null` means the state can't be observed, so no verdict may be reused. The venv
 // interpreter is usually a symlink whose mtime survives a package sync, so
 // site-packages is included to notice an upgrade run outside PortOS.
-function currencyStateKey({ venvPython, currencyProbeArgs }) {
-  const stat = (path) => statSync(path, { throwIfNoEntry: false });
+function statIfPresent(path) {
+  return stat(path).catch((err) => {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return undefined;
+    throw err;
+  });
+}
+
+async function currencyStateKey({ venvPython, currencyProbeArgs }) {
   // Every currency probe takes its lock file as the last argument.
-  const lock = stat(currencyProbeArgs.at(-1));
-  const python = stat(venvPython);
+  const [lock, python] = await Promise.all([statIfPresent(currencyProbeArgs.at(-1)), statIfPresent(venvPython)]);
   if (!lock || !python) return null;
   const venvDir = dirname(dirname(venvPython));
   const posixLib = join(venvDir, 'lib');
-  const sitePackages = [
+  const versions = await statIfPresent(posixLib) ? await readdir(posixLib) : [];
+  const sitePackages = await Promise.all([
     join(venvDir, 'Lib', 'site-packages'),
-    ...(stat(posixLib) ? readdirSync(posixLib).map((name) => join(posixLib, name, 'site-packages')) : []),
-  ].map((path) => stat(path)?.mtimeMs);
-  return [lock.mtimeMs, lock.size, python.mtimeMs, ...sitePackages].join(':');
+    ...versions.sort().map((name) => join(posixLib, name, 'site-packages')),
+  ].map(statIfPresent));
+  return [lock.mtimeMs, lock.size, python.mtimeMs, ...sitePackages.map((entry) => entry?.mtimeMs)].join(':');
 }
 
-function observeCurrencyState(info) {
+async function observeCurrencyState(info) {
   try {
-    return currencyStateKey(info);
+    return await currencyStateKey(info);
   } catch {
     // An unreadable venv must not fail the status read; the probe still answers.
     return null;
@@ -498,7 +505,7 @@ function observeCurrencyState(info) {
 
 async function isByovRuntimeLockCurrent(runtimeId, info) {
   // Read before probing: a change made while the probe runs must force a re-probe.
-  const key = observeCurrencyState(info);
+  const key = await observeCurrencyState(info);
   if (key !== null && staleCurrencyCache.get(runtimeId) === key) return false;
   let stale = false;
   const current = await runVenvProbe(info.venvPython, info.currencyProbeArgs, `${runtimeId} locked dependencies`, {
@@ -516,7 +523,7 @@ async function isByovRuntimeLockCurrent(runtimeId, info) {
 export async function isByovRuntimeReady(runtimeId) {
   const info = BYOV_RUNTIME_INFO[runtimeId];
   if (!info) return false;
-  if (!existsSync(info.venvPython)) return false;
+  if (!await pathExists(info.venvPython)) return false;
   // Never execute a source checkout until its immutable revision and scoped
   // executable package have passed the clean-status check. Keep this ahead of
   // the positive readiness cache too: a checkout can be edited after an
@@ -636,8 +643,8 @@ export async function resolveByovRuntimeLoraCapable(runtimeId) {
   if (!info?.loraProbeArgs) return false;
   const cached = loraCapabilityCache.get(runtimeId);
   if (cached !== undefined) return cached;
-  if (!existsSync(info.venvPython)) return false;
   return loraProbeFlight.run(runtimeId, async () => {
+    if (!await pathExists(info.venvPython)) return false;
     const capable = await runVenvProbe(info.venvPython, info.loraProbeArgs, `${runtimeId} LoRA-capability`);
     loraCapabilityCache.set(runtimeId, capable);
     return capable;
@@ -647,7 +654,7 @@ export async function resolveByovRuntimeLoraCapable(runtimeId) {
 // A profile request verifies the sampler seams independently of the optional
 // user-LoRA capability. No model weights or network access enter this probe.
 export async function resolveMiniMaxH3MlxSpeedCapable(profileId) {
-  if (!existsSync(MINIMAX_H3_VENV_PYTHON) || !await isByovRuntimeCurrent('minimax_h3')) return false;
+  if (!await pathExists(MINIMAX_H3_VENV_PYTHON) || !await isByovRuntimeCurrent('minimax_h3')) return false;
   return runVenvProbe(MINIMAX_H3_VENV_PYTHON, [
     join(PATHS.root, 'scripts', 'ml', profileId === 'pika-h3-flex-mlx-6step' ? '_minimax_h3_mlx_flex.py' : '_minimax_h3_mlx_lightx2v.py'), '--probe',
     MINIMAX_H3_REPO_DIR, MINIMAX_H3_EXPECTED_REVISION,
@@ -664,10 +671,8 @@ export async function resolveMiniMaxH3MlxSpeedCapable(profileId) {
 export function byovRuntimeLoraCapable(runtimeId) {
   const cached = loraCapabilityCache.get(runtimeId);
   if (cached !== undefined) return cached;
-  // Skip the warm when the venv isn't there: resolve would return an uncached
-  // `false` anyway, so this would allocate a promise per call, forever.
   const info = BYOV_RUNTIME_INFO[runtimeId];
-  if (info?.loraProbeArgs && existsSync(info.venvPython)) {
+  if (info?.loraProbeArgs) {
     resolveByovRuntimeLoraCapable(runtimeId).catch(() => {});
   }
   return false;
@@ -742,11 +747,11 @@ export async function isByovRuntimeCurrent(runtimeId) {
   const info = BYOV_RUNTIME_INFO[runtimeId];
   if (info?.expectedRevision && !await isByovRuntimeSourceCurrent(info)) return false;
   if (info?.currencyProbeArgs) {
-    if (!existsSync(info.venvPython)) return false;
+    if (!await pathExists(info.venvPython)) return false;
     return isByovRuntimeLockCurrent(runtimeId, info);
   }
   if (info?.expectedVersion) {
-    if (!existsSync(info.venvPython)) return false;
+    if (!await pathExists(info.venvPython)) return false;
     return new Promise((resolve) => {
       let stdout = '';
       const child = spawn(info.venvPython, ['--version'], safeChildProcessOptions({
@@ -765,8 +770,8 @@ export async function isByovRuntimeCurrent(runtimeId) {
   return true;
 }
 
-function isByovRuntimeSourceCurrent(info) {
-  if (!existsSync(join(info.repoDir, '.git'))) return false;
+async function isByovRuntimeSourceCurrent(info) {
+  if (!await pathExists(join(info.repoDir, '.git'))) return false;
   return new Promise((resolve) => {
     let stdout = '';
     const args = info.sourcePath
@@ -793,10 +798,10 @@ function isByovRuntimeSourceCurrent(info) {
 // 500 with a stable runtime-specific code the route layer and tests already
 // match against. Keep `runtimeId.toUpperCase()` so every runtime retains its
 // stable, specific error code.
-export function assertByovRuntimeInstalled(runtimeId) {
+export async function assertByovRuntimeInstalled(runtimeId) {
   const info = BYOV_RUNTIME_INFO[runtimeId];
   if (!info) return;
-  if (existsSync(info.venvPython)) return;
+  if (await pathExists(info.venvPython)) return;
   throw new ServerError(
     `${info.label} runtime is not installed. Install or repair it from Video Gen's model setup panel.`,
     { status: 500, code: `${runtimeId.toUpperCase()}_VENV_MISSING` },
@@ -825,7 +830,7 @@ const FINGERPRINT_STDOUT_CAP = 64 * 1024;
 // Best-effort and bounded (15s SIGKILL) so a wedged venv can't hang /status.
 async function probeRuntimeFingerprint(runtimeId) {
   const info = BYOV_RUNTIME_INFO[runtimeId];
-  if (!info || !existsSync(info.venvPython)) return null;
+  if (!info || !await pathExists(info.venvPython)) return null;
   // A resolved object OR an in-flight Promise both short-circuit here; only a
   // missing/dropped entry (undefined) triggers a fresh probe.
   const cached = fingerprintCache.get(runtimeId);
@@ -903,7 +908,7 @@ export function hostRuntimeFingerprint() {
 export async function resolveRuntimeFingerprint() {
   const runtimes = {};
   for (const id of Object.keys(BYOV_RUNTIME_INFO)) {
-    if (!isByovRuntimeInstalled(id)) continue;
+    if (!await isByovRuntimeInstalled(id)) continue;
     const cached = fingerprintCache.get(id);
     if (cached && typeof cached.then !== 'function') {
       // A resolved fingerprint object (never an error — errors aren't cached).
@@ -952,7 +957,7 @@ export async function resolveA2vLoraStageCapable(runtimeId, { fresh = false } = 
   const cached = a2vLoraStageCache.get(runtimeId);
   if (!fresh && cached !== undefined) return cached;
   const info = BYOV_RUNTIME_INFO[runtimeId];
-  if (!existsSync(info.venvPython)) return false;
+  if (!await pathExists(info.venvPython)) return false;
   return a2vLoraStageFlight.run(runtimeId, async () => {
     const capable = await runVenvProbe(info.venvPython,
       [join(PATHS.root, 'scripts', 'ml', 'ltx_a2v_lora_probe.py')], `${runtimeId} A2V stage LoRA capability`, { unsupportedExitCode: 2 });

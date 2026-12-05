@@ -4,7 +4,7 @@
  * No React and no requests; `state` is what `GET /api/blender-models/:id` answers.
  */
 import { BLENDER_MODEL_FIXED_VIEWS as FIXED_VIEW_ANGLES } from '../../../server/lib/blenderModelCameras.js';
-import { formatCount } from '../utils/formatters.js';
+import { formatCount } from './formatters.js';
 
 export const BLENDER_MODEL_SKILL_NAME = 'portos-blender-model';
 export const BLENDER_MODEL_TABS = ['model', 'references', 'compare', 'files', 'builds', 'settings'];

@@ -20,7 +20,7 @@ import LifeGrid from './calendar/LifeGrid';
 import TimeStats from './calendar/TimeStats';
 import AddActivityForm from './calendar/AddActivityForm';
 import LifeEventsPanel from './calendar/LifeEventsPanel';
-import { formatCount, formatPercent } from '../../../utils/formatters';
+import { formatCount, formatPercent } from '../../../lib/formatters';
 import { useSingleFlight } from '../../../hooks/useSingleFlight';
 
 const isKey = (value) => typeof value === 'string' && value !== '';

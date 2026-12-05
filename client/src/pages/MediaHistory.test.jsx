@@ -29,7 +29,7 @@ vi.mock('../services/apiImageVideo', () => ({
   getMediaCollectionPrimary: primaryApi.getMediaCollectionPrimary,
   setMediaCollectionPrimary: primaryApi.setMediaCollectionPrimary,
 }));
-vi.mock('../services/apiSystem.js', () => ({ getInstances: deleteApi.getInstances }));
+vi.mock('../services/apiInstances.js', () => ({ getInstances: deleteApi.getInstances }));
 vi.mock('../services/apiMediaUsage.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
 vi.mock('../services/socket', () => ({ default: { on: (event, fn) => socketHandlers.set(event, fn), off: (event) => socketHandlers.delete(event) } }));
 vi.mock('../components/ui/Toast', () => ({ default: toast }));

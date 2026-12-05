@@ -23,10 +23,9 @@ const listImageStylePresets = vi.fn();
 vi.mock('../../services/apiSystem', () => ({
   getSettings: (...a) => getSettings(...a),
   patchSettingsSlice: vi.fn(),
-  listImageStylePresets: (...a) => listImageStylePresets(...a),
 }));
 const listImageModels = vi.fn();
-vi.mock('../../services/apiImageVideo', () => ({ listImageModels: (...a) => listImageModels(...a) }));
+vi.mock('../../services/apiImageVideo', () => ({ listImageModels: (...a) => listImageModels(...a), listImageStylePresets: (...a) => listImageStylePresets(...a) }));
 
 import StoryboardPanel, { STORYBOARD_TAB } from './StoryboardPanel';
 

@@ -48,7 +48,7 @@ describe('uploadLimits', () => {
   });
 
   it('keeps the client attachment-extension list in lockstep with the server', () => {
-    const clientSrc = read('../../client/src/utils/fileUpload.js');
+    const clientSrc = read('../../client/src/lib/fileUpload.js');
     const match = clientSrc.match(/export const ALLOWED_ATTACHMENT_EXTENSIONS = \[([\s\S]*?)\];/);
     expect(match, 'client ALLOWED_ATTACHMENT_EXTENSIONS not found').toBeTruthy();
     const clientExts = [...match[1].matchAll(/'(\.[a-z0-9]+)'/g)].map((m) => m[1]);
@@ -56,10 +56,10 @@ describe('uploadLimits', () => {
   });
 
   it('matches the client mirror, which cannot import this module', () => {
-    // client/src/utils/fileUpload.js hardcodes the same number to size-check
+    // client/src/lib/fileUpload.js hardcodes the same number to size-check
     // before uploading. If it drifts high, the user picks a file the parser
     // then rejects with no message — the bug this constant exists to kill.
-    const clientSrc = read('../../client/src/utils/fileUpload.js');
+    const clientSrc = read('../../client/src/lib/fileUpload.js');
     const match = clientSrc.match(/JSON_UPLOAD_MAX_FILE_SIZE = (\d+) \* 1024 \* 1024/);
     expect(match, 'client mirror not found — did JSON_UPLOAD_MAX_FILE_SIZE move?').toBeTruthy();
     expect(Number(match[1]) * 1024 * 1024).toBe(MAX_BASE64_UPLOAD_BYTES);
@@ -129,7 +129,7 @@ describe('uploadLimits', () => {
     // mirrors `detectImageFormat` here, which the client can't import; if the
     // server learns a new format and the mirror doesn't, the client rejects
     // something the server would happily accept.
-    const clientSrc = read('../../client/src/utils/fileUpload.js');
+    const clientSrc = read('../../client/src/lib/fileUpload.js');
     const match = clientSrc.match(/SUPPORTED_UPLOAD_IMAGE_MIME = \[([^\]]*)\]/);
     expect(match, 'client mirror not found — did SUPPORTED_UPLOAD_IMAGE_MIME move?').toBeTruthy();
     const mirrored = [...match[1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
@@ -150,7 +150,7 @@ describe('uploadLimits', () => {
     // Screenshots have their own (smaller, product-chosen) cap. It is mirrored
     // client-side too, so it needs the same drift guard as the wire limit —
     // otherwise raising one side silently leaves the other rejecting.
-    const clientSrc = read('../../client/src/utils/fileUpload.js');
+    const clientSrc = read('../../client/src/lib/fileUpload.js');
     const match = clientSrc.match(/SCREENSHOT_MAX_FILE_SIZE = (\d+) \* 1024 \* 1024/);
     expect(match, 'client screenshot mirror not found — did SCREENSHOT_MAX_FILE_SIZE move?').toBeTruthy();
     expect(Number(match[1]) * 1024 * 1024).toBe(MAX_SCREENSHOT_BYTES);

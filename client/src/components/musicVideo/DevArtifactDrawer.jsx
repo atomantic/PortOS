@@ -5,7 +5,7 @@ import Drawer from '../Drawer.jsx';
 import DevArtifactPreview from './DevArtifactPreview.jsx';
 import Pill from '../ui/Pill.jsx';
 import { musicVideoDevArtifactFileUrl } from '../../services/apiMusicVideo.js';
-import { timeAgo } from '../../utils/formatters.js';
+import { timeAgo } from '../../lib/formatters.js';
 import { isStandalonePwa } from '../../lib/standaloneDownload.js';
 import { DEV_ARTIFACT_KIND_LABELS, devArtifactStatus } from './DevArtifactsPanel.jsx';
 

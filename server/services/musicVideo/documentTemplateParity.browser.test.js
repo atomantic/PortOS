@@ -18,7 +18,7 @@ import { narrativeFrameState } from '../../lib/musicVideo/musicVideoNarrativeEve
 import { buildDocumentData, documentRenderClock, documentRenderInitScripts, documentAspect, DOCUMENT_FRAME_SIZES } from './documentRender.js';
 import { imageTreatmentDefaults, shotImageTreatmentAspect } from '../../lib/musicVideo/musicVideoImageTreatments.js';
 import { renderImageTreatment } from './imageTreatments.js';
-import { buildLyricPlaythroughPreview } from './lyricPlaythrough.js';
+import { buildLyricPlaythroughPreview } from './lyrics/lyricPlaythrough.js';
 
 // Bundled StoryboardAnimatic.jsx, DocumentTemplateCanvas.jsx, documentTemplateDrawing.js,
 // DocumentTemplateLayers.jsx and documentTemplates/layered/engine.js

@@ -13,7 +13,7 @@ import useListResource from '../hooks/useListResource';
 import { listVideoDownloads, deleteVideoDownload } from '../services/apiVideoDownload.js';
 import { cancelVideoPendingDelete } from '../services/apiImageVideo.js';
 import usePendingDeletePeerNames from '../hooks/usePendingDeletePeerNames.js';
-import { timeAgo, formatTimecode } from '../utils/formatters';
+import { timeAgo, formatTimecode } from '../lib/formatters';
 import { mediaDeleteOutcome } from '../lib/mediaDeleteOutcome';
 import { copyToClipboard } from '../lib/clipboard';
 

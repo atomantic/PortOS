@@ -16,6 +16,9 @@
  * and `--services` adds `server/services/**` on demand.
  *
  *   node scripts/lib-catalog.js [term ...] [--dir <search dir>] [--services]
+ *   node scripts/lib-catalog.js --routes [term ...]
+ *   node scripts/lib-catalog.js --nav [term ...]
+ *   node scripts/lib-catalog.js --area <id|file>
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -28,7 +31,7 @@ export { CATALOG_DIRS, exportedNames, leadingCommentLines, moduleSummary, SUMMAR
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
-const SEARCH_ROOTS = Object.freeze(['server/lib', 'scripts/lib', 'client/src/lib', 'client/src/hooks', 'client/src/utils', 'client/src/services']);
+const SEARCH_ROOTS = Object.freeze(['server/lib', 'scripts/lib', 'client/src/lib', 'client/src/hooks', 'client/src/services']);
 // Test data and vendored code are not reusable helpers.
 const EXCLUDED_DIR_NAMES = new Set(['fixtures', '__fixtures__', 'node_modules']);
 const EXCLUDED_DIR_PATHS = new Set(['server/lib/aiToolkit/internal']);
@@ -86,8 +89,47 @@ export function searchCatalog(terms, { root = ROOT, dirs = discoverSearchDirs(ro
 
 export const formatEntry = ({ path, summary, exports }) => `${path} — ${summary || '(no summary)'} — ${exports.join(', ') || '(no exports)'}`;
 
-if (isDirectlyInvoked(import.meta.url)) {
-  const args = process.argv.slice(2);
+async function discoveryRows(mode, terms) {
+  if (mode === '--area') {
+    const { getFeatureArea, areasForFile } = await import('../server/lib/featureAreas.js');
+    const [query] = terms;
+    const area = getFeatureArea(query.toLowerCase());
+    const areas = area ? [area] : areasForFile(query.replace(/^\.[/\\]/, ''));
+    return areas.map(({ id, label, codeGlobs }) => [
+      `${id} — ${label}`,
+      ...codeGlobs.map((glob) => `  ${glob}`),
+    ].join('\n'));
+  }
+
+  if (mode === '--routes') {
+    const { getApiRouteCatalog } = await import('../server/lib/apiRouteGraph.js');
+    return getApiRouteCatalog().routes.map(({ method, path, sources }) => `${method} ${path} — ${sources.join(', ')}`);
+  }
+
+  const { NAV_COMMANDS } = await import('../server/lib/navManifest.js');
+  return NAV_COMMANDS.map(({ id, path, section, label }) => `${id} — ${path} — ${section} — ${label}`);
+}
+
+const DISCOVERY_MODES = new Set(['--routes', '--nav', '--area']);
+
+async function runDiscovery([mode, ...terms]) {
+  if (!DISCOVERY_MODES.has(mode) || terms.some((term) => term.startsWith('--'))
+    || (mode === '--area' && (terms.length !== 1 || !terms[0]))) {
+    console.error('Usage: lib-catalog.js --routes [term ...] | --nav [term ...] | --area <id|file>');
+    return 2;
+  }
+
+  const rows = await discoveryRows(mode, terms);
+  const needles = mode === '--area' ? [] : terms.map((term) => term.toLowerCase());
+  const matches = rows.filter((row) => {
+    const haystack = row.toLowerCase();
+    return needles.every((needle) => haystack.includes(needle));
+  });
+  for (const row of matches) console.log(row);
+  return matches.length ? 0 : 1;
+}
+
+function runModuleSearch(args) {
   const dirs = [];
   const terms = [];
   let services = false;
@@ -100,10 +142,17 @@ if (isDirectlyInvoked(import.meta.url)) {
   const unknown = dirs.filter((dir) => !known.includes(dir));
   if (unknown.length) {
     console.error(`❌ Not a search directory: ${unknown.join(', ')} (one of ${known.join(', ')}${services ? '' : '; add --services for server/services'})`);
-    process.exit(2);
+    return 2;
   }
   const searched = dirs.length ? dirs : known;
   const matches = searchCatalog(terms, { dirs: searched });
   for (const entry of matches) console.log(formatEntry(entry));
-  if (!matches.length) process.exitCode = 1;
+  return matches.length ? 0 : 1;
+}
+
+if (isDirectlyInvoked(import.meta.url)) {
+  const args = process.argv.slice(2);
+  process.exitCode = args.some((arg) => DISCOVERY_MODES.has(arg))
+    ? await runDiscovery(args)
+    : runModuleSearch(args);
 }

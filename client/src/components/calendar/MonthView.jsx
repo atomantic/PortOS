@@ -8,7 +8,7 @@ import { buildSubcalendarColorMap, eventChipStyle, eventOccursOnDay } from './ca
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
 import { useThemeContext } from '../ThemeContext';
-import { formatMonthYear, formatTimeOfDay, formatDateFull, localDateKey } from '../../utils/formatters';
+import { formatMonthYear, formatTimeOfDay, formatDateFull, localDateKey } from '../../lib/formatters';
 import useUrlParams from '../../hooks/useUrlParams';
 
 function getMonthGrid(year, month) {

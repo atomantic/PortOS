@@ -1,4 +1,4 @@
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 
 const BUTTON = 'min-h-11 rounded border border-port-border px-3 text-sm text-port-text hover:bg-port-border/40 disabled:opacity-50 pointer-fine:sm:min-h-8';
 

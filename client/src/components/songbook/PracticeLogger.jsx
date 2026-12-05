@@ -13,7 +13,7 @@
 
 import { CheckCircle2, GraduationCap } from '../icons';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
-import { timeAgo, timeUntil } from '../../utils/formatters';
+import { timeAgo, timeUntil } from '../../lib/formatters';
 import { practiceSong } from '../../services/apiSongbook.js';
 import toast from '../ui/Toast';
 import {

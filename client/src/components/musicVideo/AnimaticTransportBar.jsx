@@ -1,8 +1,8 @@
 import { Captions, Clapperboard, Scissors } from '../icons';
-import { formatDurationSec } from '../../utils/formatters.js';
+import { formatDurationSec } from '../../lib/formatters.js';
 import { sceneShotName } from '../../lib/musicVideoStages.js';
 import { MUSIC_VIDEO_CUT_EFFECT_LABELS } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
-import ShotStepper from './ShotStepper.jsx';
+import ShotStepper from './shot/ShotStepper.jsx';
 import FrameStepper from './FrameStepper.jsx';
 import PreviewFilmLook from './PreviewFilmLook.jsx';
 
