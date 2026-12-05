@@ -51,6 +51,12 @@ const withTimeout = (promise, ms) => {
   ]).finally(() => clearTimeout(timer));
 };
 
+const jobLines = (job, lastJob) => ({
+  activeJobId: job?.id ?? null,
+  activeJobLines: job?.lines ?? [],
+  recentJobLines: job ? [] : lastJob?.lines ?? [],
+});
+
 function nodeRows(runtime) {
   const { node, nvm, pm2, releases } = runtime;
   // One Node/pm2 job runs at a time; while it does, neither row offers an action.
@@ -87,6 +93,7 @@ function nodeRows(runtime) {
   const restarts = pm2.daemonStale || applyPrivacy;
   const pm2NeedsAttention = pm2.cliBehind || restarts;
   const pm2Row = entry({
+    ...jobLines(runtime.job?.kind === 'pm2-update' ? runtime.job : null),
     id: 'pm2', name: 'pm2', group: 'Runtime', home: HOMES.update, installed: Boolean(pm2.daemon || pm2.cli),
     version: pm2.daemon?.pm2Version || pm2.cli || null, latest: pm2.shipped || null,
     state: pm2NeedsAttention ? 'attention' : !pm2.shipped || !pm2.daemon?.pm2Version || !privacy ? 'unknown' : 'current',
@@ -202,11 +209,13 @@ function harnessRows(harnesses) {
 
 function ytDlpRow(status) {
   return entry({
+    ...jobLines(status.job, status.lastJob),
+    busy: status.job ? (status.job.kind === 'ytdlp-install' ? 'Installing yt-dlp' : 'Updating yt-dlp') : null,
     id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', home: HOMES.ytdlp,
     installed: status.installed, version: status.version, latest: status.latestVersion,
     state: !status.installed ? 'missing' : status.updateAvailable ? 'update' : status.version ? 'current' : 'unknown',
     summary: status.installed ? (status.blockedReason || (status.methodLabel ? `Updates with ${status.methodLabel}.` : null)) : status.blockedReason,
-    action: status.installed && status.updateAvailable && status.canUpdate
+    action: !status.job && status.installed && status.updateAvailable && status.canUpdate
       ? { kind: 'ytdlp-update', label: `Update to ${status.latestVersion}`, restarts: false } : null,
   });
 }
@@ -215,6 +224,8 @@ function localLlmRows(status) {
   const { ollama, lmstudio } = status;
   return [
     entry({
+      ...jobLines(ollama.job, ollama.lastJob),
+      busy: ollama.job ? 'Updating Ollama' : null,
       id: 'ollama', name: 'Ollama', group: 'Local AI', home: HOMES.localLlm,
       installed: Boolean(ollama.installed), version: ollama.version, latest: ollama.latestVersion,
       state: !ollama.installed ? 'missing' : ollama.updateAvailable ? 'update' : ollama.version ? 'current' : 'unknown',
@@ -222,7 +233,7 @@ function localLlmRows(status) {
         ollama.available ? `${ollama.modelCount || 0} models.` : 'Installed but not running, so its version is unknown.',
         ollama.latestVersionSource === 'homebrew' && ollama.installChannel && homebrewSummary(ollama.installChannel, 'GitHub', ollama.upstreamAheadVersion),
       ].filter(Boolean).join(' '),
-      action: ollama.updateAvailable && ollama.canUpgrade
+      action: !ollama.job && ollama.updateAvailable && ollama.canUpgrade
         ? { kind: 'ollama-upgrade', label: `Update to ${ollama.latestVersion}`, restarts: false } : null,
     }),
     entry({
@@ -312,10 +323,10 @@ const versionBehind = (version, target) => {
 
 /**
  * @param {object} execution `getCodeAnimationExecution()`
- * @param {{offer?: object|null, job?: object|null, candidates?: Array<{executable: string, version: string}>,
+ * @param {{offer?: object|null, job?: object|null, lastJob?: object|null, candidates?: Array<{executable: string, version: string}>,
  *   checkedVersion?: string|null, platform?: string, read?: Function}} [context]
  */
-async function blenderRow(execution, { offer = null, job = null, candidates = [], checkedVersion = null, platform = process.platform, read } = {}) {
+async function blenderRow(execution, { offer = null, job = null, lastJob = null, candidates = [], checkedVersion = null, platform = process.platform, read } = {}) {
   const blender = execution.tools?.blender || {};
   const lane = execution.lanes?.blender || {};
   const version = (await readBlenderVersion(blender.executable, { read })) || checkedVersion;
@@ -335,6 +346,7 @@ async function blenderRow(execution, { offer = null, job = null, candidates = []
       : lane.ready ? `Renders in ${blender.executionMode} mode.` : lane.reason) + newerSeries;
   const offerable = platform === 'darwin' && offer && !job && (!blender.executable || unsupported || behind);
   return entry({
+    ...jobLines(job, lastJob),
     id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
     installed: blender.executable || found ? true : null, version: version || found?.version || null, latest, state, summary,
     busy: job ? `Installing Blender ${job.version}` : null,
@@ -352,7 +364,7 @@ async function readBlender({ fresh }) {
     darwin ? installer.getBlenderOffer({ fresh }) : null,
     darwin ? installer.findInstalledBlenderApps({ readVersion: (path) => readBlenderVersion(path) }) : [],
   ]);
-  return blenderRow(status, { offer, candidates, job: installer.getBlenderJob(), checkedVersion: execution.lastCheckedBlenderVersion() });
+  return blenderRow(status, { offer, candidates, job: installer.getBlenderJob(), lastJob: installer.getLastBlenderJob(), checkedVersion: execution.lastCheckedBlenderVersion() });
 }
 
 const SUPERCOLLIDER_STATES = Object.freeze({
@@ -458,13 +470,16 @@ const COLLECTORS = [
 ];
 
 /**
- * @param {{fresh?: boolean, collectors?: typeof COLLECTORS, timeoutMs?: number}} [options]
+ * @param {{fresh?: boolean, includeJobLogs?: boolean, collectors?: typeof COLLECTORS, timeoutMs?: number}} [options]
  * `fresh` bypasses cached collector results (the page's Refresh button).
  */
-export async function getSoftwareInventory({ fresh = false, collectors = COLLECTORS, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
+export async function getSoftwareInventory({ fresh = false, includeJobLogs = true, collectors = COLLECTORS, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
   const results = await Promise.allSettled(collectors.map((collector) => withTimeout(Promise.resolve().then(() => collector.read({ fresh })), timeoutMs)));
   const components = results.flatMap((result, index) => {
-    if (result.status === 'fulfilled') return result.value;
+    if (result.status === 'fulfilled') {
+      if (includeJobLogs) return result.value;
+      return result.value.map(({ activeJobId, activeJobLines, recentJobLines, ...row }) => row);
+    }
     const { id, name, group, home } = collectors[index];
     console.log(`⏭️ Software inventory: ${name} status unavailable: ${result.reason?.message || result.reason}`);
     return [unknownRow(id, name, group, home, result.reason?.message)];
@@ -478,6 +493,7 @@ const UPDATE_COLLECTOR_IDS = new Set(['postgresql', 'local-llm', 'yt-dlp', 'blen
 
 export async function getAdditionalSoftwareUpdateEvidence() {
   const { components } = await getSoftwareInventory({
+    includeJobLogs: false,
     collectors: COLLECTORS.filter(({ id }) => UPDATE_COLLECTOR_IDS.has(id)),
   });
   return components

@@ -84,7 +84,7 @@ export const LOCAL_RUNTIMES = Object.freeze({
   sglang: Object.freeze({
     id: 'sglang',
     label: LOCAL_RUNTIME_LABELS.sglang,
-    // Docker for the same reason as vLLM, but the LAUNCH LINE is ours (`lib/sglangQwenRecipe.js`) since SGLang publishes no compose project.
+    // Docker for the same reason as vLLM, but PortOS documents the launch line since SGLang publishes no compose project.
     command: 'docker',
     defaultBaseUrl: opencodeLocalBaseUrl('sglang'),
     // No Models page: weights are an operator-owned download.

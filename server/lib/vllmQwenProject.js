@@ -10,13 +10,12 @@
  * (mechanics in `lib/recordedProjectDir.js`, shared with SGLang); this module states only which variable names THIS project.
  */
 
-import { constants } from 'fs';
-import { access, readFile, readdir, stat } from 'fs/promises';
-import { homedir } from 'os';
+import { readdir, stat } from 'fs/promises';
 import { join, resolve } from 'path';
 import { parseEnv } from 'util';
 
-import { isSafeHfRepoRelativePath, repoToDirName, verifySafetensorsStructure } from './hfCache.js';
+import { completeSafetensorsCheckpoint, findComposeFile, ifMissing, isDirectory, readableFile, readText, resolveHubMainSnapshot, resolveUserHome, SINGLE_WEIGHT } from './composeCheckpoint.js';
+import { isSafeHfRepoRelativePath, repoToDirName } from './hfCache.js';
 import {
   projectDirIsSettled,
   readRecordedProjectDir,
@@ -35,12 +34,8 @@ export const VLLM_PROJECT_LEAF = 'qwen-serving';
 /** Operator override for the HuggingFace cache holding the weights (e.g. a docker named volume PortOS cannot see). */
 export const VLLM_WEIGHTS_DIR_ENV = 'VLLM_QWEN_WEIGHTS_DIR';
 
-/** The user's home, read from the passed env before the OS, so every derived path is injectable and a test is never answered by the developer's real HF cache. */
-const resolveHome = (env) =>
-  String(env?.HOME || env?.USERPROFILE || '').trim() || homedir();
-
 /** Where the upstream README tells the operator to clone it. */
-export const vllmDefaultProjectDir = (env = process.env) => join(resolveHome(env), VLLM_PROJECT_LEAF);
+export const vllmDefaultProjectDir = (env = process.env) => join(resolveUserHome(env), VLLM_PROJECT_LEAF);
 
 /**
  * This stack's view of the shared `.env` record (`lib/recordedProjectDir.js`), keyed on `VLLM_QWEN_PROJECT_DIR`.
@@ -62,21 +57,14 @@ export async function recordVllmProjectDir(dir, envPath = PORTOS_ENV_PATH) {
   return recordProjectDir(VLLM_PROJECT_DIR_ENV, dir, envPath);
 }
 
-/** Compose file names the upstream project may ship under. */
-const COMPOSE_FILENAMES = ['docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml'];
-
 // Match the pinned upstream single-user launcher and prepare script.
 const BASE_MODEL = 'Qwen3.8-27B-W4A16-AutoRound';
 const FAST_MODEL = `${BASE_MODEL}-fast`;
 const DRAFTERS = ['Qwen3.8-27B-DFlash2-W4A16', 'Qwen3.8-27B-DFlash2'];
-const INDEX = 'model.safetensors.index.json';
-const SINGLE_WEIGHT = 'model.safetensors';
+const DRAFT_VOCAB = 'mtp_draft_vocab_ids.pt';
 const HUB_REPO = /^[\w.-]+\/[\w.-]+$/;
 const LOCAL_MODEL_PREFIX = /^(?:\/app\/|\.\/)?models\//;
 const isHubModel = (model) => HUB_REPO.test(model) && !LOCAL_MODEL_PREFIX.test(model);
-
-const isDirectory = (path) => stat(path).then((s) => s.isDirectory(), () => false);
-const isFile = (path) => stat(path).then((s) => s.isFile(), () => false);
 
 /**
  * The configured project directory, what PortOS recorded, or upstream's default, in that order. The process environment outranks the recorded value: an explicit export is a decision
@@ -91,69 +79,20 @@ export function vllmProjectDirIsSettled(env = process.env, envPath = PORTOS_ENV_
   return projectDirIsSettled(VLLM_PROJECT_DIR_ENV, env, envPath);
 }
 
-async function ifMissing(operation, fallback) {
-  try {
-    return await operation();
-  } catch (err) {
-    if (err.code === 'ENOENT') return fallback;
-    throw err;
-  }
-}
-
-const readText = (path) => ifMissing(() => readFile(path, 'utf8'), null);
 const fileStat = (path) => ifMissing(() => stat(path), null);
 
-async function readableFile(path) {
-  const info = await fileStat(path);
-  if (!info?.isFile() || info.size === 0) return null;
-  await access(path, constants.R_OK);
-  return info;
-}
-
-async function completeTensor(path) {
-  const info = await readableFile(path);
-  if (!info) return false;
-  const result = await verifySafetensorsStructure(path, info.size);
-  if (result.reason === 'unreadable') throw new Error('Cannot open model weights');
-  return result.ok;
-}
-
-async function completeCheckpoint(dir, { preparedBase = false, fast = false, drafter = false } = {}) {
-  const metadata = drafter ? ['config.json'] : ['config.json', 'tokenizer.json', 'tokenizer_config.json'];
-  if (fast) metadata.push('mtp_draft_vocab_ids.pt');
-  for (const name of metadata) {
-    if (!await readableFile(join(dir, name))) return false;
-  }
-
-  const indexPath = join(dir, INDEX);
-  const indexInfo = await fileStat(indexPath);
-  if (!indexInfo) return !preparedBase && !fast && completeTensor(join(dir, SINGLE_WEIGHT));
-  if (!indexInfo.isFile()) return false;
-
-  let index;
-  try {
-    index = JSON.parse(await readText(indexPath))?.weight_map;
-  } catch (err) {
-    if (err instanceof SyntaxError) return false;
-    throw err;
-  }
-  if (!index || typeof index !== 'object' || Array.isArray(index)) return false;
-  const tensors = Object.keys(index);
-  if (!tensors.length) return false;
-  const shards = new Set(Object.values(index));
-  for (const shard of shards) {
-    if (!isSafeHfRepoRelativePath(shard) || !shard.endsWith('.safetensors')
-      || !await completeTensor(join(dir, shard))) return false;
-  }
-
-  // Raw upstream shards can be intact while prepare's requantization is unfinished.
-  return !preparedBase || (
-    Object.hasOwn(index, 'lm_head.weight_packed')
-    && tensors.some((name) => name.endsWith('embed_tokens.weight_packed'))
-    && Object.hasOwn(index, 'mtp.layers.0.mlp.down_proj.weight_packed')
-    && Object.hasOwn(index, 'mtp.draft_lm_head.weight_packed')
-    && Boolean(await readableFile(join(dir, 'mtp_draft_vocab_ids.pt')))
-  );
+function completePreparedBase(dir) {
+  return completeSafetensorsCheckpoint(dir, {
+    requireIndex: true,
+    // Raw upstream shards can be intact while prepare's requantization is unfinished.
+    validateWeightMap: async (index) => (
+      Object.hasOwn(index, 'lm_head.weight_packed')
+      && Object.keys(index).some((name) => name.endsWith('embed_tokens.weight_packed'))
+      && Object.hasOwn(index, 'mtp.layers.0.mlp.down_proj.weight_packed')
+      && Object.hasOwn(index, 'mtp.draft_lm_head.weight_packed')
+      && Boolean(await readableFile(join(dir, DRAFT_VOCAB)))
+    ),
+  });
 }
 
 async function checkpointPath(model, modelsRoot, hubRoot) {
@@ -161,11 +100,7 @@ async function checkpointPath(model, modelsRoot, hubRoot) {
   if (local !== model && isSafeHfRepoRelativePath(local)) return join(modelsRoot, local);
   if (!isHubModel(model) || !isSafeHfRepoRelativePath(model)) return null;
 
-  // A serving repo ID selects its current Hub ref. Snapshots can coexist, but a
-  // complete older revision cannot stand in for a partial selected revision.
-  const repo = join(hubRoot, repoToDirName(model));
-  const ref = (await readText(join(repo, 'refs', 'main')))?.trim() || '';
-  return /^[a-f0-9]{40}$/i.test(ref) ? join(repo, 'snapshots', ref) : null;
+  return resolveHubMainSnapshot(join(hubRoot, repoToDirName(model)));
 }
 
 async function inspectWeights(dir, env) {
@@ -174,7 +109,7 @@ async function inspectWeights(dir, env) {
   const modelsRoot = resolve(dir, override || env.MODELS_DIR || settings.MODELS_DIR || 'models');
   const hfHome = env.HF_HOME || settings.HF_HOME;
   const hubRoot = resolve(dir, override || env.HF_HUB_CACHE || settings.HF_HUB_CACHE
-    || (hfHome ? join(hfHome, 'hub') : join(resolveHome(env), '.cache', 'huggingface', 'hub')));
+    || (hfHome ? join(hfHome, 'hub') : join(resolveUserHome(env), '.cache', 'huggingface', 'hub')));
   const configuredModel = settings.MODEL || '';
   const configuredDraft = settings.DRAFT || '';
   // Compose resolves interpolated .env values itself. A literal guess could
@@ -196,12 +131,17 @@ async function inspectWeights(dir, env) {
   const checkpoint = await checkpointPath(model, modelsRoot, hubRoot);
   const preparedBase = checkpoint === join(modelsRoot, BASE_MODEL);
   const usesFast = checkpoint === join(modelsRoot, FAST_MODEL);
-  let complete = Boolean(checkpoint && await completeCheckpoint(checkpoint, { preparedBase, fast: usesFast }));
+  let complete = false;
+  if (checkpoint) {
+    complete = preparedBase
+      ? await completePreparedBase(checkpoint)
+      : await completeSafetensorsCheckpoint(checkpoint, usesFast ? { extraMetadata: [DRAFT_VOCAB], requireIndex: true } : undefined);
+  }
   const fastWeightsIncomplete = usesFast && !complete;
   // The container entrypoint verifies the default base before launch, even
   // when the single-user launcher will then choose the fast variant.
   if (complete && fast && settings.VERIFY !== '0') {
-    complete = await completeCheckpoint(join(modelsRoot, BASE_MODEL), { preparedBase: true });
+    complete = await completePreparedBase(join(modelsRoot, BASE_MODEL));
   }
   if (complete && settings.SPEC === 'dflash2') {
     let draft = configuredDraft;
@@ -214,7 +154,7 @@ async function inspectWeights(dir, env) {
       }
     }
     const draftPath = await checkpointPath(draft, modelsRoot, hubRoot);
-    complete = Boolean(draftPath && await completeCheckpoint(draftPath, { drafter: true }));
+    complete = Boolean(draftPath && await completeSafetensorsCheckpoint(draftPath, { metadata: ['config.json'] }));
   }
   return { hasWeights: complete, weightsRoot: complete ? root : null, fastWeightsIncomplete };
 }
@@ -224,7 +164,7 @@ async function inspectWeights(dir, env) {
  *
  * @param {NodeJS.ProcessEnv} [env]
  * @param {string} [envPath] - which `.env` holds the recorded directory; a
- *   parameter for the same reason `resolveHome` reads the passed env — every
+ *   parameter for the same reason `resolveUserHome` reads the passed env — every
  *   path this module derives has to be answerable by a test's sandbox rather
  *   than by whatever the developer's own install happens to have recorded.
  * @returns {Promise<{dir:string, hasProject:boolean, composeFile:string|null,
@@ -234,13 +174,7 @@ export async function inspectVllmQwenProject(env = process.env, envPath = PORTOS
   const dir = resolveVllmProjectDir(env, envPath);
   const hasProject = await isDirectory(dir);
 
-  let composeFile = null;
-  if (hasProject) {
-    for (const name of COMPOSE_FILENAMES) {
-      // four stats on one directory
-      if (await isFile(join(dir, name))) { composeFile = name; break; }
-    }
-  }
+  const composeFile = hasProject ? await findComposeFile(dir) : null;
 
   const weights = composeFile
     ? await inspectWeights(dir, env).catch(() => ({ hasWeights: null, weightsRoot: null }))

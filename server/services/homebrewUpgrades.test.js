@@ -1,8 +1,8 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listActiveRenders } from './renderActivity.js';
 import { __testing, getHomebrewStatus, setHomebrewHold, startHomebrewJob } from './homebrewUpgrades.js';
 
@@ -34,7 +34,13 @@ const infos = { formulae: [
 ] };
 const read = async (_brew, args) => (args[0] === 'outdated' ? outdated : infos);
 
-afterEach(() => { __testing.reset(); vi.clearAllMocks(); });
+let dataDir;
+beforeEach(() => { dataDir = mkdtempSync(join(tmpdir(), 'brew-checkpoint-test-')); });
+afterEach(() => {
+  __testing.reset();
+  vi.clearAllMocks();
+  rmSync(dataDir, { recursive: true, force: true });
+});
 
 describe('getHomebrewStatus', () => {
   it('degrades to unsupported off macOS and without Homebrew', async () => {
@@ -56,6 +62,8 @@ describe('getHomebrewStatus', () => {
 describe('startHomebrewJob', () => {
   const baseDeps = (overrides = {}) => ({
     platform: 'darwin', brew: BREW, read, stream: okStream, readPostgres: nativePostgres, listPythons: async () => [],
+    dataDir, findCommand: () => null,
+    dumpPostgres: vi.fn(async (path) => { writeFileSync(path, 'test dump', { mode: 0o600 }); return { status: 'ok' }; }),
     assertIdle: vi.fn(async () => {}), query: vi.fn(async () => ({ rows: [] })),
     checkHealth: async () => ({ connected: true, hasSchema: true }), probe: vi.fn(async () => ({})),
     ...overrides,
@@ -76,6 +84,103 @@ describe('startHomebrewJob', () => {
     expect(__testing.getJob()).toBeNull();
   });
 
+  const databasePackages = {
+    postgresFormula: 'postgresql@17',
+    packages: [
+      { name: 'pgvector', kind: 'formula', risk: 'caution', checks: ['postgres-extensions'] },
+      { name: 'postgresql@17', kind: 'formula', risk: 'caution', checks: ['postgres-extensions'] },
+      { name: 'wget', kind: 'formula', risk: 'safe', checks: [] },
+    ],
+  };
+  const databaseNames = databasePackages.packages.map(({ name }) => name);
+
+  it('publishes the dump, upgrades PostgreSQL, and waits for its restart before upgrading extensions', async () => {
+    const checkpoint = join(dataDir, 'homebrew-checkpoints', 'portos-db.sql');
+    const operations = [];
+    const stream = vi.fn(async (cmd, args) => {
+      if (cmd === BREW) operations.push(args.join(' '));
+      if (args[0] === 'upgrade') expect(readFileSync(checkpoint, 'utf8')).toBe('test dump');
+      return { success: true };
+    });
+    const query = async (sql) => { if (sql === 'SELECT 1') operations.push('database ready'); return { rows: [] }; };
+    const deps = baseDeps({ readStatus: async () => databasePackages, query, stream });
+    const { io, frames } = makeIo();
+    const names = [...databaseNames, 'postgresql@17', 'pgvector'];
+    await expect(startHomebrewJob({ kind: 'upgrade', names, io, deps })).resolves.toMatchObject({
+      names: ['postgresql@17', 'pgvector', 'wget'],
+    });
+    await settled(frames);
+    expect(operations).toEqual([
+      'upgrade --formula postgresql@17', 'services restart postgresql@17', 'database ready',
+      'upgrade --formula pgvector', 'upgrade --formula wget',
+    ]);
+    expect(stream.mock.calls[0][3].env.HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK).toBe('1');
+    expect(readdirSync(join(dataDir, 'homebrew-checkpoints'))).toEqual(['portos-db.sql']);
+    expect(frames).toContainEqual(['software:homebrew', expect.objectContaining({ step: 'checkpoint', status: 'done' })]);
+  });
+
+  it('stops before all upgrades on dump failure and allows an acknowledged retry', async () => {
+    const checkpointDir = join(dataDir, 'homebrew-checkpoints');
+    const checkpoint = join(checkpointDir, 'portos-db.sql');
+    mkdirSync(checkpointDir);
+    writeFileSync(checkpoint, 'previous verified dump');
+    const dumpPostgres = async (path) => { writeFileSync(path, 'partial'); return { status: 'failed', reason: 'dump_error' }; };
+    const readStatus = async () => databasePackages;
+    const deps = baseDeps({ dumpPostgres, readStatus });
+    const names = ['wget', 'pgvector'];
+    const first = makeIo();
+    await startHomebrewJob({ kind: 'upgrade', names, io: first.io, deps });
+    await settled(first.frames);
+    expect(okStream).not.toHaveBeenCalled();
+    expect(readFileSync(checkpoint, 'utf8')).toBe('previous verified dump');
+    expect(readdirSync(checkpointDir)).toEqual(['portos-db.sql']);
+    const { lastRun } = await getHomebrewStatus({ deps });
+    expect(lastRun).toMatchObject({ checkpointRetry: names, results: [{ id: 'postgres-checkpoint', ok: false }] });
+    expect(first.frames).toContainEqual(['software:homebrew', expect.objectContaining({ step: 'error', message: expect.stringContaining('stopped before changing any packages') })]);
+
+    const second = makeIo();
+    await startHomebrewJob({ kind: 'upgrade', names, acknowledgeRisk: true, io: second.io, deps });
+    await settled(second.frames);
+    expect(okStream).toHaveBeenCalledWith(BREW, ['upgrade', '--formula', 'pgvector'], expect.any(Function), expect.any(Object));
+    expect(second.frames).toContainEqual(['software:homebrew', expect.objectContaining({ step: 'checkpoint', status: 'error', message: expect.stringContaining('acknowledged risk') })]);
+  });
+
+  it('skips the extension if PostgreSQL fails to restart', async () => {
+    const stream = vi.fn(async (_cmd, args) => args[0] === 'services' ? { success: false, error: 'restart failed' } : { success: true });
+    const deps = baseDeps({ readStatus: async () => databasePackages, stream });
+    const { io, frames } = makeIo();
+    await startHomebrewJob({ kind: 'upgrade', names: databaseNames, io, deps });
+    await settled(frames);
+    const { lastRun } = await getHomebrewStatus({ deps });
+    expect(lastRun).toMatchObject({ upgraded: ['postgresql@17', 'wget'], failed: ['pgvector'] });
+    expect(lastRun.results).toContainEqual(expect.objectContaining({ id: 'postgres', ok: false }));
+    expect(stream.mock.calls.map(([, args]) => args)).not.toContainEqual(['upgrade', '--formula', 'pgvector']);
+  });
+
+  it.each([true, false])('probes git and gh without reinstalling them and repairs only Brew-owned yt-dlp (%s)', async (brewOwned) => {
+    const ytdlp = brewOwned ? '/opt/homebrew/Cellar/yt-dlp/1.0/bin/yt-dlp' : '/example/bin/yt-dlp';
+    const commands = { 'yt-dlp': ytdlp, git: '/opt/homebrew/Cellar/git/1.0/bin/git', gh: '/opt/homebrew/bin/gh' };
+    let reinstalled = false;
+    const stream = vi.fn(async (cmd, args) => {
+      if (cmd === BREW && args[0] === 'reinstall') reinstalled = true;
+      return { success: cmd !== commands.git && (cmd !== ytdlp || reinstalled), error: 'loader error' };
+    });
+    const { io, frames } = makeIo();
+    const deps = baseDeps({ stream, findCommand: (name) => commands[name] });
+    await startHomebrewJob({ kind: 'repair', io, deps });
+    await settled(frames);
+    for (const path of Object.values(commands)) {
+      expect(stream).toHaveBeenCalledWith(path, ['--version'], expect.any(Function), expect.any(Object));
+    }
+    expect(stream.mock.calls.filter(([, args]) => args[0] === 'reinstall').map(([, args]) => args)).toEqual(brewOwned ? [['reinstall', 'yt-dlp']] : []);
+    const { lastRun } = await getHomebrewStatus({ deps });
+    expect(lastRun.results).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'yt-dlp', ok: brewOwned, repaired: brewOwned }),
+      expect.objectContaining({ id: 'git', ok: false, repaired: false }),
+      expect.objectContaining({ id: 'gh', ok: true }),
+    ]));
+  });
+
   it('refuses names that are not outdated and a second job while one runs', async () => {
     const deps = baseDeps();
     deps.readStatus = readStatus(deps);
@@ -83,7 +188,11 @@ describe('startHomebrewJob', () => {
     let release;
     const slow = vi.fn(() => new Promise((resolve) => { release = resolve; }));
     const { io, frames } = makeIo();
-    await startHomebrewJob({ kind: 'repair', io, deps: { ...deps, query: slow } });
+    const { jobId } = await startHomebrewJob({ kind: 'repair', io, deps: { ...deps, query: slow } });
+    const status = await getHomebrewStatus({ deps });
+    expect(status.job).toMatchObject({
+      id: jobId, kind: 'repair', lines: [expect.objectContaining({ jobId, message: 'Checking what PortOS runs on…' })],
+    });
     await expect(startHomebrewJob({ kind: 'repair', deps })).rejects.toMatchObject({ code: 'HOMEBREW_BUSY' });
     expect(listActiveRenders()).toEqual([expect.objectContaining({ kind: 'homebrew' })]);
     release({ rows: [] });

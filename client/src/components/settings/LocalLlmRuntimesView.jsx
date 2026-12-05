@@ -268,7 +268,6 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   const runtimeUpgradeOllama = () => runAction(
     'runtime-upgrade-ollama',
     () => upgradeLocalLlmBackend('ollama'),
-    (r) => r?.note ? `Ollama updated — ${r.note}` : `Ollama updated to v${status?.ollama?.latestVersion}`,
   );
   const controlLmStudio = (action) => runAction(
     `runtime-${action}-lmstudio`,

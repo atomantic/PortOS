@@ -79,13 +79,12 @@ export default function LocalLlmBackendCard({
                 onClick={() => runAction(
                   'upgrade-ollama',
                   () => upgradeLocalLlmBackend('ollama'),
-                  (r) => r?.note ? `Ollama updated — ${r.note}` : `Ollama updated to v${data.latestVersion}`,
                 )}
                 disabled={busy}
                 className={`${btnClass} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
                 title={`Update Ollama from v${data.version} to v${data.latestVersion} in place (${data.latestVersionSource === 'homebrew' ? 'upgrades it through Homebrew' : 'downloads the latest release'} and restarts it)`}
               >
-                {actionInProgress === 'upgrade-ollama' ? <BrailleSpinner /> : <ArrowUpCircle size={12} />}
+                {actionInProgress === 'upgrade-ollama' || data.job ? <BrailleSpinner /> : <ArrowUpCircle size={12} />}
                 Update to v{data.latestVersion}
               </button>
             ) : (

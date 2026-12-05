@@ -98,8 +98,7 @@ export default function EmbeddingHeadPanel({ status }) {
     <section className="min-w-0 space-y-4" aria-label="Embedding head">
       <div className="space-y-1">
         <h3 className="font-semibold text-white">Embedding head</h3>
-        <p className="max-w-3xl text-sm text-gray-300">A logistic head per decision over the embeddings model this install already runs. One embedding call answers a decision, with no model forward pass, so it suits hosts with no other engine and high-volume decisions.</p>
-        <p className="max-w-3xl text-xs text-gray-400">It answers only a decision whose head is adopted, and is tried first there unless the engine setting pins Jev or Laya-MLX. A head is adoptable only when it beats both the zero-shot engine and always answering the most common option on a held-out split, and decided no held-out item wrong toward a guarded option at the shipped floors. Premises are embedded only by a provider on this machine; the corpus and the heads never leave it.</p>
+        <p className="text-sm text-gray-300">Train a decision using the local embeddings model. No extra download.</p>
         {status?.issue && <p className="break-words text-xs text-port-warning">{[status.issue.message, status.issue.action].filter(Boolean).join(' ')}</p>}
       </div>
 
@@ -108,7 +107,14 @@ export default function EmbeddingHeadPanel({ status }) {
 
       <div className="space-y-2">
         <h4 className="text-sm font-medium text-white">Train</h4>
-        <p className="max-w-3xl text-xs text-gray-400">Training makes one embedding call per corpus premise and writes a candidate; it never adopts. Scope adherence is rebuilt from this repository’s history on each run. Every other decision trains on the examples kept from its comparisons: the chat model’s answer beside the classifier’s, or your correction where you made one. They stay on this machine and out of backups.</p>
+        <details className="text-xs text-gray-400">
+          <summary className="min-h-8 cursor-pointer py-2">How training and adoption work</summary>
+          <div className="max-w-3xl space-y-2">
+            <p>Training writes a candidate. Only an adopted head answers a decision, and it is tried first unless a different engine is pinned.</p>
+            <p>A candidate has to beat the zero-shot and majority baselines on a held-out split, without any wrong guarded choice. Examples and heads stay on this machine.</p>
+            <p>Scope adherence uses repository history. Other decisions train on answers from earlier comparisons or your corrections.</p>
+          </div>
+        </details>
         {data && (
           <label className="flex min-h-[40px] items-center gap-2 text-xs text-gray-300">
             <input type="checkbox" checked={data.collectExamples === true} onChange={(event) => setCollection(event.target.checked)}

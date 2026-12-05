@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AlertTriangle, Play, ChevronDown, ChevronUp, Clock, ToggleLeft, ToggleRight, Edit3 } from '../icons';
 import toast from '../ui/Toast';
+import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import { acknowledgeCosJobIncident, updateCosJob } from '../../services/apiAgents.js';
 import { timeAgo, timeUntil } from '../../lib/formatters';
 import { describeCron, describeRecurrence, JOB_INTERVAL_OPTIONS as INTERVAL_OPTIONS } from '../../lib/cronHelpers';
@@ -55,18 +56,21 @@ function JobIncident({ job, onUpdate }) {
   });
 
   if (!incident) return null;
+  const setupBlock = job.lastStatus === 'blocked_config' && incident.remedy;
+  const detail = setupBlock || incident.sampleError;
   return (
     <div className="flex items-center gap-2 text-xs mt-1 flex-wrap" data-testid="job-incident">
       <span
         className={`flex items-center gap-1 ${incident.state === 'acknowledged' ? 'text-gray-400' : 'text-port-error'}`}
-        title={incident.sampleError}
+        title={detail}
       >
         <AlertTriangle size={12} />
-        {job.lastStatus === 'blocked_config' ? 'Blocked by configuration' : 'Failing'}
-        {incident.occurrenceCount > 1 && ` ×${incident.occurrenceCount}`}
+        {setupBlock ? 'Waiting for setup' : job.lastStatus === 'blocked_config' ? 'Blocked by configuration' : 'Failing'}
+        {!setupBlock && incident.occurrenceCount > 1 && ` ×${incident.occurrenceCount}`}
         {incident.state === 'acknowledged' && ' (acknowledged)'}
       </span>
-      <span className="text-gray-500 truncate max-w-full" title={incident.sampleError}>{incident.sampleError}</span>
+      <span className={setupBlock ? "text-gray-400 break-words max-w-full" : "text-gray-500 truncate max-w-full"} title={detail}>{detail}</span>
+      {incident.investigation && <QueueInvestigationButton key={incident.id} task={incident.investigation} className="min-h-[44px]" />}
       {incident.state !== 'acknowledged' && (
         <button
           type="button"
