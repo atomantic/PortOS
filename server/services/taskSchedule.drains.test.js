@@ -24,6 +24,7 @@ import { clearTaskTypeFailurePark, recordTaskTypeFailureParkFix, computeFailureB
 import {
   getBranchReconcileOutcome,
   recordBranchReconcileOutcome,
+  removeAppBranchReconcileTracking,
   recordHeldCheckoutRetirement,
   recordWorkspaceCheckoutRetirement,
 } from './branchReconcileOutcome.js';
@@ -577,6 +578,8 @@ describe('taskSchedule', () => {
     })
 
     describe('parkPerpetual / perpetual park state', () => {
+      beforeEach(() => getAppById.mockResolvedValue({ id: 'app-1' }));
+
       it('parkPerpetual stamps parkedUntil + reason on the per-app record', async () => {
         mockSchedule({ tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true, recheckIntervalMs: 3600000 } } })
         const record = await parkPerpetual('claim-issue', 'app-1', { reason: 'no-actionable-issues', actionableCount: 0, counts: { open: 40, inFlight: 2, filtered: 38 } })
@@ -767,7 +770,26 @@ describe('taskSchedule', () => {
         expect(writeFile.mock.calls.length).toBe(writes);
       });
 
+      it('removes one app’s tracking and ignores a late scan after removal', async () => {
+        const row = { branch: 'fix/old', reason: 'retirement-pending' };
+        const outcome = { status: 'incomplete', remaining: [row] };
+        let saved = { version: 2, tasks: {}, executions: {
+          'task:branch-reconcile': { perApp: { removed: { branchReconcileOutcome: outcome }, kept: { branchReconcileOutcome: outcome } } },
+          'task:do-release': { perApp: { removed: { count: 2 } } }
+        } };
+        readJSONFile.mockImplementation(async () => structuredClone(saved));
+        writeFile.mockImplementation(async (_path, contents) => { saved = JSON.parse(contents); });
+        getAppById.mockResolvedValue(null);
+        expect(await removeAppBranchReconcileTracking('removed')).toBe(true);
+        expect(await recordBranchReconcileOutcome('removed', outcome)).toBeNull();
+        expect(await parkPerpetual('branch-reconcile', 'removed')).toBeNull();
+        expect(saved.executions['task:branch-reconcile'].perApp).toEqual({ kept: { branchReconcileOutcome: outcome } });
+        expect(saved.executions['task:do-release'].perApp.removed.count).toBe(2);
+      });
+
       it('persists incomplete sweep evidence and exposes it when recurring dispatch is off', async () => {
+        getAppById.mockResolvedValue({ id: 'app-1', repoPath: '/example/repo' });
+        getActiveApps.mockResolvedValue([{ id: 'app-1', name: 'Example' }]);
         let saved = { version: 2, tasks: { 'branch-reconcile': { enabled: true, type: 'on-demand', perpetual: false } }, executions: {}, templates: [] };
         readJSONFile.mockImplementation(async () => structuredClone(saved));
         writeFile.mockImplementation(async (_path, contents) => { saved = JSON.parse(contents); });
@@ -782,6 +804,8 @@ describe('taskSchedule', () => {
       });
 
       it('routes workspace retirement only to the matching repository and exact checkout tuple', async () => {
+        getAppById.mockResolvedValue({ id: 'app-1', repoPath: '/example/repo' });
+        getActiveApps.mockResolvedValue([{ id: 'app-1', name: 'Example' }]);
         let saved = { version: 2, tasks: {}, executions: {}, templates: [] };
         readJSONFile.mockImplementation(async () => structuredClone(saved));
         writeFile.mockImplementation(async (_path, contents) => { saved = JSON.parse(contents); });
@@ -801,6 +825,8 @@ describe('taskSchedule', () => {
       });
 
       it('keeps a current inventory observation when a different-head retirement arrives at the same path', async () => {
+        getAppById.mockResolvedValue({ id: 'app-1', repoPath: '/example/repo' });
+        getActiveApps.mockResolvedValue([{ id: 'app-1', name: 'Example' }]);
         let saved = { version: 2, tasks: {}, executions: {}, templates: [] };
         readJSONFile.mockImplementation(async () => structuredClone(saved));
         writeFile.mockImplementation(async (_path, contents) => { saved = JSON.parse(contents); });

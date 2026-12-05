@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from '../../../lib/router/index.js';
 import { FolderOpen, Gamepad2, Terminal, Code, RefreshCw, Wrench, Archive, ArchiveRestore, Download, Tag, AlertTriangle, Rocket, Camera, Image, Sparkles, Trash2, Smartphone, Clapperboard, X, Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
-import InlineConfirmRow from '../../ui/InlineConfirmRow';
+import AppRemovalConfirm from '../AppRemovalConfirm';
 import { isStandardizable, NON_PM2_TYPES, isLaunchVideoDisabled } from '../constants';
 import { PORTOS_APP_ID } from '../../../lib/appIdentity.js';
 import ActivityLog from '../ActivityLog';
@@ -21,7 +21,6 @@ import {
   installXcodeScripts,
   archiveApp,
   unarchiveApp,
-  deleteApp,
   openAppInEditor,
   openAppFolder,
 } from '../../../services/apiApps.js';
@@ -39,7 +38,6 @@ export default function OverviewTab({ app, onRefresh }) {
   const [refreshingConfig, setRefreshingConfig] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [installingScripts, setInstallingScripts] = useState(false);
   const [detectingIcon, setDetectingIcon] = useState(false);
   const removeBtnRef = useRef(null);
@@ -126,19 +124,6 @@ export default function OverviewTab({ app, onRefresh }) {
   const handleArchive = () => setArchived(true);
 
   const handleUnarchive = () => setArchived(false);
-
-  const handleDelete = async () => {
-    if (deleting) return;
-    setDeleting(true);
-    // DELETE returns 204, so success is represented by resolution rather than
-    // a response body. request() owns the failure toast; this handler only
-    // adds the success path and returns the user to the registry.
-    const removed = await deleteApp(app.id).then(() => true, () => false);
-    setDeleting(false);
-    if (!removed) return;
-    toast.success(`${app.name} removed from PortOS — files kept on disk`);
-    navigate('/apps');
-  };
 
   const launchVideoPath = `/apps/${encodeURIComponent(app.id)}/launch-video`;
   const launchVideoDismissKey = `portos:launch-video-card-dismissed:${app?.id}`;
@@ -451,8 +436,7 @@ export default function OverviewTab({ app, onRefresh }) {
               <button
                 ref={removeBtnRef}
                 onClick={() => setConfirmingDelete(true)}
-                disabled={deleting}
-                className="self-start sm:self-auto px-3 py-1.5 bg-port-error/10 text-port-error hover:bg-port-error/20 rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
+                className="self-start sm:self-auto px-3 py-1.5 bg-port-error/10 text-port-error hover:bg-port-error/20 rounded-lg text-xs flex items-center gap-1"
               >
                 <Trash2 size={14} />
                 Remove from PortOS
@@ -460,15 +444,11 @@ export default function OverviewTab({ app, onRefresh }) {
             )}
           </div>
           {confirmingDelete && (
-            <InlineConfirmRow
-              className="mt-3"
-              autoFocus
+            <AppRemovalConfirm
+              key={app.id}
+              app={app}
               returnFocusRef={removeBtnRef}
-              aria-label={`Confirm removal of ${app.name} from PortOS`}
-              question={`Remove ${app.name} from PortOS? Its repository will stay on disk.`}
-              confirmText={deleting ? 'Removing…' : 'Remove'}
-              cancelText="Keep"
-              onConfirm={handleDelete}
+              onRemoved={() => navigate('/apps')}
               onCancel={() => setConfirmingDelete(false)}
             />
           )}

@@ -32,6 +32,7 @@ vi.mock('../services/apiCore.js', () => ({
 vi.mock('../services/apiApps.js', () => ({
   getApps: vi.fn(() => Promise.resolve(APPS)),
   getAppQualitySummaries: vi.fn(() => Promise.resolve([])),
+  getAppRemovalPreview: vi.fn().mockResolvedValue({ remainingCount: 0, inventoryUnavailable: false }),
   deleteApp: vi.fn(() => Promise.resolve({})),
   archiveApp: vi.fn(() => Promise.resolve({})),
   unarchiveApp: vi.fn(() => Promise.resolve({})),
@@ -48,7 +49,7 @@ vi.mock('../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
 }));
 
-import { getApps, deleteApp, archiveApp, getAppQualitySummaries, stopApp, unarchiveApp } from '../services/apiApps.js';
+import { getApps, getAppRemovalPreview, deleteApp, archiveApp, getAppQualitySummaries, stopApp, unarchiveApp } from '../services/apiApps.js';
 import toast from '../components/ui/Toast';
 import socket from '../services/socket';
 import Apps from './Apps';
@@ -163,7 +164,7 @@ describe('Apps row action hierarchy', () => {
 
     expect(deleteApp).not.toHaveBeenCalled();
     const confirm = screen.getByLabelText('Confirm removal of Example App from PortOS');
-    expect(confirm.textContent).toContain('repository will stay on disk');
+    expect(confirm.textContent).toContain('repository and worktrees will stay on disk');
 
     // Focus follows the revealed confirmation instead of being stranded on the
     // "…" trigger whose menu just closed.
@@ -184,8 +185,34 @@ describe('Apps row action hierarchy', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Remove from PortOS' }));
     await user.click(screen.getByRole('button', { name: 'Remove' }));
 
-    await waitFor(() => expect(deleteApp).toHaveBeenCalledWith('app-alpha'));
+    await waitFor(() => expect(deleteApp).toHaveBeenCalledWith('app-alpha', { acknowledgeWorktrees: false, silent: true }));
     expect(toast.success).toHaveBeenCalledWith('Example App removed from PortOS — files kept on disk');
+    expect(screen.queryByRole('link', { name: 'Example App' })).toBeNull();
+  });
+
+  it('waits for preflight and requires explicit acknowledgement after a late worktree conflict', async () => {
+    const user = userEvent.setup();
+    let finishPreview;
+    getAppRemovalPreview
+      .mockImplementationOnce(() => new Promise(resolve => { finishPreview = resolve; }))
+      .mockResolvedValueOnce({ remainingCount: 2, inventoryUnavailable: false });
+    deleteApp.mockRejectedValueOnce(Object.assign(new Error('Outstanding worktrees'), { code: 'APP_REMOVAL_WORKTREES_PENDING' }));
+
+    await renderApps();
+    await openRowMenu(user);
+    await user.click(screen.getByRole('menuitem', { name: 'Remove from PortOS' }));
+    const remove = screen.getByRole('button', { name: 'Remove' });
+    expect(remove).toBeDisabled();
+    expect(screen.getByText('Checking for unfinished worktrees…')).toBeVisible();
+    await act(async () => finishPreview({ remainingCount: 0, inventoryUnavailable: false }));
+    await user.click(remove);
+    expect(deleteApp).toHaveBeenCalledExactlyOnceWith('app-alpha', { acknowledgeWorktrees: false, silent: true });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(await screen.findByText('2 branches or worktrees still need reconciliation.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Reconcile first in Automation' })).toHaveAttribute('href', '/apps/app-alpha/automation');
+
+    await user.click(screen.getByRole('button', { name: 'Remove anyway' }));
+    await waitFor(() => expect(deleteApp).toHaveBeenLastCalledWith('app-alpha', { acknowledgeWorktrees: true, silent: true }));
     expect(screen.queryByRole('link', { name: 'Example App' })).toBeNull();
   });
 

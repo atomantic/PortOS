@@ -357,8 +357,7 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
 
     if (taskType === 'branch-reconcile') {
       const outcomes = [
-        ...(execution.branchReconcileOutcome ? [[null, execution.branchReconcileOutcome]] : []),
-        ...Object.entries(execution.perApp || {}).filter(([, record]) => record.branchReconcileOutcome)
+        ...Object.entries(execution.perApp || {}).filter(([appId, record]) => appNames.has(appId) && record.branchReconcileOutcome)
           .map(([appId, record]) => [appId, record.branchReconcileOutcome]),
       ];
       // Raw persisted outcomes. The HTTP boundary adds the missing-checkout

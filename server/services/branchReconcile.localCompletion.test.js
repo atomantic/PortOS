@@ -14,7 +14,8 @@ vi.mock('./cos/cosClaimOwnership.js', () => ({ readClaimOwnershipAgents: async (
 vi.mock('./agent/agentState.js', async importOriginal => ({ ...await importOriginal(), getActiveAgentIds: () => new Set() }));
 vi.mock('./cos/cosState.js', () => ({ readAgentsStateForSafetyCheck: async () => ({ trusted: true, agents: {} }) }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
-vi.mock('./apps.js', () => ({ getAppById: async () => null }));
+const getAppById = vi.hoisted(() => vi.fn());
+vi.mock('./apps.js', () => ({ getAppById }));
 vi.mock('./supersededLedger.js', async importOriginal => ({ ...await importOriginal(), readVerdictLedger: async () => [] }));
 
 import { PATHS } from '../lib/paths.js';
@@ -48,6 +49,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('machine-local reconciliation completion
     await execGit(['push', '-u', 'origin', 'feature/peer-only'], peer);
     await execGit(['fetch', 'origin'], local);
     app = { id: 'local-example', name: 'Local example', repoPath: local };
+    getAppById.mockResolvedValue(app);
   });
   afterAll(async () => {
     await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

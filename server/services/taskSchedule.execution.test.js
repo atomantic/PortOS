@@ -1413,10 +1413,20 @@ describe('taskSchedule', () => {
       expect(execution).toMatchObject({ count: 4, perApp: { 'app-1': { count: 1 } } })
     })
 
+    it('does not show orphan reconciliation gaps or a targetless repository row', async () => {
+      const outcome = { status: 'incomplete', remaining: [{ branch: 'fix/example' }] };
+      mockSchedule({ executions: { 'task:branch-reconcile': {
+        branchReconcileOutcome: outcome, perApp: { 'app-1': { branchReconcileOutcome: outcome }, removed: { branchReconcileOutcome: outcome } }
+      } } });
+      getActiveApps.mockResolvedValue([{ id: 'app-1', name: 'Example' }]);
+      expect((await getScheduleStatus()).tasks['branch-reconcile'].reconcileOutcomes).toEqual({ 'app-1': outcome });
+    });
+
     it('refreshes missing inventory in the schedule response and persists current rows', async () => {
       const row = { branch: 'fix/example', path: '/example/gone', head: 'a'.repeat(40), reason: 'checkout-retained' };
       mockSchedule({ executions: { 'task:branch-reconcile': { perApp: { 'app-1': { branchReconcileOutcome: { status: 'incomplete', remaining: [row] } } } } } });
       getAppById.mockResolvedValue({ id: 'app-1', repoPath: '/example' });
+      getActiveApps.mockResolvedValue([{ id: 'app-1', name: 'Example' }]);
       reconcileInventoryRows.mockResolvedValueOnce([]);
       const status = await annotateMissingCheckouts(await getScheduleStatus());
       expect(status.tasks['branch-reconcile'].reconcileOutcomes['app-1'].remaining).toEqual([]);

@@ -683,6 +683,8 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
     ],
     nextAction: 'Continue the bounded sweep and rescan after the final batch.',
   });
+  // An app removed during the scan no longer owns a coordinator or a park.
+  if (dispatchedOutcome === null) return { skip: true };
   if (allActionable.length === 0) {
     // Definitive idle: nothing in-flight to drive. Park on the recheck cadence,
     // clearing the progress signature so a fresh set later dispatches and zeroing the

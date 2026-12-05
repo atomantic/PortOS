@@ -77,6 +77,10 @@ vi.mock('../../services/xcodeScripts.js', () => ({
   checkScripts: vi.fn().mockReturnValue({ missing: [], present: [] })
 }));
 
+vi.mock('../../services/appRemovalPreview.js', () => ({ getAppRemovalPreview: vi.fn() }));
+vi.mock('../../services/branchReconcileOutcome.js', () => ({ removeAppBranchReconcileTracking: vi.fn(async () => true) }));
+import { getAppRemovalPreview } from '../../services/appRemovalPreview.js';
+import { removeAppBranchReconcileTracking } from '../../services/branchReconcileOutcome.js';
 import * as appsService from '../../services/apps.js';
 import * as pm2Service from '../../services/pm2.js';
 import * as streamingDetect from '../../services/streamingDetect.js';
@@ -835,6 +839,30 @@ describe('Apps CRUD Routes', () => {
   });
 
   describe('DELETE /api/apps/:id', () => {
+    beforeEach(() => {
+      appsService.getAppById.mockImplementation(async id => id === 'app-001' ? { id, name: 'Example' } : null);
+      getAppRemovalPreview.mockResolvedValue({ remainingCount: 0, inventoryUnavailable: false });
+    });
+
+    it.each([{ remainingCount: 2, inventoryUnavailable: false }, { remainingCount: 0, inventoryUnavailable: true }])(
+      'requires a deliberate override when inventory is not clear: %o', async preview => {
+        getAppRemovalPreview.mockResolvedValue(preview);
+        appsService.deleteApp.mockResolvedValue(true);
+        expect((await request(app).get('/api/apps/app-001/removal-preview')).body).toEqual(preview);
+
+        const blocked = await request(app).delete('/api/apps/app-001');
+        expect(blocked.status).toBe(409);
+        expect(blocked.body.code).toBe('APP_REMOVAL_WORKTREES_PENDING');
+        expect(appsService.deleteApp).not.toHaveBeenCalled();
+        expect(removeAppBranchReconcileTracking).not.toHaveBeenCalled();
+
+        const allowed = await request(app).delete('/api/apps/app-001?acknowledgeWorktrees=true');
+        expect(allowed.status).toBe(204);
+        expect(appsService.deleteApp).toHaveBeenCalledWith('app-001');
+        expect(removeAppBranchReconcileTracking).toHaveBeenCalledWith('app-001');
+      }
+    );
+
     it('should delete an app', async () => {
       appsService.deleteApp.mockResolvedValue(true);
 

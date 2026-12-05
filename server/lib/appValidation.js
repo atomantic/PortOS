@@ -349,3 +349,5 @@ export const fixViteHostsSchema = z.object({
 export const xcodeInstallScriptsSchema = z.object({
   scripts: z.array(z.enum(XCODE_SCRIPT_NAMES)).min(1).max(XCODE_SCRIPT_NAMES.length)
 });
+
+export const appRemovalQuerySchema = z.object({ acknowledgeWorktrees: z.enum(['true']).optional() });

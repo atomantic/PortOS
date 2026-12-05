@@ -417,7 +417,7 @@ it('keeps the last saved schedule after a refresh failure', async () => {
   expect(screen.queryByText('Failed to load task schedule')).not.toBeInTheDocument();
 });
 
-it('refreshes the reconciliation inventory on a schedule event without polling', async () => {
+it.each(['cos:schedule:changed', 'apps:changed'])('refreshes the reconciliation inventory on %s without polling', async event => {
   const config = { type: 'on-demand', enabled: true, displayName: 'Branch Reconciler' };
   api.getCodeReviewDefaults.mockResolvedValue({});
   api.getCosSchedule.mockReset().mockResolvedValueOnce({ tasks: { 'branch-reconcile': config } })
@@ -428,7 +428,7 @@ it('refreshes the reconciliation inventory on a schedule event without polling',
     } } } });
   render(<MemoryRouter><ScheduleTab apps={[{ id: 'example', name: 'Example App' }]} providers={[]} providersLoaded /></MemoryRouter>);
   await screen.findByText('Branch Reconciler');
-  const handler = socket.on.mock.calls.findLast(([event]) => event === 'cos:schedule:changed')[1];
+  const handler = socket.on.mock.calls.findLast(([name]) => name === event)[1];
   await act(async () => handler());
   expect(await screen.findByText(/Example App · Incomplete/)).toBeTruthy();
   expect(screen.getByText('Lock: owner handoff')).toBeTruthy();
