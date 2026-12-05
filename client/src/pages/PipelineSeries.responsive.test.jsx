@@ -32,7 +32,7 @@ vi.mock('../hooks/useArcCanvasSync', () => ({
 }));
 vi.mock('../hooks/useLocalStorageBool', () => ({ useLocalStorageBool: () => [false, vi.fn()] }));
 vi.mock('../components/pipeline/ArcCanvas', () => ({ default: () => <div>arc canvas</div> }));
-vi.mock('../components/pipeline/AutopilotPanel', () => ({ default: () => <div>autopilot</div> }));
+vi.mock('../components/pipeline/useAutopilotSession', () => ({ default: () => ({}) }));
 vi.mock('../components/pipeline/SeriesReviewPanel', () => ({ default: () => <div>series review</div> }));
 vi.mock('../components/pipeline/SeriesLoomsPanel', () => ({ default: () => <div>branching narratives</div> }));
 vi.mock('../components/CatalogCastPanel', () => ({ default: () => <div>cast</div> }));

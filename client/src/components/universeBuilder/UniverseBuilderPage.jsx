@@ -8,7 +8,7 @@
  * panel modules.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from '../../lib/router/index.js';
 import {
   ArrowLeft, BookOpen, FolderTree, ImagePlus, Layers, Loader2,
@@ -39,11 +39,7 @@ import OriginBadge from '../sharing/OriginBadge';
 import ShareToButton from '../sharing/ShareToButton';
 import SyncToPeerButton from '../sharing/SyncToPeerButton';
 import TabPills from '../ui/TabPills';
-import CompositeSheetsEditor from './CompositeSheetsEditor';
-import UniverseGraphTab from './graph/UniverseGraphTab';
-import RenderTab from './RenderTab';
 import UniverseBibleTab from './UniverseBibleTab';
-import { OtherTab, TrunkView } from './UniverseTrunkPanels';
 import { appendImageRefById } from '../../lib/bibleLimits';
 import { downloadBlob } from '../../lib/downloadBlob';
 import { totalVariationCount } from '../../lib/universeBuilderCounts';
@@ -62,9 +58,16 @@ import {
   TRUNK_TABS,
   getCategoryKeys,
 } from '../../lib/universeBuilderShared';
+import PageLoader from '../PageLoader';
+import { lazyWithReload } from '../../lib/lazyWithReload';
+
+const CompositeSheetsEditor = lazyWithReload(() => import('./CompositeSheetsEditor'));
+const UniverseGraphTab = lazyWithReload(() => import('./graph/UniverseGraphTab'));
+const RenderTab = lazyWithReload(() => import('./RenderTab'));
+const OtherTab = lazyWithReload(() => import('./UniverseTrunkPanels').then(({ OtherTab }) => ({ default: OtherTab })));
+const TrunkView = lazyWithReload(() => import('./UniverseTrunkPanels').then(({ TrunkView }) => ({ default: TrunkView })));
 
 export { CategoryEditor } from './UniverseCategoryEditor';
-export { OtherTab, TrunkView };
 
 // Universe autocomplete combobox: search existing universes or create one when
 // the trimmed query doesn't exactly match any. `onCreate` is wired to a
@@ -660,139 +663,141 @@ export default function UniverseBuilder({ pageHeader = null }) {
           />
         )}
 
-        {TRUNK_TABS.map((trunk) => (
-          activeTab === trunk.id ? (
-            <TrunkView
-              key={trunk.id}
-              trunk={trunk}
+        <Suspense fallback={<PageLoader />}>
+          {TRUNK_TABS.map((trunk) => (
+            activeTab === trunk.id ? (
+              <TrunkView
+                key={trunk.id}
+                trunk={trunk}
+                draft={draft}
+                selectedId={selectedId}
+                buckets={bucketsByKind[trunk.kind] || []}
+                activeBucket={activeBucket}
+                setBucket={setBucket}
+                canRender={canRender}
+                canPromote={!!selectedId && !promoting}
+                imageCfg={imageCfg}
+                onUniverseChange={handleCanonChange}
+                onRemoveBucket={removeCategory}
+                onUpdateBucket={updateCategory}
+                onGenerateInBucket={handleGenerateInCategory}
+                onPromoteVariation={(bucket, v) => handlePromoteVariation(bucket, v)}
+                onBulkRenderBucket={(bucket) => runRender({ promptMode: 'variations', selection: { [bucket]: 'all' } })}
+                onRenderVariation={(bucket, v) => runRender({ promptMode: 'variations', selection: { [bucket]: [v.label] } })}
+                onPreviewVariation={openVariationPreview}
+                onCanonPreview={openPreviewByFilename}
+                pendingByEntryId={pendingHeadByEntryId}
+                externalPendingByEntryId={pendingHeadByEntryId}
+                onPendingCleared={clearPendingForEntry}
+                onJobCompletedForEntry={handleEntryJobCompleted}
+                onBulkRenderTrunk={() => {
+                  const selection = Object.fromEntries(
+                    (bucketsByKind[trunk.kind] || []).map((b) => [b, 'all']),
+                  );
+                  const canonSelection = { [trunk.kind]: 'all' };
+                  // Empty sheetSelection opts out of composite sheets — without
+                  // it, the server's `sheetSelection || 'all'` default would
+                  // queue every sheet alongside the trunk's canon + variations,
+                  // overshooting the user-facing "N images" count.
+                  runRender({ promptMode: 'all', selection, canonSelection, sheetSelection: [] });
+                }}
+                onAddBucket={({ key }) => {
+                  setDraft((d) => ({
+                    ...d,
+                    categories: { ...d.categories, [key]: { kind: trunk.kind, variations: [] } },
+                  }));
+                }}
+              />
+            ) : null
+          ))}
+
+          {activeTab === TAB_OTHER && hasOtherBuckets && (
+            <OtherTab
               draft={draft}
-              selectedId={selectedId}
-              buckets={bucketsByKind[trunk.kind] || []}
+              buckets={bucketsByKind.other}
               activeBucket={activeBucket}
               setBucket={setBucket}
               canRender={canRender}
               canPromote={!!selectedId && !promoting}
-              imageCfg={imageCfg}
-              onUniverseChange={handleCanonChange}
-              onRemoveBucket={removeCategory}
               onUpdateBucket={updateCategory}
+              onRemoveBucket={removeCategory}
               onGenerateInBucket={handleGenerateInCategory}
-              onPromoteVariation={(bucket, v) => handlePromoteVariation(bucket, v)}
+              onPromoteVariation={(bucket, v, opts) => handlePromoteVariation(bucket, v, opts)}
               onBulkRenderBucket={(bucket) => runRender({ promptMode: 'variations', selection: { [bucket]: 'all' } })}
               onRenderVariation={(bucket, v) => runRender({ promptMode: 'variations', selection: { [bucket]: [v.label] } })}
               onPreviewVariation={openVariationPreview}
-              onCanonPreview={openPreviewByFilename}
+              onAssignBucketKind={assignBucketKind}
+              onAutoSort={handleAutoSort}
+              autoSorting={autoSorting}
               pendingByEntryId={pendingHeadByEntryId}
-              externalPendingByEntryId={pendingHeadByEntryId}
               onPendingCleared={clearPendingForEntry}
               onJobCompletedForEntry={handleEntryJobCompleted}
-              onBulkRenderTrunk={() => {
-                const selection = Object.fromEntries(
-                  (bucketsByKind[trunk.kind] || []).map((b) => [b, 'all']),
-                );
-                const canonSelection = { [trunk.kind]: 'all' };
-                // Empty sheetSelection opts out of composite sheets — without
-                // it, the server's `sheetSelection || 'all'` default would
-                // queue every sheet alongside the trunk's canon + variations,
-                // overshooting the user-facing "N images" count.
-                runRender({ promptMode: 'all', selection, canonSelection, sheetSelection: [] });
-              }}
-              onAddBucket={({ key }) => {
-                setDraft((d) => ({
-                  ...d,
-                  categories: { ...d.categories, [key]: { kind: trunk.kind, variations: [] } },
-                }));
-              }}
             />
-          ) : null
-        ))}
+          )}
 
-        {activeTab === TAB_OTHER && hasOtherBuckets && (
-          <OtherTab
-            draft={draft}
-            buckets={bucketsByKind.other}
-            activeBucket={activeBucket}
-            setBucket={setBucket}
-            canRender={canRender}
-            canPromote={!!selectedId && !promoting}
-            onUpdateBucket={updateCategory}
-            onRemoveBucket={removeCategory}
-            onGenerateInBucket={handleGenerateInCategory}
-            onPromoteVariation={(bucket, v, opts) => handlePromoteVariation(bucket, v, opts)}
-            onBulkRenderBucket={(bucket) => runRender({ promptMode: 'variations', selection: { [bucket]: 'all' } })}
-            onRenderVariation={(bucket, v) => runRender({ promptMode: 'variations', selection: { [bucket]: [v.label] } })}
-            onPreviewVariation={openVariationPreview}
-            onAssignBucketKind={assignBucketKind}
-            onAutoSort={handleAutoSort}
-            autoSorting={autoSorting}
-            pendingByEntryId={pendingHeadByEntryId}
-            onPendingCleared={clearPendingForEntry}
-            onJobCompletedForEntry={handleEntryJobCompleted}
-          />
-        )}
-
-        {activeTab === TAB_COMPOSITES && (
-          <>
-            <CompositeSheetsEditor
-              sheets={draft.compositeSheets || []}
-              onChange={updateCompositeSheets}
-              canRender={canRender}
-              onRender={(sheet) => runRender({ promptMode: 'sheets', sheetSelection: [sheet.label] })}
-              onPreview={openPreviewByFilename}
-              pendingByEntryId={pendingHeadByEntryId}
-              onJobSettled={handleSheetJobSettled}
-              onJobFailed={handleSheetJobFailed}
-            />
-            {/* Add-bucket row stays available here for power users who want to
-                introduce a brand-new custom bucket without going through
-                expand. New buckets default to kind='other' so they land under
-                the Other tab. */}
-            <section className="bg-port-card border border-port-border rounded p-3 flex items-center gap-2 flex-wrap">
-              <label htmlFor="universe-add-sub-bucket" className="text-xs text-gray-400 mr-1">Add a custom sub-bucket (lands under Other):</label>
-              <input
-                id="universe-add-sub-bucket"
-                type="text"
-                value={newCategoryName}
-                onChange={(e) => setNewCategoryName(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') addCategory(); }}
-                placeholder="colonies, factions, species"
-                className="w-44 bg-port-bg border border-port-border rounded px-2 py-2 text-white text-sm focus:outline-none focus:border-port-accent"
-                maxLength={WORLD_CATEGORY_KEY_MAX}
+          {activeTab === TAB_COMPOSITES && (
+            <>
+              <CompositeSheetsEditor
+                sheets={draft.compositeSheets || []}
+                onChange={updateCompositeSheets}
+                canRender={canRender}
+                onRender={(sheet) => runRender({ promptMode: 'sheets', sheetSelection: [sheet.label] })}
+                onPreview={openPreviewByFilename}
+                pendingByEntryId={pendingHeadByEntryId}
+                onJobSettled={handleSheetJobSettled}
+                onJobFailed={handleSheetJobFailed}
               />
-              <button
-                onClick={addCategory}
-                disabled={!newCategoryName.trim()}
-                className="px-3 py-2 bg-port-accent/15 hover:bg-port-accent/25 disabled:opacity-50 text-port-accent rounded flex items-center gap-1 min-h-[40px]"
-              >
-                <Plus size={14} /> Add
-              </button>
-            </section>
-          </>
-        )}
+              {/* Add-bucket row stays available here for power users who want to
+                  introduce a brand-new custom bucket without going through
+                  expand. New buckets default to kind='other' so they land under
+                  the Other tab. */}
+              <section className="bg-port-card border border-port-border rounded p-3 flex items-center gap-2 flex-wrap">
+                <label htmlFor="universe-add-sub-bucket" className="text-xs text-gray-400 mr-1">Add a custom sub-bucket (lands under Other):</label>
+                <input
+                  id="universe-add-sub-bucket"
+                  type="text"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') addCategory(); }}
+                  placeholder="colonies, factions, species"
+                  className="w-44 bg-port-bg border border-port-border rounded px-2 py-2 text-white text-sm focus:outline-none focus:border-port-accent"
+                  maxLength={WORLD_CATEGORY_KEY_MAX}
+                />
+                <button
+                  onClick={addCategory}
+                  disabled={!newCategoryName.trim()}
+                  className="px-3 py-2 bg-port-accent/15 hover:bg-port-accent/25 disabled:opacity-50 text-port-accent rounded flex items-center gap-1 min-h-[40px]"
+                >
+                  <Plus size={14} /> Add
+                </button>
+              </section>
+            </>
+          )}
 
-        {activeTab === TAB_RENDER && (
-          <RenderTab
-            draft={draft}
-            setRenderPin={setRenderPin}
-            selectedId={selectedId}
-            bucketsByKind={bucketsByKind}
-            renderOpts={renderOpts}
-            setRenderOpts={setRenderOpts}
-            availableBackends={availableBackends}
-            defaultMode={effectiveDefaultMode}
-            imageModels={imageModels}
-            availableLoras={availableLoras}
-            handleRender={handleRender}
-            rendering={rendering}
-            runs={runs}
-            runsStatus={runsStatus}
-            onRetryRuns={retryRuns}
-          />
-        )}
+          {activeTab === TAB_RENDER && (
+            <RenderTab
+              draft={draft}
+              setRenderPin={setRenderPin}
+              selectedId={selectedId}
+              bucketsByKind={bucketsByKind}
+              renderOpts={renderOpts}
+              setRenderOpts={setRenderOpts}
+              availableBackends={availableBackends}
+              defaultMode={effectiveDefaultMode}
+              imageModels={imageModels}
+              availableLoras={availableLoras}
+              handleRender={handleRender}
+              rendering={rendering}
+              runs={runs}
+              runsStatus={runsStatus}
+              onRetryRuns={retryRuns}
+            />
+          )}
 
-        {activeTab === TAB_GRAPH && (
-          <UniverseGraphTab universeId={selectedId} universeName={draft.name} />
-        )}
+          {activeTab === TAB_GRAPH && (
+            <UniverseGraphTab universeId={selectedId} universeName={draft.name} />
+          )}
+        </Suspense>
       </section>
 
       {/* Single page-level lightbox for every thumb on the page: variation

@@ -8,7 +8,5 @@ export default function UniverseBuilder({ create = false }) {
 }
 export {
   CategoryEditor,
-  OtherTab,
-  TrunkView,
   UniverseSelector,
 } from '../components/universeBuilder/UniverseBuilderPage';
