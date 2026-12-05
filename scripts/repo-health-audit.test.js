@@ -86,6 +86,7 @@ describe('repository health audit', () => {
     expect(docs).toMatchObject({
       unindexedFeatureCount: 1, unindexedFeatures: ['docs/features/unindexed.md'],
       undocumented: { 'server/lib': ['server/lib/undocumented'], 'server/services': ['server/services/unlisted'] },
+      missingReadmes: [],
       catalogWithoutMemoExemption: expect.arrayContaining(['server/lib/acp']),
       memoExemptionWithoutCatalog: [],
     });
@@ -98,9 +99,29 @@ describe('repository health audit', () => {
     cpSync(fileURLToPath(new URL('./repo-health-audit.js', import.meta.url)), script);
     symlinkSync(fileURLToPath(new URL('./lib', import.meta.url)), join(root, 'scripts/lib'), 'junction');
     const run = (...args) => execFileSync(process.execPath, [script, ...args], { encoding: 'utf8' });
-    expect(run()).toContain('# Repository health audit');
+    rmSync(join(root, 'server/services/README.md'));
+    write('server/index.js', "import './missing.js';");
+    write('server/services/undocumented/service.js');
+    write('docs/features/unindexed.md');
+    write('client/dist/assets/main.js', '123');
+    write('client/dist/index.html', '<script src="/assets/missing.js"></script>');
+    const markdown = run();
+    for (const sample of ['# Repository health audit', 'server/index.js', 'server/services/README.md',
+      'server/services/undocumented', 'docs/features/unindexed.md', 'client/dist/assets/missing.js']) {
+      expect(markdown).toContain(sample);
+    }
     expect(Object.keys(JSON.parse(run('--json')))).toEqual(['oversized', 'sprawl', 'boot', 'hygiene', 'bundle', 'docs']);
-    expect(JSON.parse(run('--json', '--section', 'boot'))).toEqual({ boot: { status: 'missing' } });
+    expect(JSON.parse(run('--json', '--section', 'boot'))).toEqual({
+      boot: { status: 'partial', files: 1, unresolvedFrom: ['server/index.js'], largest: [] },
+    });
+    expect(JSON.parse(run('--json', '--section', 'docs')).docs.missingReadmes).toEqual(['server/services/README.md']);
+    mkdirSync(join(root, 'server/services/README.md'));
+    const partial = spawnSync(process.execPath, [script, '--json'], { encoding: 'utf8' });
+    expect(partial.status).toBe(1);
+    expect(JSON.parse(partial.stdout)).toMatchObject({
+      boot: { status: 'partial' },
+      docs: { status: 'error' },
+    });
     expect(spawnSync(process.execPath, [script, '--section', 'wrong'], { encoding: 'utf8' }))
       .toMatchObject({ status: 1, stdout: '', stderr: expect.stringContaining('Unknown section') });
   });

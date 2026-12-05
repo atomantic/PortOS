@@ -133,10 +133,10 @@ function scanSources({ root, sources, paths, countLines, findImports }) {
   return { production, tests, unreadable, longFiles };
 }
 
-function scanInParallel(root, sources, countLines, findImports) {
+async function scanInParallel(root, sources, countLines, findImports) {
   const paths = sources.filter((path) => MODULE_SOURCE_RE.test(path));
   const workers = Math.min(6, availableParallelism(), Math.ceil(paths.length / 350));
-  if (workers < 2) return Promise.resolve([scanSources({ root, sources, paths, countLines, findImports })]);
+  if (workers < 2) return [scanSources({ root, sources, paths, countLines, findImports })];
   return Promise.all(Array.from({ length: workers }, (_, index) => new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
       workerData: { root, sources, countLines, findImports, paths: paths.filter((_, i) => i % workers === index) },
@@ -171,12 +171,7 @@ function bundle(root) {
     .filter((entry) => entry.isFile() && /\.(?:js|css)$/.test(entry.name))
     .map(({ name }) => ({ path: `${assets}/${name}`, bytes: statSync(resolve(root, assets, name)).size }));
   if (!chunks.length) return { status: 'missing' };
-  let html;
-  try {
-    html = readFileSync(resolve(root, 'client/dist/index.html'), 'utf8');
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
+  const html = readOptional(root, 'client/dist/index.html');
   const initial = new Set();
   for (const [, tag, attrs] of html?.matchAll(/<(script|link)\b([^>]+)>/gi) ?? []) {
     const attributes = new Map([...attrs.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)]
@@ -195,8 +190,22 @@ function bundle(root) {
     missingInitialAssets, largest: ranked(chunks, 'bytes').slice(0, LIMIT) };
 }
 
+function readOptional(root, path) {
+  try {
+    return readFileSync(resolve(root, path), 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  }
+}
+
 function docs(root, flat) {
-  const read = (path) => readFileSync(resolve(root, path), 'utf8');
+  const missingReadmes = [];
+  const read = (path) => {
+    const text = readOptional(root, path);
+    if (text === undefined) missingReadmes.push(path);
+    return text ?? '';
+  };
   const indexed = new Set([...read('docs/README.md').matchAll(/\]\((?:\.\/)?features\/([^/#\s)]+\.md)(?:[#)])/g)]
     .map(([, name]) => name));
   const unindexedFeatures = directory(resolve(root, 'docs/features'))
@@ -210,15 +219,25 @@ function docs(root, flat) {
       && !readme.includes(`](${posix.basename(path)}/`)).sort();
   }
   const memoDirs = new Set(Object.keys(TEST_MEMO_NEVER).filter((path) => path.endsWith('/moduleSummaries.test.js')).map(posix.dirname));
-  return { unindexedFeatureCount: unindexedFeatures.length, unindexedFeatures, undocumented,
+  return { unindexedFeatureCount: unindexedFeatures.length, unindexedFeatures, undocumented, missingReadmes,
     catalogWithoutMemoExemption: CATALOG_DIRS.filter((dir) => !memoDirs.has(dir)).sort(),
     memoExemptionWithoutCatalog: [...memoDirs].filter((dir) => !CATALOG_DIRS.includes(dir)).sort() };
+}
+
+function pathSummary(label, paths) {
+  const remaining = paths.length - LIMIT;
+  return [`- **${label}**: ${paths.length}`, ...paths.slice(0, LIMIT).map((path) => `  - \`${path}\``),
+    ...(remaining > 0 ? [`  - ${remaining} more in the JSON report`] : [])];
 }
 
 function markdown(report) {
   const lines = ['# Repository health audit'];
   for (const [section, value] of Object.entries(report)) {
     lines.push('', `## ${section}`, '');
+    if (value.status === 'error') {
+      lines.push(`- Could not read this section (${value.error}).`);
+      continue;
+    }
     switch (section) {
       case 'oversized':
         for (const [workspace, { count, largest }] of Object.entries(value)) {
@@ -231,20 +250,22 @@ function markdown(report) {
         break;
       case 'boot':
         lines.push(`- Status: ${value.status}${value.files === undefined ? '' : `, ${value.files} known files`}`,
-          ...(value.largest ?? []).map(({ path, files }) => `- \`${path}\`: ${files} reachable files`));
+          ...(value.largest ?? []).map(({ path, files }) => `- \`${path}\`: ${files} reachable files`),
+          ...(value.unresolvedFrom?.length ? pathSummary('Sources with unresolved imports', value.unresolvedFrom) : []));
         break;
       case 'hygiene':
-        for (const [label, paths] of Object.entries(value)) {
-          lines.push(`- **${label}**: ${paths.length}`, ...paths.slice(0, LIMIT).map((path) => `  - \`${path}\``));
-        }
+        lines.push('Targets: server routes, services and lib, plus client pages, services, hooks, lib and components.', '');
+        for (const [label, paths] of Object.entries(value)) lines.push(...pathSummary(label, paths));
         break;
       case 'bundle':
         lines.push(`- Build assets: ${value.status}`, `- Initial/preload JS and CSS: ${value.initialBytes ?? 'unavailable'} bytes`,
-          ...(value.largest ?? []).map(({ path, bytes }) => `- \`${path}\`: ${bytes} bytes`));
+          ...(value.largest ?? []).map(({ path, bytes }) => `- \`${path}\`: ${bytes} bytes`),
+          ...(value.missingInitialAssets?.length ? pathSummary('Missing initial assets', value.missingInitialAssets) : []));
         break;
       case 'docs':
-        lines.push(`- Unindexed feature docs: ${value.unindexedFeatureCount}`,
-          ...Object.entries(value.undocumented).map(([path, dirs]) => `- Undocumented directories in \`${path}\`: ${dirs.length}`),
+        lines.push(...pathSummary('Unindexed feature docs', value.unindexedFeatures),
+          ...Object.entries(value.undocumented).flatMap(([path, dirs]) => pathSummary(`Undocumented directories in \`${path}\``, dirs)),
+          ...(value.missingReadmes.length ? pathSummary('Missing READMEs', value.missingReadmes) : []),
           `- Catalog directories without memo exemption: ${value.catalogWithoutMemoExemption.join(', ') || 'none'}`,
           `- Memo exemptions without catalog directory: ${value.memoExemptionWithoutCatalog.join(', ') || 'none'}`);
         break;
@@ -262,17 +283,22 @@ export async function audit(root, section) {
   const { sources, flat } = section === 'bundle' ? {} : inventory(root);
   const scans = include('oversized') || include('hygiene')
     ? scanInParallel(root, sources, include('oversized'), include('hygiene')) : null;
-  const report = {};
-  if (include('sprawl')) report.sprawl = sprawl(flat);
-  if (include('boot')) report.boot = boot(createModuleGraph(sources, (path) => readFileSync(resolve(root, path), 'utf8')));
-  if (include('bundle')) report.bundle = bundle(root);
-  if (include('docs')) report.docs = docs(root, flat);
-  if (scans) {
-    const results = await scans;
-    if (include('oversized')) report.oversized = oversized(results.flatMap((scan) => scan.longFiles));
-    if (include('hygiene')) report.hygiene = hygiene(sources, results);
-  }
-  return Object.fromEntries(names.filter(include).map((name) => [name, report[name]]));
+  const sections = {
+    oversized: async () => oversized((await scans).flatMap((scan) => scan.longFiles)),
+    sprawl: () => sprawl(flat),
+    boot: () => boot(createModuleGraph(sources, (path) => readFileSync(resolve(root, path), 'utf8'))),
+    hygiene: async () => hygiene(sources, await scans),
+    bundle: () => bundle(root),
+    docs: () => docs(root, flat),
+  };
+  const entries = await Promise.all(names.filter(include).map(async (name) => {
+    try {
+      return [name, await sections[name]()];
+    } catch (error) {
+      return [name, { status: 'error', error: error.code ?? error.name }];
+    }
+  }));
+  return Object.fromEntries(entries);
 }
 
 if (!isMainThread && parentPort && workerData?.paths) {
@@ -282,6 +308,7 @@ if (!isMainThread && parentPort && workerData?.paths) {
     const { values } = parseArgs({ options: { json: { type: 'boolean' }, section: { type: 'string' } } });
     const report = await audit(fileURLToPath(new URL('..', import.meta.url)), values.section);
     console.log(values.json ? JSON.stringify(report, null, 2) : markdown(report));
+    if (Object.values(report).some((section) => section.status === 'error')) process.exitCode = 1;
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
