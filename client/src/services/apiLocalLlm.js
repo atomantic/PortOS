@@ -74,6 +74,23 @@ export const cancelModelAbuseGuardInstall = (options) =>
     ...options,
   });
 
+// The shadow guard candidate: a second classifier measured beside Prompt Guard.
+// It never acts, so these install it, remove it and read its agreement counts.
+export const getGuardCandidateStatus = (options) =>
+  request('/local-llm/security-guard/candidate/status', options);
+
+export const getGuardCandidateAgreement = (options) =>
+  request('/local-llm/security-guard/candidate/agreement', options);
+
+export const installGuardCandidate = (options) =>
+  request('/local-llm/security-guard/candidate/install', { method: 'POST', body: '{}', ...options });
+
+export const cancelGuardCandidateInstall = (options) =>
+  request('/local-llm/security-guard/candidate/install/cancel', { method: 'POST', body: '{}', ...options });
+
+export const removeGuardCandidate = (options) =>
+  request('/local-llm/security-guard/candidate', { method: 'DELETE', ...options });
+
 // The jev entailment scorer's own lifecycle, separate from the chat catalog
 // and from Prompt Guard's.
 export const getJevStatus = (options) => request('/local-llm/jev/status', options);

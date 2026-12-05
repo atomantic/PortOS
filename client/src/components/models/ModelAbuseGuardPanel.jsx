@@ -14,6 +14,7 @@ import InstallStageList from './InstallStageList';
 import useModelInstall from './useModelInstall';
 import UntrustedContentPolicyPanel from './UntrustedContentPolicyPanel.jsx';
 import ManagedUntrustedCredentialsCard from './ManagedUntrustedCredentialsCard.jsx';
+import GuardCandidateCard from './GuardCandidateCard.jsx';
 import { formatCount } from '../../utils/formatters';
 
 const INSTALLING_MESSAGE = 'Installing the dedicated guard…';
@@ -234,6 +235,7 @@ export default function ModelAbuseGuardPanel() {
           {(scanResult.findings || []).map((finding, index) => <p key={`${finding.category}-${index}`} className="text-gray-300">{finding.reason}</p>)}
         </div>}
       </form>
+      <GuardCandidateCard />
       <UntrustedContentPolicyPanel onActorPresetsSaved={setSavedPresetIds} />
       <ManagedUntrustedCredentialsCard savedPresetIds={savedPresetIds} />
     </section>
