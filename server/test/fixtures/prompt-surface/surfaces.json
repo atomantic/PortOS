@@ -2,7 +2,7 @@
   "clock": "2026-01-01T00:00:00.000Z",
   "surfaces": {
     "mind.baseline": {
-      "promptTokens": 2817,
+      "promptTokens": 2855,
       "toolCount": 3,
       "toolTokens": 1042,
       "tools": [
@@ -12,9 +12,9 @@
       ]
     },
     "mind.all-families": {
-      "promptTokens": 12828,
-      "toolCount": 76,
-      "toolTokens": 18524,
+      "promptTokens": 13359,
+      "toolCount": 77,
+      "toolTokens": 19204,
       "tools": [
         "brain.capture",
         "brain.recent",
@@ -81,6 +81,7 @@
         "mind.request-thinking-preset",
         "mind.review-memory",
         "mind.thinking-presets",
+        "portos.decide",
         "sandbox.delegate",
         "sandbox.models",
         "skills.list",

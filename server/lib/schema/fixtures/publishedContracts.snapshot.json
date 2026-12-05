@@ -8711,6 +8711,63 @@
    }
   ],
   [
+   "portos.decide",
+   {
+    "type": "object",
+    "properties": {
+     "premise": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32000,
+      "description": "The text to judge."
+     },
+     "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "description": "The question about the text, in your own words."
+     },
+     "options": {
+      "minItems": 2,
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "description": "The complete set of possible answers, in your own words."
+     },
+     "minMargin": {
+      "description": "Raises the abstention floor. It cannot lower the built-in floor.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "profile": {
+      "description": "accurate: Jev only. fast: Laya-MLX first, quicker and less accurate.",
+      "default": "accurate",
+      "type": "string",
+      "enum": [
+       "accurate",
+       "fast"
+      ]
+     },
+     "untrusted": {
+      "description": "true: screen the text with the abuse guard before scoring.",
+      "default": true,
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "premise",
+     "question",
+     "options"
+    ],
+    "additionalProperties": false
+   }
+  ],
+  [
    "brain.capture",
    {
     "type": "object",
