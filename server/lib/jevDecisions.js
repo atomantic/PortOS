@@ -274,3 +274,57 @@ export function isValidJevDecision(decision) {
   if (values.size !== decision.options.length || hypotheses.size !== decision.options.length) return false;
   return Number.isFinite(decision.minMargin) && decision.minMargin >= 0 && decision.minMargin <= 1;
 }
+
+/**
+ * Template decisions: a fixed, reviewed hypothesis WORDING whose only variable
+ * part is the option text a caller offers. They exist for the managed
+ * untrusted-content API (docs/MANAGED_UNTRUSTED_API.md), whose callers bring
+ * their own small option sets, so no fixed option list (and no adopted head,
+ * which is trained on one) can serve them.
+ *
+ * The wording is still a prompt and still frozen here. A caller controls only
+ * what fills `{option}`, never the sentence around it, and a `noneHypothesis`
+ * always competes so "none of these" is an answer rather than a forced pick.
+ * They live beside `JEV_DECISIONS`, not in it: every shipped decision is
+ * validated as a fixed option set, and these have none.
+ */
+export const JEV_TEMPLATE_DECISIONS = Object.freeze({
+  'reply-option-choice': Object.freeze({
+    source: null,
+    label: 'Reply option choice',
+    // Engine order for the classifier rung (#21691): `fast` asks Laya-MLX first,
+    // then Jev. Until that router lands, only Jev answers.
+    profile: 'fast',
+    minMargin: 0.25,
+    // Jev: one hypothesis sentence per caller option, plus the none hypothesis.
+    hypothesisTemplate: 'The reply asks for this option: «{option}».',
+    noneHypothesis: 'The reply does not ask for any of the offered options.',
+    // Laya-MLX: one question, with each caller option text used verbatim as a choice.
+    question: 'Which of the offered options does this reply ask for?',
+    noneChoice: 'None of the offered options',
+  }),
+});
+
+/** The template descriptor for `id`, or null. */
+export function getJevTemplateDecision(id) {
+  return Object.hasOwn(JEV_TEMPLATE_DECISIONS, id) ? JEV_TEMPLATE_DECISIONS[id] : null;
+}
+
+/**
+ * The hypotheses for a template decision, in scorer request order: one per
+ * option text, then the `noneHypothesis` last. Null when the id is unknown,
+ * an option text is empty or repeated, or a filled hypothesis exceeds the
+ * scorer's limit — a request the scorer would reject is never sent.
+ */
+export function jevTemplateHypotheses(id, optionTexts) {
+  const decision = getJevTemplateDecision(id);
+  if (!decision || !Array.isArray(optionTexts) || optionTexts.length < 1) return null;
+  if (optionTexts.some(text => typeof text !== 'string' || !text.trim())) return null;
+  if (new Set(optionTexts).size !== optionTexts.length) return null;
+  // A replacer function, so a `$&` in caller text is inserted literally.
+  const filled = optionTexts.map(text => decision.hypothesisTemplate.replace('{option}', () => text));
+  const hypotheses = [...filled, decision.noneHypothesis];
+  if (new Set(hypotheses).size !== hypotheses.length) return null;
+  if (hypotheses.some(hypothesis => hypothesis.length > JEV_MAX_HYPOTHESIS_CHARS)) return null;
+  return hypotheses;
+}

@@ -29,11 +29,11 @@ vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.featur
 const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-jev-shadow-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
 
-import { JEV_DECISIONS, jevHypotheses } from '../lib/jevDecisions.js';
+import { JEV_DECISIONS, jevHypotheses, jevTemplateHypotheses } from '../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer, so the
 // mock factory would run before the temp data root exists.
 const { jevBatchGate, runUntrustedContentAnalysis } = await import('./untrustedContent.js');
-const { resetJevShadowCache, recordJevObservations } = await import('./jevRouter.js');
+const { resetJevShadowCache, recordJevObservations, readJevDecisionStats, runJevTemplateDecision } = await import('./jevRouter.js');
 
 const local = { id: 'local', type: 'api', enabled: true, endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'example-text' };
 const dispositionSchema = z.object({
@@ -266,4 +266,43 @@ it('announces aggregate counters only after the durable observation write', asyn
   } finally {
     jevEvents.off('stats', changed);
   }
+});
+
+describe('template decisions (managed reply option choice)', () => {
+  const options = [{ id: 'yes', text: 'Send the schedule' }, { id: 'no', text: 'Cancel the meeting' }];
+  const hypotheses = jevTemplateHypotheses('reply-option-choice', options.map((option) => option.text));
+  const scored = (choice, margin) => ({ ok: true, choice, confidence: 0.9, margin, abstained: false });
+
+  it('fills only the option text into the frozen wording, with the none hypothesis last', () => {
+    expect(hypotheses).toEqual([
+      'The reply asks for this option: «Send the schedule».',
+      'The reply asks for this option: «Cancel the meeting».',
+      'The reply does not ask for any of the offered options.',
+    ]);
+    expect(jevTemplateHypotheses('reply-option-choice', ['$& injected'])[0]).toBe('The reply asks for this option: «$& injected».');
+    expect(jevTemplateHypotheses('reply-option-choice', ['same', 'same'])).toBeNull();
+    expect(jevTemplateHypotheses('reply-option-choice', ['x'.repeat(600)])).toBeNull();
+    expect(jevTemplateHypotheses('unknown', ['x'])).toBeNull();
+  });
+
+  it('maps the winning hypothesis to the caller option id or none, with no head and the template floor', async () => {
+    mocks.decide.mockResolvedValueOnce(scored(hypotheses[1], 0.6));
+    expect(await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'cancel it' }))
+      .toEqual({ ok: true, kind: 'decided', value: 'no', margin: 0.6, confidence: 0.9, engine: 'jev' });
+    expect(mocks.decide).toHaveBeenCalledWith({ premise: 'cancel it', options: hypotheses, head: null, minMargin: 0.25 });
+    mocks.decide.mockResolvedValueOnce(scored(hypotheses[2], 0.6));
+    expect((await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'hello' })).value).toBe('none');
+    // An operator margin can only raise the floor.
+    mocks.decide.mockResolvedValueOnce(scored(hypotheses[0], 0.3));
+    expect(await runJevTemplateDecision({ templateId: 'reply-option-choice', options, premise: 'send', policyMinMargin: 0.5 }))
+      .toMatchObject({ kind: 'abstained', engine: 'jev' });
+    expect((await runJevTemplateDecision({ templateId: 'reply-option-choice', options: [{ id: 'none', text: 'x' }], premise: 'x' })).ok).toBe(false);
+  });
+
+  it('records counters under the template id, never the caller option text', async () => {
+    await recordJevObservations([{ decisionId: 'reply-option-choice', kind: 'decided', engine: 'jev', agreed: true }]);
+    const stats = await readJevDecisionStats();
+    expect(stats.decisions.find((row) => row.decisionId === 'reply-option-choice')).toMatchObject({ label: 'Reply option choice', decided: 1, agreed: 1 });
+    expect(await readFile(shadowFile, 'utf8')).not.toContain('Send the schedule');
+  });
 });

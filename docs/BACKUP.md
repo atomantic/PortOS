@@ -64,9 +64,9 @@ the manifest records `identity: "unavailable"` and recently changed directories
 receive fresh copies. Missing identity records also trigger a subtree copy.
 A path that changes between a file, directory, or symlink triggers a full
 copy for that run. Files modified during the reference backup’s time window
-receive fresh copies. The five protected records (`settings.json`,
-`providers.json`, `instances.json`, `managed-visitor-credentials.json`, and
-`private/api-keys.json`) always receive independent copies so credential
+receive fresh copies. The six protected records (`settings.json`,
+`providers.json`, `instances.json`, `managed-visitor-credentials.json`,
+`managed-untrusted-credentials.json`, and `private/api-keys.json`) always receive independent copies so credential
 restore can require a single-link source and destination.
 Treat snapshot files as read-only. An in-place edit affects every hard link.
 
@@ -163,6 +163,7 @@ subject to the same requirements as the individual stores below.
 | --- | --- |
 | `settings.json` | Wait for the restore to finish before making further edits. PortOS lets admitted saves finish before copying and reloads its settings cache before queued saves continue. |
 | `managed-visitor-credentials.json` | Use this exact path to restore managed visitor credentials. Credential changes wait for the restore to finish. |
+| `managed-untrusted-credentials.json` | Use this exact path to restore managed untrusted-content credentials. Credential changes wait for the restore to finish. |
 | `cos` | Stop the CoS daemon and Persistent Mind, then finish or stop active agents. Pausing the daemon alone is insufficient. PortOS reloads CoS configuration and runtime state after the transfer. Restart PortOS before using CoS if either reload fails. |
 | `cos/task-schedule.json` | Use this exact path to recover schedules alone. Queued schedule edits continue against the restored file after it has been normalized and the new schedule is published. |
 | `brain` | Brain record and journal writes wait during the transfer. PortOS clears cached journal locations and bridge mappings and rebuilds the sync log index before queued writes resume. |
@@ -170,8 +171,8 @@ subject to the same requirements as the individual stores below.
 | `health` or one day under `health/` | Let the restore finish before checking the recovered days. PortOS drains admitted day writes, invalidates its Health caches, and then lets waiting imports continue. |
 | `media-models.json` | Wait for the restore to finish before editing the registry. If the registry reload fails, edits remain unavailable until a successful restore or a restart reloads it. |
 
-On POSIX, file restore publishes `settings.json` and
-`managed-visitor-credentials.json` at mode `0600`, including from older
+On POSIX, file restore publishes `settings.json`,
+`managed-visitor-credentials.json` and `managed-untrusted-credentials.json` at mode `0600`, including from older
 snapshots with broader permissions. Preview reports needed permission changes.
 
 ### Restore an inbox from before migration 081

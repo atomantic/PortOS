@@ -6,6 +6,7 @@ import useListResource from '../../hooks/useListResource.js';
 import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
+import ActorPresetsEditor, { actorPresetsValid } from './ActorPresetsEditor.jsx';
 import { isUntrustedContentProvider, selectUntrustedContentProvider } from '../../../../server/lib/untrustedContentSelection.js';
 import {
   PRIVATE_UNTRUSTED_CONTENT_SOURCES,
@@ -88,7 +89,7 @@ export default function UntrustedContentPolicyPanel() {
       <p className="text-sm text-gray-300 max-w-2xl">Choose how each source is screened and which provider analyzes it.</p>
       <details className="text-xs text-gray-400 max-w-2xl">
         <summary className="cursor-pointer text-port-accent">How sources inherit settings</summary>
-        <p className="mt-2 leading-relaxed">Shared defaults apply to every source. Messages adds defaults for email, iMessage, and Signal; each channel can override them. Private analysis stays on this machine. Screening never gives external text authority or the analysis model tools. GitHub review schedules are configured separately.</p>
+        <p className="mt-2 leading-relaxed">Shared defaults apply to every source. Messages adds defaults for email, iMessage, and Signal; each channel can override them. Social messages and replies come from managed apps and may use a cloud text API when you pin one. Private analysis stays on this machine. Screening never gives external text authority or the analysis model tools. GitHub review schedules are configured separately.</p>
       </details>
       {error && <p role="alert" className="text-xs text-port-warning">{error} <button type="button" onClick={load} className="underline">Retry</button></p>}
       {!config ? !error && <p className="text-xs text-gray-500">Loading policies…</p> : (
@@ -167,6 +168,12 @@ export default function UntrustedContentPolicyPanel() {
                 : <p className="text-xs text-gray-400">Resolves to {resolution.provider.name || resolution.provider.id} with model {resolution.model}.</p>)}
               <p className="text-xs text-gray-500">{isPrivate ? 'Only local API endpoints are eligible for private messages. Cloud APIs, CLI agents, and provider fallback are blocked.' : 'Choose an API provider for text analysis. Automatic selection uses an eligible API provider; a failed provider never falls back. Cloud APIs may receive public sources.'} <Link to="/ai" className="text-port-accent hover:underline">Configure providers</Link></p>
             </div>
+            <ActorPresetsEditor
+              presets={config.actorPresets}
+              providers={providers}
+              disabled={saving || providerState !== 'ready'}
+              onChange={actorPresets => setConfig(current => ({ ...current, actorPresets }))}
+            />
             <details className="rounded-lg border border-port-border p-3">
               <summary className="cursor-pointer text-sm text-port-accent">Advanced screening limits</summary>
               <p className="my-3 text-xs text-gray-400 max-w-2xl">Limits apply to this source. Input must also fit the provider’s context window; evidence that cannot fit completely is blocked.</p>
@@ -185,7 +192,7 @@ export default function UntrustedContentPolicyPanel() {
             </details>
           </fieldset>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={saving || JSON.stringify(config) === saved} className="px-3 py-2 text-xs rounded bg-port-accent text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save content policies'}</button>
+            <button type="submit" disabled={saving || JSON.stringify(config) === saved || !actorPresetsValid(config.actorPresets)} className="px-3 py-2 text-xs rounded bg-port-accent text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save content policies'}</button>
             {source !== 'defaults' && <button type="button" disabled={saving || !config.sources?.[source]} onClick={() => setConfig(current => {
               const sources = { ...current.sources };
               delete sources[source];

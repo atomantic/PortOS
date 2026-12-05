@@ -42,8 +42,26 @@ export const untrustedContentPolicySchema = z.object({
   jevMode: z.enum(['off', 'disabled', 'prefer', 'only']).optional(),
   jevMinMargin: z.number().min(0).max(1).nullable().optional(),
 }).strict();
+export const ACTOR_PRESET_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const ACTOR_PRESET_EFFORTS = Object.freeze(['low', 'medium', 'high']);
+export const MAX_ACTOR_PRESETS = 16;
+
+// An operator-chosen provider/model/effort a managed app may name for the final
+// "actor" model (docs/MANAGED_UNTRUSTED_API.md). Choosing a preset never widens
+// eligibility: the provider must still pass `isUntrustedContentProvider` for
+// the request's source.
+const actorPresetSchema = z.object({
+  id: z.string().regex(ACTOR_PRESET_ID_PATTERN),
+  providerId: z.string().trim().min(1).max(128),
+  model: z.string().trim().min(1).max(300),
+  effort: z.enum(ACTOR_PRESET_EFFORTS).nullable(),
+}).strict();
+
 export const untrustedContentSettingsSchema = z.object({
   scopeAdherenceEnabled: z.boolean().optional(),
+  actorPresets: z.array(actorPresetSchema).max(MAX_ACTOR_PRESETS)
+    .refine(presets => new Set(presets.map(preset => preset.id)).size === presets.length, 'Actor preset ids must be unique.')
+    .optional(),
   defaults: untrustedContentPolicySchema.optional(),
   sources: z.object(Object.fromEntries(UNTRUSTED_CONTENT_SOURCES.map(source => [source, untrustedContentPolicySchema.optional()]))).strict().optional(),
 }).strict();
@@ -51,7 +69,7 @@ export const untrustedContentSettingsSchema = z.object({
 // Narrow management writes preserve screening and provider settings owned by other panels.
 export const jevPolicyPatchSchema = z.object({
   scopeAdherenceEnabled: z.boolean().optional(),
-  sources: z.object(Object.fromEntries(['github-issue', 'email', 'stacker-news'].map(source => [
+  sources: z.object(Object.fromEntries(['github-issue', 'email', 'stacker-news', 'social-message', 'social-reply'].map(source => [
     source, untrustedContentPolicySchema.pick({ jevMode: true, jevMinMargin: true }).optional(),
   ]))).strict().optional(),
 }).strict();
@@ -69,6 +87,13 @@ export function resolveUntrustedContentPolicy(settings, source, override = {}) {
     resolved = { ...resolved, ...layer };
   }
   return resolved;
+}
+
+/** The named actor preset, or null when the settings are invalid or it does not exist. */
+export function resolveActorPreset(settings, id) {
+  const parsed = untrustedContentSettingsSchema.safeParse(settings ?? {});
+  if (!parsed.success || typeof id !== 'string') return null;
+  return parsed.data.actorPresets?.find(preset => preset.id === id) ?? null;
 }
 
 /** Escaping preserves the evidence; it is framing, never an injection detector. */

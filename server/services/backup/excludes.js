@@ -272,7 +272,7 @@ const RESTORE_PRESERVED_FILES = Object.freeze([
 const caseInsensitiveGlob = (name) => name.replace(/[a-z]/gi, ch => `[${ch.toLowerCase()}${ch.toUpperCase()}]`);
 export const IDENTITY_FILE = 'instances.json';
 export const RESTORE_CREDENTIAL_FILES = Object.freeze([
-  'settings.json', 'managed-visitor-credentials.json', 'private/api-keys.json', 'providers.json', IDENTITY_FILE,
+  'settings.json', 'managed-visitor-credentials.json', 'managed-untrusted-credentials.json', 'private/api-keys.json', 'providers.json', IDENTITY_FILE,
 ]);
 // The restore coordinator verifies these records and publishes them privately.
 export const PRIVATE_DIRECTORY_RSYNC_EXCLUDE = `--exclude=/${caseInsensitiveGlob('private')}`;

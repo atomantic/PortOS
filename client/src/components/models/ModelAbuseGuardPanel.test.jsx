@@ -5,6 +5,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 vi.mock('./UntrustedContentPolicyPanel.jsx', () => ({ default: () => <div>Content safety policies</div> }));
+vi.mock('./ManagedUntrustedCredentialsCard.jsx', () => ({ default: () => <div>Managed app credentials</div> }));
 
 vi.mock('../../services/apiLocalLlm.js', () => ({
   getModelAbuseGuardStatus: vi.fn(),

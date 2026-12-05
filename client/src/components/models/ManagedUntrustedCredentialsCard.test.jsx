@@ -1,0 +1,73 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+vi.mock('../../services/apiManagedUntrusted.js', () => ({
+  getManagedUntrustedCredentials: vi.fn(),
+  issueManagedUntrustedCredential: vi.fn(),
+  revokeManagedUntrustedCredential: vi.fn(),
+}));
+vi.mock('../../services/apiApps.js', () => ({ getApps: vi.fn() }));
+vi.mock('../../services/apiSystem.js', () => ({ getSettings: vi.fn() }));
+vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: vi.fn(async () => true) }));
+vi.mock('../ui/Toast');
+
+import { getApps } from '../../services/apiApps.js';
+import { getSettings } from '../../services/apiSystem.js';
+import {
+  getManagedUntrustedCredentials,
+  issueManagedUntrustedCredential,
+  revokeManagedUntrustedCredential,
+} from '../../services/apiManagedUntrusted.js';
+import { copyToClipboard } from '../../lib/clipboard.js';
+import ManagedUntrustedCredentialsCard from './ManagedUntrustedCredentialsCard';
+
+const token = `mu1_${'a'.repeat(64)}`;
+const record = { appId: 'example-app', sources: ['social-message', 'social-reply'], actorPresets: ['reply-draft'], repoScan: true, createdAt: 1, expiresAt: Date.UTC(2030, 0, 1) };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  getManagedUntrustedCredentials.mockResolvedValue({ credentials: [] });
+  getApps.mockResolvedValue([{ id: 'example-app', name: 'Example App' }, { id: 'old', name: 'Old', archived: true }]);
+  getSettings.mockResolvedValue({ untrustedContent: { actorPresets: [{ id: 'reply-draft' }] } });
+  issueManagedUntrustedCredential.mockResolvedValue({ ...record, credential: token });
+  revokeManagedUntrustedCredential.mockResolvedValue({ revoked: true });
+});
+
+describe('managed app credentials card', () => {
+  it('issues a scoped credential and shows the token once until dismissed', async () => {
+    render(<ManagedUntrustedCredentialsCard />);
+    const app = await screen.findByTestId('managed-untrusted-app');
+    expect(screen.queryByRole('option', { name: 'Old' })).not.toBeInTheDocument();
+    fireEvent.change(app, { target: { value: 'example-app' } });
+    fireEvent.click(screen.getByTestId('managed-untrusted-preset-reply-draft'));
+    fireEvent.click(screen.getByTestId('managed-untrusted-repo-scan'));
+    fireEvent.click(screen.getByTestId('managed-untrusted-issue'));
+    await waitFor(() => expect(issueManagedUntrustedCredential).toHaveBeenCalledWith('example-app', {
+      sources: ['social-message', 'social-reply'], actorPresets: ['reply-draft'], repoScan: true, ttlDays: 30,
+    }));
+    expect(await screen.findByTestId('managed-untrusted-token')).toHaveTextContent(token);
+    fireEvent.click(screen.getByTestId('managed-untrusted-copy'));
+    expect(copyToClipboard).toHaveBeenCalledWith(token, 'Credential copied');
+    expect(screen.getByTestId('managed-untrusted-list')).toHaveTextContent('Example App');
+    fireEvent.click(screen.getByTestId('managed-untrusted-dismiss'));
+    expect(screen.queryByText(token)).not.toBeInTheDocument();
+  });
+
+  it('revokes only after an inline confirmation', async () => {
+    getManagedUntrustedCredentials.mockResolvedValue({ credentials: [record] });
+    render(<ManagedUntrustedCredentialsCard />);
+    fireEvent.click(await screen.findByTestId('managed-untrusted-revoke-example-app'));
+    expect(revokeManagedUntrustedCredential).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('managed-untrusted-revoke-confirm-example-app'));
+    await waitFor(() => expect(revokeManagedUntrustedCredential).toHaveBeenCalledWith('example-app'));
+    await waitFor(() => expect(screen.getByTestId('managed-untrusted-list')).toHaveTextContent('No managed app credentials.'));
+  });
+
+  it('offers a retry when the credential list cannot load', async () => {
+    getManagedUntrustedCredentials.mockRejectedValueOnce(new Error('unavailable'));
+    render(<ManagedUntrustedCredentialsCard />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load managed app credentials.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('managed-untrusted-list')).toBeInTheDocument();
+  });
+});
