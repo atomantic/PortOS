@@ -40,7 +40,7 @@ Enable GSD project planning, [Beeper](features/beeper.md), [OpenClaw Operator Ch
 - [Agent API keys](AGENT_API_KEY.md) and [ACP stdio adapter](ACP.md) cover terminal and editor agent integration.
 - [Instance features](INSTANCE_FEATURES.md) covers optional feature toggles. [Browser management](features/browser.md), [Remote Desktop](REMOTE_DESKTOP.md), [metrics](METRICS.md), and [data maintenance](DATA_MAINTENANCE.md) cover managed Chrome, VNC setup, operational telemetry, and dataset/LoRA maintenance.
 - [PM2 process management](PM2.md) covers starting, stopping and inspecting PortOS processes.
-- [Runtime locks](RUNTIME_LOCKS.md) covers dependency refresh and runtime readiness. [Jev](JEV_SETUP.md) covers local decision scoring setup and recovery.
+- [Runtime locks](RUNTIME_LOCKS.md) covers dependency refresh and runtime readiness. [Decision classifiers](JEV_SETUP.md) covers local decision scoring setup and recovery for Jev and Laya-MLX.
 - [Prompt Guard setup and recovery](PROMPT_GUARD_SETUP.md) covers Abuse Guard runtime checks. [SuperCollider](SUPERCOLLIDER.md) covers the Music Designer render runtime.
 - [Codex usage preview](CODEX_USAGE_PREVIEW.md) explains how to check subscription accounting without changing the usage ledger.
 - [Maintenance scripts](SCRIPTS.md) lists operator commands and when to use them.
