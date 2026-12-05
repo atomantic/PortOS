@@ -44,7 +44,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/backup-snapshot-index.json.*.tmp', reason: 'Unpublished backup snapshot summaries', overridable: false },
   { path: '/backup-admission/', reason: 'Machine-local publication ownership and snapshot fences', overridable: false },
   { path: '/image-thumbnails/', reason: 'Regenerable image grid previews', overridable: false },
-  { path: '/python/', reason: 'Managed Python virtualenvs and the Laya-MLX runtime/weights — rebuilt by the next Python-backed run; a restored venv has absolute interpreter paths and is broken on another machine', overridable: false },
+  { path: '/python/', reason: 'Managed Python virtualenvs, the Laya-MLX runtime/weights and the abuse guard candidate runtime/weights — rebuilt by the next Python-backed run; a restored venv has absolute interpreter paths and is broken on another machine', overridable: false },
   { path: '/venvs/', reason: 'Reactor environment, its private Python and downloaded uv — rebuilt by npm run setup:reactor; absolute paths make a restored copy unusable', overridable: false },
   { path: '/browser-profile/', reason: 'Browser CDP profile — cache/cookies, can be several GB', overridable: false },
   { path: '/cos/agents/.branch-policy-revision*', reason: 'Machine-local archive policy index revision', overridable: false },

@@ -275,7 +275,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.models.code-reviewers.follow-up': { aliases: ['reviewer-follow-up', 'goal-fidelity', 'code-review-follow-up'], keywords: ['objective', 'fidelity', 'rethink', 'file issue', 'finished run', 'follow-up'] },
   'nav.settings.embeddings': { aliases: ['settings-embeddings', 'embeddings', 'embedding'], keywords: ['vector', 'pgvector', 'semantic search', 'nomic', 'ollama', 'lm studio'] },
   'nav.settings.local-llm': { aliases: ['local-llm', 'local-llms', 'llms', 'models-llms', 'ollama', 'lm-studio', 'lmstudio'], keywords: ['ollama', 'lm studio', 'local model', 'local llm', 'gguf', 'pull model', 'install model', 'migrate', 'switch backend', 'llama.cpp'] },
-  'nav.models.llms.abuse': { aliases: ['abuse-guard', 'model-abuse', 'model-abuse-guard', 'prompt-guard', 'prompt guard'], keywords: ['classifier', 'prompt injection', 'security scan', 'llama prompt guard', 'install guard'] },
+  'nav.models.llms.abuse': { aliases: ['abuse-guard', 'model-abuse', 'model-abuse-guard', 'prompt-guard', 'prompt guard'], keywords: ['classifier', 'prompt injection', 'security scan', 'llama prompt guard', 'install guard', 'shadow candidate', 'guard agreement'] },
   'nav.models.llms.jev': { aliases: ['jev', 'openjev', 'entailment', 'nli', 'decision-scorer'], keywords: ['entailment', 'nli', 'closed set', 'abstain', 'margin', 'scorer', 'decision', 'install jev'] },
   'nav.models.jev.try': { aliases: ['jev-try'], keywords: ['jev', 'try'] },
   'nav.models.jev.integrations': { aliases: ['jev-integrations'], keywords: ['jev', 'integrations'] },

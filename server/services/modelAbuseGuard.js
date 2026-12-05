@@ -39,6 +39,7 @@ import {
   normalizeLinkedIssues,
   normalizeModelAbuseGuardResult,
 } from '../lib/modelAbuseGuard.js';
+import { guardCandidateMarkerPath } from '../lib/modelAbuseGuardCandidatePaths.js';
 import { findCachedRepoFiles, getHfCacheRoot } from '../lib/hfCache.js';
 import { diagnosePythonRuntimeText } from '../lib/pythonRuntimeDiagnosis.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
@@ -314,7 +315,8 @@ function probeScript() {
   return `${imports}; import importlib.metadata as metadata; expected = ${JSON.stringify(expected)}; ready = all(metadata.version(name).split('+')[0] == version for name, version in expected.items()); print('{"ready":true}' if ready else '{"ready":false}')`;
 }
 
-async function isBasePythonSupported(pythonPath) {
+/** Whether this interpreter can host the pinned classifier packages. Shared with the shadow candidate's installer. */
+export async function isBasePythonSupported(pythonPath) {
   if (!pythonPath) return false;
   return execFileAsync(pythonPath, ['-c', 'import sys; print("supported" if sys.version_info >= (3, 11) else "unsupported")'],
     safeChildProcessOptions({ env: buildModelAbuseGuardEnv(), timeout: 5_000, maxBuffer: 1000 }))
@@ -583,6 +585,27 @@ const deterministicVerdict = (findings, classifier) => ({
 });
 
 /**
+ * Start the shadow candidate for one settled Prompt Guard verdict (#21704).
+ *
+ * The install marker is the whole gate: with no candidate installed this is one
+ * stat, and nothing is imported, downloaded or started. With one installed, the
+ * candidate scores the same content on its own worker and timeout, and its
+ * outcome is only counted. The caller never awaits this and it never throws, so
+ * the verdict, its timing and its fail-closed behaviour are the acting guard's
+ * alone.
+ */
+function startCandidateShadow(observation) {
+  try {
+    if (!existsSync(guardCandidateMarkerPath())) return;
+    import('./modelAbuseGuardShadow.js')
+      .then(({ runModelAbuseGuardShadow }) => runModelAbuseGuardShadow(observation))
+      .catch((error) => console.error(`❌ Abuse guard shadow measurement failed: ${error.message}`));
+  } catch (error) {
+    console.error(`❌ Abuse guard shadow measurement failed: ${error.message}`);
+  }
+}
+
+/**
  * Screen one untrusted external-content item. The return value is safe to
  * persist in a report or pass as metadata: it contains no source text and no
  * raw subprocess/model response.
@@ -648,6 +671,9 @@ export async function runModelAbuseScan({
     model: MODEL_ABUSE_GUARD.name,
     revision: MODEL_ABUSE_GUARD.revision,
   });
+  // Only a completed classifier verdict is compared: a deterministic block, an
+  // absent classifier and a failed scan return above and are never shadowed.
+  startCandidateShadow({ content, source, currentBlocked: !verdict.safe });
   return {
     ...verdict,
     passed: verdict.safe,

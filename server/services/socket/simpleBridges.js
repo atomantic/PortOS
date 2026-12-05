@@ -6,6 +6,7 @@ import { catalogEvents } from '../catalog/catalogEvents.js';
 import { catalogIdentityEvents } from '../catalogIdentity/events.js';
 import { eidoverseWorldEvents } from '../eidoverse/eidoverseWorldEvents.js';
 import { githubNotificationEvents } from '../github/githubNotificationEvents.js';
+import { guardCandidateEvents } from '../modelAbuseGuardCandidateEvents.js';
 import { importerEvents } from '../importerEvents.js';
 import { jevEvents } from '../jevEvents.js';
 import { layaMlxEvents } from '../layaMlxEvents.js';
@@ -40,6 +41,8 @@ export const SIMPLE_BRIDGES = [
   { emitter: jevEvents, event: 'stats', channel: 'jev:stats', payload: noPayload },
   { emitter: jevEvents, event: 'heads', channel: 'jev:heads', payload: noPayload },
   { emitter: layaMlxEvents, event: 'updated', channel: 'laya:status', payload: noPayload },
+  { emitter: guardCandidateEvents, event: 'status', channel: 'guard-candidate:status', payload: noPayload },
+  { emitter: guardCandidateEvents, event: 'agreement', channel: 'guard-candidate:agreement', payload: noPayload },
   { emitter: providerQuotaEvents, event: 'updated', channel: 'provider-quota:updated', payload: noPayload },
   { emitter: settingsEvents, event: 'usage:fleet-billing-updated', channel: 'usage:fleet-billing-updated', payload: noPayload },
   { emitter: settingsEvents, event: 'usage:provider-classes-updated', channel: 'usage:provider-classes-updated', payload: noPayload },

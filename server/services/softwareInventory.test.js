@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { __testing, getInstalledBlenderCandidates, getSoftwareInventory } from './softwareInventory.js';
 
-const statusReads = vi.hoisted(() => ({ jev: vi.fn(), laya: vi.fn(), guard: vi.fn() }));
+const statusReads = vi.hoisted(() => ({ jev: vi.fn(), laya: vi.fn(), guard: vi.fn(), candidate: vi.fn() }));
 vi.mock('./jev.js', () => ({ getJevStatus: statusReads.jev }));
 vi.mock('./layaMlx.js', () => ({ getLayaStatus: statusReads.laya }));
 vi.mock('./modelAbuseGuard.js', () => ({ getModelAbuseGuardStatus: statusReads.guard }));
+vi.mock('./modelAbuseGuardCandidate.js', () => ({ getModelAbuseGuardCandidateStatus: statusReads.candidate }));
 
-const { COLLECTORS, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
+const { COLLECTORS, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, guardCandidateRow, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
 
 const runtime = (overrides = {}) => ({
   node: { version: 'v26.12.1', inSupportedRange: true, securityBaseline: { compliant: true }, pinned: '/x/node' },
@@ -100,6 +101,24 @@ describe('decision classifier and Prompt Guard rows', () => {
       .toMatchObject({ state: 'attention', summary: 'Classifier package is missing. Repair model-abuse guard.' });
     expect(promptGuardRow({ ...base, setupState: 'incomplete' })).toMatchObject({ state: 'attention', summary: expect.stringContaining('Setup is incomplete') });
     expect(promptGuardRow(base)).toMatchObject({ state: 'missing', installed: false, version: null });
+  });
+
+  it('maps the shadow guard candidate to current, attention for an unfinished install, and missing, with no action of its own', async () => {
+    const CANDIDATE_REVISION = 'd5d8ba88141092774af5f18d645a07ffb4585bfa';
+    const base = { name: 'Example candidate', revision: CANDIDATE_REVISION, ready: false, installing: false, setupState: 'not-installed', lastInstallFailure: null };
+    expect(guardCandidateRow({ ...base, ready: true, setupState: 'ready' })).toMatchObject({
+      id: 'prompt-guard-candidate', name: 'Injection guard candidate', group: 'Local AI', home: { path: '/models/llms/abuse' },
+      state: 'current', installed: true, version: 'd5d8ba8', action: null, summary: expect.stringContaining('shadow'),
+    });
+    expect(guardCandidateRow({ ...base, setupState: 'incomplete' })).toMatchObject({ state: 'attention', installed: true, version: null, summary: expect.stringContaining('Setup is incomplete') });
+    expect(guardCandidateRow({ ...base, setupState: 'incomplete', lastInstallFailure: { message: 'A package index was unreachable.', action: 'Check the network and retry.' } }))
+      .toMatchObject({ state: 'attention', summary: 'A package index was unreachable. Check the network and retry.' });
+    expect(guardCandidateRow(base)).toMatchObject({ state: 'missing', installed: false, version: null, busy: null, summary: expect.stringContaining('Optional') });
+    expect(guardCandidateRow({ ...base, installing: true })).toMatchObject({ state: 'missing', busy: 'Installing' });
+
+    statusReads.candidate.mockResolvedValue(base);
+    const { components } = await getSoftwareInventory({ collectors: COLLECTORS.filter(({ id }) => id === 'prompt-guard-candidate') });
+    expect(components.map(({ id, state, group, action }) => [id, state, group, action])).toEqual([['prompt-guard-candidate', 'missing', 'Local AI', null]]);
   });
 
   it('lists the three rows under Local AI from lazily loaded status reads, reusing a recent failed probe unless refreshed', async () => {

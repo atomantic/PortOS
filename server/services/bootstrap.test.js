@@ -61,6 +61,8 @@ const { asyncNoop, noop, steps, providerCalls, collectionStore } = vi.hoisted(()
       stopJevSidecar: vi.fn(),
       stopLayaWorker: vi.fn(),
       drainLayaWorkerStops: vi.fn(asyncNoop),
+      stopGuardCandidateWorker: vi.fn(),
+      drainGuardCandidateWorkerStops: vi.fn(asyncNoop),
       stopAvatarForShutdown: vi.fn(),
       drainJevSidecarStops: vi.fn(asyncNoop),
       stopMediaCapture: vi.fn(),
@@ -173,6 +175,9 @@ vi.mock('./jev.js', () => ({
 }));
 vi.mock('./layaMlxWorker.js', () => ({
   stopLayaWorker: steps.stopLayaWorker, drainLayaWorkerStops: steps.drainLayaWorkerStops,
+}));
+vi.mock('./modelAbuseGuardCandidateWorker.js', () => ({
+  stopGuardCandidateWorker: steps.stopGuardCandidateWorker, drainGuardCandidateWorkerStops: steps.drainGuardCandidateWorkerStops,
 }));
 vi.mock('./voice/avatarRuntime.js', () => ({ stopAvatarForShutdown: steps.stopAvatarForShutdown }));
 vi.mock('./mediaService.js', () => ({
@@ -666,13 +671,15 @@ describe('signal-driven shutdown', () => {
   it('signals owned capture and sidecar children before HTTP teardown and waits for escalation before exit', async () => {
     const sidecar = hold(steps.drainJevSidecarStops);
     const worker = hold(steps.drainLayaWorkerStops);
+    const candidate = hold(steps.drainGuardCandidateWorkerStops);
     const capture = hold(steps.drainMediaCaptureStops);
     const { signal, exit, io, httpServer } = registerTestShutdown();
     const stopping = signal();
 
-    await Promise.all([sidecar.entered, worker.entered, capture.entered]);
+    await Promise.all([sidecar.entered, worker.entered, candidate.entered, capture.entered]);
     expect(steps.stopJevSidecar).toHaveBeenCalledBefore(io.close);
     expect(steps.stopLayaWorker).toHaveBeenCalledBefore(io.close);
+    expect(steps.stopGuardCandidateWorker).toHaveBeenCalledBefore(io.close);
     expect(steps.stopAvatarForShutdown).toHaveBeenCalledBefore(io.close);
     expect(steps.stopMediaCapture).toHaveBeenCalledBefore(httpServer.closeAllConnections);
     expect(steps.closeDb).toHaveBeenCalledOnce();
@@ -681,6 +688,9 @@ describe('signal-driven shutdown', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(exit).not.toHaveBeenCalled();
     worker.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(exit).not.toHaveBeenCalled();
+    candidate.release();
     await vi.advanceTimersByTimeAsync(0);
     expect(exit).not.toHaveBeenCalled();
     capture.release();
