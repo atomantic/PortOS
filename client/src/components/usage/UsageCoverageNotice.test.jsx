@@ -66,7 +66,7 @@ describe('chart coverage recovery', () => {
     expect(screen.getAllByRole('button', { name: 'Ran a local model' })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Ran a local model' }));
     await waitFor(() => expect(setUsageProviderClass).toHaveBeenCalledWith({ providerId: 'removed-local-tui', free: true }, { silent: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Paid plan or API' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Paid API' }));
     await waitFor(() => expect(setUsageProviderClass).toHaveBeenLastCalledWith({ providerId: 'removed-local-tui', free: false }, { silent: true }));
   });
 });

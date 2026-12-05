@@ -55,7 +55,7 @@ export default function UsageCoverageNotice({ coverage, pricingIncomplete = fals
               {!gap.self && <p title={gap.capturedAt || undefined}>Snapshot: {gap.capturedAt ? timeAgo(gap.capturedAt, 'time unavailable') : 'capture time unavailable'}.</p>}
               {gap.self && gap.reason === 'provider-not-configured' && <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label={`How ${gap.providerId} was billed`}>
                 <button type="button" className={`${actionClass} disabled:opacity-50`} disabled={classifying} onClick={() => classify({ providerId: gap.providerId, free: true })}>Ran a local model</button>
-                <button type="button" className={`${actionClass} disabled:opacity-50`} disabled={classifying} onClick={() => classify({ providerId: gap.providerId, free: false })}>Paid plan or API</button>
+                <button type="button" className={`${actionClass} disabled:opacity-50`} disabled={classifying} onClick={() => classify({ providerId: gap.providerId, free: false })}>Paid API</button>
               </div>}
             </li>)}
           </ul> : unpriced && <p>This server did not provide per-provider diagnostics. Update this instance to identify the affected provider and dates.</p>}
@@ -67,7 +67,7 @@ export default function UsageCoverageNotice({ coverage, pricingIncomplete = fals
             <Link className={actionClass} to="/instances">Open instance sync</Link>
           </>}
           {gaps.some((gap) => gap.self && gap.reason === 'provider-not-configured') && <>
-            <p>The provider’s settings are gone, so say how it ran: a local model (free, kept out of Claude and other plan totals) or a paid plan or API. Check this machine’s provider configuration if unsure; a model name alone does not settle it.</p>
+            <p>The provider’s settings are gone, so say how it ran. A local model is free and stays out of Claude and other plan totals. Paid API is priced at published rates under its own row; which subscription covered it, if any, cannot be recovered. Check this machine’s provider configuration if unsure; a model name alone does not settle it.</p>
             <Link className={actionClass} to="/ai/presets">Review local providers</Link>
           </>}
           {onReconcile && <div className="space-y-2 border-t border-port-border pt-3">

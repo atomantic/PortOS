@@ -536,28 +536,11 @@ export function isFreeProvider(providerOrId) {
   if (typeof providerOrId === 'string') return FREE_ID.test(providerOrId) || ZEN_PROVIDER_ID.test(providerOrId);
   const p = providerOrId;
   if (typeof p.servicePlan === 'string') return FREE_SERVICE_PLANS.has(p.servicePlan);
-  if (servesLocalModel(p)) return true;
+  if (hasLocalRuntimeMarker(p)) return true;
   if (FREE_ID.test(p.id || '') || FREE_ID.test(p.command || '')) return true;
   if (ZEN_PROVIDER_ID.test(p.id || '')) return true;
-  if (typeof p.endpoint === 'string' && ZEN_ENDPOINT.test(p.endpoint.trim())) return true;
+  if (typeof p.endpoint === 'string' && (isLoopbackEndpoint(p.endpoint) || ZEN_ENDPOINT.test(p.endpoint.trim()))) return true;
   return false;
-}
-
-// The env vars a harness reads its model server's base URL from (Claude Code's
-// ANTHROPIC_BASE_URL, an OpenAI-compatible CLI's OPENAI_BASE_URL).
-const HARNESS_BASE_URL_ENV_VARS = ['ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL'];
-
-/**
- * Whether a provider record runs a model on this machine: a local-runtime
- * marker, a loopback `endpoint`, or a harness base-URL env var pointed at
- * loopback. Decided from the record's configuration, never from a model name,
- * so a paid-plan harness (Claude Code, Codex) driving a local model is local.
- */
-export function servesLocalModel(provider) {
-  if (!provider || typeof provider !== 'object') return false;
-  if (hasLocalRuntimeMarker(provider)) return true;
-  if (typeof provider.endpoint === 'string' && isLoopbackEndpoint(provider.endpoint)) return true;
-  return HARNESS_BASE_URL_ENV_VARS.some((name) => typeof provider.envVars?.[name] === 'string' && isLoopbackEndpoint(provider.envVars[name]));
 }
 
 /**

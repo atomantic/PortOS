@@ -1001,7 +1001,7 @@ describe('fleet rolling 30-day cost', () => {
 
   it('keeps a paid-plan harness running a local model out of Claude cost', async () => {
     const now = new Date('2026-09-01T00:00:00Z');
-    const local = [{ id: 'anthropic', type: 'tui', command: 'claude', envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' } }];
+    const local = [{ id: 'anthropic', type: 'tui', command: 'claude', splashBacked: true, envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' } }];
     const chart = await getFleetRollingCost({ providers: local, now });
     expect(chart.pricingIncomplete).toBe(false);
     expect(chart.points.at(-1).cost).toBe(0);

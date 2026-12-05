@@ -13,10 +13,12 @@ const { getProviderBillingClasses, declareProviderBillingClass, rememberProvider
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
-// A paid-plan harness pointed at a model server on this machine, configured
-// only through the harness's own base-URL variable (no runtime marker).
-const localHarness = { id: 'claude-local-tui', type: 'tui', command: 'claude', envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' } };
+// A paid-plan harness PortOS manages against a local model server (it carries
+// the runtime marker), and the same harness on the user's subscription.
+const localHarness = { id: 'claude-local-tui', type: 'tui', command: 'claude', splashBacked: true, envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' } };
 const paidHarness = { id: 'claude-code', type: 'cli', command: 'claude' };
+// A loopback base URL alone may be a local gateway forwarding to a paid account.
+const forwardingGateway = { id: 'claude-gateway', type: 'cli', command: 'claude', envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:4000' } };
 
 describe('provider billing classes', () => {
   beforeEach(() => {
@@ -31,6 +33,10 @@ describe('provider billing classes', () => {
     });
   });
 
+  it('keeps a harness behind a loopback gateway on its paid plan without a local-runtime marker', async () => {
+    expect((await getProviderBillingClasses([forwardingGateway]))['claude-gateway']).toEqual({ free: false, family: 'claude' });
+  });
+
   it('keeps a deleted provider classified from its last saved configuration', async () => {
     await rememberProviderBillingClasses([localHarness, paidHarness]);
     expect(await getProviderBillingClasses([paidHarness])).toEqual({
@@ -40,7 +46,7 @@ describe('provider billing classes', () => {
   });
 
   it('lets the live configuration win over a remembered class', async () => {
-    await rememberProviderBillingClasses([{ ...localHarness, envVars: {} }]);
+    await rememberProviderBillingClasses([{ ...localHarness, splashBacked: false, envVars: {} }]);
     expect((await getProviderBillingClasses([localHarness]))['claude-local-tui']).toEqual({ free: true, family: null });
   });
 
@@ -49,8 +55,9 @@ describe('provider billing classes', () => {
       .toEqual({ providerId: 'claude-gone-tui', free: true, family: null });
     expect((await getProviderBillingClasses([paidHarness]))['claude-gone-tui']).toEqual({ free: true, family: null });
 
+    // Paid, but which plan covered it died with the record: priced at API rates, joined to no plan.
     await declareProviderBillingClass('claude-gone-tui', { free: false }, [paidHarness]);
-    expect((await getProviderBillingClasses([paidHarness]))['claude-gone-tui']).toEqual({ free: false, family: 'claude' });
+    expect((await getProviderBillingClasses([paidHarness]))['claude-gone-tui']).toEqual({ free: false, family: null });
   });
 
   it('refuses to declare a class for a configured provider', async () => {

@@ -23,7 +23,7 @@ import { createMutex } from '../../lib/asyncMutex.js';
 import { isPlainObject, POLLUTING_KEYS } from '../../lib/objects.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 import { isFreeProvider } from '../../lib/modelPricing.js';
-import { familyForProvider, familyForProviderId, PROVIDER_FAMILY_IDS } from '../../lib/provider/providerFamilies.js';
+import { familyForProvider, PROVIDER_FAMILY_IDS } from '../../lib/provider/providerFamilies.js';
 
 export const PROVIDER_BILLING_CLASSES_FILE = join(PATHS.data, 'provider-billing-classes.json');
 
@@ -108,15 +108,17 @@ export async function getProviderBillingClasses(providers) {
  * The owner's classification of a provider id that is no longer configured.
  * A configured provider is classified from its own record, so editing that
  * record is the only way to change it; a declaration for one is refused.
- * A paid declaration attributes the spend to the subscription family the id
- * names, if any.
+ * A paid declaration records no subscription family: the deleted record is
+ * the only thing that could say which plan (if any) covered it, so the spend
+ * stays priced at API rates under its own row instead of joining a plan by a
+ * guess from its id.
  */
 export async function declareProviderBillingClass(providerId, { free }, providers) {
   if (!isProviderId(providerId)) throw new ServerError('Invalid provider ID.', { status: 400 });
   if (configuredProviders(providers).some((provider) => provider.id === providerId)) {
     throw new ServerError('This provider is configured. Edit its settings to change how it is billed.', { status: 409, code: 'PROVIDER_CONFIGURED' });
   }
-  const entry = { free, family: free ? null : familyForProviderId(providerId), source: 'declared', updatedAt: new Date().toISOString() };
+  const entry = { free, family: null, source: 'declared', updatedAt: new Date().toISOString() };
   await withLock(async () => {
     const stored = await readStore();
     stored[providerId] = entry;
