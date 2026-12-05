@@ -159,9 +159,10 @@ function ScheduleSetupGuide({ taskType, config, hasOverrides, hasStages, hasVide
       ? `${config.enabledAppCount} of ${config.totalAppCount} apps enabled`
       : 'App scope not verified';
   const runState = improvementDisabled ? 'App improvement is off for this instance.' : next.text;
+  const overridesNote = instanceOnly ? '' : ' Check per-app overrides for exceptions.';
   const model = hasStages ? 'Provider and model are set per stage.'
-    : config.model ? `Global model: ${config.model}. Check per-app overrides for exceptions.`
-    : 'No global model pin. Check inherited settings and per-app overrides.';
+    : config.model ? `Global model: ${config.model}.${overridesNote}`
+    : `No global model pin. Check inherited settings.${overridesNote}`;
   const steps = [
     { id: 'scope', title: 'Choose where it runs', detail: scope, status: 'todo', statusLabel: 'Scope', tab: hasOverrides && !instanceOnly ? 'overrides' : 'global' },
     { id: 'settings', title: 'Review how it runs', detail: model, status: 'todo', statusLabel: 'Configuration', tab: hasStages ? 'stages' : hasVideoSettings ? 'video' : 'global' },
