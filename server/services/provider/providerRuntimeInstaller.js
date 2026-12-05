@@ -578,7 +578,7 @@ export function spawnRuntimeInstaller(id, { spawnImpl = spawn, action = 'install
   if (!invocation) return null;
   const runtime = getProviderRuntime(id);
   if (verifiedCommand && (action !== 'update' || !runtime?.selfUpdate || invocation.command !== runtime.command)) throw new Error('Verified command is not valid for this updater');
-  const env = safeChildProcessEnv();
+  const env = safeChildProcessEnv({ HOMEBREW_NO_AUTO_UPDATE: '1' });
   if (verifiedGrokVersion) {
     if (action !== 'update' || runtime.vendor !== 'grok' || !verifiedCommand || verifiedCommand !== managedGrokCommand()) {
       throw new Error('The reviewed Grok installation changed.');

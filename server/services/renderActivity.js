@@ -57,10 +57,13 @@ export function trackedRenderMap(kind, { noun = 'render', link = () => null, adm
 }
 
 /** Every tracked render in flight: `{ kind, noun, to, startedAt }`. */
-export function listActiveRenders() {
+export function listActiveRenders({ ignoreRender } = {}) {
   const renders = [];
   for (const [kind, { map, started, noun, link }] of kinds) {
-    for (const [key, value] of map) renders.push({ kind, noun, to: link(key, value) || null, startedAt: started.get(key) || null });
+    for (const [key, value] of map) {
+      if (ignoreRender?.kind === kind && ignoreRender.key === key) continue;
+      renders.push({ kind, noun, to: link(key, value) || null, startedAt: started.get(key) || null });
+    }
   }
   return renders;
 }

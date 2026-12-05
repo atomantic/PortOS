@@ -22,6 +22,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { createSoftwareJobLog } from '../lib/softwareJobLog.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { verifyMacAppSignature } from '../lib/macCodesign.js';
+import { acquireSoftwareJob, assertSoftwareJobAvailable } from './softwareJobLock.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
 
 const runFile = promisify(execFile);
@@ -127,6 +128,7 @@ async function downloadVerified(url, destination, sha256, emit) {
 
 const command = (file, args) => runFile(file, args, safeChildProcessOptions({ timeout: COMMAND_TIMEOUT_MS, env: withoutServerSecretsEnv(process.env) }));
 
+const blenderJob = { label: 'A Blender install' };
 let currentJob = null;
 let lastJob = null;
 export const getBlenderJob = () => {
@@ -153,23 +155,22 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
   if (platform !== 'darwin') {
     throw new ServerError('PortOS installs Blender on macOS. Install it from blender.org, then select it in Code Animation.', { status: 409, code: 'BLENDER_INSTALL_UNSUPPORTED' });
   }
-  if (currentJob) throw new ServerError('A Blender install is already running.', { status: 409, code: 'BLENDER_INSTALL_BUSY' });
+  assertSoftwareJobAvailable('blender', blenderJob);
   const offer = await readOffer({ fresh: true });
   if (!offer) throw new ServerError('Could not find a verified Blender release on download.blender.org.', { status: 502, code: 'BLENDER_RELEASE_UNAVAILABLE' });
   await assertIdle({ acknowledgeBusy, action: 'Switching Blender changes the renderer for new Code Animation renders' });
 
-  if (currentJob) throw new ServerError('A Blender install is already running.', { status: 409, code: 'BLENDER_INSTALL_BUSY' });
   const log = createSoftwareJobLog('blender-install', offer.version);
   const emit = (step, status, message) => emitToOperatorsOn(io, BLENDER_PROGRESS_EVENT, log.append({ step, status, message, version: offer.version }));
+  const { release } = acquireSoftwareJob('blender', blenderJob);
   currentJob = log;
   Promise.resolve().then(async () => {
     let work;
-    let mount;
-    let mounted = false;
+    let mountedAt;
     try {
       work = await mkdtemp(join(tmpdir(), 'portos-blender-'));
       const dmg = join(work, offer.file);
-      mount = join(work, 'mount');
+      const mount = join(work, 'mount');
       const destination = managedBlenderApp(offer.version, home);
       const executable = managedBlenderExecutable(offer.version, home);
       // An app already at the versioned path (an earlier managed install) is reused,
@@ -183,7 +184,7 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
 
         await mkdir(mount);
         await run('/usr/bin/hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, dmg]);
-        mounted = true;
+        mountedAt = mount;
         const app = (await readdir(mount)).find((name) => /^Blender.*\.app$/.test(name));
         if (!app) throw new ServerError('The Blender disk image has no Blender.app.', { status: 502, code: 'BLENDER_IMAGE_INVALID' });
         const mountedApp = join(mount, app);
@@ -245,15 +246,16 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
       console.error(`❌ Blender install failed: ${error.message}`);
       emit('error', 'error', error.message);
     } finally {
-      if (mounted) await run('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => null);
+      if (mountedAt) await run('/usr/bin/hdiutil', ['detach', mountedAt, '-force']).catch(() => null);
       if (work) await rm(work, { recursive: true, force: true }).catch(() => null);
       lastJob = log;
       currentJob = null;
+      release();
       runtimeUpdateEvents.emit('changed');
       emitToOperatorsOn(io, 'software:changed', { reason: 'blender' });
     }
   });
-  return { started: true, version: offer.version };
+  return { started: true, version: offer.version, jobId: log.id };
 }
 
 /** Installed Blender apps a managed or manual install left in the usual places, newest first. */

@@ -1,4 +1,4 @@
-import { ollamaUpgradeJobs } from '../../services/localLlmBackendInstall.js'
+import { ollamaUpgradeJobs, prepareBackendUpgrade } from '../../services/localLlmBackendInstall.js'
 import { runtimeUpdateEvents } from '../../services/runtimeUpdateEvents.js'
 import { loadedObservation } from '../../services/localModelObservations.js'
 import { withoutSoftwareJobLines } from '../../lib/softwareJobLog.js'
@@ -15,6 +15,7 @@ import {
   localLlmUnloadSchema,
   localLlmMigrateSchema,
   localLlmInstallBackendSchema,
+  localLlmUpgradeBackendSchema,
   localLlmOllamaServiceSchema,
   localLlmLmStudioServiceSchema,
   localLlmDownloadPreflightSchema,
@@ -229,17 +230,19 @@ router.post('/install/cancel', asyncHandler(async (req, res) => {
 // (Homebrew on macOS, official script for Ollama on Linux). Streams progress
 // over the same `localLlm:progress` socket event the install/pull paths use.
 router.post('/upgrade-backend', asyncHandler(async (req, res) => {
-  const { backend } = validateRequest(localLlmInstallBackendSchema, req.body)
+  const { backend, acknowledgeBusy } = validateRequest(localLlmUpgradeBackendSchema, req.body)
   const emit = emitter(req)
   if (backend === 'ollama') {
     const io = req.app.get('io')
     const notify = () => emitToOperatorsOn(io, 'software:changed', { reason: 'ollama' })
+    const lease = await prepareBackendUpgrade(backend, { acknowledgeBusy })
     const job = ollamaUpgradeJobs.start({
+      lease,
       kind: 'ollama-upgrade',
       current: 'Ollama',
       work: (progress) => {
         progress({ event: 'start', message: 'Preparing Ollama upgrade…' })
-        return upgradeBackend(backend, (frame) => progress({ ...frame, event: 'progress' }))
+        return lease.run((frame) => progress({ ...frame, event: 'progress' }))
       },
       completeMessage: ({ note }) => `Ollama upgraded${note ? ` — ${note}` : ''}`,
       failureMessage: 'Ollama upgrade failed',

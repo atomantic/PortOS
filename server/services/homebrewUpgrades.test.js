@@ -194,8 +194,8 @@ describe('startHomebrewJob', () => {
     expect(status.job).toMatchObject({
       id: jobId, kind: 'repair', lines: [expect.objectContaining({ jobId, message: 'Checking what PortOS runs on…' })],
     });
-    await expect(startHomebrewJob({ kind: 'repair', deps })).rejects.toMatchObject({ code: 'HOMEBREW_BUSY' });
-    expect(listActiveRenders()).toEqual([expect.objectContaining({ kind: 'homebrew' })]);
+    await expect(startHomebrewJob({ kind: 'repair', deps })).rejects.toMatchObject({ code: 'SOFTWARE_JOB_BUSY' });
+    expect(listActiveRenders()).toEqual([expect.objectContaining({ kind: 'software' })]);
     release({ rows: [] });
     await settled(frames);
     expect(listActiveRenders()).toEqual([]);

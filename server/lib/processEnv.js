@@ -219,6 +219,12 @@ export function withoutServerSecretsEnv(env = process.env, { keep = [] } = {}) {
   );
 }
 
+/** Child environment for software tools that may invoke Homebrew. */
+export const softwareInstallerEnv = (env = process.env) => ({
+  ...withoutServerSecretsEnv(env),
+  HOMEBREW_NO_AUTO_UPDATE: '1',
+});
+
 // Resolve the first PATH hit for a binary via `which` (POSIX) / `where`
 // (Windows) — the "is this system tool installed, and where?" probe copied
 // inline across ytdlp/ffmpeg/pythonSetup/voice discovery. Returns the absolute
@@ -241,10 +247,10 @@ export function whichFirstSync(name) {
   }
 }
 
-export async function whichFirst(name) {
+export async function whichFirst(name, { env } = {}) {
   const cmd = IS_WIN ? 'where' : 'which';
-  const { stdout } = await execFileAsync(cmd, [name], safeChildProcessOptions({ timeout: 5000 }))
-    .catch(() => ({ stdout: findCommandOnPath(name) || '' }));
+  const { stdout } = await execFileAsync(cmd, [name], safeChildProcessOptions({ timeout: 5000, ...(env && { env }) }))
+    .catch(() => ({ stdout: findCommandOnPath(name, { env }) || '' }));
   return stdout.trim().split(/\r?\n/)[0] || null;
 }
 
