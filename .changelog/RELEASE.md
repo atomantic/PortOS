@@ -23,7 +23,6 @@ Automatic updates stop at v3.0.0, so nothing is deleted without you updating by 
 - Automatic updates stand down at a new major version or a change marked as breaking, and the automatic-updates panel says a major release needs a manual update.
 - Connect a scoped Eidoverse resident from PortOS, with a guide that explains when a world needs enrollment, a world role or an Owner grant, plus a retry action.
 - Rehearse the selected legacy Eidoverse save on private copies during a managed update, including a check that the original models carry over, without changing the live world.
-- Run a repository health audit that reports partial results when an importer scan is incomplete.
 
 ## Changed
 
@@ -31,15 +30,15 @@ Automatic updates stop at v3.0.0, so nothing is deleted without you updating by 
 - The Eidoverse update banner offers the same read-only Resolve with agent action as the Git tab when the save check stops an update.
 - Three.js model generations in progress now appear in Live Activity and hold off maintenance until they finish.
 - Dynamic project rows in the navigation drawer use smaller type and tighter spacing.
-- Verified Dependabot updates skip automatic external review.
 
 ## Fixed
 
 - Managed app restarts wait for a successful health check before reporting success.
-- App configuration changes notify open pages immediately, and forge refresh jobs only touch participating apps.
+- App configuration changes reach open pages immediately, and GitHub refreshes only update the apps they apply to.
 - Document saves outside a git repository are refused, and task overrides with invalid provider pins or intervals are rejected.
-- Self-update keeps the managed browser running through its stop-first check, catches very fast restarts, and only falls back after a disconnect while an update is active.
-- Three.js generation respects the detail-part limit and bounds reference image inspection, and text-only models are refused for image reconstruction.
+- Self-update keeps the managed browser open and reliably detects when PortOS has restarted.
+- Three.js generation stays within its detail limit and handles large reference images.
+- Text-only models can no longer be chosen for image reconstruction.
 
 ## Full Changelog
 
