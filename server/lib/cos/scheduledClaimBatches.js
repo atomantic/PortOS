@@ -1,8 +1,18 @@
-/** Clock batches queue one normal CoS agent per issue, never nested workers. */
+/** Clock batches queue overlapping claim-issue swarm agents within CoS agent capacity. */
 import { isTruthyMeta } from '../metadataFlags.js';
+
+// Mirrors SWARM_COUNT_MIN/MAX in cosTaskMetadata.js without pulling server-only
+// validation schemas into client bundles that import this leaf.
+const MIN_SWARM_BATCH_SIZE = 2;
+const MAX_SWARM_BATCH_SIZE = 12;
 
 export function hasCustomClaimPrompt(interval) {
   return Boolean(interval?.promptCustomized || interval?.promptSource === 'user');
+}
+
+export function hasSwarmBatchSize(taskMetadata) {
+  const count = Number(taskMetadata?.swarmCount);
+  return Number.isSafeInteger(count) && count >= MIN_SWARM_BATCH_SIZE && count <= MAX_SWARM_BATCH_SIZE;
 }
 
 export function canUseParallelClaimBatches(taskType, interval) {
@@ -11,19 +21,38 @@ export function canUseParallelClaimBatches(taskType, interval) {
 }
 
 export function usesParallelClaimBatches(taskType, interval) {
-  return canUseParallelClaimBatches(taskType, interval) && interval.taskMetadata?.parallelClaimBatches === true;
+  return canUseParallelClaimBatches(taskType, interval)
+    && interval.taskMetadata?.parallelClaimBatches === true
+    && hasSwarmBatchSize(interval.taskMetadata);
 }
 
-export const scheduledClaimBatchTaskId = (appId, issue, tick) => `sys-claim-batch-${appId.slice(0, 8)}-${issue}-${tick.toString(36)}`;
+export const scheduledClaimBatchTaskId = (appId, tick) => `sys-claim-batch-${appId.slice(0, 8)}-${tick.toString(36)}`;
 
-/** A clocked exact-issue claim, not an untargeted swarm or an ordinary system task. */
-export function isScheduledClaimBatchTask(task) {
+const legacyScheduledClaimBatchTaskId = (appId, issue, tick) =>
+  `sys-claim-batch-${appId.slice(0, 8)}-${issue}-${tick.toString(36)}`;
+
+/** A clocked overlapping claim-issue swarm task, not an ordinary system task. */
+export function isScheduledClaimBatchSwarmTask(task) {
+  const meta = task?.metadata;
+  if (meta?.analysisType !== 'claim-issue' || !isTruthyMeta(meta.claimFlow) || typeof meta.app !== 'string' || !meta.app
+    || meta.claimTarget || !hasSwarmBatchSize(meta) || typeof meta.scheduledClaimBatchAt !== 'string') return false;
+  const tick = Date.parse(meta.scheduledClaimBatchAt);
+  return Number.isFinite(tick) && task.id === scheduledClaimBatchTaskId(meta.app, tick);
+}
+
+/** Legacy exact-issue batch task queued before overlapping batches launched swarms. */
+function isLegacyScheduledClaimBatchTask(task) {
   const meta = task?.metadata;
   if (meta?.analysisType !== 'claim-issue' || !isTruthyMeta(meta.claimFlow) || typeof meta.app !== 'string' || !meta.app
     || typeof meta.claimTarget !== 'string' || !/^[1-9][0-9]*$/.test(meta.claimTarget)
     || typeof meta.scheduledClaimBatchAt !== 'string') return false;
   const tick = Date.parse(meta.scheduledClaimBatchAt);
-  return Number.isFinite(tick) && task.id === scheduledClaimBatchTaskId(meta.app, meta.claimTarget, tick);
+  return Number.isFinite(tick) && task.id === legacyScheduledClaimBatchTaskId(meta.app, meta.claimTarget, tick);
+}
+
+/** A clocked scheduled claim batch task (current swarm batch or legacy exact-issue batch). */
+export function isScheduledClaimBatchTask(task) {
+  return isScheduledClaimBatchSwarmTask(task) || isLegacyScheduledClaimBatchTask(task);
 }
 
 export function scheduledClaimBatchCapacity(state, tasks, appId, pendingReservations = 0) {

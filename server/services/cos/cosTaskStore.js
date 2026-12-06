@@ -9,6 +9,7 @@ import { isForgeMaintenanceTask, hasCurrentForgeMaintenanceEvidence, LEGACY_FORG
 import { isDeepStrictEqual } from 'node:util';
 import { spawnBudgetCount } from './cosSpawnBudget.js';
 import { DEVELOPMENT_ACTIVE_STATUSES, developmentWorkIdentity, sameDevelopmentWork } from '../../lib/developmentWorkIdentity.js';
+import { isScheduledClaimBatchSwarmTask } from '../../lib/cos/scheduledClaimBatches.js';
 import { isTruthyMeta, sameMetaValue } from '../../lib/metadataFlags.js';
 import { hasKnownPrefix, toRepresentableTask, PRIORITY_VALUES } from '../../lib/taskParser.js';
 import { cosTaskTypeSchema } from '../../lib/cos/cosTaskMetadata.js';
@@ -188,6 +189,7 @@ async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = 
 
   // One state lock covers BOTH queues: manual and autonomous producers
   // must acquire the same durable work identity even with different titles.
+  const batchSwarm = taskType === 'internal' && isScheduledClaimBatchSwarmTask(taskData);
   const newWorkIdentity = developmentWorkIdentity(taskData);
   const dependencies = {};
   if (newWorkIdentity) {
@@ -202,7 +204,13 @@ async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = 
       // the on-demand request is consumed as a duplicate with nothing queued.
       // Two claims of the same issue, or two unpinned drains, still deduplicate.
       && !(newWorkIdentity.kind === 'issue'
-        && (newWorkIdentity.key === '*') !== (developmentWorkIdentity(task)?.key === '*')));
+        && (newWorkIdentity.key === '*') !== (developmentWorkIdentity(task)?.key === '*'))
+      // Overlapping scheduled claim-issue swarms intentionally coexist with
+      // earlier running swarms on the same app; only the same clock slot or
+      // same task id deduplicates.
+      && !(batchSwarm && newWorkIdentity.kind === 'issue' && newWorkIdentity.key === '*'
+        && task.id !== taskData.id
+        && task.metadata?.scheduledClaimBatchAt !== taskData.metadata.scheduledClaimBatchAt));
     if (owner) return { ...owner, duplicate: true };
   }
 
@@ -243,7 +251,9 @@ async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = 
     (t.status === 'pending' || t.status === 'in_progress' || t.status === 'blocked') &&
     firstLine(t.description).toLowerCase() === normalizedDesc &&
     (t.metadata?.app || null) === targetApp &&
-    auditWorkflow(t.metadata) === auditWorkflow(taskData.metadata)
+    auditWorkflow(t.metadata) === auditWorkflow(taskData.metadata) &&
+    !(batchSwarm && t.id !== taskData.id
+      && t.metadata?.scheduledClaimBatchAt !== taskData.metadata.scheduledClaimBatchAt)
   );
   if (duplicate) {
     console.log(`⚠️ Duplicate task rejected: matches ${duplicate.id}${duplicate.status === 'blocked' ? ` (blocked: ${duplicate.metadata?.blockedCategory || 'unknown'})` : ''}`);
