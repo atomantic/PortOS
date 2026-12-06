@@ -254,9 +254,9 @@ const settingsHandlers = [
           id: p.id, name: p.name, enabled: p.enabled !== false,
         })),
       ],
-      providerPlaceholder: 'Legacy LM Studio',
+      providerPlaceholder: 'Not assigned (pattern fallback only)',
       providerTypes: ['api', 'cli'],
-      notes: 'Classifies agent output using a provider that can run without tools. Disabled skips AI classification and keeps the configured pattern fallback. A decision classifier can skip this call for a routine report: its mode is Agent memory extraction gate under Models > Decision Classifiers > Jev.',
+      notes: 'Classifies agent output using a provider that can run without tools. Leaving this unassigned or set to Disabled skips AI classification and keeps the configured pattern fallback. A decision classifier can skip this call for a routine report: its mode is Agent memory extraction gate under Models > Decision Classifiers > Jev.',
     }),
     update: async ({ providerId, model }) => {
       const assignment = validateRequest(memoryClassifierSettingsSchema, {

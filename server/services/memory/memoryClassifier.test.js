@@ -98,7 +98,9 @@ describe('memoryClassifier', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(getProviderById).not.toHaveBeenCalled();
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
-    await expect(classifier.getClassifierAvailability()).resolves.toEqual({ available: false, disabled: false });
+    await expect(classifier.getClassifierAvailability()).resolves.toEqual({
+      available: false, disabled: false, unassigned: true,
+    });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -217,6 +219,14 @@ describe('memoryClassifier', () => {
       getSettings.mockResolvedValue({ memoryClassifier: { providerId: 'none' } });
       await expect(classifier.getClassifierAvailability()).resolves.toEqual({ available: false, disabled: true });
       expect(getProviderById).not.toHaveBeenCalled();
+    });
+
+    it('reports offline (not unassigned) when an assigned provider cannot be resolved', async () => {
+      getSettings.mockResolvedValue({ memoryClassifier: { providerId: 'missing-provider' } });
+      getProviderById.mockResolvedValue(null);
+      await expect(classifier.getClassifierAvailability()).resolves.toEqual({
+        available: false, disabled: false,
+      });
     });
   });
 });

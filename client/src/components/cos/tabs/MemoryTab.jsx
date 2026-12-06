@@ -41,6 +41,18 @@ function memorySnippet(memory) {
   return summary.length > 100 ? `${summary.slice(0, 100)}…` : summary;
 }
 
+function embeddingStatusLabel(status) {
+  if (status.disabled) return 'Embeddings disabled';
+  if (status.available && status.modelPresent === false) return 'Embeddings model missing';
+  return 'Embeddings offline';
+}
+
+function classifierStatusLabel(status) {
+  if (status.disabled) return 'Memory extraction disabled';
+  if (status.unassigned) return 'Memory extraction not configured';
+  return 'Memory extraction offline';
+}
+
 export default function MemoryTab({ apps = [] }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState('');
@@ -233,11 +245,17 @@ export default function MemoryTab({ apps = [] }) {
           <p className="text-sm text-gray-500">
             {formatCount(stats?.active)} active memories
             {stats?.pendingApproval > 0 && <span className="text-yellow-400"> * {stats.pendingApproval} pending</span>}
-            {embeddingStatus?.available ? ' * Embeddings online' : ' * Embeddings offline'}
+            {embeddingStatus && (
+              <> * {!embeddingStatus.disabled && embeddingStatus.available && embeddingStatus.modelPresent !== false ? 'Embeddings online' : (
+                <Link to="/models/embeddings" className="text-port-accent underline">
+                  {embeddingStatusLabel(embeddingStatus)}
+                </Link>
+              )}</>
+            )}
             {classifierStatus && (
               <> * {classifierStatus.available ? 'Memory extraction online' : (
                 <Link to="/settings/ai-assignments?q=Memory+extraction+model" className="text-port-accent underline">
-                  Memory extraction {classifierStatus.disabled ? 'disabled' : 'offline'}
+                  {classifierStatusLabel(classifierStatus)}
                 </Link>
               )}</>
             )}
