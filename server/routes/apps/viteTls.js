@@ -12,7 +12,7 @@ import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { PATHS, atomicWrite } from '../../lib/fileUtils.js';
 import * as appsService from '../../services/apps.js';
-import { PORTOS_APP_ID } from '../../services/apps.js';
+import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
 import { addTask } from '../../services/cos/cosTaskStore.js';
 import { isRunning } from '../../services/cos/cos.js';
 import { upgradeTlsSchema, fixViteHostsSchema } from '../../lib/appValidation.js';
@@ -55,7 +55,8 @@ router.post('/:id/upgrade-tls', loadApp, asyncHandler(async (req, res) => {
   const helperSource = await readFile(sourcePath, 'utf-8');
   await atomicWrite(targetPath, helperSource);
 
-  await appsService.updateApp(app.id, { tlsPort });
+  const updatedApp = await appsService.updateApp(app.id, { tlsPort });
+  if (updatedApp) notifyAppsChanged('upgrade-tls', app.id);
 
   const snippet = [
     `// In your server entry, replace the direct http.createServer(app).listen(...) with:`,

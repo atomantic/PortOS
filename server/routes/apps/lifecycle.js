@@ -349,6 +349,7 @@ router.post('/:id/refresh-config', loadApp, asyncHandler(async (req, res) => {
   // Only update if we have changes
   if (Object.keys(updates).length > 0) {
     const updatedApp = await appsService.updateApp(req.params.id, updates);
+    if (updatedApp) notifyAppsChanged('refresh-config', req.params.id);
     console.log(`🔄 Refreshed config for ${app.name}: ${processes.length} processes found`);
     res.json({ success: true, updated: true, app: updatedApp, processes });
   } else {

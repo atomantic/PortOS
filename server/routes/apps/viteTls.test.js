@@ -8,6 +8,7 @@ import viteTlsRoutes from './viteTls.js';
 vi.mock('../../services/apps.js', () => ({
   getAppById: vi.fn(),
   updateApp: vi.fn(),
+  notifyAppsChanged: vi.fn(),
   PORTOS_APP_ID: 'portos-default'
 }));
 
@@ -36,6 +37,7 @@ describe('Apps Vite Dev-UI host guard', () => {
     app.use(express.json());
     app.use('/api/apps', viteTlsRoutes);
     vi.clearAllMocks();
+    appsService.updateApp.mockImplementation(async (id, updates) => ({ id, ...updates }));
     isRunning.mockReturnValue(true);
     addTask.mockResolvedValue({ id: 'task-vite-1' });
     repoDir = join(tmpdir(), `vite-host-${Math.random().toString(36).slice(2)}`);
@@ -66,6 +68,19 @@ describe('Apps Vite Dev-UI host guard', () => {
       expect(res.body.certDirHint).toBe(certPaths(PATHS.data).dir);
       expect(readFileSync(join(repoDir, helperRel), 'utf-8')).toBe(sourceHelper());
       expect(appsService.updateApp).toHaveBeenCalledWith('app-001', { tlsPort: 5443 });
+      expect(appsService.notifyAppsChanged).toHaveBeenCalledExactlyOnceWith('upgrade-tls', 'app-001');
+      expect(appsService.notifyAppsChanged.mock.invocationCallOrder[0])
+        .toBeGreaterThan(appsService.updateApp.mock.invocationCallOrder[0]);
+    });
+
+    it('does not notify subscribers when the app disappears before the write', async () => {
+      mockApp();
+      appsService.updateApp.mockResolvedValueOnce(null);
+
+      await request(app).post('/api/apps/app-001/upgrade-tls').send({ tlsPort: 5443 });
+
+      expect(appsService.updateApp).toHaveBeenCalledOnce();
+      expect(appsService.notifyAppsChanged).not.toHaveBeenCalled();
     });
 
     it('refuses to overwrite an existing helper without force', async () => {
