@@ -1427,27 +1427,38 @@ describe('admitAutoApprovedSystemTasks dry-run/execute parity', () => {
     vi.restoreAllMocks();
   });
 
-  it('admits exact clocked claims during review cooldown without admitting a normal swarm or exceeding capacity', async () => {
+  it('admits clocked overlapping swarm batches during review cooldown without admitting an ordinary swarm or exceeding capacity', async () => {
     vi.spyOn(appActivity, 'isAppOnCooldown').mockResolvedValue(true);
     try {
       const app = 'coolApp';
       const scheduledClaimBatchAt = '2026-02-03T19:15:00.000Z';
       const clock = Date.parse(scheduledClaimBatchAt).toString(36);
       const meta = { app, analysisType: 'claim-issue', claimFlow: true, scheduledClaimBatchAt };
-      const id = number => `sys-claim-batch-${app}-${number}-${clock}`;
+      const swarmId = `sys-claim-batch-${app}-${clock}`;
+      const legacyId = number => `sys-claim-batch-${app}-${number}-${clock}`;
       const tasks = [
-        task('ordinary-swarm', { app, analysisType: 'claim-issue', swarmCount: 6 }),
-        task('unrelated-target', { ...meta, claimTarget: '123' }),
-        task(id(123), { ...meta, claimTarget: '123', claimFlow: 'false' }),
-        task(id(124), { ...meta, claimTarget: '124', claimFlow: 'true' }),
-        task(id(125), { ...meta, claimTarget: '125' }),
+        task('ordinary-swarm', { app, analysisType: 'claim-issue', claimFlow: true, swarmCount: 6 }),
+        task('mismatched-batch-id', { ...meta, swarmCount: 6 }),
+        task(swarmId, { ...meta, swarmCount: '6', claimFlow: 'false' }),
+        task(swarmId, { ...meta, swarmCount: '6', claimFlow: 'true' }),
+        task(legacyId(124), { ...meta, claimTarget: '124', claimFlow: 'true' }),
       ];
       for (const mode of ['dry-run', 'execute']) {
         const ctx = ctxFor(mode, tasks);
         ctx.taskSchedule.tasks['claim-issue'] = { enabled: true };
         const admitted = await admitAutoApprovedSystemTasks(ctx, execAdapter(1));
-        expect(admitted.map(t => t.id)).toEqual([id(124)]);
+        expect(admitted.map(t => t.id)).toEqual([swarmId]);
       }
+      // Legacy exact-issue batch tasks still drain during cooldown after upgrade.
+      const legacyOnly = [
+        task('ordinary-swarm', { app, analysisType: 'claim-issue', claimFlow: true, swarmCount: 6 }),
+        task(legacyId(124), { ...meta, claimTarget: '124', claimFlow: 'true' }),
+      ];
+      const legacyAdmitted = await admitAutoApprovedSystemTasks(
+        { ...ctxFor('execute', legacyOnly), taskSchedule: { tasks: { 'claim-issue': { enabled: true } } } },
+        execAdapter(1),
+      );
+      expect(legacyAdmitted.map(t => t.id)).toEqual([legacyId(124)]);
     } finally {
       vi.restoreAllMocks();
     }

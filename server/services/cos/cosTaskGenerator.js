@@ -83,9 +83,9 @@ export function exceedsMaxSpawns(task) {
  *     the queue-path cooldown) would still be skipped here at the spawn gate,
  *     because the on-demand "Run" path stamped `lastReviewedAt` and these gates
  *     read it — so a manually-triggered perpetual drain stalls one item in.
- *   - **Overlapping scheduled issue batches** — cron slots, exact-issue
- *     ownership and available agent slots throttle these claims. A review
- *     cooldown would build a queue of approved claims instead of dispatching.
+ *   - **Overlapping scheduled issue batches** — cron slots, live claim
+ *     ownership and available agent slots throttle these overlapping swarms.
+ *     A review cooldown would hold new swarm runs instead of dispatching.
  *   - **Quota burns** (`metadata.quotaBurnFamily`) — the throttle is the burn
  *     plan's own gate ladder: the reset-window horizon, the family's reserve, and
  *     `maxDispatchesPerWindow`, all checked before the task is ever queued. The

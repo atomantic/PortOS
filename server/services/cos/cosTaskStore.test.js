@@ -1685,6 +1685,48 @@ describe('cosTaskStore.addTask', () => {
     expect(tasks.filter(t => firstLine(t.description) === '[Improvement: PortOS] Performance Analysis')).toHaveLength(1);
   });
 
+  it('allows overlapping scheduled claim-issue swarms on distinct clock slots while deduplicating the same slot', async () => {
+    const swarmHeader = '# ⚡ SWARM MODE — claim and ship up to 6 independent issues in parallel';
+    const makeBatchSwarm = (tickIso) => ({
+      id: `sys-claim-batch-portos-${Date.parse(tickIso).toString(36)}`,
+      description: `${swarmHeader}\nFull swarm instructions`,
+      status: 'pending',
+      priority: 'LOW',
+      priorityValue: PRIORITY_VALUES.LOW,
+      taskType: 'internal',
+      autoApproved: true,
+      metadata: {
+        app: 'portos',
+        analysisType: 'claim-issue',
+        claimFlow: true,
+        swarmCount: 6,
+        scheduledClaimBatchAt: tickIso,
+      },
+    });
+    const first = await addTask(makeBatchSwarm('2026-12-06T15:00:00.000Z'), 'internal', { raw: true });
+    expect(first.duplicate).toBeUndefined();
+    // Same clock slot deduplicates.
+    const sameTick = await addTask(makeBatchSwarm('2026-12-06T15:00:00.000Z'), 'internal', { raw: true });
+    expect(sameTick.duplicate).toBe(true);
+    // Later clock slot coexists alongside the earlier swarm with the same heading.
+    const second = await addTask(makeBatchSwarm('2026-12-06T15:15:00.000Z'), 'internal', { raw: true });
+    expect(second.duplicate).toBeUndefined();
+    // An ordinary non-batch swarm still deduplicates against active claim-issue work.
+    const ordinary = await addTask({
+      id: 'sys-portos-claim-issue-ordinary',
+      description: `${swarmHeader}\nFull swarm instructions`,
+      status: 'pending',
+      priority: 'LOW',
+      priorityValue: PRIORITY_VALUES.LOW,
+      taskType: 'internal',
+      autoApproved: true,
+      metadata: { app: 'portos', analysisType: 'claim-issue', claimFlow: true, swarmCount: 6 },
+    }, 'internal', { raw: true });
+    expect(ordinary.duplicate).toBe(true);
+    const { tasks } = await getCosTasks();
+    expect(tasks.filter(t => t.metadata?.analysisType === 'claim-issue')).toHaveLength(2);
+  });
+
   it('does NOT treat raw tasks with the same description against different metadata.app as duplicates', async () => {
     const rawTask = (id, app) => ({
       id, description: 'shared raw', status: 'pending',

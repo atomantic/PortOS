@@ -324,17 +324,13 @@ it('escalates repeated transient detector failures and clears the stall on recov
   expect(recordPerpetualStall).toHaveBeenLastCalledWith('claim-work', app.id, null);
 });
 
-it('uses a single pinned issue with fresh forge checks rather than a nested swarm', async () => {
+it('keeps swarm mode intact for overlapping scheduled claim-issue batches instead of pinning one issue', async () => {
   state.interval = { type: 'cron', perpetual: false, taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } };
-  const result = await prepareManagedAppImprovementTask('claim-issue', APP, COS_STATE, {
-    scheduledClaimCandidate: 44,
-  });
-  expect(result.task.metadata.claimTarget).toBe('44');
-  expect(result.task.metadata.swarmCount).toBeUndefined();
+  const result = await prepareManagedAppImprovementTask('claim-issue', APP, COS_STATE);
+  expect(result.task.metadata.claimTarget).toBeUndefined();
+  expect(result.task.metadata.swarmCount).toBe(6);
   expect(result.task.metadata.claimServerCheckout).toBeUndefined();
-  expect(result.task.description).toContain('Selected GitHub issue #44');
-  expect(result.task.description).toContain('Verify open state');
-  expect(result.task.description).not.toContain('SWARM MODE');
+  expect(result.task.description).toContain('SWARM MODE');
   expect(result.pendingPerpetualDispatch).toBeNull();
   expect(prepareAppIssueClaimMock).not.toHaveBeenCalled();
 });

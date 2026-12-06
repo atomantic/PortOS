@@ -94,19 +94,28 @@ describe('scheduled managed-app queue admission', () => {
 
   describe('opt-in overlapping claim batches', () => {
     const interval = { type: 'cron', taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } };
-    const runningClaim = num => ({ id: `task-${num}`, status: 'in_progress', metadata: {
-      app: 'example-app', claimTarget: String(num), claimFlow: true, scheduledClaimBatchAt: '2026-12-01T12:00:00Z',
-    } });
+    const swarmBatchTask = (tickIso, status = 'in_progress') => ({
+      id: `sys-claim-batch-example--${Date.parse(tickIso).toString(36)}`,
+      status,
+      metadata: {
+        app: 'example-app', analysisType: 'claim-issue', claimFlow: true, swarmCount: 6,
+        scheduledClaimBatchAt: tickIso,
+      },
+    });
+    const runningSwarm = swarmBatchTask('2026-12-01T12:00:00.000Z', 'in_progress');
     beforeEach(() => {
       due = [{ ...dueCron('claim-issue'), interval }];
       getTaskInterval.mockResolvedValue(interval);
       loadState.mockResolvedValue({ config: { improvementEnabled: true, maxConcurrentAgents: 3, maxConcurrentAgentsPerProject: 2 },
-        agents: { old: { status: 'running', taskId: 'task-7', metadata: { taskApp: 'example-app' } } } });
-      getTaskView.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [runningClaim(7)] } });
+        agents: { old: { status: 'running', taskId: runningSwarm.id, metadata: { taskApp: 'example-app' } } } });
+      getTaskView.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [runningSwarm] } });
       vi.spyOn(workTracker, 'resolveAppForgeTarget').mockResolvedValue({ tracker: 'github' });
       vi.spyOn(forgeExecOptions, 'resolveForgeExecOptions').mockResolvedValue({ env: {} });
-      prepareTask.mockImplementation(async (taskType, _app, _state, options) => ({
-        task: { description: 'Claim an issue', metadata: { app: 'example-app', analysisType: taskType, claimTarget: String(options.scheduledClaimCandidate) } },
+      prepareTask.mockImplementation(async (taskType) => ({
+        task: {
+          description: '# ⚡ SWARM MODE — claim and ship up to 6 independent issues in parallel\nFull prompt',
+          metadata: { app: 'example-app', analysisType: taskType, claimFlow: true, swarmCount: 6 },
+        },
       }));
     });
     afterEach(() => { vi.restoreAllMocks(); });
@@ -130,23 +139,68 @@ describe('scheduled managed-app queue admission', () => {
       expect(recordExecution).toHaveBeenCalledExactlyOnceWith('task:claim-issue', 'example-app');
     });
 
-    it('overlaps a running batch but fits the project budget and picks a different issue', async () => {
+    it('falls back to the ordinary cron when swarm mode is disabled even if overlap was saved', async () => {
+      const nonSwarmInterval = { type: 'cron', taskMetadata: { parallelClaimBatches: true, swarmCount: 0 } };
+      due = [{ ...dueCron('claim-issue'), interval: nonSwarmInterval }];
+      getTaskInterval.mockResolvedValue(nonSwarmInterval);
+      prepareTask.mockResolvedValue({ task: {
+        description: 'Claim an issue',
+        metadata: { app: 'example-app', analysisType: 'claim-issue', claimFlow: true },
+      } });
+
+      await run();
+      expect(claimIssueBatchCron).not.toHaveBeenCalled();
+      expect(detectActionableWork).not.toHaveBeenCalled();
+      expect(persistTask).toHaveBeenCalledWith(expect.objectContaining({
+        id: expect.stringMatching(/^sys-example--claim-issue-/),
+      }), 'internal', expect.anything());
+      expect(recordExecution).toHaveBeenCalledExactlyOnceWith('task:claim-issue', 'example-app');
+    });
+
+    it('queues one overlapping swarm agent while an earlier swarm is running instead of single-issue tasks', async () => {
       detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }, { number: 8 }, { number: 9 }] });
-      await run([runningClaim(7)]);
+      await run([runningSwarm]);
       expect(claimIssueBatchCron).toHaveBeenCalledWith('example-app', expect.any(Number));
-      expect(prepareTask.mock.calls.map(([, , , options]) => options.scheduledClaimCandidate)).toEqual([8]);
-      expect(persistTask.mock.calls[0][0]).toMatchObject({ id: expect.stringMatching(/^sys-claim-batch-/), metadata: { claimTarget: '8' } });
+      expect(prepareTask).toHaveBeenCalledOnce();
+      expect(prepareTask.mock.calls[0]).toHaveLength(3);
+      expect(persistTask).toHaveBeenCalledOnce();
+      const persisted = persistTask.mock.calls[0][0];
+      expect(persisted).toMatchObject({
+        id: expect.stringMatching(/^sys-claim-batch-example--[0-9a-z]+$/),
+        metadata: { app: 'example-app', analysisType: 'claim-issue', claimFlow: true, swarmCount: 6, scheduledClaimBatchAt: expect.any(String) },
+      });
+      expect(persisted.metadata.claimTarget).toBeUndefined();
       expect(recordExecution).not.toHaveBeenCalled();
+    });
+
+    it('skips when a previous scheduled claim swarm is still pending', async () => {
+      const pendingSwarm = swarmBatchTask('2026-12-01T12:15:00.000Z', 'pending');
+      loadState.mockResolvedValue({ config: { improvementEnabled: true, maxConcurrentAgents: 4, maxConcurrentAgentsPerProject: 3 },
+        agents: { old: { status: 'running', taskId: runningSwarm.id, metadata: { taskApp: 'example-app' } } } });
+      getTaskView.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [runningSwarm, pendingSwarm] } });
+      await run([runningSwarm, pendingSwarm]);
+      expect(claimIssueBatchCron).toHaveBeenCalledOnce();
+      expect(detectActionableWork).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
     });
 
     it('does not probe or enqueue when the global capacity is full, including a queued member', async () => {
       const config = { improvementEnabled: true, maxConcurrentAgents: 2, maxConcurrentAgentsPerProject: 2 };
-      const agents = { old: { status: 'running', taskId: 'task-7', metadata: { taskApp: 'example-app' } } };
+      const agents = { old: { status: 'running', taskId: runningSwarm.id, metadata: { taskApp: 'example-app' } } };
       loadState.mockResolvedValue({ config, agents });
-      getTaskView.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [runningClaim(7), { ...runningClaim(8), status: 'pending' }] } });
+      getTaskView.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [runningSwarm, swarmBatchTask('2026-12-01T12:15:00.000Z', 'pending')] } });
       await run();
       expect(claimIssueBatchCron).toHaveBeenCalledOnce();
       expect(detectActionableWork).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+    });
+
+    it('skips when the only eligible issue is already owned by an active pinned claim', async () => {
+      const pinned = { id: 'user-pin-7', status: 'in_progress', metadata: { app: 'example-app', claimFlow: true, claimTarget: '7' } };
+      getTaskView.mockResolvedValue({ user: { tasks: [pinned] }, cos: { tasks: [runningSwarm] } });
+      detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }] });
+      await run([runningSwarm]);
+      expect(prepareTask).not.toHaveBeenCalled();
       expect(persistTask).not.toHaveBeenCalled();
     });
 

@@ -68,7 +68,7 @@ vi.mock('../taskSchedule.js', async (importActual) => ({
   getNextTaskType: vi.fn(async () => null),
 }));
 
-const { applyOnDemandRunResets, recordExecution, getNextTaskType } = await import('../taskSchedule.js');
+const { applyOnDemandRunResets, recordExecution, getNextTaskType, getTaskInterval } = await import('../taskSchedule.js');
 const { generateIdleReviewTask, prepareManagedAppImprovementTask } = await import('./cosImprovementTasks.js');
 
 const STATE = { config: { improvementEnabled: true, appReviewCooldownMs: 0 }, stats: {} };
@@ -104,6 +104,14 @@ describe('idle review forwards ignoreTaskId (#3179)', () => {
     expect(seen).toHaveLength(2);
     expect(seen[0]).toMatchObject({ taskType: 'issue-watcher', ignoreTaskId: 'sys-finishing' });
     expect(seen[1].ignoreTaskId).toBeNull();
+  });
+
+  it('defers cron-due claim-issue in overlapping batch mode to the scheduled queue instead of spawning directly', async () => {
+    getNextTaskType.mockResolvedValueOnce({ taskType: 'claim-issue', reason: 'cron-due' });
+    getTaskInterval.mockResolvedValueOnce({ type: 'cron', perpetual: false, taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } });
+    const result = await generateIdleReviewTask(STATE);
+    expect(result.task).toBeNull();
+    expect(recordExecution).not.toHaveBeenCalled();
   });
 });
 
