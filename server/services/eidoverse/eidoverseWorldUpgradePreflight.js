@@ -1,4 +1,4 @@
-import { lstat, open, readdir, readFile } from 'node:fs/promises';
+import { lstat, open, readdir, readFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { parseCommandArgs } from '../../lib/commandSecurity.js';
@@ -7,6 +7,14 @@ import { dataPath } from '../../lib/fileUtils.js';
 
 const WORLD_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const GENESIS_PEEK_BYTES = 64 * 1024;
+const FINDING_LIMIT = 5;
+const WORLD_ISSUE_LABEL = {
+  'linked-world': 'linked world directory',
+  'interrupted-conversion': 'interrupted conversion',
+  'non-regular-log': 'non-regular world log',
+  'unknown-world-log': 'unrecognized world.jsonl',
+  'legacy-world-log': 'legacy log.jsonl',
+};
 
 const ignoreMissing = (error) => {
   if (error.code === 'ENOENT') return null;
@@ -59,10 +67,10 @@ async function inspectWorld(path) {
     lstat(join(path, 'world.jsonl')).catch(ignoreMissing),
     lstat(join(path, 'translation.lock')).catch(ignoreMissing),
   ]);
-  if (swap) return 'interrupted conversion';
-  if ((legacy && !legacy.isFile()) || (current && !current.isFile())) return 'non-regular world log';
-  if (current) return await hasCurrentGenesis(join(path, 'world.jsonl')) ? null : 'unrecognized world.jsonl';
-  return legacy ? 'legacy log.jsonl' : null;
+  if (swap) return 'interrupted-conversion';
+  if ((legacy && !legacy.isFile()) || (current && !current.isFile())) return 'non-regular-log';
+  if (current) return await hasCurrentGenesis(join(path, 'world.jsonl')) ? null : 'unknown-world-log';
+  return legacy ? 'legacy-world-log' : null;
 }
 
 async function readSelectedWorld(stateFile) {
@@ -73,44 +81,94 @@ async function readSelectedWorld(stateFile) {
   return WORLD_NAME.test(world) ? world : null;
 }
 
-const describeFindings = (findings) => findings.slice(0, 5).join(', ')
-  + (findings.length > 5 ? ` and ${findings.length - 5} more` : '');
+const describeFindings = (findings) => findings.slice(0, FINDING_LIMIT)
+  .map(({ world, kind }) => `${world} (${WORLD_ISSUE_LABEL[kind]})`).join(', ')
+  + (findings.length > FINDING_LIMIT ? ` and ${findings.length - FINDING_LIMIT} more` : '');
+
+async function rehearsalSelection(roots, blocked, selectedWorld) {
+  if (!blocked.length) return { status: 'not-needed' };
+  if (roots.length !== 1 || !selectedWorld || blocked.length !== 1 || !blocked[0].selected) {
+    return { status: 'ambiguous-selection' };
+  }
+  if (blocked[0].kind !== 'legacy-world-log') return { status: 'unsupported-save' };
+
+  const root = roots[0];
+  if (!(await lstat(root)).isDirectory()) {
+    // The ordinary update check can still inspect a configured link. Do not
+    // make that relative alias the source of an automated migration.
+    return { status: 'linked-root' };
+  }
+  const worldsRoot = await realpath(root);
+  const sourceDir = join(worldsRoot, selectedWorld);
+  if (await realpath(sourceDir) !== sourceDir) return { status: 'linked-root' };
+  // This is a candidate, NOT a backup, verified legacy format, or permission
+  // to run the importer. The caller must re-open/recheck it under its fence.
+  return { status: 'legacy-candidate', worldsRoot, world: selectedWorld };
+}
+
+async function inspectWorldRoot(root, selectedWorld, blocked, inactive) {
+  const entries = await readdir(root, { withFileTypes: true }).catch(ignoreMissing) || [];
+  // Only downgrade other saves when PortOS's saved selection actually exists
+  // in this root. A missing/stale selector must not hide a problem.
+  const hasSelected = selectedWorld && entries.some(entry => entry.name === selectedWorld && entry.isDirectory());
+  for (const entry of entries) {
+    if (!WORLD_NAME.test(entry.name)) continue;
+    const kind = entry.isSymbolicLink() ? 'linked-world'
+      : entry.isDirectory() ? await inspectWorld(join(root, entry.name)) : null;
+    if (!kind) continue;
+    const selected = entry.name === selectedWorld;
+    (hasSelected && !selected ? inactive : blocked).push({ world: entry.name, kind, selected });
+  }
+}
 
 /**
- * Eidoverse can answer HTTP while refusing to open a v1 or interrupted save.
- * This read-only marker check never runs the importer, claims ownership, or
- * treats a recognizable genesis as proof that every entry can be replayed.
+ * Server-only inspection, shared by the update guard and migration preparation.
+ * A rehearsal candidate identifies a root to recheck, not a durable selection
+ * receipt; neither this inspection nor its public summary starts a converter.
  */
-export async function assertEidoverseWorldUpdateReady(app, {
+export async function inspectEidoverseWorldSaves(app, {
   inheritedWorldDir = process.env.WORLDS_DIR,
   stateFile = dataPath('eidoverse', 'portos-world.json'),
 } = {}) {
   const blocked = [];
   const inactive = [];
   try {
-    const selected = await readSelectedWorld(stateFile);
-    for (const root of await configuredWorldDirectories(app, inheritedWorldDir)) {
-      const entries = await readdir(root, { withFileTypes: true }).catch(ignoreMissing) || [];
-      // Only downgrade other saves when PortOS's saved selection actually
-      // exists in this root. A missing/stale selector must not hide a problem.
-      const hasSelected = selected && entries.some(entry => entry.name === selected && entry.isDirectory());
-      for (const entry of entries) {
-        if (!WORLD_NAME.test(entry.name)) continue;
-        const reason = entry.isSymbolicLink() ? 'linked world directory'
-          : entry.isDirectory() ? await inspectWorld(join(root, entry.name)) : null;
-        if (reason) (hasSelected && entry.name !== selected ? inactive : blocked).push(`${entry.name} (${reason})`);
-      }
+    const selectedWorld = await readSelectedWorld(stateFile);
+    const roots = await configuredWorldDirectories(app, inheritedWorldDir);
+    for (const root of roots) {
+      await inspectWorldRoot(root, selectedWorld, blocked, inactive);
     }
+    const rehearsal = await rehearsalSelection(roots, blocked, selectedWorld);
+    return { selectedWorld, blocked, inactive, rehearsal };
   } catch (error) {
     throw new ServerError(
       'Could not inspect Eidoverse saves before the update. Check WORLDS_DIR, PortOS world settings, and permissions; no migration was attempted.',
       { status: 409, code: 'EIDOVERSE_WORLD_CHECK_FAILED', context: { filesystemCode: error.code } },
     );
   }
+}
+
+/**
+ * Eidoverse can answer HTTP while refusing to open a v1 or interrupted save.
+ * Preserve the fail-closed gate and omit raw configured paths from the error.
+ */
+export async function assertEidoverseWorldUpdateReady(app, options) {
+  const { selectedWorld, blocked, inactive, rehearsal } = await inspectEidoverseWorldSaves(app, options);
   if (blocked.length) {
     throw new ServerError(
       `Eidoverse update paused: ${describeFindings(blocked)}. Back up WORLDS_DIR and use the reviewed migration or recovery procedure in docs/EIDOVERSE_WORLD_UPGRADE.md. PortOS did not migrate any saves or change ownership.`,
-      { status: 409, code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED' },
+      {
+        status: 409,
+        code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED',
+        context: {
+          worldUpgrade: {
+            selectedWorld,
+            rehearsalStatus: rehearsal.status,
+            blocked: blocked.slice(0, FINDING_LIMIT),
+            blockedCount: blocked.length,
+          },
+        },
+      },
     );
   }
   return { inactiveWarning: inactive.length
