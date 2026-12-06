@@ -264,6 +264,7 @@ export const OS_METADATA_RSYNC_EXCLUDES = [...OS_METADATA_FILES, '._*'].map(name
 const RESTORE_PRESERVED_FILES = Object.freeze([
   'certs', 'tailcat-serve.json', 'tailcat-serve.addr', 'tailcat-forwards.json',
   'calendar/google-auth', 'spotify/credentials.json', 'spotify/tokens.json', 'spotify/cache', 'openclaw',
+  'settings/runway-creative.oauth.enc', 'settings/suno-mcp.oauth.enc',
   'jira.json', 'datadog.json', 'auth-sessions.json', 'agents/accounts.json',
   'database-authority.json', 'database-restore-recovery.json', 'database-maintenance', 'homebrew-checkpoints',
   '.peer-execution-authority-lock', 'migrations.lock', 'peer-admin-grants.json', 'peer-execution', 'peer-execution-catalog.json', 'peer-execution-grants.json', 'peer-execution-authority.json', 'peer-execution-recovery.jsonl', 'workflow-maintenance', 'backup-admission', 'cos/agents/.branch-policy-revision',
@@ -295,6 +296,8 @@ export const RESTORE_PRESERVED_RSYNC_EXCLUDES = [
   `--exclude=/${caseInsensitiveGlob('tailcat-serve.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('tailcat-forwards.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('agents/accounts.json.*.tmp')}`,
+  `--exclude=/${caseInsensitiveGlob('settings/runway-creative.oauth.enc.*.tmp')}`,
+  `--exclude=/${caseInsensitiveGlob('settings/suno-mcp.oauth.enc.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('peer-admin-grants.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('peer-execution-grants.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('.database-restore-recovery-*.pending')}`,
@@ -308,6 +311,7 @@ export const isRestorePreservedPath = (relativePath) => {
   const normalized = relativePath.toLowerCase();
   return RECORDING_STAGE_PATH.test(relativePath)
     || /^(?:tailcat-(?:serve|forwards)|peer-(?:admin|execution)-grants|agents\/accounts)\.json\.[^/]+\.tmp$/.test(normalized)
+    || /^settings\/(?:runway-creative|suno-mcp)\.oauth\.enc\.[^/]+\.tmp$/.test(normalized)
     || /^\.database-restore-recovery-[^/]*\.pending(?:\/|$)/.test(normalized)
     || /^database-authority-[^/]*\.pending(?:\/|$)/.test(normalized)
     || /^\.peer-execution-(?:authority|adoption)-[^/]*\.pending(?:\/|$)/.test(normalized)
