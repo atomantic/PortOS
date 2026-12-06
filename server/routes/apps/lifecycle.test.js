@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'fs/promises';
 import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import { tmpdir } from 'os';
@@ -36,10 +37,12 @@ vi.mock('../../services/pm2.js', () => ({
   getAppStatus: vi.fn(),
   getAppStatusStrict: vi.fn(),
   startFromEcosystem: vi.fn(),
+  relaunchFromEcosystem: vi.fn(),
   startWithCommand: vi.fn(),
   deleteApp: vi.fn(),
   stopApp: vi.fn(),
   restartApp: vi.fn(),
+  restartFromEcosystem: vi.fn(),
   getLogs: vi.fn()
 }));
 
@@ -293,6 +296,29 @@ describe('Apps Lifecycle Routes', () => {
       expect(appsService.updateApp).toHaveBeenCalledWith('app-001', { startCommands: [eidoverseStartCommand('bun')] });
     });
 
+    it('recreates an app from its ecosystem config but starts PortOS in place', async () => {
+      const repo = await mkdtemp(join(tmpdir(), 'lifecycle-ecosystem-'));
+      try {
+        await writeFile(join(repo, 'ecosystem.config.cjs'), "module.exports = { apps: [{ name: 'example-ui', script: 'npm' }] };\n");
+        pm2Service.relaunchFromEcosystem.mockResolvedValue({ success: true });
+        pm2Service.startFromEcosystem.mockResolvedValue({ success: true });
+        history.logAction.mockResolvedValue();
+
+        appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'Example', repoPath: repo, pm2ProcessNames: ['example-ui'] });
+        expect((await request(app).post('/api/apps/app-001/start')).status).toBe(200);
+        expect(pm2Service.relaunchFromEcosystem).toHaveBeenCalledExactlyOnceWith(repo, ['example-ui'], undefined);
+        expect(pm2Service.startFromEcosystem).not.toHaveBeenCalled();
+
+        // PortOS cannot delete its own running server and then issue the start.
+        appsService.getAppById.mockResolvedValue({ id: 'portos-default', name: 'PortOS', repoPath: repo, pm2ProcessNames: ['portos-server'] });
+        expect((await request(app).post('/api/apps/portos-default/start')).status).toBe(200);
+        expect(pm2Service.startFromEcosystem).toHaveBeenCalledExactlyOnceWith(repo, ['portos-server'], undefined);
+        expect(pm2Service.relaunchFromEcosystem).toHaveBeenCalledTimes(1);
+      } finally {
+        await rm(repo, { recursive: true, force: true });
+      }
+    });
+
     // Multi-process apps have no port-to-process mapping here, so handing every
     // process the same PORT would collide them against each other.
     it('does not pin a port when starting several processes', async () => {
@@ -432,7 +458,7 @@ describe('Apps Lifecycle Routes', () => {
   describe('POST /api/apps/:id/restart', () => {
     it('returns 502 APP_PROCESS_ACTION_FAILED when PM2 fails to restart', async () => {
       appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'Test App', pm2ProcessNames: ['test-app'] });
-      pm2Service.restartApp.mockRejectedValue(new Error('pm2 exploded'));
+      pm2Service.restartFromEcosystem.mockRejectedValue(new Error('pm2 exploded'));
       history.logAction.mockResolvedValue();
 
       const response = await request(app).post('/api/apps/app-001/restart');
@@ -451,15 +477,29 @@ describe('Apps Lifecycle Routes', () => {
         name: 'Test App',
         pm2ProcessNames: ['test-app']
       };
-      appsService.getAppById.mockResolvedValue(mockApp);
-      pm2Service.restartApp.mockResolvedValue({ success: true });
+      appsService.getAppById.mockResolvedValue({ ...mockApp, repoPath: '/repo/test-app' });
+      pm2Service.restartFromEcosystem.mockResolvedValue({ success: true });
       history.logAction.mockResolvedValue();
 
       const response = await request(app).post('/api/apps/app-001/restart');
 
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);
-      expect(pm2Service.restartApp).toHaveBeenCalledWith('test-app', undefined);
+      // Recreated from the ecosystem config so a changed launcher applies.
+      expect(pm2Service.restartFromEcosystem).toHaveBeenCalledWith('test-app', '/repo/test-app', undefined);
+      expect(pm2Service.restartApp).not.toHaveBeenCalled();
+    });
+
+    it('restarts a desktop app in place rather than from an ecosystem config', async () => {
+      appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'Game', type: 'desktop', repoPath: '/repo/game', pm2ProcessNames: ['game'] });
+      pm2Service.restartApp.mockResolvedValue({ success: true });
+      history.logAction.mockResolvedValue();
+
+      const response = await request(app).post('/api/apps/app-001/restart');
+
+      expect(response.status).toBe(200);
+      expect(pm2Service.restartApp).toHaveBeenCalledWith('game', undefined);
+      expect(pm2Service.restartFromEcosystem).not.toHaveBeenCalled();
     });
 
     it('should return 404 if app not found', async () => {

@@ -16,6 +16,7 @@ const mock = vi.hoisted(() => ({
   dashboardRunning: vi.fn(),
   dashboardHandle: { on: vi.fn() },
   restart: vi.fn(),
+  ecosystemRestart: vi.fn(),
   restartEidoverse: vi.fn(),
   syncEidoverseStart: vi.fn(),
   status: vi.fn(),
@@ -32,6 +33,11 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
 vi.mock('./git/sync.js', () => ({ updateDefaultBranch: mock.updateDefaultBranch }));
 vi.mock('./pm2.js', () => ({
   restartApp: mock.restart,
+  // Same restart outcome as restartApp; ecosystemRestart records the routing.
+  restartFromEcosystem: (name, cwd, pm2Home) => {
+    mock.ecosystemRestart(name, cwd, pm2Home);
+    return mock.restart(name, pm2Home);
+  },
   getProcessesToRestartOnUpdate: mock.runningNames,
   listProcessesStrict: async () => {
     const status = await mock.status();
@@ -488,6 +494,8 @@ describe('managed app updates', () => {
     expect(mock.startPortosSelfUpdate).not.toHaveBeenCalled();
     expect(mock.spawn).toHaveBeenCalled();
     expect(mock.restart).toHaveBeenCalledWith('portos-server', undefined);
+    // PortOS cannot delete and recreate its own server mid-update.
+    expect(mock.ecosystemRestart).not.toHaveBeenCalled();
   });
 
   it('keeps a non-PortOS app on the attached spawn and its own PM2 restart', async () => {
@@ -507,6 +515,8 @@ describe('managed app updates', () => {
     expect(mock.startPortosSelfUpdate).not.toHaveBeenCalled();
     expect(mock.spawn).toHaveBeenCalled();
     expect(mock.restart).toHaveBeenCalledWith('example-app', undefined);
+    // Recreated from the pulled ecosystem config, so a changed launcher applies.
+    expect(mock.ecosystemRestart).toHaveBeenCalledExactlyOnceWith('example-app', repo, undefined);
   });
 
   it('updates a stopped app\'s checkout without starting it', async () => {

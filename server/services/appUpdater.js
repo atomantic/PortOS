@@ -10,6 +10,7 @@ import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoverse/eidoversePort.js';
 import { isDetachedRunning, spawnDetached } from '../lib/detachedSpawn.js';
 import { PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { isDesktopType } from './appProcessTypes.js';
 import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { syncManagedAppFork } from './managedAppRepositories.js';
 import { assertEidoverseWorldUpdateReady } from './eidoverse/eidoverseWorldUpgradePreflight.js';
@@ -215,9 +216,14 @@ export async function updateApp(app, emit, options = {}) {
 }
 
 async function restartUpdatedProcess(app, name) {
-  if (name !== EIDOVERSE_PROCESS_NAME) return pm2Service.restartApp(name, app.pm2Home);
-  const { restartEidoverseProcess } = await import('./eidoverse/eidoverseLaunch.js');
-  return restartEidoverseProcess(app);
+  if (name === EIDOVERSE_PROCESS_NAME) {
+    const { restartEidoverseProcess } = await import('./eidoverse/eidoverseLaunch.js');
+    return restartEidoverseProcess(app);
+  }
+  // PortOS cannot delete its own processes, and desktop apps are command-launched.
+  if (app.id === PORTOS_APP_ID || isDesktopType(app.type)) return pm2Service.restartApp(name, app.pm2Home);
+  // Recreate ecosystem-declared processes so a launcher the pull changed takes effect.
+  return pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home);
 }
 
 async function readRestartProcesses(name, pm2Home) {

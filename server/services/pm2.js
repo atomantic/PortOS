@@ -963,8 +963,7 @@ export async function getSavedProcessNames(pm2Home = null) {
  * @param {string} pm2Home Optional custom PM2_HOME path
  */
 export async function startFromEcosystem(cwd, processNames = [], pm2Home = null) {
-  const ecosystemFile = [ECOSYSTEM_FILE, LEGACY_ECOSYSTEM_FILE]
-    .find(f => existsSync(`${cwd}/${f}`));
+  const ecosystemFile = findEcosystemFile(cwd);
 
   if (!ecosystemFile) {
     throw new Error('No ecosystem.config.cjs or ecosystem.config.js found');
@@ -977,6 +976,67 @@ export async function startFromEcosystem(cwd, processNames = [], pm2Home = null)
   }
 
   return spawnPm2StartEcosystem(cwd, ecosystemFile, processNames, pm2Home);
+}
+
+function findEcosystemFile(cwd) {
+  return [ECOSYSTEM_FILE, LEGACY_ECOSYSTEM_FILE].find(f => existsSync(join(cwd, f))) ?? null;
+}
+
+/**
+ * Process names the app's ecosystem config declares, read without executing it.
+ * The parser is loaded lazily to keep it off this module's import graph.
+ */
+async function declaredEcosystemNames(cwd) {
+  const ecosystemFile = findEcosystemFile(cwd);
+  const content = ecosystemFile ? await tryReadFile(join(cwd, ecosystemFile)) : null;
+  if (content === null) return new Set();
+  const { discoverEcosystemConfig } = await import('../lib/ecosystemPortEdits.js');
+  return new Set(discoverEcosystemConfig(content).processes.map(proc => proc.name));
+}
+
+/**
+ * Start processes from the app's ecosystem config using the config's CURRENT
+ * launcher.
+ *
+ * PM2 keeps the `script` an entry was created with: `pm2 restart`, and even
+ * `pm2 start <ecosystem> --only` or `startOrRestart`, re-read args and env but
+ * keep launching the old script. An app that switches launchers (react-scripts
+ * to vite, say) would crash-loop on the removed one until its entry is deleted.
+ * So every requested name the config declares and PM2 has registered is deleted
+ * first, and PM2 recreates it from the file. A name the config does not declare,
+ * or an unreadable PM2 list, keeps PM2's ordinary start-or-restart behaviour.
+ *
+ * Never use this for PortOS's own processes: the server cannot delete itself
+ * and then issue the start.
+ *
+ * @param {string} cwd Working directory containing the ecosystem config
+ * @param {string[]} processNames Processes to start (--only flag)
+ * @param {string|null} [pm2Home]
+ */
+export async function relaunchFromEcosystem(cwd, processNames = [], pm2Home = null) {
+  return relaunchDeclared(cwd, processNames, pm2Home, await declaredEcosystemNames(cwd));
+}
+
+async function relaunchDeclared(cwd, processNames, pm2Home, declared) {
+  const registered = new Set((await listProcessesStrict(pm2Home) ?? []).map(proc => proc.name));
+  for (const name of processNames) {
+    if (declared.has(name) && registered.has(name)) await deleteApp(name, pm2Home);
+  }
+  return startFromEcosystem(cwd, processNames, pm2Home);
+}
+
+/**
+ * Restart one process, recreating it from the app's ecosystem config when the
+ * config declares it (see `relaunchFromEcosystem`); otherwise a plain restart.
+ *
+ * @param {string} name PM2 process name
+ * @param {string} cwd The app's repo path
+ * @param {string|null} [pm2Home]
+ */
+export async function restartFromEcosystem(name, cwd, pm2Home = null) {
+  const declared = await declaredEcosystemNames(cwd);
+  if (!declared.has(name)) return restartApp(name, pm2Home);
+  return relaunchDeclared(cwd, [name], pm2Home, declared);
 }
 
 /**
