@@ -85,6 +85,8 @@ describe('staticImportSpecifiersFromSource', () => {
       "export const msg = 'hello';\nexport function run() { return import('./dynamic.js'); }\n// import x from './commented.js';\n",
       "export const fromLike = { from: 'not-an-import' };\nimport { a } from './after.js';\n",
       "import\n'./newline-bare.js';\nimport\n{\n  z\n}\nfrom\n'./newline-from.js';\n",
+      "import a from './cr-a.js';\rimport b from './cr-b.js';\rimport './cr-bare.js';",
+      "import a from\u2028'./ls-a.js';\u2028import\u2029'./ps-bare.js';\u2029export { b } from\u2003'./em-space.js';",
       "import '';\nimport './unclosed;\n",
     ];
     for (const sample of samples) {

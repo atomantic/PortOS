@@ -690,36 +690,41 @@ export async function measureWorkingTreeAsync(
         readAsync(rel).then(
           (text) => {
             if (failed) return;
-            textCache.set(rel, text);
-            if (text == null) {
-              hadMissing = true;
-            } else {
-              const specs = parseSpecifiers(rel, text);
-              const next = [];
-              if (specs.length > 0) {
-                const dir = posix.dirname(rel);
-                const seen = new Set();
-                let missing = null;
-                for (let i = 0; i < specs.length; i += 1) {
-                  const target = resolveFromDir(dir, specs[i]);
-                  if (!target || seen.has(target)) continue;
-                  seen.add(target);
-                  if (!paths.has(target)) {
-                    textCache.set(target, null);
-                    if (!missing) missing = [];
-                    missing.push(target);
-                    continue;
+            try {
+              textCache.set(rel, text);
+              if (text == null) {
+                hadMissing = true;
+              } else {
+                const specs = parseSpecifiers(rel, text);
+                const next = [];
+                if (specs.length > 0) {
+                  const dir = posix.dirname(rel);
+                  const seen = new Set();
+                  let missing = null;
+                  for (let i = 0; i < specs.length; i += 1) {
+                    const target = resolveFromDir(dir, specs[i]);
+                    if (!target || seen.has(target)) continue;
+                    seen.add(target);
+                    if (!paths.has(target)) {
+                      textCache.set(target, null);
+                      if (!missing) missing = [];
+                      missing.push(target);
+                      continue;
+                    }
+                    next.push(target);
+                    enqueue(target);
                   }
-                  next.push(target);
-                  enqueue(target);
+                  if (missing) missingDeps.set(rel, missing);
                 }
-                if (missing) missingDeps.set(rel, missing);
+                deps.set(rel, next);
               }
-              deps.set(rel, next);
+              inFlight -= 1;
+              if (cursor < queue.length) pump();
+              else if (inFlight === 0) resolveDone();
+            } catch (error) {
+              failed = true;
+              rejectDone(error);
             }
-            inFlight -= 1;
-            if (cursor < queue.length) pump();
-            else if (inFlight === 0) resolveDone();
           },
           (error) => {
             if (failed) return;

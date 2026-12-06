@@ -19,10 +19,31 @@ const isAsciiWordChar = (code) => (
 );
 
 const isSpaceChar = (code) => (
-  code <= 32 ? (code === 32 || (code >= 9 && code <= 13)) : (code === 0xa0 || code === 0xfeff)
+  code <= 32
+    ? (code === 32 || (code >= 9 && code <= 13))
+    : (code >= 0xa0 && (
+      code === 0xa0 || code === 0xfeff || code === 0x1680 || code === 0x2028 || code === 0x2029
+      || code === 0x202f || code === 0x205f || code === 0x3000 || (code >= 0x2000 && code <= 0x200a)
+    ))
 );
 
-function scanBareImportsInRange(src, start, endLimit, bareOut) {
+function findLineBreak(src, from, hasOtherLineBreaks) {
+  if (!hasOtherLineBreaks) return src.indexOf('\n', from);
+  let best = src.indexOf('\n', from);
+  for (const ch of ['\r', '\u2028', '\u2029']) {
+    const idx = src.indexOf(ch, from);
+    if (idx !== -1 && (best === -1 || idx < best)) best = idx;
+  }
+  return best;
+}
+
+function advancePastLineBreak(src, brk) {
+  if (brk === -1) return src.length;
+  if (src.charCodeAt(brk) === 13 && src.charCodeAt(brk + 1) === 10) return brk + 2;
+  return brk + 1;
+}
+
+function scanBareImportsInRange(src, start, endLimit, hasOtherLineBreaks, bareOut) {
   let pos = start;
   while (pos < endLimit) {
     let i = pos;
@@ -37,14 +58,14 @@ function scanBareImportsInRange(src, start, endLimit, bareOut) {
         while (end < src.length && src.charCodeAt(end) !== 39 && src.charCodeAt(end) !== 34) end += 1;
         if (end > k + 1 && end < src.length) {
           bareOut.push(src.slice(k + 1, end));
-          const nl = src.indexOf('\n', end);
-          pos = nl === -1 ? endLimit : nl + 1;
+          const brk = findLineBreak(src, end, hasOtherLineBreaks);
+          pos = brk === -1 ? endLimit : advancePastLineBreak(src, brk);
           continue;
         }
       }
     }
-    const nl = src.indexOf('\n', i);
-    pos = nl === -1 ? endLimit : nl + 1;
+    const brk = findLineBreak(src, i, hasOtherLineBreaks);
+    pos = brk === -1 ? endLimit : advancePastLineBreak(src, brk);
   }
 }
 
@@ -64,6 +85,7 @@ function scanBareImportsInRange(src, start, endLimit, bareOut) {
  */
 export function staticImportSpecifiersFromSource(src) {
   const len = src.length;
+  const hasOtherLineBreaks = src.includes('\r') || src.includes('\u2028') || src.includes('\u2029');
   const fromOut = [];
   const bareOut = [];
   let pos = 0;
@@ -91,8 +113,7 @@ export function staticImportSpecifiersFromSource(src) {
           if (end > k + 1 && end < len) {
             bareOut.push(src.slice(k + 1, end));
             if (src.charCodeAt(end + 1) === 59) {
-              const nl = src.indexOf('\n', end);
-              pos = nl === -1 ? len : nl + 1;
+              pos = advancePastLineBreak(src, findLineBreak(src, end, hasOtherLineBreaks));
               continue;
             }
           }
@@ -112,13 +133,15 @@ export function staticImportSpecifiersFromSource(src) {
           while (end < len && src.charCodeAt(end) !== 39 && src.charCodeAt(end) !== 34) end += 1;
           if (end > k + 1 && end < len) {
             fromOut.push(src.slice(k + 1, end));
-            const firstNl = src.indexOf('\n', afterKeyword);
-            if (firstNl !== -1 && firstNl < end) {
-              const bareHint = src.indexOf('import', firstNl + 1);
-              if (bareHint !== -1 && bareHint < end) scanBareImportsInRange(src, firstNl + 1, end, bareOut);
+            const firstBrk = findLineBreak(src, afterKeyword, hasOtherLineBreaks);
+            if (firstBrk !== -1 && firstBrk < end) {
+              const nextLineStart = advancePastLineBreak(src, firstBrk);
+              const bareHint = src.indexOf('import', nextLineStart);
+              if (bareHint !== -1 && bareHint < end) {
+                scanBareImportsInRange(src, nextLineStart, end, hasOtherLineBreaks, bareOut);
+              }
             }
-            const nl = src.indexOf('\n', end);
-            pos = nl === -1 ? len : nl + 1;
+            pos = advancePastLineBreak(src, findLineBreak(src, end, hasOtherLineBreaks));
             matched = true;
             break;
           }
@@ -128,8 +151,7 @@ export function staticImportSpecifiersFromSource(src) {
       if (matched) continue;
     }
 
-    const nl = src.indexOf('\n', i);
-    pos = nl === -1 ? len : nl + 1;
+    pos = advancePastLineBreak(src, findLineBreak(src, i, hasOtherLineBreaks));
   }
 
   if (bareOut.length === 0) return fromOut;

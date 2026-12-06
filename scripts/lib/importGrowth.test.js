@@ -517,6 +517,16 @@ describe('git base versus worktree head', () => {
     expect(asyncRes.bootClosure).toEqual(sync.bootClosure);
     expect(asyncRes.total).toBe(2);
   });
+
+  it('rejects fail-closed when parsing throws inside measureWorkingTreeAsync', async () => {
+    const throwingCorpus = {
+      workingTreeCandidates: () => ['server/a.test.js'],
+      read: () => "import './b.js';\n",
+      readAsync: async () => "import './b.js';\n",
+      derive: () => { throw new Error('parse boom'); },
+    };
+    await expect(measureWorkingTreeAsync('/virtual', throwingCorpus)).rejects.toThrow('parse boom');
+  });
 });
 
 describe('name-status parsing', () => {
