@@ -36,6 +36,8 @@ const daemon = createBundleDaemon({
   getAppStatusStrict, clearJlistCache, execPm2, isPortInUse,
 });
 
+export const getOmlxOperation = () => daemon.operation();
+
 export async function probeOmlxEndpoint(pid, request = fetch) {
   if (!Number.isSafeInteger(pid) || pid < 1) return false;
   const health = await request(`${ENDPOINT}/health`, {

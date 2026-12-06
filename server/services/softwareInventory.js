@@ -96,10 +96,16 @@ const jobLines = (job, lastJob) => ({
   recentJobLines: job ? [] : lastJob?.lines ?? [],
 });
 
+const nodeBusyLabel = (job) => (job ? `${job.kind === 'pm2-update' ? 'pm2' : 'Node'} update running` : null);
+const ytDlpBusyLabel = (job) => (job ? (job.kind === 'ytdlp-install' ? 'Installing yt-dlp' : 'Updating yt-dlp') : null);
+const ollamaBusyLabel = (job) => (job ? 'Updating Ollama' : null);
+const blenderBusyLabel = (job) => (job ? `Installing Blender ${job.version}` : null);
+const managedRuntimeBusyLabel = (busy) => (busy ? 'Runtime operation in progress' : null);
+
 function nodeRows(runtime) {
   const { node, nvm, pm2, releases } = runtime;
   // One Node/pm2 job runs at a time; while it does, neither row offers an action.
-  const busy = runtime.job ? `${runtime.job.kind === 'pm2-update' ? 'pm2' : 'Node'} update running` : null;
+  const busy = nodeBusyLabel(runtime.job);
   const offer = releases?.offers?.[0] || null;
   const security = node.securityBaseline?.compliant === false || releases?.securityUpdate === true;
   const nodeState = !releases ? 'unknown'
@@ -254,7 +260,7 @@ function harnessRows(harnesses) {
 function ytDlpRow(status) {
   return entry({
     ...jobLines(status.job, status.lastJob),
-    busy: status.job ? (status.job.kind === 'ytdlp-install' ? 'Installing yt-dlp' : 'Updating yt-dlp') : null,
+    busy: ytDlpBusyLabel(status.job),
     id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', home: HOMES.ytdlp,
     installed: status.installed, version: status.version, latest: status.latestVersion,
     state: !status.installed ? 'missing' : status.updateAvailable ? 'update' : status.version ? 'current' : 'unknown',
@@ -274,7 +280,7 @@ function localLlmRows(status) {
   return [
     entry({
       ...jobLines(ollama.job, ollama.lastJob),
-      busy: ollama.job ? 'Updating Ollama' : null,
+      busy: ollamaBusyLabel(ollama.job),
       id: 'ollama', name: 'Ollama', group: 'Local AI', home: HOMES.localLlm,
       installed: Boolean(ollama.installed), version: ollama.version, latest: ollama.latestVersion,
       state: !ollama.installed ? 'missing' : ollama.updateAvailable ? 'update' : ollama.version ? 'current' : 'unknown',
@@ -398,7 +404,7 @@ async function blenderRow(execution, { offer = null, job = null, lastJob = null,
     ...jobLines(job, lastJob),
     id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
     installed: blender.executable || found ? true : null, version: version || found?.version || null, latest, state, summary,
-    busy: job ? `Installing Blender ${job.version}` : null,
+    busy: blenderBusyLabel(job),
     action: offerable
       ? { kind: 'blender-install', label: blender.executable ? `Update to ${offer.version}` : `Install Blender ${offer.version}`, restarts: false }
       : null,
@@ -466,7 +472,7 @@ const MANAGED_SOFTWARE_RUNTIMES = [
 
 function managedRuntimeRow({ id, name, home }, runtime) {
   const { supported, version, targetVersion, installed, updateAvailable, managed } = runtime;
-  const busy = runtime.operation || runtime.installing ? 'Runtime operation in progress' : null;
+  const busy = managedRuntimeBusyLabel(runtime.operation || runtime.installing);
   const external = runtime.state === 'external';
   const unknown = ['unavailable', 'unknown'].includes(runtime.state);
   const state = unknown ? 'unknown' : !supported ? 'unsupported' : updateAvailable ? 'update'
@@ -578,6 +584,104 @@ function beginInventoryRefresh({ collectors, timeoutMs, fresh, now, write, previ
   return promise;
 }
 
+const applyJobOverlay = (busyLabel) => (row, { job, lastJob }) => ({
+  ...row,
+  ...jobLines(job, lastJob),
+  busy: busyLabel(job),
+  action: job ? null : row.action,
+});
+
+const applyOperationOverlay = (row, { operation }) => ({
+  ...row,
+  busy: managedRuntimeBusyLabel(operation),
+  action: operation ? null : row.action,
+});
+
+const JOB_OVERLAY_SOURCES = [
+  {
+    ids: ['node', 'pm2', 'pm2-boot-privacy'],
+    read: async () => {
+      const { getNodeRuntimeJob } = await import('./nodeRuntime.js');
+      return typeof getNodeRuntimeJob === 'function' ? { job: getNodeRuntimeJob() } : null;
+    },
+    apply: (row, { job }) => {
+      const busy = nodeBusyLabel(job);
+      if (row.id === 'pm2') {
+        return { ...row, ...jobLines(job?.kind === 'pm2-update' ? job : null), busy, action: busy ? null : row.action };
+      }
+      if (row.id === 'pm2-boot-privacy') {
+        return { ...row, action: busy ? null : row.action };
+      }
+      return { ...row, busy, action: busy ? null : row.action };
+    },
+  },
+  {
+    ids: ['yt-dlp'],
+    read: async () => (await import('./ytdlpUpdate.js')).ytDlpJobs?.status() ?? null,
+    apply: applyJobOverlay(ytDlpBusyLabel),
+  },
+  {
+    ids: ['ollama'],
+    read: async () => (await import('./localLlmBackendInstall.js')).ollamaUpgradeJobs?.status() ?? null,
+    apply: applyJobOverlay(ollamaBusyLabel),
+  },
+  {
+    ids: ['blender'],
+    read: async () => {
+      const { getBlenderJob, getLastBlenderJob } = await import('./blenderInstaller.js');
+      return typeof getBlenderJob === 'function'
+        ? { job: getBlenderJob(), lastJob: typeof getLastBlenderJob === 'function' ? getLastBlenderJob() : null }
+        : null;
+    },
+    apply: applyJobOverlay(blenderBusyLabel),
+  },
+  {
+    ids: ['splash'],
+    read: async () => {
+      const { getSplashOperation } = await import('./splashServerManager.js');
+      return typeof getSplashOperation === 'function' ? { operation: getSplashOperation() } : null;
+    },
+    apply: applyOperationOverlay,
+  },
+  {
+    ids: ['omlx'],
+    read: async () => {
+      const { getOmlxOperation } = await import('./omlxServerManager.js');
+      return typeof getOmlxOperation === 'function' ? { operation: getOmlxOperation() } : null;
+    },
+    apply: applyOperationOverlay,
+  },
+];
+
+async function readLiveJobStates(components, sources = JOB_OVERLAY_SOURCES) {
+  const presentIds = new Set(components.map((row) => row.id));
+  const activeSources = sources.filter((source) => source.ids.some((id) => presentIds.has(id)));
+  if (!activeSources.length) return new Map();
+  const entries = await Promise.all(activeSources.map(async (source) => {
+    const state = await source.read().catch(() => null);
+    return [source, state];
+  }));
+  const overlays = new Map();
+  for (const [source, state] of entries) {
+    if (!state) continue;
+    for (const id of source.ids) overlays.set(id, (row) => source.apply(row, state));
+  }
+  return overlays;
+}
+
+async function overlayJobStates(snapshot, readJobs = readLiveJobStates) {
+  if (!snapshot) return snapshot;
+  const overlays = await readJobs(snapshot.components);
+  if (!overlays?.size) return snapshot;
+  return {
+    ...snapshot,
+    components: snapshot.components.map((row) => {
+      const apply = overlays.get(row.id);
+      return apply ? apply(row) : row;
+    }),
+  };
+}
+
 const readInventoryCache = () => readJSONFile(CACHE_FILE, null);
 const writeInventoryCache = (snapshot) => atomicWrite(CACHE_FILE, snapshot);
 const emitInventoryChanged = () => emitToOperators('software:changed', { reason: 'inventory' });
@@ -590,6 +694,7 @@ export async function getSoftwareInventory({ fresh = false, includeJobLogs = tru
   const read = deps.readCache || readInventoryCache;
   const write = deps.writeCache || writeInventoryCache;
   const emit = deps.emitChange || emitInventoryChanged;
+  const readJobs = deps.readJobs || readLiveJobStates;
   if (!fresh) {
     const cached = inventorySnapshot(await read().catch(() => null));
     if (cached) {
@@ -598,7 +703,8 @@ export async function getSoftwareInventory({ fresh = false, includeJobLogs = tru
         beginInventoryRefresh({ collectors, timeoutMs, fresh: true, now, write, previous: cached.components, emit })
           .catch((error) => console.error(`❌ Software inventory refresh failed: ${error.message}`));
       }
-      const painted = presentInventory(cached, includeJobLogs);
+      const current = await overlayJobStates(cached, readJobs);
+      const painted = presentInventory(current, includeJobLogs);
       return stale ? { ...painted, stale: true } : painted;
     }
   }
