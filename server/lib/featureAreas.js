@@ -135,6 +135,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/{appleHealth,genome,mortalloom}*',
       'server/services/meatspace/!(meatspacePost*)',
       'server/services/{appleHealth,clinvar,epigenetic,genome,mortalLoom}*',
+      'server/services/mortalLoom/**',
       'client/src/pages/MeatSpace.jsx',
       'client/src/components/meatspace/!(post|tabs)',
       'client/src/components/meatspace/tabs/!(PostTab*)',
