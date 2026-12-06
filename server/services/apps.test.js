@@ -339,6 +339,74 @@ describe('portless / desktop apps (#2991)', () => {
     expect(atomicWrite.mock.calls.at(-1)?.[1].apps[created.id].nativeLaunch).toEqual(nativeLaunch);
   });
 
+  it('createApp persists tlsPort, processes, pm2Home, publishQualitySnapshot, and datadog when provided and omits empty/null defaults', async () => {
+    readJSONFile.mockResolvedValue({ apps: { [PORTOS_APP_ID]: { name: 'PortOS' } } });
+    const processes = [{ name: 'api', port: 4000, ports: { api: 4000 } }];
+    const datadog = { enabled: true, instanceId: 'dd-1', serviceName: 'my-svc', environment: 'prod' };
+
+    const created = await createApp({
+      name: 'Full Schema App',
+      repoPath: '/tmp/full-schema-app',
+      tlsPort: 5443,
+      processes,
+      pm2Home: '/tmp/custom-pm2',
+      publishQualitySnapshot: true,
+      datadog,
+    });
+
+    expect(created).toMatchObject({
+      tlsPort: 5443,
+      processes,
+      pm2Home: '/tmp/custom-pm2',
+      publishQualitySnapshot: true,
+      datadog,
+    });
+    const stored = atomicWrite.mock.calls.at(-1)[1].apps[created.id];
+    expect(stored).toMatchObject({
+      tlsPort: 5443,
+      processes,
+      pm2Home: '/tmp/custom-pm2',
+      publishQualitySnapshot: true,
+      datadog,
+    });
+
+    const optedOut = await createApp({
+      name: 'Opted Out App',
+      repoPath: '/tmp/opted-out-app',
+      tlsPort: null,
+      processes: [],
+      pm2Home: '',
+      publishQualitySnapshot: false,
+      datadog: null,
+    });
+    expect(optedOut.publishQualitySnapshot).toBe(false);
+    const optedOutStored = atomicWrite.mock.calls.at(-1)[1].apps[optedOut.id];
+    expect(optedOutStored.publishQualitySnapshot).toBe(false);
+    for (const omittedKey of ['tlsPort', 'processes', 'pm2Home', 'datadog']) {
+      expect(optedOut).not.toHaveProperty(omittedKey);
+      expect(optedOutStored).not.toHaveProperty(omittedKey);
+    }
+  });
+
+  it.each([
+    ['express', ['my-pm2-app']],
+    [undefined, ['my-pm2-app']],
+    ['ios-native', []],
+    ['xcode', []],
+  ])('createApp normalizes empty pm2ProcessNames: [] for type %s', async (type, expected) => {
+    readJSONFile.mockResolvedValue({ apps: { [PORTOS_APP_ID]: { name: 'PortOS' } } });
+
+    const created = await createApp({
+      name: 'My PM2 App',
+      repoPath: '/tmp/my-pm2-app',
+      ...(type ? { type } : {}),
+      pm2ProcessNames: [],
+    });
+
+    expect(created.pm2ProcessNames).toEqual(expected);
+    expect(atomicWrite.mock.calls.at(-1)[1].apps[created.id].pm2ProcessNames).toEqual(expected);
+  });
+
 });
 
 describe('cleared app process names', () => {

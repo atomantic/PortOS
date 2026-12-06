@@ -537,6 +537,35 @@ describe('Apps CRUD Routes', () => {
       expect(appsService.notifyAppsChanged).toHaveBeenCalledWith('create', 'app-001');
     });
 
+    it('forwards tlsPort, processes, pm2Home, publishQualitySnapshot, datadog, and empty pm2ProcessNames through validation', async () => {
+      const payload = {
+        name: 'Full App',
+        repoPath: '/path/to/repo',
+        type: 'express',
+        tlsPort: 5443,
+        processes: [{ name: 'web', port: 3000, ports: { ui: 3000 } }],
+        pm2Home: '/tmp/custom-pm2',
+        publishQualitySnapshot: true,
+        datadog: { enabled: true, instanceId: 'dd-1', serviceName: 'full-app', environment: 'prod' },
+        pm2ProcessNames: [],
+      };
+      appsService.createApp.mockResolvedValue({ id: 'app-002', ...payload, pm2ProcessNames: ['full-app'] });
+
+      const response = await request(app).post('/api/apps').send(payload);
+
+      expect(response.status).toBe(201);
+      expect(appsService.createApp).toHaveBeenCalledWith(expect.objectContaining(payload));
+      expect(response.body).toMatchObject({
+        id: 'app-002',
+        tlsPort: 5443,
+        processes: payload.processes,
+        pm2Home: '/tmp/custom-pm2',
+        publishQualitySnapshot: true,
+        datadog: payload.datadog,
+        pm2ProcessNames: ['full-app'],
+      });
+    });
+
     it('should return 400 if validation fails', async () => {
       // Missing required fields
       const response = await request(app)

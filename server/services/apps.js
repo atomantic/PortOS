@@ -333,6 +333,10 @@ async function createAppUnlocked(appData) {
   const data = await loadApps();
   const id = uuidv4();
   const now = new Date().toISOString();
+  const type = appData.type || 'unknown';
+  const pm2ProcessNames = appData.pm2ProcessNames?.length
+    ? appData.pm2ProcessNames
+    : (!usesPm2(type) && Array.isArray(appData.pm2ProcessNames) ? [] : defaultProcessNames(appData.name));
 
   // Store without id (key is id) and without uiUrl (derived from uiPort)
   const app = {
@@ -340,22 +344,26 @@ async function createAppUnlocked(appData) {
     description: appData.description || '',
     repoPath: appData.repoPath,
     companionRepoPaths: Array.isArray(appData.companionRepoPaths) ? [...appData.companionRepoPaths] : [],
-    type: appData.type || 'unknown',
+    type,
     uiPort: appData.uiPort || null,
     devUiPort: appData.devUiPort || null,
     apiPort: appData.apiPort || null,
+    ...(appData.tlsPort != null ? { tlsPort: appData.tlsPort } : {}),
     buildCommand: appData.buildCommand || undefined,
     updateCommand: appData.updateCommand || undefined,
     startCommands: appData.startCommands || ['npm run dev'],
-    pm2ProcessNames: appData.pm2ProcessNames || defaultProcessNames(appData.name),
+    pm2ProcessNames,
     nativeLaunch: appData.nativeLaunch || null,
+    ...(Array.isArray(appData.processes) && appData.processes.length ? { processes: appData.processes } : {}),
     envFile: appData.envFile || '.env',
     icon: appData.icon || null,
     appIconPath: appData.appIconPath || null,
     editorCommand: appData.editorCommand
-      || (NON_PM2_TYPES.has(appData.type) && process.platform === 'darwin' ? 'xed .' : 'code .'),
+      || (NON_PM2_TYPES.has(type) && process.platform === 'darwin' ? 'xed .' : 'code .'),
     archived: false,
+    ...(typeof appData.pm2Home === 'string' && appData.pm2Home ? { pm2Home: appData.pm2Home } : {}),
     jira: appData.jira || null,
+    ...(isPlainObject(appData.datadog) ? { datadog: appData.datadog } : {}),
     // Where this app's autonomous work items live. 'auto' resolves to a
     // concrete tracker (PLAN.md / GitHub / GitLab / JIRA) from the git origin
     // host at dispatch time — see server/lib/workTracker.js.
@@ -382,6 +390,9 @@ async function createAppUnlocked(appData) {
     ...(appData.prReviewerAuthors?.length
       ? { prReviewerAuthorPolicy: await bindPrReviewerAuthorPolicy(appData.repoPath, appData.prReviewerAuthors) } : {}),
     ...(appData.skillDiscovery === true ? { skillDiscovery: true } : {}),
+    ...(typeof appData.publishQualitySnapshot === 'boolean'
+      ? { publishQualitySnapshot: appData.publishQualitySnapshot }
+      : {}),
     ...(typeof appData.verifyRepoStateOnCompletion === 'boolean'
       ? { verifyRepoStateOnCompletion: appData.verifyRepoStateOnCompletion }
       : {}),
