@@ -2,6 +2,7 @@ import { hasHealthyAutoMergeRequest } from '../../lib/mergeGateContract.js';
 import { spawn } from '../../lib/childProcess.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { join } from 'path';
+import { createHash } from 'node:crypto';
 import { atomicWrite, readJSONFile, PATHS, ensureDir, safeJSONParse } from '../../lib/fileUtils.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -113,8 +114,7 @@ function recordGhCallOutcome(key, ok, maxMs = GH_BACKOFF_MAX_MS, now = Date.now(
 /** Test seam — drops the in-memory `execGh` backoff state between runs. */
 export function __resetGhCallBackoff() {
   ghCallBackoff.clear();
-  ghQuotaUntil = 0;
-  ghQuotaAnnounced = false;
+  ghQuotaScopes.clear();
   ghCallCounts.clear();
   ghAccountedSince = 0;
 }
@@ -172,34 +172,75 @@ export function ghCallAccountingSnapshot() {
     .sort((a, b) => b.total - a.total || a.caller.localeCompare(b.caller));
 }
 
-// One process-wide pause when GitHub says the core (or secondary) quota is
-// spent. Opt-in `backoffKey` cooldowns do not cover the callers that never
-// pass one, and those were the ones that kept spawning `gh` after remaining
-// hit 0. The reset comes from stderr when it is present, otherwise from one
-// `gh api rate_limit` (that endpoint does not itself spend core quota).
+// Pause the credential and API bucket GitHub actually limited. CLI commands
+// with opaque transport honor all known buckets for that credential.
 const GH_QUOTA_PROBE_MS = 15_000;
 const GH_QUOTA_FALLBACK_MS = 60_000;
 const GH_QUOTA_MAX_MS = 65 * 60 * 1000;
-let ghQuotaUntil = 0;
-let ghQuotaAnnounced = false;
-let ghQuotaProbe = null;
+const ghQuotaScopes = new Map();
+
+function ghFlag(args, name) {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] : args.find(arg => arg.startsWith(`${name}=`))?.slice(name.length + 1);
+}
+
+function ghQuotaContext(args, env) {
+  const repo = ghFlag(args, '--repo') || ghFlag(args, '-R');
+  const host = (ghFlag(args, '--hostname') || repo?.match(/^(?:https?:\/\/)?([^/]+)\/[^/]+\/[^/]+(?:\/|$)/)?.[1]
+    || env.GH_HOST || GITHUB_HOST).toLowerCase();
+  const token = host === GITHUB_HOST || host.endsWith('.ghe.com')
+    ? env.GH_TOKEN || env.GITHUB_TOKEN
+    : env.GH_ENTERPRISE_TOKEN || env.GITHUB_ENTERPRISE_TOKEN;
+  // Never use a raw token as a key. Ambient keyring operations are separately
+  // scoped by host; explicit environment credentials never share a pause.
+  const key = `${host}#${token ? createHash('sha256').update(token).digest('hex') : 'keyring'}`;
+  const flagsWithValue = new Set(['--hostname', '-H', '--header', '-X', '--method', '-f', '-F', '--raw-field', '--field', '--input', '--cache', '--jq', '-q', '--template', '-t']);
+  let path;
+  if (args[0] === 'api') {
+    for (let index = 1; index < args.length; index++) {
+      if (flagsWithValue.has(args[index])) index++;
+      else if (!args[index].startsWith('-')) { path = args[index].replace(/^\/+/, ''); break; }
+    }
+  }
+  const resource = path === 'graphql' ? 'graphql' : path?.startsWith('search/')
+    ? (path.startsWith('search/code') ? 'code_search' : 'search') : path ? 'core' : null;
+  return { host, key, resource };
+}
+
+function ghQuotaFor({ key, resource }, now) {
+  const scope = ghQuotaScopes.get(key);
+  if (!scope) return 0;
+  for (const [bucket, until] of scope.waits) if (until <= now) scope.waits.delete(bucket);
+  if (!scope.waits.size && !scope.probe) ghQuotaScopes.delete(key);
+  const common = Math.max(scope.waits.get('*') || 0, scope.probingUntil || 0);
+  return resource ? Math.max(common, scope.waits.get(resource) || 0)
+    : Math.max(common, ...scope.waits.values());
+}
+
+function ghQuotaError(until) {
+  return Object.assign(new Error(`Waiting for GitHub quota: backing off until ${new Date(until).toISOString()} after the GitHub API rate limit`), {
+    code: 'GITHUB_QUOTA_WAIT', retryAt: until,
+  });
+}
 
 function isGhRateLimitProbe(args) {
   return Array.isArray(args) && args[0] === 'api' && args.includes('rate_limit') && !args.includes('--method');
 }
 
+const isLocalGhCommand = args => args[0] === 'auth' && args[1] === 'token';
+
 function ghRateLimitExceeded(stderr) {
   const text = String(stderr || '');
   if (/rate limiting is not enabled/i.test(text)) return false;
-  return /rate limit exceeded/i.test(text) || /secondary rate limit/i.test(text);
+  return /rate limit exceeded|secondary rate limit|HTTP 429/i.test(text);
 }
 
 function ghRetryAfterMs(stderr, now) {
-  const match = String(stderr || '').match(/retry[- ]after:?\s*(\d+)/i);
-  if (!match) return null;
-  const seconds = Number(match[1]);
-  if (!Number.isFinite(seconds) || seconds < 0) return null;
-  return Math.min(now + seconds * 1000, now + GH_QUOTA_MAX_MS);
+  const value = String(stderr || '').match(/(?:^|\n)retry-after:[ \t]*([^\r\n]+)/i)?.[1]?.trim()
+    || String(stderr || '').match(/retry[- ]after:?[ \t]*(\d+)/i)?.[1];
+  if (!value) return null;
+  const until = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+  return Number.isFinite(until) ? Math.min(Math.max(now + 1000, until), now + GH_QUOTA_MAX_MS) : null;
 }
 
 function ghInlineResetMs(stderr, now) {
@@ -211,43 +252,12 @@ function ghInlineResetMs(stderr, now) {
   return Math.min(ms, now + GH_QUOTA_MAX_MS);
 }
 
-function coreResetMs(payload, now) {
-  const core = payload?.resources?.core;
-  if (!core || (typeof core.remaining === 'number' && core.remaining > 0)) return null;
-  const resetSec = Number(core.reset);
-  if (!Number.isFinite(resetSec)) return null;
-  const ms = resetSec * 1000;
-  if (ms <= now) return now + GH_QUOTA_FALLBACK_MS;
-  return Math.min(ms, now + GH_QUOTA_MAX_MS);
-}
-
-function extendGhQuota(until, backoffKey, announce) {
-  if (until > ghQuotaUntil) ghQuotaUntil = until;
-  if (backoffKey) {
-    const prev = ghCallBackoff.get(backoffKey);
-    ghCallBackoff.set(backoffKey, {
-      failures: prev?.failures || 1,
-      retryAfter: Math.max(prev?.retryAfter || 0, ghQuotaUntil),
-    });
-  }
-  if (!announce || ghQuotaAnnounced) return;
-  ghQuotaAnnounced = true;
-  console.log(`⏳ GitHub API rate limit exceeded; gh calls back off until ${new Date(ghQuotaUntil).toISOString()}`);
-}
-
-function clearExpiredGhQuota(now) {
-  if (ghQuotaUntil && now >= ghQuotaUntil) {
-    ghQuotaUntil = 0;
-    ghQuotaAnnounced = false;
-  }
-}
-
-function readRateLimitReset(env, now) {
+function readRateLimitReset(context, env, now) {
   return new Promise((resolve) => {
-    const child = spawn('gh', ['api', 'rate_limit'], { shell: false, ...(env ? { env } : {}) });
+    const child = spawn('gh', ['api', 'rate_limit', '--hostname', context.host], { shell: false, env });
     let stdout = '';
     let settled = false;
-    const done = (ms) => { if (!settled) { settled = true; clearTimeout(timer); resolve(ms); } };
+    const done = (value) => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
     const timer = setTimeout(() => {
       try { child.kill('SIGKILL'); } catch (err) { console.error(`❌ gh rate-limit probe: failed to kill child: ${err.message}`); }
       done(null);
@@ -256,27 +266,48 @@ function readRateLimitReset(env, now) {
     child.on('error', () => done(null));
     child.on('close', (code) => {
       if (code !== 0) return done(null);
-      done(coreResetMs(safeJSONParse(stdout, null), now));
+      const resources = safeJSONParse(stdout, null)?.resources || {};
+      done(Object.entries(resources).flatMap(([bucket, row]) =>
+        row?.remaining === 0 && Number.isFinite(row.reset) && row.reset * 1000 > now
+          ? [[bucket, Math.min(row.reset * 1000, now + GH_QUOTA_MAX_MS)]] : []));
     });
   });
 }
 
-function armGhRateLimit(stderr, env, backoffKey) {
+function armGhRateLimit(stderr, env, context) {
   const now = Date.now();
-  const secondary = /secondary rate limit/i.test(String(stderr || ''));
-  const known = ghInlineResetMs(stderr, now) || (secondary ? (ghRetryAfterMs(stderr, now) || now + GH_QUOTA_FALLBACK_MS) : null);
-  if (known) {
-    extendGhQuota(known, backoffKey, true);
-    return;
+  const secondary = /secondary rate limit|HTTP 429/i.test(String(stderr || ''));
+  const bucket = secondary ? '*' : context.resource || '*';
+  const fallback = now + GH_QUOTA_FALLBACK_MS;
+  const known = Math.max(ghInlineResetMs(stderr, now) || 0, ghRetryAfterMs(stderr, now) || 0);
+  const scope = ghQuotaScopes.get(context.key) || { waits: new Map(), probe: null };
+  ghQuotaScopes.set(context.key, scope);
+  const extend = (family, until) => {
+    const previous = scope.waits.get(family) || 0;
+    if (until <= previous) return false;
+    scope.waits.set(family, until);
+    return previous <= now;
+  };
+  const announce = (until) => console.log(`⏳ GitHub API rate limit exceeded; gh calls back off until ${new Date(until).toISOString()}`);
+  if (known || secondary) {
+    if (extend(bucket, known || fallback)) announce(known || fallback);
+    return known || fallback;
   }
-  // Hold callers immediately. The log waits for the probe so the one line
-  // names the real reset instead of this provisional minute.
-  extendGhQuota(now + GH_QUOTA_FALLBACK_MS, backoffKey, false);
-  if (ghQuotaProbe) return;
-  ghQuotaProbe = readRateLimitReset(env, now)
-    .then((ms) => { extendGhQuota(ms || Date.now() + GH_QUOTA_FALLBACK_MS, null, true); })
-    .catch((err) => { console.error(`❌ gh rate-limit probe failed: ${err.message}`); })
-    .finally(() => { ghQuotaProbe = null; });
+  if (bucket !== '*') extend(bucket, fallback);
+  if (!scope.probe) {
+    scope.probingUntil = bucket === '*' ? fallback : 0;
+    scope.probe = readRateLimitReset(context, env, now)
+      .then(waiting => {
+        if (ghQuotaScopes.get(context.key) !== scope) return;
+        if (waiting?.length) {
+          for (const [family, until] of waiting) extend(family, until);
+        } else if (scope.probingUntil) extend('*', fallback);
+        announce(Math.max(fallback, ...scope.waits.values()));
+      })
+      .catch(err => console.error(`❌ gh rate-limit probe failed: ${err.message}`))
+      .finally(() => { scope.probe = null; scope.probingUntil = 0; });
+  } else if (bucket === '*') scope.probingUntil ||= fallback;
+  return fallback;
 }
 
 /**
@@ -295,11 +326,13 @@ function armGhRateLimit(stderr, env, backoffKey) {
  * `backoffKey` (caught in review on the updateChecker caller: its 30-min
  * interval exceeds the 15-min default cap, so the backoff there was a no-op).
  */
-export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS } = {}) {
+export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false } = {}) {
   const now = Date.now();
-  clearExpiredGhQuota(now);
-  if (ghQuotaUntil > now && !isGhRateLimitProbe(args)) {
-    return Promise.reject(new Error(`gh command backing off until ${new Date(ghQuotaUntil).toISOString()} after the GitHub API rate limit`));
+  const baseEnv = env || process.env;
+  const context = ghQuotaContext(args, baseEnv);
+  const until = ghQuotaFor(context, now);
+  if (until > now && !isGhRateLimitProbe(args) && !isLocalGhCommand(args)) {
+    return Promise.reject(ghQuotaError(until));
   }
   if (backoffKey !== null && ghBackoffActive(backoffKey)) {
     return Promise.reject(new Error(`gh command backing off for ${backoffKey} after repeated failures`));
@@ -307,7 +340,6 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
   noteGhCall(args);
   return new Promise((resolve, reject) => {
     const operation = 'gh command';
-    const baseEnv = env || process.env;
     const child = spawn('gh', args, {
       shell: false,
       ...(cwd ? { cwd, env: withSpawnCwdEnv(baseEnv, cwd) } : (env ? { env } : {}))
@@ -327,7 +359,7 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
       // the process (e.g. the child already exited between checks).
       try { child.kill('SIGKILL'); } catch (err) { console.error(`❌ execGh: failed to kill timed-out ${operation}: ${err.message}`); }
       settle(false);
-      reject(new Error(`${operation} timed out after ${timeoutMs}ms`));
+      reject(Object.assign(new Error(`${operation} timed out after ${timeoutMs}ms`), { ghStderr: stderr.trim() }));
     }, timeoutMs);
     child.stdout.on('data', (d) => { stdout += d.toString(); });
     child.stderr.on('data', (d) => { stderr += d.toString(); });
@@ -353,27 +385,30 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
         // A missing OAuth scope is permanent until the token is refreshed, the
         // same as no-access: retrying cannot clear it, so it stays out of backoff.
         const missingScopes = parseForgeMissingScopes(detail);
-        const rateLimited = ghRateLimitExceeded(detail);
-        if (rateLimited) armGhRateLimit(detail, baseEnv, backoffKey);
+        const headers = /^HTTP\//.test(stdout) && (args.includes('--include') || args.includes('-i'))
+          ? stdout.split(/\r?\n\r?\n/, 1)[0] : '';
+        const rateLimited = ghRateLimitExceeded(detail) || /x-ratelimit-remaining:[ \t]*0(?:\r?\n|$)/i.test(headers);
+        const retryAt = rateLimited ? armGhRateLimit(`${detail}\n${headers}`, baseEnv, context) : null;
         // A rate-limit pause is the global quota window, not another
         // exponential step on this key.
         settle(noAccess || missingScopes.length > 0 || rateLimited ? null : false);
         const error = new Error(detail || `gh exited with ${signal ? `signal ${signal}` : `code ${code}`}`);
         error.ghExitCode = code;
         error.ghStderr = detail;
+        if (retryAt) Object.assign(error, { code: 'GITHUB_QUOTA_WAIT', retryAt });
         if (noAccess) error.ghNoAccess = true;
         if (missingScopes.length > 0) error.ghMissingScopes = missingScopes;
         reject(error);
       } else {
         settle(true);
-        resolve(stdout.trim());
+        resolve(result ? { stdout: stdout.trim(), stderr: stderr.trim(), code: 0 } : stdout.trim());
       }
     });
     child.on('error', (err) => {
       if (timedOut) return;
       clearTimeout(timer);
       settle(false);
-      reject(err);
+      reject(Object.assign(err, { ghStderr: stderr.trim() }));
     });
     if (input !== null && input !== undefined) {
       child.stdin.on('error', (err) => {
@@ -385,6 +420,15 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
       child.stdin.end(String(input));
     }
   });
+}
+
+/** CLI-shaped result for detector callers migrating from ungated spawn helpers. */
+export function runGitHubCli(args, timeoutMs, options) {
+  return execGh(args, timeoutMs, { ...options, result: true }).catch(error => ({
+    stdout: '', stderr: error.retryAt ? ghQuotaError(error.retryAt).message : error.ghStderr || error.message,
+    code: error.ghExitCode ?? -1,
+    ...(error.retryAt ? { retryAt: error.retryAt } : {}),
+  }));
 }
 
 /**
@@ -800,7 +844,7 @@ const GH_RATE_LIMIT_DISABLED_MARKERS = [
  * failure text to status is testable without a network or a `gh` binary.
  *
  * @param {{ code?: number|null, stderr?: string, spawnError?: Error|null }} probe
- * @returns {{ status: 'ok'|'not-installed'|'not-authenticated'|'unreachable'|'error', detail: string|null }}
+ * @returns {{ status: 'ok'|'not-installed'|'not-authenticated'|'unreachable'|'rate-limited'|'error', detail: string|null }}
  */
 export function classifyGhProbe({ code = null, stderr = '', spawnError = null } = {}) {
   if (spawnError) {
@@ -813,6 +857,7 @@ export function classifyGhProbe({ code = null, stderr = '', spawnError = null } 
 
   const text = String(stderr || '').trim();
   const lower = text.toLowerCase();
+  if (ghRateLimitExceeded(text) || /waiting for github quota/i.test(text)) return { status: 'rate-limited', detail: text };
   if (includesAny(lower, GH_AUTH_MARKERS)) return { status: 'not-authenticated', detail: text || null };
   if (includesAny(lower, GH_RATE_LIMIT_DISABLED_MARKERS)) return { status: 'ok', detail: null };
   if (includesAny(lower, GH_NETWORK_MARKERS)) return { status: 'unreachable', detail: text || null };
@@ -835,6 +880,8 @@ export function ghRemedy(status, { hostname = null } = {}) {
         : 'Run `gh auth login` — PortOS can reach GitHub but has no usable credential.';
     case 'unreachable':
       return 'gh cannot open an outbound connection. If an outbound firewall (e.g. Little Snitch) is installed, allow the gh binary to reach api.github.com — a denied connect surfaces as "bad file descriptor".';
+    case 'rate-limited':
+      return 'Wait for the GitHub quota to reset. Signing in again won’t reset the quota.';
     case 'error':
       return 'gh failed for an unrecognised reason — run `gh api rate_limit` in a terminal to see the full output.';
     default:
