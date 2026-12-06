@@ -21,6 +21,7 @@ import { verifyCachedRepoFiles } from '../../lib/hfCache.js';
 import { imageModelDownloadTargets } from '../../lib/mediaModels/metadata.js';
 import { IMAGE_RUNTIME_REMEDY } from '../../lib/imageRuntimeRemedies.js';
 import { assertMinimaxH3ImageInputs, MINIMAX_H3_IMAGE_STEPS } from '../../lib/localImageModelInputs.js';
+import { withoutServerSecretsEnv } from '../../lib/processEnv.js';
 
 export { assertMinimaxH3ImageInputs, MINIMAX_H3_IMAGE_STEPS };
 
@@ -80,7 +81,7 @@ export function minimaxH3ImageRenderArgs(inputs) {
   return { bin: minimaxRuntime.python, args, providerInputs: { initImagePath: null, referenceImagePaths } };
 }
 
-// Cache-only runner: never hand it an HF credential it must not use.
+// Cache-only runner: never hand it server secrets or an HF credential it must not use.
 export function minimaxH3ImageEnv(env = process.env) {
-  return { ...env, HF_TOKEN: undefined, HUGGING_FACE_HUB_TOKEN: undefined, HF_HUB_OFFLINE: '1', PYTHONPATH: undefined, PYTHONHOME: undefined, PYTHONNOUSERSITE: '1' };
+  return { ...withoutServerSecretsEnv(env), HF_TOKEN: undefined, HUGGING_FACE_HUB_TOKEN: undefined, HF_HUB_OFFLINE: '1', PYTHONPATH: undefined, PYTHONHOME: undefined, PYTHONNOUSERSITE: '1' };
 }

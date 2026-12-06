@@ -16,12 +16,14 @@ import { PATHS } from './fileUtils.js';
 import { isAppleSilicon } from './platform.js';
 import { LOCK_PROFILES, lockEntryText, lockProfileUnsupportedReason, planLockedRepair } from './pythonLockProfiles.js';
 import { ensurePrivateUv } from './privateUv.js';
-import { safeChildProcessOptions, whichFirst, whichFirstSync } from './processEnv.js';
+import { safeChildProcessOptions, whichFirst, whichFirstSync, withoutServerSecretsEnv } from './processEnv.js';
 import { createLineReader } from './streamLines.js';
 import { killProcessTree } from './bufferedSpawn.js';
 import { trackDetachedGroup } from './credentialBootstrap.js';
 
 const execFileAsync = promisify(execFile);
+const safePythonChildOptions = ({ env, ...rest } = {}) =>
+  safeChildProcessOptions({ ...rest, env: env ?? withoutServerSecretsEnv(process.env) });
 const IS_WIN = platform() === 'win32';
 const IS_DARWIN = platform() === 'darwin';
 // Node's os.arch() is 'arm64' or 'x64'. Python's platform.machine() is
@@ -166,7 +168,7 @@ const NON_APP_MANAGED_CANDIDATES = PYTHON_CANDIDATES.filter((p) => !APP_MANAGED_
 export async function probePythonArch(pythonPath) {
   const { stdout } = await execFileAsync(pythonPath, [
     '-c', 'import platform; print(platform.machine())'
-  ], safeChildProcessOptions({ timeout: 10_000 })).catch(() => ({ stdout: '' }));
+  ], safePythonChildOptions({ timeout: 10_000 })).catch(() => ({ stdout: '' }));
   return stdout.trim() || null;
 }
 
@@ -286,7 +288,7 @@ export async function probePythonVersion(pythonPath, { env, timeout = 10_000 } =
     // Room for a chatty interpreter's banner/deprecation noise before the
     // version line: a maxBuffer overflow rejects the interpreter outright, and
     // "rejected" here means refusing to install at all.
-    safeChildProcessOptions({ ...(env ? { env } : {}), timeout, maxBuffer: 64 * 1024 }),
+    safePythonChildOptions({ env, timeout, maxBuffer: 64 * 1024 }),
   ).catch(() => ({ stdout: '' }));
   const line = String(stdout).trim().split(/\r?\n/).pop() || '';
   const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(line);
@@ -398,7 +400,7 @@ async function probeFlux2Venv(pipelineClass) {
   // Pass registry content as argv, never interpolate it into Python code.
   const probe = 'from diffusers import Flux2KleinPipeline; import diffusers, sys; getattr(diffusers, sys.argv[1]) if sys.argv[1] else None';
   return py
-    ? await execFileAsync(py, ['-c', probe, pipelineClass], safeChildProcessOptions({ timeout: 30_000 }))
+    ? await execFileAsync(py, ['-c', probe, pipelineClass], safePythonChildOptions({ timeout: 30_000 }))
       .then(() => true)
       .catch(() => false)
     : false;
@@ -727,7 +729,7 @@ export async function isMuscriptorRuntimeReady() {
   if (cachedMuscriptorReady) return true;
   const py = resolveMuscriptorPython();
   if (!py) return false;
-  const ok = await execFileAsync(py, ['-c', 'from muscriptor import TranscriptionModel'], safeChildProcessOptions({ timeout: 30_000 }))
+  const ok = await execFileAsync(py, ['-c', 'from muscriptor import TranscriptionModel'], safePythonChildOptions({ timeout: 30_000 }))
     .then(() => true)
     .catch(() => false);
   cachedMuscriptorReady = ok;
@@ -789,7 +791,7 @@ export async function createVenv(basePython, targetDir, { clear = false } = {}) 
     : join(targetDir, 'bin', 'python3');
   if (!clear && existsSync(venvPython)) return venvPython;
   const args = ['-m', 'venv', ...(clear ? ['--clear'] : []), targetDir];
-  await execFileAsync(basePython, args, safeChildProcessOptions({ timeout: 120_000 }));
+  await execFileAsync(basePython, args, safePythonChildOptions({ timeout: 120_000 }));
   if (!existsSync(venvPython)) {
     throw new Error(`Venv created but interpreter missing at ${venvPython}`);
   }
@@ -813,7 +815,7 @@ export async function probePythonHealth(pythonPath) {
     '  "imports": imports,',
     '}))',
   ].join('\n');
-  const { stdout } = await execFileAsync(pythonPath, ['-c', probe], safeChildProcessOptions({ timeout: 30_000 }));
+  const { stdout } = await execFileAsync(pythonPath, ['-c', probe], safePythonChildOptions({ timeout: 30_000 }));
   const data = JSON.parse(stdout.trim().split(/\r?\n/).pop());
   const installed = [];
   const missing = [];
@@ -843,8 +845,8 @@ export async function probePythonHealth(pythonPath) {
 // live child handle so the caller's outer closure can track it for SIGTERM.
 function streamSpawn(bin, args, onLog, onProc, env, processGroup) {
   return new Promise((resolve) => {
-    const proc = spawn(bin, args, safeChildProcessOptions({
-      stdio: ['ignore', 'pipe', 'pipe'], ...(env && { env }), ...(processGroup && { detached: true }),
+    const proc = spawn(bin, args, safePythonChildOptions({
+      stdio: ['ignore', 'pipe', 'pipe'], env, ...(processGroup && { detached: true }),
     }));
     trackDetachedGroup(proc, processGroup);
     onProc(proc);
@@ -866,7 +868,7 @@ function streamSpawn(bin, args, onLog, onProc, env, processGroup) {
 
 async function pythonIsVenv(pythonPath) {
   const { stdout } = await execFileAsync(pythonPath, ['-c', 'import sys; print(sys.prefix != sys.base_prefix)'],
-    safeChildProcessOptions({ timeout: 10_000 })).catch(() => ({ stdout: '' }));
+    safePythonChildOptions({ timeout: 10_000 })).catch(() => ({ stdout: '' }));
   return stdout.trim() === 'True';
 }
 

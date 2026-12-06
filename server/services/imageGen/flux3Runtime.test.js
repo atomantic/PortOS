@@ -150,6 +150,24 @@ describe('FLUX.3 pinned snapshot', () => {
   it('forces HF_HUB_OFFLINE even when a caller env tries to enable the Hub', () => {
     expect(flux3Env({ HF_HUB_OFFLINE: '0', HF_TOKEN: 'fixture-token' })).toMatchObject({ HF_HUB_OFFLINE: '1', HF_TOKEN: 'fixture-token' });
   });
+  it('strips ambient server secrets while preserving PATH and HF_HUB_OFFLINE', () => {
+    vi.stubEnv('PATH', '/usr/bin');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault-secret');
+    vi.stubEnv('PGPASSWORD', 'pg-secret');
+    vi.stubEnv('PORTOS_API_TOKEN', 'portos-secret');
+    vi.stubEnv('OPENAI_API_KEY', 'openai-secret');
+    vi.stubEnv('HF_TOKEN', 'ambient-hf-token');
+    try {
+      const env = flux3Env();
+      expect(env.PATH).toBe('/usr/bin');
+      expect(env.HF_HUB_OFFLINE).toBe('1');
+      for (const key of ['PRIVACY_VAULT_KEY', 'PGPASSWORD', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY', 'HF_TOKEN']) {
+        expect(env[key]).toBeUndefined();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it('refuses an unpinned model and an uncached pinned revision, and returns the verified snapshot otherwise', async () => {
     const model = { id: 'flux3-klein-q4', repo: 'mflux-community/example', revision: 'a'.repeat(40) };
     await expect(resolveFlux3Snapshot({ ...model, revision: '' })).rejects.toMatchObject({ code: 'FLUX3_REVISION_UNPINNED' });

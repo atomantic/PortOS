@@ -10,7 +10,7 @@ vi.mock('./childProcess.js', async (original) => ({
 }));
 vi.mock('./processEnv.js', async (original) => ({ ...await original(), whichFirstSync: mock.ambientUv }));
 vi.mock('./privateUv.js', async (original) => ({ ...await original(), ensurePrivateUv: mock.ensureUv }));
-const { installLockedRuntime, installPackages } = await import('./pythonSetup.js');
+const { createVenv, installLockedRuntime, installPackages, probePythonHealth } = await import('./pythonSetup.js');
 
 const forced = [];
 const spawned = () => mock.spawn.mock.calls.map(([bin, args]) => [bin, ...args].join(' '));
@@ -170,5 +170,48 @@ describe('installPackages generic repair', () => {
     expect(onLog).toHaveBeenCalledWith({ type: 'error', message: expect.stringMatching(new RegExp(`^Unsupported repair profile: .*${detail.source}`)) });
     expect(mock.spawn).not.toHaveBeenCalled();
     expect(mock.ensureUv).not.toHaveBeenCalled();
+  });
+
+  it('strips server secrets from default child envs in installPackages, createVenv, and probePythonHealth', async () => {
+    vi.stubEnv('PATH', '/usr/bin');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault-secret');
+    vi.stubEnv('PGPASSWORD', 'pg-secret');
+    vi.stubEnv('PORTOS_API_TOKEN', 'portos-secret');
+    vi.stubEnv('OPENAI_API_KEY', 'openai-secret');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'anthropic-secret');
+    vi.stubEnv('FAL_KEY', 'fal-secret');
+    try {
+      await installPackages('/image/python', ['mflux'], vi.fn(), { appleSilicon: true }).promise;
+      const probeEnv = mock.execFileAsync.mock.calls[0][2].env;
+      const spawnEnv = mock.spawn.mock.calls[0][2].env;
+      for (const env of [probeEnv, spawnEnv]) {
+        expect(env.PATH).toBe('/usr/bin');
+        for (const key of ['PRIVACY_VAULT_KEY', 'PGPASSWORD', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY']) {
+          expect(env[key]).toBeUndefined();
+        }
+      }
+
+      mock.execFileAsync.mockReset().mockResolvedValueOnce({ stdout: '' });
+      await createVenv('/base/python', '/tmp/nonexistent-venv-dir', { clear: true }).catch(() => {});
+      const venvEnv = mock.execFileAsync.mock.calls[0][2].env;
+      expect(venvEnv.PATH).toBe('/usr/bin');
+      expect(venvEnv.PRIVACY_VAULT_KEY).toBeUndefined();
+      expect(venvEnv.PGPASSWORD).toBeUndefined();
+      expect(venvEnv.PORTOS_API_TOKEN).toBeUndefined();
+      expect(venvEnv.OPENAI_API_KEY).toBeUndefined();
+
+      mock.execFileAsync.mockReset().mockResolvedValueOnce({
+        stdout: JSON.stringify({ prefix: '/v', basePrefix: '/b', stdlib: '/s', arch: 'arm64', pythonVersion: '3.12.0', imports: {} }),
+      });
+      await probePythonHealth('/image/python');
+      const healthEnv = mock.execFileAsync.mock.calls[0][2].env;
+      expect(healthEnv.PATH).toBe('/usr/bin');
+      expect(healthEnv.PRIVACY_VAULT_KEY).toBeUndefined();
+      expect(healthEnv.PGPASSWORD).toBeUndefined();
+      expect(healthEnv.PORTOS_API_TOKEN).toBeUndefined();
+      expect(healthEnv.ANTHROPIC_API_KEY).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

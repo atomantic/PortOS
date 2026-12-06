@@ -675,4 +675,31 @@ describe('runVideoUpscale — failure and cancellation leave the source alone', 
     expect(mutateVideoHistory).not.toHaveBeenCalled();
     expect(state.buildArgsCalls).toHaveLength(0);
   });
+
+  it('strips server secrets and HF tokens for cache-only upscale runtimes while preserving PATH and offline flags', async () => {
+    const { spawnDetached } = await import('../../lib/detachedSpawn.js');
+    vi.stubEnv('PATH', '/usr/bin');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault-secret');
+    vi.stubEnv('PGPASSWORD', 'pg-secret');
+    vi.stubEnv('PORTOS_API_TOKEN', 'portos-secret');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'anthropic-secret');
+    vi.stubEnv('HF_TOKEN', 'ambient-hf-token');
+    vi.stubEnv('HUGGING_FACE_HUB_TOKEN', 'ambient-hf-hub-token');
+    try {
+      const run = runVideoUpscale(jobParams({ runtime: 'ltx25_cuda' }));
+      await vi.waitFor(() => expect(state.child.listenerCount('close')).toBeGreaterThan(0));
+      const childEnv = spawnDetached.mock.lastCall[2].env;
+      expect(childEnv.PATH).toContain('/usr/bin');
+      expect(childEnv.PYTHONUNBUFFERED).toBe('1');
+      expect(childEnv.HF_HUB_OFFLINE).toBe('1');
+      expect(childEnv.TRANSFORMERS_OFFLINE).toBe('1');
+      for (const key of ['PRIVACY_VAULT_KEY', 'PGPASSWORD', 'PORTOS_API_TOKEN', 'ANTHROPIC_API_KEY', 'HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN']) {
+        expect(childEnv[key]).toBeUndefined();
+      }
+      finishChild(0);
+      await run;
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

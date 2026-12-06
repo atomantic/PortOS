@@ -17,7 +17,7 @@ import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { LOCK_PROFILES } from './pythonLockProfiles.js';
-import { safeChildProcessOptions } from './processEnv.js';
+import { safeChildProcessOptions, withoutServerSecretsEnv } from './processEnv.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -47,7 +47,11 @@ function isPatchedUvVersion(banner) {
   return true;
 }
 
-const run = (bin, args, timeout) => execFileAsync(bin, args, safeChildProcessOptions({ timeout, maxBuffer: 1024 * 1024 }));
+const run = (bin, args, timeout) => execFileAsync(
+  bin,
+  args,
+  safeChildProcessOptions({ timeout, maxBuffer: 1024 * 1024, env: withoutServerSecretsEnv(process.env) }),
+);
 
 async function privateUvIsCurrent() {
   if (!existsSync(privateUvPath())) return false;

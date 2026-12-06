@@ -10,7 +10,8 @@ import { spawn } from './childProcess.js';
 import { join } from 'path';
 import { PATHS } from './fileUtils.js';
 import { resolveBashBinary, toBashPath } from './bashResolver.js';
-import { safeChildProcessEnv, safeChildProcessOptions } from './processEnv.js';
+import { withGrokUnifiedPath } from './grokUnifiedRuntime.js';
+import { safeChildProcessOptions, stripDebugMallocEnv, withoutServerSecretsEnv, withTorchCompilerCacheEnv } from './processEnv.js';
 import { detectVenvBasePythonSync } from './pythonSetup.js';
 import { killProcessTree } from './bufferedSpawn.js';
 
@@ -32,8 +33,11 @@ export function spawnSetupScript(envVars = {}) {
     const python = detectVenvBasePythonSync();
     if (python) env.PYTHON_BIN = toBashPath(python);
   }
+  const childEnv = withTorchCompilerCacheEnv(
+    stripDebugMallocEnv(withGrokUnifiedPath({ ...withoutServerSecretsEnv(process.env), ...env })),
+  );
   return spawn(resolveBashBinary(), [toBashPath(SETUP_IMAGE_VIDEO_SCRIPT)], safeChildProcessOptions({
-    env: safeChildProcessEnv(env),
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
     // POSIX only: its own process group lets a cancel reach uv / pip / git (stopSetupScript signals the group); on Windows `detached` means "own console window" and buys nothing (taskkill /T is the tree).
     detached: !IS_WIN,

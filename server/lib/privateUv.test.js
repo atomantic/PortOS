@@ -52,4 +52,24 @@ describe('private patched uv', () => {
     expect(failed.reason).not.toContain('no network');
     expect(failed).toMatchObject({ ok: false, reason: expect.stringMatching(/^Could not bootstrap uv 0\.13\.7: the virtualenv creation step failed\.$/) });
   });
+
+  it('strips server secrets from child subprocess envs while preserving PATH', async () => {
+    vi.stubEnv('PATH', '/usr/bin');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault-secret');
+    vi.stubEnv('PGPASSWORD', 'pg-secret');
+    vi.stubEnv('PORTOS_API_TOKEN', 'portos-secret');
+    vi.stubEnv('OPENAI_API_KEY', 'openai-secret');
+    vi.stubEnv('FAL_KEY', 'fal-secret');
+    try {
+      mock.execFile.mockImplementation(answer(`uv ${PRIVATE_UV_VERSION} (abc)\n`));
+      await expect(ensurePrivateUv({ basePython: '/py/python3' })).resolves.toEqual({ ok: true, uv: privateUvPath() });
+      const env = mock.execFile.mock.calls[0][2].env;
+      expect(env.PATH).toBe('/usr/bin');
+      for (const key of ['PRIVACY_VAULT_KEY', 'PGPASSWORD', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY', 'FAL_KEY']) {
+        expect(env[key]).toBeUndefined();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

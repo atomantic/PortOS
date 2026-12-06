@@ -23,6 +23,7 @@ const envKeys = ['HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN', 'HF_HUB_OFFLINE', 'PYTHON
 const ambientEnv = { HF_TOKEN: 'fixture-ambient', HUGGING_FACE_HUB_TOKEN: 'fixture-second-alias', HF_HUB_OFFLINE: '0',
   PYTHONPATH: '/fixture/site', PYTHONHOME: '/fixture/home', VIRTUAL_ENV: '/fixture/venv', PYTHONNOUSERSITE: '0',
   MOSS_FIXTURE: 'enabled', FLUX2VAE_FIXTURE: 'enabled', MLX_ENABLE_TF32: '1' };
+const { HF_TOKEN: _ambientHfToken, HUGGING_FACE_HUB_TOKEN: _ambientHfHubToken, ...ambientNonSecretEnv } = ambientEnv;
 const renderOptions = ['--prompt', request.prompt, '--width', '512', '--height', '768', '--steps', '6', '--seed', '7', '--output', request.outputPath];
 
 // Baseline argv, env and refusal codes from the pre-table dispatch in local.js and localArgs.js.
@@ -32,7 +33,7 @@ const cases = [
     bin: join(PATHS.data, 'python', 'venv-flux3', 'bin', 'python3'),
     args: ['-I', '-m', 'mflux.models.flux3.cli.flux3_generate', '--model', '/cache/flux3-snapshot', '--base-model', 'flux3-image-klein',
       ...renderOptions, '--metadata', '--low-ram'],
-    env: { ...ambientEnv, ...configuredEnv, HF_HUB_OFFLINE: '1', PYTHONPATH: undefined, PYTHONHOME: undefined,
+    env: { ...ambientNonSecretEnv, ...configuredEnv, HF_HUB_OFFLINE: '1', PYTHONPATH: undefined, PYTHONHOME: undefined,
       VIRTUAL_ENV: undefined, PYTHONNOUSERSITE: '1' },
     code: 'FLUX3_NOT_READY',
   },
@@ -53,7 +54,7 @@ const cases = [
     args: ['--snapshot', join('/fixture/cache', `models--${MOSS_MANIFEST.repo.replaceAll('/', '--')}`, 'snapshots', MOSS_MANIFEST.revision),
       '--prompt', request.prompt, '--negative', '', '--width', '512', '--height', '768', '--steps', '6', '--guidance', '2',
       '--seed', '7', '--output', request.outputPath],
-    env: { ...ambientEnv, MOSS_FIXTURE: undefined, FLUX2VAE_FIXTURE: undefined, MLX_ENABLE_TF32: undefined },
+    env: { ...ambientNonSecretEnv, MOSS_FIXTURE: undefined, FLUX2VAE_FIXTURE: undefined, MLX_ENABLE_TF32: undefined },
     code: 'MOSS_NOT_READY',
   },
   {
