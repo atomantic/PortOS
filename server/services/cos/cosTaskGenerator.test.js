@@ -1427,6 +1427,32 @@ describe('admitAutoApprovedSystemTasks dry-run/execute parity', () => {
     vi.restoreAllMocks();
   });
 
+  it('admits exact clocked claims during review cooldown without admitting a normal swarm or exceeding capacity', async () => {
+    vi.spyOn(appActivity, 'isAppOnCooldown').mockResolvedValue(true);
+    try {
+      const app = 'coolApp';
+      const scheduledClaimBatchAt = '2026-02-03T19:15:00.000Z';
+      const clock = Date.parse(scheduledClaimBatchAt).toString(36);
+      const meta = { app, analysisType: 'claim-issue', claimFlow: true, scheduledClaimBatchAt };
+      const id = number => `sys-claim-batch-${app}-${number}-${clock}`;
+      const tasks = [
+        task('ordinary-swarm', { app, analysisType: 'claim-issue', swarmCount: 6 }),
+        task('unrelated-target', { ...meta, claimTarget: '123' }),
+        task(id(123), { ...meta, claimTarget: '123', claimFlow: 'false' }),
+        task(id(124), { ...meta, claimTarget: '124', claimFlow: 'true' }),
+        task(id(125), { ...meta, claimTarget: '125' }),
+      ];
+      for (const mode of ['dry-run', 'execute']) {
+        const ctx = ctxFor(mode, tasks);
+        ctx.taskSchedule.tasks['claim-issue'] = { enabled: true };
+        const admitted = await admitAutoApprovedSystemTasks(ctx, execAdapter(1));
+        expect(admitted.map(t => t.id)).toEqual([id(124)]);
+      }
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('withholds disabled task types in both engines', async () => {
     vi.spyOn(appActivity, 'isAppOnCooldown').mockResolvedValue(false);
     const tasks = [task('disabled', { analysisType: 'disabled-type' })];

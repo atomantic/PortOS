@@ -1,4 +1,6 @@
 /** Clock batches queue one normal CoS agent per issue, never nested workers. */
+import { isTruthyMeta } from '../metadataFlags.js';
+
 export function hasCustomClaimPrompt(interval) {
   return Boolean(interval?.promptCustomized || interval?.promptSource === 'user');
 }
@@ -10,6 +12,18 @@ export function canUseParallelClaimBatches(taskType, interval) {
 
 export function usesParallelClaimBatches(taskType, interval) {
   return canUseParallelClaimBatches(taskType, interval) && interval.taskMetadata?.parallelClaimBatches === true;
+}
+
+export const scheduledClaimBatchTaskId = (appId, issue, tick) => `sys-claim-batch-${appId.slice(0, 8)}-${issue}-${tick.toString(36)}`;
+
+/** A clocked exact-issue claim, not an untargeted swarm or an ordinary system task. */
+export function isScheduledClaimBatchTask(task) {
+  const meta = task?.metadata;
+  if (meta?.analysisType !== 'claim-issue' || !isTruthyMeta(meta.claimFlow) || typeof meta.app !== 'string' || !meta.app
+    || typeof meta.claimTarget !== 'string' || !/^[1-9][0-9]*$/.test(meta.claimTarget)
+    || typeof meta.scheduledClaimBatchAt !== 'string') return false;
+  const tick = Date.parse(meta.scheduledClaimBatchAt);
+  return Number.isFinite(tick) && task.id === scheduledClaimBatchTaskId(meta.app, meta.claimTarget, tick);
 }
 
 export function scheduledClaimBatchCapacity(state, tasks, appId, pendingReservations = 0) {

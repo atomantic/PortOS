@@ -1,6 +1,6 @@
 /** Scheduled and on-demand CoS improvement queueing, deduplication, task selection and idle review. */
 
-import { scheduledClaimBatchCapacity, usesParallelClaimBatches } from '../../lib/cos/scheduledClaimBatches.js';
+import { scheduledClaimBatchCapacity, scheduledClaimBatchTaskId, usesParallelClaimBatches } from '../../lib/cos/scheduledClaimBatches.js';
 import { DEVELOPMENT_ACTIVE_STATUSES, developmentWorkIdentity } from '../../lib/developmentWorkIdentity.js';
 import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 import { createHash } from 'node:crypto';
@@ -247,7 +247,7 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, prepareTas
     const prepared = await prepareTask(taskType, app, latest, { scheduledClaimCandidate: number });
     if (!prepared.task || prepared.task.metadata?.claimTarget !== String(number)) continue;
     const task = prepared.task;
-    task.id = `sys-claim-batch-${app.id.slice(0, 8)}-${number}-${tickNow.toString(36)}`;
+    task.id = scheduledClaimBatchTaskId(app.id, number, tickNow);
     task.description = `Claim GitHub issue #${number} (scheduled batch)
 ${task.description}`;
     task.priority = 'LOW';

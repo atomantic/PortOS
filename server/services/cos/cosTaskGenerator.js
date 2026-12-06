@@ -23,6 +23,7 @@
 
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
+import { isScheduledClaimBatchTask } from '../../lib/cos/scheduledClaimBatches.js';
 import { hasQuotaBurnProvenance, } from '../../lib/quotaBurnOrigin.js';
 import { isAutoApprovableInvestigation } from '../../lib/investigationTasks.js';
 import { loadState, saveState, withStateLock, isDaemonRunning } from './cosState.js';
@@ -72,8 +73,8 @@ export function exceedsMaxSpawns(task) {
 }
 
 /**
- * A task that must BYPASS the per-app review cooldown at spawn time. Three
- * classes qualify, for the same reason — the cooldown is not their throttle:
+ * A task that must BYPASS the per-app review cooldown at spawn time.
+ * These tasks have their own throttle:
  *   - **Pipeline continuations** (`metadata.pipeline.currentStage > 0`) — a
  *     multi-stage pipeline's own stage gating sequences the work.
  *   - **Perpetual drains** (`metadata.perpetual`) — the work-detector park is the
@@ -82,6 +83,9 @@ export function exceedsMaxSpawns(task) {
  *     the queue-path cooldown) would still be skipped here at the spawn gate,
  *     because the on-demand "Run" path stamped `lastReviewedAt` and these gates
  *     read it — so a manually-triggered perpetual drain stalls one item in.
+ *   - **Overlapping scheduled issue batches** — cron slots, exact-issue
+ *     ownership and available agent slots throttle these claims. A review
+ *     cooldown would build a queue of approved claims instead of dispatching.
  *   - **Quota burns** (`metadata.quotaBurnFamily`) — the throttle is the burn
  *     plan's own gate ladder: the reset-window horizon, the family's reserve, and
  *     `maxDispatchesPerWindow`, all checked before the task is ever queued. The
@@ -107,7 +111,8 @@ export function isCooldownExemptTask(task) {
   if (!meta) return false;
   return meta.pipeline?.currentStage > 0
     || isTruthyMeta(meta.perpetual)
-    || hasQuotaBurnProvenance(meta);
+    || hasQuotaBurnProvenance(meta)
+    || isScheduledClaimBatchTask(task);
 }
 
 
