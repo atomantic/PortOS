@@ -1,0 +1,182 @@
+/**
+ * Shared PostgreSQL row mappers, filter builders, and write helpers for the
+ * memoryDB sibling modules.
+ */
+
+import { PERSISTENT_MIND_ID, PERSISTENT_MIND_PRIVATE_TAGS } from '../../lib/persistent/persistentMindMemory.js';
+import { pgvectorToArray, arrayToPgvector } from '../../lib/db.js';
+import { UUID_RE } from '../../lib/fileCore.js';
+import { DEFAULT_MEMORY_CONFIG } from './memoryConfig.js';
+
+// Every column rowToMemory reads except `embedding`. Include the pgvector
+// value only when needed to avoid transferring and parsing 768 floats per row.
+export const MEMORY_READ_COLUMNS = `id, version, archive_reason, last_review, review_origin, type, content, summary, category, tags,
+  source_task_id, source_agent_id, source_app_id, embedding_model, confidence, importance, access_count, last_accessed,
+  created_at, updated_at, expires_at, status, origin_instance_id`;
+
+export function memoryIdList(ids) {
+  const unique = [];
+  const seen = new Set();
+  for (const id of Array.isArray(ids) ? ids : []) {
+    if (typeof id !== 'string' || !UUID_RE.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    unique.push(id);
+  }
+  return unique;
+}
+
+/**
+ * Convert a database row to the memory object format matching the file-based API
+ */
+export function rowToMemory(row) {
+  return {
+    id: row.id,
+    version: row.version,
+    archiveReason: row.archive_reason,
+    lastReview: row.last_review ?? null,
+    reviewOrigin: row.review_origin ?? null,
+    type: row.type,
+    content: row.content,
+    summary: row.summary,
+    category: row.category,
+    tags: row.tags || [],
+    sourceTaskId: row.source_task_id,
+    sourceAgentId: row.source_agent_id,
+    sourceAppId: row.source_app_id,
+    embedding: row.embedding ? pgvectorToArray(row.embedding) : null,
+    embeddingModel: row.embedding_model,
+    confidence: row.confidence,
+    importance: row.importance,
+    accessCount: row.access_count,
+    lastAccessed: row.last_accessed?.toISOString() ?? null,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+    expiresAt: row.expires_at?.toISOString() ?? null,
+    status: row.status,
+    originInstanceId: row.origin_instance_id
+  };
+}
+
+/**
+ * Convert a database row to index-style metadata (lightweight)
+ */
+export function rowToMeta(row) {
+  return {
+    id: row.id,
+    type: row.type,
+    category: row.category,
+    tags: row.tags || [],
+    summary: row.summary,
+    importance: row.importance,
+    createdAt: row.created_at.toISOString(),
+    status: row.status,
+    sourceAppId: row.source_app_id,
+    sourceAgentId: row.source_agent_id,
+  };
+}
+
+export function excludePersistentMindWhere(params, prefix = '') {
+  const sourceParam = params.push(PERSISTENT_MIND_ID);
+  const tagsParam = params.push(PERSISTENT_MIND_PRIVATE_TAGS);
+  return `${prefix}source_agent_id IS DISTINCT FROM $${sourceParam} AND NOT COALESCE(${prefix}tags && $${tagsParam}, false)`;
+}
+
+// The `embedding` column is a fixed-dimension pgvector (768). Now that the
+// embedding provider/model is user-configurable, a mismatched model can yield a
+// vector of a different length — Postgres would then throw "expected 768
+// dimensions" on EVERY insert, aborting the whole bridge resync. Store NULL with
+// one clear warning instead; the record stays un-searchable until it's
+// re-embedded with a matching-dimension model. Returns `{ value, model }` for
+// the embedding + embedding_model columns so both stay consistent; `model` is
+// the ACTIVE embedding model that produced the vector (#18296), not the default.
+export async function embeddingColumns(embedding) {
+  if (!embedding) return { value: null, model: null };
+  const expected = DEFAULT_MEMORY_CONFIG.embeddingDimension;
+  if (embedding.length !== expected) {
+    console.warn(`⚠️ Skipping memory embedding: got ${embedding.length} dims, column expects ${expected} — check the shared embeddings setting (/models/embeddings)`);
+    return { value: null, model: null };
+  }
+  // Lazy: the embedder (provider/settings/CoS config) loads only when a vector
+  // is written. `embedding_model` is VARCHAR(100); the legacy CoS model field
+  // is unbounded.
+  const { getActiveEmbeddingModel } = await import('./memoryEmbeddings.js');
+  const model = await getActiveEmbeddingModel();
+  return { value: arrayToPgvector(embedding), model: model ? model.slice(0, 100) : null };
+}
+
+/**
+ * Insert 'related' links as symmetric (id, relId) + (relId, id) pairs, matching
+ * linkMemories and the getGraphData `source_id < target_id` dedupe. Returns the
+ * unique non-self target ids.
+ */
+export async function insertSymmetricRelatedLinks(client, id, relatedIds) {
+  const targets = [...new Set(relatedIds)].filter(relId => relId !== id);
+  if (targets.length) {
+    await client.query(
+      `INSERT INTO memory_links (source_id, target_id)
+       SELECT $1, t FROM unnest($2::uuid[]) AS t
+       UNION ALL SELECT t, $1 FROM unnest($2::uuid[]) AS t
+       ON CONFLICT DO NOTHING`,
+      [id, targets]
+    );
+  }
+  return targets;
+}
+
+/**
+ * Build shared filters for memory list/count queries.
+ */
+export function buildMemoryFilterWhere(options = {}) {
+  const conditions = [];
+  const params = [];
+  let paramIdx = 1;
+
+  // Filter by status
+  const status = options.status || 'active';
+  conditions.push(`status = $${paramIdx++}`);
+  params.push(status);
+
+  // Filter by types
+  if (options.types?.length > 0) {
+    conditions.push(`type = ANY($${paramIdx++})`);
+    params.push(options.types);
+  }
+
+  // Filter by categories
+  if (options.categories?.length > 0) {
+    conditions.push(`category = ANY($${paramIdx++})`);
+    params.push(options.categories);
+  }
+
+  // Filter by tags (any match)
+  if (options.tags?.length > 0) {
+    conditions.push(`tags && $${paramIdx++}`);
+    params.push(options.tags);
+  }
+
+  // Filter by app
+  if (options.appId === '__not_brain') {
+    conditions.push(`(source_app_id IS NULL OR source_app_id != 'brain')`);
+  } else if (options.appId) {
+    conditions.push(`source_app_id = $${paramIdx++}`);
+    params.push(options.appId);
+  }
+
+  if (options.sourceAgentId) {
+    conditions.push(`source_agent_id = $${paramIdx++}`);
+    params.push(options.sourceAgentId);
+  }
+
+  if (options.sourceTaskId !== undefined) {
+    if (options.sourceTaskId === null) conditions.push('source_task_id IS NULL');
+    else {
+      conditions.push(`source_task_id = $${paramIdx++}`);
+      params.push(options.sourceTaskId);
+    }
+  }
+
+  if (options.excludePersistentMind) conditions.push(excludePersistentMindWhere(params));
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  return { where, params };
+}
