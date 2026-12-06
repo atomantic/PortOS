@@ -1052,6 +1052,20 @@ describe('epic-decomposition hardening (#5042)', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).fields.labels).toEqual([]);
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).fields).not.toHaveProperty('labels');
   });
+
+  it('updateTicket rejects an unresolvable Cloud assignee instead of sending an empty update', async () => {
+    stubInstance({ baseUrl: 'https://example.atlassian.net', email: 'bot@example.com' });
+    const fetchMock = stubFetchSequence([{ body: [] }]);
+
+    await expect(updateTicket(INSTANCE_ID, 'PROJ-1', { assignee: 'ghost@example.com' }))
+      .rejects.toMatchObject({
+        status: 400,
+        code: 'JIRA_ASSIGNEE_UNRESOLVED'
+      });
+
+    // Only the user-search GET ran; no empty PUT was issued.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 // The epic link has two mutually exclusive spellings and a project rejects the
