@@ -37,7 +37,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `continuityAudit/` | Media continuity audits, render inputs, and audit completion records. |
 | `creative/` | Creative tool registry and run ledger. |
 | `creativeCommissions/` | Commission style inputs, ability adapters, storage, and feedback. |
-| `dataSync/` | Federation data categories, snapshots, checksums, and merges. |
+| `dataSync/` | Federation data categories, snapshots, checksums, merges, peer sync executors, and orchestrator scheduling. |
 | `federatedMedia/` | Peer media routing, remote submission, and execution. |
 | `games/` | Game records, generated artwork, music publishing, and feedback. |
 | `generatedPreview/` | Generated preview sessions, code animation previews, and playback recording. |
@@ -53,6 +53,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `mediaCollections/` | Media collection edits, storage, owner adapters, and sync merges. |
 | `mediaJobQueue/` | Media job admission, execution, cancellation, and recovery. |
 | `moodBoard/` | Mood board analysis, collages, composites, and image generation. |
+| `mortalLoom/` | MortalLoom iCloud materialization and change watcher, domain record helpers, and status/PortOS importer. |
 | `ollama/` | Ollama daemon, model discovery, pulls, imports, and cache management. |
 | `persistent/` | Persistent Mind context and capability execution, attachments, and bundles. |
 | `promptRunner/` | Prompt execution, fallback policy, local budgets, and schema repair. |
