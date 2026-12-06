@@ -237,6 +237,7 @@ export const FEATURE_AREAS = Object.freeze([
     navPathPrefixes: ['/music-video'],
     codeGlobs: [
       'server/routes/{musicVideo,filmRoutes,filmStyles,continuousVideoEpisode}*',
+      'server/routes/musicVideo/**',
       'server/lib/{musicVideo,film,shot,previousShotNote}*',
       'server/lib/musicVideo/**',
       'server/services/{musicVideo,film,previz}*',
