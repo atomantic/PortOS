@@ -37,7 +37,7 @@ const KIND_PLURAL = {
   universe: 'universes',
   series: 'series',
   issue: 'issues',
-  mediaCollection: 'media collections',
+  mediaCollection: 'collections',
   author: 'authors',
   artist: 'artists',
   album: 'albums',

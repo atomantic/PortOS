@@ -15,6 +15,7 @@ import { Info } from './icons';
  *   headingLevel — heading level for the title, 2–6 (default 2); pass 3 when
  *                  the empty state sits under an existing h2 section
  *   message     — the teaching hint that names the next action
+ *   messageClassName — optional width/style class for the message paragraph (default: max-w-xs)
  *   actionTo    — internal route for the call-to-action Link
  *   actionLabel — text for the call-to-action
  *   onAction    — render a <button> instead of a Link (in-page action)
@@ -26,6 +27,7 @@ export default function EmptyState({
   title,
   headingLevel = 2,
   message,
+  messageClassName = 'max-w-xs',
   actionTo,
   actionLabel,
   onAction,
@@ -40,7 +42,7 @@ export default function EmptyState({
     <div className="flex flex-col items-center justify-center py-16 text-center">
       {Icon && <Icon size={32} className={iconClassName} />}
       {title && <Heading className="text-white font-semibold mb-1">{title}</Heading>}
-      {message && <p className="text-gray-400 text-sm max-w-xs">{message}</p>}
+      {message && <p className={`text-gray-400 text-sm ${messageClassName}`}>{message}</p>}
       {actionLabel && (onAction ? (
         <button
           type="button"

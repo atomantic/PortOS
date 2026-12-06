@@ -206,16 +206,19 @@ export default function PipelineReverseOutline() {
             icon={Loader2}
             iconClassName="animate-spin text-gray-400 mb-3"
             message="Segmenting the manuscript into scenes…"
+            messageClassName="max-w-lg"
           />
         ) : outline?.status === 'no-content' ? (
           <EmptyState
             icon={BookOpen}
             message="Nothing is drafted yet. Write or import a manuscript, then generate the reverse outline."
+            messageClassName="max-w-lg"
           />
         ) : (
           <EmptyState
             icon={Compass}
             message="No reverse outline yet. Generate one to map your scenes by plotline."
+            messageClassName="max-w-lg"
           />
         )
       ) : (

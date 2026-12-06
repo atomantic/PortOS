@@ -216,16 +216,19 @@ export default function PipelineContinuityBible() {
             icon={Loader2}
             iconClassName="animate-spin text-gray-400 mb-3"
             message="Extracting established facts from canon and the manuscript…"
+            messageClassName="max-w-lg"
           />
         ) : ledger?.status === 'no-content' ? (
           <EmptyState
             icon={BookOpen}
             message="No canon and nothing drafted yet. Add characters/places/objects or write a manuscript, then build the ledger."
+            messageClassName="max-w-lg"
           />
         ) : (
           <EmptyState
             icon={BookMarked}
             message="No continuity bible yet. Build one to ledger the facts your story has established."
+            messageClassName="max-w-lg"
           />
         )
       ) : (

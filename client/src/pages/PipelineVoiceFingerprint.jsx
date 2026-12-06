@@ -137,11 +137,13 @@ export default function PipelineVoiceFingerprint() {
           <EmptyState
             icon={Fingerprint}
             message={`Only ${data.issueCount} issue${data.issueCount === 1 ? '' : 's'} drafted — drift needs at least ${data?.config?.minIssues ?? 4} to compute a stable series voice. Draft more issues, then return to see the fingerprint matrix.`}
+            messageClassName="max-w-lg"
           />
         ) : (
           <EmptyState
             icon={BookOpen}
             message="Nothing is drafted yet. Write or import a manuscript, then return to see each issue's voice fingerprint."
+            messageClassName="max-w-lg"
           />
         )
       ) : (
