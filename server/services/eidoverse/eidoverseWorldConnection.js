@@ -4,6 +4,7 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { WebSocket } from 'ws';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { createEidoverseSceneView, updateEidoverseSceneView } from '../../lib/eidoverse/eidoverseSceneInspection.js';
+import { readEidoverseResidentCredential } from '../../lib/eidoverse/eidoverseResidentCredentials.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { EIDOVERSE_PORT, getEidoverseStatus } from './eidoverse.js';
 import { adoptV4Snapshot, ingestV4Log, V4_HELLO, v4Component, v4StateError } from './eidoverseWorldV4Replica.js';
@@ -101,13 +102,13 @@ function protocolMismatch(version) {
 }
 
 export function getWorldV4AgentToken() {
-  return process.env.PORTOS_EIDOVERSE_AGENT_TOKEN?.trim() || null;
+  return readEidoverseResidentCredential('agent');
 }
 
 function v4Join(url) {
   const agentToken = getWorldV4AgentToken();
   if (!agentToken) {
-    throw new ServerError('Enroll the PortOS resident in Eidoverse and configure its server-side agent credential.', {
+    throw new ServerError('PortOS is missing the server-side Eidoverse agent credential for its resident. Your browser sign-in is separate.', {
       status: 409, code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED',
     });
   }
@@ -117,7 +118,7 @@ function v4Join(url) {
       status: 409, code: 'EIDOVERSE_WORLD_ENROLLMENT_TRANSPORT',
     });
   }
-  const token = process.env.PORTOS_EIDOVERSE_JOIN_TOKEN?.trim();
+  const token = readEidoverseResidentCredential('join');
   return { agentToken, ...(token ? { token } : {}), hello: V4_HELLO, replica: true };
 }
 

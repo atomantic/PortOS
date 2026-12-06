@@ -489,6 +489,24 @@ describe('Eidoverse hosted page', () => {
     expect(screen.getByTitle('Eidoverse Worlds')).toBeInTheDocument();
   });
 
+  it.each([
+    ['EIDOVERSE_WORLD_ENROLLMENT_REQUIRED', /needs its own Eidoverse sign-in/, /won’t create this identity/],
+    ['EIDOVERSE_WORLD_GRANT_REQUIRED', /resident needs access/, /grant the enrolled resident a role/],
+    ['EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED', /can’t refresh this world/, /explicitly grant Owner/],
+  ])('guides projection recovery for %s without scheduling anything automatically', async (code, summary, detail) => {
+    const user = userEvent.setup();
+    projectEidoverseWorld.mockRejectedValueOnce(Object.assign(new Error('Original server message'), { code }));
+    renderPage();
+    expect(await screen.findByText(summary)).toBeInTheDocument();
+    await user.click(screen.getByText('How to connect PortOS'));
+    expect(screen.getByText(detail)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resolve with agent' })).toBeEnabled();
+    expect(projectEidoverseWorld).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Retry projection' }));
+    await waitFor(() => expect(projectEidoverseWorld).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText('World projection unavailable.')).not.toBeInTheDocument());
+  });
+
   it('stages a renderer name request in World Design and retains it when save fails', async () => {
     const user = userEvent.setup();
     renderPage();
