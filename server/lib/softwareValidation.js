@@ -11,6 +11,8 @@ export const homebrewStatusQuerySchema = z.object({ fresh: z.enum(['0', '1']).op
 
 export const softwareHistoryQuerySchema = z.object({}).strict();
 
+export const softwareAutoQuerySchema = z.object({}).strict();
+
 export const homebrewUpgradeSchema = z.object({
   names: z.array(homebrewName).min(1).max(500),
   // The owner goes ahead although the upgrade can break what PortOS runs on.

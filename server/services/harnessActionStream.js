@@ -27,6 +27,7 @@ import { acquireSoftwareJob } from './softwareJobLock.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { recordSoftwareMaintenance } from './softwareHistory.js';
+import { emitToOperatorsOn } from './socketIo.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { processAbsent } from '../lib/maintenanceDeferredUpdate.js';
@@ -87,20 +88,7 @@ export const HARNESS_ACTION_COPY = Object.freeze({
   uninstall: { verb: 'Removing', noun: 'uninstaller', skipWhenInstalled: null },
 });
 
-/**
- * Run one harness action, streaming the child's output to the browser as SSE.
- *
- * Resolves once the stream has ended. Throws only BEFORE the headers are
- * flushed (unknown id, unsupported action) — after that point every failure is
- * reported as a terminal SSE frame, because the error middleware can no longer
- * send a JSON body to this response.
- *
- * @param {import('../lib/http/index.js').Request} req
- * @param {import('../lib/http/index.js').Response} res
- * @param {{runtime: unknown, action?: string}} params
- */
-export async function streamHarnessAction(req, res, { runtime: runtimeId, action = 'install', requireSupervisor = false,
-  expectedVersion = null, reviewed = null, preflightTimeoutMs = 15_000 }) {
+function validateHarnessActionTarget(runtimeId, action) {
   if (!RUNTIME_ACTIONS.includes(action)) {
     throw new ServerError('Unknown harness action', { status: 400, code: 'UNKNOWN_HARNESS_ACTION', context: { action: String(action || '') } });
   }
@@ -117,9 +105,78 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
       { status: 400, code: 'UNSUPPORTED_HARNESS_ACTION', context: { runtime: row.id, action } },
     );
   }
+  return row;
+}
 
-  const copy = HARNESS_ACTION_COPY[action];
+/**
+ * Run one harness action, streaming the child's output to the browser as SSE.
+ *
+ * Resolves once the stream has ended. Throws only BEFORE the headers are
+ * flushed (unknown id, unsupported action) — after that point every failure is
+ * reported as a terminal SSE frame, because the error middleware can no longer
+ * send a JSON body to this response.
+ *
+ * @param {import('../lib/http/index.js').Request} req
+ * @param {import('../lib/http/index.js').Response} res
+ * @param {{runtime: unknown, action?: string}} params
+ */
+export async function streamHarnessAction(req, res, { runtime: runtimeId, action = 'install', requireSupervisor = false,
+  expectedVersion = null, reviewed = null, preflightTimeoutMs = 15_000 }) {
+  const row = validateHarnessActionTarget(runtimeId, action);
   const { send, safeEnd } = openSseStream(res);
+  return executeHarnessAction({
+    row,
+    action,
+    requireSupervisor,
+    expectedVersion,
+    reviewed,
+    preflightTimeoutMs,
+    send,
+    safeEnd,
+    onDisconnect: (handler) => onClientDisconnect(req, res, handler),
+  });
+}
+
+/**
+ * Run one harness action without an HTTP SSE response (used by unattended
+ * software maintenance). Reuses the exact same single-flight lock,
+ * `softwareJobLock`, maintenance reservation, supervisor handshake, and
+ * software history recording as `streamHarnessAction`.
+ */
+export async function runHarnessAction({ runtime: runtimeId, action = 'update', io = null, onEvent = null, preflightTimeoutMs = 15_000 }) {
+  const row = validateHarnessActionTarget(runtimeId, action);
+  let terminal = null;
+  let settle;
+  const completed = new Promise((resolve) => { settle = resolve; });
+  const send = (frame) => {
+    if (frame?.type === 'complete' || frame?.type === 'error') terminal = frame;
+    try { onEvent?.(frame); } catch { /* observer error must not disrupt updater */ }
+  };
+  let ended = false;
+  const safeEnd = () => {
+    if (ended) return;
+    ended = true;
+    emitToOperatorsOn(io, 'software:changed', { reason: 'harness' });
+    settle({ ok: terminal?.type === 'complete', frame: terminal, runtime: row.id });
+  };
+  await executeHarnessAction({
+    row,
+    action,
+    requireSupervisor: false,
+    expectedVersion: null,
+    reviewed: null,
+    preflightTimeoutMs,
+    send,
+    safeEnd,
+    onDisconnect: null,
+  });
+  return completed;
+}
+
+async function executeHarnessAction({
+  row, action, requireSupervisor, expectedVersion, reviewed, preflightTimeoutMs, send, safeEnd, onDisconnect,
+}) {
+  const copy = HARNESS_ACTION_COPY[action];
   // The ledger line names the ACTION, not just the harness — three lanes share
   // this logger, and a bare label would file every removal as an install.
   const installLog = createInstallLogger({
@@ -189,7 +246,7 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
 
   // Register before the availability probe. If the modal closes while the probe
   // is resolving, do not start work nobody can observe.
-  onClientDisconnect(req, res, () => {
+  onDisconnect?.(() => {
     clientGone = true;
     cancelPending?.();
     installLog.cancel();

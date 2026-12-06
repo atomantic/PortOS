@@ -33,7 +33,7 @@ import { isAllowedPython } from '../lib/pythonSetup.js';
 import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, HOSTED_MEDIA_BACKENDS, IMAGE_GEN_MODE } from '../lib/generationModes.js';
 import { isPlainObject } from '../lib/objects.js';
 import { resolveBackupConfig } from '../lib/backupConfig.js';
-import { storableAutoUpdateConfig } from '../lib/sharedSchemas.js';
+import { storableAutoUpdateConfig, storableSoftwareAutoMaintenanceConfig } from '../lib/sharedSchemas.js';
 import { DEFAULT_UNTRUSTED_CONTENT_POLICY } from '../lib/untrustedContent.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { namedOrchestrationProfileSchema } from '../lib/cos/cosValidation.js';
@@ -195,6 +195,14 @@ const projectEffectiveAutoUpdate = (safe) => ({
   autoUpdate: { ...safe.autoUpdate, ...storableAutoUpdateConfig(safe.autoUpdate) },
 });
 
+const projectEffectiveSoftwareAutoMaintenance = (safe) => ({
+  ...safe,
+  softwareAutoMaintenance: {
+    ...safe.softwareAutoMaintenance,
+    ...storableSoftwareAutoMaintenanceConfig(safe.softwareAutoMaintenance),
+  },
+});
+
 // Single sanitizer every settings response (GET load + PUT save) runs through,
 // so a leak can't reappear on one path after being closed on the other: strip
 // the top-level `secrets` hierarchy, redact external tokens (#1821), decorate
@@ -202,7 +210,7 @@ const projectEffectiveAutoUpdate = (safe) => ({
 const sanitizeSettingsForResponse = (settings) => {
   // The reservation settings are read through the operator-only system route.
   const { secrets, gpuQuietHours: _ignoredGpuQuietHours, ...safe } = settings;
-  return projectEffectiveAutoUpdate(projectEffectiveBackup(decorateBounds(redactExternalTokens(safe))));
+  return projectEffectiveSoftwareAutoMaintenance(projectEffectiveAutoUpdate(projectEffectiveBackup(decorateBounds(redactExternalTokens(safe)))));
 };
 
 // GET /api/settings
@@ -620,6 +628,11 @@ const saveSettingsPatch = async (body, slicePatch) => {
   // already emitted it — so an added/removed/edited schedule takes effect
   // immediately without a restart, and this route stays decoupled from the
   // autopilot pipeline graph.
+  if (settingsPatch.softwareAutoMaintenance !== undefined) {
+    const { syncSoftwareAutoMaintenanceSchedule } = await import('../services/software/softwareAutoMaintenance.js');
+    await syncSoftwareAutoMaintenanceSchedule(merged)
+      .catch((err) => console.error(`❌ Software auto-maintenance schedule reconcile failed: ${err.message}`));
+  }
   if (settingsPatch.untrustedContent !== undefined) {
     const { clearPendingMergeAssessmentHolds } = await import('../services/prWatcher.js');
     await clearPendingMergeAssessmentHolds()

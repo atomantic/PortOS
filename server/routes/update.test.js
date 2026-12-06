@@ -68,6 +68,9 @@ vi.mock('../services/homebrewUpgrades.js', () => ({
   startHomebrewJob: vi.fn(),
   setHomebrewHold: vi.fn(),
 }));
+vi.mock('../services/software/softwareAutoMaintenance.js', () => ({
+  getSoftwareAutoMaintenanceStatus: vi.fn(),
+}));
 
 import * as updateChecker from '../services/updateChecker.js';
 import { launchUpdate } from '../services/updateExecutor.js';
@@ -82,6 +85,7 @@ import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { getBrowserUpdateSnapshot } from '../services/runtimeUpdateReview.js';
 import { startBlenderInstall } from '../services/blenderInstaller.js';
 import { startHomebrewJob, setHomebrewHold } from '../services/homebrewUpgrades.js';
+import { getSoftwareAutoMaintenanceStatus } from '../services/software/softwareAutoMaintenance.js';
 import updateRoutes from './update.js';
 
 // The execute route streams all progress over `req.app.get('io')`; without one
@@ -785,4 +789,39 @@ it('GET /api/update/browser returns the observed browser snapshot', async () => 
   const res = await request(makeApp()).get('/api/update/browser');
   expect(res.status).toBe(200);
   expect(res.body).toEqual(snapshot);
+});
+
+describe('GET /api/update/software/auto', () => {
+  beforeEach(() => getSoftwareAutoMaintenanceStatus.mockReset());
+
+  it('returns automatic software maintenance status payload', async () => {
+    const payload = {
+      config: {
+        enabled: false,
+        minIntervalHours: 24,
+        autoRepairHomebrewFallout: false,
+        upgradeSafeHomebrewFormulae: false,
+        updateYtDlp: false,
+        updateHarnesses: false,
+      },
+      bounds: { minIntervalHours: { min: 6, max: 168 }, repairCooldownMinutes: 60 },
+      platform: { isMacOs: true, homebrewSupported: true },
+      runtime: { armedAt: null, lastRunAt: null, lastSkip: null, lastOutcome: null },
+      nextRunAt: null,
+      nextRepairAt: null,
+      activity: null,
+    };
+    getSoftwareAutoMaintenanceStatus.mockResolvedValue(payload);
+    const res = await request(makeApp()).get('/api/update/software/auto');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(payload);
+    expect(getSoftwareAutoMaintenanceStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects unexpected query parameters with 400', async () => {
+    const res = await request(makeApp()).get('/api/update/software/auto?unexpected=1');
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(getSoftwareAutoMaintenanceStatus).not.toHaveBeenCalled();
+  });
 });

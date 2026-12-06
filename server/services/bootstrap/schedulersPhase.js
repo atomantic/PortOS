@@ -4,6 +4,7 @@ import { startIdleReaper } from '../../lib/managedDaemon.js';
 import { armCommissionScheduler } from '../bootstrapSequence.js';
 import { startBackupScheduler } from '../backupScheduler.js';
 import { startAutoUpdateScheduler } from '../autoUpdateScheduler.js';
+import { startSoftwareAutoMaintenanceScheduler } from '../software/softwareAutoMaintenance.js';
 import { startPrivacyRecheckScheduler } from '../privacy/privacyRecheckScheduler.js';
 import { startQuotaBurnScheduler } from '../quotaBurnRunner.js';
 import { startMaintenanceRunScheduler } from '../maintenanceRun.js';
@@ -76,6 +77,11 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // and then runs the SAME update the matching button runs. Registering the
   // poll launches nothing by itself.
   startAutoUpdateScheduler(io).catch(err => logBootstrapFailure('❌ Auto-update scheduler init failed', err));
+  // Opt-in unattended software maintenance (Settings → Software) — OFF by default
+  // for master and every category toggle (ETHOS.md §4). Polls for idle windows and
+  // dispatches through the same service actions a manual click uses; never makes
+  // LLM calls and never restarts PortOS (`node`/`pm2`).
+  startSoftwareAutoMaintenanceScheduler(io).catch(err => logBootstrapFailure('❌ Software auto-maintenance scheduler init failed', err));
   // Initialize Privacy Center opt-out recheck scheduler — OFF by default; only
   // re-runs the broker scan + opt-out pass when the user opts in via
   // Settings → Privacy (sanctioned scheduled-automation exception) (#2145).
