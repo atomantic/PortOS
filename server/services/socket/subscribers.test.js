@@ -27,11 +27,11 @@ describe('createSubscriberRegistry', () => {
 
     registry.add('command', socket);
     registry.add('cos', socket);
-    registry.add('beeper', socket);
+    registry.add('loops', socket);
 
     expect(sharedCommandSet.has(socket)).toBe(true);
     expect(registry.size('cos')).toBe(1);
-    expect(registry.size('beeper')).toBe(1);
+    expect(registry.size('loops')).toBe(1);
     // Only one disconnect listener is attached per socket regardless of set count.
     expect(socket.listenerCount('disconnect')).toBe(1);
 
@@ -40,7 +40,7 @@ describe('createSubscriberRegistry', () => {
     expect(sharedCommandSet.has(socket)).toBe(false);
     expect(registry.size('command')).toBe(0);
     expect(registry.size('cos')).toBe(0);
-    expect(registry.size('beeper')).toBe(0);
+    expect(registry.size('loops')).toBe(0);
   });
 
   it('broadcasts to connected sockets and lazily prunes disconnected ones', () => {
@@ -94,20 +94,20 @@ describe('registerDefaultSubscribers', () => {
     registerDefaultSubscribers(peer, registry, isPeerSocket);
 
     operator.trigger('cos:subscribe', { taskLists: 'invalidate' });
-    operator.trigger('beeper:subscribe');
+    operator.trigger('loops:subscribe');
     peer.trigger('cos:subscribe', { taskLists: 'invalid-value' });
 
     expect(operator.cosTaskLists).toBe('invalidate');
     expect(peer.cosTaskLists).toBeUndefined();
     expect(registry.size('cos')).toBe(1);
     expect(registry.size('peerCos')).toBe(1);
-    expect(registry.size('beeper')).toBe(1);
-    expect(operator.emitted).toEqual([['cos:subscribed'], ['beeper:subscribed']]);
+    expect(registry.size('loops')).toBe(1);
+    expect(operator.emitted).toEqual([['cos:subscribed'], ['loops:subscribed']]);
     expect(peer.emitted).toEqual([['cos:subscribed']]);
 
-    operator.trigger('beeper:unsubscribe');
-    expect(registry.size('beeper')).toBe(0);
-    expect(operator.emitted.at(-1)).toEqual(['beeper:unsubscribed']);
+    operator.trigger('loops:unsubscribe');
+    expect(registry.size('loops')).toBe(0);
+    expect(operator.emitted.at(-1)).toEqual(['loops:unsubscribed']);
 
     // Disconnecting removes both operator and peer from their respective sets automatically.
     operator.trigger('disconnect');

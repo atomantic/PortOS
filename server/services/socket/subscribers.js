@@ -119,9 +119,6 @@ export function registerDefaultSubscribers(socket, registry, isPeerSocket) {
   bindSubscriber(socket, 'instances', registry, 'instances');
   bindSubscriber(socket, 'loops', registry, 'loops');
   bindSubscriber(socket, 'code-animation', registry, 'code-animation');
-  // Beeper realtime subscribers (#33): invalidation frames and transport
-  // liveness ONLY — never a global emit.
-  bindSubscriber(socket, 'beeper', registry, 'beeper');
   bindSubscriber(socket, 'fableloom', registry, 'fableloom');
   bindSubscriber(socket, 'command', registry, 'command');
   bindSubscriber(socket, 'media-jobs', registry, 'media-jobs');

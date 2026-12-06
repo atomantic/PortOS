@@ -1,7 +1,7 @@
 /**
  * Shared dependency-free XML/HTML entity decoder.
  *
- * `decodeXmlEntities(str, extraEntities?)`, a single left-to-right pass decoding the five predefined named entities, decimal (`&#NN;`) and hex (`&#xNN;`) refs and a caller-supplied extra-entity map (e.g. `{ nbsp: ' ', zwnj: '' }`). Replaces four private copies (#1876); used by the Apple Health `export.xml` parser, GitHub/Claude changelog Atom feeds, Pinterest/RSS, Gmail HTML-to-text and the SongBook paste and Beeper browser wrappers. Single-pass is double-decode-safe (`&amp;` is consumed in the same scan, so a literal `&amp;lt;` decodes to `&lt;`, not `<`), and unknown entities and out-of-range code points are left untouched rather than dropped or thrown on, so one malformed reference can't corrupt or abort the surrounding parse.
+ * `decodeXmlEntities(str, extraEntities?)`, a single left-to-right pass decoding the five predefined named entities, decimal (`&#NN;`) and hex (`&#xNN;`) refs and a caller-supplied extra-entity map (e.g. `{ nbsp: ' ', zwnj: '' }`). Replaces four private copies (#1876); used by the Apple Health `export.xml` parser, GitHub/Claude changelog Atom feeds, Pinterest/RSS, Gmail HTML-to-text and the SongBook paste. Single-pass is double-decode-safe (`&amp;` is consumed in the same scan, so a literal `&amp;lt;` decodes to `&lt;`, not `<`), and unknown entities and out-of-range code points are left untouched rather than dropped or thrown on, so one malformed reference can't corrupt or abort the surrounding parse.
  */
 
 const NAMED_ENTITIES = {

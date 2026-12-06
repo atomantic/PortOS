@@ -71,8 +71,8 @@ describe('resolveAuditPriorityScope', () => {
     expect(scope.exempt).toBe(false);
     expect(scope.p0).toEqual([]);
     expect(scope.p2).toEqual([]);
-    // Beeper ships disabled, so with no visit it is dormant before any evidence exists.
-    expect(scope.p3).toContainEqual(entry('beeper'));
+    // OpenClaw ships disabled, so with no visit it is dormant before any evidence exists.
+    expect(scope.p3).toContainEqual(entry('openclaw'));
     expect(labels(scope.p3)).not.toContain('Brain');
   });
 
@@ -103,16 +103,16 @@ describe('resolveAuditPriorityScope', () => {
     for (const taskType of ['security', 'privacy', 'data-integrity-safety', 'data-safety', 'data-integrity', 'upgrade-rehearsal']) {
       const scope = await resolveAuditPriorityScope(PORTOS, taskType);
       expect(scope.exempt, taskType).toBe(true);
-      expect(scope.p3, taskType).toContainEqual(entry('beeper'));
+      expect(scope.p3, taskType).toContainEqual(entry('openclaw'));
     }
     expect((await resolveAuditPriorityScope(PORTOS, 'ui-runtime-bugs')).exempt).toBe(false);
   });
 
   it('hands out copies, so a caller cannot edit the catalog through the scope', async () => {
     const scope = await resolveAuditPriorityScope(PORTOS, 'performance-efficiency');
-    const beeper = scope.p3.find((area) => area.label === 'Beeper');
-    beeper.globs.push('server/**');
-    expect(getFeatureArea('beeper').codeGlobs).not.toContain('server/**');
+    const openclaw = scope.p3.find((area) => area.label === 'OpenClaw');
+    openclaw.globs.push('server/**');
+    expect(getFeatureArea('openclaw').codeGlobs).not.toContain('server/**');
   });
 
   it('falls back to no scope when the usage store is unavailable, on stdout with a skip marker', async () => {

@@ -1,0 +1,41 @@
+/**
+ * Features PortOS has removed whose data an upgrade leaves in place for the user to clean up.
+ *
+ * Removing a feature never deletes what it stored. An upgrade drops only the settings keys
+ * that the strict settings schemas would refuse; the feature's `data/` directories and
+ * PostgreSQL tables stay until the user deletes them from Data Manager → Retired feature data
+ * (`services/retiredFeatureData.js`). The full-restore reset plan reads `RETIRED_TABLES` so a
+ * table that lingers here, or comes back from an older snapshot, is a known object rather than
+ * an unexpected one.
+ *
+ * Tables are listed children first. Nothing outside a feature's own tables may reference them.
+ */
+
+export const RETIRED_FEATURES = Object.freeze([
+  Object.freeze({
+    id: 'social-agents',
+    label: 'Social Agents (Moltbook, Moltworld)',
+    retiredIn: 'v3.0.0',
+    description: 'Agent personalities, platform account credentials, automation schedules, drafts, activity and published-content history.',
+    dataDirs: Object.freeze(['agents']),
+    tables: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'beeper',
+    label: 'Beeper',
+    retiredIn: 'v3.0.0',
+    description: 'Mirrored conversations, messages, participants and attachments, the encrypted access token, outbox drafts and Tribe identity links made from Beeper participants.',
+    dataDirs: Object.freeze(['beeper']),
+    tables: Object.freeze([
+      'beeper_outbox', 'beeper_reconcile_cursors', 'beeper_sync_cursors', 'beeper_attachments',
+      'beeper_participants', 'beeper_messages', 'beeper_conversations', 'beeper_credentials',
+      'beeper_accounts', 'tribe_identities',
+    ]),
+  }),
+]);
+
+export const RETIRED_FEATURE_IDS = Object.freeze(RETIRED_FEATURES.map(({ id }) => id));
+export const RETIRED_TABLES = Object.freeze(RETIRED_FEATURES.flatMap(({ tables }) => tables));
+export const RETIRED_DATA_DIRS = Object.freeze(RETIRED_FEATURES.flatMap(({ dataDirs }) => dataDirs));
+
+export const getRetiredFeature = (id) => RETIRED_FEATURES.find((feature) => feature.id === id) ?? null;

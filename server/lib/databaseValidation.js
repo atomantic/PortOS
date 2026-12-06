@@ -5,6 +5,7 @@
  */
 
 import { z } from './schema/index.js';
+import { RETIRED_FEATURE_IDS } from './retiredFeatures.js';
 
 // DELETE /api/data/:category — purge a category, or one entry inside it.
 // `subPath` names a single top-level entry of the category directory; omitting
@@ -52,3 +53,8 @@ export const databaseExportSchema = z.object({
 export const dataArchiveBodySchema = z.object({
   daysToKeep: z.preprocess((value) => (value == null ? undefined : value), z.coerce.number().finite().min(0).optional()),
 });
+
+// DELETE /api/data/retired/:featureId — remove one retired feature's leftover data.
+export const retiredFeatureParamsSchema = z.object({
+  featureId: z.enum(RETIRED_FEATURE_IDS),
+}).strict();

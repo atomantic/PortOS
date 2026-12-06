@@ -28,6 +28,7 @@ import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import DataTreemap from '../components/dataManager/DataTreemap';
 import CosStoragePanel from '../components/dataManager/CosStoragePanel';
 import DataSelectionPanel from '../components/dataManager/DataSelectionPanel';
+import RetiredFeatureDataSection from '../components/dataManager/RetiredFeatureDataSection';
 import { DATA_KINDS, DATA_KIND_ORDER, HATCH_STYLE, dataKindOf } from '../components/dataManager/dataKinds';
 
 const MediaLightbox = lazyWithReload(() => import('../components/media/MediaLightbox.jsx'));
@@ -313,7 +314,12 @@ function CategoryRow({ onVideoPreview, onMaintenanceComplete, cat, maxSize, onEx
                     : 'These files are the only copy, so there is no whole-category purge — delete individual entries from the list below.'}
                 </span>
               )}
-              {!cat.archivable && !cat.deletable && (
+              {cat.retiredFeature && (
+                <span className="text-xs text-gray-500">
+                  This data belongs to a removed feature. Delete it, together with its database tables, under Retired feature data.
+                </span>
+              )}
+              {!cat.archivable && !cat.deletable && !cat.retiredFeature && (
                 <span className="text-xs text-gray-500">
                   {unclassified
                     ? 'PortOS has no classification for this directory, so it withholds Archive and Purge rather than risk deleting something irreplaceable. Inspect the contents below and remove it from a terminal if you know it is safe.'
@@ -825,6 +831,7 @@ export default function DataManager() {
               onSelect={selectCategory}
               onShowActions={showSelectedActions}
             />}
+            <RetiredFeatureDataSection onRemoved={fetchOverview} />
             <TombstoneGcSection />
           </div>
         </div>

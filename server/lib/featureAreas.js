@@ -219,18 +219,6 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/services/apiStackerNews.js',
     ],
   }),
-  area({
-    id: 'beeper', label: 'Beeper', instanceFeatureId: 'beeper',
-    codeGlobs: [
-      'server/{lib,routes}/beeper*',
-      'server/lib/db/schema/beeper.js',
-      'server/services/beeper/**',
-      'client/src/components/messages/{BeeperTab.jsx,beeper/**}',
-      'client/src/components/tribe/BeeperIdentitiesPanel.jsx',
-      'client/src/{hooks,lib}/{useBeeper,beeper}*',
-      'client/src/services/apiBeeper.js',
-    ],
-  }),
 
   // Core areas: always installed, so a core area never learns below P2.
   area({
@@ -352,7 +340,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/db/schema/tribe.js',
       'server/services/tribe*',
       'client/src/pages/Tribe*',
-      'client/src/components/tribe/!(BeeperIdentitiesPanel*)',
+      'client/src/components/tribe/**',
       'client/src/components/TribeCareWidget*',
       'client/src/lib/tribe*',
     ],
@@ -389,7 +377,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/{message,telegram}*',
       'server/services/{message,contacts,telegram,gmail,discord,whatsapp}*',
       'client/src/pages/Messages*',
-      'client/src/components/messages/!(Beeper*|IMessage*|Signal*|beeper)',
+      'client/src/components/messages/!(IMessage*|Signal*)',
     ],
   }),
   area({

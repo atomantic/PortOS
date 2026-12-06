@@ -1,6 +1,6 @@
 import ListLoadError from '../components/ui/ListLoadError';
 import { useNavigate, useParams } from '../lib/router/index.js';
-import { Mail, RefreshCw, Settings, MessageSquare, MessageCircle, Users } from '../components/icons';
+import { Mail, RefreshCw, Settings, MessageSquare, Users } from '../components/icons';
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { getMessageAccounts } from '../services/apiMessages.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -22,7 +22,6 @@ const DraftsTab = lazyWithReload(() => import('../components/messages/DraftsTab'
 const SyncTab = lazyWithReload(() => import('../components/messages/SyncTab'));
 const IMessageTab = lazyWithReload(() => import('../components/messages/IMessageTab'));
 const SignalTab = lazyWithReload(() => import('../components/messages/SignalTab'));
-const BeeperTab = lazyWithReload(() => import('../components/messages/BeeperTab'));
 const ContactsTab = lazyWithReload(() => import('../components/messages/ContactsTab'));
 
 // Presentation per tab id. The manifest (`tabGroup: 'messages'`) owns
@@ -30,9 +29,9 @@ const ContactsTab = lazyWithReload(() => import('../components/messages/Contacts
 // `fullBleed: true` — tab owns internal scroll/height; Messages skips padded overflow wrapper.
 // `needsAccounts: true` — tab renders the account list, so it waits for that fetch.
 // `recordParam: true` — tab uses the shared `/messages/:tab/:chatKey` second
-// segment to carry ITS open record in the URL (iMessage a chat key, Beeper a
-// conversation id). Declared here rather than as a hardcoded tab name below, so
-// a third tab that deep-links a record does not have to be remembered twice.
+// segment to carry ITS open record in the URL (iMessage a chat key). Declared
+// here rather than as a hardcoded tab name below, so another tab that deep-links
+// a record does not have to be remembered twice.
 // `feature` is NOT declared here: it rides through from the manifest entry via
 // `getPageNavTabs`, so the pill and the sidebar gate on one field.
 // Throws at import time if the manifest and this map drift.
@@ -41,7 +40,6 @@ const TAB_PRESENTATION = {
   drafts: { icon: Mail, needsAccounts: true },
   imessage: { icon: MessageSquare, fullBleed: true, recordParam: true },
   signal: { icon: MessageSquare },
-  beeper: { icon: MessageCircle, fullBleed: true, recordParam: true },
   contacts: { icon: Users },
   sync: { icon: RefreshCw, needsAccounts: true },
   config: { icon: Settings, needsAccounts: true },
@@ -63,8 +61,8 @@ export default function Messages() {
   const { chatKey } = useParams();
   const activeTab = useValidTab(TABS, 'inbox');
   const fullBleed = FULL_BLEED_TAB_IDS.has(activeTab);
-  // Gate the Beeper pill on the instance feature the same way the sidebar does
-  // (#30): the route stays live for a direct link/bookmark/voice nav, but the
+  // Gate feature-owned pills (iMessage, Signal) on the instance feature the same
+  // way the sidebar does (#30): the route stays live for a direct link/bookmark/voice nav, but the
   // tab strip itself must not offer a way to navigate to a disabled feature.
   const { isFeatureEnabled } = useInstanceFeatures();
   const visibleTabs = filterNavByFeatures(TABS, isFeatureEnabled);
@@ -132,8 +130,6 @@ export default function Messages() {
         return <IMessageTab />;
       case 'signal':
         return <SignalTab />;
-      case 'beeper':
-        return <BeeperTab />;
       case 'contacts':
         return <ContactsTab />;
       default:
@@ -167,11 +163,9 @@ export default function Messages() {
         subtitle="Unified email and messaging management"
         // #35 real-browser pass: this counts the email-style provider accounts
         // (Gmail/Outlook/Teams — `api.getMessageAccounts()`) that Inbox/Drafts/
-        // Sync/Config act on. It is unrelated to Beeper's own account roster
-        // (`beeper_accounts`, shown inside its own settings drawer) or to any
-        // other bridge tab's accounts, so it read "0 accounts" while the Beeper
-        // mirror held nine — correct for what it measures, misleading shown on
-        // a tab it says nothing about. Scope it to the tabs that actually use
+        // Sync/Config act on. It is unrelated to the bridge tabs' own accounts,
+        // so it read "0 accounts" on a bridge tab with a full mirror — correct
+        // for what it measures, misleading shown on a tab it says nothing about. Scope it to the tabs that actually use
         // this fetch, same `ACCOUNT_TAB_IDS` gate the loading skeleton already
         // keys off, rather than teaching it a second "accounts" meaning.
         actions={loading || !ACCOUNT_TAB_IDS.has(activeTab) ? null : (

@@ -1,12 +1,11 @@
 /**
  * Domain-specific Socket.IO bridges for errors, apps, notifications, digital
  * twin, brain, review queue (with shared privateSecurity redaction),
- * Beeper, code animations, loops, record invalidations, and FableLoom runs.
+ * code animations, loops, record invalidations, and FableLoom runs.
  */
 import { errorEvents, sanitizeContext, socketErrorFields } from '../../lib/errorHandler.js';
 import { sourceWatchEvents } from '../../lib/sourceWatchEvents.js';
 import { appsEvents } from '../apps.js';
-import { beeperSocketEvents } from '../beeper/beeperSocketEvents.js';
 import { BRAIN_ENTITY_TYPES, brainEvents } from '../brain/brainStorage.js';
 import { codeAnimationEvents } from '../codeAnimation/events.js';
 import { cosEvents } from '../cos/cosEvents.js';
@@ -170,14 +169,6 @@ export function setupDomainBridges(subscribers, { invalidateMindVisibility }) {
   setupBrainBridge();
 
   setupReviewBridge();
-
-  // Bridge the server's Beeper WebSocket onto Socket.IO (#33, decided on #12).
-  // THIS MUST NEVER BE `getIo().emit`: `peerSocketRelay.js` opens a Socket.IO
-  // client to every online peer, so a global emit crosses the wire to other
-  // installs. Beeper content is PII and machine-local, so frames carry
-  // invalidation and transport liveness only.
-  beeperSocketEvents.on('invalidate', (data) => subscribers.broadcast('beeper', 'beeper:invalidate', data));
-  beeperSocketEvents.on('state', (data) => subscribers.broadcast('beeper', 'beeper:realtime', data));
 
   // Stay on the subscriber set so frames never cross the peer relay.
   codeAnimationEvents.on('changed', (payload) => subscribers.broadcast('code-animation', 'code-animation:changed', payload));

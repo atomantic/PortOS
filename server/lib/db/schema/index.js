@@ -43,7 +43,6 @@ import { stackerNewsDdl } from './stackerNews.js';
 import { xDdl } from './x.js';
 import { mindToolRecipesDdl } from './mindToolRecipes.js';
 import { decksDdl } from './decks.js';
-import { beeperDdl } from './beeper.js';
 import { githubNotificationsDdl } from './githubNotifications.js';
 import { auditDdl, auditedTables, buildAuditTriggers } from './audit.js';
 import { syncFeedDdl, syncFeedTables, buildSyncFeedTriggers } from './syncFeed.js';
@@ -80,7 +79,6 @@ export {
   privacyDdl,
   stackerNewsDdl,
   xDdl,
-  beeperDdl,
   githubNotificationsDdl,
   mindToolRecipesDdl,
   decksDdl,
@@ -118,9 +116,7 @@ export function buildUpgradeDdl() {
 // Phase 2 — the `catalogDDL` list: catalog + all creative-app tables, then the
 // record_audit table/function, then the per-table audit triggers. catalog_user_types
 // is threaded in AFTER the media block to match its original position (see catalog.js).
-// `beeperDdl` is appended after `xDdl` (#27) — same external-mirror shape as
-// stackerNews/x, added last of that group, before the audit block. The
-// commit-ordered sync feed (#8315) comes last: its triggers attach to memories
+// The commit-ordered sync feed (#8315) comes last: its triggers attach to memories
 // and the catalog tables, which must already exist.
 export function buildCatalogDdl() {
   return [
@@ -139,7 +135,6 @@ export function buildCatalogDdl() {
     ...privacyDdl,
     ...stackerNewsDdl,
     ...xDdl,
-    ...beeperDdl,
     ...githubNotificationsDdl,
     ...mindToolRecipesDdl,
     ...decksDdl,

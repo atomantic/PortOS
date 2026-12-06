@@ -99,53 +99,6 @@ export function matchPeople(identities = [], index) {
   return ids;
 }
 
-// ---------------------------------------------------------------------------
-// Network-scoped identity axis (#34, decided on #10): the `tribe_identities` (kind, network, handle) key, a THIRD axis separate from identityFromHandle, which classifies a bare string of unknown
-// provenance by testing for `@` and so misclassifies a Matrix-style id like `@discord_123:beeper.com` as an email (#15, deferred to this work). These functions only see an already-scoped Beeper `handle`
-// (`User.phoneNumber` or `User.username`, never `User.id`), so that collision doesn't apply; what does is #15's other finding: a digit-bearing non-phone handle must never collapse into a fabricated
-// E.164 key. `classifyNetworkHandle` takes the phone branch only when the value contains NO letters, never merely "has enough digits".
-// ---------------------------------------------------------------------------
-
-// Lowercase, trim, strip a leading '@' (the normalization #10 specifies before tribe_identities).
-export function normalizeNetworkHandle(value) {
-  if (value == null) return '';
-  return String(value).trim().toLowerCase().replace(/^@+/, '');
-}
-
-// Phone-SHAPED only when, after stripping spaces/hyphens/parens/dots and an optional leading '+', every character is a digit; any letter ("user5550100199") takes the 'handle' branch (the #15 hazard).
-const PHONE_SHAPE_RE = /^\+?[0-9]+$/;
-// E.164 numbers run ~7-15 digits (some Pacific island plans are 7). A shorter all-digit token (PIN-like username) is refused as a phone. Residual ambiguity for a long all-digit non-phone id
-// (a Discord snowflake) is an accepted limit: nothing upstream feeds one through `handle` (source_user_id carries those).
-const MIN_PHONE_DIGITS = 7;
-const MAX_PHONE_DIGITS = 15;
-
-/** Classify an already network-scoped Beeper handle (never a bare `User.id` / Matrix id) into the `tribe_identities` `{ kind, handle }` shape, or `null` when blank: `'phone'` (E.164 via normalizePhone) or `'handle'` (lowercased, trimmed, `@`-stripped). */
-export function classifyNetworkHandle(value) {
-  const raw = value == null ? '' : String(value).trim();
-  if (!raw) return null;
-  const stripped = raw.replace(/[\s().-]/g, '');
-  if (PHONE_SHAPE_RE.test(stripped)) {
-    const digits = stripped.replace(/^\+/, '');
-    if (digits.length >= MIN_PHONE_DIGITS && digits.length <= MAX_PHONE_DIGITS) {
-      const phone = normalizePhone(stripped);
-      if (phone) return { kind: 'phone', handle: phone };
-    }
-  }
-  const handle = normalizeNetworkHandle(raw);
-  return handle ? { kind: 'handle', handle } : null;
-}
-
-// Soft-delete parity: a `tribe_person_id` cache column reads as "linked" consistently wherever a beeper_participants row is shaped.
-
-/**
- * A `beeper_participants.tribe_person_id` cache column plus the joined `tribe_people.deleted` flag, collapsed to ONE answer. `tribe.deletePerson` is a SOFT delete (the FK's ON DELETE CASCADE never fires),
- * so the raw column can point at a person who no longer counts. Both row shapers (`services/beeper/beeperConversations.js`, `services/beeper/beeperTribe.js`) call this so a soft-deleted link reads as unlinked everywhere (`null`,
- * never a dead id with no re-link affordance); extracted because two copies had drifted (one nulled the id, the other did not).
- */
-export function resolveLinkedPersonId(tribePersonId, tribePersonDeleted) {
-  return tribePersonId && !tribePersonDeleted ? tribePersonId : null;
-}
-
 /**
  * The idempotency key a calendar event carries on `tribe_touchpoints.dedupe_key`: ONE builder for the sync auto-logger (`calendarSync.js`) and the manual route (`tribe.createCalendarTouchpoint`) so a hand-logged
  * and a synced event collide on the unique index. Keyed on the provider id when present (the cache's `externalId || id` convention); null when the event has no usable id.

@@ -181,17 +181,6 @@ describe('fetchWithTimeout', () => {
     expect(settled).toBe('still-open');
   });
 
-  it('honors bodyDeadline: false for a caller that bounds its own stream', async () => {
-    vi.stubGlobal('fetch', vi.fn((_url, opts) => Promise.resolve(stallingResponse(opts.signal))));
-
-    const res = await fetchWithTimeout('http://example.com', {}, 60, { bodyDeadline: false });
-    const settled = await Promise.race([
-      res.text().then(() => 'read', () => 'aborted'),
-      new Promise((resolve) => setTimeout(() => resolve('still-open'), 200)),
-    ]);
-    expect(settled).toBe('still-open');
-  });
-
   it('releases the deadline once the body is fully read', async () => {
     const clearSpy = vi.spyOn(global, 'clearTimeout');
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{"ok":true}', { status: 200 }))));

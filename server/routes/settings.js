@@ -120,16 +120,6 @@ const redactExternalTokens = (settings) => {
     const { apiKey, ...rest } = next.civitai;
     next.civitai = rest;
   }
-  // Beeper access token (#30/#31) — write-only, same posture as
-  // imageGen.hfToken / civitai.apiKey above. Since #31 the live credential is
-  // AES-256-GCM in `beeper_credentials`, not here; this strip covers the LEGACY
-  // plaintext field, which `beeperCredentials.resolveBeeperToken` still reads as
-  // a fallback for an install that hand-edited one. Nothing writes it, and it
-  // must never be echoed back to the client on a settings GET.
-  if (isPlainObject(next.beeper)) {
-    const { token, ...rest } = next.beeper;
-    next.beeper = rest;
-  }
   // fal.ai / reactor.inc video keys (#8997) — same write-only posture, but
   // nested one level deeper (`videoGen.fal.apiKey` / `videoGen.reactor.apiKey`),
   // since `hydratePrivateKeys` re-injects them into `settings.videoGen` on
@@ -152,8 +142,8 @@ const redactExternalTokens = (settings) => {
 // the one-level slice merge cannot keep: an incoming `videoGen.fal` object
 // replaces the stored `fal` as a value, so the key — redacted out of GET and
 // owned by the credential routes — is re-injected when the incoming backend
-// object omits it. (A key one level down, `imageGen.hfToken`, `civitai.apiKey`
-// and the legacy `beeper.token`, survives the slice merge itself.)
+// object omits it. (A key one level down, `imageGen.hfToken` and `civitai.apiKey`,
+// survives the slice merge itself.)
 const preserveExternallyOwnedKeys = (next, current) => {
   const incomingParent = next.videoGen;
   if (!isPlainObject(incomingParent)) return next;
@@ -285,31 +275,10 @@ router.post('/features/eidoverse/host', asyncHandler(async (_req, res) => {
   res.json(await ensureEidoverseHost());
 }));
 
-// The Beeper sweep scheduler and its realtime transport arm on the instance
-// feature plus a stored token, and that gate used to be read at boot only — so
-// turning the feature on left realtime down and no sweep registered until the
-// next restart (fork issue #1, final live pass). Reconciling here closes that
-// half; the credential paths close the other. Beeper sits in the `comms` group,
-// so the group toggle moves the same gate — and so does the general settings
-// PUT below, when it flips the user's own `settings.beeper.enabled` sync
-// toggle: that save used to persist silently and never reach
-// `startBeeperScheduler()` until a restart.
-//
-// Imported lazily inside the handler: a feature toggle is a rare path, and the
-// arming module reaches the whole Beeper service graph (`ws` included), which
-// has no business loading with every settings request.
-const BEEPER_FEATURE_GROUP = 'comms';
-async function reconcileBeeperArming(reason, options = {}) {
-  const { reconcileBeeperIngestion } = await import('../services/beeper/beeperArming.js');
-  // The flag is already persisted, so a reconcile failure must not turn a saved
-  // toggle into a 500.
-  await reconcileBeeperIngestion({ reason, ...options })
-    .catch((err) => console.error(`❌ Beeper ingestion reconcile (${reason}) failed: ${err.message}`));
-}
-
 // The iTerm2 bridge connects only while its feature is on (#8114): turning it
 // off must drop the connection now, and turning it on must serve an already-
-// open iTerm2 view without a restart. Same persisted-flag rule as above.
+// open iTerm2 view without a restart. The flag is already persisted, so a
+// reconcile failure must not turn a saved toggle into a 500.
 async function reconcileItermOnToggle() {
   const { reconcileItermBridge } = await import('../services/itermBridge.js');
   await reconcileItermBridge({ reason: 'feature-toggle' })
@@ -326,21 +295,6 @@ async function reconcileDockerContainmentOnToggle(enabled) {
     .catch((err) => console.error(`❌ Docker containment reconcile (feature-toggle) failed: ${err.message}`));
 }
 
-// An interval-only Beeper save (no `enabled` flip) used to take effect only
-// at the next process restart: the registered event's `intervalMs` is read
-// once, at `schedule()` time (`createSettingsGatedScheduler.js`), and
-// `startBeeperScheduler()` deliberately no-ops once `beeper-sync` is already
-// registered (fork issue #79). `restartBeeperScheduler()` is the fix — cancel
-// and register fresh, which reads `getBeeperSyncConfig()` again and picks up
-// whatever interval was just persisted. Lazily imported for the same reason
-// `reconcileBeeperArming` above is: this is a rare save, and the scheduler
-// module reaches the whole Beeper service graph.
-async function restartBeeperSchedulerForIntervalChange(reason) {
-  const { restartBeeperScheduler } = await import('../services/beeper/beeperScheduler.js');
-  await restartBeeperScheduler()
-    .catch((err) => console.error(`❌ Beeper scheduler restart (${reason}) failed: ${err.message}`));
-}
-
 // PUT /api/settings/features/:featureId
 // `enabled` is nullable: null clears a grouped feature's override back to
 // "inherit" (see instanceFeatureUpdateSchema and updateInstanceFeature).
@@ -348,7 +302,6 @@ router.put('/features/:featureId', asyncHandler(async (req, res) => {
   const featureId = validateRequest(instanceFeatureIdSchema, req.params.featureId);
   const { enabled } = validateRequest(instanceFeatureUpdateSchema, req.body || {});
   const result = await updateInstanceFeature(featureId, enabled);
-  if (featureId === 'beeper') await reconcileBeeperArming('feature-toggle');
   if (featureId === 'iterm') await reconcileItermOnToggle();
   if (featureId === 'docker-containment') {
     await reconcileDockerContainmentOnToggle(result.features.find((feature) => feature.id === 'docker-containment')?.enabled === true);
@@ -361,7 +314,6 @@ router.put('/features/groups/:groupId', asyncHandler(async (req, res) => {
   const groupId = validateRequest(instanceFeatureGroupIdSchema, req.params.groupId);
   const { enabled } = validateRequest(instanceFeatureGroupUpdateSchema, req.body || {});
   const result = await updateInstanceFeatureGroup(groupId, enabled);
-  if (groupId === BEEPER_FEATURE_GROUP) await reconcileBeeperArming('feature-group-toggle');
   res.json(result);
 }));
 
@@ -456,15 +408,6 @@ const pruneUndefined = (value) => {
     .map(([key, child]) => [key, pruneUndefined(child)]));
 };
 
-// Keys stored inside a slice that its schema does not describe because another route owns them (the legacy Beeper token, see preserveExternallyOwnedKeys
-// and redactExternalTokens). The slice merge keeps them; the merged-slice recheck must not hold them to the slice's strict schema.
-const EXTERNALLY_OWNED_SLICE_KEYS = Object.freeze({ beeper: ['token', 'tokenExpiresAt'] });
-const withoutExternallyOwnedKeys = (key, slice) => {
-  const owned = EXTERNALLY_OWNED_SLICE_KEYS[key];
-  if (!owned || !isPlainObject(slice)) return slice;
-  return Object.fromEntries(Object.entries(slice).filter(([child]) => !owned.includes(child)));
-};
-
 // Both write primitives merge an object slice one level into the stored slice: a key the request omits keeps its stored value, a key it carries
 // replaces that key (nested objects and arrays as values), and `null` clears it per the slice's schema. A slice the request sends whose stored
 // value is not an object (or is absent) is written as sent.
@@ -517,10 +460,6 @@ const saveSettingsPatch = async (body, slicePatch) => {
   // page — from every other `save()` caller (schedulers, sync hooks, feature
   // writes), which keep the `'system'` default in the operator-action ledger (#5594).
   let settingsPatch = initialSettingsPatch;
-  let previousBeeperEnabled;
-  let previousBeeperIntervalMinutes;
-  let previousBeeperConnection;
-  let previousBeeperGates;
   let previousItermFeature;
   let previousDockerContainmentEnabled;
   let merged = await updateSettingsWith(async (current) => {
@@ -536,16 +475,12 @@ const saveSettingsPatch = async (body, slicePatch) => {
       const updated = { ...(isPlainObject(existing) ? existing : {}), ...partial };
       settingsPatch = { [root]: child ? { ...parent, [child]: updated } : updated };
     }
-    previousBeeperEnabled = current?.beeper?.enabled === true;
-    previousBeeperIntervalMinutes = current?.beeper?.intervalMinutes;
-    previousBeeperConnection = JSON.stringify([current?.beeper?.baseUrl, current?.beeper?.allowNonLoopbackBaseUrl]);
-    previousBeeperGates = JSON.stringify([current?.instanceFeatures?.beeper, current?.instanceFeatureGroups?.comms]);
     previousItermFeature = current?.instanceFeatures?.iterm?.enabled;
     previousDockerContainmentEnabled = current?.instanceFeatures?.['docker-containment']?.enabled === true;
     const next = mergeSlices(current, settingsPatch);
     // Recheck the merged slices against the shared contracts. Only the validation
     // outcome is used: stored fields the request omitted are never rewritten.
-    validateSlices(Object.fromEntries(Object.keys(settingsPatch).map((key) => [key, withoutExternallyOwnedKeys(key, next[key])])));
+    validateSlices(Object.fromEntries(Object.keys(settingsPatch).map((key) => [key, next[key]])));
     return preserveExternallyOwnedKeys(next, current);
   }, { actor: 'user' });
   if (settingsPatch.instanceFeatures?.eidoverse !== undefined) {
@@ -565,46 +500,6 @@ const saveSettingsPatch = async (body, slicePatch) => {
   const nextDockerContainmentEnabled = merged?.instanceFeatures?.['docker-containment']?.enabled === true;
   if (nextDockerContainmentEnabled !== previousDockerContainmentEnabled) {
     await reconcileDockerContainmentOnToggle(nextDockerContainmentEnabled);
-  }
-  // A beeper save that flips `enabled` never armed the scheduler until a
-  // restart. `startBeeperScheduler()` is the only thing that registers the
-  // sweep, and it's reached exclusively through `reconcileBeeperArming` —
-  // which the feature and comms-group toggles call, but this generic PUT path
-  // never did. `undefined` counts as `false` on both sides, matching how
-  // `getBeeperSyncConfig()` reads the stored flag, so an install that has
-  // never touched the Beeper card doesn't read as a flip. Fires AFTER the
-  // write above so the reconcile (and the scheduler's own re-read) see the
-  // value that was actually persisted, not the request body.
-  const nextBeeperEnabled = merged?.beeper?.enabled === true;
-  const beeperIntervalChanged = merged?.beeper?.intervalMinutes !== previousBeeperIntervalMinutes;
-  if (nextBeeperEnabled !== previousBeeperEnabled) {
-    // Fork issue #94: the flip branch does NOT always get a fresh
-    // registration. `reconcileBeeperArming` only registers the scheduler when
-    // it is not already registered (fork issue #79's re-registration guard in
-    // beeperArming.js), and a true→false save deliberately leaves the
-    // scheduler registered — it just gates per tick (see the true→false test
-    // beside this route's other Beeper tests) — so a false→true flip right
-    // after finds it already registered and the reconcile below is a no-op
-    // for the scheduler. Capture that "already registered" state BEFORE
-    // reconciling: if this save also changed the interval, the still-
-    // registered event is holding the stale `intervalMs`
-    // `createSettingsGatedScheduler.js` locked in at `schedule()` time, so
-    // restart explicitly to pick up what was just persisted.
-    const { isBeeperSchedulerRegistered } = await import('../services/beeper/beeperScheduler.js');
-    const wasSchedulerRegisteredBeforeReconcile = isBeeperSchedulerRegistered();
-    await reconcileBeeperArming('sync-toggle');
-    if (nextBeeperEnabled && beeperIntervalChanged && wasSchedulerRegisteredBeforeReconcile) {
-      await restartBeeperSchedulerForIntervalChange('sync-toggle-interval-change');
-    }
-  } else if (beeperIntervalChanged) {
-    // Fork issue #79: an interval-only change (no `enabled` flip) still has to
-    // take effect without a restart.
-    await restartBeeperSchedulerForIntervalChange('interval-change');
-  }
-  const beeperConnectionChanged = JSON.stringify([merged?.beeper?.baseUrl, merged?.beeper?.allowNonLoopbackBaseUrl]) !== previousBeeperConnection;
-  const beeperGatesChanged = JSON.stringify([merged?.instanceFeatures?.beeper, merged?.instanceFeatureGroups?.comms]) !== previousBeeperGates;
-  if (beeperConnectionChanged || beeperGatesChanged) {
-    await reconcileBeeperArming('connection-settings', { restartSocket: beeperConnectionChanged });
   }
   if (subscriptionCostsPatch !== undefined) {
     const costs = await saveSubscriptionCosts(subscriptionCostsPatch, { actor: 'user' });

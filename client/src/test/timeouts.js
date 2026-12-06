@@ -9,8 +9,8 @@
  * its enclosing budget can never report its own failure, because the test dies
  * first with a bare "test timed out" naming nothing. That trap has been hit
  * twice here — `WordplayTrainer`'s 5s drill bound against vitest's 5s default,
- * and `BeeperTab`'s `{ timeout: 15000 }`, which could never wait more than 5s
- * and so never helped anything.
+ * and a messaging tab test's `{ timeout: 15000 }` (#7448), which could never
+ * wait more than 5s and so never helped anything.
  *
  * 5000ms async: Testing Library defaults to 1000ms; this suite ran at 3000
  * (#3474) because several views debounce at 500ms and some wait on a debounce

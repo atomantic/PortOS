@@ -1,5 +1,6 @@
 /** Full restore resets known application objects, never arbitrary CASCADE targets. */
 import { readFile } from 'node:fs/promises';
+import { RETIRED_TABLES } from '../lib/retiredFeatures.js';
 
 let resetPlan;
 
@@ -11,7 +12,9 @@ export async function getDatabaseResetPlan() {
   // These are trusted, shipped DDL declarations, never names from a backup or
   // the live database. Fail closed on objects not declared by this version.
   const names = (pattern) => [...new Set([...ddl.matchAll(pattern)].map(match => match[1]))];
-  const tables = names(/CREATE TABLE IF NOT EXISTS ([a-z_][a-z_0-9]*)/g);
+  // A retired feature's tables stay on an upgraded install until the user deletes
+  // them (lib/retiredFeatures.js), and an older snapshot can bring them back.
+  const tables = [...new Set([...names(/CREATE TABLE IF NOT EXISTS ([a-z_][a-z_0-9]*)/g), ...RETIRED_TABLES])];
   // Recognize only the signatures currently shipped by the schema: trigger
   // functions without arguments, the catalog resolver's named TEXT input and
   // the catalog change clock's named TIMESTAMPTZ input (#12500).

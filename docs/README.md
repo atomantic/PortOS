@@ -20,7 +20,7 @@ Start with the [project overview and quick start](../README.md) or read the [pro
 
 ### Optional features
 
-Enable GSD project planning, [Beeper](features/beeper.md), [OpenClaw Operator Chat](features/openclaw-operator-chat.md), and [Docker containment](CONTAINMENT.md) in **Settings → Features**. These features start disabled.
+Enable GSD project planning, [OpenClaw Operator Chat](features/openclaw-operator-chat.md), and [Docker containment](CONTAINMENT.md) in **Settings → Features**. These features start disabled.
 
 [JIRA](features/jira-sprint-manager.md) and DataDog are disabled on unconfigured installs. Their features can turn on automatically when an integration is configured, or you can set them explicitly in **Settings → Features**.
 

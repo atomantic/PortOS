@@ -12,7 +12,6 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import * as tribe from './tribe.js';
-import * as tribeIdentities from './tribeIdentities.js';
 import { runTribePurge } from './tribePurge.js';
 
 let dbReady = false;
@@ -40,7 +39,7 @@ afterAll(async () => {
     await query(
       `DELETE FROM record_audit
        WHERE (table_name = 'tribe_people' AND record_id = ANY($1::text[]))
-          OR (table_name IN ('tribe_touchpoints', 'tribe_identities') AND row_snapshot->>'person_id' = ANY($1::text[]))`,
+          OR (table_name = 'tribe_touchpoints' AND row_snapshot->>'person_id' = ANY($1::text[]))`,
       [createdPersonIds],
     ).catch(() => {});
   }
@@ -54,7 +53,7 @@ afterAll(async () => {
 });
 
 // A person with one of everything the purge must erase: a touchpoint (whose
-// summary is conversation content), an identity (a handle), and a memory link.
+// summary is conversation content) and a memory link.
 async function makePersonWithHistory(label) {
   const person = await tribe.createPerson({
     name: `Example Person ${label}`,
@@ -64,16 +63,13 @@ async function makePersonWithHistory(label) {
   });
   createdPersonIds.push(person.id);
   const touchpoint = await tribe.createTouchpoint(person.id, { channel: 'call', summary: 'Example conversation summary' });
-  const identity = await tribeIdentities.linkIdentity({
-    personId: person.id, kind: 'email', handle: `handle-${label}-${nonce}@example.com`,
-  });
   const { rows } = await query(
     `INSERT INTO memories (type, content) VALUES ('observation', $1) RETURNING id`,
     [`Example memory ${nonce}`],
   );
   createdMemoryIds.push(rows[0].id);
   await tribe.linkMemory(person.id, rows[0].id, 'example link');
-  return { personId: person.id, touchpointId: touchpoint.id, identityId: identity.id, memoryId: rows[0].id };
+  return { personId: person.id, touchpointId: touchpoint.id, memoryId: rows[0].id };
 }
 
 async function deleteAndBackdate(personId, days) {
@@ -89,14 +85,13 @@ const count = async (sql, params) => Number((await query(sql, params)).rows[0].n
 const personRows = (fx) => Promise.all([
   count('SELECT COUNT(*) AS n FROM tribe_people WHERE id = $1', [fx.personId]),
   count('SELECT COUNT(*) AS n FROM tribe_touchpoints WHERE id = $1', [fx.touchpointId]),
-  count('SELECT COUNT(*) AS n FROM tribe_identities WHERE id = $1', [fx.identityId]),
   count('SELECT COUNT(*) AS n FROM tribe_memory_links WHERE person_id = $1', [fx.personId]),
 ]);
 
 const personAuditRows = (personId) => count(
   `SELECT COUNT(*) AS n FROM record_audit
    WHERE (table_name = 'tribe_people' AND record_id = $1)
-      OR (table_name IN ('tribe_touchpoints', 'tribe_identities') AND row_snapshot->>'person_id' = $1)`,
+      OR (table_name = 'tribe_touchpoints' AND row_snapshot->>'person_id' = $1)`,
   [personId],
 );
 
@@ -135,11 +130,11 @@ describe.skipIf(!runDb)('Tribe erasure sweep (#8459)', () => {
 
     // Expired person: every row and every audit snapshot is gone, including
     // the hard_delete snapshots the cascade wrote during the purge itself.
-    expect(await personRows(expired)).toEqual([0, 0, 0, 0]);
+    expect(await personRows(expired)).toEqual([0, 0, 0]);
     expect(await personAuditRows(expired.personId)).toBe(0);
 
     // Recently deleted person: untouched, including their tombstone snapshot.
-    expect(await personRows(recent)).toEqual([1, 1, 1, 1]);
+    expect(await personRows(recent)).toEqual([1, 1, 1]);
     expect(await count(
       `SELECT COUNT(*) AS n FROM record_audit WHERE table_name = 'tribe_people' AND record_id = $1 AND action = 'tombstone'`,
       [recent.personId],

@@ -121,9 +121,7 @@ describe.skipIf(!runDb)('tribe batch auto-logging', () => {
       name: 'Example Secondary', emails: [secondaryEmail], channel: 'email', lastContact: '2026-09-15',
     });
     createdPersonIds.push(secondary.id);
-    await tribe.autoCreateTouchpoint(primary.id, {
-      happenedAt: '2026-09-01', dedupeKey: 'existing', source: 'message',
-    });
+    await tribe.autoLogTouchpoints([{ identities: [primaryEmail], happenedAt: '2026-09-01', dedupeKey: 'existing', source: 'message' }]);
 
     const shared = {
       identities: [primaryEmail, secondaryEmail],

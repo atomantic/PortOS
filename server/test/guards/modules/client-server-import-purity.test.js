@@ -6,7 +6,8 @@
  * This scans the tracked tree. It rides `ALWAYS_RUN_TESTS` because CI's import
  * graph cannot discover every source file the guard reads.
  */
-import { posix } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runWorktreeGit } from '../../../../lib/gitWorktree.js';
 import { readBlobs, resolveImportGrowthBase } from '../../../../scripts/lib/importGrowth.js';
@@ -181,9 +182,10 @@ describe('shared literal constant tables', () => {
   it('defines newly duplicated server and client tables once', () => {
     const corpus = guardCorpus();
     const { sha } = resolveImportGrowthBase({ repoRoot: REPO_ROOT });
+    // The index still lists a file deleted in the working tree but not yet staged; skip it.
     const sources = new Set(corpus.indexed(['server/*.js', 'server/*.jsx', 'client/src/*.js', 'client/src/*.jsx'])
       .map(({ path }) => path)
-      .filter((path) => !/\.(?:test|spec)\.[jt]sx?$/.test(path)));
+      .filter((path) => !/\.(?:test|spec)\.[jt]sx?$/.test(path) && existsSync(join(REPO_ROOT, path))));
     const diff = gitOutput(['diff', '--name-status', '--no-renames', '-z', sha, '--', 'server', 'client/src'])
       .split('\0');
     const changed = [];

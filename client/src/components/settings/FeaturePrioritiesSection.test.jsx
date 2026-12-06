@@ -25,7 +25,7 @@ const emit = (event, data) => act(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mock.get.mockResolvedValue(payload([area(), area({ areaId: 'beeper', label: 'Beeper', tier: 'P3', source: 'feature-off', activeDays30: 0, lastActiveDay: null })]));
+  mock.get.mockResolvedValue(payload([area(), area({ areaId: 'signal', label: 'Signal', tier: 'P3', source: 'feature-off', activeDays30: 0, lastActiveDay: null })]));
 });
 
 describe('FeaturePrioritiesSection', () => {
@@ -36,9 +36,9 @@ describe('FeaturePrioritiesSection', () => {
     expect(within(brain).getByTestId('tier-brain').textContent).toBe('P0');
     expect(within(brain).getByText('Learned')).toBeTruthy();
     expect(within(brain).getByText(/Active 12 of the last 30 days, last /)).toBeTruthy();
-    const beeper = rowOf('Beeper');
-    expect(within(beeper).getByText('Feature off')).toBeTruthy();
-    expect(within(beeper).getByRole('button', { name: 'Beeper: Auto' }).getAttribute('aria-pressed')).toBe('true');
+    const signal = rowOf('Signal');
+    expect(within(signal).getByText('Feature off')).toBeTruthy();
+    expect(within(signal).getByRole('button', { name: 'Signal: Auto' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText(/Security, privacy and data-safety audits always cover everything/)).toBeTruthy();
   });
 
@@ -61,7 +61,7 @@ describe('FeaturePrioritiesSection', () => {
     expect(mock.get).toHaveBeenCalledTimes(1);
 
     mock.set.mockResolvedValueOnce({ areaId: 'brain', tier: null });
-    mock.get.mockResolvedValueOnce(payload([area({ tier: 'P0', source: 'learned' }), area({ areaId: 'beeper', label: 'Beeper', tier: 'P3', source: 'feature-off' })]));
+    mock.get.mockResolvedValueOnce(payload([area({ tier: 'P0', source: 'learned' }), area({ areaId: 'signal', label: 'Signal', tier: 'P3', source: 'feature-off' })]));
     fireEvent.click(within(rowOf('Brain')).getByRole('button', { name: 'Brain: Auto' }));
     await waitFor(() => expect(within(rowOf('Brain')).getByText('Learned')).toBeTruthy());
     expect(mock.set).toHaveBeenLastCalledWith('brain', null);
@@ -90,8 +90,8 @@ describe('FeaturePrioritiesSection', () => {
     let release;
     mock.get.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
     emit('feature-priorities:updated', { areaId: 'brain', tier: null });
-    mock.get.mockResolvedValueOnce(payload([area({ tier: 'P3', source: 'pinned' }), area({ areaId: 'beeper', label: 'Beeper', tier: 'P1', source: 'default' })]));
-    emit('feature-priorities:updated', { areaId: 'beeper', tier: 'P1' });
+    mock.get.mockResolvedValueOnce(payload([area({ tier: 'P3', source: 'pinned' }), area({ areaId: 'signal', label: 'Signal', tier: 'P1', source: 'default' })]));
+    emit('feature-priorities:updated', { areaId: 'signal', tier: 'P1' });
     await act(async () => { release(payload([area({ tier: 'P0' })])); });
     await waitFor(() => expect(within(rowOf('Brain')).getByTestId('tier-brain').textContent).toBe('P3'));
     expect(mock.get).toHaveBeenCalledTimes(3);
@@ -111,10 +111,10 @@ describe('FeaturePrioritiesSection', () => {
 
   it('re-resolves tiers when an instance feature is toggled', async () => {
     render(<FeaturePrioritiesSection />);
-    await screen.findByText('Beeper');
-    mock.get.mockResolvedValueOnce(payload([area(), area({ areaId: 'beeper', label: 'Beeper', tier: 'P1', source: 'default' })]));
+    await screen.findByText('Signal');
+    mock.get.mockResolvedValueOnce(payload([area(), area({ areaId: 'signal', label: 'Signal', tier: 'P1', source: 'default' })]));
     act(() => { window.dispatchEvent(new CustomEvent(INSTANCE_FEATURES_CHANGED)); });
-    await waitFor(() => expect(within(rowOf('Beeper')).getByText('Default')).toBeTruthy());
+    await waitFor(() => expect(within(rowOf('Signal')).getByText('Default')).toBeTruthy());
   });
 
   it('does not let a slow save response overwrite a newer announcement for the same area', async () => {

@@ -87,7 +87,6 @@ const allFeaturesOn = () => [
   { id: 'gsd', label: 'GSD', enabled: true },
   { id: 'openclaw', label: 'OpenClaw', enabled: true },
   { id: 'health', label: 'Health tracking', enabled: true },
-  { id: 'beeper', label: 'Beeper', enabled: true },
 ];
 const featureMock = vi.hoisted(() => ({ features: null }));
 
@@ -216,7 +215,7 @@ describe('Layout — manifest-derived sidebar structure', () => {
     ['/calendar/agenda', 'Calendar', '/calendar/week'],
     ['/digital-twin/overview', 'Identity', '/digital-twin/personas'],
     ['/meatspace/overview', 'Health', '/meatspace/body'],
-    ['/messages/inbox', 'Comms', '/messages/beeper/example-conversation'],
+    ['/messages/inbox', 'Comms', '/messages/imessage/example-chat'],
     ['/post/launcher', 'POST', '/post/morse/head-copy'],
     ['/goals/list', 'Goals', '/goals/tree'],
   ];
@@ -314,7 +313,7 @@ describe('Layout — manifest-derived sidebar structure', () => {
       expect(NAV_PRESENTATION[p], `missing destination icon for digital twin tab ${p}`).toBeDefined();
     }
 
-    const messageTabs = ['inbox', 'drafts', 'imessage', 'signal', 'beeper', 'contacts', 'sync', 'config'];
+    const messageTabs = ['inbox', 'drafts', 'imessage', 'signal', 'contacts', 'sync', 'config'];
     for (const tab of messageTabs) {
       const p = `/messages/${tab}`;
       expect(NAV_PRESENTATION[p], `missing destination icon for message tab ${p}`).toBeDefined();
@@ -549,15 +548,14 @@ describe('Layout — Comms section', () => {
   });
 
   it('feature-gates saved messaging tabs and preserves their own labels and active state', async () => {
-    featureMock.features = allFeaturesOn()
-      .map((f) => (f.id === 'beeper' ? { ...f, enabled: false } : f));
-    localStorage.setItem(PINNED_KEY, JSON.stringify(['/messages/beeper', '/messages/signal', '/messages/inbox']));
+    featureMock.features = [...allFeaturesOn(), { id: 'imessage', label: 'iMessage', enabled: false }];
+    localStorage.setItem(PINNED_KEY, JSON.stringify(['/messages/imessage', '/messages/signal', '/messages/inbox']));
     localStorage.setItem(RECENT_KEY, JSON.stringify(['/messages/drafts']));
 
     await renderLayout('/messages/signal');
 
     const pinned = within(pinnedSection());
-    expect(pinned.queryByRole('link', { name: 'Beeper' })).toBeNull();
+    expect(pinned.queryByRole('link', { name: 'iMessage' })).toBeNull();
     const signal = pinned.getByRole('link', { name: 'Signal' });
     expect(signal).toHaveAttribute('href', '/messages/signal');
     expect(signal).toHaveClass('text-port-accent');

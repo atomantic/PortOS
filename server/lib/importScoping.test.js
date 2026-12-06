@@ -461,8 +461,6 @@ describe('CI-selection cuts stay cut (#12285)', () => {
 const HOISTED = [
   ['routes/imageGen.multipart.test.js', './imageGen.js',
     'the route graph costs ~30s to transform cold, which a beforeAll charges to hookTimeout'],
-  ['services/beeper/beeperOutboxHumanGate.test.js', '../cos/cosToolRegistry.js',
-    'the CoS tool registry costs ~35s to transform cold, which an it() charges to testTimeout'],
   ['routes/settings.secretsStrip.test.js', './settings.js',
     'warms the graph once so each vi.resetModules() re-import costs under a second'],
   ['routes/peerSyncAuthIntegration.test.js', './peerSync.js',
@@ -515,7 +513,7 @@ describe('heavy test imports stay hoisted to file scope (#7951)', () => {
   // Positive control: the regex must actually FIND a registration in a file
   // that has one, or every row above would pass by comparing against -1.
   it('recognizes a test registration in a file that plainly has one', () => {
-    const src = readText(abs('services/beeper/beeperOutboxHumanGate.test.js'));
+    const src = readText(abs('routes/imageGen.multipart.test.js'));
     expect(src.search(FIRST_REGISTRATION)).toBeGreaterThan(-1);
     expect(FIRST_REGISTRATION.test("  it('does a thing', () => {")).toBe(true);
     expect(FIRST_REGISTRATION.test('beforeAll(async () => {')).toBe(true);
@@ -659,7 +657,6 @@ describe('heavy single-feature packages stay out of the boot closure', () => {
     'services/jev.js',
     'services/idealoomAutoSync.js',
     'services/catalog/catalogUniverseFiling.js',
-    'services/beeper/beeperSocket.js',
   ])('keeps %s outside the static boot closure', (file) => {
     expect(closure.files.has(abs(file))).toBe(false);
   });
