@@ -843,8 +843,6 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   cachedStoreOwner('meatspace/daily-log.json', () => import('../meatspace/meatspaceDailyLog.js')),
   cachedStoreOwner('notifications.json', () => import('../notifications.js')),
   cachedStoreOwner('feeds.json', () => import('../feeds.js')),
-  cachedStoreOwner('agents/schedules.json', () => import('../automationScheduler.js')),
-  cachedStoreOwner('agents/agents.json', () => import('../agent/agentPersonalities.js')),
   {
     name: 'Apple Health day files',
     appliesTo: scope => !scope || scope === 'health' || scope.startsWith('health/'),

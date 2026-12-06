@@ -115,7 +115,6 @@ const BrainScanReport = lazyWithReload(() => import('./pages/BrainScanReport'));
 const Security = lazyWithReload(() => import('./pages/Security'));
 const DigitalTwin = lazyWithReload(() => import('./pages/DigitalTwin'));
 const Privacy = lazyWithReload(() => import('./pages/Privacy'));
-const Agents = lazyWithReload(() => import('./pages/Agents'));
 const Uploads = lazyWithReload(() => import('./pages/Uploads'));
 const Settings = lazyWithReload(() => import('./pages/Settings'));
 const VoiceStudio = lazyWithReload(() => import('./pages/VoiceStudio'));
@@ -538,9 +537,6 @@ const routeContent = (
           <Route path="pipeline/series/:seriesId/sync" element={<SyncView kind="series" param="seriesId" backPath="/pipeline" />} />
           <Route path="pipeline/issues/:issueId/:stage" element={<PipelineIssue />} />
           <Route path="writers-room/works/:workId" element={<WritersRoom />} />
-          <Route path="agents" element={<Agents />} />
-          <Route path="agents/:agentId" element={<Agents />} />
-          <Route path="agents/:agentId/:tab" element={<Agents />} />
         </Route>
         {/* One redirect per NAV_COMMANDS[].previousPaths entry (server/lib/navManifest.js):
             declaring the old path when a page moves IS its redirect. Only redirects

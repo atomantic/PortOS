@@ -6,13 +6,10 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
-import agentPersonalities from './agentPersonalities.js';
 import appCrud from './apps/crud.js';
 import appTaskTypes from './apps/taskTypes.js';
-import automationSchedules from './automationSchedules.js';
 import cosSchedules from './cosScheduleRoutes.js';
 import genome from './genome.js';
-import platformAccounts from './platformAccounts.js';
 import socialAccounts from './socialAccounts.js';
 import workspaceContexts from './workspaceContexts.js';
 
@@ -48,9 +45,6 @@ app.use(express.json());
 app.use('/api/digital-twin/social-accounts', socialAccounts);
 app.use('/api/apps', appCrud);
 app.use('/api/apps', appTaskTypes);
-app.use('/api/agents/personalities', agentPersonalities);
-app.use('/api/agents/schedules', automationSchedules);
-app.use('/api/agents/platform-accounts', platformAccounts);
 app.use('/api/meatspace/genome', genome);
 app.use('/api/workspace-contexts', workspaceContexts);
 app.use('/api/cos', cosSchedules);
@@ -60,9 +54,6 @@ beforeAll(async () => {
   await Promise.all([
     seed(join(PATHS.digitalTwin, 'social-accounts.json'), { accounts: { [ID]: { platform: 'github', username: 'fixture' } } }),
     seed(join(PATHS.data, 'apps.json'), { apps: { [ID]: { name: 'Fixture', type: 'web' } } }),
-    seed(join(PATHS.agentPersonalities, 'agents.json'), { agents: { [ID]: { name: 'Fixture' } } }),
-    seed(join(PATHS.agentPersonalities, 'accounts.json'), { accounts: { [ID]: { platform: 'moltbook', status: 'pending', credentials: {} } } }),
-    seed(join(PATHS.agentPersonalities, 'schedules.json'), { schedules: { [ID]: { action: { type: 'post' }, enabled: false } } }),
     seed(join(PATHS.meatspace, 'epigenetic.json'), { interventions: { [ID]: { name: 'Fixture', logs: [] } } }),
     seed(join(PATHS.cos, 'task-schedule.json'), { version: 2, tasks: { [ID]: { type: 'on-demand', enabled: false } }, executions: {} }),
     seed(join(PATHS.meatspace, 'genome.json'), { uploaded: true, savedMarkers: { [ID]: { notes: 'Original' } } }),
@@ -94,10 +85,7 @@ describe.each([
   ['app archive', route('post', '/api/apps/:id/archive'), { archived: true }],
   ['app unarchive', route('post', '/api/apps/:id/unarchive'), { archived: false }],
   ['app quality schedule', route('post', '/api/apps/:id/quality-schedule/apply', { taskTypes: [] }), { success: true }],
-  ['agent personality', route('put', '/api/agents/personalities/:id', { name: 'Updated' }), { name: 'Updated' }],
-  ['platform account claim', route('post', '/api/agents/platform-accounts/:id/claim'), { status: 'active' }],
   ['workspace context', route('post', '/api/workspace-contexts/:id/save'), { appId: ID }],
-  ['automation schedule', route('put', '/api/agents/schedules/:id', { enabled: false }), { enabled: false }],
   ['epigenetic intervention', route('put', '/api/meatspace/genome/epigenetic/:id', { notes: 'Updated' }), { notes: 'Updated' }, 'INTERVENTION_NOT_FOUND'],
   ['saved marker', route('put', '/api/meatspace/genome/markers/:id/notes', { notes: 'Updated' }), { notes: 'Updated' }, 'MARKER_NOT_FOUND'],
 ])('%s', (_name, send, expected, code = 'NOT_FOUND') => {

@@ -31,7 +31,7 @@ describe('useBeeperRealtime', () => {
   it('subscribes at mount and RE-SUBSCRIBES on every socket connect', () => {
     // The server rebuilds an empty per-socket subscriber Set on reconnect, so a
     // one-shot emit at mount leaves the surface permanently dead after a
-    // laptop sleep — the same scar `useMoltworldWs` carries.
+    // laptop sleep.
     renderHook(() => useBeeperRealtime());
     expect(emitted.filter(([event]) => event === 'beeper:subscribe')).toHaveLength(1);
 

@@ -13,13 +13,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../services/agent/agentRunEventLog.js', () => mocks);
 vi.mock('../services/agent/agentRunReconciler.js', () => mocks);
-const activityMocks = vi.hoisted(() => ({
-  getActivityTimeline: vi.fn(async () => []),
-  getAgentStats: vi.fn(async () => ({})),
-  cleanupOldActivity: vi.fn(async () => 0),
-}));
-
-vi.mock('../services/agent/agentActivity.js', () => activityMocks);
 
 import agentActivityRoutes from './agentActivity.js';
 
@@ -112,77 +105,5 @@ describe('/run-events/reconcile', () => {
 
   it('rejects an unknown field in the POST body', async () => {
     expect((await post('/run-events/reconcile', { force: true })).status).toBe(400);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Activity-log input validation (#5714). Before this, `limit` was a bare
-// parseInt, `agentIds` an uncapped split(','), `date` went straight to
-// `new Date()`, and `daysToKeep` reached a function that unlinks files.
-// ---------------------------------------------------------------------------
-
-describe('activity route validation', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  describe('GET /timeline', () => {
-    it('requires a full ISO instant for the scroll cursor', async () => {
-      expect((await get('/timeline?before=not-a-date')).status).toBe(400);
-      expect(activityMocks.getActivityTimeline).not.toHaveBeenCalled();
-    });
-
-    it('forwards a single action and a comma list as an actions array', async () => {
-      await get('/timeline?action=post');
-      expect(activityMocks.getActivityTimeline).toHaveBeenLastCalledWith(expect.objectContaining({ actions: ['post'] }));
-
-      await get('/timeline?action=mw_say,%20mw_think&before=2026-08-23T00:00:05.000Z');
-      expect(activityMocks.getActivityTimeline).toHaveBeenLastCalledWith(expect.objectContaining({
-        actions: ['mw_say', 'mw_think'],
-        beforeTimestamp: '2026-08-23T00:00:05.000Z',
-      }));
-    });
-
-    it('rejects an over-long action list or an over-long action', async () => {
-      activityMocks.getActivityTimeline.mockClear();
-      const eleven = Array.from({ length: 11 }, (_, i) => `a${i}`).join(',');
-      expect((await get(`/timeline?action=${eleven}`)).status).toBe(400);
-      expect((await get(`/timeline?action=${'x'.repeat(65)}`)).status).toBe(400);
-      expect(activityMocks.getActivityTimeline).not.toHaveBeenCalled();
-    });
-
-    it('forwards a valid cursor and coerced limit', async () => {
-      const res = await get('/timeline?limit=25&before=2026-08-23T00:00:05.000Z');
-      expect(res.status).toBe(200);
-      expect(activityMocks.getActivityTimeline).toHaveBeenCalledWith({
-        limit: 25,
-        agentIds: undefined,
-        actions: undefined,
-        beforeTimestamp: '2026-08-23T00:00:05.000Z',
-      });
-    });
-  });
-
-  describe('GET /agent/:agentId/stats', () => {
-    it('rejects a traversal segment in the agent id', async () => {
-      // The separator is percent-encoded so the path survives URL normalization
-      // and arrives as one decoded param — `agentId` is interpolated straight
-      // into `data/agents/activity/<agentId>/<date>.json`.
-      expect((await get('/agent/..%2fetc/stats')).status).toBe(400);
-      expect((await get('/agent/%2e%2e%2fetc/stats')).status).toBe(400);
-      expect((await get('/agent/a b/stats')).status).toBe(400);
-      expect(activityMocks.getAgentStats).not.toHaveBeenCalled();
-    });
-
-    it('bounds the stats window, which is one file read per day', async () => {
-      expect((await get('/agent/agent-a/stats?days=100000')).status).toBe(400);
-      expect((await get('/agent/agent-a/stats?days=0')).status).toBe(400);
-      expect(activityMocks.getAgentStats).not.toHaveBeenCalled();
-    });
-
-    it('defaults to a 7-day window as a number', async () => {
-      await get('/agent/agent-a/stats');
-      expect(activityMocks.getAgentStats).toHaveBeenCalledWith('agent-a', 7);
-    });
   });
 });

@@ -2,31 +2,21 @@
  * `createBoundedStateMap({ maxSize, ttlMs })` — a `Map` that self-evicts so a per-key state cache
  * can't grow one entry per key forever.
  *
- * Lazy TTL + LRU eviction on `get`/`set` (no timers); `get` doubles as the LRU touch. Used by the
- * moltbook/moltworld rate-limiters to bound their per-agent state.
+ * Lazy TTL + LRU eviction on `get`/`set` (no timers); `get` doubles as the LRU touch.
  */
 
 /**
  * boundedStateMap — a `Map` that self-evicts so a per-key state cache can't
- * grow one entry per key forever.
+ * grow one entry per key forever. Two bounds, applied lazily on `get`/`set`:
  *
- * The integration rate-limiters (`integrations/moltbook/rateLimits.js`,
- * `integrations/moltworld/rateLimits.js`) keep an in-memory entry per API key /
- * agent id and never removed idle ones — a long-lived process cycling through
- * many keys leaked one object per key indefinitely. This wraps a `Map` with two
- * bounds, applied lazily on `get`/`set` (no timers):
- *
- *   1. TTL — entries untouched for longer than `ttlMs` are dropped. For the
- *      rate-limiters the useful state (daily counters, cooldown timers) is
- *      already stale after a day, so an idle entry carries nothing worth keeping.
+ *   1. TTL — entries untouched for longer than `ttlMs` are dropped.
  *   2. LRU cap — if the live set still exceeds `maxSize`, the least-recently
  *      accessed entries are evicted until it fits. Belt-and-suspenders against
  *      pathological key churn within the TTL window.
  *
- * `get` marks access (so it doubles as the LRU touch), mirroring how the
- * rate-limiters call `getState(key)` on every check/record/status. Entries are
- * mutated in place by callers; access tracking lives in a parallel timestamp
- * map so those in-place mutations don't need to round-trip through `set`.
+ * `get` marks access (so it doubles as the LRU touch). Entries may be mutated
+ * in place by callers; access tracking lives in a parallel timestamp map so
+ * those in-place mutations don't need to round-trip through `set`.
  *
  * @param {Object} [options]
  * @param {number} [options.maxSize=1000] Hard cap on live entries.

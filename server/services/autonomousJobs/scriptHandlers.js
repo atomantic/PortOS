@@ -7,11 +7,8 @@
  */
 
 import { readdir, stat } from 'fs/promises'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { join } from 'path'
 import { existsSync } from 'fs'
-import { bufferedSpawn } from '../../lib/bufferedSpawn.js'
-import { createLineReader } from '../../lib/streamLines.js'
 import { DAY, PATHS, rmGuarded } from '../../lib/fileUtils.js'
 import { checkAndPrompt as autobiographyCheckAndPrompt } from '../autobiography.js'
 import { runGoalCheckIn } from '../goalCheckIn.js'
@@ -47,60 +44,6 @@ async function githubNotificationsCheck() {
   const summary = describeScheduledCheck(results)
   console.log(`📬 GitHub notifications check: ${summary}`)
   return { summary, accounts: results.length }
-}
-
-const MOLTWORLD_GRACE_MINUTES = 5
-// Node clamps a timer above 2^31 - 1 milliseconds to 1ms.
-const MOLTWORLD_MAX_MINUTES = Math.floor(2_147_483_647 / 60_000) - MOLTWORLD_GRACE_MINUTES
-const MOLTWORLD_OUTPUT_LINE_LIMIT = 10_000
-
-/**
- * Run the moltworld-explore.mjs script as a child process (no AI agent needed).
- * Returns a summary object when the script exits.
- */
-async function runMoltworldExploration() {
-  const scriptPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'moltworld-explore.mjs')
-  const requestedMinutes = Number.parseInt(process.env.MOLTWORLD_DURATION_MINUTES, 10)
-  const durationMinutes = requestedMinutes > 0 ? Math.min(requestedMinutes, MOLTWORLD_MAX_MINUTES) : 30
-
-  // Lazy: agentApiAuth pulls in the session/auth stack, which this registry must not load at import time.
-  const { resolveAgentApiEnv } = await import('../agent/agentApiAuth.js')
-  const apiEnv = await resolveAgentApiEnv()
-
-  let lines = 0
-  let loggedLines = 0
-  const readOutput = (stream, rawLine) => {
-    const line = rawLine.trim()
-    if (!line || loggedLines >= MOLTWORLD_OUTPUT_LINE_LIMIT) return
-    loggedLines++
-    if (stream === 'stdout') {
-      lines++
-      console.log(`🌍 ${line}`)
-    } else {
-      console.error(`🌍 ${line}`)
-    }
-    if (loggedLines === MOLTWORLD_OUTPUT_LINE_LIMIT) console.log('🌍 Moltworld output limit reached')
-  }
-  const stdout = createLineReader((line) => readOutput('stdout', line))
-  const stderr = createLineReader((line) => readOutput('stderr', line))
-  const result = await bufferedSpawn(process.execPath, [scriptPath, String(durationMinutes)], {
-    env: { ...process.env, ...apiEnv },
-    timeoutMs: (durationMinutes + MOLTWORLD_GRACE_MINUTES) * 60_000,
-    processGroup: true,
-    onOutput: (chunk, stream) => {
-      if (loggedLines < MOLTWORLD_OUTPUT_LINE_LIMIT) {
-        const reader = stream === 'stdout' ? stdout : stderr
-        reader.push(chunk)
-      }
-    },
-  })
-  stdout.flush()
-  stderr.flush()
-
-  if (result.timedOut) throw new Error('moltworld-explore.mjs timed out')
-  if (result.error) throw result.error
-  if (!result.success) throw new Error(`moltworld-explore.mjs exited with code ${result.code}`)
-  return { success: true, lines }
 }
 
 /**
@@ -289,7 +232,6 @@ async function retireMergedBranches(app, getLiveProtectedIds) {
  */
 const SCRIPT_HANDLERS = {
   'autobiography-prompt': autobiographyCheckAndPrompt,
-  'moltworld-exploration': runMoltworldExploration,
   'agent-data-cleanup': agentDataCleanup,
   'goal-check-in': runGoalCheckIn,
   'skill-curator': skillCurator,
@@ -309,4 +251,4 @@ const SCRIPT_HANDLERS = {
   // autonomousJobs/layeredIntelligenceHooks.js.
 }
 
-export { runMoltworldExploration, agentDataCleanup, eidoverseProjection, SCRIPT_HANDLERS }
+export { agentDataCleanup, eidoverseProjection, SCRIPT_HANDLERS }

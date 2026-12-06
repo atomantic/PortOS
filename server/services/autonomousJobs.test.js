@@ -195,7 +195,7 @@ describe('autonomousJobs', () => {
 
       // Verify only expected test jobs plus any default jobs are present
       const testJobIds = new Set(['job-test-1', 'job-1', 'job-2'])
-      const defaultJobPrefixes = ['job-github-', 'job-brain-', 'job-daily-', 'job-moltworld-', 'job-jira-', 'job-autobiography-', 'job-system-', 'job-agent-', 'job-datadog-']
+      const defaultJobPrefixes = ['job-github-', 'job-brain-', 'job-daily-', 'job-jira-', 'job-autobiography-', 'job-system-', 'job-agent-', 'job-datadog-']
       const unexpectedJobs = due.filter(j => !testJobIds.has(j.id) && !defaultJobPrefixes.some(p => j.id.startsWith(p)))
       expect(unexpectedJobs).toHaveLength(0)
     })
@@ -495,6 +495,29 @@ describe('autonomousJobs', () => {
       expect(jobs.find(j => j.id === 'job-custom-only')).toBeDefined()
       expect(jobs.find(j => j.id === 'job-github-repo-maintenance')).toBeDefined()
       expect(jobs.find(j => j.id === 'job-brain-review')).toBeDefined()
+    })
+
+    it('drops a stored job whose integration was removed', async () => {
+      readJSONFile.mockResolvedValueOnce({
+        version: 1,
+        lastUpdated: '2025-01-01T00:00:00.000Z',
+        jobs: [{
+          id: 'job-moltworld-exploration',
+          name: 'Moltworld Exploration',
+          category: 'moltworld-exploration',
+          interval: 'daily',
+          intervalMs: 86400000,
+          enabled: true,
+          priority: 'LOW',
+          type: 'script',
+          scriptHandler: 'moltworld-exploration'
+        }]
+      })
+
+      const jobs = await getAllJobs()
+
+      expect(jobs.find(j => j.id === 'job-moltworld-exploration')).toBeUndefined()
+      expect(jobs.find(j => j.id === 'job-github-repo-maintenance')).toBeDefined()
     })
 
     it('user-edited fields on a built-in job are NOT overwritten on restart', async () => {

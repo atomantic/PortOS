@@ -209,7 +209,6 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.feature-agents', path: '/feature-agents', label: 'Feature Agents', section: 'Chief of Staff' },
   { id: 'nav.feature-agents.create', path: '/feature-agents/create', label: 'Create Feature Agent', section: 'Chief of Staff' },
   { id: 'nav.cos.mind-tools', path: '/cos/mind?panel=tools', label: 'Mind Tools', section: 'Chief of Staff', previousPaths: ['/cos/tools', '/cos/mind/tools'] },
-  { id: 'nav.social-agents', path: '/agents', label: 'Social Agents', section: 'Chief of Staff' },
 
   { id: 'nav.messages.inbox', path: '/messages/inbox', label: 'Inbox', section: 'Comms', tabGroup: 'messages', tabId: 'inbox' },
   { id: 'nav.messages.drafts', path: '/messages/drafts', label: 'Drafts', section: 'Comms', tabGroup: 'messages', tabId: 'drafts' },

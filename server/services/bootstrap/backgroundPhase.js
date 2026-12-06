@@ -9,8 +9,6 @@ import { initCosAfterSpawner } from '../bootstrapSequence.js';
 import { reconcileDeadOwnerReservations } from '../deadOwnerReservations.js';
 import { startHarnessActionRecovery } from '../harnessActionRecovery.js';
 import * as cos from '../cos/cos.js';
-import * as automationScheduler from '../automationScheduler.js';
-import * as agentActionExecutor from '../agent/agentActionExecutor.js';
 import * as telegram from '../telegram.js';
 import * as telegramBridge from '../telegramBridge.js';
 import { getSettings as getInitSettings } from '../settings.js';
@@ -107,16 +105,6 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
   import('../codeAnimation/execution.js')
     .then(({ rearmCodeAnimationExecution }) => rearmCodeAnimationExecution())
     .catch(err => logBootstrapFailure('❌ Blender execution re-check failed', err));
-
-  // Initialize agent automation scheduler and action executor
-  automationScheduler.init().catch(err => logBootstrapFailure('❌ Agent scheduler init failed', err));
-  // agentActionExecutor.init() is synchronous — guard with try/catch so a thrown
-  // error logs cleanly instead of crashing the server at module load.
-  try {
-    agentActionExecutor.init();
-  } catch (err) {
-    logBootstrapFailure('❌ agentActionExecutor init failed', err);
-  }
 
   // Inbox recovery is deferred until after initSyncLog() (see the ensureSelf chain
   // in runBootSequence) — it mutates inbox entries, which are now synced brain

@@ -208,7 +208,7 @@ export default function BeeperConversationList({
   return (
     <div className={`flex min-h-0 w-full flex-col border-port-border md:w-[280px] md:shrink-0 md:border-r ${conversationId ? 'hidden md:flex' : 'flex'}`}>
       {/* Liveness renders on exactly two surfaces (#12 decision 4): this
-          Moltworld-shape dot, and the settings card for an actionable fault.
+          status dot, and the settings card for an actionable fault.
           There is no global banner, and the dot lives at the head of the
           scope column rather than inside the 68px icon rail, where the
           component's status word has nowhere to go. `null` = the transport

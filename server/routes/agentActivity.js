@@ -1,44 +1,19 @@
 /**
- * Agent Activity Routes
- *
- * Get activity logs for agents and their platform actions.
+ * Agent run event ledger routes, mounted at /api/agents/activity.
  */
 
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { runEventProjectionsQuerySchema, runEventProjectionIdSchema, runEventReconcileSchema } from '../lib/cos/cosValidation.js';
-import * as agentActivity from '../services/agent/agentActivity.js';
 import * as runEventLog from '../services/agent/agentRunEventLog.js';
 import * as runReconciler from '../services/agent/agentRunReconciler.js';
-import {
-  agentActivityTimelineQuerySchema, agentActivityAgentParamsSchema,
-  agentActivityStatsQuerySchema
-} from '../lib/agentActivityValidation.js';
 
 const router = Router();
-
-// GET /timeline - Get activity timeline (for infinite scroll)
-router.get('/timeline', asyncHandler(async (req, res) => {
-  const { limit, agentIds, action, before } = validateRequest(agentActivityTimelineQuerySchema, req.query);
-
-  res.json(await agentActivity.getActivityTimeline({ limit, agentIds, actions: action, beforeTimestamp: before }));
-}));
-
-// GET /agent/:agentId/stats - Get activity stats for agent
-router.get('/agent/:agentId/stats', asyncHandler(async (req, res) => {
-  const { agentId } = validateRequest(agentActivityAgentParamsSchema, req.params);
-  const { days } = validateRequest(agentActivityStatsQuerySchema, req.query);
-
-  res.json(await agentActivity.getAgentStats(agentId, days));
-}));
 
 // ---------------------------------------------------------------------------
 // Run event ledger — read-only diagnostics (#4540)
 //
-// A literal `/run-events` prefix, disjoint from every path above it — the only
-// parameterized route here is `/agent/:agentId`, so registration order is not
-// load-bearing and these can stay at the bottom of the file.
 // Every handler is a pure read: the ledger is append-only and is written from
 // the agent lifecycle, never from HTTP. Payloads were redacted at append time
 // (see `lib/agent/agentRunEvents.js`), so nothing here re-redacts — a route that had

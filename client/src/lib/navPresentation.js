@@ -177,7 +177,6 @@ export const NAV_PRESENTATION = {
   '/cos/runs/events': { icon: ScrollText },
   '/cos/runs': { icon: Play, end: true },
   '/cos/schedule': { icon: Clock, end: true },
-  '/agents': { icon: Users },
   '/cos/jobs': { icon: Bot },
   '/cos/tasks': { icon: FileText },
   '/cos/schedule/timeline': { icon: ChartGantt },

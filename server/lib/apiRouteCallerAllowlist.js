@@ -30,7 +30,6 @@ export const OPERATOR_SCRIPT_CALLER_FILES = Object.freeze([
   'scripts/contained-run.js',
   'scripts/ops/reconcile-maintenance-reservations.mjs',
   'scripts/portos-acp.js',
-  'server/scripts/moltworld-explore.mjs',
 ]);
 
 export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
@@ -120,9 +119,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/spotify/oauth/callback',
   ]),
   'operator-script': Object.freeze([
-    // server/scripts/moltworld-explore.mjs settles claimed queue items.
-    'POST /api/agents/tools/moltworld/queue/:id/complete',
-    'POST /api/agents/tools/moltworld/queue/:id/fail',
     // scripts/portos-acp.js subscribes to the Persistent Mind SSE feed.
     'GET /api/cos/mind/stream',
     // scripts/contained-run.js submits a contained command.

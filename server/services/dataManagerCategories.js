@@ -69,7 +69,8 @@ export function dataCacheEntry(name, type) {
 }
 
 export const CATEGORIES = {
-  'agents': { label: 'Agents', description: 'Agent personality data', archivable: false, deletable: false },
+  // Retired Social Agents data: migration 486 deletes it on upgrade, so it only reappears from an older backup restore.
+  'agents': { label: 'Agents (retired)', description: 'Leftover data from the removed Social Agents feature, restored from an older backup', archivable: false, deletable: true, purgeScope: 'category' },
   'ask-conversations': { label: 'Ask Conversations', description: 'Saved Ask chat transcripts', archivable: true, deletable: false },
   'audio': { label: 'Audio', description: 'Rendered voice-over lines referenced by pipeline issues', archivable: true, deletable: false },
   'autofixer': { label: 'Autofixer', description: 'Autofixer run data', archivable: true, deletable: true, purgeScope: 'category' },

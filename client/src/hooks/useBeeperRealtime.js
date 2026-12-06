@@ -13,7 +13,7 @@ import { useSocketSubscription } from './useSocketSubscription';
 
 /**
  * Subscribe to the server's Beeper realtime relay (fork issue #33, decided on #12). The frames are INVALIDATION ONLY (`{ kind, chatID, ids, seq, ts }`, never message bodies, display names or handles): a consumer refetches from the PortOS API, the read path for the mirror, which keeps "displayed" implying "persisted" and a wrong broadcast leaking a UUID, not a conversation.
- * **The subscription is re-emitted on every `connect`, not just at mount:** the server rebuilds an empty per-socket subscriber Set on reconnect, so a one-shot emit goes permanently dead after a laptop sleep (as for `useMoltworldWs` and `ChiefOfStaff`). One global subscription with client-side filtering, like every other subscriber namespace: per-conversation subscribe would drag in pending-request generation tracking for a volume problem a single-user localhost install doesn't have.
+ * **The subscription is re-emitted on every `connect`, not just at mount:** the server rebuilds an empty per-socket subscriber Set on reconnect, so a one-shot emit goes permanently dead after a laptop sleep (as for `ChiefOfStaff`). One global subscription with client-side filtering, like every other subscriber namespace: per-conversation subscribe would drag in pending-request generation tracking for a volume problem a single-user localhost install doesn't have.
  * @param {object} [options]
  * @param {(frame: object) => void} [options.onInvalidate] called per invalidation frame.
  */

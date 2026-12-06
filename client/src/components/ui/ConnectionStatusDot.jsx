@@ -1,9 +1,7 @@
 /**
  * Live-connection status dot — a coloured dot, a caption, and the status word.
  *
- * Generalised from the Moltworld WebSocket banner (`agents/tabs/WorldTab.jsx`),
- * which is where this shape was settled and which now renders through it. It is
- * the ONE liveness surface for a long-lived transport (fork issue #33 decision 4
+ * It is the ONE liveness surface for a long-lived transport (fork issue #33 decision 4
  * picked it for Beeper too) — actionable faults belong in the feature's own
  * settings card, and PortOS has no global socket-degradation banner by design.
  *

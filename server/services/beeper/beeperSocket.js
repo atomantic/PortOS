@@ -11,8 +11,7 @@
  * probe (#12) recorded a protocol-level server ping at 10.5s and then every 30s,
  * which the research note said did not exist. That ping is the only liveness
  * signal Beeper offers, and the built-in WebSocket does not surface ping frames
- * to application code at all — which is why `moltworldWs.js` cannot be copied
- * here, only imitated. Its reconnect shape is still the model.
+ * to application code at all.
  *
  * **This socket is not the source of truth.** Delivery is at-most-once with no
  * replay on reconnect, `seq` is per connection, an event is silently skipped
