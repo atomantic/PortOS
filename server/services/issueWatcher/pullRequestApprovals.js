@@ -183,7 +183,7 @@ export async function processPendingApprovals(app, ctx) {
     }
     const assessment = await assessCurrentPullRequest(ctx, pr, approvedDiff);
     if (!assessment.ok) {
-      await keepPendingApproval(app, approval, remaining, 'the current security-model assessment did not pass');
+      await keepPendingApproval(app, approval, remaining, formatAssessmentFailureReason(assessment));
       continue;
     }
     if (approval.eligibilityFacts !== undefined
@@ -358,6 +358,16 @@ export function createDropLog() {
       console.warn(`⚠️ issue-watcher: no action on PR #${number} — ${reason}`);
     },
   };
+}
+
+export function formatAssessmentFailureReason(assessment) {
+  // `code`/`cause`/`message` on `assessPullRequestForAction` failures are
+  // server-authored, never model prose, so surfacing them is safe and tells
+  // operators whether the assessment timed out, exceeded context, or withheld.
+  const detail = [assessment?.cause || assessment?.code, assessment?.message].filter(Boolean).join(' — ');
+  return detail
+    ? `the current security-model assessment did not pass (${detail})`
+    : 'the current security-model assessment did not pass';
 }
 
 export async function assessCurrentPullRequest(ctx, pr, diff) {

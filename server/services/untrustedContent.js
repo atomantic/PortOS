@@ -12,8 +12,9 @@ import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { formatUntrustedContent, resolveActorPreset, resolveUntrustedContentDefaults, resolveUntrustedContentPolicy, selectUntrustedContentProvider, UNTRUSTED_CONTENT_INSTRUCTIONS } from '../lib/untrustedContent.js';
 import { z } from '../lib/schema/index.js';
 import { resolveUntrustedContentWindow } from '../lib/untrustedContentWindow.js';
+import { knownContextWindow } from '../lib/aiToolkit/providerStatus.js';
 import { ollamaNativeChatUrl } from '../lib/aiToolkit/internal/ollamaNativeChat.js';
-import { withModelNumCtx } from '../lib/aiToolkit/internal/ollamaBacked.js';
+import { isOllamaBackedProvider, withModelNumCtx } from '../lib/aiToolkit/internal/ollamaBacked.js';
 
 const failure = (code, message) => ({ ok: false, safe: false, code, message });
 
@@ -417,6 +418,25 @@ export async function getContributionAssessmentFingerprint(source = 'github-pr')
 
 const selectProvider = (args) => selectUntrustedContentProvider({ ...args, windowOf: resolveUntrustedContentWindow });
 
+async function resolveLiveUntrustedContentWindow(selected, effectiveModel, needed, maxOutputChars) {
+  const staticWindow = resolveUntrustedContentWindow(selected, effectiveModel);
+  const staticMaxTokens = Math.min(8192, maxOutputChars, Math.floor(staticWindow / 4));
+  // Non-Ollama local daemons (Splash, llama.cpp, vLLM, MTPLX, LM Studio) report
+  // their real context window from `/v1/models` rather than persisting `numCtx`.
+  // Probe only when no window is declared on the provider record and either the
+  // 4096 fallback cannot fit the payload or the provider is Splash (whose
+  // thinking models need the full output reserve).
+  if (isOllamaBackedProvider(selected) || knownContextWindow(selected, effectiveModel) !== null) {
+    return staticWindow;
+  }
+  if (needed + staticMaxTokens + 128 <= staticWindow && selected?.splashBacked !== true) {
+    return staticWindow;
+  }
+  const { withObservedContextWindows } = await import('./observedContextWindows.js');
+  const observed = await withObservedContextWindows(selected).catch(() => selected);
+  return resolveUntrustedContentWindow(observed, effectiveModel);
+}
+
 // Private transport entry: only callers above can supply a completed screen.
 // `effort` (null | low | medium | high) is sent as `reasoning_effort` on
 // /chat/completions and as `think` on Ollama's native chat; null sends neither.
@@ -428,11 +448,11 @@ async function analyzeScreenedContent({ provider, model, content, prompt, source
   const { provider: selected, model: effectiveModel } = selection;
   const taskPrompt = `${UNTRUSTED_CONTENT_INSTRUCTIONS}\n\nTRUSTED TASK:\n${prompt}`;
   const evidence = formatUntrustedContent(content);
-  const contextWindow = resolveUntrustedContentWindow(selected, effectiveModel);
-  const maxTokens = Math.min(8192, config.maxOutputChars, Math.floor(contextWindow / 4));
   // UTF-8 bytes are a conservative upper bound for byte-fallback text tokens.
   // Never clip evidence to make an undersized context appear successful.
   const needed = Buffer.byteLength(taskPrompt + evidence, 'utf8');
+  const contextWindow = await resolveLiveUntrustedContentWindow(selected, effectiveModel, needed, config.maxOutputChars);
+  const maxTokens = Math.min(8192, config.maxOutputChars, Math.floor(contextWindow / 4));
   if (needed + maxTokens + 128 > contextWindow) {
     return failure('untrusted-content-context-too-small', `The complete evidence (about ${needed} bytes) does not fit ${selected.id} / ${effectiveModel}, whose resolved window is ${contextWindow} tokens. Set numCtx on that provider or pin a larger-window provider in ${ABUSE_GUARD_PAGE_BREADCRUMB}; or analyze a smaller complete batch.`);
   }

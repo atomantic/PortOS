@@ -34,6 +34,10 @@ vi.mock('./issueWatcher/state.js', () => ({
   readState: (app) => app.issueWatcherState ?? {},
   persistState: stateMock.persistState,
 }));
+const taskScheduleMock = vi.hoisted(() => ({
+  triggerOnDemandTask: vi.fn(async () => ({ id: 'demand-next' })),
+}));
+vi.mock('./taskSchedule.js', () => taskScheduleMock);
 vi.mock('./issueWatcher.js', () => issueWatcherMock);
 vi.mock('./prReviewerSecurity.js', () => securityMock);
 vi.mock('./modelAbuseGuard.js', () => guardMock);
@@ -561,10 +565,69 @@ describe('runPrReviewerSecurityPreflight', () => {
     const keys = progress.mock.calls.map(([key]) => key);
     expect(keys).toEqual(['cadence', 'list-prs', 'list-prs', 'in-flight', 'security-scan', 'security-scan', 'snapshot', 'snapshot']);
     const scanStart = progress.mock.calls.find(([key, options]) => key === 'security-scan' && options?.status !== 'done');
-    expect(scanStart[1].detail).toBe('Screening 2 pull requests through the abuse guard');
+    expect(scanStart[1].detail).toBe('Screening 1 pull request through the abuse guard');
     const scanDone = progress.mock.calls.find(([key, options]) => key === 'security-scan' && options?.status === 'done');
     expect(scanDone[1].detail).toBe('Scan findings — 2 screened, 1 flagged');
     expect(clearIncidents).toHaveBeenCalledExactlyOnceWith('security-guard', APP.id);
+  });
+
+  it('scopes an untargeted sweep to one PR at a time (oldest first), skipping handled and active PRs, without waiving issue prerequisites', async () => {
+    const appWithState = {
+      ...APP,
+      issueWatcherState: {
+        approvedPullRequests: [{ number: 10, headSha: 'a'.repeat(40) }],
+        prHandbacks: [{ number: 11, headSha: 'b'.repeat(40) }],
+        securityScanRejections: [{ repoFullName: 'example/app', number: 12, headSha: HEAD_12 }],
+      },
+    };
+    listed(
+      externalPr(10, 'a'.repeat(40)),
+      externalPr(11, 'b'.repeat(40)),
+      externalPr(12, HEAD_12),
+      externalPr(15, HEAD_13),
+      externalPr(14, HEAD_13),
+      externalPr(13, HEAD_13),
+    );
+    taskStoreMock.getCosTasks.mockResolvedValue({
+      tasks: [{ status: 'in_progress', metadata: { analysisType: 'pr-reviewer', app: APP.id, pipeline: { sweepPullRequest: 13 } } }],
+    });
+    const reports = [report(14, HEAD_13, true)];
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(scanResult({
+      reports, reviewedPrs: reports, reviewInputs: [reviewInput(14, HEAD_13)],
+    }));
+    const metadata = preflightMetadata();
+    const result = await runPrReviewerSecurityPreflight('pr-reviewer', appWithState, metadata, null, schedule());
+    expect(result.skipped).toBe(false);
+    const scoped = securityMock.securityScanFingerprint.mock.calls[0][0];
+    expect(scoped.prs.map((pr) => pr.number)).toEqual([14]);
+    expect(scoped.prs[0].eligibilityFacts.maintainerTargeted).toBeUndefined();
+    expect(metadata.targetPullRequest).toBeUndefined();
+    expect(metadata.pipeline.sweepPullRequest).toBe(14);
+    expect(metadata.pipeline.sweepContinue).toBe(true);
+    expect(scopeDescriptionToPullRequest('[Improvement: Example App] PR review\nBody', metadata))
+      .toContain('pull request #14 only');
+  });
+
+  it('queues a refill sweep continuation only when a multi-PR sweep PR finishes with progress', async () => {
+    taskScheduleMock.triggerOnDemandTask.mockClear();
+    const actionsTask = {
+      metadata: {
+        pipeline: {
+          currentStage: 2,
+          sweepPullRequest: 12,
+          sweepContinue: true,
+          stages: [{ role: 'security' }, { role: 'eligibility' }, { role: 'actions' }],
+        },
+      },
+    };
+    issueWatcherMock.processTaskOutput.mockResolvedValueOnce({ action: 'processed', reviewed: 1, merged: 0, handedBack: 0 });
+    await processTaskOutput({ appId: APP.id, success: true, payload: { issueComments: [], pullRequests: [] }, task: actionsTask });
+    expect(taskScheduleMock.triggerOnDemandTask).toHaveBeenCalledExactlyOnceWith('pr-reviewer', APP.id, { origin: 'refill' });
+
+    taskScheduleMock.triggerOnDemandTask.mockClear();
+    issueWatcherMock.processTaskOutput.mockResolvedValueOnce({ action: 'processed', reviewed: 0, merged: 0, handedBack: 0, dropped: [{ number: 12, reason: 'failed' }] });
+    await processTaskOutput({ appId: APP.id, success: true, payload: { issueComments: [], pullRequests: [] }, task: actionsTask });
+    expect(taskScheduleMock.triggerOnDemandTask).not.toHaveBeenCalled();
   });
 
   it('names the single request a targeted run covers, and reports nothing when no card is watching', async () => {

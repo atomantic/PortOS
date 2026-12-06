@@ -35,6 +35,7 @@ import {
 } from './issueWatcher.js';
 import { persistState, readState } from './issueWatcher/state.js';
 import { writePublicReviewInputSnapshot } from './modelAbuseGuard.js';
+import { ON_DEMAND_ORIGINS } from './taskScheduleConstants.js';
 
 const HEAD_SHA_RE = /^[a-f0-9]{40}$/i;
 const MAX_REASON_CHARS = 2_000;
@@ -178,7 +179,7 @@ export function buildSecurityScanPipelineOutput(scan, reports, status) {
  * so the CoS queue still reads the same way.
  */
 export function scopeDescriptionToPullRequest(description, metadata) {
-  const number = metadata?.targetPullRequest;
+  const number = metadata?.targetPullRequest || metadata?.pipeline?.sweepPullRequest;
   if (!number) return description;
   const [firstLine, ...rest] = description.split('\n');
   return [
@@ -214,6 +215,50 @@ async function findActiveSecurityScanTask(appId, scanKey) {
     && candidate.metadata?.pipeline?.securityScan?.scanKey === scanKey
   )) || null
   return { unavailable: false, task }
+}
+
+async function activePrReviewerPullRequestNumbers(appId) {
+  const cosTasks = await getCosTasks().catch(() => null);
+  if (!cosTasks) return { unavailable: true, numbers: new Set() };
+  const numbers = new Set();
+  for (const candidate of cosTasks.tasks || []) {
+    if (!SECURITY_SCAN_ACTIVE_TASK_STATUSES.has(candidate.status)
+      || candidate.metadata?.analysisType !== 'pr-reviewer'
+      || candidate.metadata?.app !== appId) continue;
+    for (const raw of [
+      candidate.metadata?.targetPullRequest,
+      candidate.metadata?.pipeline?.sweepPullRequest,
+      ...(Array.isArray(candidate.metadata?.issueWatcher?.pullRequests)
+        ? candidate.metadata.issueWatcher.pullRequests.map((pr) => pr?.number)
+        : []),
+    ]) {
+      const num = Number(raw);
+      if (Number.isInteger(num) && num > 0) numbers.add(num);
+    }
+  }
+  return { unavailable: false, numbers };
+}
+
+const approvedPullRequests = (state) => Array.isArray(state?.approvedPullRequests) ? state.approvedPullRequests : [];
+const securityScanRejections = (state) => Array.isArray(state?.securityScanRejections) ? state.securityScanRejections : [];
+const handbackEntries = (state) => Array.isArray(state?.prHandbacks) ? state.prHandbacks : [];
+
+function isSweepPullRequestAlreadyHandled(app, repoFullName, pr) {
+  if (!pr?.headRefOid) return false;
+  const state = readState(app);
+  if (approvedPullRequests(state).some((entry) => entry?.number === pr.number && entry.headSha === pr.headRefOid)) return true;
+  if (handbackEntries(state).some((entry) => entry?.number === pr.number && entry.headSha === pr.headRefOid)) return true;
+  if (securityScanRejections(state).some((entry) => (
+    entry?.repoFullName === repoFullName && entry.number === pr.number && entry.headSha === pr.headRefOid
+  ))) return true;
+  return false;
+}
+
+async function queueSweepContinuation(appId) {
+  if (!appId) return;
+  const { triggerOnDemandTask } = await import('./taskSchedule.js');
+  await triggerOnDemandTask('pr-reviewer', appId, { origin: ON_DEMAND_ORIGINS.REFILL })
+    .catch((err) => emitLog('warn', `Could not queue next pr-reviewer sweep PR: ${err.message}`, { appId, analysisType: 'pr-reviewer' }));
 }
 
 const eligibilityRejections = (state) => Array.isArray(state.eligibilityRejections) ? state.eligibilityRejections : [];
@@ -363,8 +408,43 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
       prs: scoped.map((pr) => ({ ...pr, eligibilityFacts: { ...normalizeEligibilityFacts(pr.eligibilityFacts), maintainerTargeted: true } })),
     };
     metadata.targetPullRequest = targetPullRequest;
+  } else {
+    // Process one PR per sweep so local reasoning models stay within a fast
+    // prompt/output budget and each PR lands independently without blocking
+    // behind or sharing a batch verdict with unrelated PRs.
+    const unhandled = target.prs.filter((pr) => !isSweepPullRequestAlreadyHandled(app, target.repoFullName, pr));
+    if (unhandled.length === 0) {
+      const reason = 'no-unreviewed-external-prs';
+      emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
+      return { skipped: true, reason };
+    }
+    const activePrs = await activePrReviewerPullRequestNumbers(app.id);
+    if (activePrs.unavailable) {
+      const reason = 'security-scan-task-state-unavailable';
+      emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
+      return { skipped: true, reason };
+    }
+    const unclaimed = unhandled
+      .filter((pr) => !activePrs.numbers.has(pr.number))
+      .sort((a, b) => a.number - b.number);
+    if (unclaimed.length === 0) {
+      emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: taskType });
+      return { skipped: true, reason: 'security-scan-report-pending' };
+    }
+    const [selected] = unclaimed;
+    target = { ...target, prs: [selected] };
+    metadata.pipeline = {
+      ...metadata.pipeline,
+      sweepPullRequest: selected.number,
+      sweepContinue: unclaimed.length > 1,
+    };
   }
-  await step('list-prs', { status: 'done', detail: `${target.prs.length} reviewable pull request${target.prs.length === 1 ? '' : 's'}` });
+  await step('list-prs', {
+    status: 'done',
+    detail: metadata.targetPullRequest || metadata.pipeline?.sweepPullRequest
+      ? `Scoped to pull request #${metadata.targetPullRequest || metadata.pipeline.sweepPullRequest}`
+      : `${target.prs.length} reviewable pull request${target.prs.length === 1 ? '' : 's'}`,
+  });
   await step('in-flight');
   const scanKey = securityScanFingerprint(target);
   const active = await findActiveSecurityScanTask(app.id, scanKey);
@@ -453,6 +533,18 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
   // safe-looking reports here would let a later stage review a subset while
   // the remaining PRs had no completed safety verdict.
   const safeReports = scan.ok ? reports.filter(reportIsSafe) : [];
+  if (scan.ok) {
+    const unsafeReports = reports.filter((report) => !reportIsSafe(report) && Number.isInteger(report?.number) && HEAD_SHA_RE.test(report?.headRefOid));
+    if (unsafeReports.length && repoFullName) {
+      const flaggedNumbers = new Set(unsafeReports.map((report) => report.number));
+      await persistState(app.id, (state) => ({
+        securityScanRejections: [
+          ...securityScanRejections(state).filter((entry) => entry?.repoFullName !== repoFullName || !flaggedNumbers.has(entry.number)),
+          ...unsafeReports.map((report) => ({ repoFullName, number: report.number, headSha: report.headRefOid })),
+        ].slice(-200),
+      }));
+    }
+  }
   metadata.pipeline = {
     ...metadata.pipeline,
     currentStage: 1,
@@ -678,6 +770,9 @@ async function processEligibilityTaskOutput({ appId, success, payload, summary, 
     eligibleNumbers,
     rejectedNumbers,
   });
+  if (eligibleNumbers.length === 0 && task?.metadata?.pipeline?.sweepContinue === true) {
+    await queueSweepContinuation(appId);
+  }
   return {
     action: 'eligibility-evaluated',
     accepted: true,
@@ -714,6 +809,14 @@ export async function processTaskOutput(args = {}, deps) {
   // the per-role validators about the CONTENT of a payload that exists.
   if (args.payload == null) return stageProducedNoOutput(role);
   if (role === 'eligibility') return processEligibilityTaskOutput(args);
-  if (role === 'actions') return processIssueWatcherOutput({ ...args, requireEligibilityFacts: true, toolFreeReview: true }, deps);
+  if (role === 'actions') {
+    const outcome = await processIssueWatcherOutput({ ...args, requireEligibilityFacts: true, toolFreeReview: true }, deps);
+    if (args.task?.metadata?.pipeline?.sweepContinue === true
+      && outcome?.action === 'processed'
+      && (outcome.reviewed > 0 || outcome.merged > 0 || outcome.handedBack > 0)) {
+      await queueSweepContinuation(args.appId);
+    }
+    return outcome;
+  }
   return invalidEligibility('unsupported-pr-review-stage');
 }
