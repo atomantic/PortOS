@@ -25,9 +25,12 @@
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { PATHS } from '../../lib/fileUtils.js';
-import { createCollectionStore } from '../../lib/collectionStore.js';
-import { createPgFileFacade, resolvePgBackend, POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
-import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
+import {
+  createDualCollectionStore,
+  createMemoizedDualStore,
+  createSoftDeleteFileOverrides,
+} from '../../lib/dualCollectionStore.js';
 import {
   contentHashForRecord,
   setSyncBaseHash,
@@ -57,89 +60,29 @@ export const FEEDBACK_SCHEMA_VERSION = 1;
 // `feedbackWindow` reactions anyway, so aging out the oldest is invisible).
 export const MAX_LIVE_FEEDBACK_PER_COMMISSION = 100;
 
-const notDeleted = (r) => r && r.deleted !== true;
-
-// --- File backend (dev/test escape hatch): wraps collectionStore ---
-function makeFileBackend(dir) {
-  const cs = createCollectionStore({ dir, type: TYPE, schemaVersion: FEEDBACK_SCHEMA_VERSION });
-  let stamped = false;
-  const ensureTypeIndex = async () => {
-    if (stamped) return;
-    stamped = true;
-    await cs.saveTypeIndex({}).catch(() => { stamped = false; });
-  };
-  return {
-    name: 'file',
-    readRaw: async (id, { includeDeleted = false } = {}) => {
-      const rec = await cs.loadOne(id);
-      if (!rec) return null;
-      return includeDeleted || notDeleted(rec) ? rec : null;
-    },
-    listRaw: async ({ includeDeleted = false } = {}) => (await cs.loadAll()).filter((r) => includeDeleted || notDeleted(r)),
-    listRawByCommission: async (commissionId) =>
-      (await cs.loadAll()).filter((r) => notDeleted(r) && r?.commissionId === commissionId),
-    listIds: async ({ includeDeleted = false } = {}) =>
-      (await cs.loadAll()).filter((r) => includeDeleted || notDeleted(r)).map((r) => r.id),
-    writeRaw: async (id, record) => { await ensureTypeIndex(); await cs.saveOneNow(id, record); return record; },
-    pruneTombstoned: async (olderThanMs) => {
-      if (!Number.isFinite(olderThanMs)) return { pruned: 0, ids: [] };
-      const all = await cs.loadAll();
-      const stale = all.filter((r) => r?.deleted === true && isStr(r.deletedAt) && Date.parse(r.deletedAt) < olderThanMs);
-      for (const r of stale) await cs.deleteOneNow(r.id);
-      return { pruned: stale.length, ids: stale.map((r) => r.id) };
-    },
-    verify: () => cs.verifySchemaVersion(),
-  };
-}
-
-// --- PostgreSQL backend: pure leaf I/O from ./feedbackDb.js ---
-function makePgBackend(db) {
-  return {
-    name: 'postgres',
-    readRaw: db.readRaw,
-    listRaw: db.listRaw,
-    listRawByCommission: db.listRawByCommission,
-    listIds: db.listIds,
-    writeRaw: db.writeRaw,
-    pruneTombstoned: db.pruneTombstoned,
-  };
-}
-
-const pgBackend = () => resolvePgBackend({
-  requirement: `Creative Commission feedback requires PostgreSQL — ${POSTGRES_SETUP_HINT}`,
-  loadDb: () => import('./feedbackDb.js'),
-  makePg: makePgBackend,
-});
-
-let _facade = null;
-let _facadeDir = null;
-
-function createFacade(dir) {
-  const { getBackend, getBackendName } = createPgFileFacade({
-    makeFile: () => makeFileBackend(dir),
-    makePg: () => pgBackend(),
-  });
-  const queueRecordWrite = createRecordWriteQueue();
-  return {
+const memo = createMemoizedDualStore(
+  () => join(PATHS.data, TYPE),
+  (dir) => createDualCollectionStore({
     dir,
     type: TYPE,
-    getBackendName,
-    readRaw: async (id, opts) => (await getBackend()).readRaw(id, opts),
-    listRaw: async (opts) => (await getBackend()).listRaw(opts),
-    listRawByCommission: async (id) => (await getBackend()).listRawByCommission(id),
-    listIds: async (opts) => (await getBackend()).listIds(opts),
-    writeRaw: async (id, record) => (await getBackend()).writeRaw(id, record),
-    pruneTombstoned: async (olderThanMs) => (await getBackend()).pruneTombstoned(olderThanMs),
-    queueRecordWrite,
-  };
-}
+    schemaVersion: FEEDBACK_SCHEMA_VERSION,
+    requirement: `Creative Commission feedback requires PostgreSQL — ${POSTGRES_SETUP_HINT}`,
+    loadDb: () => import('./feedbackDb.js'),
+    extendFileBackend: ({ cs }) => ({
+      ...createSoftDeleteFileOverrides(cs),
+      listRawByCommission: async (commissionId) =>
+        (await cs.loadAll()).filter((r) => r && r.deleted !== true && r.commissionId === commissionId),
+    }),
+    extendPgBackend: (db) => ({
+      listRawByCommission: db.listRawByCommission,
+      pruneTombstoned: db.pruneTombstoned,
+    }),
+    delegateMethods: ['readRaw', 'listRaw', 'listRawByCommission', 'writeRaw', 'pruneTombstoned'],
+  }),
+);
 
 function feedbackStore() {
-  const dir = join(PATHS.data, TYPE);
-  if (_facade && _facadeDir === dir) return _facade;
-  _facade = createFacade(dir);
-  _facadeDir = dir;
-  return _facade;
+  return memo.get();
 }
 
 /**
