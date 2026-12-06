@@ -1,3 +1,5 @@
+import { getPageNavTabs } from '../../../server/lib/navManifest.js';
+import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { GalleryVertical, LayoutGrid, List, LoaderCircle, Play, Plus, RotateCcw, SquarePen, Trash2, X } from '../components/icons';
@@ -23,11 +25,7 @@ const RUN_EVENTS = ['html-page-run:changed'];
 const CATALOG_EVENTS = ['providers:changed'];
 const MAX_COMPARE = 4;
 // Three routed tabs: the run form, the stored runs as cards, and one gallery of every page. `?view=gallery`, the gallery's old deep link, lands on the Gallery tab.
-const TABS = [
-  { id: 'create', label: 'Create', icon: SquarePen, to: '/html-pages' },
-  { id: 'runs', label: 'Runs', icon: List, to: '/html-pages/runs' },
-  { id: 'gallery', label: 'Gallery', icon: LayoutGrid, to: '/html-pages/gallery' },
-];
+const TABS = buildPageNavTabs(getPageNavTabs('html-pages'), { create: { icon: SquarePen }, runs: { icon: List }, gallery: { icon: LayoutGrid } }, 'HTML Pages');
 const tabForPath = (pathname) => TABS.find((t) => t.id !== 'create' && (pathname === t.to || pathname.startsWith(`${t.to}/`)))?.id ?? 'create';
 // Mirrors HTML_PAGES_MAX_MODELS on the server: local models and provider routes together.
 const MAX_TARGETS = 8;

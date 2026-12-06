@@ -245,6 +245,23 @@ describe('Layout — manifest-derived sidebar structure', () => {
     expect(JSON.parse(localStorage.getItem(PINNED_KEY))).toContain('/media/gif');
   });
 
+  it.each([false, true])('keeps nested creative page tabs pinnable with sidebar collapsed=%s', async (collapsed) => {
+    localStorage.setItem('portos-sidebar-collapsed', String(collapsed));
+    await renderLayout('/');
+    const createLink = screen.getByRole('link', { name: 'Create', exact: true });
+    if (collapsed) await act(async () => fireEvent.mouseEnter(createLink.parentElement));
+    else await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Expand Create' })));
+    const nav = screen.getByRole('navigation', { name: collapsed ? 'Create pages' : 'Primary navigation' });
+
+    const paths = ['/html-pages/runs', '/html-pages/gallery', '/code-animation/gallery', '/code-animation/production'];
+    for (const path of paths) {
+      const link = [...nav.querySelectorAll('a[href]')].find(link => link.getAttribute('href') === path);
+      expect(link, path).toBeDefined();
+      fireEvent.click(within(link.parentElement).getByRole('button', { name: /^Pin / }));
+    }
+    expect(JSON.parse(localStorage.getItem(PINNED_KEY))).toEqual(expect.arrayContaining(paths));
+  });
+
   it.each(sectionLandings)('highlights the section for %s on a nested route', async (landing, label, activePath) => {
     await renderLayout(activePath);
     const workspace = screen.getAllByRole('link', { name: label, exact: true })

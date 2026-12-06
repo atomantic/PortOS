@@ -1,3 +1,5 @@
+import { getPageNavTabs } from '../../../server/lib/navManifest.js';
+import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from '../lib/router/index.js';
 import {
@@ -37,12 +39,7 @@ function operationsFromOpenApi(spec) {
   });
 }
 
-const TABS = [
-  { id: 'catalog', label: 'API Catalog', to: '/api-reference/catalog', icon: BookOpen },
-  { id: 'rest', label: 'REST Reference', to: '/api-reference/rest', icon: Braces },
-  { id: 'events', label: 'Event API', to: '/api-reference/events', icon: RadioTower },
-  { id: 'tools', label: 'Agent Tools', to: '/api-reference/tools', icon: Bot },
-];
+const TABS = buildPageNavTabs(getPageNavTabs('api-explorer'), { catalog: { icon: BookOpen }, rest: { icon: Braces }, events: { icon: RadioTower }, tools: { icon: Bot } }, 'API Explorer');
 
 const VALID_TABS = new Set(TABS.map((tab) => tab.id));
 const PAGE_SIZE = 100;
