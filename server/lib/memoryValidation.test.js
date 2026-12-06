@@ -219,9 +219,15 @@ describe('memoryValidation.js', () => {
       const search = { query: 'react hooks' };
       const result = memorySearchSchema.safeParse(search);
       expect(result.success).toBe(true);
-      expect(result.data.status).toBe('active');
+      expect(result.data.status).toBeUndefined();
       expect(result.data.minRelevance).toBe(0.7);
       expect(result.data.limit).toBe(20);
+    });
+
+    it('should accept an explicit active status and reject non-active ones', () => {
+      expect(memorySearchSchema.safeParse({ query: 'test', status: 'active' }).success).toBe(true);
+      expect(memorySearchSchema.safeParse({ query: 'test', status: 'archived' }).success).toBe(false);
+      expect(memorySearchSchema.safeParse({ query: 'test', status: 'pending_approval' }).success).toBe(false);
     });
 
     it('should validate full search options', () => {

@@ -99,7 +99,10 @@ export const memorySearchSchema = z.object({
   types: z.array(memoryTypeEnum).optional(),
   categories: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
-  status: memoryStatusEnum.optional().default('active'),
+  // Search intentionally only ever matches active memories (both backends
+  // hardcode `status = 'active'`), so accept only the one value the endpoint
+  // actually honors instead of silently ignoring a non-active request.
+  status: z.literal('active').optional(),
   appId: z.string().max(100).optional(),
   minRelevance: z.number().min(0).max(1).optional().default(0.7),
   limit: z.number().int().min(1).max(100).optional().default(20),
