@@ -16,8 +16,40 @@ afterEach(() => {
 });
 
 describe('handleSelfRestart', () => {
+  it('waits for a successful same-origin health response before reloading', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 500 })
+      .mockResolvedValueOnce({ ok: false, status: 502 })
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, status: 200 });
+    const reload = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('location', { reload });
+
+    handleSelfRestart();
+
+    await vi.advanceTimersByTimeAsync(7000);
+
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledWith('/api/system/health');
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(toast.success).toHaveBeenCalledWith('PortOS restarted successfully', {
+      id: 'self-restart',
+    });
+    expect(reload).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it('polls and navigates on the new HTTPS origin after a TLS-enabling restart', async () => {
-    const fetch = vi.fn().mockResolvedValue({ ok: true });
+    const fetch = vi.fn().mockResolvedValue({ type: 'opaque', ok: false, status: 0 });
     const assign = vi.fn();
     vi.stubGlobal('fetch', fetch);
     vi.stubGlobal('location', {

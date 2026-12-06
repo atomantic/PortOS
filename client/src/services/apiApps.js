@@ -245,7 +245,8 @@ export function handleSelfRestart({ targetOrigin = null } = {}) {
       const healthRequest = restartOrigin
         ? fetch(healthUrl, { mode: 'no-cors' })
         : fetch(healthUrl);
-      const ok = await healthRequest.then(() => true).catch(() => false);
+      // A cross-origin no-cors probe can confirm reachability but cannot read the HTTP status.
+      const ok = await healthRequest.then(response => restartOrigin ? true : response.ok).catch(() => false);
       if (ok) {
         toast.success('PortOS restarted successfully', { id: 'self-restart' });
         setTimeout(() => {
