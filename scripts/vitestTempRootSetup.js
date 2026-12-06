@@ -126,30 +126,54 @@ function persistProcessReport(reportPath, report) {
   }
 }
 
-/** Terminate leaked test processes and report them; returns the count of unsettled ones. */
+const INSPECTION_FAILURE_REASONS = new Set(['timeout', 'unavailable', 'invalid-ancestry']);
+
+/** Terminate leaked test processes and report them; returns settlement status. */
 function containRunProcesses(root, { contain, reportPath, records, platform }) {
   // A process a suite failed to tear down would outlive the run (#10840).
   const outcomes = [];
   let total = 0;
   let unsettled = 0;
   let inspected = true;
+  let inspectionFailure = null;
   const processes = platform === 'win32' ? 0 : contain(root, {
     records,
-    onInspection: value => { inspected = value; if (!value) unsettled++; },
+    onInspection: (value, failure) => {
+      inspected = value;
+      if (!value) {
+        inspectionFailure = INSPECTION_FAILURE_REASONS.has(failure) ? failure : 'unavailable';
+        unsettled++;
+      }
+    },
     onOutcome: outcome => {
       total++;
       if (outcome.settlement !== 'terminated') unsettled++;
       if (outcomes.length < 64) outcomes.push(outcome);
     },
   });
-  if (!total && inspected) return unsettled;
-  const report = { version: 1, inspected, boundary: 'pool-closed', total, terminated: processes, unsettled, capped: total > outcomes.length, processes: outcomes };
+  if (!total && inspected) return { unsettled, inspected, inspectionFailure };
+  const report = {
+    version: 1,
+    inspected,
+    ...(inspectionFailure ? { inspectionFailure } : {}),
+    boundary: 'pool-closed',
+    total,
+    terminated: processes,
+    unsettled,
+    capped: total > outcomes.length,
+    processes: outcomes,
+  };
   // Diagnostics are written only for an explicit CI path; local runs rely on stderr.
   const { retained, failed } = persistProcessReport(reportPath, report);
   if (failed) unsettled++;
-  console.warn(`⚠️ test process leak: signal/settlement evidence=${retained ? 'retained' : 'stderr-only'} inspected=${inspected}; found=${total} terminated=${processes} unsettled=${unsettled}`);
+  const evidence = retained ? 'retained' : 'stderr-only';
+  if (!inspected) {
+    console.warn(`⚠️ test process inventory failure (${inspectionFailure}): no leaked process confirmed; signal/settlement evidence=${evidence} inspected=false; found=${total} terminated=${processes} unsettled=${unsettled}`);
+  } else {
+    console.warn(`⚠️ test process leak: signal/settlement evidence=${evidence} inspected=true; found=${total} terminated=${processes} unsettled=${unsettled}`);
+  }
   for (const outcome of outcomes) console.warn(`⚠️ owned test process: ${Object.entries(outcome).map(([key, value]) => `${key}=${value}`).join(' ')}`);
-  return unsettled;
+  return { unsettled, inspected, inspectionFailure };
 }
 
 // Ordered cheapest-first; each decides whether a root entry is not leaked fixture data.
@@ -193,9 +217,11 @@ function reportLeakedEntries(root, entries) {
 export function cleanupRunTempRoot(root = process.env.PORTOS_TEST_TEMP_ROOT, options = {}) {
   if (!root) return;
   const { contain = killTestProcessesUnder, reportPath, records, platform = process.platform } = options;
-  if (containRunProcesses(root, { contain, reportPath, records, platform })) {
+  const settlement = containRunProcesses(root, { contain, reportPath, records, platform });
+  if (settlement.unsettled) {
     process.exitCode = 1;
-    console.error('❌ owned test process settlement unverified; retaining run temp root');
+    const detail = settlement.inspected ? '' : ` (process inventory ${settlement.inspectionFailure})`;
+    console.error(`❌ owned test process settlement unverified${detail}; retaining run temp root`);
     return;
   }
   let names;

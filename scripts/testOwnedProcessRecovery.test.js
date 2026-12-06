@@ -445,6 +445,147 @@ print(json.dumps(rows))
       }).inspected).toBe(false);
     } finally { rmSync(host, { recursive: true, force: true }); }
   });
+
+  it.skipIf(process.platform === 'win32')('darwin scoped reader skips older unrelated processes, retains structural descendant/pgid/detached checks, grows ENOMEM buffers, excludes itself, and fails closed when sysctl is unavailable', () => {
+    const reader = fileURLToPath(new URL('./lib/darwinTestProcesses.py', import.meta.url));
+    const python = process.platform === 'darwin' ? '/usr/bin/python3' : 'python3';
+    const harness = `
+import ctypes, errno, importlib.util, json, struct, sys
+
+spec = importlib.util.spec_from_file_location('darwinTestProcesses', sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+state = {'errno': 0}
+sysctl_calls = []
+
+def pack_bsd(pid, ppid, uid, status, sec, usec=0, pgid=None):
+    return mod.BSDINFO_LAYOUT.pack(
+        0, status, 0, pid, ppid, uid, 20, uid, 20, uid, 20, 0,
+        b'node'.ljust(16, b'\\0'), b'node'.ljust(32, b'\\0'),
+        0, pgid if pgid is not None else pid, 0, 0, 0, 0, sec, usec,
+    )
+
+# Process table:
+# 100: ancestor of caller (old)
+# 200: caller/owner (pgid=200, sec=1000)
+# 201: ephemeral darwinTestProcesses reader itself (ppid=200, sec=1001, has needle -> must be excluded)
+# 301: old unrelated host process (ppid=1, pgid=301, sec=100 -> must NOT be sysctl'd)
+# 302: recent unrelated process (ppid=1, pgid=302, sec=1001, no needle -> sysctl'd once, omitted from output)
+# 303: direct descendant of owner with older sec (ppid=200, pgid=303, sec=500 -> detected structurally)
+# 304: same-pgid process with older sec and ppid=1 (ppid=1, pgid=200, sec=500 -> detected via pgid)
+# 305: detached owned process with large (>64 KiB) procargs triggering ENOMEM resize (ppid=1, pgid=305, sec=1001)
+PROCS = {
+    100: (1, 2, 100, 100),
+    200: (100, 2, 1000, 200),
+    201: (200, 2, 1001, 200),
+    301: (1, 2, 100, 301),
+    302: (1, 2, 1001, 302),
+    303: (200, 2, 500, 303),
+    304: (1, 2, 500, 200),
+    305: (1, 2, 1001, 305),
+}
+
+def make_payload(args, env_pairs):
+    parts = [struct.pack('i', len(args)), args[0].encode('utf-8') + b'\\0']
+    for arg in args:
+        parts.append(arg.encode('utf-8') + b'\\0')
+    for k, v in env_pairs:
+        parts.append(f'{k}={v}'.encode('utf-8') + b'\\0')
+    return b''.join(parts)
+
+BIG_PADDING = 'x' * (mod.INITIAL_PROCARGS_BUF_SIZE + 256)
+PAYLOADS = {
+    200: make_payload(['/bin/node', 'vitest'], [('NODE_ENV', 'test'), ('PORTOS_TEST_TEMP_ROOT', '/tmp/pvt-scoped1')]),
+    201: make_payload(['/usr/bin/python3', 'darwinTestProcesses.py'], [('PORTOS_TEST_TEMP_ROOT', '/tmp/pvt-scoped1')]),
+    301: make_payload(['/bin/old-app'], [('TMPDIR', '/tmp/other')]),
+    302: make_payload(['/bin/recent-app'], [('TMPDIR', '/tmp/other')]),
+    303: make_payload(['/bin/node', 'child.js'], [('TMPDIR', '/tmp/pvt-scoped1')]),
+    304: make_payload(['/bin/sh', '/tmp/pvt-scoped1/run.sh'], []),
+    305: make_payload(['/bin/chrome', '--database=/tmp/pvt-scoped1/crashpad'], [('PAD', BIG_PADDING), ('TMPDIR', '/tmp/pvt-scoped1')]),
+}
+
+class FakeLibProc:
+    def proc_listpids(self, ptype, tinfo, buf, size):
+        pids = list(PROCS.keys())
+        if buf is None:
+            return len(pids) * 4
+        for i, pid in enumerate(pids):
+            buf[i] = pid
+        return len(pids) * 4
+
+    def proc_pidinfo(self, pid, flavor, arg, buf, size):
+        if flavor == mod.PROC_PIDTBSDINFO and pid in PROCS:
+            ppid, status, sec, pgid = PROCS[pid]
+            raw = pack_bsd(pid, ppid, 501, status, sec, pgid=pgid)
+            ctypes.memmove(buf, raw, len(raw))
+            return len(raw)
+        state['errno'] = errno.ESRCH
+        return 0
+
+class FakeLibC:
+    def __init__(self, fail_all=False):
+        self.fail_all = fail_all
+
+    def sysctl(self, mib, namelen, oldp, oldlenp, newp, newlen):
+        pid = mib[2]
+        sysctl_calls.append(pid)
+        if self.fail_all or pid not in PAYLOADS:
+            state['errno'] = errno.EPERM
+            return -1
+        payload = PAYLOADS[pid]
+        length_obj = oldlenp._obj
+        if oldp is None:
+            length_obj.value = len(payload)
+            return 0
+        if length_obj.value < len(payload):
+            state['errno'] = errno.ENOMEM
+            return -1
+        ctypes.memmove(oldp, payload, len(payload))
+        length_obj.value = len(payload)
+        return 0
+
+def set_err(value):
+    state['errno'] = value
+
+rows = mod.snapshot(
+    {'callerPid': 200, 'ownerPid': 200, 'minStartSec': 940, 'matchSubstrings': ['pvt-scoped1']},
+    libc=FakeLibC(),
+    libproc=FakeLibProc(),
+    get_errno=lambda: state['errno'],
+    set_errno=set_err,
+    getuid=lambda: 501,
+    getpid=lambda: 201,
+)
+
+fail_closed = False
+try:
+    mod.snapshot(
+        {'callerPid': 200, 'ownerPid': 200, 'minStartSec': 940, 'matchSubstrings': ['pvt-scoped1']},
+        libc=FakeLibC(fail_all=True),
+        libproc=FakeLibProc(),
+        get_errno=lambda: state['errno'],
+        set_errno=set_err,
+        getuid=lambda: 501,
+        getpid=lambda: 201,
+    )
+except ValueError:
+    fail_closed = True
+
+print(json.dumps({'rows': rows, 'sysctlCalls': sysctl_calls, 'failClosed': fail_closed}))
+`;
+    const run = spawnSync(python, ['-I', '-S', '-c', harness, reader], { encoding: 'utf8' });
+    expect(run.error).toBeUndefined();
+    expect(run.status, run.stderr).toBe(0);
+    const parsed = JSON.parse(run.stdout);
+    expect(parsed.failClosed).toBe(true);
+    expect(parsed.sysctlCalls).not.toContain(301);
+    expect(parsed.sysctlCalls).not.toContain(201);
+    expect(parsed.rows.map(r => r.pid)).toEqual([200, 100, 303, 304, 305]);
+    expect(parsed.rows.find(r => r.pid === 303)?.env).toEqual({ TMPDIR: '/tmp/pvt-scoped1' });
+    expect(parsed.rows.find(r => r.pid === 304)?.args).toEqual(['/bin/sh', '/tmp/pvt-scoped1/run.sh']);
+    expect(parsed.rows.find(r => r.pid === 305)?.args).toEqual(['/bin/chrome', '--database=/tmp/pvt-scoped1/crashpad']);
+  });
 });
 
 describe.skipIf(process.platform === 'win32')('real interrupted-run recovery', () => {
@@ -598,4 +739,76 @@ describe.skipIf(process.platform === 'win32')('real interrupted-run recovery', (
       rmSync(host, { recursive: true, force: true });
     }
   }, 20000);
+
+  describe.skipIf(process.platform !== 'darwin')('macOS run-scoped settlement', () => {
+    it('reaps live direct and detached owned descendants, preserves unrelated processes, and settles cleanly with bounded inspection cost', async () => {
+      const host = mkdtempSync(join(tmpdir(), 'recovery-darwin-scoped-'));
+      const root = mkdtempSync(join(host, 'pvt-'));
+      writeOwnerFile(root);
+      const children = [];
+      let detachedPid;
+      const launch = async (env = {}) => {
+        const child = spawn(process.execPath, ['-e', "process.stdout.write('ready'); setInterval(()=>{},1000)"], {
+          env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        children.push(child);
+        await new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => reject(Error('child readiness timed out')), 5000);
+          child.once('error', reject);
+          child.stdout.once('data', () => { clearTimeout(timeout); resolve(); });
+        });
+        return child;
+      };
+      try {
+        const direct = await launch({ PORTOS_TEST_TEMP_ROOT: root, NODE_ENV: 'test' });
+        const unrelated = await launch({ TMPDIR: host });
+        const detachedParent = spawnSync(process.execPath, ['-e', `
+          const { spawn } = require('node:child_process');
+          const child = spawn(process.execPath, ['-e', 'process.send("ready"); setInterval(()=>{},1000)'], {
+            env: { PATH: process.env.PATH, TMPDIR: ${JSON.stringify(root)}, NODE_ENV: 'test' },
+            detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+          });
+          child.once('message', () => { child.disconnect(); child.unref(); process.stdout.write(String(child.pid)); });
+        `], { encoding: 'utf8', timeout: 5000 });
+        expect(detachedParent.status).toBe(0);
+        detachedPid = Number(detachedParent.stdout);
+        expect(detachedPid).toBeGreaterThan(1);
+
+        let inspected = null;
+        let failure = 'unset';
+        const killed = killTestProcessesUnder(root, {
+          onInspection: (value, reason) => { inspected = value; failure = reason; },
+        });
+        expect(inspected).toBe(true);
+        expect(failure).toBeNull();
+        expect(killed).toBe(2);
+        await vi.waitFor(() => {
+          expect(isProcessAlive(direct.pid)).toBe(false);
+          expect(isProcessAlive(detachedPid)).toBe(false);
+        });
+        expect(isProcessAlive(unrelated.pid)).toBe(true);
+
+        // After the owned group has exited, pool-close inspection returns only
+        // the caller's ancestor chain (bounded cost) and settles cleanly.
+        const fullCount = readTestProcesses()?.length ?? 0;
+        const records = await waitForVitestWatchdog(root);
+        expect(Array.isArray(records)).toBe(true);
+        expect(records.length).toBeGreaterThan(0);
+        expect(records.length).toBeLessThan(Math.min(32, fullCount));
+        expect(records.some(row => row.pid === unrelated.pid)).toBe(false);
+        let cleanInspected = null;
+        expect(killTestProcessesUnder(root, { records, onInspection: value => { cleanInspected = value; } })).toBe(0);
+        expect(cleanInspected).toBe(true);
+      } finally {
+        if (detachedPid > 1 && isProcessAlive(detachedPid)) {
+          try { process.kill(detachedPid, 'SIGKILL'); } catch { /* gone */ }
+        }
+        await Promise.all(children.map(child => new Promise(resolve => {
+          if (child.exitCode !== null || child.signalCode !== null) return resolve();
+          child.once('close', resolve); child.kill('SIGKILL');
+        })));
+        rmSync(host, { recursive: true, force: true });
+      }
+    }, 20000);
+  });
 });

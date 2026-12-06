@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanupRunTempRoot, setup } from './vitestTempRootSetup.js';
+import { killTestProcessesUnder, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
+import { readTestProcesses } from './lib/testOwnedProcesses.js';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal();
@@ -204,6 +206,99 @@ describe('vitestTempRootSetup teardown', () => {
       }
       expect(existsSync(root)).toBe(false);
       expect(readFileSync(join(outside, 'keep'), 'utf8')).toBe('host data');
+    } finally {
+      rmSync(sandbox, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['timeout', () => (_pids, opts) => readTestProcesses(null, {
+      platform: 'darwin',
+      exec: () => { throw Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' }); },
+      ...opts,
+    })],
+    ['unavailable', () => () => null],
+    ['invalid-ancestry', () => () => [{ pid: process.pid, ppid: process.pid, start: 'self' }]],
+  ])('diagnoses %s process inventory failure distinctly from confirmed leaks, retains evidence, and fails closed', (expectedReason, makeRead) => {
+    const sandbox = mkdtempSync(join(tmpdir(), 'pvt-inv-fail-'));
+    const root = join(sandbox, 'pvt-run');
+    const reportPath = join(sandbox, 'diagnostics', 'processes.json');
+    mkdirSync(root);
+    writeOwnerFile(root);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.exitCode = undefined;
+    try {
+      const read = makeRead();
+      cleanupRunTempRoot(root, {
+        platform: 'darwin',
+        reportPath,
+        contain: (targetRoot, opts) => killTestProcessesUnder(targetRoot, { ...opts, read }),
+      });
+      expect(process.exitCode).toBe(1);
+      expect(existsSync(root)).toBe(true);
+      expect(existsSync(reportPath)).toBe(true);
+      expect(JSON.parse(readFileSync(reportPath, 'utf8'))).toEqual({
+        version: 1,
+        inspected: false,
+        inspectionFailure: expectedReason,
+        boundary: 'pool-closed',
+        total: 0,
+        terminated: 0,
+        unsettled: 1,
+        capped: false,
+        processes: [],
+      });
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([
+        `⚠️ test process inventory failure (${expectedReason}): no leaked process confirmed; signal/settlement evidence=retained inspected=false; found=0 terminated=0 unsettled=1`,
+      ]);
+      expect(error.mock.calls.map(([line]) => line)).toEqual([
+        `❌ owned test process settlement unverified (process inventory ${expectedReason}); retaining run temp root`,
+      ]);
+    } finally {
+      rmSync(sandbox, { recursive: true, force: true });
+    }
+  });
+
+  it('continues reporting confirmed leaked processes separately from inventory failures', () => {
+    const sandbox = mkdtempSync(join(tmpdir(), 'pvt-confirmed-leak-'));
+    const root = join(sandbox, 'pvt-run');
+    const reportPath = join(sandbox, 'diagnostics', 'processes.json');
+    mkdirSync(root);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.exitCode = undefined;
+    try {
+      cleanupRunTempRoot(root, {
+        platform: 'darwin',
+        reportPath,
+        contain: (_targetRoot, { onInspection, onOutcome }) => {
+          onInspection(true, null);
+          onOutcome({ kind: 'node', parent: 'descendant', signal: 'delivered', settlement: 'unconfirmed' });
+          return 0;
+        },
+      });
+      expect(process.exitCode).toBe(1);
+      expect(existsSync(root)).toBe(true);
+      const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+      expect(report).toEqual({
+        version: 1,
+        inspected: true,
+        boundary: 'pool-closed',
+        total: 1,
+        terminated: 0,
+        unsettled: 1,
+        capped: false,
+        processes: [{ kind: 'node', parent: 'descendant', signal: 'delivered', settlement: 'unconfirmed' }],
+      });
+      expect(Object.hasOwn(report, 'inspectionFailure')).toBe(false);
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([
+        '⚠️ test process leak: signal/settlement evidence=retained inspected=true; found=1 terminated=0 unsettled=1',
+        '⚠️ owned test process: kind=node parent=descendant signal=delivered settlement=unconfirmed',
+      ]);
+      expect(error.mock.calls.map(([line]) => line)).toEqual([
+        '❌ owned test process settlement unverified; retaining run temp root',
+      ]);
     } finally {
       rmSync(sandbox, { recursive: true, force: true });
     }
