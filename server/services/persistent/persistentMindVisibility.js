@@ -192,6 +192,8 @@ export async function readPersistentMindVisibility({
   profile = null,
   prompt = null,
   provider = null,
+  context,
+  memoryCount,
   apps,
   runtime,
   force = false,
@@ -202,7 +204,14 @@ export async function readPersistentMindVisibility({
   const capturedAt = new Date(Number.isFinite(timestamp) ? timestamp : Date.now()).toISOString();
   const [appsResult, runtimeResult, orientationResult, reportAccessResult] = await Promise.all([
     Array.isArray(apps) ? { value: apps, ok: true } : safePromise(getActiveApps()),
-    safePromise(runtime ?? inspectPersistentMindRuntime({ state: state || root.persistentMind, profile, prompt, provider })),
+    safePromise(runtime ?? inspectPersistentMindRuntime({
+      state: state || root.persistentMind,
+      profile,
+      prompt,
+      provider,
+      ...(context !== undefined ? { context } : {}),
+      ...(memoryCount !== undefined ? { memoryCount } : {}),
+    })),
     safePromise(import('./persistentMindOrientation.js').then(({ readPersistentMindOrientation }) => readPersistentMindOrientation(root))),
     safePromise(import('./persistentMindProcessAudit.js').then(({ readProcessAuditAccess }) => readProcessAuditAccess({ root }))),
   ]);

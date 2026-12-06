@@ -650,18 +650,36 @@ export function createPersistentMindTurnAdapter() {
         }
       }
       const prompt = normalizePersistentMindPrompt(root.config?.persistentMindPrompt);
-      const visibility = await readPersistentMindVisibility({
-        root,
-        profile: { providerId: provider?.id || null, model: model || null, effort: effort || null },
-        prompt,
-        provider,
-      });
-      const [taskCatalog, taskInventory] = taskAccess.createTasks
-        ? await Promise.all([
-          readPersistentMindTaskCatalog({ allowedAppIds: taskAccess.allowedAppIds }),
-          readPersistentMindTaskInventory(),
-        ])
-        : [undefined, []];
+      // Load independent read-only prompt sections concurrently; reuse the
+      // already-assembled turn context so visibility does not re-read memories
+      // or re-assemble the trajectory.
+      // User actions are deterministic and always included (epic #5593 decision
+      // 14): bounded, already redacted, no grant required. Deeper lookbacks use
+      // the readPortos-gated user-actions.query tool. Maintainers get
+      // aggregates, not automatic ledger summaries/transcript prose.
+      const [
+        visibility,
+        taskCatalog,
+        taskInventory,
+        issueCatalog,
+        userActionsPrompt,
+        visitContinuationPrompt,
+        recipeCatalog,
+      ] = await Promise.all([
+        readPersistentMindVisibility({
+          root,
+          profile: { providerId: provider?.id || null, model: model || null, effort: effort || null },
+          prompt,
+          provider,
+          context,
+        }),
+        taskAccess.createTasks ? readPersistentMindTaskCatalog({ allowedAppIds: taskAccess.allowedAppIds }) : undefined,
+        taskAccess.createTasks ? readPersistentMindTaskInventory() : [],
+        taskAccess.fileIssues ? readPersistentMindIssueCatalog({ allowedAppIds: taskAccess.allowedAppIds }) : undefined,
+        root.config?.persistentMindMaintainer?.enabled ? '' : readPersistentMindUserActionsPrompt(),
+        readPersistentMindVisitContinuationPrompt({ capabilities: taskAccess }),
+        readPersistentMindRecipeCatalog(taskAccess),
+      ]);
       const taskCapabilityPrompt = buildPersistentMindTaskCapabilityPrompt({
         enabled: taskAccess.createTasks,
         catalog: taskCatalog,
@@ -669,17 +687,9 @@ export function createPersistentMindTurnAdapter() {
       });
       const issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({
         enabled: taskAccess.fileIssues,
-        catalog: taskAccess.fileIssues
-          ? await readPersistentMindIssueCatalog({ allowedAppIds: taskAccess.allowedAppIds })
-          : undefined,
+        catalog: issueCatalog,
       });
       const visibilityPrompt = buildPersistentMindVisibilityPrompt(visibility);
-      // Deterministic and always included (epic #5593 decision 14): bounded,
-      // already redacted, no grant required. Deeper lookbacks use the
-      // readPortos-gated user-actions.query tool.
-      // Maintainers get aggregates, not automatic ledger summaries/transcript prose.
-      const userActionsPrompt = root.config?.persistentMindMaintainer?.enabled ? '' : await readPersistentMindUserActionsPrompt();
-      const visitContinuationPrompt = await readPersistentMindVisitContinuationPrompt({ capabilities: taskAccess });
       let maintenancePrompt = '';
       let maintenanceWakeSummary;
       if (root.config?.persistentMindMaintainer?.enabled) {
@@ -699,7 +709,6 @@ export function createPersistentMindTurnAdapter() {
       // isUserTurn omitted so a multi-round turn can't age its own tools out
       // from under itself.
       const isUserTurn = wake?.kind === 'message';
-      const recipeCatalog = await readPersistentMindRecipeCatalog(taskAccess);
       const toolCapabilityPrompt = await buildPersistentMindToolPrompt(taskAccess, recipeCatalog, { turnId, isUserTurn, trace: true });
       const callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: taskAccess.callUser });
       const screenshots = (Array.isArray(wake?.message?.images) ? wake.message.images : []).map((image) => {

@@ -1492,3 +1492,27 @@ it('sends one intact optional reflection, but removes it after grant revocation,
     expect(mock.runPrompt.mock.calls[0][0].prompt).not.toContain('# Optional memory reflection');
   }
 });
+
+it('passes assembled context to visibility and loads independent prompt sections concurrently', async () => {
+  const assembledContext = { text: 'Continuity', chars: 10, approximateTokens: 3, summaryState: 'current', memoryCount: 2 };
+  let releaseVisibility;
+  const visibilityPending = new Promise((resolve) => { releaseVisibility = resolve; });
+  mock.readVisibility.mockReturnValueOnce(visibilityPending);
+
+  const runPromise = createPersistentMindTurnAdapter().run({
+    ...profile,
+    turnId: 'parallel-reads',
+    wake: { kind: 'self' },
+    context: assembledContext,
+  });
+
+  // Independent readers must start before visibility resolves.
+  await vi.waitFor(() => {
+    expect(mock.readVisibility).toHaveBeenCalledWith(expect.objectContaining({ context: assembledContext }));
+    expect(mock.readTaskCatalog).toHaveBeenCalledTimes(1);
+    expect(mock.readTaskInventory).toHaveBeenCalledTimes(1);
+  });
+
+  releaseVisibility({ readiness: 'ready', workspaces: [] });
+  await runPromise;
+});

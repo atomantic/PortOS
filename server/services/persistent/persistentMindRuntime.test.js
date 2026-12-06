@@ -128,7 +128,56 @@ describe('persistent mind runtime telemetry', () => {
     expect(mocks.probeOpenAiModels).toHaveBeenCalledWith('http://localhost:5568/v1', { apiKey: '' });
     expect(runtime.inference.residency).toMatchObject({ status: 'loaded', backend: 'llama', loaded: true });
   });
-describe('active-turn freshness', () => {
+
+  it('reuses a pre-assembled context without re-reading memories or rebuilding context', async () => {
+    mocks.getLoadedOllamaModelsAt.mockResolvedValue({
+      models: [{ id: 'qwen3', sizeVram: 512 }],
+      error: null,
+    });
+    const runtime = await inspectPersistentMindRuntime({
+      state: { activeTurn: null },
+      profile: { providerId: 'ollama', model: 'qwen3' },
+      prompt: { identity: 'Resident mind', instructions: 'Stay grounded.' },
+      provider: { id: 'ollama', endpoint: 'http://localhost:11434/v1' },
+      context: { chars: 2400, approximateTokens: 600, summaryState: 'current', memoryCount: 4 },
+    });
+
+    expect(mocks.readPersistentMindMemories).not.toHaveBeenCalled();
+    expect(mocks.preparePersistentMindContext).not.toHaveBeenCalled();
+    expect(mocks.getMemoryStats).toHaveBeenCalledTimes(1);
+    expect(mocks.getLoadedOllamaModelsAt).toHaveBeenCalledTimes(1);
+    expect(runtime.context).toEqual({
+      chars: 2400,
+      maxChars: 32000,
+      approximateTokens: 600,
+      summaryState: 'current',
+      memoryCount: 4,
+    });
+    expect(runtime.inference.residency).toMatchObject({ status: 'loaded', backend: 'ollama', loaded: true, memoryBytes: 512 });
+
+    const withOverride = await inspectPersistentMindRuntime({
+      state: { activeTurn: null },
+      profile: { providerId: 'codex', model: 'example-model' },
+      context: { chars: 800, maxChars: 16000, approximateTokens: 200, summaryState: 'ready' },
+      memoryCount: 7,
+    });
+    expect(withOverride.context).toEqual({
+      chars: 800,
+      maxChars: 16000,
+      approximateTokens: 200,
+      summaryState: 'ready',
+      memoryCount: 7,
+    });
+
+    const withoutMemoryCount = await inspectPersistentMindRuntime({
+      state: { activeTurn: null },
+      profile: { providerId: 'codex', model: 'example-model' },
+      context: { chars: 800, approximateTokens: 200, summaryState: 'ready' },
+    });
+    expect(withoutMemoryCount.context.memoryCount).toBeNull();
+  });
+
+  describe('active-turn freshness', () => {
     // Injected clock: the contract is "measured against the server clock at
     // observedAt", so a real sleep would prove nothing a fake one does not.
     const OBSERVED_AT = '2026-09-01T00:03:00.000Z';
