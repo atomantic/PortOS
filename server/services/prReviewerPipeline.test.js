@@ -61,6 +61,7 @@ const eligibleFacts = {
   linkedIssueNumbers: [101],
   openLinkedIssueNumbers: [101],
   openerAssignedIssueNumbers: [101],
+  unassignedIssueNumbers: [],
   issueLookupComplete: true,
   intentFingerprint: INTENT_FINGERPRINT,
 };
@@ -245,6 +246,23 @@ describe('pr-reviewer eligibility output', () => {
       eligible: true,
     });
     expect(result.taskMetadata.prReviewerEligibility.decisions[0]).not.toHaveProperty('reason');
+  });
+
+  it.each([
+    ['unassigned', [101], [101], [12]],
+    ['closed', [], [], []],
+    ['another open issue is assigned elsewhere', [101, 102], [101], []],
+  ])('gates a model-positive review when linked work is %s', async (_state, openLinkedIssueNumbers, unassignedIssueNumbers, admitted) => {
+    const task = eligibilityTask();
+    task.metadata.issueWatcher.pullRequests[0].eligibilityFacts = {
+      ...eligibleFacts,
+      linkedIssueNumbers: [101, 102],
+      openerAssignedIssueNumbers: [],
+      openLinkedIssueNumbers,
+      unassignedIssueNumbers,
+    };
+    const result = await processTaskOutput({ appId: 'app-example', success: true, payload: decisionPayload(), task });
+    expect(result.taskMetadata.prReviewerEligibility.eligibleNumbers).toEqual(admitted);
   });
 
   it('forces a model-positive decision false when programmatic issue facts do not qualify', async () => {
@@ -673,6 +691,9 @@ describe('runPrReviewerSecurityPreflight', () => {
       repoFullName: 'example/app', number: 12, headSha: HEAD_12, contentFingerprint: CONTENT_FINGERPRINT,
       facts: { ...eligibleFacts, maintainerTargeted: false },
     }]);
+    // Old receipts predate the explicit unassigned field. When normalized facts
+    // still match, the upgrade need not re-run screening for this PR.
+    delete app.issueWatcherState.eligibilityRejections[0].facts.unassignedIssueNumbers;
     await expect(runPrReviewerSecurityPreflight('pr-reviewer', app, preflightMetadata()))
       .resolves.toEqual({ skipped: true, reason: 'unchanged-eligibility-rejections' });
     expect(securityMock.eligibilityRejectionContentMatches)
@@ -680,7 +701,7 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(securityMock.runPrReviewerSecurityScan).not.toHaveBeenCalled();
   });
 
-  it.each(['head', 'description', 'issue facts', 'closed'])('expires a rejection when the PR changes (%s)', async (change) => {
+  it.each(['head', 'description', 'issue facts', 'now unassigned', 'closed'])('expires a rejection when the PR changes (%s)', async (change) => {
     const app = appWithRejection();
     await reject(app);
     const pr = externalPr(12, HEAD_12);
@@ -690,6 +711,7 @@ describe('runPrReviewerSecurityPreflight', () => {
       securityMock.eligibilityRejectionContentMatches.mockResolvedValue(false);
     }
     if (change === 'issue facts') pr.eligibilityFacts = { ...eligibleFacts, openerAssignedIssueNumbers: [] };
+    if (change === 'now unassigned') pr.eligibilityFacts = { ...eligibleFacts, openerAssignedIssueNumbers: [], unassignedIssueNumbers: [101] };
     listed(...(change === 'closed' ? [] : [pr]));
     securityMock.runPrReviewerSecurityScan.mockResolvedValue(scanResult());
 

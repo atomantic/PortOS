@@ -201,7 +201,7 @@ describe('pr-reviewer model-abuse preflight', () => {
     expect(execGhMock).not.toHaveBeenCalled()
   })
 
-  it('records only current open issues assigned to the PR opener as eligibility facts', async () => {
+  it('records current open issues assigned exclusively to the PR opener', async () => {
     routeGh({
       prs: [listedPr(12, 'Contributor-A', 'b'.repeat(40), {
         title: 'Fixes #101 and unrelated/repo#202',
@@ -225,6 +225,7 @@ describe('pr-reviewer model-abuse preflight', () => {
       linkedIssueNumbers: [101],
       openLinkedIssueNumbers: [101],
       openerAssignedIssueNumbers: [101],
+      unassignedIssueNumbers: [],
       issueLookupComplete: true,
       intentFingerprint: linkedIssueIntentFingerprint(result.prs[0].linkedIssues),
     })
@@ -232,6 +233,25 @@ describe('pr-reviewer model-abuse preflight', () => {
       'api', '--hostname', 'github.com', 'repos/example/repo/issues/101',
     ], undefined, { cwd: app.repoPath, env: {} })
   })
+
+  it.each([
+    [[], [101]],
+    [[{ login: 'someone-else' }], []],
+    [[{ login: 'contributor-a' }, { login: 'someone-else' }], []],
+    [undefined, []],
+    [[{}], []],
+  ])('requires explicit evidence that a linked issue is unassigned (%j)', async (assignees, unassignedIssueNumbers) => {
+    routeGh({
+      prs: [listedPr(12, 'Contributor-A', 'b'.repeat(40), { title: 'Fixes #101' })],
+      issues: { 101: openIssue({ assignees }) },
+    });
+    const { prs } = await listExternalOpenPullRequests(app);
+    expect(prs[0].eligibilityFacts).toMatchObject({
+      openLinkedIssueNumbers: [101],
+      unassignedIssueNumbers,
+      openerAssignedIssueNumbers: [],
+    });
+  });
 
   it('marks only an exact listed author on the bound GitHub repository without skipping screening', async () => {
     routeGh({ prs: [listedPr(12, 'Contributor-A', 'b'.repeat(40)), listedPr(13, 'contributor-a-other', 'c'.repeat(40))] });
@@ -256,6 +276,7 @@ describe('pr-reviewer model-abuse preflight', () => {
       linkedIssueNumbers: [101],
       openLinkedIssueNumbers: [],
       openerAssignedIssueNumbers: [],
+      unassignedIssueNumbers: [],
       issueLookupComplete: false,
       intentFingerprint: null,
     })
