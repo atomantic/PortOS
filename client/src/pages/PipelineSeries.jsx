@@ -19,6 +19,8 @@ import {
   Fingerprint, Download,
 } from '../components/icons';
 import toast from '../components/ui/Toast';
+import PageLayout from '../components/PageLayout';
+import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import useListResource from '../hooks/useListResource';
 import ArcCanvas from '../components/pipeline/ArcCanvas';
@@ -198,7 +200,83 @@ export default function PipelineSeries() {
     // The full-bleed route removes Layout's default scroll container. On
     // mobile the bible and canvas reflow into one column, so this page owns
     // that single scroll region; desktop keeps its independent pane scrollers.
-    <div className="flex flex-col h-full overflow-y-auto lg:overflow-hidden">
+    <PageLayout
+      className="overflow-y-auto lg:overflow-hidden"
+      bodyClassName="flex flex-col lg:overflow-hidden"
+      header={(
+        <PageHeader
+          icon={WorkflowIcon}
+          title={series.name || 'Untitled series'}
+          actions={(
+            <>
+              <Link to="/pipeline" className="inline-flex items-center gap-1 text-sm text-gray-400 hover:text-white">
+                <ArrowLeft size={14} /> All Series
+              </Link>
+              {series.writersRoomWorkId ? (
+                <Link
+                  to={`/writers-room/works/${encodeURIComponent(series.writersRoomWorkId)}`}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
+                  title="Open the Writers Room draft this series was promoted from"
+                >
+                  <NotebookPen size={12} /> Writers Room
+                </Link>
+              ) : null}
+              <Link
+                to={`/pipeline/series/${series.id}/manuscript`}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
+                title="Open the full manuscript editor"
+              >
+                <BookOpen size={12} /> Manuscript
+              </Link>
+              <Link
+                to={`/pipeline/series/${series.id}/reverse-outline`}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
+                title="Map the drafted manuscript into a color-coded scene-by-plotline reverse outline"
+              >
+                <Compass size={12} /> Reverse Outline
+              </Link>
+              <Link
+                to={`/pipeline/series/${series.id}/continuity-bible`}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
+                title="Browse the established-facts ledger — physical traits, ages, dates, places, possessions, world rules, and who knows what"
+              >
+                <BookMarked size={12} /> Continuity
+              </Link>
+              <Link
+                to={`/pipeline/series/${series.id}/voice-fingerprint`}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
+                title="See every issue's statistical prose fingerprint (sentence rhythm, register, dialogue ratio…) with drift outliers highlighted"
+              >
+                <Fingerprint size={12} /> Voice Fingerprint
+              </Link>
+              <Link
+                to={buildImporterLink({ universeId: series.universeId, seriesId: series.id })}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
+                title="Import an existing manuscript, novel, screenplay, or comic script into this series"
+              >
+                <FileInput size={12} /> Import
+              </Link>
+              <Link
+                to={`/pipeline/series/${series.id}/export`}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
+                title="Export the compiled manuscript, an ePub, or a print-interior PDF"
+              >
+                <Download size={12} /> Export
+              </Link>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+              >
+                {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                Save series
+              </button>
+            </>
+          )}
+        />
+      )}
+    >
       <div
         className="relative flex-1 flex flex-col lg:grid min-h-0 transition-[grid-template-columns] duration-200"
         style={{ gridTemplateColumns: desktopGridCols }}
@@ -215,79 +293,7 @@ export default function PipelineSeries() {
           </button>
         )}
 
-        <section className="lg:col-start-2 lg:row-start-1 @container shrink-0 lg:shrink flex flex-col gap-4 p-4 min-h-0 lg:overflow-y-auto">
-          <header className={`flex items-center gap-3 flex-wrap ${sidebarCollapsed ? 'lg:pl-8' : ''}`}>
-            <Link to="/pipeline" className="inline-flex items-center gap-1 text-sm text-gray-400 hover:text-white">
-              <ArrowLeft size={14} /> All Series
-            </Link>
-            <WorkflowIcon className="w-5 h-5 shrink-0 text-port-accent ml-2" />
-            <h1
-              className="min-w-0 line-clamp-2 break-words text-xl font-bold text-white"
-              title={series.name || 'Untitled series'}
-            >
-              {series.name || 'Untitled series'}
-            </h1>
-            {series.writersRoomWorkId ? (
-              <Link
-                to={`/writers-room/works/${encodeURIComponent(series.writersRoomWorkId)}`}
-                className="ml-2 inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-                title="Open the Writers Room draft this series was promoted from"
-              >
-                <NotebookPen size={12} /> Writers Room
-              </Link>
-            ) : null}
-            <Link
-              to={`/pipeline/series/${series.id}/manuscript`}
-              className="ml-2 inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-              title="Open the full manuscript editor"
-            >
-              <BookOpen size={12} /> Manuscript
-            </Link>
-            <Link
-              to={`/pipeline/series/${series.id}/reverse-outline`}
-              className="ml-2 inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-              title="Map the drafted manuscript into a color-coded scene-by-plotline reverse outline"
-            >
-              <Compass size={12} /> Reverse Outline
-            </Link>
-            <Link
-              to={`/pipeline/series/${series.id}/continuity-bible`}
-              className="ml-2 inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-              title="Browse the established-facts ledger — physical traits, ages, dates, places, possessions, world rules, and who knows what"
-            >
-              <BookMarked size={12} /> Continuity
-            </Link>
-            <Link
-              to={`/pipeline/series/${series.id}/voice-fingerprint`}
-              className="ml-2 inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-              title="See every issue's statistical prose fingerprint (sentence rhythm, register, dialogue ratio…) with drift outliers highlighted"
-            >
-              <Fingerprint size={12} /> Voice Fingerprint
-            </Link>
-            <Link
-              to={buildImporterLink({ universeId: series.universeId, seriesId: series.id })}
-              className="ml-2 inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-              title="Import an existing manuscript, novel, screenplay, or comic script into this series"
-            >
-              <FileInput size={12} /> Import
-            </Link>
-            <Link
-              to={`/pipeline/series/${series.id}/export`}
-              className="ml-2 inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-              title="Export the compiled manuscript, an ePub, or a print-interior PDF"
-            >
-              <Download size={12} /> Export
-            </Link>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving}
-              className="ml-auto inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
-            >
-              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              Save series
-            </button>
-          </header>
+        <section className={`lg:col-start-2 lg:row-start-1 @container shrink-0 lg:shrink flex flex-col gap-4 p-4 min-h-0 lg:overflow-y-auto ${sidebarCollapsed ? 'lg:pl-12' : ''}`}>
 
           <UnsavedChangesConfirm
             guard={routeGuard}
@@ -368,6 +374,6 @@ export default function PipelineSeries() {
         )}
 
       </div>
-    </div>
+    </PageLayout>
   );
 }
