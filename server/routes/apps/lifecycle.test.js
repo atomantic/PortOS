@@ -669,6 +669,30 @@ describe('Apps Lifecycle Routes', () => {
         devUiPort: null
       }));
       expect(response.body.app).toMatchObject({ apiPort: null, uiPort: 5570, devUiPort: null });
+      expect(appsService.notifyAppsChanged).toHaveBeenCalledExactlyOnceWith('refresh-config', 'app-001');
+      expect(appsService.notifyAppsChanged.mock.invocationCallOrder[0])
+        .toBeGreaterThan(appsService.updateApp.mock.invocationCallOrder[0]);
+    });
+
+    it('does not notify subscribers when there are no config changes', async () => {
+      parseEcosystemFromPath.mockResolvedValue({ processes: [], pm2Home: null });
+
+      const response = await request(app).post('/api/apps/app-001/refresh-config');
+
+      expect(response.status).toBe(200);
+      expect(response.body.updated).toBe(false);
+      expect(appsService.updateApp).not.toHaveBeenCalled();
+      expect(appsService.notifyAppsChanged).not.toHaveBeenCalled();
+    });
+
+    it('does not notify subscribers when the app disappears before the write', async () => {
+      parseEcosystemFromPath.mockResolvedValue({ processes: [{ name: 'site' }], pm2Home: null });
+      appsService.updateApp.mockResolvedValueOnce(null);
+
+      await request(app).post('/api/apps/app-001/refresh-config');
+
+      expect(appsService.updateApp).toHaveBeenCalledOnce();
+      expect(appsService.notifyAppsChanged).not.toHaveBeenCalled();
     });
 
     it('still serves the production UI from the API port when only a dev UI is declared', async () => {
