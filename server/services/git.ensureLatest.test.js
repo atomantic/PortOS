@@ -46,6 +46,26 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest on a diverged checkout', (
 
   const rebaseDirExists = (repo) => existsSync(join(repo, '.git', 'rebase-merge'));
 
+  it('does not advance a pinned detached checkout before an agent runs', async () => {
+    sandbox = await makeGitSandbox({ origin: true });
+    const { repo } = sandbox;
+    const pinned = (await execGit(['rev-parse', 'HEAD'], repo)).stdout.trim();
+    await commitFile(repo, 'new-release.txt', 'new version\n', 'advance upstream');
+    await execGit(['push', '-u', 'origin', 'main'], repo);
+    await execGit(['remote', 'set-head', 'origin', 'main'], repo);
+    await execGit(['switch', '--detach', pinned], repo);
+
+    const result = await ensureLatest(repo);
+    expect((await execGit(['rev-parse', 'HEAD'], repo)).stdout.trim()).toBe(pinned);
+    expect(existsSync(join(repo, 'new-release.txt'))).toBe(false);
+    expect(result).toMatchObject({ success: true, skipped: 'detached-head' });
+
+    await execGit(['branch', '-f', 'main', pinned], repo);
+    await execGit(['switch', 'main'], repo);
+    expect(await ensureLatest(repo)).toMatchObject({ success: true, branch: 'main' });
+    expect(existsSync(join(repo, 'new-release.txt'))).toBe(true);
+  });
+
   it('serializes concurrent pulls so neither trips over (or aborts) the other\'s rebase', async () => {
     const repo = await diverge('notes.txt');
     const results = await Promise.all([ensureLatest(repo), ensureLatest(repo), ensureLatest(repo)]);
