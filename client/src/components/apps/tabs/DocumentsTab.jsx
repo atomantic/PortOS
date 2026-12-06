@@ -151,17 +151,18 @@ export default function DocumentsTab({ appId, repoPath }) {
     const saved = activeDoc;
     const content = editContent;
     setSaving(true);
-    const result = await saveAppDocument(appId, saved, content, undefined, { silent: true })
-      .catch(() => null);
-    setSaving(false);
+    let result;
+    try {
+      result = await saveAppDocument(appId, saved, content, undefined, { silent: true });
+    } catch (err) {
+      toast.error(err?.message || 'Failed to save document');
+      return;
+    } finally {
+      setSaving(false);
+    }
     // The commit can take seconds (hooks), long enough to open another document,
     // whose editor and content this result must not touch.
     const stillOpen = activeDocRef.current === saved;
-
-    if (!result) {
-      toast.error('Failed to save document');
-      return;
-    }
 
     if (result.noChanges) {
       toast('No changes to commit', { icon: 'ℹ️' });
