@@ -199,6 +199,12 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Spawns bun/pm2 probes and fans out credentialed peer probes (#21365).
   'GET /api/eidoverse/travel/destinations',
   'GET /api/eidoverse/world/status',
+  // Host-probing, directory-creating, and path-disclosing GET routes (#21919).
+  'GET /api/update/auto',
+  'GET /api/rigging/clips',
+  'GET /api/voice/llm/residency',
+  'GET /api/image-gen/setup/check',
+  'GET /api/image-gen/setup/install',
 ]);
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

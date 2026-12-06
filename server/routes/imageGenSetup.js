@@ -22,10 +22,8 @@ import {
 } from '../lib/imageGenSetupValidation.js';
 import { Router } from '../lib/http/index.js';
 import { join } from 'node:path';
-import { realpath } from 'node:fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { getSettings } from '../services/settings.js';
 import { saveCredential } from '../services/credentialWriter.js';
 import { getHfToken, getHfTokenInfo } from '../services/hfToken.js';
 import { getImageModels, isFlux2 } from '../lib/mediaModels.js';
@@ -35,8 +33,6 @@ import {
   resolveFlux2Python, FLUX2_VENV_DEFAULT, installFlux2Venv, isFlux2InstallSatisfied,
 } from '../lib/pythonSetup.js';
 import { PATHS } from '../lib/fileUtils.js';
-import { isPathInsideDir } from '../lib/pathSafety.js';
-import { requestHasHostControl, HOST_CONTROL_FORBIDDEN_MESSAGE } from '../services/authGate.js';
 import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
 import { getSetupCheck, invalidateSetupCheck, REQUIRED_PIP_NAMES } from '../services/imageGen/setup.js';
 import { installFlux3Runtime } from '../services/imageGen/flux3Runtime.js';
@@ -78,49 +74,6 @@ router.post('/moss-weights', asyncHandler(async (req, res) => {
   validateRequest(mossRuntimeQuerySchema, req.query);
   await streamMossAction(req, res, downloadMossWeights);
 }));
-
-// AUTHORITY gate for a caller-supplied interpreter path, layered on top of
-// `isAllowedPython`'s FORMAT check (basename looks like a python interpreter,
-// not UNC, not a bare relative walk). A path that merely LOOKS like a python
-// binary can still name an attacker-planted file anywhere on the host's
-// filesystem or a reachable network share — see #9015. A caller without host
-// control may reach only interpreters PortOS itself would have picked:
-//   - a bare basename (`python3`, `python`) — execFile resolves that on the
-//     server's own PATH, so a remote caller can't smuggle in a foreign binary
-//     just by naming a common word.
-//   - the interpreter stored in `settings.imageGen.local.pythonPath` — the
-//     operator already chose this one (gated on write by #8751).
-//   - an interpreter that resolves (after symlinks) inside PortOS's own
-//     managed venv directory (`<data>/python/`).
-// Anything else — an arbitrary absolute path, an interpreter the operator
-// never configured — requires `requestHasHostControl(req)`.
-async function resolveSetupInterpreter(req, candidate) {
-  if (!/[\\/]/.test(candidate)) return true;
-
-  const settings = await getSettings();
-  const storedPath = settings?.imageGen?.local?.pythonPath;
-  if (typeof storedPath === 'string' && storedPath && candidate === storedPath) return true;
-
-  try {
-    // Both sides through realpath: a symlinked ancestor of `PATHS.data`
-    // (common for a test's temp data root, and possible for a real install
-    // whose data dir sits on a symlinked volume) would otherwise compare an
-    // unresolved root against a resolved candidate and never match.
-    const realCandidate = await realpath(candidate);
-    const realVenvRoot = await realpath(join(PATHS.data, 'python'));
-    if (isPathInsideDir(realVenvRoot, realCandidate)) return true;
-  } catch {
-    // Candidate or the managed venv root doesn't exist (yet) or isn't
-    // reachable — falls through to the host-control check below rather than
-    // being trusted on format alone.
-  }
-
-  return requestHasHostControl(req);
-}
-
-function forbidWithoutHostControl() {
-  throw new ServerError(HOST_CONTROL_FORBIDDEN_MESSAGE, { status: 403, code: 'HOST_CONTROL_FORBIDDEN' });
-}
 
 router.get('/python', asyncHandler(async (_req, res) => {
   const path = await detectPython();
@@ -292,7 +245,6 @@ const sendSetupCheck = async (req, res) => {
       code: 'INVALID_PYTHON_PATH',
     });
   }
-  if (!(await resolveSetupInterpreter(req, pythonPath))) forbidWithoutHostControl();
   res.json(await getSetupCheck(pythonPath));
 };
 
