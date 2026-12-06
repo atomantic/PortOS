@@ -148,7 +148,10 @@ function PinButton({ label, pinned, onTogglePin }) {
 // pin; recent rows reveal the pin affordance on hover/focus.
 // Labels wrap (no truncate) so long app/series names stay readable in the
 // narrow rail; the pin is absolutely positioned so it doesn't steal label width.
-function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState, isActive }) {
+// `compact` is the dense style for dynamic record rows (one per series /
+// universe / music video), which can run long: smaller type, tighter leading.
+// Coarse pointers keep the 44px touch target.
+function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState, isActive, compact = false }) {
   const Icon = entry.icon;
   return (
     <div className="group relative mx-2 min-w-0 min-h-[44px] pointer-fine:lg:min-h-0">
@@ -158,12 +161,14 @@ function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState
         onClick={onNavigate}
         state={navigationState}
         title={entry.label}
-        className={`flex items-center min-h-[44px] lg:min-h-0 pointer-coarse:min-h-11 gap-3 px-3 py-2 pr-9 rounded-lg text-sm transition-colors min-w-0 ${
+        className={`flex items-center min-h-[44px] lg:min-h-0 pointer-coarse:min-h-11 pr-9 rounded-lg transition-colors min-w-0 ${
+          compact ? 'gap-2 px-2 py-1 text-xs' : 'gap-3 px-3 py-2 text-sm'
+        } ${
           isActive ? 'bg-port-accent/10 text-port-accent' : 'text-gray-400 hover:text-white hover:bg-port-border/50'
         }`}
       >
-        {Icon && <Icon size={16} className="shrink-0 mt-0.5" />}
-        <span className="min-w-0 break-words leading-snug">{entry.label}</span>
+        {Icon && <Icon size={compact ? 12 : 16} className={compact ? 'shrink-0' : 'shrink-0 mt-0.5'} />}
+        <span className={`min-w-0 break-words ${compact ? 'leading-tight' : 'leading-snug'}`}>{entry.label}</span>
       </NavLink>
       <div className="absolute right-0 top-0 bottom-0 flex items-center">
         <PinButton label={entry.label} pinned={pinned} onTogglePin={onTogglePin} />
@@ -336,6 +341,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
             title: label,
             icon: child.icon,
             activePathPrefix: `${list.basePath}/${record.id}`,
+            compact: true,
           };
         }),
       };
@@ -670,6 +676,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
                     onNavigate={closeMobileNav}
                     navigationState={mobileNavState}
                     isActive={gcActive}
+                    compact={gc.compact}
                   />
                 );
               })}
