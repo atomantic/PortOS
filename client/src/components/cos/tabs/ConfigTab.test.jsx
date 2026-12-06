@@ -399,7 +399,7 @@ describe('domain guardrails and embeddings', () => {
 
   it('saves the recommended embedding model to the shared settings.embeddings store, not CoS config', async () => {
     localLlm.installLocalLlmModel.mockResolvedValue({ success: true });
-    embeddingsApi.patchSettingsSlice.mockResolvedValue({});
+    embeddingsApi.patchSettingsSlice.mockResolvedValue({ embeddings: { provider: 'ollama', model: 'nomic-embed-text' } });
     renderConfig();
 
     // The section shows the resolved backend and links to its one editor.
@@ -416,8 +416,39 @@ describe('domain guardrails and embeddings', () => {
       { silent: true },
     ));
     expect(api.updateCosConfig).not.toHaveBeenCalled();
-    // The notice re-reads the backend it just switched to.
-    await waitFor(() => expect(embeddingsApi.getEmbeddingConfig).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('In use for embeddings')).toBeInTheDocument();
+    expect(screen.getByText(/Catalog and memory embed with/)).toHaveTextContent('Ollama · nomic-embed-text');
+    expect(screen.queryByRole('button', { name: 'Use for embeddings' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Configure embeddings' })).toBeInTheDocument();
+  });
+
+  it.each(['nomic-embed-text', 'nomic-embed-text:latest'])('shows the saved recommendation (%s) without another setup action', async (model) => {
+    embeddingsApi.getEmbeddingConfig.mockResolvedValue({ source: 'settings', provider: 'ollama', model, disabled: false });
+    renderConfig();
+
+    expect(await screen.findByText('In use for embeddings')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download nomic-embed-text' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use for embeddings' })).not.toBeInTheDocument();
+    expect(localLlm.installLocalLlmModel).not.toHaveBeenCalled();
+    expect(embeddingsApi.patchSettingsSlice).not.toHaveBeenCalled();
+  });
+
+  it('keeps selection retryable when saving fails, even with the same model in legacy settings', async () => {
+    embeddingsApi.getEmbeddingConfig.mockResolvedValue({
+      source: 'legacy', provider: 'ollama', model: 'nomic-embed-text', disabled: false,
+    });
+    localLlm.installLocalLlmModel.mockResolvedValue({ success: true });
+    embeddingsApi.patchSettingsSlice.mockRejectedValue(new Error('Save unavailable'));
+    renderConfig();
+
+    await screen.findByText(/legacy Chief of Staff embedding provider/);
+    fireEvent.click(screen.getByRole('button', { name: 'Download nomic-embed-text' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use for embeddings' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Save unavailable'));
+    expect(screen.getByRole('button', { name: 'Use for embeddings' })).toBeEnabled();
+    expect(screen.queryByText('In use for embeddings')).not.toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('saves a budget cap when its number field loses focus', async () => {
