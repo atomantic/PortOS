@@ -11,6 +11,7 @@ import { createConnection } from 'node:net';
 import { isDetachedRunning, spawnDetached } from '../lib/detachedSpawn.js';
 import { PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { isDesktopType } from './appProcessTypes.js';
 import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { syncManagedAppFork } from './managedAppRepositories.js';
 import { assertEidoverseWorldUpdateReady } from './eidoverse/eidoverseWorldUpgradePreflight.js';
@@ -217,9 +218,14 @@ export async function updateApp(app, emit, options = {}) {
 }
 
 async function restartUpdatedProcess(app, name) {
-  if (name !== EIDOVERSE_PROCESS_NAME) return pm2Service.restartApp(name, app.pm2Home);
-  const { restartEidoverseProcess } = await import('./eidoverse/eidoverseLaunch.js');
-  return restartEidoverseProcess(app);
+  if (name === EIDOVERSE_PROCESS_NAME) {
+    const { restartEidoverseProcess } = await import('./eidoverse/eidoverseLaunch.js');
+    return restartEidoverseProcess(app);
+  }
+  // PortOS cannot delete its own processes, and desktop apps are command-launched.
+  if (app.id === PORTOS_APP_ID || isDesktopType(app.type)) return pm2Service.restartApp(name, app.pm2Home);
+  // Recreate ecosystem-declared processes so a launcher the pull changed takes effect.
+  return pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home);
 }
 
 async function readRestartProcesses(name, pm2Home) {
@@ -227,7 +233,7 @@ async function readRestartProcesses(name, pm2Home) {
   return processes?.filter(process => process.name === name) ?? null;
 }
 
-async function observeRestart(name, pm2Home, before) {
+async function observeRestart(name, pm2Home, before, recreated = false) {
   const end = performance.now() + RESTART_WATCH_MS;
   let timer;
   const deadline = new Promise(resolve => { timer = setTimeout(resolve, RESTART_WATCH_MS, null); });
@@ -240,10 +246,11 @@ async function observeRestart(name, pm2Home, before) {
       for (const process of current ?? []) {
         if (['errored', 'stopped'].includes(process.status)) return `PM2 reports ${process.status}`;
         if (!baselines.has(process.pm_id)) {
-          const previous = before?.find(entry => entry.pm_id === process.pm_id);
-          // An explicit restart increments the same entry's counter only from online/launching.
           // A recreated entry starts at zero, so crashes before our first sample still count.
-          const baseline = before === null ? process.restarts
+          // PM2 can hand it the deleted entry's pm_id, so a matching id does not mean the same entry.
+          const previous = recreated ? undefined : before?.find(entry => entry.pm_id === process.pm_id);
+          // An explicit restart increments the same entry's counter only from online/launching.
+          const baseline = before === null && !recreated ? process.restarts
             : previous ? previous.restarts + (['online', 'launching'].includes(previous.status) ? 1 : 0) : 0;
           baselines.set(process.pm_id, baseline);
         }
@@ -264,7 +271,8 @@ async function observeRestart(name, pm2Home, before) {
 async function restartAndCheckProcess(app, name) {
   const before = await readRestartProcesses(name, app.pm2Home);
   const failure = await restartUpdatedProcess(app, name).then(
-    (result) => result?.success === false ? (result.error || 'PM2 refused the restart') : observeRestart(name, app.pm2Home, before),
+    (result) => result?.success === false ? (result.error || 'PM2 refused the restart')
+      : observeRestart(name, app.pm2Home, before, result?.recreated?.includes(name) === true),
     (error) => error.message,
   );
   if (!failure) return null;

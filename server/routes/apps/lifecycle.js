@@ -134,9 +134,11 @@ router.post('/:id/start', loadApp, asyncHandler(async (req, res) => {
   let results = {};
 
   if (hasEcosystem) {
-    // Use ecosystem config for proper env/port configuration
-    // Pass custom PM2_HOME if the app has one
-    const result = await pm2Service.startFromEcosystem(app.repoPath, processNames, app.pm2Home)
+    // Use ecosystem config for proper env/port configuration, recreating
+    // existing entries so a changed launcher in the config takes effect.
+    // PortOS cannot delete its own running processes, so it starts in place.
+    const start = app.id === PORTOS_APP_ID ? pm2Service.startFromEcosystem : pm2Service.relaunchFromEcosystem;
+    const result = await start(app.repoPath, processNames, app.pm2Home)
       .catch(err => ({ success: false, error: err.message }));
     // Map result to each process name for consistent response format
     for (const name of processNames) {
@@ -225,11 +227,15 @@ router.post('/:id/restart', loadApp, asyncHandler(async (req, res) => {
   }
 
   const results = {};
+  // Desktop apps are command-launched, never from the ecosystem config.
+  const desktop = isDesktopType(app.type);
 
   for (const name of app.pm2ProcessNames || []) {
     const restart = name === EIDOVERSE_PROCESS_NAME
       ? restartEidoverseProcess(app)
-      : pm2Service.restartApp(name, app.pm2Home);
+      : desktop
+        ? pm2Service.restartApp(name, app.pm2Home)
+        : pm2Service.restartFromEcosystem(name, app.repoPath, app.pm2Home);
     const result = await restart
       .catch(err => ({ success: false, error: err.message }));
     results[name] = result;

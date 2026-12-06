@@ -20,6 +20,7 @@ const mock = vi.hoisted(() => ({
   dashboardRunning: vi.fn(),
   dashboardHandle: { on: vi.fn() },
   restart: vi.fn(),
+  ecosystemRestart: vi.fn(),
   restartEidoverse: vi.fn(),
   syncEidoverseStart: vi.fn(),
   status: vi.fn(),
@@ -37,6 +38,11 @@ vi.mock('./git/sync.js', () => ({ updateDefaultBranch: mock.updateDefaultBranch 
 vi.mock('./eidoverse/eidoversePinnedCheckout.js', () => ({ updatePinnedEidoverseCheckout: mock.updatePinned }));
 vi.mock('./pm2.js', () => ({
   restartApp: mock.restart,
+  // Same restart outcome as restartApp; ecosystemRestart records the routing.
+  restartFromEcosystem: (name, cwd, pm2Home) => {
+    mock.ecosystemRestart(name, cwd, pm2Home);
+    return mock.restart(name, pm2Home);
+  },
   getAppStatusStrict: mock.statusStrict,
   getProcessesToRestartOnUpdate: mock.runningNames,
   listProcessesStrict: async () => {
@@ -207,6 +213,19 @@ describe('managed app updates', () => {
 
     expect(result.steps.at(-1)).toMatchObject({ step: 'restart', success: false,
       message: expect.stringContaining('eidoverse-worlds: restarted at least twice') });
+  });
+
+  it('counts crashes of an entry recreated from the ecosystem under the deleted entry\'s pm_id', async () => {
+    // PM2 reuses ids once its list empties, so the recreated entry matches the old one by pm_id
+    // while its restart counter starts again at zero.
+    mock.restart.mockResolvedValue({ success: true, recreated: ['example-api'] });
+    mock.status.mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 9 })
+      .mockResolvedValue({ status: 'online', pm_id: 1, restarts: 2 });
+    const result = await updateApp({ id: 'example-managed-app', repoPath: repo, pm2ProcessNames: ['example-api'] }, vi.fn());
+
+    expect(mock.ecosystemRestart).toHaveBeenCalledExactlyOnceWith('example-api', repo, undefined);
+    expect(result.steps.at(-1)).toMatchObject({ step: 'restart', success: false,
+      message: expect.stringContaining('example-api: restarted at least twice') });
   });
 
   it('checks every PM2 instance sharing a process name', async () => {
@@ -530,6 +549,8 @@ describe('managed app updates', () => {
     expect(mock.startPortosSelfUpdate).not.toHaveBeenCalled();
     expect(mock.spawn).toHaveBeenCalled();
     expect(mock.restart).toHaveBeenCalledWith('portos-server', undefined);
+    // PortOS cannot delete and recreate its own server mid-update.
+    expect(mock.ecosystemRestart).not.toHaveBeenCalled();
   });
 
   it('keeps a non-PortOS app on the attached spawn and its own PM2 restart', async () => {
@@ -549,6 +570,8 @@ describe('managed app updates', () => {
     expect(mock.startPortosSelfUpdate).not.toHaveBeenCalled();
     expect(mock.spawn).toHaveBeenCalled();
     expect(mock.restart).toHaveBeenCalledWith('example-app', undefined);
+    // Recreated from the pulled ecosystem config, so a changed launcher applies.
+    expect(mock.ecosystemRestart).toHaveBeenCalledExactlyOnceWith('example-app', repo, undefined);
   });
 
   it('updates a stopped app\'s checkout without starting it', async () => {

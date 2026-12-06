@@ -24,6 +24,8 @@ const COMMAND_TIMEOUT_MS = 60_000;
 const KILL_GRACE_MS = 1_000;
 const jlistCache = new Map();
 const jlistInflight = new Map();
+// Bumped by every invalidation: a read that started before one must not repopulate the cache.
+let jlistEpoch = 0;
 const cacheKey = (pm2Home) => pm2Home || '_default';
 
 // Track PM2 read failures per home so we log only on state change or reason change
@@ -36,10 +38,14 @@ const jlistFailureState = new Map(); // home -> { lastError: string }
 export function clearJlistCache(pm2Home = null) {
   noteReadinessChanged('health');
   noteReadinessChanged('capabilities');
+  // An in-flight read may predate the mutation; later callers must not join it.
+  jlistEpoch += 1;
   if (pm2Home !== undefined && pm2Home !== null) {
     jlistCache.delete(cacheKey(pm2Home));
+    jlistInflight.delete(cacheKey(pm2Home));
   } else {
     jlistCache.clear();
+    jlistInflight.clear();
   }
 }
 
@@ -537,6 +543,7 @@ function fetchJlist(pm2Home = null) {
   // A timed-out read is the usual first symptom of a stalled loop, so it carries
   // its own busy-versus-starved attribution (#12852).
   const startedAt = performance.now();
+  const epoch = jlistEpoch;
   const sample = beginLoadSample();
   // Defer the read until the single-flight entry exists, even for a sync callback.
   const promise = Promise.resolve().then(() =>
@@ -544,7 +551,7 @@ function fetchJlist(pm2Home = null) {
   ).then(list => {
     if (!Array.isArray(list)) throw new Error('Invalid PM2 process list response');
     logJlistRecovery(pm2Home);
-    jlistCache.set(key, { data: list, ts: Date.now() });
+    if (epoch === jlistEpoch) jlistCache.set(key, { data: list, ts: Date.now() });
     return list;
   }).catch(error => {
     const attribution = error?.timedOut
@@ -963,8 +970,7 @@ export async function getSavedProcessNames(pm2Home = null) {
  * @param {string} pm2Home Optional custom PM2_HOME path
  */
 export async function startFromEcosystem(cwd, processNames = [], pm2Home = null) {
-  const ecosystemFile = [ECOSYSTEM_FILE, LEGACY_ECOSYSTEM_FILE]
-    .find(f => existsSync(`${cwd}/${f}`));
+  const ecosystemFile = findEcosystemFile(cwd);
 
   if (!ecosystemFile) {
     throw new Error('No ecosystem.config.cjs or ecosystem.config.js found');
@@ -977,6 +983,79 @@ export async function startFromEcosystem(cwd, processNames = [], pm2Home = null)
   }
 
   return spawnPm2StartEcosystem(cwd, ecosystemFile, processNames, pm2Home);
+}
+
+function findEcosystemFile(cwd) {
+  return [ECOSYSTEM_FILE, LEGACY_ECOSYSTEM_FILE].find(f => existsSync(join(cwd, f))) ?? null;
+}
+
+/**
+ * Process names the app's ecosystem config declares, read without executing it.
+ * The parser is loaded lazily to keep it off this module's import graph.
+ */
+async function declaredEcosystemNames(cwd) {
+  const ecosystemFile = cwd ? findEcosystemFile(cwd) : null;
+  const content = ecosystemFile ? await tryReadFile(join(cwd, ecosystemFile)) : null;
+  if (content === null) return new Set();
+  const { discoverEcosystemConfig } = await import('../lib/ecosystemPortEdits.js');
+  return new Set(discoverEcosystemConfig(content).processes.map(proc => proc.name));
+}
+
+/**
+ * Start processes from the app's ecosystem config using the config's CURRENT
+ * launcher.
+ *
+ * PM2 keeps the `script` an entry was created with: `pm2 restart`, and even
+ * `pm2 start <ecosystem> --only` or `startOrRestart`, re-read args and env but
+ * keep launching the old script. An app that switches launchers (react-scripts
+ * to vite, say) would crash-loop on the removed one until its entry is deleted.
+ * So every requested name the config declares and PM2 has registered is deleted
+ * first, and PM2 recreates it from the file. A name the config does not declare,
+ * or an unreadable PM2 list, keeps PM2's ordinary start-or-restart behaviour.
+ * A config that does not parse declares no names, so it never deletes anything.
+ * A config that parses but cannot start (its script is missing, say) leaves the
+ * deleted processes unregistered and rejects with PM2's error, which the caller
+ * reports: keeping the old entry would keep running the stale launcher.
+ *
+ * Never use this for PortOS's own processes: the server cannot delete itself
+ * and then issue the start.
+ *
+ * @param {string} cwd Working directory containing the ecosystem config
+ * @param {string[]} processNames Processes to start (--only flag)
+ * @param {string|null} [pm2Home]
+ * @returns {Promise<{success: boolean, output: string, recreated: string[]}>}
+ *   `recreated` names the processes that were deleted and started fresh: their
+ *   PM2 restart counters begin again at zero, possibly under the same pm_id.
+ */
+export async function relaunchFromEcosystem(cwd, processNames = [], pm2Home = null) {
+  return relaunchDeclared(cwd, processNames, pm2Home, await declaredEcosystemNames(cwd));
+}
+
+async function relaunchDeclared(cwd, processNames, pm2Home, declared) {
+  const registered = new Set((await listProcessesStrict(pm2Home) ?? []).map(proc => proc.name));
+  const recreated = processNames.filter(name => declared.has(name) && registered.has(name));
+  // Start even after a failed delete, so names already deleted are not left unregistered.
+  let deleteError = null;
+  for (const name of recreated) {
+    await deleteApp(name, pm2Home).catch(error => { deleteError ??= error; });
+  }
+  const started = await startFromEcosystem(cwd, processNames, pm2Home);
+  if (deleteError) throw deleteError;
+  return { ...started, recreated };
+}
+
+/**
+ * Restart one process, recreating it from the app's ecosystem config when the
+ * config declares it (see `relaunchFromEcosystem`); otherwise a plain restart.
+ *
+ * @param {string} name PM2 process name
+ * @param {string} cwd The app's repo path
+ * @param {string|null} [pm2Home]
+ */
+export async function restartFromEcosystem(name, cwd, pm2Home = null) {
+  const declared = await declaredEcosystemNames(cwd);
+  if (!declared.has(name)) return restartApp(name, pm2Home);
+  return relaunchDeclared(cwd, [name], pm2Home, declared);
 }
 
 /**
