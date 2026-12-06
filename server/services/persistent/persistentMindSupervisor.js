@@ -29,7 +29,7 @@ import { persistentMindWakeIntervalMs } from '../../lib/persistent/persistentMin
 import { isUsageLimitPauseReason } from '../../lib/persistent/persistentMindUsageLimit.js';
 import { admitPersistentMindMessage } from './persistentMindMessageIntake.js';
 import { createUsageLimitRecovery, turnHasLiveCall } from './persistentMindRecoveryProbes.js';
-import { createPersistentMindTurnRunner, quietSelfWake, releaseClaimedWake } from './persistentMindTurnRunner.js';
+import { createPersistentMindTurnRunner, quietSelfWake, releaseClaimedWake, turnElapsedMs } from './persistentMindTurnRunner.js';
 
 export { createPersistentMindAttachment, deletePersistentMindAttachment } from './persistentMindAttachments.js';
 export { PERSISTENT_MIND_USAGE_LIMIT_PROBE_EVENT_ID, persistentMindUsageLimitRetryAt } from './persistentMindRecoveryProbes.js';
@@ -304,9 +304,11 @@ export async function stopPersistentMind({ waitForTurn = false } = {}) {
   cancel(PERSISTENT_MIND_WAKE_EVENT_ID);
   cancel(PERSISTENT_MIND_WATCHDOG_EVENT_ID);
   resetUsageLimitProbe();
+  const endedAt = new Date().toISOString();
   const result = await mutateMindState((mind) => {
     const wasStarted = mind.started;
     const interruptedTurnId = mind.activeTurn?.id || null;
+    const interruptedStartedAt = mind.activeTurn?.startedAt || null;
     let next = mind;
     if (mind.activeTurn) next = releaseClaimedWake(next, mind.activeTurn.wake);
     return {
@@ -318,7 +320,7 @@ export async function stopPersistentMind({ waitForTurn = false } = {}) {
         pauseReason: null,
         nextEligibleWakeAt: null,
       },
-      value: { wasStarted, interruptedTurnId, mindId: mind.mindId },
+      value: { wasStarted, interruptedTurnId, interruptedStartedAt, mindId: mind.mindId },
     };
   });
   if (result.value.wasStarted || result.value.interruptedTurnId) {
@@ -327,7 +329,14 @@ export async function stopPersistentMind({ waitForTurn = false } = {}) {
       mindId: result.value.mindId,
       turnId: result.value.interruptedTurnId,
       eventId: `mind-stopped:${result.value.interruptedTurnId || randomUUID()}`,
-      data: { status: result.state.status, error: 'Persistent mind stopped' },
+      at: endedAt,
+      data: {
+        status: result.state.status,
+        error: 'Persistent mind stopped',
+        ...(result.value.interruptedTurnId
+          ? { elapsedMs: turnElapsedMs(result.value.interruptedStartedAt, endedAt) }
+          : {}),
+      },
     });
   }
   emitMindStatus(result.state);

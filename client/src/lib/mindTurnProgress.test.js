@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { describeMindTurnProgress, mindTurnStage } from './mindTurnProgress.js';
+import {
+  describeMindTurnProgress,
+  formatMindTurnRuntime,
+  mindTurnActivityRuntimeMs,
+  mindTurnStage,
+} from './mindTurnProgress.js';
 
 const thinkingState = (overrides = {}) => ({
   enabled: true,
@@ -36,6 +41,7 @@ describe('describeMindTurnProgress', () => {
 
     expect(progress.phase).toBe('thinking');
     expect(progress.busy).toBe(true);
+    expect(progress.elapsedMs).toBe(160_000);
     expect(progress.detail).toBe('2m 40s · heartbeat 5s ago · model loaded');
   });
 
@@ -86,7 +92,9 @@ describe('describeMindTurnProgress', () => {
       runtime: runtimeFor({ elapsedMs: null, heartbeatAgeMs: null }),
     });
 
+    expect(justStarted.elapsedMs).toBe(0);
     expect(justStarted.detail).toBe('0s · heartbeat 0s ago · model loaded');
+    expect(unreported.elapsedMs).toBeNull();
     expect(unreported.detail).toBe('model loaded');
   });
 
@@ -173,5 +181,73 @@ describe('mindTurnStage', () => {
   it('returns null when no turn is claimed or no events are loaded', () => {
     expect(mindTurnStage({ activeTurnId: null }, events)).toBeNull();
     expect(mindTurnStage({ activeTurnId: 'turn-1' }, null)).toBeNull();
+  });
+});
+
+describe('mindTurnActivityRuntimeMs', () => {
+  it('uses live server-clock elapsedMs while a turn is active, and null when unreported', () => {
+    const activity = [
+      { kind: 'mind.wake', at: '2026-09-01T00:00:00.000Z' },
+      { kind: 'mind.model.call', at: '2026-09-01T00:00:10.000Z', data: { elapsedMs: 9_000 } },
+    ];
+    expect(mindTurnActivityRuntimeMs(activity, { progress: { busy: true, elapsedMs: 25_000 } })).toBe(25_000);
+    expect(mindTurnActivityRuntimeMs(activity, { progress: { busy: true, elapsedMs: 0 } })).toBe(0);
+    expect(mindTurnActivityRuntimeMs(activity, { progress: { busy: true, elapsedMs: null } })).toBeNull();
+  });
+
+  it('prefers server-recorded data.elapsedMs on terminal events over timestamps', () => {
+    const activity = [
+      { kind: 'mind.turn.completed', at: '2026-09-01T00:03:00.000Z', data: { elapsedMs: 185_000 } },
+    ];
+    expect(mindTurnActivityRuntimeMs(activity)).toBe(185_000);
+  });
+
+  it('derives runtime from wake/request to terminal timestamps for historical turns', () => {
+    expect(mindTurnActivityRuntimeMs([
+      { kind: 'mind.wake', at: '2026-09-01T00:00:00.000Z' },
+      { kind: 'mind.model.request', at: '2026-09-01T00:00:02.000Z' },
+      { kind: 'mind.turn.completed', at: '2026-09-01T00:02:15.000Z', data: {} },
+    ])).toBe(135_000);
+
+    expect(mindTurnActivityRuntimeMs([
+      { kind: 'mind.model.request', at: '2026-09-01T00:00:02.000Z' },
+      { kind: 'mind.failed', at: '2026-09-01T00:00:20.000Z', data: {} },
+    ])).toBe(18_000);
+  });
+
+  it('reads runtime up to a separate settled mind.paused event when a turn was paused', () => {
+    const activity = [{ kind: 'mind.wake', at: '2026-09-01T00:00:00.000Z' }];
+    const paused = { kind: 'mind.paused', at: '2026-09-01T00:00:30.000Z', data: {} };
+    expect(mindTurnActivityRuntimeMs(activity, { settledEvent: paused })).toBe(30_000);
+    expect(mindTurnActivityRuntimeMs(activity, { settledEvent: { ...paused, data: { elapsedMs: 31_200 } } })).toBe(31_200);
+  });
+
+  it('falls back to summing measured model calls when a settled turn has no start/end span', () => {
+    expect(mindTurnActivityRuntimeMs([
+      { kind: 'mind.model.call', at: '2026-09-01T00:00:05.000Z', data: { elapsedMs: 4_000 } },
+      { kind: 'mind.model.call', at: '2026-09-01T00:00:12.000Z', data: { elapsedMs: 6_500 } },
+    ])).toBe(10_500);
+  });
+
+  it('returns null rather than 0 when no reliable measurement exists', () => {
+    expect(mindTurnActivityRuntimeMs([{ kind: 'mind.thought', at: '2026-09-01T00:00:00.000Z' }])).toBeNull();
+    expect(mindTurnActivityRuntimeMs([
+      { kind: 'mind.wake', at: '2026-09-01T00:01:00.000Z' },
+      { kind: 'mind.turn.completed', at: '2026-09-01T00:00:30.000Z' },
+    ])).toBeNull();
+    expect(mindTurnActivityRuntimeMs([])).toBeNull();
+  });
+});
+
+describe('formatMindTurnRuntime', () => {
+  it('formats durations consistently with sub-second precision for settled turns', () => {
+    expect(formatMindTurnRuntime(null)).toBeNull();
+    expect(formatMindTurnRuntime(-1)).toBeNull();
+    expect(formatMindTurnRuntime(0)).toBe('0s');
+    expect(formatMindTurnRuntime(450)).toBe('450ms');
+    expect(formatMindTurnRuntime(450, { active: true })).toBe('0s');
+    expect(formatMindTurnRuntime(12_000)).toBe('12s');
+    expect(formatMindTurnRuntime(160_000)).toBe('2m 40s');
+    expect(formatMindTurnRuntime(3_720_000)).toBe('1h 2m');
   });
 });
