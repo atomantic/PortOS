@@ -13,6 +13,7 @@ import { promisify } from 'util';
 import { execFile } from '../../lib/childProcess.js';
 import { commandExists } from '../../lib/commandExists.js';
 import { execGit } from '../../lib/execGit.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { isPlainObject as isRecord } from '../../lib/objects.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { resolveAppForgeTarget } from '../../lib/workTracker.js';
@@ -58,6 +59,7 @@ const FORGE_AUTH_ARGS = Object.freeze({
   gitlab: ['auth', 'status'],
 });
 const FORGE_TRACKERS = new Set(['github', 'gitlab']);
+const PREFLIGHT_BATCH_CONCURRENCY = 4;
 
 const defaultDependencies = {
   readFile,
@@ -408,7 +410,42 @@ const inspectSubmodules = async (repoPath, dependencies) => {
   };
 };
 
-const inspectForge = async (app, repository, dependencies) => {
+const forgeProbeFor = (dependencies) => {
+  const installedProbes = new Map();
+  const authProbes = new Map();
+  return {
+    isInstalled: (cli, repoPath) => {
+      let promise = installedProbes.get(cli);
+      if (!promise) {
+        promise = dependencies.commandExists(cli, ['--version'], {
+          cwd: typeof repoPath === 'string' ? repoPath : undefined,
+          timeoutMs: PERSISTENT_MIND_WORKSPACE_PREFLIGHT_LIMITS.probeTimeoutMs,
+        }).catch(() => false);
+        installedProbes.set(cli, promise);
+      }
+      return promise;
+    },
+    isAuthenticated: (forge, cli, apiHost, repoPath) => {
+      const key = `${forge}\0${apiHost || ''}`;
+      let promise = authProbes.get(key);
+      if (!promise) {
+        const authArgs = apiHost
+          ? [...FORGE_AUTH_ARGS[forge], '--hostname', apiHost]
+          : FORGE_AUTH_ARGS[forge];
+        promise = dependencies.execFile(cli, authArgs, {
+          cwd: repoPath,
+          env: withSpawnCwdEnv(process.env, repoPath),
+          timeout: PERSISTENT_MIND_WORKSPACE_PREFLIGHT_LIMITS.probeTimeoutMs,
+          maxBuffer: 8 * 1024,
+        }).then(() => true).catch((error) => isTimeout(error) ? null : false);
+        authProbes.set(key, promise);
+      }
+      return promise;
+    },
+  };
+};
+
+const inspectForge = async (app, repository, dependencies, forgeProbe = forgeProbeFor(dependencies)) => {
   const resolution = await dependencies.resolveAppForgeTarget(app).catch(() => null);
   const target = resolution?.target;
   const tracker = resolution?.tracker;
@@ -423,20 +460,9 @@ const inspectForge = async (app, repository, dependencies) => {
     return { provider: forge, cli: FORGE_COMMANDS[forge], installed: null, authenticated: null, status: 'unknown' };
   }
   const cli = FORGE_COMMANDS[forge];
-  const installed = await dependencies.commandExists(cli, ['--version'], {
-    cwd: typeof app.repoPath === 'string' ? app.repoPath : undefined,
-    timeoutMs: PERSISTENT_MIND_WORKSPACE_PREFLIGHT_LIMITS.probeTimeoutMs,
-  }).catch(() => false);
+  const installed = await forgeProbe.isInstalled(cli, app.repoPath);
   if (!installed) return { provider: forge, cli, installed: false, authenticated: false, status: 'unavailable' };
-  const authArgs = target?.apiHost
-    ? [...FORGE_AUTH_ARGS[forge], '--hostname', target.apiHost]
-    : FORGE_AUTH_ARGS[forge];
-  const authResult = await dependencies.execFile(cli, authArgs, {
-    cwd: app.repoPath,
-    env: withSpawnCwdEnv(process.env, app.repoPath),
-    timeout: PERSISTENT_MIND_WORKSPACE_PREFLIGHT_LIMITS.probeTimeoutMs,
-    maxBuffer: 8 * 1024,
-  }).then(() => true).catch((error) => isTimeout(error) ? null : false);
+  const authResult = await forgeProbe.isAuthenticated(forge, cli, target?.apiHost, app.repoPath);
   return {
     provider: forge,
     cli,
@@ -635,6 +661,7 @@ const unknownSnapshot = (app, capturedAt) => ({
 const collectPreflight = async (app, options) => {
   const dependencies = { ...defaultDependencies, ...(options.dependencies || {}) };
   const reviewerProbe = options.reviewerProbe || reviewerProbeFor(dependencies);
+  const forgeProbe = options.forgeProbe || forgeProbeFor(dependencies);
   const timestamp = nowValue(options.now);
   const capturedAt = new Date(timestamp).toISOString();
   const repoPath = typeof app?.repoPath === 'string' ? app.repoPath.trim() : '';
@@ -642,7 +669,7 @@ const collectPreflight = async (app, options) => {
   const repository = await inspectRepository(normalizedApp, dependencies);
   if (repository.repository.reachable !== true) {
     const submodules = { configured: null, status: 'unknown', initialized: null };
-    const forge = await inspectForge(normalizedApp, repository.repository, dependencies);
+    const forge = await inspectForge(normalizedApp, repository.repository, dependencies, forgeProbe);
     const reviewers = await inspectReviewers(forge, dependencies, reviewerProbe);
     const snapshot = {
       schemaVersion: PERSISTENT_MIND_WORKSPACE_PREFLIGHT_SCHEMA_VERSION,
@@ -696,7 +723,7 @@ const collectPreflight = async (app, options) => {
     };
   }));
   const submodules = await inspectSubmodules(repoPath, dependencies);
-  const forge = await inspectForge(normalizedApp, repository.repository, dependencies);
+  const forge = await inspectForge(normalizedApp, repository.repository, dependencies, forgeProbe);
   const reviewers = await inspectReviewers(forge, dependencies, reviewerProbe);
   const snapshot = {
     schemaVersion: PERSISTENT_MIND_WORKSPACE_PREFLIGHT_SCHEMA_VERSION,
@@ -751,6 +778,7 @@ export function readPersistentMindWorkspacePreflight(app, {
   dependencies,
   runtime,
   reviewerProbe,
+  forgeProbe,
 } = {}) {
   const timestamp = nowValue(now);
   const key = cacheKeyFor(app);
@@ -758,7 +786,7 @@ export function readPersistentMindWorkspacePreflight(app, {
   if (!force && cached && cached.expiresAt > timestamp) {
     return cached.promise.then((snapshot) => withFreshness(snapshot, timestamp));
   }
-  const promise = collectPreflight(app, { now: timestamp, dependencies, runtime, reviewerProbe })
+  const promise = collectPreflight(app, { now: timestamp, dependencies, runtime, reviewerProbe, forgeProbe })
     .catch(() => unknownSnapshot(app, new Date(timestamp).toISOString()));
   cache.set(key, { promise, expiresAt: timestamp + PERSISTENT_MIND_WORKSPACE_PREFLIGHT_TTL_MS });
   return promise.then((snapshot) => withFreshness(snapshot, timestamp));
@@ -772,8 +800,9 @@ export async function readPersistentMindWorkspacePreflights(apps, options = {}) 
       && app.id.length <= PERSISTENT_MIND_WORKSPACE_PREFLIGHT_LIMITS.maxAppIdChars)
     .slice(0, PERSISTENT_MIND_WORKSPACE_PREFLIGHT_LIMITS.maxApps);
   const dependencies = { ...defaultDependencies, ...(options.dependencies || {}) };
-  const reviewerProbe = reviewerProbeFor(dependencies);
-  return Promise.all(candidates.map(async (app) => ({
+  const reviewerProbe = options.reviewerProbe || reviewerProbeFor(dependencies);
+  const forgeProbe = options.forgeProbe || forgeProbeFor(dependencies);
+  return mapWithConcurrency(candidates, PREFLIGHT_BATCH_CONCURRENCY, async (app) => ({
     appId: app.id.trim(),
     appName: typeof app.name === 'string' && app.name.trim() && !isPathLike(app.name.trim())
       ? app.name.trim().slice(0, PERSISTENT_MIND_WORKSPACE_PREFLIGHT_LIMITS.maxAppNameChars)
@@ -782,8 +811,9 @@ export async function readPersistentMindWorkspacePreflights(apps, options = {}) 
       ...options,
       dependencies,
       reviewerProbe,
+      forgeProbe,
     }),
-  })));
+  }));
 }
 
 /**
