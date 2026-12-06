@@ -1438,7 +1438,8 @@ describe('admitAutoApprovedSystemTasks dry-run/execute parity', () => {
       const tasks = [
         task('ordinary-swarm', { app, analysisType: 'claim-issue', swarmCount: 6 }),
         task('unrelated-target', { ...meta, claimTarget: '123' }),
-        task(id(124), { ...meta, claimTarget: '124' }),
+        task(id(123), { ...meta, claimTarget: '123', claimFlow: 'false' }),
+        task(id(124), { ...meta, claimTarget: '124', claimFlow: 'true' }),
         task(id(125), { ...meta, claimTarget: '125' }),
       ];
       for (const mode of ['dry-run', 'execute']) {

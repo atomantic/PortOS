@@ -1,4 +1,6 @@
 /** Clock batches queue one normal CoS agent per issue, never nested workers. */
+import { isTruthyMeta } from '../metadataFlags.js';
+
 export function hasCustomClaimPrompt(interval) {
   return Boolean(interval?.promptCustomized || interval?.promptSource === 'user');
 }
@@ -17,7 +19,7 @@ export const scheduledClaimBatchTaskId = (appId, issue, tick) => `sys-claim-batc
 /** A clocked exact-issue claim, not an untargeted swarm or an ordinary system task. */
 export function isScheduledClaimBatchTask(task) {
   const meta = task?.metadata;
-  if (meta?.analysisType !== 'claim-issue' || meta.claimFlow !== true || typeof meta.app !== 'string' || !meta.app
+  if (meta?.analysisType !== 'claim-issue' || !isTruthyMeta(meta.claimFlow) || typeof meta.app !== 'string' || !meta.app
     || typeof meta.claimTarget !== 'string' || !/^[1-9][0-9]*$/.test(meta.claimTarget)
     || typeof meta.scheduledClaimBatchAt !== 'string') return false;
   const tick = Date.parse(meta.scheduledClaimBatchAt);
