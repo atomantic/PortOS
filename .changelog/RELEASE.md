@@ -1,41 +1,37 @@
-# Release v2.140.0 - Decisive Falcon
+# Release v2.141.0 - Handy Raccoon
 
-Released: 2026-12-05
+Released: 2026-12-06
 
 ## Highlights
 
-- Decision Classifiers unify local classification across Jev, Laya-MLX, and per-decision embedding heads, adding an interactive Try form, collected example counts, and opt-in scoring for Brain captures, Importer content detection, GitHub notification sorting, memory extraction, and POST drills.
-- App and developer workflows gain cross-app Issues and Pull Requests pages, a Dev Tools dashboard landing page, complete Chief of Staff sub-navigation, and a single Google Workspace OAuth setup for Calendar and Gmail.
-- Media creation adds official Suno song generation in Music Designer, a metadata-free Gallery view inside Media History, and PDF export for Music Video Cast & Sets sheets.
+- **Guided setup.** Getting Started connects you to step-by-step guides for local models, Decision Classifiers, Persistent Mind, and scheduled tasks.
+- **Software maintenance.** Settings → Software brings updates, live progress, and maintenance history together. You can opt in to selected background maintenance while PortOS is idle.
 
 ## Added
 
-- Decision Classifiers now combine Jev, Laya-MLX, and per-decision embedding-head engines under one feature, with machine-aware engine recommendations on Settings > Software, an engine pin, an interactive Try form, margin-bin agreement stats, and collected example management.
-- Added opt-in decision-classifier integrations for Brain capture destination checks, Importer content-type detection, GitHub notification thread sorting, agent memory extraction gating, POST drill word validity, and unrecognized agent failure classification.
-- Added cross-app Issues and Pull Requests pages under Apps, plus warnings before removing apps with unfinished worktrees.
-- Added a Dev Tools dashboard landing page and exposed all Chief of Staff pages in the sub-navigation.
-- Added official Suno song generation to Music Designer and PDF export for Music Video Cast & Sets sheets.
-- Added a metadata-free Gallery view served from Media History, preserving pending peer-delete status and cancel actions on tiles.
-- Added a Copy button to error toasts, evidence-backed summaries for quiet Mind maintenance wakes, and an automation schedule optimizer with full timeline reporting.
-- Added reader-instruction injection blocking and an optional shadow second injection guard beside Prompt Guard.
+- Run safe updates in sequence, start Ollama and yt-dlp upgrades as background jobs, and see Homebrew problems and update history in Settings → Software.
+- Compare models with *Last Light at Relay Nine*, a shared 50-second audiovisual brief in HTML Pages, or try the two-stage Director challenge with the same starting brief for each model.
+- Claim or replan issues and review, resolve, or merge pull requests from the cross-app lists using the same controls as the individual app pages.
+- See each turn’s runtime in the Mind turn activity report and whether Chief of Staff is using the recommended embedding model.
+- Review proposed changes to required GitHub CI checks in Review Hub and apply them for an allowlisted repository after verifying the evidence.
 
 ## Changed
 
-- Chief of Staff approval gates now hold only public actions as the user by default, and spoken confirmation gates in Voice have been removed.
-- Google Workspace OAuth now uses a single setup for Calendar and Gmail, separated from first-party AI access.
-- PortOS Maintainer now requires explicit opt-in, and external PR review authors can be configured per repository.
-- Digital Twin goals now render as a linked read-only list backed by the single Goals editor.
-- Settings tabs for Autofixer, Backup, Code Reviewers, Embeddings, General, Image Gen, MortalLoom, Sharing, Telegram, Voice, and API Access now share a unified settings lifecycle that patches only changed fields.
-- Managed Splash updates and oMLX bundle pinning are now managed cleanly under Runtimes.
+- Open or pin nested pages directly from the sidebar and the collapsed desktop flyout.
+- Open origin and upstream repository pages directly from managed app repository cards.
+- Load less code at startup and defer secondary views on heavier pages until you open them.
+- Bound overlapping scheduled issue batches by available Chief of Staff capacity and back off when GitHub reports quota limits.
+- Pause scheduled jobs that need setup, show the required action in System Tasks and Review Hub, and resume after setup is verified.
 
 ## Fixed
 
-- Fixed FaceTime call turn history, cancellation on call end, and error-boundary handling, plus Voice recognizer restarts and fast-path retirement on hands-free submits.
-- Fixed Music Video composed excerpt alignment, autonomous lyric anchor rules, fal and Higgsfield prompt counters, and provider audio retention across model switches.
-- Fixed upload rejection draining on macOS so early size-limit errors return cleanly, and prevented managed virtual environments from using pre-release Python interpreters.
-- Fixed Apps maintenance loading state, removed-app reconciliation pruning on upgrade, and automatic cleanup of merged worktrees that only track the default branch.
-- Fixed Spotify playlist sync and reconnect error messaging, and ensured host file-change notification loss parks affected tasks without wasting retries.
+- Reconcile a clean PortOS checkout that is ahead of the running server and preserve browser sessions through routine updates.
+- Show live software job status even when the inventory is shared from cache, and refresh the inventory after Homebrew changes.
+- Coordinate software jobs around active work and prevent duplicate Homebrew upgrades in a selected batch.
+- Restore the Pipeline Series page layout and open the correct series tools from Pipeline shortcuts.
+- Keep streamed progress connected after a request is submitted and respond promptly when a fal media job is cancelled.
+- Detect when a fork pull request has been superseded before starting a Resolve review.
 
 ## Full Changelog
 
-[Compare v2.139.0 and v2.140.0](https://github.com/atomantic/PortOS/compare/v2.139.0...v2.140.0)
+[Compare v2.140.0 and v2.141.0](https://github.com/atomantic/PortOS/compare/v2.140.0...v2.141.0)
