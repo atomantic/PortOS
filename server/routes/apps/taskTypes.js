@@ -286,8 +286,7 @@ router.put('/:id/task-types/:taskType', asyncHandler(async (req, res) => {
     throw new ServerError(`Unknown task type '${req.params.taskType}'`, { status: 400, code: 'INVALID_TASK_TYPE' });
   }
   // Per-app scheduling fields for handler-backed tasks (layered-intelligence).
-  // `null` clears back to inherit; a numeric intervalMs must be a positive
-  // finite number (a sub-daily cadence the string interval enum can't express).
+  // A null intervalMs inherits the cadence. A null or empty providerId clears the pin.
   const { enabled, intervalMs, providerId, model, taskMetadata, interval: requestedInterval } =
     validateRequest(appTaskTypeOverrideBodySchema, req.body);
   let interval = requestedInterval;

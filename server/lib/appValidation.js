@@ -111,6 +111,8 @@ export const workspaceContextParamsSchema = z.object({
   appId: z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/, 'invalid app id')
 });
 
+const taskIntervalMsSchema = z.number().int().min(60_000);
+
 // Layered Intelligence per-app config (the self-improvement loop). Off by
 // default; the loop is a user-enabled scheduled automation. `lastRunAt` is
 // server-managed run bookkeeping (cadence, not issue memory) but accepted here
@@ -118,7 +120,7 @@ export const workspaceContextParamsSchema = z.object({
 const LAYERED_INTELLIGENCE_SCOPES = ['app-improvement', 'app-data-gap', 'loop-meta', 'portos-self'];
 export const layeredIntelligenceConfigSchema = z.object({
   enabled: z.boolean().optional(),
-  intervalMs: z.number().int().min(60_000).optional(),
+  intervalMs: taskIntervalMsSchema.optional(),
   providerId: providerRefSchema.nullable().optional(),
   model: z.string().nullable().optional(),
   sources: z.object({
@@ -226,7 +228,7 @@ export const appSchema = z.object({
     // persisted by updateAppTaskTypeOverride. Nullable = "clear back to inherit/default".
     // Declared here so a generic PUT /api/apps/:id can't silently strip them (Zod drops
     // unknown keys and updateApp replaces taskTypeOverrides wholesale).
-    intervalMs: z.number().positive().nullable().optional(),
+    intervalMs: taskIntervalMsSchema.nullish(),
     // PRESET-ONLY: an app pin is read straight off `providers.json` by the task
     // walker, so a composite (`harness.method@service`) would name a record
     // that never exists there (#7564).
@@ -310,8 +312,8 @@ export const appTaskTypeToggleBodySchema = z.object({ enabled: z.boolean() });
 export const appTaskTypeOverrideBodySchema = z.object({
   enabled: z.boolean().optional(),
   interval: nullishString,
-  intervalMs: z.number().positive().finite().nullish(),
-  providerId: nullishString,
+  intervalMs: taskIntervalMsSchema.nullish(),
+  providerId: z.union([z.literal(''), presetProviderIdSchema]).nullish(),
   model: nullishString,
   taskMetadata: z.record(z.string(), z.unknown()).nullish(),
 }).refine((body) => Object.values(body).some((value) => value !== undefined), {
