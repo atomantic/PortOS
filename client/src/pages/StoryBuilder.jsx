@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { useParams } from '../lib/router/index.js';
 import { Wand2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -9,7 +10,7 @@ import './StoryBuilder.css';
 
 export { composeSeedFromIngredients };
 
-const StoryBuilderDetail = lazy(() => import('../components/storyBuilder/StoryBuilderDetail'));
+const StoryBuilderDetail = lazyWithReload(() => import('../components/storyBuilder/StoryBuilderDetail'));
 
 function DetailFallback() {
   return (

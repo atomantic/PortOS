@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 import { useSearchParams } from '../../lib/router/index.js';
 import { Loader2, Plus } from '../icons';
 import { GREYBOX_STARTERS } from '../../lib/greyboxStarters';
@@ -11,7 +12,7 @@ import GreyboxAiDraftCard, { GreyboxAiDraftPreview } from './GreyboxAiDraftCard'
 import useGreyboxActions from './useGreyboxActions';
 
 // three.js stays out of the main chunk: the viewer loads when the tab opens.
-const GreyboxViewer = lazy(() => import('./GreyboxViewer'));
+const GreyboxViewer = lazyWithReload(() => import('./GreyboxViewer'));
 
 const actionButton = 'min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
 

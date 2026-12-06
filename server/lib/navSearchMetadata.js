@@ -173,6 +173,8 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.devtools.github-repos': { aliases: ['github-repos', 'github-secrets'], keywords: ['github', 'repositories', 'secrets', 'archive', 'npm'] },
   'nav.devtools.github-accounts': { aliases: ['github-accounts', 'github-enterprise'], keywords: ['github', 'enterprise', 'ghes', 'gh auth', 'login', 'trust', 'notifications'] },
   'nav.devtools.history': { aliases: ['devtools-history'] },
+  'nav.devtools.history-operator-ledger': { aliases: ['operator-ledger', 'action-ledger'], keywords: ['history', 'operator', 'audit', 'user actions', 'ledger'] },
+  'nav.devtools.history-process-history': { aliases: ['process-history'], keywords: ['history', 'actions', 'processes', 'pm2'] },
   'nav.devtools.image-clean': { aliases: ['image-clean', 'image-cleaner'], keywords: ['metadata', 'c2pa', 'content-credentials', 'sharp', 'denoise'] },
   'nav.devtools.jira': { aliases: ['jira', 'devtools-jira'] },
   'nav.devtools.jira-reports': { aliases: ['jira-reports'] },

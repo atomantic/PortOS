@@ -1,5 +1,6 @@
 import ProgressBar from '../components/ui/ProgressBar.jsx';
-import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { HardDrive, RefreshCw, Archive, Trash2, ChevronDown, ChevronRight, FolderOpen, File, Package } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
@@ -29,35 +30,12 @@ import CosStoragePanel from '../components/dataManager/CosStoragePanel';
 import DataSelectionPanel from '../components/dataManager/DataSelectionPanel';
 import { DATA_KINDS, DATA_KIND_ORDER, HATCH_STYLE, dataKindOf } from '../components/dataManager/dataKinds';
 
-const MediaLightbox = lazy(() => import('../components/media/MediaLightbox.jsx'));
+const MediaLightbox = lazyWithReload(() => import('../components/media/MediaLightbox.jsx'));
 
-// Plural labels for tombstone record kinds — shared between the in-page
+// [singular, plural] per tombstone record kind — shared between the in-page
 // TombstoneGcSection toast and `scripts/ops/gc-tombstones-now.js` (the CLI
 // echoes the same wording). The dedupe in the rendering call sites handles
 // the series/issue cohort coupling.
-const TOMBSTONE_KIND_PLURAL = {
-  universe: 'universes',
-  series: 'series',
-  issue: 'issues',
-  mediaCollection: 'media collections',
-  author: 'authors',
-  artist: 'artists',
-  album: 'albums',
-  track: 'tracks',
-  creativeDirectorProject: 'creative director projects',
-  moodBoard: 'mood boards',
-  fableLoom: 'looms',
-  writersRoomWork: 'writers room works',
-  writersRoomFolder: 'writers room folders',
-  writersRoomExercise: 'writers room exercises',
-  musicVideoProject: 'music videos',
-  commissionFeedback: 'commission feedback',
-  creativeCommission: 'commissions',
-  deck: 'decks',
-  storyboard: 'storyboards',
-};
-
-// [singular, plural] per kind for the "Pruned N …" toast.
 const TOMBSTONE_KIND_COUNT_LABELS = {
   universe: ['universe', 'universes'],
   series: ['series', 'series'],
@@ -81,7 +59,7 @@ const TOMBSTONE_KIND_COUNT_LABELS = {
 };
 
 function kindList(kinds) {
-  return [...new Set(kinds.map((k) => TOMBSTONE_KIND_PLURAL[k] ?? k))].join(', ');
+  return [...new Set(kinds.map((k) => TOMBSTONE_KIND_COUNT_LABELS[k]?.[1] ?? k))].join(', ');
 }
 
 // Names the paused peers from `heldByPausedPeers`. Resume or remove releases

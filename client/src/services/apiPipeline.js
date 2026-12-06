@@ -332,7 +332,7 @@ export const generatePipelineVolumeCoverConcepts = (seriesId, seasonId, opts = {
   });
 
 // Build the trade-paperback PDF download URL for one volume.
-export const pipelineVolumePdfUrl = (seriesId, seasonId, { size } = {}) => {
+const pipelineVolumePdfUrl = (seriesId, seasonId, { size } = {}) => {
   const qs = size ? `?size=${encodeURIComponent(size)}` : '';
   return `/api/pipeline/series/${encodeURIComponent(seriesId)}/seasons/${encodeURIComponent(seasonId)}/volume.pdf${qs}`;
 };

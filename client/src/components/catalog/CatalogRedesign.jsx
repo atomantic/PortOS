@@ -1,9 +1,10 @@
 import { CATALOG_REDESIGN_FIELDS } from '../../../../server/lib/catalog/catalogRedesign.js';
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 import { Wand2 } from '../icons';
 import { refineCatalogDraft } from '../../services/apiCatalog';
 
-const CreativeRefinement = lazy(() => import('../creative/CreativeRefinement'));
+const CreativeRefinement = lazyWithReload(() => import('../creative/CreativeRefinement'));
 
 export function CatalogRedesignButton({ type, open, onToggle, controls }) {
   if (!CATALOG_REDESIGN_FIELDS[type]) return null;

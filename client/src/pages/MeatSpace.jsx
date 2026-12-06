@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { useParams, useNavigate } from '../lib/router/index.js';
 import { Skull } from '../components/icons';
 
@@ -10,17 +11,17 @@ import BrailleSpinner from '../components/BrailleSpinner';
 
 // Lazy-load tab bodies so opening one tab doesn't pull in all eleven (GenomeTab
 // in particular is heavy). The page itself is already a lazy route chunk.
-const OverviewTab = lazy(() => import('../components/meatspace/tabs/OverviewTab'));
-const AgeTab = lazy(() => import('../components/meatspace/tabs/AgeTab'));
-const AlcoholTab = lazy(() => import('../components/meatspace/tabs/AlcoholTab'));
-const BloodTab = lazy(() => import('../components/meatspace/tabs/BloodTab'));
-const BodyTab = lazy(() => import('../components/meatspace/tabs/BodyTab'));
-const ExportTab = lazy(() => import('../components/meatspace/tabs/ExportTab'));
-const GenomeTab = lazy(() => import('../components/meatspace/tabs/GenomeTab'));
-const HealthTab = lazy(() => import('../components/meatspace/tabs/HealthTab'));
-const SettingsTab = lazy(() => import('../components/meatspace/tabs/SettingsTab'));
-const LifestyleTab = lazy(() => import('../components/meatspace/tabs/LifestyleTab'));
-const NicotineTab = lazy(() => import('../components/meatspace/tabs/NicotineTab'));
+const OverviewTab = lazyWithReload(() => import('../components/meatspace/tabs/OverviewTab'));
+const AgeTab = lazyWithReload(() => import('../components/meatspace/tabs/AgeTab'));
+const AlcoholTab = lazyWithReload(() => import('../components/meatspace/tabs/AlcoholTab'));
+const BloodTab = lazyWithReload(() => import('../components/meatspace/tabs/BloodTab'));
+const BodyTab = lazyWithReload(() => import('../components/meatspace/tabs/BodyTab'));
+const ExportTab = lazyWithReload(() => import('../components/meatspace/tabs/ExportTab'));
+const GenomeTab = lazyWithReload(() => import('../components/meatspace/tabs/GenomeTab'));
+const HealthTab = lazyWithReload(() => import('../components/meatspace/tabs/HealthTab'));
+const SettingsTab = lazyWithReload(() => import('../components/meatspace/tabs/SettingsTab'));
+const LifestyleTab = lazyWithReload(() => import('../components/meatspace/tabs/LifestyleTab'));
+const NicotineTab = lazyWithReload(() => import('../components/meatspace/tabs/NicotineTab'));
 
 export default function MeatSpace() {
   const { tab } = useParams();

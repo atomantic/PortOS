@@ -1,6 +1,7 @@
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
-import { useEffect, useRef, lazy, Suspense } from 'react';
+import { useEffect, useRef, Suspense } from 'react';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { useLocation, useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
 import { useValidTab } from '../hooks/useValidTab';
@@ -21,35 +22,35 @@ import useCosPageData from '../components/cos/useCosPageData';
 
 // The landing view: every panel reuses the tabs' own cards and the page's
 // shared snapshot, so it adds layout rather than another data owner.
-const DashboardTab = lazy(() => import('../components/cos/tabs/DashboardTab'));
-const CallRail = lazy(() => import('../components/cos/dashboard/CallRail'));
-const AgentsTab = lazy(() => import('../components/cos/tabs/AgentsTab'));
+const DashboardTab = lazyWithReload(() => import('../components/cos/tabs/DashboardTab'));
+const CallRail = lazyWithReload(() => import('../components/cos/dashboard/CallRail'));
+const AgentsTab = lazyWithReload(() => import('../components/cos/tabs/AgentsTab'));
 
 // Task editing is not needed to view agents, so keep its forms and drag/drop
 // dependencies out of the agents page's initial download.
-const TasksTab = lazy(() => import('../components/cos/tabs/TasksTab'));
+const TasksTab = lazyWithReload(() => import('../components/cos/tabs/TasksTab'));
 
 // The Runs tab (full AI run history + its log modal) is lazy-loaded so its weight
 // stays out of the eager CoS chunk every /cos/* visit pays for — same reason the
 // avatars in `CosAgentPanel` are not re-exported from the components/cos barrel.
-const RunsTab = lazy(() => import('../components/cos/tabs/RunsTab'));
+const RunsTab = lazyWithReload(() => import('../components/cos/tabs/RunsTab'));
 // The run-event diagnostic is lazy for the same reason as Runs: it is a
 // post-mortem surface nobody opens on a normal day, and it pulls the whole
 // ledger read path with it.
-const RunEventsTab = lazy(() => import('../components/cos/tabs/RunEventsTab'));
-const MindTab = lazy(() => import('../components/cos/tabs/MindTab'));
+const RunEventsTab = lazyWithReload(() => import('../components/cos/tabs/RunEventsTab'));
+const MindTab = lazyWithReload(() => import('../components/cos/tabs/MindTab'));
 // Collection views and editors load only on their selected tab.
 // Every other tab is loaded only when selected so the common queue view does
 // not pay for charts, memory graphs, briefing readers, or configuration forms.
-const JobsTab = lazy(() => import('../components/cos/tabs/JobsTab'));
-const ScheduleTab = lazy(() => import('../components/cos/tabs/ScheduleTab'));
-const WorkflowTab = lazy(() => import('../components/cos/tabs/WorkflowTab'));
-const DigestTab = lazy(() => import('../components/cos/tabs/DigestTab'));
-const GsdTab = lazy(() => import('../components/cos/tabs/GsdTab'));
-const LearningTab = lazy(() => import('../components/cos/tabs/LearningTab'));
-const MemoryTab = lazy(() => import('../components/cos/tabs/MemoryTab'));
-const ConfigTab = lazy(() => import('../components/cos/tabs/ConfigTab'));
-const BriefingTab = lazy(() => import('../components/cos/tabs/BriefingTab'));
+const JobsTab = lazyWithReload(() => import('../components/cos/tabs/JobsTab'));
+const ScheduleTab = lazyWithReload(() => import('../components/cos/tabs/ScheduleTab'));
+const WorkflowTab = lazyWithReload(() => import('../components/cos/tabs/WorkflowTab'));
+const DigestTab = lazyWithReload(() => import('../components/cos/tabs/DigestTab'));
+const GsdTab = lazyWithReload(() => import('../components/cos/tabs/GsdTab'));
+const LearningTab = lazyWithReload(() => import('../components/cos/tabs/LearningTab'));
+const MemoryTab = lazyWithReload(() => import('../components/cos/tabs/MemoryTab'));
+const ConfigTab = lazyWithReload(() => import('../components/cos/tabs/ConfigTab'));
+const BriefingTab = lazyWithReload(() => import('../components/cos/tabs/BriefingTab'));
 
 function TabLoadFallback({ label }) {
   return <div className="flex items-center justify-center py-12"><BrailleSpinner text={`Loading ${label}`} /></div>;

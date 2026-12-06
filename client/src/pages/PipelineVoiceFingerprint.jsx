@@ -21,6 +21,7 @@ import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import { ArrowLeft, Fingerprint, BookOpen, Info } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import EmptyState from '../components/EmptyState';
 import { getPipelineSeries, getVoiceFingerprint } from '../services/apiPipeline.js';
 
 // A cell is an outlier when the (issue, metricKey) pair is in the drift set.
@@ -132,7 +133,17 @@ export default function PipelineVoiceFingerprint() {
       </p>
 
       {!hasMatrix ? (
-        <EmptyState gatedOff={data?.gatedOff} issueCount={data?.issueCount ?? 0} minIssues={data?.config?.minIssues} />
+        data?.gatedOff && (data?.issueCount ?? 0) > 0 ? (
+          <EmptyState
+            icon={Fingerprint}
+            message={`Only ${data.issueCount} issue${data.issueCount === 1 ? '' : 's'} drafted — drift needs at least ${data?.config?.minIssues ?? 4} to compute a stable series voice. Draft more issues, then return to see the fingerprint matrix.`}
+          />
+        ) : (
+          <EmptyState
+            icon={BookOpen}
+            message="Nothing is drafted yet. Write or import a manuscript, then return to see each issue's voice fingerprint."
+          />
+        )
       ) : (
         <>
           {data?.gatedOff ? (
@@ -182,26 +193,6 @@ export default function PipelineVoiceFingerprint() {
           </p>
         </>
       )}
-    </div>
-  );
-}
-
-function EmptyState({ gatedOff, issueCount, minIssues }) {
-  if (gatedOff && issueCount > 0) {
-    return (
-      <div className="text-center text-gray-400 py-16">
-        <Fingerprint className="mx-auto mb-3 opacity-40" size={28} />
-        Only {issueCount} issue{issueCount === 1 ? '' : 's'} drafted — drift needs at
-        least {minIssues ?? 4} to compute a stable series voice. Draft more issues,
-        then return to see the fingerprint matrix.
-      </div>
-    );
-  }
-  return (
-    <div className="text-center text-gray-400 py-16">
-      <BookOpen className="mx-auto mb-3 opacity-40" size={28} />
-      Nothing is drafted yet. Write or import a manuscript, then return to see each
-      issue's voice fingerprint.
     </div>
   );
 }

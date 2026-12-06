@@ -11,7 +11,7 @@ import { formatDurationMin } from '../../../lib/formatters';
 import { DRILL_LABELS, DRILL_TO_DOMAIN, domainLabel } from './constants';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 import ListLoadError from '../../ui/ListLoadError';
-import StatCard from './StatCard';
+import StatCard from '../../ui/StatCard';
 import PostHistory from './PostHistory';
 import TabPills from '../../ui/TabPills';
 
@@ -211,24 +211,27 @@ export default function PostProgress({ subtab, onBack }) {
           {/* Stat cards */}
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
             <StatCard
+              align="center"
               label="Current Streak"
               value={streak.current}
               suffix={streak.current === 1 ? 'day' : 'days'}
               icon={<span aria-hidden="true">{streakGlyph(streak.current)}</span>}
             />
             <StatCard
+              align="center"
               label="Longest Streak"
               value={streak.longest}
               suffix={streak.longest === 1 ? 'day' : 'days'}
               icon={<Trophy size={14} className="text-port-accent" />}
             />
             <StatCard
+              align="center"
               label="Time in Training"
               value={formatDurationMin(totals.minutesTrained) || '0m'}
               icon={<Clock size={14} className="text-port-success" />}
             />
-            <StatCard label="Sessions" value={totals.sessions} />
-            <StatCard label="Practice Drills" value={totals.practiceEntries} />
+            <StatCard align="center" label="Sessions" value={totals.sessions} />
+            <StatCard align="center" label="Practice Drills" value={totals.practiceEntries} />
           </div>
 
           {/* Domain selector */}

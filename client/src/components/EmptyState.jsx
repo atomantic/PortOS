@@ -10,6 +10,7 @@ import { Info } from './icons';
  *
  * Props:
  *   icon        — Lucide component for the centered glyph (default: Info)
+ *   iconClassName — optional class override for the centered glyph
  *   title       — optional bold heading (the "what's missing")
  *   headingLevel — heading level for the title, 2–6 (default 2); pass 3 when
  *                  the empty state sits under an existing h2 section
@@ -21,6 +22,7 @@ import { Info } from './icons';
  */
 export default function EmptyState({
   icon: Icon = Info,
+  iconClassName = 'text-gray-600 mb-3',
   title,
   headingLevel = 2,
   message,
@@ -36,7 +38,7 @@ export default function EmptyState({
 
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
-      {Icon && <Icon size={32} className="text-gray-600 mb-3" />}
+      {Icon && <Icon size={32} className={iconClassName} />}
       {title && <Heading className="text-white font-semibold mb-1">{title}</Heading>}
       {message && <p className="text-gray-400 text-sm max-w-xs">{message}</p>}
       {actionLabel && (onAction ? (

@@ -31,8 +31,8 @@
 import { sweepTombstones, getSweepStatus } from '../../server/services/sharing/tombstoneGc.js';
 import { formatPrunedByKind } from '../../server/lib/tombstoneKindLabels.js';
 
-// Mirrors `TOMBSTONE_KIND_PLURAL` in the Instances UI so the CLI output
-// matches the toast wording. Dedupe handles the series/issue cohort.
+// Mirrors `TOMBSTONE_KIND_COUNT_LABELS` in `client/src/pages/DataManager.jsx`
+// so the CLI output matches the toast wording. Dedupe handles the series/issue cohort.
 const KIND_PLURAL = {
   universe: 'universes',
   series: 'series',

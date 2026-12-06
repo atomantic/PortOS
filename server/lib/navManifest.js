@@ -57,7 +57,7 @@ const RAW_NAV_COMMANDS = [
   // Submodules are per-app (a tab on the app detail page), so this entry is
   // explicitly PortOS's own — the only repo whose app id is a fixed constant.
   // Every other app reaches its tab from /apps/<id>/submodules.
-  { id: 'nav.apps.submodules', path: `/apps/${PORTOS_APP_ID}/submodules`, label: 'PortOS Submodules', section: 'Apps', previousPaths: ['/devtools/submodules'] },
+  { id: 'nav.apps.submodules', path: `/apps/${PORTOS_APP_ID}/submodules`, label: 'PortOS Submodules', section: 'Main', parentPath: '/apps', previousPaths: ['/devtools/submodules'] },
   { id: 'nav.templates', path: '/templates', label: 'Templates', section: 'Main' },
 
   { id: 'nav.catalog', path: '/catalog', label: 'Catalog', section: 'Create' },
@@ -263,6 +263,9 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.devtools.github-repos', path: '/devtools/github/repos', parentPath: '/devtools/github', label: 'GitHub Repos', section: 'Dev Tools', tabGroup: 'github', tabId: 'repos', tabLabel: 'Repos' },
   { id: 'nav.devtools.github-accounts', path: '/devtools/github/accounts', parentPath: '/devtools/github', label: 'GitHub Accounts', section: 'Dev Tools', tabGroup: 'github', tabId: 'accounts', tabLabel: 'Accounts' },
   { id: 'nav.devtools.history', path: '/devtools/history', label: 'History', section: 'Dev Tools' },
+  // ⌘K / voice only — no sidebar row: tabs of the History page.
+  { id: 'nav.devtools.history-operator-ledger', path: '/devtools/history/operator-ledger', label: 'Operator Ledger', section: 'Dev Tools', tabGroup: 'devtools-history', tabId: 'operator-ledger' },
+  { id: 'nav.devtools.history-process-history', path: '/devtools/history/process-history', label: 'Process History', section: 'Dev Tools', tabGroup: 'devtools-history', tabId: 'process-history' },
   { id: 'nav.devtools.image-clean', path: '/devtools/image-clean', label: 'Image Cleaner', section: 'Dev Tools' },
   { id: 'nav.devtools.jira', path: '/devtools/jira', label: 'JIRA', section: 'Dev Tools', feature: 'jira', previousPaths: ['/jira'] },
   { id: 'nav.devtools.jira-reports', path: '/devtools/jira/reports', label: 'JIRA Reports', section: 'Dev Tools', feature: 'jira' },

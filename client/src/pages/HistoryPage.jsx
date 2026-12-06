@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from '../lib/router/index.js';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
+import PageLayout from '../components/PageLayout';
 import { History, Trash2 } from '../components/icons';
 import {
   getHistoryActions,
@@ -10,6 +11,7 @@ import {
   deleteHistoryEntry,
 } from '../services/apiHistory.js';
 import { formatTime, formatRuntime, formatDateTime } from '../lib/formatters';
+import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import Banner from '../components/ui/Banner';
@@ -19,43 +21,58 @@ import useListResource from '../hooks/useListResource.js';
 import useLatestRequest from '../hooks/useLatestRequest.js';
 import OperatorLedger from './OperatorLedger.jsx';
 
-const HISTORY_TABS = [
-  { id: 'operator-ledger', label: 'Operator Ledger' },
-  { id: 'process-history', label: 'Process History' },
-];
+export const HISTORY_TABS = Object.freeze(getPageNavTabs('devtools-history'));
+const VALID_TAB_IDS = new Set(HISTORY_TABS.map((entry) => entry.id));
 
 export function HistoryPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const tab = searchParams.get('tab') === 'operator-ledger' ? 'operator-ledger' : 'process-history';
+  const { tab: routeTab } = useParams();
+  const { hash, state } = useLocation();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  // Preserve legacy `?tab=operator-ledger` (and `?tab=process-history`) bookmarks
+  // by redirecting cleanly onto the canonical `/devtools/history/:tab` route.
+  if (!routeTab) {
+    const legacyTab = searchParams.get('tab');
+    if (legacyTab && VALID_TAB_IDS.has(legacyTab)) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('tab');
+      const qs = next.toString();
+      return <Navigate to={`/devtools/history/${legacyTab}${qs ? `?${qs}` : ''}${hash}`} state={state} replace />;
+    }
+  }
+
+  const activeTab = VALID_TAB_IDS.has(routeTab) ? routeTab : 'process-history';
   const changeTab = (nextTab) => {
-    if (nextTab === tab) return;
+    if (nextTab === activeTab) return;
     const next = new URLSearchParams(searchParams);
-    if (nextTab === 'operator-ledger') next.set('tab', nextTab);
-    else next.delete('tab');
-    setSearchParams(next);
+    next.delete('tab');
+    const qs = next.toString();
+    navigate(`/devtools/history/${nextTab}${qs ? `?${qs}` : ''}${hash}`);
   };
 
   return (
-    <div className="flex h-full flex-col">
-      <PageHeader icon={History} title="Action History" />
-      <TabPills
-        tabs={HISTORY_TABS}
-        activeTab={tab}
-        onChange={changeTab}
-        ariaLabel="Action History"
-        controlsIdPrefix="history-panel"
-        className="shrink-0 px-3 sm:px-4"
-      />
-      <div
-        key={tab}
-        role="tabpanel"
-        id={`history-panel-${tab}`}
-        aria-labelledby={`tab-${tab}`}
-        className="flex-1 min-h-0 overflow-auto p-4 md:p-6"
-      >
-        {tab === 'operator-ledger' ? <OperatorLedger /> : <ProcessHistory />}
-      </div>
-    </div>
+    <PageLayout
+      header={<PageHeader icon={History} title="Action History" />}
+      navigation={(
+        <TabPills
+          tabs={HISTORY_TABS}
+          activeTab={activeTab}
+          onChange={changeTab}
+          ariaLabel="Action History"
+          controlsIdPrefix="history-panel"
+          className="shrink-0 px-3 sm:px-4"
+        />
+      )}
+      bodyKey={activeTab}
+      bodyProps={{
+        role: 'tabpanel',
+        id: `history-panel-${activeTab}`,
+        'aria-labelledby': `tab-${activeTab}`,
+      }}
+    >
+      {activeTab === 'operator-ledger' ? <OperatorLedger /> : <ProcessHistory />}
+    </PageLayout>
   );
 }
 
