@@ -987,7 +987,7 @@ function findEcosystemFile(cwd) {
  * The parser is loaded lazily to keep it off this module's import graph.
  */
 async function declaredEcosystemNames(cwd) {
-  const ecosystemFile = findEcosystemFile(cwd);
+  const ecosystemFile = cwd ? findEcosystemFile(cwd) : null;
   const content = ecosystemFile ? await tryReadFile(join(cwd, ecosystemFile)) : null;
   if (content === null) return new Set();
   const { discoverEcosystemConfig } = await import('../lib/ecosystemPortEdits.js');

@@ -46,9 +46,10 @@ it('recreates a declared, registered process from the ecosystem config on restar
   expect(mocks.spawn.mock.calls[1][2].cwd).toBe(dir);
 });
 
-it('plainly restarts a process the ecosystem config does not declare', async () => {
+it('plainly restarts a process the ecosystem config does not declare, or an app with no repo path', async () => {
   await restartFromEcosystem('example-other', dir, pm2Home);
-  expect(cliCalls()).toEqual([['restart', 'example-other']]);
+  await restartFromEcosystem('example-ui', undefined, pm2Home);
+  expect(cliCalls()).toEqual([['restart', 'example-other'], ['restart', 'example-ui']]);
 });
 
 it('deletes only the registered declared processes before one ecosystem start', async () => {
