@@ -24,7 +24,7 @@ import { parseRepoUrl, repoBrowseUrl } from '../../../lib/repoUrl';
 import BrailleSpinner from '../../BrailleSpinner';
 import Modal from '../../ui/Modal';
 import toast from '../../ui/Toast';
-import { eidoverseUpgradeInvestigation } from '../../../lib/eidoverseUpgradeInvestigation.js';
+import { eidoverseUpgradeInvestigation, isEidoverseSaveCheckFailure } from '../../../lib/eidoverseUpgradeInvestigation.js';
 import QueueInvestigationButton from '../../ui/QueueInvestigationButton';
 import AppOperationBanner from '../AppOperationBanner';
 import ForgeScopeFix, { forgeScopeFailureFrom } from '../ForgeScopeFix';
@@ -248,6 +248,7 @@ export default function RepositorySourcePanel({ appId, appName, onUpdated, refre
     restarting,
     startUpdate,
   } = useAppOperation({ appId, onComplete: handleOperationComplete });
+  const showSaveRecovery = Boolean(operationError) && isEidoverseSaveCheckFailure(operationErrorCode, operationSteps);
   useEffect(() => {
     setUpdateRequested(false);
     setScopeFailure(null);
@@ -400,8 +401,7 @@ export default function RepositorySourcePanel({ appId, appName, onUpdated, refre
             completedMessage={appId === PORTOS_APP_ID && operationType === 'update' ? 'Reload this page before starting another update.' : undefined}
             restarting={restarting}
           />
-          {operationError && (operationErrorCode === 'EIDOVERSE_WORLD_UPGRADE_REQUIRED'
-            || operationSteps.some(step => step.step === 'eidoverse-world-check' && step.status === 'failed')) && (
+          {showSaveRecovery && (
             <div className="mt-2">
               <QueueInvestigationButton key={appId} task={eidoverseUpgradeInvestigation(appId)} className="min-h-[44px]" />
             </div>

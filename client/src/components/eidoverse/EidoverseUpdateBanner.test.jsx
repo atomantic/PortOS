@@ -219,7 +219,7 @@ describe('Eidoverse out-of-date advisory', () => {
     });
     getAppRepositorySources.mockResolvedValue(status);
     useAppOperation.mockReturnValue({
-      steps: [{ step: 'eidoverse-world-check', status: 'failed', message: 'Legacy world found' }],
+      steps: [], errorCode: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED',
       isOperating: false, error: 'Update paused', completed: false, startUpdate,
     });
     renderBanner();

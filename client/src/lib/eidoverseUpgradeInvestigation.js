@@ -1,5 +1,10 @@
 /** Shared read-only CoS investigation for a blocked Eidoverse save upgrade. */
 
+export const isEidoverseSaveCheckFailure = (code, steps = []) => (
+  ['EIDOVERSE_WORLD_UPGRADE_REQUIRED', 'EIDOVERSE_WORLD_CHECK_FAILED'].includes(code)
+  || steps.some(({ step, status }) => step === 'eidoverse-world-check' && status === 'failed')
+);
+
 export const eidoverseUpgradeInvestigation = appId => ({
   app: appId,
   label: 'Resolve with agent',

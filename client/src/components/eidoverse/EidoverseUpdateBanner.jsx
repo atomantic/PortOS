@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, RefreshCw } from '../icons';
 import { Link } from '../../lib/router/index.js';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton';
-import { eidoverseUpgradeInvestigation } from '../../lib/eidoverseUpgradeInvestigation.js';
+import { eidoverseUpgradeInvestigation, isEidoverseSaveCheckFailure } from '../../lib/eidoverseUpgradeInvestigation.js';
 import Banner from '../ui/Banner';
 import AppOperationBanner from '../apps/AppOperationBanner';
 import { useAppOperation } from '../../hooks/useAppOperation';
@@ -72,12 +72,13 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
     steps,
     isOperating,
     error: operationError,
+    errorCode: operationErrorCode,
     completed,
     startUpdate,
   } = useAppOperation({ appId, onComplete: handleOperationComplete });
 
   const worldCheckFailed = Boolean(operationError) && !isOperating
-    && steps.some(({ step, status: stepStatus }) => step === 'eidoverse-world-check' && stepStatus === 'failed');
+    && isEidoverseSaveCheckFailure(operationErrorCode, steps);
   const syncFork = repositoryUpdateNeedsForkSync(primaryRepositorySource(status?.sources || []));
 
   if (isOperating || operationError || completed) {
