@@ -146,10 +146,31 @@ describe('pr-reviewer model-abuse preflight', () => {
     // commit log at all, which is the scan's job for the PRs it screens.
     expect(execGhMock).toHaveBeenCalledWith([
       'pr', 'list', '--repo', 'github.com/example/repo', '--base', 'main', '--state', 'open',
-      '--limit', '200', '--json', 'number,author,url,headRefOid,updatedAt,title,body',
+      '--limit', '200', '--json', 'number,author,url,headRefOid,updatedAt,title,body,isCrossRepository',
     ], undefined, { cwd: app.repoPath, env: {} })
     expect(execGhMock.mock.calls.some(([args]) => args[0] === 'pr' && args[1] !== 'list')).toBe(false)
   })
+
+  it('defers only forge-verified same-repository Dependabot rows before trust and issue lookups', async () => {
+    const bot = { login: 'app/dependabot', is_bot: true };
+    routeGh({ prs: [
+      listedPr(11, '', 'a'.repeat(40), { author: bot, isCrossRepository: false, body: 'Follow-up #99' }),
+      listedPr(12, '', 'b'.repeat(40), { author: { login: 'dependabot[bot]', is_bot: true }, isCrossRepository: false }),
+      listedPr(13, '', 'c'.repeat(40), { author: { login: 'app/dependabot', is_bot: false }, isCrossRepository: false }),
+      listedPr(14, '', 'd'.repeat(40), { author: bot, isCrossRepository: true }),
+      listedPr(15, '', 'e'.repeat(40), { author: bot }),
+      listedPr(16, 'ordinary-contributor', 'f'.repeat(40), { isCrossRepository: false }),
+    ] });
+
+    const sweep = await listExternalOpenPullRequests(app, { deferDependabot: true });
+    expect(sweep.deferredDependabotNumbers).toEqual([11, 12]);
+    expect(sweep.prs.map(pr => pr.number)).toEqual([13, 14, 15, 16]);
+    expect(execGhMock.mock.calls.some(([args]) => args.includes('repos/example/repo/issues/99'))).toBe(false);
+    expect((await listExternalOpenPullRequests(app)).prs.map(pr => pr.number)).toContain(11);
+
+    getOriginInfoMock.mockResolvedValue({ host: 'github.corp.test', fullName: 'example/repo' });
+    expect((await listExternalOpenPullRequests(app, { deferDependabot: true })).prs.map(pr => pr.number)).toContain(11);
+  });
 
   it('screens and retains complete oversized intent only with an explicit fallback', async () => {
     const body = `${'Requirement. '.repeat(800)}Final acceptance criterion.`

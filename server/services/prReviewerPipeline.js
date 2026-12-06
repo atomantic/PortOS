@@ -321,10 +321,18 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
 
   const { listExternalOpenPullRequests, runPrReviewerSecurityScan, securityScanFingerprint, eligibilityRejectionContentMatches } = await import('./prReviewerSecurity.js');
   await step('list-prs', targetPullRequest ? { detail: `Scoped to pull request #${targetPullRequest}` } : undefined);
-  let target = await listExternalOpenPullRequests(app);
+  const operatorTargeted = Boolean(targetPullRequest && allowPatchFeedback);
+  let target = await listExternalOpenPullRequests(app, { deferDependabot: !operatorTargeted });
   if (!target.ok) {
     const reason = target.code || 'security-scan-target-unavailable';
     emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
+    return { skipped: true, reason };
+  }
+  const deferredDependabot = target.deferredDependabotNumbers || [];
+  if (targetPullRequest ? deferredDependabot.includes(targetPullRequest) : !target.prs.length && deferredDependabot.length) {
+    const reason = 'dependabot-dependency-maintenance';
+    emitLog('info', `Skipping pr-reviewer for ${app.name}: verified Dependabot updates belong to dependency maintenance`,
+      { appId: app.id, analysisType: taskType });
     return { skipped: true, reason };
   }
   const listedCount = target.prs.length;

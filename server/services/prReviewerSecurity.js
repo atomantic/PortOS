@@ -245,12 +245,12 @@ export async function isReviewablePullRequest(scope, pullRequest) {
     && !(await scope.actorTrust?.isTrusted(author));
 }
 
-export async function listExternalOpenPullRequests(app) {
+export async function listExternalOpenPullRequests(app, options) {
   const forgeExec = await resolveForgeExecOptions(app?.repoPath, { forgeAccount: app?.forgeAccount });
-  return readExternalOpenPullRequests(app, forgeExec);
+  return readExternalOpenPullRequests(app, forgeExec, options);
 }
 
-async function readExternalOpenPullRequests(app, forgeExec) {
+async function readExternalOpenPullRequests(app, forgeExec, { deferDependabot = false } = {}) {
   const runGh = forgeReader(forgeExec);
   const scope = await readPrReviewerTargetScope(app, forgeExec);
   if (!scope.ok) return scope;
@@ -260,7 +260,7 @@ async function readExternalOpenPullRequests(app, forgeExec) {
     'pr', 'list', '--repo', repoSpec,
     '--base', defaultBranch, '--state', 'open',
     '--limit', String(SECURITY_SCAN_MAX_OPEN_PRS),
-    '--json', 'number,author,url,headRefOid,updatedAt,title,body',
+    '--json', 'number,author,url,headRefOid,updatedAt,title,body,isCrossRepository',
   ]).catch(() => null);
   if (raw === null) return failure('security-scan-pr-list-failed');
 
@@ -268,7 +268,20 @@ async function readExternalOpenPullRequests(app, forgeExec) {
   if (!Array.isArray(parsed)) return failure('security-scan-pr-list-unreadable');
   if (parsed.length >= SECURITY_SCAN_MAX_OPEN_PRS) return failure('security-scan-too-many-open-prs');
 
-  const listedPrs = parsed.map((pr) => ({
+  // This is routing, not trust: native same-repo Dependabot updates belong
+  // to dependency maintenance. A name, branch prefix, or missing forge
+  // evidence never exempts an outside contribution from screening.
+  const deferredDependabotNumbers = [];
+  const reviewRows = parsed.filter((pr) => {
+    if (deferDependabot && hostname === 'github.com'
+      && pr?.author?.is_bot === true && ['app/dependabot', 'dependabot[bot]'].includes(pr.author.login)
+      && pr.isCrossRepository === false && Number.isInteger(pr.number) && pr.number > 0) {
+      deferredDependabotNumbers.push(pr.number);
+      return false;
+    }
+    return true;
+  });
+  const listedPrs = reviewRows.map((pr) => ({
     number: pr?.number,
     authorLogin: pr?.author?.login,
     headRefOid: isHeadRefOid(pr?.headRefOid) ? pr.headRefOid : null,
@@ -304,6 +317,7 @@ async function readExternalOpenPullRequests(app, forgeExec) {
     selfLogin: scope.selfLogin,
     defaultBranch: defaultBranch.trim(),
     prs,
+    ...(deferredDependabotNumbers.length ? { deferredDependabotNumbers } : {}),
   };
 }
 

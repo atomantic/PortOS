@@ -475,12 +475,33 @@ describe('runPrReviewerSecurityPreflight', () => {
     taskStoreMock.getCosTasks.mockReset().mockResolvedValue({ tasks: [] });
   });
 
+  it.each([null, 81])('skips a scheduled or automatic Dependabot review before scanning (target %s)', async targetNumber => {
+    securityMock.listExternalOpenPullRequests.mockResolvedValue({ ...target([]), deferredDependabotNumbers: [81] });
+    const metadata = preflightMetadata();
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, metadata, targetNumber))
+      .resolves.toEqual({ skipped: true, reason: 'dependabot-dependency-maintenance' });
+    expect(securityMock.listExternalOpenPullRequests).toHaveBeenCalledWith(APP, { deferDependabot: true });
+    expect(securityMock.runPrReviewerSecurityScan).not.toHaveBeenCalled();
+    expect(guardMock.writePublicReviewInputSnapshot).not.toHaveBeenCalled();
+    expect(metadata.pipeline.currentStage).toBe(0);
+  });
+
+  it('still screens genuine external contributions in a mixed sweep', async () => {
+    const prs = [externalPr(12, HEAD_12)];
+    securityMock.listExternalOpenPullRequests.mockResolvedValue({ ...target(prs), deferredDependabotNumbers: [81] });
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue({ ok: false, code: 'security-model-uncertain' });
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata()))
+      .resolves.toEqual({ skipped: true, reason: 'security-model-uncertain' });
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledWith(expect.objectContaining({ target: expect.objectContaining({ prs }) }));
+  });
+
   it('delivers a targeted deterministic defect as a review without writing agent input', async () => {
     listed(externalPr(12, HEAD_12));
     securityMock.runPrReviewerSecurityScan.mockResolvedValue({ ok: false, code: 'patch-conflict-markers' });
     publishConflictReview.mockResolvedValue('posted');
     const result = await runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), 12, schedule(), { allowPatchFeedback: true });
     expect(result).toMatchObject({ skipped: true, patchFeedback: { delivered: true } });
+    expect(securityMock.listExternalOpenPullRequests).toHaveBeenCalledWith(APP, { deferDependabot: false });
     expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledWith(expect.objectContaining({ detectPatchDefects: true }));
     expect(publishConflictReview).toHaveBeenCalledWith(expect.objectContaining({ app: APP, pr: expect.objectContaining({ number: 12, headRefOid: HEAD_12 }) }));
     expect(guardMock.writePublicReviewInputSnapshot).not.toHaveBeenCalled();
