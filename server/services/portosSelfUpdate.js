@@ -99,6 +99,7 @@ async function startSelfUpdate({
   automatic = false,
   acknowledgeInterruption = false,
   applyPm2Privacy = false,
+  localHead,
 } = {}) {
   // The Git-tab caller already advanced HEAD; read its new install state.
   // Activity is deferred by the script, not blocked here by a process-local flag.
@@ -107,6 +108,9 @@ async function startSelfUpdate({
     : await checkPortosUpdatePreflight({ acknowledgeFork, acknowledgePersistentMindImageBackup, acknowledgeInterruption, deferActivity: true });
 
   assertCanRun(status, mode);
+  if (localHead && (mode !== 'reconcile' || !automatic || !status.installState.runningStaleCode || status.installState.currentCommit !== localHead)) {
+    throw new ServerError('The local revision changed before reconciliation.', { status: 409, code: 'LOCAL_UPDATE_REVISION_CHANGED' });
+  }
   const tag = resolveTag(status, mode);
   if (!TAG_PATTERN.test(tag)) {
     throw new ServerError('Invalid release tag format', { status: 400, code: 'INVALID_TAG' });
@@ -126,7 +130,7 @@ async function startSelfUpdate({
     console.error(`❌ Update launch failed for ${tag}: ${err.message}`);
     emitToOperatorsOn(io, 'portos:update:error', { message: err.message, step: 'unknown' });
   };
-  const launch = await launchUpdate(tag, emit, { forceCleanWorkspaces, ...(applyPm2Privacy ? { applyPm2Privacy } : {}), ...(automatic ? { automatic } : {}), ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}), ...(acknowledgePersistentMindImageBackup ? { acknowledgePersistentMindImageBackup } : {}), ...(peerExecution ? { peerExecution } : {}) }).catch(err => {
+  const launch = await launchUpdate(tag, emit, { forceCleanWorkspaces, ...(localHead ? { localHead } : {}), ...(applyPm2Privacy ? { applyPm2Privacy } : {}), ...(automatic ? { automatic } : {}), ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}), ...(acknowledgePersistentMindImageBackup ? { acknowledgePersistentMindImageBackup } : {}), ...(peerExecution ? { peerExecution } : {}) }).catch(err => {
     reportFailure(err);
     throw err;
   });

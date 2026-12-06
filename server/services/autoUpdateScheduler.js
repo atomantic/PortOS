@@ -5,8 +5,8 @@
  *
  *   1. The feature is on (`settings.autoUpdate.enabled`).
  *   2. At least `minIntervalHours` have passed since the last update landed.
- *      Before that the scheduler does not even look; after it, every tick is a
- *      chance to go.
+ *      During cooldown, main may only reconcile a checkout already advanced
+ *      on disk. That repair never pulls new commits.
  *   3. There is actually something to update to — a newer release tag on the
  *      `release` channel, or origin's default branch ahead of this checkout on
  *      the `main` channel. Nothing to do is a no-op, not a restart.
@@ -49,6 +49,7 @@ import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 
 /** How often the scheduler looks for an idle window once it is armed. */
 const AUTO_UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000;
+const RECONCILE_RETRY_MS = 30 * 60 * 1000;
 
 // The Socket.IO server, captured at boot so the scheduler's run emits the same
 // `portos:update:*` / `app:update:*` frames a click would — a user watching the
@@ -268,13 +269,28 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
   const now = Date.now();
   const baselineAt = updateBaselineAt(runtime, lastUpdateResult, now);
   const elapsedMs = now - baselineAt;
-  if (elapsedMs < config.minIntervalMs) {
-    const remainingMinutes = Math.ceil((config.minIntervalMs - elapsedMs) / 60000);
-    return standDown('cooldown', `${remainingMinutes} minute(s) left of the ${config.minIntervalHours}h minimum interval`);
+  const coolingDown = elapsedMs < config.minIntervalMs;
+  const cooldown = () => standDown('cooldown', `${Math.ceil((config.minIntervalMs - elapsedMs) / 60000)} minute(s) left of the ${config.minIntervalHours}h minimum interval`);
+  let localHead;
+  if (coolingDown) {
+    if (config.channel !== 'main') return cooldown();
+    const attemptTimes = [runtime.lastAttemptAt, lastUpdateResult?.success === false ? lastUpdateResult.completedAt : null]
+      .map(value => Date.parse(value)).filter(Number.isFinite);
+    if (attemptTimes.some(at => now - at < RECONCILE_RETRY_MS)) return cooldown();
+    // Only a changed local HEAD warrants the expensive install check during
+    // cooldown. A branch switch or rollback will fail its ancestry check.
+    const { getBootCommit } = await import('./installState.js');
+    const boot = getBootCommit();
+    if (!boot) return cooldown();
+    const head = await execGit(['rev-parse', 'HEAD'], PATHS.root, { ignoreExitCode: true }).catch(() => null);
+    if (head?.exitCode !== 0) return cooldown();
+    localHead = head.stdout.trim();
+    if (boot === localHead || !/^[a-f0-9]{40}$/.test(localHead)) return cooldown();
   }
 
   const status = await updateChecker.getUpdateStatus().catch(() => null);
   if (!status) return standDown('status-unavailable', 'could not read the update status');
+  if (localHead && (!status.installState?.runningStaleCode || status.installState.currentCommit !== localHead)) return cooldown();
 
   // READ the checkout — never write to it yet. The write half
   // (`prepareUpdateRepo`) is deliberately held until after the idle gate
@@ -284,8 +300,11 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
   // anything. Reading early is still right, because the one remedy that takes
   // TIME is the repair agent — queued now, it is work the idle gate then waits
   // on, and the window after it finishes is the one that updates.
-  const read = await checkUpdateRepoReadiness({ fetch: true })
+  const read = await checkUpdateRepoReadiness({ fetch: !localHead })
     .catch((err) => ({ ready: false, needsAgent: false, reasons: ['git-unreadable'], summary: err.message, repairable: [] }));
+  // Early reconciliation must not change branches, repair the index, or
+  // dispatch an agent. The normal scheduled tick can still do those later.
+  if (localHead && (!read.ready || read.branch !== 'main')) return standDown('repo-not-ready', read.summary || 'local reconciliation requires a clean main checkout');
   if (!read.ready && !isRepairableOnly(read)) {
     // A live owner (or an unreadable owner registry) means the repair agent could
     // only stand down — the claim-ownership coordinator refuses it while another
@@ -311,7 +330,9 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
     return standDown('repo-not-ready', read.summary);
   }
 
-  const availability = await updateAvailableFor(config.channel, status, read);
+  const availability = localHead
+    ? { available: true, detail: 'reconciling code already checked out during the update cooldown' }
+    : await updateAvailableFor(config.channel, status, read);
   if (!availability.available) return standDown('up-to-date', availability.detail);
 
   // Idle is checked immediately before anything is written, so the window it
@@ -329,7 +350,7 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
   // Only NOW may the checkout be written to. `prepareUpdateRepo` re-reads before
   // and after its remedies, so a checkout that went dirty since the read above
   // is refused here rather than repaired blindly.
-  const { verdict, actions } = await prepareUpdateRepo().catch((err) => ({
+  const { verdict, actions } = localHead ? { verdict: read, actions: [] } : await prepareUpdateRepo().catch((err) => ({
     verdict: { ready: false, reasons: ['git-unreadable'], summary: err.message },
     actions: [],
   }));
@@ -343,7 +364,7 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
     lastSkip: null,
   }, 'attempt');
 
-  const outcome = await launchUpdateFor(config.channel, io).catch((err) => ({ ok: false, message: err.message }));
+  const outcome = await launchUpdateFor(config.channel, io, localHead).catch((err) => ({ ok: false, message: err.message }));
   if (!outcome.ok) {
     console.error(`❌ Auto-update could not start: ${outcome.message}`);
     await writeRuntime({ lastOutcome: `failed: ${outcome.message}` }, 'outcome');
@@ -377,7 +398,11 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
  * Dispatch the channel's action — the SAME service call its button makes.
  * Nothing about the update lifecycle belongs here.
  */
-async function launchUpdateFor(channel, io) {
+async function launchUpdateFor(channel, io, localHead) {
+  if (localHead) {
+    await startPortosSelfUpdate({ io, mode: 'reconcile', automatic: true, localHead });
+    return { ok: true };
+  }
   if (channel === 'release') {
     await startPortosSelfUpdate({ io, mode: 'release', automatic: true });
     return { ok: true };
