@@ -36,6 +36,11 @@ const DISCONNECT_CONFIRM_MS = 1500;
 const UPTIME_DROP_SLACK_S = 5;
 const TOAST_ID = 'portos-update-restart';
 
+const hasHealthRestarted = (ok, preUpdateVersion, maxUptime) => Boolean(ok?.version && (
+  (preUpdateVersion && ok.version !== preUpdateVersion)
+  || (typeof ok.uptime === 'number' && ok.uptime < maxUptime - UPTIME_DROP_SLACK_S)
+));
+
 /**
  * Watch for PortOS restarting itself, and reload the page once it is back.
  *
@@ -79,12 +84,14 @@ export function usePortosRestartWatch({ enabled = true, active = false, onRestar
   // Highest uptime seen so far, seeded by captureBaseline from the still-running
   // server so even an instant restart reads as a drop.
   const maxUptimeRef = useRef(0);
+  const disconnectAttemptRef = useRef(0);
   const callbacksRef = useRef({ onRestart, onFailure });
 
   useEffect(() => { callbacksRef.current = { onRestart, onFailure }; });
   useEffect(() => { activeRef.current = active; }, [active]);
 
   const captureBaseline = useCallback(async (currentVersion = null) => {
+    disconnectAttemptRef.current += 1;
     const preHealth = await checkHealth({ silent: true }).catch(() => null);
     preUpdateVersionRef.current = currentVersion || preHealth?.version || null;
     maxUptimeRef.current = typeof preHealth?.uptime === 'number' ? preHealth.uptime : 0;
@@ -104,6 +111,7 @@ export function usePortosRestartWatch({ enabled = true, active = false, onRestar
   // the observation forward costs nothing and severs that link.
   const arm = useCallback(({ healthDown = false } = {}) => {
     if (pollingRef.current) return;
+    disconnectAttemptRef.current += 1;
     activeRef.current = false;
     pollingRef.current = true;
     pollStartedAtRef.current = Date.now();
@@ -122,6 +130,7 @@ export function usePortosRestartWatch({ enabled = true, active = false, onRestar
     if (!enabled) return undefined;
 
     const fail = (message, code) => {
+      disconnectAttemptRef.current += 1;
       activeRef.current = false;
       stopPolling();
       toast.dismiss(TOAST_ID);
@@ -129,9 +138,9 @@ export function usePortosRestartWatch({ enabled = true, active = false, onRestar
     };
 
     const handleStep = ({ step, status }) => {
-      // The PM2 restart may kill the server before portos:update:complete fires,
-      // so this step is usually the last thing that reaches us.
-      if ((step === 'restarting' || step === 'restart') && status !== 'error' && activeRef.current) arm();
+      // pm2-stop deletes portos-server before any later step can be emitted.
+      if ((step === 'pm2-stop' || step === 'restarting' || step === 'restart')
+        && status !== 'error' && status !== 'skipped' && activeRef.current) arm();
     };
 
     const handleComplete = ({ success }) => {
@@ -146,14 +155,20 @@ export function usePortosRestartWatch({ enabled = true, active = false, onRestar
 
     const handleDisconnect = () => {
       if (!activeRef.current) return;
+      const attempt = disconnectAttemptRef.current;
       setTimeout(async () => {
-        if (!activeRef.current || !mountedRef.current) return;
+        if (pollingRef.current || !mountedRef.current || disconnectAttemptRef.current !== attempt) return;
         // silent: true — a failed check here just means "confirmed, arm
         // polling"; the generic "Server unreachable" toast would otherwise fire
         // right alongside (and ahead of) the intended "restarting" toast on the
         // exact real-disconnect case this confirmation exists for.
         const ok = await checkHealth({ silent: true }).catch(() => null);
-        if (!ok && activeRef.current && mountedRef.current) arm({ healthDown: true });
+        if (pollingRef.current || !mountedRef.current || disconnectAttemptRef.current !== attempt) return;
+        // Confirm while the server is still down OR when it already bounced
+        // back inside the confirmation window (e.g. fast recovery after an
+        // early failure where `app:operations:active` already cleared `active`
+        // on reconnect).
+        if (!ok || hasHealthRestarted(ok, preUpdateVersionRef.current, maxUptimeRef.current)) arm({ healthDown: true });
       }, DISCONNECT_CONFIRM_MS);
     };
 
@@ -163,6 +178,7 @@ export function usePortosRestartWatch({ enabled = true, active = false, onRestar
     const stopDisconnect = subscribeSocketEvent('disconnect', handleDisconnect);
 
     return () => {
+      disconnectAttemptRef.current += 1;
       stopUpdateStep();
       stopUpdateComplete();
       stopUpdateError();

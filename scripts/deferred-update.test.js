@@ -122,6 +122,19 @@ describe('deferred update admission', () => {
       probeCwds: async () => new Map([[2468, root]]) })).rejects.toThrow('PortOS runtime PID 2468 is still running');
   });
 
+  it.each(['absolute', 'relative'])('allows preserved portos-browser after core shutdown: %s', async form => {
+    const { root, admission } = fixture();
+    const operation = admission.deferredUpdate.request();
+    admission.deferredUpdate.acquire(operation.id, { stopFirst: true });
+    admission.deferredUpdate.enter(operation.id, process.pid);
+    const script = form === 'absolute' ? join(root, 'browser/server.js') : 'browser/server.js';
+    await expect(settleInterruptedUpdate(operation.id, {
+      admission, cwd: root,
+      snapshot: async () => [{ pid: process.pid, command: 'node updater', state: 'S' }, { pid: 2469, command: `node ${script}`, state: 'S' }],
+      probeCwds: async () => new Map([[2469, root]]),
+    })).resolves.toBeUndefined();
+  });
+
   it.each(['database-maintenance', 'database-restore-recovery.json'])('blocks interrupted settlement while %s exists', async marker => {
     const { root, admission } = fixture();
     const operation = admission.deferredUpdate.request();

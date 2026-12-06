@@ -330,7 +330,10 @@ export async function settleInterruptedUpdate(id, { admission = maintenance, cwd
   if (checkDatabaseMaintenanceMarkers(admission)) throw new Error('Database restore or cutover is active; no reservations were retired.');
   const rows = await Promise.resolve().then(snapshot).catch(() => []);
   const inspected = Array.isArray(rows) ? rows : [];
-  const services = ['server/start.js', 'server/index.js', 'server/cos-runner/index.js', 'browser/server.js', 'autofixer/server.js'];
+  // Routine updates leave portos-browser (`browser/server.js`) running to
+  // preserve Chrome/CDP sessions; only verify the core services stopped by
+  // `deleteCoreApps()` in `scripts/update.mjs`.
+  const services = ['server/start.js', 'server/index.js', 'server/cos-runner/index.js', 'autofixer/server.js'];
   const alive = inspected.filter(row => !String(row.state ?? '').startsWith('Z'));
   const nodes = alive.map(row => ({ row, args: parseCommandArgs(String(row.command ?? '')) }))
     .filter(({ args }) => /^node(?:js|\.exe)?$/i.test(basename((args[0] ?? '').replaceAll('\\', '/'))));

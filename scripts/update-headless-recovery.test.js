@@ -141,7 +141,7 @@ async function populateSandbox(sandbox, {
   mkdirSync(join(repo, 'scripts'), { recursive: true });
   if (!withoutDeps) mkdirSync(join(repo, 'server', 'node_modules', 'pm2', 'bin'), { recursive: true });
 
-  installUpdateTestSupervisor(repo, { traceDir: lockfileOnly ? scratch : null });
+  installUpdateTestSupervisor(repo, { traceDir: lockfileOnly ? scratch : null, browserRunning: browserStatus === 'online' });
   for (const file of ['update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/lib/dependencyReceipts.js', 'scripts/lib/dependencyReconcile.js',
     'scripts/lib/workspaceDependencies.js', 'scripts/lib/pm2Resolve.js', 'server/lib/pm2Privacy.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js']) {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
