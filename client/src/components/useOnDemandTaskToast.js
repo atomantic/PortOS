@@ -43,6 +43,7 @@ const PARK_REASON_LABELS = {
 // per-PR "Review this PR" trigger names a specific PR the maintainer wants reviewed.
 const PR_REVIEWER_REASON_LABELS = {
   'parked': 'paused after repeated failures — it will retry on its normal cadence',
+  'dependabot-dependency-maintenance': 'use Dependency Updates or manually review this verified Dependabot pull request',
   'no-external-open-prs': 'no open external pull requests to review',
   'target-pull-request-not-reviewable': "that pull request isn't eligible right now (not open against the default branch, or authored by a trusted collaborator)",
   'security-scan-report-pending': 'a security scan for this pull request is already in progress',
