@@ -10,6 +10,7 @@ Python ML runners and probes live under `scripts/ml/`. Their input and lock file
 |---------|---------|
 | `npm run api -- <cmd> …` | Call this machine's PortOS API from a terminal agent without the instance password. See [AGENT_API_KEY.md](./AGENT_API_KEY.md). |
 | `npm run portos-acp -- [--mode ask\|mind\|--check]` | `scripts/portos-acp.js`, the Agent Client Protocol stdio adapter an ACP editor launches to reach Ask Yourself or the Persistent Mind. See [ACP.md](./ACP.md). |
+| `npm run audit:health` | Read-only local health report for oversized sources, directory sprawl, static server boot, relative import coverage, built client assets, and documentation/catalog drift. |
 | `npm run quality:complexity` | Reports cyclomatic complexity. Repeat `--dir <prefix>` to scope to repository-relative directories, use `--exclude <glob>` to omit paths, and set `--limit <n>` to cap each shortlist. Use `--json` for structured output. |
 | `npm run lint` | Biome over client, server, scripts, lib, autofixer and browser, the same command pregate and CI run (`scripts/run-ci-lint.js`). Exits non-zero on any diagnostic. Use it as the local lint step, e.g. `npm run lint && npm test`. |
 | `npm run eval:agent-context` | Evaluate the agent instruction context (`server/services/agent/agentContextEval.js`). Accepts `--fixture <path>` or `--fixture=<path>` and `--failure-threshold <n>`. Use `--help` for usage. |
@@ -113,3 +114,17 @@ The opt-in [cooled runtime probe](../scripts/ml/cooled_runtime_probe.py)
 compares the declared baseline and candidate Python dependencies in
 isolated environments with the same fixtures. Use it as supporting
 evidence for selective lock refreshes.
+
+## Repository health audit
+
+Run `npm run audit:health` for a Markdown summary. For clean JSON on stdout, use
+`npm run --silent audit:health -- --json` or `node scripts/repo-health-audit.js --json`.
+Use `--section <name>` to select `oversized`, `sprawl`, `boot`, `hygiene`, `bundle`, or `docs`.
+The command reads the current checkout and requires no installed dependencies.
+
+- **Oversized** counts physical source lines, including tests, and shows up to ten files per workspace.
+- **Sprawl** counts immediate files and groups source names by their first word, keeping the hook domain in names such as `useVoiceQueue`.
+- **Boot** follows static relative imports, including re-exports. Drag counts represent each direct dependency's reachable files, so counts can overlap. A partial result lists the sources with unresolved edges.
+- **Hygiene** reports modules with no observed production relative importers in server routes, services and lib, plus client pages, services, hooks, lib and components. The counts are review leads. Unreadable or unparseable modules make the scan partial. Runtime entry points, aliases, filesystem discovery and computed imports can have callers outside this analysis.
+- **Bundle** totals on-disk JS and CSS referenced by the built HTML's scripts, stylesheets and preload links. It reports missing or partial builds explicitly.
+- **Docs** compares feature links in `docs/README.md`, server README subdirectory references and the module-summary memo exemptions for catalog directories.
