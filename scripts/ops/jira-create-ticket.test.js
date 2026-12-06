@@ -68,13 +68,26 @@ describe('jira-create-ticket', () => {
       expect(selectActiveSprint([])).toBeNull();
     });
 
-    it('defaults to the first active sprint when no pattern is supplied', () => {
-      expect(selectActiveSprint(sprints)).toEqual({ id: 10, name: 'Support Queue' });
+    it('prefers "Sprint NN" by default and falls back to the first active sprint', () => {
+      expect(selectActiveSprint(sprints)).toEqual({
+        sprint: { id: 20, name: 'Sprint 42' },
+        matchedPattern: true
+      });
+      expect(selectActiveSprint([{ id: 10, name: 'Support Queue' }])).toEqual({
+        sprint: { id: 10, name: 'Support Queue' },
+        matchedPattern: false
+      });
     });
 
-    it('prefers the sprint matching sprintPattern and falls back to the first sprint', () => {
-      expect(selectActiveSprint(sprints, '^Sprint \\d+')).toEqual({ id: 20, name: 'Sprint 42' });
-      expect(selectActiveSprint(sprints, '^Iteration \\d+')).toEqual({ id: 10, name: 'Support Queue' });
+    it('prefers the sprint matching an explicit sprintPattern and reports fallback when unmatched', () => {
+      expect(selectActiveSprint(sprints, '^Support')).toEqual({
+        sprint: { id: 10, name: 'Support Queue' },
+        matchedPattern: true
+      });
+      expect(selectActiveSprint(sprints, '^Iteration \\d+')).toEqual({
+        sprint: { id: 10, name: 'Support Queue' },
+        matchedPattern: false
+      });
     });
 
     it('throws on an invalid regex pattern', () => {
@@ -167,6 +180,32 @@ describe('jira-create-ticket', () => {
         labels: ['frontend'],
         sprintId: 77
       });
+    });
+
+    it('rejects when ticket creation succeeds but post-create sprint assignment fails', async () => {
+      const loadAppConfig = vi.fn().mockResolvedValue({
+        name: 'my-app',
+        jira: {
+          enabled: true,
+          instanceId: 'inst-1',
+          projectKey: 'PROJ',
+          boardId: '42'
+        }
+      });
+      const service = {
+        getActiveSprints: vi.fn().mockResolvedValue([{ id: 77, name: 'Sprint 12' }]),
+        searchEpics: vi.fn(),
+        createTicket: vi.fn().mockResolvedValue({
+          success: true,
+          ticketId: 'PROJ-501',
+          url: 'https://jira.example.com/browse/PROJ-501',
+          sprint: { id: 77, assigned: false, error: 'Sprint closed' }
+        })
+      };
+
+      await expect(
+        main(['--app', 'my-app', '--summary', 'Unsprinted ticket'], { loadAppConfig, service })
+      ).rejects.toThrow('Ticket PROJ-501 was created, but could not be added to sprint 77: Sprint closed');
     });
 
     it('requires --app and --summary', async () => {

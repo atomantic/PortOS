@@ -69,35 +69,42 @@ export function parseArgs(argv = process.argv.slice(2)) {
   return parsed;
 }
 
+const DEFAULT_SPRINT_PATTERN = /^Sprint \d+/;
+
+function compileSprintPattern(sprintPattern) {
+  try {
+    return new RegExp(sprintPattern);
+  } catch (err) {
+    throw new Error(`Invalid --sprint-pattern regex "${sprintPattern}": ${err.message}`);
+  }
+}
+
 export function selectActiveSprint(sprints, sprintPattern) {
   if (!Array.isArray(sprints) || sprints.length === 0) return null;
 
-  if (sprintPattern) {
-    let regex;
-    try {
-      regex = new RegExp(sprintPattern);
-    } catch (err) {
-      throw new Error(`Invalid --sprint-pattern regex "${sprintPattern}": ${err.message}`);
-    }
-    const matched = sprints.find(sprint => typeof sprint?.name === 'string' && regex.test(sprint.name));
-    if (matched) return matched;
-  }
+  const regex = sprintPattern ? compileSprintPattern(sprintPattern) : DEFAULT_SPRINT_PATTERN;
+  const matched = sprints.find(sprint => typeof sprint?.name === 'string' && regex.test(sprint.name));
+  if (matched) return { sprint: matched, matchedPattern: true };
 
-  return sprints[0];
+  return { sprint: sprints[0], matchedPattern: false };
 }
 
 export async function getActiveSprintId(instanceId, boardId, { sprintPattern, service = jiraService } = {}) {
   if (!boardId) return null;
 
   const sprints = await service.getActiveSprints(instanceId, boardId);
-  const sprint = selectActiveSprint(sprints, sprintPattern);
-  if (!sprint) {
+  const selection = selectActiveSprint(sprints, sprintPattern);
+  if (!selection) {
     console.log('⚠️  No active sprints found');
     return null;
   }
 
-  console.log(`📋 Sprint: ${sprint.name} (id: ${sprint.id})`);
-  return sprint.id;
+  if (sprintPattern && !selection.matchedPattern) {
+    console.log(`⚠️  No active sprint matched "${sprintPattern}"; falling back to "${selection.sprint.name}"`);
+  }
+
+  console.log(`📋 Sprint: ${selection.sprint.name} (id: ${selection.sprint.id})`);
+  return selection.sprint.id;
 }
 
 /**
@@ -115,7 +122,7 @@ export async function resolveEpic(instanceId, projectKey, epicInput, service = j
   // Otherwise search for it by name
   const epics = await service.searchEpics(instanceId, projectKey, epicInput);
   if (!epics.length) {
-    console.warn(`⚠️  No epics found matching "${epicInput}"`);
+    console.log(`⚠️  No epics found matching "${epicInput}"`);
     return undefined;
   }
 
@@ -180,14 +187,16 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
 
   console.log(`✅ ${result.ticketId}`);
   console.log(`🔗 ${result.url}`);
-  // The sprint move happens after the create and can fail on its own — say so
-  // rather than letting a ticket outside the sprint read as a clean success.
+  // Output JSON for programmatic use even if the post-create sprint move failed,
+  // so callers still have the created ticket key/URL for recovery.
+  console.log(JSON.stringify(result));
+
+  // The sprint move happens after the create and can fail on its own — surface
+  // a non-zero exit rather than letting an unsprinted ticket read as a clean success.
   if (result.sprint && !result.sprint.assigned) {
-    console.log(`⚠️  Not added to sprint ${result.sprint.id}: ${result.sprint.error}`);
+    throw new Error(`Ticket ${result.ticketId} was created, but could not be added to sprint ${result.sprint.id}: ${result.sprint.error}`);
   }
 
-  // Output JSON for programmatic use
-  console.log(JSON.stringify(result));
   return result;
 }
 
