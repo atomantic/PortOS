@@ -39,6 +39,7 @@ Automatic updates stop at v3.0.0, so nothing is deleted without you updating by 
 - Self-update keeps the managed browser open and reliably detects when PortOS has restarted.
 - Three.js generation stays within its detail limit and handles large reference images.
 - Text-only models can no longer be chosen for image reconstruction.
+- Scheduled issue batches start right away instead of sitting out the app review cooldown with no agents running.
 
 ## Full Changelog
 
