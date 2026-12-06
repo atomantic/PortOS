@@ -4,6 +4,7 @@ import * as appsService from '../services/apps.js';
 import { runAppUpdate } from '../services/appUpdateRunner.js';
 import { activeOperationsPayload, appOperationResource, claimAppOperation, endAppOperation, recordOperationStep, runAppOperation } from '../services/appOperations.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { isCrossOrigin, parseCookie } from '../../lib/portosAuthCore.js';
 import {
   appDeployCancelSchema,
   appDeploySchema,
@@ -92,7 +93,15 @@ export const registerAppHandlers = (socket, io) => {
       if (!data) return;
       appId = data.appId;
 
+      // The same-origin Worlds HttpOnly cookie may prove an existing world
+      // owner. Never accept it from the socket event body or persist it.
+      const headers = socket.handshake?.headers;
+      const sameOrigin = headers && !isCrossOrigin({ headers })
+        && (headers['sec-fetch-site'] === 'same-origin' || Boolean(headers.origin && headers.host))
+        && !['cross-site', 'same-site'].includes(headers['sec-fetch-site']);
+      const session = sameOrigin ? parseCookie(headers.cookie, 'ew_sess') : null;
       const outcome = await runAppUpdate({
+        ...(/^[a-f0-9]{64}$/.test(session ?? '') && { eidoverseSession: session }),
         io,
         appId: data.appId,
         ...(data.installPackages === true && { installPackages: true }),

@@ -1470,6 +1470,22 @@ describe('socket.js — initSocket', () => {
       vi.mocked(getAppById).mockResolvedValue(APP);
     });
 
+    it.each([
+      ['https://portos.example', 'same-origin', true],
+      ['https://other.example', 'cross-site', false],
+      ['https://other.example', 'same-origin', false],
+    ])('uses a Worlds cookie only from the same-origin handshake (%s)', async (origin, fetchSite, accepted) => {
+      vi.mocked(getAppById).mockResolvedValue({ ...APP, pm2ProcessNames: ['eidoverse-worlds'] });
+      const socket = makeSocket('world-owner-update');
+      const worldSession = 'a'.repeat(64);
+      Object.assign(socket.handshake.headers, { origin, host: 'portos.example', 'sec-fetch-site': fetchSite, cookie: `ew_sess=${worldSession}` });
+      io.connect(socket);
+      vi.mocked(runAppUpdate).mockResolvedValueOnce({ success: true, steps: [] });
+      await socket.handlers['app:update']({ appId: APP.id, eidoverseSession: 'b'.repeat(64) });
+      expect(vi.mocked(runAppUpdate).mock.calls.at(-1)[2].eidoverseSession).toBe(accepted ? worldSession : undefined);
+      expect(JSON.stringify(io.emitted)).not.toContain(worldSession);
+    });
+
     it('rejects a second app:update for an app already updating, then frees the slot when it finishes', async () => {
       const socket = makeSocket('app-op-guard');
       io.connect(socket);

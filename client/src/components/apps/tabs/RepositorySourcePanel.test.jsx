@@ -138,6 +138,19 @@ describe('managed app repository sources', () => {
     expect(useAppOperation.mock.results[0].value.startUpdate).not.toHaveBeenCalled();
   });
 
+  it('can check a legacy save even when the Worlds checkout is current', async () => {
+    const status = canonicalStatus();
+    status.updateAvailable = false;
+    status.sources = status.sources.map(source => ({ ...source, localVsOrigin: { ahead: 0, behind: 0, state: 'current' } }));
+    getAppRepositorySources.mockResolvedValue(status);
+    render(<RepositorySourcePanel appId="example-worlds" appName="Example Worlds" canRecoverWorldSave />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check saves & update' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('recover an eligible legacy save with a verified backup');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update app' }));
+    expect(useAppOperation().startUpdate).toHaveBeenCalledWith('example-worlds', 'Example Worlds', { syncFork: false });
+  });
+
   it('updates stale submodules through the managed flow without a recovery agent', async () => {
     const status = canonicalStatus();
     status.sources = [{ ...status.sources[0], clean: false, submodulesOnly: true, localVsOrigin: { ahead: 0, behind: 0, state: 'current' } }];

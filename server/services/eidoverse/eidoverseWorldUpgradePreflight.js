@@ -5,6 +5,7 @@ import { parseEnv } from 'node:util';
 import { parseCommandArgs } from '../../lib/commandSecurity.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { dataPath } from '../../lib/fileUtils.js';
+import { eidoverseRecoveryHeld, hasEidoverseRecoveryHold } from './eidoverseRecoveryFence.js';
 
 const WORLD_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const GENESIS_PEEK_BYTES = 64 * 1024;
@@ -83,7 +84,7 @@ async function inspectWorld(path, hasStage) {
   return legacy ? 'legacy-world-log' : null;
 }
 
-async function readSelectedWorld(stateFile) {
+export async function readSelectedEidoverseWorld(stateFile = dataPath('eidoverse', 'portos-world.json')) {
   const content = await readFile(stateFile, 'utf8').catch(ignoreMissing);
   if (content === null) return null;
   const raw = JSON.parse(content)?.world;
@@ -139,6 +140,11 @@ async function inspectWorldRoot(root, selectedWorld, blocked, inactive) {
   }
 }
 
+export async function assertNoEidoverseRecoveryHold(app, roots) {
+  const directories = roots ?? await configuredEidoverseDirectories(app, process.env.WORLDS_DIR, 'WORLDS_DIR', 'worlds');
+  if ((await Promise.all(directories.map(hasEidoverseRecoveryHold))).some(Boolean)) throw eidoverseRecoveryHeld();
+}
+
 /**
  * Server-only inspection, shared by the update guard and migration preparation.
  * A rehearsal candidate identifies a root to recheck, not a durable selection
@@ -151,14 +157,16 @@ export async function inspectEidoverseWorldSaves(app, {
   const blocked = [];
   const inactive = [];
   try {
-    const selectedWorld = await readSelectedWorld(stateFile);
+    const selectedWorld = await readSelectedEidoverseWorld(stateFile);
     const roots = await configuredEidoverseDirectories(app, inheritedWorldDir, 'WORLDS_DIR', 'worlds');
+    await assertNoEidoverseRecoveryHold(app, roots);
     for (const root of roots) {
       await inspectWorldRoot(root, selectedWorld, blocked, inactive);
     }
     const rehearsal = await rehearsalSelection(roots, blocked, selectedWorld);
     return { selectedWorld, blocked, inactive, rehearsal };
   } catch (error) {
+    if (error instanceof ServerError) throw error;
     throw new ServerError(
       'Could not inspect Eidoverse saves before the update. Check WORLDS_DIR, PortOS world settings, and permissions; no migration was attempted.',
       { status: 409, code: 'EIDOVERSE_WORLD_CHECK_FAILED', context: { filesystemCode: error.code } },
@@ -172,33 +180,37 @@ export async function inspectEidoverseWorldSaves(app, {
  */
 export async function assertEidoverseWorldUpdateReady(app, options) {
   const { selectedWorld, blocked, inactive, rehearsal } = await inspectEidoverseWorldSaves(app, options);
+  let managedRecovery;
   if (blocked.length) {
     const recovery = rehearsal.status === 'legacy-candidate' && options?.prepareRehearsal
       ? await options.prepareRehearsal(rehearsal, () => inspectEidoverseWorldSaves(app, options))
       : null;
-    const guidance = recovery?.message || ({
-      'ambiguous-selection': 'Confirm one selected world and its configured save root before rehearsal.',
-      'linked-root': 'Resolve the linked save root before rehearsal.',
-      'unsupported-save': 'Inspect the save markers and recover interrupted or unrecognized files before rehearsal.',
-    }[rehearsal.status] ?? 'Back up WORLDS_DIR and use the reviewed migration procedure.');
-    throw new ServerError(
-      `Eidoverse update paused: ${describeFindings(blocked)}. ${guidance} See docs/EIDOVERSE_WORLD_UPGRADE.md.`,
-      {
-        status: 409,
-        code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED',
-        context: {
-          worldUpgrade: {
-            selectedWorld,
-            rehearsalStatus: rehearsal.status,
-            ...(recovery && { reason: recovery.reason, targetCommit: recovery.targetCommit }),
-            blocked: blocked.slice(0, FINDING_LIMIT),
-            blockedCount: blocked.length,
+    if (recovery?.status === 'ready' && recovery.plan) managedRecovery = recovery.plan;
+    else {
+      const guidance = recovery?.message || ({
+        'ambiguous-selection': 'Confirm one selected world and its configured save root before rehearsal.',
+        'linked-root': 'Resolve the linked save root before rehearsal.',
+        'unsupported-save': 'Inspect the save markers and recover interrupted or unrecognized files before rehearsal.',
+      }[rehearsal.status] ?? 'Back up WORLDS_DIR and use the reviewed migration procedure.');
+      throw new ServerError(
+        `Eidoverse update paused: ${describeFindings(blocked)}. ${guidance} See docs/EIDOVERSE_WORLD_UPGRADE.md.`,
+        {
+          status: 409,
+          code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED',
+          context: {
+            worldUpgrade: {
+              selectedWorld,
+              rehearsalStatus: rehearsal.status,
+              ...(recovery && { reason: recovery.reason, targetCommit: recovery.targetCommit }),
+              blocked: blocked.slice(0, FINDING_LIMIT),
+              blockedCount: blocked.length,
+            },
           },
         },
-      },
-    );
+      );
+    }
   }
-  return { inactiveWarning: inactive.length
-    ? `Other Eidoverse saves may not open after this update: ${describeFindings(inactive)}. No saves were changed.`
+  return { ...(managedRecovery && { managedRecovery }), inactiveWarning: inactive.length
+    ? `Other Eidoverse saves may not open after this update: ${describeFindings(inactive)}. ${managedRecovery ? 'They will not be changed.' : 'No saves were changed.'}`
     : null };
 }

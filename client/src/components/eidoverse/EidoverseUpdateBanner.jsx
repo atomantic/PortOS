@@ -93,7 +93,7 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
           completedMessage={steps.find(step => step.step === 'restart')?.message || 'Eidoverse update complete.'}
           actions={worldCheckFailed && appId ? (
             <>
-              <p className="text-xs text-gray-400">This check protects your world saves. Connecting the PortOS resident won’t clear it.</p>
+              <p className="text-xs text-gray-400">Sign in to Worlds as an existing owner and reload PortOS before retrying. Connecting the PortOS resident won’t clear it.</p>
               <QueueInvestigationButton key={appId} task={eidoverseUpgradeInvestigation(appId)} className="min-h-[44px]" />
               {status && (syncFork ? (
                 <Link to={`/apps/${appId}/git`} className="inline-flex min-h-[44px] items-center rounded border border-port-border px-2 text-xs">Review fork sync</Link>
