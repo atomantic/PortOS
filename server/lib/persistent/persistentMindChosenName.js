@@ -17,8 +17,9 @@
  */
 
 import { z } from '../schema/index.js';
+import { PERSISTENT_MIND_CHOSEN_NAME_TAG } from './persistentMindOwnership.js';
 
-export const PERSISTENT_MIND_CHOSEN_NAME_TAG = 'mind:chosen-name';
+export { PERSISTENT_MIND_CHOSEN_NAME_TAG };
 export const persistentMindChosenNameSchema = z.string().trim().min(1).max(64)
   .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'’·-]*$/u, 'Use a name of up to 64 letters, numbers, spaces or name punctuation');
 export const persistentMindChooseNameSchema = z.object({

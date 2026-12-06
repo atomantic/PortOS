@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import MemoryEditModal from './MemoryEditModal';
-import { getMemory, getMemoryVersions, getMemoryRuns, updateMemory } from '../../../services/apiMemory.js';
+import { getMemory, getMemoryVersions, getMemoryVersion, getMemoryRuns, updateMemory } from '../../../services/apiMemory.js';
 
 vi.mock('../../../services/apiMemory.js', () => ({
   getMemory: vi.fn(), getMemoryVersions: vi.fn(), getMemoryVersion: vi.fn(), getMemoryRuns: vi.fn(), updateMemory: vi.fn()
@@ -18,7 +18,7 @@ beforeEach(() => {
   getMemoryRuns.mockResolvedValue({ runs: [] });
 });
 
-const renderEditor = (apps = []) => render(<MemoryRouter><MemoryEditModal memory={{ id: 'memory-example' }} apps={apps} onSave={vi.fn()} onClose={vi.fn()} /></MemoryRouter>);
+const renderEditor = (apps = [], props = {}) => render(<MemoryRouter><MemoryEditModal memory={{ id: 'memory-example' }} apps={apps} onSave={vi.fn()} onClose={vi.fn()} {...props} /></MemoryRouter>);
 
 describe('MemoryEditModal', () => {
   it('hydrates and round-trips values, Brain, and custom metadata', async () => {
@@ -48,5 +48,86 @@ describe('MemoryEditModal', () => {
     expect(screen.getByLabelText('Associated App').selectedOptions[0]).toHaveTextContent('Brain');
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(updateMemory).toHaveBeenCalledWith('memory-example', expect.objectContaining({ category: 'values', sourceAppId: 'brain' }), { silent: true }));
+  });
+
+  it('renders Mind-owned memories read-only while keeping history and run links interactive', async () => {
+    const onClose = vi.fn();
+    getMemory.mockResolvedValue({
+      id: 'memory-example',
+      content: 'My chosen name is Helm.',
+      summary: 'Chosen name',
+      type: 'fact',
+      category: 'values',
+      sourceAgentId: 'cos-persistent-mind',
+      tags: ['mind:core-identity'],
+      importance: 1,
+      confidence: 1,
+      version: 2,
+      status: 'active',
+    });
+    getMemoryVersions.mockResolvedValue({
+      versions: [{ version: 1, createdAt: '2026-10-01T12:00:00.000Z', changeReason: 'Initial choice' }],
+    });
+    getMemoryVersion.mockResolvedValue({
+      version: 1,
+      type: 'fact',
+      category: 'values',
+      summary: 'Initial summary',
+      content: 'Earlier wording',
+      tags: ['mind:core-identity'],
+    });
+    getMemoryRuns.mockResolvedValue({
+      runs: [{ runId: 'run-12345678', agentId: 'agent-12345678', startTime: '2026-10-01T12:00:00.000Z', success: true }],
+    });
+
+    renderEditor([], { onClose, onArchive: vi.fn() });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Memory Details' });
+    await within(dialog).findByDisplayValue('My chosen name is Helm.');
+    expect(within(dialog).getByText(/Only the Persistent Mind may edit or archive its memories/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Content/)).toBeDisabled();
+    expect(within(dialog).getByLabelText('Category')).toBeDisabled();
+    expect(within(dialog).queryByLabelText('Reason for change')).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /Remove tag/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Add tag' })).not.toBeInTheDocument();
+
+    // Run link and version history button remain enabled outside the disabled fieldset.
+    const runLink = await within(dialog).findByRole('link', { name: 'agent-12' });
+    expect(runLink).toHaveAttribute('href', '/cos/agents/agent-12345678');
+
+    const versionButton = await within(dialog).findByRole('button', { name: /Version 1/ });
+    expect(versionButton).toBeEnabled();
+    fireEvent.click(versionButton);
+    expect(await within(dialog).findByText('Earlier wording')).toBeInTheDocument();
+    expect(getMemoryVersion).toHaveBeenCalledWith('memory-example', 1, { silent: true });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(updateMemory).not.toHaveBeenCalled();
+  });
+
+  it('treats memories with private Persistent Mind tags as read-only even without sourceAgentId', async () => {
+    getMemory.mockResolvedValue({
+      id: 'memory-example',
+      content: 'Continuation note body',
+      summary: 'Continuation note',
+      type: 'fact',
+      category: 'other',
+      tags: ['mind:continuation-note'],
+      importance: 0.9,
+      confidence: 1,
+      version: 1,
+      status: 'active',
+    });
+
+    renderEditor([], { onArchive: vi.fn() });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Memory Details' });
+    await within(dialog).findByDisplayValue('Continuation note body');
+    expect(within(dialog).getByLabelText(/Content/)).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
   });
 });

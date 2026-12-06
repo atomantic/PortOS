@@ -2,7 +2,8 @@ import { cardRecordLabels } from '../cardRecordLabels';
 import { useState, useCallback, useRef, useMemo, Suspense } from 'react';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { Link, useNavigate, useParams, useSearchParams } from '../../../lib/router/index.js';
-import {Trash2, X, Check, XCircle, Pencil, AlertTriangle, Brain, Bot} from '../../icons';
+import {Trash2, X, Check, XCircle, Pencil, Eye, AlertTriangle, Brain, Bot, Sparkles} from '../../icons';
+import { isPersistentMindPrivateMemory } from '../../../../../server/lib/persistent/persistentMindOwnership.js';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import {
@@ -475,6 +476,7 @@ export default function MemoryTab({ apps = [] }) {
           ) : (
             memories.map(memory => {
               const snippet = snippets.get(memory.id);
+              const isMindOwned = isPersistentMindPrivateMemory(memory);
               return <div key={memory.id} role="group" aria-label={`Memory: ${snippet}`} className="bg-port-card border border-port-border rounded-lg p-4">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
@@ -483,7 +485,11 @@ export default function MemoryTab({ apps = [] }) {
                         {memory.type}
                       </span>
                       <span className="text-xs text-gray-500">{memory.category}</span>
-                      {memory.sourceAppId === 'brain' ? (
+                      {isMindOwned ? (
+                        <span className="flex items-center gap-1 px-2 py-1 text-xs rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/30">
+                          <Sparkles size={10} /> Mind
+                        </span>
+                      ) : memory.sourceAppId === 'brain' ? (
                         <span className="flex items-center gap-1 px-2 py-1 text-xs rounded-full bg-port-accent-2/10 text-port-accent-2 border border-port-accent-2/30">
                           <Brain size={10} /> Brain
                         </span>
@@ -518,25 +524,39 @@ export default function MemoryTab({ apps = [] }) {
                     </div>
                   </div>
                   <div className="flex gap-2 sm:gap-1">
-                    <button
-                      onClick={() => navigate(`/cos/memory/${encodeURIComponent(memory.id)}`)}
-                      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-3 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-500 hover:text-port-accent transition-colors"
-                      title="Edit memory"
-                      aria-label={`Edit memory: ${snippet}`}
-                    >
-                      <Pencil size={18} />
-                    </button>
-                    <button
-                      onClick={() => requestDelete(memory.id)}
-                      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-3 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-500 hover:text-port-error transition-colors"
-                      title="Archive memory"
-                      aria-label={`Archive memory: ${snippet}`}
-                    >
-                      <Trash2 size={18} />
-                    </button>
+                    {isMindOwned ? (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/cos/memory/${encodeURIComponent(memory.id)}`)}
+                        className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-3 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-500 hover:text-port-accent transition-colors"
+                        title="View memory"
+                        aria-label={`View memory: ${snippet}`}
+                      >
+                        <Eye size={18} />
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => navigate(`/cos/memory/${encodeURIComponent(memory.id)}`)}
+                          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-3 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-500 hover:text-port-accent transition-colors"
+                          title="Edit memory"
+                          aria-label={`Edit memory: ${snippet}`}
+                        >
+                          <Pencil size={18} />
+                        </button>
+                        <button
+                          onClick={() => requestDelete(memory.id)}
+                          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-3 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-500 hover:text-port-error transition-colors"
+                          title="Archive memory"
+                          aria-label={`Archive memory: ${snippet}`}
+                        >
+                          <Trash2 size={18} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
-                {isConfirming(memory.id) && (
+                {!isMindOwned && isConfirming(memory.id) && (
                   <InlineConfirmRow
                     className="mt-3"
                     autoFocus
