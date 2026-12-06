@@ -28,6 +28,7 @@ import {
   homebrewRepairSchema,
   homebrewStatusQuerySchema,
   homebrewUpgradeSchema,
+  softwareAutoQuerySchema,
   softwareHistoryQuerySchema,
 } from '../lib/softwareValidation.js';
 import {
@@ -216,6 +217,14 @@ router.get('/software/history', asyncHandler(async (req, res) => {
   validateRequest(softwareHistoryQuerySchema, req.query);
   const { listSoftwareMaintenanceHistory } = await import('../services/softwareHistory.js');
   res.json(await listSoftwareMaintenanceHistory());
+}));
+
+// GET /api/update/software/auto — automatic software maintenance config, runtime
+// state, platform support, and live activity blockers for Settings › Software.
+router.get('/software/auto', asyncHandler(async (req, res) => {
+  validateRequest(softwareAutoQuerySchema, req.query);
+  const { getSoftwareAutoMaintenanceStatus } = await import('../services/software/softwareAutoMaintenance.js');
+  res.json(await getSoftwareAutoMaintenanceStatus());
 }));
 
 // GET /api/update/browser — the periodically observed managed Chrome version.

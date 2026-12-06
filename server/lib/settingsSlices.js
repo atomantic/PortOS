@@ -10,7 +10,7 @@ import { POLLUTING_KEYS } from './objects.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
 import {
-  localLlmSettingsSchema, autoUpdateSettingsSchema, autofixerSettingsSchema, featureProviderConfigSchema, creativeDirectorSettingsSchema, musicSettingsSchema,
+  localLlmSettingsSchema, autoUpdateSettingsSchema, softwareAutoMaintenanceSettingsSchema, autofixerSettingsSchema, featureProviderConfigSchema, creativeDirectorSettingsSchema, musicSettingsSchema,
   seriesAutopilotSettingsSchema, imageGenGrokSettingsSchema, imageGenAgySettingsSchema, imageGenFalSettingsSchema, imageGenRunwaySettingsSchema,
   imageGenHiggsfieldSettingsSchema, imageGenGoogleSettingsSchema, imageGenGeminiSettingsSchema, renderDefaultsSettingsSchema, videoGenSettingsSchema,
   onboardingSettingsSchema, timezoneSettingSchema, themeSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, overlayParsedSlice,
@@ -55,6 +55,7 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['credentialBootstraps', credentialBootstrapsSettingsSchema],
   ['backup', partialWithoutDefaults(backupConfigSchema)],
   ['autoUpdate', autoUpdateSettingsSchema],
+  ['softwareAutoMaintenance', softwareAutoMaintenanceSettingsSchema],
   ['autofixer', autofixerSettingsSchema.partial()],
   ['calendarSync', featureProviderConfigSchema.partial()],
   ['codeReview', codeReviewSettingsSchema.partial()],
@@ -169,6 +170,7 @@ const explicitSlicePartialSchemas = {
   seriesAutopilot: partialWithoutDefaults(seriesAutopilotSettingsSchema),
   pipelineEditorialChecks: pipelineEditorialChecksSettingsSchema.partial(),
   autoUpdate: autoUpdateSettingsSchema,
+  softwareAutoMaintenance: softwareAutoMaintenanceSettingsSchema,
   // The Chiptune panel and the Music Designer each own one sub-slice, so a save
   // from either cannot drop the other's prefs or a template saved elsewhere.
   'music.chiptune': musicSettingsSchema.shape.chiptune.unwrap().strict(),

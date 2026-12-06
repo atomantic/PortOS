@@ -33,6 +33,9 @@ vi.mock('../services/eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverse
 const clearPendingMergeAssessmentHolds = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('../services/prWatcher.js', () => ({ clearPendingMergeAssessmentHolds }));
 
+const syncSoftwareAutoMaintenanceSchedule = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('../services/software/softwareAutoMaintenance.js', () => ({ syncSoftwareAutoMaintenanceSchedule }));
+
 // In-memory settings store backing the mocked service.
 let store = {};
 
@@ -1990,6 +1993,9 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
       ['localLlm.mtplx', { idleMinutes: -1 }],
       ['localLlm.mtplx', { launch: { model: [] } }],
       ['autoUpdate', { enabled: 'yes' }],
+      ['softwareAutoMaintenance', { enabled: 'yes' }],
+      ['softwareAutoMaintenance', { minIntervalHours: 1 }],
+      ['softwareAutoMaintenance', { minIntervalHours: 500 }],
       ['pipeline', { imageGen: { width: 'invalid' } }],
       ['pipelineEditorialChecks', { enabled: 'yes' }],
       ['seriesAutopilot', { schedules: [{ seriesId: 'example', cron: '99 99 * * *' }] }],
@@ -2057,6 +2063,7 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
   const SLICE_MERGE_CASES = [
     ['apiAccess', { voice: { exposed: true } }, { sdapi: { exposed: false } }],
     ['autoUpdate', { enabled: true, minIntervalHours: 12 }, { enabled: false }],
+    ['softwareAutoMaintenance', { enabled: true, minIntervalHours: 12, updateYtDlp: true }, { enabled: false }],
     ['autofixer', { autoPromote: false, verifyCommand: 'npm test' }, { autoPromote: true }],
     ['backup', { destPath: '/example-backups', retentionCount: 3 }, { enabled: false }],
     ['beeper', { enabled: true, intervalMinutes: 5 }, { enabled: false }],
@@ -2331,5 +2338,25 @@ describe('Settings routes — declarative slice validation', () => {
   it('still validates a nested imageGen backend slice', async () => {
     const res = await request(buildApp()).put('/api/settings').send({ imageGen: { grok: { enabled: 'nope' } } });
     expect(res.status).toBe(400);
+  });
+
+  it('reconciles softwareAutoMaintenance schedule immediately when toggled via PATCH /api/settings/slice', async () => {
+    const res = await request(buildApp()).patch('/api/settings/slice').send({
+      slicePath: 'softwareAutoMaintenance',
+      partial: { enabled: true, updateYtDlp: true },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.softwareAutoMaintenance).toEqual({
+      enabled: true,
+      minIntervalHours: 24,
+      autoRepairHomebrewFallout: false,
+      upgradeSafeHomebrewFormulae: false,
+      updateYtDlp: true,
+      updateHarnesses: false,
+    });
+    expect(syncSoftwareAutoMaintenanceSchedule).toHaveBeenCalledTimes(1);
+    expect(syncSoftwareAutoMaintenanceSchedule).toHaveBeenCalledWith(expect.objectContaining({
+      softwareAutoMaintenance: expect.objectContaining({ enabled: true, updateYtDlp: true }),
+    }));
   });
 });

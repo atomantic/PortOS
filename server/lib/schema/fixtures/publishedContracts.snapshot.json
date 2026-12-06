@@ -243,6 +243,7 @@
            "seriesAutopilot",
            "pipelineEditorialChecks",
            "autoUpdate",
+           "softwareAutoMaintenance",
            "music.chiptune",
            "music.designer"
           ]
@@ -3918,6 +3919,15 @@
   "portos:auto-update:changed": {
    "direction": "server-to-client",
    "summary": "Invalidate updater status after runtime, configuration or external git ref changes.",
+   "payloadSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   }
+  },
+  "software:auto-maintenance:changed": {
+   "direction": "server-to-client",
+   "summary": "Invalidate automatic software maintenance status after runtime or configuration changes.",
    "payloadSchema": {
     "type": "object",
     "properties": {},

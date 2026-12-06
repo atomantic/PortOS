@@ -596,6 +596,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Invalidate updater status after runtime, configuration or external git ref changes.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'software:auto-maintenance:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate automatic software maintenance status after runtime or configuration changes.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'system:health:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate health after a service change or changed shared readiness sample.',

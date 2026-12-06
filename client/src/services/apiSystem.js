@@ -104,6 +104,7 @@ export const getBrowserUpdateStatus = (options) => request('/update/browser', op
 export const getSoftwareInventory = ({ fresh = false, ...options } = {}) =>
   request(`/update/software${fresh ? '?fresh=1' : ''}`, options);
 export const getSoftwareHistory = (options) => request('/update/software/history', options);
+export const getSoftwareAutoMaintenanceStatus = (options) => request('/update/software/auto', options);
 // `acknowledgeBusy` proceeds although PortOS is busy (the owner override).
 export const updateNodeRuntime = (version, { acknowledgeBusy = false, ...options } = {}) => request('/update/node-runtime', {
   method: 'POST',

@@ -62,6 +62,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `scheduledHandlers/` | Handlers registered for scheduled development and creative work. |
 | `skills/` | Skill scanning, curation, draft runs, and usage records. |
 | `socket/` | Socket session authentication and bridges from domain events to clients. |
+| `software/` | Unattended software maintenance scheduling and host software automation. |
 | `sprites/` | Sprite assets, animation tracks, and animation workflows. |
 | `storyBuilderStore/` | Story Builder record storage and persistence. |
 | `taskLearning/` | Task outcome correlation, duration metrics, and learning insights. |

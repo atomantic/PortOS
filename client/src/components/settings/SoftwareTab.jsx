@@ -7,6 +7,7 @@ import Pill from '../ui/Pill';
 import BrailleSpinner from '../BrailleSpinner';
 import LoadFailedState from '../ui/LoadFailedState';
 import HomebrewUpgrades from './HomebrewUpgrades';
+import SoftwareAutoMaintenancePanel from './SoftwareAutoMaintenancePanel';
 import {
   getBrowserUpdatePreflight,
   getSoftwareHistory,
@@ -469,6 +470,8 @@ export default function SoftwareTab() {
         </p>
       )}
       {restarting && <p className="rounded border border-port-warning/30 bg-port-warning/10 px-3 py-2 text-xs text-port-warning">Updating. PortOS restarts to finish and this page reloads when it is back.</p>}
+
+      <SoftwareAutoMaintenancePanel />
 
       <div className="flex flex-col gap-4 @6xl/software:flex-row @6xl/software:items-start">
         <div className="@container/inventory min-w-0 flex-1 space-y-4">
