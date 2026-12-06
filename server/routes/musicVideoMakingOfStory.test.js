@@ -17,7 +17,7 @@ const projects = await import('../services/musicVideo/projects.js');
 const { sanitizeRecordForWire } = await import('../lib/syncWire.js');
 const { formatMakingOfPostCopy } = await import('../lib/musicVideo/musicVideoMakingOfStory.js');
 
-// Drive the routes over HTTP, mounted where musicVideo.js mounts them, with the
+// Drive the routes over HTTP, mounted where musicVideo/index.js mounts them, with the
 // production JSON parser and error middleware.
 const app = express();
 app.use(express.json());

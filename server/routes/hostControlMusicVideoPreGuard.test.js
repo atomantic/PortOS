@@ -161,7 +161,7 @@ vi.mock('../services/musicVideo/vocalStem.js', async (importOriginal) => ({
   attachVocalStem: effects.attachVocalStem,
 }));
 
-import musicVideoRoutes from './musicVideo.js';
+import musicVideoRoutes from './musicVideo/index.js';
 
 const BOUNDARY = 'example-boundary';
 const upload = (field, filename, type) => ({

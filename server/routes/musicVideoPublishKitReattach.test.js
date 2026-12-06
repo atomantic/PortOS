@@ -12,7 +12,7 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/m
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('mv-publish-kit-reattach-') }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
-const { default: musicVideoRoutes } = await import('./musicVideo.js');
+const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects.js');
 const ffmpegLib = await import('../lib/ffmpeg.js');
 const { saveHistory } = await import('../services/videoGen/history.js');

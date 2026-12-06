@@ -27,7 +27,7 @@ realToolTest('cinema package real-tool integration', () => {
     const dcp = await import('../services/musicVideo/dcp.js');
     const ffmpeg = await import('../lib/ffmpeg.js');
     const { saveHistory } = await import('../services/videoGen/history.js');
-    const { default: router } = await import('./musicVideo.js');
+    const { default: router } = await import('./musicVideo/index.js');
     const app = express(); app.use(express.json()); app.use('/api/music-video', router); app.use(errorMiddleware);
     await mkdir(PATHS.videos, { recursive: true });
     const raw = join(PATHS.videos, 'raw.mp4');

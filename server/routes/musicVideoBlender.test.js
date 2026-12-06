@@ -52,7 +52,7 @@ vi.mock('../services/musicVideo/compositionRender.js', async (importOriginal) =>
   renderTypographyOverlays: vi.fn(async ({ jobId, cues }) => [{ path: `/captures/${jobId}.mov`, startSec: cues[0].startSec, durationSec: cues[0].endSec - cues[0].startSec }]),
 }));
 
-const { default: musicVideoRoutes } = await import('./musicVideo.js');
+const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects.js');
 const { musicVideoEvents } = await import('../services/musicVideo/events.js');
 const { __resetBlenderJobsForTests } = await import('../services/film/jobs.js');

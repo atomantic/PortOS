@@ -47,7 +47,7 @@ vi.mock('../services/auth.js', async (original) => ({
 const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
 const { createSession } = await import('../services/auth.js');
 
-const { default: musicVideoRoutes } = await import('./musicVideo.js');
+const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 const { unsupportedDocumentEffects, UPGRADABLE_IMAGE_EFFECT_MODULES, COMPATIBLE_IMAGE_EFFECT_MODULES } = await import('../services/musicVideo/compositionDocumentRead.js');

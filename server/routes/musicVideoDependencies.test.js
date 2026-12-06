@@ -14,7 +14,7 @@ vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), 
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 vi.mock('../services/mediaJobQueue/index.js', () => ({ listJobs: vi.fn(() => []), cancelJob: vi.fn(), mediaJobEvents: new EventEmitter() }));
 vi.mock('../services/musicVideo/excerptRender.js', () => ({ startExcerptRender: vi.fn(async () => ({ jobId: 'example-render', excerptId: 'example-excerpt' })), cancelExcerptRender: vi.fn(), attachExcerptRenderSseClient: vi.fn() }));
-const { default: router } = await import('./musicVideo.js');
+const { default: router } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 const { assertRevisionOpen } = await import('../services/musicVideo/revisionService.js');

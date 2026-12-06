@@ -12,7 +12,7 @@ const { records, jobs } = vi.hoisted(() => ({ records: new Map(), jobs: new Map(
 vi.mock('../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-making-of-') }));
 vi.mock('../services/musicVideo/projects.js', async importOriginal => ({ ...await importOriginal(), getProject: vi.fn(async id => records.get(id) || null) }));
 vi.mock('../services/mediaJobQueue/index.js', () => ({ getJob: id => jobs.get(id) }));
-import musicVideoRoutes from './musicVideo.js';
+import musicVideoRoutes from './musicVideo/index.js';
 import { compileMakingOf, getMakingOfCatalog } from '../services/musicVideo/makingOf.js';
 import { renderCastAndSetsSheet } from '../services/musicVideo/cast/castAndSetsSheet.js';
 

@@ -372,7 +372,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
   });
 
   it('projects summary card and status reads, and heals a thumbnail against the full record', async () => {
-    const { default: router } = await import('../../../routes/musicVideo.js');
+    const { default: router } = await import('../../../routes/musicVideo/index.js');
     const app = express().use('/api/music-video', router);
     const review = {
       draft: { lyricsMode: 'instrumental' },
@@ -511,7 +511,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
       return readProjectCompletion(await db.getProject(affectedId), { requireCatalog: true });
     };
     expect(await read()).toBe(true);
-    const { default: router } = await import('../../../routes/musicVideo.js');
+    const { default: router } = await import('../../../routes/musicVideo/index.js');
     const app = express().use('/api/music-video', router);
     const cards = async () => (await request(app).get('/api/music-video?summary=1')).body.items;
     expect(await cards()).toMatchObject([{ id: project.id, isCompleted: true }]);
@@ -548,7 +548,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
 
   it('refreshes a warm card when a render spend entry is recorded', async () => {
     const [{ default: router }, { recordRenderSpend }] = await Promise.all([
-      import('../../../routes/musicVideo.js'), import('../renderSpendStore.js'),
+      import('../../../routes/musicVideo/index.js'), import('../renderSpendStore.js'),
     ]);
     const app = express().use('/api/music-video', router);
     const project = await db.createProject({ name: 'Example spend' });
@@ -563,7 +563,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
 
   it('refreshes a warm card when its linked track plays a replacement master', async () => {
     const [{ default: router }, tracks] = await Promise.all([
-      import('../../../routes/musicVideo.js'), import('../../tracks/index.js'),
+      import('../../../routes/musicVideo/index.js'), import('../../tracks/index.js'),
     ]);
     const app = express().use('/api/music-video', router);
     const track = await tracks.createTrack({ title: 'Example track', audioFilename: 'original.wav' });

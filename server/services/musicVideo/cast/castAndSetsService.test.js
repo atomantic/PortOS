@@ -23,7 +23,7 @@ const ROOT = () => lazyTempDataRoot('mv-cast-sets-test-');
 vi.mock('../../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../../settings.js', async () => ({ getSettings: vi.fn(async () => ({})), settingsEvents: new (await import('node:events')).EventEmitter() }));
 
-const { default: musicVideoRoutes } = await import('../../../routes/musicVideo.js');
+const { default: musicVideoRoutes } = await import('../../../routes/musicVideo/index.js');
 const projects = await import('../projects.js');
 const service = await import('./castAndSetsService.js');
 const production = await import('../production/production.js');

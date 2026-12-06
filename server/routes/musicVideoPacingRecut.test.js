@@ -12,7 +12,7 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/m
 const ROOT = () => lazyTempDataRoot('mv-pacing-recut-');
 vi.mock('../lib/paths.js', async (load) => makePathsProxy(await load(), { dataRoot: ROOT }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
-const { default: routes } = await import('./musicVideo.js');
+const { default: routes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects.js');
 const { assertCurrentPerformanceTakes } = await import('../services/musicVideo/performanceShot.js');
 const { beatSnapClips } = await import('../services/musicVideo/render.js');

@@ -24,7 +24,7 @@ vi.mock('../services/musicVideo/referenceLabels.js', async (original) => {
   return { ...actual, labelProjectReferences: vi.fn(actual.labelProjectReferences) };
 });
 const { labelProjectReferences } = await import('../services/musicVideo/referenceLabels.js');
-const { default: router } = await import('./musicVideo.js');
+const { default: router } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects.js');
 const { recordEvents } = await import('../services/sharing/recordEvents.js');
 const { productionReviewBasis } = await import('../services/musicVideo/productionReview.js');

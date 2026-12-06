@@ -61,7 +61,7 @@ vi.mock('../services/film/record.js', async (importOriginal) => ({
   ...await importOriginal(), saveBlenderSettings: open.saveBlenderSettings, saveBlenderShotNote: open.saveBlenderShotNote,
 }));
 
-import musicVideoRoutes from './musicVideo.js';
+import musicVideoRoutes from './musicVideo/index.js';
 
 const FILM = '/api/music-video/example-project/blender';
 const mounts = [['/api/music-video', musicVideoRoutes]];

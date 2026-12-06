@@ -144,7 +144,7 @@ import { getYtDlpUpdateStatus } from '../services/ytdlpUpdate.js';
 import videoDownloadRoutes from './videoDownload.js';
 import tracksRoutes from './tracks.js';
 import roundsRoutes from './rounds.js';
-import musicVideoRoutes from './musicVideo.js';
+import musicVideoRoutes from './musicVideo/index.js';
 import lorasRoutes from './loras.js';
 import videoTimelineRoutes from './videoTimeline.js';
 
