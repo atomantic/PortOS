@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  ExternalLink,
   GitBranch,
   GitFork,
   Loader2,
@@ -19,6 +20,7 @@ import {
   repositoryUpdateNeedsForkSync,
   repositoryForkPushable,
 } from '../../../lib/managedAppSources';
+import { parseRepoUrl, repoBrowseUrl } from '../../../lib/repoUrl';
 import BrailleSpinner from '../../BrailleSpinner';
 import Modal from '../../ui/Modal';
 import toast from '../../ui/Toast';
@@ -80,6 +82,27 @@ function sourceStatus(source) {
   return { tone: 'current', label: 'Current' };
 }
 
+function RepositorySourceLink({ repository, children }) {
+  const { host, fullName } = repository || {};
+  const parsed = host && fullName ? parseRepoUrl(`https://${host}/${fullName}`) : null;
+  // A displayed repository identity must match the destination exactly; raw
+  // remotes may use SSH, include credentials, or point at unsupported hosts.
+  if (!parsed || parsed.host !== host || `${parsed.owner}/${parsed.repo}` !== fullName) {
+    return <span className="rounded bg-port-card px-2 py-1">{children}</span>;
+  }
+  return (
+    <a
+      href={repoBrowseUrl(parsed)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 rounded bg-port-card px-2 py-1 text-port-accent underline underline-offset-2 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
+    >
+      {children}
+      <ExternalLink size={12} aria-hidden="true" className="shrink-0" />
+    </a>
+  );
+}
+
 function RepositoryCard({ source }) {
   const status = sourceStatus(source);
   const isPrimary = source.id === 'primary';
@@ -121,13 +144,13 @@ function RepositoryCard({ source }) {
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-400" aria-label={`${source.label} repository topology`}>
             <span className="rounded bg-port-card px-2 py-1">local checkout</span>
             <span aria-hidden="true">→</span>
-            <span className="rounded bg-port-card px-2 py-1">
+            <RepositorySourceLink repository={source.origin}>
               {originName}{source.origin?.isFork ? ' (fork)' : ''}
-            </span>
+            </RepositorySourceLink>
             {source.origin?.isFork && (
               <>
                 <span aria-hidden="true">→</span>
-                <span className="rounded bg-port-card px-2 py-1">{upstreamName} (upstream)</span>
+                <RepositorySourceLink repository={source.upstream}>{upstreamName} (upstream)</RepositorySourceLink>
               </>
             )}
           </div>

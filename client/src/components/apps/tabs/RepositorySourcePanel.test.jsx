@@ -54,12 +54,14 @@ const source = ({
   clean: true,
   origin: {
     hasOrigin: true,
+    host: 'github.com',
     isGithub: true,
     head,
     shortHead: head.slice(0, 7),
     ...origin,
   },
   upstream: {
+    host: 'github.com',
     fullName: `anima-research/${id === 'primary' ? 'example-app' : 'example-runtime'}`,
     branch,
   },
@@ -159,6 +161,40 @@ describe('managed app repository sources', () => {
     expect(screen.getByTestId('repository-source-companion-1')).toHaveTextContent('prod-serving @ 2222222');
     expect(screen.getByTestId('repository-source-companion-1')).toHaveTextContent('Current');
     expect(screen.getByRole('button', { name: 'Update app' })).toBeInTheDocument();
+  });
+
+  it('links each checkout’s fork and upstream to their repository homepages', async () => {
+    const status = canonicalStatus();
+    for (const entry of status.sources) {
+      entry.origin = { ...entry.origin, fullName: `example-owner/${entry.label.toLowerCase().replace(' ', '-')}`, isUpstream: false, isFork: true };
+    }
+    getAppRepositorySources.mockResolvedValue(status);
+    render(<RepositorySourcePanel appId="app-example" appName="Example App" />);
+
+    for (const entry of status.sources) {
+      const card = within(await screen.findByTestId(`repository-source-${entry.id}`));
+      const fork = card.getByRole('link', { name: `${entry.origin.fullName} (fork)` });
+      const upstream = card.getByRole('link', { name: `${entry.upstream.fullName} (upstream)` });
+      expect(fork).toHaveAttribute('href', `https://github.com/${entry.origin.fullName}`);
+      expect(upstream).toHaveAttribute('href', `https://github.com/${entry.upstream.fullName}`);
+      expect(upstream).toHaveAttribute('target', '_blank');
+      expect(upstream).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(card.getByText('local checkout').closest('a')).toBeNull();
+    }
+  });
+
+  it('leaves unrecognized or malformed repository identities as text', async () => {
+    const status = canonicalStatus();
+    const primary = status.sources[0];
+    primary.origin = { ...primary.origin, host: 'unknown.example', isFork: true };
+    primary.upstream = { ...primary.upstream, fullName: 'anima-research/example-app/another-page' };
+    getAppRepositorySources.mockResolvedValue(status);
+    render(<RepositorySourcePanel appId="app-example" appName="Example App" />);
+
+    const card = within(await screen.findByTestId('repository-source-primary'));
+    expect(card.getByText('anima-research/example-app (fork)')).toBeInTheDocument();
+    expect(card.getByText('anima-research/example-app/another-page (upstream)')).toBeInTheDocument();
+    expect(card.queryByRole('link')).toBeNull();
   });
 
   it('keeps the current update step visible while the operation is running', async () => {
