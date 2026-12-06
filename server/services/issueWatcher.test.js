@@ -52,7 +52,12 @@ vi.mock('./untrustedContent.js', () => ({
   jevBatchGate: (...args) => jevBatchGateMock(...args),
   screenUntrustedContent: async ({ content }) => {
     const screening = await runModelAbuseScanMock({ content });
-    return { ok: screening.ok && screening.safe === true, screening };
+    return {
+      ok: screening.ok && screening.safe === true,
+      ...(screening.code ? { code: screening.code } : {}),
+      ...(screening.message ? { message: screening.message } : {}),
+      screening,
+    };
   },
 }));
 
@@ -687,6 +692,40 @@ describe('processTaskOutput', () => {
       expect(mergePrMock).not.toHaveBeenCalled();
       expect(replaceByMetadataMock).toHaveBeenCalledWith('issueWatcherPrNumber', 7, expect.objectContaining({ description: expect.stringContaining(reason) }), expect.any(Function));
     }
+  });
+
+  it('surfaces the server-authored failure cause when the security-model assessment fails', async () => {
+    installDefaultGhMock();
+    runModelAbuseScanMock.mockResolvedValue({
+      ok: false,
+      safe: false,
+      code: 'untrusted-content-reasoner-failed',
+      message: 'The selected text provider failed or returned an incomplete response; no fallback or action was attempted.',
+    });
+    const payload = {
+      issueComments: [],
+      pullRequests: [{
+        number: 7, headSha: 'a'.repeat(40), verdict: 'approve', summary: 'No material issues found.', findings: [],
+        rebaseRequired: false, ciPolicy: 'required',
+      }],
+    };
+
+    const result = await processTaskOutput({ appId: APP.id, success: true, payload, task: { metadata } });
+
+    expect(result).toMatchObject({
+      reviewed: 0,
+      merged: 0,
+      dropped: [{
+        number: 7,
+        reason: 'the current security-model assessment did not pass (untrusted-content-reasoner-failed — The selected text provider failed or returned an incomplete response; no fallback or action was attempted.)',
+      }],
+    });
+    expect(replaceByMetadataMock).toHaveBeenCalledWith(
+      'issueWatcherPrNumber',
+      7,
+      expect.objectContaining({ description: expect.stringContaining('untrusted-content-reasoner-failed') }),
+      expect.any(Function),
+    );
   });
 
   it('approves and merges a fresh clean PR after green checks', async () => {

@@ -6,7 +6,7 @@ import { getAppById } from '../apps.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent.js';
 import { trimTo } from '../../lib/textUtils.js';
-import { MAX_DIFF_CHARS, eligibilityFactsStillCurrent, notifyPendingApproval, advanceApprovedPullRequest, createDropLog, assessCurrentPullRequest, withdrawClosedPullRequestWarnings } from './pullRequestApprovals.js';
+import { MAX_DIFF_CHARS, eligibilityFactsStillCurrent, notifyPendingApproval, advanceApprovedPullRequest, createDropLog, assessCurrentPullRequest, formatAssessmentFailureReason, withdrawClosedPullRequestWarnings } from './pullRequestApprovals.js';
 import { MAX_PENDING_ISSUE_COMMENTS, issueCommentKey, issueAbuseInput, abuseFingerprint, issueAnalysisSchema } from './issueComments.js';
 import { readState, persistState, approvalEntries, approvalStatePatch } from './state.js';
 import { runGh, resolveContext, readPullRequest, postIssueReply, readCurrentIssueComment, submitReview, postReviewFallback } from './forgeClient.js';
@@ -196,7 +196,7 @@ async function verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFre
   }
   const assessment = await assessCurrentPullRequest(ctx, pr, diff);
   if (!assessment.ok) {
-    return { number, pr, reason: 'the current security-model assessment did not pass', notify: true };
+    return { number, pr, reason: formatAssessmentFailureReason(assessment), notify: true };
   }
   return { ok: true, decision, target, pr, diff, assessment };
 }

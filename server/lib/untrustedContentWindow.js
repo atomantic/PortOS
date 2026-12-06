@@ -1,9 +1,8 @@
 /** Resolve the actual context-window budget and expose numeric ranking inputs for the policy preview. */
 
 import { knownContextWindow } from './aiToolkit/providerStatus.js';
-import { withModelNumCtx } from './aiToolkit/internal/ollamaBacked.js';
+import { isOllamaBackedProvider, withModelNumCtx } from './aiToolkit/internal/ollamaBacked.js';
 import { withOllamaRuntimeContextWindow } from './ollamaContext.js';
-import { isUntrustedContentProvider } from './untrustedContentSelection.js';
 
 /**
  * The token budget an analysis against this provider/model gets.
@@ -12,16 +11,17 @@ import { isUntrustedContentProvider } from './untrustedContentSelection.js';
  * before the shared ladder resolves anything, so an Ollama daemon configured
  * through the env var alone still budgets at what it serves (#7472).
  * `knownContextWindow` clamps on `numCtx` only for Ollama-backed providers;
- * other OpenAI-compatible local endpoints ignore `num_ctx` and must not be
- * shrunk by it. A local endpoint with no explicit `numCtx` keeps this guard's
- * own 4096 floor: this is a security guard, and the floor only ever LOWERS the
- * shared ladder's answer.
+ * other OpenAI-compatible local endpoints (Splash, LM Studio, llama.cpp, vLLM,
+ * MTPLX) ignore `num_ctx` and declare or serve their actual window via
+ * `contextWindow` / `modelContextWindows`. Only Ollama without an explicit
+ * `numCtx` is clamped to 4096 (Ollama's silent default); any provider with no
+ * known window still falls back to 4096.
  */
 export function resolveUntrustedContentWindow(selected, effectiveModel) {
   const runtimeProvider = withOllamaRuntimeContextWindow(withModelNumCtx(selected, effectiveModel));
   const claimedWindow = knownContextWindow(runtimeProvider, effectiveModel) ?? 4096;
-  const local = isUntrustedContentProvider(selected, 'messages');
-  return local && !(Number(runtimeProvider.numCtx) > 0) ? Math.min(claimedWindow, 4096) : claimedWindow;
+  const unconfiguredOllama = isOllamaBackedProvider(selected) && !(Number(runtimeProvider.numCtx) > 0);
+  return unconfiguredOllama ? Math.min(claimedWindow, 4096) : claimedWindow;
 }
 
 /** The default budget covers any model without a model-specific context setting. */

@@ -150,6 +150,26 @@ describe('shared external-content boundary', () => {
     // non-private source, so this exercises the guard's other ingress path.
     const catalogProvider = { ...cloud, id: 'catalog', modelContextWindows: { 'example-text': 50_000 } };
     expect(await runUntrustedContentAnalysis({ ...args, source: 'github-issue', provider: catalogProvider, content: wideContent })).toMatchObject({ ok: true });
+    // A non-Ollama local endpoint with a catalog window and no `numCtx` must
+    // keep its declared window instead of being clamped to Ollama's 4096 floor.
+    const localDeclared = { ...local, id: 'local-declared', endpoint: 'http://127.0.0.1:8002/v1', modelContextWindows: { 'example-text': 65_536 } };
+    expect(await runUntrustedContentAnalysis({ ...args, provider: localDeclared, content: wideContent })).toMatchObject({ ok: true });
+    // An Ollama endpoint without `numCtx` still stays clamped to 4096 even if
+    // a model card lists a wider window.
+    const ollamaUnconfigured = { ...local, id: 'ollama', modelContextWindows: { 'example-text': 65_536 } };
+    expect(await runUntrustedContentAnalysis({ ...args, provider: ollamaUnconfigured, content: 'x'.repeat(4096) })).toMatchObject({ code: 'untrusted-content-context-too-small' });
+    // A Splash local API provider with no static window observes its live
+    // `/v1/models` context length and admits large diffs with full output budget.
+    const splash = { id: 'splash', type: 'api', enabled: true, splashBacked: true, endpoint: 'http://127.0.0.1:8001/v1', defaultModel: 'inkling2-mini' };
+    mocks.fetch.mockImplementationOnce(async (url) => {
+      expect(url).toBe('http://127.0.0.1:8001/v1/models');
+      return new Response(JSON.stringify({ data: [{ id: 'inkling2-mini', max_model_len: 1_000_000 }] }));
+    }).mockImplementationOnce(async (url, request) => {
+      expect(url).toBe('http://127.0.0.1:8001/v1/chat/completions');
+      expect(JSON.parse(request.body).max_tokens).toBe(8192);
+      return response('{"verdict":"compatible","reason":"Preserves the private boundary."}');
+    });
+    expect(await screenUntrustedContent({ source: 'github-pr', content: 'x'.repeat(12_000), provider: splash })).toMatchObject({ ok: true });
     // A genuinely undersized window still refuses rather than clipping
     // evidence to make it look like it fit.
     const tinyCloud = { ...cloud, id: 'tiny-cloud', contextWindow: 500 };
