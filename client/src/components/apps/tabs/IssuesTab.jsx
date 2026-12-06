@@ -25,6 +25,41 @@ const EMPTY_REASONS = {
   'no-open-issues': 'No open issues on this tracker.'
 };
 
+// The aggregate view uses server defaults; opening it must not probe every
+// app's reviewer roster or local models. Its rows still use the same launcher.
+const DEFAULT_ISSUE_SETTINGS = { pin: {}, overrideContext: '' };
+
+export function IssueRows({ appId, appName, forge, issues, settings = DEFAULT_ISSUE_SETTINGS, embedded = false }) {
+  const [expanded, setExpanded] = useState(() => new Set());
+  const { runs, handleRun } = useIssueRuns(appId, settings);
+  const toggleExpanded = useCallback((number) => setExpanded(prev => {
+    const next = new Set(prev);
+    if (next.has(number)) next.delete(number); else next.add(number);
+    return next;
+  }), []);
+
+  return (
+    <div className={embedded ? "border-t border-port-border divide-y divide-port-border" : "border border-port-border rounded-lg divide-y divide-port-border overflow-hidden"}>
+      {issues.map(issue => (
+        <IssueRow
+          key={issue.number}
+          issue={issue}
+          appId={appId}
+          appName={appName}
+          forge={forge}
+          forgeLabel={FORGE_LABEL[forge] || 'Issues'}
+          isOpen={expanded.has(issue.number)}
+          toggleExpanded={toggleExpanded}
+          claimStatus={runs[runKey('claim', issue.number)]?.status}
+          replanStatus={runs[runKey('replan', issue.number)]?.status}
+          handleRun={handleRun}
+          invalidReviewOverride={settings.invalidReviewOverride}
+        />
+      ))}
+    </div>
+  );
+}
+
 export default function IssuesTab({ appId, appName }) {
   const [trackAssigned, trackingAssigned] = useAsyncAction(async () => {
     const result = await syncGithubThreads({ appId }, { silent: true });
@@ -35,7 +70,6 @@ export default function IssuesTab({ appId, appName }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [expanded, setExpanded] = useState(() => new Set());
   // Generation guard: a forge list can take seconds, so a Refresh (or a switch to
   // a different app, which updates this component in place rather than
   // remounting it) can leave an older request in flight. Without this, that older
@@ -45,7 +79,6 @@ export default function IssuesTab({ appId, appName }) {
   const filters = useIssueFilters(appId, data);
   const { issues, total } = filters;
   const settings = useIssueRunSettings(appId);
-  const { runs, handleRun } = useIssueRuns(appId, settings);
 
   const load = useCallback(async () => {
     const generation = requestRef.current + 1;
@@ -65,12 +98,6 @@ export default function IssuesTab({ appId, appName }) {
   }, [appId]);
 
   useEffect(() => { load(); }, [load]);
-
-  const toggleExpanded = useCallback((number) => setExpanded(prev => {
-    const next = new Set(prev);
-    if (next.has(number)) next.delete(number); else next.add(number);
-    return next;
-  }), []);
 
   if (loading && !data) return <BrailleSpinner text="Loading issues" />;
 
@@ -126,26 +153,7 @@ export default function IssuesTab({ appId, appName }) {
 
       {issues.length === 0 && total > 0 && <IssueFilterEmptyState filters={filters} />}
 
-      {issues.length > 0 && (
-        <div className="border border-port-border rounded-lg divide-y divide-port-border overflow-hidden">
-          {issues.map(issue => (
-            <IssueRow
-              key={issue.number}
-              issue={issue}
-              appId={appId}
-              appName={appName}
-              forge={data?.forge}
-              forgeLabel={forgeLabel}
-              isOpen={expanded.has(issue.number)}
-              toggleExpanded={toggleExpanded}
-              claimStatus={runs[runKey('claim', issue.number)]?.status}
-              replanStatus={runs[runKey('replan', issue.number)]?.status}
-              handleRun={handleRun}
-              invalidReviewOverride={settings.invalidReviewOverride}
-            />
-          ))}
-        </div>
-      )}
+      {issues.length > 0 && <IssueRows appId={appId} appName={appName} forge={data?.forge} issues={issues} settings={settings} />}
     </div>
   );
 }

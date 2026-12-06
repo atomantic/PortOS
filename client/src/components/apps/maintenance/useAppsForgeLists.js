@@ -27,6 +27,7 @@ export default function useAppsForgeLists(apps, { firstKind = 'issues' } = {}) {
   // Generation guard: a refresh (or a changed app list) supersedes every
   // request still in flight, so a slow older answer can't overwrite a newer one.
   const generationRef = useRef(0);
+  const entryRequests = useRef({ issues: new Map(), pullRequests: new Map() });
   const firstKindRef = useRef(firstKind);
   firstKindRef.current = firstKind;
   // The app list is re-derived on every socket push; only its ids decide
@@ -37,8 +38,8 @@ export default function useAppsForgeLists(apps, { firstKind = 'issues' } = {}) {
 
   const run = useCallback((jobs) => {
     const generation = generationRef.current;
-    const setEntry = (kind, appId, patch) => {
-      if (generationRef.current !== generation) return;
+    const setEntry = (kind, appId, request, patch) => {
+      if (generationRef.current !== generation || entryRequests.current[kind].get(appId) !== request) return;
       setLists(prev => ({
         ...prev,
         [kind]: { ...prev[kind], [appId]: { ...prev[kind][appId], ...patch } },
@@ -48,12 +49,14 @@ export default function useAppsForgeLists(apps, { firstKind = 'issues' } = {}) {
     const worker = async () => {
       while (queue.length && generationRef.current === generation) {
         const { kind, appId } = queue.shift();
-        setEntry(kind, appId, { status: 'loading', error: null });
+        const request = Symbol();
+        entryRequests.current[kind].set(appId, request);
+        setEntry(kind, appId, request, { status: 'loading', error: null });
         const data = await FORGE_LIST_KINDS[kind].fetch(appId, { silent: true }).catch(err => {
-          setEntry(kind, appId, { status: 'error', error: err?.message || 'Request failed' });
+          setEntry(kind, appId, request, { status: 'error', error: err?.message || 'Request failed' });
           return null;
         });
-        if (data) setEntry(kind, appId, { status: 'ok', data, error: null });
+        if (data) setEntry(kind, appId, request, { status: 'ok', data, error: null });
       }
     };
     return Promise.all(Array.from({ length: Math.min(MAX_IN_FLIGHT, jobs.length) }, worker));
@@ -66,6 +69,7 @@ export default function useAppsForgeLists(apps, { firstKind = 'issues' } = {}) {
 
   const refresh = useCallback(() => {
     generationRef.current += 1;
+    for (const requests of Object.values(entryRequests.current)) requests.clear();
     return run(jobsFor(appsRef.current.map(app => app.id)));
   }, [run, jobsFor]);
 
@@ -73,10 +77,28 @@ export default function useAppsForgeLists(apps, { firstKind = 'issues' } = {}) {
   // so it never cancels the rest of a page load still in flight.
   const retryApp = useCallback((appId) => run(jobsFor([appId])), [run, jobsFor]);
 
+  const onPullRequestMerged = useCallback((appId, number) => {
+    setLists(prev => {
+      const entry = prev.pullRequests[appId];
+      if (!entry?.data) return prev;
+      return {
+        ...prev,
+        pullRequests: {
+          ...prev.pullRequests,
+          [appId]: {
+            ...entry,
+            data: { ...entry.data, pullRequests: entry.data.pullRequests.filter(pr => pr.number !== number) },
+          },
+        },
+      };
+    });
+    return run([{ kind: 'pullRequests', appId }]);
+  }, [run]);
+
   useEffect(() => {
     if (!appKey) return;
     refresh();
   }, [appKey, refresh]);
 
-  return { lists, refresh, retryApp };
+  return { lists, refresh, retryApp, onPullRequestMerged };
 }

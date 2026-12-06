@@ -209,12 +209,16 @@ function actionRank(status) {
 /**
  * Open PRs/MRs for a managed app. Each row includes the forge's review/check
  * state and can queue the same PortOS review-loop agent used by PR cleanup.
+ * The cross-app list supplies its own data, filter and merge refresh. The
+ * actions remain the same there, with the server's default run settings.
  */
-export default function PullRequestsTab({ appId, appName }) {
+export default function PullRequestsTab({ appId, appName, aggregateData, visiblePullRequests, onAggregateMerge }) {
+  const embedded = aggregateData != null;
   const searchId = useId();
   const mergeId = useId();
   const reviewModeId = useId();
-  const [data, setData] = useState(null);
+  const [localData, setData] = useState(null);
+  const data = aggregateData ?? localData;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -239,7 +243,7 @@ export default function PullRequestsTab({ appId, appName }) {
   // follows its own scheduled stages unless the user explicitly opts this pin in.
   // Auto remains available for server-side routing. Mirrors the Issues
   // tab's "Run with" picker: a session convenience, never persisted.
-  const picker = useRunWithPicker();
+  const picker = useRunWithPicker({ enabled: !embedded });
   const [applyRunWithToPrReview, setApplyRunWithToPrReview] = useState(false);
 
   // WHO reviews, for the two actions PortOS composes here. `delegated` keeps the
@@ -349,11 +353,17 @@ export default function PullRequestsTab({ appId, appName }) {
     if (!result) return;
 
     setData(result);
+  }, [appId]);
+
+  useEffect(() => { if (!embedded) load(); }, [embedded, load]);
+
+  useEffect(() => {
+    if (!data) return;
     replaceActions(previous => {
       const next = { ...previous };
       for (const kind of KIND_IDS) {
         const merged = { ...previous[kind] };
-        for (const pullRequest of result.pullRequests || []) {
+        for (const pullRequest of data.pullRequests || []) {
           const record = pullRequest[ACTION_KINDS[kind].field];
           const serverAction = actionStatusFromRecord(record);
           if (!serverAction) continue;
@@ -372,11 +382,10 @@ export default function PullRequestsTab({ appId, appName }) {
       }
       return next;
     });
-  }, [appId, replaceActions]);
-
-  useEffect(() => { load(); }, [load]);
+  }, [data, replaceActions]);
 
   const filteredPullRequests = useMemo(() => {
+    if (visiblePullRequests) return visiblePullRequests;
     const q = query.trim().toLowerCase();
     if (!q) return data?.pullRequests || [];
     return (data?.pullRequests || []).filter(pullRequest => [
@@ -387,7 +396,7 @@ export default function PullRequestsTab({ appId, appName }) {
       pullRequest.baseBranch,
       ...(pullRequest.labels || []),
     ].some(value => String(value || '').toLowerCase().includes(q)));
-  }, [data, query]);
+  }, [data, query, visiblePullRequests]);
 
   const total = data?.pullRequests?.length ?? 0;
   const forgeLabel = FORGE_LABEL[data?.forge] || 'Forge';
@@ -485,6 +494,10 @@ export default function PullRequestsTab({ appId, appName }) {
     // Drop the row now rather than waiting out the forge round trip the reload
     // costs. The reload still runs: landing a commit on the base branch changes
     // the mergeability and check state of every other open row.
+    if (embedded) {
+      onAggregateMerge(number);
+      return;
+    }
     setData(current => current && {
       ...current,
       pullRequests: (current.pullRequests || []).filter(candidate => candidate.number !== number),
@@ -503,10 +516,11 @@ export default function PullRequestsTab({ appId, appName }) {
 
   const offersKind = kind => (data?.pullRequests || []).some(pullRequest => rowActionsFor(pullRequest).includes(kind));
 
-  if (loading && !data) return <BrailleSpinner text="Loading pull requests" />;
+  if (!embedded && loading && !data) return <BrailleSpinner text="Loading pull requests" />;
 
   return (
     <div className="space-y-4">
+      {!embedded && (<>
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-lg font-semibold text-white">
           {forgeLabel} PRs / MRs
@@ -633,6 +647,8 @@ export default function PullRequestsTab({ appId, appName }) {
         )}
       </div>
 
+      </>)}
+
       {scopeFailure && (
         <ForgeScopeFix
           appId={appId}
@@ -678,7 +694,7 @@ export default function PullRequestsTab({ appId, appName }) {
       )}
 
       {filteredPullRequests.length > 0 && (
-        <div className="border border-port-border rounded-lg divide-y divide-port-border overflow-hidden">
+        <div className={embedded ? "border-t border-port-border divide-y divide-port-border" : "border border-port-border rounded-lg divide-y divide-port-border overflow-hidden"}>
           {filteredPullRequests.map(pullRequest => {
             const review = reviewSummary(pullRequest);
             const checks = checkSummary(pullRequest);

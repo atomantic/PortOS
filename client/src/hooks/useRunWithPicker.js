@@ -36,7 +36,7 @@ import { enabledProcessProviderFilter } from '../lib/providers/providerTypes.js'
  *   setEffort: Function,
  * }}
  */
-export default function useRunWithPicker({ preselectDefaults = true, seed = null } = {}) {
+export default function useRunWithPicker({ preselectDefaults = true, seed = null, enabled = true } = {}) {
   const {
     providers,
     selectedProviderId,
@@ -51,6 +51,7 @@ export default function useRunWithPicker({ preselectDefaults = true, seed = null
     preselectDefaults,
     silent: true,
     withEffort: true,
+    enabled,
   });
 
   const [effort, setEffort] = useState('');

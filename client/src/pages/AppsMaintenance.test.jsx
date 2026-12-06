@@ -16,8 +16,15 @@ vi.mock('../hooks/useSidebarApps', () => ({ useSidebarAppsState: () => appsState
 const api = vi.hoisted(() => ({
   getAppIssues: vi.fn(),
   getAppPullRequests: vi.fn(),
+  resolveAppPullRequest: vi.fn(),
+  reviewAppPullRequest: vi.fn(),
+  doReviewAppPullRequest: vi.fn(),
+  mergeAppPullRequest: vi.fn(),
 }));
 vi.mock('../services/apiApps.js', () => api);
+vi.mock('../components/apps/ScopeAdherenceCheck', () => ({ default: () => null }));
+const createSlashdoTask = vi.hoisted(() => vi.fn());
+vi.mock('../services/apiAgents.js', () => ({ createSlashdoTask }));
 
 const { default: AppsMaintenance } = await import('./AppsMaintenance.jsx');
 
@@ -38,6 +45,9 @@ function renderAt(path) {
 }
 
 beforeEach(() => {
+  createSlashdoTask.mockReset().mockResolvedValue({ id: "issue-run", status: "pending" });
+  api.doReviewAppPullRequest.mockReset().mockResolvedValue({ doReviewAction: { taskId: "review-run", status: "pending" } });
+  api.mergeAppPullRequest.mockReset().mockResolvedValue({ deletedBranch: false });
   appsState.current = { apps: APPS, loaded: true, error: null, refetch: vi.fn() };
   api.getAppIssues.mockReset().mockImplementation((id) => {
     if (id === 'app-alpha') return Promise.resolve({ forge: 'github', reason: 'ok', transient: false, issues: [issue(1, 'Older bug'), issue(2, 'Newer bug', { updatedAt: '2026-02-01T00:00:00Z', labels: [{ name: 'bug' }] })] });
@@ -55,8 +65,8 @@ describe('AppsMaintenance', () => {
     renderAt('/apps/issues');
 
     const alpha = await screen.findByRole('region', { name: 'Alpha' });
-    const titles = within(alpha).getAllByRole('link').map(link => link.textContent);
-    expect(titles).toEqual(['Alpha2', 'Newer bug', 'Older bug']);
+    const titles = within(alpha).getAllByRole('button', { name: /^(Newer|Older) bug$/ }).map(button => button.textContent);
+    expect(titles).toEqual(['Newer bug', 'Older bug']);
     expect(within(alpha).getByRole('link', { name: /^Alpha/ })).toHaveAttribute('href', '/apps/app-alpha/issues');
     expect(within(alpha).getByText('bug')).toBeInTheDocument();
 
@@ -89,6 +99,43 @@ describe('AppsMaintenance', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: /Search pull requests/ }), 'nothing-matches');
     expect(screen.queryByRole('region', { name: 'Beta' })).not.toBeInTheDocument();
     expect(screen.getByText(/No pull requests match/)).toBeInTheDocument();
+  });
+
+  it('runs the shared Claim and Replan actions for the selected app and issue', async () => {
+    api.getAppIssues.mockImplementation(id => Promise.resolve({
+      forge: 'github', issues: ['app-alpha', 'app-beta'].includes(id) ? [issue(2, id)] : [],
+    }));
+    renderAt('/apps/issues');
+    const alpha = await screen.findByRole('region', { name: 'Alpha' });
+    const beta = await screen.findByRole('region', { name: 'Beta' });
+    await userEvent.click(within(beta).getByRole('button', { name: 'Claim' }));
+    await userEvent.click(within(alpha).getByRole('button', { name: 'Replan' }));
+    expect(createSlashdoTask).toHaveBeenNthCalledWith(1, 'next', 'app-beta', expect.objectContaining({ target: '2' }), { silent: true });
+    expect(createSlashdoTask).toHaveBeenNthCalledWith(2, 'replan', 'app-alpha', expect.objectContaining({ target: '2' }), { silent: true });
+    expect(within(alpha).getByRole('button', { name: 'Claim' })).toBeEnabled();
+    expect(within(beta).getByRole('link', { name: /Claim #2: Queued/ })).toBeInTheDocument();
+  });
+
+  it('uses the shared review and confirmed merge controls without refetching other apps', async () => {
+    const pullRequest = { number: 7, title: 'Ready to merge', mergeEligible: true, doReviewEligible: true };
+    api.getAppPullRequests.mockImplementation(id => Promise.resolve({
+      forge: 'github',
+      pullRequests: ['app-alpha', 'app-beta'].includes(id) && !(id === 'app-beta' && api.mergeAppPullRequest.mock.calls.length)
+        ? [pullRequest] : [],
+    }));
+    renderAt('/apps/pull-requests');
+    const alpha = await screen.findByRole('region', { name: 'Alpha' });
+    const beta = await screen.findByRole('region', { name: 'Beta' });
+    await waitFor(() => expect(api.getAppPullRequests).toHaveBeenCalledTimes(APPS.length));
+    await userEvent.click(within(alpha).getByRole('button', { name: 'Do:Review' }));
+    expect(api.doReviewAppPullRequest).toHaveBeenCalledWith('app-alpha', 7, expect.objectContaining({ reviewMode: 'delegated' }));
+    await userEvent.click(within(beta).getByRole('button', { name: /^Merge$/ }));
+    expect(api.mergeAppPullRequest).not.toHaveBeenCalled();
+    await userEvent.click(within(beta).getByRole('button', { name: 'Merge #7' }));
+    expect(api.mergeAppPullRequest).toHaveBeenCalledWith('app-beta', 7, expect.objectContaining({ method: expect.any(String) }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Beta' })).not.toBeInTheDocument());
+    expect(within(alpha).getByText('Ready to merge')).toBeInTheDocument();
+    expect(api.getAppPullRequests.mock.calls.slice(APPS.length).map(([id]) => id)).toEqual(['app-beta']);
   });
 
   it('waits for the app list instead of claiming there are no apps', () => {
