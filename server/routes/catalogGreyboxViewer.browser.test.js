@@ -64,6 +64,19 @@ async function openEnvironment(fixture, { warmup = false } = {}) {
   await page.addInitScript(() => {
     // Only timing/method names from this synthetic fixture, capped per page.
     window.greyboxGpuCalls = [];
+    // Observe the attached viewer's first context and draw in the page's clock:
+    // the readiness timer and CDP can both be blocked during renderer startup.
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+      const timing = window.greyboxStartup;
+      if (kind !== 'webgl2' || !timing || timing.canvasMs !== undefined || !this.closest('[data-testid="greybox-viewer"]')) {
+        return getContext.call(this, kind, ...args);
+      }
+      const start = performance.now();
+      timing.canvasMs = Math.round(start - timing.started);
+      try { return getContext.call(this, kind, ...args); }
+      finally { timing.contextMs = Math.round(performance.now() - start); }
+    };
     window.greyboxDrawCalls = 0;
     window.greyboxCallCounts = {};
     window.greyboxPngTimings = [];
@@ -107,7 +120,12 @@ async function openEnvironment(fixture, { warmup = false } = {}) {
         type.prototype[method] = function (...args) {
           const start = performance.now();
           window.greyboxCallCounts[method] = (window.greyboxCallCounts[method] || 0) + 1;
-          if (method === 'drawElements' || method === 'drawArrays') window.greyboxDrawCalls++;
+          if (method === 'drawElements' || method === 'drawArrays') {
+            if (window.greyboxDrawCalls === 0 && window.greyboxStartup) {
+              window.greyboxStartup.firstDrawMs = Math.round(start - window.greyboxStartup.started);
+            }
+            window.greyboxDrawCalls++;
+          }
           try { return original.apply(this, args); }
           finally {
             const elapsed = Math.round(performance.now() - start);
@@ -193,6 +211,7 @@ async function openEnvironment(fixture, { warmup = false } = {}) {
     // animation-frame probe in a demand-rendered scene.
     await page.evaluate(() => {
       const evidence = { samples: [], started: performance.now() };
+      window.greyboxStartup = evidence;
       const timer = setInterval(() => {
         const button = [...document.querySelectorAll('button')].find(el => el.textContent.includes('Overhead'));
         evidence.samples.push({ elapsed: Math.round(performance.now() - evidence.started), drawCalls: window.greyboxDrawCalls,
@@ -203,6 +222,7 @@ async function openEnvironment(fixture, { warmup = false } = {}) {
       window.greyboxReadinessEvidence = () => {
         clearInterval(timer);
         delete window.greyboxReadinessEvidence;
+        delete window.greyboxStartup;
         return evidence;
       };
     });
@@ -296,7 +316,11 @@ describe.skipIf(!canRun)('Environment greybox in Chromium', () => {
     const { createServer, react, tailwind } = await import('../../client/src/test/clientBundler.js');
     fixture = await startBrowserFixture({
       name: 'catalog-greybox', createServer, chromium,
-      launchOptions: { executablePath: chrome, args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
+      // On macOS, forcing all ANGLE work through SwiftShader makes the animated
+      // HiDPI compositor stall the viewer's first WebGL queries. Use software
+      // compositing there, leaving SwiftShader available for the WebGL2 scene.
+      launchOptions: { executablePath: chrome, args: ['--mute-audio', '--enable-unsafe-swiftshader',
+        process.platform === 'darwin' ? '--disable-gpu' : '--use-angle=swiftshader'] },
       viteConfig: temp => ({
         configFile: false, root: client, cacheDir: join(temp, 'vite-cache'),
         css: { postcss: { plugins: [tailwind({ base: client })] } },
