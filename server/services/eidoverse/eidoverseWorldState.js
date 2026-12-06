@@ -258,6 +258,10 @@ export async function loadState() {
   return normalizeState(await readJSONFile(STATE_FILE, clone(DEFAULT_STATE), { strict: true }));
 }
 
+export async function readSelectedEidoverseWorld() {
+  return (await loadState()).world;
+}
+
 /**
  * The install's stored design recipe, read WITHOUT a runtime, presence, or an
  * install check — `loadState()` is a plain file read, and observation-first

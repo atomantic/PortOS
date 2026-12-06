@@ -36,6 +36,7 @@ describe('resident credentials', () => {
     writeFileSync(secretPath, JSON.stringify({ ...record, active: true }), { mode: 0o600 });
     expect(read('agent', {}, localEnv, 'selected-yard')).toBe(key);
     expect(read('agent', {}, localEnv, 'neighbor-yard')).toBeNull();
+    expect(read('agent', {}, localEnv)).toBeNull();
     expect(read('agent', { EIDOVERSE_WS_URL: 'wss://remote.example/ws' }, localEnv, 'selected-yard')).toBeNull();
     expect(read('agent', { EIDOVERSE_HTTP_URL: 'https://remote.example/' }, localEnv, 'selected-yard')).toBeNull();
     writeFileSync(localEnv, 'EIDOVERSE_HTTP_URL=https://remote.example/');

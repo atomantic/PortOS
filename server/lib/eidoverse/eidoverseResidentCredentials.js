@@ -21,7 +21,7 @@ export function readEidoverseResidentCredential(kind, env = process.env, envPath
     || readPortosEnvValue('EIDOVERSE_WS_URL', envPath)?.trim()) return null;
   try {
     const managed = readPrivateResidentRecord(envPath ? join(dirname(envPath), MANAGED_RESIDENT_BASENAME) : MANAGED_RESIDENT_PATH);
-    return validManagedResident(managed) && managed.active === true && (world === undefined || managed.world === world) ? managed.token : null;
+    return validManagedResident(managed) && managed.active === true && managed.world === world ? managed.token : null;
   } catch {
     return null;
   }

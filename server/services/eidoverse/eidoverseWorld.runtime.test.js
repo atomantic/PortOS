@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { eidoverseWorldEvents } from './eidoverseWorldEvents.js';
 import { createHash } from 'node:crypto';
 import { homedir, hostname, userInfo } from 'node:os';
@@ -9,6 +12,7 @@ registerLateBoundService('eidoverse', () => import('./eidoverse.js'));
 registerLateBoundService('eidoverseWorld', () => import('./eidoverseWorld.js'));
 
 const mocks = vi.hoisted(() => ({
+  residentEnvPath: undefined,
   persistedState: null,
   mindName: null,
   writes: 0,
@@ -63,6 +67,11 @@ vi.mock('../../lib/fileUtils.js', async (importActual) => {
       mocks.writes += 1;
     }),
   };
+});
+
+vi.mock('../../lib/eidoverse/eidoverseResidentCredentials.js', async (original) => {
+  const { readEidoverseResidentCredential } = await original();
+  return { readEidoverseResidentCredential: (kind, env, path, worldName) => readEidoverseResidentCredential(kind, env, mocks.residentEnvPath ?? path, worldName) };
 });
 
 vi.mock('../persistent/persistentMindContext.js', () => ({ readPersistentMindName: vi.fn(async () => mocks.mindName) }));
@@ -421,6 +430,27 @@ describe('Eidoverse private-world lifecycle', () => {
     });
     expect((await world.getEidoverseWorldStatus()).presence.connected).toBe(false);
     expect(mocks.sent).toEqual([]);
+  });
+
+  it('lets a different, compatible world connect and project after enrolling a managed resident', async () => {
+    const { MANAGED_RESIDENT_BASENAME, MANAGED_RESIDENT_PREFIX } = await import('../../lib/eidoverse/eidoverseManagedResident.js');
+    const root = mkdtempSync(join(tmpdir(), 'portos-world-scope-'));
+    mocks.residentEnvPath = join(root, '.env');
+    vi.stubEnv('PORTOS_EIDOVERSE_AGENT_TOKEN', undefined);
+    vi.stubEnv('EIDOVERSE_WS_URL', undefined);
+    vi.stubEnv('EIDOVERSE_HTTP_URL', undefined);
+    try {
+      writeFileSync(join(root, MANAGED_RESIDENT_BASENAME), JSON.stringify({
+        v: 1, active: true, world: 'enrolled-yard', name: 'Orchard',
+        id: 'a'.repeat(32), token: MANAGED_RESIDENT_PREFIX + 'b'.repeat(64),
+      }), { mode: 0o600 });
+      await world.updateEidoverseWorldConfig({ world: 'neighbor-yard' });
+      await expect(world.ensureEidoverseWorldPresence()).resolves.toMatchObject({ world: 'neighbor-yard', connected: true });
+      await expect(world.projectEidoverseWorld()).resolves.toMatchObject({ success: true });
+    } finally {
+      mocks.residentEnvPath = undefined;
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('keeps status read-only when config has not been persisted yet', async () => {

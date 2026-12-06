@@ -56,6 +56,6 @@ function checkExecution(job) {
 export async function runJobPreflight(job) {
   const reason = checkExecution(job) ?? await checkApp(job) ?? await checkProvider(job)
   if (reason) return { ok: false, reason }
-  const block = checkScriptRecoveryBlock(job)
+  const block = await checkScriptRecoveryBlock(job)
   return block ? { ok: false, ...block } : { ok: true }
 }

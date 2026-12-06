@@ -704,7 +704,7 @@ describe('world projection scheduled recovery', () => {
     await executeScheduledJob(job.id);
     expect(recordJobBlockedConfig).toHaveBeenCalledWith(job.id, expect.stringContaining('Enroll'), 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED');
     expect(recordJobFailureIncident).toHaveBeenCalledWith(job.id, expect.stringContaining('Enroll'),
-      expect.objectContaining({ link: '/eidoverse', remedy: expect.stringContaining('PORTOS_EIDOVERSE_AGENT_TOKEN') }));
+      expect.objectContaining({ link: '/eidoverse', remedy: expect.stringContaining('Connect resident') }));
     expect(recordDomainUsage).toHaveBeenCalledTimes(1);
 
     const block = { ok: false, code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED', reason: 'Enroll', link: '/eidoverse', remedy: 'Configure credential' };

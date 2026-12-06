@@ -40,7 +40,7 @@ export { supportsEidoverseGuestEntry } from './eidoverseWorldAssets.js';
 export { ensureEidoverseWorldConfig } from './eidoverseWorldConnection.js';
 export { buildProjectionPlan, DEFAULT_EIDOVERSE_PROJECTION_RECIPE } from './eidoverseWorldProjection.js';
 export { augmentEidoverseWorld, projectEidoverseWorld, reconcilePendingEidoverseWorld } from './eidoverseWorldReconcile.js';
-export { getEidoverseWorldProjectionStatus, readEidoverseHostDescriptor, readEidoverseWorldRecipe } from './eidoverseWorldState.js';
+export { getEidoverseWorldProjectionStatus, readEidoverseHostDescriptor, readEidoverseWorldRecipe, readSelectedEidoverseWorld } from './eidoverseWorldState.js';
 
 export async function updateEidoverseWorldConfig(patch) {
   return worldLock(async () => {
