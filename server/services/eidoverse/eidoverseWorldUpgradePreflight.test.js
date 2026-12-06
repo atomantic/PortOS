@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assertEidoverseWorldUpdateReady } from './eidoverseWorldUpgradePreflight.js';
+import { assertEidoverseWorldUpdateReady, inspectEidoverseWorldSaves } from './eidoverseWorldUpgradePreflight.js';
 
 const v4 = JSON.stringify({ kind: 'genesis', body: { dialect: 'eidoverse-log', v: 4 } }) + '\n';
 
@@ -36,6 +36,82 @@ describe('Eidoverse managed update save preflight', () => {
       message: expect.stringContaining('first-garden (legacy log.jsonl)'),
     });
     expect(await readFile(file, 'utf8')).toBe(source);
+  });
+
+  it('finds one confirmed legacy candidate and exposes only typed, bounded diagnostics', async () => {
+    await writeFile(join(world, 'log.jsonl'), 'untouched legacy data');
+    await writeFile(stateFile, JSON.stringify({ world: ' First-Garden ' }));
+    const inactiveWorld = join(worlds, 'inactive');
+    await mkdir(inactiveWorld);
+    await writeFile(join(inactiveWorld, 'world.jsonl'), 'not v4');
+
+    await expect(inspectEidoverseWorldSaves(app, { stateFile, inheritedWorldDir: worlds })).resolves.toEqual({
+      selectedWorld: 'first-garden',
+      blocked: [{ world: 'first-garden', kind: 'legacy-world-log', selected: true }],
+      inactive: [{ world: 'inactive', kind: 'unknown-world-log', selected: false }],
+      rehearsal: { status: 'legacy-candidate', worldsRoot: await realpath(worlds), world: 'first-garden' },
+    });
+    const blocked = await assertEidoverseWorldUpdateReady(app, { stateFile }).catch(error => error);
+    expect(blocked.context).toEqual({
+      worldUpgrade: {
+        selectedWorld: 'first-garden',
+        rehearsalStatus: 'legacy-candidate',
+        blocked: [{ world: 'first-garden', kind: 'legacy-world-log', selected: true }],
+        blockedCount: 1,
+      },
+    });
+    expect(JSON.stringify(blocked.context)).not.toContain(worlds);
+    expect(await readdir(world)).toEqual(['log.jsonl']);
+    expect(await readFile(join(world, 'log.jsonl'), 'utf8')).toBe('untouched legacy data');
+  });
+
+  it('does not guess a rehearsal source across configured and inherited world roots', async () => {
+    await writeFile(join(world, 'log.jsonl'), 'legacy');
+    await writeFile(stateFile, JSON.stringify({ world: 'first-garden' }));
+    const inherited = join(repo, 'other worlds');
+    await mkdir(inherited);
+    await expect(inspectEidoverseWorldSaves(app, { stateFile, inheritedWorldDir: inherited })).resolves.toMatchObject({
+      blocked: [{ world: 'first-garden', kind: 'legacy-world-log', selected: true }],
+      rehearsal: { status: 'ambiguous-selection' },
+    });
+  });
+
+  it('does not assume a sole legacy world with no saved selection is the active world', async () => {
+    await writeFile(join(world, 'log.jsonl'), 'legacy');
+    await expect(inspectEidoverseWorldSaves(app, { stateFile })).resolves.toMatchObject({
+      selectedWorld: null,
+      rehearsal: { status: 'ambiguous-selection' },
+    });
+  });
+
+  it('does not offer a rehearsal candidate when no migration is needed', async () => {
+    await writeFile(join(world, 'world.jsonl'), v4);
+    await expect(inspectEidoverseWorldSaves(app, { stateFile })).resolves.toMatchObject({
+      blocked: [],
+      rehearsal: { status: 'not-needed' },
+    });
+  });
+
+  it('never rehearses a half-converted world as legacy', async () => {
+    await writeFile(join(world, 'log.jsonl'), 'legacy');
+    await writeFile(join(world, 'translation.lock'), 'interrupted');
+    await writeFile(stateFile, JSON.stringify({ world: 'first-garden' }));
+    await expect(inspectEidoverseWorldSaves(app, { stateFile })).resolves.toMatchObject({
+      blocked: [{ world: 'first-garden', kind: 'interrupted-conversion', selected: true }],
+      rehearsal: { status: 'unsupported-save' },
+    });
+  });
+
+  it.skipIf(process.platform === 'win32')('does not offer a rehearsal candidate through a configured root symlink', async () => {
+    await writeFile(join(world, 'log.jsonl'), 'legacy');
+    await writeFile(stateFile, JSON.stringify({ world: 'first-garden' }));
+    const linkedRoot = join(repo, 'linked-worlds');
+    await symlink(worlds, linkedRoot);
+    await writeFile(join(repo, 'run settings.env'), `WORLDS_DIR="${linkedRoot}"\n`);
+    await expect(inspectEidoverseWorldSaves(app, { stateFile })).resolves.toMatchObject({
+      blocked: [{ world: 'first-garden', kind: 'legacy-world-log', selected: true }],
+      rehearsal: { status: 'linked-root' },
+    });
   });
 
   it('permits valid current saves, preserved originals and inactive archive directories', async () => {
