@@ -98,6 +98,47 @@ describe('Three.js model generation orchestration', () => {
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
+  it('records an inaccessible primary image without asking the runner to repair the response', async () => {
+    let current = {
+      id: 'threejs-unseen',
+      name: 'Example Beacon',
+      sourceImage: { filename: 'example.png' },
+      providerId: 'text-tui',
+      status: 'draft',
+      spec: null,
+      runs: [],
+    };
+    getProviderById.mockResolvedValue({ id: 'text-tui', type: 'tui', enabled: true });
+    store.getModel.mockResolvedValue(current);
+    store.mutateModel.mockImplementation(async (_id, mutate) => {
+      current = mutate(current);
+      return current;
+    });
+    runPromptThroughProvider.mockImplementationOnce(async ({ prompt, responseSchema, screenshots }) => {
+      const result = { error: 'reference-image-unavailable' };
+      expect(screenshots).toEqual([]);
+      expect(prompt).toContain('open the image once with your built-in image viewer at: /mock/data/images/example.png');
+      expect(prompt).toContain('Do not use the shell, scripts, network, or another model');
+      expect(prompt).toContain('the single key "error" and the value "reference-image-unavailable"');
+      expect(prompt).not.toContain(JSON.stringify(result));
+      expect(responseSchema(result)).toBe(true);
+      expect(responseSchema(spec)).toBe(true);
+      expect(responseSchema({ ...result, unexpected: true })).toBe(false);
+      return { text: JSON.stringify(result) };
+    });
+
+    await startGeneration(current.id, { providerId: 'text-tui' });
+
+    await vi.waitFor(() => expect(current).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('could not inspect the primary reference image'),
+      generationOperationId: null,
+      spec: null,
+    }));
+    expect(current.runs.at(-1)).toMatchObject({ status: 'failed', error: current.error });
+    expect(runPromptThroughProvider).toHaveBeenCalledTimes(1);
+  });
+
   it('attaches the image for API providers and persists validated output', async () => {
     let current = {
       id: 'threejs-example',
