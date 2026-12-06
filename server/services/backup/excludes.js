@@ -38,6 +38,9 @@ export const DEFAULT_EXCLUDES = [
   { path: '/datadog.json', reason: 'Machine-local DataDog API and application keys — never export credentials', overridable: false },
   { path: '/auth-sessions.json', reason: 'Machine-local authentication session hashes — never export active sessions', overridable: false },
   { path: '/openclaw/', reason: 'Machine-local OpenClaw credentials', overridable: false },
+  // Retired Social Agents data stays until the user deletes it; its platform credentials still never leave this machine.
+  { path: '/agents/accounts.json', reason: 'Machine-local agent platform credentials — never export credentials', overridable: false },
+  { path: '/agents/accounts.json.*.tmp', reason: 'Unpublished agent platform credential writes', overridable: false },
   { path: '/backup-snapshot-index.json', reason: 'Regenerable backup snapshot summaries', overridable: false },
   { path: '/backup-snapshot-index.json.*.tmp', reason: 'Unpublished backup snapshot summaries', overridable: false },
   { path: '/homebrew-checkpoints/', reason: 'Machine-local PostgreSQL rollback dump for Homebrew upgrades', overridable: false },
@@ -259,9 +262,8 @@ export const OS_METADATA_RSYNC_EXCLUDES = [...OS_METADATA_FILES, '._*'].map(name
  * filter, the manifest selection and the scope inventory so preview,
  * verification and execution cannot disagree.
  *
- * `agents/accounts.json` belongs to the retired Social Agents feature (migration 486 deletes
- * `data/agents/`); it stays preserved so restoring an older snapshot never brings its
- * platform credentials back.
+ * `agents/accounts.json` belongs to the retired Social Agents feature; its `data/agents/`
+ * stays until the user deletes it, and a restore keeps this machine's copy as it always has.
  */
 const RESTORE_PRESERVED_FILES = Object.freeze([
   'certs', 'tailcat-serve.json', 'tailcat-serve.addr', 'tailcat-forwards.json',

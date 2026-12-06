@@ -7,6 +7,8 @@ const machineLocalCredentialPaths = [
   '/spotify/tokens.json',
   '/spotify/cache/',
   '/openclaw/',
+  '/agents/accounts.json',
+  '/agents/accounts.json.*.tmp',
   '/jira.json',
   '/datadog.json',
   '/auth-sessions.json',

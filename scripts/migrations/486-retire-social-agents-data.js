@@ -1,9 +1,8 @@
 /**
- * Delete the retired Social Agents (Moltbook/Moltworld) data and drop the `moltbook` untrusted-content source.
+ * Drop the retired Social Agents (Moltbook/Moltworld) `moltbook` untrusted-content source.
  *
- * `data/agents/` held only that feature's agent personalities, platform account credentials (API keys), schedules, drafts, activity and
- * published-content history. Nothing reads it anymore, and the v3.0.0 release notes tell users updating deletes it, so the whole
- * directory is removed rather than leaving plaintext platform credentials behind.
+ * `data/agents/` (agent personalities, platform account credentials, schedules, drafts, activity and published-content history) is
+ * deliberately left in place: an upgrade never deletes a user's data. The user removes it from Data Manager when they choose to.
  *
  * The Moltbook integration also took the `moltbook` entry in `UNTRUSTED_CONTENT_SOURCES`. Both stores that name a source are validated by closed schemas over that list:
  *
@@ -12,10 +11,10 @@
  *
  * The source is removed from each credential's list; a credential granted only `moltbook` has nothing left to authorize and is dropped.
  *
- * Idempotent: with no `data/agents/` directory and no `moltbook` entry present nothing is written. Touches only the install's own data.
+ * Idempotent: with no `moltbook` entry present nothing is written. Touches only the install's own data.
  */
 
-import { rename, rm, stat, writeFile } from 'node:fs/promises';
+import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJsonOrNull, writeJsonAtomic } from './_lib.js';
 
@@ -49,24 +48,13 @@ async function dropCredentialGrants(rootDir) {
   return true;
 }
 
-async function deleteAgentsData(rootDir) {
-  const dir = join(rootDir, 'data', 'agents');
-  const present = await stat(dir).then(() => true, (err) => {
-    if (err.code === 'ENOENT') return false;
-    throw err;
-  });
-  if (present) await rm(dir, { recursive: true, force: true });
-  return present;
-}
-
 export default {
   async up({ rootDir }) {
-    const agentsData = await deleteAgentsData(rootDir);
     const settings = await dropSettingsPolicy(rootDir);
     const credentials = await dropCredentialGrants(rootDir);
-    if (agentsData || settings || credentials) {
-      console.log(`🧹 Retired Social Agents data (agents dir: ${agentsData}, untrusted settings: ${settings}, untrusted credentials: ${credentials})`);
+    if (settings || credentials) {
+      console.log(`🧹 Retired the moltbook untrusted-content source (settings: ${settings}, credentials: ${credentials})`);
     }
-    return { agentsData, settings, credentials };
+    return { settings, credentials };
   },
 };
