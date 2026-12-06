@@ -2371,12 +2371,15 @@ describe('spawnReviewLoopFollowUp', () => {
   it('force-spawns an immediate dispatch and suppresses the racing dequeue', async () => {
     const result = await spawnReviewLoopFollowUp({
       originalAgentId: null,
+      appResolve: true,
       originalTask: { id: 'app-pr-widget-9', metadata: { app: 'widget' }, description: 'Resolve and merge PR #9 for Widget' },
       prUrl: 'https://github.com/o/r/pull/9', prBranch: 'fix/save', sourceWorkspace: '/ws',
       dispatch: 'immediate'
     });
     const [followUp, taskType, opts] = addTask.mock.calls[0];
     expect(taskType).toBe('internal');
+    expect(followUp.metadata).toMatchObject({ reviewLoopAppResolve: true, sourceAgentId: null });
+    expect(buildReviewLoopFollowUpSection(followUp.metadata)).toContain('The user selected Resolve in App Pull Requests');
     expect(opts).toMatchObject({ raw: true, suppressDequeue: true });
     expect(forceSpawnTask).toHaveBeenCalledWith(followUp.id);
     expect(result.dispatch).toEqual({ started: true, reason: null });

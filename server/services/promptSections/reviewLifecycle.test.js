@@ -30,6 +30,46 @@ const metadata = {
   sourceTaskId: 'task-example',
 };
 
+describe('App Pull Requests Resolve follow-up', () => {
+  const forkHead = { remoteUrl: 'https://github.com/contributor/example-repo.git', ownerLogin: 'contributor' };
+
+  it.each([
+    { name: 'compact reviewer loop', verbose: false, reviewLoopMergeOnly: false, reviewLoopSelfReview: false },
+    { name: 'verbose reviewer loop', verbose: true, reviewLoopMergeOnly: false, reviewLoopSelfReview: false },
+    { name: 'self-review', verbose: false, reviewLoopMergeOnly: true, reviewLoopSelfReview: true },
+    { name: 'merge-only', verbose: true, reviewLoopMergeOnly: true, reviewLoopSelfReview: false },
+  ])('checks the whole fork delta before the $name workflow', ({ verbose, reviewLoopMergeOnly, reviewLoopSelfReview }) => {
+    const prompt = buildReviewLoopFollowUpSection({
+      ...metadata, reviewLoopMergeOnly, reviewLoopSelfReview, forkHead, reviewLoopAppResolve: true, sourceTaskId: 'app-pr-example-9',
+    }, { verbose });
+    expect(prompt).toContain(`The user selected Resolve in App Pull Requests for the existing **PR ${metadata.reviewLoopPRUrl}**`);
+    expect(prompt).not.toContain('A previous agent');
+    const preflight = prompt.split('## ')[0];
+    expect(preflight).toContain('Before dispatching a reviewer, starting self-review, or repairing conflicts');
+    expect(preflight).toContain('Account for every changed file and requested behavior');
+    expect(preflight).toContain('Equivalent guidance with extra detail can satisfy the original intent');
+    expect(preflight).toContain('If a specific merged replacement accounts for the entire delta');
+    expect(preflight).toContain('Leave the original request open, preserve the checkout and fork ref');
+    expect(preflight).toContain('If there is a unique change');
+    expect(preflight).toContain('proceed with the configured review and merge workflow below');
+    if (reviewLoopSelfReview) expect(prompt).toContain('Review the change yourself');
+    if (!reviewLoopMergeOnly) expect(prompt).toContain('Reviewers (in order)');
+    expect(prompt).toContain('Clear whatever blocks the merge, then re-check');
+  });
+
+  it('describes the existing PR on an app Resolve without fork coordinates', () => {
+    const prompt = buildReviewLoopFollowUpSection({ ...metadata, reviewLoopAppResolve: true });
+    expect(prompt).toContain('The user selected Resolve in App Pull Requests');
+    expect(prompt).not.toContain('Check whether the fork change already landed');
+  });
+
+  it('retains the source task attribution for an agent-authored follow-up', () => {
+    const prompt = buildReviewLoopFollowUpSection({ ...metadata, forkHead, sourceAgentId: 'agent-example' }, { verbose: true });
+    expect(prompt).toContain(`A previous agent finished implementing the work for source task **${metadata.sourceTaskId}** and opened **PR ${metadata.reviewLoopPRUrl}**`);
+    expect(prompt).not.toContain('Check whether the fork change already landed');
+  });
+});
+
 describe('reviewLifecycle agent-facing API origin', () => {
   const ORIGINAL_ENV = { ...process.env };
 
