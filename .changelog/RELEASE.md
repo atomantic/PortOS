@@ -30,6 +30,8 @@ Automatic updates stop at v3.0.0, so nothing is deleted without you updating by 
 - The Eidoverse update banner offers the same read-only Resolve with agent action as the Git tab when the save check stops an update.
 - Three.js model generations in progress now appear in Live Activity and hold off maintenance until they finish.
 - Dynamic project rows in the navigation drawer use smaller type and tighter spacing.
+- Python, Swift, Blender and machine-learning helper processes no longer receive PortOS's server secrets.
+- Persistent Mind process audits read archived agent records faster.
 
 ## Fixed
 
@@ -40,6 +42,9 @@ Automatic updates stop at v3.0.0, so nothing is deleted without you updating by 
 - Three.js generation stays within its detail limit and handles large reference images.
 - Text-only models can no longer be chosen for image reconstruction.
 - Scheduled issue batches start right away instead of sitting out the app review cooldown with no agents running.
+- New managed apps keep every setting entered when they are created, including TLS port, processes and DataDog configuration.
+- Persistent Mind memories are read-only in Chief of Staff memory views, with full content and version history still available.
+- Restoring a backup keeps this machine's Runway and Suno sign-ins.
 
 ## Full Changelog
 
