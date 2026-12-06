@@ -391,6 +391,7 @@ export async function getNodeRuntimeStatus() {
 
 // One runtime job at a time; the self-update lock takes over once it launches.
 let currentJob = null;
+export const getNodeRuntimeJob = () => currentJob?.snapshot() ?? null;
 
 /** Refuse unless nothing is running that a restart would kill. */
 /**

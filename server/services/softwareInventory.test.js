@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { __testing, getInstalledBlenderCandidates, getSoftwareInventory } from './softwareInventory.js';
+import { ytDlpJobs } from './ytdlpUpdate.js';
 
 const statusReads = vi.hoisted(() => ({ jev: vi.fn(), laya: vi.fn(), guard: vi.fn(), candidate: vi.fn() }));
 vi.mock('./jev.js', () => ({ getJevStatus: statusReads.jev }));
@@ -144,6 +145,116 @@ describe('software inventory snapshot', () => {
     });
     expect(components.map(({ id, state }) => [id, state])).toEqual([['ok', 'current']]);
     expect(readCache).not.toHaveBeenCalled();
+  });
+
+  it('overlays live job state and bounded output on cached reads without rerunning probes, and respects host-control filtering', async () => {
+    const idleYtDlp = ytDlpRow({
+      installed: true, version: '2026.01.01', latestVersion: '2026.02.01', updateAvailable: true, canUpdate: true,
+    });
+    const probe = vi.fn(async () => [idleYtDlp]);
+    const collectors = [{ id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', read: probe }];
+    const cachedSnapshot = { components: [idleYtDlp], groups: ['Media tools'], checkedAt: new Date(nowMs - 60_000).toISOString() };
+    const deps = cacheDeps({ ttlMs: 15 * 60_000, readCache: vi.fn(async () => cachedSnapshot) });
+
+    let releaseWork;
+    let progressSent;
+    let settled;
+    const progressReady = new Promise((resolve) => { progressSent = resolve; });
+    const settledDone = new Promise((resolve) => { settled = resolve; });
+    const { jobId } = ytDlpJobs.start({
+      kind: 'ytdlp-update',
+      current: 'yt-dlp',
+      lease: { release: vi.fn() },
+      work: (onProgress) => {
+        onProgress({ event: 'progress', message: 'Downloading package.' });
+        progressSent();
+        return new Promise((resolve) => { releaseWork = resolve; });
+      },
+      completeMessage: ({ version }) => `yt-dlp update completed (${version})`,
+      failureMessage: 'yt-dlp update failed',
+      emit: () => {},
+      onSettled: (terminal) => settled(terminal),
+    });
+    await progressReady;
+
+    // Host-control ordinary read sees active job and buffered output with zero probes.
+    const active = await getSoftwareInventory({ collectors, deps });
+    expect(probe).not.toHaveBeenCalled();
+    expect(active.components[0]).toMatchObject({
+      id: 'yt-dlp',
+      version: '2026.01.01',
+      busy: 'Updating yt-dlp',
+      action: null,
+      activeJobId: jobId,
+      recentJobLines: [],
+    });
+    expect(active.components[0].activeJobLines).toEqual([
+      expect.objectContaining({ jobId, event: 'progress', message: 'Downloading package.' }),
+    ]);
+
+    // Caller without host control sees busy state but no job log fields.
+    const limitedActive = await getSoftwareInventory({ collectors, includeJobLogs: false, deps });
+    expect(probe).not.toHaveBeenCalled();
+    expect(limitedActive.components[0]).toMatchObject({ id: 'yt-dlp', busy: 'Updating yt-dlp', action: null });
+    expect(limitedActive.components[0]).not.toHaveProperty('activeJobId');
+    expect(limitedActive.components[0]).not.toHaveProperty('activeJobLines');
+    expect(limitedActive.components[0]).not.toHaveProperty('recentJobLines');
+
+    // Complete the job and verify the next ordinary read releases busy state and returns terminal output.
+    releaseWork({ success: true, version: '2026.02.01' });
+    await settledDone;
+
+    const finished = await getSoftwareInventory({ collectors, deps });
+    expect(probe).not.toHaveBeenCalled();
+    expect(finished.components[0]).toMatchObject({
+      id: 'yt-dlp',
+      busy: null,
+      activeJobId: null,
+      activeJobLines: [],
+      action: { kind: 'ytdlp-update' },
+    });
+    expect(finished.components[0].recentJobLines).toEqual([
+      expect.objectContaining({ jobId, event: 'progress', message: 'Downloading package.' }),
+      expect.objectContaining({ jobId, event: 'complete', message: 'yt-dlp update completed (2026.02.01)' }),
+    ]);
+
+    // Caller without host control sees idle state and still no job log fields.
+    const limitedFinished = await getSoftwareInventory({ collectors, includeJobLogs: false, deps });
+    expect(limitedFinished.components[0]).toMatchObject({ id: 'yt-dlp', busy: null });
+    expect(limitedFinished.components[0]).not.toHaveProperty('activeJobId');
+    expect(limitedFinished.components[0]).not.toHaveProperty('activeJobLines');
+    expect(limitedFinished.components[0]).not.toHaveProperty('recentJobLines');
+  });
+
+  it('releases a stale cached busy state once the job is no longer active', async () => {
+    const cachedBusy = {
+      ...ytDlpRow({ installed: true, version: '2026.01.01', latestVersion: '2026.02.01', updateAvailable: true, canUpdate: true }),
+      busy: 'Updating yt-dlp',
+      action: null,
+      activeJobId: 'stale-job',
+      activeJobLines: [{ jobId: 'stale-job', message: 'Old progress' }],
+      recentJobLines: [],
+    };
+    const probe = vi.fn();
+    const deps = cacheDeps({
+      ttlMs: 15 * 60_000,
+      readCache: vi.fn(async () => ({ components: [cachedBusy], groups: ['Media tools'], checkedAt: freshCheckedAt })),
+      readJobs: async () => new Map([
+        ['yt-dlp', (row) => ({
+          ...row, busy: null, activeJobId: null, activeJobLines: [],
+          recentJobLines: [{ jobId: 'stale-job', event: 'complete', message: 'Done' }],
+        })],
+      ]),
+    });
+    const result = await getSoftwareInventory({ collectors: [{ id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', read: probe }], deps });
+    expect(probe).not.toHaveBeenCalled();
+    expect(result.components[0]).toMatchObject({
+      id: 'yt-dlp',
+      busy: null,
+      activeJobId: null,
+      activeJobLines: [],
+      recentJobLines: [{ jobId: 'stale-job', event: 'complete', message: 'Done' }],
+    });
   });
 });
 

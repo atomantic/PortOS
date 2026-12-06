@@ -60,6 +60,8 @@ const daemon = createBundleDaemon({
   pollMs: 750,
 });
 
+export const getSplashOperation = () => daemon.operation();
+
 export async function getSplashManagedState({ includeLogs = false } = {}) {
   if (!usesInstallSidecars()) return { managed: false, recentLogs: [], reason: ISOLATED_SIDECARS_REASON };
   const [version, requestedContextWindow, selectedModel] = await Promise.all([readInstalledSplashVersion(), configuredContextWindow(), configuredSplashModel()]);
