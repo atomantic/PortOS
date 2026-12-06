@@ -14,7 +14,7 @@ import { PATHS, UUID_RE, ensureDir } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { broadcastSse } from '../../lib/sseUtils.js';
 import { refuseRetiredTraining, assertRetiredDataAvailable } from '../../lib/retiredLoraTraining.js';
-import { assertFlux2InputsCompatible } from '../../lib/flux2Inputs.js';
+import { assertFlux2InputsCompatible } from '../../lib/localImageModelInputs.js';
 import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from '../../lib/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, audioJobMode } from '../../lib/generationModes.js';
 import { routedJobParams } from '../federatedMedia/routedJobParams.js';

@@ -1,7 +1,7 @@
 import { dirname, join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { assertFlux2InputsCompatible } from '../../lib/flux2Inputs.js';
+import { assertFlux2InputsCompatible } from '../../lib/localImageModelInputs.js';
 import { FLUX2_VENV_DEFAULT, resolveFlux2Python } from '../../lib/pythonSetup.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { flux2Bf16BaseRepo, flux2RepoRevision, isErnie, isFlux2, isHiDream, isQwen, usesDiffusersRunner } from '../../lib/runners.js';

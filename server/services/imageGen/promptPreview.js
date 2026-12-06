@@ -153,15 +153,13 @@ export async function previewPreparedImagePrompt({ params, mode = params.mode, s
   if (mode === IMAGE_GEN_MODE.GEMINI) {
     return { ...envelope, ...geminiWebImageSentPrompt({ ...common, inputImages: previewInputImages(mode, params) }).record };
   }
-  if (mode === IMAGE_GEN_MODE.LOCAL && !params.mediaProviderPeerId) {
+  if (mode === IMAGE_GEN_MODE.LOCAL) {
     const { selectedModel } = resolveLocalImageModel(settings, params);
     return { ...envelope, ...await localSentPrompt({ ...params, ...common, model: selectedModel, modelId: selectedModel?.id || params.modelId }) };
   }
-  // The SD-API backend and a federated provider receive the prompt and negative
-  // as written; a provider machine's own backend may add its own lines there.
+  // The SD-API backend receives the prompt and negative as written.
   return {
     ...envelope,
-    ...(params.mediaProviderPeerId ? { remote: true } : {}),
     ...sentPromptRecord({ sentPrompt: common.prompt, sentNegativePrompt: common.negativePrompt, carried }),
   };
 }

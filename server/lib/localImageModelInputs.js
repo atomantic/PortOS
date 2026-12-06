@@ -8,6 +8,7 @@
 import { ServerError } from './errorHandler.js';
 import { IMAGE_RUNTIME } from './imageRuntimeRemedies.js';
 import { localImageInputProblem, localImageRequestInputs } from './localImageInputRules.js';
+import { isFlux2 } from './runners.js';
 
 export { DEFAULT_LOCAL_IMAGE_DIMENSION, MINIMAX_H3_IMAGE_STEPS } from './localImageInputRules.js';
 
@@ -15,6 +16,11 @@ export { DEFAULT_LOCAL_IMAGE_DIMENSION, MINIMAX_H3_IMAGE_STEPS } from './localIm
 export function assertNoImageInputProblem(model, inputs) {
   const problem = localImageInputProblem(model, inputs);
   if (problem) throw new ServerError(problem.message, { status: 400, code: problem.code });
+}
+
+/** Reject selected FLUX.2 inputs before staging or normalization can discard them. */
+export function assertFlux2InputsCompatible(model, inputs) {
+  if (isFlux2(model)) assertNoImageInputProblem(model, inputs);
 }
 
 export function assertFlux3Inputs({ initImagePath, referenceImagePaths = [], loraPaths = [], hasInitImage = Boolean(initImagePath), referenceCount = referenceImagePaths.length, loraCount = loraPaths.length, ...inputs }) {
