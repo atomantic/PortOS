@@ -19,10 +19,9 @@ runs:
     # Reuse Vite/Vitest artifacts from checkout-owned .cache paths, outside
     # node_modules (which may be shared by worktrees). Unlike the installed
     # dependency tree, these artifacts can safely use a near-miss
-    # restore and stay warm across a lockfile bump. Both server Vitest configs
-    # are hashed for server jobs (the non-existent client/vitest.config.db.js
-    # pattern is ignored by hashFiles), so one action serves client, unit, DB,
-    # browser, Windows and macOS jobs; the suffix keeps parallel saves apart.
+    # restore and stay warm across a lockfile bump. Server hashes both its unit
+    # and DB Vitest configs while client hashes only its own existing config so
+    # hashFiles never sees a non-existent path; the suffix keeps parallel saves apart.
     # A PR-saved cache is private to its merge ref and never read again, so PRs only restore.
     - name: Cache Vitest transform artifacts (restore only on pull requests)
       if: github.event_name == 'pull_request'
@@ -31,7 +30,7 @@ runs:
         path: |
           ${{ inputs.workspace }}/.cache/vitest
           ${{ inputs.workspace == 'server' && 'server/.cache/vitest-db' || '' }}
-        key: vitest-${{ inputs.workspace }}-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', inputs.workspace)) }}-${{ hashFiles(format('{0}/vitest.config.js', inputs.workspace), format('{0}/vitest.config.db.js', inputs.workspace), 'scripts/vitestCiPool.js') }}${{ inputs.vitest-key-suffix }}
+        key: vitest-${{ inputs.workspace }}-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', inputs.workspace)) }}-${{ inputs.workspace == 'server' && hashFiles('server/vitest.config.js', 'server/vitest.config.db.js', 'scripts/vitestCiPool.js') || hashFiles(format('{0}/vitest.config.js', inputs.workspace), 'scripts/vitestCiPool.js') }}${{ inputs.vitest-key-suffix }}
         restore-keys: |
           vitest-${{ inputs.workspace }}-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', inputs.workspace)) }}-
           vitest-${{ inputs.workspace }}-${{ runner.os }}-
@@ -43,7 +42,7 @@ runs:
         path: |
           ${{ inputs.workspace }}/.cache/vitest
           ${{ inputs.workspace == 'server' && 'server/.cache/vitest-db' || '' }}
-        key: vitest-${{ inputs.workspace }}-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', inputs.workspace)) }}-${{ hashFiles(format('{0}/vitest.config.js', inputs.workspace), format('{0}/vitest.config.db.js', inputs.workspace), 'scripts/vitestCiPool.js') }}${{ inputs.vitest-key-suffix }}
+        key: vitest-${{ inputs.workspace }}-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', inputs.workspace)) }}-${{ inputs.workspace == 'server' && hashFiles('server/vitest.config.js', 'server/vitest.config.db.js', 'scripts/vitestCiPool.js') || hashFiles(format('{0}/vitest.config.js', inputs.workspace), 'scripts/vitestCiPool.js') }}${{ inputs.vitest-key-suffix }}
         restore-keys: |
           vitest-${{ inputs.workspace }}-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', inputs.workspace)) }}-
           vitest-${{ inputs.workspace }}-${{ runner.os }}-

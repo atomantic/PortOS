@@ -13,7 +13,7 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
     const shardSuffix = '-${{ matrix.shard }}of${{ strategy.job-total }}';
     const browserShardSuffix = '-${{ matrix.shard }}of${{ needs.impact.outputs.browser_shard_count }}';
     const lockHash = "${{ hashFiles(format('{0}/package-lock.json', inputs.workspace)) }}";
-    const configHash = "${{ hashFiles(format('{0}/vitest.config.js', inputs.workspace), format('{0}/vitest.config.db.js', inputs.workspace), 'scripts/vitestCiPool.js') }}";
+    const configHash = "${{ inputs.workspace == 'server' && hashFiles('server/vitest.config.js', 'server/vitest.config.db.js', 'scripts/vitestCiPool.js') || hashFiles(format('{0}/vitest.config.js', inputs.workspace), 'scripts/vitestCiPool.js') }}";
     for (const [id, workspace, suffix] of [
       ['server', 'server', shardSuffix], ['database', 'server', ''], ['browser', 'server', `-browser${browserShardSuffix}`],
       ['windows-server', 'server', '-1of1'], ['macos-native', 'server', '-macos-native'], ['client', 'client', shardSuffix],

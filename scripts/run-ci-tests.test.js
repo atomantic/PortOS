@@ -948,7 +948,7 @@ describe('ci.yml shard wiring', () => {
       expect(body, id).toContain('CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}');
       // Shards race to save one immutable cache entry; without the shard in
       // the key the winner's 1/n of the transform artifacts is all that persists.
-      expect(body, id).toMatch(/key: vitest-\w+-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\((?:(?!\}\}).)+\) \}\}-\$\{\{ hashFiles\((?:(?!\}\}).)+\) \}\}-\$\{\{ matrix\.shard \}\}of\$\{\{ strategy\.job-total \}\}/);
+      expect(body, id).toMatch(/key: vitest-\w+-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\((?:(?!\}\}).)+\) \}\}-\$\{\{ (?:(?!\}\}).)*hashFiles\((?:(?!\}\}).)+\) \}\}-\$\{\{ matrix\.shard \}\}of\$\{\{ strategy\.job-total \}\}/);
     }
   });
 
