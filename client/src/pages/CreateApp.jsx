@@ -197,7 +197,7 @@ export default function CreateApp() {
     // A standardization reports only to this socket. If the link drops, its
     // terminal frame is lost with the old socket id, so settle rather than spin;
     // re-running is safe because the server refuses a second concurrent run
-    // for the same repo (server/sockets/apps.js standardizingRepos).
+    // for the same repo (server/services/appOperations.js).
     socketRef.current.on('disconnect', () => {
       if (!standardizingRef.current) return;
       setStandardizing(false);
