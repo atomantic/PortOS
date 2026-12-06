@@ -64,7 +64,8 @@ point `universeStarters.js` at it. Do not change a version imported by an applie
 migration. Universe Builder's **Restore latest starter** action uses that current
 pointer; it replaces only starter idea, logline, premise, style notes and the
 positive/negative influence lists. It preserves canon, media and local settings.
-Automatic migration 440 fills only a blank, unlocked Reality; customized or
-deleted records remain untouched. Future automatic upgrades need their own
-migration with explicit recognition of the outgoing shipped defaults.
+Automatic DB migration 041 (`server/scripts/db-migrations/041-reality-text-starter.js`)
+fills only a blank, unlocked Reality; customized or deleted records remain untouched.
+Future automatic upgrades need their own migration in `server/scripts/db-migrations/`
+with explicit recognition of the outgoing shipped defaults.
 

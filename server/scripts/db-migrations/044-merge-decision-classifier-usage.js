@@ -7,11 +7,8 @@
  * One statement, so the move is atomic. Idempotent: with no old rows it changes nothing.
  */
 
-import { query } from '../../server/lib/db.js';
-
 const RETIRED_AREA_IDS = ['jev', 'laya-mlx'];
 const MERGED_AREA_ID = 'decision-classifiers';
-const UNDEFINED_TABLE = '42P01';
 
 const MERGE_SQL = `
   WITH moved AS (
@@ -21,17 +18,12 @@ const MERGE_SQL = `
   SELECT $2::text, day, SUM(visits)::integer FROM moved GROUP BY day
   ON CONFLICT (area_id, day) DO UPDATE SET visits = feature_usage_days.visits + EXCLUDED.visits`;
 
-export default {
-  // Opens PostgreSQL directly; the disposable boot smoke has no database, so its runner skips this (never recording it).
-  requiresPostgres: true,
-  async up() {
-    const result = await query(MERGE_SQL, [RETIRED_AREA_IDS, MERGED_AREA_ID]).catch((error) => {
-      // The table is created by the server's schema pass, which a fresh install has not run yet: there is no usage to move.
-      if (error?.code === UNDEFINED_TABLE) return { rowCount: 0 };
-      throw error;
-    });
-    const days = result.rowCount || 0;
-    if (days > 0) console.log(`🧮 Decision classifiers: moved ${days} feature-usage day(s) onto the merged area`);
-    return { days };
-  },
-};
+export async function up(client) {
+  const { rows: [table] } = await client.query("SELECT to_regclass('feature_usage_days') IS NOT NULL AS present");
+  if (!table?.present) return { days: 0 };
+
+  const result = await client.query(MERGE_SQL, [RETIRED_AREA_IDS, MERGED_AREA_ID]);
+  const days = result.rowCount || 0;
+  if (days > 0) console.log(`🧮 Decision classifiers: moved ${days} feature-usage day(s) onto the merged area`);
+  return { days };
+}
