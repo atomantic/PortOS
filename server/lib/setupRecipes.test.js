@@ -106,3 +106,19 @@ describe('broader setup recipe states', () => {
     expect(row('voice-call', voice(), { recipes: { 'voice-avatar': { decision: 'not_interested' } } }).decision).toBeNull();
   });
 });
+
+it('keeps classifier and schedule guides discoverable without treating them as configured or proactive', () => {
+  const guides = describeRecipes({}, {});
+  expect(guides.find(recipe => recipe.id === 'decision-classifiers')).toMatchObject({
+    state: 'ready_to_try', suggest: false, route: '/models/decision-classifiers',
+  });
+  expect(guides.find(recipe => recipe.id === 'scheduled-automation')).toMatchObject({
+    state: 'ready_to_try', suggest: false, route: '/cos/schedule',
+  });
+});
+
+it('offers manual Mind setup when this machine has no recommended local preset', () => {
+  expect(row('persistent-mind', { applicable: false, mindConfigured: false })).toMatchObject({
+    state: 'ready_to_try', route: '/cos/mind?view=context',
+  });
+});

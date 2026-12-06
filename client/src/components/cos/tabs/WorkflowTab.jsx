@@ -3,12 +3,12 @@ import { useSearchParams } from '../../../lib/router/index.js';
 import { AlertTriangle, ArrowRight, Bot, CalendarDays, ChevronRight, Clock3, GitBranch, Infinity as InfinityIcon, RefreshCw, RotateCcw, TimerReset, Workflow } from '../../icons';
 import { getCosWorkflow } from '../../../services/apiAgents.js';
 import { useAppOverrideActions } from '../../../hooks/useAppOverrideActions';
-import { describeCron, describeRecurrence, summarizeAppSchedules } from '../../../utils/cronHelpers';
+import { describeCron, describeRecurrence, summarizeAppSchedules } from '../../../lib/cronHelpers';
 import ScheduleEditor from './workflow/ScheduleEditor';
 import AutomationOptimizerChanges from '../AutomationOptimizerChanges';
 import PerAppOverrideList from './schedule/PerAppOverrideList';
 import { isManualOnlyCadence } from './schedule/scheduleConstants';
-import { formatCount, formatWeekdayShort, formatWeekdayTime, formatTimeOfDay } from '../../../utils/formatters';
+import { formatCount, formatWeekdayShort, formatWeekdayTime, formatTimeOfDay } from '../../../lib/formatters';
 
 const TRACK_COLORS = {
   cron: { marker: 'bg-purple-400', text: 'text-purple-300', wash: 'bg-purple-500/10' },

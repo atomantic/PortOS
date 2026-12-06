@@ -8,7 +8,7 @@
 
 import { CODEX_SPEED_PROBE_FAILURES, CODEX_SPEED_PROBE_STAGES } from '../executionOptions.js';
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
-import { PREFETCHED_ISSUE_CONTEXT_MAX_CHARS } from '../../../lib/issueContext.js';
+import { PREFETCHED_ISSUE_CONTEXT_MAX_CHARS } from './issueContext.js';
 import { z } from '../schema/index.js';
 import { paginationQuerySchema } from '../queryValidation.js';
 import { MALFORMED_REVIEW_REASONS, REVIEW_FINISH_REASONS, MAX_REVIEW_RESPONSE_LENGTH, CLI_REVIEW_PHASES, CLI_REVIEW_METRICS } from '../reviewerHealth.js';
@@ -66,7 +66,7 @@ export { scheduleExecutionFieldsSchema } from '../scheduleExecutionFieldsValidat
 
 // A generic file attachment uploaded via POST /api/attachments and referenced
 // by the returned metadata — matches the fileInfo shape TaskAddForm.jsx sends
-// (client/src/utils/fileUpload.js uploadAttachmentFile).
+// (client/src/lib/fileUpload.js uploadAttachmentFile).
 const cosTaskAttachmentSchema = z.object({
   filename: z.string(),
   originalName: z.string().optional(),

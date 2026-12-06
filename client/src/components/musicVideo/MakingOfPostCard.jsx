@@ -7,7 +7,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import Pill from '../ui/Pill.jsx';
 import toast from '../ui/Toast.jsx';
 import { copyToClipboard } from '../../lib/clipboard.js';
-import { formatCount, formatDateTime } from '../../utils/formatters.js';
+import { formatCount, formatDateTime } from '../../lib/formatters.js';
 import { itemMediaHref, itemMediaThumb } from './makingOfMedia.js';
 import {
   MAKING_OF_ITEM_ROLE_LABELS,

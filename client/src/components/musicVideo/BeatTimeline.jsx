@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildBeatGridPoints, computeDragSpan, computeSceneSpans, shouldMarkBeatAligned } from '../../lib/beatGrid.js';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 import { resolveNarrativeEvents } from '../../../../server/lib/musicVideo/musicVideoNarrativeEvents.js';
 import { lyricSpans } from '../../lib/musicVideoTimeline.js';
 

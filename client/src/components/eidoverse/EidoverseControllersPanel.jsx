@@ -9,7 +9,7 @@ import {
   setEidoverseControllerArmed,
   updateEidoverseControllerConfig,
 } from '../../services/apiSystem.js';
-import { formatCount, formatDateShort, timeAgo } from '../../utils/formatters';
+import { formatCount, formatDateShort, timeAgo } from '../../lib/formatters';
 import { parseJsonObject } from './parseJsonObject';
 
 /**

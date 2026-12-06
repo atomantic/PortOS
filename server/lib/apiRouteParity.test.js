@@ -26,8 +26,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getApiRouteCatalog } from './apiRouteGraph.js';
-import { findUncalledServerRoutes, findUnmountedClientPaths, scanClientApiPaths } from './clientApiPaths.js';
-import { scanServerPeerApiPaths } from './serverPeerApiPaths.js';
+import { findUncalledServerRoutes, findUnmountedClientPaths, scanClientApiPaths } from '../test/helpers/clientApiPaths.js';
+import { scanServerPeerApiPaths } from '../test/helpers/serverPeerApiPaths.js';
 import { OPERATOR_SCRIPT_CALLER_FILES, ROUTE_CALLER_CLASSES, UNCALLED_ROUTE_ALLOWLIST } from './apiRouteCallerAllowlist.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');

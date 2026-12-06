@@ -6,7 +6,7 @@ import {
 } from '../../lib/musicVideoAutonomous.js';
 import { MUSIC_VIDEO_AUTOMATION_TOOLS } from '../../lib/musicVideoAutomation.js';
 import { productionReviewStopGuidance } from '../../lib/musicVideoStages.js';
-import { formatCount, formatTimecode, formatUsd } from '../../utils/formatters.js';
+import { formatCount, formatTimecode, formatUsd } from '../../lib/formatters.js';
 import AutonomousReviewerPicker from './AutonomousReviewerPicker.jsx';
 import AutoApproveFields from './AutoApproveFields.jsx';
 import OrchestratorReviewLog from './OrchestratorReviewLog.jsx';

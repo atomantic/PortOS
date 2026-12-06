@@ -13,7 +13,7 @@ import toast from '../../ui/Toast';
 import useProviderModels from '../../../hooks/useProviderModels';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import FilePickerButton from '../../ui/FilePickerButton';
-import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../../../utils/fileUpload';
+import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../../../lib/fileUpload';
 
 // Cap the uploaded image so the base64 data URL stays well under the server's
 // JSON body limit and vision providers don't choke on huge payloads.

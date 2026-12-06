@@ -44,7 +44,7 @@ export const BACKUP_ASSET_OWNERS = Object.freeze([
     status: 'reference-only',
     modules: ['services/musicVideo/makingOf.js', 'services/musicVideo/makingOfVisuals.js'],
   },
-  { id: 'music-video-production-settlement', status: 'reference-only', modules: ['services/musicVideo/productionService.js'] },
+  { id: 'music-video-production-settlement', status: 'reference-only', modules: ['services/musicVideo/production/productionService.js'] },
   {
     // Library uploads are copied by the admitted `musicLibrary.js` import, and
     // the track or issue row that names the copy commits after it. The Music

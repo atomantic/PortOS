@@ -298,6 +298,7 @@ it('counts the real-Chromium client suites a change reaches and fans the client 
     write('client/src/components/ui/Menu.css', '.menu {}\n');
     write('client/src/pages/Other.jsx', 'export const Other = () => null;\n');
     write('client/src/pages/HtmlPages.jsx', 'export const HtmlPages = () => null;\n');
+    write('server/routes/unrelated.js', 'export const unrelated = 1;\n');
     suites.forEach((path, i) => write(path, suite(i < 4 ? 'src/components/ui/Menu.jsx' : 'src/pages/Other.jsx')));
     git('add', '--all');
 
@@ -307,9 +308,16 @@ it('counts the real-Chromium client suites a change reaches and fans the client 
     expect(reach(['client/src/pages/Other.jsx'])).toBe(1);
     expect(reach(['client/src/pages/HtmlPages.jsx'])).toBe(0);
     // A module a shared input imports is on every served key too.
-    for (const shared of ['client/src/index.css', 'client/src/themes/tokens.js', 'client/src/palette.js', 'client/postcss.config.js', 'client/package.json', 'scripts/lib/browserFixture.js']) {
+    for (const shared of ['client/src/index.css', 'client/src/themes/tokens.js', 'client/src/palette.js', 'client/postcss.config.js', 'scripts/lib/browserFixture.js']) {
       expect(reach([shared]), shared).toBe(5);
     }
+    // Dependency manifests are full-trigger early-exit diffs, so collectPlanInputs
+    // skips clientBrowserReach while buildCiTestPlan still produces a full plan (#21766).
+    const manifest = inspect(['client/package.json']);
+    expect(manifest.inputs.clientBrowserReach).toBeNull();
+    expect(manifest.plan.full).toBe(true);
+    // Server-only edits outside clientDependencySet and browser-test fixtures skip clientBrowserReach (#21766).
+    expect(inspect(['server/routes/unrelated.js']).inputs.clientBrowserReach).toBeNull();
     expect(inspect(['docs/notes.md']).inputs.clientBrowserReach).toBeNull();
 
     const menu = inspect(['client/src/components/ui/Menu.jsx']).plan;
@@ -432,6 +440,80 @@ it('collects the two-dot tree diff, including both sides of a rename', () => {
     expect(inputs.linuxContainmentInputs).toEqual(expect.arrayContaining(LINUX_CONTAINMENT_TESTS));
     // Without a gated base a forced-full run skips the walks entirely.
     expect(collectPlanInputs({ forceFull: true, cwd: root })).toMatchObject({ gatedChangedFiles: null, linuxContainmentInputs: null });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('short-circuits heavy walks on early-exit diffs while retaining gated-job closures when needed (#21766)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'portos-ci-early-exit-'));
+  const inputsModule = new URL('./ciPlanInputs.js', import.meta.url).href;
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const write = (path, body) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), body);
+  };
+  try {
+    git('init', '-q');
+    write('.quality.json', '{"score": 100}\n');
+    write('docs/notes.md', '# Notes\n');
+    write('server/index.js', 'export const app = 1;\n');
+    write('server/services/heavy.js', 'export const heavy = 1;\n');
+    write('client/src/pages/Page.jsx', 'export const Page = () => null;\n');
+    write('client/src/components/s0.browser.test.js', "export const suite = 1;\n");
+    write(LINUX_CONTAINMENT_TESTS[0], "import '../server/services/heavy.js';\n");
+    git('add', '--all');
+
+    const result = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      import { join } from 'node:path';
+      const original = fs.readFileSync;
+      let reads = [];
+      fs.readFileSync = function(path, ...args) {
+        reads.push(String(path));
+        return original.call(this, path, ...args);
+      };
+      syncBuiltinESMExports();
+      const fixtureRoot = ${JSON.stringify(root)};
+      const { collectPlanInputs } = await import(${JSON.stringify(inputsModule)});
+      const run = (changedFiles) => {
+        reads = [];
+        const inputs = collectPlanInputs({ baseSha: 'HEAD', changedFiles, cwd: fixtureRoot });
+        return { inputs, readFiles: reads.map((p) => p.replace(fixtureRoot + '/', '')) };
+      };
+      console.log(JSON.stringify({
+        quality: run(['.quality.json']),
+        docs: run(['docs/notes.md']),
+        fullTrigger: run(['server/index.js']),
+      }));
+    `], { cwd: root, encoding: 'utf8' }));
+
+    for (const [label, entry] of [['quality', result.quality], ['docs', result.docs]]) {
+      expect(entry.readFiles, label).toEqual([]);
+      expect(entry.inputs.pathContractTests, label).toEqual({});
+      expect(entry.inputs.serverReach, label).toBeNull();
+      expect(entry.inputs.clientReach, label).toBeNull();
+      expect(entry.inputs.clientBrowserReach, label).toBeNull();
+      expect(entry.inputs.linuxContainmentInputs, label).toEqual([]);
+      const plan = buildCiTestPlan(entry.inputs.changedFiles, entry.inputs);
+      expect(plan.full, label).toBe(false);
+      expect(plan.linuxContainment, label).toBe(false);
+      expect(plan.supercolliderLive, label).toBe(false);
+      expect(plan.dockerContainmentLive, label).toBe(false);
+    }
+
+    // Full-trigger diff skips importEdges/client/pathContract walks, but still computes gated closures.
+    expect(result.fullTrigger.inputs.pathContractTests).toEqual({});
+    expect(result.fullTrigger.inputs.serverReach).toBeNull();
+    expect(result.fullTrigger.inputs.clientReach).toBeNull();
+    expect(result.fullTrigger.inputs.clientBrowserReach).toBeNull();
+    expect(result.fullTrigger.readFiles).not.toContain('client/src/pages/Page.jsx');
+    expect(result.fullTrigger.readFiles).not.toContain('client/src/components/s0.browser.test.js');
+    expect(result.fullTrigger.inputs.linuxContainmentInputs).toContain('server/services/heavy.js');
+    const fullPlan = buildCiTestPlan(result.fullTrigger.inputs.changedFiles, result.fullTrigger.inputs);
+    expect(fullPlan.full).toBe(true);
+    expect(fullPlan.linuxContainment).toBe(false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

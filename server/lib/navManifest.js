@@ -25,7 +25,7 @@
 // the same pattern match (client/src/lib/previousPaths.js).
 
 import { PORTOS_APP_ID } from './appIdentity.js';
-import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers.js';
+import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers/paths.js';
 
 // Sections whose every page belongs to one optional instance feature, so a page
 // added there inherits the gate with no edit. A single page inside an otherwise
@@ -119,9 +119,9 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.importer', path: '/importer', label: 'Importer', section: 'Create', parentPath: '/writers-room' },
   { id: 'nav.create.pipeline', path: '/pipeline', label: 'Series Pipeline', section: 'Create', parentPath: '/writers-room' },
   { id: 'nav.create.pipeline.editorial-checks', path: '/pipeline/editorial-checks', label: 'Editorial Checks', section: 'Create', parentPath: '/writers-room' },
-  { id: 'nav.create.pipeline-continuity-bible', path: '/pipeline', label: 'Series Continuity', section: 'Create' },
-  { id: 'nav.create.pipeline-voice-fingerprint', path: '/pipeline', label: 'Voice Fingerprint', section: 'Create' },
-  { id: 'nav.create.pipeline-export', path: '/pipeline', label: 'Prose Series Export', section: 'Create' },
+  { id: 'nav.create.pipeline-continuity-bible', path: '/pipeline/continuity-bible', label: 'Series Continuity', section: 'Create' },
+  { id: 'nav.create.pipeline-voice-fingerprint', path: '/pipeline/voice-fingerprint', label: 'Voice Fingerprint', section: 'Create' },
+  { id: 'nav.create.pipeline-export', path: '/pipeline/export', label: 'Prose Series Export', section: 'Create' },
   { id: 'nav.create.sharing', path: '/sharing', label: 'Sharing', section: 'Create', tabGroup: 'sharing', tabId: 'buckets', tabLabel: 'Buckets' },
   { id: 'nav.create.sharing-duplicates', path: '/sharing/duplicates', label: 'Duplicates', section: 'Create', tabGroup: 'sharing', tabId: 'duplicates' },
   { id: 'nav.create.sharing-conflicts', path: '/sharing/conflicts', label: 'Conflicts', section: 'Create', tabGroup: 'sharing', tabId: 'conflicts' },
@@ -257,11 +257,11 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.devtools.datadog', path: '/devtools/datadog', label: 'DataDog', section: 'Dev Tools', feature: 'datadog', previousPaths: ['/datadog'] },
   { id: 'nav.devtools.github', path: '/devtools/github', label: 'GitHub', section: 'Dev Tools' },
   // ⌘K / voice only — no sidebar row: tabs of the GitHub page.
-  { id: 'nav.devtools.github-accounts', path: '/devtools/github/accounts', label: 'GitHub Accounts', section: 'Dev Tools' },
-  { id: 'nav.devtools.github-inbox', path: '/devtools/github/inbox', label: 'GitHub Inbox', section: 'Dev Tools' },
-  { id: 'nav.devtools.github-audit', path: '/devtools/github/audit', label: 'GitHub Notification Audit', section: 'Dev Tools' },
-  { id: 'nav.devtools.github-automations', path: '/devtools/github/automations', label: 'GitHub Automations', section: 'Dev Tools' },
-  { id: 'nav.devtools.github-repos', path: '/devtools/github/repos', label: 'GitHub Repos', section: 'Dev Tools' },
+  { id: 'nav.devtools.github-inbox', path: '/devtools/github/inbox', label: 'GitHub Inbox', section: 'Dev Tools', tabGroup: 'github', tabId: 'inbox', tabLabel: 'Inbox' },
+  { id: 'nav.devtools.github-automations', path: '/devtools/github/automations', label: 'GitHub Automations', section: 'Dev Tools', tabGroup: 'github', tabId: 'automations', tabLabel: 'Automations' },
+  { id: 'nav.devtools.github-audit', path: '/devtools/github/audit', label: 'GitHub Notification Audit', section: 'Dev Tools', tabGroup: 'github', tabId: 'audit', tabLabel: 'Audit' },
+  { id: 'nav.devtools.github-repos', path: '/devtools/github/repos', label: 'GitHub Repos', section: 'Dev Tools', tabGroup: 'github', tabId: 'repos', tabLabel: 'Repos' },
+  { id: 'nav.devtools.github-accounts', path: '/devtools/github/accounts', label: 'GitHub Accounts', section: 'Dev Tools', tabGroup: 'github', tabId: 'accounts', tabLabel: 'Accounts' },
   { id: 'nav.devtools.history', path: '/devtools/history', label: 'History', section: 'Dev Tools' },
   { id: 'nav.devtools.image-clean', path: '/devtools/image-clean', label: 'Image Cleaner', section: 'Dev Tools' },
   { id: 'nav.devtools.jira', path: '/devtools/jira', label: 'JIRA', section: 'Dev Tools', feature: 'jira', previousPaths: ['/jira'] },
@@ -386,8 +386,6 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.models.fallbacks', path: '/models/fallbacks', label: 'Fallbacks', section: 'Models', tabId: 'fallbacks', navGroup: 'Connect' },
   { id: 'nav.models.3d', path: '/models/3d', label: '3D', section: 'Models', tabId: '3d', navGroup: 'Library' },
   { id: 'nav.models.decision-classifiers', path: '/models/decision-classifiers', label: 'Decision Classifiers', section: 'Models', tabId: 'decision-classifiers', navGroup: 'Policies' },
-  { id: 'nav.models.laya-mlx', path: '/models/decision-classifiers/laya-mlx', label: 'Laya-MLX', section: 'Models' },
-  { id: 'nav.models.embedding-head', path: '/models/decision-classifiers/embedding-head', label: 'Embedding head', section: 'Models' },
   { id: 'nav.models.code-reviewers', path: '/models/code-reviewers', label: 'Code Reviewers', section: 'Models', tabId: 'code-reviewers', navGroup: 'Policies', previousPaths: ['/settings/code-reviewers'] },
   // A task view of Code Reviewers, not a second sidebar destination. No tabId,
   // so the section navigator stays on Code Reviewers while ⌘K and voice can
@@ -397,6 +395,8 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.settings.local-llm', path: '/models/llms', label: 'Model Library', section: 'Models', tabId: 'llms', navGroup: 'Library', previousPaths: ['/settings/local-llm'] },
   { id: 'nav.models.llms.abuse', path: ABUSE_GUARD_PAGE_PATH, label: 'Abuse Guard', section: 'Models', tabId: 'abuse', navGroup: 'Policies' },
   { id: 'nav.models.llms.jev', path: '/models/decision-classifiers/jev', label: 'Jev', section: 'Models', parentPath: '/models/decision-classifiers', previousPaths: ['/models/llms/jev'] },
+  { id: 'nav.models.laya-mlx', path: '/models/decision-classifiers/laya-mlx', label: 'Laya-MLX', section: 'Models', parentPath: '/models/decision-classifiers' },
+  { id: 'nav.models.embedding-head', path: '/models/decision-classifiers/embedding-head', label: 'Embedding head', section: 'Models', parentPath: '/models/decision-classifiers' },
   { id: 'nav.models.jev.try', path: '/models/decision-classifiers/jev/try', label: 'Jev Try a decision', section: 'Models' },
   { id: 'nav.models.jev.integrations', path: '/models/decision-classifiers/jev/integrations', label: 'Jev Integrations', section: 'Models' },
   { id: 'nav.models.jev.results', path: '/models/decision-classifiers/jev/results', label: 'Jev Results', section: 'Models' },

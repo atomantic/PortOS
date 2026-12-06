@@ -29,9 +29,9 @@ vi.mock('./VoicePicker', () => ({
     <button type="button" onClick={() => onChange('piper:test-voice')}>{value || placeholder}</button>
   ),
 }));
-vi.mock('../../services/apiSystem.js', () => ({ generateImage: vi.fn() }));
 vi.mock('../../services/apiImageVideo', async (original) => ({
   ...(await original()),
+  generateImage: vi.fn(),
   listImageVariants: vi.fn(),
   previewImagePrompt: vi.fn(),
 }));
@@ -57,9 +57,8 @@ import { mergeChannelAgentPatch } from '../../../../server/lib/voiceChannels.js'
 import {
   addAvatarToLibrary, fetchAvatarLibrary, patchAvatarChannel, removeAvatarFromLibrary, saveAvatarChannels,
 } from '../../services/apiVoiceAvatar';
-import { generateImage } from '../../services/apiSystem.js';
-import { listImageVariants, previewImagePrompt } from '../../services/apiImageVideo';
 
+import { listImageVariants, previewImagePrompt, generateImage } from '../../services/apiImageVideo';
 const library = (overrides = {}) => ({
   collectionId: 'avatars',
   collectionName: 'Avatars',

@@ -45,7 +45,7 @@ import { startMemoRecording, arrayBufferToBase64 } from '../../lib/audioRecorder
 import { proposeSegmentScore, proposeStackedSegmentScore, diffScoreBars, PITCH_CLASS_NAMES } from '../../lib/referenceAnalysis';
 import { scoreHasMusic, parseScore } from '../../lib/scoreNotation';
 import { harmonyPartLabel } from '../../lib/songCraft';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import { MUSCRIPTOR_MODELS, DEFAULT_MUSCRIPTOR_MODEL } from '../../lib/muscriptorModels.js';
 
 // Client-side guard for the base64-JSON upload path: the server body limit is

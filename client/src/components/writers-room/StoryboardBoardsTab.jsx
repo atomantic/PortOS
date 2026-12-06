@@ -1,5 +1,5 @@
 import { Loader2, Palette } from '../icons';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 import { STYLE_ID } from '../../lib/wrImageDefaults';
 import SceneCard from './SceneCard';
 import {

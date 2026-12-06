@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { getMemoryRuns } from '../../../services/apiMemory.js';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';
 

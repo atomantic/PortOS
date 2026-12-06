@@ -18,7 +18,7 @@ import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { listRounds, createRound, deleteRound, generateRound } from '../services/apiRounds.js';

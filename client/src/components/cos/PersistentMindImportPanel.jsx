@@ -6,7 +6,7 @@ import {
   MIND_BUNDLE_PASSPHRASE_MIN_CHARS,
 } from '../../lib/mindBundle.js';
 import { previewPersistentMindBundle, applyPersistentMindBundle } from '../../services/apiAgents.js';
-import { formatCount, formatDateTime } from '../../utils/formatters.js';
+import { formatCount, formatDateTime } from '../../lib/formatters.js';
 import Banner from '../ui/Banner';
 
 // Labels and the "what this group means" copy live here because they are UI

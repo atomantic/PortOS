@@ -1,7 +1,7 @@
 import { Lock, Sparkles, RefreshCw, Upload, Images, PersonStanding, Unlock, X } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
-import { IMAGE_ACCEPT } from '../../utils/fileUpload';
+import { IMAGE_ACCEPT } from '../../lib/fileUpload';
 import { CandidateTile, SpriteImg, StageHeading } from './ReferenceStagePrimitives';
 
 function TurnaroundReferenceInput({

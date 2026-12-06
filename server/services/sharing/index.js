@@ -9,6 +9,7 @@
 
 import { emitToOperatorsOn } from '../socketIo.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { join } from 'path';
 import { attachAllWatchers, attachWatcher, detachWatcher, shutdownAllWatchers, quiesceAllWatchersForExit, listAttachedWatchers } from './watcher.js';
 import { sharingEvents } from './importer.js';
@@ -170,7 +171,8 @@ export async function initSharing({ io: socketIo } = {}) {
 // Resolves once tracked peer-sync background work (peer:online walks, debounced
 // pushes) has settled. Call after shutdownSharing() or quiesceSharingForExit() and
 // before closing the DB pool.
-export { drainBackgroundOperations as drainPeerSyncOperations } from './peerSubscriptions.js';
+import { drainBackgroundOperations as drainPeerSyncOperations } from './peerSubscriptions.js';
+export { drainPeerSyncOperations };
 
 export async function shutdownSharing() {
   await shutdownAllWatchers();
@@ -206,3 +208,6 @@ function releaseSharingRuntime() {
   initialized = false;
   io = null;
 }
+
+registerShutdownHook('sharing:quiesce', quiesceSharingForExit);
+registerShutdownHook('sharing:drain', drainPeerSyncOperations);

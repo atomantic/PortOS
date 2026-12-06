@@ -43,7 +43,7 @@ async function resolveCardFrameRender(project, scene, { slot = 'start', referenc
     return { prompt: refine, referenceImageFiles: [lead], castInputs: castInputsFromReferences(scene, []),
       greybox: null, fromFrame: false, refine: true, leadImageId: lead };
   }
-  const { loadSceneCastMedia } = await import('./castGuideMedia.js');
+  const { loadSceneCastMedia } = await import('./cast/castGuideMedia.js');
   const { loadMusicVideoGreybox } = await import('./greyboxReferences.js');
   const castMedia = await loadSceneCastMedia(scene, { project });
   if (musicVideoMissingFrameLinkedPicks(project, scene, castMedia).length) refuseMissingFrameReference();

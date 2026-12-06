@@ -3,6 +3,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import PracticeLibrary from './PracticeLibrary';
 import { otherPostSections, PRACTICE_ENTRIES } from './practiceCatalog';
+import { NAV_COMMANDS } from '../../../../../server/lib/navManifest.js';
 
 // A config with math switched on and everything else off, so the "In your plan"
 // badge has something to be right AND something to be wrong about.
@@ -35,6 +36,10 @@ describe('PracticeLibrary', () => {
     const linked = new Set(hrefs(container));
     const missing = PRACTICE_ENTRIES.map(e => e.to).filter(to => to && !linked.has(to));
     expect([...new Set(missing)]).toEqual([]);
+
+    const registered = new Set(NAV_COMMANDS.filter(command => command.section === 'POST').map(command => command.path));
+    const unregistered = [...linked].filter(to => to?.startsWith('/post/') && !registered.has(to));
+    expect(unregistered).toEqual([]);
   });
 
   it('states how many practice surfaces exist', () => {

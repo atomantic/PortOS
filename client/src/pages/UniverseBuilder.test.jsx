@@ -3,7 +3,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../lib/router/index.js';
 
-import { CategoryEditor, TrunkView, OtherTab, UniverseSelector } from './UniverseBuilder';
+import { CategoryEditor, UniverseSelector } from './UniverseBuilder';
+import { OtherTab, TrunkView } from '../components/universeBuilder/UniverseTrunkPanels';
 
 // MemoryRouter wrapper — UniverseBuilder.jsx imports router hooks at
 // module scope, so the test harness needs a router context even when the

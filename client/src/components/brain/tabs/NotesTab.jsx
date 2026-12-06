@@ -28,7 +28,7 @@ import {
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import FolderPicker from '../../FolderPicker';
-import { formatCount } from '../../../utils/formatters';
+import { formatCount } from '../../../lib/formatters';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { useNoteSave } from '../../../hooks/useNoteSave.js';
 import useUrlParams from '../../../hooks/useUrlParams';

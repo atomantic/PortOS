@@ -2,27 +2,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
 vi.mock('../apps.js', async (original) => ({
-  ...(await original()), getActiveApps: vi.fn(async () => [{ id: 'example-app', name: 'Example App' }])
+  ...(await original()), getActiveApps: vi.fn(async () => [{ id: 'example-app', name: 'Example App' }]),
+  getAppTaskTypeOverrides: vi.fn(async () => ({})), isTaskTypeEnabledForApp: vi.fn(async () => true)
 }));
 vi.mock('../appActivity.js', async (original) => ({
   ...(await original()), loadAppActivity: vi.fn(async () => ({ apps: {} }))
 }));
 vi.mock('../taskSchedule.js', async (original) => ({
-  ...(await original()), getDueTasks: vi.fn(), recordExecution: vi.fn(async () => {})
+  ...(await original()), getDueTasks: vi.fn(), claimIssueBatchCron: vi.fn(async () => true), getTaskInterval: vi.fn(), recordExecution: vi.fn(async () => {})
 }));
 vi.mock('./cosTaskStore.js', async (original) => ({
-  ...(await original()), getTaskById: vi.fn(async () => null),
+  ...(await original()), getTaskById: vi.fn(async () => null), getTaskView: vi.fn(),
   updateTask: vi.fn(async (_id, updates) => updates),
 }));
+vi.mock('./cosState.js', async original => ({ ...(await original()), loadState: vi.fn() }));
+vi.mock('../perpetualWork.js', async original => ({ ...(await original()), detectActionableWork: vi.fn() }));
 vi.mock('./cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () => []) }));
 
 import { queueEligibleImprovementTasks } from './cosImprovementTasks.js';
-import { getDueTasks, recordExecution } from '../taskSchedule.js';
+import { claimIssueBatchCron, getDueTasks, getTaskInterval, recordExecution } from '../taskSchedule.js';
 import { loadAppActivity } from '../appActivity.js';
 import { getActiveApps } from '../apps.js';
 import { cosEvents, emitLog } from './cosEvents.js';
-import { getTaskById, updateTask } from './cosTaskStore.js';
+import { getTaskById, getTaskView, updateTask } from './cosTaskStore.js';
 import { getAgentsWithArchive } from './cosAgentHistory.js';
+import { loadState } from './cosState.js';
+import { detectActionableWork } from '../perpetualWork.js';
 import * as workTracker from '../../lib/workTracker.js';
 import * as github from '../github/github.js';
 import * as forgeExecOptions from '../forgeExecOptions.js';
@@ -85,6 +90,72 @@ describe('scheduled managed-app queue admission', () => {
       expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('Skipping do-release for Example App: blocked task'), expect.any(Object));
       expect(emitLog).not.toHaveBeenCalledWith('warn', expect.stringContaining('Skipping do-release'), expect.anything());
     }
+  });
+
+  describe('opt-in overlapping claim batches', () => {
+    const interval = { type: 'cron', taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } };
+    const runningClaim = num => ({ id: `task-${num}`, status: 'in_progress', metadata: {
+      app: 'example-app', claimTarget: String(num), claimFlow: true, scheduledClaimBatchAt: '2026-12-01T12:00:00Z',
+    } });
+    beforeEach(() => {
+      due = [{ ...dueCron('claim-issue'), interval }];
+      getTaskInterval.mockResolvedValue(interval);
+      loadState.mockResolvedValue({ config: { improvementEnabled: true, maxConcurrentAgents: 3, maxConcurrentAgentsPerProject: 2 },
+        agents: { old: { status: 'running', taskId: 'task-7', metadata: { taskApp: 'example-app' } } } });
+      getTaskView.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [runningClaim(7)] } });
+      vi.spyOn(workTracker, 'resolveAppForgeTarget').mockResolvedValue({ tracker: 'github' });
+      vi.spyOn(forgeExecOptions, 'resolveForgeExecOptions').mockResolvedValue({ env: {} });
+      prepareTask.mockImplementation(async (taskType, _app, _state, options) => ({
+        task: { description: 'Claim an issue', metadata: { app: 'example-app', analysisType: taskType, claimTarget: String(options.scheduledClaimCandidate) } },
+      }));
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it.each([{ promptCustomized: true }, { promptSource: 'user' }])('queues the ordinary cron when overlap is saved with a custom prompt (%o)', async prompt => {
+      const customInterval = { ...interval, ...prompt };
+      due = [{ ...dueCron('claim-issue'), interval: customInterval }];
+      getTaskInterval.mockResolvedValue(customInterval);
+      prepareTask.mockResolvedValue({ task: {
+        description: 'Custom claim instructions',
+        metadata: { app: 'example-app', analysisType: 'claim-issue' },
+      } });
+
+      await run();
+      expect(claimIssueBatchCron).not.toHaveBeenCalled();
+      expect(detectActionableWork).not.toHaveBeenCalled();
+      expect(prepareTask).toHaveBeenCalledExactlyOnceWith('claim-issue', expect.anything(), state, { ignoreTaskId: null });
+      expect(persistTask).toHaveBeenCalledWith(expect.objectContaining({
+        description: 'Custom claim instructions', id: expect.stringMatching(/^sys-example--claim-issue-/),
+      }), 'internal', expect.anything());
+      expect(recordExecution).toHaveBeenCalledExactlyOnceWith('task:claim-issue', 'example-app');
+    });
+
+    it('overlaps a running batch but fits the project budget and picks a different issue', async () => {
+      detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }, { number: 8 }, { number: 9 }] });
+      await run([runningClaim(7)]);
+      expect(claimIssueBatchCron).toHaveBeenCalledWith('example-app', expect.any(Number));
+      expect(prepareTask.mock.calls.map(([, , , options]) => options.scheduledClaimCandidate)).toEqual([8]);
+      expect(persistTask.mock.calls[0][0]).toMatchObject({ id: expect.stringMatching(/^sys-claim-batch-/), metadata: { claimTarget: '8' } });
+      expect(recordExecution).not.toHaveBeenCalled();
+    });
+
+    it('does not probe or enqueue when the global capacity is full, including a queued member', async () => {
+      const config = { improvementEnabled: true, maxConcurrentAgents: 2, maxConcurrentAgentsPerProject: 2 };
+      const agents = { old: { status: 'running', taskId: 'task-7', metadata: { taskApp: 'example-app' } } };
+      loadState.mockResolvedValue({ config, agents });
+      getTaskView.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [runningClaim(7), { ...runningClaim(8), status: 'pending' }] } });
+      await run();
+      expect(claimIssueBatchCron).toHaveBeenCalledOnce();
+      expect(detectActionableWork).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+    });
+
+    it.each(['no-actionable-issues', 'gh-unavailable'])('consumes a %s slot without queueing an agent', async reason => {
+      detectActionableWork.mockResolvedValue({ actionable: false, reason, transient: reason === 'gh-unavailable', candidates: [] });
+      await run();
+      expect(claimIssueBatchCron).toHaveBeenCalledOnce();
+      expect(persistTask).not.toHaveBeenCalled();
+    });
   });
 
   it('supersedes a failed watcher only when its next run is due', async () => {

@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { stat } from 'fs/promises';
+
+vi.mock('fs/promises', async (original) => ({ ...(await original()), stat: vi.fn() }));
 
 vi.mock('../lib/childProcess.js', async (original) => ({ ...(await original()), spawn: vi.fn() }));
 // The managed-app registry read is the only thing forge auth needs from the app
@@ -11,17 +14,17 @@ vi.mock('../lib/childProcess.js', async (original) => ({ ...(await original()), 
 // vs. inferred account split explicit per test.
 vi.mock('./agent/agentAppWorkspace.js', () => ({ listForgePinnedApps: vi.fn(async () => []) }));
 vi.mock('./github/githubAccounts.js', () => ({ getAccount: vi.fn(), resolveGitHubAccountEnv: vi.fn() }));
-vi.mock('./github/github.js', () => ({ execGh: vi.fn() }));
+vi.mock('./github/github.js', async (original) => ({ ...(await original()), execGh: vi.fn() }));
 
 import { spawn } from '../lib/childProcess.js';
 vi.mock('../lib/windowsGitProcess.js', async importOriginal => ({
   ...await importOriginal(), startGit: (args, options, wire) => wire(spawn('git', args, { ...options, cwd: options.cwd })),
 }));
 import { listForgePinnedApps } from './agent/agentAppWorkspace.js';
-import { resolveForgeForRepo, resolveForgeTokenEnv, getWorkflowScopeStatus, __resetWorkflowScopeCache } from './forgeAuth.js';
+import { resolveForgeForRepo, resolveForgeTokenEnv, getWorkflowScopeStatus, __resetWorkflowScopeCache, __resetForgeAuthProbeCaches } from './forgeAuth.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { getAccount, resolveGitHubAccountEnv } from './github/githubAccounts.js';
-import { execGh } from './github/github.js';
+import { execGh, __resetGhCallBackoff } from './github/github.js';
 
 describe('notification account credentials', () => {
   beforeEach(() => {
@@ -78,6 +81,9 @@ function githubAccount({ host = 'github.com', tokenCode = 0 } = {}) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  __resetForgeAuthProbeCaches();
+  __resetGhCallBackoff();
+  stat.mockRejectedValue(Object.assign(new Error('No config fixture'), { code: 'ENOENT' }));
   listForgePinnedApps.mockResolvedValue([]);
   vi.stubEnv('GH_TOKEN', 'test-ambient-token');
 });
@@ -368,7 +374,8 @@ describe('host-bound execution and child credentials', () => {
     expect(spawn.mock.calls[2][1]).toEqual(['api', 'user', '--hostname', host, '--jq', '[.id, .login, .name, .email] | tojson']);
     expect(spawn.mock.calls[2][2].env).toEqual(options.env);
 
-    queuePin();
+    respond({ stdout: `git@${host}:acme/widget.git` });
+    respond({ stdout: `${host}-token` });
     const overlay = await resolveForgeTokenEnv('/example/repo', { forgeAccount: 'acme-bot' });
     expect(overlay).toEqual({
       GH_HOST: host, [tokenKey]: `${host}-token`,
@@ -376,6 +383,7 @@ describe('host-bound execution and child credentials', () => {
       GIT_COMMITTER_NAME: 'Acme Bot', GIT_COMMITTER_EMAIL: email,
     });
     expect(process.env[tokenKey]).toBe(`ambient-${tokenKey}`);
+    expect(spawn).toHaveBeenCalledTimes(5);
   });
 
   it('owner-matches only accounts reported for the enterprise origin', async () => {
@@ -473,9 +481,142 @@ it('refuses an unresolved pin lookup and never starts late probes after its budg
   expect(spawn).not.toHaveBeenCalled();
 });
 
+it('does not repeat a quota-limited account discovery before GitHub allows it', async () => {
+  respond({ stdout: 'git@github.com:example-owner/project.git' });
+  respond({ code: 1, stderr: 'HTTP 429: secondary rate limit, Retry after 120' });
+  expect((await resolveForgeForRepo('/example/repo')).account).toBeNull();
+
+  respond({ stdout: 'git@github.com:example-owner/project.git' });
+  expect((await resolveForgeForRepo('/example/repo')).account).toBeNull();
+  expect(spawn.mock.calls.filter(([cli, [command, subcommand]]) =>
+    cli === 'gh' && command === 'auth' && subcommand === 'status')).toHaveLength(1);
+});
+
+it('keeps reading the pinned credential, but does not repeat its quota-limited network identity probe', async () => {
+  const options = { forgeAccount: 'example-owner' };
+  respond({ stdout: 'git@github.com:example-owner/project.git' });
+  respond({ stdout: 'fixture-pinned-token' });
+  respond({ code: 1, stderr: 'HTTP 429: secondary rate limit, Retry after 120' });
+  expect((await resolveForgeForRepo('/example/repo', options)).identity).toBeNull();
+
+  respond({ stdout: 'git@github.com:example-owner/project.git' });
+  respond({ stdout: 'fixture-pinned-token' });
+  const pinned = await resolveForgeForRepo('/example/repo', options);
+  expect(pinned.identity).toBeNull();
+  expect(pinned.account).toBe('example-owner');
+  const calls = spawn.mock.calls.filter(([cli]) => cli === 'gh').map(([, args]) => args.slice(0, 2));
+  expect(calls).toEqual([['auth', 'token'], ['api', 'user'], ['auth', 'token']]);
+});
+
+describe('bounded forge metadata reuse', () => {
+  const repo = '/example/repo';
+  const remote = 'git@github.com:example-owner/project.git';
+  const healthy = 'Logged in to github.com account example-owner';
+  const listingCount = () => spawn.mock.calls.filter(([, args]) => args.join(' ') === 'auth status -h github.com').length;
+  const identityCount = () => spawn.mock.calls.filter(([, args]) => args[0] === 'api' && args[1] === 'user').length;
+  const pin = { forgeAccount: 'acme-bot' };
+  const user = '[4242,"acme-bot","Example Bot",null]';
+
+  it('coalesces concurrent discoveries without cancelling a live subscriber', async () => {
+    respond({ stdout: remote });
+    respond({ stdout: remote });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = vi.fn();
+    spawn.mockImplementationOnce(() => child);
+    respond({ stdout: 'live-token' });
+    const controller = new AbortController();
+    const cancelled = resolveForgeForRepo(repo, { signal: controller.signal });
+    const stillLive = resolveForgeForRepo('/example/second');
+    await vi.waitFor(() => expect(listingCount()).toBe(1));
+    controller.abort();
+    expect((await cancelled).env).toBe(process.env);
+    expect(child.kill).not.toHaveBeenCalled();
+    child.stdout.emit('data', healthy);
+    child.emit('close', 0);
+    expect((await stillLive).env.GH_TOKEN).toBe('live-token');
+    expect(listingCount()).toBe(1);
+  });
+
+  it('refreshes discovery on normal gh config changes and TTL expiry, always reading the current token', async () => {
+    vi.useFakeTimers();
+    const revision = (stamp) => ({ dev: 1n, ino: 1n, size: 50n, mtimeNs: stamp, ctimeNs: stamp });
+    stat.mockResolvedValue(revision(1n));
+    githubAccount();
+    await expect(resolveForgeTokenEnv(repo)).resolves.toMatchObject({ GH_TOKEN: 'test-owner-token' });
+    respond({ stdout: remote });
+    respond({ stdout: 'updated-keyring-token' });
+    await expect(resolveForgeTokenEnv(repo)).resolves.toMatchObject({ GH_TOKEN: 'updated-keyring-token' });
+    expect(listingCount()).toBe(1);
+
+    stat.mockResolvedValue(revision(2n));
+    githubAccount();
+    await resolveForgeTokenEnv(repo);
+    expect(listingCount()).toBe(2);
+
+    vi.setSystemTime(new Date(Date.now() + 31_000));
+    githubAccount();
+    await resolveForgeTokenEnv(repo);
+    expect(listingCount()).toBe(3);
+  });
+
+  it('does not cache failed account discovery or missing credentials', async () => {
+    respond({ stdout: remote });
+    respond({ code: 1, stderr: 'temporary rate limit' });
+    expect((await resolveForgeForRepo(repo)).env).toBe(process.env);
+
+    githubAccount();
+    await expect(resolveForgeTokenEnv(repo)).resolves.toMatchObject({ GH_TOKEN: 'test-owner-token' });
+    respond({ stdout: remote });
+    respond({ code: 1 });
+    await expect(resolveForgeTokenEnv(repo)).resolves.toEqual({});
+
+    githubAccount();
+    await expect(resolveForgeTokenEnv(repo)).resolves.toMatchObject({ GH_TOKEN: 'test-owner-token' });
+    expect(listingCount()).toBe(3);
+  });
+
+  it('coalesces matching pinned identity reads and revalidates after token rotation', async () => {
+    respond({ stdout: remote });
+    respond({ stdout: remote });
+    respond({ stdout: 'first-token' });
+    respond({ stdout: 'first-token' });
+    respond({ stdout: user });
+    const pair = await Promise.all([resolveForgeForRepo(repo, pin), resolveForgeForRepo('/example/second', pin)]);
+    expect(pair.map(result => result.identity?.name)).toEqual(['Example Bot', 'Example Bot']);
+    expect(identityCount()).toBe(1);
+
+    respond({ stdout: remote });
+    respond({ stdout: 'rotated-token' });
+    respond({ stdout: '[4242,"acme-bot","Updated Bot",null]' });
+    expect((await resolveForgeForRepo(repo, pin)).identity?.name).toBe('Updated Bot');
+    expect(identityCount()).toBe(2);
+
+    respond({ stdout: remote });
+    respond({ stdout: 'rotated-token' });
+    respond({ stdout: '[4242,"acme-bot","Updated Bot",null]' });
+    expect((await resolveForgeForRepo(repo, { forgeAccount: 'different-bot' })).identity).toBeNull();
+    expect(identityCount()).toBe(3);
+  });
+
+  it('does not retain a failed identity lookup across attempts', async () => {
+    respond({ stdout: remote });
+    respond({ stdout: 'same-token' });
+    respond({ code: 1, stderr: 'temporary rate limit' });
+    expect((await resolveForgeForRepo(repo, pin)).identity).toBeNull();
+    respond({ stdout: remote });
+    respond({ stdout: 'same-token' });
+    respond({ stdout: user });
+    expect((await resolveForgeForRepo(repo, pin)).identity?.name).toBe('Example Bot');
+    expect(identityCount()).toBe(2);
+  });
+});
+
 describe('workflow scope probe', () => {
   const probe = async (headers, code = 0) => {
     __resetWorkflowScopeCache();
+    __resetForgeAuthProbeCaches();
     githubAccount();
     respond({ stdout: headers, code });
     return getWorkflowScopeStatus('/example/repo');

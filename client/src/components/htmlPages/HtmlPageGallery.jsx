@@ -3,7 +3,7 @@ import HtmlPreviewFrame from './HtmlPreviewFrame';
 import PageFileActions from './PageFileActions';
 import PagePrompts from './PagePrompts';
 import { getHtmlPageRun } from '../../services/apiHtmlPages.js';
-import { formatCount, formatDurationMs, timeAgo } from '../../utils/formatters';
+import { formatCount, formatDurationMs, timeAgo } from '../../lib/formatters';
 
 // Enough to fill a wide screen twice; each frame is a live sandboxed page, so the rest wait for "Show more".
 const PAGE_SIZE = 12;

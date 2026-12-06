@@ -10,7 +10,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { useAccountSyncStatus } from '../../hooks/useAccountSyncStatus';
 import EventDetail from './EventDetail';
 import { allDayCalendarDate } from './calendarUtils';
-import { formatCount, formatTimeOfDay as formatTime, formatWeekdayDate, localDateKey } from '../../utils/formatters';
+import { formatCount, formatTimeOfDay as formatTime, formatWeekdayDate, localDateKey } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
 import useUrlParams from '../../hooks/useUrlParams';

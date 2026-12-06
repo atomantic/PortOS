@@ -23,8 +23,10 @@ import { createLineReader } from '../lib/streamLines.js';
 import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
 import { createInstallLogger } from '../lib/installLogger.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { acquireSoftwareJob } from './softwareJobLock.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 import { escapeRegExp } from '../lib/textUtils.js';
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { processAbsent } from '../lib/maintenanceDeferredUpdate.js';
@@ -242,6 +244,19 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
     send({ type: 'error', message: 'Protected inline harness updates are unavailable on this platform.' });
     return safeEnd();
   }
+  // The supervisor runs in another process. The server owns the shared lane
+  // until the supervisor and its updater group have stopped.
+  let softwareJob;
+  try {
+    softwareJob = acquireSoftwareJob(`harness:${row.id}`, {
+      label: `${status.label} ${action}`,
+      usesHomebrew: action === 'update' && Boolean(row.selfUpdate && status.installChannel),
+    });
+  } catch (error) {
+    actionInFlight = null;
+    send({ type: 'error', code: error.code, message: error.message });
+    return safeEnd();
+  }
   // Updates do not wait for PortOS work. A running agent keeps the executable
   // it already opened (POSIX keeps a replaced file's inode alive, and Claude
   // Code's native updater installs side by side and swaps a symlink), so the
@@ -252,6 +267,7 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
   if (CAN_SUPERVISE) {
     try { owner = maintenance.harnessActions.reserve({ runtime: row.id, action }); }
     catch (err) {
+      softwareJob.release();
       if (actionInFlight === reservation) actionInFlight = null;
       send({ type: 'error', message: err?.code === 'MAINTENANCE_HELD'
         ? 'A PortOS update, maintenance pause, or another harness action is in progress. Wait for it to finish before retrying.'
@@ -271,6 +287,7 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
       || currentRow.harnessUpdate.candidateVersion !== reviewed.candidate
       || Boolean(currentRow.harnessUpdate.managedGrok) !== Boolean(reviewed.managedGrok)) {
       const released = await releaseOrRetry(null);
+      softwareJob.release();
       if (actionInFlight === reservation) actionInFlight = null;
       if (!clientGone) send({ type: 'error', message: released
         ? !proof ? 'The harness review could not be checked in time. Refresh the update card before retrying.'
@@ -288,6 +305,7 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
   }
   if (clientGone) {
     await releaseOrRetry(null);
+    softwareJob.release();
     if (actionInFlight === reservation) actionInFlight = null;
     return safeEnd();
   }
@@ -309,6 +327,7 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
       : spawnRuntimeInstaller(row.id, { action, ...(uninstallTarget ? { uninstallTarget } : {}) });
   } catch (err) {
     await releaseOrRetry(null);
+    softwareJob.release();
     finished = true;
     if (actionInFlight === reservation) actionInFlight = null;
     emit({ type: 'error', message: `${status.label} ${copy.noun} failed to start: ${startError(err)}` });
@@ -433,7 +452,17 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
       // action just changed.
       const after = await getProviderRuntimeStatus(row.id, { fresh: true });
       if (action === 'uninstall' && code === 0 && after?.probeState === 'missing') removedHarness = row.id;
-      emit(terminalFrame({ action, code, status: after, copy, command: row.command, before: status.version }));
+      const frame = terminalFrame({ action, code, status: after, copy, command: row.command, before: status.version });
+      emit(frame);
+      await recordSoftwareMaintenance({
+        area: 'software',
+        component: status.label,
+        packages: [row.id],
+        kind: `harness-${action}`,
+        before: status.version || null,
+        after: after?.version || null,
+        error: frame.type === 'error' ? frame.message : null,
+      });
       safeEnd();
     } catch (err) {
       // Child-process completion runs outside Express's request lifecycle.
@@ -441,6 +470,7 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
       emit({ type: 'error', message: `${status.label} ${action} completion check failed: ${err.message}` });
       safeEnd();
     } finally {
+      softwareJob.release();
       runtimeUpdateEvents.emit('changed', { removedHarness });
     }
   });

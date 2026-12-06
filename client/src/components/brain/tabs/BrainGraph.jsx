@@ -31,7 +31,7 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import BrailleSpinner from '../../BrailleSpinner';
 import useGraphNodeDetail from './useGraphNodeDetail';
 import usePrefersReducedMotion from '../../../hooks/usePrefersReducedMotion';
-import { formatDateNumeric, formatPercent } from '../../../utils/formatters';
+import { formatDateNumeric, formatPercent } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
 
 const EDGE_COLORS = {

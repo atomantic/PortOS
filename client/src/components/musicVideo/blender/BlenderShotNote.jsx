@@ -1,5 +1,5 @@
 import { BLENDER_NOTE_MAX_LENGTH, BLENDER_NOTE_STATUSES } from '../../../lib/musicVideoBlender.js';
-import { formatCount, timeAgo } from '../../../utils/formatters.js';
+import { formatCount, timeAgo } from '../../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls, primaryCls } from './blenderStyles.js';
 
 /**

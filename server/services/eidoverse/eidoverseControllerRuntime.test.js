@@ -21,7 +21,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from '../../lib/schema/index.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
-import { eidoverseControllerRecordSchema, summarizeControllerInstall } from '../../lib/eidoverseControllers.js';
+import { eidoverseControllerRecordSchema, summarizeControllerInstall } from '../../lib/eidoverse/eidoverseControllers.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-eidoverse-controllers-'),

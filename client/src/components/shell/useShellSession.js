@@ -18,7 +18,7 @@ import {
   resetTerminalWheelScroll,
   scrollTerminalPage,
 } from '../../lib/terminalScroll';
-import { readFileAsBase64 } from '../../utils/fileUpload';
+import { readFileAsBase64 } from '../../lib/fileUpload';
 import { sendShellImage } from '../../services/apiShell.js';
 import toast from '../ui/Toast';
 import { MAX_TOTAL_SESSIONS } from '../../../../server/lib/shellLimits.js';

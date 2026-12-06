@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from '../lib/router/index.js';
 import { Compass, ArrowLeft, LayoutDashboard } from '../components/icons';
-import { modKey } from '../utils/platform';
+import { modKey } from '../lib/platform';
 
 // Catch-all for unknown routes. This used to be a bare `<Navigate to="/" />`,
 // which silently deposited the user on the Dashboard after the page-loader

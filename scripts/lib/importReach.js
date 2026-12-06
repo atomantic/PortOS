@@ -26,23 +26,31 @@ import { isDirectlyInvoked } from './directInvocation.js';
 import { globToRegExp, toWorkspacePath, workspaceTestGlobs } from './workspaceTests.js';
 
 const importEdgesByGraph = new WeakMap();
+const reverseEdgesByMap = new WeakMap();
 
 /**
- * Resolved repo-relative edges for every module of `graph` (`createModuleGraph`).
+ * Resolved repo-relative edges for every module of `graph` (`createModuleGraph`)
+ * matching `filter` (or every module when `filter` is omitted).
  * A module that cannot be read or tokenized has no entry and is listed in
  * `uninspected` instead, because its edges are unknown. An edge that is both
  * static and dynamic is recorded as static.
  *
  * @returns {{ edges: Map<string, { static: Set<string>, dynamic: Set<string> }>, uninspected: string[] }}
  */
-export function importEdges(graph) {
-  const cached = importEdgesByGraph.get(graph);
+export function importEdges(graph, filter = null) {
+  let byFilter = importEdgesByGraph.get(graph);
+  if (!byFilter) {
+    byFilter = new Map();
+    importEdgesByGraph.set(graph, byFilter);
+  }
+  const cacheKey = filter ?? null;
+  const cached = byFilter.get(cacheKey);
   if (cached) return cached;
 
   const edges = new Map();
   const uninspected = [];
   for (const file of graph.files) {
-    if (!MODULE_SOURCE_RE.test(file)) continue;
+    if (!MODULE_SOURCE_RE.test(file) || (filter && !filter(file))) continue;
     let deferred;
     let statics;
     try {
@@ -58,20 +66,40 @@ export function importEdges(graph) {
     edges.set(file, { static: staticTargets, dynamic: dynamicTargets });
   }
   const inspected = { edges, uninspected };
-  importEdgesByGraph.set(graph, inspected);
+  byFilter.set(cacheKey, inspected);
   return inspected;
 }
 
-function reverseEdges(graph, dynamic) {
-  const reverse = new Map();
+function buildReverseEdges(graph) {
+  const staticReverse = new Map();
+  const dynamicReverse = new Map();
+  const add = (map, to, from) => {
+    let list = map.get(to);
+    if (!list) {
+      list = [];
+      map.set(to, list);
+    }
+    list.push(from);
+  };
   for (const [from, edges] of graph) {
-    const targets = dynamic ? [...edges.static, ...edges.dynamic] : edges.static;
-    for (const to of targets) {
-      if (!reverse.has(to)) reverse.set(to, []);
-      reverse.get(to).push(from);
+    for (const to of edges.static) {
+      add(staticReverse, to, from);
+      add(dynamicReverse, to, from);
+    }
+    for (const to of edges.dynamic) {
+      add(dynamicReverse, to, from);
     }
   }
-  return reverse;
+  return { staticReverse, dynamicReverse };
+}
+
+function cachedReverseEdges(graph) {
+  let cached = reverseEdgesByMap.get(graph);
+  if (!cached) {
+    cached = buildReverseEdges(graph);
+    reverseEdgesByMap.set(graph, cached);
+  }
+  return cached;
 }
 
 function reachFrom(reverse, source, isTest) {
@@ -96,8 +124,7 @@ function reachFrom(reverse, source, isTest) {
  * `union` is the dynamic-aware selection for all sources together.
  */
 export function importReachReport(graph, sources, isTest) {
-  const staticReverse = reverseEdges(graph, false);
-  const dynamicReverse = reverseEdges(graph, true);
+  const { staticReverse, dynamicReverse } = cachedReverseEdges(graph);
   const union = new Set();
   const rows = sources.map((source) => {
     const staticTests = reachFrom(staticReverse, source, isTest);
@@ -164,16 +191,18 @@ const closureOver = (edges, entries) => {
  *
  * @returns {{ selected: number, suites: string[] }}
  */
-export function clientBrowserSuiteReach({ graph, changedFiles, sharedInputs = [], read }) {
+export function clientBrowserSuiteReach({ graph, changedFiles, sharedInputs = [], read, filter = null }) {
   const suites = graph.files.filter(isClientBrowserSuite);
   if (suites.length === 0 || changedFiles.length === 0) return { selected: 0, suites: [] };
   if (changedFiles.some((path) => sharesEveryRender(path, sharedInputs))) return { selected: suites.length, suites };
-  const { edges, uninspected } = importEdges(graph);
+  const { edges, uninspected } = importEdges(graph, filter);
   if (uninspected.length > 0) return { selected: suites.length, suites };
-  const changed = new Set(changedFiles);
   const shared = closureOver(edges, graph.files.filter((path) => sharesEveryRender(path, sharedInputs)));
   if (changedFiles.some((path) => shared.has(path))) return { selected: suites.length, suites };
-  const closureHits = (entries) => [...closureOver(edges, entries)].some((file) => changed.has(file));
+  const closureHits = (entries) => {
+    const closure = closureOver(edges, entries);
+    return changedFiles.some((file) => closure.has(file));
+  };
   const reached = suites.filter((suite) => {
     let text = '';
     try { text = read(suite) ?? ''; } catch { /* an unreadable suite renders nothing this walk can see */ }
@@ -207,7 +236,7 @@ export function formatReachSummary(report, { limit = 3 } = {}) {
  * inspected may hide any number of edges, so `selected` then assumes every
  * test the graph holds and `uninspected` names the modules.
  */
-export function measureRepoImportReach({ cwd, files, sources, isTest = serverRunnerTestPredicate(), graph }) {
+export function measureRepoImportReach({ cwd, files, sources, isTest = serverRunnerTestPredicate(), graph, filter = null }) {
   const moduleGraph = graph ?? createModuleGraph(
     files ?? execFileSync('git', ['ls-files', '-z'], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean),
     (rel) => {
@@ -215,7 +244,7 @@ export function measureRepoImportReach({ cwd, files, sources, isTest = serverRun
       return existsSync(abs) ? readFileSync(abs, 'utf8') : null;
     },
   );
-  const { edges, uninspected } = importEdges(moduleGraph);
+  const { edges, uninspected } = importEdges(moduleGraph, filter);
   const report = importReachReport(edges, sources.filter((source) => edges.has(source)), isTest);
   if (uninspected.length === 0) return report;
   return { ...report, selected: Math.max(report.selected, moduleGraph.files.filter(isTest).length), uninspected };

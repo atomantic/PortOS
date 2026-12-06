@@ -4,7 +4,7 @@ import Pill from '../ui/Pill';
 import ToggleSwitch from '../ToggleSwitch';
 import toast from '../ui/Toast';
 import { updateUsageFleetBilling } from '../../services/apiSystem.js';
-import { formatCompactCountOrDash as formatNumber, formatUsd, timeAgo } from '../../utils/formatters';
+import { formatCompactCountOrDash as formatNumber, formatUsd, timeAgo } from '../../lib/formatters';
 
 /**
  * Overlay the viewer's in-flight Subscriptions toggles onto a fleet payload

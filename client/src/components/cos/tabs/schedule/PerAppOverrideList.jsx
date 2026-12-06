@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { providerModelLabel } from '../../../../utils/providerAssignments';
+import { providerModelLabel } from '../../../../lib/providers/providerAssignments';
 import AppOverrideRow from './AppOverrideRow';
 
 export default function PerAppOverrideList({ taskType, config, apps, providers, providersLoaded = true, onUpdateOverride, onBulkToggleOverride }) {

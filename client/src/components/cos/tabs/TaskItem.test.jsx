@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { formatDateTime } from '../../../utils/formatters';
-import { formatCompositeId } from '../../../utils/providerRef.js';
+import { formatDateTime } from '../../../lib/formatters';
+import { formatCompositeId } from '../../../lib/providers/providerRef.js';
 
 const api = vi.hoisted(() => ({
   updateCosTask: vi.fn(),

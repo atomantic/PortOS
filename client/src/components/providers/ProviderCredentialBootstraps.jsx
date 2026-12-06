@@ -10,7 +10,7 @@ import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { getProviderBootstraps, saveProviderBootstraps } from '../../services/apiProviders.js';
 import { invalidateProviderCatalog } from '../../hooks/useProviderCatalog';
 import { pluralize } from '../../lib/textUtils';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { SERVICE_SLUG_RE } from '../../../../server/lib/serviceDefinitions.js';
 
 /**

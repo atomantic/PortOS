@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { scanServerPeerApiPaths } from './serverPeerApiPaths.js';
+import { scanServerPeerApiPaths } from '../test/helpers/serverPeerApiPaths.js';
 
 const scan = (sources) => scanServerPeerApiPaths({ sources });
 const keys = (sources) => scan(sources).map(({ method, path }) => `${method} ${path}`);

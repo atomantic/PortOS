@@ -3,7 +3,7 @@
  * the Music Video scene card, reusing canonical shot-timing policy.
  */
 
-import { formatUsd } from '../utils/formatters.js';
+import { formatUsd } from './formatters.js';
 import { planProjectSequenceCoverage } from '../../../server/lib/musicVideo/musicVideoSequenceCoverage.js';
 import { resolveSourceTake } from '../../../server/lib/musicVideo/musicVideoSourceTake.js';
 import {

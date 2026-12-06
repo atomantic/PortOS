@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector';
-import { isProcessProvider } from '../../utils/providerTypes';
+import { isProcessProvider } from '../../lib/providers/providerTypes';
 import { getProviders } from '../../services/apiProviders.js';
 import { getSettings } from '../../services/apiSystem.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';

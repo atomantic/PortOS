@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import '../components/voice/satphone.css';
 import { Radio, Settings2 } from '../components/icons';
 import Drawer from '../components/Drawer';
 import PageHeader from '../components/PageHeader';

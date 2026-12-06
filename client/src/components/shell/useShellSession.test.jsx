@@ -30,7 +30,7 @@ const { readFileAsBase64, sendShellImage, toastMock } = vi.hoisted(() => ({
   sendShellImage: vi.fn(),
   toastMock: { error: vi.fn(), success: vi.fn() },
 }));
-vi.mock('../../utils/fileUpload', () => ({ readFileAsBase64 }));
+vi.mock('../../lib/fileUpload', () => ({ readFileAsBase64 }));
 vi.mock('../../services/apiShell.js', () => ({
   sendShellImage,
 }));

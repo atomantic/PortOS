@@ -7,7 +7,7 @@ import { activeMusicVideoSubjects } from '../../../../../server/lib/musicVideo/m
 import toast from '../../ui/Toast';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import WorldMap, { useWorldMapView } from '../../catalog/WorldMapView';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import { worldClockText } from '../../../../../server/lib/worldMap.js';
 import { musicVideoShotPlaceId } from '../../../../../server/lib/musicVideo/musicVideoRouteMaps.js';
 import { placePrevizCutsOnTimeline, previzPawnColors, projectPreviz } from '../../../../../server/lib/musicVideo/musicVideoPreviz.js';

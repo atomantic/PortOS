@@ -21,6 +21,7 @@
 
 import { ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
+import { usesParallelClaimBatches } from '../lib/cos/scheduledClaimBatches.js';
 import { taskExecutionKey } from '../lib/scheduledTaskTypes.js';
 import { scheduleExecutionFieldsSchema } from '../lib/scheduleExecutionFieldsValidation.js';
 import { randomUUID } from 'node:crypto';
@@ -262,6 +263,22 @@ export async function claimMusicVideoAutopilotCron(now) {
     record.lastRun = new Date(now).toISOString();
     record.count = (record.count || 0) + 1;
     return { result: schedule.tasks[taskType], changed: true };
+  });
+}
+
+/** Consume one clock slot before probing GitHub, even if there is no eligible work. */
+export async function claimIssueBatchCron(appId, now) {
+  const taskType = 'claim-issue';
+  return updateSchedule(async schedule => {
+    if (!usesParallelClaimBatches(taskType, schedule.tasks[taskType])) return { result: false, changed: false };
+    const readiness = await shouldRunTask(taskType, appId, { schedule, now });
+    if (readiness.reason !== TASK_READINESS_REASON.CRON_DUE) return { result: false, changed: false };
+    for (const scope of [null, appId]) {
+      const record = ensureExecutionRecord(schedule, taskType, scope);
+      record.lastRun = new Date(now).toISOString();
+      record.count = (record.count || 0) + 1;
+    }
+    return { result: true, changed: true };
   });
 }
 

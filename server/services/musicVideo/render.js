@@ -38,7 +38,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
 import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
-import { attachFfmpegRenderGuard } from '../../lib/ffmpegRenderGuard.js';
+import { attachFfmpegProgress } from '../../lib/ffmpegRenderGuard.js';
 import { assertSongAudioCurrent } from '../../lib/musicVideo/musicVideoSongAudio.js';
 import { endingSeconds } from '../../lib/musicVideo/musicVideoEnding.js';
 import { coldOpenScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
@@ -177,29 +177,11 @@ const runFootageEncode = ({ job, ffmpeg, graph, totalDuration, onProgress }) => 
   const proc = spawn(ffmpeg, graph.args, safeChildProcessOptions({ stdio: ['ignore', 'ignore', 'pipe'] }));
   job.process = proc;
 
-  let stderrBuf = '';
-  proc.stderr.on('data', (chunk) => {
-    stderrBuf += chunk.toString();
-    const lines = stderrBuf.split('\n');
-    stderrBuf = lines.pop();
-    for (const raw of lines) {
-      const line = raw.trim();
-      const eq = line.indexOf('=');
-      if (eq <= 0) continue;
-      const key = line.slice(0, eq);
-      const val = line.slice(eq + 1);
-      if (key === 'out_time_us') {
-        const us = parseInt(val, 10);
-        if (Number.isFinite(us) && totalDuration > 0) onProgress(Math.min(1, (us / 1_000_000) / totalDuration));
-      } else if (key === 'progress' && val === 'end') {
-        onProgress(1);
-      }
-    }
-  });
-
   // Spawn-state tracking + exactly-once terminal guard + pre-vs-post-spawn
   // dispatch live in the shared helper; the bodies below only settle this promise.
-  attachFfmpegRenderGuard(proc, {
+  attachFfmpegProgress(proc, {
+    durationUs: totalDuration * 1_000_000,
+    onProgress,
     label: `Music-video render [${short}]`,
     onProcessError: (err) => {
       // Post-spawn error (e.g. a failed kill during cancel). The ffmpeg is
@@ -433,7 +415,7 @@ function scheduleRenderResumes(resumes, projectIds) {
   // After boot settles (maintenance admission, the media lane): the render
   // admits like any other.
   setTimeout(async () => {
-    if (projectIds.length) await import('./blender/queue.js').then(({ resumePendingBlenderRenders }) => resumePendingBlenderRenders(projectIds, MAX_RENDER_RESUMES))
+    if (projectIds.length) await import('./blender/filmAdapter.js').then(({ resumePendingBlenderRenders }) => resumePendingBlenderRenders(projectIds, MAX_RENDER_RESUMES))
       .catch((err) => console.error(`❌ Blender boot recovery could not start: ${err.message}`));
     for (const { projectId, attempt } of resumes) {
       try {

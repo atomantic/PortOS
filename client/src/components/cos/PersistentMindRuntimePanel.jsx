@@ -1,7 +1,7 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { AlertTriangle, Brain, Cpu, Gauge } from '../icons';
 import { describeMindTurnProgress, mindTurnHeadline } from '../../lib/mindTurnProgress.js';
-import { formatBytes, formatCount, timeUntil } from '../../utils/formatters.js';
+import { formatBytes, formatCount, timeUntil } from '../../lib/formatters.js';
 
 const RESIDENCY_STATES = {
   loaded: 'Loaded in memory',

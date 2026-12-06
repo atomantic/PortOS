@@ -132,7 +132,7 @@ vi.mock('../taskSchedule.js', () => ({ getUpcomingTasks: vi.fn() }));
 import { getUpcomingTasks } from '../taskSchedule.js';
 import { getJob } from '../autonomousJobs.js';
 import { emitLog } from './cosEvents.js';
-import { getDomainBudgetStatus } from '../domainUsage.js';
+import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
 import { getDomainMode } from '../../lib/domainAutonomy.js';
 import { canQueueImprovementTasks } from './cosState.js';
 import { queueEligibleImprovementTasks } from './cosImprovementTasks.js';
@@ -143,6 +143,7 @@ beforeEach(() => {
   globalThis.__nextJobType = 'agent';
   generateTaskFromJob.mockClear();
   executeScriptJob.mockClear();
+  recordDomainUsage.mockClear();
   executeShellJob.mockClear();
   recordJobGateSkip.mockClear();
   recordJobBlockedConfig.mockClear();
@@ -689,5 +690,51 @@ describe('handleJobAgentCompleted — incident ledger feed', () => {
     await handleJobAgentCompleted(null);
     expect(recordJobFailureIncident).not.toHaveBeenCalled();
     expect(resolveJobIncidents).not.toHaveBeenCalled();
+  });
+});
+
+describe('world projection scheduled recovery', () => {
+  const job = { id: 'job-world', name: 'World', type: 'script', scriptHandler: 'eidoverse-projection', enabled: true,
+    intervalMs: 900_000, lastRun: new Date().toISOString() };
+  const failure = (code) => new Error('World projection failed', { cause: Object.assign(new Error('World error'), { code }) });
+
+  it('records the enrollment blocker and rechecks without another script attempt or budget debit', async () => {
+    getJob.mockResolvedValueOnce(job);
+    executeScriptJob.mockRejectedValueOnce(failure('EIDOVERSE_WORLD_ENROLLMENT_REQUIRED'));
+    await executeScheduledJob(job.id);
+    expect(recordJobBlockedConfig).toHaveBeenCalledWith(job.id, expect.stringContaining('Enroll'), 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED');
+    expect(recordJobFailureIncident).toHaveBeenCalledWith(job.id, expect.stringContaining('Enroll'),
+      expect.objectContaining({ link: '/eidoverse', remedy: expect.stringContaining('PORTOS_EIDOVERSE_AGENT_TOKEN') }));
+    expect(recordDomainUsage).toHaveBeenCalledTimes(1);
+
+    const block = { ok: false, code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED', reason: 'Enroll', link: '/eidoverse', remedy: 'Configure credential' };
+    getJob.mockResolvedValueOnce({ ...job, lastStatus: 'blocked_config', lastStatusReason: block.reason, lastStatusCode: block.code });
+    runJobPreflight.mockResolvedValueOnce(block);
+    await executeScheduledJob(job.id);
+    expect(executeScriptJob).toHaveBeenCalledTimes(1);
+    expect(recordDomainUsage).toHaveBeenCalledTimes(1);
+    expect(resolveJobIncidents).not.toHaveBeenCalled();
+
+    getJob.mockResolvedValueOnce({ ...job, lastStatus: 'blocked_config', lastStatusCode: block.code });
+    await executeScheduledJob(job.id);
+    expect(executeScriptJob).toHaveBeenCalledTimes(2);
+    expect(resolveJobIncidents).toHaveBeenCalledWith(job.id);
+  });
+
+  it('tries an earlier retry only for a typed transient projection error, then uses the regular schedule', async () => {
+    getJob.mockResolvedValueOnce(job).mockResolvedValueOnce(job);
+    executeScriptJob.mockRejectedValueOnce(failure('EIDOVERSE_WORLD_UNAVAILABLE'));
+    await executeScheduledJob(job.id);
+    expect(setJobUnreachableRetryStep).toHaveBeenCalledWith(job.id, 1);
+    expect(scheduleEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 'job:job-world', delayMs: 300_000 }));
+    expect(recordJobFailureIncident).not.toHaveBeenCalled();
+
+    const retried = { ...job, unreachableRetryStep: 1 };
+    getJob.mockResolvedValueOnce(retried).mockResolvedValueOnce(retried);
+    executeScriptJob.mockRejectedValueOnce(failure('EIDOVERSE_WORLD_UNAVAILABLE'));
+    await executeScheduledJob(job.id);
+    expect(setJobUnreachableRetryStep).toHaveBeenCalledWith(job.id, 0);
+    expect(recordJobFailureIncident).toHaveBeenCalledTimes(1);
+    expect(recordDomainUsage).toHaveBeenCalledTimes(2);
   });
 });

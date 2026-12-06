@@ -9,7 +9,7 @@ import { blenderModelReviewFileUrl } from '../../services/apiBlenderModels.js';
 import {
   BLENDER_MODEL_FIXED_VIEWS, approvedReferenceFilename, blenderModelBuilds, comparedCamera, referenceImageUrls, referenceLabel, shownBlenderModelBuild,
 } from '../../lib/blenderModels.js';
-import { formatDateTime } from '../../utils/formatters.js';
+import { formatDateTime } from '../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 
 const LOOKS = [{ id: 'textured', label: 'Textured' }, { id: 'clay', label: 'Clay' }];

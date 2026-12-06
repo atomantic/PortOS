@@ -8,7 +8,7 @@ import {
   blenderSheetPreviewKey, blenderShotPlayable, blenderShotRenderStatus, blenderShotTiming, blenderStaleReason, blenderStillPreviewKey, isBlenderJobActive,
 } from '../../../lib/musicVideoBlender.js';
 import { useFilmApi } from './FilmApiContext.jsx';
-import { formatTimecode } from '../../../utils/formatters.js';
+import { formatTimecode } from '../../../lib/formatters.js';
 import { buttonCls, noticeCls, primaryCls } from './blenderStyles.js';
 
 const WORKING = ['queued', 'rendering', 'encoding'];

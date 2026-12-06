@@ -533,33 +533,33 @@ describe('describeSignalDeath (#3101 signal → actionable cause)', () => {
 describe('isWatchdogSuccess', () => {
   // The non-fs short-circuits are pure; the on-disk branch is gated on a real
   // existsSync + non-empty statSync, exercised against actual temp files.
-  it('false unless the watchdog actually fired', () => {
-    expect(isWatchdogSuccess({ completionWatchdogFired: false, signal: 'SIGKILL', outputPath: '/tmp/x.mp4' })).toBe(false);
+  it('false unless the watchdog actually fired', async () => {
+    await expect(isWatchdogSuccess({ completionWatchdogFired: false, signal: 'SIGKILL', outputPath: '/tmp/x.mp4' })).resolves.toBe(false);
   });
 
-  it('false unless the kill signal was SIGKILL', () => {
-    expect(isWatchdogSuccess({ completionWatchdogFired: true, signal: 'SIGTERM', outputPath: '/tmp/x.mp4' })).toBe(false);
+  it('false unless the kill signal was SIGKILL', async () => {
+    await expect(isWatchdogSuccess({ completionWatchdogFired: true, signal: 'SIGTERM', outputPath: '/tmp/x.mp4' })).resolves.toBe(false);
   });
 
-  it('false when the output file is absent (no real render landed)', () => {
-    expect(isWatchdogSuccess({ completionWatchdogFired: true, signal: 'SIGKILL', outputPath: `/tmp/definitely-missing-${process.pid}.mp4` })).toBe(false);
+  it('false when the output file is absent (no real render landed)', async () => {
+    await expect(isWatchdogSuccess({ completionWatchdogFired: true, signal: 'SIGKILL', outputPath: `/tmp/definitely-missing-${process.pid}.mp4` })).resolves.toBe(false);
   });
 
-  it('true when the watchdog fired on SIGKILL and a non-empty output exists', () => {
+  it('true when the watchdog fired on SIGKILL and a non-empty output exists', async () => {
     const p = join(tmpdir(), `wd-success-${process.pid}.mp4`);
     writeFileSync(p, 'x');
     try {
-      expect(isWatchdogSuccess({ completionWatchdogFired: true, signal: 'SIGKILL', outputPath: p })).toBe(true);
+      await expect(isWatchdogSuccess({ completionWatchdogFired: true, signal: 'SIGKILL', outputPath: p })).resolves.toBe(true);
     } finally {
       rmSync(p, { force: true });
     }
   });
 
-  it('false when the output file exists but is empty (marker without real render)', () => {
+  it('false when the output file exists but is empty (marker without real render)', async () => {
     const p = join(tmpdir(), `wd-empty-${process.pid}.mp4`);
     writeFileSync(p, '');
     try {
-      expect(isWatchdogSuccess({ completionWatchdogFired: true, signal: 'SIGKILL', outputPath: p })).toBe(false);
+      await expect(isWatchdogSuccess({ completionWatchdogFired: true, signal: 'SIGKILL', outputPath: p })).resolves.toBe(false);
     } finally {
       rmSync(p, { force: true });
     }

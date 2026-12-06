@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import useFieldDraft from '../../../../hooks/useFieldDraft';
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_TASK_TYPES, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, ISSUE_AUTHOR_FILTER_TASK_TYPES, SWARM_TASK_TYPES } from '../../constants';
 import { FormField } from '../../../ui/FormField';
-import { formatDateTime } from '../../../../utils/formatters';
+import { formatDateTime } from '../../../../lib/formatters';
 import useTaskModelPins from '../../../../hooks/useTaskModelPins';
 import PromptEditor from './PromptEditor';
 import TaskDependencyPicker from './TaskDependencyPicker';
@@ -141,7 +141,7 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
       )}
 
       <SwarmAndAgentOptionsSection taskType={taskType} config={config} updating={updating}
-        activeCount={countMetadata(...dispatchFields, ...agentFields, 'stallNudge', ...(config.fileIssuesCapable ? ['fileIssues'] : []))}
+        activeCount={countMetadata(...dispatchFields, ...agentFields, 'stallNudge', 'parallelClaimBatches', ...(config.fileIssuesCapable ? ['fileIssues'] : []))}
         onMetadataChange={writeMetadataField} runUpdate={runUpdate} />
 
       <ReviewerPolicySection taskType={taskType} config={config} updating={updating} runUpdate={runUpdate} />

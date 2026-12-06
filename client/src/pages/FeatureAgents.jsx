@@ -16,7 +16,7 @@ import FeatureAgentCard from '../components/feature-agents/FeatureAgentCard';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
 import ListLoadError from '../components/ui/ListLoadError';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 
 const AGENT_EVENTS = ['cos:feature-agent:status', 'cos:feature-agent:run-complete'];
 

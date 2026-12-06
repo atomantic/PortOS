@@ -59,6 +59,7 @@ import { AudioLines,
   Compass,
   Feather,
   Scale,
+  Sigma,
   GitCompareArrows,
   Lightbulb,
   GitBranch,
@@ -115,12 +116,10 @@ import { AudioLines,
 } from '../components/icons';
 import { PORTS } from './ports.js';
 
-// NAV_COMMANDS owns every structural field shared with the sidebar. This map
-// intentionally contains presentation only: giving a manifest path an icon is
-// what opts that destination into the sidebar (a row with a manifest
-// `parentPath` renders nested under that parent). The same icons serve in-page
-// tab bars and saved Pinned/Recent rows. External and runtime-hydrated rows
-// have no manifest destination and stay explicitly local in the sidebar.
+// NAV_COMMANDS owns the structure shared across navigation surfaces. These
+// icons serve the sidebar, in-page tab bars, and saved Pinned/Recent rows.
+// A destination with an icon is eligible for a sidebar row. The workspace
+// rules below replace page-local rows with a link to their landing tab.
 export const NAV_PRESENTATION = {
   '/': { icon: Home, single: true },
   '/review': { icon: ClipboardList, single: true },
@@ -252,6 +251,8 @@ export const NAV_PRESENTATION = {
   '/models/3d': { icon: Boxes },
   '/models/decision-classifiers': { icon: Scale },
   '/models/decision-classifiers/jev': { icon: Scale },
+  '/models/decision-classifiers/laya-mlx': { icon: Gauge },
+  '/models/decision-classifiers/embedding-head': { icon: Sigma },
   '/models/embeddings': { icon: Braces },
   '/models/fallbacks': { icon: ListOrdered },
   '/models/llms': { icon: Cpu },
@@ -319,6 +320,18 @@ export const NAV_PRESENTATION = {
   '/post/progress': { icon: TrendingUp },
   '/post/rhetoric': { icon: Feather },
   '/post/wordplay': { icon: MessageCircle },
+};
+
+// Keyed by the workspace's first URL segment. POST's launcher owns its drill
+// navigation even though the POST commands do not declare a tab group.
+export const SIDEBAR_WORKSPACES = {
+  brain: { to: '/brain/inbox', label: 'Brain' },
+  calendar: { to: '/calendar/agenda', label: 'Calendar' },
+  cos: { to: '/cos/dashboard', label: 'Chief of Staff' },
+  'digital-twin': { to: '/digital-twin/overview', label: 'Digital Twin' },
+  meatspace: { to: '/meatspace/overview', label: 'MeatSpace' },
+  messages: { to: '/messages/inbox', label: 'Messages' },
+  post: { to: '/post/launcher', label: 'POST' },
 };
 
 // These rows have no PortOS route, so a NAV_COMMANDS entry would be dishonest.

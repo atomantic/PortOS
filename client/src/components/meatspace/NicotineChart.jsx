@@ -7,7 +7,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import LoadFailureNotice from './LoadFailureNotice';
 import useChartColors from '../../hooks/useChartColors.js';
 import useLatestRequest from '../../hooks/useLatestRequest.js';
-import { formatMonthDay, localDateKey } from '../../utils/formatters';
+import { formatMonthDay, localDateKey } from '../../lib/formatters';
 
 const VIEWS = [
   { id: '7d', label: '7 Days', days: 7 },

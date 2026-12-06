@@ -2,7 +2,7 @@
  * Paths the server Biome rule set covers.
  *
  * server/ is linted from server/biome.jsonc. scripts/, lib/ (not the slashdo
- * submodule) and autofixer/ are linted from the repo-root biome.jsonc.
+ * submodule), autofixer/ and browser/ are linted from the repo-root biome.jsonc.
  * run-ci-lint.js and ci-test-plan.js both import this so the runner and the
  * planner cannot drift. Builtin-free: ci-test-plan.js loads before npm ci,
  * and the pregate fixture copies this file instead of the lint runner, which

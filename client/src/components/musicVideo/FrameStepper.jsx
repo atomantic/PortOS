@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { uploadGalleryImage } from '../../services/apiImageVideo.js';
 import { ChevronLeft, ChevronRight, ImageDown } from '../icons';
 import toast from '../ui/Toast';
 import { shouldIgnoreGlobalKey } from '../../lib/a11yKeyboard.js';
-import { uploadGalleryImage } from '../../services/apiSystem.js';
 
 export const PREVIEW_FPS = 24;
 

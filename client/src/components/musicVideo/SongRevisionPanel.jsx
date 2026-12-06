@@ -3,7 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { saveMusicVideoSongRevision, actOnMusicVideoSongRevision, getMusicVideoProject } from '../../services/apiMusicVideo.js';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 
 /** A saved draft never changes the current master. Only a listened-to candidate may replace it. */
 export default function SongRevisionPanel({ project, tracks = [], onUpdated, onFork, disabled }) {

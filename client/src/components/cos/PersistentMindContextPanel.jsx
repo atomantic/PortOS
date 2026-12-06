@@ -1,17 +1,18 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Brain, Eye, RefreshCw, Save } from '../icons';
 import {
   updateCosConfig,
   getPersistentMindReflection,
 } from '../../services/apiAgents.js';
 import BrailleSpinner from '../BrailleSpinner';
+import GuidedSteps from '../setup/GuidedSteps.jsx';
 import Banner from '../ui/Banner';
 import TabPills from '../ui/TabPills';
 import PersistentMindMaintainerControls from './PersistentMindMaintainerControls';
 import PersistentMindContextBreakdown from './PersistentMindContextBreakdown';
 import { Link } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 
 const promptDraft = (data) => ({
   schemaVersion: data?.prompt?.schemaVersion || 1,
@@ -35,7 +36,7 @@ export const MIND_CONTEXT_VIEWS = [
   { id: 'inspect', label: 'Inspect context' },
 ];
 
-export default function PersistentMindContextPanel({ context, view, onViewChange, onOpenTools, runtimeDetails }) {
+export default function PersistentMindContextPanel({ context, view, onViewChange, onOpenTools, onOpenProfile, runtimeDetails }) {
   const { data, loading, error, refetch, updateData } = context;
   const [promptEdit, setPromptEdit] = useState(null);
   const [playbookEdit, setPlaybookEdit] = useState(null);
@@ -45,7 +46,15 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
   const draft = promptEdit ?? promptDraft(data);
   const playbook = playbookEdit ?? playbookDraft(data);
   const playbookOptions = data?.playbookCatalog || [];
-  const selectedPlaybook = playbookOptions.find(entry => entry.id === playbook.mode);
+  const roleGroup = useId();
+  const roleLabels = {
+    'development-maintainer': 'Maintain selected apps',
+    'instance-operator': 'Run this PortOS instance',
+    'operations-briefing': 'Send an operations briefing',
+    'continuous-play': 'Steward Eidoverse',
+    default: 'Use my own instructions',
+  };
+  const roleOptions = playbookOptions.length ? playbookOptions : [{ id: playbook.mode, label: 'Current role' }];
 
   const savePlaybook = async () => {
     if (savingPlaybook) return;
@@ -99,42 +108,49 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
       <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-playbook-heading">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 id="mind-playbook-heading" className="text-sm font-semibold text-port-text">Operating playbook</h3>
-            <p className="mt-1 text-xs text-port-text-muted">Choose what Mind should focus on when it wakes. Saving a playbook does not start Mind or grant tools.</p>
+            <h3 id="mind-playbook-heading" className="text-sm font-semibold text-port-text">What do you want Mind to do?</h3>
+            <p className="mt-1 text-xs text-port-text-muted">Choose a role. Saving starts no wakes and grants no tools.</p>
           </div>
           <button type="button" onClick={savePlaybook} disabled={savingPlaybook || !data} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
             <Save size={14} aria-hidden="true" /> {savingPlaybook ? 'Saving…' : 'Save playbook'}
           </button>
         </div>
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-playbook-mode">
-            Mode
-            <select
-              id="persistent-mind-playbook-mode"
-              value={playbook.mode}
-              onChange={(event) => setPlaybookEdit({ ...playbook, mode: event.target.value })}
-              className="mt-1 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text"
-            >
-              {(playbookOptions.length ? playbookOptions : [{ id: 'default', label: 'Default' }]).map((entry) => (
-                <option key={entry.id} value={entry.id}>{entry.label}</option>
-              ))}
-            </select>
-            {selectedPlaybook?.summary && <span className="mt-2 block font-normal text-port-text-muted">{selectedPlaybook.summary}</span>}
-          </label>
-          <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-playbook-custom">
+        <fieldset className="mt-3 grid gap-2 sm:grid-cols-2" disabled={!data || savingPlaybook}>
+          <legend className="sr-only">Operating playbook</legend>
+          {roleOptions.map(entry => (
+            <label key={entry.id} className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 ${playbook.mode === entry.id ? 'border-port-accent bg-port-accent/10' : 'border-port-border bg-port-bg'}`}>
+              <input type="radio" name={roleGroup} value={entry.id} checked={playbook.mode === entry.id}
+                onChange={() => setPlaybookEdit({ ...playbook, mode: entry.id })} className="mt-1 accent-port-accent" />
+              <span className="text-sm font-medium text-port-text">
+                {roleLabels[entry.id] || entry.label}
+                {entry.summary && <span className="mt-1 block text-xs font-normal text-port-text-muted">{entry.summary}</span>}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {playbook.mode === 'instance-operator' && <p className="mt-3 text-xs text-port-text-muted">
+          This role sets priorities. It does not enable the maintenance watchdog or add operational evidence. Use Review tools to see what Mind can read.
+        </p>}
+        <details className="mt-3 rounded-lg border border-port-border p-3" open={playbook.customInstructions ? true : undefined}>
+          <summary className="cursor-pointer text-sm text-port-text">Advanced: extra playbook notes</summary>
+          <label className="mt-2 block text-xs font-medium text-port-text">
             Extra playbook notes
-            <textarea
-              id="persistent-mind-playbook-custom"
-              rows={4}
-              maxLength={6000}
-              value={playbook.customInstructions}
+            <textarea rows={4} maxLength={6000} value={playbook.customInstructions}
               onChange={(event) => setPlaybookEdit({ ...playbook, customInstructions: event.target.value })}
-              className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text"
-            />
+              className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>
-        </div>
+        </details>
       </section>
 
+      <GuidedSteps label="Next steps for Mind" steps={[
+        { id: 'profile', title: 'Choose a model and wake cadence', status: 'todo', statusLabel: 'Profile', detail: 'Pick when Mind wakes and which provider answers.' },
+        { id: 'scope', title: 'Review scope and rehearse', status: 'todo', statusLabel: 'Preview', detail: 'For development maintenance, save the app scope and run the rehearsal below. It queues nothing.' },
+        { id: 'permissions', title: 'Review access before turning it on', status: 'todo', statusLabel: 'Optional access', detail: 'Keep recommendations separate from permission to act. Start from the profile. Pause from the Mind header.' },
+      ]} renderAction={step => step.id !== 'scope' && <button type="button"
+        onClick={step.id === 'profile' ? onOpenProfile : onOpenTools}
+        className="min-h-11 shrink-0 rounded-lg border border-port-border px-3 text-sm text-port-text">
+        {step.id === 'profile' ? 'Open AI profile' : 'Review tools'}
+      </button>} />
       <PersistentMindMaintainerControls onOpenTools={onOpenTools} />
       </div>}
 

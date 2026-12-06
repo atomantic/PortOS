@@ -1,0 +1,37 @@
+name: Restore and park one test-memo shard
+description: >-
+  Restore one full-run test-memo shard cache (preferring this run's key, then
+  the shard's latest trusted entry) and move it into the staging directory for
+  scripts/merge-test-memo.js.
+
+inputs:
+  suite:
+    description: The job family (server, client, browser).
+    required: true
+  shard:
+    description: 1-based shard index to restore.
+    required: true
+  total:
+    description: Total shard count for the suite in this run.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Restore shard ${{ inputs.shard }}/${{ inputs.total }}
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/portos-test-memo
+        key: test-memo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.suite }}-${{ inputs.shard }}of${{ inputs.total }}-${{ github.run_id }}
+        restore-keys: |
+          test-memo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.suite }}-${{ inputs.shard }}of${{ inputs.total }}-
+
+    - name: Park shard ${{ inputs.shard }}
+      if: steps.restore.outcome == 'success'
+      shell: bash
+      run: |
+        if [ -d "$RUNNER_TEMP/portos-test-memo" ]; then
+          mkdir -p "$RUNNER_TEMP/portos-test-memo-shards"
+          mv "$RUNNER_TEMP/portos-test-memo" "$RUNNER_TEMP/portos-test-memo-shards/${{ inputs.shard }}"
+        fi

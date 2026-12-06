@@ -1,4 +1,4 @@
-import { describeCron, summarizeAppSchedules } from '../../../../utils/cronHelpers';
+import { describeCron, summarizeAppSchedules } from '../../../../lib/cronHelpers';
 import { badge, INTERVAL_LABELS, INTERVAL_BADGE_VARIANT, PERPETUAL_BADGE_VARIANT, PERPETUAL_LABEL, PERPETUAL_DESCRIPTION, ON_DEMAND_PERPETUAL_LABEL, ON_DEMAND_PERPETUAL_DESCRIPTION } from './scheduleConstants';
 
 /**

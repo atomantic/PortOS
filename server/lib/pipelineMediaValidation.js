@@ -55,7 +55,7 @@ export const pipelineStageRecoverySchema = z.object({ revision: z.string().regex
 // imported (aliased) from aiToolkit/constants.js at the top of this file so
 // the route validator, the runner (server/services/stageRunner.js), and the
 // toolkit's own provider/run validation all share one source of truth. The
-// client mirror in client/src/utils/formatters.js can't import across the
+// client mirror in client/src/lib/formatters.js can't import across the
 // server boundary — comments on both sides flag the requirement to keep
 // them in lockstep.
 
@@ -117,7 +117,7 @@ export const stageConfigUpdateSchema = z.object({
     // but reject "1e3" / "1.5" / "0x10" by leaving them as the original
     // string so the inner `.number()` check fails. The digit-only rule
     // (and the `.trim()` before it) mirror `parseTimeoutMs` in
-    // client/src/utils/formatters.js and `normalizeTimeout` in
+    // client/src/lib/formatters.js and `normalizeTimeout` in
     // server/services/stageRunner.js so all three reject the same shapes.
     (v) => {
       if (v === '' || v === null) return null;

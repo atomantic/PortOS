@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createManagedVisitorHost } from './managedVisitorHost.js';
-import { EIDOVERSE_PORT } from '../lib/eidoversePort.js';
+import { EIDOVERSE_PORT } from '../lib/eidoverse/eidoversePort.js';
 it('disabled transport makes no requests and explicit configuration keeps host credentials on the fixed loopback namespace', async () => {
   const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ capabilities: { managedVisitors: null } })));
   const disabled = createManagedVisitorHost({ token: '', fetchImpl });

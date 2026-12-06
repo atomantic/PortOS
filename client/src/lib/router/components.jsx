@@ -112,9 +112,17 @@ function useRenderedRoutes(routes, { errorBoundaries = false } = {}) {
   return outlet;
 }
 
+// Reuse route objects for the same JSX even when an initial render suspends.
+const routesByChildren = new WeakMap();
+
 /** Render the first-ranked `<Route>` among `children` for the current location, nested under the calling route. */
 export function Routes({ children }) {
-  return useRenderedRoutes(createRoutesFromElements(children));
+  let routes = routesByChildren.get(children);
+  if (!routes) {
+    routes = createRoutesFromElements(children);
+    if (Array.isArray(children) || isValidElement(children)) routesByChildren.set(children, routes);
+  }
+  return useRenderedRoutes(routes);
 }
 
 /** The child route element of the route that renders it. */

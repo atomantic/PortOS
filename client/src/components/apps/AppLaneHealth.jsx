@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { RefreshCw } from '../icons';
 import { getAppLaneHealth } from '../../services/apiApps';
-import { formatCount, formatDateShort } from '../../utils/formatters';
+import { formatCount, formatDateShort } from '../../lib/formatters';
 import InfoTooltip from '../ui/InfoTooltip';
 
 const UNAVAILABLE = {

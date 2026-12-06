@@ -93,11 +93,14 @@ describe('dataManager purge scope (#3327)', () => {
     await expect(purgeCategory('tools', { subPath: 'image-gen.json' })).rejects.toMatchObject({ status: 403, code: 'CATEGORY_NOT_PURGEABLE' });
   });
 
-  it('protects durable backup admission authority from archive and both purge forms', async () => {
-    expect(CATEGORIES['backup-admission']).toMatchObject({ archivable: false, deletable: false });
-    await expect(archiveCategory('backup-admission')).rejects.toThrow(/is not archivable/);
-    await expect(purgeCategory('backup-admission')).rejects.toThrow(/is not purgeable/);
-    await expect(purgeCategory('backup-admission', { subPath: 'cut' })).rejects.toThrow(/is not purgeable/);
+  it.each([
+    ['backup-admission', 'cut'],
+    ['homebrew-checkpoints', 'portos-db.sql'],
+  ])('protects %s from archive and both purge forms', async (category, subPath) => {
+    expect(CATEGORIES[category]).toMatchObject({ archivable: false, deletable: false });
+    await expect(archiveCategory(category)).rejects.toThrow(/is not archivable/);
+    await expect(purgeCategory(category)).rejects.toThrow(/is not purgeable/);
+    await expect(purgeCategory(category, { subPath })).rejects.toThrow(/is not purgeable/);
   });
 
   // Audit cluster 04, decision 2: `data/beeper/` holds one subdirectory

@@ -3,7 +3,7 @@ import { ClipboardCheck, Rocket } from '../../icons';
 import toast from '../../ui/Toast';
 import { useCosTaskUpdates } from '../../../hooks/useCosTaskUpdates';
 import { createSlashdoTask } from '../../../services/apiAgents.js';
-import { ISSUE_BODY_PREVIEW_MAX_CHARS, isCompleteIssueContext } from '../../../../../lib/issueContext.js';
+import { ISSUE_BODY_PREVIEW_MAX_CHARS, isCompleteIssueContext } from '../../../../../server/lib/cos/issueContext.js';
 
 const RUN_STATUS_RANK = { queuing: 0, queued: 1, active: 2, completed: 3, blocked: 3 };
 

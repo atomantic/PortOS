@@ -52,7 +52,7 @@ import {
   IDEA_STATUS_COLORS,
   ADMIN_STATUS_COLORS
 } from '../constants';
-import { timeAgo, formatDateNumeric } from '../../../utils/formatters';
+import { timeAgo, formatDateNumeric } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import CopyableId from '../../ui/CopyableId';

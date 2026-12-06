@@ -8,7 +8,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import LoadFailedState from '../ui/LoadFailedState';
 import PageSkeleton from '../ui/PageSkeleton';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
-import { formatCount, timeAgo } from '../../utils/formatters';
+import { formatCount, timeAgo } from '../../lib/formatters';
 import {
   clearFinishedGitHubNotifications,
   getGitHubAccounts,

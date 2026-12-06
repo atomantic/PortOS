@@ -24,6 +24,7 @@
 
 import { claimIssueNumber, collectGithubPrIssueNumbers, issueCreatedBeforeMs, collectGitlabMrIssueNumbers, githubClaimPrArgs, githubPrRowsFromPages } from '../lib/issueClaimEvidence.js';
 import { runCliBounded } from '../lib/runCliBounded.js';
+import { runGitHubCli } from './github/github.js';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { emitLog } from './cos/cosEvents.js';
@@ -101,6 +102,7 @@ export function redactCliDetail(stderr) {
 
 /** Best-effort CLI runner: never rejects or hangs; the detectors classify the result themselves. */
 function runCli(cmd, args, cwd, env) {
+  if (cmd === 'gh') return runGitHubCli(args, CLI_TIMEOUT_MS, { cwd, env });
   return runCliBounded(cmd, args, { cwd, env, timeoutMs: CLI_TIMEOUT_MS });
 }
 
@@ -203,17 +205,21 @@ async function inFlightIssueNumbers(repoPath, forge = 'github', env, ignoreTaskI
   const refs = (branchRes.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
   let changes;
   try { changes = JSON.parse(prRes.stdout); } catch { changes = null; }
+  let comparisonQuotaWait;
   const changeNumbers = forge === 'gitlab'
     ? collectGitlabMrIssueNumbers(changes)
     : await collectGithubPrIssueNumbers(githubPrRowsFromPages(changes), async path => {
       const res = await runCli('gh', await withGithubHost([
         'api', '--paginate', '--slurp', `repos/{owner}/{repo}/${path}`
       ], repoPath), repoPath, env);
-      if (res.code !== 0) return null;
+      if (res.code !== 0) {
+        if (res.retryAt) comparisonQuotaWait = redactCliDetail(res.stderr);
+        return null;
+      }
       try { return JSON.parse(res.stdout); } catch { return null; }
     });
   if (!changeNumbers) {
-    return { error: `${forge === 'gitlab' ? 'glab' : 'gh'}-unavailable`, detail: 'Open change evidence is malformed or incomplete' };
+    return { error: `${forge === 'gitlab' ? 'glab' : 'gh'}-unavailable`, detail: comparisonQuotaWait || 'Open change evidence is malformed or incomplete' };
   }
   for (const number of changeNumbers) nums.add(number);
   for (const ref of refs) {
@@ -551,21 +557,22 @@ const FORGE_ISSUE_CONFIG = {
  * Best-effort count of ALL open issues in a repo, ignoring the author filter.
  * Used to disambiguate an empty *author-filtered* list: a repo whose only open
  * issues were filed by someone else must not be reported as "no open issues".
- * Any probe failure (list error / bad JSON / non-array) returns 0 so the caller
- * falls back to the definitive `no-open-issues` result rather than inventing a
+ * An ordinary probe failure (list error / bad JSON / non-array) returns a zero count so the caller
+ * can fall back to `no-open-issues`. Quota exhaustion stays transient rather than inventing a
  * phantom count. Reuses `cfg.listArgs`, which is the base list WITHOUT the
  * `--author` filter (the filter is appended separately in detectForgeIssues).
  */
 async function countOpenIssuesUnfiltered(cfg, repoPath, env) {
   const res = await runCli(cfg.cli, [...cfg.listArgs], repoPath, env);
-  if (res.code !== 0) return 0;
+  if (res.retryAt) return { quotaWait: redactCliDetail(res.stderr) };
+  if (res.code !== 0) return { count: 0 };
   let raw;
   try {
     raw = JSON.parse(res.stdout || '[]');
   } catch {
-    return 0;
+    return { count: 0 };
   }
-  return Array.isArray(raw) ? raw.length : 0;
+  return { count: Array.isArray(raw) ? raw.length : 0 };
 }
 
 /**
@@ -710,7 +717,7 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
  * runs only when the list is non-empty, so an empty queue parks without a
  * wasted branch/PR scan.
  */
-async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', issueExcludeLabels = [], issueMinAgeMinutes, requireComplete = false, ignoreTaskId = null, prefetchedIssues = null } = {}, env) {
+async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', issueExcludeLabels = [], issueMinAgeMinutes, workItemLimit, requireComplete = false, ignoreTaskId = null, prefetchedIssues = null } = {}, env) {
   const cfg = FORGE_ISSUE_CONFIG[forgeKey];
   const repoPath = app?.repoPath;
   if (!repoPath) return { actionable: false, count: 0, reason: 'no-repo-path' };
@@ -738,7 +745,8 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
   if (listing.transient) return listing.transient;
   const { resolvedEnv } = listing;
   if (listing.parkedOrgOwner) {
-    return parked(cfg.ownerIsOrgReason, await countOpenIssuesUnfiltered(cfg, repoPath, resolvedEnv));
+    const { count, quotaWait } = await countOpenIssuesUnfiltered(cfg, repoPath, resolvedEnv);
+    return quotaWait ? forgeTransient(cfg, 'gh-unavailable', null, quotaWait) : parked(cfg.ownerIsOrgReason, count);
   }
   const { issues, truncated, authorApplied } = listing;
 
@@ -763,7 +771,8 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
     // when the other-authored issues are all blocked/assigned/decomposed
     // epics. Counting claimable ones would cost the full skip-list scan here.
     if (authorApplied) {
-      const openCount = await countOpenIssuesUnfiltered(cfg, repoPath, resolvedEnv);
+      const { count: openCount, quotaWait } = await countOpenIssuesUnfiltered(cfg, repoPath, resolvedEnv);
+      if (quotaWait) return forgeTransient(cfg, 'gh-unavailable', null, quotaWait);
       if (openCount > 0) return parked('no-authored-issues', openCount);
     }
     return parked('no-open-issues');
@@ -826,7 +835,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
     skipCauses,
     reason: actionable.length > 0 ? 'actionable-issues' : 'no-actionable-issues',
     sample: actionable.slice(0, 5).map((i) => i.number),
-    candidates: orderedActionable.slice(0, 5).map((i) => ({
+    candidates: orderedActionable.slice(0, Number.isInteger(workItemLimit) ? Math.min(WORK_ITEM_LIMIT, Math.max(5, workItemLimit)) : 5).map((i) => ({
       number: i.number,
       title: i.title || '',
       epic: isActionableEpic(i),
@@ -871,7 +880,7 @@ export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 
 }
 
 // Forge-specific detector entry points (thin wrappers over the shared factory).
-export const detectGithubIssues = (app, opts) => detectForgeIssues('claim-issue', app, opts);
+export const detectGithubIssues = (app, opts) => detectForgeIssues('claim-issue', app, opts, opts?.env);
 export const detectGitlabIssues = (app, opts) => detectForgeIssues('claim-issue-gitlab', app, opts);
 
 /**

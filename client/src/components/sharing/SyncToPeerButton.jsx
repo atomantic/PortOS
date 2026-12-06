@@ -1,4 +1,5 @@
 import { Link } from '../../lib/router/index.js';
+import { getInstances } from '../../services/apiInstances.js';
 /**
  * SyncToPeerButton — dropdown of federated PortOS peers that toggles per-record
  * peer-sync subscriptions for supported creative records.
@@ -35,7 +36,7 @@ import useClickOutside from '../../hooks/useClickOutside.js';
 import useEscapeKey from '../../hooks/useEscapeKey.js';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosition.js';
-import { getInstances } from '../../services/apiSystem.js';
+
 import { listPeerSubscriptions, subscribeToPeer, unsubscribeFromPeer } from '../../services/apiPeerSync.js';
 
 const MENU_WIDTH = 288; // w-72
@@ -131,7 +132,6 @@ export default function SyncToPeerButton({
 
   const subscriptionForPeer = (peerInstanceId) =>
     subscriptions.find((s) => s.peerId === peerInstanceId) || null;
-
 
   const handleToggle = async (peer) => {
     setBusyPeerId(peer.instanceId);

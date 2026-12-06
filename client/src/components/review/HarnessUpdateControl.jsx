@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getHarnessUpdateReference } from '../../services/apiHarnesses.js';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

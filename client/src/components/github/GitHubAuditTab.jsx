@@ -5,7 +5,7 @@ import { ExternalLink, Search, Undo2 } from '../icons';
 import Pill from '../ui/Pill';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 import {
   applyGitHubAuditSuggestion,
   getGitHubAccounts,

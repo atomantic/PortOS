@@ -4,8 +4,8 @@ import { FileText } from '../icons';
 import { getMusicVideoFestivalPacket, previewMusicVideoFestivalPacket, saveMusicVideoFestivalPacket } from '../../services/apiMusicVideo.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
-import { formatCount } from '../../utils/formatters.js';
-import PublishCard from './PublishCard.jsx';
+import { formatCount } from '../../lib/formatters.js';
+import PublishCard from './publish/PublishCard.jsx';
 import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
 
 const inputClass = 'w-full rounded border border-port-border bg-port-bg p-2 text-sm';

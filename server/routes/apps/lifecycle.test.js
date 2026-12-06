@@ -11,7 +11,7 @@ import { join } from 'path';
 const REAL_DIR = tmpdir();
 import lifecycleRoutes from './lifecycle.js';
 import { authGate, hostControlRouteGate } from '../../services/authGate.js';
-import { eidoverseStartCommand } from '../../lib/eidoverseStartCommand.js';
+import { eidoverseStartCommand } from '../../lib/eidoverse/eidoverseStartCommand.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../../lib/portosAuthCore.js';
 

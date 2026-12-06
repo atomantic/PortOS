@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { getNote } from '../../../services/apiNotes.js';
 import useLatestRequest from '../../../hooks/useLatestRequest';
 import { RefreshCw, Clock } from '../../icons';
-import { formatCount, timeAgo } from '../../../utils/formatters';
+import { formatCount, timeAgo } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 

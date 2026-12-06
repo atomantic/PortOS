@@ -28,7 +28,7 @@ import { FormField } from '../ui/FormField';
 import ModelSelect from '../ModelSelect';
 import ModelDownloadBadge from '../media/ModelDownloadBadge';
 import FactLink from './FactLink';
-import { formatBytes } from '../../utils/formatters.js';
+import { formatBytes } from '../../lib/formatters.js';
 
 // Shared by the three sub-label lines below so they can't drift apart.
 const HINT_CLASS = 'text-[10px] text-gray-500 leading-snug mt-1';

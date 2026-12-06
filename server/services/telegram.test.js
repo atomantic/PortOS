@@ -144,6 +144,8 @@ vi.mock('../lib/uuid.js', () => ({ v4: vi.fn(() => 'test-uuid') }));
 
 async function loadTelegram() {
   vi.resetModules();
+  const { registerLateBoundService } = await import('../lib/lateBoundServices.js');
+  registerLateBoundService('agentManagement', () => import('./agent/agentManagement.js'));
   return import('./telegram.js');
 }
 

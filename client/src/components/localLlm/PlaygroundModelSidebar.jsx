@@ -4,7 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Pill from '../ui/Pill';
 import { localLlmTargetKey } from '../../lib/localLlmTargetKey';
-import { formatBytes, recommendedRamGb, timeUntil } from '../../utils/formatters';
+import { formatBytes, recommendedRamGb, timeUntil } from '../../lib/formatters';
 import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 
 const CATEGORY_LABELS = {

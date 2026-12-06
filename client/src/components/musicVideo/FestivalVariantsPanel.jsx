@@ -6,9 +6,9 @@ import {
 } from '../../services/apiMusicVideo.js';
 import { useSseProgress } from '../../hooks/useSseProgress.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
-import { formatCount, formatTime } from '../../utils/formatters.js';
+import { formatCount, formatTime } from '../../lib/formatters.js';
 import { reviewButtonClass as buttonClass, reviewFieldClass as fieldClass } from './controlClasses.js';
-import PublishCard from './PublishCard.jsx';
+import PublishCard from './publish/PublishCard.jsx';
 import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
 
 const STATE_LABELS = { current: 'Current', stale: 'Out of date', none: 'Not yet' };

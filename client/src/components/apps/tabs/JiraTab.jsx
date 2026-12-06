@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { getMySprintTickets } from '../../../services/apiJira.js';
 import { AlertTriangle, RefreshCw } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import KanbanBoard from '../../KanbanBoard';
 import JiraConfigPanel from '../JiraConfigPanel';
-import { getMySprintTickets } from '../../../services/apiSystem.js';
 
 /**
  * Everything JIRA for one app: the integration config and the sprint Kanban

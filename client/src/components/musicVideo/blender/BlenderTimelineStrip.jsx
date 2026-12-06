@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { BLENDER_SHOT_STAGES, blenderShotStage, blenderShotTiming } from '../../../lib/musicVideoBlender.js';
-import { formatCount, formatDurationSec } from '../../../utils/formatters.js';
+import { formatCount, formatDurationSec } from '../../../lib/formatters.js';
 
 const STAGE_FILL = {
   final: 'bg-port-success/70',

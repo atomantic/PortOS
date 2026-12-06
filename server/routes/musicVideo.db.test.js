@@ -33,7 +33,7 @@ vi.mock('../lib/db.js', async (importOriginal) => {
 const health = await checkHealth();
 const runDb = requireDbOrSkip('routes/musicVideo.db.test', health.connected, health.error);
 if (runDb) await ensureSchema();
-const { persist } = await import('../services/musicVideo/projectsDB.js');
+const { persist } = await import('../services/musicVideo/projects/projectsDB.js');
 const { default: musicVideoRouter } = await import('./musicVideo.js');
 
 const app = express();

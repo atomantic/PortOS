@@ -29,7 +29,7 @@ Use prefix: `refactor(scope):` or `chore(scope):`
 
 **What the agent did**:
 1. Named the slice (`client/src/components/cos/tabs/schedule/`)
-2. Found a local date formatter that duplicates `formatDateShort` in `client/src/utils/formatters.js`
+2. Found a local date formatter that duplicates `formatDateShort` in `client/src/lib/formatters.js`
 3. Confirmed no open issue already proposed the reuse
 4. Filed one issue naming both sites and the replacement
 5. Left `git status` clean

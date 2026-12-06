@@ -18,12 +18,12 @@ const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'mv-scene-hooks-test-'));
 vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: () => TEST_DATA_ROOT }));
 vi.mock('./settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 const dispatchStoryboardStillClip = vi.fn(async () => ({ jobId: 'clip-job' }));
-vi.mock('./musicVideo/productionDispatch.js', () => ({ dispatchStoryboardStillClip: (...a) => dispatchStoryboardStillClip(...a) }));
+vi.mock('./musicVideo/production/productionDispatch.js', () => ({ dispatchStoryboardStillClip: (...a) => dispatchStoryboardStillClip(...a) }));
 
 const { mediaJobEvents } = await import('./mediaJobQueue/index.js');
 const { musicVideoEvents } = await import('./musicVideo/events.js');
 const projects = await import('./musicVideo/projects.js');
-const boardEdits = await import('./musicVideo/projectBoardEdits.js');
+const boardEdits = await import('./musicVideo/projects/projectBoardEdits.js');
 const imageHook = await import('./musicVideoSceneImageHook.js');
 const videoHook = await import('./musicVideoSceneVideoHook.js');
 const spendHook = await import('./musicVideoRenderSpendHook.js');

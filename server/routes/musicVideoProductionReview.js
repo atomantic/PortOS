@@ -19,7 +19,7 @@ import {
   musicVideoProductionRevertSchema,
   musicVideoProductionReviseSchema,
 } from '../lib/musicVideo/routeValidation/productionReview.js';
-import { getProductionReview, getProductionReadiness, saveProductionDraft, prepareProductionReview, approveProductionReview, renderProductionProof, requireProductionReviewer, importProductionPlanning, bindProductionShot, addProductionFeedback, closeProductionFeedback, syncLyricAnchors, removeStaleStoryboardRows, reviseProductionFromFeedback, revertProductionInput, importDocumentShots, reverifyProductionAlignment } from '../services/musicVideo/productionReviewService.js';
+import { getProductionReview, getProductionReadiness, saveProductionDraft, prepareProductionReview, approveProductionReview, renderProductionProof, requireProductionReviewer, importProductionPlanning, bindProductionShot, addProductionFeedback, closeProductionFeedback, syncLyricAnchors, removeStaleStoryboardRows, reviseProductionFromFeedback, revertProductionInput, importDocumentShots, reverifyProductionAlignment } from '../services/musicVideo/production/productionReviewService.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 

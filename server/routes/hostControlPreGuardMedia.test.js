@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import sharp from 'sharp';
-import { expectAuthorizedWorkflows } from './hostControlTestHarness.js';
+import { expectAuthorizedWorkflows } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('../lib/paths.js', async (importOriginal) =>

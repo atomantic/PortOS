@@ -76,7 +76,7 @@ async function main() {
   const lintClient = mode === 'full' || clientFiles.length > 0;
   const lintServer = mode === 'full' || touchesServer(repoFiles);
   if (!lintClient && !lintServer) {
-    console.log('No changed client, server, scripts, lib, or autofixer JavaScript files require linting.');
+    console.log('No changed client, server, scripts, lib, autofixer, or browser JavaScript files require linting.');
     process.exit(0);
   }
 
@@ -96,7 +96,7 @@ async function main() {
   if (lintServer) {
     checks.push(
       { heading: 'Running server lint (whole tree).', result: runBiome(SERVER_LINT_ARGS, join(repoRoot, 'server')) },
-      { heading: 'Running scripts, lib, and autofixer lint.', result: runBiome(SHARED_LINT_ARGS, repoRoot) },
+      { heading: 'Running scripts, lib, autofixer, and browser lint.', result: runBiome(SHARED_LINT_ARGS, repoRoot) },
     );
   }
 

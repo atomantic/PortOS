@@ -19,7 +19,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import toast from '../components/ui/Toast';
 import useListResource from '../hooks/useListResource';
 import { createStoryboard, deleteStoryboard, listStoryboards } from '../services/apiStoryboards.js';
-import { formatCount, formatTimecode, timeAgo } from '../utils/formatters';
+import { formatCount, formatTimecode, timeAgo } from '../lib/formatters';
 import { aspectClass, takeSrc } from '../components/storyboards/storyboardArt';
 
 const fetchStoryboards = () => listStoryboards({ silent: true });

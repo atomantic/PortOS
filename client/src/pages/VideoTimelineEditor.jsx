@@ -5,7 +5,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
-import { formatPercent, formatTimecode } from '../utils/formatters';
+import { formatPercent, formatTimecode } from '../lib/formatters';
 import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
 import { useTimelineProjectData } from './useTimelineProjectData';

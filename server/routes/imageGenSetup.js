@@ -22,7 +22,7 @@ import {
 } from '../lib/imageGenSetupValidation.js';
 import { Router } from '../lib/http/index.js';
 import { join } from 'node:path';
-import { realpathSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { getSettings } from '../services/settings.js';
@@ -106,8 +106,8 @@ async function resolveSetupInterpreter(req, candidate) {
     // (common for a test's temp data root, and possible for a real install
     // whose data dir sits on a symlinked volume) would otherwise compare an
     // unresolved root against a resolved candidate and never match.
-    const realCandidate = realpathSync(candidate);
-    const realVenvRoot = realpathSync(join(PATHS.data, 'python'));
+    const realCandidate = await realpath(candidate);
+    const realVenvRoot = await realpath(join(PATHS.data, 'python'));
     if (isPathInsideDir(realVenvRoot, realCandidate)) return true;
   } catch {
     // Candidate or the managed venv root doesn't exist (yet) or isn't

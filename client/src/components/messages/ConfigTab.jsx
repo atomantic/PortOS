@@ -2,7 +2,7 @@ import { Link } from '../../lib/router/index.js';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Trash2, RefreshCw, Mail, Globe, MessageSquare, Save, ExternalLink, User } from '../icons';
 import toast from '../ui/Toast';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import {
   enableGmailApi,

@@ -1,7 +1,7 @@
 /** Local runtime protocol preflight, library verification, and persisted asset locks. */
 
-import { buildEidoverseCitySurface } from '../../lib/eidoverseCitySurface.js';
-import { eidoverseModelBounds } from '../../lib/eidoverseCityLayout.js';
+import { buildEidoverseCitySurface } from '../../lib/eidoverse/eidoverseCitySurface.js';
+import { eidoverseModelBounds } from '../../lib/eidoverse/eidoverseCityLayout.js';
 import {
   EIDOVERSE_ASSET_RECIPE_VERSION,
   EIDOVERSE_WORLD_DESIGN_VERSION,
@@ -9,8 +9,8 @@ import {
   isValidEidoverseAssetOverridePath,
   resolveEidoverseAssetRecipe,
   resolveEidoverseDesign,
-} from '../../lib/eidoverseWorldDesign.js';
-import { eidoverseLabelCapabilities } from '../../lib/eidoverseWorldLabels.js';
+} from '../../lib/eidoverse/eidoverseWorldDesign.js';
+import { eidoverseLabelCapabilities } from '../../lib/eidoverse/eidoverseWorldLabels.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { getCosPresence, getWorldV4AgentToken, resolveWorldWsUrl, throwIfAborted, waitWithSignal } from './eidoverseWorldConnection.js';

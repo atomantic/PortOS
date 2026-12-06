@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { X, ArrowUp, ArrowDown, Trash2, Plus, Save, Clock } from '../icons';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { WIDGETS, WIDGETS_BY_ID } from './widgetRegistry.jsx';
-import { isValidTimeString, MORNING_DEFAULT_WINDOW } from '../../utils/timeWindow.js';
+import { isValidTimeString, MORNING_DEFAULT_WINDOW } from '../../lib/timeWindow.js';
 import toast from '../ui/Toast';
 import Modal from '../ui/Modal';
 

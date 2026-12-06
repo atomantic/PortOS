@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { normalizeTitleCard, titleCardVisible, titleCardWindows } from '../../../../server/lib/musicVideo/musicVideoTitleCard.js';
 import useGeneratedPreview from '../../hooks/useGeneratedPreview.js';
-import { hashString } from '../../utils/hashString.js';
+import { hashString } from '../../lib/hashString.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { usePreviewFilmLook } from './PreviewFilmLook.jsx';
 import { useCanvasLensReporter } from './CanvasLensReports.jsx';

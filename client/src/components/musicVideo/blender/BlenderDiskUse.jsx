@@ -4,7 +4,7 @@ import toast from '../../ui/Toast';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { useFilmApi } from './FilmApiContext.jsx';
 import { isBlenderJobActive } from '../../../lib/musicVideoBlender.js';
-import { formatBytes, formatCount } from '../../../utils/formatters.js';
+import { formatBytes, formatCount } from '../../../lib/formatters.js';
 import { buttonCls } from './blenderStyles.js';
 
 /**

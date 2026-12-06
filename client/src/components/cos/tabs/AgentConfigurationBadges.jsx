@@ -1,7 +1,7 @@
 import { Eye, GitBranch, GitPullRequest, RefreshCw, Sparkles } from '../../icons';
 import { DEFAULT_REVIEWER, normalizeReviewers, reviewerLabel } from '../constants';
 import { isProviderReviewer } from '../../../lib/reviewerPins.js';
-import { harnessLabel, providerHarnessId } from '../../../utils/providerHarnesses';
+import { harnessLabel, providerHarnessId } from '../../../lib/providers/providerHarnesses';
 import { isFalsyMeta, isTruthyMeta } from '../../../../../server/lib/metadataFlags.js';
 
 // Every posture the agent-configuration badge row can render. Kept beside the row

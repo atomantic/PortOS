@@ -5,7 +5,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
 import FilePickerButton from '../../ui/FilePickerButton';
 import PersistentMindTemporaryRoute from '../PersistentMindTemporaryRoute';
-import { UPLOAD_IMAGE_ACCEPT } from '../../../utils/fileUpload';
+import { UPLOAD_IMAGE_ACCEPT } from '../../../lib/fileUpload';
 import { ConversationItem, MAX_MESSAGE_IMAGES, MindImage, MindTurnIndicator } from './MindPanelParts.jsx';
 import MindTurnActivity from './MindTurnActivity.jsx';
 
@@ -62,10 +62,11 @@ export default function MindConversationPanel({
           </div>
         ) : (
           <ol className="space-y-3">
-            {conversationItems.map(({ event, activity }) => activity ? (
+            {conversationItems.map(({ event, activity, settledEvent }) => activity ? (
               <MindTurnActivity
                 key={`activity:${event.turnId}`}
                 activity={activity}
+                settledEvent={settledEvent}
                 progress={event.turnId === activeTurnId ? turnProgress : null}
                 selectedEventId={selectedEventId}
                 onSelect={selectEvent}

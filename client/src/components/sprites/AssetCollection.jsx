@@ -22,7 +22,7 @@ import CorrectionNote, { CorrectionToggleButton } from './CorrectionNote.jsx';
 import SpritePreview from './SpritePreview.jsx';
 import { hasSpritePreview, isVideoAsset, assetVersionToken, spriteAssetUrl } from './spriteAssets.js';
 import { groupSpriteAssetsByRole } from '../../lib/spriteFacets.js';
-import { formatBytes } from '../../utils/formatters.js';
+import { formatBytes } from '../../lib/formatters.js';
 
 // Status → badge tone. Kept here rather than in the pure facet module so the
 // classifier stays free of presentation concerns.

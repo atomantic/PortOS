@@ -94,9 +94,9 @@ import { buildSongBookPatch, songBookDraftsEqual, SCROLL_DURATION_MIN, SCROLL_DU
 import { transposeText } from '../lib/tabNotation.js';
 import { VOICING_INSTRUMENTS, toVoicingInstrument } from '../lib/chordShapes.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
-import { formatBytes, formatDurationSec } from '../utils/formatters';
-import { isHttpUrl } from '../utils/urlNormalize';
-import { readFileAsBase64, JSON_UPLOAD_MAX_FILE_SIZE } from '../utils/fileUpload';
+import { formatBytes, formatDurationSec } from '../lib/formatters';
+import { isHttpUrl } from '../lib/urlNormalize';
+import { readFileAsBase64, JSON_UPLOAD_MAX_FILE_SIZE } from '../lib/fileUpload';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import {
   getSong,

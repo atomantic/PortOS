@@ -1,7 +1,7 @@
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { useEffect, useState } from 'react';
 import { useSocket } from '../../hooks/useSocket';
-import { coalesce } from '../../utils/coalesce';
+import { coalesce } from '../../lib/coalesce';
 import { isAgentHandoff } from '../../lib/agentOutcome';
 import { mergeAgentRecords } from '../../lib/mergeCosAgentRecords';
 import { summarizeHealthIssues } from './constants';

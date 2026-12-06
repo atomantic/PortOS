@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { cancelCodingTrials, getCodingTrials, startCodingTrials } from '../../../services/apiLocalLlm.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
-import { formatCount, formatDateTime, formatDurationMs } from '../../../utils/formatters';
+import { formatCount, formatDateTime, formatDurationMs } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 

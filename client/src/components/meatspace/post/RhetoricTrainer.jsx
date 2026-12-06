@@ -3,10 +3,10 @@ import { ArrowLeft, CheckCircle, Feather, RotateCcw, Save, Sparkles } from '../.
 import { evaluateRhetoricAttempt, submitTrainingEntry, updatePostConfig } from '../../../services/apiMeatspace.js';
 import { getLoadedLlmModels } from '../../../services/apiLocalLlm.js';
 import useProviderModels from '../../../hooks/useProviderModels';
-import { isEmbeddingModel } from '../../../utils/localModelHeuristics';
-import { isLocalEndpoint, isLocalInstanceProvider, localBackendForProvider } from '../../../utils/providerEndpoints';
-import { isOllamaBackedProvider } from '../../../utils/providerTypes';
-import { mergeModelLists } from '../../../utils/providerModels';
+import { isEmbeddingModel } from '../../../lib/localModelHeuristics';
+import { isLocalEndpoint, isLocalInstanceProvider, localBackendForProvider } from '../../../lib/providers/providerEndpoints';
+import { isOllamaBackedProvider } from '../../../lib/providers/providerTypes';
+import { mergeModelLists } from '../../../lib/providers/providerModels';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';

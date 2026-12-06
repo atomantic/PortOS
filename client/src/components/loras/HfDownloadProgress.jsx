@@ -1,5 +1,5 @@
 import ProgressBar from '../ui/ProgressBar';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import { pctOf } from './loraDisplay';
 
 // Byte-level download progress bar for an in-flight HuggingFace LoRA install.

@@ -54,8 +54,8 @@
 
 import { asArray } from './arrayUtils.js';
 import { EVOLUTION_STAGES, EVOLUTION_STAGE_LABELS, isDeclaredEvolution } from './characterEvolution.js';
-import { computeTopologicalNodeOrder } from './fableLoomProduction.js';
-import { enumerateEpisodePlaythroughs } from './fableLoomPlaytest.js';
+import { computeTopologicalNodeOrder } from './fableLoom/fableLoomProduction.js';
+import { enumerateEpisodePlaythroughs } from './fableLoom/fableLoomPlaytest.js';
 import { isNonBlankStr } from './textUtils.js';
 
 /**

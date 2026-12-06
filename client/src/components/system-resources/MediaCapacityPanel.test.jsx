@@ -21,6 +21,7 @@ vi.mock('../../services/socket', () => ({ default: socket }));
 
 const api = vi.hoisted(() => ({ getInstances: vi.fn(), getGpuQuietHours: vi.fn(), resumeGpu: vi.fn() }));
 vi.mock('../../services/apiSystem.js', () => api);
+vi.mock('../../services/apiInstances.js', () => api);
 
 const MediaCapacityPanel = (await import('./MediaCapacityPanel.jsx')).default;
 

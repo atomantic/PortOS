@@ -3,7 +3,7 @@ import { Link, useSearchParams } from '../../../lib/router/index.js';
 import { getMemoryVersions, getMemoryVersion } from '../../../services/apiMemory.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
-import { formatCount, formatDateTime } from '../../../utils/formatters';
+import { formatCount, formatDateTime } from '../../../lib/formatters';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 
 const HISTORY_EVENTS = ['cos:memory:updated', 'cos:memory:deleted'];

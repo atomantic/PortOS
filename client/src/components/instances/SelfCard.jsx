@@ -1,6 +1,7 @@
 import { Network, Edit3, Check, X, Database, Brain, CheckCircle2, Clock, Globe } from '../icons';
+import { updateSelfInstance } from '../../services/apiInstances.js';
 import toast from '../ui/Toast';
-import { updateSelfInstance } from '../../services/apiSystem.js';
+
 import { SNAPSHOT_CATEGORIES } from './syncCategoryMeta';
 import { setDocumentTitleInstanceName } from '../../hooks/useDocumentTitle.js';
 

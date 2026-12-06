@@ -12,7 +12,7 @@ import {
   archiveGitHubRepo,
   unarchiveGitHubRepo,
 } from '../../services/apiGithub.js';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 import PageSkeleton from '../ui/PageSkeleton';
 import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';

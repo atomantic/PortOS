@@ -6,7 +6,8 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { getInstances } from '../services/apiSystem.js';
+import { getInstances } from '../services/apiInstances.js';
+
 import { fetchSyncIntegrity } from '../services/apiPeerSync.js';
 import { KIND_TO_CATEGORY } from '../../../server/lib/instanceSyncCategories.js';
 

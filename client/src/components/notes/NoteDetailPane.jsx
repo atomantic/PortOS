@@ -3,7 +3,7 @@ import { FolderOpen, ArrowLeft, Edit3, Save, Trash2, X, BookOpen } from '../icon
 import BrailleSpinner from '../BrailleSpinner.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import ForceSaveNoteRow from '../ForceSaveNoteRow.jsx';
-import { timeAgo, formatBytes } from '../../utils/formatters.js';
+import { timeAgo, formatBytes } from '../../lib/formatters.js';
 
 export default function NoteDetailPane({
   selectedNote, loading, error, onRetry, onBack, backLabel = 'Back', headerBackLabel = backLabel,

@@ -17,7 +17,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getInstances } from '../services/apiSystem.js';
+import { getInstances } from '../services/apiInstances.js';
+
 import {
   federatedMediaModelKey,
   federatedMediaModelsForPeer,

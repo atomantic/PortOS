@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render as renderView, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 import DataManager from './DataManager';
-import { formatBytes } from '../utils/formatters';
+import { formatBytes } from '../lib/formatters';
 vi.mock('../components/dataManager/CosStoragePanel', () => ({ default: ({ onMaintenanceComplete }) => <button onClick={onMaintenanceComplete}>Complete recording cleanup</button> }));
 import socket from '../services/socket';
 import { getTombstoneSweepStatus, sweepTombstonesNow } from '../services/apiPeerSync.js';

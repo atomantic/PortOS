@@ -9,7 +9,7 @@ import {
   recordEidoverseFoundation,
   withdrawEidoverseFoundation,
 } from '../../services/apiSystem.js';
-import { formatDateShort, timeAgo } from '../../utils/formatters';
+import { formatDateShort, timeAgo } from '../../lib/formatters';
 import { parseJsonObject } from './parseJsonObject';
 
 /**

@@ -425,6 +425,49 @@ describe('execGh rate limit and call accounting', () => {
     await expect(again).resolves.toBe('');
   });
 
+  it('blocks only the exhausted API bucket and credential on the affected host', async () => {
+    const failed = makeChild();
+    const probe = makeChild();
+    const graphql = makeChild();
+    const otherCredential = makeChild();
+    const enterprise = makeChild();
+    spawn.mockReturnValueOnce(failed).mockReturnValueOnce(probe).mockReturnValueOnce(graphql)
+      .mockReturnValueOnce(otherCredential).mockReturnValueOnce(enterprise);
+    const env = { GH_TOKEN: 'fixture-account-one' };
+    const attempt = execGh(['api', '--hostname', 'github.com', 'repos/o/r'], 5000, { env });
+    failed.stderr.emit('data', Buffer.from('HTTP 403: API rate limit exceeded'));
+    failed.emit('close', 1);
+    await expect(attempt).rejects.toMatchObject({ code: 'GITHUB_QUOTA_WAIT' });
+    expect(spawn.mock.calls[1][1]).toEqual(['api', 'rate_limit', '--hostname', 'github.com']);
+    const reset = Math.floor(Date.now() / 1000) + 180;
+    probe.stdout.emit('data', Buffer.from(JSON.stringify({ resources: { core: { remaining: 0, reset } } })));
+    probe.emit('close', 0);
+    await Promise.resolve();
+    await expect(execGh(['api', 'user'], 5000, { env })).rejects.toMatchObject({ code: 'GITHUB_QUOTA_WAIT', retryAt: reset * 1000 });
+    for (const [child, args, opts] of [
+      [graphql, ['api', 'graphql'], { env }],
+      [otherCredential, ['api', 'user'], { env: { GH_TOKEN: 'fixture-account-two' } }],
+      [enterprise, ['api', 'user', '--hostname', 'github.example.test'], { env }],
+    ]) {
+      const read = execGh(args, 5000, opts);
+      child.emit('close', 0);
+      await expect(read).resolves.toBe('');
+    }
+  });
+
+  it('honors the Retry-After response header for a secondary limit without a quota probe', async () => {
+    const child = makeChild();
+    spawn.mockReturnValueOnce(child);
+    const started = Date.now();
+    const attempt = execGh(['api', 'repos/o/r', '--include'], 5000, { env: {} });
+    child.stdout.emit('data', Buffer.from('HTTP/2.0 429 Too Many Requests\r\nRetry-After: 120\r\n\r\n{}'));
+    child.stderr.emit('data', Buffer.from('HTTP 429'));
+    child.emit('close', 1);
+    await expect(attempt).rejects.toMatchObject({ retryAt: started + 120_000 });
+    await expect(execGh(['api', 'graphql'], 5000, { env: {} })).rejects.toMatchObject({ code: 'GITHUB_QUOTA_WAIT' });
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
   it('counts api, pr and issue calls by the caller outside github.js', async () => {
     const child = makeChild();
     spawn.mockReturnValue(child);

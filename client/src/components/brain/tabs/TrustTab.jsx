@@ -17,7 +17,7 @@ import {
   destinationInfo
 } from '../constants';
 import ConfidenceBadge from '../ConfidenceBadge';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 
 export default function TrustTab() {
   const [entries, setEntries] = useState([]);

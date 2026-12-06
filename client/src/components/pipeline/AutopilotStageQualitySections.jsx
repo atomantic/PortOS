@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import AutopilotStageRoutingForm from './AutopilotStageRoutingForm';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import { READINESS_GATE_LABELS, READINESS_GATE_ORDER } from '../../lib/editorialHealth.js';
 
 // Bounds are UI constraints; the fallback values come from the shared defaults.

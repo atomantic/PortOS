@@ -1,6 +1,6 @@
 import express from '../lib/http/index.js';
 import { reviewItemsQuerySchema } from '../lib/queryValidation.js';
-import { asyncHandler } from '../lib/errorHandler.js';
+import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import * as reviewService from '../services/review.js';
 import { claimQueueDelivery } from '../services/reviewQueueDelivery.js';
@@ -16,7 +16,44 @@ import {
   promoteAskQueueSchema,
 } from '../lib/reviewValidation.js';
 
+import {
+  applyRequiredCiMigrationSchema, proposeRequiredCiMigrationSchema,
+} from '../lib/requiredCiMigrationValidation.js';
+
 const router = express.Router();
+
+router.post('/required-ci-migrations', asyncHandler(async (req, res) => {
+  const input = validateRequest(proposeRequiredCiMigrationSchema, req.body);
+  const { proposeRequiredCiMigration } = await import('../services/requiredCiMigrationReview.js');
+  res.status(201).json(await proposeRequiredCiMigration(input));
+}));
+
+router.get('/required-ci-migrations/:id', asyncHandler(async (req, res) => {
+  const { getRequiredCiMigrationPreview } = await import('../services/requiredCiMigrationReview.js');
+  res.json(await getRequiredCiMigrationPreview(req.params.id));
+}));
+
+router.post('/required-ci-migrations/apply', asyncHandler(async (req, res) => {
+  const auth = req.portosAuthContext;
+  // Auth-off localhost and delegated API sessions must never approve this.
+  if (!auth?.enabled || !auth.authenticated || auth.method !== 'session' || !auth.sessionId
+    || auth.sessionLabel || req.headers.authorization || !req.headers.cookie) {
+    throw new ServerError('Sign in with an instance password in your browser to approve this change.',
+      { status: 403, code: 'CI_CHECK_OWNER_REQUIRED' });
+  }
+  const { notificationId, revision, password } = validateRequest(applyRequiredCiMigrationSchema, req.body);
+  const { isLoginRateLimited, recordLoginFailure, clearLoginFailures, verifyPassword } = await import('../services/auth.js');
+  if (isLoginRateLimited(req.ip)) {
+    throw new ServerError('Too many password attempts. Try again in a minute.', { status: 429, code: 'AUTH_RATE_LIMITED' });
+  }
+  if (!await verifyPassword(password)) {
+    recordLoginFailure(req.ip);
+    throw new ServerError('Password confirmation failed.', { status: 403, code: 'CI_CHECK_PASSWORD_INVALID' });
+  }
+  clearLoginFailures(req.ip);
+  const { approveRequiredCiMigration } = await import('../services/requiredCiMigrationReview.js');
+  res.json(await approveRequiredCiMigration(notificationId, revision));
+}));
 
 // GET /api/review/items — optional status/type filters and limit/offset pagination.
 router.get('/items', asyncHandler(async (req, res) => {

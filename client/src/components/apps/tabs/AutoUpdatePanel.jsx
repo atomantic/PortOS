@@ -3,7 +3,7 @@ import { AlertTriangle, Bot, Check, Clock, GitBranch, Loader, Tag } from '../../
 import toast from '../../ui/Toast';
 import { getAutoUpdateStatus, patchSettingsSlice } from '../../../services/apiSystem.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
-import { formatDateTime, timeAgo } from '../../../utils/formatters';
+import { formatDateTime, timeAgo } from '../../../lib/formatters';
 
 // Why the updater is standing by, in the user's words rather than the
 // scheduler's reason codes. The server sends both; only the detail is rendered

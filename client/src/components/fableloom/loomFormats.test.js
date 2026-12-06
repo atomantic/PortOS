@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { LOOM_FORMATS as SERVER_FORMAT_IDS } from '../../../../server/lib/fableLoomFormats.js';
+import { LOOM_FORMATS as SERVER_FORMAT_IDS } from '../../../../server/lib/fableLoom/fableLoomFormats.js';
 import {
   LOOM_FORMATS, episodesNeedingReformat, isTeleplayFormat, loomFormatHint, loomFormatLabel, sceneNeedsReformat,
 } from './loomFormats.js';

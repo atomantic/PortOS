@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
 const generateImage = vi.fn();
-vi.mock('../services/apiSystem.js', () => ({
+vi.mock('../services/apiImageVideo.js', () => ({
   generateImage: (...args) => generateImage(...args),
 }));
 // pipelineImageCfgToRenderOpts is exercised for real (pure); pass a minimal cfg.

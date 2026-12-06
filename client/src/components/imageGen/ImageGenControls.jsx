@@ -15,7 +15,7 @@ import { localImageInputLimits } from '../../../../server/lib/localImageInputRul
 import { randomSeed } from '../../lib/genUtils';
 import { RUNNER_FAMILIES } from '../../lib/runnerFamilies';
 import { IMAGE_GEN_MODE, isCloudCliMode } from '../../lib/imageGenBackends';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import ResolutionField from '../media/ResolutionField';
 import { FormField } from '../ui/FormField';
 import ImageGenModelSection from './ImageGenModelSection';

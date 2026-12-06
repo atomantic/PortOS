@@ -8,7 +8,7 @@
 
 import { useState, useEffect } from 'react';
 import { getSettings } from '../services/apiSystem.js';
-import { isValidTimezone } from '../utils/timezone.js';
+import { isValidTimezone } from '../lib/timezone.js';
 
 /**
  * Resolve the user's CONFIGURED IANA timezone (`settings.timezone`) once on mount, so date-scoped POST surfaces derive "today" as the server does (issue #2681); a client keyed off `new Date().toISOString()` (UTC) would disagree around the local/UTC midnight boundary.

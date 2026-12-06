@@ -8,7 +8,7 @@ import {
   BLENDER_JOB_PARAM, blenderJobPercent, blenderJobStatusLabel, blenderJobTitle, isBlenderJobActive, sortBlenderJobs,
 } from '../../../lib/musicVideoBlender.js';
 import { useFilmApi } from './FilmApiContext.jsx';
-import { formatCount, formatDurationMs } from '../../../utils/formatters.js';
+import { formatCount, formatDurationMs } from '../../../lib/formatters.js';
 import { buttonCls } from './blenderStyles.js';
 
 export { BLENDER_JOB_PARAM };

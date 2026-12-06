@@ -58,6 +58,8 @@ const CACHE_ENTRIES = {
   avatarforcing: { label: 'Voice Call avatar runtime and weights', description: 'Manage AvatarForcing in Voice Call settings.', sourceHref: '/voice/call' },
   mkserve: { label: 'mkserve runtime and weights', description: 'Runtime installation and downloaded models. Manage them on the mkserve card.', sourceHref: '/models/llms-runtimes/mkserve' },
   'runtime-update-review.json': { label: 'Runtime update review state', description: 'PortOS uses this to track runtime update reviews. Kept by Data Manager.' },
+  'software-inventory.json': { label: 'Software inventory cache', type: 'file', description: 'Rebuilt the next time Settings › Software opens. Clearing it only makes that first paint wait on live probes.' },
+  'software-maintenance-history.json': { label: 'Software maintenance history', type: 'file', description: 'The last software and Homebrew maintenance runs. Rebuilt as those jobs run.' },
 };
 
 export function dataCacheEntry(name, type) {
@@ -145,6 +147,7 @@ export const CATEGORIES = {
   'federated-media-inbox': { label: 'Federated Media Inbox', description: 'Source images peers uploaded for federated renders — expire automatically, safe to purge when no federated render is in flight', archivable: false, deletable: true, purgeScope: 'category', busyCheck: async (state) => (await import('./dataManagerBusy.js')).federatedMediaInboxBusy(state) },
   'games': { label: 'Games', description: 'Game project records and assets', archivable: true, deletable: false },
   'health': { label: 'Apple Health', description: 'Daily health JSON snapshots', archivable: true, deletable: false },
+  'homebrew-checkpoints': { label: 'Homebrew Checkpoint', description: 'Private PostgreSQL rollback dump saved before a Homebrew upgrade', archivable: false, deletable: false },
   'image-clean-tmp': { label: 'Image Cleaner Scratch', description: 'Ephemeral working files for Image Cleaner renders — swept automatically, safe to purge when no render is in flight', archivable: false, deletable: true, purgeScope: 'category', busyCheck: async (state) => (await import('./dataManagerBusy.js')).imageCleanTmpBusy(state) },
   'image-render-usage': { label: 'Image Render Usage', description: 'Durable image accounting receipts — retain historical usage and deduplication identities', archivable: true, deletable: false },
   'image-render-usage-backfills': { label: 'Image Usage Recovery', description: 'Private historical import plans, preservation fingerprints and recovery journals', archivable: true, deletable: false },

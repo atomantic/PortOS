@@ -1,5 +1,5 @@
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import { ArrowUpCircle, ChevronRight, Package, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
@@ -8,17 +8,22 @@ import BrailleSpinner from '../BrailleSpinner';
 import LoadFailedState from '../ui/LoadFailedState';
 import HomebrewUpgrades from './HomebrewUpgrades';
 import {
+  getBrowserUpdatePreflight,
+  getSoftwareHistory,
   getSoftwareInventory,
+  installManagedBlender,
+  repairPm2BootPrivacy,
+  restartBrowser,
   updateNodeRuntime,
   updatePm2Runtime,
-  repairPm2BootPrivacy,
-  installManagedBlender,
 } from '../../services/apiSystem.js';
-import { updateYtDlp } from '../../services/apiVideoDownload.js';
+import { runHarnessAction } from '../../services/apiHarnesses.js';
+import { installYtDlp, updateYtDlp } from '../../services/apiVideoDownload.js';
 import { controlManagedInklingRuntime, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { usePortosRestartWatch } from '../../hooks/usePortosRestartWatch';
-import { formatDateTime } from '../../utils/formatters';
+import { appendSoftwareJobLine, mergeSoftwareJobLines } from '../../lib/softwareJobLines.js';
+import { formatDateTime } from '../../lib/formatters';
 
 const EVENTS = ['portos:node-runtime:changed', 'review:queue:changed', 'software:changed'];
 const readInventory = () => getSoftwareInventory({ silent: true });
@@ -41,9 +46,14 @@ const HIDDEN_BY_DEFAULT = new Set(['missing', 'unsupported']);
 const ACTIONS = {
   'node-update': (action, opts) => updateNodeRuntime(action.version, opts),
   'pm2-sync': (action, opts) => updatePm2Runtime({ ...opts, ...(action.applyPrivacy ? { applyPrivacy: true } : {}) }),
-  'pm2-boot-privacy': (_action, { silent }) => repairPm2BootPrivacy({ silent }),
-  'ytdlp-update': (_action, { silent }) => updateYtDlp({ silent }),
-  'ollama-upgrade': (_action, { silent }) => upgradeLocalLlmBackend('ollama', { silent }),
+  'pm2-boot-privacy': (_action, { silent, signal }) => repairPm2BootPrivacy({ silent, ...(signal ? { signal } : {}) }),
+  'ytdlp-update': (_action, { silent, signal }) => updateYtDlp({ silent, ...(signal ? { signal } : {}) }),
+  'ytdlp-install': (_action, { silent, signal }) => installYtDlp({ silent, ...(signal ? { signal } : {}) }),
+  'harness-update': (action, opts) => runHarnessAction(action.runtime, 'update', opts),
+  'restart-browser': (_action, opts) => restartManagedBrowser(opts),
+  'ollama-upgrade': (_action, { silent, signal, acknowledgeBusy }) => upgradeLocalLlmBackend('ollama', {
+    silent, acknowledgeBusy, ...(signal ? { signal } : {}),
+  }),
   'blender-install': (_action, opts) => installManagedBlender(opts),
   'managed-local-runtime': ({ runtime, verb }, opts) => controlManagedInklingRuntime(runtime, verb, opts),
 };
@@ -55,6 +65,9 @@ const BACKGROUND_JOBS = {
     error: ['portos:update:error', (frame) => frame.step === 'pm2-update'],
     finish: ['portos:node-runtime:changed', (frame) => frame.reason === 'job-finished' && frame.kind === 'pm2-update'],
   },
+  'ollama-upgrade': upgradeJob('localLlm:progress', 'ollama-upgrade'),
+  'ytdlp-update': upgradeJob('ytdlp:update'),
+  'ytdlp-install': upgradeJob('ytdlp:update'),
   'blender-install': {
     error: ['software:blender', (frame) => frame.step === 'error'],
     finish: ['software:changed', (frame) => frame.reason === 'blender'],
@@ -71,7 +84,46 @@ function localRuntimeJob(runtime) {
     isProgress: (frame) => matches(frame, 'progress'),
   };
 }
-const JOB_EVENTS = [...new Set(['localLlm:progress', ...Object.values(BACKGROUND_JOBS).flatMap((spec) => [spec.error[0], spec.finish[0], spec.progress].filter(Boolean))])];
+function upgradeJob(event, kind) {
+  const matches = (frame, value) => frame.event === value && (!kind || frame.kind === kind);
+  return {
+    error: [event, (frame) => matches(frame, 'error')],
+    finish: [event, (frame) => matches(frame, 'complete')],
+  };
+}
+
+const LOG_ROWS = {
+  'portos:update:step': (frame) => frame.kind === 'pm2-update' && 'pm2',
+  'software:blender': () => 'blender',
+  'localLlm:progress': (frame) => frame.kind === 'ollama-upgrade' && 'ollama',
+  'ytdlp:update': () => 'yt-dlp',
+};
+const JOB_EVENTS = [...new Set([
+  ...Object.keys(LOG_ROWS),
+  ...Object.values(BACKGROUND_JOBS).flatMap((spec) => [spec.error[0], spec.finish[0]]),
+])];
+
+function rowJobLines(row, live = []) {
+  if (!row.activeJobId) return mergeSoftwareJobLines(row.activeJobLines?.length ? row.activeJobLines : row.recentJobLines, live);
+  return mergeSoftwareJobLines(row.activeJobLines, live.filter((line) => line.jobId === row.activeJobId));
+}
+
+const safeUpdate = (row) => Boolean(row.action && !row.action.restarts && ['update', 'security'].includes(row.state));
+
+async function restartManagedBrowser(opts) {
+  const preflight = await getBrowserUpdatePreflight({ silent: true, ...(opts.signal ? { signal: opts.signal } : {}) });
+  if (preflight?.state === 'forbidden' || preflight?.state === 'downgrade-risk' || !preflight?.ticket) {
+    const message = preflight?.message || (preflight?.state === 'downgrade-risk'
+      ? 'Installed Chrome is older than the running browser. Update it before restarting.'
+      : 'The browser version could not be verified. Restart it from the Browser page.');
+    throw Object.assign(new Error(message), { code: 'BROWSER_RESTART_REVIEW_REQUIRED' });
+  }
+  return restartBrowser({ silent: true, ...(opts.signal ? { signal: opts.signal } : {}), ticket: preflight.ticket });
+}
+
+const actionOptions = ({ silent = true, acknowledgeBusy = false, signal, onProgress }) => ({
+  silent, acknowledgeBusy, ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}),
+});
 
 const rank = (row) => STATE_ORDER.indexOf(row.state);
 
@@ -87,7 +139,7 @@ function Versions({ row }) {
   );
 }
 
-function SoftwareRow({ row, pending, progress, busyPrompt, onAction, onDismissBusy }) {
+function SoftwareRow({ row, pending, locked, progress, lines, busyPrompt, onAction, onDismissBusy }) {
   const state = STATES[row.state] || STATES.unknown;
   return (
     <li className="flex flex-col gap-2 px-3 py-3 @sm/group:flex-row @sm/group:items-center @sm/group:gap-3">
@@ -99,8 +151,18 @@ function SoftwareRow({ row, pending, progress, busyPrompt, onAction, onDismissBu
           {row.busy && <Pill tone="warning" size="xs">{row.busy}</Pill>}
         </div>
         {row.summary && <p className="text-xs text-gray-400 break-words">{row.summary}</p>}
+        {row.usedBy && <p className="text-xs text-gray-500">Used by: {row.usedBy}</p>}
         {row.detail && <p className="whitespace-pre-line break-words text-xs text-gray-300">{row.detail}</p>}
-        {progress && <p className="text-xs text-port-accent break-words">{progress}</p>}
+        {lines.length > 0 && (
+          <div className="space-y-0.5 font-mono text-xs text-gray-400">
+            {lines.map((line, index) => (
+              <p key={`${line.jobId || 'line'}-${line.sequence ?? index}`} className={line.event === 'error' || line.status === 'error' ? 'break-words text-port-error' : 'break-words'}>
+                {line.message}
+              </p>
+            ))}
+          </div>
+        )}
+        {progress && !lines.length && <p className="text-xs text-port-accent break-words">{progress}</p>}
         {busyPrompt && (
           <div className="flex flex-wrap items-center gap-2 rounded border border-port-warning/30 bg-port-warning/10 px-2 py-1.5 text-xs text-port-warning">
             <span className="min-w-0 flex-1 break-words">{busyPrompt}</span>
@@ -115,7 +177,7 @@ function SoftwareRow({ row, pending, progress, busyPrompt, onAction, onDismissBu
           <button
             type="button"
             onClick={() => onAction(row)}
-            disabled={pending !== null}
+            disabled={locked || Boolean(row.busy)}
             title={row.action.restarts ? 'PortOS restarts to finish this update.' : undefined}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-3 text-xs text-port-accent hover:bg-port-accent/20 disabled:opacity-50"
           >
@@ -147,6 +209,12 @@ export default function SoftwareTab() {
   const [searchParams, setSearchParams] = useSearchParams();
   const showAll = searchParams.get('all') === '1';
   const [pending, setPending] = useState(null);
+  const [batch, setBatch] = useState(null);
+  const [filter, setFilter] = useState('');
+  const [history, setHistory] = useState(null);
+  const [historyError, setHistoryError] = useState(false);
+  const [brewNonce, setBrewNonce] = useState(0);
+  const [brewActivity, setBrewActivity] = useState({ outdated: 0, checking: false });
   const [refreshing, setRefreshing] = useState(false);
   const [restarting, setRestarting] = useState(false);
   // A job that answered `started` keeps running on the server and ends with the
@@ -155,29 +223,46 @@ export default function SoftwareTab() {
   // recorded until the response says it started.
   const [backgroundJob, setBackgroundJob] = useState(null);
   const [progress, setProgress] = useState(null);
+  const [liveLines, setLiveLines] = useState({});
   const [busyPrompt, setBusyPrompt] = useState(null);
   const jobRef = useRef(null);
+  const batchAbort = useRef(null);
+  const onBrewActivity = useCallback((next) => setBrewActivity(next), []);
   const settleJob = (job, { quiet = false } = {}) => {
     if (jobRef.current !== job) return;
     jobRef.current = null;
     setBackgroundJob(null);
     setProgress(null);
-    if (quiet) return;
-    if (job.error !== undefined) toast.error(`${job.name} update failed${job.error ? `: ${job.error}` : ''}`);
-    else toast.success(job.success || `${job.name} updated`);
+    const outcome = job.error !== undefined ? 'error' : 'ok';
+    if (!quiet) {
+      if (job.errorCode === 'SYSTEM_BUSY') setBusyPrompt({ id: job.id, message: job.error });
+      else if (outcome === 'error') toast.error(`${job.name} update failed${job.error ? `: ${job.error}` : ''}`);
+      else if (!job.quiet) toast.success(job.success || `${job.name} updated`);
+    }
+    job.onSettled?.(quiet ? 'error' : outcome);
   };
   const settleRef = useRef(settleJob);
   settleRef.current = settleJob;
   useEffect(() => {
     const handlers = JOB_EVENTS.map((event) => [event, (frame = {}) => {
+      const rowId = LOG_ROWS[event]?.(frame);
+      if (rowId && frame.message && frame.jobId) {
+        setLiveLines((current) => ({
+          ...current, [rowId]: appendSoftwareJobLine(current[rowId], frame),
+        }));
+      }
       const job = jobRef.current;
-      if (!job) return;
+      if (!job || (job.jobId && job.jobId !== frame.jobId)) return;
       const { error, finish, progress: progressEvent } = job.spec;
       if (event === error[0] && error[1](frame) && job.error === undefined) {
+        job.terminalId = frame.jobId;
         job.error = frame.message || '';
+        job.errorCode = frame.code;
         if (job.started) settleRef.current(job);
       } else if (event === finish[0] && finish[1](frame)) {
+        job.terminalId = frame.jobId;
         job.finished = true;
+        if (frame.jobId) job.success = frame.message;
         if (job.started) settleRef.current(job);
       } else if (event === progressEvent && frame.message && (!job.spec.isProgress || job.spec.isProgress(frame))) {
         setProgress({ id: job.id, message: frame.message });
@@ -193,7 +278,17 @@ export default function SoftwareTab() {
     const job = jobRef.current;
     if (!job?.started) return;
     const row = data?.components?.find((component) => component.id === job.id);
-    if (row && !row.busy) settleRef.current(job, { quiet: !job.finished && job.error === undefined });
+    if (!row || row.busy) return;
+    const terminal = row.recentJobLines?.at(-1);
+    if (job.jobId && terminal?.jobId === job.jobId) {
+      job.finished = terminal.event === 'complete';
+      if (job.finished) job.success = terminal.message;
+      if (terminal.event === 'error') {
+        job.error = terminal.message;
+        job.errorCode = terminal.code;
+      }
+    }
+    settleRef.current(job, { quiet: !job.finished && job.error === undefined });
   }, [data]);
   const { captureBaseline } = usePortosRestartWatch({
     active: restarting,
@@ -201,14 +296,29 @@ export default function SoftwareTab() {
     onFailure: ({ message }) => { setRestarting(false); if (message) toast.error(message); },
   });
 
+  useEffect(() => {
+    let live = true;
+    const load = () => getSoftwareHistory({ silent: true })
+      .then((payload) => {
+        if (!live) return;
+        setHistoryError(false);
+        setHistory(Array.isArray(payload?.runs) ? payload.runs : []);
+      })
+      .catch(() => { if (live) setHistoryError(true); });
+    load();
+    const stop = EVENTS.map((event) => subscribeSocketEvent(event, load));
+    return () => { live = false; stop.forEach((unsubscribe) => unsubscribe()); };
+  }, []);
+
   const refresh = async () => {
     setRefreshing(true);
+    setBrewNonce((nonce) => nonce + 1);
     const fresh = await getSoftwareInventory({ fresh: true, silent: true }).catch(() => null);
     if (fresh) updateData(fresh);
     setRefreshing(false);
   };
 
-  const runAction = async (row, { acknowledgeBusy = false } = {}) => {
+  const runAction = async (row, { acknowledgeBusy = false, signal, fromBatch = false } = {}) => {
     const launch = ACTIONS[row.action.kind];
     if (!launch) return;
     setBusyPrompt(null);
@@ -220,26 +330,74 @@ export default function SoftwareTab() {
     const runtimeAction = row.action.kind === 'managed-local-runtime';
     const spec = runtimeAction ? localRuntimeJob(row.action.runtime) : BACKGROUND_JOBS[row.action.kind];
     const success = runtimeAction ? `${row.name} ${{ install: 'installed', upgrade: 'updated', start: 'started', stop: 'stopped' }[row.action.verb]}` : null;
-    const job = spec && !row.action.restarts ? { id: row.id, name: row.name, spec, success } : null;
+    const job = spec && !row.action.restarts ? { id: row.id, name: row.name, spec, success, quiet: fromBatch } : null;
     jobRef.current = job;
-    const result = await launch(row.action, { silent: true, acknowledgeBusy }).catch((err) => {
+    const result = await launch(row.action, actionOptions({
+      acknowledgeBusy,
+      signal,
+      onProgress: row.action.kind === 'harness-update' ? (message) => setProgress({ id: row.id, message }) : undefined,
+    })).catch((err) => {
+      if (err?.name === 'AbortError' || signal?.aborted) return 'cancelled';
       // The busy guard warns; the owner decides whether to go ahead anyway.
       if (err?.code === 'SYSTEM_BUSY') setBusyPrompt({ id: row.id, message: err.message });
       else toast.error(err?.message || `${row.name} update failed`);
       return null;
     });
+    if (result === 'cancelled') {
+      if (job && jobRef.current === job) jobRef.current = null;
+      setRestarting(false);
+      setPending(null);
+      return 'cancelled';
+    }
     if (!result || result.restart === false) setRestarting(false);
+    let outcome = result ? 'ok' : 'error';
     if (job && (result?.started || (runtimeAction && result?.operation)) && result.restart !== true) {
       job.started = true;
-      if (job.finished || job.error !== undefined) settleJob(job);
-      else setBackgroundJob(job);
+      job.jobId = result.jobId;
+      if (job.jobId && job.terminalId !== job.jobId) {
+        job.finished = false;
+        job.error = undefined;
+        job.errorCode = undefined;
+      }
+      if (job.finished || job.error !== undefined) {
+        settleJob(job);
+        outcome = job.error !== undefined ? 'error' : 'ok';
+      } else {
+        setBackgroundJob(job);
+        outcome = fromBatch ? await new Promise((resolve) => { job.onSettled = resolve; }) : 'ok';
+      }
     } else {
       if (job && jobRef.current === job) jobRef.current = null;
-      if (result && !row.action.restarts) toast.success(`${row.name} updated`);
+      if (result && !row.action.restarts && !fromBatch) toast.success(`${row.name} updated`);
     }
     setPending(null);
     refetch();
+    return outcome;
   };
+
+  const runSafeBatch = async () => {
+    const rows = (data?.components || []).filter(safeUpdate);
+    if (rows.length < 2 || batchAbort.current) return;
+    const controller = new AbortController();
+    batchAbort.current = controller;
+    let completed = 0;
+    for (let index = 0; index < rows.length; index += 1) {
+      if (controller.signal.aborted) break;
+      setBatch({ index: index + 1, total: rows.length, name: rows[index].name });
+      const outcome = await runAction(rows[index], { signal: controller.signal, fromBatch: true });
+      if (outcome === 'ok') completed += 1;
+      else break;
+    }
+    const stopped = controller.signal.aborted;
+    batchAbort.current = null;
+    setBatch(null);
+    if (stopped) {
+      if (completed) toast.success(`Stopped after updating ${completed} of ${rows.length}`);
+    } else if (completed === rows.length) toast.success(`Updated ${completed} components`);
+    else if (completed) toast.success(`Updated ${completed} of ${rows.length}`);
+  };
+
+  const cancelBatch = () => batchAbort.current?.abort();
 
   if (loading && !data) {
     return <div className="flex items-center gap-2 p-4 text-sm text-gray-400"><BrailleSpinner /> Reading installed software…</div>;
@@ -249,19 +407,28 @@ export default function SoftwareTab() {
   }
 
   const components = data?.components || [];
-  const visible = components.filter((row) => showAll || !HIDDEN_BY_DEFAULT.has(row.state));
-  const hiddenCount = components.length - visible.length;
+  const query = showAll ? filter.trim().toLowerCase() : '';
+  const visible = components.filter((row) => (showAll || row.busy || pending === row.id || backgroundJob?.id === row.id || !HIDDEN_BY_DEFAULT.has(row.state))
+    && (!query || `${row.name} ${row.summary || ''} ${row.usedBy || ''}`.toLowerCase().includes(query)));
+  const hiddenCount = components.filter((row) => HIDDEN_BY_DEFAULT.has(row.state)).length;
   const counts = STATE_ORDER
     .map((state) => [state, components.filter((row) => row.state === state).length])
     .filter(([state, count]) => count > 0 && !HIDDEN_BY_DEFAULT.has(state));
   const groups = (data?.groups || [])
     .map((group) => ({ group, rows: visible.filter((row) => row.group === group).sort((a, b) => rank(a) - rank(b)) }))
     .filter(({ rows }) => rows.length > 0);
-  const toggleAll = () => setSearchParams((params) => {
-    const next = new URLSearchParams(params);
-    if (showAll) next.delete('all'); else next.set('all', '1');
-    return next;
-  }, { replace: true });
+  const safeUpdates = components.filter(safeUpdate);
+  const restartingUpdates = components.filter((row) => row.action?.restarts);
+  const actionable = safeUpdates.length + brewActivity.outdated;
+  const locked = pending !== null || batch !== null;
+  const toggleAll = () => {
+    setFilter('');
+    setSearchParams((params) => {
+      const next = new URLSearchParams(params);
+      if (showAll) next.delete('all'); else next.set('all', '1');
+      return next;
+    }, { replace: true });
+  };
 
   // Wide content areas: the inventory groups flow into balanced columns and
   // Homebrew becomes a side rail. Container queries (not viewport breakpoints)
@@ -273,21 +440,40 @@ export default function SoftwareTab() {
         <h2 className="text-base font-semibold text-white">Software</h2>
         <div className="flex flex-wrap gap-1.5">
           {counts.map(([state, count]) => <Pill key={state} tone={STATES[state].tone} size="xs">{count} {STATES[state].label.toLowerCase()}</Pill>)}
+          {actionable > 0 && <Pill tone="accent" size="xs" title={`${safeUpdates.length} software, ${brewActivity.outdated} Homebrew`}>{actionable} actionable</Pill>}
         </div>
-        <button
-          type="button"
-          onClick={refresh}
-          disabled={refreshing}
-          className="ml-auto inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50"
-        >
-          <RefreshCw size={13} className={refreshing ? 'animate-spin' : undefined} /> Check now
-        </button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {safeUpdates.length >= 2 && (
+            <button type="button" onClick={runSafeBatch} disabled={locked || refreshing}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-3 text-xs text-port-accent hover:bg-port-accent/20 disabled:opacity-50">
+              <ArrowUpCircle size={13} /> Update all safe
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={refreshing || brewActivity.checking || locked}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50"
+          >
+            <RefreshCw size={13} className={refreshing || brewActivity.checking ? 'animate-spin' : undefined} /> Check now
+          </button>
+        </div>
       </div>
+      {safeUpdates.length >= 2 && restartingUpdates.length > 0 && (
+        <p className="text-xs text-gray-400">Update all safe skips {restartingUpdates.map((row) => row.name).join(', ')} because those updates restart PortOS.</p>
+      )}
+      {batch && (
+        <p className="flex flex-wrap items-center gap-2 rounded border border-port-accent/30 bg-port-accent/10 px-3 py-2 text-xs text-port-accent" aria-live="polite">
+          <BrailleSpinner /> Updating {batch.index} of {batch.total}: {batch.name}…
+          <button type="button" onClick={cancelBatch} className="min-h-[32px] rounded border border-port-accent/40 px-2 text-gray-200 hover:text-white">Cancel</button>
+        </p>
+      )}
       {restarting && <p className="rounded border border-port-warning/30 bg-port-warning/10 px-3 py-2 text-xs text-port-warning">Updating. PortOS restarts to finish and this page reloads when it is back.</p>}
 
       <div className="flex flex-col gap-4 @6xl/software:flex-row @6xl/software:items-start">
         <div className="@container/inventory min-w-0 flex-1 space-y-4">
           <div className="gap-4 @2xl/inventory:columns-2 @[90rem]/inventory:columns-3">
+            {groups.length === 0 && query && <p className="text-xs text-gray-400">No matching software.</p>}
             {groups.map(({ group, rows }) => (
               <section key={group} className="@container/group mb-4 break-inside-avoid overflow-hidden rounded-lg border border-port-border bg-port-card last:mb-0">
                 <h3 className="border-b border-port-border px-3 py-2 text-xs font-medium uppercase tracking-wide text-gray-400">{group}</h3>
@@ -297,6 +483,8 @@ export default function SoftwareTab() {
                       key={row.id}
                       row={row}
                       pending={pending ?? backgroundJob?.id ?? null}
+                      locked={locked || backgroundJob !== null}
+                      lines={rowJobLines(row, liveLines[row.id])}
                       progress={progress?.id === row.id ? progress.message : null}
                       busyPrompt={busyPrompt?.id === row.id ? busyPrompt.message : null}
                       onAction={runAction}
@@ -312,12 +500,35 @@ export default function SoftwareTab() {
             {hiddenCount > 0 || showAll
               ? <button type="button" onClick={toggleAll} className="min-h-[36px] text-port-accent hover:text-white">{showAll ? 'Hide not installed' : `Show ${hiddenCount} not installed`}</button>
               : <span />}
+            {showAll && (
+              <input id="software-filter" value={filter} onChange={(event) => setFilter(event.target.value)}
+                aria-label="Filter software" placeholder="Filter"
+                className="min-h-[36px] w-40 rounded border border-port-border bg-transparent px-2 text-xs text-white" />
+            )}
             {data?.checkedAt && <span>Checked {formatDateTime(data.checkedAt)}</span>}
           </div>
         </div>
 
-        <HomebrewUpgrades className="@6xl/software:w-[28rem] @6xl/software:shrink-0 @[100rem]/software:w-[34rem]" />
+        <HomebrewUpgrades className="@6xl/software:w-[28rem] @6xl/software:shrink-0 @[100rem]/software:w-[34rem]" refreshNonce={brewNonce} onActivity={onBrewActivity} />
       </div>
+      <details className="rounded-lg border border-port-border bg-port-card">
+        <summary className="cursor-pointer px-3 py-2 text-xs font-medium uppercase tracking-wide text-gray-400">Recent activity</summary>
+        {historyError && <p role="status" className="px-3 pb-2 text-xs text-port-error">Recent activity could not be read.</p>}
+        {history === null && !historyError ? null
+          : history?.length
+            ? (
+              <ul className="divide-y divide-port-border/60">
+                {history.map((run, index) => (
+                  <li key={`${run.at}-${index}`} className="space-y-1 px-3 py-2 text-xs">
+                    <p className="text-gray-300">{formatDateTime(run.at)} · {run.component || run.packages?.join(', ') || run.area} · {run.kind}</p>
+                    {(run.before || run.after) && <p className="font-mono text-gray-400">{run.before || '—'} → {run.after || '—'}</p>}
+                    {run.error && <p role="status" className="text-port-error break-words">{run.error}</p>}
+                  </li>
+                ))}
+              </ul>
+            )
+            : !historyError && <p className="px-3 pb-3 text-xs text-gray-500">No software maintenance runs yet.</p>}
+      </details>
     </div>
   );
 }

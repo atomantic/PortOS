@@ -15,7 +15,7 @@ import {
   updateServiceCredentialPool,
   updateServiceCredentialPoolKey,
 } from '../../services/apiProviders.js';
-import { formatCount, formatTimeOfDay } from '../../utils/formatters';
+import { formatCount, formatTimeOfDay } from '../../lib/formatters';
 
 /**
  * A service's credential pool (#17384): extra keys for the same backend, used

@@ -26,7 +26,7 @@ import { getUniverse } from '../../services/apiUniverseBuilder.js';
 import { getPipelineSeries } from '../../services/apiPipeline.js';
 import { syncRecordToPeer, pullRecordFromPeer, pullMissingMetadata } from '../../services/apiPeerSync.js';
 import MediaImage from '../MediaImage';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 import { pluralize } from '../../lib/textUtils';
 import { MEDIA_COLLECTION_BULK_MAX } from '../../../../server/lib/mediaItemKey.js';
 

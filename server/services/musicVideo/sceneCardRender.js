@@ -62,7 +62,7 @@ async function buildShortClipBody(project, scene, input) {
 }
 
 async function sceneCastMedia(project, scene) {
-  const { loadSceneCastMedia } = await import('./castGuideMedia.js');
+  const { loadSceneCastMedia } = await import('./cast/castGuideMedia.js');
   return loadSceneCastMedia(scene, { project });
 }
 

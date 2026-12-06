@@ -847,10 +847,37 @@ describe('MindTab', () => {
     renderTab();
     const toggle = await screen.findByRole('button', { name: /^Turn activity/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(toggle).queryByTestId('mind-turn-runtime')).not.toBeInTheDocument();
     expect(screen.getByText('Here is the recommendation.')).toBeVisible();
     expect(screen.getByText('I connected this with the prior decision.')).not.toBeVisible();
     await userEvent.setup().click(toggle);
     expect(screen.getByText('I connected this with the prior decision.')).toBeVisible();
+  });
+
+  it('shows how long each completed, paused, and live turn operated on its turn activity report', async () => {
+    api.getPersistentMind.mockResolvedValue(response({
+      state: { ...response().state, status: 'thinking', activeTurnId: 'mind-turn-live' },
+      events: [
+        event({ kind: 'mind.wake', turnId: 'mind-turn-hist', eventId: 'wake-hist', sequence: 1, at: '2026-08-26T12:00:00.000Z' }),
+        event({ kind: 'mind.turn.completed', turnId: 'mind-turn-hist', eventId: 'done-hist', sequence: 2, at: '2026-08-26T12:02:15.000Z',
+          data: { summaryText: 'Historical turn' } }),
+        event({ kind: 'mind.wake', turnId: 'mind-turn-paused', eventId: 'wake-paused', sequence: 3, at: '2026-08-26T12:05:00.000Z' }),
+        event({ kind: 'mind.paused', turnId: 'mind-turn-paused', eventId: 'pause-paused', sequence: 4, at: '2026-08-26T12:05:30.000Z',
+          data: { status: 'paused', error: 'Paused by user' } }),
+        event({ kind: 'mind.wake', turnId: 'mind-turn-live', eventId: 'wake-live', sequence: 5, at: '2026-08-26T12:10:00.000Z' }),
+      ],
+    }));
+    api.getPersistentMindRuntime.mockResolvedValue(thinkingRuntime({ turnId: 'mind-turn-live', elapsedMs: 160_000 }));
+    renderTab();
+
+    const histToggle = await screen.findByRole('button', { name: /Turn activity Historical turn/ });
+    expect(within(histToggle).getByTestId('mind-turn-runtime')).toHaveTextContent('2m 15s');
+
+    const pausedToggle = screen.getByRole('button', { name: /Turn activity Preparing context/ });
+    expect(within(pausedToggle).getByTestId('mind-turn-runtime')).toHaveTextContent('30s');
+
+    const liveToggle = screen.getByRole('button', { name: /^Live turn activity/ });
+    await waitFor(() => expect(within(liveToggle).getByTestId('mind-turn-runtime')).toHaveTextContent('2m 40s'));
   });
 
   it('shows a quiet maintenance receipt without expanding the completed turn', async () => {
@@ -1103,7 +1130,7 @@ describe('MindTab', () => {
     renderTab('/cos/mind?view=context');
     expect(screen.getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('tab', { name: 'Memory' })).not.toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Operating playbook' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'What do you want Mind to do?' })).toBeInTheDocument();
     expect(screen.queryByText('# Effective context')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Identity', exact: true }));
     expect(screen.getByLabelText('Identity')).toHaveValue('Resident mind');

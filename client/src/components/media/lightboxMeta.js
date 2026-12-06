@@ -4,7 +4,7 @@
 import { isMiniMaxH3SpeedProfile } from '../../lib/videoGenParams.js';
 import { i2vReferenceModeLabel } from '../../lib/videoReferenceModes';
 import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
-import { formatDateTime, formatDurationMs, formatBytes } from '../../utils/formatters';
+import { formatDateTime, formatDurationMs, formatBytes } from '../../lib/formatters';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 
 export function describeCleanedLineage(item) {

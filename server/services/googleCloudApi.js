@@ -26,6 +26,7 @@
 import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
 import { createSign } from 'crypto';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { safeJSONParse } from '../lib/jsonIo.js';
@@ -211,17 +212,11 @@ export async function checkGoogleModel(config, modelId, { location = null } = {}
   }
 }
 
-/** Per-request bookkeeping for a long-running Veo operation. */
-export const createGoogleOperationEntry = () => ({
-  controller: new AbortController(), aborted: false, operationName: null, remoteTerminal: false,
-});
+export const createGoogleOperationEntry = () => createRemoteJobEntry({ operationName: null });
 
-/**
- * Google has no cancel for a Veo operation. Abandoning a submitted one means
- * it may still bill, so the run is marked unsettled.
- */
+// Veo exposes no cancel endpoint for these operations.
 export function abandonGoogleOperation(entry) {
-  if (entry?.operationName && !entry.remoteTerminal) maintenance.markCurrentUnsettled();
+  if (entry?.operationName) return cancelRemoteJobOnce(entry);
 }
 
 /** Submit a long-running prediction; resolves to the operation name. */
@@ -243,47 +238,21 @@ export async function awaitGoogleOperation({
   entry, config, modelId, deadline, timeoutMs, onPoll = () => {}, pollIntervalMs = GOOGLE_POLL_INTERVAL_MS,
 }) {
   const url = googleModelUrl(config, modelId, 'fetchPredictOperation');
-  let statusFailures = 0;
-  const wait = () => new Promise((resolve) => {
-    const signal = entry.controller.signal;
-    if (signal.aborted) return resolve();
-    const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
-    const timer = setTimeout(done, pollIntervalMs);
-    signal.addEventListener('abort', done, { once: true });
-  });
-  while (Date.now() < deadline) {
-    if (entry.aborted) {
-      abandonGoogleOperation(entry);
-      return { outcome: 'canceled' };
-    }
-    onPoll();
-    let op;
-    try {
-      op = await googlePost(config, url, { operationName: entry.operationName }, { timeoutMs: GOOGLE_POLL_TIMEOUT_MS, billed: false });
-    } catch (err) {
-      statusFailures += 1;
-      if (statusFailures > GOOGLE_MAX_STATUS_RETRIES) {
-        abandonGoogleOperation(entry);
-        return { outcome: 'failed', reason: `Google status checks failed ${statusFailures} times in a row: ${err?.message || err}` };
-      }
-      await wait();
-      continue;
-    }
-    statusFailures = 0;
-    if (op?.done === true) {
-      entry.remoteTerminal = true;
-      if (entry.aborted) return { outcome: 'canceled' };
+  return pollRemoteJob({
+    entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Google',
+    maxStatusRetries: GOOGLE_MAX_STATUS_RETRIES,
+    fetchStatus: () => googlePost(config, url, { operationName: entry.operationName }, { timeoutMs: GOOGLE_POLL_TIMEOUT_MS, billed: false }),
+    interpretStatus: op => {
+      if (op?.done !== true) return;
       if (op.error) {
         const message = typeof op.error.message === 'string' ? op.error.message.replace(/\s+/g, ' ').trim().slice(0, 300) : 'unknown error';
         return { outcome: 'failed', reason: `Google render failed: ${message}` };
       }
       return { outcome: 'completed', response: op.response || {} };
-    }
-    await wait();
-  }
-  abandonGoogleOperation(entry);
-  if (entry.aborted) return { outcome: 'canceled' };
-  return { outcome: 'failed', reason: `Google did not finish within ${Math.round(timeoutMs / 1000)}s` };
+    },
+    onAbandon: abandonGoogleOperation,
+    onPoll,
+  });
 }
 
 /** Why a finished response carried no media, from its safety-filter fields. */

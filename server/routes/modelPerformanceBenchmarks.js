@@ -10,6 +10,7 @@ import { isFreeProvider } from '../lib/modelPricing.js';
 import { isCodexTextTransportEnabled } from '../lib/codexTurn.js';
 import { modelComparisonBilling, runPortosModelBenchmark } from '../services/portosModelBenchmarks.js';
 import { modelComparisonDiscoverySchema, modelComparisonBenchmarkRunSchema } from '../lib/modelComparisonValidation.js';
+import { getAllProviders, fetchProviderModelCatalog } from '../services/provider/providers.js';
 
 const eligibleBenchmarkProvider = provider => Boolean(familyForProvider(provider) || isFreeProvider(provider));
 const supportsBenchmarkText = provider => provider.type === 'api' || isCodexTextTransportEnabled(provider);
@@ -17,7 +18,7 @@ const toProviders = result => Array.isArray(result?.providers) ? result.provider
 const inventoryModel = (provider, model) => ({ model, efforts: effortLevelsForProvider(provider, model) || [] });
 
 /** User-triggered provider discovery and PortOS task runs for Models → Performance. */
-export function createModelPerformanceBenchmarkRoutes(providerService) {
+export function createModelPerformanceBenchmarkRoutes(providerService = { getAllProviders, fetchProviderModelCatalog }) {
   const router = Router();
 
   router.get('/', asyncHandler(async (_req, res) => {
@@ -101,3 +102,5 @@ export function createModelPerformanceBenchmarkRoutes(providerService) {
 
   return router;
 }
+
+export default createModelPerformanceBenchmarkRoutes();

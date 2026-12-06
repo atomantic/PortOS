@@ -2,7 +2,7 @@ import { compactButtonClass as buttonCls } from './controlClasses.js';
 import { useState } from 'react';
 import { Pause, Play } from '../icons';
 import useMounted from '../../hooks/useMounted.js';
-import ShotStepper, { shotNumbers, shotSteps } from './ShotStepper.jsx';
+import ShotStepper, { shotNumbers, shotSteps } from './shot/ShotStepper.jsx';
 import FrameStepper from './FrameStepper.jsx';
 import PreviewFilmLook from './PreviewFilmLook.jsx';
 import toast from '../ui/Toast';

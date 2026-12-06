@@ -179,6 +179,12 @@ describe('reduceJevStatus', () => {
 });
 
 describe('reduceLayaStatus', () => {
+  it('keeps the overview in sync with existing incomplete files even without a fresh install error', () => {
+    expect(reduceLayaStatus({ supported: true, ready: false, incomplete: true })).toMatchObject({
+      setupState: 'incomplete', issue: { code: 'laya-install-incomplete' },
+    });
+  });
+
   it('reports an unsupported platform before anything else', () => {
     expect(reduceLayaStatus({ supported: false, ready: false, installError: 'laya-install-model-failed' })).toMatchObject({ supported: false, ready: false, setupState: 'unsupported', issue: { code: 'laya-unsupported' } });
     expect(reduceLayaStatus(null)).toMatchObject({ supported: false, setupState: 'unsupported' });

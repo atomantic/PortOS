@@ -24,7 +24,7 @@ import {
 } from '../../../services/apiPipeline.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { useSseProgress, isTerminalSseFrame } from '../../../hooks/useSseProgress';
-import { formatCount, formatDurationMs } from '../../../utils/formatters';
+import { formatCount, formatDurationMs } from '../../../lib/formatters';
 import StageHistoryModal from './StageHistoryModal';
 
 const stageHasContent = (stage) => Boolean(stage?.input?.trim() || stage?.output?.trim());

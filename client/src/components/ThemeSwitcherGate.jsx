@@ -1,7 +1,7 @@
 import { Suspense, useState } from 'react';
 import { Palette } from './icons';
 import { useThemeContext } from './ThemeContext';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 // Keep ThemeSwitcher (menu portal, family icons, keyboard roving focus) out
 // of the cold-load bundle until the user opens the theme menu. `entryClosure.test.js`

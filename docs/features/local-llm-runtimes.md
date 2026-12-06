@@ -70,13 +70,7 @@ PortOS checks the project's `models/` or configured `MODELS_DIR`. `VLLM_QWEN_WEI
 
 Install Docker with the NVIDIA Container Toolkit. Create `~/sglang-qwen38` (or set `SGLANG_QWEN_PROJECT_DIR`). On Windows, prepare the project and weights inside the WSL2 distro. PortOS discovers that location when starting. Use `SGLANG_QWEN_WEIGHTS_DIR` for a checkpoint outside the default cache and configure the matching mount.
 
-Save the H200 example below as `docker-compose.yml`. For a Blackwell card, generate the matching recipe from the PortOS checkout. Use `rtx5090` for an RTX 5090 or `rtx6000` for an RTX PRO 6000, then save the output in the project's Compose file.
-
-```sh
-node --input-type=module -e "import { buildSglangQwenRecipe, sglangComposeYaml } from './server/lib/sglangQwenRecipe.js'; process.stdout.write(sglangComposeYaml(buildSglangQwenRecipe({ hw: 'rtx5090' })))"
-```
-
-The H200 configuration uses FP8 weights. For Blackwell, download the NVFP4 model named by the generated recipe. Keep the SGLang tool and reasoning parsers.
+Save the H200 FP8 example below as `docker-compose.yml`. For Blackwell, use `Qwen/Qwen3.8-27B-NVFP4` as the model path and in the download command. Remove both prefill options and their values (`--chunked-prefill-size` and `--max-prefill-tokens`) to use the runtime defaults. On an RTX 5090, add `"--max-running-requests"` and `"1"` as separate items in the command list. Keep the SGLang tool and reasoning parsers on both architectures.
 
 ```yaml
 services:

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const alignProjectLyrics = vi.fn();
-vi.mock('../lyricAlign.js', () => ({ alignProjectLyrics: (...args) => alignProjectLyrics(...args) }));
+vi.mock('../lyrics/lyricAlign.js', () => ({ alignProjectLyrics: (...args) => alignProjectLyrics(...args) }));
 
 const { deps } = await import('./autonomousRunStore.js');
 

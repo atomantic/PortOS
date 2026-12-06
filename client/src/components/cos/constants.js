@@ -17,7 +17,7 @@ import {
 } from '../icons';
 import { isProviderReviewer, normalizeReviewerSlug, REVIEWER_VALUES } from '../../lib/reviewerPins';
 import { AVATAR_STYLE_LABELS } from '../../lib/avatarStyles';
-import { inPlaceClipName } from '../../utils/animationClips';
+import { inPlaceClipName } from '../../lib/animationClips';
 import { getNavPageForPath, getPageNavTabs } from '../../../../server/lib/navManifest.js';
 import { PR_REVIEW_MODES, DEFAULT_PR_REVIEW_MODE, DEFAULT_PR_COMPLETION, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge } from '../../../../server/lib/prDisposition.js';
 import { buildPageNavTabs } from '../../lib/pageNavTabs.js';
@@ -142,7 +142,7 @@ export const MUSE_STATE_MOTIONS = {
 
 // Naming suffix for the neutralized "run/walk in place" clip variants that
 // MuseCoSAvatar synthesizes at load time (see `withInPlaceClips` in
-// client/src/utils/animationClips.js). This is an INTERNAL implementation
+// client/src/lib/animationClips.js). This is an INTERNAL implementation
 // detail — the motion map above references real GLB clip names (`Running`) and
 // `resolveMuseMotion` routes any root-motion clip to its stripped variant.
 // Exported only so the avatar and the clip util agree on the suffix.

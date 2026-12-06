@@ -1,4 +1,4 @@
-import { formatTimeOfDaySeconds } from '../../utils/formatters';
+import { formatTimeOfDaySeconds } from '../../lib/formatters';
 
 // Status strings mirror `useProcessLogs`' LOG_STREAM_STATUS; kept as literals so
 // this presentational file doesn't import the socket-bound hook module.

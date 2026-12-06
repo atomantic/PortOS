@@ -9,7 +9,7 @@ import useListResource from '../../hooks/useListResource';
 import ListLoadError from '../ui/ListLoadError';
 import { listCatalogIngredients, saveCatalogWorld } from '../../services/apiCatalog';
 import { ingredientPath } from '../../lib/creativeLibraries';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import {
   WORLD_LIMITS, WORLD_PATH_DEFAULT_WIDTH, WORLD_PATH_KINDS, WORLD_PATH_SIDES, WORLD_POLE_SIDES, WORLD_POLE_SPACING, WORLD_ROAD_INFRASTRUCTURE, WORLD_SETTINGS, blankWorld, placeWorld, worldClockText, worldProblems,
 } from '../../../../server/lib/worldMap.js';

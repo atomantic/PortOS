@@ -1,11 +1,11 @@
 import { useId } from 'react';
 import { Link } from '../lib/router/index.js';
 import { useActionQueue } from '../hooks/useActionQueue';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 
-export const actionSelectionLink = (id) => `/review/${encodeURIComponent(id)}?view=today`;
+import { actionSelectionLink, isOptionalSoftwareUpdate } from '../lib/actionQueueMeta';
 
-export const isOptionalSoftwareUpdate = item => item.source === 'updates' && item.isRecommendation === true && item.required !== true;
+export { actionSelectionLink, isOptionalSoftwareUpdate };
 
 /** The same canonical rows and failure contract in every compact surface. */
 export default function ActionQueuePreview({ title = 'Actions', sources, queue, onSelect, compact = false, scopeDescription }) {

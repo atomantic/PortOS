@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 import { reviewButtonClass as buttonClass, reviewFieldClass as fieldClass } from './controlClasses.js';
 
 const shotKey = shot => shot.id || shot.sceneId;
