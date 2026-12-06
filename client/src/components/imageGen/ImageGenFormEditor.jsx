@@ -312,7 +312,7 @@ function ImageGenModelInputs({ form, backend }) {
         />
       )}
 
-      {derived.droppedRefCount > 0 && !derived.unsupportedCloudInputs && (
+      {derived.droppedRefCount > 0 && !derived.unsupportedCloudInputs && !derived.referenceRefusal && (
         <p className="text-xs text-amber-400" role="status">
           {derived.droppedRefCount} reference image{derived.droppedRefCount === 1 ? '' : 's'} you picked
           {' '}won't be sent — {isLocalMode ? 'this model' : cloudModeLabel} takes {derived.referenceSlotCount}
