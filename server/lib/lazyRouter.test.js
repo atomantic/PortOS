@@ -138,34 +138,67 @@ describe('lazy route mounts', () => {
   it('skips eager warmup for disabled feature routers while still loading them on demand', async () => {
     const enabled = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'enabled' }) });
     const disabled = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'disabled' }) });
+    const sharedDisabled = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'shared-disabled' }) });
+    const sharedPartial = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'shared-partial' }) });
     const always = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'always' }) });
     const app = express();
     app.use('/enabled', createLazyRouter(enabled, { featureId: 'jira' }));
     app.use('/disabled', createLazyRouter(disabled, { featureId: 'beeper' }));
+    app.use('/shared-disabled', createLazyRouter(sharedDisabled, { featureIds: ['beeper', 'rigging'] }));
+    app.use('/shared-partial', createLazyRouter(sharedPartial, { featureIds: ['beeper', 'jira'] }));
     app.use('/always', createLazyRouter(always));
 
     const isFeatureEnabled = vi.fn(async (featureId) => featureId === 'jira');
     await warmLazyRouters({ isFeatureEnabled });
 
     expect(enabled).toHaveBeenCalledOnce();
+    expect(sharedPartial).toHaveBeenCalledOnce();
     expect(always).toHaveBeenCalledOnce();
     expect(disabled).not.toHaveBeenCalled();
+    expect(sharedDisabled).not.toHaveBeenCalled();
 
     // Still loads on demand if requested directly or enabled later without restart.
     expect((await request(app).get('/disabled')).body).toEqual({ feature: 'disabled' });
     expect(disabled).toHaveBeenCalledOnce();
     expect((await request(app).get('/disabled')).body).toEqual({ feature: 'disabled' });
     expect(disabled).toHaveBeenCalledOnce();
+    expect((await request(app).get('/shared-disabled')).body).toEqual({ feature: 'shared-disabled' });
+    expect(sharedDisabled).toHaveBeenCalledOnce();
   });
 
-  it('tags server/index.js lazy routers only with canonical instanceFeatureRegistry IDs', async () => {
+  it('tags server/index.js lazy routers with canonical feature IDs, covers Health mounts, and avoids boot detectors', async () => {
     const serverIndexPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'index.js');
     const source = await readFile(serverIndexPath, 'utf8');
-    const tagged = [...source.matchAll(/createLazyRouter\([^;\n]+\{\s*featureId:\s*'([^']+)'\s*\}\)/g)]
-      .map(match => match[1]);
-    expect(tagged.length).toBeGreaterThanOrEqual(15);
+    const routerEntries = [...source.matchAll(
+      /createLazyRouter\(\(\) => import\('([^']+)'\)(?:,\s*\{([^}]+)\})?\)/g,
+    )].map(([, routePath, rawOptions]) => {
+      const featureIds = rawOptions
+        ? [...rawOptions.matchAll(/'([^']+)'/g)].map(match => match[1])
+        : [];
+      return { routePath, featureIds };
+    });
+
+    const tagged = routerEntries.filter(entry => entry.featureIds.length > 0);
+    expect(tagged.length).toBeGreaterThanOrEqual(20);
     const canonical = new Set(INSTANCE_FEATURE_IDS);
-    const unknown = tagged.filter(id => !canonical.has(id));
+    const unknown = tagged.flatMap(entry => entry.featureIds.filter(id => !canonical.has(id)));
     expect(unknown).toEqual([]);
+
+    const byPath = new Map(routerEntries.map(entry => [entry.routePath, entry.featureIds]));
+    for (const healthRoute of [
+      './routes/meatspace.js',
+      './routes/mortalloom.js',
+      './routes/appleHealth.js',
+      './routes/appleHealthDays.js',
+      './routes/genome.js',
+    ]) {
+      expect(byPath.get(healthRoute), healthRoute).toContain('health');
+    }
+
+    // Post-listen warmup must gate from stored settings + registry defaults, never by
+    // calling instanceFeatures.js detectors (e.g. rigging's Blender spawn probe).
+    const warmupBlock = source.slice(source.indexOf('scheduleModuleWarmup('), source.indexOf('runBootSequence('));
+    expect(warmupBlock).toContain('resolveInstanceFeature');
+    expect(warmupBlock).not.toContain('instanceFeatures.js');
   });
 });

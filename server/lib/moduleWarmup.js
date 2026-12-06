@@ -30,25 +30,39 @@ function yieldToIo(signal) {
   });
 }
 
+function normalizeFeatureIds(options) {
+  if (Array.isArray(options?.featureIds)) return options.featureIds.filter(Boolean);
+  return options?.featureId ? [options.featureId] : [];
+}
+
 export async function warmModuleLoads(loads, { isFeatureEnabled, signal } = {}) {
   const featureCache = new Map();
-  const shouldWarm = async (featureId) => {
-    if (!featureId || typeof isFeatureEnabled !== 'function') return true;
+  const isEnabled = (featureId) => {
     if (!featureCache.has(featureId)) {
       featureCache.set(featureId, Promise.resolve()
         .then(() => isFeatureEnabled(featureId))
         .then(Boolean)
         .catch((error) => {
           logWarmupFailure(`Feature "${featureId}" check`, error);
-          return false;
+          // Fail open on unexpected check failures so a transient error does not
+          // leave modules cold for the lifetime of the process.
+          return true;
         }));
     }
     return featureCache.get(featureId);
   };
+  const shouldWarm = async (options) => {
+    const featureIds = normalizeFeatureIds(options);
+    if (featureIds.length === 0 || typeof isFeatureEnabled !== 'function') return true;
+    for (const featureId of featureIds) {
+      if (await isEnabled(featureId)) return true;
+    }
+    return false;
+  };
 
   for (const [label, load, options] of loads) {
     if (signal?.aborted) return;
-    if (!(await shouldWarm(options?.featureId))) continue;
+    if (!(await shouldWarm(options))) continue;
     await yieldToIo(signal);
     if (signal?.aborted) return;
     try {

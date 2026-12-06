@@ -150,13 +150,15 @@ it('yields between module loads via unrefd setTimeout(0) instead of setImmediate
   expect(unref).toHaveBeenCalledTimes(2);
 });
 
-it('skips disabled features, memoizes checks per featureId, and handles check errors', async () => {
+it('skips disabled features, memoizes checks per featureId, supports featureIds, and fails open on check errors', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const core = vi.fn();
   const enabledA = vi.fn();
   const enabledB = vi.fn();
   const disabledA = vi.fn();
   const disabledB = vi.fn();
+  const anyEnabled = vi.fn();
+  const allDisabled = vi.fn();
   const errored = vi.fn();
 
   const isFeatureEnabled = vi.fn(async (featureId) => {
@@ -170,6 +172,8 @@ it('skips disabled features, memoizes checks per featureId, and handles check er
     ['Enabled B', enabledB, { featureId: 'enabled-feature' }],
     ['Disabled A', disabledA, { featureId: 'disabled-feature' }],
     ['Disabled B', disabledB, { featureId: 'disabled-feature' }],
+    ['Any Enabled', anyEnabled, { featureIds: ['disabled-feature', 'enabled-feature'] }],
+    ['All Disabled', allDisabled, { featureIds: ['disabled-feature', 'other-disabled'] }],
     ['Broken', errored, { featureId: 'broken' }],
   ], { isFeatureEnabled });
 
@@ -178,7 +182,10 @@ it('skips disabled features, memoizes checks per featureId, and handles check er
   expect(enabledB).toHaveBeenCalledOnce();
   expect(disabledA).not.toHaveBeenCalled();
   expect(disabledB).not.toHaveBeenCalled();
-  expect(errored).not.toHaveBeenCalled();
-  expect(isFeatureEnabled).toHaveBeenCalledTimes(3);
+  expect(anyEnabled).toHaveBeenCalledOnce();
+  expect(allDisabled).not.toHaveBeenCalled();
+  // A transient check error fails open so warmup preserves revision safety.
+  expect(errored).toHaveBeenCalledOnce();
+  expect(isFeatureEnabled).toHaveBeenCalledTimes(4);
   expect(log).toHaveBeenCalledExactlyOnceWith('❌ Feature "broken" check warmup failed: probe failed');
 });

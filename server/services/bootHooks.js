@@ -115,6 +115,12 @@ const mediaTerminalHooks = [
 // when a matching job runs.
 const mediaRuntimeFeatureIds = {};
 
+const warmupFeatureOptions = (options) => (
+  options?.featureIds?.length ? { featureIds: options.featureIds }
+    : options?.featureId ? { featureId: options.featureId }
+      : null
+);
+
 export const buildMediaBootWarmupLoads = (
   runtimeLoaders = mediaRuntimeLoaders,
   terminalHooks = mediaTerminalHooks,
@@ -122,14 +128,15 @@ export const buildMediaBootWarmupLoads = (
 ) => [
   ...Object.entries(runtimeLoaders).map(([name, load]) => (
     runtimeFeatureIds[name]
-      ? [`Media runtime ${name}`, load, { featureId: runtimeFeatureIds[name] }]
+      ? [`Media runtime ${name}`, load, Array.isArray(runtimeFeatureIds[name])
+        ? { featureIds: runtimeFeatureIds[name] }
+        : { featureId: runtimeFeatureIds[name] }]
       : [`Media runtime ${name}`, load]
   )),
-  ...terminalHooks.map(([, load, , hookOptions]) => (
-    hookOptions?.featureId
-      ? ['Media job terminal hook', load, { featureId: hookOptions.featureId }]
-      : ['Media job terminal hook', load]
-  )),
+  ...terminalHooks.map(([, load, , hookOptions]) => {
+    const meta = warmupFeatureOptions(hookOptions);
+    return meta ? ['Media job terminal hook', load, meta] : ['Media job terminal hook', load];
+  }),
 ];
 
 export const warmMediaBootHooks = (options) => warmModuleLoads(buildMediaBootWarmupLoads(), options);

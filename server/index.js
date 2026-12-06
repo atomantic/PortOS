@@ -164,7 +164,9 @@ const mediaSketchesRoutes = createLazyRouter(() => import('./routes/mediaSketche
 const mediaHoldersRoutes = createLazyRouter(() => import('./routes/mediaHolders.js'));
 const mediaUsageRoutes = createLazyRouter(() => import('./routes/mediaUsage.js'));
 const identityRoutes = createLazyRouter(() => import('./routes/identity.js'));
-const meatspaceRoutes = createLazyRouter(() => import('./routes/meatspace.js'));
+// Serves both Health (`/api/meatspace/*`) and POST (`/api/meatspace/post/*`),
+// so warm eagerly while either feature is enabled and skip only when both are off.
+const meatspaceRoutes = createLazyRouter(() => import('./routes/meatspace.js'), { featureIds: ['health', 'post'] });
 const mortallomRoutes = createLazyRouter(() => import('./routes/mortalloom.js'), { featureId: 'health' });
 const reviewRoutes = createLazyRouter(() => import('./routes/review.js'));
 const githubRoutes = createLazyRouter(() => import('./routes/github.js'));
@@ -621,16 +623,24 @@ if (isSmokeBoot() && process.send) {
 
 // Shrink the window in which a checkout update can mix module revisions.
 // Early requests still use their router's shared first-load promise.
+// Feature gating reads stored overrides, group toggles, and registry defaults
+// without running detectors — probes like rigging's Blender import run on
+// request only, and config detectors would import the very feature services
+// warmup is skipping. Fail open on unreadable/corrupt settings so warmup stays safe.
 scheduleModuleWarmup(httpServer, async ({ signal } = {}) => {
-  const { isInstanceFeatureEnabled } = await import('./services/instanceFeatures.js');
+  const [{ getSettingsWithStatus }, { resolveInstanceFeature }] = await Promise.all([
+    import('./services/settings.js'),
+    import('./lib/instanceFeatureRegistry.js'),
+  ]);
   if (signal?.aborted) return;
-  const featureStates = new Map();
-  const isFeatureEnabled = (featureId) => {
-    if (!featureStates.has(featureId)) {
-      featureStates.set(featureId, isInstanceFeatureEnabled(featureId));
-    }
-    return featureStates.get(featureId);
-  };
+  const { corrupt, settings } = await getSettingsWithStatus().catch((error) => {
+    console.error(`❌ Warmup settings read failed: ${String(error?.message ?? error).replace(/[\r\n]+/g, ' ')}`);
+    return { corrupt: true, settings: {} };
+  });
+  if (signal?.aborted) return;
+  const isFeatureEnabled = (featureId) => (
+    corrupt ? true : resolveInstanceFeature(featureId, settings).enabled
+  );
   await warmLazyRouters({ isFeatureEnabled, signal });
   if (signal?.aborted) return;
   const { warmMediaBootHooks } = await import('./services/bootHooks.js');
