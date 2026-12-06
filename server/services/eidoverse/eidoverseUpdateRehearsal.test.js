@@ -43,7 +43,7 @@ describe.skipIf(process.platform === 'win32')('selected legacy world update', ()
     expect(error).toMatchObject({ code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED', context: { worldUpgrade: { targetCommit: target.commit, reason: 'rehearsed' } } });
     expect(error.message).toContain('Owners without an account mapping in scratch: 1');
     expect(error.message).not.toContain(repoPath);
-    expect(rehearseEidoverseLegacyWorld).toHaveBeenCalledWith({ target, world: 'garden', log: Buffer.from('fixture'), poses: undefined });
+    expect(rehearseEidoverseLegacyWorld).toHaveBeenCalledWith({ target, world: 'garden', log: Buffer.from('fixture'), poses: undefined }, { assetApp: { repoPath } });
     expect(await readdir(world)).toEqual(['log.jsonl']);
     expect(await readFile(join(world, 'log.jsonl'), 'utf8')).toBe('fixture');
   });

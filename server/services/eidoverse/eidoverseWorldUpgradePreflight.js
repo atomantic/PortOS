@@ -22,7 +22,7 @@ const ignoreMissing = (error) => {
   throw error;
 };
 
-async function configuredWorldDirectories(app, inherited) {
+export async function configuredEidoverseDirectories(app, inherited, variable, fallback) {
   const args = parseCommandArgs(app.startCommands?.[0] || '');
   const envFiles = args.flatMap((arg, i) => arg === '--env-file'
     ? [args[i + 1]]
@@ -35,14 +35,14 @@ async function configuredWorldDirectories(app, inherited) {
   const configured = await Promise.all(configPaths.map(async (path) => {
     if (!path) throw new Error('Missing Bun environment file path');
     const contents = await readFile(resolve(app.repoPath, path), 'utf8').catch(ignoreMissing);
-    const dir = contents === null ? null : parseEnv(contents).WORLDS_DIR;
+    const dir = contents === null ? null : parseEnv(contents)[variable];
     // Bun expands env variables in env files. Refuse an ambiguous selection
     // rather than probing a literal path and incorrectly calling it empty.
-    if (dir?.includes('$')) throw new Error('Use a literal WORLDS_DIR in the Eidoverse environment file');
+    if (dir?.includes('$')) throw new Error(`Use a literal ${variable} in the Eidoverse environment file`);
     return dir;
   }));
   const dirs = [inherited, ...configured].filter(dir => dir !== undefined && dir !== null);
-  return [...new Set((dirs.length ? dirs : ['worlds']).map(dir => resolve(app.repoPath, dir)))];
+  return [...new Set((dirs.length ? dirs : [fallback]).map(dir => resolve(app.repoPath, dir)))];
 }
 
 async function hasCurrentGenesis(path) {
@@ -152,7 +152,7 @@ export async function inspectEidoverseWorldSaves(app, {
   const inactive = [];
   try {
     const selectedWorld = await readSelectedWorld(stateFile);
-    const roots = await configuredWorldDirectories(app, inheritedWorldDir);
+    const roots = await configuredEidoverseDirectories(app, inheritedWorldDir, 'WORLDS_DIR', 'worlds');
     for (const root of roots) {
       await inspectWorldRoot(root, selectedWorld, blocked, inactive);
     }

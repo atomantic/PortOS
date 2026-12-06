@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { rmGuarded, sha256File, writeFileGuarded } from '../../lib/fileCore.js';
+import { verifyRehearsalModels } from './eidoverseRehearsalModels.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 
 const WORLD = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -106,6 +107,7 @@ function inspectReport(child, world, input) {
     ...(input.poseSource && { poses: input.poseSource }),
     entries: { old: counts[1], projected: counts[2], divergences: counts[3], unparsed: counts[0] },
     unmappedOwners: report.people.filter(person => person.role === 'owner' && !person.account).length,
+    models: report.models,
     missingModelCount: Array.isArray(report.models?.unhashed) ? report.models.unhashed.length : null,
     founderAttested: false,
     applyAllowed: false,
@@ -126,7 +128,7 @@ async function unchangedScratchWorld(directory, input, signal) {
   return true;
 }
 
-async function runInScratch(root, checkout, importer, candidate, world, input, signal) {
+async function runInScratch(root, checkout, importer, candidate, world, input, signal, assetApp) {
   const env = await scratchEnvironment(root, candidate);
   if (!await verifyCheckout(candidate, checkout, env, signal)) {
     return { status: 'unavailable', reason: signal?.aborted ? 'canceled' : 'target-changed' };
@@ -135,13 +137,19 @@ async function runInScratch(root, checkout, importer, candidate, world, input, s
   await mkdir(destination, { mode: 0o700 });
   await writeFileGuarded(join(destination, 'log.jsonl'), input.log, { flag: 'wx', mode: 0o600 });
   if (input.poses) await writeFileGuarded(join(destination, 'poses.json'), input.poses, { flag: 'wx', mode: 0o600 });
-  const result = await bufferedSpawn(candidate.bun, [
-    '--no-env-file', '--no-install', importer, 'translate', '--dry-run', '--no-founder-key', '--json', '--', world,
-  ], { cwd: root, env: withSpawnCwdEnv(env, root), shell: false, processGroup: true, timeoutMs: REPORT_TIMEOUT_MS, signal });
-  const report = inspectReport(result, world, input);
-  if (report.status === 'unavailable') return report;
-  if (!await unchangedScratchWorld(destination, input, signal)) return { status: 'unavailable', reason: 'scratch-world-changed' };
-  return { ...report, world, targetCommit: candidate.commit };
+  const dryRun = async () => {
+    const child = await bufferedSpawn(candidate.bun, [
+      '--no-env-file', '--no-install', importer, 'translate', '--dry-run', '--no-founder-key', '--json', '--', world,
+    ], { cwd: root, env: withSpawnCwdEnv(env, root), shell: false, processGroup: true, timeoutMs: REPORT_TIMEOUT_MS, signal });
+    if (!await unchangedScratchWorld(destination, input, signal)) return { status: 'unavailable', reason: 'scratch-world-changed' };
+    return inspectReport(child, world, input);
+  };
+  const initial = await dryRun();
+  const result = assetApp && initial.status === 'rehearsed'
+    ? await verifyRehearsalModels(assetApp, env, initial, dryRun) : initial;
+  if (result.status === 'unavailable') return result;
+  const { models: _privateModelPaths, ...summary } = result;
+  return { ...summary, world, targetCommit: candidate.commit };
 }
 
 /**
@@ -149,9 +157,9 @@ async function runInScratch(root, checkout, importer, candidate, world, input, s
  * and holds its exclusive lease for the run, including pinned dependencies.
  * Git checks defend against accidental branch/target drift, not an attacker
  * changing a checkout owned by the same user. Do not pass the live checkout.
- * No account directory, live assets, tokens, or custody key are copied.
+ * Only a managed update may stage the verified original models. Account directories, tokens and custody stay outside scratch.
  */
-export async function rehearseEidoverseLegacyWorld({ target, world, log, poses }, { signal } = {}) {
+export async function rehearseEidoverseLegacyWorld({ target, world, log, poses }, { signal, assetApp } = {}) {
   // The initial adapter is POSIX-only. A Windows deployment needs separately
   // verified Git/Bun startup with a narrowly admitted system environment.
   if (process.platform === 'win32') return { status: 'unavailable', reason: 'unsupported-platform' };
@@ -172,8 +180,8 @@ export async function rehearseEidoverseLegacyWorld({ target, world, log, poses }
     if (!(await lstat(importer)).isFile() || await realpath(importer) !== importer) {
       return { status: 'unavailable', reason: 'target-invalid' };
     }
-    root = await mkdtemp(join(tmpdir(), 'portos-eidoverse-rehearsal-'));
-    result = await runInScratch(root, checkout, importer, candidate, world, input, signal);
+    root = await realpath(await mkdtemp(join(tmpdir(), 'portos-eidoverse-rehearsal-')));
+    result = await runInScratch(root, checkout, importer, candidate, world, input, signal, assetApp);
   } catch {
     // Neither external stderr nor filesystem errors with paths/inputs may
     // leak into the caller's update events or logs.

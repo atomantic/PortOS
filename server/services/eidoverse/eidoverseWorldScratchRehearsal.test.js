@@ -95,6 +95,15 @@ describe.skipIf(process.platform === 'win32')('Eidoverse scratch rehearsal', () 
     await expect(lstat(scratch)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('reports confirmed absent originals without exposing the requested path or scratch inventory', async () => {
+    const missing = 'store/aaaaaaaaaaaaaaaa.glb';
+    bufferedSpawn.mockResolvedValueOnce(processResult(frame(reportFor({ models: { hashed: 0, unhashed: [missing] } }))));
+    const result = await rehearseEidoverseLegacyWorld({ target, world, log }, { assetApp: { repoPath: checkout } });
+    expect(result).toMatchObject({ status: 'rehearsed', originalModels: { requested: 1, verified: 0 }, missingModelCount: 1 });
+    expect(JSON.stringify(result)).not.toContain(missing);
+    expect(result).not.toHaveProperty('models');
+  });
+
   it('does not run Bun when the declared commit changed', async () => {
     bufferedSpawn.mockReset().mockResolvedValueOnce(processResult(`${checkout}\n${'ab'.repeat(20)}\n`));
     expect(await rehearseEidoverseLegacyWorld({ target, world, log })).toEqual({ status: 'unavailable', reason: 'target-changed' });
