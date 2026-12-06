@@ -449,7 +449,7 @@ describe('peerSync', () => {
           expect(PEER_SUBSCRIBABLE_KINDS).not.toContain(kind);
           expect(RECORD_KIND_SCHEMA_CATEGORIES[kind]).toBeUndefined();
         }
-        const localOnlyCategories = ['tribe', 'tribePeople', 'tribeTouchpoints', 'tribeMemoryLinks', 'tribeIdentities', 'universeRuns', 'humanActivityEvents', 'userActionEvents', 'featureUsage', 'featureUsageDays'];
+        const localOnlyCategories = ['tribe', 'tribePeople', 'tribeTouchpoints', 'tribeMemoryLinks', 'universeRuns', 'humanActivityEvents', 'userActionEvents', 'featureUsage', 'featureUsageDays'];
         for (const category of localOnlyCategories) {
           expect(PORTOS_SCHEMA_VERSIONS[category]).toBeUndefined();
           expect(NON_RECORD_SCHEMA_CATEGORIES.has(category)).toBe(false);

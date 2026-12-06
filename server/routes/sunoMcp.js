@@ -1,7 +1,7 @@
 /** Operator-only Suno MCP for songwriting; there is no audio export or import API. */
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { isLoopbackHostname, parseBrowserOrigin, requestOriginFrom } from '../lib/beeperOAuthOrigin.js';
+import { isLoopbackHostname, parseBrowserOrigin, requestOriginFrom } from '../lib/oauthOrigin.js';
 import { sunoStartSchema, sunoCallbackSchema, sunoLibrarySchema, sunoSongSchema, sunoGenerateSchema } from '../lib/sunoMcpValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 

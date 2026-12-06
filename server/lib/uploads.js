@@ -6,7 +6,6 @@
 import { open, stat, unlink } from 'fs/promises';
 import { randomUUID } from 'crypto';
 import { join, resolve as resolvePath } from 'path';
-import { MIRRORED_MIME_TYPES } from './beeperAttachmentPaths.js';
 import { ServerError } from './errorHandler.js';
 import { copyFileGuarded, ensureDir, pathExists, renameGuarded, unlinkGuarded, writeFileGuarded } from './fileCore.js';
 import {
@@ -197,25 +196,16 @@ export async function saveBase64Upload(dir, { filename, data }, { allowedExtensi
   return { id, filename: fname, filePath, buffer, size: buffer.length, mime: getMimeType(getFileExtension(fname)) };
 }
 
-/** A declared media type reduced to a bare `type/subtype`: parameters dropped, whitespace trimmed on BOTH sides of the split, case folded; `''` for anything not a non-empty string. */
-function normalizeDeclaredMimeType(value) {
-  return typeof value === 'string' ? value.split(';')[0].trim().toLowerCase() : '';
-}
-
 /**
  * Serve a machine-local file from `dir` by user-supplied filename (mirrors `routes/attachments.js`): sanitize → containment guard (400 `INVALID_FILENAME`) → existence check (404, message/code via `missingError`)
  * → `X-Content-Type-Options: nosniff` → attachment disposition for RISKY_MIME_TYPES → `res.sendFile`.
  *
- * `contentType` overrides the extension-derived type for a store whose filenames carry no meaning (the Beeper attachment mirror, #37: content-addressed `<sha256>.<ext>`, source sends no `Content-Type`).
- * That type is written by a REMOTE SENDER on the authenticated dashboard origin, so it is normalized (parameters dropped, trimmed, lowercased: `RISKY_MIME_TYPES` is lowercase and `text/HTML`
- * once executed inline) then bounded (only `MIRRORED_MIME_TYPES` is echoed; else `application/octet-stream`). The disposition decision uses the declared type too, so downgrading `text/html` keeps its attachment header.
- *
  * @param {import('./http/index.js').Response} res
  * @param {string} dir - The containing directory.
  * @param {string} filename - Raw user-supplied filename.
- * @param {{ missingError?: { message: string, code: string }, contentType?: string }} [opts]
+ * @param {{ missingError?: { message: string, code: string } }} [opts]
  */
-export async function serveLocalFile(res, dir, filename, { missingError, contentType } = {}) {
+export async function serveLocalFile(res, dir, filename, { missingError } = {}) {
   const safeFilename = sanitizeFilename(filename);
   const filePath = resolvePath(dir, safeFilename);
 
@@ -228,12 +218,9 @@ export async function serveLocalFile(res, dir, filename, { missingError, content
     throw new ServerError(message, { status: 404, code });
   }
 
-  const declared = normalizeDeclaredMimeType(contentType);
-  const mimeType = declared
-    ? (MIRRORED_MIME_TYPES.has(declared) ? declared : 'application/octet-stream')
-    : getMimeType(getFileExtension(safeFilename));
+  const mimeType = getMimeType(getFileExtension(safeFilename));
   res.set('X-Content-Type-Options', 'nosniff');
-  if (RISKY_MIME_TYPES.has(mimeType) || RISKY_MIME_TYPES.has(declared)) {
+  if (RISKY_MIME_TYPES.has(mimeType)) {
     res.set('Content-Disposition', `attachment; filename="${safeFilename}"`);
   }
   res.type(mimeType).sendFile(filePath);

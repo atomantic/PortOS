@@ -409,7 +409,7 @@ export async function mergePersonIdentifiers(id, { addPhones = [], addEmails = [
 
 export async function updatePerson(id, updates) {
   await ensureReady();
-  // Row lock serializes the read-merge-write with autoCreateTouchpoint/createTouchpoint,
+  // Row lock serializes the read-merge-write with autoLogTouchpoints/createTouchpoint,
   // so a concurrent last_contact_on advance is never overwritten with a stale value.
   return withTransaction(async (client) => {
     const locked = await client.query(
@@ -463,6 +463,8 @@ export async function updatePerson(id, updates) {
 // must not outlive the user's delete, and the audit log copies the full row
 // (#8459).
 export const DELETED_PERSON_RETENTION_DAYS = 30;
+// `tribe_identities` belongs to retired Beeper; it lingers until the user deletes it
+// (lib/retiredFeatures.js), so its cascaded snapshots still expire with the person.
 const TRIBE_AUDITED_TABLES = ['tribe_people', 'tribe_touchpoints', 'tribe_identities'];
 
 // Soft delete. The row keeps every field until `purgeDeletedPeople` hard-deletes
@@ -484,8 +486,7 @@ export async function deletePerson(id) {
  * Erase people deleted more than `olderThanDays` ago, and expire the tribe
  * tables' `record_audit` snapshots on the same window (#8459).
  *
- * The hard delete cascades to touchpoints, identities and memory links, and
- * sets `beeper_participants.tribe_person_id` to NULL. The audit trigger writes a
+ * The hard delete cascades to touchpoints, memory links and any retired Beeper identities. The audit trigger writes a
  * `hard_delete` snapshot for every row the cascade removes; those are erased in
  * the same transaction, together with the person's earlier tombstone snapshot.
  * Audit rows for the creative tables are never touched — there the log is the
@@ -557,7 +558,7 @@ const MESSAGE_TOUCHPOINT_SOURCES = new Set(['gmail', 'outlook', 'teams']);
  *     `metadata.subcalendarId` or legacy rows lacking it via `calendar_event_id`
  *     (#18229).
  *   - `dedupePrefix`: any other source's dedupe-key family (e.g. `imsg:<chat>:`).
- *   - `signalConversationId` / `beeperConversationId`: exact source-scoped
+ *   - `signalConversationId`: exact source-scoped
  *     conversation metadata; opaque ids
  *     never become wildcard or prefix expressions.
  *   - `source` (optional `from` inclusive / `to` exclusive range): auto-logged
@@ -572,7 +573,6 @@ export async function deleteAutoTouchpoints({
   calendarEventIds,
   dedupePrefix,
   signalConversationId,
-  beeperConversationId,
   source,
   from,
   to,
@@ -608,10 +608,6 @@ export async function deleteAutoTouchpoints({
   if (signalConversationId != null && String(signalConversationId).length > 0) {
     params.push(String(signalConversationId));
     clauses.push(`(source = 'signal' AND metadata->>'conversationId' = $${params.length})`);
-  }
-  if (beeperConversationId != null && String(beeperConversationId).length > 0) {
-    params.push(String(beeperConversationId));
-    clauses.push(`(source = 'message' AND metadata->>'conversationId' = $${params.length})`);
   }
   if (source != null && String(source).length > 0) {
     const normalizedSource = String(source).trim().toLowerCase();
@@ -719,65 +715,6 @@ export async function createTouchpoint(personId, data = {}) {
     );
     return rowToTouchpoint(result.rows[0]);
   });
-}
-
-// Insert an auto-logged touchpoint for one person, idempotent on `dedupeKey`
-// (the partial unique index idx_tribe_touchpoints_dedupe). Returns the created
-// touchpoint, or `null` when this person+dedupeKey was already logged (re-sync).
-// Only advances last_contact_on when a row is actually inserted.
-//
-// Callers that have ALREADY resolved a personId through a different axis —
-// server/services/beeper/beeperTribe.js resolves via tribe_identities / the
-// beeper_participants cache, not the email/phone/name matcher in
-// tribeMatch.js — can reuse this dedupe-keyed insert + last_contact_on
-// advance instead of re-implementing it (#34).
-export async function autoCreateTouchpoint(personId, data, { client } = {}) {
-  const happenedAt = data.happenedAt || new Date().toISOString();
-  // Advance last_contact_on by the user's LOCAL calendar day, not the UTC day the
-  // raw instant's date part happens to fall on — an evening meeting/message must
-  // not advance the contact date to a day that, locally, hasn't happened yet
-  // (#8451). Falls back to the raw instant only if it doesn't parse as a date at
-  // all (toUserDayKey returns null), matching the manual-touchpoint fallback.
-  const contactDay = toUserDayKey(happenedAt, await getUserTimezone()) || happenedAt;
-  const insert = async (db) => {
-    const result = await db.query(
-      `INSERT INTO tribe_touchpoints (
-        id, person_id, happened_at, channel, summary, source,
-        calendar_account_id, calendar_event_id, dedupe_key, metadata
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-      ON CONFLICT (person_id, dedupe_key) WHERE dedupe_key IS NOT NULL
-      DO NOTHING
-      RETURNING *`,
-      [
-        uuidv4(),
-        personId,
-        happenedAt,
-        data.channel || '',
-        data.summary || '',
-        data.source || 'user',
-        data.calendarAccountId || null,
-        data.calendarEventId || null,
-        data.dedupeKey || null,
-        data.metadata || {},
-      ],
-    );
-    if (!result.rows[0]) return null; // duplicate — already logged for this key
-
-    // Advance last_contact_on only. Unlike a manual touchpoint, an auto-log must
-    // NOT overwrite the person's curated `channel` (their preferred way to
-    // connect): it fires silently on every sync and would otherwise churn the
-    // preference to the last meeting location / account type. The synced
-    // channel is still preserved on the touchpoint row itself.
-    await db.query(
-      `UPDATE tribe_people
-       SET last_contact_on = GREATEST(COALESCE(last_contact_on, DATE '1900-01-01'), $2::date),
-           updated_at = NOW()
-       WHERE id = $1`,
-      [personId, contactDay],
-    );
-    return rowToTouchpoint(result.rows[0]);
-  };
-  return client ? insert(client) : withTransaction(insert);
 }
 
 /**

@@ -2,7 +2,7 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { isLoopbackHostname, parseBrowserOrigin, requestOriginFrom } from '../lib/beeperOAuthOrigin.js';
+import { isLoopbackHostname, parseBrowserOrigin, requestOriginFrom } from '../lib/oauthOrigin.js';
 import {
   runwayCreativeStartSchema, runwayCreativeCallbackSchema, runwayCreativeGenerateSchema, runwayCreativeTaskSchema,
 } from '../lib/runwayCreativeValidation.js';

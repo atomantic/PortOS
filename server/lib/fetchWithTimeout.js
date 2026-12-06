@@ -15,11 +15,7 @@
  * the headers, leaving the multi-MB download itself with no ceiling at all.
  *
  * `timeoutMs <= 0` still means "no deadline" (multi-GB Ollama pulls and the
- * Hugging Face import rely on that — the stream is their lifecycle). A caller
- * that genuinely holds a body open longer than its header budget, and bounds
- * that body some other way, opts out with `{ bodyDeadline: false }` — Beeper's
- * asset proxy is the one such caller, since its mirror applies its own
- * per-chunk idle abort.
+ * Hugging Face import rely on that — the stream is their lifecycle).
  *
  * The retry exists because undici reports a retired pooled connection (notably
  * an HTTP/2 GOAWAY) as a request-level rejection, so a perfectly good request
@@ -41,8 +37,6 @@
  * @param {number} [timeoutMs=15000] - Deadline in milliseconds covering headers AND body
  * @param {object} [retry] - PortOS-owned options bag (never forwarded to `fetch`);
  *   omit for the historical no-retry behavior
- * @param {boolean} [retry.bodyDeadline=true] - Keep the deadline armed through body
- *   consumption; set false for a caller that bounds its own stream
  * @param {number} [retry.retries=0] - Extra attempts after the first
  * @param {number} [retry.retryDelayMs=250] - Pause between attempts, so the replay
  *   opens a new connection rather than racing the pool's teardown of the old one
@@ -51,11 +45,11 @@
  * @returns {Promise<Response>}
  */
 export function fetchWithTimeout(url, options = {}, timeoutMs = 15000, retry = {}) {
-  const { retries = 0, retryDelayMs = 250, shouldRetry, bodyDeadline = true } = retry;
+  const { retries = 0, retryDelayMs = 250, shouldRetry } = retry;
   // Each attempt re-enters fetchOnce, so a replay builds a FRESH
   // AbortController and gets a full timeout budget rather than inheriting the
   // exhausted one.
-  return fetchOnce(url, options, timeoutMs, bodyDeadline).catch((err) => {
+  return fetchOnce(url, options, timeoutMs).catch((err) => {
     if (retries < 1 || typeof shouldRetry !== 'function' || !shouldRetry(err)) throw err;
     return waitForRetry(retryDelayMs, options.signal)
       .then(() => fetchWithTimeout(url, options, timeoutMs, { ...retry, retries: retries - 1 }));
@@ -88,7 +82,7 @@ function waitForRetry(delayMs, signal) {
  * One attempt: fetch with an AbortController timeout, honoring a caller signal.
  * @returns {Promise<Response>}
  */
-async function fetchOnce(url, options = {}, timeoutMs = 15000, bodyDeadline = true) {
+async function fetchOnce(url, options = {}, timeoutMs = 15000) {
   const controller = new AbortController();
   const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
   const timeoutId = hasTimeout ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -129,9 +123,8 @@ async function fetchOnce(url, options = {}, timeoutMs = 15000, bodyDeadline = tr
     throw err;
   }
 
-  // Nothing left to bound: no timer armed, the caller opted out, or the
-  // response has no body to wait on.
-  if (timeoutId === null || !bodyDeadline || !response || typeof response !== 'object' || isBodyless(response)) {
+  // Nothing left to bound: no timer armed, or the response has no body to wait on.
+  if (timeoutId === null || !response || typeof response !== 'object' || isBodyless(response)) {
     releaseDeadline();
     return response;
   }

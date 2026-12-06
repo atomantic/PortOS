@@ -16,7 +16,8 @@ import {
   getBackups,
   deleteBackup
 } from '../services/dataManager.js';
-import { dataPurgeSchema, dataArchiveBodySchema } from '../lib/databaseValidation.js';
+import { dataPurgeSchema, dataArchiveBodySchema, retiredFeatureParamsSchema } from '../lib/databaseValidation.js';
+import { listRetiredFeatureData, removeRetiredFeatureData } from '../services/retiredFeatureData.js';
 
 const router = Router();
 
@@ -66,6 +67,11 @@ router.get('/backups', asyncHandler(async (req, res) => {
   res.json(backups);
 }));
 
+// GET /api/data/retired — leftover data of removed features (must precede /:category)
+router.get('/retired', asyncHandler(async (req, res) => {
+  res.json(await listRetiredFeatureData());
+}));
+
 // GET /api/data/:category — detailed breakdown of a category
 router.get('/:category', asyncHandler(async (req, res) => {
   const { measure } = validateRequest(storageMeasureQuerySchema, req.query);
@@ -85,6 +91,12 @@ router.post('/:category/archive', asyncHandler(async (req, res) => {
 router.delete('/backups/:filename', asyncHandler(async (req, res) => {
   const result = await deleteBackup(req.params.filename);
   res.json(result);
+}));
+
+// DELETE /api/data/retired/:featureId — delete a removed feature's leftover files and tables
+router.delete('/retired/:featureId', asyncHandler(async (req, res) => {
+  const { featureId } = validateRequest(retiredFeatureParamsSchema, req.params);
+  res.json(await removeRetiredFeatureData(featureId));
 }));
 
 // DELETE /api/data/:category — purge a category's contents, or a single entry

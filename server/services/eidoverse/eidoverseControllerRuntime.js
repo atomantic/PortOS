@@ -21,8 +21,7 @@
  * retiring, or disarming a controller all end in
  * `reconcileEidoverseControllerTicks()`, which registers the supervisor
  * schedule when at least one install is armed and cancels it when none is.
- * `services/beeper/beeperArming.js` is the worked example of the same contract; the
- * failure it exists to prevent is background work whose gate moved while the
+ * The failure this prevents is background work whose gate moved while the
  * work kept running (or never started) until the next restart.
  *
  * **A pass never replays a backlog.** Every due install steps exactly once per

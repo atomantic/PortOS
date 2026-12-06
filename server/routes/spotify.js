@@ -5,7 +5,7 @@ import { oauthCallbackQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { INVALID_OAUTH_STATE_MESSAGE } from '../lib/oauthState.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { requestOriginFrom as requestOrigin } from '../lib/beeperOAuthOrigin.js';
+import { requestOriginFrom as requestOrigin } from '../lib/oauthOrigin.js';
 import * as spotifyAuth from '../services/spotifyAuth.js';
 import * as spotifySync from '../services/spotifySync.js';
 import * as spotifyPlaylists from '../services/spotifyPlaylists.js';

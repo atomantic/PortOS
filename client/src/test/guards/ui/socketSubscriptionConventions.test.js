@@ -12,7 +12,7 @@ import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';
 const CLIENT_ROOT = join(REPO_ROOT, 'client');
 
 // The namespaces `registerSubscriber` wires up in server/services/socket.js.
-const SUBSCRIBER_NAMESPACES = ['cos', 'errors', 'notifications', 'agents', 'instances', 'loops', 'beeper', 'command'];
+const SUBSCRIBER_NAMESPACES = ['cos', 'errors', 'notifications', 'agents', 'instances', 'loops', 'command'];
 
 const SUBSCRIBE_CALL = new RegExp(
   `emit\\(\\s*['"](?:${SUBSCRIBER_NAMESPACES.join('|')}):subscribe['"]`

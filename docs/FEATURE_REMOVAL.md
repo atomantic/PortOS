@@ -2,18 +2,17 @@
 
 Removing a feature, integration, page, API route, feature flag, setting or
 environment variable is a **breaking change**. Installs update on their own, and a
-removal can delete data, so the removal has to reach users as a major release whose
-notes they read before updating. See [versioning](VERSIONING.md).
+removal takes a feature away from users who rely on it, so the removal has to reach
+users as a major release whose notes they read before updating. See [versioning](VERSIONING.md).
 
 ## Decide before writing code
 
 - **Is the external service alive?** Probe it, read its status/announcements and
   record the evidence (dates, HTTP results) in the PR.
-- **What happens to the user's data?** Choose deliberately and say so in the
-  commit: drop it with a migration (DB tables, credentials, attachments), or leave
-  it on disk and label it as retired in Data Manager
-  (`server/services/dataManagerCategories.js`). Never leave a credential or a
-  copy of private messages behind silently.
+- **What happens to the user's data?** An upgrade never deletes it. The feature's
+  directories and tables stay until the user deletes them under Data Manager →
+  Retired feature data (see [Keep the user's data](#keep-the-users-data)). Only
+  settings keys that would fail validation are stripped automatically.
 - **Who still needs it?** A user who depends on the feature keeps it by forking
   PortOS and staying on the last release of the previous major. The release notes
   must say so.
@@ -41,24 +40,43 @@ notes they read before updating. See [versioning](VERSIONING.md).
   `GOALS.md`, ADRs that describe the feature as current).
 
 Search for every identifier the feature used (`git grep -i <name>`) until nothing
-but the migration and its tests remains.
+but the migrations, their tests and the retired-feature registry remains.
 
-## Keep stored data valid
+## Keep the user's data
+
+- Register the feature in `RETIRED_FEATURES` (`server/lib/retiredFeatures.js`)
+  with its `data/` directories and PostgreSQL tables (children first). That
+  entry powers the Data Manager → Retired feature data section, where the user
+  sees what is left and deletes it with one confirmation. Deleting drops the
+  tables `RESTRICT` and purges their `record_audit` snapshots.
+- Remove the tables' DDL from `server/lib/db/schema/` and
+  `server/scripts/init-db.sql`, so fresh installs never create them, but do not
+  ship a migration that drops them. The full-restore reset plan reads
+  `RETIRED_TABLES`, so a lingering table never blocks a restore. A shipped
+  migration that reads a retired table becomes a no-op (precedent: 034).
+- Keep a `dataManagerCategories.js` entry for each directory with
+  `retiredFeature: '<id>'` and `deletable: false`, so the category row points at
+  the retired section instead of offering a second, file-only purge.
+- Keep backup exclusions for credential files the feature stored, so leftover
+  secrets never leave the machine in a backup.
+- Keep any erasure or retention sweep that covers a retired table (Tribe's purge
+  still expires `tribe_identities` snapshots) until the table is gone.
+
+## Keep stored settings valid
 
 Removing an id from a closed enum or a `.strict()` schema breaks installs that
 stored it: a strict settings slice that still carries the old key refuses every
 later save, or fails the whole policy. Ship a migration in `scripts/migrations/`
 that strips the retired key from each stored document (precedents: 482 for
 feature flags, 486 for untrusted-content sources), with a test that runs the
-schema against the migrated document. Drop DB tables with a migration in
-`server/scripts/db-migrations/` (precedent: 039) and remove their DDL from
-`server/lib/db/schema/` and `server/scripts/init-db.sql`.
+schema against the migrated document. Those migrations touch configuration
+only: never the feature's own data directories or tables.
 
 ## Ship it as breaking
 
 - Mark the commit and the PR title with `!` (`feat!: retire …`) and add a
-  `BREAKING CHANGE:` footer that says what is removed, what happens to existing
-  data on upgrade, and how to keep the feature (fork and stay on the last
+  `BREAKING CHANGE:` footer that says what is removed, that its data stays until
+  the user deletes it in Data Manager, and how to keep the feature (fork and stay on the last
   release of the current major). `/do:release` reads these markers to choose a
   major version, and automatic updates stop at them.
 - Close the feature's open tracker issues with a comment linking the removal PR.

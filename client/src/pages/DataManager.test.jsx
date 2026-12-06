@@ -23,6 +23,8 @@ vi.mock('../services/apiSystem.js', () => ({
   archiveDataCategory: vi.fn(),
   purgeDataCategory: (...a) => purgeDataCategory(...a),
   deleteDataBackup: vi.fn(),
+  getRetiredFeatureData: vi.fn(() => Promise.resolve({ features: [] })),
+  removeRetiredFeatureData: vi.fn(),
 }));
 vi.mock('../services/apiPeerSync.js', () => ({
   getTombstoneSweepStatus: vi.fn(() => Promise.resolve({ refused: [] })),

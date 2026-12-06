@@ -458,6 +458,8 @@ export const purgeDataCategory = (key, opts, options = {}) => request(`/data/${k
   ...options,
 });
 export const getDataBackups = (options) => request('/data/backups', options);
+export const getRetiredFeatureData = (options) => request('/data/retired', options);
+export const removeRetiredFeatureData = (featureId, options = {}) => request(`/data/retired/${encodeURIComponent(featureId)}`, { method: 'DELETE', ...options });
 export const deleteDataBackup = (filename) => request(`/data/backups/${filename}`, { method: 'DELETE' });
 
 

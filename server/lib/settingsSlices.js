@@ -18,7 +18,7 @@ import {
 } from './settingsValidation.js';
 import { voiceConfigPatchSchema } from './voiceValidation.js';
 import { codeReviewSettingsSchema, orchestrationProfilesSettingsSchema } from './cos/cosValidation.js';
-import { imessageConfigSchema, signalConfigSchema, beeperSettingsSchema, beeperSavedScopesSchema, spotifyConfigSchema, youtubeConfigSchema } from './mediaValidation.js';
+import { imessageConfigSchema, signalConfigSchema, spotifyConfigSchema, youtubeConfigSchema } from './mediaValidation.js';
 import { pipelineEditorialChecksSettingsSchema } from './pipelineValidation.js';
 import { privacySettingsSchema } from './privacyValidation.js';
 import { filmLookSavedPresetsSchema } from './filmLookValidation.js';
@@ -70,8 +70,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['localLlm', localLlmSettingsSchema],
   ['imessage', imessageConfigSchema.partial()],
   ['signal', signalConfigSchema.partial()],
-  ['beeperSavedScopes', beeperSavedScopesSchema],
-  ['beeper', beeperSettingsSchema],
   ['spotify', spotifyConfigSchema.partial()],
   ['youtube', youtubeConfigSchema.partial()],
   ['apiAccess', apiAccessSettingsSchema.partial()],
@@ -178,11 +176,11 @@ const explicitSlicePartialSchemas = {
 };
 
 // Object slices a client may write through the slice PATCH that carry no explicit strict partial above: their partial comes from the validator table.
-// `partialWithoutDefaults` rebuilds the object from its shape, so a refinement (location's both-or-neither, beeper's baseUrl rule) is not applied to the
+// `partialWithoutDefaults` rebuilds the object from its shape, so a refinement (location's both-or-neither) is not applied to the
 // request partial — the write re-checks the MERGED slice against the whole schema, which is where such a rule can actually be judged.
 // Executable-policy parents, credentials and auth keep their dedicated routes and are deliberately absent.
 const PATCHABLE_VALIDATOR_SLICES = [
-  'apiAccess', 'agentContext', 'autofixer', 'backup', 'beeper', 'calendarSync', 'codeReview', 'embeddings', 'federation', 'imessage',
+  'apiAccess', 'agentContext', 'autofixer', 'backup', 'calendarSync', 'codeReview', 'embeddings', 'federation', 'imessage',
   'location', 'messages', 'mortalloom', 'signal', 'spotify', 'untrustedContent', 'youtube',
 ];
 const validatorFor = (path) => SETTINGS_SLICE_VALIDATORS.find(([candidate]) => candidate === path)[1];

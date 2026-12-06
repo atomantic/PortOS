@@ -91,13 +91,12 @@ describe('instance feature groups (#40)', () => {
     expect(INSTANCE_FEATURE_IDS).toContain('signal');
     expect(INSTANCE_FEATURE_IDS).toContain('x');
     expect(INSTANCE_FEATURE_IDS).toContain('stacker-news');
-    expect(INSTANCE_FEATURE_IDS).toContain('beeper');
   });
 
-  it('buckets the comms group as FaceTime Audio, iMessage, Signal, X, Stacker News and Beeper', () => {
+  it('buckets the comms group as FaceTime Audio, iMessage, Signal, X and Stacker News', () => {
     expect(INSTANCE_FEATURE_GROUP_IDS).toContain('comms');
     const members = INSTANCE_FEATURES.filter((feature) => feature.group === 'comms').map((feature) => feature.id);
-    expect(members.sort()).toEqual(['beeper', 'facetime', 'imessage', 'signal', 'stacker-news', 'x']);
+    expect(members.sort()).toEqual(['facetime', 'imessage', 'signal', 'stacker-news', 'x']);
   });
 
   it('defaults iMessage, Signal, X and Stacker News to enabled with no detector, like the existing manual toggles', () => {
@@ -107,16 +106,6 @@ describe('instance feature groups (#40)', () => {
         group: 'comms',
       });
     }
-  });
-
-  // Beeper deliberately defaults OFF with no detector (fork issue #11): a
-  // token-presence gate can't bootstrap the very screen that sets the token,
-  // unlike iMessage/Signal which are always readable once enabled.
-  it('defaults Beeper to disabled with no detector', () => {
-    expect(INSTANCE_FEATURES.find((feature) => feature.id === 'beeper')).toMatchObject({
-      defaultEnabled: false,
-      group: 'comms',
-    });
   });
 });
 
@@ -182,10 +171,9 @@ describe('shouldWarmInstanceFeature', () => {
   });
 
   it('skips untouched off-by-default features without detectors, respects group-off, and fails open on corrupt settings', () => {
-    expect(shouldWarmInstanceFeature('beeper', {})).toBe(false);
     expect(shouldWarmInstanceFeature('eidoverse', {})).toBe(false);
     expect(shouldWarmInstanceFeature('openclaw', {})).toBe(false);
-    expect(shouldWarmInstanceFeature('beeper', { instanceFeatures: { beeper: { enabled: true } } })).toBe(true);
+    expect(shouldWarmInstanceFeature('openclaw', { instanceFeatures: { openclaw: { enabled: true } } })).toBe(true);
 
     const commsOff = { instanceFeatureGroups: { comms: { enabled: false } } };
     expect(shouldWarmInstanceFeature('imessage', commsOff)).toBe(false);
@@ -195,7 +183,7 @@ describe('shouldWarmInstanceFeature', () => {
       instanceFeatures: { imessage: { enabled: true } },
     })).toBe(true);
 
-    expect(shouldWarmInstanceFeature('beeper', {}, { corrupt: true })).toBe(true);
+    expect(shouldWarmInstanceFeature('openclaw', {}, { corrupt: true })).toBe(true);
     expect(shouldWarmInstanceFeature('rigging', { instanceFeatures: { rigging: { enabled: false } } }, { corrupt: true })).toBe(true);
   });
 });

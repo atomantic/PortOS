@@ -122,34 +122,10 @@ describe('init-db.sql (generated from db/schema)', () => {
     expect(indexes.get('user_action_events').get('idx_user_action_dedupe')).toMatch(/^unique /);
   });
 
-  // LENS-7: beeper_outbox's `state` CHECK is PortOS's own send-lifecycle state
-  // machine, so a value silently dropped from it fails here, not at an INSERT.
-  it('beeper_outbox.state CHECK literal set is pinned', () => {
-    expect(extractCheckInSet(INIT_SQL, 'beeper_outbox', 'state'))
-      .toEqual(new Set(['draft', 'approved', 'sending', 'awaiting-confirmation', 'sent', 'failed']));
-  });
-
-  // A column a beeper_* table gained after its first ship reaches existing
-  // installs only through an additive ALTER; inside the CREATE alone it would
-  // reach fresh installs only.
-  it('beeper_* additive columns carry an ALTER TABLE for existing installs', () => {
-    for (const { table, columns } of [
-      { table: 'beeper_messages', columns: ['is_sender'] },
-      { table: 'beeper_outbox', columns: ['send_requested_at'] },
-      { table: 'beeper_attachments', columns: ['local_path', 'fetched_at', 'unavailable_at', 'fetch_error'] },
-      { table: 'beeper_conversations', columns: ['seen_at'] },
-    ]) {
-      for (const column of columns) {
-        expect(INIT_SQL, `${table}.${column}`).toMatch(new RegExp(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column}\\b`, 'i'));
-      }
-    }
-  });
-
-  // Valid ingredient types are gated at the app layer (INGREDIENT_TYPES + Zod)
-  // and Beeper chat types are stored raw, so a new type is never a constraint migration.
-  it('catalog_ingredients and beeper_conversations type are app-layer-gated (no hardcoded CHECK)', () => {
+  // Valid ingredient types are gated at the app layer (INGREDIENT_TYPES + Zod),
+  // so a new type is never a constraint migration.
+  it('catalog_ingredients type is app-layer-gated (no hardcoded CHECK)', () => {
     expect(extractCheckInSet(INIT_SQL, 'catalog_ingredients', 'type')).toBeNull();
-    expect(extractCheckInSet(INIT_SQL, 'beeper_conversations', 'type')).toBeNull();
     expect(extractCreateTable(INIT_SQL, 'catalog_ingredients')).toMatch(/type VARCHAR\(32\)/i);
   });
 

@@ -10,8 +10,7 @@
  * path, and the issue that introduced heads names pooling corpora across peers
  * as refused rather than unimplemented.
  *
- * Blunt on purpose, the same way `privacyNeverFederates.test.js` and
- * `beeperNeverFederates.test.js` are: it matches `jev` and `head` broadly
+ * Blunt on purpose, the same way `privacyNeverFederates.test.js` is: it matches `jev` and `head` broadly
  * across each federation surface, so a future `jevHead`, `jevCorpus` or
  * `trainedHead` kind trips it whatever it ends up being called.
  *
@@ -54,8 +53,7 @@ const mentionsJev = (value) => JEV_TERMS.test(String(value));
 /**
  * A media-library walk entry that would carry `data/jev/` to a peer.
  *
- * Matched on the BASENAME only, for the reason the Beeper guard states: entries
- * are always `<installRoot>/data/<kind>`, so matching any path segment would
+ * Matched on the BASENAME only: entries are always `<installRoot>/data/<kind>`, so matching any path segment would
  * also fire on an ancestor directory that merely happens to be called `jev`.
  */
 const namesJevMedia = ({ kind, dir }) => mentionsJev(kind) || /^(?:jev|laya|local-llm|python)/i.test(basename(String(dir)));
@@ -89,9 +87,6 @@ describe('trained jev heads and their corpora never federate (#7689)', () => {
   // Imported INSIDE the body, like the dataSync check above: `peerMediaLibrarySync.js`
   // drags ~400 modules, and this file would otherwise cost the whole server
   // suite's import budget that much for one assertion (`lib/importScoping.test.js`).
-  // `beeperNeverFederates.test.js` pays it statically because Beeper attachments
-  // really are a media-shaped directory; `data/jev/` is a weights cache that
-  // could never be one, so the edge is not worth the budget.
   it('carries no jev directory into the media-library federation walk', async () => {
     const { mediaLibraryDirs } = await import('./peerMediaLibrarySync.js');
     const dirs = mediaLibraryDirs();

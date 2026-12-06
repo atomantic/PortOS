@@ -177,7 +177,7 @@ describe('client suite time budgets', () => {
   });
 
   it('has no inline async bound the enclosing budget would cut short', () => {
-    // `BeeperTab.test.jsx` carried `{ timeout: 15000 }` against a 5000ms budget
+    // A messaging tab test carried `{ timeout: 15000 }` against a 5000ms budget
     // for exactly this reason (#7448) — it read as a fix and was not one.
     const files = trackedTestFiles(CLIENT_ROOT).filter((file) => file !== SELF);
     // A broken `git ls-files` would otherwise make this guard pass by scanning

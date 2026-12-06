@@ -4,7 +4,7 @@
  * predicate and the list comparator.
  *
  * A Brain *thread* is a tracked topic or commitment (an open loop), NOT a
- * message thread — `messageSync.js` / `messageGmailSync.js` / `beeperSync.js`
+ * message thread — `messageSync.js` / `messageGmailSync.js`
  * own that other sense of the word.
  *
  * Deliberately a leaf (no zod, no services, no db): `server/lib/brainValidation.js`

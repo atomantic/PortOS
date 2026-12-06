@@ -13,8 +13,8 @@
  * is listing or viewing sessions. It closes `idleMs` (60s) after the last
  * subscriber leaves, and immediately when the feature turns off. Every
  * connect / disconnect decision goes through `reconcileItermBridge()`, which
- * is idempotent and serialized on one promise tail (the `beeperArming.js`
- * shape), and logs only on status transitions.
+ * is idempotent and serialized on one promise tail, and logs only on status
+ * transitions.
  *
  * STREAMS ONLY WHAT IS VIEWED. Screen-update notifications are subscribed per
  * session while at least one socket views it; bursts coalesce to one buffer

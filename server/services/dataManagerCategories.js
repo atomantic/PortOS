@@ -69,8 +69,10 @@ export function dataCacheEntry(name, type) {
 }
 
 export const CATEGORIES = {
-  // Retired Social Agents data: an upgrade leaves it in place; the user deletes it here when they choose to.
-  'agents': { label: 'Agents (retired)', description: 'Data from the removed Social Agents (Moltbook, Moltworld) feature, including platform account credentials. Kept until you purge it.', archivable: false, deletable: true, purgeScope: 'category' },
+  // Retired features (lib/retiredFeatures.js): an upgrade leaves their data in place. Removal happens under
+  // Data Manager → Retired feature data, which also drops the feature's tables, so these rows offer no Purge.
+  'agents': { label: 'Agents (retired)', description: 'Data from the removed Social Agents (Moltbook, Moltworld) feature, including platform account credentials. Delete it under Retired feature data.', archivable: false, deletable: false, retiredFeature: 'social-agents' },
+  'beeper': { label: 'Beeper (retired)', description: 'Attachment mirror from the removed Beeper integration. Delete it, with the Beeper database tables, under Retired feature data.', archivable: true, deletable: false, retiredFeature: 'beeper' },
   'ask-conversations': { label: 'Ask Conversations', description: 'Saved Ask chat transcripts', archivable: true, deletable: false },
   'audio': { label: 'Audio', description: 'Rendered voice-over lines referenced by pipeline issues', archivable: true, deletable: false },
   'autofixer': { label: 'Autofixer', description: 'Autofixer run data', archivable: true, deletable: true, purgeScope: 'category' },
@@ -81,22 +83,6 @@ export const CATEGORIES = {
   'backup': { label: 'Backups', description: 'Data backup archives', archivable: false, deletable: true, purgeScope: 'category', purgeFilter: name => ARCHIVE_FILENAME.test(name) },
   'blender-models': { label: 'Blender Models', description: 'Blender model workspaces — authored src/ code (the only copy) and immutable builds; records live in Postgres', archivable: false, deletable: false },
   'brain': { label: 'Brain', description: 'Brain items and sync log', archivable: true, deletable: false },
-  // The Beeper attachment byte mirror (#37) — the only thing the Beeper feature
-  // writes to `data/`; every other Beeper record is Postgres. Not archivable:
-  // the tarball would land inside `data/` and grow the number the user came here
-  // to shrink, and the bytes are re-fetchable from Beeper anyway. NOT deletable
-  // from here either (audit cluster 04, decision 2): the directory holds a
-  // single subdirectory, `attachments/`, which the per-item purge form refuses
-  // outright (item-scoped purges remove a single FILE and never recurse — see
-  // `purgeCategory` below) and the category-wide form was never reachable
-  // without `purgeScope: 'category'`. The visible purge control was dead on
-  // arrival either way. Reclamation is two paths that both reference-check
-  // before touching a byte: the attachment budget sweep (least-recently-viewed
-  // eviction, bounded by `settings.beeper.attachmentBudgetGb`) and the
-  // per-conversation purge (`DELETE /api/beeper/conversations/:id`, content-
-  // addressed so a photo forwarded into three chats survives one being
-  // purged). This category reports size only.
-  'beeper': { label: 'Beeper Attachments', description: 'Mirrored Beeper attachment bytes — reclaimed by the attachment budget sweep and per-conversation purge, not from here', archivable: false, deletable: false },
   // Legacy location — current installs download to ~/Downloads (PATHS.browserDownloads),
   // but installs that predate that move still carry the dir, and backup still excludes it.
   'browser-downloads': { label: 'Browser Downloads', description: 'Files the agent browser downloaded — re-downloadable, safe to purge', archivable: false, deletable: true, purgeScope: 'category' },

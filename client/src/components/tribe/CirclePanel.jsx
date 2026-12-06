@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Filter, Search, Users, X } from '../icons';
 import EmptyState from '../EmptyState';
-import BeeperIdentitiesPanel from './BeeperIdentitiesPanel';
 import ContactCard from './ContactCard';
 import ContactForm from './ContactForm';
 import MemoryLinksPanel from './MemoryLinksPanel';
@@ -127,7 +126,6 @@ export default function CirclePanel({
 
       <aside className="min-w-0">
         <ContactForm {...formProps} />
-        {draftId && <BeeperIdentitiesPanel personId={draftId} />}
         {draftId && <MemoryLinksPanel personId={draftId} />}
         {draftId && <TouchpointsPanel personId={draftId} />}
       </aside>

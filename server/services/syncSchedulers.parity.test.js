@@ -47,25 +47,18 @@ vi.mock('./youtubeSync.js', () => ({
   runSync: vi.fn(),
   readSyncState: async () => syncStates.youtube,
 }));
-vi.mock('./beeper/beeperSync.js', () => ({
-  getBeeperSyncConfig: enabledConfig,
-  isBeeperIngestionArmed: async () => true,
-  runBeeperSweep: vi.fn(),
-}));
 
 const { cancelAll, BOOT_GRACE_MS } = await import('./eventScheduler.js');
 const { startImessageScheduler } = await import('./imessageScheduler.js');
 const { startSignalScheduler } = await import('./signalScheduler.js');
 const { startSpotifyScheduler } = await import('./spotifyScheduler.js');
 const { startYoutubeScheduler } = await import('./youtubeScheduler.js');
-const { startBeeperScheduler } = await import('./beeper/beeperScheduler.js');
 
 const DOMAINS = [
   { name: 'iMessage', key: 'imessage', start: startImessageScheduler, id: 'imessage-sync', source: 'imessageScheduler', icon: '💬', label: 'iMessage' },
   { name: 'Signal', key: 'signal', start: startSignalScheduler, id: 'signal-sync', source: 'signalScheduler', icon: '🔒', label: 'Signal' },
   { name: 'Spotify', key: 'spotify', start: startSpotifyScheduler, id: 'spotify-sync', source: 'spotifyScheduler', icon: '🎧', label: 'Spotify' },
   { name: 'YouTube', key: 'youtube', start: startYoutubeScheduler, id: 'youtube-sync', source: 'youtubeScheduler', icon: '📺', label: 'YouTube' },
-  { name: 'Beeper', key: null, start: startBeeperScheduler, id: 'beeper-sync', source: 'beeperScheduler', icon: '🫧', label: 'Beeper' },
 ];
 
 beforeAll(() => {
@@ -90,7 +83,7 @@ beforeEach(() => {
 
 describe.each(DOMAINS)('$name sync scheduler', ({ key, start, id, source, icon, label }) => {
   it('registers its own event id, metadata source, and log prefix without boot sweep when never run', async () => {
-    if (key) syncStates[key] = { lastRunAt: null };
+    syncStates[key] = { lastRunAt: null };
     const logs = [];
     const logSpy = vi.spyOn(console, 'log').mockImplementation((line) => { logs.push(line); });
 
@@ -110,33 +103,31 @@ describe.each(DOMAINS)('$name sync scheduler', ({ key, start, id, source, icon, 
     expect(logs).toContain(`${icon} ${label} sync scheduler: registered every 25min`);
   });
 
-  if (key) {
-    it('runs once BOOT_GRACE_MS after boot when last run is overdue (#12624)', async () => {
-      // 2 hours ago (interval is 25 min, so overdue)
-      const overdueAt = new Date(FIXED_NOW.getTime() - 2 * 60 * 60 * 1000).toISOString();
-      syncStates[key] = { lastRunAt: overdueAt };
+  it('runs once BOOT_GRACE_MS after boot when last run is overdue (#12624)', async () => {
+    // 2 hours ago (interval is 25 min, so overdue)
+    const overdueAt = new Date(FIXED_NOW.getTime() - 2 * 60 * 60 * 1000).toISOString();
+    syncStates[key] = { lastRunAt: overdueAt };
 
-      await start();
+    await start();
 
-      expect(scheduleMock).toHaveBeenCalledTimes(1);
-      const [config, event] = scheduleMock.mock.calls[0];
-      expect(config.lastRunAt).toBe(overdueAt);
-      expect(event.nextRunAt).toBe(FIXED_NOW.getTime() + BOOT_GRACE_MS);
-    });
+    expect(scheduleMock).toHaveBeenCalledTimes(1);
+    const [config, event] = scheduleMock.mock.calls[0];
+    expect(config.lastRunAt).toBe(overdueAt);
+    expect(event.nextRunAt).toBe(FIXED_NOW.getTime() + BOOT_GRACE_MS);
+  });
 
-    it('first fires at lastRunAt + intervalMs when last run was recent (#12624)', async () => {
-      // 5 minutes ago (interval is 25 min, remaining is 20 min)
-      const recentAt = new Date(FIXED_NOW.getTime() - 5 * 60 * 1000).toISOString();
-      syncStates[key] = { lastRunAt: recentAt };
+  it('first fires at lastRunAt + intervalMs when last run was recent (#12624)', async () => {
+    // 5 minutes ago (interval is 25 min, remaining is 20 min)
+    const recentAt = new Date(FIXED_NOW.getTime() - 5 * 60 * 1000).toISOString();
+    syncStates[key] = { lastRunAt: recentAt };
 
-      await start();
+    await start();
 
-      expect(scheduleMock).toHaveBeenCalledTimes(1);
-      const [config, event] = scheduleMock.mock.calls[0];
-      expect(config.lastRunAt).toBe(recentAt);
-      expect(event.nextRunAt).toBe(new Date(recentAt).getTime() + 25 * 60 * 1000);
-    });
-  }
+    expect(scheduleMock).toHaveBeenCalledTimes(1);
+    const [config, event] = scheduleMock.mock.calls[0];
+    expect(config.lastRunAt).toBe(recentAt);
+    expect(event.nextRunAt).toBe(new Date(recentAt).getTime() + 25 * 60 * 1000);
+  });
 });
 
 it('gives every domain a distinct event id', () => {
