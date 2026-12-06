@@ -75,7 +75,8 @@ async function pushAdmitted(dir, branch = null) {
 }
 
 /**
- * Push all local branches that are ahead of their remote tracking branch.
+ * Push all local branches that are ahead of their remote tracking branch,
+ * skipping branches checked out in another linked worktree.
  * Never uses --force. Returns per-branch results.
  */
 export async function pushAll(dir) {
@@ -84,7 +85,9 @@ export async function pushAll(dir) {
 
 async function pushAllAdmitted(dir) {
   const allBranches = await getBranches(dir);
-  const pushable = allBranches.filter(b => b.tracking && b.ahead > 0);
+  // Branches held by another linked worktree belong to that checkout (e.g. an
+  // active agent worktree) and can still be pushed individually per row.
+  const pushable = allBranches.filter(b => !b.worktree && b.tracking && b.ahead > 0);
 
   if (pushable.length === 0) {
     return { success: true, pushed: 0, results: {}, message: 'Nothing to push' };

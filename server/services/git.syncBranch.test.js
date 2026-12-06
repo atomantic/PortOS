@@ -23,7 +23,7 @@ vi.mock('../lib/execGit.js', async importOriginal => {
 });
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
-import { checkout, syncBranch } from './git.js';
+import { checkout, pushAll, syncBranch } from './git.js';
 
 // Real Git pins autostash preservation and ownership across the entire Sync.
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
@@ -196,4 +196,28 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
       expect(observation.commands.some(args => ['pull', 'push', 'rebase'].includes(args[0]))).toBe(false);
     }
   );
+
+  it('pushAll pushes ahead local branches and skips branches checked out in another linked worktree', async () => {
+    sandbox = await makeGitSandbox({ origin: true });
+    const { repo, origin, scratch } = sandbox;
+
+    // Create a linked worktree branch with a tracking upstream and an unpushed commit.
+    const wtDir = join(scratch, 'wt-agent');
+    await execGit(['worktree', 'add', '-b', 'agent/work', wtDir, 'main'], repo);
+    await execGit(['push', '-u', 'origin', 'agent/work'], wtDir);
+    await commitFile(wtDir, 'agent.txt', 'agent work\n');
+
+    // Main checkout is clean and synced with origin/main: pushAll must skip the linked worktree branch.
+    const nothingResult = await pushAll(repo);
+    expect(nothingResult).toMatchObject({ success: true, pushed: 0 });
+    expect(await head(wtDir)).not.toBe((await execGit(['rev-parse', 'refs/heads/agent/work'], origin)).stdout.trim());
+
+    // Add a commit on main itself: pushAll pushes main while still skipping the linked worktree branch.
+    await commitFile(repo, 'local.txt', 'local main work\n');
+    const pushedMain = await pushAll(repo);
+    expect(pushedMain).toMatchObject({ success: true, pushed: 1, total: 1 });
+    expect(Object.keys(pushedMain.results)).toEqual(['main']);
+    expect(await head(repo)).toBe(await head(origin));
+    expect(await head(wtDir)).not.toBe((await execGit(['rev-parse', 'refs/heads/agent/work'], origin)).stdout.trim());
+  });
 });

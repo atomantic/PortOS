@@ -135,9 +135,42 @@ export default function GitActionsBar({
     }
   };
 
+  const isRepo = Boolean(gitInfo?.isRepo);
+  const isClean = gitInfo?.status?.clean === true;
+  const onDefaultBranch = Boolean(gitInfo?.branch && gitInfo?.baseBranch && gitInfo.branch === gitInfo.baseBranch);
+  const originComparison = gitInfo?.originComparison;
+  const aheadOfOrigin = (originComparison?.ahead ?? 0) > 0;
+  const notAheadOfOrigin = originComparison != null && originComparison.ahead === 0;
+  const syncedWithOrigin = notAheadOfOrigin && originComparison.behind === 0;
+
   // Untracked files are the ones a reset KEEPS, so they must not be counted in
   // what it says it will discard — the dialog claims both things two rows apart.
   const dirtyCount = gitInfo?.status?.files?.filter(f => f.status !== 'untracked').length || 0;
+  // Treat missing status/files as potentially dirty so a partial payload never
+  // disables recovery.
+  const hasTrackedChanges = gitInfo?.status?.clean === false
+    ? (Array.isArray(gitInfo.status.files) ? dirtyCount > 0 : true)
+    : !isClean;
+
+  // Exclude branches held by another linked worktree to match server `pushAll`.
+  const pushableBranches = branches.filter(b => !b.worktree && b.tracking && b.ahead > 0);
+  const hasPushableBranches = pushableBranches.length > 0;
+
+  const actionBusy = rebasingAndPushing || otherWorkBusy || updating || pushingAll || resetting;
+  const nothingForPullRequest = isClean && onDefaultBranch && notAheadOfOrigin;
+  const nothingToReset = !hasTrackedChanges && onDefaultBranch && syncedWithOrigin;
+
+  const pushTitle = hasPushableBranches
+    ? `Push ${pushableBranches.length} branch${pushableBranches.length === 1 ? '' : 'es'} with unpushed commits (${pushableBranches.map(b => b.name).join(', ')})`
+    : 'Nothing to push — no local branches are ahead of origin';
+  const pullRequestTitle = nothingForPullRequest
+    ? `No local changes or commits on ${gitInfo.baseBranch} to open a PR for`
+    : 'Have an agent commit, push, review, and merge the current repository work through a pull request';
+  const resetTitle = nothingToReset
+    ? (isClean
+      ? `Already clean and synced with origin/${gitInfo.baseBranch}`
+      : `Already synced with origin/${gitInfo.baseBranch} (reset keeps untracked files)`)
+    : "Discard local changes and match origin's default branch";
 
   return (
     <>
@@ -147,28 +180,26 @@ export default function GitActionsBar({
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleRebaseAndPush}
-            disabled={rebasingAndPushing || otherWorkBusy || updating || pushingAll || resetting
-              || !gitInfo?.status?.clean || gitInfo?.branch !== gitInfo?.baseBranch || !(gitInfo?.originComparison?.ahead > 0)}
+            disabled={actionBusy || !isRepo || !isClean || !onDefaultBranch || !aheadOfOrigin}
             title="Rebase local default-branch commits onto origin, then push; requires a clean checkout ahead of origin"
             className="flex min-h-[40px] items-center gap-1.5 px-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-gray-300 hover:text-white hover:border-port-accent disabled:opacity-50"
           >
             {rebasingAndPushing ? <Loader2 size={16} className="animate-spin" /> : <ArrowUpDown size={16} />}
             {rebasingAndPushing ? 'Rebasing & pushing...' : 'Rebase & push'}
           </button>
-          {branches.some(b => b.tracking && b.ahead > 0) && (
-            <button
-              onClick={handlePushAll}
-              disabled={pushingAll}
-              className="flex items-center gap-1.5 px-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-gray-300 hover:text-white hover:border-port-success disabled:opacity-50"
-            >
-              {pushingAll ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-              {pushingAll ? 'Pushing...' : 'Push'}
-            </button>
-          )}
+          <button
+            onClick={handlePushAll}
+            disabled={actionBusy || !isRepo || !hasPushableBranches}
+            title={pushTitle}
+            className="flex items-center gap-1.5 px-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-gray-300 hover:text-white hover:border-port-success disabled:opacity-50"
+          >
+            {pushingAll ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+            {pushingAll ? 'Pushing...' : 'Push'}
+          </button>
           <button
             onClick={handleOpenPullRequest}
-            disabled={openingPullRequest || !gitInfo?.isRepo}
-            title="Have an agent commit, push, review, and merge the current repository work through a pull request"
+            disabled={openingPullRequest || actionBusy || !isRepo || nothingForPullRequest}
+            title={pullRequestTitle}
             className="flex items-center gap-1.5 px-3 py-2 bg-port-accent/20 border border-port-accent/40 rounded-lg text-sm text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
           >
             {openingPullRequest ? <Loader2 size={16} className="animate-spin" /> : <Rocket size={16} />}
@@ -198,8 +229,8 @@ export default function GitActionsBar({
               // reads fresh state rather than whatever the last poll left.
               loadGitInfo();
             }}
-            disabled={resetting}
-            title="Discard local changes and match origin's default branch"
+            disabled={actionBusy || !isRepo || nothingToReset}
+            title={resetTitle}
             className="flex items-center gap-1.5 px-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-gray-300 hover:text-white hover:border-port-error disabled:opacity-50"
           >
             <RotateCcw size={16} className={resetting ? 'animate-spin' : ''} />

@@ -118,6 +118,111 @@ describe('GitTab rebase and push', () => {
   });
 });
 
+describe('GitTab clean-on-origin action gating', () => {
+  const cleanSyncedDefault = {
+    isRepo: true,
+    branch: 'main',
+    baseBranch: 'main',
+    devBranch: null,
+    diffStats: { files: 0, insertions: 0, deletions: 0 },
+    status: { clean: true, files: [], staged: 0, unstaged: 0 },
+    originComparison: { ahead: 0, behind: 0 },
+  };
+
+  it('disables mutation actions when clean and synced on the default branch, even if linked worktree branches are ahead', async () => {
+    getGitInfo.mockResolvedValue(cleanSyncedDefault);
+    getBranches.mockResolvedValue({
+      branches: [
+        { name: 'main', current: true, tracking: 'origin/main', ahead: 0, behind: 0, isDefault: true, worktree: false },
+        { name: 'claim/agent-1', current: false, tracking: 'origin/claim/agent-1', ahead: 2, behind: 5, isDefault: false, worktree: true },
+      ],
+    });
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    await screen.findByText('No changes');
+    expect(screen.getByRole('button', { name: 'Rebase & push' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Push' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Open PR with agent' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'View Diff' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Fetch branches' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Open terminal' })).toBeEnabled();
+  });
+
+  it('enables Reset to origin when clean on the default branch but behind origin, while keeping PR and Push disabled', async () => {
+    getGitInfo.mockResolvedValue({ ...cleanSyncedDefault, originComparison: { ahead: 0, behind: 3 } });
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    await screen.findByText('No changes');
+    expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Rebase & push' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Push' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Open PR with agent' })).toBeDisabled();
+  });
+
+  it('enables Rebase & push, Push, Open PR with agent, and Reset to origin when ahead on the default branch', async () => {
+    getGitInfo.mockResolvedValue({ ...cleanSyncedDefault, originComparison: { ahead: 2, behind: 0 } });
+    getBranches.mockResolvedValue({
+      branches: [
+        { name: 'main', current: true, tracking: 'origin/main', ahead: 2, behind: 0, isDefault: true, worktree: false },
+      ],
+    });
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    await screen.findByText('No changes');
+    expect(screen.getByRole('button', { name: 'Rebase & push' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Push' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Open PR with agent' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
+  });
+
+  it('enables Open PR with agent and Reset to origin when tracked changes exist on a synced default branch', async () => {
+    getGitInfo.mockResolvedValue({
+      ...cleanSyncedDefault,
+      status: { clean: false, files: [{ path: 'a.js', status: 'modified', staged: false }] },
+    });
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    await screen.findByText('a.js');
+    expect(screen.getByRole('button', { name: 'Open PR with agent' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'View Diff' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Rebase & push' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Push' })).toBeDisabled();
+  });
+
+  it('enables Open PR with agent but keeps Reset to origin disabled when only untracked files exist on a synced default branch', async () => {
+    getGitInfo.mockResolvedValue({
+      ...cleanSyncedDefault,
+      status: { clean: false, files: [{ path: 'notes.txt', status: 'untracked', staged: false }] },
+    });
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    await screen.findByText('notes.txt');
+    expect(screen.getByRole('button', { name: 'Open PR with agent' })).toBeEnabled();
+    const resetBtn = screen.getByRole('button', { name: 'Reset to origin' });
+    expect(resetBtn).toBeDisabled();
+    expect(resetBtn).toHaveAttribute('title', 'Already synced with origin/main (reset keeps untracked files)');
+  });
+
+  it('keeps Open PR with agent and Reset to origin enabled on a clean non-default branch or when origin comparison is unavailable', async () => {
+    getGitInfo.mockResolvedValue({ ...cleanSyncedDefault, branch: 'feature/work' });
+    const { unmount } = render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    await screen.findByText('No changes');
+    expect(screen.getByRole('button', { name: 'Open PR with agent' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
+    unmount();
+
+    getGitInfo.mockResolvedValue({ ...cleanSyncedDefault, originComparison: null });
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    await screen.findByText('No changes');
+    expect(screen.getByRole('button', { name: 'Open PR with agent' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
+  });
+});
+
 describe('GitTab managed repository sources', () => {
   it('queues an agent to deliver current work through a reviewed pull request', async () => {
     render(<GitTab appId="app-example" appName="Example App" repoPath="/srv/example-app" />);
