@@ -72,6 +72,7 @@ vi.mock('../components/ProviderModelSelector', () => ({
 }));
 
 import HtmlPages from './HtmlPages';
+import { HTML_STORY_BASELINE, HTML_STORY_DIRECTOR, HTML_STORY_CHALLENGES } from '../../../server/lib/htmlStoryBench.js';
 import { deleteHtmlPageRun, getHtmlPageFilePath, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns } from '../services/apiHtmlPages.js';
 import { copyToClipboard } from '../lib/clipboard.js';
 
@@ -84,6 +85,7 @@ const CATALOG = {
   restrictedProviderModels: { 'opencode-mtplx': ['example-model'] },
   defaultPages: ['Rain on Glass: droplets. Make it stunning.', 'Brass Orrery: clockwork. Make it stunning.', 'Ant Colony: nest. Make it stunning.', 'Geoboard: pegs', 'Parlour: a keyboard'],
   promptParts: { planBefore: 'Plan this page.\n\nBrief:\n', planAfter: '\n\nReply with only the plan.', before: 'Create one standalone HTML file.\n\n', planLabel: '\n\nBuild it from this plan:\n\n', after: '\n\nRules:\n- Everything inline.' },
+  storyChallenges: HTML_STORY_CHALLENGES,
   pageCountMax: 5,
   briefMaxChars: 200,
 };
@@ -415,5 +417,41 @@ describe('HtmlPages', () => {
     await waitFor(() => expect(resumeHtmlPageRun).toHaveBeenCalledWith('r2', expect.anything()));
     await waitFor(() => expect(screen.queryByText('model server went away')).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Resume the example-b:7b run' })).not.toBeInTheDocument();
+  });
+});
+
+
+describe('animated story presets', () => {
+  it('previews the full locked baseline but queues by versioned id', async () => {
+    startHtmlPageRuns.mockResolvedValue([]);
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('Challenge'), { target: { value: HTML_STORY_BASELINE } });
+    expect(screen.getByRole('heading', { name: 'Last Light at Relay Nine' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Page 1')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Show the full prompt'));
+    expect(screen.getByText(/window.renderAudio/)).toHaveTextContent('2,400,000 sample frames');
+    expect(startHtmlPageRuns).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run 1 model × 1 page' }));
+    await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledWith(
+      { models: [{ backend: 'ollama', modelId: 'example-a:7b' }], routes: [], storyChallenge: HTML_STORY_BASELINE }, { silent: true },
+    ));
+  });
+
+  it('keeps a distinct editable seed for Director without losing the custom pages', async () => {
+    startHtmlPageRuns.mockResolvedValue([]);
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('Page 1'), { target: { value: 'Keep this custom draft' } });
+    fireEvent.change(screen.getByLabelText('Challenge'), { target: { value: HTML_STORY_DIRECTOR } });
+    fireEvent.change(screen.getByLabelText('Creative seed'), { target: { value: '  Last train through a blue city.  ' } });
+    fireEvent.change(screen.getByLabelText('Challenge'), { target: { value: '' } });
+    expect(screen.getByLabelText('Page 1')).toHaveValue('Keep this custom draft');
+    fireEvent.change(screen.getByLabelText('Challenge'), { target: { value: HTML_STORY_DIRECTOR } });
+    expect(screen.getByLabelText('Creative seed')).toHaveValue('  Last train through a blue city.  ');
+    fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run 1 model × 1 page' }));
+    await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledWith({
+      models: [{ backend: 'ollama', modelId: 'example-a:7b' }], routes: [], storyChallenge: HTML_STORY_DIRECTOR, pages: ['  Last train through a blue city.  '],
+    }, { silent: true }));
   });
 });

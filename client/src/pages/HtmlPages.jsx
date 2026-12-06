@@ -1,4 +1,5 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
+import { HTML_STORY_BASELINE, HTML_STORY_DIRECTOR } from '../../../server/lib/htmlStoryBench.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from '../lib/router/index.js';
@@ -13,6 +14,7 @@ import HtmlPreviewFrame from '../components/htmlPages/HtmlPreviewFrame';
 import HtmlPageGallery from '../components/htmlPages/HtmlPageGallery';
 import PageFileActions from '../components/htmlPages/PageFileActions';
 import PagePrompts from '../components/htmlPages/PagePrompts';
+import StoryChallengeFields from '../components/htmlPages/StoryChallengeFields';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import ProviderModelSelector from '../components/ProviderModelSelector';
 import useProviderModels from '../hooks/useProviderModels';
@@ -63,7 +65,10 @@ const briefLabel = (brief) => {
 };
 
 /** Where a run's pages came from, for card and column subtitles: the provider and effort for a route, else the runtime. */
-const runSource = (run) => (run.route ? [run.route.providerName, run.route.effort].filter(Boolean).join(' · ') : run.backend);
+const runSource = (run) => [
+  ...(run.route ? [run.route.providerName, run.route.effort] : [run.backend]),
+  run.storyChallenge === HTML_STORY_BASELINE ? 'Story baseline v1' : run.storyChallenge === HTML_STORY_DIRECTOR ? 'Story director v1' : null,
+].filter(Boolean).join(' · ');
 
 // Installed local models join the picker as one entry per runtime, grouped apart from the configured providers. They run straight on the runtime (with tok/s, and a downloaded MTPLX pack switched in for its run), which a provider route cannot do. ProviderModelSelector names a harness id it does not know verbatim, so the group id is its label.
 const INSTALLED_GROUP = 'Installed on this machine';
@@ -157,13 +162,21 @@ function RunForm({ catalog, onStarted }) {
   const removeRow = (key) => setRows((prev) => prev.filter((r) => r.key !== key));
   const [pages, setPages] = useState(() => catalog.defaultPages.slice(0, 3));
   const [starting, setStarting] = useState(false);
+  const [challengeId, setChallengeId] = useState('');
+  const challenges = catalog.storyChallenges ?? [];
+  const challenge = challenges.find(({ id }) => id === challengeId);
+  const director = challenge?.id === HTML_STORY_DIRECTOR;
+  const [seed, setSeed] = useState(() => challenges.find(({ id }) => id === HTML_STORY_DIRECTOR)?.brief ?? '');
 
   const setBrief = (index, value) => setPages((prev) => prev.map((brief, i) => (i === index ? value : brief)));
   const addPage = () => setPages((prev) => [...prev, catalog.defaultPages[prev.length] ?? '']);
   const removePage = (index) => setPages((prev) => prev.filter((_, i) => i !== index));
 
   const { planBefore, planAfter, before, planLabel, after } = catalog.promptParts;
-  const problems = pages.map((brief) => (!brief.trim() ? 'Write a brief for this page, or remove it.' : (brief.length > catalog.briefMaxChars ? `${brief.length} characters — the limit is ${catalog.briefMaxChars}.` : null)));
+  const briefProblem = (brief) => (!brief.trim() ? 'Write a brief for this page, or remove it.' : (brief.length > catalog.briefMaxChars ? `${brief.length} characters — the limit is ${catalog.briefMaxChars}.` : null));
+  const problems = pages.map(briefProblem);
+  const seedProblem = briefProblem(seed);
+  const pageCount = challenge ? 1 : pages.length;
   const seen = new Set();
   const duplicates = new Set();
   for (const { key, target } of rows) {
@@ -171,7 +184,7 @@ function RunForm({ catalog, onStarted }) {
     if (seen.has(targetKey(target))) duplicates.add(key); else seen.add(targetKey(target));
   }
   const targets = rows.map((r) => r.target).filter(Boolean);
-  const ready = targets.length > 0 && targets.length <= MAX_TARGETS && duplicates.size === 0 && problems.every((p) => !p);
+  const ready = targets.length > 0 && targets.length <= MAX_TARGETS && duplicates.size === 0 && (challenge ? (!director || !seedProblem) : problems.every((p) => !p));
 
   const start = async (event) => {
     event.preventDefault();
@@ -181,7 +194,7 @@ function RunForm({ catalog, onStarted }) {
       {
         models: targets.filter((t) => t.backend).map(({ backend, modelId }) => ({ backend, modelId })),
         routes: targets.filter((t) => !t.backend),
-        pages,
+        ...(challenge ? { storyChallenge: challenge.id, ...(director ? { pages: [seed] } : {}) } : { pages }),
       },
       { silent: true },
     ).catch((err) => { toast.error(err?.message || 'Could not start the runs'); return null; });
@@ -203,6 +216,21 @@ function RunForm({ catalog, onStarted }) {
         )}
       </div>
 
+      {challenges.length > 0 && (
+        <label className="block space-y-1 text-sm font-medium text-white">
+          <span>Challenge</span>
+          <select
+            value={challengeId}
+            onChange={(e) => setChallengeId(e.target.value)}
+            className="block min-h-[44px] w-full rounded-lg border border-port-border bg-port-bg px-3 text-sm text-white"
+          >
+            <option value="">Custom pages</option>
+            {challenges.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+      )}
+
+      {challenge ? <StoryChallengeFields challenge={challenge} seed={seed} setSeed={setSeed} problem={seedProblem} limit={catalog.briefMaxChars} /> : (
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-white">Pages</h2>
@@ -248,13 +276,14 @@ function RunForm({ catalog, onStarted }) {
           ))}
         </details>
       </div>
+      )}
 
       <div className="space-y-2">
         <button type="submit" disabled={!ready || starting} className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-port-accent px-4 text-sm font-medium text-port-on-accent hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto">
           {starting ? <LoaderCircle size={14} className="animate-spin" /> : <Play size={14} />}
-          {targets.length ? `Run ${targets.length} model${targets.length === 1 ? '' : 's'} × ${pages.length} page${pages.length === 1 ? '' : 's'}` : 'Pick a model to run'}
+          {targets.length ? `Run ${targets.length} model${targets.length === 1 ? '' : 's'} × ${pageCount} page${pageCount === 1 ? '' : 's'}` : 'Pick a model to run'}
         </button>
-        <p className="text-[11px] text-gray-500">One model after another, a plan request then a page request for each page. Pages preview sandboxed with network access blocked, and are stored exactly as returned.</p>
+        <p className="text-[11px] text-gray-500">{challenge?.id === HTML_STORY_BASELINE ? 'One render request per model.' : 'One model after another, a plan request then a page request for each page.'} Pages preview sandboxed with network access blocked, and are stored exactly as returned.</p>
       </div>
     </form>
   );

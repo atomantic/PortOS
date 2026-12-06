@@ -24,6 +24,7 @@ import { splashHarnessTarget } from '../../lib/provider/splashHarnessContext.js'
 import {
   HTML_BRIEF_MAX_CHARS, HTML_PAGE_DEFAULT_BRIEFS, HTML_PAGES_MAX, htmlPagePlanPrompt, htmlPagePrompt, htmlPagePromptParts, extractHtmlDocument, extractHtmlPagePlan, scoreHtmlPage, scoreHtmlPages,
 } from '../../lib/htmlPageBench.js';
+import { HTML_STORY_CHALLENGES, HTML_STORY_DIRECTOR, htmlStoryDirectedRenderPrompt, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
 import { listRuntimeModels } from '../localModelAssessments.js';
 import { generate } from '../modelCapabilityTests.js';
 import { trackedRenderMap } from '../renderActivity.js';
@@ -106,6 +107,7 @@ export async function listSelectableModels({ includeRestrictedProviders = false 
     // What the form starts with, and the fixed text PortOS adds around each brief, so the form can show the exact prompt that will be sent.
     defaultPages: [...HTML_PAGE_DEFAULT_BRIEFS],
     promptParts: htmlPagePromptParts(),
+    storyChallenges: HTML_STORY_CHALLENGES,
     pageCountMax: HTML_PAGES_MAX,
     briefMaxChars: HTML_BRIEF_MAX_CHARS,
   };
@@ -173,7 +175,7 @@ async function resolveRoute({ providerId, model, effort }) {
 /**
  * Queue one run per selected local model and per provider route. Local models are checked against what is installed right now and routes against the configured providers, so a typo or a stopped runtime is a 409 up front rather than a failed run later.
  */
-export async function startRuns({ models = [], routes = [], pages }) {
+export async function startRuns({ models = [], routes = [], pages, storyChallenge }) {
   const { models: installed } = await listSelectableModels();
   const missing = models.filter((m) => !installed.some((i) => i.backend === m.backend && i.modelId === m.modelId));
   if (missing.length) {
@@ -183,7 +185,10 @@ export async function startRuns({ models = [], routes = [], pages }) {
   }
   const resolvedRoutes = await Promise.all(routes.map(resolveRoute));
   // The exact planning request each page sends is recorded on the run, so a later change to the fixed text never rewrites what an old run was asked; the page request, which carries the model's plan, is recorded on each page.
-  const planPrompts = pages.map((brief) => htmlPagePlanPrompt(brief));
+  const challenge = HTML_STORY_CHALLENGES.find(({ id }) => id === storyChallenge);
+  const themes = challenge ? [pages?.[0] ?? challenge.brief] : pages;
+  const storyRequests = challenge ? htmlStoryRequests(storyChallenge, themes[0]) : null;
+  const planPrompts = storyRequests ? (storyRequests.plan ? [storyRequests.plan] : null) : themes.map(htmlPagePlanPrompt);
   const runs = [];
   const targets = [
     ...models.map((m) => ({ backend: m.backend, modelId: m.modelId, route: null })),
@@ -191,7 +196,10 @@ export async function startRuns({ models = [], routes = [], pages }) {
   ];
   try {
     for (const target of targets) {
-      const run = await createRun({ ...target, pageCount: pages.length, themes: pages, planPrompts });
+      const run = await createRun({
+        ...target, pageCount: themes.length, themes, planPrompts,
+        ...(storyRequests ? { storyChallenge, prompts: [storyRequests.render] } : {}),
+      });
       enqueue(run.id);
       runs.push(run);
     }
@@ -199,7 +207,7 @@ export async function startRuns({ models = [], routes = [], pages }) {
     // A later createRun can reject after earlier runs are already in queue and liveRuns. Drain those or they stay stuck (409 on resume, Live activity never clears).
     if (runs.length) void drain();
   }
-  console.log(`🧩 HTML pages: queued ${runs.length} run${runs.length === 1 ? '' : 's'} of ${pages.length} page${pages.length === 1 ? '' : 's'}`);
+  console.log(`🧩 HTML pages: queued ${runs.length} run${runs.length === 1 ? '' : 's'} of ${themes.length} page${themes.length === 1 ? '' : 's'}`);
   return runs;
 }
 
@@ -319,9 +327,14 @@ async function processRun(id) {
           planError = plan ? null : (planned?.error || 'The plan step returned no plan');
           planElapsedMs = Math.max(0, Date.now() - planStartedAt);
         }
-        const prompt = planPrompt ? htmlPagePrompt(theme, plan) : (run.prompts?.[index] ?? htmlPagePrompt(theme));
+        const savedPrompt = run.prompts?.[index];
+        const director = run.storyChallenge === HTML_STORY_DIRECTOR;
+        const prompt = director
+          ? (plan ? htmlStoryDirectedRenderPrompt(plan, savedPrompt) : null)
+          : (planPrompt ? htmlPagePrompt(theme, plan) : (savedPrompt ?? htmlPagePrompt(theme)));
         const startedAt = Date.now();
-        const result = await send(prompt, { captureOutputLimit: true });
+        // An absent director brief is a failed creative stage, not a baseline render.
+        const result = prompt ? await send(prompt, { captureOutputLimit: true }) : { error: `Director stage failed: ${planError}` };
         if (controller.signal.aborted) return;
         // Cut to the document, never repaired: a truncated page must read as truncated.
         const html = extractHtmlDocument(String(result?.text || '')).slice(0, MAX_PAGE_HTML_CHARS);
