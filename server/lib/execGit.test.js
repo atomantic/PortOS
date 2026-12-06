@@ -69,6 +69,26 @@ describe('execGit', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
+  it('aborts before spawning or terminates an in-flight git child when options.signal aborts', async () => {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(execGit(['status'], '/repo', { signal: preAborted.signal })).rejects.toMatchObject({
+      name: 'AbortError', code: 'ABORT_ERR', terminated: true,
+    });
+    expect(spawn).not.toHaveBeenCalled();
+
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    const controller = new AbortController();
+    const promise = execGit(['push'], '/repo', { signal: controller.signal });
+    controller.abort();
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    child.emit('close', null, 'SIGTERM');
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError', code: 'ABORT_ERR', terminated: true });
+    expect(() => assertGitWorkSettled('/repo')).not.toThrow();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('forwards an explicit credential environment without merging ambient variables', async () => {
     const child = makeChild();
     spawn.mockReturnValue(child);
