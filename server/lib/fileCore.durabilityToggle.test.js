@@ -32,7 +32,7 @@ describe('worker default durability (#16864)', () => {
     expect(await flushOptionOnFreshLoad('1')).toBe(false);
   });
 
-  it('starts durable when the config leaves the switch unset, as the DB suites do', async () => {
+  it('starts durable when PORTOS_TEST_FAST_WRITES is unset', async () => {
     expect(await flushOptionOnFreshLoad('')).toBe(true);
   });
 });
