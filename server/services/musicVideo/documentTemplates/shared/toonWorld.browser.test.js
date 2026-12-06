@@ -18,6 +18,8 @@ const threeRoot = dirname(require.resolve('three'));
 describe.skipIf(!canRun)('toon world headless dish proof', () => {
   let browser, browserFixture, page;
   const errors = [];
+  const measureCost = async (inkFrames = 1) =>
+    summarizeCost(await page.evaluate(frames => window.costProof(frames), inkFrames));
   beforeAll(async () => {
     browserFixture = await startOwnedBrowserFixture({ chromium, launchOptions: { executablePath: chrome, headless: true,
       args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
@@ -56,7 +58,7 @@ describe.skipIf(!canRun)('toon world headless dish proof', () => {
   }, 60000);
 
   it('keeps ink within twice the completed baseline cost and reports each measured boundary', async () => {
-    const { results, batches } = await measureWithinBudget(() => page.evaluate(() => window.costProof()), COST_BUDGET, reportCost);
+    const { results, batches } = await measureWithinBudget(measureCost, COST_BUDGET, reportCost);
     const diagnostics = `${reportCost('ink', results)}\n🎨 Toon ink batch ratios: ${batches.map(r => r.toFixed(3)).join(', ')}`;
     // SwiftShader (forced above) rasterises the extra full-screen ink pass in software, so CI Linux measures ~1.6x
     // where a hardware GPU stays near 1.5x. Retain the original completed-frame budget.
@@ -72,7 +74,7 @@ describe.skipIf(!canRun)('toon world headless dish proof', () => {
   it('rejects actual duplicated renderer work with the same 2x cost budget', async () => {
     // Execute three complete ink frames before one readback: this is real GPU work,
     // not multiplied timings or a fabricated slow sample.
-    const results = await page.evaluate(() => window.costProof(3));
+    const results = await measureCost(3);
     const diagnostics = reportCost('duplicated-ink', results);
     for (const sample of results.samples.filter(sample => sample.ink)) {
       expect(sample.scenePasses, diagnostics).toBe(3);
@@ -118,9 +120,8 @@ describe.skipIf(!canRun)('toon world headless dish proof', () => {
   });
 });
 
-// Host contention inflates the baseline and ink medians unevenly, so one batch over budget is not proof of a
-// regression. Re-measure (fresh interleaved samples) and fail only when every batch exceeds the budget; a real
-// regression exceeds it in every batch. The negative control deliberately asserts on its first batch only.
+// Contention can still inflate the ink samples. The ordinary ink budget uses
+// fresh interleaved batches, while the duplicated-render control uses one batch.
 export async function measureWithinBudget(measure, budget = COST_BUDGET, report = () => '', maxBatches = MAX_COST_BATCHES) {
   const batches = [];
   let results;
@@ -151,8 +152,30 @@ describe('measureWithinBudget', () => {
   });
 });
 
+it('keeps stalled baseline readbacks from hiding an over-budget ink sample median', () => {
+  const timings = [40, 44, 10, 44, 40, 28, 10];
+  const samples = timings.map((totalMs, index) => ({ ink: index % 2 === 1, totalMs }));
+  const { baselineMs, unpairedBaselineMs, ratio } = summarizeCost({ samples });
+  expect(unpairedBaselineMs).toBe(40);
+  expect(baselineMs).toBe(10);
+  expect(ratio).toBe(4.4);
+});
+
+function summarizeCost(results) {
+  const baselineTimes = results.samples.filter(sample => !sample.ink).map(sample => sample.totalMs);
+  const inkTimes = results.samples.filter(sample => sample.ink).map(sample => sample.totalMs);
+  const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  // A stall on one baseline readback can hide extra ink work. Use the faster
+  // of the two completed baselines bracketing each ink sample. Keep every ink
+  // sample so slow ink work still counts toward the median.
+  const pairedBaselines = baselineTimes.slice(1).map((after, index) => Math.min(baselineTimes[index], after));
+  const baselineMs = median(pairedBaselines);
+  const inkMs = median(inkTimes);
+  return { ...results, baselineMs, inkMs, ratio: inkMs / baselineMs, unpairedBaselineMs: median(baselineTimes) };
+}
+
 function reportCost(label, results) {
-  const lines = [`🎨 Toon ${label}: baseline ${results.baselineMs.toFixed(2)}ms, ink ${results.inkMs.toFixed(2)}ms, ratio ${results.ratio.toFixed(3)}`];
+  const lines = [`🎨 Toon ${label}: baseline ${results.baselineMs.toFixed(2)}ms, ink ${results.inkMs.toFixed(2)}ms, ratio ${results.ratio.toFixed(3)} (unpaired baseline ${results.unpairedBaselineMs.toFixed(2)}ms)`];
   for (const [index, sample] of results.samples.entries()) {
     lines.push(`🎨 Toon ${label} sample ${index}: ink=${sample.ink} submit=${sample.submitMs.toFixed(2)}ms readback=${sample.readbackMs.toFixed(2)}ms total=${sample.totalMs.toFixed(2)}ms scene=${sample.scenePasses} screen=${sample.screenPasses} draws=${sample.drawCalls} triangles=${sample.triangles}`);
   }
@@ -300,9 +323,9 @@ window.costProof=async(inkFrames=1)=>{
     }finally{gl.deleteSync(fence);}
   };
   try{
-    for(let i=0;i<15;i++){
-      for(const enabled of (i%2?[true,false]:[false,true]))samples.push(measure(enabled));
-    }
+    // Adjacent ink samples share the completed baseline frame between them.
+    samples.push(measure(false));
+    for(let i=0;i<15;i++)samples.push(measure(true),measure(false));
     // Require explicit fence settlement for these separate readback probes;
     // elapsed time inside gl.finish() is not completion evidence.
     // Keep their waits out of the original synchronous 2x measurement window.
@@ -315,9 +338,6 @@ window.costProof=async(inkFrames=1)=>{
   }finally{
     renderer.render=originalRender;renderer.info.autoReset=autoReset;
   }
-  const median=values=>values.sort((x,y)=>x-y)[Math.floor(values.length/2)];
-  const baselineMs=median(samples.filter(s=>!s.ink).map(s=>s.totalMs));
-  const inkMs=median(samples.filter(s=>s.ink).map(s=>s.totalMs));
-  return {baselineMs,inkMs,ratio:inkMs/baselineMs,samples,completionSamples,completionFailure};
+  return {samples,completionSamples,completionFailure};
 };
 `;
