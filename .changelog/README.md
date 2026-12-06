@@ -62,3 +62,27 @@ Readers are end users, not the developer who made the change.
 - Do not bump the version by hand or edit the file outside a release; to correct a
   published release, prepare the corrected notes from its tag and run
   `gh release edit vX.Y.Z --notes-file <corrected-notes>` with the matching title.
+
+## Major releases
+
+A major release can remove features and delete their data on upgrade. The
+Update tab shows these notes before **Update Now**, and automatic updates stop
+at a major release, so the notes are the user's one warning. Put this section
+directly under the `Released:` line, before `## Highlights`:
+
+```markdown
+## ⚠️ Before you update
+
+- **{Feature} is retired.** {What disappears.} Updating {deletes / leaves on
+  disk} {the data, named in user terms}.
+- To keep {Feature}, don't update: fork PortOS, stay on v{last previous-major
+  release}, and use **Update from Fork As-Is**.
+```
+
+Take each entry from the `BREAKING CHANGE:` footers in the release range and
+repeat it under `## Removed`. When the previous release announced the
+retirement in advance, say so.
+
+A release that comes before a planned major one announces it the same way under
+a `## Coming in v{next major}` heading, so users have a full release cycle to
+fork.

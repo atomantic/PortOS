@@ -61,6 +61,14 @@ describe('AutoUpdatePanel', () => {
     expect(screen.getByText(/Waiting for the system to go idle/)).toBeInTheDocument();
   });
 
+  it('tells the user a major release is waiting for them to update by hand', async () => {
+    showing({
+      runtime: { lastRunAt: null, lastSkip: { reason: 'major-release', detail: 'v3.0.0 is a major release; read the release notes and update manually from the Update tab' } },
+    });
+    render(<AutoUpdatePanel />);
+    expect(await screen.findByText(/A major release needs you to update by hand — v3\.0\.0 is a major release/)).toBeInTheDocument();
+  });
+
   it('surfaces a checkout that is not ready to update', async () => {
     showing({
       repo: { ready: false, needsAgent: true, branch: 'feature/x', defaultBranch: 'main', summary: 'the working tree has uncommitted changes' },
