@@ -47,6 +47,7 @@ const REASON_LABELS = {
   'git-unreadable': 'the checkout could not be inspected',
   'no-default-branch': 'the origin default branch could not be resolved',
   'merge-in-progress': 'a merge or rebase is in progress',
+  'rebase-marker': 'a Git REBASE_HEAD marker must be resolved before updating',
   'operation-check-unreadable': 'whether a merge or rebase is in progress could not be established',
   'conflicted-files': 'the working tree has unresolved conflicts',
   'uncommitted-changes': 'the working tree has uncommitted changes',
@@ -141,7 +142,7 @@ export async function checkUpdateRepoReadiness({ repoPath, fetch = false, exclud
     getBranch(dir).catch(() => null),
     getStatusPorcelain(dir).catch(() => null),
     // `'unknown'` = the marker read itself failed, which is not "no operation".
-    detectOperationInProgress(dir).catch(() => 'unknown'),
+    detectOperationInProgress(dir, { includeRebaseHead: true }).catch(() => 'unknown'),
     // A CoS agent working in THIS checkout (a `useWorktree: false` task,
     // including the repair task this module queues) owns the branch it is on.
     // Moving it, or running update.sh's pm2 restart under it, is the branch-jack
@@ -173,6 +174,7 @@ export async function checkUpdateRepoReadiness({ repoPath, fetch = false, exclud
   // Same split as the agent check: a failed marker read must not be reported as
   // an interrupted rebase the user would go looking for and not find.
   if (interrupted === 'unknown') reasons.push('operation-check-unreadable');
+  else if (interrupted === 'rebase-marker') reasons.push('rebase-marker');
   else if (interrupted) reasons.push('merge-in-progress');
   if (conflicted) reasons.push('conflicted-files');
   if (dirt.hasRealChanges) reasons.push('uncommitted-changes');

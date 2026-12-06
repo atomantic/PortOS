@@ -198,10 +198,6 @@ async function pullRebasePaths() {
 async function pull() {
   step('git-pull', 'running', localHead ? 'Verifying the existing local revision...' : 'Pulling latest changes...');
   const rebasePaths = peerTarget ? [] : await pullRebasePaths();
-  if (localHead && rebasePaths.some(path => existsSync(path))) {
-    step('git-pull', 'failed', 'An existing rebase or patch application must be resolved before updating');
-    fail();
-  }
   const origin = (await capture('git', ['remote', 'get-url', 'origin'])).stdout;
   if (origin) {
     const safe = `🌐 Pulling from origin: ${origin.replace(/:\/\/[^@/]+@/, '://***@')}`;
@@ -492,6 +488,9 @@ async function main() {
     fail();
   }
   if (process.env.PORTOS_UPDATE_STOP_FIRST === '1' || process.env.PORTOS_UPDATE_INTERRUPT === '1') {
+    // Reject known rebase state before stopping a healthy install. Keep the
+    // pull-time check too: the checkout can change during shutdown.
+    if (!peerTarget) await pullRebasePaths();
     await stopApps();
     await required(supervisor(['--stopped', updateId || '']));
   }

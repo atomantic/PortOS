@@ -1255,6 +1255,24 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
     }
   }, 120000);
 
+  it.each([
+    ['a leftover REBASE_HEAD marker', (box) => writeFileSync(join(box.repo, '.git', 'REBASE_HEAD'), box.headSha + '\n')],
+    ['an in-progress rebase', (box) => mkdirSync(join(box.repo, '.git', 'rebase-merge'))],
+    ['an in-progress patch', (box) => mkdirSync(join(box.repo, '.git', 'rebase-apply'))],
+  ])('refuses %s before the stop-first update touches PM2', async (_description, installMarker) => {
+    const box = await makeSandbox({ verified: true, originAhead: true });
+    try {
+      installMarker(box);
+      const result = await runUpdate(box); // manual/deferred path intentionally stops first
+      expect(result.status, result.stdout).not.toBe(0);
+      expect(result.stdout).toContain('An existing rebase or patch application must be resolved before updating');
+      expect(pm2Calls(box)).toEqual([]);
+      expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: box.repo, encoding: 'utf8' }).trim()).toBe(box.headSha);
+    } finally {
+      await destroyGitSandbox(box.scratch);
+    }
+  }, 120000);
+
   it('refuses a moved local revision before stopping any process', async () => {
     const box = await makeSandbox({ verified: true, originAhead: true });
     try {

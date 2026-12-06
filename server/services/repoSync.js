@@ -142,9 +142,10 @@ const STASH_CLASSIFY_CONCURRENCY = 6;
 /**
  * The half-finished git operation this checkout is in, or null.
  * @param {string} repoPath
+ * @param {{includeRebaseHead?: boolean}} [options] - also report a lone update-blocking marker.
  * @returns {Promise<string|null>}
  */
-export async function detectOperationInProgress(repoPath) {
+export async function detectOperationInProgress(repoPath, { includeRebaseHead = false } = {}) {
   const out = await execGitSafe(['rev-parse', '--git-dir'], repoPath, { ignoreExitCode: true });
   if (out.exitCode !== 0) {
     throw new Error(out.stderr || `could not inspect git operation state (exit code ${out.exitCode})`);
@@ -153,7 +154,11 @@ export async function detectOperationInProgress(repoPath) {
   if (!raw) return null;
   const gitDir = isAbsolute(raw) ? raw : join(repoPath, raw);
   const found = OPERATION_MARKERS.find(([marker]) => existsSync(join(gitDir, marker)));
-  return found ? found[1] : null;
+  if (found) return found[1];
+  // PortOS's updater conservatively refuses even a lone REBASE_HEAD marker
+  // (which can be left by a finished rebase). Readiness must match that
+  // preflight without claiming that Git itself reports an active operation.
+  return includeRebaseHead && existsSync(join(gitDir, 'REBASE_HEAD')) ? 'rebase-marker' : null;
 }
 
 /**
