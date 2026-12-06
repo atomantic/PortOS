@@ -20,6 +20,7 @@ describe('jira-create-ticket', () => {
         app: 'my-app',
         summary: 'Add widget',
         sprint: true,
+        sprintExplicit: false,
         points: 1
       });
 
@@ -40,10 +41,13 @@ describe('jira-create-ticket', () => {
         type: 'Bug',
         points: 0,
         sprint: false,
+        sprintExplicit: false,
         sprintPattern: '^Sprint \\d+',
         epic: 'PROJ-42',
         assignee: 'alice'
       });
+
+      expect(parseArgs(['--app', 'my-app', '--summary', 'Explicit sprint', '--sprint']).sprintExplicit).toBe(true);
     });
 
     it('returns help sentinel on --help and -h', () => {
@@ -126,7 +130,7 @@ describe('jira-create-ticket', () => {
       expect(service.searchEpics).not.toHaveBeenCalled();
     });
 
-    it('searches JIRA epics by name and returns the top match or undefined', async () => {
+    it('searches JIRA epics by name and throws when no epic matches', async () => {
       const service = {
         searchEpics: vi.fn()
           .mockResolvedValueOnce([{ key: 'PROJ-10', summary: 'Auth refactor' }])
@@ -134,7 +138,8 @@ describe('jira-create-ticket', () => {
       };
 
       expect(await resolveEpic('inst-1', 'PROJ', 'auth refactor', service)).toBe('PROJ-10');
-      expect(await resolveEpic('inst-1', 'PROJ', 'nonexistent', service)).toBeUndefined();
+      await expect(resolveEpic('inst-1', 'PROJ', 'nonexistent', service))
+        .rejects.toThrow('No epics found matching "nonexistent"');
     });
   });
 
@@ -206,6 +211,22 @@ describe('jira-create-ticket', () => {
       await expect(
         main(['--app', 'my-app', '--summary', 'Unsprinted ticket'], { loadAppConfig, service })
       ).rejects.toThrow('Ticket PROJ-501 was created, but could not be added to sprint 77: Sprint closed');
+    });
+
+    it('rejects before creating a ticket when --sprint is explicitly requested but no active sprint exists', async () => {
+      const loadAppConfig = vi.fn().mockResolvedValue({
+        name: 'my-app',
+        jira: { enabled: true, instanceId: 'inst-1', projectKey: 'PROJ', boardId: '42' }
+      });
+      const service = {
+        getActiveSprints: vi.fn().mockResolvedValue([]),
+        createTicket: vi.fn()
+      };
+
+      await expect(
+        main(['--app', 'my-app', '--summary', 'Needs sprint', '--sprint'], { loadAppConfig, service })
+      ).rejects.toThrow('--sprint was explicitly requested, but no active sprints found on board 42');
+      expect(service.createTicket).not.toHaveBeenCalled();
     });
 
     it('requires --app and --summary', async () => {

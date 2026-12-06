@@ -632,10 +632,20 @@ export async function updateTicket(instanceId, ticketId, updates) {
   // on an update — the route schema no longer accepts them, and sprint membership
   // moves via addIssuesToSprint rather than a field write.
   const { projectKey, sprintId, summary, issueType, storyPoints, epicKey, labels, assignee, ...rest } = updates;
+  const builtFields = await buildIssueFields(instanceId, instance, client, { summary, issueType, storyPoints, epicKey, labels, assignee });
+  // Unlike createTicket (which falls back to filing an unassigned ticket), an
+  // explicit assignee update whose lookup failed or was ambiguous must fail
+  // instead of PUTting `{ fields: {} }` and reporting success.
+  if (typeof assignee === 'string' && assignee.trim() && !builtFields.assignee) {
+    throw new ServerError(`JIRA assignee "${assignee.trim()}" could not be resolved for instance ${instanceId}`, {
+      status: 400,
+      code: 'JIRA_ASSIGNEE_UNRESOLVED'
+    });
+  }
   const payload = {
     fields: {
       ...rest,
-      ...(await buildIssueFields(instanceId, instance, client, { summary, issueType, storyPoints, epicKey, labels, assignee }))
+      ...builtFields
     }
   };
 

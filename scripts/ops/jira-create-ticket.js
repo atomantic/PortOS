@@ -39,7 +39,7 @@ export const USAGE = `Usage: node scripts/ops/jira-create-ticket.js --app <name>
   --assignee        Override assignee`;
 
 export function parseArgs(argv = process.argv.slice(2)) {
-  const parsed = { sprint: true, points: 1 };
+  const parsed = { sprint: true, sprintExplicit: false, points: 1 };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -54,8 +54,14 @@ export function parseArgs(argv = process.argv.slice(2)) {
       case '--description': parsed.description = nextValue('--description'); break;
       case '--type': parsed.type = nextValue('--type'); break;
       case '--points': parsed.points = parsePoints(nextValue('--points')); break;
-      case '--sprint': parsed.sprint = true; break;
-      case '--no-sprint': parsed.sprint = false; break;
+      case '--sprint':
+        parsed.sprint = true;
+        parsed.sprintExplicit = true;
+        break;
+      case '--no-sprint':
+        parsed.sprint = false;
+        parsed.sprintExplicit = false;
+        break;
       case '--sprint-pattern': parsed.sprintPattern = nextValue('--sprint-pattern'); break;
       case '--epic': parsed.epic = nextValue('--epic'); break;
       case '--assignee': parsed.assignee = nextValue('--assignee'); break;
@@ -122,8 +128,7 @@ export async function resolveEpic(instanceId, projectKey, epicInput, service = j
   // Otherwise search for it by name
   const epics = await service.searchEpics(instanceId, projectKey, epicInput);
   if (!epics.length) {
-    console.log(`⚠️  No epics found matching "${epicInput}"`);
-    return undefined;
+    throw new Error(`No epics found matching "${epicInput}"`);
   }
 
   if (epics.length === 1) {
@@ -159,6 +164,12 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
       sprintPattern: args.sprintPattern || jira.sprintPattern,
       service
     });
+  }
+  if (args.sprintExplicit && !sprintId) {
+    const reason = jira.boardId
+      ? `no active sprints found on board ${jira.boardId}`
+      : `app "${args.app}" has no JIRA boardId configured`;
+    throw new Error(`--sprint was explicitly requested, but ${reason}`);
   }
 
   // Resolve epic — CLI arg overrides app config, both support search terms
