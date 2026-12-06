@@ -412,7 +412,9 @@ async function _doUpdate(app, emit, {
 
   emit('git-pull', 'running', runtimeMerge ? `Updating from origin/${runtimeMerge.target}...` : 'Updating from origin default branch...');
   const pullResult = managedRecovery
-    ? await gitService.updatePinnedRuntimeBranch(dir, { branch: managedRecovery.branch, commit: managedRecovery.commit }).catch(() => {
+    ? await import('./eidoverse/eidoversePinnedCheckout.js')
+      .then(({ updatePinnedEidoverseCheckout }) => updatePinnedEidoverseCheckout(dir, { branch: managedRecovery.branch, commit: managedRecovery.commit }))
+      .catch(() => {
       const message = 'The managed checkout could not advance to the exact reviewed Worlds commit. No save was converted.';
       emit('eidoverse-world-check', 'failed', message);
       throw eidoverseRecoveryHeld(message);

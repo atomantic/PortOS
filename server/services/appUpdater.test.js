@@ -33,7 +33,8 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, PATHS: mock.paths, dataPath: (...parts) => join(mock.paths.root, ...parts), sleep: async (ms) => { mock.time += ms; } };
 });
-vi.mock('./git/sync.js', () => ({ updateDefaultBranch: mock.updateDefaultBranch, updatePinnedRuntimeBranch: mock.updatePinned }));
+vi.mock('./git/sync.js', () => ({ updateDefaultBranch: mock.updateDefaultBranch }));
+vi.mock('./eidoverse/eidoversePinnedCheckout.js', () => ({ updatePinnedEidoverseCheckout: mock.updatePinned }));
 vi.mock('./pm2.js', () => ({
   restartApp: mock.restart,
   getAppStatusStrict: mock.statusStrict,

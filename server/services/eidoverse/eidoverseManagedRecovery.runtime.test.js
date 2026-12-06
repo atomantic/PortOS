@@ -8,7 +8,7 @@ import { assertEidoverseWorldUpdateReady, inspectEidoverseWorldSaves } from './e
 import { prepareEidoverseUpdateRehearsal } from './eidoverseUpdateRehearsal.js';
 import { applyEidoverseManagedRecovery } from './eidoverseManagedRecovery.js';
 import { MANAGED_RECOVERY_COMMIT } from './eidoverseUpgradeTarget.js';
-import { updatePinnedRuntimeBranch } from '../git/sync.js';
+import { updatePinnedEidoverseCheckout } from './eidoversePinnedCheckout.js';
 
 // Explicit opt-in: downloads the exact public Worlds commit into a private
 // temporary repository. Never point this test at the managed runtime.
@@ -47,7 +47,7 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTOS_TEST_EIDOVERSE_MAN
       await writeFile(file, orig(true));
       const { managedRecovery } = await prepare();
       assert.equal(managedRecovery.commit, MANAGED_RECOVERY_COMMIT);
-      await updatePinnedRuntimeBranch(repoPath, { branch: 'portos', commit: managedRecovery.commit });
+      await updatePinnedEidoverseCheckout(repoPath, { branch: 'portos', commit: managedRecovery.commit });
       let stopped = false;
       await applyEidoverseManagedRecovery(app, managedRecovery, async () => { stopped = true; return true; }, {
         inspect: app => inspectEidoverseWorldSaves(app, { stateFile, inheritedWorldDir: worldsRoot }),
