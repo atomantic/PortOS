@@ -100,6 +100,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/database-restore-recovery.json', reason: 'In-flight database restore recovery journal — a machine-local admission fence for one restore operation, never data to restore', overridable: false },
   { path: '/.database-restore-recovery-*.pending', reason: 'Unpublished database restore recovery journal bytes — scratch from an interrupted journal write', overridable: false },
   { path: '/database-maintenance/', reason: 'Machine-local database cutover admission fence and active operation', overridable: false },
+  { path: '/workflow-maintenance/', reason: 'Machine-local workflow drain and maintenance admission journal', overridable: false },
   { path: '/database-authority-*.pending', reason: 'Unpublished database cutover authority writes', overridable: false },
   { path: '/peer-admin-grants.json', reason: 'Machine-local peer administration grants', overridable: false },
   { path: '/peer-execution-grants.json', reason: 'Machine-local peer execution grants', overridable: false },
@@ -113,6 +114,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/.peer-execution-authority-*.pending', reason: 'Unpublished peer execution authority writes', overridable: false },
   { path: '/.peer-execution-adoption-*.pending', reason: 'Unpublished peer execution adoption intent writes', overridable: false },
   { path: '/migrations.lock/', reason: 'Machine-local file migration runner lock', overridable: false },
+  { path: '/migrations.lock.retired-*/', reason: 'Retired file migration lock directories awaiting removal', overridable: false },
   { path: '/migrations.applied.json.tmp-*', reason: 'Unpublished file migration ledger writes', overridable: false },
   { path: '/model-manifest.json', reason: 'Tracked downloaded-model inventory — machine-local and re-derivable by rescanning the model stores; a restored copy would describe another machine\'s disks', overridable: false },
   { path: '/model-scans.json', reason: 'Security scans of Hugging Face models — machine-local and regenerable by scanning again; a restored copy describes repos as they were on another day', overridable: false },
@@ -300,8 +302,12 @@ export const RESTORE_PRESERVED_RSYNC_EXCLUDES = [
   `--exclude=/${caseInsensitiveGlob('tailcat-serve.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('tailcat-forwards.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('agents/accounts.json.*.tmp')}`,
+  `--exclude=/${caseInsensitiveGlob('settings/runway-creative.oauth.enc*')}`,
+  `--exclude=/${caseInsensitiveGlob('settings/suno-mcp.oauth.enc*')}`,
   `--exclude=/${caseInsensitiveGlob('settings/runway-creative.oauth.enc.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('settings/suno-mcp.oauth.enc.*.tmp')}`,
+  `--exclude=/${caseInsensitiveGlob('cos/agents/.branch-policy-revision*')}`,
+  `--exclude=/${caseInsensitiveGlob('migrations.lock.retired-*')}`,
   `--exclude=/${caseInsensitiveGlob('peer-admin-grants.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('peer-execution-grants.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('.database-restore-recovery-*.pending')}`,
@@ -315,7 +321,9 @@ export const isRestorePreservedPath = (relativePath) => {
   const normalized = relativePath.toLowerCase();
   return RECORDING_STAGE_PATH.test(relativePath)
     || /^(?:tailcat-(?:serve|forwards)|peer-(?:admin|execution)-grants|agents\/accounts)\.json\.[^/]+\.tmp$/.test(normalized)
-    || /^settings\/(?:runway-creative|suno-mcp)\.oauth\.enc\.[^/]+\.tmp$/.test(normalized)
+    || /^settings\/(?:runway-creative|suno-mcp)\.oauth\.enc[^/]*(?:\/|$)/.test(normalized)
+    || /^cos\/agents\/\.branch-policy-revision[^/]*(?:\/|$)/.test(normalized)
+    || /^migrations\.lock\.retired-[^/]*(?:\/|$)/.test(normalized)
     || /^\.database-restore-recovery-[^/]*\.pending(?:\/|$)/.test(normalized)
     || /^database-authority-[^/]*\.pending(?:\/|$)/.test(normalized)
     || /^\.peer-execution-(?:authority|adoption)-[^/]*\.pending(?:\/|$)/.test(normalized)
