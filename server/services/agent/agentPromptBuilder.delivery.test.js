@@ -510,8 +510,8 @@ describe('buildLightContextPrompt', () => {
       expect(prompt).not.toMatch(/gh pr merge[^`\n]*--auto --merge/);
       expect(prompt).toContain('mergeHandoffMinQueuedRuns');
       expect(prompt).toContain('explicit persisted PortOS pending-merge receipt');
-      expect(prompt).toMatch(/gh pr view "<PR_URL>" --json state -q \.state/);
-      expect(prompt).toContain('If it returns `MERGED`, publication succeeded even when the CLI failed during local cleanup');
+      expect(prompt).toMatch(/gh pr view "<PR_URL>" --json state,headRefOid/);
+      expect(prompt).toContain('If it reports `MERGED` at <verified-head>, publication succeeded even when the CLI failed during local cleanup');
       expect(prompt).toContain('Continue to the completion sentinel when this workflow requires one');
       expect(prompt).toContain('Only while the PR is still unmerged');
       // ...and the gate is CI, not a review-loop status.
@@ -1009,7 +1009,7 @@ describe('buildLightContextPrompt', () => {
       expect(prompt).not.toMatch(/gh pr merge[^`\n]*--auto --merge/);
       expect(prompt).toContain('mergeHandoffMinQueuedRuns');
       expect(prompt).toContain('explicit persisted PortOS pending-merge receipt');
-      expect(prompt).toMatch(/gh pr view "<PR_URL>" --json state -q \.state/);
+      expect(prompt).toMatch(/gh pr view "<PR_URL>" --json state,headRefOid/);
       expect(prompt).toMatch(/MERGED/);
     });
 
@@ -1025,7 +1025,7 @@ describe('buildLightContextPrompt', () => {
       // No review loop means nothing else merges the PR — the agent gates on CI.
       expect(prompt).toMatch(/gh pr checks "<PR_URL>" --watch --fail-fast/);
       expect(prompt).toMatch(/gh pr merge "<PR_URL>" --merge --match-head-commit <verified-head>/);
-      expect(prompt).toMatch(/gh pr view "<PR_URL>" --json state -q \.state/);
+      expect(prompt).toMatch(/gh pr view "<PR_URL>" --json state,headRefOid/);
       expect(prompt).not.toMatch(/review loop reports/);
     });
 
