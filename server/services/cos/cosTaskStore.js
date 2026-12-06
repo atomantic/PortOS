@@ -34,7 +34,7 @@ import { getTaskById } from './cosTaskViews.js';
 import { cloneTaskSnapshot, readTaskFile, readTaskSnapshot, writeTaskList } from './cosTaskWorkingSet.js';
 
 export { __resetTaskCache } from './cosTaskWorkingSet.js';
-export { getUserTasks, getCosTasks, getAllTasks, getTaskView, getPendingTaskIds, getTaskDiagnostics, getCosApprovalView, findTaskWithSource, getTaskById } from './cosTaskViews.js';
+export { getUserTasks, getCosTasks, getAllTasks, getTaskView, getPendingTaskIds, getTaskDiagnostics, getCosApprovalView, getRecentInternalTaskSummaries, findTaskWithSource, getTaskById } from './cosTaskViews.js';
 export { DEFAULT_FAILURE_TASK_MAX_AGE_MS, DEFAULT_REAP_LIMIT, blockedFailureAgeMs, isReapableBlockedFailure, isReapableInvestigation } from './cosTaskReaper.js';
 export { approveTask } from './cosTaskChallenges.js';
 

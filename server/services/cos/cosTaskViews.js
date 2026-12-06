@@ -1,5 +1,6 @@
 /** Read CoS task lists, bounded queue views, and individual tasks from either source. */
 import { completionStamp } from '../../lib/cos/cosTaskRows.js';
+import { firstLine } from '../../lib/textUtils.js';
 import { groupTasksByStatus, getAutoApprovedTasks, getAwaitingApprovalTasks } from '../../lib/taskParser.js';
 import { countCompletedTasks, getStoredTask, pageCompletedTasks } from './cosTaskRepository.js';
 import { TASK_SOURCES, findTaskInFile, readTaskFile, readTaskSnapshot } from './cosTaskWorkingSet.js';
@@ -215,6 +216,30 @@ export async function getCosApprovalView({ limit = Infinity } = {}) {
   };
   const { awaiting, autoApprovedCount } = snapshot.approval;
   return { awaitingApproval: structuredClone(awaiting.slice(0, limit)), autoApprovedCount };
+}
+
+/**
+ * Compact recency-ordered summaries of the internal queue for callers that only
+ * need small metadata (e.g. Persistent Mind task inventory), never full prompt
+ * bodies or status groupings. Derived once per snapshot; returned objects are
+ * shallow-copied so callers cannot alias the cache.
+ */
+export async function getRecentInternalTaskSummaries(limit = Infinity) {
+  const snapshot = await readTaskSnapshot('internal');
+  snapshot.recentSummaries ??= snapshot.tasks
+    // `metadata.updatedAt` is stamped at creation and on every content edit, so
+    // it orders the queue by recency. An unstamped legacy task sorts oldest
+    // rather than dropping out of the list.
+    .toSorted((a, b) => String(b?.metadata?.updatedAt || '').localeCompare(String(a?.metadata?.updatedAt || '')))
+    .map((task) => ({
+      id: String(task?.id || ''),
+      status: String(task?.status || 'unknown'),
+      description: firstLine(task?.description),
+      appId: typeof task?.metadata?.app === 'string' ? task.metadata.app : null,
+      updatedAt: metadataText(task?.metadata?.updatedAt),
+    }));
+  const count = Number.isFinite(limit) ? Math.max(0, limit) : snapshot.recentSummaries.length;
+  return snapshot.recentSummaries.slice(0, count).map((summary) => ({ ...summary }));
 }
 
 /**

@@ -112,6 +112,7 @@ import {
   getTaskView,
   getPendingTaskIds,
   getCosApprovalView,
+  getRecentInternalTaskSummaries,
   getTaskDiagnostics,
   getTaskById,
   addTask,
@@ -667,6 +668,75 @@ describe('cosTaskStore working-set cache (#3497)', () => {
 
     await addTask({ description: 'third approval', approvalRequired: true }, 'internal');
     expect((await getCosApprovalView({ limit: 10 })).awaitingApproval).toHaveLength(3);
+  });
+
+  it('projects recent internal task summaries by updatedAt without structuredClone and refreshes after writes', async () => {
+    expect(await getRecentInternalTaskSummaries(25)).toEqual([]);
+
+    await seed('internal', [
+      {
+        id: 'sys-unstamped',
+        status: 'completed',
+        priority: 'MEDIUM',
+        description: 'Legacy unstamped task',
+        metadata: { app: 'portos', prompt: 'x'.repeat(10_000) },
+      },
+      {
+        id: 'sys-older',
+        status: 'completed',
+        priority: 'MEDIUM',
+        description: 'Older task headline\nsecond line ignored',
+        metadata: { app: 'portos', updatedAt: '2026-09-01T00:00:00.000Z', prompt: 'y'.repeat(10_000) },
+      },
+      {
+        id: 'sys-newest',
+        status: 'in_progress',
+        priority: 'MEDIUM',
+        description: 'Newest task headline',
+        metadata: { app: 'other-app', updatedAt: '2026-09-03T00:00:00.000Z', prompt: 'z'.repeat(10_000) },
+      },
+    ]);
+
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    let summaries;
+    try {
+      summaries = await getRecentInternalTaskSummaries(2);
+      expect(clone).not.toHaveBeenCalled();
+    } finally {
+      clone.mockRestore();
+    }
+
+    expect(summaries).toEqual([
+      {
+        id: 'sys-newest',
+        status: 'in_progress',
+        description: 'Newest task headline',
+        appId: 'other-app',
+        updatedAt: '2026-09-03T00:00:00.000Z',
+      },
+      {
+        id: 'sys-older',
+        status: 'completed',
+        description: 'Older task headline',
+        appId: 'portos',
+        updatedAt: '2026-09-01T00:00:00.000Z',
+      },
+    ]);
+
+    // Caller mutation must not alias the cached snapshot projection.
+    summaries[0].description = 'caller mutation';
+    expect((await getRecentInternalTaskSummaries(1))[0].description).toBe('Newest task headline');
+
+    // Unstamped legacy tasks sort oldest rather than dropping out.
+    expect((await getRecentInternalTaskSummaries(10)).map((t) => t.id)).toEqual([
+      'sys-newest',
+      'sys-older',
+      'sys-unstamped',
+    ]);
+
+    // Writes invalidate the snapshot cache.
+    const added = await addTask({ description: 'Fresh task', app: 'portos', approvalRequired: false }, 'internal');
+    expect((await getRecentInternalTaskSummaries(1))[0].id).toBe(added.id);
   });
 
   it('serves a cached working set while the queue version is unchanged', async () => {

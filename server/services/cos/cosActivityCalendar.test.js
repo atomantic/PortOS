@@ -146,6 +146,41 @@ describe('getActivityCalendar', () => {
     expect(summary.totalTasks).toBe(1);
   });
 
+  it('skips out-of-window archived timestamps before timezone formatting while preserving cross-midnight UTC buckets', async () => {
+    mock.timezone = 'Pacific/Kiritimati'; // UTC+14
+    vi.setSystemTime(new Date('2026-12-06T00:30:00Z')); // 2026-12-06 14:30 local (Sunday)
+
+    // Baseline: one in-window entry whose UTC bucket (2026-12-05) precedes the local Sunday (2026-12-06).
+    mock.index.set('in-window-cross-midnight', '2026-12-05');
+    mock.order.set('in-window-cross-midnight', { completedAt: '2026-12-05T10:00:00.000Z' }); // 2026-12-06 00:00 local
+
+    const formatSpy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    let baselineCalls;
+    try {
+      const baseline = await getActivityCalendar(1);
+      expect(baseline.weeks[0][0]).toMatchObject({ date: '2026-12-06', tasks: 1, isToday: true });
+      baselineCalls = formatSpy.mock.calls.length;
+
+      // Add historical entries strictly before local midnight 2026-12-06T00:00+14 (2026-12-05T10:00:00Z),
+      // including one 1ms before the boundary whose UTC date is still 2026-12-05 and many older entries.
+      mock.index.set('just-before-boundary', '2026-12-06');
+      mock.order.set('just-before-boundary', { completedAt: '2026-12-05T09:59:59.999Z' });
+      for (let i = 0; i < 50; i++) {
+        const id = `historical-${i}`;
+        mock.index.set(id, '2025-01-15');
+        mock.order.set(id, { completedAt: '2025-01-15T12:00:00.000Z' });
+      }
+
+      formatSpy.mockClear();
+      const withHistory = await getActivityCalendar(1);
+      expect(withHistory.weeks[0][0]).toMatchObject({ date: '2026-12-06', tasks: 1, isToday: true });
+      expect(withHistory.summary.totalTasks).toBe(1);
+      expect(formatSpy.mock.calls.length).toBe(baselineCalls);
+    } finally {
+      formatSpy.mockRestore();
+    }
+  });
+
   it.each([
     {
       timezone: 'America/Los_Angeles', now: '2026-12-02T00:30:00Z', day: '2026-12-01',
