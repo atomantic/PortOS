@@ -65,6 +65,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `socket/` | Socket session authentication and bridges from domain events to clients. |
 | `software/` | Unattended software maintenance scheduling and host software automation. |
 | `sprites/` | Sprite assets, animation tracks, and animation workflows. |
+| `storyBuilder/` | Story Builder session CRUD, cross-machine sync and hash reconciliation, and LLM step generation. |
 | `storyBuilderStore/` | Story Builder record storage and persistence. |
 | `taskLearning/` | Task outcome correlation, duration metrics, and learning insights. |
 | `taskPromptDefaults/` | Shipped task prompt defaults and integrity data. |

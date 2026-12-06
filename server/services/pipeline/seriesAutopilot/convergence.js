@@ -199,7 +199,7 @@ export function isBlockingSetRegression(before, after) {
 }
 
 // Per-finding ISOLATION acceptance (#3780): judges one single-finding patch (see
-// `isolateArcFindings` in childRuns.js), where the guards above judge a whole round.
+// `isolateArcFindings` in arcVerifyIsolate.js), where the guards above judge a whole round.
 
 /**
  * May an isolated single-finding patch be KEPT? True only when `target` is gone

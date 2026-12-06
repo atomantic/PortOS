@@ -3,7 +3,10 @@
  * Maps a resolved step kind onto the runner that executes it.
  */
 
-import { runArcVerify, runBeats, runBeatContinuity, runCharacterFoundation, runFoundationGate, runText } from './childRuns.js';
+import { runArcVerify } from './arcVerify.js';
+import { runBeatContinuity } from './beatContinuity.js';
+import { runCharacterFoundation, runFoundationGate } from './foundationGate.js';
+import { runBeats, runText } from './childRuns.js';
 import { runScriptVerify, runEditorial, runReverseOutlineRefresh, runEditorialChecksPass, runEditorialHealthGate } from './editorialSteps.js';
 import { runCanonVerify, runVisualDraft, runProduceTeaser } from './visualSteps.js';
 import { runRevisionCycle } from './revisionSteps.js';
