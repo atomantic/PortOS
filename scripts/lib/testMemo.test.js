@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { listRepositoryFiles } from './testMemoRunner.js';
-import { CATALOG_DIRS } from './moduleCatalog.js';
+import { CATALOG_DIRS, moduleSummaryTestPath } from './moduleCatalog.js';
 import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,8 +121,8 @@ describe('floor key', () => {
   });
 
   it('opts every catalog summary guard out of the memo', () => {
-    const summaryGuards = Object.keys(TEST_MEMO_NEVER).filter((path) => path.endsWith('/moduleSummaries.test.js'));
-    expect(summaryGuards.sort()).toEqual(CATALOG_DIRS.map((dir) => `${dir}/moduleSummaries.test.js`).sort());
+    const summaryGuards = Object.keys(TEST_MEMO_NEVER).filter((path) => path.endsWith('moduleSummaries.test.js'));
+    expect(summaryGuards.sort()).toEqual(CATALOG_DIRS.map(moduleSummaryTestPath).sort());
   });
 
   it('keeps tree scanners out of the memo', () => {

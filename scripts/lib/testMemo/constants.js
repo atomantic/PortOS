@@ -3,7 +3,7 @@
  * reads source with. Imports only the module catalog's leaf definitions.
  */
 
-import { CATALOG_DIRS } from '../moduleCatalog.js';
+import { CATALOG_DIRS, moduleSummaryTestPath } from '../moduleCatalog.js';
 
 /** Opt-out marker; anywhere in a test or a closure member. */
 export const NEVER_MARKER = /\/\/\s*test-memo:\s*never\b/;
@@ -81,7 +81,7 @@ export const TEST_MEMO_REQUIRED_TOOLS = Object.freeze(['git']);
  * naming them keeps the reason explicit.
  */
 export const TEST_MEMO_NEVER = Object.freeze({
-  ...Object.fromEntries(CATALOG_DIRS.map((dir) => [`${dir}/moduleSummaries.test.js`, `reads every ${dir} module header`])),
+  ...Object.fromEntries(CATALOG_DIRS.map((dir) => [moduleSummaryTestPath(dir), `reads every ${dir} module header`])),
   'scripts/lib-catalog.test.js': 'enumerates catalog directories and module headers',
   'server/lib/promptSystemStages.test.js': 'enumerates shipped prompt templates in data.reference',
   'client/src/services/index.test.js': 'enumerates the client/src/services directory against api.js',

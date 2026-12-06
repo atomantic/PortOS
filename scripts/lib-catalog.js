@@ -6,8 +6,8 @@
  * Every module directly inside a catalog directory (`CATALOG_DIRS`) opens with
  * a comment whose first paragraph is a one-sentence summary of at most
  * `SUMMARY_MAX` characters. Longer rationale follows in the same comment, next
- * to the code it describes. Nothing is checked in: each directory's
- * `moduleSummaries.test.js` fails on a missing or over-length summary, and this
+ * to the code it describes. Each catalog directory has a test that fails on a
+ * missing or over-length summary, and this
  * script prints `path — summary — exported names` for every module whose path,
  * exports or header matches all of the given terms (case-insensitive).
  *

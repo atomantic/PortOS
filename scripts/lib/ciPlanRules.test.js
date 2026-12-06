@@ -407,7 +407,7 @@ describe('CI test impact planner', () => {
     { changed: 'server/lib/catalog/catalogValidation.js', runner: 'server', guards: ['server/lib/catalog/moduleSummaries.test.js'] },
     { changed: 'server/lib/persistent/persistentMindCapabilities.js', runner: 'server', guards: ['server/lib/persistent/moduleSummaries.test.js'] },
     { changed: 'server/lib/provider/providerModels.js', runner: 'server', guards: ['server/lib/provider/moduleSummaries.test.js'] },
-    { changed: 'lib/sidecarAuthGate.js', runner: 'server', guards: ['lib/moduleSummaries.test.js'] },
+    { changed: 'lib/sidecarAuthGate.js', runner: 'server', guards: ['scripts/rootLib.moduleSummaries.test.js'] },
     { changed: 'scripts/lib/testMemo/analyzer.js', runner: 'server', guards: ['scripts/lib/testMemo/moduleSummaries.test.js'] },
     { changed: 'server/lib/editorial/checkInfra/voiceCanon.js', runner: 'server', guards: ['server/lib/editorial/checkInfra/moduleSummaries.test.js'] },
     { changed: 'client/src/lib/newDomain/example.js', runner: 'server', guards: ['scripts/lib-catalog.test.js'] },
@@ -430,6 +430,12 @@ describe('CI test impact planner', () => {
     for (const guard of guards) {
       expect(plan[runner].files, guard).toContain(guard);
     }
+  });
+
+  it('checks the catalog roster when the scripts-side root summary guard is deleted', () => {
+    const rootGuard = 'scripts/rootLib.moduleSummaries.test.js';
+    const catalogTest = 'scripts/lib-catalog.test.js';
+    expect(structuralTestsFor([rootGuard], new Set([catalogTest]))).toContain(catalogTest);
   });
 
   // update.* and the lockfiles already force a full CI plan, so the planner

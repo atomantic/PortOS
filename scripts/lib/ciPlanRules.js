@@ -9,7 +9,7 @@
 import { dirname, join, posix } from 'path';
 import { fileURLToPath } from 'url';
 import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
-import { CATALOG_DIRS, CATALOG_ROOTS, isCatalogModuleFile } from './moduleCatalog.js';
+import { CATALOG_DIRS, CATALOG_ROOTS, isCatalogModuleFile, moduleSummaryTestPath } from './moduleCatalog.js';
 import { SERVER_LINT_RE } from './serverLintSurface.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardTestFiles, isGuardTest } from './guardScanners.js';
@@ -631,6 +631,8 @@ const ENSURE_DEPS_INPUTS = new Set([
   'package-lock.json', 'client/package-lock.json', 'server/package-lock.json',
 ]);
 
+const CATALOG_SUMMARY_TESTS = new Set(CATALOG_DIRS.map(moduleSummaryTestPath));
+
 export const structuralTestsFor = (changedFiles, trackedSet) => {
   const selected = [];
   const add = (path) => {
@@ -654,14 +656,14 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   // The module-summary guards readdir-scan their directory instead of importing
   // it, so no import edge selects them for a newly added module.
   for (const dir of CATALOG_DIRS) {
-    if (changedFiles.some((path) => path.startsWith(`${dir}/`))) add(`${dir}/moduleSummaries.test.js`);
+    if (changedFiles.some((path) => path.startsWith(`${dir}/`))) add(moduleSummaryTestPath(dir));
   }
   // A new catalog directory or a removed guard can have no summary suite to
   // select. The catalog test checks that every discovered module has a guard.
   const catalogStructureChanged = changedFiles.some((path) =>
-    CATALOG_ROOTS.some((root) => path.startsWith(`${root}/`))
-    && (posix.basename(path) === 'moduleSummaries.test.js'
-      || (isCatalogModuleFile(path) && !CATALOG_DIRS.includes(posix.dirname(path)))));
+    CATALOG_SUMMARY_TESTS.has(path)
+    || (isCatalogModuleFile(path) && !CATALOG_DIRS.includes(posix.dirname(path))
+      && CATALOG_ROOTS.some((root) => path.startsWith(`${root}/`))));
   if (catalogStructureChanged) add('scripts/lib-catalog.test.js');
   // These guards read the tree rather than importing it, so no import edge
   // selects them: the parity guard catches a client wrapper stranded by a

@@ -17,6 +17,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/aiToolkit/routes',
   'server/lib/backup',
   'server/lib/catalog',
+  'server/lib/continuity',
   'server/lib/cos',
   'server/lib/databaseMaintenance',
   'server/lib/db',
@@ -28,6 +29,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/eidoverse',
   'server/lib/fableLoom',
   'server/lib/ffmpeg',
+  'server/lib/github',
   'server/lib/http',
   'server/lib/lifecycle',
   'server/lib/maintenance',
@@ -51,6 +53,11 @@ export const CATALOG_DIRS = Object.freeze([
   'client/src/hooks',
   'client/src/services',
 ]);
+
+// The root library cannot import the scripts-side catalog.
+export const moduleSummaryTestPath = (dir) => dir === 'lib'
+  ? 'scripts/rootLib.moduleSummaries.test.js'
+  : `${dir}/moduleSummaries.test.js`;
 
 export const isCatalogModuleFile = (name) => /\.jsx?$/.test(name) && !/\.(?:test|spec|fixture)\.jsx?$/.test(name);
 

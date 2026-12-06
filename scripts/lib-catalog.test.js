@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { moduleSummaryTestPath } from './lib/moduleCatalog.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -154,7 +155,7 @@ describe('auto-discovery', () => {
       expect(CATALOG_DIRS, dir).toContain(dir);
     }
     for (const dir of CATALOG_DIRS) {
-      expect(existsSync(new URL(`../${dir}/moduleSummaries.test.js`, import.meta.url)), dir).toBe(true);
+      expect(existsSync(new URL(`../${moduleSummaryTestPath(dir)}`, import.meta.url)), dir).toBe(true);
     }
   });
 
