@@ -77,7 +77,7 @@ const usageRoutes = createLazyRouter(() => import('./routes/usage.js'));
 const quotaBurnRoutes = createLazyRouter(() => import('./routes/quotaBurn.js'));
 const screenshotsRoutes = createLazyRouter(() => import('./routes/screenshots.js'));
 const shellRoutes = createLazyRouter(() => import('./routes/shell.js'));
-const itermRoutes = createLazyRouter(() => import('./routes/iterm.js'));
+const itermRoutes = createLazyRouter(() => import('./routes/iterm.js'), { featureId: 'iterm' });
 const attachmentsRoutes = createLazyRouter(() => import('./routes/attachments.js'));
 const clientErrorsRoutes = createLazyRouter(() => import('./routes/clientErrors.js'));
 const autoFixMetricsRoutes = createLazyRouter(() => import('./routes/autoFixMetrics.js'));
@@ -92,8 +92,8 @@ const skillsRoutes = createLazyRouter(() => import('./routes/skills.js'));
 const apiDocsRoutes = createLazyRouter(() => import('./routes/apiDocs.js'));
 const browserRoutes = createLazyRouter(() => import('./routes/browser.js'));
 const backupRoutes = createLazyRouter(() => import('./routes/backup.js'));
-const eidoverseWorldRoutes = createLazyRouter(() => import('./routes/eidoverseWorldRoutes.js'));
-const eidoverseTravelRoutes = createLazyRouter(() => import('./routes/eidoverseTravelRoutes.js'));
+const eidoverseWorldRoutes = createLazyRouter(() => import('./routes/eidoverseWorldRoutes.js'), { featureId: 'eidoverse' });
+const eidoverseTravelRoutes = createLazyRouter(() => import('./routes/eidoverseTravelRoutes.js'), { featureId: 'eidoverse' });
 const databaseRoutes = createLazyRouter(() => import('./routes/database.js'));
 const localLlmRoutes = createLazyRouter(() => import('./routes/localLlm.js'));
 const codeReviewRoutes = createLazyRouter(() => import('./routes/codeReview.js'));
@@ -121,15 +121,15 @@ const automationSchedulesRoutes = createLazyRouter(() => import('./routes/automa
 const agentActivityRoutes = createLazyRouter(() => import('./routes/agentActivity.js'));
 const agentToolsRoutes = createLazyRouter(() => import('./routes/agentTools.js'));
 const feedsRoutes = createLazyRouter(() => import('./routes/feeds.js'));
-const gsdRoutes = createLazyRouter(() => import('./routes/gsd.js'));
+const gsdRoutes = createLazyRouter(() => import('./routes/gsd.js'), { featureId: 'gsd' });
 const catalogRoutes = createLazyRouter(() => import('./routes/catalog.js'));
 const catalogSheetRoutes = createLazyRouter(() => import('./routes/catalogSheets.js'));
 const tribeRoutes = createLazyRouter(() => import('./routes/tribe.js'));
 const timelineRoutes = createLazyRouter(() => import('./routes/timeline.js'));
-const imessageRoutes = createLazyRouter(() => import('./routes/imessage.js'));
+const imessageRoutes = createLazyRouter(() => import('./routes/imessage.js'), { featureId: 'imessage' });
 const contactsRoutes = createLazyRouter(() => import('./routes/contacts.js'));
-const signalRoutes = createLazyRouter(() => import('./routes/signal.js'));
-const beeperRoutes = createLazyRouter(() => import('./routes/beeper.js'));
+const signalRoutes = createLazyRouter(() => import('./routes/signal.js'), { featureId: 'signal' });
+const beeperRoutes = createLazyRouter(() => import('./routes/beeper.js'), { featureId: 'beeper' });
 const spotifyRoutes = createLazyRouter(() => import('./routes/spotify.js'));
 const youtubeRoutes = createLazyRouter(() => import('./routes/youtube.js'));
 const notificationsRoutes = createLazyRouter(() => import('./routes/notifications.js'));
@@ -139,8 +139,8 @@ const notesRoutes = createLazyRouter(() => import('./routes/notes.js'));
 const mediaRoutes = createLazyRouter(() => import('./routes/media.js'));
 const calendarRoutes = createLazyRouter(() => import('./routes/calendar.js'));
 const messagesRoutes = createLazyRouter(() => import('./routes/messages.js'));
-const stackerNewsRoutes = createLazyRouter(() => import('./routes/stackerNews.js'));
-const xRoutes = createLazyRouter(() => import('./routes/x.js'));
+const stackerNewsRoutes = createLazyRouter(() => import('./routes/stackerNews.js'), { featureId: 'stacker-news' });
+const xRoutes = createLazyRouter(() => import('./routes/x.js'), { featureId: 'x' });
 const digitalTwinRoutes = createLazyRouter(() => import('./routes/digital-twin/index.js'));
 const modelPersonalityRoutes = createLazyRouter(() => import('./routes/model-personality.js'));
 const socialAccountsRoutes = createLazyRouter(() => import('./routes/socialAccounts.js'));
@@ -150,10 +150,10 @@ const voicePublicRoutes = createLazyRouter(() => import('./routes/voicePublic.js
 const moltworldToolsRoutes = createLazyRouter(() => import('./routes/moltworldTools.js'));
 const moltworldWsRoutes = createLazyRouter(() => import('./routes/moltworldWs.js'));
 const insightsRoutes = createLazyRouter(() => import('./routes/insights.js'));
-const datadogRoutes = createLazyRouter(() => import('./routes/datadog.js'));
+const datadogRoutes = createLazyRouter(() => import('./routes/datadog.js'), { featureId: 'datadog' });
 const dataManagerRoutes = createLazyRouter(() => import('./routes/dataManager.js'));
-const jiraRoutes = createLazyRouter(() => import('./routes/jira.js'));
-const autobiographyRoutes = createLazyRouter(() => import('./routes/autobiography.js'));
+const jiraRoutes = createLazyRouter(() => import('./routes/jira.js'), { featureId: 'jira' });
+const autobiographyRoutes = createLazyRouter(() => import('./routes/autobiography.js'), { featureId: 'autobiography' });
 const legacyExportRoutes = createLazyRouter(() => import('./routes/legacyExport.js'));
 const paletteRoutes = createLazyRouter(() => import('./routes/palette.js'));
 const dashboardLayoutsRoutes = createLazyRouter(() => import('./routes/dashboardLayouts.js'));
@@ -165,24 +165,24 @@ const mediaHoldersRoutes = createLazyRouter(() => import('./routes/mediaHolders.
 const mediaUsageRoutes = createLazyRouter(() => import('./routes/mediaUsage.js'));
 const identityRoutes = createLazyRouter(() => import('./routes/identity.js'));
 const meatspaceRoutes = createLazyRouter(() => import('./routes/meatspace.js'));
-const mortallomRoutes = createLazyRouter(() => import('./routes/mortalloom.js'));
+const mortallomRoutes = createLazyRouter(() => import('./routes/mortalloom.js'), { featureId: 'health' });
 const reviewRoutes = createLazyRouter(() => import('./routes/review.js'));
 const githubRoutes = createLazyRouter(() => import('./routes/github.js'));
 const telegramRoutes = createLazyRouter(() => import('./routes/telegram.js'));
 const loopsRoutes = createLazyRouter(() => import('./routes/loops.js'));
 const characterRoutes = createLazyRouter(() => import('./routes/character.js'));
 const toolsRoutes = createLazyRouter(() => import('./routes/tools.js'));
-const dockerContainmentRoutes = createLazyRouter(() => import('./routes/dockerContainment.js'));
+const dockerContainmentRoutes = createLazyRouter(() => import('./routes/dockerContainment.js'), { featureId: 'docker-containment' });
 const conflictJournalRoutes = createLazyRouter(() => import('./routes/conflictJournal.js'));
-const openclawRoutes = createLazyRouter(() => import('./routes/openclaw.js'));
+const openclawRoutes = createLazyRouter(() => import('./routes/openclaw.js'), { featureId: 'openclaw' });
 const roundsRoutes = createLazyRouter(() => import('./routes/rounds.js'));
 const askRoutes = createLazyRouter(() => import('./routes/ask.js'));
 const moaPresetRoutes = createLazyRouter(() => import('./routes/moaPresets.js'));
-const appleHealthDaysRoutes = createLazyRouter(() => import('./routes/appleHealthDays.js'));
-const appleHealthRoutes = createLazyRouter(() => import('./routes/appleHealth.js'));
+const appleHealthDaysRoutes = createLazyRouter(() => import('./routes/appleHealthDays.js'), { featureId: 'health' });
+const appleHealthRoutes = createLazyRouter(() => import('./routes/appleHealth.js'), { featureId: 'health' });
 const avatarRoutes = createLazyRouter(() => import('./routes/avatar.js'));
 const imageCleanRoutes = createLazyRouter(() => import('./routes/imageClean.js'));
-const genomeRoutes = createLazyRouter(() => import('./routes/genome.js'));
+const genomeRoutes = createLazyRouter(() => import('./routes/genome.js'), { featureId: 'health' });
 const rapidReaderRoutes = createLazyRouter(() => import('./routes/rapidReader.js'));
 const imageGenRoutes = createLazyRouter(() => import('./routes/imageGen.js'));
 const imageVerifierRoutes = createLazyRouter(() => import('./routes/imageVerifier.js'));
@@ -210,7 +210,7 @@ const codeAnimationRoutes = createLazyRouter(() => import('./routes/codeAnimatio
 const codeAnimationExecutionRoutes = createLazyRouter(() => import('./routes/codeAnimationExecution.js'));
 const imageTo3dRoutes = createLazyRouter(() => import('./routes/imageTo3d.js'));
 const blenderModelsRoutes = createLazyRouter(() => import('./routes/blenderModels.js'));
-const riggingRoutes = createLazyRouter(() => import('./routes/rigging.js'));
+const riggingRoutes = createLazyRouter(() => import('./routes/rigging.js'), { featureId: 'rigging' });
 const writersRoomRoutes = createLazyRouter(() => import('./routes/writersRoom.js'));
 const universeBuilderRoutes = createLazyRouter(() => import('./routes/universeBuilder/index.js'));
 const authorsRoutes = createLazyRouter(() => import('./routes/authors.js'));
@@ -621,10 +621,20 @@ if (isSmokeBoot() && process.send) {
 
 // Shrink the window in which a checkout update can mix module revisions.
 // Early requests still use their router's shared first-load promise.
-scheduleModuleWarmup(httpServer, async () => {
-  await warmLazyRouters();
+scheduleModuleWarmup(httpServer, async ({ signal } = {}) => {
+  const { isInstanceFeatureEnabled } = await import('./services/instanceFeatures.js');
+  if (signal?.aborted) return;
+  const featureStates = new Map();
+  const isFeatureEnabled = (featureId) => {
+    if (!featureStates.has(featureId)) {
+      featureStates.set(featureId, isInstanceFeatureEnabled(featureId));
+    }
+    return featureStates.get(featureId);
+  };
+  await warmLazyRouters({ isFeatureEnabled, signal });
+  if (signal?.aborted) return;
   const { warmMediaBootHooks } = await import('./services/bootHooks.js');
-  await warmMediaBootHooks();
+  await warmMediaBootHooks({ isFeatureEnabled, signal });
 });
 
 // Post-route boot: background service inits + schedulers, then the ordered

@@ -1,9 +1,10 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from './http/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { INSTANCE_FEATURE_IDS } from './instanceFeatureRegistry.js';
 import { request } from './testHelper.js';
 
 describe('lazy route mounts', () => {
@@ -132,5 +133,39 @@ describe('lazy route mounts', () => {
     expect(failed).toHaveBeenCalledOnce();
     expect((await request(app).get('/healthy')).status).toBe(204);
     expect(healthy).toHaveBeenCalledOnce();
+  });
+
+  it('skips eager warmup for disabled feature routers while still loading them on demand', async () => {
+    const enabled = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'enabled' }) });
+    const disabled = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'disabled' }) });
+    const always = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'always' }) });
+    const app = express();
+    app.use('/enabled', createLazyRouter(enabled, { featureId: 'jira' }));
+    app.use('/disabled', createLazyRouter(disabled, { featureId: 'beeper' }));
+    app.use('/always', createLazyRouter(always));
+
+    const isFeatureEnabled = vi.fn(async (featureId) => featureId === 'jira');
+    await warmLazyRouters({ isFeatureEnabled });
+
+    expect(enabled).toHaveBeenCalledOnce();
+    expect(always).toHaveBeenCalledOnce();
+    expect(disabled).not.toHaveBeenCalled();
+
+    // Still loads on demand if requested directly or enabled later without restart.
+    expect((await request(app).get('/disabled')).body).toEqual({ feature: 'disabled' });
+    expect(disabled).toHaveBeenCalledOnce();
+    expect((await request(app).get('/disabled')).body).toEqual({ feature: 'disabled' });
+    expect(disabled).toHaveBeenCalledOnce();
+  });
+
+  it('tags server/index.js lazy routers only with canonical instanceFeatureRegistry IDs', async () => {
+    const serverIndexPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'index.js');
+    const source = await readFile(serverIndexPath, 'utf8');
+    const tagged = [...source.matchAll(/createLazyRouter\([^;\n]+\{\s*featureId:\s*'([^']+)'\s*\}\)/g)]
+      .map(match => match[1]);
+    expect(tagged.length).toBeGreaterThanOrEqual(15);
+    const canonical = new Set(INSTANCE_FEATURE_IDS);
+    const unknown = tagged.filter(id => !canonical.has(id));
+    expect(unknown).toEqual([]);
   });
 });

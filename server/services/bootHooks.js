@@ -109,10 +109,30 @@ const mediaTerminalHooks = [
   [job => parseSeasonCoverOwner(job.owner), () => import('./pipeline/seasonCoverFilenameHook.js'), m => m.initSeasonCoverFilenameHook()],
 ];
 
-export const warmMediaBootHooks = () => warmModuleLoads([
-  ...Object.entries(mediaRuntimeLoaders).map(([name, load]) => [`Media runtime ${name}`, load]),
-  ...mediaTerminalHooks.map(([, load]) => ['Media job terminal hook', load]),
-]);
+// Optional instance-feature tags for media runtimes and terminal hooks that belong
+// to an optional feature in `lib/instanceFeatureRegistry.js`. Tagged entries skip
+// eager post-listen warmup while their feature is disabled and still load on demand
+// when a matching job runs.
+const mediaRuntimeFeatureIds = {};
+
+export const buildMediaBootWarmupLoads = (
+  runtimeLoaders = mediaRuntimeLoaders,
+  terminalHooks = mediaTerminalHooks,
+  runtimeFeatureIds = mediaRuntimeFeatureIds,
+) => [
+  ...Object.entries(runtimeLoaders).map(([name, load]) => (
+    runtimeFeatureIds[name]
+      ? [`Media runtime ${name}`, load, { featureId: runtimeFeatureIds[name] }]
+      : [`Media runtime ${name}`, load]
+  )),
+  ...terminalHooks.map(([, load, , hookOptions]) => (
+    hookOptions?.featureId
+      ? ['Media job terminal hook', load, { featureId: hookOptions.featureId }]
+      : ['Media job terminal hook', load]
+  )),
+];
+
+export const warmMediaBootHooks = (options) => warmModuleLoads(buildMediaBootWarmupLoads(), options);
 
 export function registerBootHooks() {
   registerAutoReviewCompletionListeners();

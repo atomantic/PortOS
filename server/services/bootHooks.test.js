@@ -63,7 +63,8 @@ import { CLOUD_VIDEO_GEN_MODES } from '../lib/generationModes.js';
 import { getGenModuleForJob } from './mediaJobQueue/execution.js';
 import { videoBackendJobParams } from './videoGen/backendPin.js';
 import { HOSTED_VIDEO_SUBMISSIONS } from './videoGen/hostedSubmission.js';
-import { registerBootHooks, warmMediaBootHooks } from './bootHooks.js';
+import { buildMediaBootWarmupLoads, registerBootHooks, warmMediaBootHooks } from './bootHooks.js';
+import { warmModuleLoads } from '../lib/moduleWarmup.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { createMediaJobHookLoader } from './mediaJobQueue/hookRegistry.js';
 import {
@@ -169,5 +170,31 @@ describe('boot hook registration (#17499, #18217)', () => {
   it('refuses a runtime loader set that omits a kind the queue dispatches and rejects malformed terminal hooks', () => {
     expect(() => registerMediaRuntimeModules({ topazUpscale: () => null })).toThrow(/ltxUpscale, stitch, vertical/);
     expect(() => registerMediaJobTerminalHooks('not-an-array')).toThrow(/array of \[matcher, loader\] pairs/);
+  });
+
+  it('skips feature-gated media boot hooks during warmup when their feature is disabled', async () => {
+    const enabledRuntime = vi.fn(async () => ({}));
+    const disabledRuntime = vi.fn(async () => ({}));
+    const untaggedRuntime = vi.fn(async () => ({}));
+    const enabledHook = vi.fn(async () => ({}));
+    const disabledHook = vi.fn(async () => ({}));
+
+    const loads = buildMediaBootWarmupLoads(
+      { enabledRuntime, disabledRuntime, untaggedRuntime },
+      [
+        [() => false, enabledHook, () => {}, { featureId: 'rigging' }],
+        [() => false, disabledHook, () => {}, { featureId: 'eidoverse' }],
+      ],
+      { enabledRuntime: 'rigging', disabledRuntime: 'eidoverse' },
+    );
+
+    const isFeatureEnabled = vi.fn(async (featureId) => featureId === 'rigging');
+    await warmModuleLoads(loads, { isFeatureEnabled });
+
+    expect(enabledRuntime).toHaveBeenCalledOnce();
+    expect(untaggedRuntime).toHaveBeenCalledOnce();
+    expect(enabledHook).toHaveBeenCalledOnce();
+    expect(disabledRuntime).not.toHaveBeenCalled();
+    expect(disabledHook).not.toHaveBeenCalled();
   });
 });

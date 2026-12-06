@@ -3,7 +3,7 @@ import { warmModuleLoads } from './moduleWarmup.js';
 
 const routerLoads = [];
 
-export function createLazyRouter(load) {
+export function createLazyRouter(load, { featureId } = {}) {
   let pending;
   const getRouter = () => {
     pending ??= load().then(module => module.default).catch(error => {
@@ -12,11 +12,11 @@ export function createLazyRouter(load) {
     });
     return pending;
   };
-  routerLoads.push(['Lazy router', getRouter]);
+  routerLoads.push(featureId ? ['Lazy router', getRouter, { featureId }] : ['Lazy router', getRouter]);
   return async (req, res, next) => {
     const router = await getRouter();
     return router(req, res, next);
   };
 }
 
-export const warmLazyRouters = () => warmModuleLoads(routerLoads);
+export const warmLazyRouters = (options) => warmModuleLoads(routerLoads, options);
