@@ -29,6 +29,7 @@ const DEFAULT_IDENTITY = Object.freeze({
 });
 
 let templatePromise;
+let templateBuild = null;
 let templateStage = null;
 const templateStageListeners = new Set();
 
@@ -59,12 +60,12 @@ async function configureIdentity(repo, identity = DEFAULT_IDENTITY, options = {}
   await execGit(['config', 'commit.gpgsign', 'false'], repo, options);
 }
 
-async function keepMaintenanceAttached(repo) {
+async function keepMaintenanceAttached(repo, options = {}) {
   assertTempPath(repo, 'git maintenance configuration on a fixture repo');
   // An awaited Git command can otherwise leave detached maintenance writing
   // into .git/objects after the test starts removing its private sandbox.
-  await execGit(['config', 'maintenance.autoDetach', 'false'], repo);
-  await execGit(['config', 'gc.autoDetach', 'false'], repo);
+  await execGit(['config', 'maintenance.autoDetach', 'false'], repo, options);
+  await execGit(['config', 'gc.autoDetach', 'false'], repo, options);
 }
 
 async function stripOrigin(repo, options = {}) {
@@ -131,53 +132,97 @@ function rememberTemplate(scratch) {
   });
 }
 
-async function buildTemplate() {
-  let completed = false;
+async function buildTemplate(build) {
+  const { signal } = build.controller;
+  const gitOptions = { signal };
+  let scratch = null;
   try {
     setTemplateStage('git template: create directory');
-    const scratch = await mkdtemp(join(tmpdir(), TEMPLATE_PREFIX));
+    if (signal.aborted) throw abortError('Git template creation aborted');
+    scratch = await mkdtemp(join(tmpdir(), TEMPLATE_PREFIX));
     // Own even a partially built template in the per-file/worker exit cleanup.
     rememberTemplate(scratch);
     const repo = join(scratch, 'primary');
     const origin = join(scratch, 'origin.git');
     assertTempPath(scratch, 'git init for the fixture template');
     setTemplateStage('git template: init primary');
-    await execGit(['init', '-b', 'main', repo], scratch);
+    await execGit(['init', '-b', 'main', repo], scratch, gitOptions);
     setTemplateStage('git template: configure primary');
-    await keepMaintenanceAttached(repo);
-    await configureIdentity(repo);
+    await keepMaintenanceAttached(repo, gitOptions);
+    await configureIdentity(repo, DEFAULT_IDENTITY, gitOptions);
     // Copied fixtures must preserve exact text bytes regardless of host Git defaults.
-    await execGit(['config', 'core.autocrlf', 'false'], repo);
-    await execGit(['config', 'core.eol', 'lf'], repo);
+    await execGit(['config', 'core.autocrlf', 'false'], repo, gitOptions);
+    await execGit(['config', 'core.eol', 'lf'], repo, gitOptions);
+    if (signal.aborted) throw abortError('Git template creation aborted');
     await writeFile(join(repo, 'initial.txt'), 'initial');
     setTemplateStage('git template: commit initial');
-    await execGit(['add', '-A'], repo);
-    await execGit(['commit', '-m', 'initial'], repo);
+    await execGit(['add', '-A'], repo, gitOptions);
+    await execGit(['commit', '-m', 'initial'], repo, gitOptions);
     setTemplateStage('git template: init bare origin');
-    await execGit(['init', '--bare', '-b', 'main', origin], scratch);
-    await keepMaintenanceAttached(origin);
+    await execGit(['init', '--bare', '-b', 'main', origin], scratch, gitOptions);
+    await keepMaintenanceAttached(origin, gitOptions);
     setTemplateStage('git template: push initial');
-    await execGit(['remote', 'add', 'origin', origin], repo);
-    await execGit(['push', '-u', 'origin', 'main'], repo);
-    completed = true;
+    await execGit(['remote', 'add', 'origin', origin], repo, gitOptions);
+    await execGit(['push', '-u', 'origin', 'main'], repo, gitOptions);
     return { scratch, repo, origin };
+  } catch (error) {
+    if (signal.aborted) {
+      // An aborted cold template build must not poison later non-aborted callers.
+      if (templateBuild === build) templatePromise = undefined;
+      if (scratch) {
+        try {
+          await destroyGitSandbox(scratch);
+          const idx = dirs.indexOf(scratch);
+          if (idx >= 0) dirs.splice(idx, 1);
+          lifecycle.owners.delete(scratch);
+        } catch { /* leave registered in dirs for worker exit cleanup */ }
+      }
+    }
+    throw error;
   } finally {
-    if (completed) templateStage = null;
+    if (templateBuild === build) templateBuild = null;
+    templateStage = null;
     templateStageListeners.clear();
   }
 }
 
-function getTemplate(onStage) {
-  templatePromise ??= buildTemplate();
+function getTemplate(onStage, signal) {
+  if (signal?.aborted) return Promise.reject(abortError('Git sandbox creation aborted'));
+  if (!templatePromise) {
+    const build = { controller: new AbortController(), waiters: new Set(), hasUncancellableWaiter: false };
+    templateBuild = build;
+    templatePromise = buildTemplate(build);
+  }
+  const activeBuild = templateBuild;
+  const promise = templatePromise;
   if (typeof onStage === 'function' && templateStage !== null) {
     reportStage(onStage, templateStage);
     templateStageListeners.add(onStage);
-    void templatePromise.then(
+    void promise.then(
       () => templateStageListeners.delete(onStage),
       () => templateStageListeners.delete(onStage),
     );
   }
-  return templatePromise;
+  if (!activeBuild) return promise;
+  if (!signal) {
+    activeBuild.hasUncancellableWaiter = true;
+    return promise;
+  }
+  const waiter = { signal };
+  activeBuild.waiters.add(waiter);
+  const onAbort = () => {
+    activeBuild.waiters.delete(waiter);
+    if (!activeBuild.hasUncancellableWaiter && activeBuild.waiters.size === 0) {
+      activeBuild.controller.abort();
+    }
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+  void promise.then(
+    () => { signal.removeEventListener('abort', onAbort); activeBuild.waiters.delete(waiter); },
+    () => { signal.removeEventListener('abort', onAbort); activeBuild.waiters.delete(waiter); },
+  );
+  if (signal.aborted) onAbort();
+  return promise;
 }
 
 function abortError(message) {
@@ -197,31 +242,37 @@ async function makeGitSandboxOwned({
   signal,
 } = {}) {
   if (signal?.aborted) throw abortError('Git sandbox creation aborted');
-  const template = await getTemplate(onStage);
+  const template = await getTemplate(onStage, signal);
   if (signal?.aborted) throw abortError('Git sandbox creation aborted');
   reportStage(onStage, 'create sandbox directory');
+  if (signal?.aborted) throw abortError('Git sandbox creation aborted');
   const scratch = await mkdtemp(join(tmpdir(), prefix));
   assertTempPath(scratch, 'git sandbox creation');
   let ready = false;
   try {
     const repo = join(scratch, 'primary');
     reportStage(onStage, 'copy template repository');
+    if (signal?.aborted) throw abortError('Git sandbox creation aborted');
     await cp(template.repo, repo, { recursive: true, force: true });
     if (signal?.aborted) throw abortError('Git sandbox creation aborted');
     if (identity) {
       reportStage(onStage, 'configure sandbox identity');
+      if (signal?.aborted) throw abortError('Git sandbox creation aborted');
       await configureIdentity(repo, identity, { signal });
     }
     let originPath = null;
     if (origin) {
       originPath = join(scratch, 'origin.git');
       reportStage(onStage, 'copy template origin');
+      if (signal?.aborted) throw abortError('Git sandbox creation aborted');
       await cp(template.origin, originPath, { recursive: true, force: true });
       if (signal?.aborted) throw abortError('Git sandbox creation aborted');
       reportStage(onStage, 'set origin url');
+      if (signal?.aborted) throw abortError('Git sandbox creation aborted');
       await execGit(['remote', 'set-url', 'origin', originPath], repo, { signal });
     } else {
       reportStage(onStage, 'strip origin');
+      if (signal?.aborted) throw abortError('Git sandbox creation aborted');
       await stripOrigin(repo, { signal });
     }
     ready = true;

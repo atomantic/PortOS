@@ -210,15 +210,44 @@ const timer = setInterval(() => {
       'strip origin',
     ]);
 
+    const abortPrefix = `portos-git-fx-abort-${process.pid}-${Date.now()}-`;
     const controller = new AbortController();
+    const abortStages = [];
     await expect(freshSandbox({
       origin: true,
-      prefix: 'portos-git-fx-stages-abort-',
+      prefix: abortPrefix,
       signal: controller.signal,
       onStage: stage => {
+        abortStages.push(stage);
         if (stage === 'copy template repository') controller.abort();
       },
     })).rejects.toMatchObject({ name: 'AbortError' });
+    // Aborting before cp must skip copying origin/setting URL and remove the allocated sandbox.
+    expect(abortStages).toEqual(['create sandbox directory', 'copy template repository']);
+    expect((await readdir(tmpdir())).filter(name => name.startsWith(abortPrefix))).toEqual([]);
+
+    // Aborting a cold template build cancels the in-flight Git stage, cleans up
+    // the partial template, and leaves later callers able to build a fresh template.
+    vi.resetModules();
+    const { makeGitSandbox: coldSandbox } = await import('./gitTestRepo.js');
+    const coldController = new AbortController();
+    const coldStages = [];
+    const dirsBeforeCold = new Set(globalThis.__portosGitTemplateDirs ?? []);
+    await expect(coldSandbox({
+      origin: true,
+      prefix: 'portos-git-fx-cold-abort-',
+      signal: coldController.signal,
+      onStage: stage => {
+        coldStages.push(stage);
+        if (stage === 'git template: init primary') coldController.abort();
+      },
+    })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(coldStages).toEqual(['git template: create directory', 'git template: init primary']);
+    expect((globalThis.__portosGitTemplateDirs ?? []).filter(dir => !dirsBeforeCold.has(dir))).toEqual([]);
+
+    const recovered = await coldSandbox({ origin: true, prefix: 'portos-git-fx-cold-recover-' });
+    sandboxes.push(recovered.scratch);
+    expect((await execGit(['rev-parse', '--abbrev-ref', 'HEAD'], recovered.repo)).stdout.trim()).toBe('main');
   });
 });
 

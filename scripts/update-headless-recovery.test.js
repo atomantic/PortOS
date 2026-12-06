@@ -596,7 +596,6 @@ async function runFixtureSetup(entries, runCase, {
       controller.abort();
       resolve();
     }, deadlineMs);
-    deadlineTimer.unref?.();
   });
 
   await Promise.race([workersPromise, deadlinePromise]);
@@ -608,7 +607,6 @@ async function runFixtureSetup(entries, runCase, {
       workersPromise,
       new Promise((resolve) => {
         drainTimer = setTimeout(resolve, drainMs);
-        drainTimer.unref?.();
       }),
     ]);
     clearTimeout(drainTimer);
@@ -820,7 +818,6 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
         setupLifecycle.drain,
         new Promise((resolve) => {
           drainTimer = setTimeout(resolve, SHARED_SETUP_DRAIN_MS);
-          drainTimer.unref?.();
         }),
       ]);
       clearTimeout(drainTimer);
