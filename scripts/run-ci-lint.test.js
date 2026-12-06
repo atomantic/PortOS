@@ -4,7 +4,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { BIOME_BIN, LINT_MODES, SERVER_LINT_ARGS, SHARED_LINT_ARGS, buildLintArgs, selectClientFiles, touchesServer } from './run-ci-lint.js';
+import {
+  BIOME_BIN,
+  LINT_MODES,
+  SERVER_LINT_ARGS,
+  SHARED_LINT_ARGS,
+  buildLintArgs,
+  buildServerLintArgs,
+  buildSharedLintArgs,
+  selectClientFiles,
+  selectServerFiles,
+  selectSharedFiles,
+  touchesLintConfig,
+  touchesServer,
+} from './run-ci-lint.js';
 
 describe('CI lint runner', () => {
   it('runs the workspaces concurrently and reports each result in order', () => {
@@ -154,5 +167,107 @@ describe('CI lint runner', () => {
       'client/biome.jsonc',
       'docs/API.md',
     ])).toBe(false);
+  });
+
+  it('splits server sources, shared root sources, and lint config changes', () => {
+    const mixed = [
+      'server/services/a.js',
+      'server/lib/b.mjs',
+      'server/scripts/c.cjs',
+      'server/node_modules/x/index.js',
+      'server/README.md',
+      'server/biome.jsonc',
+      'scripts/ci-test-plan.js',
+      'scripts/node_modules/pkg/index.js',
+      'lib/portosAuthCore.js',
+      'lib/slashdo/lib/example.js',
+      'autofixer/runner.cjs',
+      'autofixer/node_modules/pkg/index.js',
+      'browser/server.js',
+      'ecosystem.config.cjs',
+      'biome.rules.jsonc',
+      'client/src/App.jsx',
+      'client/biome.jsonc',
+    ];
+    expect(selectServerFiles(mixed)).toEqual(['services/a.js', 'lib/b.mjs', 'scripts/c.cjs']);
+    expect(selectSharedFiles(mixed)).toEqual([
+      'scripts/ci-test-plan.js',
+      'lib/portosAuthCore.js',
+      'autofixer/runner.cjs',
+      'browser/server.js',
+      'ecosystem.config.cjs',
+    ]);
+    for (const cfg of [
+      'biome.jsonc',
+      'biome.rules.jsonc',
+      'server/biome.jsonc',
+      'lint-no-raw-pm2-jlist.grit',
+      'server/lint-glab-list-flags.grit',
+    ]) {
+      expect(touchesLintConfig([cfg]), cfg).toBe(true);
+    }
+    expect(touchesLintConfig(['server/services/a.js', 'scripts/a.js', 'client/biome.jsonc'])).toBe(false);
+
+    expect(buildServerLintArgs({ mode: 'files', serverFiles: ['services/a.js'] })).toEqual([
+      'lint', '--error-on-warnings', '--max-diagnostics=20', '--no-errors-on-unmatched', 'services/a.js',
+    ]);
+    expect(buildServerLintArgs({ mode: 'files', serverFiles: ['services/a.js'], configChanged: true })).toEqual(SERVER_LINT_ARGS);
+    expect(buildServerLintArgs({ mode: 'full' })).toEqual(SERVER_LINT_ARGS);
+
+    expect(buildSharedLintArgs({ mode: 'files', sharedFiles: ['scripts/a.js'] })).toEqual([
+      'lint', '--error-on-warnings', '--max-diagnostics=20', '--no-errors-on-unmatched', 'scripts/a.js',
+    ]);
+    expect(buildSharedLintArgs({ mode: 'files', sharedFiles: ['scripts/a.js'], configChanged: true })).toEqual(SHARED_LINT_ARGS);
+    expect(buildSharedLintArgs({ mode: 'full' })).toEqual(SHARED_LINT_ARGS);
+  });
+
+  it('scopes server and shared workspaces independently in files mode unless lint config changed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'biome-scoped-'));
+    try {
+      for (const file of ['run-ci-lint.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
+        cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
+      }
+      const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
+      mkdirSync(dirname(fakeBiome), { recursive: true });
+      mkdirSync(join(dir, 'server'));
+      writeFileSync(fakeBiome, `
+        const { basename } = require('node:path');
+        const ws = basename(process.cwd());
+        const scope = ['client', 'server'].includes(ws) ? ws : 'shared';
+        console.log(scope + ':' + JSON.stringify(process.argv.slice(2)));
+      `);
+
+      const run = (files) => spawnSync(process.execPath, [join(dir, 'scripts', 'run-ci-lint.js')], {
+        cwd: dir,
+        env: { ...process.env, CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify(files) },
+        encoding: 'utf8',
+        timeout: 7_000,
+      });
+
+      const serverOnly = run(['server/services/a.js']);
+      expect(serverOnly.status, serverOnly.stderr).toBe(0);
+      expect(serverOnly.stdout.trim().split(/\r?\n/)).toEqual([
+        'Running server lint in files mode (1 file(s)).',
+        'server:["lint","--error-on-warnings","--max-diagnostics=20","--no-errors-on-unmatched","services/a.js"]',
+      ]);
+
+      const sharedOnly = run(['scripts/ci-test-plan.js', 'ecosystem.config.cjs']);
+      expect(sharedOnly.status, sharedOnly.stderr).toBe(0);
+      expect(sharedOnly.stdout.trim().split(/\r?\n/)).toEqual([
+        'Running shared lint in files mode (2 file(s)).',
+        'shared:["lint","--error-on-warnings","--max-diagnostics=20","--no-errors-on-unmatched","scripts/ci-test-plan.js","ecosystem.config.cjs"]',
+      ]);
+
+      const configEdit = run(['server/biome.jsonc']);
+      expect(configEdit.status, configEdit.stderr).toBe(0);
+      expect(configEdit.stdout.trim().split(/\r?\n/)).toEqual([
+        'Running server lint (whole tree).',
+        `server:${JSON.stringify(SERVER_LINT_ARGS)}`,
+        'Running scripts, lib, autofixer, and browser lint.',
+        `shared:${JSON.stringify(SHARED_LINT_ARGS)}`,
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

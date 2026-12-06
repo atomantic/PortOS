@@ -57,9 +57,9 @@ const unsyncableDirs = new Set();
 
 // Test-only (#12025, #16864): a Vitest worker writes into a throwaway data root with no
 // crash to survive, and the temp-file fsync plus the directory fsync cost ~6-11 ms per
-// write on macOS, over half of a write-heavy suite. The server Vitest config sets
-// PORTOS_TEST_FAST_WRITES=1, which starts every worker non-durable; the DB config leaves
-// it unset and suites asserting on the syncs call the setter to opt back in. The
+// write on macOS, over half of a write-heavy suite. The server Vitest configs set
+// PORTOS_TEST_FAST_WRITES=1, which starts every worker non-durable; suites asserting
+// on the syncs call the setter to opt back in. The
 // `isVitestRunner()` gate keeps the env var inert for production, smoke boot and any
 // child process, and the setter refuses outside a Vitest worker for the same reason.
 // The flag is read at module load rather than set from a Vitest setup file: a setup file

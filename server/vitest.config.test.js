@@ -51,8 +51,11 @@ describe('vitest.config.js', () => {
 });
 
 describe('vitest.config.db.js', () => {
-  it('forces NODE_ENV=test when loaded directly by npm run test:db', async () => {
+  it('forces NODE_ENV=test and matches unit fast-write and console-intercept settings', async () => {
     await expectForces('./vitest.config.db.js');
+    const config = (await import('./vitest.config.db.js')).default;
+    expect(config.test.disableConsoleIntercept).toBe(true);
+    expect(config.test.env.PORTOS_TEST_FAST_WRITES).toBe('1');
   });
 });
 

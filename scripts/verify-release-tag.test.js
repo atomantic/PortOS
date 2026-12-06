@@ -78,17 +78,34 @@ describe('checkReleaseTag', () => {
 
 describe('release.yml publication contract', () => {
   const yaml = readFileSync(join(repoRoot, '.github/workflows/release.yml'), 'utf8');
-  const { version, 'verify-ci': verifyCi, 'full-ci': fullCi, release } = workflowJobs(yaml);
+  const jobs = workflowJobs(yaml);
+  const { version, 'full-ci': fullCi, release } = jobs;
 
   it('publishes only version bumps on main and short-circuits completed publication', () => {
     expect(yaml).toMatch(/push:\n +branches: \[main\]\n +paths: \[package.json\]/);
+    expect(jobs['verify-ci']).toBeUndefined();
     expect(version).toContain('node scripts/release-version-change.js');
     expect(version).toContain('REQUIRE_TAG:');
-    for (const job of [verifyCi, release]) {
+    expect(version).toContain('node scripts/verify-ci-status.js');
+    expect(version).toMatch(/permissions:\n +contents: read\n +checks: read/);
+    for (const job of [fullCi, release]) {
       expect(job).toContain("needs.version.outputs.version != ''");
       expect(job).toContain("needs.version.outputs.published != 'true'");
     }
-    expect(fullCi).toContain("needs.verify-ci.result == 'success'");
+    expect(fullCi).toContain("needs.version.result == 'success'");
+    expect(fullCi).toContain("needs.version.outputs.verified != 'true'");
+  });
+
+  it('fails fast before checkout on CI failure and unshallows only when RELEASE.md is missing', () => {
+    const reportIdx = release.indexOf('- name: Report release failure on CI failure');
+    const checkoutIdx = release.indexOf('uses: actions/checkout@');
+    const setupNodeIdx = release.indexOf('uses: actions/setup-node@');
+    expect(reportIdx).toBeGreaterThan(-1);
+    expect(reportIdx).toBeLessThan(checkoutIdx);
+    expect(checkoutIdx).toBeLessThan(setupNodeIdx);
+    expect(release).toMatch(/fetch-depth: 2/);
+    expect(release).not.toMatch(/fetch-depth: 0/);
+    expect(release).toContain('git fetch --unshallow --tags');
   });
 
   it('creates a new tag at the triggering SHA, never the default branch', () => {
