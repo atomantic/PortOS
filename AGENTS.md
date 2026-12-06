@@ -145,6 +145,7 @@ Document invariants, safety rationale, external contracts and workarounds in com
 - **Never change protections or bypass them without explicit task or app opt-in.** With `autoApprovePR`, `adminMerge` only covers a required-review-only block after CI passes on the pinned head. Only forge-confirmed `MERGED` is delivery.
 - **Never discard another checkout, ref, lock or unmerged work**; teardown deletes only this task's named branch and checkout after a confirmed merge.
 - Release only within an authorized release workflow (`/do:release`); don't bump `package.json` during development.
+- Removing a feature, route, flag, setting or env var is breaking: follow [the removal checklist](docs/FEATURE_REMOVAL.md) and mark the commit and PR title `!` with a `BREAKING CHANGE:` footer.
 
 Other rules:
 

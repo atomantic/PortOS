@@ -53,6 +53,13 @@ const HOUR = 60 * 60 * 1000;
 const iso = (ms) => new Date(ms).toISOString();
 
 const idleSnapshot = { activity: { idle: true, blockers: [] } };
+
+// What `git log HEAD..origin/main` and `git show origin/main:package.json` report.
+function incomingMain(args, { messages = ['fix: keep the cooldown\n'], version = '9.1.0' } = {}) {
+  if (args[0] === 'log') return { exitCode: 0, stdout: messages.map(message => `${message}\x1e`).join('\n') };
+  if (args[0] === 'show') return { exitCode: 0, stdout: JSON.stringify({ version }) };
+  return { exitCode: 0, stdout: '' };
+}
 const readyVerdict = { ready: true, needsAgent: false, behind: 3, defaultBranch: 'main', reasons: [], repairable: [] };
 
 beforeEach(() => {
@@ -69,10 +76,12 @@ beforeEach(() => {
   });
   deps.recordRuntime.mockResolvedValue({});
   deps.status.mockResolvedValue({
+    currentVersion: '9.0.0',
     updateAvailable: true,
     latestRelease: { version: '9.9.9' },
     installState: { outOfSync: false },
   });
+  deps.git.mockImplementation(async (args) => incomingMain(args));
   deps.readRepo.mockResolvedValue(readyVerdict);
   deps.prepareRepo.mockResolvedValue({ verdict: readyVerdict, actions: [] });
   deps.processing.mockResolvedValue(idleSnapshot);
@@ -297,6 +306,53 @@ describe('automatic update gates', () => {
     deps.reconcilePending.mockReturnValue(true);
     await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: true, channel: 'main' });
     expect(deps.appUpdate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('breaking upgrade gate', () => {
+  const useMain = () => deps.settings.mockResolvedValue({ autoUpdate: { enabled: true, channel: 'main', minIntervalHours: 6 } });
+
+  it('leaves a major release for a human who has read its notes', async () => {
+    deps.status.mockResolvedValue({ currentVersion: '2.141.0', updateAvailable: true, latestRelease: { version: '3.0.0' }, installState: { outOfSync: false } });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'major-release', detail: expect.stringContaining('v3.0.0 is a major release') });
+    expect(deps.selfUpdate).not.toHaveBeenCalled();
+    expect(deps.prepareRepo).not.toHaveBeenCalled();
+  });
+
+  it('still takes a minor release unattended', async () => {
+    deps.status.mockResolvedValue({ currentVersion: '2.141.0', updateAvailable: true, latestRelease: { version: '2.142.0' }, installState: { outOfSync: false } });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: true });
+    expect(deps.selfUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses when the running version cannot be read', async () => {
+    deps.status.mockResolvedValue({ updateAvailable: true, latestRelease: { version: '2.142.0' }, installState: { outOfSync: false } });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'version-unknown' });
+    expect(deps.selfUpdate).not.toHaveBeenCalled();
+  });
+
+  it('stops main at incoming commits that mark a breaking change', async () => {
+    useMain();
+    deps.git.mockImplementation(async (args) => incomingMain(args, {
+      messages: ['fix: keep the cooldown\n', 'feat!: retire the example integration\n\nBREAKING CHANGE: its data is deleted.\n'],
+    }));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'breaking-change', detail: expect.stringContaining('1 incoming commit(s)') });
+    expect(deps.appUpdate).not.toHaveBeenCalled();
+    expect(deps.git).toHaveBeenCalledWith(['log', '--format=%B%x1e', 'HEAD..origin/main'], expect.any(String), { ignoreExitCode: true });
+  });
+
+  it('stops main when origin is already on the next major version', async () => {
+    useMain();
+    deps.git.mockImplementation(async (args) => incomingMain(args, { version: '10.0.0' }));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'major-release' });
+    expect(deps.appUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses main when the incoming range cannot be read', async () => {
+    useMain();
+    deps.git.mockImplementation(async (args) => (args[0] === 'log' ? { exitCode: 128, stdout: '' } : incomingMain(args)));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'breaking-check-unavailable' });
+    expect(deps.appUpdate).not.toHaveBeenCalled();
   });
 });
 

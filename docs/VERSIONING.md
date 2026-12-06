@@ -4,6 +4,21 @@ PortOS uses semantic versioning. Bump the major version for breaking changes, th
 minor version for new features, or the patch version for fixes. Only an authorized
 `/do:release` updates the version in the root `package.json`.
 
+## What counts as breaking
+
+A change is breaking when an install that updates loses something it had:
+a removed feature, page, integration, API route, feature flag, setting or
+environment variable; data deleted or left unreadable by a migration; or a
+stored format an older release can no longer read. Retiring a feature follows
+[the feature removal checklist](FEATURE_REMOVAL.md).
+
+Mark every breaking commit and its PR title with `!` (`feat!: …`) and a
+`BREAKING CHANGE:` footer stating what is removed, what happens to existing
+data on upgrade, and how to keep the old behavior. `/do:release` takes the
+highest level it finds, so one marked commit makes the release major.
+Automatic updates never install a major release or a marked commit; the user
+reads the notes on the Update tab and updates by hand ([self-update](SELF_UPDATE.md#automatic-updates-unattended-idle-gated)).
+
 ## Workflow
 
 ### Regular Development
@@ -24,13 +39,17 @@ Follow this procedure when running `/do:release` for PortOS.
    pending or failed Release run for that version and resume publication
    there. Check that the proposed next tag is unused once you choose a version.
 2. Confirm at least two substantive user-visible changes since the last
-   published tag. A scheduled release uses its assigned PR worktree and branch.
+   published tag. Choose the version from the commit markers: when
+   `git log -E --grep='BREAKING[ -]CHANGE:' --grep='^[a-z]+(\([^)]*\))?!:' <tag>..origin/main`
+   lists anything, the release is major. A scheduled release uses its assigned
+   PR worktree and branch.
    For a manual release, create a dedicated worktree on a new `version-bump/vX.Y.Z`
    branch from `origin/main`. Update the root package version and the matching
    entries in tracked lockfiles when present. Overwrite
    `.changelog/RELEASE.md` using commits since the last published tag. Follow
    the [release notes guide](../.changelog/README.md). Use an exact first heading of
-   `# Release vX.Y.Z - <Name>` and keep the notes under 100 KB.
+   `# Release vX.Y.Z - <Name>` and keep the notes under 100 KB. A major
+   release follows the [breaking-release notes rules](../.changelog/README.md#major-releases).
 3. Review the preparation and any fixes added by this run. Run the ordinary
    `npm run pregate` for local validation, then push and open a single PR
    into `main` titled `Release vX.Y.Z - <Name>`. Use the repository's normal

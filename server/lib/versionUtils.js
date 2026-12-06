@@ -1,14 +1,9 @@
 /**
- * `compareSemver(a, b)` — semver ordering (-1/0/1) with pre-release precedence and build-metadata
- * stripping.
+ * Version helpers: `compareSemver` ordering, `crossesMajorVersion` for major steps, and `hasBreakingChangeMarker` for commits that make a release major.
  *
- * Shared by the self-update checker (`updateChecker.js`) and the local-LLM Ollama update detector
- * (`localLlm.js`). Inputs must be `v`-stripped.
- *
- * Version-string comparison shared across PortOS — the self-update checker
- * (upstream PortOS releases) and the local-LLM backend update detector (Ollama
- * GitHub releases) both need the same semver ordering, so it lives here rather
- * than being re-implemented per consumer.
+ * `compareSemver` is shared by the self-update checker (`updateChecker.js`) and the local-LLM Ollama update
+ * detector (`localLlm.js`); its inputs must be `v`-stripped. The major-step and marker helpers serve the
+ * automatic-update gate (`autoUpdateScheduler.js`).
  */
 
 /**
@@ -65,4 +60,33 @@ export function compareSemver(a, b) {
   if (pa.pre && !pb.pre) return -1;
   if (pa.pre && pb.pre) return comparePreRelease(pa.pre, pb.pre);
   return 0;
+}
+
+/** The major component of a `v`-optional semver string, or null when it is not one. */
+export function semverMajor(version) {
+  const match = typeof version === 'string' ? /^v?(\d+)\.\d+\.\d+/.exec(version.trim()) : null;
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * Whether moving from `fromVersion` to `toVersion` crosses a major version.
+ * Null when either version is unreadable, so a caller can refuse rather than guess.
+ */
+export function crossesMajorVersion(fromVersion, toVersion) {
+  const from = semverMajor(fromVersion);
+  const to = semverMajor(toVersion);
+  return from === null || to === null ? null : to > from;
+}
+
+// The conventional markers `/do:release` reads to choose a major bump, so the
+// automatic-update gate (`autoUpdateScheduler.js`) and the version number agree
+// on what is breaking.
+const MARKER_SUBJECT = /^[a-z]+(?:\([^)]*\))?!(?:\([^)]*\))?:/i;
+const MARKER_FOOTER = /^BREAKING[ -]CHANGE:/m;
+
+/** True when a full commit message (subject and body) marks a breaking change. */
+export function hasBreakingChangeMarker(message) {
+  if (typeof message !== 'string') return false;
+  const subject = message.trimStart().split('\n', 1)[0];
+  return /^breaking:/i.test(subject) || MARKER_SUBJECT.test(subject) || MARKER_FOOTER.test(message);
 }

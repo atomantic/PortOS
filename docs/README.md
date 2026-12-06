@@ -59,4 +59,5 @@ Enable GSD project planning, [Beeper](features/beeper.md), [OpenClaw Operator Ch
 - [Local review lifecycle](LOCAL_REVIEW_LIFECYCLE.md) describes review continuity across PR delivery. [CLI review outcomes](CLI_REVIEW_OUTCOMES.md) documents how orchestrators record results.
 - [Companion API](COMPANION_APP_API.md) covers native clients. [API and MCP tools](API_TOOL_CONTRACT.md) covers tool discovery and authority.
 - [Versioning and releases](VERSIONING.md) describes the release workflow.
+- [Retiring a feature](FEATURE_REMOVAL.md) lists what a removal must clean up and how it ships as a breaking change.
 - [Architecture decisions](decisions/README.md) and [configuration examples](examples/) provide targeted references.

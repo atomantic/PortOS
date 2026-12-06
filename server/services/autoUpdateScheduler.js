@@ -13,7 +13,10 @@
  *   4. The checkout is on the default branch and clean, or is one mechanical
  *      repair away (`updateRepoReadiness.js`). What no script may safely fix
  *      queues a CoS agent and waits.
- *   5. No work is running. Durable queued jobs/messages remain queued across
+ *   5. The upgrade is not breaking: no major-version step and no incoming
+ *      commit marked `!`/`BREAKING CHANGE:`. Those can retire a feature and
+ *      delete its data, so a human accepts them after reading the notes.
+ *   6. No work is running. Durable queued jobs/messages remain queued across
  *      restart; the Live activity snapshot supplies the running blockers.
  *
  * Nothing on disk is WRITTEN until every one of those has passed: the checkout
@@ -46,6 +49,7 @@ import * as updateChecker from './updateChecker.js';
 import { describeActivityBlockers } from '../lib/systemIdle.js';
 import { resolveAutoUpdateConfig } from '../lib/sharedSchemas.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { crossesMajorVersion, hasBreakingChangeMarker } from '../lib/versionUtils.js';
 
 /** How often the scheduler looks for an idle window once it is armed. */
 const AUTO_UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000;
@@ -228,6 +232,40 @@ async function updateAvailableFor(channel, status, verdict) {
   return { available: false, detail: `up to date with origin/${verdict.defaultBranch || 'default'}` };
 }
 
+const MANUAL_UPDATE_HINT = 'read the release notes and update manually from the Update tab';
+
+/**
+ * Is the pending upgrade one a human must accept? A major release, or incoming
+ * commits that mark a breaking change, can retire a feature and delete its data,
+ * and the release notes on the Update tab are where that is announced. An
+ * unreadable version or commit range refuses too: "could not tell" is not "safe".
+ *
+ * @returns {Promise<{reason: string, detail: string}|null>}
+ */
+async function breakingUpgradeFor(channel, status, verdict) {
+  if (channel === 'release') {
+    const target = status.latestRelease?.version;
+    const crosses = crossesMajorVersion(status.currentVersion, target);
+    if (crosses === null) return { reason: 'version-unknown', detail: `cannot compare v${status.currentVersion} with v${target}` };
+    return crosses ? { reason: 'major-release', detail: `v${target} is a major release; ${MANUAL_UPDATE_HINT}` } : null;
+  }
+  const target = `origin/${verdict.defaultBranch}`;
+  const [log, manifest] = await Promise.all([
+    execGit(['log', '--format=%B%x1e', `HEAD..${target}`], PATHS.root, { ignoreExitCode: true }).catch(() => null),
+    execGit(['show', `${target}:package.json`], PATHS.root, { ignoreExitCode: true }).catch(() => null),
+  ]);
+  if (log?.exitCode !== 0 || manifest?.exitCode !== 0) {
+    return { reason: 'breaking-check-unavailable', detail: `could not read the incoming commits on ${target}` };
+  }
+  let incomingVersion = null;
+  try { incomingVersion = JSON.parse(manifest.stdout).version; } catch { /* unreadable: refused below */ }
+  const crosses = crossesMajorVersion(status.currentVersion, incomingVersion);
+  if (crosses === null) return { reason: 'version-unknown', detail: `cannot compare v${status.currentVersion} with ${target}` };
+  if (crosses) return { reason: 'major-release', detail: `${target} is at major version v${incomingVersion}; ${MANUAL_UPDATE_HINT}` };
+  const marked = log.stdout.split('\x1e').filter(hasBreakingChangeMarker).length;
+  return marked ? { reason: 'breaking-change', detail: `${marked} incoming commit(s) on ${target} mark a breaking change; ${MANUAL_UPDATE_HINT}` } : null;
+}
+
 /**
  * One scheduler tick. Exported for the suite and for a "run the check now"
  * caller; it performs at most one update and never throws.
@@ -334,6 +372,12 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
     ? { available: true, detail: 'reconciling code already checked out during the update cooldown' }
     : await updateAvailableFor(config.channel, status, read);
   if (!availability.available) return standDown('up-to-date', availability.detail);
+
+  // A local reconcile only runs code already on disk, so there is no upgrade left to decline.
+  if (!localHead) {
+    const breaking = await breakingUpgradeFor(config.channel, status, read);
+    if (breaking) return standDown(breaking.reason, breaking.detail);
+  }
 
   // Idle is checked immediately before anything is written, so the window it
   // reports is as close as this can get to the window the update runs in. The
