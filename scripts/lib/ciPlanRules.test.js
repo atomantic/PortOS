@@ -401,6 +401,10 @@ describe('CI test impact planner', () => {
 
   const STRUCTURAL_GUARD_ROWS = [
     { changed: 'server/sockets/chat.js', runner: 'server', guards: ['server/sockets/asyncHandlerGuard.test.js'] },
+    { changed: 'server/sockets/voice/turnHandlers.js', runner: 'server', guards: ['server/sockets/asyncHandlerGuard.test.js'] },
+    { changed: 'server/services/socket.js', runner: 'server', guards: ['server/sockets/asyncHandlerGuard.test.js'] },
+    { changed: 'server/services/socket/domainBridges.js', runner: 'server', guards: ['server/sockets/asyncHandlerGuard.test.js'] },
+    { changed: 'server/cos-runner/runnerSockets.js', runner: 'server', guards: ['server/sockets/asyncHandlerGuard.test.js'] },
     { changed: 'server/lib/bufferedSpawn.js', runner: 'server', guards: ['server/lib/moduleSummaries.test.js'] },
     { changed: 'server/lib/agent/agentOutcome.js', runner: 'server', guards: ['server/lib/agent/moduleSummaries.test.js'] },
     { changed: 'server/lib/cos/cosValidation.js', runner: 'server', guards: ['server/lib/cos/moduleSummaries.test.js'] },
