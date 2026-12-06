@@ -3,26 +3,43 @@ import { join } from 'node:path';
 import { UPSTREAM_FULL_NAME } from '../../lib/gitRemote.js';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { ownTestBodies } from '../../lib/mockPathsDataRoot.js';
-const mocks = vi.hoisted(() => ({ root: {}, apps: [], rosterError: false, records: {}, dir: null, file: vi.fn(), list: vi.fn(), git: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  root: {}, apps: [], rosterError: false, records: {}, dir: null,
+  file: vi.fn(), list: vi.fn(), git: vi.fn(),
+  atomicWrite: vi.fn(), readJSONFileStrict: vi.fn(), loadState: vi.fn(),
+  loadAgentIndex: vi.fn(), getAgentRecord: vi.fn(), readManagedApps: vi.fn(),
+}));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const fs = await import('node:fs/promises');
   const os = await import('node:os');
   const path = await import('node:path');
   mocks.dir ||= await fs.mkdtemp(path.join(os.tmpdir(), 'process-audit-'));
+  mocks.atomicWrite.mockImplementation(async (name, value) => fs.writeFile(name, JSON.stringify(value)));
+  mocks.readJSONFileStrict.mockImplementation(async (name, fallback) => {
+    try { return { ok: true, value: JSON.parse(await fs.readFile(name, 'utf8')) }; }
+    catch (error) { return { ok: error.code === 'ENOENT', value: fallback }; }
+  });
   return { ...await importOriginal(), PATHS: { cos: mocks.dir },
-    atomicWrite: async (name, value) => fs.writeFile(name, JSON.stringify(value)),
-    readJSONFileStrict: async (name, fallback) => {
-      try { return { ok: true, value: JSON.parse(await fs.readFile(name, 'utf8')) }; }
-      catch (error) { return { ok: error.code === 'ENOENT', value: fallback }; }
-    } };
+    atomicWrite: (...args) => mocks.atomicWrite(...args),
+    readJSONFileStrict: (...args) => mocks.readJSONFileStrict(...args) };
 });
 vi.mock('../cos/cosState.js', async () => {
   await import('../../lib/fileUtils.js');
-  return { AGENTS_DIR: mocks.dir, loadState: async () => mocks.root, saveState: async () => {}, withStateLock: async fn => fn() };
+  mocks.loadState.mockImplementation(async () => mocks.root);
+  return { AGENTS_DIR: mocks.dir, loadState: (...args) => mocks.loadState(...args), saveState: async () => {}, withStateLock: async fn => fn() };
 });
-vi.mock('../cos/cosAgentIndex.js', () => ({ loadAgentIndex: async () => new Map(Object.values(mocks.records).map(record => [record.id, record.archiveDay || record.completedAt.slice(0, 10)])) }));
-vi.mock('../cos/cosAgentLifecycle.js', () => ({ getAgentRecord: async id => mocks.records[id] || null }));
-vi.mock('./persistentMindManagedApps.js', () => ({ readPersistentMindManagedApps: async () => { if (mocks.rosterError) throw new Error('private roster error'); return mocks.apps; } }));
+vi.mock('../cos/cosAgentIndex.js', () => {
+  mocks.loadAgentIndex.mockImplementation(async () => new Map(Object.values(mocks.records).map(record => [record.id, record.archiveDay || record.completedAt.slice(0, 10)])));
+  return { loadAgentIndex: (...args) => mocks.loadAgentIndex(...args) };
+});
+vi.mock('../cos/cosAgentLifecycle.js', () => {
+  mocks.getAgentRecord.mockImplementation(async id => mocks.records[id] || null);
+  return { getAgentRecord: (...args) => mocks.getAgentRecord(...args) };
+});
+vi.mock('./persistentMindManagedApps.js', () => {
+  mocks.readManagedApps.mockImplementation(async () => { if (mocks.rosterError) throw new Error('private roster error'); return mocks.apps; });
+  return { readPersistentMindManagedApps: (...args) => mocks.readManagedApps(...args) };
+});
 vi.mock('./persistentMindIssueCapability.js', () => ({ filePersistentMindIssue: (...args) => mocks.file(...args) }));
 vi.mock('../appIssues.js', () => ({ listAppIssues: (...args) => mocks.list(...args) }));
 vi.mock('../../lib/execGit.js', () => ({ execGit: (...args) => mocks.git(...args) }));
@@ -322,4 +339,89 @@ it('reports distinct unavailable prerequisites and never treats a failed app loo
   mocks.rosterError = true;
   expect(await audit.readProcessAuditAccess()).toMatchObject({ granted: false, reasonCode: 'report-access-unknown' });
   await expect(next()).rejects.toThrow('report-access-unknown');
+});
+
+it('skips ledger writes when cursors are unchanged and deduplicates reads across multi-app sweeps', async () => {
+  mocks.records = {};
+  await addJob('agent-shared-1', 'Clean report', { taskApp: 'example' });
+  await addJob('agent-shared-2', 'Clean report', { taskApp: 'slashdo' });
+  await addJob('agent-unattributed', 'Clean report', { taskApp: undefined });
+
+  mocks.atomicWrite.mockClear();
+  mocks.readJSONFileStrict.mockClear();
+  mocks.loadState.mockClear();
+  mocks.loadAgentIndex.mockClear();
+  mocks.getAgentRecord.mockClear();
+  mocks.readManagedApps.mockClear();
+
+  const summary = await audit.readProcessAuditSummary({ appIds: ['example', 'slashdo'] });
+  expect(summary.sources).toHaveLength(2);
+  expect(summary.sources[0]).toMatchObject({ appId: 'example', state: 'available', pending: 1, unattributedJobs: 1 });
+  expect(summary.sources[1]).toMatchObject({ appId: 'slashdo', state: 'available', pending: 1, unattributedJobs: 1 });
+  expect(mocks.atomicWrite).not.toHaveBeenCalled();
+  expect(mocks.readJSONFileStrict).toHaveBeenCalledTimes(1);
+  expect(mocks.loadState).toHaveBeenCalledTimes(1);
+  expect(mocks.loadAgentIndex).toHaveBeenCalledTimes(1);
+  expect(mocks.readManagedApps).toHaveBeenCalledTimes(1);
+  // Three archived records read once total across both apps, not 3 * 2 = 6 times.
+  expect(mocks.getAgentRecord).toHaveBeenCalledTimes(3);
+
+  // Standalone readPendingProcessAudit also skips atomicWrite when cursor is unchanged.
+  mocks.atomicWrite.mockClear();
+  const pending = await audit.readPendingProcessAudit('example');
+  expect(pending).toMatchObject({ appId: 'example', pending: 1, nextCursor: null });
+  expect(mocks.atomicWrite).not.toHaveBeenCalled();
+});
+
+it('batches multi-app cursor updates into a single atomicWrite and bounds concurrent record reads', async () => {
+  mocks.records = {};
+  for (let i = 0; i < 105; i++) {
+    const id = `agent-${String(i).padStart(3, '0')}`;
+    mocks.records[id] = {
+      id, status: 'completed', completedAt: new Date().toISOString(),
+      metadata: { taskApp: i % 2 === 0 ? 'example' : 'slashdo' }, result: {},
+    };
+  }
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const origImpl = mocks.getAgentRecord.getMockImplementation();
+  mocks.getAgentRecord.mockImplementation(async id => {
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise(resolve => setImmediate(resolve));
+    inFlight--;
+    return origImpl(id);
+  });
+
+  try {
+    mocks.atomicWrite.mockClear();
+    mocks.getAgentRecord.mockClear();
+    const summary = await audit.readProcessAuditSummary({ appIds: ['example', 'slashdo'] });
+    expect(summary.sources[0]).toMatchObject({ appId: 'example', state: 'available', pending: 50, partial: true });
+    expect(summary.sources[1]).toMatchObject({ appId: 'slashdo', state: 'available', pending: 50, partial: true });
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(16);
+    // 100-item scan page read once across both apps, and both cursor updates written in one atomicWrite.
+    expect(mocks.getAgentRecord).toHaveBeenCalledTimes(100);
+    expect(mocks.atomicWrite).toHaveBeenCalledTimes(1);
+  } finally {
+    mocks.getAgentRecord.mockImplementation(origImpl);
+  }
+});
+
+it('does not re-read agent records or transcripts for newly reserved jobs in nextProcessAuditBatch', async () => {
+  mocks.records = {};
+  await addJob('agent-batch-1', 'unknown tool: one');
+  await addJob('agent-batch-2', 'unknown tool: two');
+
+  mocks.getAgentRecord.mockClear();
+  mocks.loadAgentIndex.mockClear();
+  const batch = await audit.nextProcessAuditBatch({ appId: 'example' }, { turnId: 'dedup-turn' });
+  expect(batch.jobs.map(job => job.agentId)).toEqual(['agent-batch-1', 'agent-batch-2']);
+  expect(batch.jobs[0].evidence.excerpt).toContain('unknown tool: one');
+  expect(batch.jobs[1].evidence.excerpt).toContain('unknown tool: two');
+  // Each record is loaded once during candidates(), never re-read when projecting jobs.
+  expect(mocks.getAgentRecord).toHaveBeenCalledTimes(2);
+  // loadAgentIndex called once in candidates() + once per transcript() (2), not re-read during projection.
+  expect(mocks.loadAgentIndex).toHaveBeenCalledTimes(3);
 });

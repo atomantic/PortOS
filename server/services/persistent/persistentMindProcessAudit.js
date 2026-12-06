@@ -14,6 +14,7 @@ import { PATHS, atomicWrite, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { execGit } from '../../lib/execGit.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
 import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
 import { PROCESS_AUDIT_LIMITS as LIMITS, processAuditFingerprint, processAuditSignals, processAuditMetrics, renderProcessAuditFinding,
@@ -29,6 +30,7 @@ const getAgentRecord = async id => (await import('../cos/cosAgentLifecycle.js'))
 const STORE = join(PATHS.cos, 'persistent-mind-process-audit.json');
 const serialize = createFileWriteQueue();
 const KNOWN_CLEANUP_FIX = '1eee506b4b1591ce0e316eb5d2dace37e1163c32';
+const RECORD_READ_CONCURRENCY = 16;
 const empty = () => ({ version: 1, receipts: {}, turns: {}, findings: {}, checkpoints: {}, turnBytes: {} });
 async function readStore() {
   const { ok, value } = await readJSONFileStrict(STORE, empty());
@@ -66,15 +68,18 @@ async function resolveProcessAuditAccess({ root } = {}) {
 export async function readProcessAuditAccess(options) {
   return (await resolveProcessAuditAccess(options)).access;
 }
-async function authorize(appId) {
-  const root = await loadState();
-  const { access, apps } = await resolveProcessAuditAccess({ root });
+function resolveAuthorizedApp(appId, { root, access, apps }) {
   const selected = access.apps.find(app => app.appId === appId);
   const restriction = selected || (!access.apps.length ? access
     : denied('app-not-maintained', 'The app is not selected for the development maintainer role.'));
   if (!restriction.granted) throw new ServerError(`Process audit is not granted for this app: ${restriction.reason} (${restriction.reasonCode})`, { status: 403, code: 'PROCESS_AUDIT_ACCESS_DENIED' });
   const app = apps.find(item => item.id === appId);
   return { app, root, grants: normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities) };
+}
+async function authorize(appId) {
+  const root = await loadState();
+  const { access, apps } = await resolveProcessAuditAccess({ root });
+  return resolveAuthorizedApp(appId, { root, access, apps });
 }
 // Report result replay must recheck grants before the tool registry returns
 // cached private evidence, as well as inside each ledger operation.
@@ -108,17 +113,40 @@ async function transcript(record, offset = 0) {
     return { state: error.code === 'ENOENT' ? 'missing' : 'unreadable', excerpt: '', nextOffset: null };
   } finally { await file?.close(); }
 }
-async function candidates(appId, cursor = '') {
-  const [index, root] = await Promise.all([loadAgentIndex(), loadState()]);
+function collectReviewedAgentIds(receipts) {
+  const reviewed = new Set();
+  for (const receipt of Object.values(receipts)) {
+    if (receipt.outcome) reviewed.add(receipt.agentId);
+  }
+  return reviewed;
+}
+async function candidates(appId, cursor = '', sweep = null) {
+  const [index, root] = await Promise.all([
+    sweep?.index ? Promise.resolve(sweep.index) : loadAgentIndex(),
+    sweep?.root ? Promise.resolve(sweep.root) : loadState(),
+  ]);
   const ids = new Map(index);
   for (const record of Object.values(root.agents || {})) if (record.status === 'completed') ids.set(record.id, record.completedAt?.slice(0, 10));
   const cutoff = new Date(Date.now() - LIMITS.windowDays * 86400000).toISOString().slice(0, 10);
   const page = [...ids].filter(([id, day]) => safeAgentId(id) && typeof day === 'string' && day >= cutoff)
     .map(([id, day]) => ({ id, key: `${day}/${id}` })).filter(item => item.key > cursor).sort((a, b) => a.key.localeCompare(b.key));
   const selected = page.slice(0, LIMITS.scanPage);
+  const loadRecord = id => {
+    if (!sweep?.recordCache) return getAgentRecord(id);
+    if (!sweep.recordCache.has(id)) {
+      const pending = getAgentRecord(id).catch(err => {
+        sweep.recordCache.delete(id);
+        throw err;
+      });
+      sweep.recordCache.set(id, pending);
+    }
+    return sweep.recordCache.get(id);
+  };
+  const loaded = await mapWithConcurrency(selected, RECORD_READ_CONCURRENCY, item => loadRecord(item.id));
   const records = []; let missingMetadata = 0; let unknownApp = 0;
-  for (const item of selected) {
-    const record = await getAgentRecord(item.id);
+  for (let i = 0; i < selected.length; i++) {
+    const item = selected[i];
+    const record = loaded[i];
     if (!record) missingMetadata++;
     else if (!appOf(record)) unknownApp++;
     if (record?.status === 'completed' && appOf(record) === appId) records.push({ ...record, auditKey: item.key });
@@ -137,7 +165,7 @@ function project(record, evidence, receipt) {
 
 export async function nextProcessAuditBatch(raw, context = {}) {
   const args = processAuditNextSchema.parse(raw);
-  await authorize(args.appId);
+  const { root } = await authorize(args.appId);
   if (!context.turnId || typeof context.turnId !== 'string') throw new Error('A trusted mind turn is required');
   return serialize(async () => {
     const store = await readStore();
@@ -145,9 +173,10 @@ export async function nextProcessAuditBatch(raw, context = {}) {
     const reserved = store.turns[turnKey] || [];
     if ((store.turnBytes[turnKey] || 0) >= 18000) throw new Error('Process audit excerpt budget exhausted for this turn');
     if (Object.keys(store.turns).length >= LIMITS.records && !store.turns[turnKey]) throw new Error('Process audit turn ledger at capacity; retain history and request maintenance');
-    const page = await candidates(args.appId, args.cursor);
-    const available = page.records.filter(record => !Object.values(store.receipts).some(receipt => receipt.agentId === record.id && receipt.outcome))
-      .filter(record => !reserved.some(id => store.receipts[id]?.agentId === record.id));
+    const page = await candidates(args.appId, args.cursor, { root });
+    const reviewedAgentIds = collectReviewedAgentIds(store.receipts);
+    const reservedAgentIds = new Set(reserved.map(id => store.receipts[id]?.agentId).filter(Boolean));
+    const available = page.records.filter(record => !reviewedAgentIds.has(record.id) && !reservedAgentIds.has(record.id));
     const chosen = available.slice(0, Math.max(0, LIMITS.jobsPerTurn - reserved.length));
     // A scan can inspect 100 records but expose only three jobs. Advance past
     // returned jobs, never past eligible jobs the turn budget left unread.
@@ -156,6 +185,7 @@ export async function nextProcessAuditBatch(raw, context = {}) {
       ? chosen.at(-1)?.auditKey ?? args.cursor ?? ''
       : page.nextCursor;
     const ids = [...reserved];
+    const loadedJobs = new Map();
     for (const record of chosen) {
       const receiptId = processAuditFingerprint([args.appId, record.id, record.completedAt]);
       if (ids.includes(receiptId)) continue;
@@ -164,19 +194,22 @@ export async function nextProcessAuditBatch(raw, context = {}) {
       store.receipts[receiptId] ||= { id: receiptId, appId: args.appId, agentId: record.id, auditKey: record.auditKey,
         completedAt: record.completedAt, workflowKey: workflowOf(record), signals: processAuditSignals(record, evidence.excerpt), evidenceState: evidence.state,
         evidenceHash: processAuditFingerprint(evidence.excerpt), revision: record.metadata?.primaryCheckoutBaseline?.head || null, followUp: record.result?.goalFidelity?.followUp || null };
+      loadedJobs.set(receiptId, { record, evidence });
       ids.push(receiptId);
     }
     store.turns[turnKey] = ids;
     store.turnBytes[turnKey] = (store.turnBytes[turnKey] || 0) + ids.length * LIMITS.excerptBytes;
     if (store.turnBytes[turnKey] > 18000) throw new Error('Process audit excerpt budget exhausted for this turn');
     await atomicWrite(STORE, store); // Reservation precedes exposure; crash/replay cannot replenish this turn.
-    const jobs = [];
-    for (const receiptId of ids) {
-      const receipt = store.receipts[receiptId];
-      if (receipt.appId !== args.appId) continue;
-      const record = await getAgentRecord(receipt.agentId);
-      jobs.push(record ? project(record, await transcript(record), receipt) : { receiptId, evidence: { state: 'retained-away' } });
-    }
+    const jobs = await Promise.all(ids
+      .filter(receiptId => store.receipts[receiptId]?.appId === args.appId)
+      .map(async receiptId => {
+        const receipt = store.receipts[receiptId];
+        const cached = loadedJobs.get(receiptId);
+        if (cached) return project(cached.record, cached.evidence, receipt);
+        const record = await getAgentRecord(receipt.agentId);
+        return record ? project(record, await transcript(record), receipt) : { receiptId, evidence: { state: 'retained-away' } };
+      }));
     return { ok: true, jobs, nextCursor, remainingJobsThisTurn: LIMITS.jobsPerTurn - ids.length,
       metrics: processAuditMetrics(page.records), missingMetadata: page.missingMetadata, unattributedJobs: page.unknownApp, windowDays: LIMITS.windowDays, limited: true };
   });
@@ -327,34 +360,112 @@ export async function recordProcessAuditOutcome(raw, context = {}) {
   });
 }
 
-/** Compact local context hook. Does not consume a job reservation or call providers. */
-export async function readPendingProcessAudit(appId) {
-  const { app } = await authorize(appId);
-  const store = await readStore();
-  const page = await candidates(appId, store.checkpoints[appId]?.scanCursor || '');
+function buildPendingSummary(appId, app, store, page, reviewedAgentIds) {
+  return {
+    appId,
+    pending: page.records.filter(record => !reviewedAgentIds.has(record.id)).length,
+    truncated: !!page.nextCursor || page.missingMetadata > 0 || page.unknownApp > 0,
+    missingMetadata: page.missingMetadata,
+    unattributedJobs: page.unknownApp,
+    nextCursor: page.nextCursor,
+    checkpoint: store.checkpoints[appId] || null,
+    metrics: processAuditMetrics(page.records),
+    fixes: Object.values(store.findings)
+      .filter(finding => finding.sourceAppId === appId && finding.fix)
+      .map(finding => ({ revision: finding.fix.revision, cleanObservations: finding.fix.cleanObservations, recurrences: finding.fix.recurrences })),
+    knownCleanupFix: isUpstreamFullName(app.fullName)
+      ? { revision: KNOWN_CLEANUP_FIX, url: 'https://github.com/atomantic/PortOS/pull/7817', recurrence: 'unknown-until-comparable-post-fix-evidence' }
+      : null,
+  };
+}
+
+async function persistScanCursors(updates) {
+  if (!updates.size) return;
   await serialize(async () => {
     const latest = await readStore();
-    latest.checkpoints[appId] = { ...latest.checkpoints[appId], scanCursor: page.nextCursor || '' };
-    await atomicWrite(STORE, latest);
+    let changed = false;
+    for (const [appId, nextCursor] of updates) {
+      if ((latest.checkpoints[appId]?.scanCursor || '') !== nextCursor) {
+        latest.checkpoints[appId] = { ...latest.checkpoints[appId], scanCursor: nextCursor };
+        changed = true;
+      }
+    }
+    if (changed) await atomicWrite(STORE, latest);
   });
-  return { appId, pending: page.records.filter(record => !Object.values(store.receipts).some(receipt => receipt.agentId === record.id && receipt.outcome)).length,
-    truncated: !!page.nextCursor || page.missingMetadata > 0 || page.unknownApp > 0, missingMetadata: page.missingMetadata, unattributedJobs: page.unknownApp, nextCursor: page.nextCursor, checkpoint: store.checkpoints[appId] || null, metrics: processAuditMetrics(page.records),
-    fixes: Object.values(store.findings).filter(finding => finding.sourceAppId === appId && finding.fix).map(finding => ({ revision: finding.fix.revision, cleanObservations: finding.fix.cleanObservations, recurrences: finding.fix.recurrences })),
-    knownCleanupFix: isUpstreamFullName(app.fullName) ? { revision: KNOWN_CLEANUP_FIX, url: 'https://github.com/atomantic/PortOS/pull/7817', recurrence: 'unknown-until-comparable-post-fix-evidence' } : null };
+}
+
+/** Compact local context hook. Does not consume a job reservation or call providers. */
+export async function readPendingProcessAudit(appId) {
+  const { app, root } = await authorize(appId);
+  const store = await readStore();
+  const previousCursor = store.checkpoints[appId]?.scanCursor || '';
+  const page = await candidates(appId, previousCursor, { root });
+  const nextCursor = page.nextCursor || '';
+  if (previousCursor !== nextCursor) await persistScanCursors(new Map([[appId, nextCursor]]));
+  return buildPendingSummary(appId, app, store, page, collectReviewedAgentIds(store.receipts));
 }
 
 /** Safe automatic-wake projection: no transcript prose, job identifiers or task titles. */
 export async function readProcessAuditSummary({ appIds = [] } = {}) {
-  const sources = [];
-  for (const appId of appIds.slice(0, 50)) {
+  const targetAppIds = appIds.slice(0, 50);
+  if (!targetAppIds.length) return { sources: [], partial: false, providerCalls: 0 };
+
+  const unavailable = appId => ({
+    appId, state: 'unavailable-or-not-granted', observedAt: new Date().toISOString(), partial: true, pending: null,
+  });
+
+  let root;
+  let resolved;
+  try {
+    root = await loadState();
+    resolved = { root, ...(await resolveProcessAuditAccess({ root })) };
+  } catch {
+    return { sources: targetAppIds.map(unavailable), partial: true, providerCalls: 0 };
+  }
+
+  const authorizedApps = new Map();
+  for (const appId of targetAppIds) {
     try {
-      const summary = await readPendingProcessAudit(appId);
+      authorizedApps.set(appId, resolveAuthorizedApp(appId, resolved).app);
+    } catch {
+      // Unauthorized apps are projected as unavailable-or-not-granted below.
+    }
+  }
+  if (!authorizedApps.size) return { sources: targetAppIds.map(unavailable), partial: true, providerCalls: 0 };
+
+  let store;
+  let index;
+  try {
+    [store, index] = await Promise.all([readStore(), loadAgentIndex()]);
+  } catch {
+    return { sources: targetAppIds.map(unavailable), partial: true, providerCalls: 0 };
+  }
+
+  const reviewedAgentIds = collectReviewedAgentIds(store.receipts);
+  const sweep = { index, root, recordCache: new Map() };
+  const cursorUpdates = new Map();
+  const sources = [];
+  for (const appId of targetAppIds) {
+    const app = authorizedApps.get(appId);
+    if (!app) {
+      sources.push(unavailable(appId));
+      continue;
+    }
+    try {
+      const previousCursor = store.checkpoints[appId]?.scanCursor || '';
+      const page = await candidates(appId, previousCursor, sweep);
+      const nextCursor = page.nextCursor || '';
+      if (previousCursor !== nextCursor) cursorUpdates.set(appId, nextCursor);
+      const summary = buildPendingSummary(appId, app, store, page, reviewedAgentIds);
       sources.push({ appId, state: 'available', observedAt: new Date().toISOString(), pending: summary.pending,
         partial: summary.truncated, missingMetadata: summary.missingMetadata, unattributedJobs: summary.unattributedJobs, windowDays: LIMITS.windowDays,
         metrics: summary.metrics, fixes: summary.fixes, knownCleanupFix: summary.knownCleanupFix });
     } catch {
-      sources.push({ appId, state: 'unavailable-or-not-granted', observedAt: new Date().toISOString(), partial: true, pending: null });
+      sources.push(unavailable(appId));
     }
   }
+
+  await persistScanCursors(cursorUpdates);
+
   return { sources, partial: sources.some(source => source.partial), providerCalls: 0 };
 }
