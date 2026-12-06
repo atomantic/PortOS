@@ -1754,3 +1754,88 @@ it('classifies short genuine tool failures without depending on a startup banner
     completionReason: 'shell-exit', promptProvenance: { submitted: true, suppliedPrompt: 'Run the tests' },
   })).toMatchObject({ category: 'test-failure', origin: 'output-scan' });
 });
+
+describe('nonzero shell-exit reporting and provider/model attribution (#21973)', () => {
+  beforeEach(() => {
+    addTask.mockReset();
+    addTask.mockResolvedValue({ id: 'investigation-21973' });
+    mockEmptyStore();
+    __resetInvestigationCircuit();
+  });
+
+  it('uses the numeric shell-exit status for unknown repaint-only failures without promoting timing counters', () => {
+    const repaintTail = [
+      '\x1b[2K\rWorker 1: running task',
+      '\x1b[2K\rWorker 2: waiting on queue',
+      '\x1b[2K\r6s',
+      '\x1b[2K\r7s',
+      '\x1b[2K\r8s',
+    ].join('\r');
+    const analysis = analyzeAgentFailure(repaintTail, { id: 'task-1' }, 'gemini-4-neon', {
+      completionReason: 'shell-exit',
+      exitCode: 2,
+      providerId: 'antigravity-cli',
+      promptProvenance: { submitted: true, suppliedPrompt: 'Run swarm' },
+    });
+
+    expect(analysis).toMatchObject({
+      category: 'unknown',
+      actionable: false,
+      origin: 'output-scan',
+      message: 'TUI session exited with code 2',
+      completionReason: 'shell-exit',
+      exitCode: 2,
+      providerId: 'antigravity-cli',
+      configuredModel: 'gemini-4-neon',
+    });
+    expect(analysis.message).not.toContain('6s');
+    expect(analysis.snippet).toContain('Worker 1');
+  });
+
+  it('preserves structured provider error classification and priority on nonzero shell-exit', () => {
+    const output = withLead('API Error: 429 Too Many Requests\nRetry-After: 30');
+    const analysis = analyzeAgentFailure(output, { id: 'task-2' }, 'gemini-4-neon', {
+      completionReason: 'shell-exit',
+      completionError: 'TUI session exited with code 2',
+      exitCode: 2,
+      providerId: 'antigravity-cli',
+    });
+
+    expect(analysis).toMatchObject({
+      category: 'rate-limit',
+      origin: 'provider',
+      exitCode: 2,
+      providerId: 'antigravity-cli',
+      configuredModel: 'gemini-4-neon',
+    });
+    expect(analysis.message).not.toBe('TUI session exited with code 2');
+  });
+
+  it('attributes investigations with recorded provider/model and avoids duplicate provider prefixes', async () => {
+    await createInvestigationTask('agent-21973', { id: 'task-3', description: 'claim issue' }, {
+      category: 'unknown',
+      message: 'Task failed 3 times: TUI session exited with code 2',
+      providerId: 'antigravity-cli',
+      configuredModel: 'gemini-4-neon',
+      snippet: 'Worker 1: running task',
+    });
+    const firstBody = addTask.mock.calls[0][0].description;
+    expect(firstBody).toContain('- **Provider/model**: antigravity-cli/gemini-4-neon');
+    expect(firstBody).not.toContain('not attributed');
+
+    addTask.mockReset();
+    addTask.mockResolvedValue({ id: 'investigation-21973-2' });
+    __resetInvestigationCircuit();
+    await createInvestigationTask('agent-21974', { id: 'task-4', description: 'claim issue' }, {
+      category: 'model-not-found',
+      message: 'Model unavailable',
+      providerId: 'example-provider',
+      affectedModel: 'example-provider/example-model',
+      configuredModel: 'fallback-model',
+      snippet: 'model unavailable',
+    });
+    const secondBody = addTask.mock.calls[0][0].description;
+    expect(secondBody).toContain('- **Provider/model**: example-provider/example-model');
+    expect(secondBody).not.toContain('example-provider/example-provider/');
+  });
+});

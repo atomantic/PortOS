@@ -369,6 +369,9 @@ describe('TUI session controller — teardown owns its own machinery (#8021)', (
     await controller.handleExit({ exitCode: 1, killed: false });
     expect(resolveErrorAnalysis).toHaveBeenCalledWith(expect.objectContaining({
       completionReason: 'shell-exit',
+      completionError: 'TUI session exited with code 1',
+      exitCode: 1,
+      providerId: 'codex-tui',
       promptProvenance: { submitted: true, suppliedPrompt: prompt, bytesSinceSubmission: Buffer.byteLength(emitted) },
     }));
   });

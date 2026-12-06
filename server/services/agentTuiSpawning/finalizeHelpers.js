@@ -38,7 +38,7 @@ export const RAW_TAIL_ANALYSIS_BYTES = 1024 * 1024;
  *
  * @returns {Promise<object|null>} The error-analysis object, or null on success.
  */
-export async function resolveErrorAnalysis({ finalSuccess, rawFile, fallbackText, task, model, immediateFallbackAnalysis, completionReason, completionError, promptProvenance }) {
+export async function resolveErrorAnalysis({ finalSuccess, rawFile, fallbackText, task, model, providerId, exitCode, immediateFallbackAnalysis, completionReason, completionError, promptProvenance }) {
   if (immediateFallbackAnalysis?.category === 'content-refusal') return immediateFallbackAnalysis;
   if (finalSuccess) return null;
   if (immediateFallbackAnalysis) return immediateFallbackAnalysis;
@@ -51,6 +51,8 @@ export async function resolveErrorAnalysis({ finalSuccess, rawFile, fallbackText
     : rawAnalysisText ?? fallbackText;
   return analyzeAgentFailureOnResidue(analysisText, task, model, {
     completionReason, completionError,
+    ...(typeof exitCode === 'number' ? { exitCode } : {}),
+    ...(providerId ? { providerId } : {}),
     ...(promptProvenance ? { promptProvenance } : {}),
   });
 }
