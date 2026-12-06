@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { execFile } from '../../lib/childProcess.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { isAppleSilicon } from '../../lib/platform.js';
-import { safeChildProcessOptions } from '../../lib/processEnv.js';
+import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { assertMossInputs } from '../../lib/localImageModelInputs.js';
 import { getHfCacheRoot, repoToDirName } from '../../lib/hfCache.js';
 import manifest from './moss-manifest.json' with { type: 'json' };
@@ -18,7 +18,7 @@ export const mossSnapshot = () => join(getHfCacheRoot(), repoToDirName(manifest.
 const exec = promisify(execFile);
 
 export function mossChildEnv(env = process.env) {
-  const clean = { ...env };
+  const clean = withoutServerSecretsEnv(env);
   for (const key of Object.keys(clean)) {
     if (key.startsWith('MOSS_') || key.startsWith('FLUX2VAE_') || key === 'MLX_ENABLE_TF32') clean[key] = undefined;
   }

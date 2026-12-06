@@ -8,7 +8,8 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { tryReadFile } from '../lib/fileUtils.js';
-import { safeChildProcessEnv } from '../lib/processEnv.js';
+import { withGrokUnifiedPath } from '../lib/grokUnifiedRuntime.js';
+import { stripDebugMallocEnv, withoutServerSecretsEnv, withTorchCompilerCacheEnv } from '../lib/processEnv.js';
 import { getSettings } from './settings.js';
 export { HF_TOKEN_REGEX } from '../lib/hfTokenFormat.js';
 
@@ -58,9 +59,13 @@ export async function hfTokenEnv() {
   };
 }
 
-// Build a complete, Malloc-stripped child environment with the resolved HF
-// token vars. Passing hfTokenEnv() directly as spawn's `env` would otherwise
-// discard PATH and every other inherited process variable.
+// Build a complete, secret- and Malloc-stripped child environment with the
+// resolved HF token vars. Passing hfTokenEnv() directly as spawn's `env` would
+// otherwise discard PATH and every other inherited process variable.
 export async function hfChildEnv(extra = {}) {
-  return safeChildProcessEnv({ ...(await hfTokenEnv()), ...extra });
+  return withTorchCompilerCacheEnv(
+    stripDebugMallocEnv(
+      withGrokUnifiedPath({ ...withoutServerSecretsEnv(process.env), ...(await hfTokenEnv()), ...extra }),
+    ),
+  );
 }

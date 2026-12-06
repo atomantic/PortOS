@@ -28,7 +28,8 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { createLineReader } from '../../lib/streamLines.js';
 import { spawnDetached } from '../../lib/detachedSpawn.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { safeChildProcessEnv } from '../../lib/processEnv.js';
+import { withGrokUnifiedPath } from '../../lib/grokUnifiedRuntime.js';
+import { stripDebugMallocEnv, withoutServerSecretsEnv, withTorchCompilerCacheEnv } from '../../lib/processEnv.js';
 import { PYTHON_NOISE_RE } from '../../lib/sseUtils.js';
 import { resolveIcLoraWeightByKey } from '../../lib/icLoraWeights.js';
 import { hfChildEnv } from '../hfToken.js';
@@ -152,7 +153,9 @@ export function cancel(jobId) {
 // for a cache-only runtime that must never reach the network.
 const upscaleChildEnv = async (runtime) => {
   const cacheOnly = runtimeIsCacheOnly(runtime);
-  const env = cacheOnly ? safeChildProcessEnv() : await hfChildEnv();
+  const env = cacheOnly
+    ? withTorchCompilerCacheEnv(stripDebugMallocEnv(withGrokUnifiedPath(withoutServerSecretsEnv(process.env))))
+    : await hfChildEnv();
   delete env.PYTHONPATH;
   env.PYTHONUNBUFFERED = '1';
   if (cacheOnly) {

@@ -39,8 +39,22 @@ describe('MiniMax H3-Image runtime', () => {
     expect(flagValues(args, '--text-encoder-file')).toEqual(encoder.only);
     expect(flagValues(args, '--reference-image')).toEqual(refs);
     expect(flagValues(args, '--width')).toEqual(['3840']);
-    const env = minimaxH3ImageEnv({ HF_TOKEN: 'secret', HUGGING_FACE_HUB_TOKEN: 'secret', PATH: '/bin' });
+    const env = minimaxH3ImageEnv({
+      HF_TOKEN: 'secret',
+      HUGGING_FACE_HUB_TOKEN: 'secret',
+      HUGGINGFACE_TOKEN: 'secret',
+      HUGGINGFACEHUB_API_TOKEN: 'secret',
+      PRIVACY_VAULT_KEY: 'vault-secret',
+      PGPASSWORD: 'pg-secret',
+      PORTOS_API_TOKEN: 'portos-secret',
+      OPENAI_API_KEY: 'openai-secret',
+      FAL_KEY: 'fal-secret',
+      PATH: '/bin',
+    });
     expect(env).toMatchObject({ HF_TOKEN: undefined, HUGGING_FACE_HUB_TOKEN: undefined, HF_HUB_OFFLINE: '1', PATH: '/bin' });
+    for (const key of ['HUGGINGFACE_TOKEN', 'HUGGINGFACEHUB_API_TOKEN', 'PRIVACY_VAULT_KEY', 'PGPASSWORD', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY', 'FAL_KEY']) {
+      expect(env[key]).toBeUndefined();
+    }
   });
 
   it.each([

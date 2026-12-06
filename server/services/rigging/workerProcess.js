@@ -17,6 +17,7 @@
 
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
+import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 
 /** A rig is minutes of CPU, not hours; past this the worker is wedged, not working. */
 export const RIGGING_WORKER_TIMEOUT_MS = 20 * 60 * 1000;
@@ -45,7 +46,11 @@ export function runRiggingWorker({
       resolve({ code: -1, tail: 'Rigging worker cancelled before it started.' });
       return;
     }
-    const child = spawnImpl(python, [script, '--job', jobFile], {});
+    const child = spawnImpl(
+      python,
+      [script, '--job', jobFile],
+      safeChildProcessOptions({ env: withoutServerSecretsEnv(process.env) }),
+    );
     let tail = '';
     let settled = false;
     let escalation = null;

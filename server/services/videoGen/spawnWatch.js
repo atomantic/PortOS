@@ -12,7 +12,8 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { videoGenEvents } from './events.js';
 import { broadcastSse, dispatchCanceledJob, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { hfChildEnv } from '../hfToken.js';
-import { safeChildProcessEnv } from '../../lib/processEnv.js';
+import { withGrokUnifiedPath } from '../../lib/grokUnifiedRuntime.js';
+import { stripDebugMallocEnv, withoutServerSecretsEnv, withTorchCompilerCacheEnv } from '../../lib/processEnv.js';
 import { bufferChildExit } from './generateVideoHelpers.js';
 import { runtimeIsCacheOnly, runtimeNeedsProcessGroupKill } from './runtimes.js';
 import { loadHistory } from './history.js';
@@ -74,7 +75,9 @@ async function buildRenderEnv(cacheOnly) {
   // snapshot_download() against gated repos
   // (mirrors the imageGen child-spawn pattern). LTX-2 doesn't currently use
   // a gated repo, but the merge is harmless when no token is configured.
-  const childEnv = cacheOnly ? safeChildProcessEnv() : await hfChildEnv();
+  const childEnv = cacheOnly
+    ? withTorchCompilerCacheEnv(stripDebugMallocEnv(withGrokUnifiedPath(withoutServerSecretsEnv(process.env))))
+    : await hfChildEnv();
   delete childEnv.PYTHONPATH;
   // Force unbuffered Python I/O so tqdm + loguru + our own STAGE: prints flush
   // immediately. Without this, child stdio is line-buffered against a pipe and

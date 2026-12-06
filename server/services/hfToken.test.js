@@ -43,4 +43,26 @@ describe('hfChildEnv', () => {
     expect(env.PATH).toBe('/portos/test-path');
     expect(env.PYTHONUNBUFFERED).toBe('1');
   });
+
+  it('strips server secrets while injecting a configured Hugging Face token and preserving PATH', async () => {
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault-secret');
+    vi.stubEnv('PGPASSWORD', 'pg-secret');
+    vi.stubEnv('PORTOS_API_TOKEN', 'portos-secret');
+    vi.stubEnv('OPENAI_API_KEY', 'openai-secret');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'anthropic-secret');
+    vi.stubEnv('FAL_KEY', 'fal-secret');
+    mockGetSettings.mockResolvedValue({ imageGen: { hfToken: 'hf_saved_token_example' } });
+    try {
+      const env = await hfChildEnv();
+      expect(env.PATH).toBe('/portos/test-path');
+      expect(env.HF_TOKEN).toBe('hf_saved_token_example');
+      expect(env.HUGGINGFACE_HUB_TOKEN).toBe('hf_saved_token_example');
+      expect(env.HUGGINGFACEHUB_API_TOKEN).toBe('hf_saved_token_example');
+      for (const key of ['PRIVACY_VAULT_KEY', 'PGPASSWORD', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY']) {
+        expect(env[key]).toBeUndefined();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

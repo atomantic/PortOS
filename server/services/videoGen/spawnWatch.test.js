@@ -34,7 +34,11 @@ vi.mock('./executionRecorder.js', () => ({ recordVideoExecution: mocks.record, r
 vi.mock('../../lib/heavyJobClaim.js', () => ({ claimHeavyLocalJob: mocks.claim }));
 vi.mock('../../lib/detachedSpawn.js', () => ({ spawnDetached: mocks.spawn }));
 // No real renderer, caffeinate, GPU unloading, credentials, history, or disk writes.
-vi.mock('../../lib/childProcess.js', () => ({ spawn: () => new EventEmitter() }));
+vi.mock('../../lib/childProcess.js', () => ({
+  spawn: () => new EventEmitter(),
+  execFile: vi.fn(),
+  execFileSync: vi.fn(),
+}));
 vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, watch: mocks.watch,
@@ -66,7 +70,7 @@ vi.mock('../localMemory.js', () => ({
   gpuBlockersMessage: vi.fn(),
 }));
 vi.mock('../hfToken.js', () => ({ hfChildEnv: async () => ({}) }));
-vi.mock('../../lib/processEnv.js', () => ({ safeChildProcessEnv: () => ({}) }));
+vi.mock('../../lib/processEnv.js', async (importOriginal) => await importOriginal());
 vi.mock('./runtimes.js', () => ({
   BYOV_RUNTIME_INFO: mocks.byov,
   runtimeIsCacheOnly: () => false,
@@ -827,5 +831,29 @@ describe('spawnAndWatchVideo claim lifecycle', () => {
       expect(mocks.splice).not.toHaveBeenCalled();
       expect(mocks.history[0]).not.toHaveProperty('extendSourceOriginal');
     });
+  });
+
+  it('strips server secrets and HF tokens in cacheOnly renders while preserving PATH and offline flags', async () => {
+    vi.stubEnv('PATH', '/usr/bin');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault-secret');
+    vi.stubEnv('PGPASSWORD', 'pg-secret');
+    vi.stubEnv('PORTOS_API_TOKEN', 'portos-secret');
+    vi.stubEnv('OPENAI_API_KEY', 'openai-secret');
+    vi.stubEnv('HF_TOKEN', 'ambient-hf-token');
+    vi.stubEnv('HUGGING_FACE_HUB_TOKEN', 'ambient-hf-hub-token');
+    try {
+      await spawnAndWatchVideo({ ...params, cacheOnly: true });
+      const childEnv = mocks.spawn.mock.lastCall[2].env;
+      expect(childEnv.PATH).toContain('/usr/bin');
+      expect(childEnv.PYTHONUNBUFFERED).toBe('1');
+      expect(childEnv.HF_HUB_OFFLINE).toBe('1');
+      expect(childEnv.TRANSFORMERS_OFFLINE).toBe('1');
+      for (const key of ['PRIVACY_VAULT_KEY', 'PGPASSWORD', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY', 'HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN']) {
+        expect(childEnv[key]).toBeUndefined();
+      }
+      await closeChild(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

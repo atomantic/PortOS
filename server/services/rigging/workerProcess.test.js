@@ -71,4 +71,30 @@ describe('runRiggingWorker termination', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(child.kill).toHaveBeenCalledTimes(1);
   });
+
+  it('spawns with safeChildProcessOptions and strips server secrets while preserving PATH', async () => {
+    vi.stubEnv('PATH', '/usr/bin');
+    vi.stubEnv('MallocStackLogging', '1');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault-secret');
+    vi.stubEnv('PGPASSWORD', 'pg-secret');
+    vi.stubEnv('PORTOS_API_TOKEN', 'portos-secret');
+    vi.stubEnv('OPENAI_API_KEY', 'openai-secret');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'anthropic-secret');
+    try {
+      const child = stubbornChild();
+      const spawnImpl = vi.fn(() => child);
+      const promise = runRiggingWorker({ python: 'blender', script: 'w.py', jobFile: 'j.json', spawnImpl });
+      child.emit('close', 0);
+      await promise;
+      const [, , opts] = spawnImpl.mock.calls[0];
+      expect(opts.windowsHide).toBe(true);
+      expect(opts.env.PATH).toBe('/usr/bin');
+      expect(opts.env.MallocStackLogging).toBeUndefined();
+      for (const key of ['PRIVACY_VAULT_KEY', 'PGPASSWORD', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) {
+        expect(opts.env[key]).toBeUndefined();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

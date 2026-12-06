@@ -127,6 +127,27 @@ describe('spawnSetupScript', () => {
     expect(opts.detached).toBe(false);
     expect(opts.windowsHide).toBe(true);
   });
+
+  it('strips server secrets while preserving PATH and caller INSTALL_* overrides', async () => {
+    vi.stubEnv('PATH', '/usr/bin');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault-secret');
+    vi.stubEnv('PGPASSWORD', 'pg-secret');
+    vi.stubEnv('PORTOS_API_TOKEN', 'portos-secret');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'anthropic-secret');
+    vi.stubEnv('FAL_KEY', 'fal-secret');
+    try {
+      const { spawnSetupScript } = await loadFor('darwin');
+      spawnSetupScript({ INSTALL_FLUX2: '1' });
+      const { env } = spawnMock.mock.calls[0][2];
+      expect(env.PATH).toContain('/usr/bin');
+      expect(env.INSTALL_FLUX2).toBe('1');
+      for (const key of ['PRIVACY_VAULT_KEY', 'PGPASSWORD', 'PORTOS_API_TOKEN', 'ANTHROPIC_API_KEY', 'FAL_KEY']) {
+        expect(env[key]).toBeUndefined();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe('stopSetupScript', () => {

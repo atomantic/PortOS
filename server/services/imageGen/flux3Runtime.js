@@ -6,7 +6,7 @@ import { execFile } from '../../lib/childProcess.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { resolvePatchedUv } from '../../lib/pythonSetup.js';
-import { safeChildProcessOptions } from '../../lib/processEnv.js';
+import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { runStreamingCommand } from '../../lib/streamingSpawn.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { inspectModelCache } from '../../lib/hfCache.js';
@@ -43,7 +43,7 @@ from mflux.models.flux3.cli.flux3_edit_generate import main
 // HF_HUB_OFFLINE is forced after `extra` so a stored token env can never let
 // mflux reach the Hub: renders load only the pinned, locally verified snapshot.
 export function flux3Env(extra = {}) {
-  return { ...process.env, ...extra, HF_HUB_OFFLINE: '1', PYTHONPATH: undefined, PYTHONHOME: undefined, VIRTUAL_ENV: undefined, PYTHONNOUSERSITE: '1' };
+  return { ...withoutServerSecretsEnv(process.env), ...extra, HF_HUB_OFFLINE: '1', PYTHONPATH: undefined, PYTHONHOME: undefined, VIRTUAL_ENV: undefined, PYTHONNOUSERSITE: '1' };
 }
 
 function hostProblem() {
