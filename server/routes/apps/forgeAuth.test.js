@@ -19,16 +19,23 @@ vi.mock('../../services/forgeScopeRefresh.js', () => ({
 import * as appsService from '../../services/apps.js';
 import { resolveAppForgeTarget } from '../../lib/workTracker.js';
 import { resolveForgeForRepo } from '../../services/forgeAuth.js';
-import { startForgeScopeRefresh, cancelForgeScopeRefresh, hasForgeScopeRefresh } from '../../services/forgeScopeRefresh.js';
+import {
+  attachForgeScopeRefreshClient,
+  cancelForgeScopeRefresh,
+  hasForgeScopeRefresh,
+  startForgeScopeRefresh,
+} from '../../services/forgeScopeRefresh.js';
 
 const APP = { id: 'app-001', name: 'Widget', repoPath: '/repo', forgeAccount: null };
+const OTHER_APP = { ...APP, id: 'app-002' };
 const JOB_ID = '11111111-1111-4111-8111-111111111111';
+const REFRESH_PATH = '/api/apps/app-001/forge-auth/refresh';
 
 describe('app forge-auth routes', () => {
   let app;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     app = express();
     app.use(express.json());
     app.use('/api/apps', forgeAuthRoutes);
@@ -47,7 +54,7 @@ describe('app forge-auth routes', () => {
 
     expect(response.status).toBe(202);
     expect(response.body).toMatchObject({ jobId: JOB_ID, host: 'ghe.example.com' });
-    expect(startForgeScopeRefresh).toHaveBeenCalledWith({ host: 'ghe.example.com', scopes: ['workflow'], expectedAccount: null });
+    expect(startForgeScopeRefresh).toHaveBeenCalledWith({ appId: APP.id, host: 'ghe.example.com', scopes: ['workflow'], expectedAccount: null });
   });
 
   it('hands the account merges authenticate as to the service so a non-active account is caught', async () => {
@@ -109,20 +116,63 @@ describe('app forge-auth routes', () => {
     expect(startForgeScopeRefresh).not.toHaveBeenCalled();
   });
 
-  it('answers 404 for the event stream of a refresh that does not exist', async () => {
+  it.each([
+    ['an unknown job', APP.id, APP],
+    ['an unknown app', 'missing-app', null],
+    ['an unrelated app', OTHER_APP.id, OTHER_APP],
+  ])('returns 404 for events and cancellation with %s', async (_label, appId, loadedApp) => {
+    appsService.getAppById.mockResolvedValue(loadedApp);
     hasForgeScopeRefresh.mockReturnValue(false);
+    cancelForgeScopeRefresh.mockReturnValue(null);
+    const jobPath = `/api/apps/${appId}/forge-auth/refresh/${JOB_ID}`;
 
-    const response = await request(app).get(`/api/apps/app-001/forge-auth/refresh/${JOB_ID}/events`);
+    const events = await request(app).get(`${jobPath}/events`);
+    const cancel = await request(app).post(`${jobPath}/cancel`);
 
-    expect(response.status).toBe(404);
+    expect(events.status).toBe(404);
+    expect(events.body.code).toBe('NOT_FOUND');
+    expect(cancel.status).toBe(404);
+    expect(cancel.body.code).toBe('NOT_FOUND');
+    expect(attachForgeScopeRefreshClient).not.toHaveBeenCalled();
+    if (loadedApp) {
+      expect(hasForgeScopeRefresh).toHaveBeenCalledWith(JOB_ID, appId);
+      expect(cancelForgeScopeRefresh).toHaveBeenCalledWith(JOB_ID, appId);
+    } else {
+      expect(hasForgeScopeRefresh).not.toHaveBeenCalled();
+      expect(cancelForgeScopeRefresh).not.toHaveBeenCalled();
+    }
   });
 
-  it('cancels a refresh by id', async () => {
-    cancelForgeScopeRefresh.mockReturnValue(true);
+  it('attaches to an app’s refresh stream', async () => {
+    hasForgeScopeRefresh.mockReturnValue(true);
+    attachForgeScopeRefreshClient.mockImplementation((_jobId, res) => {
+      res.type('text/event-stream').end('data: {"type":"canceled"}\n\n');
+      return true;
+    });
 
-    const response = await request(app).post(`/api/apps/app-001/forge-auth/refresh/${JOB_ID}/cancel`);
+    const response = await request(app).get(`${REFRESH_PATH}/${JOB_ID}/events`);
 
-    expect(response.body).toEqual({ canceled: true });
-    expect(cancelForgeScopeRefresh).toHaveBeenCalledWith(JOB_ID);
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toContain('text/event-stream');
+    expect(attachForgeScopeRefreshClient).toHaveBeenCalledWith(JOB_ID, expect.anything(), APP.id);
+  });
+
+  it('cancels an active refresh for the app', async () => {
+    cancelForgeScopeRefresh.mockReturnValue({ ok: true, canceled: true });
+
+    const response = await request(app).post(`${REFRESH_PATH}/${JOB_ID}/cancel`);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ ok: true, canceled: true });
+    expect(cancelForgeScopeRefresh).toHaveBeenCalledWith(JOB_ID, APP.id);
+  });
+
+  it('returns 409 when the app’s refresh has already settled', async () => {
+    cancelForgeScopeRefresh.mockReturnValue({ ok: false, code: 'ALREADY_TERMINAL' });
+
+    const response = await request(app).post(`${REFRESH_PATH}/${JOB_ID}/cancel`);
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('ALREADY_TERMINAL');
   });
 });
