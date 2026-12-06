@@ -106,8 +106,8 @@ export async function embeddingColumns(embedding) {
 
 /**
  * Insert 'related' links as symmetric (id, relId) + (relId, id) pairs, matching
- * linkMemories and the getGraphData `source_id < target_id` dedupe. Returns the
- * unique non-self target ids.
+ * the getGraphData `source_id < target_id` dedupe. Returns the unique non-self
+ * target ids.
  */
 export async function insertSymmetricRelatedLinks(client, id, relatedIds) {
   const targets = [...new Set(relatedIds)].filter(relId => relId !== id);

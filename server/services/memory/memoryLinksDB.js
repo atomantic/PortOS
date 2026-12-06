@@ -2,9 +2,8 @@
  * PostgreSQL memory graph links and similarity edge operations.
  */
 
-import { query, withTransaction } from '../../lib/db.js';
+import { withTransaction } from '../../lib/db.js';
 import { UUID_RE } from '../../lib/fileCore.js';
-import { DEFAULT_MEMORY_LINK_TYPE, isSymmetricMemoryLinkType } from '../../lib/memoryLinkTypes.js';
 import { DEFAULT_MEMORY_CONFIG } from './memoryConfig.js';
 
 const GRAPH_VECTOR_BUDGET_MB = 64;
@@ -153,33 +152,4 @@ export async function getGraphData({ sourceIds } = {}) {
 
     return { nodes, edges };
   });
-}
-
-/**
- * Link two memories
- */
-export async function linkMemories(sourceId, targetId, { linkType = DEFAULT_MEMORY_LINK_TYPE, note = null, createdBy = 'user' } = {}) {
-  if (!UUID_RE.test(sourceId) || !UUID_RE.test(targetId)) return { success: false, error: 'Memory not found' };
-  // Verify both exist
-  const check = await query(
-    'SELECT id FROM memories WHERE id = ANY($1)',
-    [[sourceId, targetId]]
-  );
-  if (check.rows.length < 2) return { success: false, error: 'Memory not found' };
-
-  // Only the symmetric 'related' type gets a reverse row; a directed type is one row.
-  const values = isSymmetricMemoryLinkType(linkType)
-    ? '($1, $2, $3, $4, $5), ($2, $1, $3, $4, $5)'
-    : '($1, $2, $3, $4, $5)';
-  await query(
-    `INSERT INTO memory_links (source_id, target_id, link_type, note, created_by) VALUES ${values}
-     ON CONFLICT DO NOTHING`,
-    [sourceId, targetId, linkType, note, createdBy]
-  );
-
-  const stored = await query(
-    'SELECT id FROM memory_links WHERE source_id = $1 AND target_id = $2 AND link_type = $3',
-    [sourceId, targetId, linkType]
-  );
-  return { success: true, sourceId, targetId, linkType, linkId: stored.rows[0]?.id ?? null };
 }

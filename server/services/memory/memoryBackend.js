@@ -208,31 +208,6 @@ export async function hybridSearchMemories(query, queryEmbedding, options) {
   return b.hybridSearchMemories(query, queryEmbedding, options);
 }
 
-export async function rebuildBM25Index() {
-  const b = await getBackend();
-  return b.rebuildBM25Index();
-}
-
-export async function getBM25Stats() {
-  const b = await getBackend();
-  return b.getBM25Stats();
-}
-
-export async function getTimeline(options) {
-  const b = await getBackend();
-  return b.getTimeline(options);
-}
-
-export async function getCategories() {
-  const b = await getBackend();
-  return b.getCategories();
-}
-
-export async function getTags() {
-  const b = await getBackend();
-  return b.getTags();
-}
-
 // `options.sourceIds` (internal): absent → the full CoS graph; an array (even
 // empty) → only nodes/edges inside that memory-id scope (#10953).
 export async function getGraphData(options) {
@@ -245,21 +220,6 @@ export async function getMemoryIdsMissingEmbedding() {
   return b.getMemoryIdsMissingEmbedding();
 }
 
-export async function linkMemories(sourceId, targetId, options) {
-  const b = await getBackend();
-  return b.linkMemories(sourceId, targetId, options);
-}
-
-export async function consolidateMemories(threshold, dryRun, options) {
-  const b = await getBackend();
-  return b.consolidateMemories(threshold, dryRun, options);
-}
-
-export async function clearExpired() {
-  const b = await getBackend();
-  return b.clearExpired();
-}
-
 export async function getStats() {
   const b = await getBackend();
   return b.getStats();
@@ -267,11 +227,6 @@ export async function getStats() {
 
 export function invalidateCaches() {
   if (backend) backend.invalidateCaches();
-}
-
-export async function flushBM25Index() {
-  const b = await getBackend();
-  return b.flushBM25Index();
 }
 
 export async function getMemoryVersions(id, options) {

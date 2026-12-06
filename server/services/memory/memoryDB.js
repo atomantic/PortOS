@@ -55,23 +55,14 @@ export {
   withPendingMemories,
 } from './memoryReadDB.js';
 export {
-  flushBM25Index,
-  getBM25Stats,
   hybridSearchMemories,
-  rebuildBM25Index,
   searchMemories,
 } from './memorySearchDB.js';
 export {
   getGraphData,
-  linkMemories,
 } from './memoryLinksDB.js';
 export {
-  clearExpired,
-  consolidateMemories,
-  getCategories,
   getStats,
-  getTags,
-  getTimeline,
   invalidateCaches,
   selectMindMemoryForReview,
 } from './memoryMaintenanceDB.js';

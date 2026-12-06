@@ -43,13 +43,11 @@ it('reports the fused candidate count before truncating hybrid search results', 
 
 it('preserves the complete public memoryDB API across its decomposed modules', () => {
   expect(Object.keys(memoryDB).sort()).toEqual([
-    'approveMemory', 'archiveMemory', 'clearExpired', 'consolidateMemories', 'countMemories',
-    'createMemory', 'flushBM25Index', 'getBM25Stats', 'getBrainMemoryLinks', 'getCategories',
+    'approveMemory', 'archiveMemory', 'countMemories', 'createMemory', 'getBrainMemoryLinks',
     'getGraphData', 'getMemories', 'getMemory', 'getMemoryIdsMissingEmbedding',
-    'getMemoryVersion', 'getMemoryVersions', 'getStats', 'getTags', 'getTimeline',
-    'hybridSearchMemories', 'invalidateCaches', 'linkMemories', 'peekMemories', 'peekMemory',
-    'purgeMemory', 'rebuildBM25Index', 'recordMemoryAccess', 'rejectMemory', 'reviewMindMemory',
-    'searchMemories', 'selectMindMemoryForReview', 'updateMemory', 'updateMemoryEmbedding',
-    'upsertBrainMemory', 'withPendingMemories',
+    'getMemoryVersion', 'getMemoryVersions', 'getStats', 'hybridSearchMemories',
+    'invalidateCaches', 'peekMemories', 'peekMemory', 'purgeMemory', 'recordMemoryAccess',
+    'rejectMemory', 'reviewMindMemory', 'searchMemories', 'selectMindMemoryForReview',
+    'updateMemory', 'updateMemoryEmbedding', 'upsertBrainMemory', 'withPendingMemories',
   ]);
 });
