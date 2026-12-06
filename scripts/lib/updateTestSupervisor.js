@@ -44,7 +44,7 @@ else if (command === '--terminal') admission.deferredUpdate.terminal(id, Number(
 else if (command === '--stopped') await settleInterruptedUpdate(id, { admission, cwd: ${JSON.stringify(repo)},
   snapshot: async () => [
     { pid: process.pid, command: 'node stopped', state: 'S' },
-    ...(${JSON.stringify(browserRunning)} ? [{ pid: 2469, command: ${JSON.stringify(`node ${join(repo, 'browser/server.js')}`)}, state: 'S' }] : []),
+    ...(${JSON.stringify(browserRunning)} ? [{ pid: 2469, command: ${JSON.stringify(`node "${join(repo, 'browser/server.js')}"`)}, state: 'S' }] : []),
   ], probeCwds: async () => new Map(), listeners: async () => [] });
 else {
   const controller = new AbortController();
