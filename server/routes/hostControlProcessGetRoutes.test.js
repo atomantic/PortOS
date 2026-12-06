@@ -35,8 +35,13 @@ const effects = vi.hoisted(() => ({
   getGitInfo: vi.fn(async () => ({})),
   listDevices: vi.fn(async () => ({ video: [], audio: [] })),
   getRiggingReadiness: vi.fn(async () => ({})),
+  listClipSources: vi.fn(async () => [{ filename: 'Idle.glb', label: 'Idle', path: '/example/clips/Idle.glb', sizeBytes: 12, updatedAt: '2026-01-02T00:00:00.000Z' }]),
   diagnoseMossRuntime: vi.fn(async () => ({})),
+  getSetupCheck: vi.fn(async (pythonPath) => ({ pythonPath, installed: [], missing: [] })),
   checkFaceTimeSetup: vi.fn(async () => ({})),
+  readVoiceLlmResidency: vi.fn(async () => ({ state: 'unloaded' })),
+  checkUpdateRepoReadiness: vi.fn(async () => ({ ready: true })),
+  getSystemActivity: vi.fn(async () => ({ activity: { active: false } })),
   getSoftwareInventory: vi.fn(async () => ({})),
   getNodeRuntimeStatus: vi.fn(async () => ({})),
   getDockerContainmentStatus: vi.fn(async () => ({})),
@@ -50,7 +55,7 @@ vi.mock('../services/auth.js', async (importOriginal) => ({
 }));
 vi.mock('../services/settings.js', () => ({
   settingsEvents: new EventEmitter(),
-  getSettings: vi.fn(async () => ({})),
+  getSettings: vi.fn(async () => ({ autoUpdate: { enabled: true } })),
 }));
 vi.mock('../services/instanceIdentity.js', () => ({
   loadData: vi.fn(async () => ({ peers: [peer] })),
@@ -115,7 +120,15 @@ vi.mock('../services/appListEnrichment.js', () => ({
   deriveAppPorts: vi.fn(),
   computeOverallStatus: vi.fn(),
 }));
-vi.mock('../services/updateChecker.js', () => ({}));
+vi.mock('../services/updateChecker.js', () => ({
+  getAutoUpdateRuntime: vi.fn(async () => ({})),
+}));
+vi.mock('../services/updateRepoReadiness.js', () => ({
+  checkUpdateRepoReadiness: effects.checkUpdateRepoReadiness,
+}));
+vi.mock('../services/activeProcessing.js', () => ({
+  getSystemActivity: effects.getSystemActivity,
+}));
 vi.mock('../services/nodeRuntime.js', () => ({
   getNodeRuntimeStatus: effects.getNodeRuntimeStatus,
   repairStartup: vi.fn(),
@@ -136,11 +149,19 @@ vi.mock('../services/git/cleanup.js', () => ({}));
 vi.mock('../services/cos/cosAgentLifecycle.js', () => ({}));
 vi.mock('../services/mediaService.js', () => ({ default: { listDevices: effects.listDevices } }));
 vi.mock('../services/rigging/readiness.js', () => ({ getRiggingReadiness: effects.getRiggingReadiness }));
+vi.mock('../services/rigging/clipLibrary.js', () => ({ listClipSources: effects.listClipSources }));
 vi.mock('../services/rigging/autoSkin.js', () => ({}));
 vi.mock('../services/rigging/retarget.js', () => ({}));
+vi.mock('../services/imageGen/setup.js', () => ({
+  getSetupCheck: effects.getSetupCheck,
+  invalidateSetupCheck: vi.fn(),
+  REQUIRED_PIP_NAMES: new Set(['mflux']),
+}));
 vi.mock('../services/imageGen/mossRuntime.js', () => ({ diagnoseMossRuntime: effects.diagnoseMossRuntime }));
 vi.mock('../services/imageGen/mossInstall.js', () => ({}));
 vi.mock('../services/voice/facetimeBridge.js', () => ({ checkSetup: effects.checkFaceTimeSetup }));
+vi.mock('../services/voice/channelAgent.js', () => ({ getAgentVoiceConfig: vi.fn(async () => ({ llm: { provider: 'ollama', model: 'example' } })) }));
+vi.mock('../services/voice/llm.js', () => ({ readVoiceLlmResidency: effects.readVoiceLlmResidency }));
 vi.mock('../services/voice/callSession.js', () => ({}));
 vi.mock('../services/voice/bootstrap.js', () => ({}));
 vi.mock('../services/voice/profileBenchmarks.js', () => ({}));
@@ -181,8 +202,13 @@ const routes = [
   ['/api/media/devices', effects.listDevices],
   ['/api/rigging/readiness', effects.getRiggingReadiness],
   ['/api/rigging/readiness?refresh=1', effects.getRiggingReadiness],
+  ['/api/rigging/clips', effects.listClipSources],
   ['/api/image-gen/setup/moss-install', effects.diagnoseMossRuntime],
+  ['/api/image-gen/setup/check?pythonPath=python3', effects.getSetupCheck],
+  ['/api/image-gen/setup/install?pythonPath=python3', effects.getSetupCheck],
   ['/api/voice/facetime/status', effects.checkFaceTimeSetup],
+  ['/api/voice/llm/residency', effects.readVoiceLlmResidency],
+  ['/api/update/auto', effects.checkUpdateRepoReadiness],
   ['/api/update/software', effects.getSoftwareInventory],
   ['/api/update/software?fresh=1', effects.getSoftwareInventory],
   ['/api/update/node-runtime', effects.getNodeRuntimeStatus],

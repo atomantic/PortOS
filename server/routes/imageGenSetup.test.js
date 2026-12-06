@@ -1,12 +1,10 @@
 /**
- * #9015 — `/api/image-gen/setup/*` must not execute any caller-supplied file
- * merely because it is NAMED `python*`. Before this fix, `isAllowedPython`
- * was a basename-only check: `pythonPath=/tmp/x/python3` (or a UNC share on
- * Windows) passed it and was executed straight away. These tests exercise
- * `resolveSetupInterpreter`'s AUTHORITY gate through the REAL `authGate`
- * middleware (mirroring `server/routes/hostControlFamilies.test.js`), so the
- * loopback-vs-remote distinction is the genuine one `requestHasHostControl`
- * makes, not a stand-in.
+ * #9015 / #21919 — `/api/image-gen/setup/*` must require host control before
+ * probing or executing any Python interpreter, and reject invalid interpreter
+ * formats (such as UNC shares) even for authorized callers. These tests
+ * exercise `hostControlRouteGate` through the REAL `authGate` middleware
+ * (mirroring `server/routes/hostControlFamilies.test.js`), so the
+ * loopback-vs-remote distinction is genuine.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -147,10 +145,19 @@ describe('/api/image-gen/setup/* interpreter admission (#9015)', () => {
     expect(mossSetup.download).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a remote password-free caller naming an arbitrary absolute interpreter, and spawns nothing', async () => {
+  it('refuses a remote password-free caller across /check and /install regardless of interpreter path, and spawns nothing', async () => {
     const arbitrary = '/tmp/x/python3';
+    const stored = '/opt/example-venv/bin/python3';
+    settingsStore.current = { imageGen: { local: { pythonPath: stored } } };
+    const venvDir = join(PATHS.data, 'python', 'venv', 'bin');
+    mkdirSync(venvDir, { recursive: true });
+    const managedPython = join(venvDir, 'python3');
+    writeFileSync(managedPython, '');
 
-    expectForbidden(await request(remote()).get(`/api/image-gen/setup/check?pythonPath=${encodeURIComponent(arbitrary)}`));
+    for (const candidate of [arbitrary, 'python3', stored, managedPython]) {
+      expectForbidden(await request(remote()).get(`/api/image-gen/setup/check?pythonPath=${encodeURIComponent(candidate)}`));
+      expectForbidden(await request(remote()).get(`/api/image-gen/setup/install?pythonPath=${encodeURIComponent(candidate)}`));
+    }
     expect(setupCheck.getSetupCheck).not.toHaveBeenCalled();
 
     expectForbidden(await request(remote()).post('/api/image-gen/setup/create-venv').send({ basePython: arbitrary }));
@@ -161,45 +168,26 @@ describe('/api/image-gen/setup/* interpreter admission (#9015)', () => {
     expect(pySetup.installPackages).not.toHaveBeenCalled();
   });
 
-  it('a UNC path is rejected as an invalid interpreter (400) before authority is even considered', async () => {
+  it('rejects a UNC path as an invalid interpreter (400) for authorized callers and 403s remote callers', async () => {
     const unc = '\\\\host\\share\\python.exe';
-    const response = await request(remote()).get(`/api/image-gen/setup/check?pythonPath=${encodeURIComponent(unc)}`);
+    expectForbidden(await request(remote()).get(`/api/image-gen/setup/check?pythonPath=${encodeURIComponent(unc)}`));
+
+    const response = await request(local()).get(`/api/image-gen/setup/check?pythonPath=${encodeURIComponent(unc)}`);
     expect(response.status).toBe(400);
     expect(response.body.code).toBe('INVALID_PYTHON_PATH');
     expect(setupCheck.getSetupCheck).not.toHaveBeenCalled();
   });
 
-  it('a remote caller may still use a bare basename — execFile resolves it on the server PATH', async () => {
-    const response = await request(remote()).get('/api/image-gen/setup/check?pythonPath=python3');
-    expect(response.status).toBe(200);
-    expect(setupCheck.getSetupCheck).toHaveBeenCalledWith('python3');
-  });
-
-  it('a remote caller may still use the interpreter stored in settings.imageGen.local.pythonPath', async () => {
-    const stored = '/opt/example-venv/bin/python3';
-    settingsStore.current = { imageGen: { local: { pythonPath: stored } } };
-    const response = await request(remote()).get(`/api/image-gen/setup/check?pythonPath=${encodeURIComponent(stored)}`);
-    expect(response.status).toBe(200);
-    expect(setupCheck.getSetupCheck).toHaveBeenCalledWith(stored);
-  });
-
-  it('a remote caller may still reach an interpreter inside the PortOS-managed venv directory', async () => {
-    const venvDir = join(PATHS.data, 'python', 'venv', 'bin');
-    mkdirSync(venvDir, { recursive: true });
-    const managedPython = join(venvDir, 'python3');
-    writeFileSync(managedPython, '');
-
-    const response = await request(remote()).get(`/api/image-gen/setup/check?pythonPath=${encodeURIComponent(managedPython)}`);
-    expect(response.status).toBe(200);
-    expect(setupCheck.getSetupCheck).toHaveBeenCalledWith(managedPython);
-  });
-
-  it('a loopback caller on a password-free install may still probe or install into any interpreter path', async () => {
+  it('a loopback caller on a password-free install may still probe or install into any valid interpreter path', async () => {
     const arbitrary = '/tmp/x/python3';
 
     const check = await request(local()).get(`/api/image-gen/setup/check?pythonPath=${encodeURIComponent(arbitrary)}`);
     expect(check.status).toBe(200);
     expect(setupCheck.getSetupCheck).toHaveBeenCalledWith(arbitrary);
+
+    const installCheck = await request(local()).get('/api/image-gen/setup/install?pythonPath=python3');
+    expect(installCheck.status).toBe(200);
+    expect(setupCheck.getSetupCheck).toHaveBeenCalledWith('python3');
 
     const venv = await request(local()).post('/api/image-gen/setup/create-venv').send({ basePython: arbitrary });
     expect(venv.status).toBe(200);
