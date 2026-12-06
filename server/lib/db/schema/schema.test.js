@@ -28,7 +28,7 @@ const DOMAIN_ARRAYS = [
   'coreDdl', 'tribeDdl', 'humanActivityDdl', 'postDdl', 'commissionsDdl', 'userActionsDdl', 'featureUsageDdl', 'reviewQueueTriageDdl', 'autonomousJobNotepadsDdl', 'cosAgentFeedbackDdl', 'cosTasksDdl', 'cosAgentsDdl', 'aiGraphDdl', 'usageLedgerDdl', 'peerExecutionDdl',
   'catalogDdl', 'catalogIdentityDdl', 'catalogUserTypesDdl', 'mediaDdl', 'continuityDdl', 'universesDdl',
   'libraryDdl', 'pipelineDdl', 'writersRoomDdl', 'loraDdl', 'privacyDdl', 'stackerNewsDdl', 'xDdl',
-  'beeperDdl', 'githubNotificationsDdl', 'mindToolRecipesDdl',
+  'githubNotificationsDdl', 'mindToolRecipesDdl',
   'auditDdl', 'syncFeedDdl',
 ];
 
@@ -78,7 +78,6 @@ describe('db/schema barrel + composer (#2832)', () => {
       ...schema.privacyDdl,
       ...schema.stackerNewsDdl,
       ...schema.xDdl,
-      ...schema.beeperDdl,
       ...schema.githubNotificationsDdl,
       ...schema.mindToolRecipesDdl,
       ...schema.decksDdl,

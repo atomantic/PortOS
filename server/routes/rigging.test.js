@@ -58,7 +58,8 @@ describe('rigging routes', () => {
     ]);
     const res = await request(makeApp()).get('/api/rigging/clips');
     expect(res.status).toBe(200);
-    expect(res.body.clips).toHaveLength(1);
+    expect(res.body.clips).toEqual([{ filename: 'Idle.glb', label: 'Idle' }]);
+    expect(res.body.clips[0]).not.toHaveProperty('path');
     expect(res.body.coverage).toMatchObject({
       complete: false,
       coverageByState: expect.objectContaining({ thinking: { covered: true, clip: 'Idle' } }),

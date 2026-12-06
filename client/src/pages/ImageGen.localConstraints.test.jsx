@@ -128,6 +128,72 @@ describe('Image Gen local model constraints', () => {
     }
   });
 
+  // #21939 — MOSS SFT reports ONE combined refusal for LoRAs, init images and
+  // references, so zeroing only the reference count (with another input still
+  // present) returned the identical message and collapsed the reference
+  // refusal to null: the in-place Remove button vanished while the
+  // contradictory "won't be sent / stay selected" note showed beside the block.
+  const moss = imageGenModel('moss-image-sft-bf16', { name: 'MOSS SFT', runner: 'moss-swift', supportsImg2Img: false, supportsLoras: false });
+
+  it.each([
+    { label: 'with references alone', record: {}, otherControl: null, stillBlocked: false },
+    { label: 'with references and an init image', record: { initImageFilename: 'source.png' }, otherControl: 'Remove input image', stillBlocked: true },
+    { label: 'with references and a LoRA', record: { loraFilenames: [lora.filename] }, otherControl: 'Remove selected LoRAs', stillBlocked: true },
+  ])('keeps the MOSS reference refusal active $label', async ({ record, otherControl, stillBlocked }) => {
+    state.models = [moss];
+    state.availableLoras = [lora];
+    state.getGalleryImages.mockResolvedValue([{
+      filename: 'remix.png', prompt, modelId: moss.id, referenceImageFilenames: ['guide.png'], ...record,
+    }]);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['image'], { type: 'image/png' }) })));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await renderImageGenPage('/media/image?remix=remix.png');
+      const button = await screen.findByRole('button', { name: 'Generate' });
+      await waitFor(() => expect(button.title).toMatch(/MOSS SFT supports text-to-image only/));
+      // The blocking banner keeps its in-place removal control available...
+      expect(screen.getByRole('button', { name: 'Remove reference images' })).toBeInTheDocument();
+      // ...and the contradictory "won't be sent / stay selected" note is gone.
+      expect(screen.queryByText(/won't be sent/)).toBeNull();
+      await expectBlockedRender(button);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove reference images' }));
+      if (stillBlocked) {
+        // The other input keeps the render blocked, with its own removal control.
+        await waitFor(() => expect(button.title).toMatch(/MOSS SFT supports text-to-image only/));
+        expect(screen.getByRole('button', { name: otherControl })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Remove reference images' })).toBeNull();
+        await expectBlockedRender(button);
+      } else {
+        await waitFor(() => expect(button).toBeEnabled());
+        await act(async () => { vi.advanceTimersByTime(600); });
+        expect(state.previewImagePrompt).toHaveBeenCalledWith(expect.objectContaining({ modelId: moss.id, prompt }), { silent: true });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // A model that silently ignores extra references keeps the informative
+  // "won't be sent" note without blocking submission (#21939).
+  it('keeps the won\'t-be-sent note for a model that ignores dropped references', async () => {
+    state.getGalleryImages.mockResolvedValue([{
+      filename: 'remix.png', prompt, modelId: openModel.id, referenceImageFilenames: ['guide.png'],
+    }]);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => new Blob(['image'], { type: 'image/png' }) })));
+    try {
+      await renderImageGenPage('/media/image?remix=remix.png');
+      const button = await screen.findByRole('button', { name: 'Generate' });
+      await waitFor(() => expect(screen.getByText(/won't be sent/)).toBeInTheDocument());
+      expect(screen.queryByText(/remove LoRAs and input images/i)).toBeNull();
+      expect(button).toBeEnabled();
+      await act(async () => { fireEvent.click(button); });
+      expect(state.generateImage).toHaveBeenCalledWith(expect.objectContaining({ modelId: openModel.id, prompt }), { silent: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([flux3, minimax])('only sends remixed steps if the $id sampler is adjustable', async (model) => {
     state.getGalleryImages.mockResolvedValue([{ filename: 'remix.png', modelId: model.id, prompt, steps: 12 }]);
     await renderImageGenPage('/media/image?remix=remix.png');

@@ -220,11 +220,12 @@ function hasProcessGroup(pid) {
  * @param {boolean} [options.shell] - defaults to `needsShell(cmd)`
  * @param {boolean} [options.processGroup] - isolate and stop the POSIX group; on Windows use taskkill
  * @param {AbortSignal} [options.signal] - request cancellation; returns aborted: true
+ * @param {string|Buffer} [options.stdin] - finite input sent through a pipe, never argv
  * @param {(chunk: Buffer, stream: string) => void} [options.onOutput] - observe raw output chunks
  * @returns {Promise<object>} structured result (never rejects)
  */
 export function bufferedSpawn(cmd, args, {
-  cwd, env = process.env, timeoutMs, killGraceMs = 8000, shell, processGroup = false, signal, onOutput,
+  cwd, env = process.env, timeoutMs, killGraceMs = 8000, shell, processGroup = false, signal, onOutput, stdin,
 } = {}) {
   const aborted = { success: false, code: -1, signal: null, timedOut: false, aborted: true };
   if (signal?.aborted) return Promise.resolve({ ...aborted, stdout: '', stderr: '' });
@@ -235,7 +236,7 @@ export function bufferedSpawn(cmd, args, {
       // Pin PWD to the spawn cwd (see withSpawnCwdEnv); unchanged copy of env when no cwd.
       env: withSpawnCwdEnv(env, cwd),
       shell: shell === undefined ? needsShell(cmd) : shell,
-      ...(processGroup && { detached, stdio: ['ignore', 'pipe', 'pipe'] }),
+      ...(processGroup && { detached, stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] }),
     }), detached);
     let stdout = '';
     let stderr = '';
@@ -308,6 +309,10 @@ export function bufferedSpawn(cmd, args, {
       if (processGroup && child.pid) liveError = result;
       else finish(result);
     });
+    if (stdin !== undefined) {
+      guardChildStdin(child);
+      deliverChildStdin(child, stdin, 'buffered child');
+    }
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
   });

@@ -50,4 +50,20 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('Git tab reads', () => {
 
     expect((await getGitInfo(repo)).diffStats).toMatchObject({ files: 1, insertions: 1 });
   });
+
+  it('reports pending sequencer operations even when the working tree is clean', async () => {
+    expect((await getGitInfo(repo)).pendingOperations).toEqual([]);
+
+    // An empty cherry-pick leaves CHERRY_PICK_HEAD while status stays clean.
+    await execGit(['cherry-pick', 'HEAD'], repo, { ignoreExitCode: true });
+    const info = await getGitInfo(repo);
+    expect(info.status.clean).toBe(true);
+    expect(info.pendingOperations).toContain('cherry-pick');
+  });
+
+  it('reports status.clean as null rather than true when git status fails', async () => {
+    const info = await getGitInfo(join(sandbox.scratch, 'missing-repo'));
+    expect(info.status).toEqual({ clean: null, files: [] });
+    expect(info.pendingOperations).toBeNull();
+  });
 });

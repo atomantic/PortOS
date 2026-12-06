@@ -192,7 +192,7 @@ function RepositoryCard({ source }) {
   );
 }
 
-export default function RepositorySourcePanel({ appId, appName, onUpdated, refreshKey = 0, hasLocalChanges = false }) {
+export default function RepositorySourcePanel({ appId, appName, onUpdated, refreshKey = 0, hasLocalChanges = false, canRecoverWorldSave = false }) {
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -481,6 +481,15 @@ export default function RepositorySourcePanel({ appId, appName, onUpdated, refre
                 </button>
               )}
               {needsRecovery && <GitRecoveryAction key={appId} appId={appId} appName={appName} disabled={syncingFork || operationBusy || updateRequested} />}
+              {canRecoverWorldSave && !needsRecovery && (!shouldOfferUpdate || forkNeedsSync) && (
+                <button
+                  onClick={() => setUpdateIntent({ syncFork: false })}
+                  disabled={!canUpdate || syncingFork || operationBusy || (updateRequested && !showSaveRecovery)}
+                  className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-port-border px-4 py-2 text-sm text-white hover:border-port-accent disabled:opacity-50"
+                >
+                  {forkNeedsSync ? 'Update from published branch' : 'Check saves & update'}
+                </button>
+              )}
               {shouldOfferUpdate && !needsRecovery && (
                 <button
                   onClick={() => setUpdateIntent({ syncFork: forkNeedsSync })}
@@ -521,6 +530,7 @@ export default function RepositorySourcePanel({ appId, appName, onUpdated, refre
           <ul className="ml-4 list-disc space-y-1.5 text-sm text-gray-400">
             {updateIntent?.syncFork && <li>Fast-forward the origin fork from canonical upstream without forcing</li>}
             {updateIntent?.syncFork && runtimeBranch && <li>Merge {runtimeBranch.source} into {runtimeBranch.target} on the GitHub fork. If GitHub refuses, stop without changing the checkout.</li>}
+            {canRecoverWorldSave && <li>Check the selected world and recover an eligible legacy save with a verified backup</li>}
             <li>Pull the application checkout from its configured origin</li>
             {companions.length > 0 && <li>Pull {companions.length} independent companion checkout{companions.length === 1 ? '' : 's'}</li>}
             <li>Install dependencies and run the app&apos;s setup script when configured</li>
@@ -532,7 +542,7 @@ export default function RepositorySourcePanel({ appId, appName, onUpdated, refre
           <button onClick={() => setUpdateIntent(null)} className="px-4 py-2 text-sm text-gray-400 hover:text-white">Cancel</button>
           <button
             onClick={handleManagedUpdate}
-            disabled={updateRequested || operationBusy}
+            disabled={(updateRequested && !(canRecoverWorldSave && showSaveRecovery && !updateIntent?.syncFork)) || operationBusy}
             className="flex items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm text-white hover:bg-port-accent/80"
           >
             <Download size={16} />

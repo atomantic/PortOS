@@ -2,8 +2,8 @@
  * Guard: the Eidoverse foundation promote envelope must NEVER carry `style`,
  * the local ledger's local-only keys, or unbounded assay/disclosure prose.
  *
- * This is the positive-authorization mirror of `privacyNeverFederates.test.js`,
- * `beeperNeverFederates.test.js` and `providerGraphNeverFederates.test.js` — ADR
+ * This is the positive-authorization mirror of `privacyNeverFederates.test.js`
+ * and `providerGraphNeverFederates.test.js` — ADR
  * `docs/decisions/2026-09-18-federated-eidoverse-foundations.md` authorizes
  * exactly the promote envelope, enumerated field by field, to cross the
  * federation layer. If you are here because this test failed, the answer is

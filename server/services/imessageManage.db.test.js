@@ -79,7 +79,7 @@ async function seed() {
     msg('u1', UNRELATED, { isFromMe: false, handle: OTHER, participants: [OTHER] }),
   ]);
   for (const chatGuid of [SOLO, GROUP, UNRELATED]) {
-    await tribe.autoCreateTouchpoint(personIds[0], { happenedAt: at.toISOString(), channel: 'iMessage', summary: 'Example chat', source: 'imessage', dedupeKey: `imsg:${chatGuid}:${DAY}` });
+    await tribe.autoLogTouchpoints([{ identities: [`p-${nonce}@example.com`], happenedAt: at.toISOString(), channel: 'iMessage', summary: 'Example chat', source: 'imessage', dedupeKey: `imsg:${chatGuid}:${DAY}` }]);
   }
 }
 

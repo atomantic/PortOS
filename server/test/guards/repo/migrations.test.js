@@ -4,18 +4,25 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { guardCorpus, readText, REPO_ROOT, trackedFiles, workingTreeFiles } from '../../../../scripts/lib/guardCorpus.js';
-import { isShippedMigrationName } from '../../../../scripts/lib/migrationFiles.js';
+import { isShippedMigrationName, scanDatabaseMigrationFiles } from '../../../../scripts/lib/migrationFiles.js';
 import * as lib from '../../../../scripts/migrations/_lib.js';
 import { sourceDeclaresPurge } from '../../../../scripts/run-migrations.js';
 
 const MIGRATION_PATH = 'scripts/migrations';
 const MIGRATIONS_DIR = join(REPO_ROOT, MIGRATION_PATH);
 const SOURCE_PATHSPEC = [`${MIGRATION_PATH}/*.js`];
+const DB_MIGRATION_PATH = 'server/scripts/db-migrations';
+const DB_MIGRATIONS_DIR = join(REPO_ROOT, DB_MIGRATION_PATH);
 
 let directoryNames;
 const migrationNames = () => (directoryNames ??= readdirSync(MIGRATIONS_DIR).sort());
 const isMigrationSource = (path) => path.endsWith('.js') && !path.endsWith('.test.js');
 const isNumberedSource = (file) => /^\d{3}-/.test(file) && isMigrationSource(file);
+const isShippedDbMigrationName = (name) => typeof name === 'string'
+  && /^\d+-.*\.(js|sql)$/.test(name)
+  && !/[/\\:]/.test(name)
+  && !name.startsWith('_')
+  && !name.endsWith('.test.js');
 
 // Migrations deliberately retired from the tree. Add an entry only with the
 // retirement rationale in the same change; never add one to silence a rename.
@@ -309,29 +316,44 @@ const RETIRED_MIGRATIONS = new Set([
   ...RETIRED_POSTGRES_MIGRATIONS,
 ]);
 
+// DB migrations deliberately retired from `server/scripts/db-migrations/`.
+// Add an entry only with the retirement rationale in the same change; never add
+// one to silence a rename.
+const RETIRED_DB_MIGRATIONS = new Set();
+
 /** Base-branch migration filenames that no longer exist in `currentNames`. */
-function missingShippedMigrations(baseNames, currentNames, retired = RETIRED_MIGRATIONS) {
+function missingShippedMigrations(
+  baseNames,
+  currentNames,
+  retired = RETIRED_MIGRATIONS,
+  isShipped = isShippedMigrationName,
+) {
   const current = new Set(currentNames);
   return baseNames
-    .filter((name) => isShippedMigrationName(name) && !retired.has(name) && !current.has(name))
+    .filter((name) => isShipped(name) && !retired.has(name) && !current.has(name))
     .sort();
 }
 
 const LAST_LEGACY_PREFIX = 462;
+const LAST_LEGACY_DB_PREFIX = 33;
 
-function collidingMigrationPrefixes(baseNames, currentNames) {
+function collidingMigrationPrefixes(
+  baseNames,
+  currentNames,
+  { lastLegacyPrefix = LAST_LEGACY_PREFIX, isShipped = isShippedMigrationName } = {},
+) {
   const base = new Set(baseNames);
   const current = new Set(currentNames);
   const byPrefix = new Map();
   for (const name of new Set([...base, ...current])) {
-    if (!isShippedMigrationName(name)) continue;
+    if (!isShipped(name)) continue;
     const prefix = Number(name.slice(0, name.indexOf('-')));
     const names = byPrefix.get(prefix) ?? [];
     names.push(name);
     byPrefix.set(prefix, names);
   }
   return [...byPrefix].filter(([prefix, names]) => names.length > 1 && names.some(name =>
-    current.has(name) && (prefix > LAST_LEGACY_PREFIX || !base.has(name)),
+    current.has(name) && (prefix > lastLegacyPrefix || !base.has(name)),
   )).map(([, names]) => names);
 }
 
@@ -346,21 +368,24 @@ const basenamesIn = (listing) => listing
   .filter(Boolean)
   .map((path) => path.slice(path.lastIndexOf('/') + 1));
 
+function resolveMergeBase(context) {
+  const explicitBase = process.env.CI_BASE_SHA?.trim();
+  if (explicitBase) {
+    // The planner chose this commit; a bad SHA must fail, not fall back.
+    return git('rev-parse', '--verify', `${explicitBase}^{commit}`);
+  }
+  try {
+    return git('merge-base', 'origin/main', 'HEAD');
+  } catch {
+    context.skip('No merge base available; fetch origin/main to check shipped migration filenames.');
+    return null;
+  }
+}
+
 describe('shipped migration filenames stay stable', () => {
   it('no migration present on the merge base was renamed or deleted', (context) => {
-    const explicitBase = process.env.CI_BASE_SHA?.trim();
-    let base;
-    if (explicitBase) {
-      // The planner chose this commit; a bad SHA must fail, not fall back.
-      base = git('rev-parse', '--verify', `${explicitBase}^{commit}`);
-    } else {
-      try {
-        base = git('merge-base', 'origin/main', 'HEAD');
-      } catch {
-        context.skip('No merge base available; fetch origin/main to check shipped migration filenames.');
-        return;
-      }
-    }
+    const base = resolveMergeBase(context);
+    if (!base) return;
     const baseNames = basenamesIn(git('ls-tree', '--name-only', base, `${MIGRATION_PATH}/`));
     const currentNames = migrationNames();
     expect(missingShippedMigrations(baseNames, currentNames),
@@ -368,6 +393,24 @@ describe('shipped migration filenames stay stable', () => {
     ).toEqual([]);
     expect(collidingMigrationPrefixes(baseNames, currentNames),
       'New migrations must use an unused number. Keep previously shipped filenames intact.',
+    ).toEqual([]);
+  });
+
+  it('no DB migration present on the merge base was renamed, deleted, or given a duplicate prefix', async (context) => {
+    const base = resolveMergeBase(context);
+    if (!base) return;
+    const baseNames = basenamesIn(git('ls-tree', '--name-only', base, `${DB_MIGRATION_PATH}/`));
+    const currentNames = await scanDatabaseMigrationFiles(DB_MIGRATIONS_DIR);
+    expect(
+      missingShippedMigrations(baseNames, currentNames, RETIRED_DB_MIGRATIONS, isShippedDbMigrationName),
+      `DB migrations shipped at ${base} were renamed or deleted; installs that applied them would re-run or lose them. Restore the file, or record a retirement in RETIRED_DB_MIGRATIONS.`,
+    ).toEqual([]);
+    expect(
+      collidingMigrationPrefixes(baseNames, currentNames, {
+        lastLegacyPrefix: LAST_LEGACY_DB_PREFIX,
+        isShipped: isShippedDbMigrationName,
+      }),
+      'New DB migrations must use an unused number. Keep previously shipped filenames intact.',
     ).toEqual([]);
   });
 
@@ -402,6 +445,41 @@ describe('shipped migration filenames stay stable', () => {
     it('honours an explicit retirement and ignores test siblings', () => {
       expect(missingShippedMigrations(['011-backfill.js', '012-x.test.js'], [], new Set(['011-backfill.js']))).toEqual([]);
       expect(missingShippedMigrations(['012-x.test.js'], [])).toEqual([]);
+    });
+
+    it('flags DB migration renames/deletions for .js and .sql while ignoring helpers and tests', () => {
+      const retired = new Set(['002-retired.sql']);
+      expect(missingShippedMigrations(
+        ['001-init.js', '002-retired.sql', '003-drop.sql', '_helper.js', '003-drop.test.js', '003-drop.db.test.js'],
+        ['004-init.js', '003-renamed.sql'],
+        retired,
+        isShippedDbMigrationName,
+      )).toEqual(['001-init.js', '003-drop.sql']);
+    });
+
+    it('detects .sql and .js DB prefix collisions and grandfathers legacy <= 33 collisions', () => {
+      const legacyPair = ['033-cos-branch-completion-policy.js', '033-import-usage-ledger.js'];
+      expect(collidingMigrationPrefixes(
+        legacyPair,
+        [...legacyPair, '_helper.js', '034-ok.js', '034-ok.test.js', '034-ok.db.test.js'],
+        { lastLegacyPrefix: LAST_LEGACY_DB_PREFIX, isShipped: isShippedDbMigrationName },
+      )).toEqual([]);
+
+      expect(collidingMigrationPrefixes(
+        ['034-first.sql'],
+        ['034-first.sql', '034-second.js', '035-a.sql', '035-b.js'],
+        { lastLegacyPrefix: LAST_LEGACY_DB_PREFIX, isShipped: isShippedDbMigrationName },
+      )).toEqual([
+        ['034-first.sql', '034-second.js'],
+        ['035-a.sql', '035-b.js'],
+      ]);
+
+      const postLegacy = ['034-first.sql', '034-second.js'];
+      expect(collidingMigrationPrefixes(
+        postLegacy,
+        postLegacy,
+        { lastLegacyPrefix: LAST_LEGACY_DB_PREFIX, isShipped: isShippedDbMigrationName },
+      )).toEqual([postLegacy]);
     });
   });
 });

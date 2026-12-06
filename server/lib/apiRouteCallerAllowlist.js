@@ -114,7 +114,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/agent-context/mcp',
   ]),
   'oauth-callback': Object.freeze([
-    '/api/beeper/oauth/callback',
     '/api/calendar/google/oauth/callback',
     '/api/spotify/oauth/callback',
   ]),

@@ -10,8 +10,6 @@ vi.mock('../services/apiTribe.js', () => ({
   updateTribePerson: vi.fn(),
   deleteTribePerson: vi.fn(() => Promise.resolve({ success: true })),
   getTribeDuplicateIdentifiers: vi.fn(() => Promise.resolve({ emails: [], phones: [] })),
-  getTribePerson: vi.fn(() => Promise.resolve({ identities: [] })),
-  unlinkBeeperIdentity: vi.fn(() => Promise.resolve({ success: true })),
   getTribeMemoryLinks: vi.fn(() => Promise.resolve({ links: [] })),
   getTribeTouchpoints: vi.fn(() => Promise.resolve({ touchpoints: [] })),
 }));
@@ -30,8 +28,6 @@ import {
   createTribeTouchpoint,
   updateTribePerson,
   getTribeDuplicateIdentifiers,
-  getTribePerson,
-  unlinkBeeperIdentity,
   getTribeMemoryLinks,
   getTribeTouchpoints,
   getTribeOutreach,
@@ -252,8 +248,7 @@ describe('Tribe care filter', () => {
 });
 
 /**
- * #98 part C: Beeper's Tribe chip and its participants-panel "Linked ·
- * <name>" rows deep-link here via `?person=<id>`. On load (and whenever the
+ * #98 part C: other pages deep-link a person here via `?person=<id>`. On load (and whenever the
  * param changes) the page takes the exact path a click on the person's own
  * `ContactCard` takes (`selectContact`) — switch to Circle, populate the
  * form — and scrolls that card into view. An id nothing recognizes (a
@@ -381,70 +376,6 @@ describe('Tribe shared-identifier banner (#5908)', () => {
   });
 });
 
-describe('Tribe "Linked on Beeper" block (#99)', () => {
-  beforeEach(() => {
-    getTribePeople.mockClear();
-    getTribePeople.mockResolvedValue({ people: PEOPLE });
-    getTribePerson.mockReset();
-    getTribePerson.mockResolvedValue({ identities: [] });
-    unlinkBeeperIdentity.mockReset();
-    unlinkBeeperIdentity.mockResolvedValue({ success: true });
-    window.localStorage.clear();
-  });
-
-  it('renders nothing when the selected person has no Beeper identities', async () => {
-    renderAt('/tribe?tab=circle');
-    fireEvent.click(await screen.findByText('Example Person'));
-    await waitFor(() => expect(getTribePerson).toHaveBeenCalledWith('p1', { silent: true }));
-    expect(screen.queryByText('Linked on Beeper')).toBeNull();
-  });
-
-  it('renders a chip per identity with its network + handle and a thread link', async () => {
-    getTribePerson.mockResolvedValue({
-      identities: [
-        {
-          id: 'identity-1', personId: 'p1', kind: 'beeper-user', network: 'account-1', handle: 'user-1',
-          source: 'user', linkedAt: '2026-06-01T00:00:00.000Z',
-          conversations: [{ conversationId: 'conv-1', network: 'whatsapp', title: 'Example Thread', accountId: 'account-1', displayName: 'Example Contact' }],
-        },
-        {
-          id: 'identity-2', personId: 'p1', kind: 'handle', network: 'discord', handle: 'ada',
-          source: 'user', linkedAt: '2026-06-01T00:00:00.000Z', conversations: [],
-        },
-      ],
-    });
-
-    renderAt('/tribe?tab=circle');
-    fireEvent.click(await screen.findByText('Example Person'));
-
-    expect(await screen.findByText('Linked on Beeper')).toBeTruthy();
-    expect(screen.getByText('whatsapp')).toBeTruthy();
-    expect(screen.getByText('Example Contact')).toBeTruthy();
-    expect(screen.getByText('discord')).toBeTruthy();
-    expect(screen.getByText('ada')).toBeTruthy();
-    const threadLink = screen.getByRole('link', { name: /Open "Example Thread"/ });
-    expect(threadLink.getAttribute('href')).toBe('/messages/beeper/conv-1');
-  });
-
-  it('unlinks an identity and removes its chip', async () => {
-    getTribePerson.mockResolvedValue({
-      identities: [{
-        id: 'identity-1', personId: 'p1', kind: 'handle', network: 'discord', handle: 'ada',
-        source: 'user', linkedAt: '2026-06-01T00:00:00.000Z', conversations: [],
-      }],
-    });
-
-    renderAt('/tribe?tab=circle');
-    fireEvent.click(await screen.findByText('Example Person'));
-    await screen.findByText('Linked on Beeper');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Unlink ada' }));
-
-    await waitFor(() => expect(unlinkBeeperIdentity).toHaveBeenCalledWith('identity-1', { silent: true }));
-    await waitFor(() => expect(screen.queryByText('Linked on Beeper')).toBeNull());
-  });
-});
-
 describe('Tribe memory links panel — failed reads', () => {
   beforeEach(() => {
     getTribePeople.mockResolvedValue({ people: PEOPLE });
@@ -481,7 +412,6 @@ describe('Tribe person panels and outreach — failed reads', () => {
   });
   afterEach(() => {
     getTribeTouchpoints.mockResolvedValue({ touchpoints: [] });
-    getTribePerson.mockResolvedValue({ identities: [] });
     getTribeOutreach.mockResolvedValue({ threads: [] });
   });
 
@@ -498,23 +428,6 @@ describe('Tribe person panels and outreach — failed reads', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Coffee catch-up')).toBeTruthy();
     expect(screen.queryByText(/Could not load touchpoints/)).toBeNull();
-  });
-
-  it('shows an error with Retry instead of hiding the Beeper block when the identity read fails', async () => {
-    getTribePerson.mockRejectedValueOnce(new Error('person down'));
-
-    renderAt('/tribe?tab=circle');
-    fireEvent.click(await screen.findByText('Example Person'));
-
-    expect(await screen.findByText(/Could not load Beeper links — person down/)).toBeTruthy();
-    expect(screen.queryByText('Linked on Beeper')).toBeNull();
-
-    getTribePerson.mockResolvedValueOnce({
-      identities: [{ id: 'identity-1', personId: 'p1', kind: 'handle', network: 'discord', handle: 'ada', source: 'user', conversations: [] }],
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Linked on Beeper')).toBeTruthy();
-    expect(screen.queryByText(/Could not load Beeper links/)).toBeNull();
   });
 
   it('shows an error with Retry instead of hiding the reply queue when the outreach read fails', async () => {

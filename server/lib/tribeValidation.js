@@ -51,38 +51,6 @@ export const memoryLinkSchema = z.object({
   note: z.string().max(1000).optional().default(''),
 });
 
-// Beeper participant → Tribe linking (#34). conversationId/sourceUserId
-// identify the beeper_participants row. No `network` field here on purpose:
-// it used to be client-supplied and scoped a username-shaped identity claim,
-// but that let a request omit it (writing an inert kind='handle' row no
-// later lookup can ever match) or spoof a WRONG network (silently stealing
-// another person's claim on a UNIQUE (kind, network, handle) collision) —
-// see server/services/beeper/beeperTribe.js. The network is now derived server-side
-// from the participant's own beeper_conversations.network; a phone-shaped
-// claim stays network-less (see server/lib/tribeMatch.js).
-export const beeperLinkSchema = z.object({
-  conversationId: z.string().guid(),
-  sourceUserId: z.string().min(1).max(500),
-  personId: z.string().guid(),
-});
-
-// Unlink a Beeper participant from whichever Tribe person currently owns it
-// (#97 part B). Same identifying pair as `beeperLinkSchema` — no `personId`
-// here, since unlink releases whatever the participant is CURRENTLY linked
-// to, and is a no-op rather than an error when that is nothing.
-export const beeperUnlinkSchema = z.object({
-  conversationId: z.string().guid(),
-  sourceUserId: z.string().min(1).max(500),
-});
-
-export const beeperCreateAndLinkSchema = z.object({
-  conversationId: z.string().guid(),
-  sourceUserId: z.string().min(1).max(500),
-  name: z.string().min(1).max(200).optional(),
-  ring: ringSchema.optional().default('tribe'),
-  relationship: z.string().max(200).optional().default(''),
-});
-
 // Outreach draft generation (#2158). The seed fields come from a detected
 // unanswered thread; the LLM call happens only on this explicit POST (user action)
 // per the AI-provider policy — never from the detection sweep.

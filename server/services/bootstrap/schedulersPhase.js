@@ -11,10 +11,7 @@ import { startMaintenanceRunScheduler } from '../maintenanceRun.js';
 import { startNotificationResolveListener } from '../github/githubNotificationResolveTask.js';
 import { startSeriesAutopilotScheduler } from '../seriesAutopilotScheduler.js';
 import { startCommissionScheduler } from '../creativeCommissions/scheduler.js';
-import { startBeeperScheduler } from '../beeper/beeperScheduler.js';
 import { startEidoverseControllerSupervisor } from '../eidoverse/eidoverseControllerRuntime.js';
-import { reconcileOutboxOnBoot } from '../beeper/beeperOutbox.js';
-import { startBeeperSocket } from '../beeper/beeperSocket.js';
 import { startImessageScheduler } from '../imessageScheduler.js';
 import { startSignalScheduler } from '../signalScheduler.js';
 import { startSpotifyScheduler } from '../spotifyScheduler.js';
@@ -26,7 +23,6 @@ import { startOrphanShellGc } from '../importerOrphanGc.js';
 import { startImageRefsGc } from '../imageRefsGc.js';
 import { startImageCleanTmpGc } from '../imageCleanTmpGc.js';
 import { startOrphanedPartialGc } from '../orphanedPartialGc.js';
-import { startBeeperAttachmentGc } from '../beeper/beeperAttachmentGc.js';
 import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
 import { initBridge as initBrainMemoryBridge } from '../brain/brainMemoryBridge.js';
@@ -144,26 +140,6 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // Settings → YouTube (#2153).
   startYoutubeScheduler().catch(err => logBootstrapFailure('❌ YouTube sync scheduler init failed', err));
   startYoutubeCommentWatcher().catch(err => logBootstrapFailure('❌ YouTube comment watcher init failed', err));
-  // Initialize the Beeper ingestion sweep — OFF by default; registers only when
-  // the Beeper instance feature is on AND a token is configured, and then only
-  // runs when `settings.beeper.enabled` is set (fork issue #32). Deliberately
-  // NOT gated on Beeper's own `app.state`, which was measured reporting
-  // `initializing` for 105s while every account was connected.
-  startBeeperScheduler().catch(err => logBootstrapFailure('❌ Beeper sync scheduler init failed', err));
-  // Reconcile the outbox's two non-terminal states against the process that
-  // just died: a row left in `sending` becomes a failed row the user can act on
-  // (never an automatic resend — Beeper has no idempotency key), and a row left
-  // in `awaiting-confirmation` gets its lookup re-armed, which reads and never
-  // sends. Deliberately NOT on the ingestion gate above: a send stranded by a
-  // restart is stranded whether or not scheduled sync is switched on, and it is
-  // otherwise un-actionable forever, since nothing but this can move it.
-  reconcileOutboxOnBoot().catch(err => logBootstrapFailure('❌ Beeper outbox boot reconcile failed', err));
-  // Arm the Beeper realtime transport on the SAME gate as the sweep above
-  // (feature on + token present, never `app.state`) — one long-lived WebSocket
-  // to the local Beeper Desktop whose only job is to make ingestion prompt
-  // (fork issue #33). Correctness stays with the sweep: a reconnect, a `seq`
-  // gap or an `app.state` recovery each ask it to run early.
-  startBeeperSocket().catch(err => logBootstrapFailure('❌ Beeper realtime transport init failed', err));
   // Periodically GC orphan zero-issue/zero-canon importer shells left by an
   // abandoned analyze (issue #727).
   startOrphanShellGc();
@@ -180,14 +156,6 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // like the other GCs — not part of the awaited warmStores pruneLegacyFiles
   // chain, so a large sweep cannot stall listen().
   startOrphanedPartialGc();
-  // Periodically bound the Beeper attachment mirror: evict least-recently-viewed
-  // bytes down to `settings.beeper.attachmentBudgetGb` (never evicting a file
-  // Beeper can no longer re-supply, and never one the user locked with `keep`),
-  // and heal the store both ways — orphan files no row points at, rows whose
-  // file is gone, abandoned partials (fork issue #37). Housekeeping over local
-  // bytes, so it is NOT gated on the ingestion toggle: turning scheduled sync
-  // off does not make an over-budget mirror stop being over budget.
-  startBeeperAttachmentGc();
   // Erase Tribe people deleted more than 30 days ago — with their touchpoints,
   // identities, memory links and audit snapshots — and expire older tribe audit
   // snapshots (#8459). Deleting a contact must eventually erase a third party's data.

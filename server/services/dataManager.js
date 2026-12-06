@@ -132,7 +132,7 @@ async function countFiles(dirPath, deadline) {
   return count;
 }
 
-async function getDirSizeAndCount(dirPath, { strict = false } = {}) {
+export async function getDirSizeAndCount(dirPath, { strict = false } = {}) {
   if (strict) {
     const present = await stat(dirPath).then(
       () => true,
@@ -175,7 +175,7 @@ async function getDirSizeAndCount(dirPath, { strict = false } = {}) {
 const OVERVIEW_SCAN_TTL_MS = 30_000;
 const overviewScans = new Map();
 
-function invalidateOverviewScan() {
+export function invalidateOverviewScan() {
   overviewScans.clear();
 }
 

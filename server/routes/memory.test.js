@@ -73,7 +73,7 @@ vi.mock('../services/settings.js', async () => ({
 }));
 
 import { PEER_INSTANCE_ID_HEADER } from '../services/sharing/peerPullAuthorization.js';
-import { ensureBackend, getMemories, archiveMemory, purgeMemory, searchMemories, hybridSearchMemories } from '../services/memory/memoryBackend.js';
+import { ensureBackend, getMemories, archiveMemory, purgeMemory, searchMemories, hybridSearchMemories, approveMemory, rejectMemory } from '../services/memory/memoryBackend.js';
 import { checkHealth } from '../lib/db.js';
 import * as memorySync from '../services/memory/memorySync.js';
 import { findRecentRunsUsingMemory } from '../services/memory/memoryRunUsage.js';
@@ -104,6 +104,25 @@ describe('Memory Routes', () => {
       classifier: { available, disabled: false },
     });
     expect(probeOpenAiModels).toHaveBeenCalledWith('http://127.0.0.1:11434/v1', expect.any(Object));
+  });
+
+  it.each([
+    { label: 'unassigned', memoryClassifier: undefined, expected: { available: false, disabled: false, unassigned: true } },
+    { label: 'disabled', memoryClassifier: { providerId: 'none' }, expected: { available: false, disabled: true } },
+  ])('reports $label classifier state on GET /embeddings/status', async ({ memoryClassifier, expected }) => {
+    const app = express();
+    app.use('/api/memory', memoryRoutes);
+    settings = memoryClassifier ? { memoryClassifier } : {};
+    embeddings.checkAvailability.mockResolvedValue({ available: false, disabled: true });
+
+    const res = await request(app).get('/api/memory/embeddings/status');
+    settings = {};
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      available: false,
+      disabled: true,
+      classifier: expected,
+    });
   });
 
   it('GET /:id/runs lists recent runs that used the memory (#10495)', async () => {
@@ -167,6 +186,28 @@ describe('Memory Routes', () => {
       });
       expect(searchMemories).not.toHaveBeenCalled();
     });
+
+    it('rejects a non-active status instead of silently ignoring it', async () => {
+      const response = await request(app).post('/api/memory/search').send({ query, status: 'archived' });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toMatch(/Validation failed/);
+      expect(hybridSearchMemories).not.toHaveBeenCalled();
+      expect(searchMemories).not.toHaveBeenCalled();
+    });
+
+    it('accepts an explicit active status', async () => {
+      embeddings.generateQueryEmbedding.mockResolvedValue(null);
+      hybridSearchMemories.mockResolvedValue({ memories: [], total: 0 });
+
+      const response = await request(app).post('/api/memory/search').send({ query, status: 'active' });
+
+      expect(response.status).toBe(200);
+      expect(hybridSearchMemories).toHaveBeenCalledExactlyOnceWith(query, null, {
+        types: undefined, categories: undefined, tags: undefined, appId: undefined,
+        limit: 20, offset: 0, lexicalMatch: 'any',
+      });
+    });
   });
 
   describe('DELETE /api/memory/:id', () => {
@@ -208,6 +249,40 @@ describe('Memory Routes', () => {
       expect(response.status).toBe(200);
       expect(archiveMemory).toHaveBeenCalledWith('mem-42', {});
       expect(purgeMemory).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /:id/approve and POST /:id/reject', () => {
+    it.each([
+      ['%2Ftmp'],
+      ['nested%2Fmemory'],
+      ['.hidden%2Fmemory'],
+    ])('rejects unsafe memory id %j with 400 before reaching the backend', async (id) => {
+      const approved = await request(app).post(`/api/memory/${id}/approve`);
+      const rejected = await request(app).post(`/api/memory/${id}/reject`).send({});
+
+      expect(approved.status).toBe(400);
+      expect(rejected.status).toBe(400);
+      expect(approveMemory).not.toHaveBeenCalled();
+      expect(rejectMemory).not.toHaveBeenCalled();
+    });
+
+    it('approves a valid memory id', async () => {
+      approveMemory.mockResolvedValue({ success: true });
+
+      const response = await request(app).post('/api/memory/mem-42/approve');
+
+      expect(response.status).toBe(200);
+      expect(approveMemory).toHaveBeenCalledWith('mem-42');
+    });
+
+    it('rejects a valid memory id with retire options', async () => {
+      rejectMemory.mockResolvedValue({ success: true });
+
+      const response = await request(app).post('/api/memory/mem-42/reject').send({ reason: 'duplicate' });
+
+      expect(response.status).toBe(200);
+      expect(rejectMemory).toHaveBeenCalledWith('mem-42', { reason: 'duplicate' });
     });
   });
 

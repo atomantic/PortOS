@@ -56,12 +56,6 @@ vi.mock('./updateChecker.js', () => ({ updateEvents: { on: vi.fn() } }));
 vi.mock('../lib/buildId.js', () => ({ getBuildId: vi.fn(() => 'test-build-id') }));
 vi.mock('./digitalTwin/digital-twin-meta.js', () => ({ digitalTwinEvents: { on: vi.fn((...args) => queueListeners.twin.push(args)) } }));
 vi.mock('./brain/brainStorage.js', () => ({ BRAIN_ENTITY_TYPES: ['links', 'inbox', 'memories'], brainEvents: { on: vi.fn((...args) => queueListeners.brain.push(args)) } }));
-// The Beeper realtime bus is a real EventEmitter here — the relay boundary test
-// below drives it directly to prove where its frames land (and where they don't).
-vi.mock('./beeper/beeperSocketEvents.js', async () => {
-  const { EventEmitter } = await import('events');
-  return { beeperSocketEvents: new EventEmitter() };
-});
 vi.mock('./instanceEvents.js', async () => ({ instanceEvents: new (await import('node:events')).EventEmitter() }));
 import { instanceEvents } from './instanceEvents.js';
 vi.mock('./auth.js', async (importActual) => ({
@@ -110,7 +104,6 @@ import { streamDetection } from './streamingDetect.js';
 import { getAppById, notifyAppsChanged } from './apps.js';
 import { resolvePm2HomeForProcess } from './appProcessStatus.js';
 import { logAction } from './history.js';
-import { beeperSocketEvents } from './beeper/beeperSocketEvents.js';
 import { mediaJobEvents } from './mediaJobQueue/index.js';
 import { audioGenEvents } from './audioGen/events.js';
 import { imageGenEvents } from './imageGenEvents.js';
@@ -707,8 +700,6 @@ describe('socket.js — initSocket', () => {
       'instances:unsubscribe',
       'loops:subscribe',
       'loops:unsubscribe',
-      'beeper:subscribe',
-      'beeper:unsubscribe',
       'media-jobs:subscribe',
       'media-jobs:unsubscribe',
       'error:recover',
@@ -751,35 +742,6 @@ describe('socket.js — initSocket', () => {
     expect(JSON.stringify(socket.emitted)).not.toContain('main');
     expect(JSON.stringify(socket.emitted)).not.toContain('abc1234');
     expect(Object.keys(socket.handlers)).not.toContain('build:identity');
-  });
-
-  // ===========================================================================
-  // beeper:* — the Beeper relay boundary (#33, decided on #12)
-  // ===========================================================================
-  it('relays Beeper frames only to beeper subscribers, never through a global emit (#33)', () => {
-    // Same federation boundary as the build:id test above, from the other
-    // direction: `ioInstance.emit` reaches peerSocketRelay's client sockets, so
-    // a global Beeper emit would push another install's frames onto this one's
-    // wire. Message content is machine-local PII, so the relay is a subscriber
-    // Set — and even the frames it carries are ids-only.
-    const subscriber = makeSocket('beeper-sub');
-    const bystander = makeSocket('beeper-bystander');
-    createdSockets.push(subscriber, bystander);
-    io.connect(subscriber);
-    io.connect(bystander);
-    subscriber.handlers['beeper:subscribe']();
-
-    beeperSocketEvents.emit('invalidate', { kind: 'message.upserted', chatID: 'chat-1', ids: ['m1'], seq: 7, ts: null });
-    beeperSocketEvents.emit('state', { state: 'connected', lastEventAt: null, lastPingAt: null });
-
-    expect(subscriber.emitted.filter(([ev]) => ev === 'beeper:invalidate')).toHaveLength(1);
-    expect(subscriber.emitted.filter(([ev]) => ev === 'beeper:realtime')).toHaveLength(1);
-    // A connected socket that never subscribed sees nothing — that is what a
-    // peer relay's socket looks like from here.
-    expect(bystander.emitted.some(([ev]) => String(ev).startsWith('beeper:'))).toBe(false);
-    // And nothing Beeper-shaped ever went through io.emit.
-    expect(io.emitted.some(([ev]) => String(ev).startsWith('beeper:'))).toBe(false);
-    expect(JSON.stringify(io.emitted)).not.toContain('chat-1');
   });
 
   it('forwards codeAnimationEvents changed to code-animation subscribers (#16905)', () => {
@@ -1506,6 +1468,22 @@ describe('socket.js — initSocket', () => {
 
     beforeEach(() => {
       vi.mocked(getAppById).mockResolvedValue(APP);
+    });
+
+    it.each([
+      ['https://portos.example', 'same-origin', true],
+      ['https://other.example', 'cross-site', false],
+      ['https://other.example', 'same-origin', false],
+    ])('uses a Worlds cookie only from the same-origin handshake (%s)', async (origin, fetchSite, accepted) => {
+      vi.mocked(getAppById).mockResolvedValue({ ...APP, pm2ProcessNames: ['eidoverse-worlds'] });
+      const socket = makeSocket('world-owner-update');
+      const worldSession = 'a'.repeat(64);
+      Object.assign(socket.handshake.headers, { origin, host: 'portos.example', 'sec-fetch-site': fetchSite, cookie: `ew_sess=${worldSession}` });
+      io.connect(socket);
+      vi.mocked(runAppUpdate).mockResolvedValueOnce({ success: true, steps: [] });
+      await socket.handlers['app:update']({ appId: APP.id, eidoverseSession: 'b'.repeat(64) });
+      expect(vi.mocked(runAppUpdate).mock.calls.at(-1)[2].eidoverseSession).toBe(accepted ? worldSession : undefined);
+      expect(JSON.stringify(io.emitted)).not.toContain(worldSession);
     });
 
     it('rejects a second app:update for an app already updating, then frees the slot when it finishes', async () => {

@@ -143,9 +143,9 @@ describe('lazy route mounts', () => {
     const always = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'always' }) });
     const app = express();
     app.use('/enabled', createLazyRouter(enabled, { featureId: 'jira' }));
-    app.use('/disabled', createLazyRouter(disabled, { featureId: 'beeper' }));
-    app.use('/shared-disabled', createLazyRouter(sharedDisabled, { featureIds: ['beeper', 'rigging'] }));
-    app.use('/shared-partial', createLazyRouter(sharedPartial, { featureIds: ['beeper', 'jira'] }));
+    app.use('/disabled', createLazyRouter(disabled, { featureId: 'openclaw' }));
+    app.use('/shared-disabled', createLazyRouter(sharedDisabled, { featureIds: ['openclaw', 'rigging'] }));
+    app.use('/shared-partial', createLazyRouter(sharedPartial, { featureIds: ['openclaw', 'jira'] }));
     app.use('/always', createLazyRouter(always));
 
     const isFeatureEnabled = vi.fn(async (featureId) => featureId === 'jira');
@@ -179,7 +179,7 @@ describe('lazy route mounts', () => {
     });
 
     const tagged = routerEntries.filter(entry => entry.featureIds.length > 0);
-    expect(tagged.length).toBeGreaterThanOrEqual(20);
+    expect(tagged.length).toBeGreaterThanOrEqual(19);
     const canonical = new Set(INSTANCE_FEATURE_IDS);
     const unknown = tagged.flatMap(entry => entry.featureIds.filter(id => !canonical.has(id)));
     expect(unknown).toEqual([]);
@@ -205,10 +205,10 @@ describe('lazy route mounts', () => {
   it('warms untouched detector-backed routers (iterm/rigging) via shouldWarmInstanceFeature and skips them when disabled', async () => {
     const iterm = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
     const rigging = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
-    const beeper = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
+    const openclaw = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
     createLazyRouter(iterm, { featureId: 'iterm' });
     createLazyRouter(rigging, { featureId: 'rigging' });
-    createLazyRouter(beeper, { featureId: 'beeper' });
+    createLazyRouter(openclaw, { featureId: 'openclaw' });
 
     await warmLazyRouters({
       isFeatureEnabled: (featureId) => shouldWarmInstanceFeature(featureId, {
@@ -218,6 +218,6 @@ describe('lazy route mounts', () => {
 
     expect(iterm).toHaveBeenCalledOnce();
     expect(rigging).not.toHaveBeenCalled();
-    expect(beeper).not.toHaveBeenCalled();
+    expect(openclaw).not.toHaveBeenCalled();
   });
 });

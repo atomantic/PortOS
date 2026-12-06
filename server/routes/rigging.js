@@ -89,7 +89,10 @@ router.get('/readiness', asyncHandler(async (req, res) => {
  */
 router.get('/clips', asyncHandler(async (_req, res) => {
   const clips = await listClipSources();
-  res.json({ clips, coverage: buildClipCoverage(clips.map((clip) => clip.label)) });
+  res.json({
+    clips: clips.map(({ filename, label }) => ({ filename, label })),
+    coverage: buildClipCoverage(clips.map((clip) => clip.label)),
+  });
 }));
 
 /**

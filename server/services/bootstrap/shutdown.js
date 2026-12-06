@@ -191,7 +191,6 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     runShutdownHook('automaticUpdateReservationRecovery:stop');
     runShutdownHook('softwareAutoMaintenance:stop');
     runShutdownHook('hostedSession:stop');
-    runShutdownHook('beeperSocket:stop');
     // Send SIGTERM before closing HTTP and let escalation overlap the drain.
     await Promise.all([
       Promise.resolve().then(() => runShutdownHook('jev:stop'))

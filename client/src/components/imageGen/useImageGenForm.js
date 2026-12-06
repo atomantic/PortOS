@@ -593,9 +593,21 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     loraCount: selectedLoras.length,
   };
   const unsupportedLocalInputs = localInputRefusal(localModel, localRequest);
-  // Set when the references are (part of) the reason: removing them changes the refusal.
+  // Set when the references are (part of) the reason: removing them changes the
+  // refusal, or they refuse on their own. Isolated runners like MOSS report one
+  // combined message for LoRAs, init images and references together, so zeroing
+  // only `referenceCount` (with the other inputs still present) is not enough to
+  // tell — a second probe with every other input cleared decides whether the
+  // picks themselves block the render.
   const referenceRefusal = unsupportedLocalInputs && localRequest.referenceCount > 0
-    && localInputRefusal(localModel, { ...localRequest, referenceCount: 0 }) !== unsupportedLocalInputs
+    && (localInputRefusal(localModel, { ...localRequest, referenceCount: 0 }) !== unsupportedLocalInputs
+      || localImageInputProblem(localModel, {
+        ...localImageRequestInputs(localModel, localRequest.params),
+        hasInitImage: false, loraCount: 0, referenceCount: localRequest.referenceCount,
+      })?.message !== localImageInputProblem(localModel, {
+        ...localImageRequestInputs(localModel, localRequest.params),
+        hasInitImage: false, loraCount: 0, referenceCount: 0,
+      })?.message)
     ? unsupportedLocalInputs : null;
   const remoteUnsupportedInputs = useMemo(() => {
     if (!remoteTargetActive) return null;

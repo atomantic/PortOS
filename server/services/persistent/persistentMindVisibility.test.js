@@ -89,6 +89,33 @@ describe('persistent mind visibility', () => {
     expect(result.health.database).toBe('unknown');
   });
 
+  it('forwards pre-assembled context and memoryCount to runtime inspection when runtime is not supplied', async () => {
+    const context = { chars: 1500, approximateTokens: 375, summaryState: 'current', memoryCount: 3 };
+    await readPersistentMindVisibility({
+      root: { persistentMind: { status: 'thinking' } },
+      context,
+      memoryCount: 5,
+      apps: [],
+    });
+    expect(mocks.inspectRuntime).toHaveBeenCalledWith(expect.objectContaining({
+      context,
+      memoryCount: 5,
+    }));
+
+    mocks.inspectRuntime.mockClear();
+    await readPersistentMindVisibility({
+      root: { persistentMind: { status: 'thinking' } },
+      context,
+      runtime: {
+        inference: { active: true, residency: { status: 'provider-managed' } },
+        context: { chars: 1500, maxChars: 32_000, approximateTokens: 375, summaryState: 'current' },
+        system: { memory: { usagePercent: 30 } },
+      },
+      apps: [],
+    });
+    expect(mocks.inspectRuntime).not.toHaveBeenCalled();
+  });
+
   it('projects shared runtime, actions, scheduler, health, and workspace facts', async () => {
     const visibility = await readPersistentMindVisibility({
       root: { config: { persistentMindCapabilities: { createTasks: true }, domainAutonomy: { cos: 'execute' } } },

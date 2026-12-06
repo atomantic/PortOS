@@ -6,7 +6,8 @@ import * as gitService from './git/sync.js';
 import * as pm2Service from './pm2.js';
 import { bufferedSpawnOrThrow, prepareCliSpawn } from '../lib/bufferedSpawn.js';
 import { parseCommandArgs, validateCommand } from '../lib/commandSecurity.js';
-import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoverse/eidoversePort.js';
+import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../lib/eidoverse/eidoversePort.js';
+import { createConnection } from 'node:net';
 import { isDetachedRunning, spawnDetached } from '../lib/detachedSpawn.js';
 import { PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
@@ -14,6 +15,7 @@ import { isDesktopType } from './appProcessTypes.js';
 import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { syncManagedAppFork } from './managedAppRepositories.js';
 import { assertEidoverseWorldUpdateReady } from './eidoverse/eidoverseWorldUpgradePreflight.js';
+import { eidoverseRecoveryHeld } from './eidoverse/eidoverseRecoveryFence.js';
 
 const CMD_TIMEOUT_MS = 5 * 60 * 1000;
 const RESTART_WATCH_MS = 10_000;
@@ -279,12 +281,34 @@ async function restartAndCheckProcess(app, name) {
   return `${name}: ${failure}${lastError ? `. Last PM2 error: ${lastError}` : ''}`;
 }
 
+async function stopEidoverseWriter(app) {
+  const status = () => pm2Service.getAppStatusStrict(EIDOVERSE_PROCESS_NAME, app.pm2Home);
+  const stopped = value => ['not_found', 'stopped', 'errored'].includes(value?.status) && !(value?.pid > 0);
+  const before = await status();
+  if (!before) return false;
+  if (!stopped(before)) {
+    if ((await pm2Service.stopApp(EIDOVERSE_PROCESS_NAME, app.pm2Home))?.success !== true) return false;
+    if (!stopped(await status())) return false;
+  }
+  // The managed app is loopback only. Detect another listener even if PM2
+  // reported the requested process stopped. The CLI also excludes writers
+  // on this particular root that honor its on-disk lease.
+  return new Promise(done => {
+    const socket = createConnection({ host: '127.0.0.1', port: EIDOVERSE_PORT });
+    const finish = value => { socket.destroy(); done(value); };
+    socket.once('connect', () => finish(false));
+    socket.once('error', error => finish(error.code === 'ECONNREFUSED'));
+    socket.setTimeout(1500, () => finish(false));
+  });
+}
+
 async function _doUpdate(app, emit, {
   syncFork = false,
   acknowledgeFork = false,
   acknowledgePersistentMindImageBackup = false,
   automatic = false,
   acknowledgeInterruption = false,
+  eidoverseSession,
 }) {
   const dir = app.repoPath;
   const steps = [];
@@ -314,24 +338,39 @@ async function _doUpdate(app, emit, {
   // The detached self-updater brings the ecosystem back up and does the
   // dashboard handoff. Do not ask the outer app updater to restart it too.
   const declaredNames = detachSelfUpdate ? [] : (app.pm2ProcessNames || []);
-  const processNames = await pm2Service.getProcessesToRestartOnUpdate(declaredNames, app.pm2Home);
-  if (declaredNames.includes(EIDOVERSE_PROCESS_NAME)) {
+  let processNames = await pm2Service.getProcessesToRestartOnUpdate(declaredNames, app.pm2Home);
+  const isEidoverse = declaredNames.includes(EIDOVERSE_PROCESS_NAME);
+  let managedRecovery;
+  if (isEidoverse) {
     emit('eidoverse-world-check', 'running', 'Checking Eidoverse save formats...');
-    const { inactiveWarning } = await assertEidoverseWorldUpdateReady(app, {
+    const saveCheck = await assertEidoverseWorldUpdateReady(app, {
       prepareRehearsal: async (selection, inspect) => {
         emit('eidoverse-world-check', 'running', 'Preparing an isolated rehearsal of the selected legacy save...');
         const { prepareEidoverseUpdateRehearsal } = await import('./eidoverse/eidoverseUpdateRehearsal.js');
-        return prepareEidoverseUpdateRehearsal(app, selection, inspect, syncFork);
+        return prepareEidoverseUpdateRehearsal(app, selection, inspect, syncFork, { recover: !automatic, session: eidoverseSession });
       },
     }).catch(error => {
       emit('eidoverse-world-check', 'failed', error.message);
       throw error;
     });
+    const { inactiveWarning } = saveCheck;
+    managedRecovery = saveCheck.managedRecovery;
+    if (managedRecovery) {
+      const status = await pm2Service.getAppStatusStrict(EIDOVERSE_PROCESS_NAME, app.pm2Home);
+      if (!status || !['online', 'launching', 'waiting restart', 'stopped', 'errored', 'not_found'].includes(status.status)) {
+        const message = 'Could not confirm whether Eidoverse should restart after recovery. No save was converted.';
+        emit('eidoverse-world-check', 'failed', message);
+        throw eidoverseRecoveryHeld(message);
+      }
+      processNames = processNames.filter(name => name !== EIDOVERSE_PROCESS_NAME);
+      if (['online', 'launching', 'waiting restart'].includes(status.status)) processNames.push(EIDOVERSE_PROCESS_NAME);
+    }
     if (inactiveWarning) {
       emit('eidoverse-world-check', 'warning', inactiveWarning);
       steps.push({ step: 'eidoverse-world-check', success: true, warning: inactiveWarning });
     } else {
-      emit('eidoverse-world-check', 'done', 'No incompatible save markers found (world join and CoS not checked)');
+      emit('eidoverse-world-check', 'done', managedRecovery ? 'Legacy save and existing owner verified for this update'
+        : 'No incompatible save markers found (world join and CoS not checked)');
     }
   }
   let runtimeMerge;
@@ -380,9 +419,17 @@ async function _doUpdate(app, emit, {
     }
 
   emit('git-pull', 'running', runtimeMerge ? `Updating from origin/${runtimeMerge.target}...` : 'Updating from origin default branch...');
-  const pullResult = runtimeMerge
-    ? await gitService.updateDefaultBranch(dir, { expectedRuntime: runtimeMerge })
-    : await gitService.updateDefaultBranch(dir);
+  const pullResult = managedRecovery
+    ? await import('./eidoverse/eidoversePinnedCheckout.js')
+      .then(({ updatePinnedEidoverseCheckout }) => updatePinnedEidoverseCheckout(dir, { branch: managedRecovery.branch, commit: managedRecovery.commit }))
+      .catch(() => {
+        const message = 'The managed checkout could not advance to the exact reviewed Worlds commit. No save was converted.';
+        emit('eidoverse-world-check', 'failed', message);
+        throw eidoverseRecoveryHeld(message);
+      })
+    : runtimeMerge
+      ? await gitService.updateDefaultBranch(dir, { expectedRuntime: runtimeMerge })
+      : await gitService.updateDefaultBranch(dir);
   if (pullResult.conflict) {
     return failWithGitConflict({ app, repoPath: dir, pullResult, stepId: 'git-pull', emit, steps });
   }
@@ -406,7 +453,6 @@ async function _doUpdate(app, emit, {
     steps.push({ step: stepId, success: true, message: companionMessage });
   }
 
-  const isEidoverse = declaredNames.includes(EIDOVERSE_PROCESS_NAME);
   if (isEidoverse) {
     emit('app-update', 'running', 'Installing Eidoverse Worlds dependencies...');
     try {
@@ -461,6 +507,20 @@ async function _doUpdate(app, emit, {
   }
   if (isEidoverse || hasUpdateRoutine) {
     steps.push({ step: 'app-update', success: true });
+  }
+
+  if (managedRecovery) {
+    emit('eidoverse-world-check', 'running', 'Backing up and converting the legacy save with the Worlds runtime stopped...');
+    try {
+      const { applyEidoverseManagedRecovery } = await import('./eidoverse/eidoverseManagedRecovery.js');
+      await applyEidoverseManagedRecovery(app, managedRecovery, () => stopEidoverseWriter(app));
+    } catch (error) {
+      emit('eidoverse-world-check', 'failed', error.message);
+      throw error;
+    }
+    const message = 'Verified backup, save conversion, and replay with existing owner permissions.';
+    emit('eidoverse-world-check', 'done', message);
+    steps.push({ step: 'eidoverse-world-check', success: true, message });
   }
 
   if (declaredNames.length > 0 && processNames.length === 0) {

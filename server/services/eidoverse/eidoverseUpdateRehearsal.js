@@ -58,7 +58,7 @@ async function runSnapshot(app, selection, target, inspect) {
   }
 }
 
-export async function prepareEidoverseUpdateRehearsal(app, selection, inspect, syncFork) {
+export async function prepareEidoverseUpdateRehearsal(app, selection, inspect, syncFork, { recover = false, session } = {}) {
   if (syncFork) return { reason: 'fork-sync-pending', message: 'The requested fork sync can change the deployment target. Its resulting commit must be known before rehearsal.' };
   const temp = await realpath(tmpdir()).catch(() => null);
   const repo = await realpath(app.repoPath).catch(() => null);
@@ -66,10 +66,17 @@ export async function prepareEidoverseUpdateRehearsal(app, selection, inspect, s
   if (!temp || !repo || [selection.worldsRoot, repo, ...companions].some(path => path === temp || isPathInsideDir(path, temp))) {
     return { reason: 'unsafe-scratch', message: 'Choose a system temporary directory outside the save root and managed checkout before rehearsal.' };
   }
-  const result = await withEidoverseUpgradeTarget(app.repoPath, target => runSnapshot(app, selection, target, inspect));
+  const result = await withEidoverseUpgradeTarget(app.repoPath, async target => {
+    const rehearsal = await runSnapshot(app, selection, target, inspect);
+    if (!recover || rehearsal.status !== 'rehearsed' || (rehearsal.originalModels && rehearsal.missingModelCount > 0)) return rehearsal;
+    const { prepareManagedRecovery } = await import('./eidoverseManagedRecovery.js');
+    const recovery = await prepareManagedRecovery(app, selection, target, rehearsal, session);
+    return { ...recovery, targetCommit: target.commit };
+  });
+  if (result.status === 'ready') return result;
   const target = result.targetCommit ? `Target ${result.targetCommit}. ` : '';
   if (result.status === 'unavailable') {
-    return { reason: result.reason, targetCommit: result.targetCommit, message: target + (reasons[result.reason] || 'The isolated importer could not verify the save.') };
+    return { reason: result.reason, targetCommit: result.targetCommit, message: target + (result.message || reasons[result.reason] || 'The isolated importer could not verify the save.') };
   }
   const { old, projected, divergences, unparsed } = result.entries;
   const report = `Private rehearsal: ${old} source entries, ${projected} projected, ${divergences} divergences and ${unparsed} unparsed. `

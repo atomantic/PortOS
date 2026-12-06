@@ -14,7 +14,13 @@ vi.mock('../services/dataManager.js', () => ({
   deleteBackup: vi.fn(),
 }));
 
+vi.mock('../services/retiredFeatureData.js', () => ({
+  listRetiredFeatureData: vi.fn(),
+  removeRetiredFeatureData: vi.fn(),
+}));
+
 const { archiveCategory, deleteBackup, getCategoryDetail, purgeCategory } = await import('../services/dataManager.js');
+const { listRetiredFeatureData, removeRetiredFeatureData } = await import('../services/retiredFeatureData.js');
 const { default: dataRoutes } = await import('./dataManager.js');
 
 const makeApp = () => {
@@ -26,6 +32,30 @@ const makeApp = () => {
 };
 
 beforeEach(() => vi.resetAllMocks());
+
+describe('retired feature data', () => {
+  it('lists retired data from its own route rather than as a category named "retired"', async () => {
+    listRetiredFeatureData.mockResolvedValue({ features: [{ id: 'beeper', present: true, dirs: [], tables: [] }] });
+    const res = await request(makeApp()).get('/api/data/retired');
+    expect(res.status).toBe(200);
+    expect(res.body.features[0].id).toBe('beeper');
+    expect(getCategoryDetail).not.toHaveBeenCalled();
+  });
+
+  it('deletes one retired feature by id', async () => {
+    removeRetiredFeatureData.mockResolvedValue({ featureId: 'beeper', dirsRemoved: 1, tablesDropped: 10, auditRowsRemoved: 0 });
+    const res = await request(makeApp()).delete('/api/data/retired/beeper');
+    expect(res.status).toBe(200);
+    expect(removeRetiredFeatureData).toHaveBeenCalledWith('beeper');
+    expect(purgeCategory).not.toHaveBeenCalled();
+  });
+
+  it('refuses an id that is not a retired feature before the service is reached', async () => {
+    const res = await request(makeApp()).delete('/api/data/retired/settings');
+    expect(res.status).toBe(400);
+    expect(removeRetiredFeatureData).not.toHaveBeenCalled();
+  });
+});
 
 describe('DELETE /api/data/:category', () => {
 

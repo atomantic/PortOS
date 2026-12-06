@@ -80,19 +80,38 @@ function turnFreshness(activeTurn, observedAtMs) {
   };
 }
 
-export async function inspectPersistentMindRuntime({ state, profile, prompt, provider, usageLimitRetryAt = null } = {}) {
+export async function inspectPersistentMindRuntime({
+  state,
+  profile,
+  prompt,
+  provider,
+  usageLimitRetryAt = null,
+  context: suppliedContext = null,
+  memoryCount: suppliedMemoryCount = null,
+} = {}) {
   const activeTurn = state?.activeTurn || null;
   const activeModel = activeTurn?.model || profile?.model;
+  const hasSuppliedContext = Boolean(suppliedContext && typeof suppliedContext === 'object');
   const [memories, memory, residency] = await Promise.all([
-    readPersistentMindMemories(),
+    hasSuppliedContext ? null : readPersistentMindMemories(),
     getMemoryStats(),
     inspectModelResidency(provider, activeModel),
   ]);
-  const context = await preparePersistentMindContext({
-    identity: prompt?.identity || '',
-    instructions: prompt?.instructions || '',
-    memories,
-  });
+  const context = hasSuppliedContext
+    ? suppliedContext
+    : await preparePersistentMindContext({
+      identity: prompt?.identity || '',
+      instructions: prompt?.instructions || '',
+      memories,
+    });
+  const memoryCount = Number.isFinite(suppliedMemoryCount)
+    ? suppliedMemoryCount
+    : hasSuppliedContext
+      ? (Number.isFinite(context.memoryCount) ? context.memoryCount : null)
+      : memories.length;
+  const maxChars = hasSuppliedContext && Number.isFinite(context.maxChars) && context.maxChars > 0
+    ? context.maxChars
+    : PERSISTENT_MIND_TRAJECTORY_LIMITS.maxContextChars;
   const processMemory = process.memoryUsage();
   const observedAt = new Date();
   const freshness = turnFreshness(activeTurn, observedAt.getTime());
@@ -117,10 +136,10 @@ export async function inspectPersistentMindRuntime({ state, profile, prompt, pro
     },
     context: {
       chars: context.chars,
-      maxChars: PERSISTENT_MIND_TRAJECTORY_LIMITS.maxContextChars,
+      maxChars,
       approximateTokens: context.approximateTokens,
       summaryState: context.summaryState,
-      memoryCount: memories.length,
+      memoryCount,
     },
     system: {
       memory: {

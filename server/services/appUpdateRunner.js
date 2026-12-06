@@ -23,6 +23,7 @@ import { claimAppOperation, endAppOperation, handOffAppOperation, isSoleDeferred
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { appOperationErrorContext } from '../lib/appOperationErrorContext.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoverse/eidoversePort.js';
 import { stripAnsi } from '../lib/ansiStrip.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
@@ -53,6 +54,7 @@ export async function runAppUpdate({
   automatic = false,
   installPackages = false,
   acknowledgeInterruption = false,
+  eidoverseSession,
 }) {
   const app = await appsService.getAppById(appId);
   if (!app) return { ok: false, reason: 'not-found', appId: null, code: null, message: 'App not found' };
@@ -127,6 +129,7 @@ export async function runAppUpdate({
     let errorContext = null;
     result = await appUpdater.updateApp(app, emit, {
       ...(installPackages && { installPackages }),
+      ...(!automatic && eidoverseSession && app.pm2ProcessNames?.includes(EIDOVERSE_PROCESS_NAME) && { eidoverseSession }),
       ...(automatic ? { automatic } : {}),
       ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}),
       syncFork,

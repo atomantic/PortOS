@@ -138,6 +138,21 @@ describe('ImageGenFormEditor references and errors', () => {
     );
   });
 
+  // #21939 — when the references themselves are refused (e.g. MOSS SFT), the
+  // blocking banner with its in-place removal must be the only message: the
+  // "won't be sent / stay selected" note contradicts a disabled Generate.
+  it('shows the reference refusal banner without the won\'t-be-sent note', () => {
+    renderEditor({
+      derived: {
+        droppedRefCount: 2,
+        referenceRefusal: 'MOSS SFT supports text-to-image only; remove LoRAs and input images.',
+      },
+    });
+    expect(screen.getByText(/MOSS SFT supports text-to-image only/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove reference images' })).toBeInTheDocument();
+    expect(screen.queryByText(/won't be sent/)).toBeNull();
+  });
+
   it('renders the full error and a link for a gated model', () => {
     renderEditor({
       generation: { error: 'Access denied\nAccept the model terms.', errorMeta: { kind: 'gated_repo', repo: 'example/model' } },

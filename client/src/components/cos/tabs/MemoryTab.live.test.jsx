@@ -539,3 +539,82 @@ describe('MemoryTab deep-linked editor', () => {
     expect(await within(dialog).findByText('Earlier reflection text')).toBeInTheDocument();
   });
 });
+
+describe('MemoryTab header status reporting', () => {
+  it('waits for embedding status to load before rendering an embeddings label', async () => {
+    const pendingStatus = deferred();
+    getEmbeddingStatus.mockReturnValue(pendingStatus.promise);
+    renderTab();
+    await screen.findByText(/0 active memories/);
+    expect(screen.queryByText(/Embeddings/)).not.toBeInTheDocument();
+
+    pendingStatus.resolve({ available: true, modelPresent: true });
+    await screen.findByText(/Embeddings online/);
+    expect(screen.queryByRole('link', { name: /Embeddings/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: 'disabled',
+      status: { available: false, disabled: true },
+      label: 'Embeddings disabled',
+    },
+    {
+      name: 'missing model',
+      status: { available: true, modelPresent: false },
+      label: 'Embeddings model missing',
+    },
+    {
+      name: 'offline',
+      status: { available: false, disabled: false },
+      label: 'Embeddings offline',
+    },
+  ])('links embeddings $name state to /models/embeddings', async ({ status, label }) => {
+    getEmbeddingStatus.mockResolvedValue(status);
+    renderTab();
+    const link = await screen.findByRole('link', { name: label });
+    expect(link).toHaveAttribute('href', '/models/embeddings');
+    expect(screen.queryByText(/Embeddings online/)).not.toBeInTheDocument();
+  });
+
+  it('shows Embeddings online as plain text when available and modelPresent is not false', async () => {
+    getEmbeddingStatus.mockResolvedValue({ available: true });
+    renderTab();
+    await screen.findByText(/Embeddings online/);
+    expect(screen.queryByRole('link', { name: /Embeddings/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: 'unassigned',
+      classifier: { available: false, disabled: false, unassigned: true },
+      label: 'Memory extraction not configured',
+    },
+    {
+      name: 'disabled',
+      classifier: { available: false, disabled: true },
+      label: 'Memory extraction disabled',
+    },
+    {
+      name: 'offline',
+      classifier: { available: false, disabled: false },
+      label: 'Memory extraction offline',
+    },
+  ])('links classifier $name state to AI assignments', async ({ classifier, label }) => {
+    getEmbeddingStatus.mockResolvedValue({ available: true, modelPresent: true, classifier });
+    renderTab();
+    const link = await screen.findByRole('link', { name: label });
+    expect(link).toHaveAttribute('href', '/settings/ai-assignments?q=Memory+extraction+model');
+  });
+
+  it('shows Memory extraction online as plain text when available', async () => {
+    getEmbeddingStatus.mockResolvedValue({
+      available: true,
+      modelPresent: true,
+      classifier: { available: true, disabled: false },
+    });
+    renderTab();
+    await screen.findByText(/Memory extraction online/);
+    expect(screen.queryByRole('link', { name: /Memory extraction/ })).not.toBeInTheDocument();
+  });
+});

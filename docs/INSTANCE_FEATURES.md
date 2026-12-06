@@ -37,8 +37,8 @@ registered features and sections.
 ## Feature groups (one toggle, additive)
 
 `INSTANCE_FEATURE_GROUPS` in `server/lib/instanceFeatureRegistry.js` declares
-the groups (today: `comms`, holding FaceTime Audio, iMessage, Signal, X,
-Stacker News and Beeper). A feature joins one by carrying `group: '<groupId>'`
+the groups (today: `comms`, holding FaceTime Audio, iMessage, Signal, X and
+Stacker News). A feature joins one by carrying `group: '<groupId>'`
 on its descriptor — that is the whole edit.
 
 `resolveOne` in `server/services/instanceFeatures.js` resolves a grouped
@@ -61,8 +61,8 @@ completely unaffected.
 
 A subsystem gated on "feature on AND credential present" and started once in
 `services/bootstrap.js` is silently wrong the moment either half of that gate
-moves at runtime. On a live install, storing a Beeper credential left the
-realtime transport down and no sweep registered for 48 minutes, until a
+moves at runtime. On a live install, storing a messaging-bridge credential left
+its realtime transport down and no sweep registered for 48 minutes, until a
 restart — and the mirror-image gap left a socket relaying on a token a
 disconnect had just revoked.
 
@@ -73,5 +73,5 @@ Make repeat calls no-ops rather than re-registrations — re-`schedule()`ing an
 existing event resets `nextRunAt` a full interval out, so an unrelated toggle
 would keep pushing the next run away — serialize overlapping calls on one
 tail, and log transitions only, so an install that has never enabled the
-feature still narrates nothing. `server/services/beeper/beeperArming.js` is the
-worked example.
+feature still narrates nothing. `reconcileDockerContainment` in
+`server/services/dockerContainment.js` is the worked example.

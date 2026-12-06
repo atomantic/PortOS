@@ -199,6 +199,12 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Spawns bun/pm2 probes and fans out credentialed peer probes (#21365).
   'GET /api/eidoverse/travel/destinations',
   'GET /api/eidoverse/world/status',
+  // Host-probing, directory-creating, and path-disclosing GET routes (#21919).
+  'GET /api/update/auto',
+  'GET /api/rigging/clips',
+  'GET /api/voice/llm/residency',
+  'GET /api/image-gen/setup/check',
+  'GET /api/image-gen/setup/install',
 ]);
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -230,8 +236,6 @@ export const PUBLIC_ACTION_ROUTES = Object.freeze([
   ['PUT /api/messages/drafts/:id', (body) => body?.status === 'approved'],
   ['POST /api/review/queue/resolve', (body) => typeof body?.id === 'string' && body.id.startsWith('drafts:')],
   ['POST /api/messages/drafts/:id/send'],
-  ['POST /api/beeper/outbox'],
-  ['POST /api/beeper/outbox/:id/send'],
   ['POST /api/stacker-news/actions/:id/review', approves],
   ['POST /api/stacker-news/actions/:id/execute'],
   ['POST /api/x/drafts/:id/review', approves],

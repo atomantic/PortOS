@@ -94,7 +94,6 @@ Other stores also currently have explicit local-only implementations:
 | Path | What it holds | Guard |
 |---|---|---|
 | `privacy_*` tables | the PII vault, orgs, holdings, broker cases | `privacyNeverFederates.test.js` |
-| `beeper_*` tables | mirrored conversation bodies and attachment metadata | `beeperNeverFederates.test.js` |
 | `ai_connections` / `ai_*_bindings` | this machine's endpoints and credential material | `providerGraphNeverFederates.test.js` |
 | `data/jev/` (#7689) | trained project heads, training corpora, cached encoder outputs | `jevNeverFederates.test.js` |
 

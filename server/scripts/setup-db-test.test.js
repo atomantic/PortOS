@@ -74,7 +74,7 @@ describe('setup-db-test.mjs failure reporting', () => {
   });
 
   it('does not misattribute an unrelated privilege error to extensions', () => {
-    const error = Object.assign(new Error('permission denied for table beeper_accounts'), { code: '42501' });
+    const error = Object.assign(new Error('permission denied for table tribe_people'), { code: '42501' });
     expect(describeSetupFailure(error, 'portos_test')).not.toContain('superuser');
   });
 });

@@ -360,7 +360,7 @@ describe.skipIf(!ready)('restore older database schema', { timeout: RESTORE_CASE
       usageDays,
     );
     // The snapshot predates this table and its inbound FK to tribe_people.
-    await query('DROP TABLE beeper_participants, app_quality_measurements');
+    await query('DROP TABLE tribe_memory_links, app_quality_measurements');
     await query('ALTER TABLE writers_room_folders DROP COLUMN deleted, DROP COLUMN deleted_at');
     await query('DELETE FROM schema_migrations WHERE id = ANY($1)', [pendingMigrations]);
     dest = await mkdtemp(join(tmpdir(), 'portos-restore-schema-'));
@@ -380,7 +380,7 @@ describe.skipIf(!ready)('restore older database schema', { timeout: RESTORE_CASE
     await query("UPDATE tribe_people SET name = 'After backup' WHERE id = $1", [personId]);
     await query("INSERT INTO tribe_people (id, name) VALUES ($1, 'Post-snapshot person')", [postSnapshotPersonId]);
     // A simpler approved additive table holds post-snapshot rows to prove a
-    // full replacement, independently of Beeper's account/conversation graph.
+    // full replacement, independently of the tribe_people FK graph.
     await query("INSERT INTO app_quality_measurements VALUES ($1, 'test', 'agent', NOW(), '{}')", [probeAppId]);
     // Feed positions handed out after the dump must never be reissued (#8710).
     await query("SELECT nextval('memories_sync_feed_seq') FROM generate_series(1, 5)");
@@ -438,8 +438,8 @@ describe.skipIf(!ready)('restore older database schema', { timeout: RESTORE_CASE
     expect((await query('SELECT name FROM tribe_people WHERE id = $1', [personId])).rows).toEqual([{ name: 'Snapshot person' }]);
     expect((await query('SELECT id FROM tribe_people WHERE id = $1', [postSnapshotPersonId])).rowCount).toBe(0);
     expect((await query('SELECT * FROM app_quality_measurements WHERE app_id = $1', [probeAppId])).rowCount).toBe(0);
-    expect((await query('SELECT * FROM beeper_participants')).rowCount).toBe(0);
-    expect((await query("SELECT 1 FROM pg_constraint WHERE conrelid = 'beeper_participants'::regclass AND confrelid = 'tribe_people'::regclass")).rowCount).toBe(1);
+    expect((await query('SELECT * FROM tribe_memory_links')).rowCount).toBe(0);
+    expect((await query("SELECT 1 FROM pg_constraint WHERE conrelid = 'tribe_memory_links'::regclass AND confrelid = 'tribe_people'::regclass")).rowCount).toBe(1);
     const issue = await query('SELECT data FROM pipeline_issues WHERE id = $1', [issueId]);
     expect(issue.rows[0].data.stages.storyboards.scenes[0].id).toBeTruthy();
     const forkUniverse = await query('SELECT data FROM universes WHERE id = $1', [forkUniverseId]);
@@ -536,12 +536,12 @@ describe.skipIf(!ready)('restore older database schema', { timeout: RESTORE_CASE
     const trailerAt = dumpSql.lastIndexOf(DUMP_COMPLETE);
     await writeFile(join(invalidDir, 'portos-db.sql'), `${dumpSql.slice(0, trailerAt)}\nTHIS IS INVALID SQL;\n${dumpSql.slice(trailerAt)}`);
     await query("UPDATE tribe_people SET name = 'Must survive failure' WHERE id = $1", [personId]);
-    const before = (await query("SELECT oid FROM pg_constraint WHERE conrelid = 'beeper_participants'::regclass ORDER BY oid")).rows;
+    const before = (await query("SELECT oid FROM pg_constraint WHERE conrelid = 'tribe_memory_links'::regclass ORDER BY oid")).rows;
     const rewindsBefore = rewindPostgresSyncCursors.mock.calls.length;
     expect(await restore(false, 'invalid-sql')).toMatchObject({ status: 'failed', reason: 'restore_error' });
     expect(rewindPostgresSyncCursors).toHaveBeenCalledTimes(rewindsBefore);
     expect((await query('SELECT name FROM tribe_people WHERE id = $1', [personId])).rows).toEqual([{ name: 'Must survive failure' }]);
-    expect((await query("SELECT oid FROM pg_constraint WHERE conrelid = 'beeper_participants'::regclass ORDER BY oid")).rows).toEqual(before);
+    expect((await query("SELECT oid FROM pg_constraint WHERE conrelid = 'tribe_memory_links'::regclass ORDER BY oid")).rows).toEqual(before);
     // The maintenance gate must have released on the replay error.
     await query("UPDATE tribe_people SET name = 'After failed restore' WHERE id = $1", [personId]);
   });

@@ -3,7 +3,7 @@
  *
  * A *thread* here is one tracked topic or commitment: a status, a next action,
  * and the set of PortOS records and external items that belong to it. It is NOT
- * a message thread — `messageSync.js` / `messageGmailSync.js` / `beeperSync.js`
+ * a message thread — `messageSync.js` / `messageGmailSync.js`
  * own that sense of the word and nothing in this file touches them.
  *
  * Stored as the Brain entity type `threads`, so every write rides brainStorage's

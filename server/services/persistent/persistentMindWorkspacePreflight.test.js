@@ -336,6 +336,84 @@ describe('persistent mind workspace preflight', () => {
     expect(dependencies.getReviewerCliInstalled).toHaveBeenCalledTimes(1);
   });
 
+  it('shares forge CLI and auth probes per unique forge and host while probing distinct hosts and forges separately', async () => {
+    await writeManifest(repoPath, 'package.json', { name: 'fixture-root' });
+    const targetsById = {
+      'gh-one': { tracker: 'github', target: { forge: 'github', apiHost: 'github.com' } },
+      'gh-two': { tracker: 'github', target: { forge: 'github', apiHost: 'github.com' } },
+      'ghe-one': { tracker: 'github', target: { forge: 'github', apiHost: 'github.enterprise.example' } },
+      'ghe-two': { tracker: 'github', target: { forge: 'github', apiHost: 'github.enterprise.example' } },
+      'gl-one': { tracker: 'gitlab', target: { forge: 'gitlab', apiHost: 'gitlab.example' } },
+    };
+    const dependencies = createDependencies();
+    dependencies.resolveAppForgeTarget = vi.fn(async (app) => targetsById[app.id]);
+    dependencies.execFile = vi.fn(async (command, args) => {
+      if (args[0] === 'auth') {
+        if (args.includes('github.enterprise.example')) {
+          throw Object.assign(new Error('not authenticated'), { code: 'AUTH_REQUIRED' });
+        }
+        return { stdout: 'authenticated\n' };
+      }
+      return { stdout: '1.0.0\n' };
+    });
+
+    const entries = await readPersistentMindWorkspacePreflights(
+      Object.keys(targetsById).map((id) => appFor(repoPath, { id, name: id })),
+      { force: true, now: 2_725, dependencies },
+    );
+
+    expect(entries.map((entry) => entry.appId)).toEqual(['gh-one', 'gh-two', 'ghe-one', 'ghe-two', 'gl-one']);
+    expect(entries[0].preflight.forge).toMatchObject({ provider: 'github', cli: 'gh', authenticated: true, status: 'ready' });
+    expect(entries[1].preflight.forge).toMatchObject({ provider: 'github', cli: 'gh', authenticated: true, status: 'ready' });
+    expect(entries[2].preflight.forge).toMatchObject({ provider: 'github', cli: 'gh', authenticated: false, status: 'unavailable' });
+    expect(entries[3].preflight.forge).toMatchObject({ provider: 'github', cli: 'gh', authenticated: false, status: 'unavailable' });
+    expect(entries[4].preflight.forge).toMatchObject({ provider: 'gitlab', cli: 'glab', authenticated: true, status: 'ready' });
+
+    const commandExistsCalls = dependencies.commandExists.mock.calls.map(([cli]) => cli);
+    expect(commandExistsCalls.filter((cli) => cli === 'gh')).toHaveLength(1);
+    expect(commandExistsCalls.filter((cli) => cli === 'glab')).toHaveLength(1);
+
+    const authCalls = dependencies.execFile.mock.calls.filter(([, args]) => args[0] === 'auth');
+    expect(authCalls).toHaveLength(3);
+    expect(authCalls).toEqual(expect.arrayContaining([
+      ['gh', ['auth', 'status', '--hostname', 'github.com'], expect.any(Object)],
+      ['gh', ['auth', 'status', '--hostname', 'github.enterprise.example'], expect.any(Object)],
+      ['glab', ['auth', 'status', '--hostname', 'gitlab.example'], expect.any(Object)],
+    ]));
+  });
+
+  it('bounds per-app concurrency in batch preflights while preserving candidate order', async () => {
+    await writeManifest(repoPath, 'package.json', { name: 'fixture-root' });
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const dependencies = createDependencies({
+      git: async (args) => {
+        if (args[0] === 'rev-parse') {
+          inFlight += 1;
+          peakInFlight = Math.max(peakInFlight, inFlight);
+          await new Promise((resolve) => setTimeout(resolve, 15));
+          inFlight -= 1;
+          return { stdout: 'true\n', stderr: '', exitCode: 0 };
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+    });
+    const apps = Array.from({ length: 10 }, (_, index) => appFor(repoPath, {
+      id: `app-${index + 1}`,
+      name: `App ${index + 1}`,
+    }));
+
+    const entries = await readPersistentMindWorkspacePreflights(apps, {
+      force: true,
+      now: 2_730,
+      dependencies,
+    });
+
+    expect(peakInFlight).toBeLessThanOrEqual(4);
+    expect(peakInFlight).toBeGreaterThan(1);
+    expect(entries.map((entry) => entry.appId)).toEqual(apps.map((app) => app.id));
+  });
+
   it('keeps unavailable optional reviewers advisory', async () => {
     await writeManifest(repoPath, 'package.json', { name: 'fixture-root' });
     const dependencies = createDependencies({ installed: false });

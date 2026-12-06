@@ -354,6 +354,130 @@ describe('app socket handlers', () => {
       release();
       await settled;
     });
+
+    it('refuses standardize:start while app:update, app:standardize, or app:deploy runs on the same checkout', async () => {
+      // 1. Blocked by app:update
+      const parkedUpdate = await startParkedUpdate(bus, 'app-a');
+      const creator = connect(bus);
+      await creator.fire('standardize:start', { repoPath: '/repos/shared/' });
+      expect(creator.last('standardize:complete').payload).toMatchObject({
+        success: false,
+        duplicate: true,
+        error: expect.stringContaining('Example App A'),
+      });
+      expect(pm2Standardizer.runStandardizeFlow).not.toHaveBeenCalled();
+      parkedUpdate.release();
+      await parkedUpdate.settled;
+
+      // 2. Blocked by app:standardize
+      const stdEntered = deferred();
+      const stdGate = deferred();
+      pm2Standardizer.runStandardizeFlow.mockImplementationOnce(async () => {
+        stdEntered.resolve();
+        return stdGate.promise;
+      });
+      const stdClient = connect(bus);
+      const stdRun = stdClient.fire('app:standardize', { appId: 'app-a' });
+      onTestFinished(async () => { stdGate.resolve({ success: true, result: {} }); await stdRun; });
+      await stdEntered.promise;
+
+      await creator.fire('standardize:start', { repoPath: '/repos/shared' });
+      expect(creator.last('standardize:complete').payload).toMatchObject({
+        success: false,
+        duplicate: true,
+        error: expect.stringContaining('Example App A'),
+      });
+      expect(pm2Standardizer.runStandardizeFlow).toHaveBeenCalledTimes(1);
+      stdGate.resolve({ success: true, result: {} });
+      await stdRun;
+
+      // 3. Blocked by app:deploy
+      const depEntered = deferred();
+      const depGate = deferred();
+      runDeployFlow.mockImplementationOnce(async () => {
+        depEntered.resolve();
+        return depGate.promise;
+      });
+      const depClient = connect(bus);
+      const depRun = depClient.fire('app:deploy', { appId: 'app-a' });
+      onTestFinished(async () => { depGate.resolve({ ok: true, success: true, code: 0 }); await depRun; });
+      await depEntered.promise;
+
+      await creator.fire('standardize:start', { repoPath: '/repos/shared' });
+      expect(creator.last('standardize:complete').payload).toMatchObject({
+        success: false,
+        duplicate: true,
+        error: expect.stringContaining('Example App A'),
+      });
+      expect(pm2Standardizer.runStandardizeFlow).toHaveBeenCalledTimes(1);
+      depGate.resolve({ ok: true, success: true, code: 0 });
+      await depRun;
+    });
+
+    it('refuses app:update, app:standardize, and app:deploy while standardize:start runs on the same checkout without leaking into app:operations:active', async () => {
+      const entered = deferred();
+      const gate = deferred();
+      pm2Standardizer.runStandardizeFlow.mockImplementation(async () => {
+        entered.resolve();
+        return gate.promise;
+      });
+      const creator = connect(bus);
+      const run = creator.fire('standardize:start', { repoPath: '/repos/shared' });
+      onTestFinished(async () => { gate.resolve({ success: true }); await run; });
+      await entered.promise;
+
+      // Repo-only reservation must not leak into app:operations:active.
+      const observer = connect(bus);
+      expect(observer.last('app:operations:active').payload).toEqual({ operations: [] });
+
+      // app:update, app:standardize, and app:deploy on the same checkout are all refused as duplicates.
+      const operator = connect(bus);
+      await operator.fire('app:update', { appId: 'app-a' });
+      expect(operator.last('app:update:error').payload).toMatchObject({
+        appId: 'app-a',
+        duplicate: true,
+        message: 'A standardize is already running for this repository',
+      });
+      expect(appUpdater.updateApp).not.toHaveBeenCalled();
+
+      await operator.fire('app:standardize', { appId: 'app-b' });
+      expect(operator.last('app:standardize:error').payload).toMatchObject({
+        appId: 'app-b',
+        duplicate: true,
+        message: 'A standardize is already running for this repository',
+      });
+      expect(pm2Standardizer.runStandardizeFlow).toHaveBeenCalledTimes(1);
+
+      await operator.fire('app:deploy', { appId: 'app-a' });
+      expect(operator.last('app:deploy:error').payload).toMatchObject({
+        appId: 'app-a',
+        duplicate: true,
+        message: 'A standardize is already running for this repository',
+      });
+      expect(runDeployFlow).not.toHaveBeenCalled();
+
+      // Unrelated checkout is unaffected.
+      appUpdater.updateApp.mockResolvedValueOnce({ success: true, steps: [] });
+      await operator.fire('app:update', { appId: 'app-c' });
+      expect(appUpdater.updateApp).toHaveBeenCalledTimes(1);
+
+      gate.resolve({ success: true });
+      await run;
+
+      // Once standardize:start finishes, the checkout lock is released.
+      appUpdater.updateApp.mockResolvedValueOnce({ success: true, steps: [] });
+      await operator.fire('app:update', { appId: 'app-a' });
+      expect(appUpdater.updateApp).toHaveBeenCalledTimes(2);
+    });
+
+    it('includes appId on app:standardize:error when the app is not found', async () => {
+      const client = connect(bus);
+      await client.fire('app:standardize', { appId: 'missing-app' });
+      expect(client.last('app:standardize:error').payload).toEqual({
+        appId: 'missing-app',
+        message: 'App not found',
+      });
+    });
   });
 
   describe('app:deploy through the operation registry', () => {

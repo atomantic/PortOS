@@ -370,7 +370,7 @@ async function callAssignedClassifier(provider, model, prompt, timeout) {
 export async function getClassifierAvailability() {
   const { providerId, model, disabled } = await resolveClassifier();
   if (disabled) return { available: false, disabled: true };
-  if (!providerId) return { available: false, disabled: false };
+  if (!providerId) return { available: false, disabled: false, unassigned: true };
 
   const provider = await resolveToolFreeProvider(providerId);
   if (!provider) return { available: false, disabled: false };

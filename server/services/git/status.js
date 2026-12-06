@@ -5,7 +5,7 @@ import { execGit, execGitSafe } from '../../lib/execGit.js';
 import { readRepoBranchSnapshot } from '../repoBranchSnapshot.js';
 import { parseStatus, parseDiffStat } from '../../lib/gitOutputParsers.js';
 import { PROTECTED_BRANCHES, validateFilePaths, toLiteralPathspec, assertSafeRef } from '../../lib/gitArgs.js';
-import { withCheckoutMutation } from './checkoutMutation.js';
+import { SEQUENCER_STATE, withCheckoutMutation } from './checkoutMutation.js';
 
 // Unit-separated, not JSON: git does not escape a quote or backslash in a subject or author name.
 const COMMIT_LOG_FORMAT = '--format=%h%x1f%s%x1f%an%x1f%cI';
@@ -406,17 +406,40 @@ export async function getBranches(dir, { strict = false, snapshot } = {}) {
 }
 
 /**
+ * Detect active Git sequencer/merge operations (rebase, cherry-pick, revert,
+ * merge, multi-step sequencer). Returns an array of operation names, or null
+ * when the git directory cannot be inspected so callers fail open.
+ */
+async function getPendingOperations(dir) {
+  const res = await execGitSafe(['rev-parse', '--absolute-git-dir'], dir);
+  const gitDir = res.exitCode === 0 ? res.stdout.trim() : '';
+  if (!gitDir) return null;
+  const ops = [];
+  for (const [marker, label] of [
+    ...SEQUENCER_STATE,
+    ['MERGE_HEAD', 'merge'],
+    ['sequencer', 'sequencer']
+  ]) {
+    if (existsSync(join(gitDir, marker)) && !ops.includes(label)) ops.push(label);
+  }
+  return ops;
+}
+
+/**
  * Get comprehensive git info
  */
 export async function getGitInfo(dir) {
-  const [isGit, branch, status, commits, diffStats, remote, repoBranches] = await Promise.all([
+  const [isGit, branch, status, commits, diffStats, remote, repoBranches, pendingOperations] = await Promise.all([
     isRepo(dir),
     getBranch(dir).catch(() => null),
-    getStatus(dir).catch(() => ({ clean: true, files: [] })),
+    // Preserve an unknown sentinel on read failure so callers never mistake a
+    // failed `git status` for a verified-clean tree.
+    getStatus(dir).catch(() => ({ clean: null, files: [] })),
     getCommits(dir, 5).catch(() => []),
     getDiffStats(dir).catch(() => ({ files: 0, insertions: 0, deletions: 0 })),
     getRemote(dir).catch(() => null),
-    getRepoBranches(dir).catch(() => ({ baseBranch: null, devBranch: null }))
+    getRepoBranches(dir).catch(() => ({ baseBranch: null, devBranch: null })),
+    getPendingOperations(dir).catch(() => null)
   ]);
 
   const originComparison = branch && branch !== 'HEAD'
@@ -435,6 +458,7 @@ export async function getGitInfo(dir) {
     diffStats,
     remote,
     originComparison,
+    pendingOperations,
     baseBranch: repoBranches.baseBranch,
     devBranch: repoBranches.devBranch,
     hasChangelog: hasChangelogDir(dir)

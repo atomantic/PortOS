@@ -3,7 +3,7 @@
  *
  * Deleting a Tribe person is a soft delete; this daily sweep turns it into a
  * real erasure once the recovery window has passed — the person, their
- * touchpoints, identities and memory links, and every `record_audit` snapshot
+ * touchpoints and memory links, and every `record_audit` snapshot
  * of them. The same pass expires older tribe audit snapshots. The work itself
  * lives in `tribe.purgeDeletedPeople`.
  *

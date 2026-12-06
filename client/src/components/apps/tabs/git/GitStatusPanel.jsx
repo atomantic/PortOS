@@ -66,7 +66,9 @@ export default function GitStatusPanel({ repoPath, gitInfo, loadGitInfo }) {
           <h3 className="text-sm font-medium text-gray-400">Changed Files</h3>
           <button
             onClick={loadDiff}
-            className="text-xs text-port-accent hover:underline"
+            disabled={gitInfo.status?.clean === true}
+            title={gitInfo.status?.clean === true ? 'No changes to diff' : 'View staged and unstaged diff'}
+            className="text-xs text-port-accent hover:underline disabled:opacity-50 disabled:no-underline"
           >
             View Diff
           </button>
@@ -98,7 +100,9 @@ export default function GitStatusPanel({ repoPath, gitInfo, loadGitInfo }) {
             </div>
           ))}
           {(!gitInfo.status?.files || gitInfo.status.files.length === 0) && (
-            <div className="text-gray-500 text-sm">No changes</div>
+            <div className="text-gray-500 text-sm">
+              {gitInfo.status?.clean === null ? 'Unable to read working-tree status' : 'No changes'}
+            </div>
           )}
         </div>
       </div>

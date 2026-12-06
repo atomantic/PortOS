@@ -169,7 +169,8 @@ router.put('/:id', asyncHandler(async (req, res) => {
 
 // POST /api/memory/:id/approve - Approve a pending memory
 router.post('/:id/approve', asyncHandler(async (req, res) => {
-  const result = await memory.approveMemory(req.params.id);
+  const { id } = validateRequest(memoryIdParamSchema, req.params);
+  const result = await memory.approveMemory(id);
   if (!result.success) {
     throw new ServerError(result.error, { status: result.error === 'Memory not found' ? 404 : 400 });
   }
@@ -178,8 +179,9 @@ router.post('/:id/approve', asyncHandler(async (req, res) => {
 
 // POST /api/memory/:id/reject - Reject a pending memory
 router.post('/:id/reject', asyncHandler(async (req, res) => {
+  const { id } = validateRequest(memoryIdParamSchema, req.params);
   const options = validateRequest(memoryRetireSchema, req.body ?? {});
-  const result = await memory.rejectMemory(req.params.id, options);
+  const result = await memory.rejectMemory(id, options);
   // Rejecting a memory that is already gone is the desired end state.
   if (!result.success && result.error === 'Memory not found') return res.json({ success: true, alreadyResolved: true });
   if (!result.success) {

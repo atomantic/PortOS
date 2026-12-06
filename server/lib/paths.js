@@ -85,9 +85,6 @@ export const PATHS = {
   brainImportAssets: join(INSTALL_ROOT, 'data/brain/imports/assets'),
   // SongBook attachment BYTES (PDF sheet music, images, MIDI): machine-local, only metadata syncs in the brain `songs` record (peers lacking a file render "not on this machine"). Backed up via data/brain/.
   brainSongbook: join(INSTALL_ROOT, 'data/brain/songbook'),
-  // Beeper attachment BYTES (#37), content-addressed `<sha256[0..2]>/<sha256>.<ext>`, mirrored lazily on first human view and bounded by `settings.beeper.attachmentBudgetGb`. Machine-local, never federated;
-  // excluded from backups by default (overridable) since re-fetchable from Beeper while the source network holds the media.
-  beeperAttachments: join(INSTALL_ROOT, 'data/beeper/attachments'),
   slashdo: join(CODE_ROOT, 'lib/slashdo'),
   // Fully-resolved slashdo command bodies, and the claim prompt's epic phase (#16573), for CoS agents to READ on demand instead of pasted into the prompt (#3110). Derived cache, safe to delete; anchored to INSTALL_ROOT (not CODE_ROOT) because the pointer given to an agent must name a path on the running install.
   slashdoResolved: join(INSTALL_ROOT, 'data/cos/slashdo-resolved')

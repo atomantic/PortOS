@@ -23,7 +23,7 @@ const UNAUDITED_SYSTEM = [
   // Derived links, versions, caches, cursors, ledgers
   'brain_memory_links', 'memory_versions', 'tribe_memory_links', 'app_quality_measurements',
   'usage_ledger_buckets', 'usage_ledger_markers', 'music_video_render_spend',
-  'media_prompt_examinations', 'beeper_sync_cursors', 'beeper_reconcile_cursors',
+  'media_prompt_examinations',
   'github_notification_sync', 'github_notification_events', 'github_notification_audit_changes',
   'github_notification_audit_reports', 'catalog_ingredient_sources', 'catalog_ingredient_refs',
   'catalog_ingredient_relations', 'catalog_tags', 'catalog_ingredient_merges',
@@ -43,9 +43,7 @@ const UNAUDITED_SYSTEM = [
   // External mirrors (re-fetchable from the source service)
   'stacker_news_accounts', 'stacker_news_credentials', 'stacker_news_territories',
   'stacker_news_items', 'stacker_news_media', 'stacker_news_analyses', 'stacker_news_actions',
-  'stacker_news_action_events', 'x_accounts', 'x_posts', 'x_drafts', 'beeper_accounts',
-  'beeper_credentials', 'beeper_conversations', 'beeper_messages', 'beeper_participants',
-  'beeper_attachments', 'beeper_outbox', 'github_notifications', 'github_notification_rules',
+  'stacker_news_action_events', 'x_accounts', 'x_posts', 'x_drafts', 'github_notifications', 'github_notification_rules',
 ];
 const UNAUDITED_TABLES = new Set([...UNAUDITED_PRIVACY, ...UNAUDITED_SYSTEM]);
 
