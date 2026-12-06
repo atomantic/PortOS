@@ -1,5 +1,6 @@
 /** Prepare one managed-app improvement task: resolve eligibility, claim routing, provider pins, prompt, pipeline and preflight handoff. */
 
+import { usesParallelClaimBatches } from '../../lib/cos/scheduledClaimBatches.js';
 import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 import { auditQualityInstructions } from '../../lib/auditQuality.js';
 import { isPrivateSecurityTask, PRIVATE_SECURITY_DELIVERY } from '../../lib/privateSecurityPolicy.js';
@@ -311,6 +312,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   onDemand = false,
   onDemandOrigin = null,
   targetPullRequest = null,
+  scheduledClaimCandidate = null,
   // Per-request provider/model/effort pin — see applyProviderModelPins.
   providerOverride = null,
   runOverrides = null,
@@ -477,15 +479,29 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // detector already fetched: pre-pin and preflight the oldest eligible issue
   // so PortOS provisions its worktree/markers and injects its content instead
   // of making the agent repeat Phase 1's 500-issue scan.
-  const isSwarm = Number.isInteger(metadata.swarmCount) && metadata.swarmCount >= SWARM_COUNT_MIN;
-  const scheduledPreflight = forgeClaim && !isSwarm && !hookPrompt && !metadata.pipeline?.stages && !interval.prompt && perpetualGate.candidates?.length
-    ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates: perpetualGate.candidates })
-    : null;
+  let scheduledPreflight;
+  if (scheduledClaimCandidate != null) {
+    if (!usesParallelClaimBatches(taskType, interval)
+      || hookPrompt || metadata.pipeline?.stages || !Number.isSafeInteger(scheduledClaimCandidate) || scheduledClaimCandidate < 1) {
+      return skipped('scheduled-claim-batch', { reason: 'Requires the standard claim-issue prompt and non-perpetual cron.' });
+    }
+    // This is a single, exact issue in the batch. Use the ordinary claim
+    // ownership, and let the agent recheck live forge evidence before mutation.
+    delete metadata.swarmCount;
+    scheduledPreflight = { target: String(scheduledClaimCandidate), preverified: false, epic: false };
+  } else {
+    const isSwarm = Number.isInteger(metadata.swarmCount) && metadata.swarmCount >= SWARM_COUNT_MIN;
+    scheduledPreflight = forgeClaim && !isSwarm && !hookPrompt && !metadata.pipeline?.stages && !interval.prompt && perpetualGate.candidates?.length
+      ? await preflightScheduledClaimCandidate({ app, promptTaskType, metadata, candidates: perpetualGate.candidates })
+      : null;
+  }
 
   const { promptTemplate, promptComposed } = await resolveImprovementPromptTemplate({
     app, taskType, promptTaskType, promptKeyForBody, metadata, hookPrompt,
     scheduledPreflight, scheduledClaimPolicy, forgeClaim, getTaskPrompt, getStagePrompt,
   });
+
+  if (scheduledClaimCandidate != null && !promptComposed) return skipped('scheduled-claim-batch', { reason: 'No exact-target claim prompt' });
 
   // reference-watch: dynamically inject {referenceData} — a Markdown chunk
   // describing each ref configured on the app + commits since lastReviewedSha.
@@ -621,7 +637,7 @@ async function resolveImprovementPromptTemplate({
       claimIssueOptions: scheduledPreflight ? {
         target: scheduledPreflight.target,
         prCompletion: scheduledClaimPolicy,
-        preverified: true,
+        preverified: scheduledPreflight.preverified ?? true,
         nonEpic: !scheduledPreflight.epic,
         serverCheckout: scheduledPreflight.serverCheckout,
         commentsClear: scheduledPreflight.commentsClear,
