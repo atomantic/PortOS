@@ -15,11 +15,14 @@ const PROVIDER_LABELS = { ollama: LOCAL_RUNTIME_LABELS.ollama, lmstudio: LOCAL_R
 // One embedding configuration drives the catalog and memory (#18296): this is
 // the read-only view every other surface shows, with the link to the single
 // place it is edited. `inPlace` is that place itself (no self-link).
-export default function EmbeddingSourceNotice({ inPlace = false, className = '' }) {
-  const config = useSocketResource(
+export function useEmbeddingSource() {
+  return useSocketResource(
     ({ signal }) => getEmbeddingConfig({ signal, silent: true }),
     { events: NO_EVENTS },
   );
+}
+
+export function EmbeddingSourceNoticeView({ config, inPlace = false, className = '' }) {
   const source = config.data;
 
   if (config.loading && !source) return null;
@@ -61,4 +64,9 @@ export default function EmbeddingSourceNotice({ inPlace = false, className = '' 
       )}
     </div>
   );
+}
+
+export default function EmbeddingSourceNotice(props) {
+  const config = useEmbeddingSource();
+  return <EmbeddingSourceNoticeView {...props} config={config} />;
 }

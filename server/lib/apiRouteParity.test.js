@@ -183,23 +183,27 @@ describe('client ↔ server API route parity', () => {
     // Guards against a vacuously green run: a peer scan that stopped finding call sites would leave
     // every federation route uncalled, which this suite would then demand be re-allowlisted by hand.
     expect(peerCallSites.length).toBeGreaterThan(40);
-    expect(peerCallSites).toContainEqual(expect.objectContaining({ method: 'GET', path: '/api/catalog/sync', file: 'server/services/syncOrchestrator.js' }));
+    expect(peerCallSites).toContainEqual(expect.objectContaining({ method: 'GET', path: '/api/catalog/sync', file: 'server/services/dataSync/deltaSync.js' }));
     expect(peerUncalled.has('GET /api/catalog/sync')).toBe(false);
   });
 
   it('reports a peer route as uncalled once its last call site is deleted (peer-extractor bypass probe)', () => {
-    const file = 'server/services/syncOrchestrator.js';
+    const file = 'server/services/dataSync/deltaSync.js';
+    const transportFile = 'server/services/dataSync/peerSyncHttp.js';
     const source = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+    const transportSource = readFileSync(path.join(REPO_ROOT, transportFile), 'utf8');
     // The issue's acceptance criterion pins the real call site, so this edits the live module rather than a fixture
     // (the scanner's fixture coverage lives in serverPeerApiPaths.test.js). If the request moves or gains a caller
     // elsewhere, update the pattern or the file: the failure says which assertion no longer holds.
     const callSite = /fetchPeer\(peer, `\/api\/catalog\/sync\?[^`]*`\)/g;
-    expect(source.match(callSite)?.length, 'catalog sync call sites in syncOrchestrator.js').toBeGreaterThan(0);
+    expect(source.match(callSite)?.length, 'catalog sync call sites in deltaSync.js').toBeGreaterThan(0);
     expect(peerCallSites.filter((site) => site.path === '/api/catalog/sync').map((site) => site.file)).toEqual([file]);
-    const rescanned = scanServerPeerApiPaths({ sources: { [file]: source.replace(callSite, 'null') } });
+    const rescanned = scanServerPeerApiPaths({
+      sources: { [file]: source.replace(callSite, 'null'), [transportFile]: transportSource },
+    }).filter((site) => site.file === file);
     const callSites = [...peerCallSites.filter((site) => site.file !== file), ...rescanned];
     // The rest of the module's call sites still resolve, so only the deleted caller's route goes uncalled.
-    expect(rescanned.length).toBeGreaterThan(5);
+    expect(rescanned.length).toBeGreaterThanOrEqual(4);
     const uncalled = expandRoutes(findUncalledServerRoutes(catalog.routes, [...referenced, ...callSites]))
       .filter((route) => !allowlistEntries.some((entry) => covers(entry, route))).map(routeKey);
     expect(uncalled).toEqual(['GET /api/catalog/sync']);

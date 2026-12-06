@@ -1,9 +1,9 @@
-// The CoS task queues (user + internal), one row per task. `task` is the task in
-// its stored form (see lib/cos/cosTaskRows.js); the other columns are the projections
-// the queries need: status for the open queue and history paging, priority and
-// position for queue order, completed_at for the recent-completed window.
-// `cos_task_lists.version` bumps on every write so a cached read can tell
-// whether anything changed without loading rows. Machine-local, never federated.
+// Define the machine-local user and internal CoS task queues, with one row per task.
+//
+// The task column holds the stored form defined in cosTaskRows.js. Status, priority, position,
+// and completed_at serve queue ordering, history paging, and the recent-completed window. Every
+// write bumps cos_task_lists.version so cached reads can detect changes before loading rows.
+
 export const cosTasksDdl = [
   `CREATE TABLE IF NOT EXISTS cos_tasks (
     source TEXT NOT NULL CHECK (source IN ('user', 'internal')),

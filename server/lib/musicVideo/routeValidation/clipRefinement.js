@@ -1,3 +1,5 @@
+/** Validate source clip IDs and edit requests for music video clip refinement. */
+
 import { z } from '../../schema/index.js';
 import { galleryImageName } from '../musicVideoValidation.js';
 

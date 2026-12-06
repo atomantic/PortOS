@@ -50,11 +50,15 @@ globalThis.__portosAssertGitWorkSettled = assertGitWorkSettled;
  * @param {boolean} [options.ignoreExitCode] - Resolve instead of reject on non-zero exit
  * @param {object} [options.env] - Explicit child environment; omitted inherits
  *   process.env. Either way LANGUAGE is pinned so git reports in English.
+ * @param {AbortSignal} [options.signal] - Optional cancellation signal; cancels the owned Git process before settling
  * @returns {Promise<{stdout: string|Buffer, stderr: string|Buffer, exitCode: number|null, signal?: string, terminated?: boolean}>}
  */
 export function execGit(args, cwd, options = {}) {
   const owner = currentGitMutationLifetime();
   if (owner?.closed) return Promise.reject(Object.assign(new Error('Git mutation lifetime has ended'), { code: 'GIT_MUTATION_LIFETIME_CLOSED' }));
+  const abortError = () => Object.assign(new Error('git command aborted'), {
+    name: 'AbortError', code: 'ABORT_ERR', terminated: true,
+  });
   const promise = new Promise((resolve, reject) => {
     // `spawn` treats a missing cwd as `process.cwd()`, so a caller whose repo
     // path came back undefined (a fixture whose temp-dir setup failed, a
@@ -66,6 +70,10 @@ export function execGit(args, cwd, options = {}) {
     }
     if (!Array.isArray(args) || args.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
       reject(new TypeError('execGit requires string arguments without NUL bytes'));
+      return;
+    }
+    if (options.signal?.aborted) {
+      reject(abortError());
       return;
     }
     const maxBuffer = options.maxBuffer || 10 * 1024 * 1024;
@@ -116,11 +124,15 @@ export function execGit(args, cwd, options = {}) {
         try { onUncertain?.(); }
         catch (error) { failure ||= error; }
       };
+      const onAbort = () => {
+        if (!killed && !finished) terminate(abortError());
+      };
       const finish = () => {
         finished = true;
         clearTimeout(timer);
         clearTimeout(escalation);
         clearTimeout(deadline);
+        options.signal?.removeEventListener('abort', onAbort);
       };
       const terminate = error => {
         if (killed) return;
@@ -153,6 +165,8 @@ export function execGit(args, cwd, options = {}) {
           }));
         }
       }, timeout);
+      options.signal?.addEventListener('abort', onAbort, { once: true });
+      if (options.signal?.aborted) onAbort();
 
       // Both streams share one overflow guard against the combined code-unit count so
       // a runaway command can't blow past maxBuffer on either channel.

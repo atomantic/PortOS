@@ -24,7 +24,7 @@ const { default: storyRoutes } = await import('./musicVideoStory.js');
 const projects = await import('../services/musicVideo/projects.js');
 const boards = await import('../services/storyboards/index.js');
 const { __setStoryDepsForTests } = await import('../services/musicVideo/story.js');
-// Drive the routes over HTTP, mounted where musicVideo.js mounts them, with the
+// Drive the routes over HTTP, mounted where musicVideo/index.js mounts them, with the
 // production JSON parser and error middleware; the file-backed project and
 // storyboard stores stay real.
 const app = express();

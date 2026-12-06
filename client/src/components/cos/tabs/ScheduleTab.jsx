@@ -66,10 +66,10 @@ function mergeOnDemandRequest(schedule, request) {
   };
 }
 
-// `providers` is owned by ChiefOfStaff (30s poll, see useAutoRefetch there) and
-// passed down — same convention as TasksTab/AgentsTab — so this tab's provider/
-// model pickers stay live without standing up a second independent poll of the
-// same data.
+// `providers` is owned by ChiefOfStaff (useCosPageData, kept current via
+// `providers:changed` socket events) and passed down — same convention as
+// TasksTab/AgentsTab — so this tab's provider/model pickers stay live without
+// standing up a second independent fetch of the same data.
 export default function ScheduleTab({ apps, appsStatus, onReadApps, providers, providersLoaded, activeProviderId, daemonRunning }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: schedule, updateData: setSchedule, loading, error, refetch: fetchSchedule } = useSocketResource(

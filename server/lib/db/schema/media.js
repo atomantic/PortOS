@@ -1,6 +1,6 @@
-// Media-project DDL — creative-director projects, music-video projects, mood
-// boards, and media assets. Extracted verbatim from ensureSchemaImpl() in
-// server/lib/db.js (#2832); idempotent, runs on every boot.
+// Define creative-director projects, music video projects, mood boards, and media assets.
+//
+// This idempotent DDL runs on every boot.
 
 // Gallery read columns on media_assets (#18631). Every gallery predicate used to
 // decode the whole `data` blob of every row; PostgreSQL now computes these from

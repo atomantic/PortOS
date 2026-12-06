@@ -17,7 +17,7 @@
     "test:ci": "vitest run --silent=passed-only --reporter=default --reporter=github-actions --configLoader native",
     "setup:db:test": "node scripts/setup-db-test.mjs",
     "test:db": "vitest run --config vitest.config.db.js --configLoader native",
-    "test:db:ci": "vitest run --config vitest.config.db.js --reporter=default --reporter=github-actions --configLoader native"
+    "test:db:ci": "vitest run --config vitest.config.db.js --silent=passed-only --reporter=default --reporter=github-actions --configLoader native"
   },
   "dependencies": {
     "@babel/parser": "8.1.5",

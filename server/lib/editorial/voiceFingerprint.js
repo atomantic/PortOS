@@ -1,8 +1,8 @@
 /**
- * Statistical voice fingerprint (#2166 — CWQE Phase 2) for the editorial check
- * registry. Pure and dependency-free (no side-effecting imports — only the
- * sibling editorial primitives) so it stays unit-testable in isolation, mirroring
- * ./slopScore.js / ./repetition.js / ./proseTics.js.
+ * Build a statistical voice fingerprint for deterministic editorial checks (#2166).
+ *
+ * The fingerprint uses pure sibling editorial helpers for prose, sentence rhythm, and slop
+ * signals.
  *
  * This is the cheap DETERMINISTIC complement to the LLM `style.voice-consistency`
  * check (checks/proseStyle.js — subjective narrator tone). Where that check ASKS a

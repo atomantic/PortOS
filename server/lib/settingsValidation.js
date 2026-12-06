@@ -13,6 +13,7 @@ import { deepMerge, isPlainObject } from './objects.js';
 import { isSplashContextWindow, splashModelById } from './splashRuntime.js';
 import {
   AUTO_UPDATE_CHANNELS, AUTO_UPDATE_MIN_INTERVAL_HOURS_MIN, AUTO_UPDATE_MIN_INTERVAL_HOURS_MAX,
+  SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MIN, SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MAX,
   cloudModelIdString, GOOGLE_CREDENTIAL_MAX_LENGTH
 } from './sharedSchemas.js';
 import { isValidCronExpression } from './cronValidation.js';
@@ -59,6 +60,21 @@ export const autoUpdateSettingsSchema = z.object({
   minIntervalHours: z.number().min(AUTO_UPDATE_MIN_INTERVAL_HOURS_MIN).max(AUTO_UPDATE_MIN_INTERVAL_HOURS_MAX).optional(),
   // Whether a checkout no script may safely repair queues a CoS agent.
   resolveBlockersWithAgent: z.boolean().optional(),
+}).strict();
+
+// Automatic software maintenance (Settings → Software). Default-off for master
+// and every category toggle (ETHOS.md §4); sparse slices resolve through
+// `resolveSoftwareAutoMaintenanceConfig` in `sharedSchemas.js`.
+export const softwareAutoMaintenanceSettingsSchema = z.object({
+  enabled: z.boolean().optional(),
+  minIntervalHours: z.number()
+    .min(SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MIN)
+    .max(SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MAX)
+    .optional(),
+  autoRepairHomebrewFallout: z.boolean().optional(),
+  upgradeSafeHomebrewFormulae: z.boolean().optional(),
+  updateYtDlp: z.boolean().optional(),
+  updateHarnesses: z.boolean().optional(),
 }).strict();
 
 // Scheduled Series Autopilot (#2174). Machine-local per-series cron schedules

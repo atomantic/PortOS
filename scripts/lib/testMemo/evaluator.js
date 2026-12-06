@@ -1,9 +1,9 @@
 /**
- * The test memo's path-expression evaluator: reads the expression at a token
- * index as an abstract path value (`pathValues.js`), following bindings,
- * imported literal constants and scope-proven parameter domains
- * (`scopes.js`), and finds the widest path expression around an anchor.
- * Also the literal-export and mocked-source readers other modules key on.
+ * Evaluate tokenized test source as abstract paths and extract literal exports and mocked
+ * source.
+ *
+ * The evaluator follows bindings, imported literals, and scope-proven parameter domains, then
+ * finds the widest path expression around the anchor.
  */
 
 import { posix } from 'node:path';

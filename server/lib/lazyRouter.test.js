@@ -1,9 +1,10 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from './http/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { INSTANCE_FEATURE_IDS, shouldWarmInstanceFeature } from './instanceFeatureRegistry.js';
 import { request } from './testHelper.js';
 
 describe('lazy route mounts', () => {
@@ -132,5 +133,91 @@ describe('lazy route mounts', () => {
     expect(failed).toHaveBeenCalledOnce();
     expect((await request(app).get('/healthy')).status).toBe(204);
     expect(healthy).toHaveBeenCalledOnce();
+  });
+
+  it('skips eager warmup for disabled feature routers while still loading them on demand', async () => {
+    const enabled = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'enabled' }) });
+    const disabled = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'disabled' }) });
+    const sharedDisabled = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'shared-disabled' }) });
+    const sharedPartial = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'shared-partial' }) });
+    const always = vi.fn().mockResolvedValue({ default: (_req, res) => res.json({ feature: 'always' }) });
+    const app = express();
+    app.use('/enabled', createLazyRouter(enabled, { featureId: 'jira' }));
+    app.use('/disabled', createLazyRouter(disabled, { featureId: 'beeper' }));
+    app.use('/shared-disabled', createLazyRouter(sharedDisabled, { featureIds: ['beeper', 'rigging'] }));
+    app.use('/shared-partial', createLazyRouter(sharedPartial, { featureIds: ['beeper', 'jira'] }));
+    app.use('/always', createLazyRouter(always));
+
+    const isFeatureEnabled = vi.fn(async (featureId) => featureId === 'jira');
+    await warmLazyRouters({ isFeatureEnabled });
+
+    expect(enabled).toHaveBeenCalledOnce();
+    expect(sharedPartial).toHaveBeenCalledOnce();
+    expect(always).toHaveBeenCalledOnce();
+    expect(disabled).not.toHaveBeenCalled();
+    expect(sharedDisabled).not.toHaveBeenCalled();
+
+    // Still loads on demand if requested directly or enabled later without restart.
+    expect((await request(app).get('/disabled')).body).toEqual({ feature: 'disabled' });
+    expect(disabled).toHaveBeenCalledOnce();
+    expect((await request(app).get('/disabled')).body).toEqual({ feature: 'disabled' });
+    expect(disabled).toHaveBeenCalledOnce();
+    expect((await request(app).get('/shared-disabled')).body).toEqual({ feature: 'shared-disabled' });
+    expect(sharedDisabled).toHaveBeenCalledOnce();
+  });
+
+  it('tags server/index.js lazy routers with canonical feature IDs, covers Health mounts, and avoids boot detectors', async () => {
+    const serverIndexPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'index.js');
+    const source = await readFile(serverIndexPath, 'utf8');
+    const routerEntries = [...source.matchAll(
+      /createLazyRouter\(\(\) => import\('([^']+)'\)(?:,\s*\{([^}]+)\})?\)/g,
+    )].map(([, routePath, rawOptions]) => {
+      const featureIds = rawOptions
+        ? [...rawOptions.matchAll(/'([^']+)'/g)].map(match => match[1])
+        : [];
+      return { routePath, featureIds };
+    });
+
+    const tagged = routerEntries.filter(entry => entry.featureIds.length > 0);
+    expect(tagged.length).toBeGreaterThanOrEqual(20);
+    const canonical = new Set(INSTANCE_FEATURE_IDS);
+    const unknown = tagged.flatMap(entry => entry.featureIds.filter(id => !canonical.has(id)));
+    expect(unknown).toEqual([]);
+
+    const byPath = new Map(routerEntries.map(entry => [entry.routePath, entry.featureIds]));
+    for (const healthRoute of [
+      './routes/meatspace.js',
+      './routes/mortalloom.js',
+      './routes/appleHealth.js',
+      './routes/appleHealthDays.js',
+      './routes/genome.js',
+    ]) {
+      expect(byPath.get(healthRoute), healthRoute).toContain('health');
+    }
+
+    // Post-listen warmup must gate from stored settings + registry defaults via
+    // shouldWarmInstanceFeature, never by calling instanceFeatures.js detectors.
+    const warmupBlock = source.slice(source.indexOf('scheduleModuleWarmup('), source.indexOf('runBootSequence('));
+    expect(warmupBlock).toContain('shouldWarmInstanceFeature');
+    expect(warmupBlock).not.toContain('instanceFeatures.js');
+  });
+
+  it('warms untouched detector-backed routers (iterm/rigging) via shouldWarmInstanceFeature and skips them when disabled', async () => {
+    const iterm = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
+    const rigging = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
+    const beeper = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
+    createLazyRouter(iterm, { featureId: 'iterm' });
+    createLazyRouter(rigging, { featureId: 'rigging' });
+    createLazyRouter(beeper, { featureId: 'beeper' });
+
+    await warmLazyRouters({
+      isFeatureEnabled: (featureId) => shouldWarmInstanceFeature(featureId, {
+        instanceFeatures: { rigging: { enabled: false } },
+      }),
+    });
+
+    expect(iterm).toHaveBeenCalledOnce();
+    expect(rigging).not.toHaveBeenCalled();
+    expect(beeper).not.toHaveBeenCalled();
   });
 });

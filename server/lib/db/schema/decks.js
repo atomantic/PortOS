@@ -1,8 +1,8 @@
-// Decks (#decks): playing-card / tarot deck design projects. A deck row carries
-// the style guide + sample references + render pins in `definition`; each card
-// is its own row so a completed render attaches to ONE card without a
-// read-modify-write of the whole deck. Rendered bytes live in the shared
-// gallery (`data/images/`) and are referenced by filename from the card row.
+// Define playing-card and tarot deck design projects, with a row for each card.
+//
+// Deck definitions hold style guides, sample references, and render pins. Separate card rows
+// let a completed render update one card without rewriting the deck. Card rows refer to
+// rendered gallery files by filename.
 //
 // Decks FEDERATE (record kind `deck`, sync category `decks`) — the deck and its
 // full card roster ride one push as a whole-record LWW unit, so a deck designed

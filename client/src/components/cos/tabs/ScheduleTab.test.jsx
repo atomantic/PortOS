@@ -357,6 +357,7 @@ it('writes the drawer model and effort clear in one request and gates Run until 
   </MemoryRouter>);
 
   const drawer = within(await screen.findByRole('dialog'));
+  await user.click(drawer.getByRole('button', { name: 'Open schedule controls' }));
   const model = drawer.getByRole('combobox', { name: 'Model' });
   const run = drawer.getByRole('button', { name: 'Run Now' });
   expect(run).toBeEnabled();
@@ -392,6 +393,7 @@ describe('Schedule labels', () => {
     await user.type(screen.getByRole('textbox', { name: 'Filter tasks by name' }), 'security');
     expect(screen.queryByText('claim-issue')).toBeNull();
     await user.click(screen.getByText('better-security'));
+    await user.click(screen.getByRole('button', { name: 'Open schedule controls' }));
     await user.click(await screen.findByRole('button', { name: /^Prompt & dependencies/ }));
     const labels = await screen.findByRole('textbox', { name: 'Custom labels' });
     await user.type(labels, 'backend');

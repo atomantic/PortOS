@@ -1018,7 +1018,7 @@ describe('buildAgentPrompt — provider type routing', () => {
     expect(prompt).toContain('mergeHandoffMinQueuedRuns');
     expect(prompt).toContain('explicit persisted PortOS pending-merge receipt');
     // The immediate-merge fallback still verifies MERGED.
-    expect(prompt).toMatch(/gh pr view "https:\/\/github\.com\/o\/r\/pull\/9" --json state -q \.state/);
+    expect(prompt).toMatch(/gh pr view "https:\/\/github\.com\/o\/r\/pull\/9" --json state,headRefOid/);
     expect(prompt).toMatch(/MERGED/);
     // The generic completion guidance must not contradict the follow-up section:
     // its cleanup runs with skipMerge, and a clean run makes no commit at all.

@@ -1409,7 +1409,7 @@ describe('text-stage generation progress frames (#3393)', () => {
       writeHead() {},
       write(chunk) { this.written.push(chunk); },
       end() {},
-      req: { on: () => {} },
+      on: () => {},
     };
   }
   const framesOf = (res) => res.written.map((c) => JSON.parse(c.replace(/^data: /, '').trim()));

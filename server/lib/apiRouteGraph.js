@@ -39,7 +39,7 @@ const ROUTE_METHODS = Object.freeze(['delete', 'get', 'head', 'options', 'patch'
 const ROUTE_METHOD_SET = new Set([...ROUTE_METHODS, 'all']);
 
 const DEFAULT_IMPORT_RE = /\bimport\s+([A-Za-z_$][\w$]*)(?:\s*,\s*\{[^}]*\})?\s+from\s*(['"])(\.{1,2}\/[^'"\n]+)\2\s*;?/g;
-const LAZY_ROUTER_RE = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*createLazyRouter\(\s*\(\s*\)\s*=>\s*import\(\s*(['"])(\.{1,2}\/[^'"\n]+)\2\s*\)\s*\)/g;
+const LAZY_ROUTER_RE = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*createLazyRouter\(\s*\(\s*\)\s*=>\s*import\(\s*(['"])(\.{1,2}\/[^'"\n]+)\2\s*\)(?:\s*,\s*\{[^}]*\})?\s*\)/g;
 // `[^}]*` rather than a lazy `[\s\S]*?`: the lazy form can run from a bare
 // package import (`import { Router } from './http/index.js'`) into the next relative
 // import and swallow that statement's first binding.

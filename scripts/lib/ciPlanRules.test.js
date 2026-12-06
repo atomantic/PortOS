@@ -16,7 +16,8 @@ it('selects checkout-cache contracts only in their installed-dependency runners'
   const serverContract = 'scripts/workspaceCaches.test.js';
   const clientContract = 'client/src/test/workspaceCaches.test.js';
   const shared = [
-    '.github/workflows/ci.yml', '.github/actions/setup-server/action.yml', 'package.json', 'scripts/lib/workspaceCacheFixture.js',
+    '.github/workflows/ci.yml', '.github/actions/setup-server/action.yml', '.github/actions/vitest-cache/action.yml',
+    'package.json', 'scripts/lib/workspaceCacheFixture.js',
     'scripts/lib/vitestTempRootFixture.js', 'scripts/lib/vitestTempRoot.js',
     'scripts/lib/vitestWatch.js', 'scripts/lib/testOwnedProcesses.js', 'scripts/lib/darwinTestProcesses.py',
     'scripts/lib/vitestStaleRunRoots.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/workspaceTests.js',
@@ -24,7 +25,6 @@ it('selects checkout-cache contracts only in their installed-dependency runners'
     'server/lib/mockPathsDataRoot.js',
   ];
   const server = [
-    '.github/actions/server-vitest-cache/action.yml',
     'server/package.json', 'server/package-lock.json',
     'server/vitest.config.js', 'server/vitest.config.db.js', 'server/vitest.setup.js',
     'server/test/admissionSetup.js', 'server/test/mediaRegistryEnvironment.js',
@@ -407,10 +407,16 @@ describe('CI test impact planner', () => {
     { changed: 'server/lib/catalog/catalogValidation.js', runner: 'server', guards: ['server/lib/catalog/moduleSummaries.test.js'] },
     { changed: 'server/lib/persistent/persistentMindCapabilities.js', runner: 'server', guards: ['server/lib/persistent/moduleSummaries.test.js'] },
     { changed: 'server/lib/provider/providerModels.js', runner: 'server', guards: ['server/lib/provider/moduleSummaries.test.js'] },
+    { changed: 'lib/sidecarAuthGate.js', runner: 'server', guards: ['scripts/rootLib.moduleSummaries.test.js'] },
+    { changed: 'scripts/lib/testMemo/analyzer.js', runner: 'server', guards: ['scripts/lib/testMemo/moduleSummaries.test.js'] },
+    { changed: 'server/lib/editorial/checkInfra/voiceCanon.js', runner: 'server', guards: ['server/lib/editorial/checkInfra/moduleSummaries.test.js'] },
+    { changed: 'client/src/lib/newDomain/example.js', runner: 'server', guards: ['scripts/lib-catalog.test.js'] },
+    { changed: 'server/lib/http/moduleSummaries.test.js', runner: 'server', guards: ['scripts/lib-catalog.test.js'] },
     { changed: 'server/routes/sprites.js', runner: 'server', guards: ['server/test/guards/modules.guard.test.js', 'server/lib/apiRouteParity.test.js', 'scripts/generate-prompt-stage-call-sites.test.js'] },
     { changed: 'server/scripts/init-db.sql', runner: 'server', guards: ['server/lib/db.ddlParity.test.js'] },
     { changed: 'server/scripts/init-db.base.sql', runner: 'server', guards: ['server/lib/db.ddlParity.test.js'] },
     { changed: 'client/src/lib/catalogLinks.js', runner: 'client', guards: ['client/src/lib/moduleSummaries.test.js'] },
+    { changed: 'client/src/lib/three/assignProps.js', runner: 'client', guards: ['client/src/lib/three/moduleSummaries.test.js'] },
     { changed: 'client/src/hooks/useAsyncAction.js', runner: 'client', guards: ['client/src/hooks/moduleSummaries.test.js'] },
     { changed: 'client/src/lib/providers/providerModels.js', runner: 'client', guards: ['client/src/lib/moduleSummaries.test.js', 'client/src/lib/providers/moduleSummaries.test.js'] },
     { changed: 'client/src/services/apiSprites.js', runner: 'client', guards: ['client/src/services/moduleSummaries.test.js'] },
@@ -424,6 +430,12 @@ describe('CI test impact planner', () => {
     for (const guard of guards) {
       expect(plan[runner].files, guard).toContain(guard);
     }
+  });
+
+  it('checks the catalog roster when the scripts-side root summary guard is deleted', () => {
+    const rootGuard = 'scripts/rootLib.moduleSummaries.test.js';
+    const catalogTest = 'scripts/lib-catalog.test.js';
+    expect(structuralTestsFor([rootGuard], new Set([catalogTest]))).toContain(catalogTest);
   });
 
   // update.* and the lockfiles already force a full CI plan, so the planner

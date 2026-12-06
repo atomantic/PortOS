@@ -1,3 +1,5 @@
+/** Exercise test and development cache isolation across disposable workspaces. */
+
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
@@ -70,6 +72,9 @@ function checkout(host, name, workspace, configName, dependencies) {
   // The data exclusion belongs to the synthetic checkout, like its cache paths.
   copyFileSync(join(REPO, 'scripts/lib/vitestWatch.js'), join(parent, 'scripts/lib/vitestWatch.js'));
   if (workspace === 'server') {
+    // Keep the configured setup file without loading workflow coordinator
+    // mocks that the synthetic cache tests never use.
+    put(join(root, 'vitest.setup.js'), '');
     // Both configs load this environment relative to themselves. Copy its
     // Node-only support closure intact so setup and teardown run in this checkout.
     for (const file of ['test/dbRunExclusivity.js', 'test/mediaRegistryEnvironment.js', 'lib/mockPathsDataRoot.js']) {

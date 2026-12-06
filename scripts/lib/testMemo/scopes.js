@@ -1,8 +1,8 @@
 /**
- * The test memo's scope analysis: the parameters and `for…of` variables of
- * one file, and what each can hold (`createScopes`). Every helper is a
- * top-level function over one per-file `scopeState`; `createScopes` builds
- * that state once and returns the query API the evaluator uses.
+ * Infer the possible values of test memo function parameters and for-of variables within one
+ * source file.
+ *
+ * createScopes builds one per-file scope state and exposes the evaluator’s query API over it.
  */
 
 import { posix } from 'node:path';

@@ -1,8 +1,5 @@
 /**
- * Test memo orchestration for `scripts/run-ci-tests.js`: decide which of the
- * plan's selected files a trusted green run already verified, and record the
- * new green results afterwards. The same code runs under `npm run pregate`
- * and in CI, so there is one opinion about what the memo covers.
+ * Reuse trusted green test results and record new results for CI and pregate.
  *
  * Selection is closure-based (`testMemo.js`): in `related` mode a test is
  * selected when a changed source is in its module closure, or when its edges
@@ -49,6 +46,7 @@ import { collectionFixtureSources } from '../perf/collectionFixtureSources.js';
 import { getAlwaysRunTests, isGateToolingTest } from './ciPlanRules.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import { isGuardTest } from './guardScanners.js';
+import { isClientBrowserSuite } from './importReach.js';
 import { NEVER_MARKER, TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createDiskFs, createTestMemoAnalyzer, relatedTests } from './testMemo.js';
 import { createReadCoverageCheck } from './testMemo/readCoverage.js';
 import { loadFactsCache } from './testMemo/factsCache.js';
@@ -324,59 +322,23 @@ export const SERVER_HEAVY_SHARD_OWNERS = {
 };
 
 /**
- * Pin real-Chromium suites using hosted durations to balance browser load
- * against each shard's hashed non-browser files (#18795, #20302). New suites
- * stay on the hash until they are pinned.
- */
-export const CLIENT_BROWSER_SHARD_OWNERS = Object.freeze({
-  'client/src/components/DownloadManager.browser.test.js': 1,
-  'client/src/components/media/MediaLightbox.browser.test.js': 1,
-  'client/src/components/musicVideo/BlenderFilmPanel.browser.test.js': 1,
-  'client/src/components/musicVideo/cast/CastAndSetsGreybox.browser.test.js': 1,
-  'client/src/components/ui/ConfirmModal.browser.test.js': 1,
-  'client/src/components/ui/InfoTooltip.browser.test.js': 1,
-  'client/src/lib/musicVideoFlyer.browser.test.js': 1,
-  'client/src/components/ProviderModelSelector.browser.test.js': 2,
-  'client/src/components/brain/tabs/InboxTab.browser.test.js': 2,
-  'client/src/components/cos/tabs/AgentCard.touch.browser.test.js': 2,
-  'client/src/components/cos/tabs/RunsTab.browser.test.js': 2,
-  'client/src/pages/Loras.browser.test.js': 2,
-  'client/src/pages/PageLayout.browser.test.js': 2,
-  'client/src/components/catalog/GenerateImageControl.browser.test.js': 3,
-  'client/src/components/catalog/GreyboxPanel.browser.test.js': 3,
-  'client/src/components/cos/tabs/PreflightProgress.browser.test.js': 3,
-  'client/src/components/goals/GoalsOrganization.browser.test.js': 3,
-  'client/src/main.browser.test.js': 3,
-  'client/src/pages/MoodBoardDetail.browser.test.js': 3,
-  'client/src/components/CmdKSearch.browser.test.js': 4,
-  'client/src/components/Drawer.browser.test.js': 4,
-  'client/src/components/catalog/CatalogMergePanel.browser.test.js': 4,
-  'client/src/components/catalog/GreyboxGlb.browser.test.js': 4,
-  'client/src/components/musicVideo/scene/SceneClipCoverageLayout.browser.test.js': 4,
-  'client/src/pages/VoiceCall.browser.test.js': 4,
-  'client/src/components/catalog/CatalogCard.browser.test.js': 5,
-  'client/src/components/catalog/CatalogReferenceVideo.browser.test.js': 5,
-  'client/src/components/media/AssetReferences.browser.test.js': 5,
-  'client/src/components/musicVideo/scene/SceneCard.browser.test.js': 5,
-  'client/src/components/settings/AiAssignmentsTab.layout.browser.test.js': 5,
-  'client/src/pages/PromptManager.browser.test.js': 5,
-  'client/src/components/ThemeSwitcher.browser.test.js': 6,
-  'client/src/components/goals/GoalsTreeView.browser.test.js': 6,
-  'client/src/components/ui/OverflowMenu.browser.test.js': 6,
-  'client/src/pages/FableLoomStory.browser.test.js': 6,
-  'client/src/pages/Shell.browser.test.js': 6,
-  'client/src/pages/StoryBuilder.browser.test.js': 6,
-});
-
-/**
- * Shard `index` of `count`. The full-width server and client matrices pin costly
- * suites onto their configured owners. The remaining files keep their
- * `vitestShardSlice` owner. Other matrix widths use Vitest's hash alone.
+ * Shard `index` of `count`. Full-width server matrices pin costly suites onto
+ * their configured owners; multi-shard client matrices spread real-Chromium
+ * browser suites deterministically round-robin in sorted order so new suites
+ * balance automatically without maintaining a hardcoded map. Remaining files
+ * keep their `vitestShardSlice` owner.
  */
 export function serverShardSlice(files, options) {
   const { index, count, scope } = options;
-  const owners = scope === 'client' && count === FULL_SUITE_SHARDS.client ? CLIENT_BROWSER_SHARD_OWNERS
-    : scope === 'server' && count === FULL_SUITE_SHARDS.server ? SERVER_HEAVY_SHARD_OWNERS : null;
+  if (scope === 'client' && count > 1) {
+    const browser = files.filter(isClientBrowserSuite).sort();
+    if (browser.length === 0) return vitestShardSlice(files, options);
+    const browserSet = new Set(browser);
+    const hashed = vitestShardSlice(files, options).filter((file) => !browserSet.has(file));
+    const owned = browser.filter((_, pos) => (pos % count) + 1 === index);
+    return [...hashed, ...owned];
+  }
+  const owners = scope === 'server' && count === FULL_SUITE_SHARDS.server ? SERVER_HEAVY_SHARD_OWNERS : null;
   if (!owners) return vitestShardSlice(files, options);
   const pinned = new Set(files.filter((file) => Number.isInteger(owners[file])));
   if (pinned.size === 0) return vitestShardSlice(files, options);

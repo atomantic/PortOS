@@ -283,6 +283,7 @@ const routeContent = (
           <Route path="devtools/github/:tab" element={<GitHub />} />
           <Route path="devtools/github/:tab/:accountId/:threadId" element={<GitHub />} />
           <Route path="devtools/history" element={<HistoryPage />} />
+          <Route path="devtools/history/:tab" element={<HistoryPage />} />
           <Route path="devtools/image-clean" element={<ImageClean />} />
           <Route path="devtools/quota-burn" element={<QuotaBurn />} />
           <Route path="devtools/quota-burn/:familyId" element={<QuotaBurn />} />

@@ -34,6 +34,7 @@ vi.mock('../../services/apiSystem.js', () => ({
 }));
 vi.mock('../../services/apiHarnesses.js', () => ({ runHarnessAction: vi.fn() }));
 vi.mock('./HomebrewUpgrades', () => ({ default: ({ refreshNonce }) => { brewRefresh(refreshNonce); return null; } }));
+vi.mock('./SoftwareAutoMaintenancePanel', () => ({ default: () => null }));
 vi.mock('../../services/apiVideoDownload.js', () => ({
   updateYtDlp: vi.fn(),
   installYtDlp: vi.fn(),

@@ -1,7 +1,9 @@
-// Record-audit DDL — the audit-log table + the generic record_audit_log()
-// trigger function, the list of audited tables, and the trigger builder.
-// Extracted verbatim from ensureSchemaImpl() in server/lib/db.js (#2832) with
-// zero behavior change. server/scripts/init-db.sql is generated from it.
+// Define the record-audit table, shared trigger function, audited-table list, and trigger
+// builder.
+//
+// Extracted from ensureSchemaImpl() (#2832). The fresh-install SQL is generated from these
+// definitions.
+
 export const auditDdl = [
     // ─── Deletion audit log (incident #1248-follow-up) ──────────────────────
     // Append-only forensic trail of EVERY tombstone (soft-delete), un-tombstone

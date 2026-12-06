@@ -155,4 +155,17 @@ describe('guard corpus pathspec parity with git (#16996)', () => {
     expect(corpus.read(fresh)).toBe('fresh text');
     await expect(Array.fromAsync(corpus.readSources([missing]))).rejects.toMatchObject({ code: 'ENOENT' });
   });
+
+  it('shares async reads with the sync cache and handles missing or directory paths when allowMissing is set', async () => {
+    const file = join(root, 'async-cached.txt');
+    writeFileSync(file, 'async-v1');
+    const corpus = createGuardCorpus(root);
+    expect(await corpus.readAsync('async-cached.txt')).toBe('async-v1');
+    writeFileSync(file, 'async-v2');
+    expect(corpus.read(file)).toBe('async-v1');
+    expect(await corpus.readAsync(file)).toBe('async-v1');
+    expect(await corpus.readAsync('does-not-exist.txt', { allowMissing: true })).toBeNull();
+    expect(await corpus.readAsync('server', { allowMissing: true })).toBeNull();
+    await expect(corpus.readAsync('does-not-exist.txt')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 });

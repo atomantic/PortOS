@@ -1,3 +1,5 @@
+/** Configure Vitest watch mode for reliable checkout-local change detection. */
+
 import { fileURLToPath } from 'node:url';
 
 export const VITEST_WATCH_OPTIONS = {

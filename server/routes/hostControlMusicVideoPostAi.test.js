@@ -69,7 +69,7 @@ vi.mock('../services/meatspace/meatspacePostAdaptive.js', async (importOriginal)
   resolveDrillConfig: vi.fn(async (_type, config) => ({ config: config ?? {}, adaptive: null, progression: null })),
 }));
 
-import musicVideoRoutes from './musicVideo.js';
+import musicVideoRoutes from './musicVideo/index.js';
 import meatspaceRoutes from './meatspacePostRoutes.js';
 import { __setCoverArtDepsForTests } from '../services/musicVideo/coverArt.js';
 import { createProject } from '../services/musicVideo/projects.js';

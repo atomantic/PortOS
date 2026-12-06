@@ -1,3 +1,5 @@
+/** Build AI Toolkit routes for starting, canceling, listing, and deleting runs. */
+
 import { resolveExecutionOptions } from '../internal/executionOptions.js';
 import { runSchema, runsListQuerySchema, runsBulkDeleteQuerySchema, validate, sanitizeScreenshotRefs } from '../validation.js';
 

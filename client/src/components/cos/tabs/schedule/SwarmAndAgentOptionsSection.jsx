@@ -1,3 +1,4 @@
+import { canUseParallelClaimBatches, hasCustomClaimPrompt } from '../../../../../../server/lib/cos/scheduledClaimBatches.js';
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_DEFAULT, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, STALL_NUDGE_OPTION, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES } from '../../constants';
 import MetadataToggleRow from './MetadataToggleRow';
 import TaskOverrides from './TaskOverrides';
@@ -9,6 +10,8 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
   // ON unless explicitly false, so it reads from the same rule the server's
   // nudge gate applies (ptyEventHandlers.js).
   const stallNudgeEnabled = config.taskMetadata?.stallNudge !== false;
+  const overlapEnabled = taskType === 'claim-issue' && config.taskMetadata?.parallelClaimBatches === true;
+  const canOverlap = canUseParallelClaimBatches(taskType, config) && config.taskMetadata?.swarmCount >= 2;
 
   return (
     <TaskOverrides label="Swarm, branches & agent options" activeCount={activeCount}>
@@ -28,10 +31,25 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
           </select>
           <p className="text-xs text-gray-500 mt-1">
             {SWARM_COUNT_OPTIONS.find(o => o.value === (config.taskMetadata?.swarmCount || 0))?.description}.
-            {' '}Mirrors slashdo <code>/do:next --swarm</code> — each run partitions independent issues, fans out one worktree agent per issue, and serializes the merges. GitHub/GitLab issue trackers only.
+            {' '}{overlapEnabled && canOverlap
+              ? 'For scheduled GitHub runs this is the maximum batch size, further limited by available CoS agent slots.'
+              : <>Mirrors slashdo <code>/do:next --swarm</code> for GitHub and GitLab issue trackers.</>}
           </p>
         </div>
       )}
+
+      {taskType === 'claim-issue' && <MetadataToggleRow
+        label="Overlap scheduled batches"
+        description={canOverlap
+          ? 'GitHub only. Each issue uses one CoS agent slot. The global and per-project limits cap the batch, and empty or full slots start nothing.'
+          : hasCustomClaimPrompt(config)
+            ? 'Custom claim prompts use the ordinary schedule. Restore the shipped prompt to overlap batches.'
+            : 'Set a cron schedule (try every 5–10 minutes), turn off Perpetual, and select a swarm size first.'}
+        enabled={overlapEnabled}
+        disabled={updating || (!overlapEnabled && !canOverlap)}
+        ariaLabel="Overlap scheduled claim batches"
+        onToggle={() => onMetadataChange('parallelClaimBatches', !overlapEnabled)}
+      />}
 
       {BRANCHES_PER_AGENT_TASK_TYPES.has(taskType) && (
         <div>

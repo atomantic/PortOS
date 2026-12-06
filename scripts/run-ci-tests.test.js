@@ -948,7 +948,7 @@ describe('ci.yml shard wiring', () => {
       expect(body, id).toContain('CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}');
       // Shards race to save one immutable cache entry; without the shard in
       // the key the winner's 1/n of the transform artifacts is all that persists.
-      expect(body, id).toMatch(/key: vitest-\w+-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\([^)]*\) \}\}-\$\{\{ hashFiles\([^)]*\) \}\}-\$\{\{ matrix\.shard \}\}of\$\{\{ strategy\.job-total \}\}/);
+      expect(body, id).toMatch(/key: vitest-\w+-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\((?:(?!\}\}).)+\) \}\}-\$\{\{ (?:(?!\}\}).)*hashFiles\((?:(?!\}\}).)+\) \}\}-\$\{\{ matrix\.shard \}\}of\$\{\{ strategy\.job-total \}\}/);
     }
   });
 
@@ -985,7 +985,7 @@ describe('ci.yml shard wiring', () => {
     }
     const liveRestore = 'fromJSON(needs.impact.outputs.plan).db_live_restore';
     const dbGate = `if: fromJSON(steps.db-plan.outputs.remaining) > 0 || ${liveRestore}\n`;
-    const cacheAction = 'uses: ./.github/actions/server-vitest-cache';
+    const cacheAction = 'uses: ./.github/actions/vitest-cache';
     expect(cache).toContain(cacheAction);
     expect(body.indexOf(cacheAction)).toBe(body.lastIndexOf(cacheAction));
     for (const step of [cache, provision, tools, run]) expect(step).toContain(dbGate);
@@ -1018,7 +1018,7 @@ describe('ci.yml shard wiring', () => {
     const planIndex = body.indexOf('- name: Check remaining browser suites');
     const toolsIndex = body.indexOf('- name: Install audio verification tools');
     const recheckIndex = body.indexOf('- name: Recheck browser suites after audio setup');
-    const cacheIndex = body.indexOf('uses: ./.github/actions/server-vitest-cache');
+    const cacheIndex = body.indexOf('uses: ./.github/actions/vitest-cache');
     const clientIndex = body.indexOf('uses: ./.github/actions/setup-client');
     expect(memoIndex).toBeGreaterThan(0);
     expect(memoIndex).toBeLessThan(planIndex);

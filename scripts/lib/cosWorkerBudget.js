@@ -1,9 +1,9 @@
 /**
- * Local Vitest worker budget derived from the CoS settings, so the app's
- * "max concurrent agents" is the one knob for host load — no env var to set.
- * Every concurrent agent may run its own gate, so the host's cores are divided
- * by that cap. The result only ever LOWERS the proven per-workspace cap.
- * Builtins only: vitest configs and pre-install scripts import this.
+ * Derive the local Vitest worker cap from the CoS concurrent-agent limit and host CPU capacity.
+ *
+ * Each agent can run its own gate, so the budget divides host cores across the permitted agents
+ * and only lowers the per-workspace cap. Vitest configurations and pre-install scripts import
+ * this module, which depends only on builtins.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

@@ -135,7 +135,7 @@ vi.mock('../services/musicVideo/cast/castAndSetsService.js', () => ({
 import codeAnimationRoutes from './codeAnimation.js';
 import musicRoutes from './music.js';
 import tracksRoutes from './tracks.js';
-import musicVideoRoutes from './musicVideo.js';
+import musicVideoRoutes from './musicVideo/index.js';
 import { buildCodeAnimationRequest, generateCodeAnimationBrief, } from '../services/codeAnimation/index.js';
 import { writeLyrics } from '../services/musicDesigner.js';
 import { drawWaveSketchForTrack } from '../services/musicWaveform.js';

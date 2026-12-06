@@ -1,6 +1,6 @@
 /**
  * Publish routes of the Music Video surface: the publish kit, cover art and thumbnails, platform posts and cross-links (#16097).
- * Mounted from musicVideo.js at the position of its first route so match order
+ * Mounted from musicVideo/index.js at the position of its first route so match order
  * against the remaining routes is unchanged.
  */
 

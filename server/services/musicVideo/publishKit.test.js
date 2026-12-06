@@ -56,7 +56,7 @@ function buildEnded(jobId) {
   return new Promise((resolve, reject) => {
     const res = {
       writeHead() {},
-      req: { on() {} },
+      on() {},
       end() {},
       write(frame) {
         const payload = JSON.parse(frame.slice('data: '.length));

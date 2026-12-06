@@ -1,7 +1,7 @@
 /**
- * `pathWithin(dir, ...segments)` for repository tooling: `path.join()` that
- * throws when the result is outside `dir`. The implementation lives in the root
- * `lib/pathWithin.js`, shared with `server/`; the test memo trusts the name as
- * imported from either module (docs/TEST_MEMO.md, "Variable path segments").
+ * Re-export pathWithin for repository tools that join paths inside a required directory.
+ *
+ * The root lib/pathWithin.js implementation is shared with the server. The test memo recognizes
+ * imports from either location.
  */
 export { pathWithin } from '../../lib/pathWithin.js';

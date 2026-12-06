@@ -21,7 +21,7 @@ const ROOT = () => lazyTempDataRoot('mv-spend-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
-const { default: musicVideoRoutes } = await import('./musicVideo.js');
+const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects.js');
 const { mediaJobEvents } = await import('../services/mediaJobQueue/index.js');
 const { initMusicVideoRenderSpendHook, __testing: hook } = await import('../services/musicVideoRenderSpendHook.js');

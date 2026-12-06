@@ -48,11 +48,21 @@ describe('POST /api/html-pages/runs', () => {
     expect(mocks.startRuns).toHaveBeenCalledWith({ models: [], routes: [{ providerId: 'example-cli', model: null, effort: 'high' }], pages: ['A'] });
   });
 
+  it.each(['story-baseline-v1', 'story-director-v1'])('queues the shipped challenge %s without needing pasted text', async (storyChallenge) => {
+    mocks.startRuns.mockResolvedValue([{ id: 'run-1', status: 'queued' }]);
+    const res = await request(app).post('/api/html-pages/runs').send({ models: [model], storyChallenge });
+    expect(res.status).toBe(202);
+    expect(mocks.startRuns).toHaveBeenCalledWith({ models: [model], routes: [], storyChallenge });
+  });
+
   it.each([
     ['no models', { models: [], pages: ['A'] }],
     ['a repeated model', { models: [model, model], pages: ['A'] }],
     ['an unknown runtime', { models: [{ backend: 'cloud', modelId: 'x' }], pages: ['A'] }],
     ['no pages', { models: [model] }],
+    ['an unknown challenge', { models: [model], storyChallenge: 'imaginary-v2' }],
+    ['an overridden fixed benchmark', { models: [model], storyChallenge: 'story-baseline-v1', pages: ['A'] }],
+    ['more than one director seed', { models: [model], storyChallenge: 'story-director-v1', pages: ['A', 'B'] }],
     ['an empty page list', { models: [model], pages: [] }],
     ['more pages than the cap', { models: [model], pages: Array.from({ length: 6 }, (_, i) => `page ${i}`) }],
     ['a blank brief', { models: [model], pages: ['   '] }],

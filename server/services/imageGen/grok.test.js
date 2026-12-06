@@ -502,7 +502,7 @@ describe('grok provider — directed-path harvest', () => {
         if (msg.includes('"type":"complete"')) throw new Error('subscriber write failed');
       }),
       end: vi.fn(),
-      req: { on: vi.fn() },
+      on: vi.fn(),
     };
     grok.attachSseClient(job.jobId, throwingClient);
 

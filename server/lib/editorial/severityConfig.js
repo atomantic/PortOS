@@ -1,8 +1,9 @@
 /**
- * Editorial readiness settings and severity configuration — the frozen DEFAULT severity weights and per-gate
- * blocking-severity sets, plus pure merge/resolve/sanitize helpers that let a SERIES
- * override either without clobbering defaults when no override is set. Pure; the severity
- * enum is `CHECK_SEVERITIES` so gate, weights and blocking sets cannot drift.
+ * Define editorial severity weights and readiness gate defaults, with pure helpers for
+ * per-series overrides.
+ *
+ * Weights and blocking sets share CHECK_SEVERITIES so their vocabulary stays aligned with the
+ * gates.
  *
  * ABSENT vs INTENTIONALLY-EMPTY is load-bearing: an absent weight key (or a non-finite /
  * negative value) keeps the default. For blocking sets, an absent gate (or non-array)

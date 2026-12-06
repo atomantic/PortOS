@@ -36,11 +36,15 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { syncCategoryParamSchema, tombstoneSweepBodySchema } from '../lib/dataSyncValidation.js';
+import {
+  syncCategoryParamSchema,
+  syncChecksumQuerySchema,
+  syncSnapshotQuerySchema,
+  tombstoneSweepBodySchema,
+} from '../lib/dataSyncValidation.js';
 import * as dataSync from '../services/dataSync.js';
 import { sweepTombstones, getSweepStatus } from '../services/sharing/tombstoneGc.js';
 import { authorizePeerPull } from '../services/sharing/peerPullAuthorization.js';
-import { MAX_MANIFEST_SLOTS } from '../lib/syncManifest.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 
@@ -76,39 +80,6 @@ router.post('/tombstones/sweep', asyncHandler(async (req, res) => {
   const result = await sweepTombstones(options);
   res.json(result);
 }));
-
-// Optional `?forPeer=<instanceId>` — the REQUESTING peer's instanceId. When
-// present, the snapshot/checksum is scoped to EXCLUDE records that peer
-// already receives from us per-record via the push pipeline (its inbound
-// coverage), so the snapshot carries only un-subscribed records + tombstones
-// for torn-down subs. Absent (older peers, non-peer callers) → full snapshot,
-// applied idempotently by the receiver. Express returns an array for repeated
-// query keys; the `typeof === 'string'` guard drops those so only a single
-// scalar instanceId scopes the request. Trim + length-cap the value (matching
-// the defensive id handling in the peerSync routes) so stray whitespace or a
-// malformed/oversized client value can't become a junk cache key.
-const forPeerOf = (req) => {
-  if (typeof req.query.forPeer !== 'string') return undefined;
-  const trimmed = req.query.forPeer.trim().slice(0, 128);
-  return trimmed.length > 0 ? trimmed : undefined;
-};
-
-// Optional `?slots=<id>,<id>` on the snapshot read — the per-instance slots a
-// manifest-aware puller diffed as stale. Only a manifest-serving category
-// (`usage`) honours it; everything else ignores it and serves the whole
-// payload, and so does a manifest category given no slots (an older peer, or a
-// puller whose manifest fetch failed). Bounded the same way `forPeer` is: a
-// single scalar, trimmed, per-id length-capped, and capped in COUNT so a
-// hostile query string can't turn into an unbounded Set. Repeated keys arrive
-// as an array from Express and are dropped.
-const slotsOf = (req) => {
-  if (typeof req.query.slots !== 'string') return undefined;
-  const ids = req.query.slots.split(',')
-    .map((id) => id.trim().slice(0, 128))
-    .filter((id) => id.length > 0)
-    .slice(0, MAX_MANIFEST_SLOTS);
-  return ids.length > 0 ? ids : undefined;
-};
 
 router.get('/:category/video-inventory', asyncHandler(async (req, res) => {
   const category = validateRequest(syncCategoryParamSchema, req.params.category);
@@ -146,8 +117,9 @@ router.get('/:category/manifest', asyncHandler(async (req, res) => {
 // GET /api/sync/:category/checksum — return checksum only (lightweight)
 router.get('/:category/checksum', asyncHandler(async (req, res) => {
   const category = validateRequest(syncCategoryParamSchema, req.params.category);
+  const { forPeer } = validateRequest(syncChecksumQuerySchema, req.query);
   await authorizeSyncPull(req, category);
-  const result = await dataSync.getChecksum(category, { forPeerId: forPeerOf(req) });
+  const result = await dataSync.getChecksum(category, { forPeerId: forPeer });
   if (!result) throw new ServerError('Category not found', { status: 404 });
   res.json(result);
 }));
@@ -155,8 +127,9 @@ router.get('/:category/checksum', asyncHandler(async (req, res) => {
 // GET /api/sync/:category/snapshot — return category data + checksum
 router.get('/:category/snapshot', asyncHandler(async (req, res) => {
   const category = validateRequest(syncCategoryParamSchema, req.params.category);
+  const { forPeer, slots } = validateRequest(syncSnapshotQuerySchema, req.query);
   await authorizeSyncPull(req, category);
-  const snapshot = await dataSync.getSnapshot(category, { forPeerId: forPeerOf(req), slots: slotsOf(req) });
+  const snapshot = await dataSync.getSnapshot(category, { forPeerId: forPeer, slots });
   if (!snapshot) throw new ServerError('Category not found', { status: 404 });
   res.json(snapshot);
 }));

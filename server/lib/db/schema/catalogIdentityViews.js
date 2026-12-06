@@ -1,6 +1,9 @@
-// Read-only views retain owner-reviewed evidence without rewriting foreign rows.
-// Source snapshots remain authoritative. A survivor's live rows (including
-// tombstones) take precedence over its retained pre-consolidation evidence.
+// Expose retained catalog identity evidence through read-only views that leave foreign rows
+// intact.
+//
+// Source snapshots remain authoritative. A survivor’s live rows, including tombstones, take
+// precedence over its retained pre-consolidation evidence.
+
 const ASSOCIATIONS = {
   sources: ['catalog_ingredient_sources', ['ingredient_id', 'scrap_id']],
   refs: ['catalog_ingredient_refs', ['ingredient_id', 'ref_kind', 'ref_id', 'role']],

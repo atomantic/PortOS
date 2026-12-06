@@ -31,7 +31,7 @@ vi.mock('../services/musicVideo/requireProject.js', () => ({ requireProject: vi.
 vi.mock('../services/musicVideo/excerptRender.js', async (importOriginal) => ({
   ...await importOriginal(), startExcerptRender: sink.startExcerptRender,
 }));
-const mounts = [['/api/music-video', (await import('./musicVideo.js')).default]];
+const mounts = [['/api/music-video', (await import('./musicVideo/index.js')).default]];
 const PROJECT = '/api/music-video/example-project';
 
 beforeEach(() => {

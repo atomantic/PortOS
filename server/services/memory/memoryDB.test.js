@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { withTransaction } from '../../lib/db.js';
 import { mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
+import * as memoryDB from './memoryDB.js';
 import { createMemory, hybridSearchMemories } from './memoryDB.js';
 
 vi.mock('../../lib/db.js', async importOriginal => ({
@@ -38,4 +39,17 @@ it('reports the fused candidate count before truncating hybrid search results', 
   const result = await hybridSearchMemories('query', null, { limit: 2 });
   expect(result.memories).toHaveLength(2);
   expect(result.total).toBe(3);
+});
+
+it('preserves the complete public memoryDB API across its decomposed modules', () => {
+  expect(Object.keys(memoryDB).sort()).toEqual([
+    'approveMemory', 'archiveMemory', 'clearExpired', 'consolidateMemories', 'countMemories',
+    'createMemory', 'flushBM25Index', 'getBM25Stats', 'getBrainMemoryLinks', 'getCategories',
+    'getGraphData', 'getMemories', 'getMemory', 'getMemoryIdsMissingEmbedding',
+    'getMemoryVersion', 'getMemoryVersions', 'getStats', 'getTags', 'getTimeline',
+    'hybridSearchMemories', 'invalidateCaches', 'linkMemories', 'peekMemories', 'peekMemory',
+    'purgeMemory', 'rebuildBM25Index', 'recordMemoryAccess', 'rejectMemory', 'reviewMindMemory',
+    'searchMemories', 'selectMindMemoryForReview', 'updateMemory', 'updateMemoryEmbedding',
+    'upsertBrainMemory', 'withPendingMemories',
+  ]);
 });

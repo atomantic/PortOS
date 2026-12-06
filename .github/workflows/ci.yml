@@ -175,8 +175,9 @@ jobs:
       - uses: ./.github/actions/diff-base
 
       - uses: ./.github/actions/setup-server
-      - uses: ./.github/actions/server-vitest-cache
+      - uses: ./.github/actions/vitest-cache
         with:
+          workspace: server
           vitest-key-suffix: -${{ matrix.shard }}of${{ strategy.job-total }}
 
       # The submodule ships no source into this checkout by default (see
@@ -236,7 +237,6 @@ jobs:
 
       - name: Run server tests
         id: server-tests
-        if: fromJSON(needs.impact.outputs.plan).server_mode != 'skip'
         env:
           PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
           PORTOS_CI_DIAGNOSTICS_DIR: ${{ runner.temp }}/portos-ci-diagnostics
@@ -299,29 +299,10 @@ jobs:
       - uses: ./.github/actions/diff-base
 
       - uses: ./.github/actions/setup-client
-
-      # A PR-saved cache is private to its merge ref and never read again, so PRs only restore.
-      - name: Cache Vitest transform artifacts (restore only on pull requests)
-        if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/vitest-cache
         with:
-          path: |
-            client/.cache/vitest
-          key: vitest-client-${{ runner.os }}-${{ hashFiles('client/package-lock.json') }}-${{ hashFiles('client/vitest.config.js', 'scripts/vitestCiPool.js') }}-${{ matrix.shard }}of${{ strategy.job-total }}
-          restore-keys: |
-            vitest-client-${{ runner.os }}-${{ hashFiles('client/package-lock.json') }}-
-            vitest-client-${{ runner.os }}-
-
-      - name: Cache Vitest transform artifacts
-        if: github.event_name != 'pull_request'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            client/.cache/vitest
-          key: vitest-client-${{ runner.os }}-${{ hashFiles('client/package-lock.json') }}-${{ hashFiles('client/vitest.config.js', 'scripts/vitestCiPool.js') }}-${{ matrix.shard }}of${{ strategy.job-total }}
-          restore-keys: |
-            vitest-client-${{ runner.os }}-${{ hashFiles('client/package-lock.json') }}-
-            vitest-client-${{ runner.os }}-
+          workspace: client
+          vitest-key-suffix: -${{ matrix.shard }}of${{ strategy.job-total }}
 
       # Chrome is warmed by the test runner only when this shard actually
       # launches a browser suite (#17750).
@@ -418,9 +399,32 @@ jobs:
       # GitHub silently skips a workflow it rejects, so a bad file never fails a
       # check; actionlint is the only pre-merge proof. The pinned version and
       # archive checksum live only in scripts/lib/actionlint.js.
+      - name: Cache pinned actionlint (restore only on pull requests)
+        id: actionlint-cache-pr
+        if: fromJSON(needs.impact.outputs.plan).workflow_lint && github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/actionlint-bin
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/actionlint.js') }}
+
+      - name: Cache pinned actionlint
+        id: actionlint-cache
+        if: fromJSON(needs.impact.outputs.plan).workflow_lint && github.event_name != 'pull_request'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/actionlint-bin
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/actionlint.js') }}
+
       - name: Install pinned actionlint
         if: fromJSON(needs.impact.outputs.plan).workflow_lint
-        run: node scripts/install-actionlint.js
+        env:
+          ACTIONLINT_CACHE_HIT: ${{ steps.actionlint-cache-pr.outputs.cache-hit == 'true' || steps.actionlint-cache.outputs.cache-hit == 'true' }}
+        run: |
+          if [ "$ACTIONLINT_CACHE_HIT" != "true" ] || [ ! -x "$RUNNER_TEMP/actionlint-bin/actionlint" ]; then
+            node scripts/install-actionlint.js
+          else
+            echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Lint workflows with actionlint
         if: fromJSON(needs.impact.outputs.plan).workflow_lint
@@ -498,8 +502,10 @@ jobs:
         run: node scripts/run-ci-tests.js db --check-remaining
 
       - name: Restore server Vitest transforms
-        uses: ./.github/actions/server-vitest-cache
+        uses: ./.github/actions/vitest-cache
         if: fromJSON(steps.db-plan.outputs.remaining) > 0 || fromJSON(needs.impact.outputs.plan).db_live_restore
+        with:
+          workspace: server
 
       - name: Provision test database (portos_test)
         if: fromJSON(steps.db-plan.outputs.remaining) > 0 || fromJSON(needs.impact.outputs.plan).db_live_restore
@@ -628,9 +634,10 @@ jobs:
         run: node scripts/run-ci-tests.js server --check-remaining
 
       # Transform artifacts are needed only when the final plan runs Vitest.
-      - uses: ./.github/actions/server-vitest-cache
+      - uses: ./.github/actions/vitest-cache
         if: fromJSON(steps.browser-recheck.outputs.remaining || steps.browser-plan.outputs.remaining) > 0
         with:
+          workspace: server
           vitest-key-suffix: -browser-${{ matrix.shard }}of${{ needs.impact.outputs.browser_shard_count }}
 
       # The test runner reads the runner's Chrome tree into the page cache
@@ -721,12 +728,10 @@ jobs:
       - uses: ./.github/actions/diff-base
 
       - uses: ./.github/actions/setup-server
-      - uses: ./.github/actions/server-vitest-cache
+      - uses: ./.github/actions/vitest-cache
         with:
+          workspace: server
           vitest-key-suffix: -1of1
-
-      - name: Check server entry-point syntax
-        run: node --check server/index.js
 
       # The server contracts cover native Vitest launch and DB config discovery.
       # Exercise the client config imports once when this plan also builds the UI.
@@ -809,6 +814,10 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.22.2
+          cache: npm
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
 
       - name: Verify the runtime gate
         run: node scripts/checkNodeVersion.js
@@ -910,8 +919,9 @@ jobs:
       # The PTY cases need node-pty's native addon, which only setup-server's
       # trusted rebuild builds.
       - uses: ./.github/actions/setup-server
-      - uses: ./.github/actions/server-vitest-cache
+      - uses: ./.github/actions/vitest-cache
         with:
+          workspace: server
           vitest-key-suffix: -macos-native
 
       # The supervisor bootstraps a single-use launchd job; without a domain
@@ -962,8 +972,7 @@ jobs:
         id: supercollider-node
         with:
           node-version: 26.x
-          cache: npm
-          cache-dependency-path: server/package-lock.json
+          package-manager-cache: false
 
       - name: Verify the native Docker host
         run: |

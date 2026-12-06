@@ -530,9 +530,33 @@ describe('Apps Lifecycle Routes', () => {
   });
 
   describe('GET /api/apps/:id/logs', () => {
-    it.each(['--force', '-1', '.hidden', 'other-app', '', 'x'.repeat(121)])('rejects unsafe or foreign process %s before PM2 reads', async (processName) => {
+    it.each(['--force', '-1', '.hidden', '', 'x'.repeat(121)])('rejects unsafe process %s via query validation before PM2 reads', async (processName) => {
       appsService.getAppById.mockResolvedValue({ id: 'app-001', pm2ProcessNames: ['test-app', 'test-worker'] });
       const response = await request(app).get(`/api/apps/app-001/logs?process=${processName}`);
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('VALIDATION_ERROR');
+      expect(pm2Service.getLogs).not.toHaveBeenCalled();
+    });
+
+    it('rejects repeated process query parameter before PM2 reads', async () => {
+      appsService.getAppById.mockResolvedValue({ id: 'app-001', pm2ProcessNames: ['test-app', 'test-worker'] });
+      const response = await request(app).get('/api/apps/app-001/logs?process=test-app&process=test-worker');
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('VALIDATION_ERROR');
+      expect(pm2Service.getLogs).not.toHaveBeenCalled();
+    });
+
+    it('rejects foreign process not owned by the app before PM2 reads', async () => {
+      appsService.getAppById.mockResolvedValue({ id: 'app-001', pm2ProcessNames: ['test-app', 'test-worker'] });
+      const response = await request(app).get('/api/apps/app-001/logs?process=other-app');
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('INVALID_PROCESS_NAME');
+      expect(pm2Service.getLogs).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unsafe default process stored on the app before PM2 reads', async () => {
+      appsService.getAppById.mockResolvedValue({ id: 'app-001', pm2ProcessNames: ['--force'] });
+      const response = await request(app).get('/api/apps/app-001/logs');
       expect(response.status).toBe(400);
       expect(response.body.code).toBe('INVALID_PROCESS_NAME');
       expect(pm2Service.getLogs).not.toHaveBeenCalled();

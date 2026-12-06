@@ -1,3 +1,5 @@
+/** Create disposable repositories and trace update steps for updater contract tests. */
+
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

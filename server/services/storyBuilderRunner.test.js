@@ -21,7 +21,7 @@ function fakeRes() {
     writeHead: vi.fn(),
     write: vi.fn((s) => writes.push(s)),
     end: vi.fn(),
-    req: { on: vi.fn() },
+    on: vi.fn(),
   };
 }
 

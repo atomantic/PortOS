@@ -1,8 +1,6 @@
 /**
- * Voice + canon-state prompt summaries (#2842 split of checkInfra.js). Renders
- * the authored voice fields, style-guide intent, character state/trait facts and
- * the continuity ledger into the compact text blocks the LLM checks pass
- * alongside the manuscript.
+ * Render authored voice, style intent, character state, and continuity-ledger summaries for LLM
+ * manuscript checks.
  */
 
 import { characterNameTokens } from './rosterCast.js';

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -16,7 +17,7 @@ import {
 import { Link } from '../../lib/router/index.js';
 import Pill from '../ui/Pill.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';
-const GalleryImagePicker = lazy(() => import('../imageGen/GalleryImagePicker'));
+const GalleryImagePicker = lazyWithReload(() => import('../imageGen/GalleryImagePicker'));
 
 const selectClass = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
 const actionClass = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-port-accent px-3 py-2 text-sm font-medium text-white disabled:opacity-50';

@@ -72,6 +72,7 @@ vi.mock('./eidoverse/eidoverse.js', () => ({
   setEidoverseWorldsOrigin: mock.setEidoverseWorldsOrigin,
 }));
 
+import { DETECTOR_FEATURE_IDS } from '../lib/instanceFeatureRegistry.js';
 import {
   detectFeatureConfiguration,
   getInstanceFeatures,
@@ -504,5 +505,13 @@ describe('instance features', () => {
       target: 'post',
       payload: { id: 'post', enabled: false },
     }));
+  });
+
+  it('keeps DETECTOR_FEATURE_IDS in sync with the runtime DETECTORS table', () => {
+    const detectedFeatureIds = resolveInstanceFeatures({}, { detected: {} })
+      .filter((feature) => feature.source === 'detect-failed')
+      .map((feature) => feature.id)
+      .sort();
+    expect([...DETECTOR_FEATURE_IDS].sort()).toEqual(detectedFeatureIds);
   });
 });

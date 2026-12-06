@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useId, useState } from 'react';
+import { Suspense, useEffect, useId, useState } from 'react';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 import { Link, useNavigate } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { decideSetupRecipe, getGettingStarted, recordRecoveryCoverage } from '../../services/apiAppShell.js';
@@ -7,7 +8,7 @@ import { formatDate } from '../../lib/formatters.js';
 
 // The guided Voice setup is the same stateful VoiceTab the Voice settings page
 // uses, so choices, installs and status stay owned by one implementation.
-const VoiceTab = lazy(() => import('../settings/VoiceTab.jsx'));
+const VoiceTab = lazyWithReload(() => import('../settings/VoiceTab.jsx'));
 
 const EVENTS = ['onboarding:changed', 'providers:changed', 'provider-readiness:changed', 'voice:config:changed'];
 const BUTTON = 'min-h-[44px] rounded-lg border border-port-border px-3 py-2 text-sm hover:border-port-accent disabled:opacity-50';

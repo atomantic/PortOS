@@ -3,7 +3,7 @@ import { ExternalLink } from './icons';
 import { NavLink, useLocation } from '../lib/router/index.js';
 import { localRowHref } from '../lib/navPresentation.js';
 
-export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0, onDismiss, scheduleCloseFlyout, cancelCloseFlyout, isActive }) {
+export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0, onDismiss, scheduleCloseFlyout, cancelCloseFlyout, isActive, renderPin }) {
   const location = useLocation();
   const ref = useRef(null);
   const [top, setTop] = useState(anchor.top);
@@ -61,32 +61,35 @@ export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0,
       : isActive(child.to);
     return (
       <li key={`flyout-${child.to}`}>
-        <NavLink
-          to={child.to}
-          end={child.end}
-          onClick={close}
-          title={child.label}
-          className={`flex items-start gap-3 px-3 py-2 text-sm min-w-0 ${
-            childActive
-              ? 'bg-port-accent/10 text-port-accent'
-              : 'text-gray-300 hover:text-white hover:bg-port-border/50'
-          }`}
-        >
-          <ChildIcon size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
-          <span className="min-w-0 break-words leading-snug">{child.label}</span>
-        </NavLink>
+        <div className="group flex min-w-0 items-center">
+          <NavLink
+            to={child.to}
+            end={child.end}
+            onClick={close}
+            title={child.label}
+            className={`flex flex-1 items-start gap-3 px-3 py-2 text-sm min-w-0 ${
+              childActive
+                ? 'bg-port-accent/10 text-port-accent'
+                : 'text-gray-300 hover:text-white hover:bg-port-border/50'
+            }`}
+          >
+            <ChildIcon size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="min-w-0 break-words leading-snug">{child.label}</span>
+          </NavLink>
+          {renderPin?.(child)}
+        </div>
         {child.grandChildren && child.grandChildren.length > 0 && (
           <ul className="ml-7 my-0.5 border-l border-port-border/50 pl-2">
             {child.grandChildren.map((gc) => {
               const prefix = gc.activePathPrefix || gc.to;
               const gcActive = location.pathname === prefix || location.pathname.startsWith(prefix + '/');
               return (
-                <li key={`flyout-gc-${gc.to}`}>
+                <li key={`flyout-gc-${gc.to}`} className="group flex min-w-0 items-center">
                   <NavLink
                     to={gc.to}
                     onClick={close}
                     title={gc.title || gc.label}
-                    className={`min-h-[44px] flex items-center lg:min-h-0 lg:block pointer-coarse:min-h-11 pointer-coarse:flex pointer-coarse:items-center px-2 py-1 rounded text-xs transition-colors min-w-0 break-words leading-snug ${
+                    className={`min-h-[44px] flex flex-1 items-center lg:min-h-0 lg:block pointer-coarse:min-h-11 pointer-coarse:flex pointer-coarse:items-center px-2 py-1 rounded text-xs transition-colors min-w-0 break-words leading-snug ${
                       gcActive
                         ? 'text-port-accent font-medium'
                         : 'text-gray-400 hover:text-white hover:bg-port-border/30'
@@ -94,6 +97,7 @@ export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0,
                   >
                     {gc.label}
                   </NavLink>
+                  {renderPin?.(gc)}
                 </li>
               );
             })}

@@ -1,7 +1,5 @@
 /**
- * Copy-edit prose-tic deterministic primitives (#1306) for the editorial check
- * registry. Pure and dependency-free (no side-effecting imports) so it stays
- * unit-testable in isolation — mirrors ./cliches.js and ./nameSimilarity.js.
+ * Provide dependency-free prose-tic detectors for the copy-edit check group (#1306).
  *
  * Word-level scanners backing the deterministic "copy-edit" check group in
  * checkRegistry.js:

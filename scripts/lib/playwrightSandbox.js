@@ -1,3 +1,5 @@
+/** Enforce Chromium sandboxing in Playwright fixture launch options. */
+
 const DISABLED_SANDBOX_FLAGS = new Set([
   '--no-sandbox', '--disable-setuid-sandbox', '--disable-seccomp-filter-sandbox', '--disable-gpu-sandbox',
 ]);

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   APP_FEATURE_IDS,
+  DETECTOR_FEATURE_IDS,
   INSTANCE_FEATURES,
   INSTANCE_FEATURE_IDS,
   INSTANCE_FEATURE_GROUPS,
   INSTANCE_FEATURE_GROUP_IDS,
   countConfiguredInstances,
   resolveInstanceFeature,
+  shouldWarmInstanceFeature,
   storedInstanceFeatureOverride,
 } from './instanceFeatureRegistry.js';
 
@@ -164,5 +166,36 @@ describe('resolveInstanceFeature', () => {
       enabled: false,
       source: 'default',
     });
+  });
+});
+
+describe('shouldWarmInstanceFeature', () => {
+  it('warms untouched detector-backed features without probing and skips them when explicitly disabled', () => {
+    for (const id of ['iterm', 'rigging', 'jira', 'datadog', 'facetime']) {
+      expect(DETECTOR_FEATURE_IDS).toContain(id);
+      expect(shouldWarmInstanceFeature(id, {}), `${id} untouched`).toBe(true);
+      expect(
+        shouldWarmInstanceFeature(id, { instanceFeatures: { [id]: { enabled: false } } }),
+        `${id} explicitly off`,
+      ).toBe(false);
+    }
+  });
+
+  it('skips untouched off-by-default features without detectors, respects group-off, and fails open on corrupt settings', () => {
+    expect(shouldWarmInstanceFeature('beeper', {})).toBe(false);
+    expect(shouldWarmInstanceFeature('eidoverse', {})).toBe(false);
+    expect(shouldWarmInstanceFeature('openclaw', {})).toBe(false);
+    expect(shouldWarmInstanceFeature('beeper', { instanceFeatures: { beeper: { enabled: true } } })).toBe(true);
+
+    const commsOff = { instanceFeatureGroups: { comms: { enabled: false } } };
+    expect(shouldWarmInstanceFeature('imessage', commsOff)).toBe(false);
+    expect(shouldWarmInstanceFeature('facetime', commsOff)).toBe(false);
+    expect(shouldWarmInstanceFeature('imessage', {
+      ...commsOff,
+      instanceFeatures: { imessage: { enabled: true } },
+    })).toBe(true);
+
+    expect(shouldWarmInstanceFeature('beeper', {}, { corrupt: true })).toBe(true);
+    expect(shouldWarmInstanceFeature('rigging', { instanceFeatures: { rigging: { enabled: false } } }, { corrupt: true })).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { mayHavePm2LogRead, parseStrictRuntimeAst } from '../../guardSources.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
+import { appLogsQuerySchema } from '../../../lib/sharedSchemas.js';
 
 const routeFiles = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
   const filepath = join(directory, entry.name);
@@ -42,7 +43,7 @@ const unvalidatedPm2LogReads = (program) => {
     const validatesLinesBeforeRead = handlerNodes.some((child) => child.type === 'CallExpression'
       && child.callee?.type === 'Identifier'
       && child.callee.name === 'validateRequest'
-      && (child.arguments[0]?.name === 'logsQuerySchema'
+      && (['logsQuerySchema', 'appLogsQuerySchema'].includes(child.arguments[0]?.name)
         || (child.arguments[0]?.type === 'CallExpression'
           && child.arguments[0].callee?.property?.name === 'pick'
           && child.arguments[0].callee?.object?.name === 'logsQuerySchema'))
@@ -70,6 +71,12 @@ describe('PM2 log route validation', () => {
 
     expect(candidates).toBeGreaterThan(0);
     expect(callSites).toEqual([]);
+  });
+
+  it('keeps appLogsQuerySchema enforcing the bounded lines query constraint', () => {
+    expect(appLogsQuerySchema.safeParse({ lines: '50' }).success).toBe(true);
+    expect(appLogsQuerySchema.safeParse({ lines: '5001' }).success).toBe(false);
+    expect(appLogsQuerySchema.safeParse({ lines: '0' }).success).toBe(false);
   });
 
   it('does not inherit validation from a neighboring route or code after the PM2 call', () => {

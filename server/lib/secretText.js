@@ -1,7 +1,7 @@
 /**
  * Scrub credential-SHAPED token values, plus host-registered ephemeral literal secrets, out of free text bound for an LLM provider or a world-readable artifact.
  *
- * `scrubSecretTokens(text)` replaces prefixed API keys, GitHub/Slack tokens, JWTs, AWS key ids, pasted Bearer headers and 48+-char hex with `[REDACTED]`; `scrubSecretTokensDeep(value)` walks arrays/plain objects and scrubs every string value. The value-side counterpart to the operator-action ledger's key-based `services/userActions.js#redactPayload` (free-text summaries and target names can carry a pasted token by VALUE, with no key name to match) and complement to `commandSecurity.js#redactOutput`'s JSON patterns. Conservative, well-known shapes only, so prose, 40-hex git SHAs and short ids survive.
+ * `scrubSecretTokens(text)` replaces prefixed API keys, GitHub/Slack tokens, JWTs, AWS key ids, private key headers, pasted Bearer headers and 48+-char hex with `[REDACTED]`; `scrubSecretTokensDeep(value)` walks arrays/plain objects and scrubs every string value. The value-side counterpart to the operator-action ledger's key-based `services/userActions.js#redactPayload` (free-text summaries and target names can carry a pasted token by VALUE, with no key name to match) and complement to `commandSecurity.js#redactOutput`'s JSON patterns. Conservative, well-known shapes only, so prose, 40-hex git SHAs and short ids survive.
  *
  * Ephemeral secrets: a host-side flow that hands a plaintext secret to something
  * a model can later observe (the model-blind browser fill typing a vault password
@@ -13,10 +13,17 @@
  */
 
 const SECRET_TOKEN_PATTERNS = [
-  // OpenAI/Anthropic/Stripe-style prefixed keys (sk-…, sk-ant-…, pk_live_…).
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g,
+  // Anthropic keys can have a shorter suffix than the generic prefixed-key pattern.
+  /\bsk-ant-[A-Za-z0-9_-]{12,}/g,
+  // OpenAI/Stripe-style prefixed keys (sk-…, pk_live_…).
   /\b[sprx]k[-_](?:[A-Za-z0-9]+[-_])*[A-Za-z0-9]{16,}\b/g,
+  // OpenAI key prefixes next to underscores were already refused by the diff scanner.
+  /\bsk-[A-Za-z0-9]{20,}/g,
+  /\bxai-[A-Za-z0-9]{16,}/g,
+  /\bAIza[0-9A-Za-z_-]{20,}/g,
   // GitHub tokens (ghp_/gho_/ghu_/ghs_/ghr_ + the fine-grained github_pat_).
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
+  /\bgh(?:p_[A-Za-z0-9]{20,}|[ousr]_[A-Za-z0-9]{20,}\b)/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
   // Slack tokens.
   /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
@@ -31,6 +38,13 @@ const SECRET_TOKEN_PATTERNS = [
 ];
 
 const REDACTED = '[REDACTED]';
+
+/** Return the matching pattern's description without exposing any input text. */
+export function findSecretTokenMatch(text) {
+  if (typeof text !== 'string' || text.length === 0) return null;
+  const pattern = SECRET_TOKEN_PATTERNS.find((candidate) => text.search(candidate) !== -1);
+  return pattern?.toString() ?? null;
+}
 
 // Shorter literals would redact ordinary words and numbers everywhere for the
 // whole TTL; a 6-digit TOTP code is the shortest secret this is meant for.

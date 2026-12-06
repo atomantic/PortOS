@@ -83,3 +83,58 @@ describe('BrailleSpinner motion preference', () => {
     expect(spinnerGlyph).toHaveTextContent('⠋');
   });
 });
+
+describe('BrailleSpinner shared visibility-paused clock', () => {
+  const setHidden = (hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  afterEach(() => {
+    setHidden(false);
+  });
+
+  it('shares one interval and one matchMedia listener across multiple spinners', () => {
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    const { unmount } = render(
+      <>
+        <BrailleSpinner text="First" />
+        <BrailleSpinner text="Second" />
+        <BrailleSpinner text="Third" />
+      </>,
+    );
+
+    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+    expect(mediaQuery.addEventListener).toHaveBeenCalledTimes(1);
+
+    const glyphs = screen.getAllByRole('status').map(glyph);
+    expect(glyphs.map((node) => node.textContent)).toEqual(['⠋', '⠋', '⠋']);
+
+    act(() => { vi.advanceTimersByTime(80); });
+    expect(glyphs.map((node) => node.textContent)).toEqual(['⠙', '⠙', '⠙']);
+
+    unmount();
+    expect(mediaQuery.removeEventListener).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    setIntervalSpy.mockRestore();
+  });
+
+  it('pauses the shared clock while document.hidden is true and resumes when visible', () => {
+    render(<BrailleSpinner />);
+    const spinnerGlyph = glyph(screen.getByRole('status'));
+
+    act(() => { vi.advanceTimersByTime(80); });
+    expect(spinnerGlyph).toHaveTextContent('⠙');
+
+    act(() => { setHidden(true); });
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(spinnerGlyph).toHaveTextContent('⠙');
+
+    act(() => { setHidden(false); });
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => { vi.advanceTimersByTime(80); });
+    expect(spinnerGlyph).toHaveTextContent('⠹');
+  });
+});

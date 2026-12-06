@@ -5,8 +5,9 @@
  */
 import { GITHUB_WORKFLOW_SCOPE_REMEDY } from '../lib/agent/agentOutcome.js';
 // Aliased: `spawnCli`'s promise executor already binds `resolve` in its own scope.
-import { dirname, isAbsolute, resolve as resolvePath } from 'path';
-import { realpath } from 'fs/promises';
+import { dirname, isAbsolute, join, resolve as resolvePath } from 'path';
+import { realpath, stat } from 'fs/promises';
+import { homedir } from 'os';
 import { createHash } from 'crypto';
 import { spawn } from '../lib/childProcess.js';
 import { execGitSafe } from '../lib/execGit.js';
@@ -16,6 +17,9 @@ import { ServerError } from '../lib/errorHandler.js';
 import { listForgePinnedApps } from './agent/agentAppWorkspace.js';
 
 const DEFAULT_SPAWN_CLI_TIMEOUT_MS = 10000;
+const ACCOUNT_DISCOVERY_TTL_MS = 30_000;
+const COMMIT_IDENTITY_TTL_MS = 5 * 60_000;
+const MAX_PROBE_CACHE_ENTRIES = 128;
 const TOKEN_ENV_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
 
 // gh uses the public token family for Enterprise Cloud (*.ghe.com), too.
@@ -62,9 +66,89 @@ function spawnCli(cmd, args, timeoutMs = DEFAULT_SPAWN_CLI_TIMEOUT_MS, signal, e
   });
 }
 
+// Network-only probes; token retrieval below stays separate so cached metadata
+// can never keep a logged-out or rotated credential in use.
+async function spawnGhNetworkProbe(args, host, timeoutMs, signal, token = null) {
+  const { runGitHubCli } = await import('./github/github.js');
+  return runGitHubCli(args, timeoutMs, { signal, env: ghHostEnv(host, token) });
+}
+
+/** Successful results only, with subscriber-local cancellation. Discard a
+ * flight when its last reader leaves so a timed-out launch leaves no child
+ * behind and a later caller can start fresh. */
+function createForgeProbeCache(ttlMs) {
+  const values = new Map();
+  const flights = new Map();
+
+  function read(key, timeoutMs, signal, load) {
+    if (signal?.aborted) return Promise.resolve(null);
+    const cached = values.get(key);
+    if (cached?.expiresAt > Date.now()) return Promise.resolve(cached.value);
+    values.delete(key);
+
+    // A short caller's subprocess deadline cannot truncate a longer lookup.
+    const flightKey = JSON.stringify([key, timeoutMs]);
+    let flight = flights.get(flightKey);
+    if (!flight) {
+      const controller = new AbortController();
+      flight = { controller, waiters: 0, pending: true };
+      const active = flight;
+      flights.set(flightKey, active);
+      active.promise = Promise.resolve().then(() => load(controller.signal))
+        .then(({ value, cacheable }) => {
+          if (cacheable && !controller.signal.aborted) {
+            if (!values.has(key) && values.size >= MAX_PROBE_CACHE_ENTRIES) values.delete(values.keys().next().value);
+            values.set(key, { value, expiresAt: Date.now() + ttlMs });
+          }
+          return value;
+        }).finally(() => {
+          active.pending = false;
+          if (flights.get(flightKey) === active) flights.delete(flightKey);
+        });
+    }
+    const active = flight;
+    active.waiters += 1;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (settle, value) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', cancel);
+        active.waiters -= 1;
+        if (!active.waiters && active.pending) {
+          flights.delete(flightKey);
+          active.controller.abort();
+        }
+        settle(value);
+      };
+      const cancel = () => finish(resolve, null);
+      signal?.addEventListener('abort', cancel, { once: true });
+      active.promise.then((value) => finish(resolve, value), (error) => finish(reject, error));
+      if (signal?.aborted) cancel();
+    });
+  }
+  return { read, forget: (key) => values.delete(key), clear: () => values.clear() };
+}
+
+const ghAccountProbes = createForgeProbeCache(ACCOUNT_DISCOVERY_TTL_MS);
+const ghIdentityProbes = createForgeProbeCache(COMMIT_IDENTITY_TTL_MS);
+
+/** gh updates hosts.yml on normal login/logout/switch. Read only metadata:
+ * the file can contain tokens and is never needed to parse account identity. */
+async function ghAccountCacheKey(host) {
+  const configDir = process.env.GH_CONFIG_DIR
+    || (process.env.XDG_CONFIG_HOME && join(process.env.XDG_CONFIG_HOME, 'gh'))
+    || (process.platform === 'win32' && process.env.APPDATA && join(process.env.APPDATA, 'GitHub CLI'))
+    || join(homedir(), '.config', 'gh');
+  const hostsPath = resolvePath(configDir, 'hosts.yml');
+  const info = await stat(hostsPath, { bigint: true }).catch(() => null);
+  return JSON.stringify([host, hostsPath, info ? `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}` : null]);
+}
+
 async function listGhAccounts(host, timeoutMs, signal) {
-  const { stdout, stderr } = await spawnCli('gh', ['auth', 'status', '-h', host], timeoutMs, signal, ghHostEnv(host));
-  // gh writes status to stderr in older versions, stdout in newer — search both.
+  const { code, stdout, stderr } = await spawnGhNetworkProbe(['auth', 'status', '-h', host], host, timeoutMs, signal);
+  // gh writes status to stderr in older versions, stdout in newer. A partial
+  // status can still identify a healthy login now, but is not reused later.
   const text = `${stdout}\n${stderr}`;
   const accounts = [];
   const re = /Logged in to (\S+) account (\S+)/g;
@@ -72,7 +156,7 @@ async function listGhAccounts(host, timeoutMs, signal) {
   while ((m = re.exec(text))) {
     if (m[1].toLowerCase() === host) accounts.push(m[2]);
   }
-  return accounts;
+  return { value: accounts, cacheable: code === 0 && accounts.length > 0 };
 }
 
 async function getGhTokenForAccount(host, login, timeoutMs, signal) {
@@ -141,17 +225,17 @@ async function resolveConfiguredAccount(dir) {
  * define their own addresses; use the authenticated user's returned email or
  * leave commit identity alone if that API does not expose one.
  */
-async function getGhCommitIdentity(host, token, timeoutMs, signal) {
-  const { code, stdout } = await spawnCli(
-    'gh', ['api', 'user', '--hostname', host, '--jq', '[.id, .login, .name, .email] | tojson'],
-    timeoutMs, signal, ghHostEnv(host, token)
+async function getGhCommitIdentity(host, account, token, timeoutMs, signal) {
+  const { code, stdout } = await spawnGhNetworkProbe(
+    ['api', 'user', '--hostname', host, '--jq', '[.id, .login, .name, .email] | tojson'],
+    host, timeoutMs, signal, token
   );
   if (code !== 0) return null;
   let fields;
   try { fields = JSON.parse((stdout || '').trim()); } catch { return null; }
   if (!Array.isArray(fields)) return null;
   const [id, login, name, email] = fields;
-  if (!id || !login) return null;
+  if (!id || typeof login !== 'string' || login.toLowerCase() !== account.toLowerCase()) return null;
   const commitEmail = host === 'github.com' ? `${id}+${login}@users.noreply.github.com` : email;
   if (!commitEmail) return null;
   return { name: name || login, email: commitEmail };
@@ -220,7 +304,10 @@ async function resolveForgeCredentials(dir, { timeoutMs, signal, pinned }) {
   // the account, so the only question left is whether a token can be minted for
   // it — and a pin that gh is not logged into must refuse execution, not be
   // silently replaced by an owner-match against a different account.
-  const account = pinned || pickGhAccountForOwner(parsed.owner, await listGhAccounts(host, timeoutMs, signal));
+  const discoveryKey = pinned ? null : await ghAccountCacheKey(host);
+  const accounts = pinned ? [] : await ghAccountProbes.read(discoveryKey, timeoutMs, signal,
+    probeSignal => listGhAccounts(host, timeoutMs, probeSignal));
+  const account = pinned || pickGhAccountForOwner(parsed.owner, accounts);
   if (signal?.aborted) return ambient;
   if (!account) return ambient;
 
@@ -229,10 +316,15 @@ async function resolveForgeCredentials(dir, { timeoutMs, signal, pinned }) {
     if (pinned) throw new ServerError(`The pinned GitHub account ${account} is unavailable on ${host}. Check gh auth status -h ${host}.`, {
       status: 409, code: 'FORGE_ACCOUNT_UNAVAILABLE', context: { host, account },
     });
+    if (!signal?.aborted) ghAccountProbes.forget(discoveryKey);
     return { ...base, account };
   }
 
-  const identity = pinned ? await getGhCommitIdentity(host, token, timeoutMs, signal) : null;
+  const identityKey = pinned ? JSON.stringify([host, account.toLowerCase(), tokenDigest(token)]) : null;
+  const identity = pinned ? await ghIdentityProbes.read(identityKey, timeoutMs, signal, async probeSignal => {
+    const value = await getGhCommitIdentity(host, account, token, timeoutMs, probeSignal);
+    return { value, cacheable: value !== null };
+  }) : null;
   if (signal?.aborted) return { ...base, account };
 
   const env = ghHostEnv(host, token);
@@ -320,6 +412,7 @@ export async function resolveForgeTokenEnv(dir, { timeoutMs = 10000, forgeAccoun
 // never a map key or logged. A token's scopes only change on re-auth, which
 // mints a different token, so a process-lifetime cache is safe.
 const scopeStatusCache = new Map();
+const tokenDigest = token => createHash('sha256').update(token).digest('hex');
 
 /**
  * Parse the `X-OAuth-Scopes` header out of `gh api -i` output.
@@ -343,11 +436,11 @@ export async function getWorkflowScopeStatus(dir, { timeoutMs = DEFAULT_SPAWN_CL
   const key = forge?.host ? tokenKeyForHost(forge.host) : null;
   const token = key && forge.env !== process.env ? forge.env?.[key] : null;
   if (!token) return { status: 'unknown' };
-  const digest = createHash('sha256').update(token).digest('hex');
+  const digest = tokenDigest(token);
   const cached = scopeStatusCache.get(digest);
   if (cached) return cached;
 
-  const { code, stdout } = await spawnCli('gh', ['api', '-i', 'user', '--hostname', forge.host], timeoutMs, undefined, ghHostEnv(forge.host, token));
+  const { code, stdout } = await spawnGhNetworkProbe(['api', '-i', 'user', '--hostname', forge.host], forge.host, timeoutMs, undefined, token);
   const scopes = code === 0 ? parseOAuthScopes(stdout) : null;
   const result = !scopes ? { status: 'unknown' }
     : scopes.includes('workflow') ? { status: 'granted' }
@@ -361,3 +454,8 @@ export async function getWorkflowScopeStatus(dir, { timeoutMs = DEFAULT_SPAWN_CL
 }
 
 export function __resetWorkflowScopeCache() { scopeStatusCache.clear(); }
+
+export function __resetForgeAuthProbeCaches() {
+  ghAccountProbes.clear();
+  ghIdentityProbes.clear();
+}

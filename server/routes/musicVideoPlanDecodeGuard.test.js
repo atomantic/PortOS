@@ -37,7 +37,7 @@ vi.mock('../services/musicVideo/renderCleanup.js', async (importOriginal) => ({
 }));
 
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
-import musicVideoRoutes from './musicVideo.js';
+import musicVideoRoutes from './musicVideo/index.js';
 
 const PROJECT = '/api/music-video/example-project';
 const reads = [

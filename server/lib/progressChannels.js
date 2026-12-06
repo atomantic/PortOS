@@ -54,7 +54,7 @@ export function createProgressChannels({ label, describeKey }) {
   const attach = (key, res) => {
     const channel = ensureChannel(key);
     attachSseClient(channels, key, res);
-    res.req.on('close', () => {
+    res.on('close', () => {
       if (channels.get(key) === channel && !channel.started && channel.clients.length === 0) {
         dropChannel(key, channel);
       }

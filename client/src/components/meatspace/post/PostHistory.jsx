@@ -12,7 +12,7 @@ import { todayKeyInTimezone, shiftDayKey } from '../../../lib/timezone.js';
 import { DRILL_TO_DOMAIN, DRILL_LABELS, domainLabel } from './constants';
 import { clickableProps } from '../../../lib/a11yKeyboard.js';
 import ListLoadError from '../../ui/ListLoadError';
-import StatCard from './StatCard';
+import StatCard from '../../ui/StatCard';
 
 const RANGES = [
   { label: '7d', days: 7 },
@@ -148,15 +148,17 @@ export default function PostHistory({ onBack }) {
       {/* Stat summary cards */}
       {hasStats && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-          <StatCard label="Sessions" value={stats.sessionCount} />
-          <StatCard label="Avg Score" value={stats.overall} valueClass={scoreColorClass(stats.overall)} />
+          <StatCard align="center" label="Sessions" value={stats.sessionCount} />
+          <StatCard align="center" label="Avg Score" value={stats.overall} valueClass={scoreColorClass(stats.overall)} />
           <StatCard
+            align="center"
             label="Current Streak"
             value={stats.currentStreak}
             suffix={stats.currentStreak === 1 ? 'day' : 'days'}
             icon={<Flame size={14} className="text-port-warning" />}
           />
           <StatCard
+            align="center"
             label="Longest Streak"
             value={stats.longestStreak}
             suffix={stats.longestStreak === 1 ? 'day' : 'days'}

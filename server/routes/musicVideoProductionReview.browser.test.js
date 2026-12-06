@@ -47,7 +47,7 @@ afterAll(async () => {
 describe.skipIf(!canRun)('production review in a real browser (Chrome, ffmpeg and client dependencies required)', () => {
   it('reviews, requests targeted revisions, renders and watches real animated evidence before approval', async () => {
     const { PATHS } = await import('../lib/paths.js');
-    const { default: router } = await import('./musicVideo.js');
+    const { default: router } = await import('./musicVideo/index.js');
     const store = await import('../services/musicVideo/projects.js');
     const { saveGeneratedDevArtifact } = await import('../services/musicVideo/devArtifactService.js');
     await mkdir(PATHS.music, { recursive: true });

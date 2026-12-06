@@ -78,16 +78,16 @@ function filmMetadata(contentOverrides) {
 
 function nextTerminalFrame(jobId) {
   const { promise, resolve } = Promise.withResolvers();
-  const res = {
-    req: new EventEmitter(), writeHead: vi.fn(), end: vi.fn(),
+  const res = Object.assign(new EventEmitter(), {
+    writeHead: vi.fn(), end: vi.fn(),
     write: (data) => {
       const frame = JSON.parse(data.slice('data: '.length));
       if (frame.type !== 'progress') {
-        res.req.emit('close');
+        res.emit('close');
         resolve(frame);
       }
     },
-  };
+  });
   expect(attachDcp(jobId, res)).toBe(true);
   return promise;
 }

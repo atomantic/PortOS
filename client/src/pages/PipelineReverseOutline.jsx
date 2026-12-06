@@ -13,6 +13,7 @@ import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import { Loader2, RefreshCw, X, ArrowLeft, BookOpen, AlertTriangle, Compass } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import EmptyState from '../components/EmptyState';
 import {
   getPipelineSeries,
   getReverseOutline,
@@ -200,7 +201,26 @@ export default function PipelineReverseOutline() {
       ) : null}
 
       {!hasOutline ? (
-        <EmptyState status={outline?.status} active={busy} />
+        busy ? (
+          <EmptyState
+            icon={Loader2}
+            iconClassName="animate-spin text-gray-400 mb-3"
+            message="Segmenting the manuscript into scenes…"
+            messageClassName="max-w-lg"
+          />
+        ) : outline?.status === 'no-content' ? (
+          <EmptyState
+            icon={BookOpen}
+            message="Nothing is drafted yet. Write or import a manuscript, then generate the reverse outline."
+            messageClassName="max-w-lg"
+          />
+        ) : (
+          <EmptyState
+            icon={Compass}
+            message="No reverse outline yet. Generate one to map your scenes by plotline."
+            messageClassName="max-w-lg"
+          />
+        )
       ) : (
         <div className="flex flex-col gap-4">
           <PlotlineLegend rows={rows} />
@@ -212,31 +232,6 @@ export default function PipelineReverseOutline() {
           </p>
         </div>
       )}
-    </div>
-  );
-}
-
-function EmptyState({ status, active }) {
-  if (active) {
-    return (
-      <div className="text-center text-gray-400 py-16">
-        <Loader2 className="animate-spin mx-auto mb-3" size={24} />
-        Segmenting the manuscript into scenes…
-      </div>
-    );
-  }
-  if (status === 'no-content') {
-    return (
-      <div className="text-center text-gray-400 py-16">
-        <BookOpen className="mx-auto mb-3 opacity-40" size={28} />
-        Nothing is drafted yet. Write or import a manuscript, then generate the reverse outline.
-      </div>
-    );
-  }
-  return (
-    <div className="text-center text-gray-400 py-16">
-      <Compass className="mx-auto mb-3 opacity-40" size={28} />
-      No reverse outline yet. Generate one to map your scenes by plotline.
     </div>
   );
 }

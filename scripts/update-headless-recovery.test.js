@@ -30,22 +30,59 @@ const STUB_SCRIPTS = [
   'ensure-ffmpeg.js', 'install-slashdo.js'
 ];
 
+const WINDOWS_FIXTURE_CONCURRENCY_CAP = 2;
+const MIN_FIXTURE_CONCURRENCY = 2;
+const DEFAULT_WORKER_BUDGET = 4;
+const SHARED_SETUP_HOOK_TIMEOUT_MS = 180000;
+const SHARED_SETUP_DEADLINE_MS = 165000;
+const SHARED_SETUP_DRAIN_MS = 10000;
+
+function parsePositiveInt(value) {
+  if (typeof value === 'number') return Number.isInteger(value) && value >= 1 ? value : null;
+  return /^[1-9]\d*$/.test(String(value ?? '')) ? Number(value) : null;
+}
+
+function resolveFixtureConcurrency({
+  platform = process.platform,
+  env = process.env,
+  configuredMaxWorkers = globalThis.__vitest_worker__?.config?.maxWorkers,
+} = {}) {
+  // Vitest's worker cap does not limit the Git brokers and updater children
+  // inside this worker. Bound internal fan-out to the active test worker budget
+  // (retaining Windows' proven cap of 2, #19092 / #21804), with a floor of 2 so
+  // 16 I/O-bound updater fixtures still finish inside the 180s setup deadline
+  // when pregate lowers Vitest itself to 1 worker under heavy macOS host load.
+  if (platform === 'win32') return WINDOWS_FIXTURE_CONCURRENCY_CAP;
+  const budgets = [DEFAULT_WORKER_BUDGET];
+  const envBudget = parsePositiveInt(env.CI ? env.PORTOS_CI_MAX_WORKERS : env.PORTOS_PREGATE_MAX_WORKERS);
+  const configured = parsePositiveInt(configuredMaxWorkers);
+  if (envBudget !== null) budgets.push(envBudget);
+  if (configured !== null) budgets.push(configured);
+  return Math.max(MIN_FIXTURE_CONCURRENCY, Math.min(...budgets));
+}
+
+function abortError(message) {
+  return Object.assign(new Error(message), { name: 'AbortError' });
+}
+
 function fixtureEvidence(message, scratch) {
   const redacted = message.replaceAll(scratch, '<sandbox>').replaceAll(scratch.replaceAll('\\', '/'), '<sandbox>');
   return safeFailureReason(redacted) || '<empty>';
 }
 
-async function setupGit(stage, args, { scratch, repo }) {
+async function setupGit(stage, args, { scratch, repo }, { onStage, signal } = {}) {
+  onStage?.(`${stage} (git ${args.join(' ')})`);
   const failure = `Updater fixture setup (${stage}, git ${args.join(' ')})`;
   let result;
   try {
-    result = await gitProcess.execGit(args, repo, { ignoreExitCode: true, maxBuffer: 64 * 1024 });
+    result = await gitProcess.execGit(args, repo, { ignoreExitCode: true, maxBuffer: 64 * 1024, signal });
   } catch (error) {
+    if (signal?.aborted && error?.name === 'AbortError') throw error;
     throw new Error(`${failure}: ${fixtureEvidence(error.message, scratch)}`);
   }
-  const { exitCode, signal, stdout, stderr } = result;
+  const { exitCode, signal: exitSignal, stdout, stderr } = result;
   if (exitCode !== 0) {
-    throw new Error(`${failure}: exitCode=${exitCode}; signal=${signal ?? 'none'}; stdout=${fixtureEvidence(stdout, scratch)}; stderr=${fixtureEvidence(stderr, scratch)}`);
+    throw new Error(`${failure}: exitCode=${exitCode}; signal=${exitSignal ?? 'none'}; stdout=${fixtureEvidence(stdout, scratch)}; stderr=${fixtureEvidence(stderr, scratch)}`);
   }
   return stdout.trim();
 }
@@ -66,10 +103,10 @@ async function setupGit(stage, args, { scratch, repo }) {
  *   supplies a fixture PM2 for recovery after that wipe. withoutPathPm2 hides
  *   host PM2 installations. healthy:false makes the health probe fail.
  */
-async function makeSandbox({ origin = true, ...options } = {}) {
-  const sandbox = await makeGitSandbox({ origin, prefix: 'portos-update-guard-' });
+async function makeSandbox({ origin = true, onStage, signal, ...options } = {}) {
+  const sandbox = await makeGitSandbox({ origin, prefix: 'portos-update-guard-', onStage, signal });
   try {
-    return await populateSandbox(sandbox, options);
+    return await populateSandbox(sandbox, options, { onStage, signal });
   } catch (error) {
     // The caller never receives a failed allocation. The sandbox teardown checks
     // that Git has settled before removing it.
@@ -87,7 +124,10 @@ async function populateSandbox(sandbox, {
   forceClean = false, pm2OnPath = false, withoutPathPm2 = false, healthy = true, stallDelete = false, nodeVersion = null, originAhead = false, peerTarget = false, aheadRefusesInCheckout = false, unknownPrevious = false, withoutDeps = false, pm2StartFailure = false,
   lockfileOnly = false, pendingLockfiles = null, verified = false, configOnly = false,
   privacyDrift = false, omitAfterRestart = false,
-}) {
+}, setupContext = {}) {
+  const { onStage, signal } = setupContext;
+  if (signal?.aborted) throw abortError('Updater fixture setup aborted');
+  onStage?.('write fixture files');
   const { scratch, repo } = sandbox;
   const bin = join(scratch, 'bin');
   const calls = join(scratch, 'pm2-calls.log');
@@ -292,8 +332,8 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   // The updater now refuses dirty checkouts instead of stashing them. Commit
   // the synthetic fixture so this test still exercises the headless recovery
   // window rather than the dirty-checkout guard.
-  await setupGit('stage fixture', ['add', '.'], sandbox);
-  await setupGit('commit fixture', ['commit', '-m', 'fixture'], sandbox);
+  await setupGit('stage fixture', ['add', '.'], sandbox, setupContext);
+  await setupGit('commit fixture', ['commit', '-m', 'fixture'], sandbox, setupContext);
 
   // Leave the upstream one commit ahead of the checkout, so the update has a real
   // pull to perform and a refusal can be shown to have left HEAD where it was.
@@ -316,13 +356,13 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
       writeFileSync(join(repo, 'scripts', 'checkNodeVersion.js'),
         "import { existsSync } from 'fs';\nif (existsSync('ahead.txt')) { console.error('Node.js ^99.0.0 required'); process.exit(1); }\n");
     }
-    await setupGit('stage upstream changes', ['add', '-A'], sandbox);
-    await setupGit('commit upstream changes', ['commit', '-m', 'ahead'], sandbox);
-    aheadSha = await setupGit('read upstream revision', ['rev-parse', 'HEAD'], sandbox);
-    await setupGit('push upstream changes', ['push', 'origin', 'main'], sandbox);
-    await setupGit('restore fixture revision', ['reset', '--hard', 'HEAD~1'], sandbox);
+    await setupGit('stage upstream changes', ['add', '-A'], sandbox, setupContext);
+    await setupGit('commit upstream changes', ['commit', '-m', 'ahead'], sandbox, setupContext);
+    aheadSha = await setupGit('read upstream revision', ['rev-parse', 'HEAD'], sandbox, setupContext);
+    await setupGit('push upstream changes', ['push', 'origin', 'main'], sandbox, setupContext);
+    await setupGit('restore fixture revision', ['reset', '--hard', 'HEAD~1'], sandbox, setupContext);
   }
-  const headSha = await setupGit('read fixture revision', ['rev-parse', 'HEAD'], sandbox);
+  const headSha = await setupGit('read fixture revision', ['rev-parse', 'HEAD'], sandbox, setupContext);
   const flags = [];
   if (!WINDOWS) {
     // A host may have ffmpeg under /usr/bin: avoid invoking the system
@@ -392,7 +432,51 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   return { scratch, repo, bin, calls, npxCalls, withoutPathPm2, optionalCalls, dependencyCalls, daemonEnv, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
 }
 
-function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false } = {}) {
+function terminatePosixTree(rootPid, killSignal) {
+  if (!Number.isInteger(rootPid) || rootPid <= 0) return;
+  const targets = [];
+  const detachedGroups = new Set();
+  try {
+    const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], {
+      encoding: 'utf8', timeout: 2000, maxBuffer: 1024 * 1024,
+    });
+    const rows = out.trim().split('\n').map((line) => {
+      const match = /^\s*(\d+)\s+(\d+)\s+(\d+)$/.exec(line);
+      return match ? { pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]) } : null;
+    }).filter(Boolean);
+    const ownPgid = rows.find(row => row.pid === process.pid)?.pgid ?? null;
+    const tree = new Set([rootPid]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const row of rows) {
+        if (!tree.has(row.pid) && tree.has(row.ppid)) {
+          tree.add(row.pid);
+          changed = true;
+        }
+      }
+    }
+    for (const row of rows) {
+      if (row.pid !== rootPid && tree.has(row.pid)) {
+        targets.push(row.pid);
+        // Only signal a descendant's process group when it is its own detached
+        // group leader (e.g. deferred-update.mjs's inner update.sh), never the
+        // test runner's or pregate's own group.
+        if (row.pgid === row.pid && row.pgid !== ownPgid) detachedGroups.add(row.pgid);
+      }
+    }
+  } catch { /* fall back to signaling rootPid directly */ }
+  for (const pgid of detachedGroups) {
+    try { process.kill(-pgid, killSignal); } catch { /* already exited */ }
+  }
+  for (const pid of targets) {
+    try { process.kill(pid, killSignal); } catch { /* already exited */ }
+  }
+  try { process.kill(rootPid, killSignal); } catch { /* already exited */ }
+}
+
+function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false, signal } = {}) {
+  if (signal?.aborted) return Promise.reject(abortError('Updater run aborted before start'));
   return new Promise((resolve, reject) => {
     let hostPath = (process.env.PATH || process.env.Path || '').split(delimiter);
     if (sandbox.withoutPathPm2) {
@@ -418,13 +502,136 @@ function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2P
     const prefix = WINDOWS ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'] : [];
     const child = spawn(WINDOWS ? 'powershell' : 'bash', [...prefix, join(sandbox.repo, SHIM), ...(automatic ? ['--automatic'] : [])],
       { cwd: sandbox.repo, env });
-    child.on('error', reject);
+    let settled = false;
+    let aborted = false;
+    let escalation = null;
+    const cleanup = () => {
+      settled = true;
+      clearTimeout(escalation);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      if (settled || aborted) return;
+      aborted = true;
+      if (WINDOWS && child.pid) {
+        spawn('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' })
+          .on('error', () => {})
+          .unref();
+      } else {
+        terminatePosixTree(child.pid, 'SIGTERM');
+        try { child.kill('SIGTERM'); } catch { /* already exited */ }
+        escalation = setTimeout(() => {
+          if (settled) return;
+          terminatePosixTree(child.pid, 'SIGKILL');
+          try { child.kill('SIGKILL'); } catch { /* already exited */ }
+        }, 3000);
+      }
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    child.on('error', (error) => {
+      cleanup();
+      reject(aborted ? abortError('Updater run aborted') : error);
+    });
     let stdout = '';
     child.stdout.on('data', (d) => { stdout += d; });
     child.stderr.on('data', (d) => { stdout += d; });
-    child.on('close', (status, signal) => resolve({ status, signal, stdout }));
+    child.on('close', (status, exitSignal) => {
+      cleanup();
+      if (aborted) reject(abortError('Updater run aborted'));
+      else resolve({ status, signal: exitSignal, stdout });
+    });
     onStart?.(child);
   });
+}
+
+async function runFixtureSetup(entries, runCase, {
+  concurrency,
+  deadlineMs = SHARED_SETUP_DEADLINE_MS,
+  drainMs = SHARED_SETUP_DRAIN_MS,
+  now = Date.now,
+  onController,
+} = {}) {
+  const limit = Math.max(1, Math.min(concurrency, entries.length || 1));
+  const controller = new AbortController();
+  const active = new Map();
+  const failed = [];
+  let completed = 0;
+  let nextIndex = 0;
+  let timedOut = false;
+  let stalledSnapshot = [];
+
+  const worker = async () => {
+    while (nextIndex < entries.length && !controller.signal.aborted) {
+      const [name, options] = entries[nextIndex++];
+      const state = { stage: 'starting', startedAt: now() };
+      active.set(name, state);
+      const setStage = (stage) => { state.stage = stage; };
+      try {
+        await runCase(name, options, { setStage, signal: controller.signal });
+        completed += 1;
+      } catch (error) {
+        if (!(controller.signal.aborted && error?.name === 'AbortError')) {
+          failed.push({ name, stage: state.stage, error });
+          if (!controller.signal.aborted) controller.abort();
+        }
+      } finally {
+        active.delete(name);
+      }
+    }
+  };
+
+  const workersPromise = Promise.all(Array.from({ length: limit }, () => worker()));
+  onController?.({ controller, drain: workersPromise });
+
+  let deadlineTimer;
+  const deadlinePromise = new Promise((resolve) => {
+    deadlineTimer = setTimeout(() => {
+      timedOut = true;
+      const timestamp = now();
+      stalledSnapshot = [...active.entries()].map(([name, info]) => ({
+        name,
+        stage: info.stage,
+        elapsedMs: Math.max(0, timestamp - info.startedAt),
+      }));
+      controller.abort();
+      resolve();
+    }, deadlineMs);
+  });
+
+  await Promise.race([workersPromise, deadlinePromise]);
+  clearTimeout(deadlineTimer);
+
+  if (timedOut) {
+    let drainTimer;
+    await Promise.race([
+      workersPromise,
+      new Promise((resolve) => {
+        drainTimer = setTimeout(resolve, drainMs);
+      }),
+    ]);
+    clearTimeout(drainTimer);
+    const pending = Math.max(0, entries.length - nextIndex);
+    const stalledText = stalledSnapshot.length
+      ? stalledSnapshot.map(({ name, stage, elapsedMs }) => `${name} (${stage}, ${elapsedMs}ms)`).join(', ')
+      : 'none';
+    const failedText = failed.length
+      ? `; failed=[${failed.map(({ name, stage, error }) => `${name} (${stage}): ${safeFailureReason(error) || '<empty>'}`).join('; ')}]`
+      : '';
+    throw new Error(
+      `Updater fixture setup timed out after ${deadlineMs}ms (concurrency=${limit}, completed=${completed}/${entries.length}, pending=${pending}): stalled=[${stalledText}]${failedText}`,
+    );
+  }
+
+  await workersPromise;
+  if (failed.length > 0) {
+    const detail = failed
+      .map(({ name, stage, error }) => `${name} (${stage}): ${safeFailureReason(error) || '<empty>'}`)
+      .join('; ');
+    throw new Error(
+      `Updater fixture setup failed (concurrency=${limit}, completed=${completed}/${entries.length}): ${detail}`,
+      { cause: failed[0].error },
+    );
+  }
 }
 
 // Resolves once a sentinel appears, so a test can act at a precise point in the
@@ -443,6 +650,88 @@ function waitForFile(path, timeoutMs = 30000) {
 
 const pm2Calls = (sandbox) =>
   (existsSync(sandbox.calls) ? readFileSync(sandbox.calls, 'utf8') : '').split(/\r?\n/).filter(Boolean);
+
+describe('updater fixture setup concurrency and diagnostics', () => {
+  it('bounds macOS fixture fan-out to the active test worker budget and retains the Windows cap', () => {
+    expect(resolveFixtureConcurrency({ platform: 'darwin', env: { PORTOS_PREGATE_MAX_WORKERS: '1' }, configuredMaxWorkers: 4 })).toBe(2);
+    expect(resolveFixtureConcurrency({ platform: 'darwin', env: { PORTOS_PREGATE_MAX_WORKERS: '2' }, configuredMaxWorkers: 2 })).toBe(2);
+    expect(resolveFixtureConcurrency({ platform: 'darwin', env: {}, configuredMaxWorkers: 3 })).toBe(3);
+    expect(resolveFixtureConcurrency({ platform: 'darwin', env: { PORTOS_PREGATE_MAX_WORKERS: '16' }, configuredMaxWorkers: 4 })).toBe(4);
+    expect(resolveFixtureConcurrency({ platform: 'darwin', env: { CI: 'true', PORTOS_PREGATE_MAX_WORKERS: '1' }, configuredMaxWorkers: 4 })).toBe(4);
+    expect(resolveFixtureConcurrency({ platform: 'darwin', env: { CI: 'true', PORTOS_CI_MAX_WORKERS: '2' }, configuredMaxWorkers: 4 })).toBe(2);
+    expect(resolveFixtureConcurrency({ platform: 'win32', env: {}, configuredMaxWorkers: 4 })).toBe(2);
+    expect(resolveFixtureConcurrency({ platform: 'win32', env: { CI: 'true', PORTOS_CI_MAX_WORKERS: '2' }, configuredMaxWorkers: 2 })).toBe(2);
+    expect(resolveFixtureConcurrency({ platform: 'win32', env: { PORTOS_PREGATE_MAX_WORKERS: '1' }, configuredMaxWorkers: 1 })).toBe(2);
+    expect(resolveFixtureConcurrency({ platform: 'darwin', env: { PORTOS_PREGATE_MAX_WORKERS: 'invalid' }, configuredMaxWorkers: null })).toBe(4);
+  });
+
+  it('caps concurrent fixture setup workers and reports named stalled stages on deadline', async () => {
+    let activeCount = 0;
+    let peakActive = 0;
+    const completed = [];
+    await runFixtureSetup(
+      [['alpha', {}], ['beta', {}], ['gamma', {}], ['delta', {}]],
+      async (name, _options, { setStage }) => {
+        activeCount += 1;
+        peakActive = Math.max(peakActive, activeCount);
+        setStage('run updater (manual)');
+        await new Promise(resolve => setTimeout(resolve, 15));
+        completed.push(name);
+        activeCount -= 1;
+      },
+      { concurrency: 2, deadlineMs: 5000, drainMs: 1000 },
+    );
+    expect(peakActive).toBe(2);
+    expect(completed).toHaveLength(4);
+
+    const drained = [];
+    let deadlineError;
+    try {
+      await runFixtureSetup(
+        [['fast', {}], ['stalledCase', {}], ['inFlightSibling', {}], ['neverStarted', {}]],
+        async (name, _options, { setStage, signal }) => {
+          if (name === 'fast') {
+            setStage('run updater (manual)');
+            return;
+          }
+          setStage(name === 'stalledCase' ? 'push upstream changes (git push origin main)' : 'run updater (manual)');
+          await new Promise((resolve, reject) => {
+            signal.addEventListener('abort', () => {
+              setTimeout(() => {
+                drained.push(name);
+                reject(abortError('aborted'));
+              }, 20);
+            }, { once: true });
+          });
+        },
+        { concurrency: 2, deadlineMs: 40, drainMs: 500 },
+      );
+    } catch (error) {
+      deadlineError = error;
+    }
+    expect(deadlineError?.message).toMatch(
+      /^Updater fixture setup timed out after 40ms \(concurrency=2, completed=1\/4, pending=1\): stalled=\[stalledCase \(push upstream changes \(git push origin main\), \d+ms\), inFlightSibling \(run updater \(manual\), \d+ms\)\]$/,
+    );
+    expect(deadlineError?.message).not.toContain('failed=[');
+    expect(drained.sort()).toEqual(['inFlightSibling', 'stalledCase']);
+  });
+
+  it('reports the named failing fixture stage and aborts remaining setup work', async () => {
+    const started = [];
+    await expect(runFixtureSetup(
+      [['broken', {}], ['queued', {}]],
+      async (name, _options, { setStage }) => {
+        started.push(name);
+        setStage('stage fixture (git add .)');
+        throw new Error('simulated stage exit');
+      },
+      { concurrency: 1, deadlineMs: 5000, drainMs: 500 },
+    )).rejects.toThrow(
+      'Updater fixture setup failed (concurrency=1, completed=0/2): broken (stage fixture (git add .)): simulated stage exit',
+    );
+    expect(started).toEqual(['broken']);
+  });
+});
 
 it.skipIf(SKIP_HEAVY_INTEGRATION)('reports a silent fixture-stage exit and removes the failed sandbox', async () => {
   let scratch;
@@ -468,6 +757,7 @@ it.skipIf(SKIP_HEAVY_INTEGRATION)('reports a silent fixture-stage exit and remov
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard', () => {
   const sandboxes = {};
   const results = {};
+  let setupLifecycle = null;
 
   beforeAll(async () => {
     const cases = {
@@ -495,24 +785,49 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
       pm2Wiped: { npmShim: 'fail', forceClean: true, pm2OnPath: true, verified: true }
     };
     const entries = Object.entries(cases);
-    // Vitest's worker cap does not limit the Git brokers and updater children
-    // inside this worker. A full fixture fan-out coincided with runner-wide
-    // STATUS_DLL_INIT_FAILED exits in Windows CI (#19092).
-    const batchSize = WINDOWS ? 2 : entries.length;
-    for (let start = 0; start < entries.length; start += batchSize) {
-      const outcomes = await Promise.allSettled(entries.slice(start, start + batchSize).map(async ([name, options]) => {
-        sandboxes[name] = await makeSandbox(options);
+    const concurrency = resolveFixtureConcurrency();
+    let setupFinished = false;
+    try {
+      await runFixtureSetup(entries, async (name, options, { setStage, signal }) => {
+        const box = await makeSandbox({ ...options, onStage: setStage, signal });
+        if (setupFinished || signal.aborted) {
+          await destroyGitSandbox(box.scratch);
+          if (signal.aborted) throw abortError('Updater setup aborted');
+          return;
+        }
+        sandboxes[name] = box;
         const automatic = ['preDelete', 'oldNode', 'oldNodeAhead', 'oldNodePeer', 'postPullRefusal', 'unknownPrevious'].includes(name);
-        results[name] = await runUpdate(sandboxes[name], { automatic, applyPm2Privacy: name.startsWith('privacy') });
-      }));
-      const failed = outcomes.find(outcome => outcome.status === 'rejected');
-      if (failed) throw failed.reason;
+        setStage(`run updater (${automatic ? 'automatic' : 'manual'})`);
+        results[name] = await runUpdate(box, { automatic, applyPm2Privacy: name.startsWith('privacy'), signal });
+      }, {
+        concurrency,
+        deadlineMs: SHARED_SETUP_DEADLINE_MS,
+        drainMs: SHARED_SETUP_DRAIN_MS,
+        onController: lifecycle => { setupLifecycle = lifecycle; },
+      });
+    } finally {
+      setupFinished = true;
     }
-  }, 180000);
+  }, SHARED_SETUP_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
-
-    await Promise.all(Object.values(sandboxes).map(box => destroyGitSandbox(box.scratch)));
+    if (setupLifecycle) {
+      setupLifecycle.controller.abort();
+      let drainTimer;
+      await Promise.race([
+        setupLifecycle.drain,
+        new Promise((resolve) => {
+          drainTimer = setTimeout(resolve, SHARED_SETUP_DRAIN_MS);
+        }),
+      ]);
+      clearTimeout(drainTimer);
+    }
+    const outcomes = await Promise.allSettled(
+      Object.values(sandboxes).map(box => destroyGitSandbox(box.scratch)),
+    );
+    const rejected = outcomes.filter(outcome => outcome.status === 'rejected').map(outcome => outcome.reason);
+    if (rejected.length === 1) throw rejected[0];
+    if (rejected.length > 1) throw new AggregateError(rejected, 'Updater fixture teardown failed');
   });
 
   it('restarts the PM2 apps it deleted when a later step aborts the update', () => {

@@ -1,4 +1,5 @@
-import { useCallback, useState, lazy, Suspense } from 'react';
+import { useCallback, useState, Suspense } from 'react';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { useNavigate } from '../lib/router/index.js';
 import { getBrainSummary, getBrainSettings } from '../services/apiBrain.js';
 import {Brain as BrainIcon} from '../components/icons';
@@ -14,22 +15,22 @@ import { timeAgo } from '../lib/formatters';
 
 // Lazy-load tab bodies so opening one tab doesn't pull in all ten. BrainGraph in
 // particular drags in the three.js stack, so it must stay out of the eager set.
-const InboxTab = lazy(() => import('../components/brain/tabs/InboxTab'));
-const LinksTab = lazy(() => import('../components/brain/tabs/LinksTab'));
-const MemoryTab = lazy(() => import('../components/brain/tabs/MemoryTab'));
-const MeditationTab = lazy(() => import('../components/brain/tabs/MeditationTab'));
-const IdeasTab = lazy(() => import('../components/brain/tabs/IdeasTab'));
-const DigestTab = lazy(() => import('../components/brain/tabs/DigestTab'));
-const FeedsTab = lazy(() => import('../components/brain/tabs/FeedsTab'));
-const TrustTab = lazy(() => import('../components/brain/tabs/TrustTab'));
-const NotesTab = lazy(() => import('../components/brain/tabs/NotesTab'));
-const DailyLogTab = lazy(() => import('../components/brain/tabs/DailyLogTab'));
-const ConfigTab = lazy(() => import('../components/brain/tabs/ConfigTab'));
-const ImportTab = lazy(() => import('../components/brain/tabs/ImportTab'));
-const BrainGraph = lazy(() => import('../components/brain/tabs/BrainGraph'));
-const SpotifyTab = lazy(() => import('../components/brain/tabs/SpotifyTab'));
-const YoutubeTab = lazy(() => import('../components/brain/tabs/YoutubeTab'));
-const ThreadsTab = lazy(() => import('../components/brain/tabs/ThreadsTab'));
+const InboxTab = lazyWithReload(() => import('../components/brain/tabs/InboxTab'));
+const LinksTab = lazyWithReload(() => import('../components/brain/tabs/LinksTab'));
+const MemoryTab = lazyWithReload(() => import('../components/brain/tabs/MemoryTab'));
+const MeditationTab = lazyWithReload(() => import('../components/brain/tabs/MeditationTab'));
+const IdeasTab = lazyWithReload(() => import('../components/brain/tabs/IdeasTab'));
+const DigestTab = lazyWithReload(() => import('../components/brain/tabs/DigestTab'));
+const FeedsTab = lazyWithReload(() => import('../components/brain/tabs/FeedsTab'));
+const TrustTab = lazyWithReload(() => import('../components/brain/tabs/TrustTab'));
+const NotesTab = lazyWithReload(() => import('../components/brain/tabs/NotesTab'));
+const DailyLogTab = lazyWithReload(() => import('../components/brain/tabs/DailyLogTab'));
+const ConfigTab = lazyWithReload(() => import('../components/brain/tabs/ConfigTab'));
+const ImportTab = lazyWithReload(() => import('../components/brain/tabs/ImportTab'));
+const BrainGraph = lazyWithReload(() => import('../components/brain/tabs/BrainGraph'));
+const SpotifyTab = lazyWithReload(() => import('../components/brain/tabs/SpotifyTab'));
+const YoutubeTab = lazyWithReload(() => import('../components/brain/tabs/YoutubeTab'));
+const ThreadsTab = lazyWithReload(() => import('../components/brain/tabs/ThreadsTab'));
 
 const BRAIN_EVENTS = ['brain:changed'];
 

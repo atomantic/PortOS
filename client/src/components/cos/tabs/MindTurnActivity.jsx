@@ -1,6 +1,10 @@
 import { useId, useState } from 'react';
-import { ChevronDown } from '../../icons';
-import { mindModelProgressLabel } from '../../../lib/mindTurnProgress.js';
+import { ChevronDown, Clock } from '../../icons';
+import {
+  formatMindTurnRuntime,
+  mindModelProgressLabel,
+  mindTurnActivityRuntimeMs,
+} from '../../../lib/mindTurnProgress.js';
 import { formatDateTime } from '../../../lib/formatters.js';
 import { eventLabel, eventText } from './MindPanelParts.jsx';
 
@@ -17,7 +21,7 @@ function activityText(event) {
   return ACTIVITY_LABELS[event.kind] || eventText(event) || eventLabel(event.kind);
 }
 
-export default function MindTurnActivity({ activity, progress, selectedEventId, onSelect }) {
+export default function MindTurnActivity({ activity, settledEvent = null, progress, selectedEventId, onSelect }) {
   const panelId = useId();
   const [expanded, setExpanded] = useState(null);
   const active = progress?.busy === true;
@@ -25,6 +29,8 @@ export default function MindTurnActivity({ activity, progress, selectedEventId, 
   const first = activity[0];
   const latest = activity.at(-1);
   const noteCount = activity.filter(({ kind }) => kind === 'mind.thought' || kind === 'mind.working-note').length;
+  const runtimeMs = mindTurnActivityRuntimeMs(activity, { progress, settledEvent });
+  const runtimeLabel = formatMindTurnRuntime(runtimeMs, { active });
   const summary = active
     ? progress.phase === 'stalled' ? 'Stalled, checking…' : progress.stage || 'Preparing context'
     : latest.kind === 'mind.turn.completed' && latest.data?.summaryText
@@ -37,7 +43,19 @@ export default function MindTurnActivity({ activity, progress, selectedEventId, 
         <span className="font-medium text-port-text">{active ? 'Live turn activity' : 'Turn activity'}</span>
         <span className="min-w-0 break-words">{summary}</span>
         {noteCount > 0 && <span>{noteCount} {noteCount === 1 ? 'working note' : 'working notes'}</span>}
-        <time className="ml-auto" dateTime={first.at}>{formatDateTime(first.at)}</time>
+        <span className="ml-auto flex flex-wrap items-center gap-x-2">
+          {runtimeLabel && (
+            <span
+              data-testid="mind-turn-runtime"
+              title={active ? `Running for ${runtimeLabel}` : `Ran for ${runtimeLabel}`}
+              className="inline-flex items-center gap-1 whitespace-nowrap font-mono tabular-nums text-port-text"
+            >
+              <Clock size={12} aria-hidden="true" className="shrink-0" />
+              <span>{runtimeLabel}</span>
+            </span>
+          )}
+          <time dateTime={first.at}>{formatDateTime(first.at)}</time>
+        </span>
       </button>
       <div id={panelId} hidden={!open} className="border-t border-port-border px-3 py-2">
         {active && progress.detail && <p className="mb-1">{progress.detail}</p>}

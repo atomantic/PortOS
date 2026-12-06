@@ -1,9 +1,9 @@
 /**
- * The test memo's closure analysis and key computation over an abstract
- * filesystem (`createTestMemoAnalyzer`): resolves each file's extracted facts
- * (`fileFacts.js`) against the tree, folds a test's closure into a verdict,
- * and computes its floor and recorded keys, related-selection reach and the
- * workspace base every key shares.
+ * Analyze test dependency closures and compute floor keys, recorded keys, and related-selection
+ * reach for the test memo.
+ *
+ * createTestMemoAnalyzer resolves extracted file facts against an abstract filesystem and
+ * computes the workspace base shared by its keys.
  */
 
 import { createHash } from 'node:crypto';
@@ -1220,7 +1220,18 @@ export function computeTestMemoKeys(testFiles, { fs, workspace, env, platform, a
  */
 export function relatedTests(keys, sources) {
   const changed = new Set(sources);
-  const reaches = (set) => [...set].some((rel) => changed.has(rel));
+  const reaches = (set) => {
+    if (changed.size <= set.size) {
+      for (const rel of changed) {
+        if (set.has(rel)) return true;
+      }
+      return false;
+    }
+    for (const rel of set) {
+      if (changed.has(rel)) return true;
+    }
+    return false;
+  };
   return [...keys.entries()]
     .filter(([test, info]) => (test === COLLECTION_FIXTURE_TEST && sources.some(rel => rel.startsWith('server/') || rel.startsWith('lib/')))
       || (info.narrowed

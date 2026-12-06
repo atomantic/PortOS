@@ -15,11 +15,17 @@ jobs:
   version:
     name: Identify the version bump
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       published: ${{ steps.published.outputs.exists }}
+      verified: ${{ steps.check.outputs.verified }}
+      reason: ${{ steps.check.outputs.reason }}
     steps:
+      # Both parents are available for version comparison and exact-tree CI lookup.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -53,31 +59,15 @@ jobs:
           REQUIRE_TAG: 'true'
         run: node scripts/verify-release-tag.js
 
-  verify-ci:
-    name: Check for an existing full CI run
-    needs: version
-    if: needs.version.outputs.version != '' && needs.version.outputs.published != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      checks: read
-    outputs:
-      verified: ${{ steps.check.outputs.verified }}
-      reason: ${{ steps.check.outputs.reason }}
-    steps:
-      # Both parents are available for the exact-tree CI lookup.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-
       - name: Look for a passing Full CI Gate on this tree
         id: check
+        if: steps.version.outputs.version != '' && steps.published.outputs.exists != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/verify-ci-status.js
 
       - name: Publish verification summary
+        if: steps.version.outputs.version != '' && steps.published.outputs.exists != 'true'
         env:
           VERIFIED: ${{ steps.check.outputs.verified }}
           REASON: ${{ steps.check.outputs.reason }}
@@ -90,8 +80,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   full-ci:
-    needs: verify-ci
-    if: needs.verify-ci.result == 'success' && needs.verify-ci.outputs.verified != 'true'
+    needs: version
+    if: needs.version.result == 'success' && needs.version.outputs.version != '' && needs.version.outputs.published != 'true' && needs.version.outputs.verified != 'true'
     # A called workflow's jobs cannot hold a permission the calling job lacks,
     # so grant what ci.yml uses to read failed job details.
     permissions:
@@ -102,7 +92,7 @@ jobs:
       full: true
 
   release:
-    needs: [version, verify-ci, full-ci]
+    needs: [version, full-ci]
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -110,31 +100,26 @@ jobs:
     if: always() && !cancelled() && needs.version.result == 'success' && needs.version.outputs.version != '' && needs.version.outputs.published != 'true'
 
     steps:
+      - name: Report release failure on CI failure
+        if: needs.version.outputs.verified != 'true' && needs.full-ci.result != 'success'
+        env:
+          FULL_CI_RESULT: ${{ needs.full-ci.result }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          echo "::error::release v${VERSION} did NOT publish because full-ci status was '${FULL_CI_RESULT}'"
+          echo "release v${VERSION} did NOT publish"
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Use Node.js 26.x
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.x
-
-      - name: Report release failure on CI failure
-        if: needs.verify-ci.result != 'success' || (needs.verify-ci.outputs.verified != 'true' && needs.full-ci.result != 'success')
-        env:
-          VERIFY_RESULT: ${{ needs.verify-ci.result }}
-          FULL_CI_RESULT: ${{ needs.full-ci.result }}
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          if [ "$VERIFY_RESULT" != "success" ]; then
-            BECAUSE="the CI verification job status was '$VERIFY_RESULT'"
-          else
-            BECAUSE="full-ci status was '$FULL_CI_RESULT'"
-          fi
-          echo "::error::release v${VERSION} did NOT publish because ${BECAUSE}"
-          echo "release v${VERSION} did NOT publish"
-          exit 1
+          package-manager-cache: false
 
       - name: Check if release exists
         id: release-check
@@ -172,7 +157,13 @@ jobs:
           if [ -f "$CHANGELOG_FILE" ]; then
             CHANGELOG=$(cat "$CHANGELOG_FILE")
           else
-            # Fallback: Generate changelog from commits (exclude [skip ci] commits)
+            # Fallback: Fetch full history and tags only when RELEASE.md is missing
+            if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+              git fetch --unshallow --tags
+            else
+              git fetch --tags
+            fi
+            # Generate changelog from commits (exclude [skip ci] commits)
             PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || git rev-list --max-parents=0 HEAD)
             COMMIT_LOG=$(git log "$PREV_TAG..HEAD" --pretty='format:- %s' --no-merges | grep -v "\[skip ci\]" | head -50)
 

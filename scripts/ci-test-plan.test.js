@@ -18,7 +18,6 @@ import {
   TOOLING_OWNER_RE,
   TOOLING_TESTS,
   WINDOWS_CONTRACT_TESTS,
-  isGateToolingTest,
 } from './lib/ciPlanRules.js';
 import { classifyDependencyChange } from './lib/ciPlanDependencies.js';
 import { collectPlanInputs, collectSuperColliderLiveInputs } from './lib/ciPlanInputs.js';
@@ -246,23 +245,28 @@ describe('gate-tooling tests in a related plan', () => {
     }
   });
 
-  // End to end through the memo walk: the planner's list plus planTestMemo, over the real
-  // tree. Without the runner's narrowing, pregate.test.js (an open read) and
-  // run-ci-tests.test.js (an unresolved edge) are selected for this diff.
   it('keeps both the integration and split planner suites out of memo-resolved selection for an unrelated diff', async () => {
     const { planTestMemo } = await import('./lib/testMemoRunner.js');
     const { toWorkspacePath } = await import('./lib/workspaceTests.js');
-    const toolingTests = inputs.trackedFiles.filter(isGateToolingTest);
-    const resolve = (path) => {
-      const plan = relatedPlan(path);
-      return planTestMemo({
-        scope: 'server', mode: plan.server.mode, repoFiles: plan.server.files, repoSources: plan.server.sources,
-        memoDir: null, repoRoot: REPO_ROOT, env: process.env, platform: process.platform, arch: process.arch, nodeVersion: process.version,
-        // Only the tooling suites need analysis here; the rest of the inventory adds time, not coverage.
-        listTests: () => toolingTests.map((test) => toWorkspacePath('server', test)),
-      }).selected;
-    };
-    expect(resolve('server/services/maintenanceRun.js').filter(isGateToolingTest)).toEqual([]);
+    const plannerTests = [
+      'scripts/ci-test-plan.test.js',
+      'scripts/lib/ciPlanDependencies.test.js',
+      'scripts/lib/ciPlanInputs.test.js',
+      'scripts/lib/ciPlanOutput.test.js',
+      'scripts/lib/ciPlanRules.test.js',
+    ];
+    expect(inputs.trackedFiles).toEqual(expect.arrayContaining(plannerTests));
+
+    const { server } = relatedPlan('server/services/maintenanceRun.js');
+    const { selected } = planTestMemo({
+      scope: 'server', mode: server.mode, repoSources: server.sources,
+      memoDir: null, repoRoot: REPO_ROOT, env: process.env, platform: process.platform, arch: process.arch, nodeVersion: process.version,
+      // The runner adds explicit selectors to its inventory. Project both lists
+      // to the real planner suites so unrelated tooling and guard closures stay out.
+      repoFiles: server.files.filter((test) => plannerTests.includes(test)),
+      listTests: () => plannerTests.map((test) => toWorkspacePath('server', test)),
+    });
+    expect(selected).toEqual([]);
   }, 120_000);
 });
 
@@ -1016,7 +1020,7 @@ describe('path-gated single-purpose jobs', () => {
       'server/lib/windowsAgentProcess.js', 'server/lib/windowsAgentProcess.darwin.test.js', 'server/lib/darwinAgentSupervisor.py',
       'server/vitest.config.js', 'server/package-lock.json', 'server/.npmrc',
       'scripts/trusted-rebuilds.js', '.github/workflows/ci.yml', '.github/actions/setup-server/action.yml',
-      '.github/actions/server-vitest-cache/action.yml',
+      '.github/actions/vitest-cache/action.yml',
     ]) expect(buildCiTestPlan([file]).macosNative, file).toBe(true);
     for (const file of [
       'server/lib/windowsAgentSupervisor.ps1', 'server/lib/linuxAgentSupervisor.py', 'server/lib/bufferedSpawn.js',

@@ -1,3 +1,5 @@
+/** Build AI Toolkit routes for provider status and usage limits. */
+
 import { providerUsageLimitBodySchema, validate } from '../validation.js';
 
 export function createProviderStatusRoutes(providerStatusService, { Router, asyncHandler, ServerError }) {

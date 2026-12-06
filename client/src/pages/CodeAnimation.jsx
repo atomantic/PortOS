@@ -1,3 +1,5 @@
+import { getPageNavTabs } from '../../../server/lib/navManifest.js';
+import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import AlbumTrackPicker from '../components/music/AlbumTrackPicker';
 import PageLayout from '../components/PageLayout';
 import { Suspense, useEffect, useState } from 'react';
@@ -15,6 +17,8 @@ import ReferenceAssetsSection from '../components/codeAnimation/ReferenceAssetsS
 import GenerationOutputSection from '../components/codeAnimation/GenerationOutputSection';
 import useCodeAnimationRunner from '../components/codeAnimation/useCodeAnimationRunner';
 import { DRAFT_KEY } from '../components/codeAnimation/codeAnimationDraft';
+
+const TABS = buildPageNavTabs(getPageNavTabs('code-animation'), { fast: { icon: FileCode2 }, gallery: { icon: Images }, production: { icon: Film } }, 'Code Animation');
 
 const ProductionProjects = lazyWithReload(() => import('../components/codeAnimation/ProductionProjects'));
 const CodeAnimationGallery = lazyWithReload(() => import('../components/codeAnimation/CodeAnimationGallery'));
@@ -111,11 +115,7 @@ export default function CodeAnimation() {
       navigation={<RouteTabsHeader
         ariaLabel="Animation mode"
         activeTab={mode}
-        tabs={[
-          { id: 'fast', label: 'Fast HTML', to: '/code-animation', icon: FileCode2 },
-          { id: 'gallery', label: 'Gallery', to: '/code-animation/gallery', icon: Images },
-          { id: 'production', label: 'Production', to: '/code-animation/production', icon: Film },
-        ]}
+        tabs={TABS}
       />}
     >
       <div className="mx-auto max-w-7xl">

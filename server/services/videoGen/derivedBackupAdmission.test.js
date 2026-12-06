@@ -121,20 +121,19 @@ const lanes = {
     // public terminal event rather than racing those gates against waitFor's
     // polling deadline (especially while Windows is copying backup assets).
     const terminal = Promise.withResolvers();
-    const req = new EventEmitter();
-    expect(attachSseClient(jobId, {
-      req,
+    const res = Object.assign(new EventEmitter(), {
       writeHead: () => {},
       write: frame => {
         const payload = JSON.parse(frame.slice('data: '.length).trim());
         if (['complete', 'error', 'canceled'].includes(payload.type)) terminal.resolve(payload);
       },
-    })).toBe(true);
+    });
+    expect(attachSseClient(jobId, res)).toBe(true);
     try {
       const payload = await terminal.promise;
       if (payload.type !== 'complete') throw new Error(payload.error);
       expect(getRenderJobStatus(jobId).status).toBe('complete');
-    } finally { req.emit('close'); }
+    } finally { res.emit('close'); }
   },
 };
 beforeEach(async () => {

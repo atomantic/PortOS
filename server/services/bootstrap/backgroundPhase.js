@@ -28,7 +28,7 @@ import { recoverInterruptedBlenderModels, recoverInterruptedImageTo3dModels, rec
 import { initSpriteLocalAnimationHook } from '../sprites/localAnimationJobHook.js';
 import { initMortalLoomStore } from '../mortalLoomStore.js';
 import { initCatalogUniverseFiling } from '../catalog/catalogUniverseFiling.js';
-import { startHostedSessionSweep } from '../fableLoom/hostedSession.js';
+import { startHostedSessionSweep } from '../fableLoom/hostedSessionRegistry.js';
 import { initImageGenQuotaHook } from '../imageGenQuota.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
 import { startBackgroundSchedulers } from './schedulersPhase.js';

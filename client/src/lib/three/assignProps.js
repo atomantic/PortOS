@@ -1,4 +1,5 @@
-// Writes declarative option values onto a Three.js object — arrays into vector and euler setters, numbers into scalable vectors, color values into colors — skipping values unchanged since the last write.
+// Apply changed declarative options to Three.js objects, including vector, euler, and color
+// conversions.
 //
 // `previous` is the option object last applied to the same target. A value
 // equal to its previous one (arrays compared element-wise) is skipped, so a

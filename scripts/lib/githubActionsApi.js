@@ -1,8 +1,7 @@
 /**
- * Shared GitHub Actions REST plumbing for the CI gates in `scripts/`
- * (`ci-gate-report.js`, `ci-nightly-report.js`). The shared piece is a
- * SECURITY check: `resolveApiBase` decides which host a step-scoped
- * `GITHUB_TOKEN` is sent to, so it must not exist in two copies.
+ * Share GitHub Actions REST access and API host validation across the CI gate reporters.
+ *
+ * resolveApiBase is the common authority for the host that receives a step-scoped GITHUB_TOKEN.
  *
  * ZERO external dependencies (see githubOutput.js); the one internal import is
  * its sanitizer, so API-sourced job/step names are safe the moment they leave here.

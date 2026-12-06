@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
+import { moduleSummaryTestPath } from './lib/moduleCatalog.js';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverSearchDirs, discoverServicesDirs, exportedNames, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
+import { CATALOG_DIRS, catalogModuleNames, discoverSearchDirs, discoverServicesDirs, exportedNames, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
 const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
 
@@ -48,11 +49,14 @@ describe('catalog over a directory', () => {
     }
   };
 
-  it('reports missing and over-length summaries but ignores tests', () => withTree({
+  it('reports missing and over-length summaries but ignores tests and fixtures', () => withTree({
     'good.js': '// Fine.\nexport const good = 1;\n',
     'bare.js': 'export const bare = 1;\n',
     'long.js': `// ${'x'.repeat(SUMMARY_MAX + 1)}\nexport const long = 1;\n`,
     'bare.test.js': 'export {};\n',
+    'bare.spec.js': 'export {};\n',
+    'bare.test.fixture.js': 'export {};\n',
+    'bare.fixture.jsx': 'export {};\n',
   }, (root) => {
     const problems = summaryProblems('server/lib', root);
     expect(problems).toHaveLength(2);
@@ -135,30 +139,46 @@ describe('repository discovery from the CLI', () => {
 describe('auto-discovery', () => {
   const dirs = discoverSearchDirs();
 
-  it('walks nested server/lib dirs and scripts/lib but skips vendored and fixture dirs', () => {
+  it('walks shared and nested lib dirs but skips internals, vendored code, and fixture dirs', () => {
     expect(dirs).toEqual(expect.arrayContaining([
       'server/lib', 'server/lib/editorial', 'server/lib/db/schema', 'server/lib/agentGuard',
-      'server/lib/skills', 'server/lib/aiToolkit', 'scripts/lib', 'client/src/hooks',
+      'server/lib/skills', 'server/lib/aiToolkit', 'scripts/lib', 'client/src/hooks', 'lib',
     ]));
     expect(dirs).not.toContain('server/lib/aiToolkit/internal');
+    expect(dirs).not.toContain('lib/slashdo');
     expect(dirs.some((dir) => /(^|\/)(fixtures|__fixtures__|node_modules)(\/|$)/.test(dir))).toBe(false);
     expect(dirs.some((dir) => dir.startsWith('server/services'))).toBe(false);
+  });
+
+  it('requires a summary guard for every discovered directory containing modules', () => {
+    for (const dir of dirs.filter((dir) => catalogModuleNames(dir).length)) {
+      expect(CATALOG_DIRS, dir).toContain(dir);
+    }
+    for (const dir of CATALOG_DIRS) {
+      expect(existsSync(new URL(`../${moduleSummaryTestPath(dir)}`, import.meta.url)), dir).toBe(true);
+    }
   });
 
   it('searchCatalog defaults dirs from the given root', () => {
     const root = mkdtempSync(join(tmpdir(), 'lib-catalog-'));
     try {
       mkdirSync(join(root, 'server/lib/nested'), { recursive: true });
+      mkdirSync(join(root, 'lib/slashdo/lib'), { recursive: true });
       writeFileSync(join(root, 'server/lib/nested/deep.js'), '// Deep.\nexport const deepThing = 1;\n');
-      expect(searchCatalog(['deepthing'], { root }).map((entry) => entry.path)).toEqual(['server/lib/nested/deep.js']);
-      expect(searchCatalog(['directInvocation']).map((entry) => entry.path)).toContain('scripts/lib/directInvocation.js');
+      writeFileSync(join(root, 'lib/shared.js'), '// Shared helper.\nexport const sharedThing = 1;\n');
+      writeFileSync(join(root, 'lib/slashdo/lib/vendor.js'), '// Vendored.\nexport const vendorThing = 1;\n');
+      expect(searchCatalog(['thing'], { root }).map((entry) => entry.path))
+        .toEqual(['lib/shared.js', 'server/lib/nested/deep.js']);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  it('finds modules in nested dirs and scripts/lib from the CLI', () => {
-    const hit = spawnSync(process.execPath, [SCRIPT, 'directInvocation'], { encoding: 'utf8' });
+  it('finds modules in root lib, nested dirs, and scripts/lib from the CLI', () => {
+    const shared = spawnSync(process.execPath, [SCRIPT, 'sidecarAuthGate'], { encoding: 'utf8' });
+    expect(shared.status, shared.stderr).toBe(0);
+    expect(shared.stdout).toMatch(/^lib\/sidecarAuthGate\.js — /m);
+    const hit = spawnSync(process.execPath, [SCRIPT, 'directInvocation', '--dir', 'scripts/lib'], { encoding: 'utf8' });
     expect(hit.status, hit.stderr).toBe(0);
     expect(hit.stdout).toMatch(/^scripts\/lib\/directInvocation\.js — /m);
     const nested = spawnSync(process.execPath, [SCRIPT, '', '--dir', 'server/lib/editorial'], { encoding: 'utf8' });

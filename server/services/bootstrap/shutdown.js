@@ -189,6 +189,7 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     stopIdleReaper();
     runShutdownHook('harnessActionRecovery:stop');
     runShutdownHook('automaticUpdateReservationRecovery:stop');
+    runShutdownHook('softwareAutoMaintenance:stop');
     runShutdownHook('hostedSession:stop');
     runShutdownHook('beeperSocket:stop');
     // Send SIGTERM before closing HTTP and let escalation overlap the drain.

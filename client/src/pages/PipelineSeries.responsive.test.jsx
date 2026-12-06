@@ -49,7 +49,7 @@ function renderPage() {
   return { router, ...render(<RouterProvider router={router} />) };
 }
 
-describe('Pipeline series detail — mobile layout', () => {
+describe('Pipeline series detail — responsive layout', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockBibleDirty = false;
@@ -77,6 +77,16 @@ describe('Pipeline series detail — mobile layout', () => {
     const page = (await screen.findByRole('heading', { name: 'Example Series' })).closest('.h-full');
     expect(page).toHaveClass('overflow-y-auto');
     expect(page).toHaveClass('lg:overflow-hidden');
+  });
+
+  it('keeps the series title and save action outside the desktop canvas scroller', async () => {
+    renderPage();
+
+    const title = await screen.findByRole('heading', { name: 'Example Series', level: 1 });
+    const canvasPane = screen.getByRole('tabpanel').closest('section');
+    expect(canvasPane).toHaveClass('lg:overflow-y-auto');
+    expect(canvasPane).not.toContainElement(title);
+    expect(canvasPane).not.toContainElement(screen.getByRole('button', { name: 'Save series' }));
   });
 
   it('caps premise, logline and style notes at the server limits (#9140)', async () => {

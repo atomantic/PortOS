@@ -29,6 +29,7 @@ import {
   measureClosures,
   measureGitTree,
   measureWorkingTree,
+  measureWorkingTreeAsync,
   resolveImportGrowthBase,
   resolveRepoSpecifier,
 } from './importGrowth.js';
@@ -413,6 +414,118 @@ describe('git base versus worktree head', () => {
     expect(report.bootClosure.ok).toBe(false);
     expect(report.bootClosure.delta).toBe(16);
     expect(report.bootClosure.added).toContain('server/extra-15.js');
+  });
+
+  it('matches sync and async working-tree measurements across ordinary, over-budget, changed, deleted, and untracked inputs', async () => {
+    const { root, write } = repo();
+    write('server/index.js', "import './boot.js';\n");
+    write('server/boot.js', "import './shared.js';\n");
+    write('server/shared.js', "import './deleted-target.js';\n");
+    write('server/deleted-target.js', 'export const gone = 1;\n');
+    write('server/wide.js', 'export const wide = 1;\n');
+    write('server/deleted.test.js', "import './wide.js';\n");
+    for (let i = 0; i < 4; i += 1) {
+      write(`server/suite-${i}.test.js`, "import './wide.js';\nimport './shared.js';\n");
+    }
+    const sha = commit(root);
+
+    // Mutate worktree: dirty shared module, delete a target without editing its importer,
+    // delete a tracked test file from disk without staging, and add an untracked test + module.
+    const extraImports = Array.from({ length: 5 }, (_, i) => {
+      write(`server/heavy-${i}.js`, `export const h = ${i};\n`);
+      return `import './heavy-${i}.js';`;
+    }).join('\n');
+    write('server/wide.js', `${extraImports}\nexport const wide = 1;\n`);
+    write('server/untracked.js', "import './shared.js';\n");
+    write('server/untracked.test.js', "import './untracked.js';\n");
+    rmSync(join(root, 'server/deleted-target.js'));
+    rmSync(join(root, 'server/deleted.test.js'));
+
+    const syncHead = measureWorkingTree(root);
+    const asyncHead = await measureWorkingTreeAsync(root);
+
+    expect(asyncHead.tests).toEqual(syncHead.tests);
+    expect(asyncHead.bootClosure).toEqual(syncHead.bootClosure);
+    expect(asyncHead.deps).toEqual(syncHead.deps);
+    expect(asyncHead.testCount).toBe(syncHead.testCount);
+    expect(asyncHead.total).toBe(syncHead.total);
+    expect(asyncHead.tests.has('server/untracked.test.js')).toBe(true);
+    expect(asyncHead.tests.has('server/deleted.test.js')).toBe(false);
+
+    // Base reuse must detect the deleted target even though server/shared.js itself was not edited.
+    const independentBase = measureGitTree(root, sha);
+    const reusedFromSync = measureGitTree(root, sha, syncHead);
+    const reusedFromAsync = measureGitTree(root, sha, asyncHead);
+    expect(reusedFromSync.tests).toEqual(independentBase.tests);
+    expect(reusedFromAsync.tests).toEqual(independentBase.tests);
+    expect(reusedFromSync.bootClosure).toEqual(independentBase.bootClosure);
+    expect(reusedFromAsync.bootClosure).toEqual(independentBase.bootClosure);
+    expect(reusedFromAsync.bootClosure.has('server/deleted-target.js')).toBe(true);
+    expect(asyncHead.bootClosure.has('server/deleted-target.js')).toBe(false);
+
+    // Identical suite, boot, and shared-module reach decisions under tight and ordinary limits.
+    const syncTight = compareImportGrowth(reusedFromSync, syncHead, { limit: 10 });
+    const asyncTight = compareImportGrowth(reusedFromAsync, asyncHead, { limit: 10 });
+    expect(asyncTight).toEqual(syncTight);
+    expect(asyncTight.ok).toBe(false);
+    expect(asyncTight.suiteOk).toBe(false);
+    expect(asyncTight.newSuiteCount).toBe(1);
+    expect(asyncTight.removedSuiteCount).toBe(1);
+
+    const syncLoose = compareImportGrowth(reusedFromSync, syncHead, { limit: 100 });
+    const asyncLoose = compareImportGrowth(reusedFromAsync, asyncHead, { limit: 100 });
+    expect(asyncLoose).toEqual(syncLoose);
+    expect(asyncLoose.ok).toBe(true);
+
+    const reachSync = [...syncHead.tests.values()].filter((c) => c.has('server/shared.js')).length;
+    const reachAsync = [...asyncHead.tests.values()].filter((c) => c.has('server/shared.js')).length;
+    expect(reachAsync).toBe(reachSync);
+    expect(reachAsync).toBe(5);
+  });
+
+  it('fails closed when a dirty non-source target is imported by an unchanged base file', async () => {
+    const { root, write } = repo();
+    write('server/keep.test.js', "import './data.txt';\n");
+    write('server/data.txt', 'v1\n');
+    const sha = commit(root);
+
+    write('server/data.txt', 'v2\n');
+    const head = await measureWorkingTreeAsync(root);
+    expect(() => measureGitTree(root, sha, head)).toThrow(/blob was not loaded/);
+  });
+
+  it('supports minimal custom corpus objects without readAsync in measureWorkingTreeAsync', async () => {
+    const files = {
+      'server/index.js': "import './leaf.js';\n",
+      'server/a.test.js': "import './leaf.js';\n",
+      'server/leaf.js': 'export const leaf = 1;\n',
+    };
+    const minimalCorpus = {
+      workingTreeCandidates: () => Object.keys(files),
+      read: (rel) => {
+        if (!(rel in files)) {
+          const err = new Error('ENOENT');
+          err.code = 'ENOENT';
+          throw err;
+        }
+        return files[rel];
+      },
+    };
+    const sync = measureWorkingTree('/virtual', minimalCorpus);
+    const asyncRes = await measureWorkingTreeAsync('/virtual', minimalCorpus);
+    expect(asyncRes.tests).toEqual(sync.tests);
+    expect(asyncRes.bootClosure).toEqual(sync.bootClosure);
+    expect(asyncRes.total).toBe(2);
+  });
+
+  it('rejects fail-closed when parsing throws inside measureWorkingTreeAsync', async () => {
+    const throwingCorpus = {
+      workingTreeCandidates: () => ['server/a.test.js'],
+      read: () => "import './b.js';\n",
+      readAsync: async () => "import './b.js';\n",
+      derive: () => { throw new Error('parse boom'); },
+    };
+    await expect(measureWorkingTreeAsync('/virtual', throwingCorpus)).rejects.toThrow('parse boom');
   });
 });
 

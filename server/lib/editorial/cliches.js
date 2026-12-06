@@ -1,7 +1,6 @@
 /**
- * Cliché + overwriting deterministic primitives (#1308) for the editorial check
- * registry. Pure and dependency-free (no side-effecting imports) so it stays
- * unit-testable in isolation — mirrors ./nameSimilarity.js.
+ * Provide dependency-free cliché and modifier-stacking detectors for the editorial check
+ * registry (#1308).
  *
  * Two scanners back two deterministic checks in checkRegistry.js:
  *   - findCliches()          → `prose.cliches`           (stock simile/idiom phrases)

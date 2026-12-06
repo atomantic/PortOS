@@ -1,3 +1,5 @@
+/** Watch the raw HTTP request stream and report an upload once its body stops arriving. */
+
 import { REQUEST_BODY_IDLE_MS } from '../uploadLimits.js';
 
 // Watch the original request, including for compressed bodies whose decoder

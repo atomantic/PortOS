@@ -1,6 +1,6 @@
 /**
  * Composition document routes of the Music Video surface: import, generate, revise, accept, export and preview (#16097).
- * Mounted from musicVideo.js at the position of its first route so match order
+ * Mounted from musicVideo/index.js at the position of its first route so match order
  * against the remaining routes is unchanged.
  */
 

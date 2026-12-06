@@ -8,7 +8,9 @@ and see the result. Apply the guide incrementally alongside the
 
 - Use labeled, icon-prefixed desktop destinations and the compact mobile icon
   row. Preserve accessible names, selection, focus reveal and usable targets
-  on both. Keep destinations accessible directly from navigation.
+  on both. Every registered sub-page stays visible and pinnable in the
+  expanded sidebar as well as available through its in-page tabs. Group links
+  under collapsible headings instead of replacing them with a landing link.
 - Title the actual destination. Use one local row of task views and give
   related tasks clear names. Keep route-backed selection, Back/Forward,
   refresh, deep links and legacy redirects working.

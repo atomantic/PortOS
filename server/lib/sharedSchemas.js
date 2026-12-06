@@ -194,6 +194,44 @@ export function storableAutoUpdateConfig(raw) {
   return storable;
 }
 
+// ── Automatic software maintenance (Settings → Software) ────────────────────
+//
+// Default-off capability grants (ETHOS.md §4): master `enabled` and every
+// category toggle default to `false`. One resolver is shared by the settings
+// schema, `services/softwareAutoMaintenance.js`, `GET /api/settings`, and
+// `GET /api/update/software/auto` so omitted fields always mean the same thing.
+
+export const DEFAULT_SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS = 24;
+export const SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MIN = 6;
+export const SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MAX = 168;
+
+/**
+ * @param {object} [raw] - the stored `settings.softwareAutoMaintenance` slice.
+ * @returns {{enabled: boolean, minIntervalHours: number, minIntervalMs: number, autoRepairHomebrewFallout: boolean, upgradeSafeHomebrewFormulae: boolean, updateYtDlp: boolean, updateHarnesses: boolean}}
+ */
+export function resolveSoftwareAutoMaintenanceConfig(raw) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const requested = Number(source.minIntervalHours);
+  const minIntervalHours = Number.isFinite(requested)
+    ? Math.min(SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MAX, Math.max(SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MIN, requested))
+    : DEFAULT_SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS;
+  return {
+    enabled: source.enabled === true,
+    minIntervalHours,
+    minIntervalMs: minIntervalHours * 60 * 60 * 1000,
+    autoRepairHomebrewFallout: source.autoRepairHomebrewFallout === true,
+    upgradeSafeHomebrewFormulae: source.upgradeSafeHomebrewFormulae === true,
+    updateYtDlp: source.updateYtDlp === true,
+    updateHarnesses: source.updateHarnesses === true,
+  };
+}
+
+/** Storable keys accepted by the `.strict()` `softwareAutoMaintenanceSettingsSchema`. */
+export function storableSoftwareAutoMaintenanceConfig(raw) {
+  const { minIntervalMs: _derived, ...storable } = resolveSoftwareAutoMaintenanceConfig(raw);
+  return storable;
+}
+
 export const imageEdgeSchema = z.number().int().min(64).max(MAX_IMAGE_EDGE).optional();
 export const refineImagePixelCap = (d) =>
   !(d.width && d.height) || d.width * d.height <= MAX_IMAGE_PIXELS;
@@ -206,6 +244,10 @@ export const pm2ProcessNameSchema = z.string().min(1).max(PM2_PROCESS_NAME_MAX)
 export const logsQuerySchema = z.object({
   lines: z.coerce.number().int().min(1).max(5000).default(100),
   follow: z.enum(['true', 'false']).optional(),
+});
+
+export const appLogsQuerySchema = logsQuerySchema.pick({ lines: true }).extend({
+  process: pm2ProcessNameSchema.optional(),
 });
 
 // A service account JSON key is ~2.4 KB; leave room for a long one.

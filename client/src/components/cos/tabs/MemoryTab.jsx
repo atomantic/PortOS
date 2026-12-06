@@ -1,5 +1,6 @@
 import { cardRecordLabels } from '../cardRecordLabels';
-import { useState, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
+import { useState, useCallback, useRef, useMemo, Suspense } from 'react';
+import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { Link, useNavigate, useParams, useSearchParams } from '../../../lib/router/index.js';
 import {Trash2, X, Check, XCircle, Pencil, AlertTriangle, Brain, Bot} from '../../icons';
 import toast from '../../ui/Toast';
@@ -19,7 +20,7 @@ import { MEMORY_TYPES, MEMORY_TYPE_COLORS } from '../constants';
 import { getAppName, formatCount, formatDateNumeric, formatPercent } from '../../../lib/formatters';
 import MemoryTimeline from './MemoryTimeline';
 // Lazy: MemoryGraph pulls the three.js stack; load it only when rendered.
-const MemoryGraph = lazy(() => import('./MemoryGraph'));
+const MemoryGraph = lazyWithReload(() => import('./MemoryGraph'));
 import MemoryEditModal from './MemoryEditModal';
 import EmbeddingSourceNotice from '../../settings/EmbeddingSourceNotice';
 import BrailleSpinner from '../../BrailleSpinner';

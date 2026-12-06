@@ -27,7 +27,7 @@ vi.mock('../services/musicVideo/excerptRender.js', () => ({
   cancelExcerptRender: vi.fn(() => true),
 }));
 
-const { default: musicVideoRoutes } = await import('./musicVideo.js');
+const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const { startExcerptRender } = await import('../services/musicVideo/excerptRender.js');
 const projects = await import('../services/musicVideo/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');

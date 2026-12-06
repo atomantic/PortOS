@@ -1,3 +1,5 @@
+/** Resolve and hash the repository, commit, and test profile that a browser-fidelity run must verify. */
+
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { BROWSER_FIDELITY_TESTS, BROWSER_FIDELITY_FILES, browserTestProfileArgs } from './browserTestProfiles.js';
