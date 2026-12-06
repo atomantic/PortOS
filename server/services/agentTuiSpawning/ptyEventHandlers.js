@@ -468,7 +468,7 @@ export function createPtyEventHandlers({
       ? { error: 'TUI session was killed', reason: 'shell-killed' }
       : signaled
         ? { error: `TUI session was terminated by signal ${signal} — the run was cut short, not completed`, reason: 'shell-signaled' }
-        : { error: null, reason: 'shell-exit' };
+        : { error: code !== 0 ? `TUI session exited with code ${code}` : null, reason: 'shell-exit' };
     await finish({ success: code === 0 && !killed && !signaled, exitCode: code, ...outcome });
   };
 

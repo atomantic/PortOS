@@ -511,11 +511,26 @@ export function failureAnalysisTail(output, options = {}, maxChars = FAILURE_WIN
  */
 export function analyzeAgentFailure(output, task, model, options = {}) {
   const completionReason = options?.completionReason || null;
+  const exitCode = Number.isInteger(options?.exitCode) ? options.exitCode : null;
+  const hasNonzeroExitCode = exitCode !== null && exitCode !== 0;
+  // When an ordinary PTY/shell exit ends nonzero with no structured cause, the
+  // numeric terminal status is authoritative — never promote a repaint counter
+  // or stray tail line into the failure headline (#21973).
+  const shellExitStatus = completionReason === 'shell-exit'
+    ? (typeof options?.completionError === 'string' && options.completionError.trim())
+      || (hasNonzeroExitCode ? `TUI session exited with code ${exitCode}` : null)
+    : null;
+  const configuredModel = typeof model === 'string' && model.trim() ? model.trim() : null;
+  const providerId = typeof options?.providerId === 'string' && options.providerId.trim() ? options.providerId.trim() : null;
+  const runAttribution = {
+    ...(providerId ? { providerId } : {}),
+    ...(configuredModel ? { configuredModel } : {}),
+  };
   const provenance = options?.promptProvenance;
   const { cleanOutput, diagnosticOutput } = failureDiagnosticOutput(output, options);
   const analysisOutput = getFailureAnalysisWindow(diagnosticOutput);
   const refusal = structuredPolicyRefusal(diagnosticOutput === cleanOutput ? output || '' : diagnosticOutput, analysisOutput);
-  if (refusal) return refusal;
+  if (refusal) return { ...runAttribution, ...refusal };
   // An idle-out whose transcript ends on an unanswered prompt gets that named as
   // the cause; every other reason passes through untouched.
   const structuralDef = refineIdleReasonAnalysis(
@@ -528,18 +543,22 @@ export function analyzeAgentFailure(output, task, model, options = {}) {
   // the CLEANED window: a transcript that is nothing but cursor repaints carries
   // no more signal than an empty one.
   if (!analysisOutput.trim() || (analysisOutput.trim().length < 50 && !provenance)) {
-    if (structuralDef) return structuralReasonAnalysis(structuralDef, completionReason, options?.completionError);
+    if (structuralDef) return { ...runAttribution, ...structuralReasonAnalysis(structuralDef, completionReason, options?.completionError) };
     return {
       category: 'startup-failure',
       actionable: false,
       // Structural runner signal (#2642): inferred from the process producing no
       // usable output, not from a regex sweep — so it stays environmental-eligible.
       origin: 'runner',
-      message: 'Agent failed to start or produced no output',
+      message: shellExitStatus
+        ? `Agent failed to start or produced no output (${shellExitStatus})`
+        : 'Agent failed to start or produced no output',
       suggestedFix: 'Agent process exited immediately. Check system resources and provider availability.',
       snippet: analysisOutput.trim(),
+      ...runAttribution,
       ...(completionReason ? { completionReason } : {}),
       ...(options?.completionError ? { completionError: options.completionError } : {}),
+      ...(hasNonzeroExitCode ? { exitCode } : {}),
       escalation: null
     };
   }
@@ -562,14 +581,16 @@ export function analyzeAgentFailure(output, task, model, options = {}) {
         snippet: snippetAround(analysisOutput, match.index ?? 0),
         // Optional category-specific "what to approve" prose (may be undefined).
         escalation: errorDef.escalation || null,
+        ...runAttribution,
         ...(completionReason ? { completionReason } : {}),
         ...(options?.completionError ? { completionError: options.completionError } : {}),
+        ...(hasNonzeroExitCode ? { exitCode } : {}),
         ...extracted
       };
     }
   }
 
-  if (structuralDef) return structuralReasonAnalysis(structuralDef, completionReason, options?.completionError);
+  if (structuralDef) return { ...runAttribution, ...structuralReasonAnalysis(structuralDef, completionReason, options?.completionError) };
 
   // No pattern matched — extract meaningful context from the cleaned window
   // (NOT the raw output: on a PTY transcript the raw tail is escape codes).
@@ -580,7 +601,9 @@ export function analyzeAgentFailure(output, task, model, options = {}) {
 
   const contextLines = (errorLines.length > 0 ? errorLines : lastLines.slice(-5))
     .map(l => l.trim().slice(0, SNIPPET_RAW_MAX_CHARS));
-  const summary = contextLines[0]?.substring(0, 120) || 'Agent failed with unrecognized error';
+  const summary = shellExitStatus
+    || contextLines[0]?.substring(0, 120)
+    || 'Agent failed with unrecognized error';
 
   return {
     category: 'unknown',
@@ -592,8 +615,10 @@ export function analyzeAgentFailure(output, task, model, options = {}) {
     details: contextLines.join('\n'),
     snippet: contextLines.join(' ').slice(0, SNIPPET_RAW_MAX_CHARS),
     escalation: null,
+    ...runAttribution,
     ...(completionReason ? { completionReason } : {}),
     ...(options?.completionError ? { completionError: options.completionError } : {}),
+    ...(hasNonzeroExitCode ? { exitCode } : {}),
     suggestedFix: 'Error did not match known patterns. Review the details or agent output logs.'
   };
 }
@@ -643,11 +668,30 @@ export function createInvestigationTask(agentId, originalTask, errorAnalysis, op
   return queueInvestigationCreation(() => doCreateInvestigationTask(agentId, originalTask, errorAnalysis, options));
 }
 
+function formatProviderModelAttribution(analysis, options = {}) {
+  const providerId = typeof analysis?.providerId === 'string' && analysis.providerId.trim()
+    ? analysis.providerId.trim()
+    : typeof options?.providerId === 'string' && options.providerId.trim()
+      ? options.providerId.trim()
+      : null;
+  const model = typeof analysis?.affectedModel === 'string' && analysis.affectedModel.trim()
+    ? analysis.affectedModel.trim()
+    : typeof analysis?.configuredModel === 'string' && analysis.configuredModel.trim()
+      ? analysis.configuredModel.trim()
+      : typeof options?.model === 'string' && options.model.trim()
+        ? options.model.trim()
+        : null;
+  const raw = providerId && model
+    ? (model.startsWith(`${providerId}/`) ? model : `${providerId}/${model}`)
+    : (model || providerId || null);
+  return raw ? (redactFailureSnippet(raw) || raw) : null;
+}
+
 async function doCreateInvestigationTask(agentId, originalTask, errorAnalysis, options) {
   const analysis = errorAnalysis || {};
   const category = analysis.category || 'unknown';
   const rawMessage = analysis.message || 'Agent failed with an unrecognized error';
-  const modelAttribution = analysis.affectedModel || analysis.configuredModel || null;
+  const modelAttribution = formatProviderModelAttribution(analysis, options);
 
   // Durable-fingerprint dedup: one open investigation per failure cause.
   const fingerprint = buildInvestigationFingerprint(originalTask, analysis);

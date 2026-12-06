@@ -210,12 +210,27 @@ function hookTaskMetadataPatch(hookResult) {
     : null;
 }
 
+function withRunAttribution(errorAnalysis, { providerId, model } = {}) {
+  if (!errorAnalysis || typeof errorAnalysis !== 'object' || errorAnalysis.permanent) return errorAnalysis;
+  const resolvedProviderId = !errorAnalysis.providerId && typeof providerId === 'string' && providerId.trim()
+    ? providerId.trim() : null;
+  const resolvedModel = !errorAnalysis.affectedModel && !errorAnalysis.configuredModel
+    && typeof model === 'string' && model.trim()
+    ? model.trim() : null;
+  if (!resolvedProviderId && !resolvedModel) return errorAnalysis;
+  return {
+    ...errorAnalysis,
+    ...(resolvedProviderId ? { providerId: resolvedProviderId } : {}),
+    ...(resolvedModel ? { configuredModel: resolvedModel } : {}),
+  };
+}
+
 /**
  * The task write for a finished run. `preHookTask` is the task as it stood
  * before the hook's metadata patch; only a success, or a failure the hook itself
  * judged, carries that patch forward (see the hookMetadata note in finalizeAgent).
  */
-async function resolveFinalTaskUpdate({ task, preHookTask, hookMetadata, verdict, terminatedByUser, agentId }) {
+async function resolveFinalTaskUpdate({ task, preHookTask, hookMetadata, verdict, terminatedByUser, agentId, providerId, model }) {
   if (isLegacyDeepAudit(task.metadata) && !terminatedByUser) {
     return { status: 'in_progress', metadata: { ...preHookTask.metadata, ...retryHoldMetadata(agentId) } };
   }
@@ -233,7 +248,8 @@ async function resolveFinalTaskUpdate({ task, preHookTask, hookMetadata, verdict
   if (verdict.success) {
     return hookMetadata ? { status: 'completed', metadata: task.metadata } : { status: 'completed' };
   }
-  return resolveFailedTaskUpdate(verdict.source === 'hook' ? task : preHookTask, verdict.errorAnalysis, agentId);
+  const errorAnalysis = withRunAttribution(verdict.errorAnalysis, { providerId, model });
+  return resolveFailedTaskUpdate(verdict.source === 'hook' ? task : preHookTask, errorAnalysis, agentId);
 }
 
 // A held delivery that nothing terminal explains goes to delivery recovery;
@@ -242,13 +258,13 @@ async function resolveFinalTaskUpdate({ task, preHookTask, hookMetadata, verdict
 // asking for cleanup here did not earn it and recovers as ordinary work.
 async function resolveCompletionTaskUpdate({
   task, preHookTask, hookMetadata, hookResult, verdict, taskOutcome, reportedTaskOutcome, deliveryHeld, deliverySuccess,
-  executionInterruption, terminatedByUser, agentId,
+  executionInterruption, terminatedByUser, agentId, providerId, model,
 }) {
   const terminalFailure = !verdict.success && (verdict.errorAnalysis?.actionable || verdict.errorAnalysis?.permanent)
     && !(verdict.source === 'reported' && verdict.errorAnalysis?.category === `task-${reportedTaskOutcome?.status}`);
   const deliveryRecovers = !deliverySuccess && (deliveryHeld || verdict.success) && !terminatedByUser
     && !terminalFailure && !executionInterruption && !isPrivateSecurityTask(task) && hookResult?.outcome?.accepted !== false;
-  if (!deliveryRecovers) return resolveFinalTaskUpdate({ task, preHookTask, hookMetadata, verdict, terminatedByUser, agentId });
+  if (!deliveryRecovers) return resolveFinalTaskUpdate({ task, preHookTask, hookMetadata, verdict, terminatedByUser, agentId, providerId, model });
   return resolveDeliveryRecoveryUpdate(preHookTask, taskOutcome.recovery?.mode === 'cleanup'
     ? { ...taskOutcome, recovery: undefined } : taskOutcome, agentId);
 }
@@ -439,6 +455,8 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
     task, preHookTask, hookMetadata, hookResult, verdict, taskOutcome,
     reportedTaskOutcome, deliveryHeld, deliverySuccess,
     executionInterruption, terminatedByUser, agentId,
+    providerId: ctx.providerId || cleanupOwner?.metadata?.providerId || null,
+    model: cleanupOwner?.metadata?.model || null,
   });
   if (taskUpdate.runtimeRecoveryContext || (taskOutcome?.recovery?.mode === 'github-ci' && taskUpdate.metadata?.taskOutcome)) {
     taskOutcome = taskUpdate.metadata.taskOutcome;

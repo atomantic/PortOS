@@ -140,5 +140,22 @@ describe('finalizeHelpers', () => {
         completionReason: 'idle-no-changes', completionError: 'idled out with zero changes',
       });
     });
+
+    it('forwards numeric exitCode and providerId to the analyzer when present', async () => {
+      const p = join(dir, 'raw.txt');
+      await writeFile(p, 'Worker 1\r6s');
+      vi.mocked(analyzeAgentFailure).mockReturnValue({ category: 'unknown' });
+      await resolveErrorAnalysis({
+        finalSuccess: false, rawFile: p, fallbackText: 'buf', task: { id: 't' }, model: 'gemini-4-neon',
+        providerId: 'antigravity-cli', exitCode: 2,
+        completionReason: 'shell-exit', completionError: 'TUI session exited with code 2',
+      });
+      expect(analyzeAgentFailure).toHaveBeenCalledWith('Worker 1\r6s', { id: 't' }, 'gemini-4-neon', {
+        completionReason: 'shell-exit',
+        completionError: 'TUI session exited with code 2',
+        exitCode: 2,
+        providerId: 'antigravity-cli',
+      });
+    });
   });
 });

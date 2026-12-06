@@ -394,6 +394,8 @@ export function createSessionTeardown({
           fallbackText: getOutputBuffer(),
           task,
           model,
+          providerId: provider?.id,
+          exitCode,
           immediateFallbackAnalysis: run.immediateFallbackAnalysis,
           // The finalize path's own verdict outranks a keyword sweep of the
           // transcript when the analyzer recognizes it (COMPLETION_REASON_ANALYSES).
