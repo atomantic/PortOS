@@ -8,9 +8,6 @@ vi.mock('../services/memory/memoryBackend.js', () => ({
   ensureBackend: vi.fn(),
   getMemories: vi.fn(),
   getStats: vi.fn(),
-  getCategories: vi.fn(),
-  getTags: vi.fn(),
-  getTimeline: vi.fn(),
   getGraphData: vi.fn(),
   getMemory: vi.fn(),
   peekMemory: vi.fn(),
@@ -23,9 +20,6 @@ vi.mock('../services/memory/memoryBackend.js', () => ({
   purgeMemory: vi.fn(),
   searchMemories: vi.fn(),
   hybridSearchMemories: vi.fn(),
-  consolidateMemories: vi.fn(),
-  linkMemories: vi.fn(),
-  clearExpired: vi.fn(),
   approveMemory: vi.fn(),
   rejectMemory: vi.fn()
 }));

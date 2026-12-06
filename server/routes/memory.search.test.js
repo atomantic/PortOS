@@ -4,7 +4,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
 import * as memory from '../services/memory/memoryBackend.js';
-import { flushBM25Index } from '../services/memory/memory.js';
+import { flush as flushBM25Index } from '../services/memory/memoryBM25.js';
 import { generateQueryEmbedding } from '../services/memory/memoryEmbeddings.js';
 import memoryRoutes from './memory.js';
 

@@ -9,8 +9,8 @@
  * Covered here: createMemory/peek/get CRUD round-trip (including the pgvector
  * embedding round-trip and the dimension-mismatch guard), the filter/pagination
  * surface, searchMemories + hybridSearchMemories (vector, FTS and fused paths,
- * plus zero-result queries), consolidation, expiration, reflection eligibility,
- * and getGraphData's node/edge shape.
+ * plus zero-result queries), reflection eligibility, and getGraphData's
+ * node/edge shape.
  *
  * `*.db.test.js` → runs ONLY via `npm run test:db` against `portos_test`, never
  * the real `portos` DB (the db.js runner guard + the suite skip below enforce
@@ -18,8 +18,7 @@
  *
  * Unlike most `*.db.test.js` suites — which keep assertions relative because the
  * DB is shared — several functions under test are inherently TABLE-GLOBAL
- * (`consolidateMemories`, `getGraphData` and `getStats` all scan
- * every row). There is no per-row scoping to assert against, so each block
+ * (`getGraphData` and `getStats` scan every row). There is no per-row scoping to assert against, so each block
  * clears `memories` and seeds its own fixtures. `vitest.config.db.js` sets
  * `fileParallelism: false`, so no other suite is running while this one owns the
  * table, and the run targets a throwaway database.
@@ -119,6 +118,13 @@ const resetMemories = async () => {
   await query('DELETE FROM memories');
   await query('DELETE FROM memory_tombstones');
 };
+
+const insertMemoryLink = (sourceId, targetId, { linkType = 'related', note = null, createdBy = 'user' } = {}) => query(
+  `INSERT INTO memory_links (source_id, target_id, link_type, note, created_by)
+   VALUES ${linkType === 'related' ? '($1, $2, $3, $4, $5), ($2, $1, $3, $4, $5)' : '($1, $2, $3, $4, $5)'}
+   ON CONFLICT DO NOTHING`,
+  [sourceId, targetId, linkType, note, createdBy],
+);
 
 const backdate = (id, days) => query(
   `UPDATE memories SET created_at = NOW() - ($1::double precision * INTERVAL '1 day'), last_accessed = NULL WHERE id = $2`,
@@ -312,39 +318,14 @@ describe.skipIf(!runDb)('memoryDB CRUD (#3447)', () => {
     expect((await memoryDB.getMemory(mid.id)).relatedMemories).toEqual([]);
   });
 
-  it('links two memories bidirectionally and refuses an unknown id', async () => {
-    const [a, b] = await Promise.all([
-      memoryDB.createMemory({ type: 'fact', content: 'Bidirectional A.' }),
-      memoryDB.createMemory({ type: 'fact', content: 'Bidirectional B.' }),
-    ]);
-
-    expect(await memoryDB.linkMemories(a.id, b.id)).toEqual({
-      success: true, sourceId: a.id, targetId: b.id, linkType: 'related', linkId: expect.any(String)
-    });
-    expect((await memoryDB.getMemory(a.id)).relatedMemories).toEqual([b.id]);
-    expect((await memoryDB.getMemory(b.id)).relatedMemories).toEqual([a.id]);
-
-    const missing = await memoryDB.linkMemories(a.id, '00000000-0000-4000-8000-00000000dead');
-    expect(missing).toEqual({ success: false, error: 'Memory not found' });
-  });
-
-  it('stores a directed typed link as one row, reads it back with its type from both ends, and keeps untyped links symmetric', async () => {
+  it('reads symmetric and directed links on the same pair in getGraphData', async () => {
     const [older, newer] = await Promise.all([
       memoryDB.createMemory({ type: 'decision', content: 'Typed link older decision.' }),
       memoryDB.createMemory({ type: 'decision', content: 'Typed link newer decision.' }),
     ]);
 
-    const typed = await memoryDB.linkMemories(newer.id, older.id, { linkType: 'supersedes', note: 'replaces it', createdBy: 'task-1' });
-    expect(typed).toMatchObject({ success: true, linkType: 'supersedes', linkId: expect.any(String) });
-    // Directed: exactly one row, no reverse.
-    const rows = await query('SELECT source_id, target_id, link_type FROM memory_links WHERE source_id = ANY($1)', [[older.id, newer.id]]);
-    expect(rows.rows).toEqual([{ source_id: newer.id, target_id: older.id, link_type: 'supersedes' }]);
-
-    // The same pair may carry a second, different relationship; the legacy call is still a symmetric pair.
-    await memoryDB.linkMemories(newer.id, older.id);
-    const pair = await query('SELECT source_id, link_type FROM memory_links WHERE source_id = ANY($1) ORDER BY link_type, source_id', [[older.id, newer.id]]);
-    expect(pair.rows.filter((r) => r.link_type === 'related')).toHaveLength(2);
-    expect(pair.rows.filter((r) => r.link_type === 'supersedes')).toHaveLength(1);
+    await insertMemoryLink(newer.id, older.id, { linkType: 'supersedes', note: 'replaces it', createdBy: 'task-1' });
+    await insertMemoryLink(newer.id, older.id);
 
     const graph = await memoryDB.getGraphData();
     const edges = graph.edges.filter((e) => [e.source, e.target].includes(older.id) && [e.source, e.target].includes(newer.id) && e.type === 'linked');
@@ -590,27 +571,13 @@ describe.skipIf(!runDb)('memoryDB listing filters (#3447)', () => {
     expect(await memoryDB.countMemories({ status: 'archived' })).toBe(1);
   });
 
-  it('reports aggregate stats, categories, tags and the timeline', async () => {
+  it('reports aggregate stats', async () => {
     const stats = await memoryDB.getStats();
     expect(stats.total).toBe(3);
     expect(stats.active).toBe(2);
     expect(stats.archived).toBe(1);
     expect(stats.byType).toEqual({ fact: 2, preference: 1 });
     expect(stats.byCategory).toEqual({ science: 2, style: 1 });
-
-    expect(await memoryDB.getCategories()).toEqual(
-      expect.arrayContaining([{ name: 'science', count: 1 }, { name: 'style', count: 1 }]),
-    );
-    expect(await memoryDB.getTags()).toEqual(
-      expect.arrayContaining([{ name: 'astronomy', count: 1 }, { name: 'art', count: 1 }]),
-    );
-
-    const timeline = await memoryDB.getTimeline();
-    const day = new Date().toISOString().split('T')[0];
-    expect(timeline[day].map((m) => m.id).sort()).toEqual([brainFact.id, studioPreference.id].sort());
-
-    expect(await memoryDB.rebuildBM25Index()).toEqual({ rebuilt: true, documents: 2 });
-    expect(await memoryDB.getBM25Stats()).toEqual({ documentCount: 2, backend: 'postgresql-tsvector' });
   });
 });
 
@@ -918,7 +885,7 @@ describe.skipIf(!runDb)('getRelevantMemories query budget (#17602)', () => {
       type: 'fact', content: dropped, category: 'codebase', importance: 0.95, sourceAppId: 'studio',
     });
     const linked = await memoryDB.createMemory({ type: 'fact', content: 'Linked detail.' });
-    await memoryDB.linkMemories(kept.id, linked.id);
+    await insertMemoryLink(kept.id, linked.id);
 
     let inflight = 0;
     let maxInflight = 0;
@@ -975,99 +942,6 @@ describe.skipIf(!runDb)('getRelevantMemories query budget (#17602)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Consolidation
-// ---------------------------------------------------------------------------
-
-describe.skipIf(!runDb)('memoryDB consolidateMemories (#3447)', () => {
-  let keeper;   // importance 0.9, VEC_A
-  let duplicate; // importance 0.3, VEC_NEAR_A (≈0.995 similar to keeper)
-  let lone;      // importance 0.5, orthogonal
-
-  beforeAll(async () => {
-    if (!dbReady) return;
-    await resetMemories();
-    keeper = await memoryDB.createMemory({ type: 'fact', content: 'Canonical statement.', importance: 0.9 }, VEC_A);
-    duplicate = await memoryDB.createMemory({ type: 'fact', content: 'Canonical statement, restated.', importance: 0.3 }, VEC_NEAR_A);
-    lone = await memoryDB.createMemory({ type: 'fact', content: 'Nothing like the others.', importance: 0.5 }, VEC_FAR);
-  });
-
-  it('reports clusters without mutating anything on a dry run', async () => {
-    const report = await memoryDB.consolidateMemories(0.9, true);
-    expect(report.dryRun).toBe(true);
-    expect(report.clustersFound).toBe(1);
-    expect(report.memoriesAffected).toBe(2);
-    expect(report.clusters[0].map((c) => c.id).sort()).toEqual([keeper.id, duplicate.id].sort());
-    expect(report.clusters[0].every((c) => typeof c.summary === 'string')).toBe(true);
-
-    // Dry run must leave every record active.
-    expect(await statusOf(keeper.id)).toBe('active');
-    expect(await statusOf(duplicate.id)).toBe('active');
-  });
-
-  it('finds nothing when the threshold is above the pair similarity', async () => {
-    // The pair sits at ≈0.995; 0.999 excludes it.
-    expect(await memoryDB.consolidateMemories(0.999, true)).toMatchObject({ clustersFound: 0, memoriesAffected: 0 });
-    expect(await memoryDB.consolidateMemories(0.999)).toEqual({ merged: 0, clusters: 0 });
-  });
-
-  it('archives every cluster member except the highest-importance one', async () => {
-    expect(await memoryDB.consolidateMemories(0.9)).toEqual({ merged: 1, clusters: 1 });
-
-    expect(await statusOf(keeper.id)).toBe('active');
-    expect(await statusOf(duplicate.id)).toBe('archived');
-    expect((await memoryDB.getMemory(duplicate.id)).supersededBy).toEqual([keeper.id]);
-    expect((await memoryDB.peekMemory(duplicate.id)).archiveReason).toBe('Consolidated duplicate');
-    const links = await query("SELECT source_id, target_id FROM memory_links WHERE link_type = 'supersedes'");
-    expect(links.rows).toEqual([{ source_id: keeper.id, target_id: duplicate.id }]);
-
-    // A memory with no near neighbour is never part of a cluster.
-    expect(await statusOf(lone.id)).toBe('active');
-
-    // Idempotent: the survivor no longer has an active duplicate to merge with.
-    expect(await memoryDB.consolidateMemories(0.9)).toEqual({ merged: 0, clusters: 0 });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Manual maintenance
-// ---------------------------------------------------------------------------
-
-describe.skipIf(!runDb)('memoryDB maintenance boundaries (#3447)', () => {
-  it('keeps protected identity and important records through consolidation and expiration', async () => {
-    await resetMemories();
-    const input = { type: 'fact', content: 'Stable identity.', importance: 0.1, expiresAt: new Date(Date.now() - 60_000).toISOString() };
-    const core = await memoryDB.createMemory({ ...input, tags: ['mind:core-identity'] }, axis(0));
-    const important = await memoryDB.createMemory({ ...input, tags: ['mind:important'] }, axis(0));
-    const ordinary = await memoryDB.createMemory({ ...input, tags: [] }, axis(0));
-    const owned = await memoryDB.createMemory({ ...input, sourceAgentId: 'cos-persistent-mind' }, axis(0));
-    for (const memory of [core, important, owned, ordinary]) await backdate(memory.id, 400);
-    await memoryDB.consolidateMemories(0.9);
-    await memoryDB.clearExpired();
-    expect(await statusOf(owned.id)).toBe('active');
-    expect(await statusOf(core.id)).toBe('active');
-    expect(await statusOf(important.id)).toBe('active');
-    expect(await statusOf(ordinary.id)).not.toBe('active');
-    expect((await memoryDB.peekMemory(core.id)).tags).toEqual(['mind:core-identity']);
-  });
-
-  it('expires memories whose expiresAt has passed, leaving future and unset ones alone', async () => {
-    await resetMemories();
-    const past = await memoryDB.createMemory({
-      type: 'fact', content: 'Short lived.', expiresAt: new Date(Date.now() - 60_000).toISOString(),
-    });
-    const future = await memoryDB.createMemory({
-      type: 'fact', content: 'Still valid.', expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-    });
-    const never = await memoryDB.createMemory({ type: 'fact', content: 'No expiry.' });
-
-    expect(await memoryDB.clearExpired()).toEqual({ cleared: 1 });
-    expect(await statusOf(past.id)).toBe('expired');
-    expect(await statusOf(future.id)).toBe('active');
-    expect(await statusOf(never.id)).toBe('active');
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Graph
 // ---------------------------------------------------------------------------
 
@@ -1083,7 +957,7 @@ describe.skipIf(!runDb)('memoryDB getGraphData (#3447)', () => {
     spoke = await memoryDB.createMemory({ type: 'task', content: 'Spoke note.', category: 'work', importance: 0.5 }, VEC_FAR);
     neighbour = await memoryDB.createMemory({ type: 'fact', content: 'Neighbour note.', category: 'science', importance: 0.6 }, VEC_NEAR_A);
     await memoryDB.createMemory({ type: 'fact', content: 'Archived note.', status: 'archived' }, VEC_A);
-    await memoryDB.linkMemories(hub.id, spoke.id);
+    await insertMemoryLink(hub.id, spoke.id);
   });
 
   it('returns active nodes with a fixed shape and excludes archived records', async () => {
@@ -1227,8 +1101,8 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
     expect(legacy.length).toBeGreaterThan(3);
     expect(legacy.some(r => [nullNode.id, archived.id, distant.id].includes(r.target_id))).toBe(false);
     const { source_id: source, target_id: target } = legacy[0];
-    await memoryDB.linkMemories(source, target);
-    await memoryDB.linkMemories(source, archived.id);
+    await insertMemoryLink(source, target);
+    await insertMemoryLink(source, archived.id);
     const roundTrip = await query(`SELECT bool_and(embedding = embedding::real[]::vector) AS identical
       FROM memories WHERE embedding IS NOT NULL`);
     expect(roundTrip.rows[0].identical).toBe(true);
@@ -1291,7 +1165,7 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
       const cold = await memoryDB.getGraphData();
       expect(cold.edges).toEqual([expect.objectContaining({ type: 'similar' })]);
       expect(await memoryDB.getGraphData()).toEqual(cold);
-      await memoryDB.linkMemories(first.id, second.id);
+      await insertMemoryLink(first.id, second.id);
       expect((await memoryDB.getGraphData()).edges).toEqual([expect.objectContaining({ type: 'linked' })]);
       await query('DELETE FROM memory_links WHERE source_id = $1 OR target_id = $1', [first.id]);
       expect(await memoryDB.getGraphData()).toEqual(cold);
@@ -1374,7 +1248,7 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
     const probe = observeGraph({ afterNodes: async () => {
       inserted = await memoryDB.createMemory({ type: 'fact', content: 'Concurrent insert.' }, VEC_A);
       const first = (await query('SELECT id FROM memories WHERE id != $1 LIMIT 1', [inserted.id])).rows[0];
-      await memoryDB.linkMemories(first.id, inserted.id);
+      await insertMemoryLink(first.id, inserted.id);
     } });
     try {
       const graph = await memoryDB.getGraphData();
@@ -1487,11 +1361,11 @@ describe.skipIf(!runDb)('memoryDB scoped graph sources (#10953)', () => {
     await make('m8', vec(0, 0, 0.6));
     const gone = await make('archived', vec(0.05), 'archived');
     const unembedded = await memoryDB.createMemory({ type: 'fact', content: 'Scope no vector.' });
-    await memoryDB.linkMemories(m1.id, m2.id);                                // precedence over similar
-    await memoryDB.linkMemories(m4.id, m2.id, { linkType: 'supersedes' });   // directed orientation
-    await memoryDB.linkMemories(m4.id, unembedded.id);                       // in-scope null vector
-    await memoryDB.linkMemories(m4.id, m6.id);                               // out-of-scope endpoint
-    await memoryDB.linkMemories(m1.id, gone.id);                             // archived endpoint
+    await insertMemoryLink(m1.id, m2.id);                                // precedence over similar
+    await insertMemoryLink(m4.id, m2.id, { linkType: 'supersedes' });   // directed orientation
+    await insertMemoryLink(m4.id, unembedded.id);                       // in-scope null vector
+    await insertMemoryLink(m4.id, m6.id);                               // out-of-scope endpoint
+    await insertMemoryLink(m1.id, gone.id);                             // archived endpoint
 
     const scope = new Set([m1.id, m2.id, m4.id, unembedded.id, gone.id]);
     const full = await memoryDB.getGraphData();

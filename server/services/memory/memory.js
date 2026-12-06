@@ -14,9 +14,9 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { assertMemoryWritable, hasPrivateMindMemoryTag, fadedPersistentMindMemoryImportance, existingPersistentMindReview, createPersistentMindReview, mergePersistentMindReview, createPersistentMindReviewOrigin } from '../../lib/persistent/persistentMindMemory.js';
-import { DEFAULT_MEMORY_LINK_TYPE, isSymmetricMemoryLinkType } from '../../lib/memoryLinkTypes.js';
+import { DEFAULT_MEMORY_LINK_TYPE } from '../../lib/memoryLinkTypes.js';
 import { cosEvents } from '../cos/cosEvents.js';
-import { findTopK, findAboveThreshold, clusterBySimilarity } from '../../lib/vectorMath.js';
+import { findTopK, findAboveThreshold } from '../../lib/vectorMath.js';
 import * as notifications from '../notifications.js';
 import * as memoryBM25 from './memoryBM25.js';
 import { DEFAULT_MEMORY_CONFIG, generateSummary, decrementAgentPendingApproval } from './memoryConfig.js';
@@ -32,7 +32,6 @@ import {
   invalidateCaches
 } from './memoryStore.js';
 import {
-  isPersistentMindPrivateMemory,
   projectIndexMeta,
   filterMemoryIndex,
   compareMemoryEntries,
@@ -557,124 +556,6 @@ export async function hybridSearchMemories(query, queryEmbedding, options = {}) 
 }
 
 /**
- * Rebuild the BM25 index from all memories
- * Call this after bulk imports or to fix index inconsistencies
- */
-export async function rebuildBM25Index() {
-  const index = await loadIndex()
-  const activeMemories = index.memories.filter(m => m.status === 'active')
-
-  // Load full content for each memory
-  const documents = []
-  for (const meta of activeMemories) {
-    const memory = await loadMemory(meta.id)
-    if (memory) {
-      documents.push({
-        id: memory.id,
-        content: memory.content,
-        type: memory.type,
-        tags: memory.tags,
-        source: memory.sourceAppId
-      })
-    }
-  }
-
-  return memoryBM25.rebuildIndex(documents)
-}
-
-/**
- * Get BM25 index statistics
- */
-export async function getBM25Stats() {
-  return memoryBM25.getStats()
-}
-
-/**
- * Get timeline data (memories grouped by date)
- */
-export async function getTimeline(options = {}) {
-  const index = await loadIndex();
-  let memories = index.memories.filter(m => m.status === 'active');
-
-  // Filter by date range. Compare instants, not strings — `createdAt` is always
-  // UTC (`…Z`) while a boundary may carry an offset (`…+02:00`) or be a bare
-  // `YYYY-MM-DD`, and those sort lexicographically against each other wrong.
-  const startMs = options.startDate ? Date.parse(options.startDate) : NaN;
-  const endMs = options.endDate ? Date.parse(options.endDate) : NaN;
-  if (!Number.isNaN(startMs)) {
-    memories = memories.filter(m => Date.parse(m.createdAt) >= startMs);
-  }
-  if (!Number.isNaN(endMs)) {
-    memories = memories.filter(m => Date.parse(m.createdAt) <= endMs);
-  }
-
-  // Filter by types
-  if (options.types && options.types.length > 0) {
-    memories = memories.filter(m => options.types.includes(m.type));
-  }
-
-  // Filter by app
-  if (options.appId === '__not_brain') {
-    memories = memories.filter(m => m.sourceAppId !== 'brain');
-  } else if (options.appId) {
-    memories = memories.filter(m => m.sourceAppId === options.appId);
-  }
-
-  // Sort by date descending
-  memories.sort((a, b) => (b.createdAt > a.createdAt ? 1 : -1));
-
-  // Limit
-  const limit = options.limit || 100;
-  memories = memories.slice(0, limit);
-
-  // Group by date
-  const timeline = {};
-  for (const memory of memories) {
-    const date = memory.createdAt.split('T')[0];
-    if (!timeline[date]) timeline[date] = [];
-    timeline[date].push(memory);
-  }
-
-  return timeline;
-}
-
-/**
- * Get all unique categories
- */
-export async function getCategories() {
-  const index = await loadIndex();
-  const categories = new Map();
-
-  for (const memory of index.memories) {
-    if (memory.status !== 'active') continue;
-    const count = categories.get(memory.category) || 0;
-    categories.set(memory.category, count + 1);
-  }
-
-  return Array.from(categories.entries()).map(([name, count]) => ({ name, count }));
-}
-
-/**
- * Get all unique tags
- */
-export async function getTags() {
-  const index = await loadIndex();
-  const tags = new Map();
-
-  for (const memory of index.memories) {
-    if (memory.status !== 'active') continue;
-    for (const tag of memory.tags) {
-      const count = tags.get(tag) || 0;
-      tags.set(tag, count + 1);
-    }
-  }
-
-  return Array.from(tags.entries())
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count);
-}
-
-/**
  * Get graph data for visualization.
  *
  * `sourceIds` mirrors the PostgreSQL backend (#10953): absent (undefined/null)
@@ -778,131 +659,6 @@ export async function getMemoryIdsMissingEmbedding() {
 }
 
 /**
- * Link two memories
- */
-export async function linkMemories(sourceId, targetId, { linkType = DEFAULT_MEMORY_LINK_TYPE, note = null, createdBy = 'user' } = {}) {
-  return withMemoryLock(async () => {
-    const source = await loadMemory(sourceId);
-    const target = await loadMemory(targetId);
-
-    if (!source || !target) return { success: false, error: 'Memory not found' };
-
-    // Directed types live on the source record only (dev/test file backend).
-    if (!isSymmetricMemoryLinkType(linkType)) {
-      source.typedLinks = source.typedLinks || [];
-      let link = source.typedLinks.find(l => l.targetId === targetId && l.linkType === linkType);
-      if (!link) {
-        link = { id: uuidv4(), targetId, linkType, note, createdBy, createdAt: new Date().toISOString() };
-        source.typedLinks.push(link);
-        source.updatedAt = link.createdAt;
-        await saveMemory(source);
-      }
-      return { success: true, sourceId, targetId, linkType, linkId: link.id };
-    }
-
-    // Add bidirectional links
-    if (!source.relatedMemories.includes(targetId)) {
-      source.relatedMemories.push(targetId);
-      source.updatedAt = new Date().toISOString();
-      await saveMemory(source);
-    }
-
-    if (!target.relatedMemories.includes(sourceId)) {
-      target.relatedMemories.push(sourceId);
-      target.updatedAt = new Date().toISOString();
-      await saveMemory(target);
-    }
-
-    return { success: true, sourceId, targetId, linkType, linkId: null };
-  });
-}
-
-/**
- * Consolidate similar memories (merge duplicates)
- */
-export async function consolidateMemories(threshold = 0.9, dryRun = false) {
-  const index = await loadIndex();
-  const embeddings = await loadEmbeddings();
-
-  const activeMemories = index.memories.filter(m => m.status === 'active' && !isPersistentMindPrivateMemory(m));
-
-  // Get memories with embeddings
-  const memoriesWithEmbeddings = [];
-  for (const meta of activeMemories) {
-    if (embeddings.vectors[meta.id]) {
-      memoriesWithEmbeddings.push({
-        id: meta.id,
-        embedding: embeddings.vectors[meta.id],
-        ...meta
-      });
-    }
-  }
-
-  // Cluster by similarity
-  const clusters = clusterBySimilarity(memoriesWithEmbeddings, threshold);
-  const duplicateClusters = clusters.filter(c => c.length > 1);
-
-  if (dryRun) {
-    return {
-      dryRun: true,
-      clustersFound: duplicateClusters.length,
-      memoriesAffected: duplicateClusters.reduce((sum, c) => sum + c.length, 0),
-      clusters: duplicateClusters.map(c => c.map(m => ({ id: m.id, summary: m.summary })))
-    };
-  }
-
-  // Merge each cluster
-  let merged = 0;
-  for (const cluster of duplicateClusters) {
-    // Sort by importance, keep highest
-    cluster.sort((a, b) => (b.importance || 0) - (a.importance || 0));
-    const primary = cluster[0];
-
-    for (let i = 1; i < cluster.length; i++) {
-      await updateMemory(cluster[i].id, {
-        status: 'archived',
-        mergedInto: primary.id
-      });
-      merged++;
-    }
-  }
-
-  console.log(`🧠 Consolidated ${merged} duplicate memories into ${duplicateClusters.length} clusters`);
-  return { merged, clusters: duplicateClusters.length };
-}
-
-/**
- * Clear expired memories
- */
-export async function clearExpired() {
-  const index = await loadIndex();
-  const now = new Date().toISOString();
-  let cleared = 0;
-
-  // Filter active memories first
-  const activeMemories = index.memories.filter(m => m.status === 'active' && !isPersistentMindPrivateMemory(m));
-
-  // Batch load all active memories to avoid N+1 query pattern
-  const memoryLoadPromises = activeMemories.map(m => loadMemory(m.id));
-  const loadedMemories = await Promise.all(memoryLoadPromises);
-
-  // Process each loaded memory
-  for (let i = 0; i < activeMemories.length; i++) {
-    const meta = activeMemories[i];
-    const memory = loadedMemories[i];
-    if (!memory || isPersistentMindPrivateMemory(memory)) continue;
-
-    if (memory.expiresAt && memory.expiresAt < now) {
-      await updateMemory(meta.id, { status: 'expired' });
-      cleared++;
-    }
-  }
-
-  console.log(`🧠 Cleared ${cleared} expired memories`);
-  return { cleared };
-}
-
-/**
  * Get memory stats
  */
 export async function getStats() {
@@ -930,13 +686,6 @@ export async function getStats() {
     byCategory,
     lastUpdated: index.lastUpdated
   };
-}
-
-/**
- * Flush BM25 index to disk
- */
-export async function flushBM25Index() {
-  return memoryBM25.flush();
 }
 
 /** Dev/test adapter: serialize with every memory writer and roll back failed writes. */

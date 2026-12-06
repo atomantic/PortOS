@@ -1,6 +1,6 @@
 /**
- * PostgreSQL memory search operations: pgvector semantic search, hybrid
- * tsvector + vector Reciprocal Rank Fusion (RRF), and BM25 compatibility shims.
+ * PostgreSQL memory search operations: pgvector semantic search and hybrid
+ * tsvector + vector Reciprocal Rank Fusion (RRF).
  */
 
 import { query, arrayToPgvector } from '../../lib/db.js';
@@ -203,33 +203,4 @@ export async function hybridSearchMemories(queryText, queryEmbedding, options = 
     .slice(0, limit);
 
   return { total: rrfScores.size, memories: results };
-}
-
-/**
- * Rebuild the BM25 index — no-op for PostgreSQL (tsvector is automatic)
- */
-export async function rebuildBM25Index() {
-  // tsvector indexes are maintained automatically by PostgreSQL
-  // This function exists for API compatibility
-  const result = await query("SELECT COUNT(*) as count FROM memories WHERE status = 'active'");
-  return { rebuilt: true, documents: parseInt(result.rows[0].count, 10) };
-}
-
-/**
- * Get BM25/FTS stats
- */
-export async function getBM25Stats() {
-  const totalResult = await query("SELECT COUNT(*) as total FROM memories WHERE status = 'active'");
-
-  return {
-    documentCount: parseInt(totalResult.rows[0].total, 10),
-    backend: 'postgresql-tsvector'
-  };
-}
-
-/**
- * Flush BM25 index — no-op for PostgreSQL (tsvector is always consistent)
- */
-export async function flushBM25Index() {
-  // No-op: tsvector indexes are maintained transactionally
 }

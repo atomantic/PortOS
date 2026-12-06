@@ -18,7 +18,7 @@ app.use('/api/memory', router);
 app.use(errorMiddleware);
 afterAll(cleanup);
 
-it('retains owned and private-tagged records through public edits, deletion and global maintenance', async () => {
+it('retains owned and private-tagged records through public edits and deletion', async () => {
   const rows = [];
   for (const fields of [{ sourceAgentId: 'cos-persistent-mind' }, { tags: ['mind:chosen-name'] },
     { tags: ['mind:core-identity'] }, { tags: ['mind:important'] }, { tags: ['mind:continuation-note'] }]) {
@@ -37,8 +37,6 @@ it('retains owned and private-tagged records through public edits, deletion and 
       expect(response.body.code).toBe('MIND_MEMORY_OWNED_BY_MIND');
     }
   }
-  expect(await memory.consolidateMemories(0.9)).toMatchObject({ merged: 0 });
-  expect(await memory.clearExpired()).toEqual({ cleared: 0 });
   for (const row of rows) {
     expect(await memory.peekMemory(row.id)).toMatchObject({ status: 'active', content: row.content, version: row.version, tags: row.tags });
   }

@@ -6,6 +6,3 @@
  */
 
 export const DEFAULT_MEMORY_LINK_TYPE = 'related';
-
-/** Only `related` gets a reverse row. */
-export const isSymmetricMemoryLinkType = (type) => type === DEFAULT_MEMORY_LINK_TYPE;
