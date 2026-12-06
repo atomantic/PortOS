@@ -52,11 +52,11 @@ async function copyTree(src, dest) {
   )));
 }
 
-async function configureIdentity(repo, identity = DEFAULT_IDENTITY) {
+async function configureIdentity(repo, identity = DEFAULT_IDENTITY, options = {}) {
   assertTempPath(repo, 'git config on a fixture repo');
-  await execGit(['config', 'user.email', identity.email], repo);
-  await execGit(['config', 'user.name', identity.name], repo);
-  await execGit(['config', 'commit.gpgsign', 'false'], repo);
+  await execGit(['config', 'user.email', identity.email], repo, options);
+  await execGit(['config', 'user.name', identity.name], repo, options);
+  await execGit(['config', 'commit.gpgsign', 'false'], repo, options);
 }
 
 async function keepMaintenanceAttached(repo) {
@@ -67,10 +67,10 @@ async function keepMaintenanceAttached(repo) {
   await execGit(['config', 'gc.autoDetach', 'false'], repo);
 }
 
-async function stripOrigin(repo) {
+async function stripOrigin(repo, options = {}) {
   assertTempPath(repo, 'git remote surgery on a fixture repo');
-  await execGit(['remote', 'remove', 'origin'], repo, { ignoreExitCode: true });
-  await execGit(['branch', '--unset-upstream'], repo, { ignoreExitCode: true });
+  await execGit(['remote', 'remove', 'origin'], repo, { ...options, ignoreExitCode: true });
+  await execGit(['branch', '--unset-upstream'], repo, { ...options, ignoreExitCode: true });
 }
 
 // Shared across isolated module graphs in a worker. Teardown must own promises
@@ -180,6 +180,10 @@ function getTemplate(onStage) {
   return templatePromise;
 }
 
+function abortError(message) {
+  return Object.assign(new Error(message), { name: 'AbortError', code: 'ABORT_ERR' });
+}
+
 /**
  * Fresh parent dir + working tree (`scratch/primary`), optionally with a
  * private bare origin at `scratch/origin.git`. The origin URL is rewritten
@@ -190,8 +194,11 @@ async function makeGitSandboxOwned({
   prefix = 'portos-git-',
   identity,
   onStage,
+  signal,
 } = {}) {
+  if (signal?.aborted) throw abortError('Git sandbox creation aborted');
   const template = await getTemplate(onStage);
+  if (signal?.aborted) throw abortError('Git sandbox creation aborted');
   reportStage(onStage, 'create sandbox directory');
   const scratch = await mkdtemp(join(tmpdir(), prefix));
   assertTempPath(scratch, 'git sandbox creation');
@@ -200,20 +207,22 @@ async function makeGitSandboxOwned({
     const repo = join(scratch, 'primary');
     reportStage(onStage, 'copy template repository');
     await cp(template.repo, repo, { recursive: true, force: true });
+    if (signal?.aborted) throw abortError('Git sandbox creation aborted');
     if (identity) {
       reportStage(onStage, 'configure sandbox identity');
-      await configureIdentity(repo, identity);
+      await configureIdentity(repo, identity, { signal });
     }
     let originPath = null;
     if (origin) {
       originPath = join(scratch, 'origin.git');
       reportStage(onStage, 'copy template origin');
       await cp(template.origin, originPath, { recursive: true, force: true });
+      if (signal?.aborted) throw abortError('Git sandbox creation aborted');
       reportStage(onStage, 'set origin url');
-      await execGit(['remote', 'set-url', 'origin', originPath], repo);
+      await execGit(['remote', 'set-url', 'origin', originPath], repo, { signal });
     } else {
       reportStage(onStage, 'strip origin');
-      await stripOrigin(repo);
+      await stripOrigin(repo, { signal });
     }
     ready = true;
     return { scratch, repo, origin: originPath };

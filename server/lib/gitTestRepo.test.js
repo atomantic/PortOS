@@ -157,41 +157,68 @@ const timer = setInterval(() => {
     expect(inB.exitCode).not.toBe(0);
   });
 
-  it('reports named template and sandbox setup stages via onStage', async () => {
+  it('reports named template and sandbox setup stages via onStage and honors abort signals', async () => {
     vi.resetModules();
     const { makeGitSandbox: freshSandbox } = await import('./gitTestRepo.js');
     const firstStages = [];
-    const withOrigin = await freshSandbox({
-      origin: true,
-      prefix: 'portos-git-fx-stages-a-',
-      onStage: stage => firstStages.push(stage),
-    });
-    sandboxes.push(withOrigin.scratch);
-    expect(firstStages).toEqual([
+    const concurrentStages = [];
+    const [withOrigin, concurrent] = await Promise.all([
+      freshSandbox({
+        origin: true,
+        prefix: 'portos-git-fx-stages-a-',
+        onStage: stage => firstStages.push(stage),
+      }),
+      freshSandbox({
+        origin: false,
+        prefix: 'portos-git-fx-stages-b-',
+        onStage: stage => concurrentStages.push(stage),
+      }),
+    ]);
+    sandboxes.push(withOrigin.scratch, concurrent.scratch);
+    const expectedTemplateStages = [
       'git template: create directory',
       'git template: init primary',
       'git template: configure primary',
       'git template: commit initial',
       'git template: init bare origin',
       'git template: push initial',
+    ];
+    expect(firstStages).toEqual([
+      ...expectedTemplateStages,
       'create sandbox directory',
       'copy template repository',
       'copy template origin',
       'set origin url',
     ]);
-
-    const secondStages = [];
-    const withoutOrigin = await freshSandbox({
-      origin: false,
-      prefix: 'portos-git-fx-stages-b-',
-      onStage: stage => secondStages.push(stage),
-    });
-    sandboxes.push(withoutOrigin.scratch);
-    expect(secondStages).toEqual([
+    expect(concurrentStages).toEqual([
+      ...expectedTemplateStages,
       'create sandbox directory',
       'copy template repository',
       'strip origin',
     ]);
+
+    const warmStages = [];
+    const warm = await freshSandbox({
+      origin: false,
+      prefix: 'portos-git-fx-stages-c-',
+      onStage: stage => warmStages.push(stage),
+    });
+    sandboxes.push(warm.scratch);
+    expect(warmStages).toEqual([
+      'create sandbox directory',
+      'copy template repository',
+      'strip origin',
+    ]);
+
+    const controller = new AbortController();
+    await expect(freshSandbox({
+      origin: true,
+      prefix: 'portos-git-fx-stages-abort-',
+      signal: controller.signal,
+      onStage: stage => {
+        if (stage === 'copy template repository') controller.abort();
+      },
+    })).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
 
