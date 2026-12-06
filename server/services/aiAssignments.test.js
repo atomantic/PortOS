@@ -220,12 +220,14 @@ describe('updateAiAssignment routing', () => {
       id: 'settings.memoryClassifier',
       area: 'Memory & Catalog',
       label: 'Memory extraction model',
+      providerPlaceholder: 'Not assigned (pattern fallback only)',
       providerOptions: [
         { id: 'none', name: 'Disabled' },
         { id: 'ollama', name: 'Ollama' },
         { id: 'claude', name: 'Claude' },
       ],
     });
+    expect(assignments[embeddingIndex + 1].notes).toMatch(/unassigned/i);
   });
 
   it.each(['ollama', 'none', null])('saves the extraction assignment for %s', async providerId => {

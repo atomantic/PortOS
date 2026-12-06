@@ -106,6 +106,25 @@ describe('Memory Routes', () => {
     expect(probeOpenAiModels).toHaveBeenCalledWith('http://127.0.0.1:11434/v1', expect.any(Object));
   });
 
+  it.each([
+    { label: 'unassigned', memoryClassifier: undefined, expected: { available: false, disabled: false, unassigned: true } },
+    { label: 'disabled', memoryClassifier: { providerId: 'none' }, expected: { available: false, disabled: true } },
+  ])('reports $label classifier state on GET /embeddings/status', async ({ memoryClassifier, expected }) => {
+    const app = express();
+    app.use('/api/memory', memoryRoutes);
+    settings = memoryClassifier ? { memoryClassifier } : {};
+    embeddings.checkAvailability.mockResolvedValue({ available: false, disabled: true });
+
+    const res = await request(app).get('/api/memory/embeddings/status');
+    settings = {};
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      available: false,
+      disabled: true,
+      classifier: expected,
+    });
+  });
+
   it('GET /:id/runs lists recent runs that used the memory (#10495)', async () => {
     const app = express();
     app.use('/api/memory', memoryRoutes);
