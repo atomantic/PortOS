@@ -133,6 +133,12 @@ describe.skipIf(process.platform === 'win32')('Eidoverse scratch rehearsal', () 
     expect(JSON.stringify(result)).not.toContain('private');
   });
 
+  it('classifies the pinned CLI ownerless refusal without exporting its suggested claim', async () => {
+    bufferedSpawn.mockResolvedValueOnce({ ...processResult('', 1),
+      stderr: `"${world}" has no owner, and every translation ends with one: translate it with --claim private text\n` });
+    expect(await rehearseEidoverseLegacyWorld({ target, world, log })).toEqual({ status: 'unavailable', reason: 'ownerless-save' });
+  });
+
   it('treats unexpected writes in the scratch world as a failed rehearsal', async () => {
     bufferedSpawn.mockImplementationOnce(async (_command, _args, { env }) => {
       await writeFile(join(env.WORLDS_DIR, world, 'world.jsonl'), 'unexpected');

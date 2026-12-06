@@ -309,7 +309,13 @@ async function _doUpdate(app, emit, {
   const processNames = await pm2Service.getProcessesToRestartOnUpdate(declaredNames, app.pm2Home);
   if (declaredNames.includes(EIDOVERSE_PROCESS_NAME)) {
     emit('eidoverse-world-check', 'running', 'Checking Eidoverse save formats...');
-    const { inactiveWarning } = await assertEidoverseWorldUpdateReady(app).catch(error => {
+    const { inactiveWarning } = await assertEidoverseWorldUpdateReady(app, {
+      prepareRehearsal: async (selection, inspect) => {
+        emit('eidoverse-world-check', 'running', 'Preparing an isolated rehearsal of the selected legacy save...');
+        const { prepareEidoverseUpdateRehearsal } = await import('./eidoverse/eidoverseUpdateRehearsal.js');
+        return prepareEidoverseUpdateRehearsal(app, selection, inspect, syncFork);
+      },
+    }).catch(error => {
       emit('eidoverse-world-check', 'failed', error.message);
       throw error;
     });

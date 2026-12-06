@@ -123,6 +123,15 @@ describe('Eidoverse managed update save preflight', () => {
     await expect(assertEidoverseWorldUpdateReady(app, { stateFile })).resolves.toEqual({ inactiveWarning: null });
   });
 
+  it.each(['both-logs', 'backup-only', 'staged', 'pending-identities'])('blocks an interrupted %s swap even without a lock', async kind => {
+    if (kind !== 'backup-only') await writeFile(join(world, 'world.jsonl'), v4);
+    if (kind === 'staged') await mkdir(join(worlds, '.translating-first-garden-1234abcd'));
+    else await writeFile(join(world, { 'both-logs': 'log.jsonl', 'backup-only': 'log.original.jsonl', 'pending-identities': '.identities.json' }[kind]), 'partial');
+    await expect(assertEidoverseWorldUpdateReady(app, { stateFile })).rejects.toMatchObject({
+      message: expect.stringContaining('interrupted conversion'),
+    });
+  });
+
   it('never mistakes an interrupted swap for a ready world', async () => {
     await writeFile(join(world, 'world.jsonl'), v4);
     await writeFile(join(world, 'translation.lock'), 'left by interrupted swap');

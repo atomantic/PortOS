@@ -90,7 +90,7 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
           steps={steps}
           error={operationError}
           completed={completed}
-          completedMessage="Eidoverse restarted with the new code."
+          completedMessage={steps.find(step => step.step === 'restart')?.message || 'Eidoverse update complete.'}
           actions={worldCheckFailed && appId ? (
             <>
               <p className="text-xs text-gray-400">This check protects your world saves. Connecting the PortOS resident won’t clear it.</p>
