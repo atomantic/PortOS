@@ -8,7 +8,7 @@ import { continuityFields } from '../../lib/continuityHandoff.js';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from '../../lib/router/index.js';
-import { composeStyledPrompt, stylePromptAdditions } from '../../lib/composeStyledPrompt';
+import { stylePromptAdditions } from '../../lib/composeStyledPrompt';
 import {
   IMAGE_GEN_MODE,
   isCloudCliMode,
@@ -268,7 +268,7 @@ export function useImageGenPageRuntime() {
   };
 
   const buildGenerationPayload = () => {
-    const composed = composeStyledPrompt(fields.prompt, fields.negativePrompt, derived.activeStylePresets);
+    const composed = derived.composedPrompt;
     const width = clampImageEdge(fields.width);
     const height = clampImageEdge(fields.height);
     const payload = remoteTargetActive ? {
@@ -327,7 +327,7 @@ export function useImageGenPageRuntime() {
   // The same request as Generate, with uploads named by count (#11317).
   const previewBody = (() => {
     if (!derived.isAsyncMode) {
-      const composed = composeStyledPrompt(fields.prompt, fields.negativePrompt, derived.activeStylePresets);
+      const composed = derived.composedPrompt;
       return {
         prompt: composed.prompt, negativePrompt: composed.negativePrompt || undefined,
         width: clampImageEdge(fields.width), height: clampImageEdge(fields.height), mode: IMAGE_GEN_MODE.EXTERNAL,
@@ -446,7 +446,7 @@ export function useImageGenPageRuntime() {
         await startLocalGeneration();
         await extras;
       } else {
-        const composed = composeStyledPrompt(fields.prompt, fields.negativePrompt, derived.activeStylePresets);
+        const composed = derived.composedPrompt;
         const payload = {
           prompt: composed.prompt,
           negativePrompt: composed.negativePrompt || undefined,
