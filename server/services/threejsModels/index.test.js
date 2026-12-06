@@ -98,7 +98,10 @@ describe('Three.js model generation orchestration', () => {
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
-  it('records an inaccessible primary image without asking the runner to repair the response', async () => {
+  it.each([
+    { scenario: 'the provider reports an inaccessible image', model: 'example/vision', errorText: 'could not inspect the primary reference image' },
+    { scenario: 'the resolved fallback is text-only', model: 'opencode/big-pickle', errorText: 'OpenCode Big Pickle accepts text only' },
+  ])('records a generation failure when $scenario', async ({ model, errorText }) => {
     let current = {
       id: 'threejs-unseen',
       name: 'Example Beacon',
@@ -114,7 +117,7 @@ describe('Three.js model generation orchestration', () => {
       current = mutate(current);
       return current;
     });
-    runPromptThroughProvider.mockImplementationOnce(async ({ prompt, responseSchema, screenshots }) => {
+    runPromptThroughProvider.mockImplementationOnce(async ({ beforeExecute, prompt, responseSchema, screenshots }) => {
       const result = { error: 'reference-image-unavailable' };
       expect(screenshots).toEqual([]);
       expect(prompt).toContain('open the image once with your built-in image viewer at: /mock/data/images/example.png');
@@ -124,6 +127,7 @@ describe('Three.js model generation orchestration', () => {
       expect(responseSchema(result)).toBe(true);
       expect(responseSchema(spec)).toBe(true);
       expect(responseSchema({ ...result, unexpected: true })).toBe(false);
+      await beforeExecute({ model });
       return { text: JSON.stringify(result) };
     });
 
@@ -131,7 +135,7 @@ describe('Three.js model generation orchestration', () => {
 
     await vi.waitFor(() => expect(current).toMatchObject({
       status: 'failed',
-      error: expect.stringContaining('could not inspect the primary reference image'),
+      error: expect.stringContaining(errorText),
       generationOperationId: null,
       spec: null,
     }));

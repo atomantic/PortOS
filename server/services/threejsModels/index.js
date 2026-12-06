@@ -111,6 +111,12 @@ async function executeGeneration({
       // that fall back to a tool-capable provider.
       cwd: PATHS.data,
       screenshots: provider.type === 'api' ? imagePaths : [],
+      // Use the effective model here so a configured fallback can't bypass the image requirement.
+      beforeExecute: ({ model }) => {
+        if (model === 'opencode/big-pickle') {
+          throw new Error('OpenCode Big Pickle accepts text only. Retry with a provider and model that can view the primary reference image.');
+        }
+      },
       // A provider reporting inaccessible input has completed the prompt. Keep it out of schema retries.
       responseSchema: isGenerationResponse,
       timeout: Math.max(provider.timeout || 0, 10 * 60 * 1000),
