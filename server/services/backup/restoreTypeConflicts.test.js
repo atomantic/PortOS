@@ -21,10 +21,17 @@ describe('restoreTypeConflicts', () => {
   let root;
   let srcDir;
   let destDir;
+  const lockedDirs = [];
+
+  const lockDir = async (dir) => {
+    lockedDirs.push(dir);
+    await actualFs.chmod(dir, 0o500);
+  };
 
   beforeEach(async () => {
     fsOverrides.access = null;
     fsOverrides.chmod = null;
+    lockedDirs.length = 0;
     root = mkdtempSync(join(tmpdir(), 'portos-type-conflicts-'));
     srcDir = join(root, 'snapshot');
     destDir = join(root, 'live');
@@ -35,16 +42,12 @@ describe('restoreTypeConflicts', () => {
   afterEach(async () => {
     fsOverrides.access = null;
     fsOverrides.chmod = null;
-    // Restore write bits so cleanup succeeds even if a test leaves 0o500 dirs behind.
-    const relax = async (dir) => {
+    // Restore write bits in reverse order (parents before children) so cleanup succeeds.
+    for (const dir of lockedDirs.reverse()) {
       await actualFs.chmod(dir, 0o700).catch(() => {});
-      const entries = await actualFs.readdir(dir, { withFileTypes: true }).catch(() => []);
-      for (const entry of entries) {
-        if (entry.isDirectory()) await relax(join(dir, entry.name));
-      }
-    };
+    }
+    lockedDirs.length = 0;
     if (root) {
-      await relax(root);
       rmSync(root, { recursive: true, force: true });
     }
   });
@@ -56,8 +59,8 @@ describe('restoreTypeConflicts', () => {
     await actualFs.mkdir(roSub, { recursive: true });
     await actualFs.writeFile(join(targetDir, 'sibling.txt'), 'sibling bytes');
     await actualFs.writeFile(join(roSub, 'nested.txt'), 'nested bytes');
-    await actualFs.chmod(roSub, 0o500);
-    await actualFs.chmod(targetDir, 0o500);
+    await lockDir(roSub);
+    await lockDir(targetDir);
 
     const conflicts = await planRestoreTypeConflicts(srcDir, destDir, null);
     expect(conflicts).toHaveLength(1);
@@ -78,8 +81,8 @@ describe('restoreTypeConflicts', () => {
     await actualFs.writeFile(join(asFileDir, 'ro-sub/leaf'), 'leaf');
     await actualFs.writeFile(join(asFileDir, 'sibling'), 'sibling');
     await actualFs.writeFile(join(parentDir, 'as-dir'), 'live file');
-    await actualFs.chmod(join(asFileDir, 'ro-sub'), 0o500);
-    await actualFs.chmod(parentDir, 0o500);
+    await lockDir(join(asFileDir, 'ro-sub'));
+    await lockDir(parentDir);
 
     const conflicts = await planRestoreTypeConflicts(srcDir, destDir, 'parent');
     expect(conflicts).toHaveLength(2);
@@ -103,8 +106,8 @@ describe('restoreTypeConflicts', () => {
     await actualFs.mkdir(roSub, { recursive: true });
     await actualFs.writeFile(siblingFile, 'must remain untouched');
     await actualFs.writeFile(join(roSub, 'nested.txt'), 'nested bytes');
-    await actualFs.chmod(roSub, 0o500);
-    await actualFs.chmod(parentDir, 0o500);
+    await lockDir(roSub);
+    await lockDir(parentDir);
 
     const conflicts = await planRestoreTypeConflicts(srcDir, destDir, 'parent');
 
@@ -134,7 +137,7 @@ describe('restoreTypeConflicts', () => {
     const siblingFile = join(targetDir, 'sibling.txt');
     await actualFs.mkdir(targetDir, { recursive: true });
     await actualFs.writeFile(siblingFile, 'must remain untouched');
-    await actualFs.chmod(parentDir, 0o500);
+    await lockDir(parentDir);
 
     const conflicts = await planRestoreTypeConflicts(srcDir, destDir, 'parent');
 
@@ -165,8 +168,8 @@ describe('restoreTypeConflicts', () => {
     await actualFs.writeFile(join(firstDir, 'a.txt'), 'a');
     await actualFs.mkdir(blockedSub, { recursive: true });
     await actualFs.writeFile(join(secondDir, 'sibling.txt'), 'keep');
-    await actualFs.chmod(blockedSub, 0o500);
-    await actualFs.chmod(parentDir, 0o500);
+    await lockDir(blockedSub);
+    await lockDir(parentDir);
 
     const conflicts = await planRestoreTypeConflicts(srcDir, destDir, 'parent');
     // Ensure deterministic order: first succeeds, second fails during preparation.
