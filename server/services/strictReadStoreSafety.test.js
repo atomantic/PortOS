@@ -23,7 +23,6 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
   const proxy = makePathsProxy(actual, { dataRoot: disk.root, extraOverrides: {
     root: disk.root,
-    agentPersonalities: join(disk.root, 'agents'),
     digitalTwin: join(disk.root, 'digital-twin'),
     messages: join(disk.root, 'messages')
   } });
@@ -42,13 +41,6 @@ vi.mock('./browserService.js', () => ({
 }));
 
 const cases = [
-  {
-    name: 'agent drafts', path: 'agents/drafts/agent-1.json',
-    load: () => import('./agent/agentDrafts.js'),
-    mutate: svc => svc.createDraft('agent-1', { type: 'post', content: 'New draft' }),
-    seed: [{ id: 'keep', type: 'post', content: 'Existing draft', createdAt: '2026-01-01T00:00:00.000Z' }],
-    kept: data => data.some(draft => draft.id === 'keep')
-  },
   {
     name: 'browser config', path: 'browser-config.json',
     load: () => import('./browserService.js').then(() => vi.importActual('./browserService.js')),

@@ -116,7 +116,6 @@ export function registerDefaultSubscribers(socket, registry, isPeerSocket) {
   });
   bindSubscriber(socket, 'errors', registry, 'errors');
   bindSubscriber(socket, 'notifications', registry, 'notifications');
-  bindSubscriber(socket, 'agents', registry, 'agents');
   bindSubscriber(socket, 'instances', registry, 'instances');
   bindSubscriber(socket, 'loops', registry, 'loops');
   bindSubscriber(socket, 'code-animation', registry, 'code-animation');

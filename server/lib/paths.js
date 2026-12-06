@@ -25,8 +25,6 @@ export const PATHS = {
   cosAgents: join(INSTALL_ROOT, 'data/cos/agents'),  // CoS sub-agents
   scripts: join(INSTALL_ROOT, 'data/cos/scripts'),
   reports: join(INSTALL_ROOT, 'data/cos/reports'),
-  // AI Agent Personalities data
-  agentPersonalities: join(INSTALL_ROOT, 'data/agents'),
   meatspace: join(INSTALL_ROOT, 'data/meatspace'),
   calendar: join(INSTALL_ROOT, 'data/calendar'),
   messages: join(INSTALL_ROOT, 'data/messages'),

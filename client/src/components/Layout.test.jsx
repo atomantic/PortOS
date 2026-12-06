@@ -280,7 +280,6 @@ describe('Layout — manifest-derived sidebar structure', () => {
     expect(nav.getByRole('link', { name: 'Run Events' })).toHaveAttribute('aria-current', 'page');
     expect(nav.getByRole('link', { name: 'Runs', exact: true })).not.toHaveAttribute('aria-current');
     expect(nav.getByRole('link', { name: 'Feature Agents' })).toHaveAttribute('href', '/feature-agents');
-    expect(nav.getByRole('link', { name: 'Social Agents' })).toHaveAttribute('href', '/agents');
   });
 
   it('keeps the GSD sidebar shortcut gated without hiding the other CoS links', async () => {

@@ -175,11 +175,12 @@ describe('content safety policy configuration', () => {
     }));
   });
 
-  it('lists Moltbook as a public source and still offers a cloud API provider', async () => {
+  it('lists Stacker News as a public source and still offers a cloud API provider', async () => {
     render(<UntrustedContentPolicyPanel />);
     const source = await screen.findByLabelText('Source');
-    expect(within(source).getByRole('option', { name: 'Moltbook' })).toBeInTheDocument();
-    fireEvent.change(source, { target: { value: 'moltbook' } });
+    expect(within(source).getByRole('option', { name: 'Stacker News' })).toBeInTheDocument();
+    expect(within(source).queryByRole('option', { name: 'Moltbook' })).toBeNull();
+    fireEvent.change(source, { target: { value: 'stacker-news' } });
     expect(within(screen.getByLabelText('Analysis API provider')).getByRole('option', { name: 'Cloud example' })).toBeEnabled();
     expect(screen.getByText(/Cloud APIs may receive public sources/)).toBeInTheDocument();
   });

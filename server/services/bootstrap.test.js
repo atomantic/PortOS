@@ -167,8 +167,6 @@ vi.mock('./eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime: a
 vi.mock('./dockerContainment.js', () => ({ reconcileDockerContainment: asyncNoop }));
 vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: async () => false }));
 vi.mock('./codeAnimation/execution.js', () => ({ rearmCodeAnimationExecution: asyncNoop }));
-vi.mock('./automationScheduler.js', () => ({ init: asyncNoop }));
-vi.mock('./agent/agentActionExecutor.js', () => ({ init: noop }));
 vi.mock('./eventScheduler.js', () => ({ quiesce: steps.quiesceScheduled, drain: steps.drainScheduled }));
 vi.mock('./settings.js', () => ({ getSettings: async () => ({}), flushSettingsLedger: steps.flushSettingsLedger }));
 vi.mock('./jev.js', () => ({

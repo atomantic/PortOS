@@ -107,7 +107,6 @@ export const WORKFLOW_STAGES = [
       'job-github-repo-maintenance',
       'job-system-health-check',
       'job-autobiography-prompt',
-      'job-moltworld-exploration',
       'job-goal-check-in'
     ]
   }

@@ -56,8 +56,6 @@ vi.mock('./updateChecker.js', () => ({ updateEvents: { on: vi.fn() } }));
 vi.mock('../lib/buildId.js', () => ({ getBuildId: vi.fn(() => 'test-build-id') }));
 vi.mock('./digitalTwin/digital-twin-meta.js', () => ({ digitalTwinEvents: { on: vi.fn((...args) => queueListeners.twin.push(args)) } }));
 vi.mock('./brain/brainStorage.js', () => ({ BRAIN_ENTITY_TYPES: ['links', 'inbox', 'memories'], brainEvents: { on: vi.fn((...args) => queueListeners.brain.push(args)) } }));
-vi.mock('./moltworldWs.js', () => ({ moltworldWsEvents: { on: vi.fn() } }));
-vi.mock('./moltworldQueue.js', () => ({ queueEvents: { on: vi.fn() } }));
 // The Beeper realtime bus is a real EventEmitter here — the relay boundary test
 // below drives it directly to prove where its frames land (and where they don't).
 vi.mock('./beeper/beeperSocketEvents.js', async () => {
@@ -705,8 +703,6 @@ describe('socket.js — initSocket', () => {
       'errors:unsubscribe',
       'notifications:subscribe',
       'notifications:unsubscribe',
-      'agents:subscribe',
-      'agents:unsubscribe',
       'instances:subscribe',
       'instances:unsubscribe',
       'loops:subscribe',
@@ -1141,16 +1137,14 @@ describe('socket.js — initSocket', () => {
   });
 
   // ===========================================================================
-  // agents + instances namespaces
+  // instances namespace
   // ===========================================================================
-  it('socket receives agents:subscribed and instances:subscribed acks', () => {
+  it('socket receives instances:subscribed ack', () => {
     const socket = makeSocket('multi-sub');
     io.connect(socket);
 
-    socket.handlers['agents:subscribe']();
     socket.handlers['instances:subscribe']();
 
-    expect(socket.emitted.some(([ev]) => ev === 'agents:subscribed')).toBe(true);
     expect(socket.emitted.some(([ev]) => ev === 'instances:subscribed')).toBe(true);
   });
 

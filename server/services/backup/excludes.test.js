@@ -10,8 +10,6 @@ const machineLocalCredentialPaths = [
   '/jira.json',
   '/datadog.json',
   '/auth-sessions.json',
-  '/agents/accounts.json',
-  '/agents/accounts.json.*.tmp',
   '/settings/runway-creative.oauth.enc*',
   '/settings/suno-mcp.oauth.enc*',
 ];

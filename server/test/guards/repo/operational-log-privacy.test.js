@@ -21,9 +21,7 @@ const FORBIDDEN = {
   'server/services/obsidian.js': [/vault\.name/, /removed\.name/, /\$\{path\}/, /fullPath/, /notePath/],
   'server/lib/icloudFile.js': [/\$\{path\}/, /\.message\}/],
   'server/services/sharing/watcher.js': [/\.name\}/, /manifestsDir/, /err\??\.message/, /\$\{(?:basename\(path\)|file)\}/],
-  'server/services/platformAccounts.js': [/credentials\.username/],
   'server/services/x.js': [/account\.username/],
-  'server/services/agent/agentActionExecutor.js': [/credentials\.username/, /agentUsername/, /params\.message/, /params\.thought/, /\.substring\(/],
   'server/services/brain/brainMemoryBridge.js': [/record\.name/, /record\.title/]
 };
 

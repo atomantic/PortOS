@@ -115,11 +115,7 @@ const peerSyncRoutes = createLazyRouter(() => import('./routes/peerSync.js'));
 const peerMediaRoutes = createLazyRouter(() => import('./routes/peerMedia.js'));
 const remoteDesktopRoutes = createLazyRouter(() => import('./routes/remoteDesktop.js'));
 const remoteDesktopViewerRoutes = createLazyRouter(() => import('./routes/remoteDesktopViewer.js'));
-const agentPersonalitiesRoutes = createLazyRouter(() => import('./routes/agentPersonalities.js'));
-const platformAccountsRoutes = createLazyRouter(() => import('./routes/platformAccounts.js'));
-const automationSchedulesRoutes = createLazyRouter(() => import('./routes/automationSchedules.js'));
 const agentActivityRoutes = createLazyRouter(() => import('./routes/agentActivity.js'));
-const agentToolsRoutes = createLazyRouter(() => import('./routes/agentTools.js'));
 const feedsRoutes = createLazyRouter(() => import('./routes/feeds.js'));
 const gsdRoutes = createLazyRouter(() => import('./routes/gsd.js'), { featureId: 'gsd' });
 const catalogRoutes = createLazyRouter(() => import('./routes/catalog.js'));
@@ -147,8 +143,6 @@ const socialAccountsRoutes = createLazyRouter(() => import('./routes/socialAccou
 const lmstudioRoutes = createLazyRouter(() => import('./routes/lmstudio.js'));
 const voiceRoutes = createLazyRouter(() => import('./routes/voice.js'));
 const voicePublicRoutes = createLazyRouter(() => import('./routes/voicePublic.js'));
-const moltworldToolsRoutes = createLazyRouter(() => import('./routes/moltworldTools.js'));
-const moltworldWsRoutes = createLazyRouter(() => import('./routes/moltworldWs.js'));
 const insightsRoutes = createLazyRouter(() => import('./routes/insights.js'));
 const datadogRoutes = createLazyRouter(() => import('./routes/datadog.js'), { featureId: 'datadog' });
 const dataManagerRoutes = createLazyRouter(() => import('./routes/dataManager.js'));
@@ -417,14 +411,8 @@ app.use('/api/managed-untrusted-admin', managedUntrustedAdminRoutes);
 app.use('/api/database', databaseRoutes);
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/image-clean', imageCleanRoutes);
-// Agent Personalities feature routes (must be before /api/agents to avoid route conflicts)
-app.use('/api/agents/personalities', agentPersonalitiesRoutes);
-app.use('/api/agents/accounts', platformAccountsRoutes);
-app.use('/api/agents/schedules', automationSchedulesRoutes);
+// Run event ledger (must be before /api/agents to avoid route conflicts)
 app.use('/api/agents/activity', agentActivityRoutes);
-app.use('/api/agents/tools/moltworld/ws', moltworldWsRoutes);
-app.use('/api/agents/tools/moltworld', moltworldToolsRoutes);
-app.use('/api/agents/tools', agentToolsRoutes);
 // Existing running agents routes (process management)
 app.use('/api/agents', agentsRoutes);
 app.use('/api/cos/gsd', gsdRoutes);

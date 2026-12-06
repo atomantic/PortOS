@@ -22,5 +22,5 @@
 // (docs/MANAGED_UNTRUSTED_API.md). Neither is in the private list: by owner
 // decision (#21689) the operator pins them to local models but may switch either
 // to a cloud text API from the Abuse Guard page.
-export const UNTRUSTED_CONTENT_SOURCES = Object.freeze(['github-issue', 'github-pr', 'github-notification', 'stacker-news', 'moltbook', 'messages', 'email', 'imessage', 'signal', 'social-message', 'social-reply']);
+export const UNTRUSTED_CONTENT_SOURCES = Object.freeze(['github-issue', 'github-pr', 'github-notification', 'stacker-news', 'messages', 'email', 'imessage', 'signal', 'social-message', 'social-reply']);
 export const PRIVATE_UNTRUSTED_CONTENT_SOURCES = Object.freeze(['messages', 'email', 'imessage', 'signal']);

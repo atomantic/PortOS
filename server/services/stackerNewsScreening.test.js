@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The regression this file exists for (#7680): Stacker News was the one
 // untrusted-content ingress that never crossed `screenUntrustedContent`, so a
@@ -44,7 +44,12 @@ const allowed = { classification: 'allowed', risk: 'low', summary: 'Ordinary pos
 const stageResult = (stage) => analysisRows.find((row) => row.stage === stage)?.result;
 let gate;
 
+// The managed Ollama window comes from the host's OLLAMA_CONTEXT_LENGTH; pin the
+// default window so a large value on the developer's machine cannot change the verdicts.
+afterEach(() => { vi.unstubAllEnvs(); });
+
 beforeEach(() => {
+  vi.stubEnv('OLLAMA_CONTEXT_LENGTH', '');
   analysisRows.length = 0;
   account.rules = {};
   query.mockClear();

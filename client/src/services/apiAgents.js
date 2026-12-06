@@ -22,19 +22,6 @@ const killRunningAgent = (pid, options = {}) => request(`/agents/${pid}`, { meth
 export const getAgents = getRunningAgents;
 export const killAgent = killRunningAgent;
 
-// Agent Activity
-// `action` is one action string or an array of them (sent comma-joined).
-export const getAgentActivityTimeline = (limit = 50, agentIds = null, before = null, action = null, options = {}) => {
-  const params = new URLSearchParams();
-  params.set('limit', limit);
-  if (agentIds) params.set('agentIds', agentIds.join(','));
-  if (action) params.set('action', [].concat(action).join(','));
-  if (before) params.set('before', before);
-  return request(`/agents/activity/timeline?${params}`, options);
-};
-export const getAgentActivityStats = (agentId, days = 7, options) =>
-  request(`/agents/activity/agent/${agentId}/stats?days=${days}`, options);
-
 // CoS run event ledger (#4540) — diagnostics over the append-only lifecycle
 // stream. All reads except `repairRunRecords`, which is the one write: it closes
 // the run records the ledger proves are finished, and it is a POST because

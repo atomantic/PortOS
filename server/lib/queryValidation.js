@@ -63,9 +63,6 @@ export const workItemsQuerySchema = z.object({ issueAuthorFilter: scalar });
 /** GET /api/apps/:id/vite-host-check. */
 export const viteHostCheckQuerySchema = z.object({ host: scalar });
 
-/** GET /api/platform-accounts. */
-export const platformAccountsQuerySchema = z.object({ agentId: scalar, platform: scalar });
-
 /** GET /api/review/items. */
 export const reviewItemsQuerySchema = paginationQuerySchema.extend({ status: scalar, type: scalar });
 

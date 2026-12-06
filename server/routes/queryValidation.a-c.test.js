@@ -26,14 +26,6 @@ vi.mock('./apps/shared.js', async (importOriginal) => ({
 }));
 
 const CASES = [
-  ['./agentPersonalities.js', 'get', '/?userId=a&userId=b'],
-  ['./agentTools.js', 'get', '/submolts'],
-  ['./agentTools.js', 'get', '/post/p1'],
-  ['./agentTools.js', 'get', '/rate-limits'],
-  ['./agentTools.js', 'get', '/published?agentId=a'],
-  ['./agentTools.js', 'get', '/drafts'],
-  ['./agentTools.js', 'put', '/drafts/d1', {}],
-  ['./agentTools.js', 'delete', '/drafts/d1'],
   ['./albums.js', 'get', '/?limit=1&limit=2'],
   ['./appleHealth.js', 'get', '/metrics/steps?from=a&from=b'],
   ['./appleHealth.js', 'get', '/metrics/steps/daily?to=a&to=b'],
@@ -41,7 +33,6 @@ const CASES = [
   ['./apps/agents.js', 'get', '/app-1/agents?limit=1&limit=2'],
   ['./artists.js', 'get', '/?offset=1&offset=2'],
   ['./authors.js', 'get', '/?limit=1&limit=2'],
-  ['./automationSchedules.js', 'get', '/?agentId=a&agentId=b'],
   ['./avatar.js', 'get', '/model.glb?variant=a&variant=b'],
   ['./brainCrud.js', 'get', '/admin?status=a&status=b'],
   ['./brainCrud.js', 'get', '/ideas?status=a&status=b'],

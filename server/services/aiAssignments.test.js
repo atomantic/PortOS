@@ -32,9 +32,6 @@ const mocks = vi.hoisted(() => ({
   updateLoop: vi.fn(),
   getAllFeatureAgents: vi.fn(),
   updateFeatureAgent: vi.fn(),
-  getAllAgents: vi.fn(),
-  getAgentById: vi.fn(),
-  updateAgent: vi.fn(),
   getVoiceConfig: vi.fn(),
   updateVoiceConfig: vi.fn(),
   getAllJobs: vi.fn(),
@@ -66,11 +63,6 @@ vi.mock('./taskSchedule.js', () => ({
 }));
 vi.mock('./loops.js', () => ({ getLoops: mocks.getLoops, updateLoop: mocks.updateLoop }));
 vi.mock('./featureAgents.js', () => ({ getAllFeatureAgents: mocks.getAllFeatureAgents, updateFeatureAgent: mocks.updateFeatureAgent }));
-vi.mock('./agent/agentPersonalities.js', () => ({
-  getAllAgents: mocks.getAllAgents,
-  getAgentById: mocks.getAgentById,
-  updateAgent: mocks.updateAgent,
-}));
 vi.mock('./voice/config.js', () => ({ getVoiceConfig: mocks.getVoiceConfig, updateVoiceConfig: mocks.updateVoiceConfig }));
 vi.mock('./autonomousJobs.js', () => ({ getAllJobs: mocks.getAllJobs, updateJob: mocks.updateJob }));
 
@@ -106,7 +98,6 @@ beforeEach(() => {
   mocks.getScheduleStatus.mockResolvedValue({ tasks: { 'morning-brief': { providerId: 'claude', model: 'opus' } } });
   mocks.getLoops.mockResolvedValue([]);
   mocks.getAllFeatureAgents.mockResolvedValue([]);
-  mocks.getAllAgents.mockResolvedValue([]);
   mocks.getAllJobs.mockResolvedValue([]);
 });
 
@@ -356,25 +347,6 @@ describe('updateAiAssignment routing', () => {
       codeReview: { ...codeReview, [field]: 'replacement-model' },
     });
   });
-
-  it.each(['default', 'content', 'engagement'])('lists and updates the %s social agent assignment', async (key) => {
-    const current = { providerId: 'example-provider', model: 'example-model' };
-    const next = { providerId: 'replacement-provider', model: 'replacement-model' };
-    const agent = {
-      id: 'example-agent',
-      name: 'Example Agent',
-      aiConfig: { ...current, content: current, engagement: current },
-    };
-    mocks.getAllAgents.mockResolvedValue([agent]);
-    mocks.getAgentById.mockResolvedValue(agent);
-
-    const id = `socialAgent.${agent.id}.${key}`;
-    const result = await getAiAssignments();
-    expect(result.assignments).toContainEqual(expect.objectContaining({ id, ...current }));
-    await updateAiAssignment(id, next);
-    const patch = key === 'default' ? next : { [key]: next };
-    expect(mocks.updateAgent).toHaveBeenCalledExactlyOnceWith(agent.id, { aiConfig: { ...agent.aiConfig, ...patch } });
-  });
 });
 
 describe('updateAiAssignment guards', () => {
@@ -410,14 +382,4 @@ describe('updateAiAssignment guards', () => {
       .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
     expect(mocks.updateSettings).not.toHaveBeenCalled();
   });
-
-  it.each(['example-agent.summary', 'example-agent', '.content', 'example-agent.content.extra'])(
-    'rejects unsupported or incomplete social assignment %s before accessing agents',
-    async (suffix) => {
-      await expect(updateAiAssignment(`socialAgent.${suffix}`, { model: 'example-model' }))
-        .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
-      expect(mocks.getAgentById).not.toHaveBeenCalled();
-      expect(mocks.updateAgent).not.toHaveBeenCalled();
-    },
-  );
 });

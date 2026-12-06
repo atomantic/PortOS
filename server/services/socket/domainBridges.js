@@ -1,6 +1,6 @@
 /**
  * Domain-specific Socket.IO bridges for errors, apps, notifications, digital
- * twin, brain, Moltworld, review queue (with shared privateSecurity redaction),
+ * twin, brain, review queue (with shared privateSecurity redaction),
  * Beeper, code animations, loops, record invalidations, and FableLoom runs.
  */
 import { errorEvents, sanitizeContext, socketErrorFields } from '../../lib/errorHandler.js';
@@ -13,8 +13,6 @@ import { cosEvents } from '../cos/cosEvents.js';
 import { digitalTwinEvents } from '../digitalTwin/digital-twin-meta.js';
 import { fableLoomRunEvents } from '../fableLoom/runEvents.js';
 import { loopEvents } from '../loops.js';
-import { queueEvents } from '../moltworldQueue.js';
-import { moltworldWsEvents } from '../moltworldWs.js';
 import { notificationEvents } from '../notifications.js';
 import { reviewEvents } from '../review.js';
 import { recordEvents } from '../sharing/recordEvents.js';
@@ -39,9 +37,6 @@ const DIGITAL_TWIN_INVALIDATION_EVENTS = [
   'feedback:submitted',
   'feedback:weights-recalculated',
 ];
-
-const MOLTWORLD_WS_EVENTS = ['status', 'event', 'presence', 'thinking', 'action', 'interaction', 'nearby'];
-const MOLTWORLD_QUEUE_EVENTS = ['added', 'updated', 'removed'];
 
 const REVIEW_COS_INVALIDATION_EVENTS = [
   'tasks:changed',
@@ -173,13 +168,6 @@ export function setupDomainBridges(subscribers, { invalidateMindVisibility }) {
   }
 
   setupBrainBridge();
-
-  for (const event of MOLTWORLD_WS_EVENTS) {
-    moltworldWsEvents.on(event, (data) => subscribers.broadcast('agents', `moltworld:${event}`, data));
-  }
-  for (const event of MOLTWORLD_QUEUE_EVENTS) {
-    queueEvents.on(event, (data) => subscribers.broadcast('agents', `moltworld:queue:${event}`, data));
-  }
 
   setupReviewBridge();
 

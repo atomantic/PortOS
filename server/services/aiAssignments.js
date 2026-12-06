@@ -7,7 +7,6 @@ import * as pipelineSeriesService from './pipeline/series.js';
 import * as taskScheduleService from './taskSchedule.js';
 import * as loopsService from './loops.js';
 import * as featureAgentsService from './featureAgents.js';
-import * as agentPersonalitiesService from './agent/agentPersonalities.js';
 import * as autonomousJobsService from './autonomousJobs.js';
 import { getVoiceConfig, updateVoiceConfig } from './voice/config.js';
 import { isPlainObject } from '../lib/objects.js';
@@ -444,7 +443,6 @@ const scheduledStageHandlers = [
   },
 ];
 
-const socialAgentKeys = ['default', 'content', 'engagement'];
 
 const recordHandlers = [
   {
@@ -528,43 +526,6 @@ const recordHandlers = [
     update: async ({ providerId, model }, id) => {
       const updated = await featureAgentsService.updateFeatureAgent(id, { providerId, model });
       if (!updated) throw new ServerError(`Feature agent not found: ${id}`, { status: 404, code: 'NOT_FOUND' });
-    },
-  },
-  {
-    prefix: 'socialAgent.',
-    load: () => agentPersonalitiesService.getAllAgents().catch(() => []),
-    collect: (agents, prefix) => agents.flatMap(agent => {
-      const entries = [];
-      for (const key of socialAgentKeys) {
-        const config = key === 'default' ? agent.aiConfig : agent.aiConfig?.[key];
-        if (!config?.providerId && !config?.model) continue;
-        entries.push({
-          id: `${prefix}${agent.id}.${key}`,
-          area: 'Social Agents',
-          assignmentType: 'Agents & automation',
-          label: `${agent.name} ${key}`,
-          source: `agent personality ${agent.id}.aiConfig.${key}`,
-          providerId: config.providerId,
-          model: config.model,
-          scope: 'record',
-          link: `/agents/${agent.id}/overview`,
-        });
-      }
-      return entries;
-    }),
-    update: async ({ providerId, model }, suffix) => {
-      const parts = suffix.split('.');
-      const [agentId, key] = parts;
-      if (parts.length !== 2 || !agentId.trim() || !socialAgentKeys.includes(key)) {
-        throw validationError('Invalid social agent assignment');
-      }
-      const agent = await agentPersonalitiesService.getAgentById(agentId);
-      if (!agent) throw new ServerError(`Agent not found: ${agentId}`, { status: 404, code: 'NOT_FOUND' });
-      const aiConfig = isPlainObject(agent.aiConfig) ? { ...agent.aiConfig } : {};
-      const assignment = { providerId: providerId || undefined, model: model || undefined };
-      if (key === 'default') Object.assign(aiConfig, assignment);
-      else aiConfig[key] = { ...(isPlainObject(aiConfig[key]) ? aiConfig[key] : {}), ...assignment };
-      await agentPersonalitiesService.updateAgent(agentId, { aiConfig });
     },
   },
   {

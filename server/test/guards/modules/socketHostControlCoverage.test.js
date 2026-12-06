@@ -45,7 +45,6 @@ const OPEN_SOCKET_EVENTS = {
   // Owner-scoped teardown / cleanup / unsubscribe — releases only this socket's
   // own membership or preview/voice state, never starts host work.
   'agent-processes:unsubscribe': 'cleanup',
-  'agents:unsubscribe': 'cleanup',
   'beeper:unsubscribe': 'cleanup',
   'browser:unsubscribe': 'cleanup',
   'code-animation:unsubscribe': 'cleanup',
@@ -79,7 +78,6 @@ const OPEN_SOCKET_EVENTS = {
   // Read-only / payload-free invalidation subscriptions & in-memory replays
   // mirroring open HTTP GET surfaces (peer sockets are isolated or disconnected
   // by `PEER_RELAY_ALLOWED_EVENTS` in `services/socket.js`).
-  'agents:subscribe': 'read-subscription',
   'app:operations:list': 'read-subscription',
   'beeper:subscribe': 'read-subscription',
   'browser:subscribe': 'read-subscription',

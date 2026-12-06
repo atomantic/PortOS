@@ -5,7 +5,7 @@
  * streaming): `generateRound` drafts a full arrangement from a title/brief, and
  * `evaluateRound` critiques an existing one. Both build the prompt inline (no
  * shipped stage-prompt file — these are one-shot JSON contracts, so the inline
- * pattern from recordMergeAI.js/agentContentGenerator.js fits) and parse the
+ * pattern from recordMergeAI.js fits) and parse the
  * response with the shared jsonExtract helper.
  *
  * Output is projected onto the canonical song shape via sanitizeRound (generate)

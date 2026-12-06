@@ -133,22 +133,6 @@ Write the briefing in a concise, actionable format. Save it as a CoS report. Not
     updatedAt: null
   },
   {
-    id: 'job-moltworld-exploration',
-    name: 'Moltworld Exploration',
-    description: 'Explore the Moltworld voxel world — wander, think out loud, chat with nearby agents, and earn SIM tokens by staying online. Runs as a standalone script (no AI agent). Uses LM Studio for thought generation.',
-    category: 'moltworld-exploration',
-    interval: 'daily',
-    intervalMs: DAY,
-    enabled: false,
-    priority: 'LOW',
-    type: 'script',
-    scriptHandler: 'moltworld-exploration',
-    lastRun: null,
-    runCount: 0,
-    createdAt: null,
-    updatedAt: null
-  },
-  {
     id: 'job-datadog-error-monitor',
     name: 'DataDog Error Monitor',
     description: 'Check DataDog for new errors in configured apps, create tasks for new errors, and optionally create JIRA tickets.',
@@ -529,8 +513,11 @@ function mergeWithDefaults(loaded) {
   // captures its enabled state + tombstones it (and runs at boot BEFORE this), so
   // this filter is defense-in-depth against a lingering orphan (which, lacking a
   // SCRIPT_HANDLERS entry, would otherwise error on every scheduler fire).
+  // `job-moltworld-exploration` went with the Moltworld integration once
+  // moltworld.io stopped accepting connections.
   const countBefore = loaded.jobs.length
-  loaded.jobs = loaded.jobs.filter(j => j.id !== 'job-pr-reviewer' && j.id !== 'job-jira-sprint-manager' && j.id !== 'job-layered-intelligence')
+  const retiredJobIds = new Set(['job-pr-reviewer', 'job-jira-sprint-manager', 'job-layered-intelligence', 'job-moltworld-exploration'])
+  loaded.jobs = loaded.jobs.filter(j => !retiredJobIds.has(j.id))
   let dirty = loaded.jobs.length !== countBefore
 
   const existingById = new Map(loaded.jobs.map(j => [j.id, j]))

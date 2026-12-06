@@ -154,9 +154,6 @@ export async function assertNoScopedLegacyProcesses(operations, processes, { dat
       const pattern = commandPattern(job?.command);
       return pattern && typeof codeRoot === 'string' && isAbsolute(codeRoot) ? { root: codeRoot, pattern, op } : null;
     }
-    if (op.kind === 'script-job' && op.resource === 'job-moltworld-exploration'
-      && typeof codeRoot === 'string' && isAbsolute(codeRoot))
-      return { root: codeRoot, pattern: /moltworld-explore\.mjs/i, op };
     return null;
   }))).filter(Boolean);
   if (!scopes.length) return [...new Set(limitations)];

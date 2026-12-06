@@ -507,7 +507,7 @@ function TokenScopesNotice({ status }) {
   );
 }
 
-// The transport liveness row (#33 decision 4): a Moltworld-shape dot, and — on
+// The transport liveness row (#33 decision 4): a status dot, and — on
 // the same card, never in a global banner — the one `app.state` value a human
 // has to act on. Rendered in EVERY branch where a token is configured, not only
 // the reachable one: the HTTP probe failing is exactly when the socket's own

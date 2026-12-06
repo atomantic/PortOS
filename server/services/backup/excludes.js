@@ -36,8 +36,6 @@ export const DEFAULT_EXCLUDES = [
   { path: '/spotify/cache/', reason: 'Machine-local Spotify raw response cache', overridable: false },
   { path: '/jira.json', reason: 'Machine-local Jira API token — never export credentials', overridable: false },
   { path: '/datadog.json', reason: 'Machine-local DataDog API and application keys — never export credentials', overridable: false },
-  { path: '/agents/accounts.json', reason: 'Machine-local agent platform credentials — never export credentials', overridable: false },
-  { path: '/agents/accounts.json.*.tmp', reason: 'Unpublished agent platform credential writes', overridable: false },
   { path: '/auth-sessions.json', reason: 'Machine-local authentication session hashes — never export active sessions', overridable: false },
   { path: '/openclaw/', reason: 'Machine-local OpenClaw credentials', overridable: false },
   { path: '/backup-snapshot-index.json', reason: 'Regenerable backup snapshot summaries', overridable: false },
@@ -260,6 +258,10 @@ export const OS_METADATA_RSYNC_EXCLUDES = [...OS_METADATA_FILES, '._*'].map(name
  * relative names, like `DEFAULT_EXCLUDES`; this one list feeds the rsync
  * filter, the manifest selection and the scope inventory so preview,
  * verification and execution cannot disagree.
+ *
+ * `agents/accounts.json` belongs to the retired Social Agents feature (migration 486 deletes
+ * `data/agents/`); it stays preserved so restoring an older snapshot never brings its
+ * platform credentials back.
  */
 const RESTORE_PRESERVED_FILES = Object.freeze([
   'certs', 'tailcat-serve.json', 'tailcat-serve.addr', 'tailcat-forwards.json',

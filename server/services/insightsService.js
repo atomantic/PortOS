@@ -182,7 +182,7 @@ function getLatestBloodValues(tests) {
 //
 // Boot/init (server/index.js) mounts the router only — it must NEVER call a
 // generation function. No scheduler (taskSchedule / backupScheduler /
-// cosJobScheduler / automationScheduler) references insights. Do not add a
+// cosJobScheduler) references insights. Do not add a
 // boot-time warm-up, a background refresh, or a page-mount auto-generate — any
 // new caller of the two generation functions must be a direct user action in the
 // same request (or an explicitly user-configured scheduled automation).
