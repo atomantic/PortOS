@@ -56,9 +56,12 @@ import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { EventEmitter } from 'events';
 import { PATHS } from '../../lib/fileUtils.js';
-import { createCollectionStore } from '../../lib/collectionStore.js';
-import { createPgFileFacade, resolvePgBackend, isFileBackend, POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
-import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
+import {
+  createDualCollectionStore,
+  createMemoizedDualStore,
+  createSoftDeleteFileOverrides,
+} from '../../lib/dualCollectionStore.js';
 import { isValidCron, isValidRecurrence } from '../eventScheduler.js';
 import { preserveLegacyRenderPins } from '../../lib/schemaVersions/creativeMedia.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
@@ -403,145 +406,43 @@ export function mergeCommissionRecord(local, remoteRaw, { senderSchemaVersions =
   return { next, inserted: false, remoteWins, changed };
 }
 
-// --- File backend (dev/test escape hatch): wraps collectionStore ---
-// No sanitizer on the collectionStore — the facade sanitizes uniformly on the
-// service side so file and PG return an identical shape. The type-level index is
-// stamped on the first write so the boot verifier reports the real version.
-function makeFileBackend(dir) {
-  const cs = createCollectionStore({
+// --- Dual PG + File collection facade ---
+// Keyed by data dir so test harnesses that swap PATHS.data per test see the
+// right root. commissionStore() is the accessor the boot verifier calls.
+// No file→DB migration: commissions never shipped on the file backend.
+const memo = createMemoizedDualStore(
+  () => join(PATHS.data, TYPE),
+  (dir) => createDualCollectionStore({
     dir,
     type: TYPE,
     schemaVersion: COMMISSIONS_SCHEMA_VERSION,
-  });
-  let stamped = false;
-  const ensureTypeIndex = async () => {
-    if (stamped) return;
-    stamped = true;
-    await cs.saveTypeIndex({}).catch(() => { stamped = false; });
-  };
-  const live = (r) => r && r.deleted !== true;
-  return {
-    name: 'file',
-    listRaw: async ({ includeDeleted = false } = {}) =>
-      (await cs.loadAll()).filter((r) => includeDeleted || live(r)),
-    listRawPage: async ({ limit, offset }) => {
-      const rows = (await cs.loadAll()).filter(live)
-        .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id)));
-      return { rows: rows.slice(offset, offset + limit), total: rows.length };
-    },
-    readRaw: async (id, { includeDeleted = false } = {}) => {
-      const rec = await cs.loadOne(id);
-      if (!rec) return null;
-      return includeDeleted || live(rec) ? rec : null;
-    },
-    listIds: async ({ includeDeleted = false } = {}) =>
-      (await cs.loadAll()).filter((r) => includeDeleted || live(r)).map((r) => r.id),
-    writeRaw: async (id, record) => { await ensureTypeIndex(); await cs.saveOneNow(id, record); return record; },
-    deleteRaw: (id) => cs.deleteOneNow(id),
-    // Same predicate as pruneTombstoned below — this backend's truth is the JSON.
-    listPrunable: async (olderThanMs) => {
-      if (!Number.isFinite(olderThanMs)) return [];
-      return (await cs.loadAll())
-        .filter((r) => r?.deleted === true && isStr(r.deletedAt) && Date.parse(r.deletedAt) < olderThanMs)
-        .map((r) => r.id);
-    },
-    isPrunable: async (id, olderThanMs) => {
-      if (!Number.isFinite(olderThanMs)) return false;
-      const r = await cs.loadOne(id);
-      return !!r && r.deleted === true && isStr(r.deletedAt) && Date.parse(r.deletedAt) < olderThanMs;
-    },
-    pruneTombstoned: async (olderThanMs) => {
-      if (!Number.isFinite(olderThanMs)) return { pruned: 0, ids: [] };
-      const stale = (await cs.loadAll()).filter((r) => r?.deleted === true && isStr(r.deletedAt) && Date.parse(r.deletedAt) < olderThanMs);
-      for (const r of stale) await cs.deleteOneNow(r.id);
-      return { pruned: stale.length, ids: stale.map((r) => r.id) };
-    },
-    verify: () => cs.verifySchemaVersion(),
-  };
-}
-
-// --- PostgreSQL backend: pure leaf I/O from ./db.js ---
-// No `verify` — the facade's verifySchemaVersion short-circuits the PG case
-// without touching the backend (see below), so PG has no type-index to check.
-function makePgBackend(db) {
-  return {
-    name: 'postgres',
-    listRaw: db.listRaw,
-    listRawPage: db.listRawPage,
-    readRaw: db.readRaw,
-    listIds: db.listIds,
-    writeRaw: db.writeRaw,
-    deleteRaw: db.deleteRaw,
-    listPrunable: db.listPrunable,
-    isPrunable: db.isPrunable,
-    pruneTombstoned: db.pruneTombstoned,
-  };
-}
-
-// Self-sufficient PG bring-up: the boot DB gate fail-fasts a required-but-missing
-// DB, but an early scheduler warm can call in BEFORE that gate's ensureSchema()
-// runs — so resolvePgBackend health-checks + brings the (idempotent) schema up.
-// No file→DB migration: commissions are a brand-new record kind that never
-// shipped on the file backend.
-const pgBackend = () => resolvePgBackend({
-  requirement: `Creative Commissions require PostgreSQL — ${POSTGRES_SETUP_HINT}`,
-  loadDb: () => import('./db.js'),
-  makePg: makePgBackend,
-});
-
-// --- Facade: memoized backend selection + per-id write queue + verify ---
-// Keyed by data dir so a test harness that swaps PATHS.data per-test still sees
-// the right root. commissionStore() is the accessor the boot verifier calls.
-// The facade owns the scheduler-vs-request serialization via a shared per-id
-// write queue (identical to universeBuilder/storyBuilder) rather than a backend
-// row lock — commissions are machine-local and written only by the single main
-// server process (the scheduler fire + the REST route), so in-process per-id
-// serialization is sufficient and keeps both backends serializing identically.
-let _facade = null;
-let _facadeDir = null;
-
-function createFacade(dir) {
-  const { getBackend, getBackendName } = createPgFileFacade({
-    makeFile: () => makeFileBackend(dir),
-    makePg: () => pgBackend(),
-  });
-  // Tail-chained per id: two RMW cycles on the SAME id serialize while different
-  // ids fan out. Backend-agnostic, so file and PG serialize the same way.
-  const queueRecordWrite = createRecordWriteQueue();
-  return {
-    dir,
-    type: TYPE,
-    getBackendName,
-    listRaw: async (opts) => (await getBackend()).listRaw(opts),
-    listRawPage: async (page) => (await getBackend()).listRawPage(page),
-    readRaw: async (id, opts) => (await getBackend()).readRaw(id, opts),
-    listIds: async (opts) => (await getBackend()).listIds(opts),
-    writeRaw: async (id, record) => (await getBackend()).writeRaw(id, record),
-    deleteRaw: async (id) => (await getBackend()).deleteRaw(id),
-    listPrunable: async (olderThanMs) => (await getBackend()).listPrunable(olderThanMs),
-    isPrunable: async (id, olderThanMs) => (await getBackend()).isPrunable(id, olderThanMs),
-    pruneTombstoned: async (olderThanMs) => (await getBackend()).pruneTombstoned(olderThanMs),
-    queueRecordWrite,
-    // Under PG, report ok WITHOUT forcing backend selection (the early boot
-    // verifier runs before the dbReady gate); under the file escape hatch, read
-    // the on-disk type index. The env check matches the selection predicate.
-    verifySchemaVersion: async () => {
-      if (!isFileBackend()) {
-        return { ok: true, type: TYPE, onDisk: null, expected: null,
-          message: `collection "${TYPE}" @ postgres (#2657)` };
-      }
-      return (await getBackend()).verify();
-    },
-  };
-}
+    requirement: `Creative Commissions require PostgreSQL — ${POSTGRES_SETUP_HINT}`,
+    loadDb: () => import('./db.js'),
+    pgVerifyMessage: `collection "${TYPE}" @ postgres (#2657)`,
+    extendFileBackend: ({ cs }) => ({
+      ...createSoftDeleteFileOverrides(cs),
+      listRawPage: async ({ limit, offset }) => {
+        const rows = (await cs.loadAll()).filter((r) => r && r.deleted !== true)
+          .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id)));
+        return { rows: rows.slice(offset, offset + limit), total: rows.length };
+      },
+    }),
+    extendPgBackend: (db) => ({
+      listRawPage: db.listRawPage,
+      listPrunable: db.listPrunable,
+      isPrunable: db.isPrunable,
+      pruneTombstoned: db.pruneTombstoned,
+    }),
+    delegateMethods: [
+      'listRaw', 'listRawPage', 'readRaw', 'writeRaw', 'deleteRaw',
+      'listPrunable', 'isPrunable', 'pruneTombstoned',
+    ],
+  }),
+);
 
 /** Get the memoized commission store facade (the boot verifier calls this). */
 export function commissionStore() {
-  const dir = join(PATHS.data, TYPE);
-  if (_facade && _facadeDir === dir) return _facade;
-  _facade = createFacade(dir);
-  _facadeDir = dir;
-  return _facade;
+  return memo.get();
 }
 
 /**
