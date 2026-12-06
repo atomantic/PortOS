@@ -30,6 +30,12 @@ describe('buildThreejsGenerationPrompt', () => {
     expect(build()).toContain('The model must come apart into readable components');
   });
 
+  it('states the per-detail part ID limit and how to represent larger assemblies', () => {
+    const prompt = build();
+    expect(prompt).toContain('Each detailInventory entry must link 1 to 12 implementationPartIds');
+    expect(prompt).toContain('component-level entries so all its parts stay referenced');
+  });
+
   // Without this the model authors a physically correct conductor into a scene
   // with nothing to reflect, sees it render near-black, and "fixes" it next pass
   // by authoring implausible values back in.

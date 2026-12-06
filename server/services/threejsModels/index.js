@@ -19,7 +19,7 @@ import { evaluateThreejsRigReadiness } from '../../lib/threejs/threejsModelRig.j
 import { GENERAL_FAMILY_ID } from '../../lib/threejs/threejsModelFamilies.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
 import { getProviderById } from '../provider/providers.js';
-import { buildThreejsGenerationPrompt } from './prompt.js';
+import { buildThreejsGenerationPrompt, REFERENCE_IMAGE_UNAVAILABLE } from './prompt.js';
 import { trimRuns, updateRun } from '../modelStore.js';
 import * as store from './db.js';
 
@@ -27,6 +27,8 @@ const SUPPORTED_PROVIDER_TYPES = new Set(['api', 'cli', 'tui']);
 const activeOperations = new Set();
 
 const cleanError = (error) => String(error?.message || error || 'Generation failed').slice(0, 2_000);
+const isReferenceImageUnavailable = (value) => value?.error === REFERENCE_IMAGE_UNAVAILABLE && Object.keys(value).length === 1;
+const isGenerationResponse = (value) => isReferenceImageUnavailable(value) || threejsSculptSpecSchema.safeParse(value).success;
 
 async function resolveProvider(providerId) {
   const provider = await getProviderById(providerId);
@@ -109,13 +111,23 @@ async function executeGeneration({
       // that fall back to a tool-capable provider.
       cwd: PATHS.data,
       screenshots: provider.type === 'api' ? imagePaths : [],
-      responseSchema: threejsSculptSpecSchema,
+      // Use the effective model here so a configured fallback can't bypass the image requirement.
+      beforeExecute: ({ model }) => {
+        if (model === 'opencode/big-pickle') {
+          throw new Error('OpenCode Big Pickle accepts text only. Retry with a provider and model that can view the primary reference image.');
+        }
+      },
+      // A provider reporting inaccessible input has completed the prompt. Keep it out of schema retries.
+      responseSchema: isGenerationResponse,
       timeout: Math.max(provider.timeout || 0, 10 * 60 * 1000),
     });
     const extracted = extractJson(result.text, {
       skipInnerFence: true,
-      shapePredicate: (value) => threejsSculptSpecSchema.safeParse(value).success,
+      shapePredicate: isGenerationResponse,
     });
+    if (isReferenceImageUnavailable(extracted.value)) {
+      throw new Error('The AI provider could not inspect the primary reference image. Retry with a provider and model that can view images.');
+    }
     const spec = threejsSculptSpecSchema.parse(extracted.value);
     // A structural miss is not a parse failure — a spec that promises more than
     // it builds is still a usable generation, so the gate is recorded on the

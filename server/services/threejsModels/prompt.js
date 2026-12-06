@@ -11,6 +11,7 @@ import {
   THREEJS_MODEL_FAMILY_IDS,
 } from '../../lib/threejs/threejsModelFamilies.js';
 export { THREEJS_REFERENCE_ROLES, MAX_THREEJS_REFERENCE_IMAGES } from '../../lib/threejs/threejsModelReferenceLimits.js';
+export const REFERENCE_IMAGE_UNAVAILABLE = 'reference-image-unavailable';
 
 const geometryContract = `
 Allowed geometry definitions:
@@ -46,7 +47,7 @@ mesh standing in for a solid must have depth on every axis.
 `;
 
 const outputContract = `
-Return one raw JSON object and nothing else. It must have exactly this top-level shape:
+When you can view the primary image, return one raw JSON object with this top-level shape:
 {
   "schemaVersion": 1,
   "name": "Short model name",
@@ -90,6 +91,9 @@ Return one raw JSON object and nothing else. It must have exactly this top-level
     "priority":"identity" | "major" | "minor"
   }]
 }
+
+Each detailInventory entry must link 1 to 12 implementationPartIds. Split a detail that
+spans more than 12 parts into component-level entries so all its parts stay referenced.
 
 "environment" is the image-based lighting the scene is composed against, and it is what the
 reflective channels actually read: "metalness", "transmission", "clearcoat" and "iridescence"
@@ -284,11 +288,13 @@ ${feedback || 'Improve likeness, proportions, construction, and visible detail.'
   // meant to move.
   const articulation = wantsArticulation(family, currentSpec) ? articulationContract : '';
 
+  // Describe the error object without embedding parseable JSON in the terminal's echoed prompt.
   return `You are a senior procedural 3D artist reconstructing one reference image as a cleanly decomposed Three.js model.
 
 REFERENCE IMAGE:
-- A multimodal API provider receives the image as an attached image.
-- A local/CLI/TUI agent can inspect the same image at: ${sourcePath}
+- Inspect the attached image when present. Otherwise open the image once with your built-in image viewer at: ${sourcePath}
+- Use only the supplied attachments and your built-in image viewer for visual inspection. Do not use the shell, scripts, network, or another model to recover or interpret images.
+- If you cannot see the primary image, stop immediately. Your complete response is a raw JSON object with the single key "error" and the value "${REFERENCE_IMAGE_UNAVAILABLE}". Write it to the response file if one was requested. For any additional image you cannot see, record that limitation and use the primary image.
 - Target name: ${name}
 - User direction: ${prompt || 'Faithfully reconstruct the main subject.'}
 ${buildReferenceImagesBlock(references)}${refinement}${familyChecklist}
