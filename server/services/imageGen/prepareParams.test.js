@@ -316,6 +316,42 @@ describe('universe render-target resolution', () => {
     expect(data.cloudModel).toBe(AGY_IMAGEGEN_DEFAULT_MODEL);
     expect(data.cloudModelIsShippedDefault).toBe(false);
   });
+
+  it('falls through to the resolved install default when the universe is gone', async () => {
+    getSettings.mockResolvedValue({ imageGen: { local: { pythonPath: '/usr/bin/python3' } } });
+    getUniverseRenderPin.mockRejectedValue(new Error('gone'));
+    const { mode } = await run({ prompt: 'p', universeRun: { ...tag, universeId: 'uni-x' } });
+    expect(mode).toBe('local');
+  });
+});
+
+// #21938 — an install that stores no settings.imageGen.mode must resolve the
+// same default backend in preparation that generateImage resolves at execution
+// time (#21639), not a flat external default. Preparation and dispatch
+// otherwise split brains: input images refused with IMAGE_EDIT_UNSUPPORTED_MODE
+// while execution renders local, and text-only renders bypassing mediaJobQueue.
+describe('install default mode resolution (#21938)', () => {
+  it('resolves an unset install mode to local when a python runtime is configured', async () => {
+    getSettings.mockResolvedValue({ imageGen: { local: { pythonPath: '/usr/bin/python3' } } });
+    const { mode } = await run({ prompt: 'p' });
+    expect(mode).toBe('local');
+  });
+
+  it('resolves an unset install mode to the first enabled cloud CLI', async () => {
+    getSettings.mockResolvedValue({ imageGen: { codex: { enabled: true, codexPath: '/bin/codex' } } });
+    const { mode } = await run({ prompt: 'p' });
+    expect(mode).toBe('codex');
+  });
+
+  it('admits a gallery init image on an unset-mode install configured for local', async () => {
+    const { PATHS } = await import('../../lib/paths.js');
+    mkdirSync(PATHS.images, { recursive: true });
+    writeFileSync(join(PATHS.images, 'unset-mode-init.png'), 'fixture');
+    getSettings.mockResolvedValue({ imageGen: { local: { pythonPath: '/usr/bin/python3' } } });
+    const { mode, data } = await run({ prompt: 'p', modelId: 'qwen-image-2.1', initImageFile: 'unset-mode-init.png' });
+    expect(mode).toBe('local');
+    expect(data.initImagePath?.split(/[\\/]/).at(-1)).toBe('unset-mode-init.png');
+  });
 });
 
 it('uses moodboard caption text on a backend without image-reference support', async () => {
