@@ -479,7 +479,7 @@ export const MACOS_NATIVE_TESTS = [
 // The supervision path itself, the dependency manifests and Vitest harness the
 // job installs and loads, plus the workflow and the server setup and cache
 // actions the macOS job uses.
-export const MACOS_NATIVE_PATH_RE = /^(?:server\/lib\/(?:windowsAgentProcess[^/]*\.js|darwinAgentSupervisor\.py)|server\/vitest\.(?:config|setup)\.js|scripts\/vitestTempRootSetup\.js|scripts\/trusted-rebuilds\.js|server\/(?:package(?:-lock)?\.json|\.npmrc)|\.github\/workflows\/ci\.yml|\.github\/actions\/(?:setup-server|server-vitest-cache)\/action\.yml)$/;
+export const MACOS_NATIVE_PATH_RE = /^(?:server\/lib\/(?:windowsAgentProcess[^/]*\.js|darwinAgentSupervisor\.py)|server\/vitest\.(?:config|setup)\.js|scripts\/vitestTempRootSetup\.js|scripts\/trusted-rebuilds\.js|server\/(?:package(?:-lock)?\.json|\.npmrc)|\.github\/workflows\/ci\.yml|\.github\/actions\/(?:setup-server|vitest-cache)\/action\.yml)$/;
 // The `node-minimum` job installs every workspace and runs the runtime gate on
 // the oldest supported Node; only these files can change its answer.
 export const NODE_MINIMUM_PATH_RE = /^(?:(?:server\/|client\/)?(?:package(?:-lock)?\.json|\.npmrc)|\.nvmrc|scripts\/checkNodeVersion(?:\.test)?\.js|scripts\/lib\/directInvocation\.js|server\/test\/guards\/repo\/node-version-drift\.test\.js|server\/test\/guards\/repo\.guard\.test\.js|\.github\/workflows\/ci\.yml)$/;
@@ -604,7 +604,8 @@ export const featureDirectory = (path) => {
 // import graph; select their shared contract explicitly instead of running its
 // subprocesses on every unrelated or documentation-only change.
 const WORKSPACE_CACHE_COMMON_INPUTS = new Set([
-  '.github/workflows/ci.yml', '.github/actions/setup-server/action.yml', 'package.json', 'scripts/lib/workspaceCacheFixture.js',
+  '.github/workflows/ci.yml', '.github/actions/setup-server/action.yml', '.github/actions/vitest-cache/action.yml',
+  'package.json', 'scripts/lib/workspaceCacheFixture.js',
   'scripts/lib/vitestTempRootFixture.js', 'scripts/lib/vitestTempRoot.js',
   'scripts/lib/vitestWatch.js', 'scripts/lib/testOwnedProcesses.js', 'scripts/lib/darwinTestProcesses.py',
   'scripts/lib/vitestStaleRunRoots.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/workspaceTests.js',
@@ -612,7 +613,6 @@ const WORKSPACE_CACHE_COMMON_INPUTS = new Set([
   'server/lib/mockPathsDataRoot.js',
 ]);
 const WORKSPACE_CACHE_SERVER_INPUTS = new Set([
-  '.github/actions/server-vitest-cache/action.yml',
   'server/package.json', 'server/package-lock.json',
   'server/vitest.config.js', 'server/vitest.config.db.js', 'server/vitest.setup.js',
   'server/test/admissionSetup.js', 'server/test/mediaRegistryEnvironment.js',

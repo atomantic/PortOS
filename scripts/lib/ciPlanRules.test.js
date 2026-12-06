@@ -16,7 +16,8 @@ it('selects checkout-cache contracts only in their installed-dependency runners'
   const serverContract = 'scripts/workspaceCaches.test.js';
   const clientContract = 'client/src/test/workspaceCaches.test.js';
   const shared = [
-    '.github/workflows/ci.yml', '.github/actions/setup-server/action.yml', 'package.json', 'scripts/lib/workspaceCacheFixture.js',
+    '.github/workflows/ci.yml', '.github/actions/setup-server/action.yml', '.github/actions/vitest-cache/action.yml',
+    'package.json', 'scripts/lib/workspaceCacheFixture.js',
     'scripts/lib/vitestTempRootFixture.js', 'scripts/lib/vitestTempRoot.js',
     'scripts/lib/vitestWatch.js', 'scripts/lib/testOwnedProcesses.js', 'scripts/lib/darwinTestProcesses.py',
     'scripts/lib/vitestStaleRunRoots.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/workspaceTests.js',
@@ -24,7 +25,6 @@ it('selects checkout-cache contracts only in their installed-dependency runners'
     'server/lib/mockPathsDataRoot.js',
   ];
   const server = [
-    '.github/actions/server-vitest-cache/action.yml',
     'server/package.json', 'server/package-lock.json',
     'server/vitest.config.js', 'server/vitest.config.db.js', 'server/vitest.setup.js',
     'server/test/admissionSetup.js', 'server/test/mediaRegistryEnvironment.js',

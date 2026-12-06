@@ -8,16 +8,17 @@ import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  CLIENT_BROWSER_SHARD_OWNERS, LOCAL_PRUNE_INTERVAL_MS, MEMO_UNRECORDED_LINE_LIMIT, VITEST_PROJECT_NAMES,
+  LOCAL_PRUNE_INTERVAL_MS, MEMO_UNRECORDED_LINE_LIMIT, VITEST_PROJECT_NAMES,
   listRepositoryFiles, clearVitestDependencies, createToolVersionResolver, fileResultsFromReport, findVitestDependenciesFile, memoSummaryLine, memoUnrecordedLines, passedTestFiles, planTestMemo, prepareMemoRun, pruneTestMemo, readVitestDependencies,
   SERVER_HEAVY_SHARD_OWNERS, recordTestMemo as recordObservedTestMemo, seedVitestDependencies, serverShardSlice, vitestDependenciesPath, vitestShardHashInput, vitestShardRange, vitestShardSlice, writeSelectionFile,
 } from './testMemoRunner.js';
+import { isClientBrowserSuite } from './importReach.js';
 import { readMemoReads } from './testMemo/readCoverage.js';
 import { EXCLUSIVE_CAPTURE_TESTS, EXCLUSIVE_TESTS, vitestCaptureProjects } from '../vitestCiPool.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
@@ -1214,8 +1215,10 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(slices(posix, '/repo').flat().sort()).toEqual([...files].sort());
   });
 
-  it('spreads the real-Chromium client suites across the full matrix without moving other files', () => {
-    const browser = Object.keys(CLIENT_BROWSER_SHARD_OWNERS);
+  it('spreads the real-Chromium client suites round-robin across shards without moving other files', () => {
+    const realClientTests = listWorkspaceTests('client', { repoRoot: repoRootDir }).map((file) => toRepoPath('client', file));
+    const browser = realClientTests.filter(isClientBrowserSuite);
+    expect(browser.length).toBeGreaterThan(0);
     const plain = Array.from({ length: 40 }, (_, i) => `client/src/lib/plain${i}.test.js`);
     const files = [...browser, ...plain];
     const count = FULL_SUITE_SHARDS.client;
@@ -1223,20 +1226,23 @@ describe('planTestMemo and recordTestMemo', () => {
     const slices = shardIndexes('full', count).map((index) => serverShardSlice(files, shardOptions(index)));
     expect(slices.flat().sort()).toEqual([...files].sort());
     expect(new Set(slices.flat()).size).toBe(files.length);
+
+    const browserCounts = slices.map((slice) => slice.filter(isClientBrowserSuite).length);
+    expect(Math.max(...browserCounts) - Math.min(...browserCounts)).toBeLessThanOrEqual(1);
     slices.forEach((slice, i) => {
-      const browserCount = slice.filter((file) => CLIENT_BROWSER_SHARD_OWNERS[file]).length;
-      expect(browserCount).toBeGreaterThanOrEqual(5);
-      expect(browserCount).toBeLessThanOrEqual(i === 0 ? 7 : 6);
-      const hashed = vitestShardSlice(files, shardOptions(i + 1)).filter((file) => !CLIENT_BROWSER_SHARD_OWNERS[file]);
-      expect(slice.filter((file) => !CLIENT_BROWSER_SHARD_OWNERS[file])).toEqual(hashed);
+      const hashed = vitestShardSlice(files, shardOptions(i + 1)).filter((file) => !isClientBrowserSuite(file));
+      expect(slice.filter((file) => !isClientBrowserSuite(file))).toEqual(hashed);
     });
-    expect(slices[0]).toContain('client/src/components/ui/ConfirmModal.browser.test.js');
-    expect(slices[3]).toContain('client/src/pages/VoiceCall.browser.test.js');
-    const heavy = ['SceneClipCoverageLayout', 'MediaLightbox', 'PageLayout', 'SceneCard']
-      .map((name) => CLIENT_BROWSER_SHARD_OWNERS[browser.find((file) => file.endsWith(`/${name}.browser.test.js`))]);
-    expect(heavy).not.toContain(undefined);
-    expect(new Set(heavy).size).toBe(heavy.length);
-    for (const file of browser) expect(existsSync(join(repoRootDir, file)), file).toBe(true);
+
+    // Deterministic regardless of input order, and balances arbitrary multi-shard widths.
+    const reversed = [...files].reverse();
+    for (let index = 1; index <= count; index++) {
+      expect(serverShardSlice(reversed, shardOptions(index)).filter(isClientBrowserSuite))
+        .toEqual(slices[index - 1].filter(isClientBrowserSuite));
+    }
+    const twoShardCounts = [1, 2].map((index) => serverShardSlice(files, { ...shardOptions(index), count: 2 }).filter(isClientBrowserSuite).length);
+    expect(Math.max(...twoShardCounts) - Math.min(...twoShardCounts)).toBeLessThanOrEqual(1);
+    expect(serverShardSlice(plain, shardOptions(1))).toEqual(vitestShardSlice(plain, shardOptions(1)));
   });
 
   it('pins heavy server suites on the full-width matrix and leaves all other files on their hash slices', () => {

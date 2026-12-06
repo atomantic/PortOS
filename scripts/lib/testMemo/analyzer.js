@@ -1220,7 +1220,18 @@ export function computeTestMemoKeys(testFiles, { fs, workspace, env, platform, a
  */
 export function relatedTests(keys, sources) {
   const changed = new Set(sources);
-  const reaches = (set) => [...set].some((rel) => changed.has(rel));
+  const reaches = (set) => {
+    if (changed.size <= set.size) {
+      for (const rel of changed) {
+        if (set.has(rel)) return true;
+      }
+      return false;
+    }
+    for (const rel of set) {
+      if (changed.has(rel)) return true;
+    }
+    return false;
+  };
   return [...keys.entries()]
     .filter(([test, info]) => (test === COLLECTION_FIXTURE_TEST && sources.some(rel => rel.startsWith('server/') || rel.startsWith('lib/')))
       || (info.narrowed

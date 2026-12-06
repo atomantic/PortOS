@@ -53,6 +53,8 @@ const config = defineConfig({
     hookTimeout: 30000,
     // Explicit 'vitest' imports only, matching vitest.config.js (#9049).
     globals: false,
+    // Print worker console output directly rather than over RPC, matching vitest.config.js.
+    disableConsoleIntercept: true,
     // Acquire the run lock and check PostgreSQL storage before any fixture setup.
     globalSetup: [
       fileURLToPath(new URL('./test/dbRunExclusivity.js', import.meta.url)),
@@ -65,6 +67,8 @@ const config = defineConfig({
       NODE_ENV: 'test',
       PGDATABASE: process.env.PGTESTDATABASE || 'portos_test',
       NODE_DISABLE_COMPILE_CACHE: '1',
+      // Throwaway data roots need no crash-durability fsyncs (#16864); see fileCore.js.
+      PORTOS_TEST_FAST_WRITES: '1',
       TMPDIR: RUN_TEMP_ROOT,
       TMP: RUN_TEMP_ROOT,
       TEMP: RUN_TEMP_ROOT,

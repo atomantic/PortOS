@@ -5,7 +5,12 @@ import { existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { SERVER_LINT_RE } from './lib/serverLintSurface.js';
+import {
+  SERVER_LINT_CONFIG_RE,
+  SERVER_LINT_FILE_RE,
+  SERVER_LINT_RE,
+  SHARED_LINT_FILE_RE,
+} from './lib/serverLintSurface.js';
 
 export { SERVER_LINT_RE };
 
@@ -28,19 +33,37 @@ export function selectClientFiles(repoFiles) {
     .map((path) => path.replace(/^client\//, ''));
 }
 
+/** Narrow a repo-wide changed-file list to the server sources Biome lints, stripping `server/`. */
+export function selectServerFiles(repoFiles) {
+  return repoFiles
+    .filter((path) => SERVER_LINT_FILE_RE.test(path))
+    .map((path) => path.replace(/^server\//, ''));
+}
+
+/** Narrow a repo-wide changed-file list to the shared root sources Biome lints. */
+export function selectSharedFiles(repoFiles) {
+  return repoFiles.filter((path) => SHARED_LINT_FILE_RE.test(path));
+}
+
+/** True when a changed-file list touches a server or repo-root Biome config or GritQL plugin. */
+export function touchesLintConfig(repoFiles) {
+  return repoFiles.some((path) => SERVER_LINT_CONFIG_RE.test(path));
+}
+
 /** True when a changed-file list touches a tree the server rule set lints, or its config. */
 export function touchesServer(repoFiles) {
   return repoFiles.some((path) => SERVER_LINT_RE.test(path));
 }
 
 // Both trees reject warnings, including diagnostics whose severity comes from tool defaults.
-export const SERVER_LINT_ARGS = ['lint', '--error-on-warnings', '--max-diagnostics=20', '.'];
+const SERVER_LINT_BASE = ['lint', '--error-on-warnings', '--max-diagnostics=20'];
+export const SERVER_LINT_ARGS = [...SERVER_LINT_BASE, '.'];
 // Repo root. Pass the linted trees and root config explicitly: `biome lint .`
 // errors on the nested server/ and client/ configs, which are their own roots.
 // biome.jsonc's includes still drop lib/slashdo and node_modules.
-export const SHARED_LINT_ARGS = ['lint', '--error-on-warnings', '--max-diagnostics=20', 'scripts', 'lib', 'autofixer', 'browser', 'ecosystem.config.cjs'];
+export const SHARED_LINT_ARGS = [...SERVER_LINT_BASE, 'scripts', 'lib', 'autofixer', 'browser', 'ecosystem.config.cjs'];
 
-/** Build the Biome argv for a lint run. Pure, so the CI matrix is testable. */
+/** Build the Biome argv for a client lint run. Pure, so the CI matrix is testable. */
 export function buildLintArgs({ mode, clientFiles = [] }) {
   // `--error-on-warnings` holds the client's documented lint policy: every rule is
   // 'error' or off, never 'warn'. Biome defaults many rules to warn, so a rule
@@ -50,6 +73,18 @@ export function buildLintArgs({ mode, clientFiles = [] }) {
   // The CI plan excludes deleted paths. A remaining path can still be excluded
   // by biome.jsonc's `files.includes`, which can leave Biome with no files.
   return [...base, '--no-errors-on-unmatched', ...clientFiles];
+}
+
+/** Build the Biome argv for a server lint run. */
+export function buildServerLintArgs({ mode, serverFiles = [], configChanged = false }) {
+  if (mode === 'full' || configChanged) return SERVER_LINT_ARGS;
+  return [...SERVER_LINT_BASE, '--no-errors-on-unmatched', ...serverFiles];
+}
+
+/** Build the Biome argv for a shared repo-root lint run. */
+export function buildSharedLintArgs({ mode, sharedFiles = [], configChanged = false }) {
+  if (mode === 'full' || configChanged) return SHARED_LINT_ARGS;
+  return [...SERVER_LINT_BASE, '--no-errors-on-unmatched', ...sharedFiles];
 }
 
 function runBiome(args, cwd) {
@@ -73,9 +108,14 @@ async function main() {
 
   const repoFiles = JSON.parse(process.env.CI_LINT_FILES || '[]');
   const clientFiles = selectClientFiles(repoFiles);
+  const serverFiles = selectServerFiles(repoFiles);
+  const sharedFiles = selectSharedFiles(repoFiles);
+  const configChanged = touchesLintConfig(repoFiles);
+  const fullServerTree = mode === 'full' || configChanged;
   const lintClient = mode === 'full' || clientFiles.length > 0;
-  const lintServer = mode === 'full' || touchesServer(repoFiles);
-  if (!lintClient && !lintServer) {
+  const lintServer = fullServerTree || serverFiles.length > 0;
+  const lintShared = fullServerTree || sharedFiles.length > 0;
+  if (!lintClient && !lintServer && !lintShared) {
     console.log('No changed client, server, scripts, lib, autofixer, or browser JavaScript files require linting.');
     process.exit(0);
   }
@@ -94,10 +134,22 @@ async function main() {
     });
   }
   if (lintServer) {
-    checks.push(
-      { heading: 'Running server lint (whole tree).', result: runBiome(SERVER_LINT_ARGS, join(repoRoot, 'server')) },
-      { heading: 'Running scripts, lib, autofixer, and browser lint.', result: runBiome(SHARED_LINT_ARGS, repoRoot) },
-    );
+    const heading = fullServerTree
+      ? 'Running server lint (whole tree).'
+      : `Running server lint in files mode (${serverFiles.length} file(s)).`;
+    checks.push({
+      heading,
+      result: runBiome(buildServerLintArgs({ mode, serverFiles, configChanged }), join(repoRoot, 'server')),
+    });
+  }
+  if (lintShared) {
+    const heading = fullServerTree
+      ? 'Running scripts, lib, autofixer, and browser lint.'
+      : `Running shared lint in files mode (${sharedFiles.length} file(s)).`;
+    checks.push({
+      heading,
+      result: runBiome(buildSharedLintArgs({ mode, sharedFiles, configChanged }), repoRoot),
+    });
   }
 
   // The processes are already running. Emit complete workspace reports in order.
