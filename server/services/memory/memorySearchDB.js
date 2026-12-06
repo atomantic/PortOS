@@ -19,7 +19,7 @@ async function querySearchPage({ score, where, params, limit, offset, includeSou
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}
      )
      SELECT tally.total, page.score, m.id, m.type, m.category, m.tags, m.summary,
-            m.importance, m.created_at, m.status, m.source_app_id${includeSourceAgent ? ', m.source_agent_id' : ''}
+            m.confidence, m.importance, m.created_at, m.status, m.source_app_id${includeSourceAgent ? ', m.source_agent_id' : ''}
      FROM tally LEFT JOIN page ON TRUE LEFT JOIN memories m ON m.id = page.id
      ORDER BY page.score DESC, page.id`,
     [...params, limit, offset]
@@ -143,7 +143,7 @@ export async function hybridSearchMemories(queryText, queryEmbedding, options = 
       return { total, memories };
     }
     searches.push(query(
-      `SELECT id, type, category, tags, summary, importance, created_at, status, source_app_id, source_agent_id,
+      `SELECT id, type, category, tags, summary, confidence, importance, created_at, status, source_app_id, source_agent_id,
               ts_rank(search_tsv, ${tsQuery}) AS fts_score
        FROM memories
        WHERE ${filterWhere}
@@ -156,7 +156,7 @@ export async function hybridSearchMemories(queryText, queryEmbedding, options = 
 
   if (queryEmbedding) {
     searches.push(query(
-      `SELECT id, type, category, tags, summary, importance, created_at, status, source_app_id, source_agent_id,
+      `SELECT id, type, category, tags, summary, confidence, importance, created_at, status, source_app_id, source_agent_id,
               1 - (embedding <=> $${queryParam}) AS similarity
        FROM memories
        WHERE embedding IS NOT NULL AND ${filterWhere}

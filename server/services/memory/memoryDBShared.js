@@ -67,6 +67,7 @@ export function rowToMeta(row) {
     category: row.category,
     tags: row.tags || [],
     summary: row.summary,
+    confidence: row.confidence ?? null,
     importance: row.importance,
     createdAt: row.created_at.toISOString(),
     status: row.status,

@@ -145,7 +145,7 @@ export async function getMemories(options = {}) {
   const limit = options.limit || 50;
 
   const dataResult = await query(
-    `SELECT id, type, category, tags, summary, importance, created_at, status, source_app_id, source_agent_id
+    `SELECT id, type, category, tags, summary, confidence, importance, created_at, status, source_app_id, source_agent_id
      FROM memories ${where}
      ORDER BY ${sortBy} ${sortOrder}, id ASC
      LIMIT $${paramIdx++} OFFSET $${paramIdx++}`,

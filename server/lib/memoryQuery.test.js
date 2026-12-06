@@ -12,16 +12,21 @@ describe('projectIndexMeta', () => {
   it('projects only the lightweight index fields', () => {
     const memory = {
       id: 'm1', type: 'fact', category: 'work', tags: ['a'], summary: 's',
-      importance: 0.7, createdAt: '2024-01-01T00:00:00Z', status: 'active',
+      confidence: 0.9, importance: 0.7, createdAt: '2024-01-01T00:00:00Z', status: 'active',
       sourceAppId: 'brain', sourceAgentId: 'agent-1', sourceTaskId: 'turn-1',
       // fields that must NOT leak into the index entry
-      content: 'long content', embedding: [1, 2, 3], confidence: 0.9, accessCount: 5
+      content: 'long content', embedding: [1, 2, 3], accessCount: 5
     };
     expect(projectIndexMeta(memory)).toEqual({
       id: 'm1', type: 'fact', category: 'work', tags: ['a'], summary: 's',
-      importance: 0.7, createdAt: '2024-01-01T00:00:00Z', status: 'active',
+      confidence: 0.9, importance: 0.7, createdAt: '2024-01-01T00:00:00Z', status: 'active',
       sourceAppId: 'brain', sourceAgentId: 'agent-1', sourceTaskId: 'turn-1'
     });
+  });
+
+  it('normalizes absent confidence to null while preserving zero', () => {
+    expect(projectIndexMeta({ id: 'm-missing' }).confidence).toBeNull();
+    expect(projectIndexMeta({ id: 'm-zero', confidence: 0 }).confidence).toBe(0);
   });
 });
 
