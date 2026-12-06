@@ -27,10 +27,18 @@ must already have a known result. Unrecognized targets and saves stay held.
 The world page shows the reason and offers **Resolve with agent**, which opens
 an investigation for that managed app.
 
-The rehearsal uses empty asset and identity directories and its own temporary
-custody key. Its counts describe those copies. An unmapped owner or missing
-model needs verification against the real bindings and asset index. The
-scratch report hash cannot approve a live migration.
+The first rehearsal uses empty asset and identity directories and a temporary
+custody key. Its report identifies the original models referenced by the save.
+PortOS copies only those regular, self-contained GLB or VRM files from the
+managed optimized store or the registered companion model library. It checks
+store filenames against the hashes of their bytes. A second dry run reports
+how many originals the importer could hash. PortOS rechecks the source and
+copied bytes before showing the verified and missing counts. Rehearsal accepts
+up to 64 originals of up to 32 MiB each, with a 96 MiB total limit.
+
+These counts cover original model bytes. Patched or optimized rendering,
+vehicle hulls, derived lighting, account bindings and live replay require
+separate verification. The scratch report hash cannot approve a live migration.
 
 ## Reviewing a recovery
 
