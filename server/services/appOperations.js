@@ -37,7 +37,7 @@ const END_PHASES = new Set(['completion', 'failure', 'cancellation']);
  * since the client only needs to name and render the run.
  */
 export const listActiveAppOperations = ({ includeUpdateOwnership = false, onlyRunning = false } = {}) =>
-  [...new Set(activeAppOperations.values())].filter(operation => !onlyRunning || admissionByOperation.get(operation)?.running === true).map(operation => {
+  [...new Set(activeAppOperations.values())].filter(operation => !operation.repoOnly && (!onlyRunning || admissionByOperation.get(operation)?.running === true)).map(operation => {
     const { repoPath: _repoPath, ...op } = operation;
     const supervisorPid = admissionByOperation.get(operation)?.supervisorPid;
     return { ...op, ...(includeUpdateOwnership && supervisorPid ? { deferredUpdateOwnerPid: supervisorPid } : {}) };
@@ -63,6 +63,11 @@ const setOperationKey = (key, operation) => {
   activeAppOperations.set(key, operation);
 };
 
+const conflictMessage = (inFlight) => {
+  const article = /^[aeiou]/i.test(inFlight.type) ? 'An' : 'A';
+  return `${article} ${inFlight.type} is already running for ${inFlight.appName || 'this repository'}`;
+};
+
 /**
  * Claim the resource for this run. The conflict check and the registry write
  * are one synchronous step — an await between them is what let two overlapping
@@ -72,8 +77,7 @@ const setOperationKey = (key, operation) => {
 export const claimAppOperation = (io, app, type) => {
   const inFlight = findConflictingOperation(app);
   if (inFlight) {
-    const article = /^[aeiou]/i.test(inFlight.type) ? "An" : "A";
-    return { ok: false, inFlight, message: `${article} ${inFlight.type} is already running for ${inFlight.appName}` };
+    return { ok: false, inFlight, message: conflictMessage(inFlight) };
   }
   const operation = { appId: app.id, appName: app.name, type, steps: [], startedAt: Date.now(), repoPath: app.repoPath };
   const permit = maintenance.admit('app-operation', String(app.id).slice(0, 256));
@@ -88,6 +92,29 @@ export const claimAppOperation = (io, app, type) => {
     void settleAdmissionEventually(permit, 'App operation');
     throw error;
   }
+};
+
+/**
+ * Claim a repo-only lock (for flows without a saved app record, such as Create
+ * App standardization). Shares `activeAppOperations` so app-bound and repo-only
+ * mutations on the same checkout mutually exclude each other, while staying out
+ * of `listActiveAppOperations()` / `app:operations:active`.
+ */
+export const claimRepoOperation = (repoPath, type = 'standardize') => {
+  const resource = appOperationResource(repoPath);
+  const inFlight = activeAppOperations.get(resource);
+  if (inFlight) {
+    return { ok: false, inFlight, resource, message: conflictMessage(inFlight) };
+  }
+  const operation = { repoOnly: true, type, startedAt: Date.now(), repoPath };
+  setOperationKey(resource, operation);
+  return { ok: true, resource, operation };
+};
+
+export const endRepoOperation = (resource, expected = null) => {
+  const operation = activeAppOperations.get(resource);
+  if (!operation || !operation.repoOnly || (expected && operation !== expected)) return;
+  activeAppOperations.delete(resource);
 };
 
 // A PortOS self-update deliberately leaves its operation registered: the
@@ -128,7 +155,7 @@ export const runAppOperation = async (operation, fn) => {
 // operation — a run that already finished must not evict a live sibling.
 export const endAppOperation = (io, appId, phase = 'completion', expected = null) => {
   const operation = activeAppOperations.get(appId);
-  if (!operation || (expected && operation !== expected)) return;
+  if (!operation || operation.repoOnly || (expected && operation !== expected)) return;
   for (const [key, op] of activeAppOperations) {
     if (op === operation) activeAppOperations.delete(key);
   }

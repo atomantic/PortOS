@@ -2,7 +2,7 @@ import { emitToOperatorsOn, PEER_SOCKET_ROOM } from '../services/socketIo.js';
 import * as pm2Standardizer from '../services/pm2Standardizer.js';
 import * as appsService from '../services/apps.js';
 import { runAppUpdate } from '../services/appUpdateRunner.js';
-import { activeOperationsPayload, appOperationResource, claimAppOperation, endAppOperation, recordOperationStep, runAppOperation } from '../services/appOperations.js';
+import { activeOperationsPayload, claimAppOperation, claimRepoOperation, endAppOperation, endRepoOperation, recordOperationStep, runAppOperation } from '../services/appOperations.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { isCrossOrigin, parseCookie } from '../../lib/portosAuthCore.js';
 import {
@@ -21,10 +21,6 @@ import {
 // the reset through this module.
 export { __resetAppOperations } from '../services/appOperations.js';
 
-// maintenance.admit records each run but does not refuse a second one, so a
-// Create App re-click (e.g. after a dropped socket) would otherwise run two
-// analyze→backup→apply flows against the same repo at once.
-const standardizingRepos = new Set();
 const STANDARDIZE_BUSY_MESSAGE = 'A standardization is already running for this repository. Wait for it to finish, then try again.';
 
 export const registerAppHandlers = (socket, io) => {
@@ -45,22 +41,22 @@ export const registerAppHandlers = (socket, io) => {
   // The multi-step analyze→backup→apply flow lives in the service; the socket
   // handler only wires progress callbacks to socket events.
   socket.on('standardize:start', async (rawData) => {
-    let resource = null;
+    let claimed = null;
     try {
       const data = validateSocketData(standardizeStartSchema, rawData, socket, 'standardize:start');
       if (!data) return;
       const { repoPath, providerId, overwriteEcosystem = false } = data;
-      const repoResource = appOperationResource(repoPath);
-      if (standardizingRepos.has(repoResource)) {
-        console.log(`🚫 Standardization already running for ${repoPath}`);
-        socket.emit('standardize:complete', { success: false, duplicate: true, error: STANDARDIZE_BUSY_MESSAGE });
+      const claim = claimRepoOperation(repoPath, 'standardize');
+      if (!claim.ok) {
+        console.log(`🚫 Standardization blocked for ${repoPath}: ${claim.message}`);
+        const error = claim.inFlight?.repoOnly ? STANDARDIZE_BUSY_MESSAGE : `${claim.message}. Wait for it to finish, then try again.`;
+        socket.emit('standardize:complete', { success: false, duplicate: true, error });
         return;
       }
-      standardizingRepos.add(repoResource);
-      resource = repoResource;
+      claimed = claim;
       console.log(`🔧 Starting PM2 standardization: ${repoPath}`);
 
-      const outcome = await maintenance.run('app-operation', resource, () => pm2Standardizer.runStandardizeFlow(repoPath, providerId, {
+      const outcome = await maintenance.run('app-operation', claim.resource, () => pm2Standardizer.runStandardizeFlow(repoPath, providerId, {
         overwriteEcosystem,
         onStep: ({ step, status, data }) => {
           socket.emit('standardize:step', { step, status, data, timestamp: Date.now() });
@@ -73,7 +69,7 @@ export const registerAppHandlers = (socket, io) => {
       console.error(`❌ Socket handler error [standardize:start]: ${message}`);
       socket.emit('standardize:complete', { success: false, error: message });
     } finally {
-      if (resource) standardizingRepos.delete(resource);
+      if (claimed) endRepoOperation(claimed.resource, claimed.operation);
     }
   });
 
@@ -140,7 +136,7 @@ export const registerAppHandlers = (socket, io) => {
 
       const app = await appsService.getAppById(data.appId);
       if (!app) {
-        socket.emit('app:standardize:error', { message: 'App not found' });
+        socket.emit('app:standardize:error', { appId: data.appId, message: 'App not found' });
         return;
       }
 
