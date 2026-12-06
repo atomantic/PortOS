@@ -14,7 +14,8 @@ Schedule → Claim issue**. In the global task settings:
 
 Each issue gets its own normal CoS agent, not a worker hidden inside a swarm
 coordinator. Later clock slots can pick up different issues while earlier
-agents are still working. PortOS skips issues already represented in either
+agents are still working. These exact-issue tasks do not wait on the general
+app review cooldown. Required approvals and agent limits still apply. PortOS skips issues already represented in either
 queue, does not queue a second exact claim if admissions race, and keeps
 the existing GitHub/branch revalidation, review, and merge checks. The clock
 slot itself is consumed once. Full capacity, no eligible issues, or unavailable
