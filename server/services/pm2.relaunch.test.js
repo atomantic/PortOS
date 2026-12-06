@@ -62,3 +62,20 @@ it('keeps the in-place start when the PM2 list cannot be read', async () => {
   await relaunchFromEcosystem(dir, ['example-ui'], pm2Home);
   expect(cliCalls()).toEqual([['start', 'ecosystem.config.cjs', '--only', 'example-ui']]);
 });
+
+it('still starts the processes it deleted when a later delete fails, then reports that failure', async () => {
+  mocks.list.mockImplementation(cb => setImmediate(() => cb(null, [proc('example-api'), proc('example-ui')])));
+  mocks.spawn.mockImplementation((_bin, args) => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn() });
+    const failing = args.slice(1).join(' ') === 'delete example-ui';
+    setImmediate(() => {
+      if (failing) child.stderr.emit('data', Buffer.from('delete refused'));
+      child.emit('close', failing ? 1 : 0);
+    });
+    return child;
+  });
+  await expect(relaunchFromEcosystem(dir, ['example-api', 'example-ui'], pm2Home)).rejects.toThrow('delete refused');
+  expect(cliCalls()).toEqual([
+    ['delete', 'example-api'], ['delete', 'example-ui'], ['start', 'ecosystem.config.cjs', '--only', 'example-api,example-ui'],
+  ]);
+});

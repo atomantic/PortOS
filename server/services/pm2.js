@@ -24,6 +24,8 @@ const COMMAND_TIMEOUT_MS = 60_000;
 const KILL_GRACE_MS = 1_000;
 const jlistCache = new Map();
 const jlistInflight = new Map();
+// Bumped by every invalidation: a read that started before one must not repopulate the cache.
+let jlistEpoch = 0;
 const cacheKey = (pm2Home) => pm2Home || '_default';
 
 // Track PM2 read failures per home so we log only on state change or reason change
@@ -36,10 +38,14 @@ const jlistFailureState = new Map(); // home -> { lastError: string }
 export function clearJlistCache(pm2Home = null) {
   noteReadinessChanged('health');
   noteReadinessChanged('capabilities');
+  // An in-flight read may predate the mutation; later callers must not join it.
+  jlistEpoch += 1;
   if (pm2Home !== undefined && pm2Home !== null) {
     jlistCache.delete(cacheKey(pm2Home));
+    jlistInflight.delete(cacheKey(pm2Home));
   } else {
     jlistCache.clear();
+    jlistInflight.clear();
   }
 }
 
@@ -537,6 +543,7 @@ function fetchJlist(pm2Home = null) {
   // A timed-out read is the usual first symptom of a stalled loop, so it carries
   // its own busy-versus-starved attribution (#12852).
   const startedAt = performance.now();
+  const epoch = jlistEpoch;
   const sample = beginLoadSample();
   // Defer the read until the single-flight entry exists, even for a sync callback.
   const promise = Promise.resolve().then(() =>
@@ -544,7 +551,7 @@ function fetchJlist(pm2Home = null) {
   ).then(list => {
     if (!Array.isArray(list)) throw new Error('Invalid PM2 process list response');
     logJlistRecovery(pm2Home);
-    jlistCache.set(key, { data: list, ts: Date.now() });
+    if (epoch === jlistEpoch) jlistCache.set(key, { data: list, ts: Date.now() });
     return list;
   }).catch(error => {
     const attribution = error?.timedOut
@@ -1027,8 +1034,14 @@ export async function relaunchFromEcosystem(cwd, processNames = [], pm2Home = nu
 async function relaunchDeclared(cwd, processNames, pm2Home, declared) {
   const registered = new Set((await listProcessesStrict(pm2Home) ?? []).map(proc => proc.name));
   const recreated = processNames.filter(name => declared.has(name) && registered.has(name));
-  for (const name of recreated) await deleteApp(name, pm2Home);
-  return { ...await startFromEcosystem(cwd, processNames, pm2Home), recreated };
+  // Start even after a failed delete, so names already deleted are not left unregistered.
+  let deleteError = null;
+  for (const name of recreated) {
+    await deleteApp(name, pm2Home).catch(error => { deleteError ??= error; });
+  }
+  const started = await startFromEcosystem(cwd, processNames, pm2Home);
+  if (deleteError) throw deleteError;
+  return { ...started, recreated };
 }
 
 /**
