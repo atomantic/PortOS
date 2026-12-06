@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { X, Save, Plus, Trash2, Archive } from '../../icons';
+import { X, Save, Plus, Trash2, Archive, Lock } from '../../icons';
 import toast from '../../ui/Toast';
+import Banner from '../../ui/Banner';
 import Modal from '../../ui/Modal';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { FormField } from '../../ui/FormField';
@@ -12,6 +13,7 @@ import { getAppName, formatPercent } from '../../../lib/formatters';
 import MemoryHistory from './MemoryHistory';
 import MemoryRunsUsedBy from './MemoryRunsUsedBy';
 import { normalizeMemoryType } from '../../../lib/legacyMemoryType';
+import { isPersistentMindPrivateMemory } from '../../../../../server/lib/persistent/persistentMindOwnership.js';
 
 const MEMORY_EVENTS = ['cos:memory:updated', 'cos:memory:deleted'];
 
@@ -67,12 +69,13 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
     });
   }, [latest.data, memory.id, fullMemory]);
   const loaded = fullMemory?.id === memory.id;
+  const readOnly = loaded && isPersistentMindPrivateMemory(latest.data || fullMemory);
   const newerRevision = loaded && latest.data?.version > fullMemory.version;
   const retired = loaded && latest.data?.status === 'archived' && fullMemory.status !== 'archived';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (saving || fullMemory?.id !== memory.id) return;
+    if (saving || readOnly || fullMemory?.id !== memory.id) return;
     if (!formData.content.trim()) {
       toast.error('Content is required');
       return;
@@ -146,10 +149,10 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
       ariaLabelledBy="memory-edit-title"
     >
       <div className="flex items-center justify-between mb-4">
-          <h2 id="memory-edit-title" className="text-lg sm:text-xl font-bold text-white">Edit Memory</h2>
+          <h2 id="memory-edit-title" className="text-lg sm:text-xl font-bold text-white">{readOnly ? 'Memory Details' : 'Edit Memory'}</h2>
           <button
             onClick={onClose}
-            aria-label="Close edit memory"
+            aria-label={readOnly ? 'Close memory details' : 'Close edit memory'}
             className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 hover:text-white transition-colors rounded-lg"
           >
             <X size={22} aria-hidden="true" />
@@ -159,10 +162,15 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
         <form onSubmit={handleSubmit} className="space-y-4">
           {latest.error && <p role="alert" className="text-port-error">{latest.error.message || 'Unable to refresh memory'} <button type="button" onClick={latest.refetch} className="ml-2 rounded-lg border border-port-border px-3 py-1.5 text-sm text-gray-300 hover:bg-port-border/70 focus:outline-hidden focus:ring-2 focus:ring-port-accent">Retry memory</button></p>}
           {!loaded && !latest.error && <p role="status">Loading memory…</p>}
+          {readOnly && (
+            <Banner tone="info" icon={Lock} title="Read-only Persistent Mind memory">
+              Only the Persistent Mind may edit or archive its memories.
+            </Banner>
+          )}
           {(newerRevision || retired) && <p role="status" className="text-port-warning">
             {retired ? 'This memory has been retired.' : 'A newer revision exists.'} Your draft and loaded version are preserved. Close and reopen to load the latest revision.
           </p>}
-          <fieldset disabled={!loaded || saving} hidden={!loaded} className="min-w-0 space-y-4">
+          <fieldset disabled={!loaded || saving || readOnly} hidden={!loaded} className="min-w-0 space-y-4">
           {/* Type */}
           <div>
             <span className="block text-sm text-gray-400 mb-2">Type</span>
@@ -197,11 +205,13 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
               placeholder="Memory content..."
               rows={5}
               className="w-full px-3 py-3 min-h-[120px] bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden resize-none"
-              autoFocus
+              autoFocus={!readOnly}
             />
-            <p className="text-xs text-gray-500 mt-1">
-              Editing content will regenerate the embedding for semantic search.
-            </p>
+            {!readOnly && (
+              <p className="text-xs text-gray-500 mt-1">
+                Editing content will regenerate the embedding for semantic search.
+              </p>
+            )}
           </FormField>
 
           {/* Summary */}
@@ -267,40 +277,42 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
                   className="flex items-center gap-2 px-3 py-2 min-h-[36px] bg-port-border rounded-lg text-sm text-gray-300"
                 >
                   {tag}
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveTag(tag)}
-                    aria-label={`Remove tag ${tag}`}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-gray-500 hover:text-port-error transition-colors"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTag(tag)}
+                      aria-label={`Remove tag ${tag}`}
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1 text-gray-500 hover:text-port-error transition-colors"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </span>
               ))}
             </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={newTag}
-                onChange={e => setNewTag(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="Add tag..."
-                aria-label="Add tag"
-                className="flex-1 px-3 py-3 min-h-[44px] bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden"
-              />
-              <button
-                type="button"
-                onClick={handleAddTag}
-                disabled={!newTag.trim()}
-                aria-label="Add tag"
-                className="px-4 py-3 min-h-[44px] min-w-[44px] flex items-center justify-center bg-port-border hover:bg-port-border/70 text-gray-300 rounded-lg text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Plus size={20} />
-              </button>
-            </div>
+            {!readOnly && (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newTag}
+                  onChange={e => setNewTag(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Add tag..."
+                  aria-label="Add tag"
+                  className="flex-1 px-3 py-3 min-h-[44px] bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddTag}
+                  disabled={!newTag.trim()}
+                  aria-label="Add tag"
+                  className="px-4 py-3 min-h-[44px] min-w-[44px] flex items-center justify-center bg-port-border hover:bg-port-border/70 text-gray-300 rounded-lg text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Plus size={20} />
+                </button>
+              </div>
+            )}
           </div>
-
-          {memory.id && <MemoryRunsUsedBy memoryId={memory.id} />}
 
           {/* Importance and Confidence */}
           <div className="flex flex-col sm:flex-row gap-4">
@@ -352,14 +364,18 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
             </div>
           )}
 
-          <FormField label="Reason for change" labelClassName="block text-sm text-gray-400 mb-2">
-            <input value={changeReason} onChange={e => setChangeReason(e.target.value)}
-              maxLength={2000} className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2" />
-          </FormField>
-          {loaded && <MemoryHistory memory={latest.data || fullMemory} />}
+          {!readOnly && (
+            <FormField label="Reason for change" labelClassName="block text-sm text-gray-400 mb-2">
+              <input value={changeReason} onChange={e => setChangeReason(e.target.value)}
+                maxLength={2000} className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2" />
+            </FormField>
+          )}
           </fieldset>
 
-          {confirmingArchive && (
+          {loaded && memory.id && <MemoryRunsUsedBy memoryId={memory.id} />}
+          {loaded && <MemoryHistory memory={latest.data || fullMemory} />}
+
+          {!readOnly && confirmingArchive && (
             <InlineConfirmRow
               autoFocus
               aria-label="Confirm archive memory"
@@ -375,7 +391,7 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
 
           {/* Actions */}
           <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-4">
-            {onArchive && loaded && latest.data?.status !== 'archived' && (
+            {!readOnly && onArchive && loaded && latest.data?.status !== 'archived' && (
               <button
                 type="button"
                 onClick={() => setConfirmingArchive(true)}
@@ -391,16 +407,18 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
               onClick={onClose}
               className="px-4 py-3 min-h-[44px] text-sm text-gray-400 hover:text-white transition-colors rounded-lg"
             >
-              Cancel
+              {readOnly ? 'Close' : 'Cancel'}
             </button>
-            <button
-              type="submit"
-              disabled={saving || fullMemory?.id !== memory.id || !formData.content.trim()}
-              className="flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <Save size={18} />
-              {saving ? 'Saving...' : 'Save Changes'}
-            </button>
+            {!readOnly && (
+              <button
+                type="submit"
+                disabled={saving || fullMemory?.id !== memory.id || !formData.content.trim()}
+                className="flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Save size={18} />
+                {saving ? 'Saving...' : 'Save Changes'}
+              </button>
+            )}
           </div>
         </form>
     </Modal>

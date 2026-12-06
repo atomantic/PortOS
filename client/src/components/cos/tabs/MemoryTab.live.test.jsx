@@ -473,4 +473,69 @@ describe('MemoryTab deep-linked editor', () => {
     expect(deleteMemory).toHaveBeenCalledExactlyOnceWith('synthetic-active', false, { silent: true });
     expect(screen.queryByText('Original summary')).not.toBeInTheDocument();
   });
+
+  it('renders Mind-owned rows read-only in MemoryTab and supports deep-linked version history inspection', async () => {
+    const mindByAgent = {
+      id: 'mind-mem-1',
+      content: 'Persistent Mind reflection',
+      summary: 'Mind reflection summary',
+      type: 'fact',
+      status: 'active',
+      sourceAgentId: 'cos-persistent-mind',
+      tags: ['mind:important'],
+      version: 2,
+    };
+    const mindByTag = {
+      id: 'mind-mem-2',
+      content: 'Protected core identity',
+      summary: 'Core identity summary',
+      type: 'fact',
+      status: 'active',
+      tags: ['mind:core-identity'],
+      version: 1,
+    };
+    getMemories.mockImplementation(async params => pageOf(params.status ? [] : [activeMemory, mindByAgent, mindByTag]));
+    getMemory.mockResolvedValue(mindByAgent);
+    getMemoryVersions.mockResolvedValue({
+      versions: [{ version: 1, createdAt: '2026-10-01T12:00:00.000Z', changeReason: 'Prior revision' }],
+    });
+    getMemoryVersion.mockResolvedValue({
+      version: 1,
+      type: 'fact',
+      category: 'other',
+      summary: 'Earlier reflection',
+      content: 'Earlier reflection text',
+      tags: ['mind:important'],
+    });
+
+    renderTab();
+    await screen.findByText('Mind reflection summary');
+
+    // Non-Mind row keeps Edit and Archive buttons.
+    const ordinaryGroup = screen.getByRole('group', { name: 'Memory: Original summary' });
+    expect(within(ordinaryGroup).getByRole('button', { name: 'Edit memory: Original summary' })).toBeInTheDocument();
+    expect(within(ordinaryGroup).getByRole('button', { name: 'Archive memory: Original summary' })).toBeInTheDocument();
+
+    // Mind-owned rows show Mind badge, View memory button, and no Edit or Archive buttons.
+    for (const summary of ['Mind reflection summary', 'Core identity summary']) {
+      const group = screen.getByRole('group', { name: `Memory: ${summary}` });
+      expect(within(group).getByText('Mind')).toBeInTheDocument();
+      expect(within(group).getByRole('button', { name: `View memory: ${summary}` })).toBeInTheDocument();
+      expect(within(group).queryByRole('button', { name: `Edit memory: ${summary}` })).not.toBeInTheDocument();
+      expect(within(group).queryByRole('button', { name: `Archive memory: ${summary}` })).not.toBeInTheDocument();
+    }
+
+    // Opening a Mind-owned row opens read-only Memory Details with clickable version history.
+    fireEvent.click(screen.getByRole('button', { name: 'View memory: Mind reflection summary' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Memory Details' });
+    await within(dialog).findByDisplayValue('Persistent Mind reflection');
+    expect(within(dialog).getByText(/Only the Persistent Mind may edit or archive its memories/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+
+    const versionBtn = await within(dialog).findByRole('button', { name: /Version 1/ });
+    expect(versionBtn).toBeEnabled();
+    fireEvent.click(versionBtn);
+    expect(await within(dialog).findByText('Earlier reflection text')).toBeInTheDocument();
+  });
 });

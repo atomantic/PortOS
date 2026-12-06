@@ -5,36 +5,27 @@
 
 import { z } from '../schema/index.js';
 import { ServerError } from '../errorHandler.js';
-import { PERSISTENT_MIND_CHOSEN_NAME_TAG } from './persistentMindChosenName.js';
 import { memoryIdSchema } from '../memoryValidation.js';
-
-export const PERSISTENT_MIND_ID = 'cos-persistent-mind';
-
-// Use the existing durable tags column in both memory backends. No new store,
-// record format, or federation payload is needed for this machine-local policy.
-export const PERSISTENT_MIND_MEMORY_PROTECTION_TAGS = Object.freeze({
-  'core-identity': 'mind:core-identity',
-  important: 'mind:important',
-});
-
-// The one current note the mind leaves its next wake. Only the continuation
-// writer may apply this tag; every other tag path strips it, so a memory
-// candidate, panel edit, or promotion cannot pose as the note.
-export const PERSISTENT_MIND_CONTINUATION_TAG = 'mind:continuation-note';
-export const PERSISTENT_MIND_CONTINUATION_NOTE_MAX_CHARS = 4_000;
-
-export const PERSISTENT_MIND_PRIVATE_TAGS = Object.freeze([
+import {
+  PERSISTENT_MIND_ID,
   PERSISTENT_MIND_CHOSEN_NAME_TAG,
+  PERSISTENT_MIND_MEMORY_PROTECTION_TAGS,
   PERSISTENT_MIND_CONTINUATION_TAG,
-  ...Object.values(PERSISTENT_MIND_MEMORY_PROTECTION_TAGS),
-]);
+  PERSISTENT_MIND_PRIVATE_TAGS,
+  hasPrivateMindMemoryTag,
+  isPersistentMindPrivateMemory,
+} from './persistentMindOwnership.js';
 
-export const hasPrivateMindMemoryTag = memory => Array.isArray(memory.tags)
-  && memory.tags.some(tag => PERSISTENT_MIND_PRIVATE_TAGS.includes(tag));
+export {
+  PERSISTENT_MIND_ID,
+  PERSISTENT_MIND_MEMORY_PROTECTION_TAGS,
+  PERSISTENT_MIND_CONTINUATION_TAG,
+  PERSISTENT_MIND_PRIVATE_TAGS,
+  hasPrivateMindMemoryTag,
+  isPersistentMindPrivateMemory,
+};
 
-export const isPersistentMindPrivateMemory = (memory) =>
-  memory.sourceAgentId === PERSISTENT_MIND_ID
-  || hasPrivateMindMemoryTag(memory);
+export const PERSISTENT_MIND_CONTINUATION_NOTE_MAX_CHARS = 4_000;
 
 // Only the executing mind's code receives this value. JSON request fields cannot supply it.
 export const MIND_MEMORY_AUTHORITY = Symbol('mind memory authority');
