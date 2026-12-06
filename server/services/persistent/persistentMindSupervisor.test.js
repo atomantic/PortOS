@@ -422,6 +422,10 @@ describe('persistent mind supervisor', () => {
       'mind.model.result',
       'mind.turn.completed',
     ]));
+    const completedEvent = mock.appendMindEvent.mock.calls
+      .map(([event]) => event)
+      .find((event) => event.kind === 'mind.turn.completed');
+    expect(Number.isInteger(completedEvent.data.elapsedMs) && completedEvent.data.elapsedMs >= 0).toBe(true);
 
     expect(prepare).toHaveBeenCalledTimes(1);
     expect(prepare).toHaveBeenCalledWith(expect.objectContaining({
@@ -689,6 +693,10 @@ describe('persistent mind supervisor', () => {
     await Promise.all([drain, stopping]);
     expect(stopped).toBe(true);
     expect(mock.root.persistentMind).toMatchObject({ started: false, status: 'idle' });
+    const stoppedEvent = mock.appendMindEvent.mock.calls
+      .map(([event]) => event)
+      .findLast((event) => event.kind === 'mind.paused');
+    expect(Number.isInteger(stoppedEvent.data.elapsedMs) && stoppedEvent.data.elapsedMs >= 0).toBe(true);
   });
 
   it('requeues a message and degrades visibly when the pinned provider is unavailable', async () => {

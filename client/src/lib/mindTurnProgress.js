@@ -113,8 +113,8 @@ export function mindTurnHeadline(progress, formatRetry) {
  * @param {Array|null} args.events — visible trajectory events
  * @param {number} args.snapshotAgeMs — local time since the runtime sample arrived
  * @returns {{phase: 'thinking'|'stalled'|'blocked'|'idle', busy: boolean,
- *   stage: string|null, retryAt: string|null, reason: string|null,
- *   detail: string|null}}
+ *   stage: string|null, elapsedMs: number|null, retryAt: string|null,
+ *   reason: string|null, detail: string|null}}
  */
 export function describeMindTurnProgress({ state, runtime, events, snapshotAgeMs = 0 } = {}) {
   const inference = mindTurnRuntimeSnapshot(state, runtime);
@@ -146,6 +146,7 @@ export function describeMindTurnProgress({ state, runtime, events, snapshotAgeMs
     phase,
     busy,
     stage: busy ? mindTurnStage(state, events) : null,
+    elapsedMs: busy ? elapsedMs : null,
     // Each block reads its OWN retry axis. A usage-limit autopause clears
     // `nextEligibleWakeAt` (no backoff gate, no failureCount climb), so its
     // schedule lives only in the readiness probe; a degraded wake sets the
@@ -162,4 +163,64 @@ export function describeMindTurnProgress({ state, runtime, events, snapshotAgeMs
     reason: phase === 'blocked' ? trimmed(state?.pauseReason) : null,
     detail: parts.length > 0 ? parts.join(' · ') : null,
   };
+}
+
+const TERMINAL_TURN_KINDS = new Set(['mind.turn.completed', 'mind.failed', 'mind.paused']);
+
+const nonNegativeFinite = (value) => (
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+);
+
+/**
+ * How long a Persistent Mind turn operated in milliseconds, or null when no
+ * reliable measurement exists.
+ *
+ * Priority:
+ *  1. Active turn: live server-clock elapsed time from `progress.elapsedMs`
+ *     (never subtracted against the browser clock).
+ *  2. Terminal event's server-measured `data.elapsedMs`, when present.
+ *  3. Server-clock span from start (`mind.wake` / `mind.model.request`) to
+ *     terminal event (`mind.turn.completed` / `mind.failed` / `mind.paused`),
+ *     covering historical turns written before `data.elapsedMs` existed.
+ *  4. Fallback sum of measured `mind.model.call` receipts when a settled
+ *     turn has no start/end span in the visible window.
+ */
+export function mindTurnActivityRuntimeMs(activity, { progress = null, settledEvent = null } = {}) {
+  if (progress?.busy === true) return nonNegativeFinite(progress.elapsedMs);
+  const entries = Array.isArray(activity) ? activity : [];
+  const terminal = entries.findLast((entry) => TERMINAL_TURN_KINDS.has(entry?.kind))
+    || (TERMINAL_TURN_KINDS.has(settledEvent?.kind) ? settledEvent : null);
+  const recorded = nonNegativeFinite(terminal?.data?.elapsedMs);
+  if (recorded !== null) return recorded;
+
+  const start = entries.find((entry) => entry?.kind === 'mind.wake')
+    || entries.find((entry) => entry?.kind === 'mind.model.request');
+  if (start && terminal) {
+    const startMs = Date.parse(start.at);
+    const endMs = Date.parse(terminal.at);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+      return endMs - startMs;
+    }
+  }
+
+  const measuredCalls = entries
+    .filter((entry) => entry?.kind === 'mind.model.call')
+    .map((entry) => nonNegativeFinite(entry.data?.elapsedMs))
+    .filter((ms) => ms !== null);
+  return measuredCalls.length > 0
+    ? measuredCalls.reduce((total, ms) => total + ms, 0)
+    : null;
+}
+
+/**
+ * Format a turn's runtime for the Turn activity header, or null when unmeasured.
+ * Uses `formatDurationMs` for whole seconds and up (matching live progress
+ * detail and CoS agent runtimes) and exact ms for sub-second settled turns so
+ * a 450ms turn never reads as "0s".
+ */
+export function formatMindTurnRuntime(ms, { active = false } = {}) {
+  const valid = nonNegativeFinite(ms);
+  if (valid === null) return null;
+  if (!active && valid > 0 && valid < 1000) return `${Math.round(valid)}ms`;
+  return formatDurationMs(valid);
 }

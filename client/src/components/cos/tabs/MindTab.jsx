@@ -91,13 +91,18 @@ const buildConversationItems = (events, showActivity) => {
   for (const event of events) {
     if (event.turnId && TURN_ACTIVITY_KINDS.has(event.kind)) {
       if (!activityByTurn.has(event.turnId)) {
-        const activity = [];
-        activityByTurn.set(event.turnId, activity);
-        items.push({ event, activity });
+        const item = { event, activity: [], settledEvent: null };
+        activityByTurn.set(event.turnId, item);
+        items.push(item);
       }
-      activityByTurn.get(event.turnId).push(event);
-    } else if (showActivity || !ACTIVITY_KINDS.has(event.kind)) {
-      items.push({ event });
+      activityByTurn.get(event.turnId).activity.push(event);
+    } else {
+      if (event.turnId && event.kind === 'mind.paused' && activityByTurn.has(event.turnId)) {
+        activityByTurn.get(event.turnId).settledEvent = event;
+      }
+      if (showActivity || !ACTIVITY_KINDS.has(event.kind)) {
+        items.push({ event });
+      }
     }
   }
   return items;

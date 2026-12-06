@@ -62,10 +62,11 @@ export default function MindConversationPanel({
           </div>
         ) : (
           <ol className="space-y-3">
-            {conversationItems.map(({ event, activity }) => activity ? (
+            {conversationItems.map(({ event, activity, settledEvent }) => activity ? (
               <MindTurnActivity
                 key={`activity:${event.turnId}`}
                 activity={activity}
+                settledEvent={settledEvent}
                 progress={event.turnId === activeTurnId ? turnProgress : null}
                 selectedEventId={selectedEventId}
                 onSelect={selectEvent}

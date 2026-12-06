@@ -46,6 +46,12 @@ const nowIso = () => new Date().toISOString();
 const errorMessage = (error) => String(error?.message || error || 'Persistent mind turn failed')
   .slice(0, PERSISTENT_MIND_LIMITS.MAX_REASON_CHARS);
 
+export function turnElapsedMs(startedAt, endedAt) {
+  const start = Date.parse(startedAt);
+  const end = Date.parse(endedAt);
+  return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
+}
+
 const QUIET_SELF_WAKE_REASON = 'maximum quiet period elapsed';
 
 export function quietSelfWake(turnId, quietPeriodMs = PERSISTENT_MIND_LIMITS.MAX_QUIET_MS, baseAt = Date.now()) {
@@ -211,8 +217,10 @@ export function createPersistentMindTurnRunner({
     } else if (status === 'degraded') {
       console.warn(`⚠️ Persistent mind turn degraded: ${scrubSecretTokens(String(reason)).slice(0, 300)}`);
     }
+    const endedAt = nowIso();
     const result = await mutateMindState((mind) => {
-      if (mind.activeTurn?.id !== turnId) return { mind, value: false };
+      if (mind.activeTurn?.id !== turnId) return { mind, value: null };
+      const startedAt = mind.activeTurn.startedAt;
       // Transport/slot waits may retry; a revoked route or uncertain inference
       // requires a fresh user submission.
       const held = (consumedAttempt || retireWake || Boolean(mind.activeTurn.wake.thinkingRequest)) && persistentMindWakeConsumesAttempt(mind.activeTurn.wake);
@@ -235,16 +243,25 @@ export function createPersistentMindTurnRunner({
             ? null
             : (retryAt || new Date(Date.now() + persistentMindBackoffMs(failureCount)).toISOString()),
         },
-        value: held,
+        value: { held, startedAt },
       };
     });
     if (paused) cancelWake();
+    const held = result.value?.held === true;
     await appendMindEvent({
       kind: paused ? 'mind.paused' : 'mind.failed',
       mindId: result.state.mindId,
       turnId,
       eventId: `mind-${paused ? 'paused' : 'failed'}:${turnId}:${status}`,
-      data: { status, error: reason, retryAt: paused ? null : retryAt, consumedAttempt: consumedAttempt && result.value === true, requiresResubmission: result.value === true },
+      at: endedAt,
+      data: {
+        status,
+        error: reason,
+        retryAt: paused ? null : retryAt,
+        consumedAttempt: consumedAttempt && held,
+        requiresResubmission: held,
+        elapsedMs: turnElapsedMs(result.value?.startedAt, endedAt),
+      },
     });
     emitMindStatus(result.state);
     return result.state;
@@ -356,7 +373,8 @@ export function createPersistentMindTurnRunner({
     if (generation !== runtime.generation) return;
     const completedAt = nowIso();
     const updated = await mutateMindState((mind, root) => {
-      if (mind.activeTurn?.id !== turnId) return { mind, value: false };
+      if (mind.activeTurn?.id !== turnId) return { mind, value: null };
+      const startedAt = mind.activeTurn.startedAt;
       const messageId = mind.activeTurn.wake.kind === 'message'
         ? mind.activeTurn.wake.message.id
         : null;
@@ -405,7 +423,7 @@ export function createPersistentMindTurnRunner({
           status: hasQueuedMessages ? 'waiting' : 'idle',
           pauseReason: null,
         },
-        value: true,
+        value: { startedAt },
       };
     });
     if (!updated.value) return;
@@ -422,6 +440,7 @@ export function createPersistentMindTurnRunner({
         effort: result?.effort || null,
         thinkingPresetId: result?.thinkingPresetId || null,
         summaryText: typeof result?.summary === 'string' ? result.summary : null,
+        elapsedMs: turnElapsedMs(updated.value.startedAt, completedAt),
       },
     });
     emitMindStatus(updated.state);
@@ -796,11 +815,13 @@ export function createPersistentMindTurnRunner({
   }
 
   async function interruptActiveTurn(reason, status, { retry = false, expectedTurnId = null } = {}) {
+    const endedAt = nowIso();
     const result = await mutateMindState((mind) => {
       if (expectedTurnId && mind.activeTurn?.id !== expectedTurnId) {
         return { mind, value: false };
       }
       const interrupted = Boolean(mind.activeTurn);
+      const startedAt = mind.activeTurn?.startedAt || null;
       let next = mind;
       if (mind.activeTurn) next = releaseClaimedWake(next, mind.activeTurn.wake);
       const failureCount = retry ? next.failureCount + 1 : next.failureCount;
@@ -818,7 +839,7 @@ export function createPersistentMindTurnRunner({
             ? new Date(Date.now() + persistentMindBackoffMs(failureCount)).toISOString()
             : null,
         },
-        value: { interrupted, turnId: mind.activeTurn?.id || null, mindId: mind.mindId },
+        value: { interrupted, turnId: mind.activeTurn?.id || null, startedAt, mindId: mind.mindId },
       };
     });
     if (result.value?.interrupted) {
@@ -829,7 +850,12 @@ export function createPersistentMindTurnRunner({
         mindId: result.value.mindId,
         turnId: result.value.turnId,
         eventId: `mind-${status}:${result.value.turnId}`,
-        data: { status, error: reason },
+        at: endedAt,
+        data: {
+          status,
+          error: reason,
+          elapsedMs: turnElapsedMs(result.value.startedAt, endedAt),
+        },
       });
     }
     emitMindStatus(result.state);
