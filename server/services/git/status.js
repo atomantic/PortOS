@@ -432,7 +432,9 @@ export async function getGitInfo(dir) {
   const [isGit, branch, status, commits, diffStats, remote, repoBranches, pendingOperations] = await Promise.all([
     isRepo(dir),
     getBranch(dir).catch(() => null),
-    getStatus(dir).catch(() => ({ clean: true, files: [] })),
+    // Preserve an unknown sentinel on read failure so callers never mistake a
+    // failed `git status` for a verified-clean tree.
+    getStatus(dir).catch(() => ({ clean: null, files: [] })),
     getCommits(dir, 5).catch(() => []),
     getDiffStats(dir).catch(() => ({ files: 0, insertions: 0, deletions: 0 })),
     getRemote(dir).catch(() => null),
