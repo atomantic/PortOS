@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeEffectiveExcludes, DEFAULT_EXCLUDES, isRestorePreservedPath, RESTORE_PRESERVED_RSYNC_EXCLUDES } from './excludes.js';
+import { computeEffectiveExcludes, DEFAULT_EXCLUDES, isRestorePreservedPath, RESTORE_PRESERVED_RSYNC_EXCLUDES, restoreScopeIsPreservedFile } from './excludes.js';
 
 const machineLocalCredentialPaths = [
   '/calendar/google-auth/',
@@ -54,8 +54,17 @@ describe('Machine-local OAuth and OpenClaw backup exclusions (#19173)', () => {
     const joined = RESTORE_PRESERVED_RSYNC_EXCLUDES.join('\n');
     expect(joined).toContain('--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[rR][uU][nN][wW][aA][yY]-[cC][rR][eE][aA][tT][iI][vV][eE].[oO][aA][uU][tT][hH].[eE][nN][cC]');
     expect(joined).toContain('--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[sS][uU][nN][oO]-[mM][cC][pP].[oO][aA][uU][tT][hH].[eE][nN][cC]');
+    expect(joined).toContain('--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[rR][uU][nN][wW][aA][yY]-[cC][rR][eE][aA][tT][iI][vV][eE].[oO][aA][uU][tT][hH].[eE][nN][cC]*');
+    expect(joined).toContain('--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[sS][uU][nN][oO]-[mM][cC][pP].[oO][aA][uU][tT][hH].[eE][nN][cC]*');
     expect(joined).toContain('--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[rR][uU][nN][wW][aA][yY]-[cC][rR][eE][aA][tT][iI][vV][eE].[oO][aA][uU][tT][hH].[eE][nN][cC].*.[tT][mM][pP]');
     expect(joined).toContain('--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[sS][uU][nN][oO]-[mM][cC][pP].[oO][aA][uU][tT][hH].[eE][nN][cC].*.[tT][mM][pP]');
+  });
+
+  it('refuses direct scoped restores targeting Runway Creative or Suno MCP OAuth credentials', () => {
+    expect(restoreScopeIsPreservedFile('settings/runway-creative.oauth.enc')).toBe(true);
+    expect(restoreScopeIsPreservedFile('settings/suno-mcp.oauth.enc')).toBe(true);
+    expect(restoreScopeIsPreservedFile('./Settings/Runway-Creative.OAuth.Enc/')).toBe(true);
+    expect(restoreScopeIsPreservedFile('./SETTINGS/SUNO-MCP.OAUTH.ENC/')).toBe(true);
   });
 });
 
@@ -107,14 +116,39 @@ describe('HTTPS certificate backup exclusion', () => {
 describe('Machine-local lock and scratch backup exclusions', () => {
   it.each([
     '/database-maintenance/',
+    '/workflow-maintenance/',
     '/database-authority-*.pending',
     '/.peer-execution-authority-lock',
     '/.peer-execution-authority-*.pending',
     '/.peer-execution-adoption-*.pending',
     '/migrations.lock/',
+    '/migrations.lock.retired-*/',
     '/migrations.applied.json.tmp-*',
   ])('keeps %s out of backups even if disabled', (path) => {
     expect(DEFAULT_EXCLUDES).toContainEqual(expect.objectContaining({ path, overridable: false }));
     expect(computeEffectiveExcludes({ disabledDefaultExcludes: [path] })).toContain(path);
+  });
+
+  it('anchors /workflow-maintenance/ and /migrations.lock.retired-*/ to the data root', () => {
+    const excludes = computeEffectiveExcludes();
+    expect(excludes).toContain('/workflow-maintenance/');
+    expect(excludes).toContain('/migrations.lock.retired-*/');
+    expect(excludes).not.toContain('workflow-maintenance/');
+    expect(excludes).not.toContain('migrations.lock.retired-*/');
+  });
+
+  it.each([
+    ['workflow-maintenance/state.json', 'WORKFLOW-MAINTENANCE/transaction/lock'],
+    ['migrations.lock.retired-abc-123', 'MIGRATIONS.LOCK.RETIRED-ABC-123/owner.json'],
+    ['cos/agents/.branch-policy-revision', 'COS/AGENTS/.BRANCH-POLICY-REVISION.1234.tmp'],
+  ])('preserves %s and %s case-insensitively on restore', (lower, upperOrTemp) => {
+    expect(isRestorePreservedPath(lower)).toBe(true);
+    expect(isRestorePreservedPath(upperOrTemp)).toBe(true);
+  });
+
+  it('includes case-insensitive rsync excludes for branch-policy revision temps and retired migration locks', () => {
+    const joined = RESTORE_PRESERVED_RSYNC_EXCLUDES.join('\n');
+    expect(joined).toContain('--exclude=/[cC][oO][sS]/[aA][gG][eE][nN][tT][sS]/.[bB][rR][aA][nN][cC][hH]-[pP][oO][lL][iI][cC][yY]-[rR][eE][vV][iI][sS][iI][oO][nN]*');
+    expect(joined).toContain('--exclude=/[mM][iI][gG][rR][aA][tT][iI][oO][nN][sS].[lL][oO][cC][kK].[rR][eE][tT][iI][rR][eE][dD]-*');
   });
 });
