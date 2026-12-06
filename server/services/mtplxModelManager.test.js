@@ -221,7 +221,7 @@ describe('mtplxModelManager', () => {
   });
 
   describe('removeMtplxModel', () => {
-    it('delegates deletion to `mtplx remove` and reports the freed bytes', async () => {
+    it('delegates deletion to `mtplx remove --yes` and reports the freed bytes', async () => {
       const spawn = vi.spyOn(bufferedSpawnModule, 'bufferedSpawn').mockResolvedValue(
         spawnOk(JSON.stringify({ repo_id: 'Example/Qwen-MTP', removed: true, size_bytes_removed: 2048 })),
       );
@@ -230,8 +230,31 @@ describe('mtplxModelManager', () => {
 
       // Never an unlink of a path PortOS assembled itself — the cache layout is
       // upstream's, and guessing it would be a data-loss bug on the first change.
-      expect(spawn.mock.calls[0][1]).toEqual(['remove', 'Example/Qwen-MTP', '--json']);
+      // `--yes` bypasses MTPLX's non-interactive confirmation prompt because the
+      // user already confirmed in the UI.
+      expect(spawn.mock.calls[0][1]).toEqual(['remove', 'Example/Qwen-MTP', '--yes', '--json']);
       expect(result).toEqual({ success: true, model: 'Example/Qwen-MTP', removed: true, bytesFreed: 2048 });
+    });
+
+    it('falls back without `--yes` when an older MTPLX rejects the flag', async () => {
+      const spawn = vi.spyOn(bufferedSpawnModule, 'bufferedSpawn')
+        .mockResolvedValueOnce({
+          success: false,
+          code: 2,
+          stdout: '',
+          stderr: 'usage: mtplx remove [-h] [--json] model\nmtplx remove: error: unrecognized arguments: --yes',
+          timedOut: false,
+        })
+        .mockResolvedValueOnce(
+          spawnOk(JSON.stringify({ repo_id: 'Example/Qwen-MTP', removed: true, size_bytes_removed: 512 })),
+        );
+
+      const result = await removeMtplxModel('Example/Qwen-MTP');
+
+      expect(spawn).toHaveBeenCalledTimes(2);
+      expect(spawn.mock.calls[0][1]).toEqual(['remove', 'Example/Qwen-MTP', '--yes', '--json']);
+      expect(spawn.mock.calls[1][1]).toEqual(['remove', 'Example/Qwen-MTP', '--json']);
+      expect(result).toEqual({ success: true, model: 'Example/Qwen-MTP', removed: true, bytesFreed: 512 });
     });
 
     it('refuses anything that is not a repo id', async () => {
@@ -253,6 +276,20 @@ describe('mtplxModelManager', () => {
       const err = await removeMtplxModel('Example/Qwen-MTP').catch((e) => e);
       expect(err.status).toBe(404);
       expect(err.message).toMatch(/not in MTPLX's cache/);
+    });
+
+    it('surfaces structured JSON error detail instead of a bare `}` on exit 2', async () => {
+      vi.spyOn(bufferedSpawnModule, 'bufferedSpawn').mockResolvedValue({
+        success: false,
+        code: 2,
+        stdout: JSON.stringify({ error: 'remove failed', model: 'Example/Qwen-MTP', detail: 'permission denied' }, null, 2),
+        stderr: '',
+        timedOut: false,
+      });
+      await expect(removeMtplxModel('Example/Qwen-MTP')).rejects.toMatchObject({
+        status: 502,
+        message: 'Failed to remove Example/Qwen-MTP: permission denied',
+      });
     });
 
     it('surfaces MTPLX\'s stderr when the removal fails', async () => {

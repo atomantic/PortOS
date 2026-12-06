@@ -14,7 +14,7 @@
  *
  *   - `searchMtplxCatalog`  → `mtplx forge discover --json` (Hugging Face search)
  *   - `pullMtplxModel`      → `mtplx pull <repo> --progress-json` (NDJSON progress)
- *   - `removeMtplxModel`    → `mtplx remove <repo> --json`
+ *   - `removeMtplxModel`    → `mtplx remove <repo> --yes --json`
  *
  * A download still is NOT something any other action does silently: it moves
  * tens of gigabytes and only ever runs from a button the user pressed that says
@@ -291,6 +291,8 @@ export async function pullMtplxModel({ model = null, onProgress = () => {} } = {
   }
 }
 
+const UNRECOGNIZED_YES_FLAG_RE = /unrecognized arguments:.*(?:^|\s)--yes(?:\s|$)/i;
+
 /**
  * Delete one checkpoint from MTPLX's cache.
  *
@@ -298,17 +300,31 @@ export async function pullMtplxModel({ model = null, onProgress = () => {} } = {
  * inferred: the cache layout (safe-name directories, sidecars, a shared blob
  * store) is upstream's, and a path PortOS assembled itself would be a data-loss
  * bug the first time that layout changed.
+ *
+ * Passes `--yes` because PortOS runs `mtplx` without a TTY after the user has
+ * already confirmed in the UI; newer MTPLX refuses non-interactive deletes
+ * without it. Falls back without `--yes` if an older MTPLX rejects the flag.
  */
 export async function removeMtplxModel(model) {
   const binary = requireBinary();
   const repo = requireRepoId(model);
 
-  const result = await bufferedSpawn(binary, ['remove', repo, '--json'], { timeoutMs: REMOVE_TIMEOUT_MS, shell: false });
+  const spawnOpts = { timeoutMs: REMOVE_TIMEOUT_MS, shell: false };
+  let result = await bufferedSpawn(binary, ['remove', repo, '--yes', '--json'], spawnOpts);
+  if (
+    !result.success
+    && !result.timedOut
+    && result.code === 2
+    && UNRECOGNIZED_YES_FLAG_RE.test(String(result.stderr || ''))
+  ) {
+    result = await bufferedSpawn(binary, ['remove', repo, '--json'], spawnOpts);
+  }
   if (result.timedOut) throw new ServerError(`\`mtplx remove ${repo}\` timed out`, { status: 504 });
 
   // `mtplx remove --json` writes its payload to stdout even when it exits 1
-  // (nothing to remove), so parse before deciding this failed — the JSON says
-  // WHY, and the exit code alone would surface as a bare `}`.
+  // (nothing to remove) or 2 (validation/OS error), so parse before deciding
+  // this failed — the JSON says WHY, and the exit code alone would surface as
+  // a bare `}`.
   const text = String(result.stdout || '');
   const start = text.indexOf('{');
   const parsed = start === -1 ? null : safeJSONParse(text.slice(start), null, { allowArray: false });
@@ -317,10 +333,10 @@ export async function removeMtplxModel(model) {
     if (parsed?.removed === false) {
       throw new ServerError(`${repo} is not in MTPLX's cache — nothing to remove.`, { status: 404, code: 'MTPLX_MODEL_NOT_CACHED' });
     }
-    throw new ServerError(
-      `Failed to remove ${repo}: ${spawnFailureDetail(result, `mtplx exited with code ${result.code}`)}`,
-      { status: 502, code: 'INTERNAL_ERROR' }
-    );
+    const detail = (typeof parsed?.detail === 'string' && parsed.detail.trim())
+      || (typeof parsed?.error === 'string' && parsed.error.trim())
+      || spawnFailureDetail(result, `mtplx exited with code ${result.code}`);
+    throw new ServerError(`Failed to remove ${repo}: ${detail}`, { status: 502, code: 'INTERNAL_ERROR' });
   }
 
   await recordModelUninstall({ backend: 'mtplx', key: mtplxCheckpointKey(repo) });
