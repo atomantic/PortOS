@@ -199,6 +199,13 @@ export const INSTANCE_FEATURE_GROUP_IDS = Object.freeze(INSTANCE_FEATURE_GROUPS.
 // the app schema and client resolver cannot drift from the feature catalog.
 export const APP_FEATURE_IDS = Object.freeze(['datadog', 'jira', 'gsd']);
 
+// Features whose runtime state can auto-enable via a detector in
+// `server/services/instanceFeatures.js`. Kept in this pure leaf so post-listen
+// warmup can fail open for untouched detector-backed features without importing
+// `instanceFeatures.js` or spawning probes (such as rigging's Blender import).
+export const DETECTOR_FEATURE_IDS = Object.freeze(['datadog', 'jira', 'rigging', 'facetime', 'iterm']);
+
+const DETECTOR_FEATURE_ID_SET = new Set(DETECTOR_FEATURE_IDS);
 const FEATURE_BY_ID = new Map(INSTANCE_FEATURES.map((feature) => [feature.id, feature]));
 
 // The stored override for one feature: `true`/`false` when the user has toggled
@@ -273,6 +280,17 @@ export const resolveInstanceFeature = (featureId, settings = {}, options = {}) =
   if (!feature) return { id: featureId, enabled: false, source: 'default' };
   const { enabled, source } = resolveFeatureState(feature, settings, options);
   return { ...feature, enabled, source };
+};
+
+// Warmup-only feature gate: respects explicit overrides, group toggles, and
+// registry defaults without running detectors. Untouched detector-backed
+// features and corrupt settings fail open so revision-mixing warmup never
+// leaves auto-enabled features cold for the lifetime of the process.
+export const shouldWarmInstanceFeature = (featureId, settings = {}, { corrupt = false } = {}) => {
+  if (corrupt) return true;
+  return resolveInstanceFeature(featureId, settings, {
+    hasDetector: DETECTOR_FEATURE_ID_SET.has(featureId),
+  }).enabled;
 };
 
 // The resolved list Settings > Features renders for the group toggles

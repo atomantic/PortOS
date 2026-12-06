@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from './http/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { INSTANCE_FEATURE_IDS } from './instanceFeatureRegistry.js';
+import { INSTANCE_FEATURE_IDS, shouldWarmInstanceFeature } from './instanceFeatureRegistry.js';
 import { request } from './testHelper.js';
 
 describe('lazy route mounts', () => {
@@ -195,10 +195,29 @@ describe('lazy route mounts', () => {
       expect(byPath.get(healthRoute), healthRoute).toContain('health');
     }
 
-    // Post-listen warmup must gate from stored settings + registry defaults, never by
-    // calling instanceFeatures.js detectors (e.g. rigging's Blender spawn probe).
+    // Post-listen warmup must gate from stored settings + registry defaults via
+    // shouldWarmInstanceFeature, never by calling instanceFeatures.js detectors.
     const warmupBlock = source.slice(source.indexOf('scheduleModuleWarmup('), source.indexOf('runBootSequence('));
-    expect(warmupBlock).toContain('resolveInstanceFeature');
+    expect(warmupBlock).toContain('shouldWarmInstanceFeature');
     expect(warmupBlock).not.toContain('instanceFeatures.js');
+  });
+
+  it('warms untouched detector-backed routers (iterm/rigging) via shouldWarmInstanceFeature and skips them when disabled', async () => {
+    const iterm = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
+    const rigging = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
+    const beeper = vi.fn().mockResolvedValue({ default: (_req, res) => res.sendStatus(204) });
+    createLazyRouter(iterm, { featureId: 'iterm' });
+    createLazyRouter(rigging, { featureId: 'rigging' });
+    createLazyRouter(beeper, { featureId: 'beeper' });
+
+    await warmLazyRouters({
+      isFeatureEnabled: (featureId) => shouldWarmInstanceFeature(featureId, {
+        instanceFeatures: { rigging: { enabled: false } },
+      }),
+    });
+
+    expect(iterm).toHaveBeenCalledOnce();
+    expect(rigging).not.toHaveBeenCalled();
+    expect(beeper).not.toHaveBeenCalled();
   });
 });

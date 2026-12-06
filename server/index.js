@@ -626,9 +626,10 @@ if (isSmokeBoot() && process.send) {
 // Feature gating reads stored overrides, group toggles, and registry defaults
 // without running detectors — probes like rigging's Blender import run on
 // request only, and config detectors would import the very feature services
-// warmup is skipping. Fail open on unreadable/corrupt settings so warmup stays safe.
+// warmup is skipping. Untouched detector-backed features and corrupt settings
+// fail open so auto-enabled features keep mixed-revision protection.
 scheduleModuleWarmup(httpServer, async ({ signal } = {}) => {
-  const [{ getSettingsWithStatus }, { resolveInstanceFeature }] = await Promise.all([
+  const [{ getSettingsWithStatus }, { shouldWarmInstanceFeature }] = await Promise.all([
     import('./services/settings.js'),
     import('./lib/instanceFeatureRegistry.js'),
   ]);
@@ -638,9 +639,7 @@ scheduleModuleWarmup(httpServer, async ({ signal } = {}) => {
     return { corrupt: true, settings: {} };
   });
   if (signal?.aborted) return;
-  const isFeatureEnabled = (featureId) => (
-    corrupt ? true : resolveInstanceFeature(featureId, settings).enabled
-  );
+  const isFeatureEnabled = (featureId) => shouldWarmInstanceFeature(featureId, settings, { corrupt });
   await warmLazyRouters({ isFeatureEnabled, signal });
   if (signal?.aborted) return;
   const { warmMediaBootHooks } = await import('./services/bootHooks.js');
