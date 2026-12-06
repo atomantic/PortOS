@@ -1,3 +1,5 @@
+/** Identify processes owned by a Vitest run from process metadata and ancestry. */
+
 import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';

@@ -1,8 +1,7 @@
-// GitHub notifications inbox (#12870). Machine-local mirror of each configured
-// GitHub account's notification threads (`data/github-accounts.json`), plus
-// the per-account fetch cursor. NEVER FEDERATED: which threads a login sees is
-// a property of that login on that machine, and triage state written by one
-// machine's automations must not replay on another.
+// Define the machine-local GitHub notification inbox and per-account fetch cursor (#12870).
+//
+// The mirror reflects what each configured login can see on this machine. Per-install triage
+// state stays local so one machine’s automation cannot replay it on another.
 //
 // Thread text is metadata GitHub sends (repo, reason, subject title/type and
 // API urls); bodies are never stored here. `state` is the operator's (or a

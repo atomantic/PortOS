@@ -1,3 +1,5 @@
+/** Copy shipped data seeds into an install while preserving local records and migration-owned paths. */
+
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import { isSeedableReferencePath } from './migrationOwnedPaths.js';

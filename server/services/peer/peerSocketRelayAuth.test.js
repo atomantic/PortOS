@@ -179,7 +179,8 @@ const startServer = async (engineOptions = {}, app) => {
       });
     }
   });
-  await new Promise((resolve) => httpServer.listen(0, resolve));
+  // Bind in the same address family the test clients dial.
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
   port = httpServer.address().port;
 };
 

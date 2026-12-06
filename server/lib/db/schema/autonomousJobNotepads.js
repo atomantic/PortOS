@@ -1,6 +1,8 @@
-// Machine-local per-job durable KV notepad for CoS Autonomous Jobs (#17392).
-// Keyed by the job's string id (jobs live in data/cos/autonomous-jobs.json, so
-// there is no FK); deleteJob clears a job's rows. Never federated.
+// Define the machine-local key/value notepad for CoS autonomous jobs (#17392).
+//
+// Jobs live in data/cos/autonomous-jobs.json, so their string IDs have no foreign key.
+// deleteJob clears the associated rows. Notepads stay local to each install.
+
 export const autonomousJobNotepadsDdl = [
   `CREATE TABLE IF NOT EXISTS autonomous_job_notepads (
     job_id TEXT NOT NULL,

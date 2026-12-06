@@ -1,7 +1,9 @@
 /**
- * Reveal-gating, foreshadowing and setup/payoff stages + prompt summaries: the
- * information-economy family (info-dumping, object motivation/backstory/weight, style
- * conformance, interiority, Chekhov, premature reveal, endings/cliffhanger).
+ * Define editorial check stages and prompt summaries for reveal timing, foreshadowing, setup,
+ * and payoff.
+ *
+ * These checks cover information dumping, object significance, conformance, interiority,
+ * Chekhov’s gun, premature reveals and endings.
  */
 
 import { revealGatedCanonRows } from './externals.js';

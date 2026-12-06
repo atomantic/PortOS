@@ -1,10 +1,10 @@
 /**
- * Pure comic-pacing primitives for the comic editorial checks (#1314) —
- * splash-page usage, panel rhythm, and page-turn beat placement. Operates on the
- * ALREADY-PARSED comic pages the runner produces from each issue's stored comic
- * script (`comicScriptParser.parseComicScript().pages`), so this module stays
- * dependency-free (the parser imports out to fileUtils, which the pure editorial
- * registry can't), matching nameSimilarity.js / proseTics.js.
+ * Measure splash-page use, panel rhythm, and page-turn beats for comic editorial checks
+ * (#1314).
+ *
+ * The runner supplies pages already parsed by comicScriptParser.parseComicScript. Accepting
+ * those plain objects avoids pulling the parser’s file utilities into the pure editorial
+ * registry.
  *
  * A parsed page is `{ rawText, panels: [{ description, caption, dialogue, sfx }] }`.
  * These helpers never read ctx, never throw on a malformed page, and return plain

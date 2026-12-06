@@ -1,9 +1,9 @@
 /**
- * Prerequisite probes and stage environments for the resource suites pregate
- * runs locally: the serial Postgres suite and the cross-workspace browser
- * suites. Loaded by `scripts/pregate.js` only when a plan selects one of them,
- * because this module reaches installed packages (`pg`, `playwright-core`) and
- * server modules that a bare checkout does not have.
+ * Probe local Postgres and browser prerequisites and build the resource suite environments for
+ * pregate.
+ *
+ * pregate.js loads this module when a plan needs one of these resources. Its pg,
+ * playwright-core, and server imports require an installed checkout.
  *
  * A probe answers "can this machine honestly run the suite CI would run"; it
  * never substitutes for the suite. A failed probe leaves the suite reported

@@ -1,3 +1,5 @@
+/** Build AI Toolkit routes for prompt stages, previews, and variables. */
+
 import {
   promptPreviewBodySchema,
   promptStageUpdateBodySchema,

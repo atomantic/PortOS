@@ -1,6 +1,9 @@
-// Stacker News community stewardship. Configuration, untrusted snapshots,
-// analysis provenance, and the review ledger are kept separate from encrypted
-// credentials so no list/read path can accidentally expose a secret.
+// Define the Stacker News stewardship schema for configuration, snapshots, provenance, and
+// review records.
+//
+// Encrypted credentials live in a separate table so ordinary list and read paths cannot expose
+// them.
+
 export const stackerNewsDdl = [
   `CREATE TABLE IF NOT EXISTS stacker_news_accounts (
     id UUID PRIMARY KEY,

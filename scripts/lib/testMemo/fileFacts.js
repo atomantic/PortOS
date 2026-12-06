@@ -1,8 +1,8 @@
 /**
- * Per-file extraction for the test memo (`extractFileFacts`): module edges,
- * path and directory inputs, cwd-relative literals, spawned tools and the
- * reasons one source file fails closed, before any filesystem lookup. Each
- * sink and phase is a helper over one per-file extraction state.
+ * Extract test memo dependencies, path inputs, spawned tools, and uncertainty from one source
+ * file before filesystem lookup.
+ *
+ * Each extraction phase works on the same per-file state.
  */
 
 import { posix } from 'node:path';

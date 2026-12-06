@@ -1,3 +1,5 @@
+/** Run install file migrations and persist the applied ledger for completed migrations. */
+
 import { readFile, readdir, mkdir, rm, stat, writeFile, rename } from 'fs/promises';
 import { basename, join, dirname } from 'path';
 import { pathToFileURL } from 'url';

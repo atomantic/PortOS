@@ -1,6 +1,7 @@
-// Privacy-suite DDL — household subjects, vault records, consents, orgs, org
-// holdings, brokers, broker cases, and change events. Extracted verbatim from
-// ensureSchemaImpl() in server/lib/db.js (#2832); idempotent, runs on every boot.
+// Define privacy-suite subjects, vault records, consents, organizations and holdings, broker
+// cases, and change events.
+//
+// This idempotent DDL runs on every boot.
 //
 // The seeded `self` subject. A FIXED uuid (not a random one) so the DDL below,
 // server/scripts/init-db.sql, and server/lib/privacyConstants.js's

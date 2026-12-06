@@ -1,7 +1,8 @@
-// Core base-schema DDL — memory sync columns + the versioned db-migration
-// tracker. Extracted from ensureSchemaImpl() in server/lib/db.js (#2832) with
-// zero behavior change; every statement is idempotent and runs on every boot.
-// server/scripts/init-db.sql is generated from these modules (#16092).
+// Define core database schema objects, including memory sync columns, migration tracking, and
+// restore receipts.
+//
+// Boot applies these idempotent statements. The fresh-install SQL is generated from schema
+// modules (#16092).
 
 // Machine-local replay receipts for snapshot database restores (#9725). The
 // restore writes one row for its unique operation id INSIDE the replay

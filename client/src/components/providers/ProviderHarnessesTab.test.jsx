@@ -376,7 +376,9 @@ it('offers the explicit Grok Unified install even while legacy Grok is runnable'
     id: 'grok', vendor: 'grok', label: 'Grok Build CLI', installed: true, version: '1.0.96',
     installable: true, installUnified: true, unified: false,
   }] });
-  renderTab('/ai/harnesses/grok', { selectedHarnessId: 'grok' });
+  await act(async () => {
+    renderTab('/ai/harnesses/grok', { selectedHarnessId: 'grok' });
+  });
   fireEvent.click(await screen.findByRole('button', { name: 'Install Grok Unified' }));
   expect(screen.getByTestId('install-modal')).toHaveTextContent('Install Grok Unified · grok · install');
 });

@@ -1,6 +1,7 @@
-// Human activity timeline DDL (#2150) — unified machine-local event store fed
-// by message/calendar syncs. Extracted verbatim from ensureSchemaImpl() in
-// server/lib/db.js (#2832); idempotent, runs on every boot.
+// Define the machine-local human activity timeline populated by message and calendar syncs.
+//
+// This idempotent DDL runs on every boot.
+
 export const humanActivityDdl = [
     // Unified, machine-local event store fed by message/calendar syncs. Metadata + a short summary
     // only; full bodies stay in per-source caches. Idempotent via the unique (source, dedupe_key)

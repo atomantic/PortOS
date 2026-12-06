@@ -1,7 +1,8 @@
 /**
- * GitHub Actions step-output/step-env/summary append helpers for CI scripts.
- * ZERO external dependencies: these run before anything is installed, so do NOT
- * import from server/lib or any installed package.
+ * Append GitHub Actions step outputs, environment values, and summaries from CI scripts.
+ *
+ * These helpers run before dependencies are installed and must stay independent of server/lib
+ * and packages.
  */
 
 import { appendFileSync } from 'fs';

@@ -1,8 +1,10 @@
-// Registered suites run once in the browser job; Linux unit jobs exclude only
-// this registry. Prerequisite guards fail closed when browser coverage is required.
-// Two-shard owners (kept for 2-3 suite plans) use hosted per-file timings (uncached run 45038139135 and
-// memo-miss runs including 45078932095). Balance serial capture time plus the
-// parallel project's elapsed time. Keep owners stable when adding a suite.
+// Register the browser-owned Vitest suites and their CI shard assignments.
+//
+// Linux unit jobs exclude these suites so each runs once in hosted CI. Prerequisite guards fail
+// closed when browser coverage is required. Two-shard owners stay stable and use hosted
+// per-file timings (runs 45038139135 and 45078932095), balancing serial capture time with parallel
+// project elapsed time.
+
 const BROWSER_SUITE_OWNERS = {
   'server/lib/filmLook.browser.test.js': 1,
   'server/lib/filmLookGpu.browser.test.js': 1,

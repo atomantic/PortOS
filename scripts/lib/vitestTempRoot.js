@@ -1,3 +1,5 @@
+/** Create and track the Vitest-owned temporary root across workers, watch restarts, and process teardown. */
+
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';

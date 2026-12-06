@@ -1,3 +1,5 @@
+/** Validate AI Toolkit provider, run, prompt, and usage-limit inputs. */
+
 import { executionOptionsSchema } from './internal/executionOptionsValidation.js';
 import { LOCAL_RUNTIME_MARKER_KEYS } from './internal/localRuntimeMarkers.js';
 import { z } from './internal/schema/index.js';

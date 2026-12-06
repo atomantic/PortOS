@@ -1,6 +1,8 @@
-// MeatSpace POST run/attempt DDL (#4441) — normalized, machine-local practice
-// evidence. These rows are intentionally excluded from federation and the
-// generic record-audit stream: they can contain personal performance history.
+// Define MeatSpace POST runs and attempts as normalized, machine-local practice evidence
+// (#4441).
+//
+// Personal performance history stays outside federation and the generic record-audit stream.
+
 export const postDdl = [
   `CREATE TABLE IF NOT EXISTS post_runs (
     id TEXT PRIMARY KEY,

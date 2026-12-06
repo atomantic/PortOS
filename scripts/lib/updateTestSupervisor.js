@@ -1,3 +1,5 @@
+/** Run the real update admission supervisor against a synthetic checkout and private fixture data. */
+
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

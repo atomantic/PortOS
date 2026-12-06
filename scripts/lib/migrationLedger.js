@@ -1,3 +1,5 @@
+/** Read the applied file-migration ledger and identify pending migrations without loading the migration runner. */
+
 import { readFile, rename, stat } from 'fs/promises';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

@@ -1,7 +1,5 @@
 /**
- * Dialogue-craft deterministic primitives (#1307) for the editorial check
- * registry. Pure and dependency-free (no side-effecting imports) so it stays
- * unit-testable in isolation — mirrors ./proseTics.js and ./cliches.js.
+ * Provide dependency-free dialogue craft detectors for the editorial check registry (#1307).
  *
  * Two scanners back the two deterministic dialogue checks in checkRegistry.js:
  *   - findSaidBookisms()           → `dialogue.said-bookisms`     (ornate / non-speech tags)

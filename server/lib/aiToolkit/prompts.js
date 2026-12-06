@@ -1,3 +1,5 @@
+/** Create the AI Toolkit prompt service for reading and editing stages, variables, and prompt templates. */
+
 import { readFile, stat, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';

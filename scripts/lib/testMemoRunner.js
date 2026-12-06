@@ -1,8 +1,5 @@
 /**
- * Test memo orchestration for `scripts/run-ci-tests.js`: decide which of the
- * plan's selected files a trusted green run already verified, and record the
- * new green results afterwards. The same code runs under `npm run pregate`
- * and in CI, so there is one opinion about what the memo covers.
+ * Reuse trusted green test results and record new results for CI and pregate.
  *
  * Selection is closure-based (`testMemo.js`): in `related` mode a test is
  * selected when a changed source is in its module closure, or when its edges

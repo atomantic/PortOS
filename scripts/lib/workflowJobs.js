@@ -1,7 +1,6 @@
 /**
- * Split a GitHub Actions workflow file into its `jobs:` entries, keyed by job
- * id, each as the raw YAML text of that job. Shared by the workflow-contract
- * tests so the indentation-based slicing lives in one place.
+ * Split a GitHub Actions workflow into raw YAML job bodies keyed by job ID for workflow
+ * contract tests.
  *
  * ZERO external dependencies — see githubOutput.js.
  */

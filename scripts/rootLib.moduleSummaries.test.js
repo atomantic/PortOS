@@ -1,0 +1,6 @@
+import { it, expect } from 'vitest';
+import { summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
+
+it(`lib modules open with a summary paragraph of at most ${SUMMARY_MAX} characters`, () => {
+  expect(summaryProblems('lib')).toEqual([]);
+});

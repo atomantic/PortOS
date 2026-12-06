@@ -1,9 +1,8 @@
 /**
- * The pgvector image the CI DB service and the live restore test run, read from
- * docker-compose.yml (the one file Dependabot's docker-compose ecosystem bumps)
- * so a digest refresh is a one-file change. CI obtains it by running this module
- * (`node scripts/lib/dbImage.js`); server/test/guards/repo/dbImageDigestPin.test.js fails if the
- * digest is ever copied into a second tracked file.
+ * Resolve the pgvector image used by CI and restore tests from docker-compose.yml.
+ *
+ * Dependabot refreshes the digest in compose. CI calls this module as a CLI, and
+ * dbImageDigestPin.test.js prevents a second tracked copy of the digest.
  */
 import { readFileSync } from 'fs';
 import { dirname, join } from 'path';

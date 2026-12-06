@@ -1,3 +1,5 @@
+/** Bound Playwright cleanup and reap the Chromium process owned by a test fixture. */
+
 import { lstatSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, normalize } from 'node:path';

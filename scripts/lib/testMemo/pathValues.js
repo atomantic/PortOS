@@ -1,8 +1,9 @@
 /**
- * The test memo's abstract path values: string, path, partial-path, tail and
- * search-path constructors, their containment (whether a variable part can
- * leave its literal prefix), and the `join`/`resolve`/`new URL`/`dirname`
- * algebra over them. Pure.
+ * Model abstract test memo paths and their containment through join, resolve, URL construction,
+ * and dirname.
+ *
+ * The pure constructors distinguish strings, anchored paths, partial paths, tails, and search
+ * paths. Containment says whether a variable part can leave its literal prefix.
  */
 
 import { posix } from 'node:path';

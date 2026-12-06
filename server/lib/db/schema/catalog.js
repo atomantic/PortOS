@@ -1,7 +1,8 @@
-// Catalog DDL — scraps, ingredients, sources/refs/relations, tags, revisions,
-// ingredient media, and the user-defined ingredient types. Extracted verbatim
-// from ensureSchemaImpl() in server/lib/db.js (#2832) with zero behavior change.
-// Parity-locked against server/scripts/init-db.sql by db.ddlParity.test.js.
+// Define catalog scraps, ingredients, associations, tags, revisions, media, and user-defined
+// ingredient types.
+//
+// Extracted from ensureSchemaImpl() (#2832). db.ddlParity.test.js guards parity with
+// server/scripts/init-db.sql.
 //
 // catalog_user_types is a separate export because in the original array it sits
 // AFTER the media block, not adjacent to the other catalog tables — the composer

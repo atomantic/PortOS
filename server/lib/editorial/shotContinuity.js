@@ -1,8 +1,6 @@
 /**
- * Storyboard / video shot-continuity deterministic primitives (#1315) for the
- * editorial check registry. Pure and dependency-free (no side-effecting imports)
- * so it stays unit-testable in isolation — mirrors ./nameSimilarity.js and the
- * other deterministic scanners.
+ * Detect storyboard and video shot-continuity issues with dependency-free editorial helpers
+ * (#1315).
  *
  * Backs the deterministic `visual.shot-continuity` check in checkRegistry.js,
  * which reasons over a storyboard scene's `shots[]` (each carrying the
