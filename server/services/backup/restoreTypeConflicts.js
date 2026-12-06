@@ -1,9 +1,10 @@
 /** Plan and resolve file-restore type conflicts inside the selected scope. */
 
-import { lstat, readdir, realpath, rm, stat } from 'fs/promises';
+import { access, chmod, constants, lstat, readdir, realpath, rm, stat } from 'fs/promises';
 import { dirname, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isOsMetadataFile, isRestorePreservedPath, RESTORE_CREDENTIAL_FILES } from './excludes.js';
+import { prepareBackupTreeRemoval } from './rsync.js';
 
 const entryAt = path => lstat(path).catch(error => {
   if (error.code === 'ENOENT') return null;
@@ -82,27 +83,57 @@ export async function planRestoreTypeConflicts(srcDir, destDir, scope) {
 export async function removeRestoreTypeConflicts(destDir, conflicts) {
   if (conflicts.length === 0) return;
   const root = await realpath(destDir);
-  for (const { finding: { path }, live } of conflicts) {
-    const target = join(destDir, path);
-    try {
-      // Check again under the restore owners before recursive removal.
-      const parent = dirname(target);
-      if (await realpath(parent) !== dirname(join(root, path))) {
-        throw Object.assign(new Error('Live parent changed'), { code: 'ESTALE' });
+  const modifiedParents = new Map();
+  let mutated = false;
+  let completed = false;
+  try {
+    for (const { finding: { path }, live } of conflicts) {
+      const target = join(destDir, path);
+      try {
+        // Check again under the restore owners before recursive removal.
+        const parent = dirname(target);
+        if (await realpath(parent) !== dirname(join(root, path))) {
+          throw Object.assign(new Error('Live parent changed'), { code: 'ESTALE' });
+        }
+        const current = await entryAt(target);
+        if (!current) continue;
+        if (current.dev !== live.dev || current.ino !== live.ino || current.isDirectory() !== live.isDirectory()) {
+          throw Object.assign(new Error('Live entry changed'), { code: 'ESTALE' });
+        }
+        const parentStat = await stat(parent);
+        let removeTree = null;
+        if (current.isDirectory()) {
+          await checkReplaceableDirectory(destDir, path, parentStat.dev);
+        }
+        if (!(parentStat.mode & 0o200)) {
+          await chmod(parent, parentStat.mode | 0o200);
+          if (!modifiedParents.has(parent)) modifiedParents.set(parent, parentStat.mode);
+        }
+        await access(parent, constants.W_OK | constants.X_OK);
+        if (current.isDirectory()) {
+          removeTree = await prepareBackupTreeRemoval(target);
+        }
+        mutated = true;
+        if (removeTree) await removeTree();
+        else await rm(target);
+      } catch (error) {
+        if (error.code === 'BACKUP_RESTORE_TYPE_CONFLICT') {
+          if (mutated) error.beforeTransfer = false;
+          throw error;
+        }
+        // Earlier replacements or a partial recursive removal can already have
+        // changed live data. Let the restore coordinator reconcile its caches.
+        throw conflictError(path, `could not remove the conflicting entry (${error.code})`, {
+          cause: error, beforeTransfer: !mutated,
+        });
       }
-      const current = await entryAt(target);
-      if (!current) continue;
-      if (current.dev !== live.dev || current.ino !== live.ino || current.isDirectory() !== live.isDirectory()) {
-        throw Object.assign(new Error('Live entry changed'), { code: 'ESTALE' });
+    }
+    completed = true;
+  } finally {
+    if (!completed) {
+      for (const [parent, mode] of modifiedParents) {
+        await chmod(parent, mode).catch(() => {});
       }
-      if (current.isDirectory()) await checkReplaceableDirectory(destDir, path, (await stat(parent)).dev);
-      await rm(target, { recursive: current.isDirectory() });
-    } catch (error) {
-      // Earlier replacements or a partial recursive removal can already have
-      // changed live data. Let the restore coordinator reconcile its caches.
-      throw conflictError(path, `could not remove the conflicting entry (${error.code})`, {
-        cause: error, beforeTransfer: false,
-      });
     }
   }
 }
