@@ -156,6 +156,43 @@ const timer = setInterval(() => {
     const inB = await execGit(['cat-file', '-e', 'origin/main:only-a.txt'], b.repo, { ignoreExitCode: true });
     expect(inB.exitCode).not.toBe(0);
   });
+
+  it('reports named template and sandbox setup stages via onStage', async () => {
+    vi.resetModules();
+    const { makeGitSandbox: freshSandbox } = await import('./gitTestRepo.js');
+    const firstStages = [];
+    const withOrigin = await freshSandbox({
+      origin: true,
+      prefix: 'portos-git-fx-stages-a-',
+      onStage: stage => firstStages.push(stage),
+    });
+    sandboxes.push(withOrigin.scratch);
+    expect(firstStages).toEqual([
+      'git template: create directory',
+      'git template: init primary',
+      'git template: configure primary',
+      'git template: commit initial',
+      'git template: init bare origin',
+      'git template: push initial',
+      'create sandbox directory',
+      'copy template repository',
+      'copy template origin',
+      'set origin url',
+    ]);
+
+    const secondStages = [];
+    const withoutOrigin = await freshSandbox({
+      origin: false,
+      prefix: 'portos-git-fx-stages-b-',
+      onStage: stage => secondStages.push(stage),
+    });
+    sandboxes.push(withoutOrigin.scratch);
+    expect(secondStages).toEqual([
+      'create sandbox directory',
+      'copy template repository',
+      'strip origin',
+    ]);
+  });
 });
 
 describe('attachBareOrigin / materializeGitRepo', () => {
