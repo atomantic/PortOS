@@ -25,23 +25,36 @@ import { beforeAll, describe, it, expect } from 'vitest';
 import { existsSync, readdirSync } from 'fs';
 import { dirname, join, posix, relative, sep } from 'path';
 import { fileURLToPath } from 'url';
-import { staticImportClosure as walkImportClosure } from './staticImportGraph.js';
+import { staticImportClosure as walkImportClosure, staticImportSpecifiersFromSource } from './staticImportGraph.js';
 import { guardCorpus, readText } from '../../scripts/lib/guardCorpus.js';
 import {
   BOOT_CLOSURE_GROWTH_LIMIT,
-  cachedStaticImportSpecifiers,
   compareImportGrowth,
   evaluateWorkingTreeImportGrowth,
   formatImportGrowthReport,
   measureClosures,
   measureWorkingTree,
+  measureWorkingTreeAsync,
 } from '../../scripts/lib/importGrowth.js';
 import { moduleSpecifiers } from '../../scripts/lib/moduleGraph.js';
 
 const SERVER_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
+const REPO_ROOT = dirname(SERVER_DIR);
+const REPO_ROOT_PREFIX = REPO_ROOT.endsWith(sep) ? REPO_ROOT : `${REPO_ROOT}${sep}`;
 
-// The tree is read-only here, so every closure below shares one read and one
-// existence probe per file instead of repeating them for each entry.
+// Shared across both growth checks in this file so base/head git walks run once.
+let cachedHeadMeasurement = null;
+function getHeadMeasurement() {
+  if (!cachedHeadMeasurement) cachedHeadMeasurement = measureWorkingTree(REPO_ROOT, guardCorpus());
+  return cachedHeadMeasurement;
+}
+async function getHeadMeasurementAsync() {
+  if (!cachedHeadMeasurement) cachedHeadMeasurement = await measureWorkingTreeAsync(REPO_ROOT, guardCorpus());
+  return cachedHeadMeasurement;
+}
+
+// The tree is read-only here, so every closure below shares the guard corpus's
+// cached reads, path-keyed specifier parse, and existence probes.
 const memoize = (fn) => {
   const cache = new Map();
   return (key) => {
@@ -50,8 +63,18 @@ const memoize = (fn) => {
   };
 };
 const closureIo = {
-  specifiers: memoize((file) => cachedStaticImportSpecifiers(readText(file))),
-  exists: memoize(existsSync),
+  specifiers: memoize((file) => guardCorpus().derive(
+    'staticImportSpecifiers',
+    file,
+    () => staticImportSpecifiersFromSource(readText(file)),
+  )),
+  exists: memoize((file) => {
+    if (cachedHeadMeasurement && file.startsWith(REPO_ROOT_PREFIX)) {
+      const rel = file.slice(REPO_ROOT_PREFIX.length).split(sep).join('/');
+      if (typeof cachedHeadMeasurement.texts.get(rel) === 'string') return true;
+    }
+    return existsSync(file);
+  }),
 };
 const staticImportClosure = (entry) => walkImportClosure(entry, closureIo);
 
@@ -502,15 +525,6 @@ describe('heavy test imports stay hoisted to file scope (#7951)', () => {
   });
 });
 
-const REPO_ROOT = dirname(SERVER_DIR);
-
-// Shared across both growth checks in this file so base/head git walks run once.
-let cachedHeadMeasurement = null;
-function getHeadMeasurement() {
-  if (!cachedHeadMeasurement) cachedHeadMeasurement = measureWorkingTree(REPO_ROOT, guardCorpus());
-  return cachedHeadMeasurement;
-}
-
 let cachedGrowthReport = null;
 function getGrowthReport() {
   if (!cachedGrowthReport) {
@@ -527,8 +541,8 @@ describe('server suite import growth (#7993)', () => {
   // One head walk feeds the growth comparison, the boot-closure delta, and the
   // instances.js reach count so neither guard walks the tree again.
   let headMeasurement;
-  beforeAll(() => {
-    headMeasurement = getHeadMeasurement();
+  beforeAll(async () => {
+    headMeasurement = await getHeadMeasurementAsync();
   }, 60_000);
 
   it('memoized closure walk agrees with staticImportClosure', () => {
@@ -607,7 +621,12 @@ describe('shared provider type leaf', () => {
 // none of them is paid for by every boot. Control: the walk still sees a package
 // that is imported statically, so a resolver gap cannot make this look clean.
 describe('heavy single-feature packages stay out of the boot closure', () => {
-  const closure = staticImportClosure(abs('index.js'));
+  // Defer the boot walk until tests run so it reuses the head measurement's
+  // cached reads and specifiers instead of walking index.js eagerly at import time.
+  let closure;
+  beforeAll(() => {
+    closure = staticImportClosure(abs('index.js'));
+  });
   it.each(['playwright-core', 'google-auth-library', 'three', 'sharp', '@babel/parser'])(
     'does not reach %s through static imports from index.js',
     (pkg) => {
