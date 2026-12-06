@@ -108,11 +108,19 @@ function importGrowthBaseError(message) {
 }
 
 /** Repo-relative POSIX path for a specifier, or null when it leaves the repo. */
-export function resolveRepoSpecifier(fromRel, spec) {
-  if (!spec.startsWith('.')) return null;
-  const next = posix.join(posix.dirname(fromRel), spec);
+function resolveFromDir(dir, spec) {
+  if (spec.charCodeAt(0) !== 46) return null;
+  if (spec.charCodeAt(1) === 47 && spec.length > 2 && !spec.endsWith('/') && !spec.includes('/.') && !spec.includes('//')) {
+    return dir === '.' ? spec.slice(2) : `${dir}/${spec.slice(2)}`;
+  }
+  const next = posix.join(dir, spec);
   if (next === '..' || next.startsWith('../') || next.startsWith('/')) return null;
   return next;
+}
+
+export function resolveRepoSpecifier(fromRel, spec) {
+  if (!spec.startsWith('.')) return null;
+  return resolveFromDir(posix.dirname(fromRel), spec);
 }
 
 function closureOf(entry, resolved) {
@@ -127,6 +135,103 @@ function closureOf(entry, resolved) {
   return files;
 }
 
+function buildClosures({
+  testFiles,
+  deps,
+  missingDeps,
+  textCache,
+  hasFile,
+  bootEntry = BOOT_ENTRY,
+  reuseFrom = null,
+  changedEdges = null,
+  ensureReachable = null,
+}) {
+  const canReuseClosure = (previous) => Boolean(previous && changedEdges && previous.isDisjointFrom(changedEdges));
+  const needsCompute = [];
+  const reusedTests = new Map();
+  const activeTests = [];
+  for (let i = 0; i < testFiles.length; i += 1) {
+    const file = testFiles[i];
+    if (!hasFile(file)) continue;
+    activeTests.push(file);
+    const previous = reuseFrom?.tests.get(file);
+    if (canReuseClosure(previous)) reusedTests.set(file, previous);
+    else needsCompute.push(file);
+  }
+
+  const previousBoot = reuseFrom?.bootClosure;
+  // The first member is the entry of the original walk.
+  const sameBootEntry = previousBoot?.values().next().value === bootEntry;
+  const hasBoot = Boolean(bootEntry && hasFile(bootEntry));
+  const reusedBoot = hasBoot && sameBootEntry && canReuseClosure(previousBoot) ? previousBoot : null;
+  if (hasBoot && !reusedBoot) needsCompute.push(bootEntry);
+
+  let closureSet = null;
+  if (needsCompute.length > 0) {
+    if (ensureReachable) ensureReachable(needsCompute);
+    const nodeNames = [];
+    const nodeId = new Map();
+    for (const rel of deps.keys()) {
+      nodeId.set(rel, nodeNames.length);
+      nodeNames.push(rel);
+    }
+    const count = nodeNames.length;
+    const adj = new Array(count);
+    for (let i = 0; i < count; i += 1) {
+      const list = deps.get(nodeNames[i]);
+      if (!list || list.length === 0) {
+        adj[i] = null;
+      } else {
+        const ids = new Int32Array(list.length);
+        for (let j = 0; j < list.length; j += 1) ids[j] = nodeId.get(list[j]);
+        adj[i] = ids;
+      }
+    }
+    const stamp = new Uint32Array(count);
+    const stack = new Int32Array(count);
+    let gen = 0;
+    closureSet = (entry) => {
+      const startId = nodeId.get(entry);
+      const firstEdges = adj[startId];
+      if (firstEdges === null) return new Set([entry]);
+      gen += 1;
+      stamp[startId] = gen;
+      const reached = new Set();
+      reached.add(entry);
+      let sp = 0;
+      stack[sp] = startId;
+      sp += 1;
+      while (sp > 0) {
+        sp -= 1;
+        const u = stack[sp];
+        const edges = adj[u];
+        if (edges === null) continue;
+        for (let i = 0; i < edges.length; i += 1) {
+          const v = edges[i];
+          if (stamp[v] !== gen) {
+            stamp[v] = gen;
+            reached.add(nodeNames[v]);
+            stack[sp] = v;
+            sp += 1;
+          }
+        }
+      }
+      return reached;
+    };
+  }
+
+  const tests = new Map();
+  let total = 0;
+  for (let i = 0; i < activeTests.length; i += 1) {
+    const file = activeTests[i];
+    const reached = reusedTests.get(file) ?? closureSet(file);
+    tests.set(file, reached);
+    total += reached.size;
+  }
+  const bootClosure = hasBoot ? (reusedBoot ?? closureSet(bootEntry)) : null;
+  return { tests, deps, missingDeps, texts: textCache, bootClosure, testCount: tests.size, total };
+}
+
 /**
  * Closure sizes for `testFiles` (plus `bootEntry` when present), using
  * `readText` for every file. Both the working tree and a git commit go through
@@ -134,9 +239,13 @@ function closureOf(entry, resolved) {
  * returns null when the path is absent. A throw from `readText` is a failed
  * read, not an empty closure.
  *
- * @returns {{ tests: Map<string, Set<string>>, deps: Map<string, string[]>, texts: Map<string, string|null>, bootClosure: Set<string>|null, testCount: number, total: number }}
+ * @returns {{ tests: Map<string, Set<string>>, deps: Map<string, string[]>, missingDeps: Map<string, string[]>, texts: Map<string, string|null>, bootClosure: Set<string>|null, testCount: number, total: number }}
  */
-export function measureClosures(testFiles, readText, { bootEntry = BOOT_ENTRY, reuseFrom = null } = {}) {
+export function measureClosures(
+  testFiles,
+  readText,
+  { bootEntry = BOOT_ENTRY, reuseFrom = null, canReuseNode = null, specifiersFor = null } = {},
+) {
   const textCache = new Map();
   const read = (rel) => {
     if (textCache.has(rel)) return textCache.get(rel);
@@ -144,7 +253,9 @@ export function measureClosures(testFiles, readText, { bootEntry = BOOT_ENTRY, r
     textCache.set(rel, text);
     return text;
   };
+  const parseSpecifiers = specifiersFor ?? ((_rel, text) => staticImportSpecifiersFromSource(text));
   const deps = new Map();
+  const missingDeps = new Map();
   const resolved = (rel) => {
     const cached = deps.get(rel);
     if (cached) return cached;
@@ -153,14 +264,24 @@ export function measureClosures(testFiles, readText, { bootEntry = BOOT_ENTRY, r
       deps.set(rel, []);
       return [];
     }
+    const specs = parseSpecifiers(rel, text);
     const next = [];
-    const seen = new Set();
-    for (const spec of cachedStaticImportSpecifiers(text)) {
-      const target = resolveRepoSpecifier(rel, spec);
-      if (!target || seen.has(target)) continue;
-      if (read(target) == null) continue;
-      seen.add(target);
-      next.push(target);
+    if (specs.length > 0) {
+      const dir = posix.dirname(rel);
+      const seen = new Set();
+      let missing = null;
+      for (let i = 0; i < specs.length; i += 1) {
+        const target = resolveFromDir(dir, specs[i]);
+        if (!target || seen.has(target)) continue;
+        seen.add(target);
+        if (read(target) == null) {
+          if (!missing) missing = [];
+          missing.push(target);
+          continue;
+        }
+        next.push(target);
+      }
+      if (missing) missingDeps.set(rel, missing);
     }
     deps.set(rel, next);
     return next;
@@ -169,31 +290,58 @@ export function measureClosures(testFiles, readText, { bootEntry = BOOT_ENTRY, r
   // Verify outgoing edges against this reader, including targets that only
   // exist in one tree. If none of a closure's members changed, the original
   // walk still reaches exactly the same files, even across cycles.
-  const changedEdges = new Set();
+  const changedEdges = reuseFrom ? new Set() : null;
   if (reuseFrom) {
     for (const [file, previous] of reuseFrom.deps) {
+      if (canReuseNode?.(file, previous)) {
+        deps.set(file, previous);
+        const prevMissing = reuseFrom.missingDeps?.get(file);
+        if (prevMissing) missingDeps.set(file, prevMissing);
+        const prevText = reuseFrom.texts?.get(file);
+        if (prevText !== undefined) textCache.set(file, prevText);
+        continue;
+      }
       const current = resolved(file);
       if (previous.length !== current.length || previous.some((target, i) => target !== current[i])) {
         changedEdges.add(file);
       }
     }
   }
-  const closure = (entry, previous) => (previous?.isDisjointFrom(changedEdges)
-    ? previous : closureOf(entry, resolved));
-  const tests = new Map();
-  let total = 0;
-  for (const file of testFiles) {
-    if (read(file) == null) continue;
-    const reached = closure(file, reuseFrom?.tests.get(file));
-    tests.set(file, reached);
-    total += reached.size;
-  }
-  const previousBoot = reuseFrom?.bootClosure;
-  // The first member is the entry of the original walk.
-  const sameBootEntry = previousBoot?.values().next().value === bootEntry;
-  const bootClosure = bootEntry && read(bootEntry) != null
-    ? closure(bootEntry, sameBootEntry ? previousBoot : null) : null;
-  return { tests, deps, texts: textCache, bootClosure, testCount: tests.size, total };
+
+  const ensureReachable = (entries) => {
+    const seen = new Set();
+    const stack = [];
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      if (!seen.has(entry)) {
+        seen.add(entry);
+        stack.push(entry);
+      }
+    }
+    while (stack.length) {
+      const file = stack.pop();
+      const edges = resolved(file);
+      for (let i = 0; i < edges.length; i += 1) {
+        const dep = edges[i];
+        if (!seen.has(dep)) {
+          seen.add(dep);
+          stack.push(dep);
+        }
+      }
+    }
+  };
+
+  return buildClosures({
+    testFiles,
+    deps,
+    missingDeps,
+    textCache,
+    hasFile: (rel) => read(rel) != null,
+    bootEntry,
+    reuseFrom,
+    changedEdges,
+    ensureReachable,
+  });
 }
 
 function closureSizeFromDeps(entry, deps) {
@@ -459,18 +607,161 @@ function diskRead(readText) {
   };
 }
 
-export function measureWorkingTree(repoRoot, corpus = createGuardCorpus(repoRoot)) {
-  // Untracked tests count toward new-suite growth. A parent repository's
-  // inventory omits submodule contents on both sides of the comparison.
-  let paths;
+function workingTreeInventory(corpus) {
+  let candidates;
   try {
-    paths = new Set(corpus.workingTreeCandidates());
+    candidates = corpus.workingTreeCandidates();
   } catch (error) {
     throw importGrowthBaseError(`git ls-files failed (exit ${error.status ?? 'spawn'}). The import-growth guard does not pass when the file list cannot be read.`);
   }
+  const paths = new Set();
+  const testFiles = [];
+  for (let i = 0; i < candidates.length; i += 1) {
+    const rel = candidates[i];
+    if (paths.has(rel)) continue;
+    paths.add(rel);
+    if (isServerTest(rel)) testFiles.push(rel);
+  }
+  testFiles.sort();
+  return { paths, testFiles };
+}
+
+function specifiersForCorpus(repoRoot, corpus) {
+  if (typeof corpus?.derive !== 'function') return (_rel, text) => staticImportSpecifiersFromSource(text);
+  const root = corpus.root || repoRoot;
+  return (rel, text) => corpus.derive(
+    'staticImportSpecifiers',
+    join(root, rel),
+    () => staticImportSpecifiersFromSource(text),
+  );
+}
+
+export function measureWorkingTree(repoRoot, corpus = createGuardCorpus(repoRoot)) {
+  // Untracked tests count toward new-suite growth. A parent repository's
+  // inventory omits submodule contents on both sides of the comparison.
+  const { paths, testFiles } = workingTreeInventory(corpus);
   const readDisk = diskRead(corpus.read);
-  const testFiles = [...paths].filter(isServerTest).sort();
-  return measureClosures(testFiles, (rel) => (paths.has(rel) ? readDisk(rel) : null));
+  return measureClosures(testFiles, (rel) => (paths.has(rel) ? readDisk(rel) : null), {
+    specifiersFor: specifiersForCorpus(repoRoot, corpus),
+  });
+}
+
+/**
+ * Async working-tree collector that overlaps bounded-concurrency disk reads
+ * with static-import parsing and feeds the same shared closure accounting as
+ * `measureWorkingTree`. Keeps the same Git inventory and fail-closed errors.
+ */
+export async function measureWorkingTreeAsync(
+  repoRoot,
+  corpus = createGuardCorpus(repoRoot),
+  { bootEntry = BOOT_ENTRY, concurrency = 32 } = {},
+) {
+  const { paths, testFiles } = workingTreeInventory(corpus);
+  const parseSpecifiers = specifiersForCorpus(repoRoot, corpus);
+  const readDiskSync = diskRead(corpus.read);
+  const readAsync = typeof corpus.readAsync === 'function'
+    ? (rel) => corpus.readAsync(rel, { allowMissing: true })
+    : (rel) => Promise.resolve().then(() => readDiskSync(rel));
+
+  const textCache = new Map();
+  const deps = new Map();
+  const missingDeps = new Map();
+  const queued = new Set();
+  const queue = [];
+  const enqueue = (rel) => {
+    if (!queued.has(rel) && paths.has(rel)) {
+      queued.add(rel);
+      queue.push(rel);
+    }
+  };
+  for (let i = 0; i < testFiles.length; i += 1) enqueue(testFiles[i]);
+  if (bootEntry) enqueue(bootEntry);
+
+  let cursor = 0;
+  let inFlight = 0;
+  let hadMissing = false;
+  await new Promise((resolveDone, rejectDone) => {
+    let failed = false;
+    const pump = () => {
+      while (!failed && inFlight < concurrency && cursor < queue.length) {
+        const rel = queue[cursor];
+        cursor += 1;
+        inFlight += 1;
+        readAsync(rel).then(
+          (text) => {
+            if (failed) return;
+            textCache.set(rel, text);
+            if (text == null) {
+              hadMissing = true;
+            } else {
+              const specs = parseSpecifiers(rel, text);
+              const next = [];
+              if (specs.length > 0) {
+                const dir = posix.dirname(rel);
+                const seen = new Set();
+                let missing = null;
+                for (let i = 0; i < specs.length; i += 1) {
+                  const target = resolveFromDir(dir, specs[i]);
+                  if (!target || seen.has(target)) continue;
+                  seen.add(target);
+                  if (!paths.has(target)) {
+                    textCache.set(target, null);
+                    if (!missing) missing = [];
+                    missing.push(target);
+                    continue;
+                  }
+                  next.push(target);
+                  enqueue(target);
+                }
+                if (missing) missingDeps.set(rel, missing);
+              }
+              deps.set(rel, next);
+            }
+            inFlight -= 1;
+            if (cursor < queue.length) pump();
+            else if (inFlight === 0) resolveDone();
+          },
+          (error) => {
+            if (failed) return;
+            failed = true;
+            rejectDone(error);
+          },
+        );
+      }
+      if (!failed && inFlight === 0 && cursor >= queue.length) resolveDone();
+    };
+    pump();
+  });
+
+  if (hadMissing) {
+    for (const [rel, next] of deps) {
+      let pruned = null;
+      let missing = missingDeps.get(rel) ?? null;
+      for (let i = 0; i < next.length; i += 1) {
+        const target = next[i];
+        if (textCache.get(target) == null) {
+          if (!pruned) pruned = next.slice(0, i);
+          if (!missing) {
+            missing = [];
+            missingDeps.set(rel, missing);
+          }
+          missing.push(target);
+        } else if (pruned) {
+          pruned.push(target);
+        }
+      }
+      if (pruned) deps.set(rel, pruned);
+    }
+  }
+
+  return buildClosures({
+    testFiles,
+    deps,
+    missingDeps,
+    textCache,
+    hasFile: (rel) => textCache.get(rel) != null,
+    bootEntry,
+  });
 }
 
 /**
@@ -579,7 +870,7 @@ export function measureGitTree(repoRoot, sha, head = null) {
     if (dirty.has(rel)) {
       throw importGrowthBaseError(`Base file ${rel} differs from the worktree but its blob was not loaded from ${String(sha).slice(0, 12)}.`);
     }
-    const shared = head?.texts.get(rel);
+    const shared = head?.texts?.get(rel);
     if (typeof shared === 'string') return shared;
     const abs = join(repoRoot, ...rel.split('/'));
     if (!existsSync(abs)) {
@@ -587,7 +878,26 @@ export function measureGitTree(repoRoot, sha, head = null) {
     }
     return fromDisk(rel);
   };
-  return measureClosures(testFiles, readText, { reuseFrom: head });
+  // An unchanged file in `tree` whose resolved targets all stay present (and
+  // loaded if dirty) and whose unresolved relative targets stay absent in
+  // `tree` has provably identical outgoing edges in base and head.
+  const canReuseNode = head?.deps && head?.missingDeps && head?.texts
+    ? (file, previousDeps) => {
+      if (!tree.has(file) || dirty.has(file) || typeof head.texts.get(file) !== 'string') return false;
+      for (let i = 0; i < previousDeps.length; i += 1) {
+        const target = previousDeps[i];
+        if (!tree.has(target) || (dirty.has(target) && !blobs.has(target))) return false;
+      }
+      const missing = head.missingDeps.get(file);
+      if (missing) {
+        for (let i = 0; i < missing.length; i += 1) {
+          if (tree.has(missing[i])) return false;
+        }
+      }
+      return true;
+    }
+    : null;
+  return measureClosures(testFiles, readText, { reuseFrom: head, canReuseNode });
 }
 
 /**
