@@ -7,7 +7,7 @@ import { vi } from 'vitest';
 
 export const flush = () => new Promise(resolve => setImmediate(resolve));
 
-export const sseClient = () => ({ writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: new EventEmitter() });
+export const sseClient = () => Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn() });
 
 export const firstSseFrame = client => JSON.parse(client.write.mock.calls[0][0].replace(/^data: /, ''));
 

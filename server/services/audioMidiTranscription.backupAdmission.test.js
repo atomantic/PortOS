@@ -45,9 +45,8 @@ afterAll(() => Promise.all(dirs.map(dir => rm(dir, { recursive: true, force: tru
 function observeJob(jobId) {
   const importing = Promise.withResolvers();
   const done = Promise.withResolvers();
-  const req = new EventEmitter();
-  const res = {
-    req, writeHead() {}, end() {},
+  const res = Object.assign(new EventEmitter(), {
+    writeHead() {}, end() {},
     write(message) {
       const frame = JSON.parse(message.slice('data: '.length));
       if (frame.stage === 'importing') importing.resolve(frame);
@@ -56,9 +55,9 @@ function observeJob(jobId) {
         done.resolve(frame);
       }
     },
-  };
+  });
   expect(attachMidiTranscriptionSseClient(jobId, res)).toBe(true);
-  return { importing: importing.promise, done: done.promise, close: () => req.emit('close') };
+  return { importing: importing.promise, done: done.promise, close: () => res.emit('close') };
 }
 
 async function scratch() {

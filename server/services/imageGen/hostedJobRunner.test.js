@@ -34,7 +34,7 @@ const terminalEvent = (jobId) => new Promise((resolve) => {
 
 const sseClient = () => {
   const frames = [];
-  return { frames, writeHead: vi.fn(), write: (frame) => frames.push(JSON.parse(frame.slice('data: '.length))), end: vi.fn(), req: { on: vi.fn() } };
+  return { frames, writeHead: vi.fn(), write: (frame) => frames.push(JSON.parse(frame.slice('data: '.length))), end: vi.fn(), on: vi.fn() };
 };
 
 function exampleProvider() {

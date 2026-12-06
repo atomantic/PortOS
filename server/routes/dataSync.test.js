@@ -163,6 +163,19 @@ describe('GET /api/sync/:category/checksum — forPeer scoping', () => {
     expect(res.status).toBe(200);
     expect(getChecksum).toHaveBeenCalledWith('universe', { forPeerId: undefined });
   });
+
+  it('caps an oversized forPeer at 128 chars on checksum and snapshot routes', async () => {
+    const long = 'p'.repeat(200);
+    const checksum = await request(buildApp()).get(`/api/sync/universe/checksum?forPeer=%20${long}%20`);
+    expect(checksum.status).toBe(200);
+    expect(getChecksum).toHaveBeenCalledWith('universe', { forPeerId: 'p'.repeat(128) });
+
+    const snapshot = await request(buildApp())
+      .get(`/api/sync/universe/snapshot?forPeer=%20${long}%20`)
+      .set(PEER_INSTANCE_ID_HEADER, PEER_ID);
+    expect(snapshot.status).toBe(200);
+    expect(getSnapshot).toHaveBeenCalledWith('universe', { forPeerId: 'p'.repeat(128), slots: undefined });
+  });
 });
 
 // The data-sync category enum is hand-maintained and has to match

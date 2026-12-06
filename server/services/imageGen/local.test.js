@@ -1252,7 +1252,7 @@ describe('imageGen local.generateImage runtime pre-flight', () => {
       code: 'IMAGE_GEN_FLUX2_NOT_INSTALLED',
       status: 400,
     });
-    const response = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: new EventEmitter() };
+    const response = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn() });
     expect(attachSseClient(testJobId, response)).toBe(false);
     expect(rmSpy).toHaveBeenCalledWith(expect.stringContaining('portos-stepwise-'), { recursive: true, force: true });
     rmSpy.mockRestore();
@@ -1276,7 +1276,7 @@ describe('imageGen local.generateImage runtime pre-flight', () => {
       code: 'HEAVY_LOCAL_JOB_BUSY',
       status: 409,
     });
-    const response = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: new EventEmitter() };
+    const response = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn() });
     expect(attachSseClient(testJobId, response)).toBe(false);
     expect(rmSpy).toHaveBeenCalledWith(expect.stringContaining('portos-stepwise-'), { recursive: true, force: true });
     claimSpy.mockRestore();
@@ -1378,10 +1378,10 @@ describe('local render failure delivery', () => {
     child.stderr.emit('data', Buffer.from(stderr));
     child.emit('close', 2);
     expect((await failed).error).toContain(expected);
-    const response = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: new EventEmitter() };
+    const response = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn() });
     expect(attachSseClient(jobId, response)).toBe(true);
     expect(response.write.mock.calls[0][0]).toContain(expected);
-    response.req.emit('close');
+    response.emit('close');
   });
 });
 
@@ -1420,17 +1420,17 @@ describe('local render failure delivery — post-render throw safety net', () =>
       // Still delivers a terminal SSE frame instead of leaving a connected
       // client hanging — replay proves the job settled to 'error', not stuck
       // 'running'.
-      const response = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: new EventEmitter() };
+      const response = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn() });
       expect(attachSseClient(jobId, response)).toBe(true);
       expect(response.write.mock.calls[0][0]).toContain('disk read failed mid-decode');
-      response.req.emit('close');
+      response.emit('close');
 
       // closeJobAfterDelay was scheduled from the outer catch/finally — the
       // job is still present immediately after, then gone once the grace
       // window elapses, proving cleanup was scheduled exactly once (not
       // skipped by the throw).
       vi.advanceTimersByTime(SSE_CLEANUP_DELAY_MS);
-      const late = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: new EventEmitter() };
+      const late = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn() });
       expect(attachSseClient(jobId, late)).toBe(false);
     } finally {
       vi.useRealTimers();
@@ -1475,15 +1475,14 @@ describe('local render terminal dispatch — SSE/lifecycle decoupling (#8915)', 
     // separate write call — let that one through so it doesn't mask the
     // terminal-dispatch assertion below.)
     let writeCalls = 0;
-    const throwingClient = {
+    const throwingClient = Object.assign(new EventEmitter(), {
       writeHead: vi.fn(),
       write: vi.fn(() => {
         writeCalls += 1;
         if (writeCalls > 1) throw new Error('write after end');
       }),
       end: vi.fn(),
-      req: new EventEmitter(),
-    };
+    });
     expect(attachSseClient(jobId, throwingClient)).toBe(true);
 
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1509,12 +1508,11 @@ describe('local render terminal dispatch — SSE/lifecycle decoupling (#8915)', 
     const { attachSseClient } = await import('./local.js');
     const { jobId } = await generateImage({ modelId: 'qwen-image-2.1', prompt: 'a fox' });
 
-    const throwingClient = {
+    const throwingClient = Object.assign(new EventEmitter(), {
       writeHead: vi.fn(),
       write: vi.fn(() => { throw new Error('write after end'); }),
       end: vi.fn(),
-      req: new EventEmitter(),
-    };
+    });
     expect(attachSseClient(jobId, throwingClient)).toBe(true);
 
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1639,10 +1637,10 @@ it('settles a refused close-event publication and releases the process and heavy
     expect((await failed).error).toContain('injected publication admission refusal');
     expect(getActiveJob()).toBeNull();
     expect(releaseClaim.mock.calls.length).toBe(releasedBefore + 1);
-    const response = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: new EventEmitter() };
+    const response = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn() });
     expect(attachSseClient(jobId, response)).toBe(true);
     expect(response.write.mock.calls[0][0]).toContain('injected publication admission refusal');
-    response.req.emit('close');
+    response.emit('close');
     vi.advanceTimersByTime(SSE_CLEANUP_DELAY_MS);
     expect(attachSseClient(jobId, response)).toBe(false);
   } finally { admissionFault.error = null; vi.useRealTimers(); }

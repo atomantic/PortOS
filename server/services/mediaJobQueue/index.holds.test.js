@@ -388,7 +388,7 @@ describe('local video preparation failures', () => {
     expect(failed).toHaveBeenCalledTimes(1);
     expect(readJobs().filter((job) => job.id === omitted.jobId)).toMatchObject([{ status: 'failed' }]);
     for (const path of paths) expect(existsSync(path)).toBe(false);
-    const res = { write: vi.fn(), req: { on: vi.fn() }, writeHead: vi.fn(), flushHeaders: vi.fn(), end: vi.fn() };
+    const res = { write: vi.fn(), on: vi.fn(), writeHead: vi.fn(), flushHeaders: vi.fn(), end: vi.fn() };
     mediaJobQueue.attachSseClient(omitted.jobId, res);
     expect(res.write.mock.calls.flat().join('')).toContain('Could not prepare local video model');
     videoGenEvents.emit('completed', { generationId: explicit.jobId });

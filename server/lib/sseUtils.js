@@ -86,7 +86,10 @@ export const attachSseClient = (jobs, jobId, res) => {
   if (job.lastPayload) {
     res.write(`data: ${JSON.stringify(job.lastPayload)}\n\n`);
   }
-  res.req.on('close', () => {
+  // Watch `res`, not `res.req`: on a POST whose body `express.json()` already
+  // consumed, `req` emits `'close'` as soon as the request body finishes, which
+  // would detach the SSE client before the response stream delivers any frames.
+  res.on('close', () => {
     job.clients = job.clients.filter((c) => c !== res);
   });
   return true;

@@ -152,11 +152,11 @@ describe.each(ADAPTERS)('$name CLI image adapter — shared job lifecycle', ({ n
       child.emit('close', 0, null);
       expect((await failed).error).toContain('injected publication admission refusal');
       expect(adapter.getActiveJob()).toBeNull();
-      const response = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: new EventEmitter() };
+      const response = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn() });
       expect(adapter.attachSseClient(job.jobId, response)).toBe(true);
       expect(response.write.mock.calls[0][0]).toContain('injected publication admission refusal');
       await vi.waitFor(() => expect(existsSync(spawnCalls[0].cwd)).toBe(false));
-      response.req.emit('close');
+      response.emit('close');
     } finally { admissionFault.error = null; }
   });
 
@@ -191,7 +191,7 @@ describe.each(ADAPTERS)('$name CLI image adapter — shared job lifecycle', ({ n
       const client = sseClient();
       expect(adapter.attachSseClient(job.jobId, client)).toBe(true);
       expect(firstSseFrame(client)).toMatchObject({ type: 'error', error: expect.stringMatching(reason) });
-      client.req.emit('close');
+      client.emit('close');
 
       vi.advanceTimersByTime(SSE_CLEANUP_DELAY_MS);
       expect(adapter.attachSseClient(job.jobId, sseClient())).toBe(false);

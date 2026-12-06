@@ -207,7 +207,7 @@ describe('generateContinuousVideoEpisode', () => {
     resolveVideoModel.mockReturnValue({ runtime: 'minimax_h3', name: 'Example H3' });
     const jobId = 'h3-refused';
     const writes = [];
-    const mockRes = { writeHead: vi.fn(), write: vi.fn((chunk) => writes.push(chunk)), end: vi.fn(), req: { on: vi.fn() } };
+    const mockRes = { writeHead: vi.fn(), write: vi.fn((chunk) => writes.push(chunk)), end: vi.fn(), on: vi.fn() };
     const promise = generateContinuousVideoEpisode({
       scenes, bible, framings: [null, 'medium shot'],
       renderOptions: { continuityStrategy: 'window' },
@@ -348,7 +348,7 @@ describe('generateContinuousVideoEpisode', () => {
 
     // Late SSE client still receives the replayed terminal complete frame.
     const writes = [];
-    const lateRes = { writeHead: vi.fn(), write: vi.fn((chunk) => writes.push(chunk)), end: vi.fn(), req: { on: vi.fn() } };
+    const lateRes = { writeHead: vi.fn(), write: vi.fn((chunk) => writes.push(chunk)), end: vi.fn(), on: vi.fn() };
     expect(attachEpisodeSseClient(jobId, lateRes)).toBe(true);
     expect(writes.join('')).toContain('"type":"complete"');
 
@@ -366,7 +366,7 @@ describe('generateContinuousVideoEpisode', () => {
 
     const jobId = 'cancel-local-ep';
     const writes = [];
-    const mockRes = { writeHead: vi.fn(), write: vi.fn((chunk) => writes.push(chunk)), end: vi.fn(), req: { on: vi.fn() } };
+    const mockRes = { writeHead: vi.fn(), write: vi.fn((chunk) => writes.push(chunk)), end: vi.fn(), on: vi.fn() };
     const promise = generateContinuousVideoEpisode({
       scenes, bible, framings: [null, 'medium shot'],
       backend: 'local',
@@ -402,7 +402,7 @@ describe('generateContinuousVideoEpisode', () => {
 
     const jobId = `cancel-${backend}-ep`;
     const writes = [];
-    const mockRes = { writeHead: vi.fn(), write: vi.fn((chunk) => writes.push(chunk)), end: vi.fn(), req: { on: vi.fn() } };
+    const mockRes = { writeHead: vi.fn(), write: vi.fn((chunk) => writes.push(chunk)), end: vi.fn(), on: vi.fn() };
     const promise = generateContinuousVideoEpisode({
       scenes, bible, framings: [null, 'medium shot'], backend, jobId,
     });
@@ -442,7 +442,7 @@ describe('generateContinuousVideoEpisode', () => {
       const mod = await import('./continuousVideo.js');
       const jobId = 'delayed-setup-fail';
       const writes = [];
-      const mockRes = { writeHead: vi.fn(), write: vi.fn((chunk) => writes.push(chunk)), end: vi.fn(), req: { on: vi.fn() } };
+      const mockRes = { writeHead: vi.fn(), write: vi.fn((chunk) => writes.push(chunk)), end: vi.fn(), on: vi.fn() };
 
       const promise = mod.generateContinuousVideoEpisode({
         scenes, bible, framings: [null, 'medium shot'], backend: 'local', jobId,
@@ -461,7 +461,7 @@ describe('generateContinuousVideoEpisode', () => {
 
       // Late client within cleanup window receives replayed error; after delay job is evicted.
       const lateWrites = [];
-      const lateRes = { writeHead: vi.fn(), write: vi.fn((chunk) => lateWrites.push(chunk)), end: vi.fn(), req: { on: vi.fn() } };
+      const lateRes = { writeHead: vi.fn(), write: vi.fn((chunk) => lateWrites.push(chunk)), end: vi.fn(), on: vi.fn() };
       expect(mod.attachEpisodeSseClient(jobId, lateRes)).toBe(true);
       expect(lateWrites.join('')).toContain('cold backend import failed');
 

@@ -266,7 +266,7 @@ describe('mediaJobQueue', () => {
           }
         },
         end: () => {},
-        req: { on: () => {} },
+        on: () => {},
       })).toBe(true);
       // Discard the subscription's initial status replay; observe admission's fan-out.
       frames.length = 0;
@@ -493,7 +493,7 @@ describe('mediaJobQueue', () => {
         remoteMedia: expect.objectContaining({ reconcile: true, cancelRequested: true }) }));
     } else {
       expect(generate).not.toHaveBeenCalled();
-      const response = { write: vi.fn(), req: { on: vi.fn() }, writeHead: vi.fn(), end: vi.fn() };
+      const response = { write: vi.fn(), on: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
       mediaJobQueue.attachSseClient(jobId, response);
       expect(response.write.mock.calls.flat().join('')).toContain('"type":"canceled"');
     }
@@ -697,7 +697,7 @@ describe('mediaJobQueue', () => {
         }
       },
       end: () => {}, // sseUtils calls c.end() on deferred cleanup after a terminal frame
-      req: { on: () => {} },
+      on: () => {},
     };
     expect(mediaJobQueue.attachSseClient(job.jobId, res)).toBe(true);
 
@@ -741,7 +741,7 @@ describe('mediaJobQueue', () => {
         }
       },
       end: () => {},
-      req: { on: () => {} },
+      on: () => {},
     })).toBe(true);
 
     videoGenEvents.emit('status', {

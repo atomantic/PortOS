@@ -536,7 +536,7 @@ describe('autopilot conductor', () => {
       writeHead: () => {},
       write: (chunk) => writes.push(chunk),
       end: () => {},
-      req: { on: () => {} },
+      on: () => {},
     });
 
     const canceled = autopilot.cancelSeriesAutopilot(seriesId);

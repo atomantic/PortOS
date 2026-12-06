@@ -203,7 +203,7 @@ describe('mediaJobQueue', () => {
       expect(mediaJobQueue.getJob(jobId)).toMatchObject(expected);
       expect(progressEvents).toHaveBeenLastCalledWith(expected);
 
-      const response = { writeHead: vi.fn(), write: vi.fn(), req: { on: vi.fn() } };
+      const response = { writeHead: vi.fn(), write: vi.fn(), on: vi.fn() };
       expect(mediaJobQueue.attachSseClient(jobId, response)).toBe(true);
       expect(response.write).toHaveBeenCalledWith('data: ' + JSON.stringify({
         type: 'progress', progress: 0.37, message: 'Upscaling', etaMs: 80_000,
@@ -804,7 +804,7 @@ describe('mediaJobQueue', () => {
     await mediaJobQueue.initMediaJobQueue();
 
     // Fake response that captures writeHead/write/end calls so we can assert
-    // the route did NOT short-circuit with a terminal `error` frame. `req.on`
+    // the route did NOT short-circuit with a terminal `error` frame. `res.on`
     // is required by lib/sseUtils.js#attachSseClient (it wires a 'close'
     // listener to clean up the client list).
     const writes = [];
@@ -812,7 +812,7 @@ describe('mediaJobQueue', () => {
       writeHead: vi.fn(),
       write: vi.fn((s) => writes.push(s)),
       end: vi.fn(),
-      req: { on: vi.fn() },
+      on: vi.fn(),
     };
     const ok = mediaJobQueue.attachSseClient(queuedId, fakeRes);
     expect(ok).toBe(true);

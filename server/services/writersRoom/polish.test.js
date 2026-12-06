@@ -164,7 +164,7 @@ function makeFakeClient() {
   let resolveDone;
   const done = new Promise((r) => { resolveDone = r; });
   const res = {
-    req: { on: () => {} },
+    on: () => {},
     writeHead: () => {},
     end: () => {},
     write: (msg) => {

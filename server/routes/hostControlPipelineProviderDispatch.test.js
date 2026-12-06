@@ -110,18 +110,18 @@ describe('Pipeline generation never reaches a CLI provider for unauthorized call
           // A provider call is not completion: persistence is still in flight.
           // Await the public SSE terminal frame (including its late replay) so
           // the next local/operator request cannot reuse the previous run.
-          const connection = new EventEmitter();
+          const connection = Object.assign(new EventEmitter(), {
+            writeHead() {},
+            end() {},
+            write() {},
+          });
           try {
             const terminal = await new Promise((resolve) => {
-              expect(attachClient(SERIES_ID, {
-                req: connection,
-                writeHead() {},
-                end() {},
-                write(frame) {
-                  const payload = JSON.parse(frame.slice('data: '.length));
-                  if (['complete', 'error', 'canceled'].includes(payload.type)) resolve(payload);
-                },
-              })).toBe(true);
+              connection.write = (frame) => {
+                const payload = JSON.parse(frame.slice('data: '.length));
+                if (['complete', 'error', 'canceled'].includes(payload.type)) resolve(payload);
+              };
+              expect(attachClient(SERIES_ID, connection)).toBe(true);
             });
             expect(terminal).toMatchObject({ type: 'complete', runId: response.body.runId });
             // The coordinator marks the run finished after broadcasting.

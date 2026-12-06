@@ -50,20 +50,22 @@ describe('Docker containment routes', () => {
     expect(status.status).toBe(200);
     expect(status.body).toMatchObject({ enabled: false, state: 'disabled', ready: false });
     const expectedOff = {
-      status: 'refused',
-      code: 'CONTAINMENT_UNAVAILABLE',
-      state: 'disabled',
-      reason: 'Docker containment is off. Turn it on in Settings > Features first.',
       error: 'Docker containment is off. Turn it on in Settings > Features first.',
-      contained: false,
+      code: 'CONTAINMENT_UNAVAILABLE',
       timestamp: expect.any(Number),
+      context: {
+        status: 'refused',
+        state: 'disabled',
+        reason: 'Docker containment is off. Turn it on in Settings > Features first.',
+        contained: false,
+      },
     };
     const run = await request(app).post('/api/docker-containment/run').send({ worktree, phase: 'validate', command: 'npm test' });
     expect(run.status).toBe(409);
-    expect(run.body).toMatchObject(expectedOff);
+    expect(run.body).toEqual(expectedOff);
     const pull = await request(app).post('/api/docker-containment/pull').send({ major: 22 });
     expect(pull.status).toBe(409);
-    expect(pull.body).toMatchObject(expectedOff);
+    expect(pull.body).toEqual(expectedOff);
     expect(gate.resolveEngine).not.toHaveBeenCalled();
     expect(gate.spawn).not.toHaveBeenCalled();
   });
@@ -75,22 +77,27 @@ describe('Docker containment routes', () => {
     gate.resolveEngine = vi.fn(() => verdict);
     const res = await request(app).post('/api/docker-containment/run').send({ worktree, phase: 'install', command: 'npm ci' });
     expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({
-      status: 'refused',
-      code: 'CONTAINMENT_UNAVAILABLE',
-      reason: verdict.message,
+    expect(res.body).toEqual({
       error: verdict.message,
-      contained: false,
+      code: 'CONTAINMENT_UNAVAILABLE',
       timestamp: expect.any(Number),
+      context: {
+        status: 'refused',
+        state,
+        reason: verdict.message,
+        contained: false,
+      },
     });
     const pull = await request(app).post('/api/docker-containment/pull').send({ major: 22 });
     expect(pull.status).toBe(409);
-    expect(pull.body).toMatchObject({
-      ok: false,
-      code: 'CONTAINMENT_UNAVAILABLE',
-      state,
+    expect(pull.body).toEqual({
       error: verdict.message,
+      code: 'CONTAINMENT_UNAVAILABLE',
       timestamp: expect.any(Number),
+      context: {
+        ok: false,
+        state,
+      },
     });
     expect(gate.spawn).not.toHaveBeenCalled();
   });

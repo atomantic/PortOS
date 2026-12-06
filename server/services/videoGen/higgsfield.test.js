@@ -125,9 +125,9 @@ it('rejects an unsupported frame with a PNG filename and cleans the staged input
   expect(await waitForTerminal(job.jobId)).toMatchObject({
     type: 'failed', code: 'HIGGSFIELD_INPUT_INVALID', error: expect.stringContaining('accepts PNG, JPEG, WebP or GIF'),
   });
-  const sse = { req: new EventEmitter(), writeHead: vi.fn(), write: vi.fn() };
+  const sse = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn() });
   expect(higgsfield.attachSseClient(job.jobId, sse)).toBe(true);
-  sse.req.emit('close');
+  sse.emit('close');
   expect(sse.write).toHaveBeenCalledWith(expect.stringContaining('"code":"HIGGSFIELD_INPUT_INVALID"'));
   await expect(stat(unsupported)).rejects.toMatchObject({ code: 'ENOENT' });
   expect(uploadHiggsfieldFile).not.toHaveBeenCalled();

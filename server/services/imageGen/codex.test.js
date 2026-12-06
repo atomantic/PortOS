@@ -92,7 +92,7 @@ const codex = await import('./codex.js');
 const { imageGenEvents } = await import('../imageGenEvents.js');
 
 const flush = () => new Promise((r) => setImmediate(r));
-const sseClient = () => ({ writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: new EventEmitter() });
+const sseClient = () => Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn() });
 
 beforeEach(async () => {
   setPlatform('linux');
@@ -1049,7 +1049,7 @@ describe('codex provider — Windows shim lifecycle', () => {
     const client = sseClient();
     expect(codex.attachSseClient(first.jobId, client)).toBe(true);
     expect(client.write).toHaveBeenCalledWith(`data: ${JSON.stringify({ type: 'canceled', reason: 'Canceled' })}\n\n`);
-    client.req.emit('close');
+    client.emit('close');
     await flush();
     expect(codex.getActiveJob()).toMatchObject({ generationId: second.jobId });
     expect(codex.cancelAll()).toBe(true);

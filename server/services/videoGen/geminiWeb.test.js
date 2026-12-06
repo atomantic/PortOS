@@ -343,7 +343,7 @@ describe('Gemini web video lane', () => {
 describe('Gemini web video lane — frame sequence', () => {
   const record = (jobId) => {
     const frames = [];
-    const res = { writeHead: vi.fn(), write: (msg) => frames.push(JSON.parse(msg.slice(6))), end: vi.fn(), req: { on: vi.fn() } };
+    const res = { writeHead: vi.fn(), write: (msg) => frames.push(JSON.parse(msg.slice(6))), end: vi.fn(), on: vi.fn() };
     expect(gemini.attachSseClient(jobId, res)).toBe(true);
     const events = [];
     for (const name of ['status', 'progress', 'completed', 'failed']) {

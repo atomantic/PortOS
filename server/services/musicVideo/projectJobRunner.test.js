@@ -248,7 +248,7 @@ describe('late clients', () => {
     const { jobId } = runner.start('p', async () => ({ result: 1 }));
     await settled(runner, jobId);
     const written = [];
-    const res = { writeHead: vi.fn(), write: (m) => written.push(m), req: { on: vi.fn() }, end: vi.fn() };
+    const res = { writeHead: vi.fn(), write: (m) => written.push(m), on: vi.fn(), end: vi.fn() };
     expect(runner.attachClient(jobId, res)).toBe(true);
     expect(written).toEqual([`data: ${JSON.stringify({ type: 'complete', result: 1 })}\n\n`]);
     await vi.advanceTimersByTimeAsync(10_000);

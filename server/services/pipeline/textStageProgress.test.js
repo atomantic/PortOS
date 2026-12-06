@@ -11,7 +11,7 @@ import {
 } from './textStageProgress.js';
 
 // Minimal Express `res` stand-in: records the SSE frames written to it and
-// exposes the `req` close hook the attach path registers against.
+// exposes the `res` close hook the attach path registers against.
 function fakeRes() {
   const closeHandlers = [];
   return {
@@ -21,7 +21,7 @@ function fakeRes() {
     writeHead(status, headers) { this.headers = { status, ...headers }; },
     write(chunk) { this.written.push(chunk); },
     end() { this.ended = true; },
-    req: { on: (evt, fn) => { if (evt === 'close') closeHandlers.push(fn); } },
+    on: (evt, fn) => { if (evt === 'close') closeHandlers.push(fn); },
     fireClose: () => closeHandlers.forEach((fn) => fn()),
   };
 }

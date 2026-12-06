@@ -16,7 +16,7 @@ const { startOtioExport, attachOtioExport, cancelOtioExport, acquireOtioDownload
 
 const stream = () => {
   const frames = [];
-  return { frames, res: { writeHead: vi.fn(), write: (m) => frames.push(JSON.parse(m.replace(/^data: /, ''))), end: vi.fn(), req: { on: vi.fn() } } };
+  return { frames, res: { writeHead: vi.fn(), write: (m) => frames.push(JSON.parse(m.replace(/^data: /, ''))), end: vi.fn(), on: vi.fn() } };
 };
 // The job makes a real temp dir before it writes, so wait on what the test asserts.
 const settle = (ready = () => true) => vi.waitFor(() => expect(Boolean(ready())).toBe(true));

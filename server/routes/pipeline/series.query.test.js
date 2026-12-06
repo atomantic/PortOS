@@ -11,9 +11,11 @@ vi.mock('../../services/pipeline/series.js', async (importOriginal) => ({
   getSeries: (...a) => getSeries(...a),
 }));
 const createIssue = vi.fn();
+const listIssues = vi.fn();
 vi.mock('../../services/pipeline/issues.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createIssue: (...a) => createIssue(...a),
+  listIssues: (...a) => listIssues(...a),
 }));
 
 const seriesRoutes = (await import('./series.js')).default;
@@ -78,4 +80,37 @@ describe('POST /api/pipeline/series/:id/issues arc pointers (#17719)', () => {
     expect(res.body.code).toBe('PIPELINE_ISSUE_SEASON_LOCKED');
     expect(createIssue).not.toHaveBeenCalled();
   });
+});
+
+describe('GET /api/pipeline/series/:id/issues query validation (#21778)', () => {
+  beforeEach(() => {
+    getSeries.mockReset().mockResolvedValue({ id: 's1' });
+    listIssues.mockReset();
+  });
+
+  it('returns the bare list without pagination when offset and limit are omitted', async () => {
+    listIssues.mockResolvedValue([{ id: 'iss-1' }]);
+    const res = await request(app).get('/api/pipeline/series/s1/issues');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([{ id: 'iss-1' }]);
+    expect(listIssues).toHaveBeenCalledWith({ seriesId: 's1', withHistory: false });
+  });
+
+  it('applies defaults when only one pagination param is supplied', async () => {
+    listIssues.mockResolvedValue({ items: [], total: 0, offset: 5, limit: 1000 });
+    const res = await request(app).get('/api/pipeline/series/s1/issues?offset=5');
+    expect(res.status).toBe(200);
+    expect(listIssues).toHaveBeenCalledWith({ seriesId: 's1', offset: 5, limit: 1000, paginated: true, withHistory: false });
+  });
+
+  it.each(['?offset=-1', '?limit=0', '?limit=1001', '?offset=abc', '?limit=', '?offset=1&offset=2', '?limit=1&limit=2'])(
+    'rejects invalid query %s with 400 before reading the series or issues',
+    async (qs) => {
+      const res = await request(app).get(`/api/pipeline/series/s1/issues${qs}`);
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_ERROR');
+      expect(getSeries).not.toHaveBeenCalled();
+      expect(listIssues).not.toHaveBeenCalled();
+    },
+  );
 });

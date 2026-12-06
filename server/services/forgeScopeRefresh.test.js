@@ -27,7 +27,7 @@ const fakeChild = () => {
 // An SSE response double: every frame the job broadcasts, parsed.
 const attachFrames = (jobId) => {
   const frames = [];
-  const res = { writeHead: vi.fn(), write: (msg) => frames.push(JSON.parse(msg.replace(/^data: /, ''))), end: vi.fn(), req: { on: vi.fn() } };
+  const res = { writeHead: vi.fn(), write: (msg) => frames.push(JSON.parse(msg.replace(/^data: /, ''))), end: vi.fn(), on: vi.fn() };
   expect(attachForgeScopeRefreshClient(jobId, res)).toBe(true);
   return frames;
 };

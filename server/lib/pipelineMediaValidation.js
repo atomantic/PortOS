@@ -145,9 +145,14 @@ export const stageConfigUpdateSchema = z.object({
 // Query params for GET /api/pipeline/series/:id/issues — both are optional;
 // when either is present the route returns { items, total, offset, limit }
 // instead of the legacy raw array so callers can page large series.
+const optionalQueryInt = (schema) => z.preprocess(
+  (v) => (v === undefined ? undefined : (typeof v === 'string' && v.trim() !== '' ? Number(v) : v)),
+  schema.optional(),
+);
+
 export const issuesListQuerySchema = z.object({
-  offset: z.preprocess((v) => (v === undefined ? 0 : Number(v)), z.number().int().min(0)).default(0),
-  limit: z.preprocess((v) => (v === undefined ? 1000 : Number(v)), z.number().int().min(1).max(1000)).default(1000),
+  offset: optionalQueryInt(z.number().int().min(0)),
+  limit: optionalQueryInt(z.number().int().min(1).max(1000)),
 });
 
 export const issueCreateSchema = z.object({
