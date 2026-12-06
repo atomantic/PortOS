@@ -265,6 +265,145 @@ export const HTTP_METHODS = METHODS.map((method) => method.toLowerCase());
 
 const TRAILING_SLASH_REGEXP = /\/+$/;
 const MATCHING_GROUP_REGEXP = /\((?:\?<(.*?)>)?(?!\?)/g;
+// Every character that triggers path-to-regexp syntax or a PathError in parsePattern().
+const PATTERN_META_REGEXP = /[:*{}()[\]?+!\\]/;
+const EMPTY_PARAMS = Object.freeze(Object.create(null));
+const SEGMENT_PREFIX = Symbol('portos.http.segmentPrefix');
+const DISPATCH_INDEX = Symbol('portos.http.dispatchIndex');
+
+function isAscii(str) {
+  for (let i = 0; i < str.length; i++) {
+    if (str.charCodeAt(i) > 127) return false;
+  }
+  return true;
+}
+
+// ASCII-only case-insensitive prefix match matching non-unicode JS RegExp /i
+// semantics (ES262 Canonicalize never folds non-ASCII code units into ASCII).
+function matchesPrefixIgnoreCase(input, lowerPrefix) {
+  const len = lowerPrefix.length;
+  for (let i = 0; i < len; i++) {
+    let c = input.charCodeAt(i);
+    if (c >= 65 && c <= 90) c += 32;
+    if (c !== lowerPrefix.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+/**
+ * Zero-RegExp matcher for a plain static string (no path-to-regexp syntax, and
+ * ASCII-only when case-insensitive). Preserves exact `matchPattern` match length
+ * (including greedy trailing `/` capture when `trailing` is true) and case.
+ */
+function literalMatcher(literal, { sensitive, end, trailing }) {
+  const len = literal.length;
+  const lower = sensitive ? literal : literal.toLowerCase();
+  return (input) => {
+    const inputLen = input.length;
+    if (inputLen < len) return false;
+    if (inputLen === len) {
+      if (sensitive ? input !== literal : !matchesPrefixIgnoreCase(input, lower)) return false;
+      return { params: EMPTY_PARAMS, path: input };
+    }
+    if (input.charCodeAt(len) !== 47) return false;
+    if (end && (!trailing || inputLen !== len + 1)) return false;
+    if (sensitive ? !input.startsWith(literal) : !matchesPrefixIgnoreCase(input, lower)) return false;
+    if (trailing && inputLen === len + 1) return { params: EMPTY_PARAMS, path: input };
+    return { params: EMPTY_PARAMS, path: input.slice(0, len) };
+  };
+}
+
+function rawTwoSegmentPrefix(str) {
+  if (str.charCodeAt(0) !== 47) return null;
+  const s1 = str.indexOf('/', 1);
+  if (s1 <= 1) return null;
+  const s2 = str.indexOf('/', s1 + 1);
+  const end = s2 === -1 ? str.length : s2;
+  if (end <= s1 + 1) return null;
+  return str.slice(0, end);
+}
+
+/**
+ * Extract the normalized two-segment static prefix (`/<seg1>/<seg2>`) for a
+ * single-string route or middleware path when every matching request pathname
+ * is guaranteed to share those exact two leading segments.
+ */
+function extractLayerSegmentPrefix(path, opts) {
+  if (typeof path !== 'string') return null;
+  const sensitive = Boolean(opts.sensitive);
+  const effective = opts.strict ? path : loosen(path);
+  const prefix = rawTwoSegmentPrefix(effective);
+  if (!prefix || PATTERN_META_REGEXP.test(prefix)) return null;
+  if (!sensitive && !isAscii(prefix)) return null;
+  return { key: sensitive ? prefix : prefix.toLowerCase(), sensitive };
+}
+
+function extractTwoSegmentKey(pathname, sensitive) {
+  const prefix = rawTwoSegmentPrefix(pathname);
+  if (!prefix || sensitive) return prefix;
+  for (let i = 1; i < prefix.length; i++) {
+    const c = prefix.charCodeAt(i);
+    if (c >= 65 && c <= 90) return prefix.toLowerCase();
+  }
+  return prefix;
+}
+
+function findNextIndex(bucket, minIdx) {
+  const len = bucket.length;
+  if (len === 0 || bucket[len - 1] < minIdx) return -1;
+  if (bucket[0] >= minIdx) return bucket[0];
+  let lo = 0;
+  let hi = len - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (bucket[mid] < minIdx) lo = mid + 1;
+    else hi = mid;
+  }
+  return bucket[lo];
+}
+
+/**
+ * Index contiguous runs of 2+ layers that share a two-segment static prefix
+ * (`/<seg1>/<seg2>`) and case-sensitivity flag so `routerProto.handle()` can
+ * jump non-matching mounts in O(1) while preserving exact registration order.
+ */
+function buildDispatchIndex(stack) {
+  const len = stack.length;
+  let blockAt = null;
+  let i = 0;
+  while (i < len) {
+    const info = stack[i][SEGMENT_PREFIX];
+    if (!info) {
+      i++;
+      continue;
+    }
+    const sensitive = info.sensitive;
+    const start = i;
+    let end = i + 1;
+    while (end < len) {
+      const nextInfo = stack[end][SEGMENT_PREFIX];
+      if (!nextInfo || nextInfo.sensitive !== sensitive) break;
+      end++;
+    }
+    if (end - start >= 2) {
+      const buckets = new Map();
+      for (let j = start; j < end; j++) {
+        const key = stack[j][SEGMENT_PREFIX].key;
+        let list = buckets.get(key);
+        if (!list) {
+          list = [];
+          buckets.set(key, list);
+        }
+        list.push(j);
+      }
+      const block = { start, end, sensitive, buckets };
+      if (!blockAt) blockAt = new Array(len);
+      for (let j = start; j < end; j++) blockAt[j] = block;
+    }
+    i = end;
+  }
+  return { length: len, blockAt };
+}
 
 const isPromise = (value) => Boolean(value) && (typeof value === 'object' || typeof value === 'function') && typeof value.then === 'function';
 
@@ -319,17 +458,35 @@ function invoke(fn, args, next) {
 /** One stack entry: a handler plus the path matcher(s) it is registered under. */
 function createLayer(path, options, fn) {
   const opts = options || {};
-  const matcher = (p) => (p instanceof RegExp
-    ? regexpMatcher(p)
-    : matchPattern(opts.strict ? p : loosen(p), {
-      sensitive: opts.sensitive,
-      end: opts.end,
-      trailing: !opts.strict,
-      decode: decodeParam,
-    }));
-  const matchers = Array.isArray(path) ? path.map(matcher) : [matcher(path)];
   const slash = path === '/' && opts.end === false;
+  const sensitive = Boolean(opts.sensitive);
+  const end = opts.end !== false;
+  const trailing = !opts.strict;
+  const compile = (p) => {
+    if (p instanceof RegExp) return regexpMatcher(p);
+    const effective = opts.strict ? p : loosen(p);
+    if (typeof effective === 'string' && !PATTERN_META_REGEXP.test(effective) && (sensitive || isAscii(effective))) {
+      return literalMatcher(effective, { sensitive, end, trailing });
+    }
+    return matchPattern(effective, {
+      sensitive,
+      end,
+      trailing,
+      decode: decodeParam,
+    });
+  };
+  let singleMatcher = null;
+  let matchers = null;
+  if (!slash) {
+    if (Array.isArray(path)) {
+      matchers = path.map(compile);
+      if (matchers.length === 1) singleMatcher = matchers[0];
+    } else {
+      singleMatcher = compile(path);
+    }
+  }
   return {
+    [SEGMENT_PREFIX]: slash ? null : extractLayerSegmentPrefix(path, opts),
     handle: fn,
     name: fn.name || '<anonymous>',
     route: undefined,
@@ -337,7 +494,8 @@ function createLayer(path, options, fn) {
     // `{ params, path }` or false; throws the decode error for a malformed escape.
     match(p) {
       if (p == null) return false;
-      if (slash) return { params: {}, path: '' };
+      if (slash) return { params: EMPTY_PARAMS, path: '' };
+      if (singleMatcher) return singleMatcher(p);
       for (const m of matchers) {
         const result = m(p);
         if (result) return result;
@@ -602,11 +760,48 @@ const routerProto = Object.setPrototypeOf({
       const path = getPathname(req);
       if (path == null) return done(layerError);
 
+      let dispatchIndex = self[DISPATCH_INDEX];
+      if (!dispatchIndex || dispatchIndex.length !== stack.length) {
+        dispatchIndex = buildDispatchIndex(stack);
+        self[DISPATCH_INDEX] = dispatchIndex;
+      }
+      const blockAt = dispatchIndex.blockAt;
+      let keySensitive = null;
+      let keyInsensitive = null;
+      let hasKeySensitive = false;
+      let hasKeyInsensitive = false;
+
       let layer;
       let match;
       let matched = false;
       let route;
       while (!matched && idx < stack.length) {
+        if (blockAt) {
+          const block = blockAt[idx];
+          if (block) {
+            let key;
+            if (block.sensitive) {
+              if (!hasKeySensitive) {
+                keySensitive = extractTwoSegmentKey(path, true);
+                hasKeySensitive = true;
+              }
+              key = keySensitive;
+            } else {
+              if (!hasKeyInsensitive) {
+                keyInsensitive = extractTwoSegmentKey(path, false);
+                hasKeyInsensitive = true;
+              }
+              key = keyInsensitive;
+            }
+            const bucket = key !== null ? block.buckets.get(key) : undefined;
+            const nextIdx = bucket ? findNextIndex(bucket, idx) : -1;
+            if (nextIdx === -1) {
+              idx = block.end;
+              continue;
+            }
+            idx = nextIdx;
+          }
+        }
         layer = stack[idx++];
         match = matchLayer(layer, path);
         route = layer.route;
@@ -631,12 +826,18 @@ const routerProto = Object.setPrototypeOf({
       if (route) req.route = route;
       req.params = self.mergeParams ? mergeParams(match.params, parentParams) : match.params;
       const layerPath = match.path;
-      processParams(self.params, Object.keys(match.params), paramcalled, req, res, (paramErr) => {
-        if (paramErr) next(layerError || paramErr);
-        else if (route) layer.handleRequest(req, res, next);
+      if (match.params === EMPTY_PARAMS) {
+        if (route) layer.handleRequest(req, res, next);
         else trimPrefix(layer, layerError, layerPath, path);
         sync = 0;
-      });
+      } else {
+        processParams(self.params, Object.keys(match.params), paramcalled, req, res, (paramErr) => {
+          if (paramErr) next(layerError || paramErr);
+          else if (route) layer.handleRequest(req, res, next);
+          else trimPrefix(layer, layerError, layerPath, path);
+          sync = 0;
+        });
+      }
     }
 
     function trimPrefix(layer, layerError, layerPath, path) {
@@ -680,6 +881,7 @@ const routerProto = Object.setPrototypeOf({
       if (typeof fn !== 'function') throw new TypeError('argument handler must be a function');
       this.stack.push(createLayer(path, { sensitive: this.caseSensitive, strict: false, end: false }, fn));
     }
+    this[DISPATCH_INDEX] = null;
     return this;
   },
 
@@ -690,6 +892,7 @@ const routerProto = Object.setPrototypeOf({
     });
     layer.route = route;
     this.stack.push(layer);
+    this[DISPATCH_INDEX] = null;
     return route;
   },
 }, Function.prototype);
@@ -716,5 +919,6 @@ export function Router(options) {
   router.params = {};
   router.strict = opts.strict;
   router.stack = [];
+  router[DISPATCH_INDEX] = null;
   return router;
 }
