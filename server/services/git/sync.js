@@ -4,7 +4,7 @@ import { join, resolve } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { execGit, execGitSafe } from '../../lib/execGit.js';
 import { clearStaleGitLock } from '../../lib/gitStaleLock.js';
-import { assertSafeRef } from '../../lib/gitArgs.js';
+import { assertSafeRef, isSafeGitRef } from '../../lib/gitArgs.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   withCheckoutMutation,
@@ -226,6 +226,28 @@ export async function updateDefaultBranch(dir, { expectedRuntime } = {}) {
       await verifyRuntimeUpdate(dir, expectedRuntime, 'HEAD');
     }
     return result;
+  });
+}
+
+/** Advance a clean managed checkout to exactly the recovery's reviewed commit. */
+export async function updatePinnedRuntimeBranch(dir, { branch, commit }) {
+  if (!isSafeGitRef(branch) || !/^[a-f0-9]{40}$/.test(commit)) throw runtimeBranchChanged();
+  return withCheckoutMutation(dir, async () => {
+    const verify = async () => {
+      const status = await execGitSafe(['status', '--porcelain', '--untracked-files=normal'], dir, { ignoreExitCode: true });
+      if (status.exitCode !== 0 || status.terminated || status.stdout.trim()
+        || await getBranch(dir) !== branch || await rebaseInProgress(dir)) throw runtimeBranchChanged();
+    };
+    await verify();
+    await execGitSafe(['fetch', '--no-tags', 'origin', `refs/heads/${branch}`], dir);
+    await verify();
+    const fetched = await execGitSafe(['rev-parse', 'FETCH_HEAD'], dir);
+    if (fetched.stdout.trim() !== commit) throw runtimeBranchChanged();
+    const move = await execGitSafe(['merge', '--ff-only', commit], dir);
+    const head = await execGitSafe(['rev-parse', 'HEAD'], dir);
+    if (head.stdout.trim() !== commit) throw runtimeBranchChanged();
+    await verify();
+    return { success: true, branch, output: move.stdout };
   });
 }
 

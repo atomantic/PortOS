@@ -53,6 +53,7 @@ export async function runAppUpdate({
   automatic = false,
   installPackages = false,
   acknowledgeInterruption = false,
+  eidoverseSession,
 }) {
   const app = await appsService.getAppById(appId);
   if (!app) return { ok: false, reason: 'not-found', appId: null, code: null, message: 'App not found' };
@@ -127,6 +128,7 @@ export async function runAppUpdate({
     let errorContext = null;
     result = await appUpdater.updateApp(app, emit, {
       ...(installPackages && { installPackages }),
+      ...(!automatic && eidoverseSession && { eidoverseSession }),
       ...(automatic ? { automatic } : {}),
       ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}),
       syncFork,

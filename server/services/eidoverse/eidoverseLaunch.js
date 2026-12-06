@@ -6,6 +6,7 @@
  */
 import { isAbsolute, normalize } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
+import { assertNoEidoverseRecoveryHold } from './eidoverseWorldUpgradePreflight.js';
 import { parseCommandArgs } from '../../lib/commandSecurity.js';
 import { eidoverseStartCommand, hasLoopbackPreload, withLoopbackPreload } from '../../lib/eidoverse/eidoverseStartCommand.js';
 import { getAllApps, notifyAppsChanged, updateApp } from '../apps.js';
@@ -49,6 +50,7 @@ export async function launchEidoverseProcess(app) {
       status: 409, code: 'EIDOVERSE_LAUNCH_UNAVAILABLE',
     });
   }
+  await assertNoEidoverseRecoveryHold(app);
   const { startCommands: [command] } = await syncEidoverseStartCommand(app);
   if ((await readStatus(app)).status !== 'not_found') await deleteApp(EIDOVERSE_PROCESS_NAME, app.pm2Home);
   return startWithCommand(EIDOVERSE_PROCESS_NAME, app.repoPath, command, {
@@ -58,6 +60,7 @@ export async function launchEidoverseProcess(app) {
 
 /** Plain PM2 restart when the entry already carries the preload; otherwise recreate it. */
 export async function restartEidoverseProcess(app) {
+  await assertNoEidoverseRecoveryHold(app);
   const current = await readStatus(app, { includeScript: true });
   const [bun] = parseCommandArgs(app.startCommands?.[0] || '');
   const normalizePath = (path) => process.platform === 'win32' ? normalize(path).toLowerCase() : normalize(path);

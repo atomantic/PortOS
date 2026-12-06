@@ -16,7 +16,7 @@ import RemoteBranchesPanel from './git/RemoteBranchesPanel';
 // the repo reads (a reload swaps every panel below the header for a spinner),
 // branch-row state, and the cross-panel busy flags that gate Rebase & push.
 // Each panel under `./git/` owns the state only it uses.
-export default function GitTab({ appId, appName, repoPath }) {
+export default function GitTab({ appId, app, appName, repoPath }) {
   const repo = useGitRepoData(repoPath);
   const { gitInfo, loading, branches, loadGitData, loadGitInfo, loadRemoteBranches } = repo;
   const branchActions = useBranchActions({
@@ -56,6 +56,7 @@ export default function GitTab({ appId, appName, repoPath }) {
       <RepositorySourcePanel
         appId={appId}
         appName={appName}
+        canRecoverWorldSave={app?.pm2ProcessNames?.includes('eidoverse-worlds') ?? false}
         refreshKey={repo.sourceRefreshKey}
         hasLocalChanges={Boolean(gitInfo?.status?.files?.length)}
         onUpdated={() => loadGitData({ includeRemote: true })}

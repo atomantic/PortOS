@@ -9,6 +9,10 @@ const mock = vi.hoisted(() => ({
   // per-test temp repo instead.
   paths: { root: '' },
   updateDefaultBranch: vi.fn(),
+  updatePinned: vi.fn(),
+  recoveryPlan: vi.fn(),
+  applyRecovery: vi.fn(),
+  statusStrict: vi.fn(),
   addTask: vi.fn(),
   spawn: vi.fn(),
   startPortosSelfUpdate: vi.fn(),
@@ -29,9 +33,10 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, PATHS: mock.paths, dataPath: (...parts) => join(mock.paths.root, ...parts), sleep: async (ms) => { mock.time += ms; } };
 });
-vi.mock('./git/sync.js', () => ({ updateDefaultBranch: mock.updateDefaultBranch }));
+vi.mock('./git/sync.js', () => ({ updateDefaultBranch: mock.updateDefaultBranch, updatePinnedRuntimeBranch: mock.updatePinned }));
 vi.mock('./pm2.js', () => ({
   restartApp: mock.restart,
+  getAppStatusStrict: mock.statusStrict,
   getProcessesToRestartOnUpdate: mock.runningNames,
   listProcessesStrict: async () => {
     const status = await mock.status();
@@ -52,6 +57,12 @@ vi.mock('../lib/detachedSpawn.js', () => ({
 vi.mock('./managedAppRepositories.js', () => ({ syncManagedAppFork: mock.syncFork }));
 vi.mock('./cos/cosTaskStore.js', () => ({ addTask: mock.addTask }));
 
+vi.mock('./eidoverse/eidoverseUpdateRehearsal.js', async original => ({
+  ...await original(), prepareEidoverseUpdateRehearsal: async (...args) => mock.recoveryPlan.getMockImplementation()
+    ? mock.recoveryPlan(...args) : (await original()).prepareEidoverseUpdateRehearsal(...args),
+}));
+vi.mock('./eidoverse/eidoverseManagedRecovery.js', () => ({ applyEidoverseManagedRecovery: mock.applyRecovery }));
+
 vi.mock('./eidoverse/eidoverseLaunch.js', () => ({
   restartEidoverseProcess: mock.restartEidoverse,
   syncEidoverseStartCommand: mock.syncEidoverseStart,
@@ -68,6 +79,8 @@ describe('managed app updates', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mock.time = 0;
+    mock.recoveryPlan.mockReset();
+    mock.applyRecovery.mockReset();
     vi.spyOn(performance, 'now').mockImplementation(() => mock.time);
     repo = await mkdtemp(join(tmpdir(), 'portos-app-updater-'));
     mock.paths.root = repo;
@@ -232,6 +245,34 @@ describe('managed app updates', () => {
     expect(mock.syncFork).not.toHaveBeenCalled();
     expect(mock.updateDefaultBranch).not.toHaveBeenCalled();
     expect(mock.restartEidoverse).not.toHaveBeenCalled();
+  });
+
+  it.each(['online', 'stopped', 'held'])('resumes the usual update after verified recovery (%s)', async state => {
+    const world = join(repo, 'worlds', 'garden');
+    await mkdir(world, { recursive: true });
+    await mkdir(join(repo, 'eidoverse'));
+    await writeFile(join(world, 'log.jsonl'), 'synthetic-legacy');
+    await writeFile(join(repo, 'eidoverse', 'portos-world.json'), '{"world":"garden"}');
+    const plan = { branch: 'portos', commit: 'a'.repeat(40), credential: { session: 'b'.repeat(64) } };
+    mock.recoveryPlan.mockResolvedValue({ status: 'ready', plan });
+    mock.statusStrict.mockResolvedValue({ status: state === 'stopped' ? 'stopped' : 'online' });
+    mock.updatePinned.mockResolvedValue({ branch: plan.branch, success: true });
+    mock.applyRecovery.mockImplementation(async () => {
+      if (state === 'held') throw new Error('Recovery could not verify completion');
+      await rm(join(world, 'log.jsonl'));
+      await writeFile(join(world, 'world.jsonl'), '{"kind":"genesis","body":{"dialect":"eidoverse-log","v":4}}\n');
+    });
+    const emit = vi.fn();
+    const app = { repoPath: repo, type: 'bun', pm2ProcessNames: ['eidoverse-worlds'] };
+    const outcome = updateApp(app, emit, { eidoverseSession: plan.credential.session });
+    if (state === 'held') await expect(outcome).rejects.toThrow('Recovery could not verify');
+    else await expect(outcome).resolves.toMatchObject({ success: true });
+    expect(mock.updatePinned).toHaveBeenCalledExactlyOnceWith(repo, { commit: plan.commit, branch: plan.branch });
+    expect(mock.applyRecovery).toHaveBeenCalledAfter(mock.updatePinned);
+    expect(mock.applyRecovery).toHaveBeenCalledAfter(mock.spawn);
+    expect(mock.restartEidoverse).toHaveBeenCalledTimes(state === 'online' ? 1 : 0);
+    if (state === 'online') expect(mock.restartEidoverse).toHaveBeenCalledAfter(mock.applyRecovery);
+    expect(JSON.stringify(emit.mock.calls)).not.toContain(plan.credential.session);
   });
 
   it('rechecks right before restarting if a legacy save appeared while updating', async () => {
