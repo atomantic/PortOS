@@ -289,10 +289,24 @@ const RETIRED_SEED_AND_BUMP_MIGRATIONS = [
   '428-prune-dangling-collection-images.js',
 ];
 
+// PostgreSQL-mutating migrations moved to `server/scripts/db-migrations/`
+// (`040`–`044`) in #21923 so database restores replay them in
+// `repairCommittedRestore()`, file migrations never connect to PostgreSQL,
+// and `server/lint-pg-json.grit` checks all `::jsonb` binds. Each transform is
+// idempotent, so `040`–`044` safely no-op on already-upgraded installs.
+const RETIRED_POSTGRES_MIGRATIONS = [
+  '395-reality-universe-seed.js',
+  '440-reality-text-starter.js',
+  '447-reality-analog-starter.js',
+  '452-fork-canon-membership.js',
+  '483-merge-decision-classifier-usage.js',
+];
+
 const RETIRED_MIGRATIONS = new Set([
   ...RETIRED_LOG_ONLY_STUBS,
   ...RETIRED_PROMPT_REPLACE_MIGRATIONS,
   ...RETIRED_SEED_AND_BUMP_MIGRATIONS,
+  ...RETIRED_POSTGRES_MIGRATIONS,
 ]);
 
 /** Base-branch migration filenames that no longer exist in `currentNames`. */
@@ -435,6 +449,13 @@ const SERVICE_IMPORT = /(?:\bfrom\s+|\bimport\s*\(\s*)['"][^'"]*\/server\/servic
 
 const importsServerServices = (source) => SERVICE_IMPORT.test(stripComments(source));
 
+// File migrations must never talk to PostgreSQL directly; DB transforms belong in server/scripts/db-migrations/.
+const DB_IMPORT = /(?:\bfrom\s+|\bimport\s*\(\s*)['"][^'"]*\/server\/lib\/db(?:\.js)?(?:[?#][^'"]*)?['"]/;
+const REQUIRES_POSTGRES = /\brequiresPostgres\b/;
+
+const importsServerDb = (source) => DB_IMPORT.test(stripComments(source));
+const declaresRequiresPostgres = (source) => REQUIRES_POSTGRES.test(stripComments(source));
+
 /** Text between the braces of the first `up(...) {` method, or null for a factory-built migration. */
 const upBody = (source) => {
   const code = stripComments(source);
@@ -575,6 +596,13 @@ function scanMigrationSources() {
       }
     }
 
+    if (importsServerDb(source)) {
+      violations.push(`${file}: imports server/lib/db.js — PostgreSQL migrations belong in server/scripts/db-migrations/`);
+    }
+    if (declaresRequiresPostgres(source)) {
+      violations.push(`${file}: declares requiresPostgres — PostgreSQL migrations belong in server/scripts/db-migrations/`);
+    }
+
     if (indexed.has(path) && IMPORTS_PROMPT_DEFAULTS.test(source) && WRITES_TASK_SCHEDULE.test(source)) {
       violations.push(`${path}: prompt upgrades belong to taskScheduleStore.js readSchedule()`);
     }
@@ -630,6 +658,25 @@ describe('migration source conventions', () => {
         '// a frozen copy of server/services/universeCanon.js#backfill, not an import',
       ].join('\n');
       expect(importsServerServices(source)).toBe(false);
+    });
+  });
+
+  describe('PostgreSQL migration prohibition', () => {
+    it('flags static and dynamic imports of server/lib/db.js and any requiresPostgres declaration', () => {
+      expect(importsServerDb("import { withTransaction } from '../../server/lib/db.js';")).toBe(true);
+      expect(importsServerDb("const { query } = await import('../../server/lib/db.js');")).toBe(true);
+      expect(declaresRequiresPostgres('export default { requiresPostgres: true, async up() {} };')).toBe(true);
+      expect(declaresRequiresPostgres('export const requiresPostgres = true;')).toBe(true);
+    });
+
+    it('ignores prose comments and unrelated lib imports', () => {
+      const source = [
+        '// Never import server/lib/db.js or set requiresPostgres here; use server/scripts/db-migrations/.',
+        "import { atomicWrite } from '../../server/lib/fileUtils.js';",
+        'export default { async up() {} };',
+      ].join('\n');
+      expect(importsServerDb(source)).toBe(false);
+      expect(declaresRequiresPostgres(source)).toBe(false);
     });
   });
 

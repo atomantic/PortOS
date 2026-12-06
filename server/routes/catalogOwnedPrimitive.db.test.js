@@ -59,7 +59,7 @@ vi.mock('../services/embeddings.js', () => ({
 
 const { request } = await import('../lib/testHelper.js');
 const { errorMiddleware } = await import('../lib/errorHandler.js');
-const { checkHealth, ensureSchema, close, query } = await import('../lib/db.js');
+const { checkHealth, ensureSchema, close, query, withTransaction } = await import('../lib/db.js');
 const { requireDbOrSkip } = await import('../lib/dbTestGate.js');
 const { toPgJson } = await import('../lib/pgJson.js');
 const { canonicalStringify } = await import('../lib/objects.js');
@@ -69,7 +69,7 @@ const { createUniverse, getUniverse, updateUniverse } = await import('../service
 const { getUniverseMutationEpoch } = await import('../services/universeBuilder/store.js');
 const { setPrimitiveOwner } = await import('../services/catalog/catalogPrimitives.js');
 const { promoteUniverseCanon } = await import('../scripts/migrateBibleToCatalog.js');
-const { default: forkCanonMigration } = await import('../../scripts/migrations/452-fork-canon-membership.js');
+const { up: forkCanonMigration } = await import('../scripts/db-migrations/043-fork-canon-membership.js');
 const catalogRouter = (await import('./catalog.js')).default;
 const sheetRouter = (await import('./catalogSheets.js')).default;
 
@@ -667,7 +667,7 @@ describe.skipIf(!runDb)('POST /api/catalog/ingredients/:id/fork canon membership
     expect(await catalogDB.listIngredientRevisions(source.id)).toEqual(sourceRevisions);
   });
 
-  it('migration 452 adds legacy owner-only forks to canon and leaves a removed membership removed', async () => {
+  it('DB migration 043 adds legacy owner-only forks to canon and leaves a removed membership removed', async () => {
     const universe = await makeUniverse();
     const source = await createInUniverse(universe.id, { type: 'character', name: 'Ada Legacy Source', payload: {} });
     const legacy = async (name) => {
@@ -682,14 +682,14 @@ describe.skipIf(!runDb)('POST /api/catalog/ingredients/:id/fork canon membership
     await request(app).post(`/api/catalog/ingredients/${removed.id}/link`).send({ refKind: 'universe', refId: universe.id, role: 'canon-character' });
     await request(app).delete(`/api/catalog/ingredients/${removed.id}/link`).send({ refKind: 'universe', refId: universe.id, role: 'canon-character' });
 
-    const result = await forkCanonMigration.up();
+    const result = await withTransaction(forkCanonMigration);
     expect(result.repaired).toBeGreaterThanOrEqual(1);
     const saved = await getUniverse(universe.id);
     expect(saved.characters.filter((entry) => entry.ingredientId === ownerOnly.id)).toMatchObject([{ name: 'Ada Legacy Fork', locked: false }]);
     expect(saved.characters.filter((entry) => entry.ingredientId === removed.id)).toHaveLength(0);
     expect(await liveUniverseRefs(ownerOnly.id)).toEqual(['canon-character', 'owner']);
     expect(await liveUniverseRefs(removed.id)).toEqual(['owner']);
-    await forkCanonMigration.up();
+    await withTransaction(forkCanonMigration);
     expect((await getUniverse(universe.id)).characters.filter((entry) => entry.ingredientId === ownerOnly.id)).toHaveLength(1);
   });
 });

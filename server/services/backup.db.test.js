@@ -13,6 +13,7 @@ import { REQUIRED_DB_EXTENSIONS } from '../lib/db/extensions.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { ownTestBodies } from '../lib/mockPathsDataRoot.js';
 import { resolvePgDumpBinary } from '../lib/pgTools.js';
+import { toPgJson } from '../lib/pgJson.js';
 import { runDbMigrations } from '../scripts/run-db-migrations.js';
 import { listFolders } from './writersRoom/db.js';
 import { buildCatalogIdentityViewsDdl } from '../lib/db/schema/catalogIdentityViews.js';
@@ -142,7 +143,15 @@ const probeAppId = `restore-probe-${runId}`;
 const personId = randomUUID();
 const postSnapshotPersonId = randomUUID();
 const executionHostId = randomUUID();
-const pendingMigration = '007-storyboard-scene-durable-ids.js';
+const forkUniverseId = `restore-fork-universe-${runId}`;
+const forkSourceId = `restore-fork-source-${runId}`;
+const forkIngredientId = `restore-fork-item-${runId}`;
+const usageDays = ['1999-12-30', '1999-12-31'];
+const pendingMigrations = [
+  '007-storyboard-scene-durable-ids.js',
+  '043-fork-canon-membership.js',
+  '044-merge-decision-classifier-usage.js',
+];
 const connectionArgs = ['-h', POOL_CONFIG.host, '-p', String(POOL_CONFIG.port), '-U', POOL_CONFIG.user, '-d', POOL_CONFIG.database];
 const childEnv = { ...process.env, PGPASSWORD: POOL_CONFIG.password };
 const DUMP_COMPLETE = '\n--\n-- PostgreSQL database dump complete';
@@ -166,6 +175,9 @@ afterAll(async () => {
       await query('DELETE FROM pipeline_issues WHERE id = $1', [issueId]);
       await query('DELETE FROM tribe_people WHERE id = ANY($1::uuid[])', [[personId, postSnapshotPersonId]]);
       await query('DELETE FROM app_quality_measurements WHERE app_id = $1', [probeAppId]);
+      await query('DELETE FROM catalog_ingredients WHERE id = ANY($1)', [[forkSourceId, forkIngredientId]]);
+      await query('DELETE FROM universes WHERE id = $1', [forkUniverseId]);
+      await query('DELETE FROM feature_usage_days WHERE day = ANY($1::date[])', [usageDays]);
       await runDbMigrations();
     }
   } finally {
@@ -322,16 +334,35 @@ describe.skipIf(!ready)('restore older database schema', { timeout: RESTORE_CASE
     await query(await readFile(new URL('../scripts/init-db.sql', import.meta.url), 'utf8'));
     await ensureSchema({ force: true });
     await runDbMigrations();
-    appliedBefore = await query('SELECT id, applied_at FROM schema_migrations WHERE id <> $1 ORDER BY id', [pendingMigration]);
+    appliedBefore = await query('SELECT id, applied_at FROM schema_migrations WHERE NOT (id = ANY($1)) ORDER BY id', [pendingMigrations]);
     await query('INSERT INTO writers_room_folders (id, name, data) VALUES ($1, $2, $3)', [folderId, folder.name, folder]);
     await query('INSERT INTO pipeline_issues (id, series_id, data) VALUES ($1, $2, $3)', [
       issueId, seriesId, { stages: { storyboards: { scenes: [{ description: 'Synthetic scene' }] } } },
     ]);
     await query("INSERT INTO tribe_people (id, name) VALUES ($1, 'Snapshot person')", [personId]);
+    // Model a pre-043 / pre-044 dump: an owner-only legacy fork and retired classifier usage rows.
+    await query('INSERT INTO universes (id, name, data) VALUES ($1, $2, $3::jsonb)', [
+      forkUniverseId,
+      'Restore Fork Universe',
+      toPgJson({ id: forkUniverseId, name: 'Restore Fork Universe', characters: [], updatedAt: '2026-01-01T00:00:00.000Z' }),
+    ]);
+    await query("INSERT INTO catalog_ingredients (id, type, name, payload) VALUES ($1, 'character', 'Fork Source', '{}'::jsonb), ($2, 'character', 'Legacy Fork', '{\"locked\":false}'::jsonb)", [
+      forkSourceId, forkIngredientId,
+    ]);
+    await query("INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role) VALUES ($1, 'universe', $2, 'owner')", [
+      forkIngredientId, forkUniverseId,
+    ]);
+    await query("INSERT INTO catalog_ingredient_relations (from_id, to_id, kind) VALUES ($1, $2, 'forked-from')", [
+      forkIngredientId, forkSourceId,
+    ]);
+    await query(
+      "INSERT INTO feature_usage_days (area_id, day, visits) VALUES ('jev', $1::date, 2), ('laya-mlx', $1::date, 3), ('jev', $2::date, 1), ('decision-classifiers', $2::date, 4)",
+      usageDays,
+    );
     // The snapshot predates this table and its inbound FK to tribe_people.
     await query('DROP TABLE beeper_participants, app_quality_measurements');
     await query('ALTER TABLE writers_room_folders DROP COLUMN deleted, DROP COLUMN deleted_at');
-    await query('DELETE FROM schema_migrations WHERE id = $1', [pendingMigration]);
+    await query('DELETE FROM schema_migrations WHERE id = ANY($1)', [pendingMigrations]);
     dest = await mkdtemp(join(tmpdir(), 'portos-restore-schema-'));
     const snapshotDir = join(dest, 'snapshots', 'fixture-source', 'old-schema');
     await mkdir(snapshotDir, { recursive: true });
@@ -411,7 +442,25 @@ describe.skipIf(!ready)('restore older database schema', { timeout: RESTORE_CASE
     expect((await query("SELECT 1 FROM pg_constraint WHERE conrelid = 'beeper_participants'::regclass AND confrelid = 'tribe_people'::regclass")).rowCount).toBe(1);
     const issue = await query('SELECT data FROM pipeline_issues WHERE id = $1', [issueId]);
     expect(issue.rows[0].data.stages.storyboards.scenes[0].id).toBeTruthy();
-    expect((await query('SELECT id, applied_at FROM schema_migrations WHERE id <> $1 ORDER BY id', [pendingMigration])).rows).toEqual(appliedBefore.rows);
+    const forkUniverse = await query('SELECT data FROM universes WHERE id = $1', [forkUniverseId]);
+    expect(forkUniverse.rows[0].data.characters.filter((entry) => entry.ingredientId === forkIngredientId)).toMatchObject([{
+      ingredientId: forkIngredientId,
+      name: 'Legacy Fork',
+      locked: false,
+    }]);
+    expect((await query(
+      `SELECT role FROM catalog_ingredient_refs WHERE ingredient_id = $1 AND ref_kind = 'universe' AND ref_id = $2 AND deleted = false ORDER BY role`,
+      [forkIngredientId, forkUniverseId],
+    )).rows.map((r) => r.role)).toEqual(['canon-character', 'owner']);
+    expect((await query(
+      `SELECT area_id, to_char(day, 'YYYY-MM-DD') AS day, visits FROM feature_usage_days WHERE day = ANY($1::date[]) ORDER BY day, area_id`,
+      [usageDays],
+    )).rows).toEqual([
+      { area_id: 'decision-classifiers', day: '1999-12-30', visits: 5 },
+      { area_id: 'decision-classifiers', day: '1999-12-31', visits: 5 },
+    ]);
+    expect((await query('SELECT id, applied_at FROM schema_migrations WHERE NOT (id = ANY($1)) ORDER BY id', [pendingMigrations])).rows).toEqual(appliedBefore.rows);
+    expect((await query('SELECT id FROM schema_migrations WHERE id = ANY($1) ORDER BY id', [pendingMigrations])).rows.map((r) => r.id)).toEqual(pendingMigrations);
     expect(await runDbMigrations()).toBe(0);
   });
 
