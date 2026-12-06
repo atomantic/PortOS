@@ -7,6 +7,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { dataPath } from '../../lib/fileUtils.js';
 import { sha256File } from '../../lib/fileCore.js';
 import { isPathInsideDir } from '../../lib/pathSafety.js';
+import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { configuredEidoverseDirectories, inspectEidoverseWorldSaves, readSelectedEidoverseWorld } from './eidoverseWorldUpgradePreflight.js';
 import { eidoverseRecoveryHeld, hasEidoverseRecoveryHold, holdEidoverseRecovery } from './eidoverseRecoveryFence.js';
 import { MANAGED_RECOVERY_COMMIT, withEidoverseUpgradeTarget } from './eidoverseUpgradeTarget.js';
@@ -50,7 +51,7 @@ async function runManagedCli(target, paths, verb, world, proof, backups) {
   const result = await bufferedSpawn(target.bun, [
     '--no-env-file', '--no-install', join(target.checkout, 'tools', 'world.ts'), 'managed-recovery', verb,
     ...(world ? [world] : []),
-  ], { cwd: scratch, env, shell: false, processGroup: true, timeoutMs: TIMEOUT, ...(proof ? { stdin: JSON.stringify(proof) } : {}) });
+  ], { cwd: scratch, env: withSpawnCwdEnv(env, scratch), shell: false, processGroup: true, timeoutMs: TIMEOUT, ...(proof ? { stdin: JSON.stringify(proof) } : {}) });
   if (result.timedOut || result.aborted) return null;
   const rows = result.stdout.split(/\r?\n/).filter(row => row.startsWith(TAG));
   if (rows.length !== 1) return null;
