@@ -6,6 +6,7 @@
  * and re-runs the execution check. A failed check restores the previous executable;
  * the previous install is never removed.
  */
+import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from './socketIo.js';
 import { createHash } from 'node:crypto';
@@ -167,6 +168,7 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
   Promise.resolve().then(async () => {
     let work;
     let mountedAt;
+    let jobError = null;
     try {
       work = await mkdtemp(join(tmpdir(), 'portos-blender-'));
       const dmg = join(work, offer.file);
@@ -243,12 +245,16 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
       emit('complete', 'done', `Blender ${offer.version} is installed and passed the execution check.`);
       console.log(`🎬 Blender ${offer.version} installed and selected for Code Animation`);
     } catch (error) {
+      jobError = error;
       console.error(`❌ Blender install failed: ${error.message}`);
       emit('error', 'error', error.message);
     } finally {
       if (mountedAt) await run('/usr/bin/hdiutil', ['detach', mountedAt, '-force']).catch(() => null);
       if (work) await rm(work, { recursive: true, force: true }).catch(() => null);
       lastJob = log;
+      await recordSoftwareMaintenance({
+        area: 'software', component: 'Blender', kind: 'blender-install', after: offer.version, error: jobError?.message || null,
+      });
       currentJob = null;
       release();
       runtimeUpdateEvents.emit('changed');

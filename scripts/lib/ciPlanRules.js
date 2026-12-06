@@ -385,7 +385,7 @@ export const FIXTURE_OWNERS = [
       'server/lib/pythonSetup.install.test.js',
       'server/lib/pythonSetup.test.js',
       'server/services/imageGen/flux3Runtime.test.js',
-      'server/services/musicVideo/lyricForcedAlign.test.js',
+      'server/services/musicVideo/lyrics/lyricForcedAlign.test.js',
       'server/services/videoGen/runtimes.test.js',
     ],
   },
@@ -494,6 +494,7 @@ const RUNNER_ROOTS = {
     'scripts/',
     'lib/',
     'autofixer/',
+    'browser/',
     // server/vitest.config.js globs ../docs/**/*.test.js for the doc-parity
     // guards colocated with the documents they check.
     'docs/',

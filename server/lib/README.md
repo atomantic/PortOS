@@ -28,9 +28,12 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `acp/` | Agent Client Protocol message parsing and session-event helpers. |
 | `agent/` | Agent request schemas, execution profiles, run-event helpers, and completion contracts. Orchestration lives in `server/services/agent/`. |
 | `catalog/` | Catalog ingredient types, validation, identity, and projections. Catalog services live in `server/services/catalog/`, `catalogDB/`, and `catalogIdentity/`. |
-| `cos/` | Chief of Staff validation, persistence projections, federation policy, and tool contracts. Orchestration lives in `server/services/cos/`. |
+| `continuity/` | Shot continuity bindings shared by the editor and audit services. |
+| `cos/` | Chief of Staff validation, issue context, persistence projections, federation policy, and tool contracts. Orchestration lives in `server/services/cos/`. |
+| `decisionClassifiers/` | Leaf path constants shared between navigation and the decision-classifier engine registry without pulling engine metadata into the client shell. |
 | `eidoverse/` | Eidoverse world, city, foundation, observation, and loopback helpers. Orchestration lives in `server/services/eidoverse/`. |
 | `fableLoom/` | Fable Loom graph, playback, validation, and production helpers. Orchestration lives in `server/services/fableLoom/`. |
+| `github/` | Pull-request actions shared by the GitHub inbox and notification automation. |
 | `musicVideo/` | Pure Music Video helpers and request schemas (`musicVideo*.js`): shot timing and prompts, cast and conditioning, effects, previz, validation. Orchestration stays in `server/services/musicVideo/`; Music Studio helpers (`musicDuration.js`, `musicDesignerValidation.js`) stay flat. `musicVideo/moduleSummaries.test.js` enforces its headers. |
 | `persistent/` | Persistent Mind capabilities, validation, policy, and runtime data projections. Orchestration lives in `server/services/persistent/`. |
 | `provider/` | Provider models, execution options, harness and gateway registries, and configuration projections. Orchestration lives in `server/services/provider/`. |
@@ -44,6 +47,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `databaseMaintenance/` | Database maintenance request schemas and state transitions. |
 | `ffmpeg/` | FFmpeg binary discovery, probe parsing, process handling, and media transforms. |
 | `http/` | HTTP application, router, body parsers, and static-file handling. |
+| `lifecycle/` | Process lifecycle registries such as graceful-shutdown hook registration. |
 | `maintenance/` | Maintenance reservation state transitions. |
 | `mediaModels/` | Shipped media-model catalog defaults, metadata, and upgrades. |
 | `pi/` | Pi provider endpoint extension. |
@@ -51,7 +55,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `schema/` | Shared schema primitives and JSON Schema conversion. |
 | `schemaVersions/` | Versioned schema identifiers for creative media, music, platform, and story canon. |
 | `skills/` | Skill applicability, linting, and registry metadata. |
-| `voice/` | Voice source cards and UI text bounds. |
+| `voice/` | Voice source routes, source cards, and UI text bounds. |
 
 ## Notes
 

@@ -3,10 +3,10 @@ import Banner from '../ui/Banner';
 import AppProviderPin from '../cos/AppProviderPin';
 import { providerPinPatch } from '../cos/constants';
 import LayeredIntelligenceOutcomes from './LayeredIntelligenceOutcomes';
-import { timeAgo } from '../../utils/formatters';
-import { formatLiReason, liReasonTone } from '../../utils/layeredIntelligenceReasons';
+import { timeAgo } from '../../lib/formatters';
+import { formatLiReason, liReasonTone } from '../../lib/layeredIntelligenceReasons';
 import { INPUT_CLASS } from './constants';
-import { cronFromIntervalMs } from '../../utils/cronHelpers';
+import { cronFromIntervalMs } from '../../lib/cronHelpers';
 
 // The self-improvement loop's per-app config surface. Field set mirrors the
 // server schema (server/lib/appValidation.js `layeredIntelligenceConfigSchema`)

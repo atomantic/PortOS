@@ -8,7 +8,7 @@ import {
   updateYoutubeIngestSettings,
 } from '../../services/apiBrain.js';
 import { INGEST_OPTIONS } from '../../lib/youtubeUrl';
-import { formatDurationMs, timeAgo } from '../../utils/formatters';
+import { formatDurationMs, timeAgo } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import { usePagedCollection } from '../../hooks/usePagedCollection';

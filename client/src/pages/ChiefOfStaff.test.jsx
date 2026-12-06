@@ -142,6 +142,7 @@ describe('ChiefOfStaff Schedule app targets', () => {
 
     await act(async () => fireEvent.click(screen.getByText('Example Review')));
     const drawer = await screen.findByRole('dialog');
+    await act(async () => fireEvent.click(within(drawer).getByRole('button', { name: 'Open schedule controls' })));
     expect(within(drawer).getByRole('button', { name: 'Loading apps…' })).toBeDisabled();
     await act(async () => rejectApps(new Error('Example registry failure')));
     expect(within(drawer).getByRole('button', { name: 'Apps unavailable' })).toBeDisabled();

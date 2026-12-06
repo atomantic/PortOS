@@ -9,7 +9,7 @@ import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
 import useHydratedPreviewRoute from '../../hooks/useHydratedPreviewRoute.js';
 import MediaPreview from '../media/MediaPreview.jsx';
 import MusicVideoLayout from './MusicVideoLayout.jsx';
-import { lazyWithReload } from '../../utils/lazyWithReload.js';
+import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import useSetupStageWiring from './stages/useSetupStageWiring.js';
 import useStoryStageWiring from './stages/useStoryStageWiring.js';
 import useCastSetsStageWiring from './stages/useCastSetsStageWiring.js';

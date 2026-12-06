@@ -12,7 +12,7 @@ import {
   removeGuardCandidate,
 } from '../../services/apiLocalLlm.js';
 import { UNTRUSTED_CONTENT_SOURCE_LABELS } from '../../lib/untrustedContentSources';
-import { formatBytes, formatCount, formatPercent } from '../../utils/formatters';
+import { formatBytes, formatCount, formatPercent } from '../../lib/formatters';
 import InstallStageList from './InstallStageList';
 import useModelInstall from './useModelInstall';
 

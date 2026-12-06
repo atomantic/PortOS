@@ -22,7 +22,7 @@ import { ExternalLink, Film, ThumbsUp, ThumbsDown } from '../icons';
 import ProjectPreview from '../creative-director/ProjectPreview.jsx';
 import VideoGifExport from '../media/VideoGifExport.jsx';
 import { previewAspectClass, selectProjectPreview } from '../../lib/creativeDirectorPreview.js';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 
 // Launch status (`run.status`) is written once when the commission fires and never
 // advances, so only a skipped/failed launch is worth printing. The render's real

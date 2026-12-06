@@ -7,14 +7,14 @@ const LIVE_FAL_MODEL = { id: 'example-models/illustration/v2', label: 'Illustrat
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
   patchSettingsSlice: vi.fn(),
-  getImageGenStatus: vi.fn(),
-  generateImage: vi.fn(),
   registerTool: vi.fn(),
   updateTool: vi.fn(),
   getToolsList: vi.fn(),
   getCredentialInventory: vi.fn(),
 }));
 vi.mock('../../services/apiImageVideo.js', () => ({
+  getImageGenStatus: vi.fn(),
+  generateImage: vi.fn(),
   getVideoGenModelContext: vi.fn(),
   saveHfToken: vi.fn(),
   clearHfToken: vi.fn(),
@@ -39,17 +39,8 @@ vi.mock('./LocalSetupPanel', () => ({
 // The runtime card's install modal opens its own SSE stream.
 vi.mock('../imageGen/Flux2InstallModal', () => ({ default: () => null }));
 
-import {
-  getSettings,
-  getToolsList,
-  patchSettingsSlice,
-  getImageGenStatus,
-  generateImage,
-  getCredentialInventory,
-  registerTool,
-  updateTool,
-} from '../../services/apiSystem.js';
-import { clearHfToken, listAgyImageModels, listImageModels, getVideoGenModelContext } from '../../services/apiImageVideo.js';
+import { getSettings, getToolsList, patchSettingsSlice, getCredentialInventory, registerTool, updateTool } from '../../services/apiSystem.js';
+import { clearHfToken, listAgyImageModels, listImageModels, getVideoGenModelContext, getImageGenStatus, generateImage } from '../../services/apiImageVideo.js';
 import { getProviders } from '../../services/apiProviders.js';
 import toast from '../ui/Toast';
 import { useHfTokenStatus } from '../../hooks/useHfTokenStatus';

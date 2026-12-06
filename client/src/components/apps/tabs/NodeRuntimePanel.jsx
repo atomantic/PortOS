@@ -8,7 +8,7 @@ import {
 } from '../../../services/apiSystem.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { copyToClipboard } from '../../../lib/clipboard';
-import { formatDateNumeric } from '../../../utils/formatters';
+import { formatDateNumeric } from '../../../lib/formatters';
 
 const STATUS_EVENTS = ['portos:node-runtime:changed'];
 

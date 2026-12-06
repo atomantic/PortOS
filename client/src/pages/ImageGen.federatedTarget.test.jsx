@@ -110,7 +110,7 @@ describe('ImageGen federated render target', () => {
   // A stale snapshot still records `state: 'ready'`; gating on it would leave
   // Generate live against a peer the server is about to refuse.
   it('disables Generate and explains why when the peer’s capacity window lapsed', async () => {
-    const { getInstances } = await import('../services/apiSystem.js');
+    const { getInstances } = await import('../services/apiInstances.js');
     getInstances.mockResolvedValueOnce({
       peers: [{
         ...imageGenPeer(),

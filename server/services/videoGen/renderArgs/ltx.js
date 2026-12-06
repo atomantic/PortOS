@@ -156,8 +156,8 @@ export const ltx25TextEncoderArgs = (textEncoder) => {
 // The helper lives in the ltx-2-mlx venv (so its `import ltx_pipelines_mlx`
 // resolves) but the script file lives in the PortOS repo so updates ship
 // with PortOS releases instead of the user's HF cache.
-export const buildLtx2Args = ({ model, ltxModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps, stage2Steps, guidance, seed, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath, audioFilePath, audioStartSec, mode, imageStrength, i2vReferenceMode, a2vLoraStageStrengths, disableAudio, outputPath, previewDir, textEncoderRepo, textEncoder, loras, icReferencePaths, icLoraWeightPath, icStrength, icAttentionStrength, icSkipStage2, speedProfile, streamingMode, ltxVideoDecoder }) => {
-  assertByovRuntimeInstalled(model.runtime);
+export const buildLtx2Args = async ({ model, ltxModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps, stage2Steps, guidance, seed, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath, audioFilePath, audioStartSec, mode, imageStrength, i2vReferenceMode, a2vLoraStageStrengths, disableAudio, outputPath, previewDir, textEncoderRepo, textEncoder, loras, icReferencePaths, icLoraWeightPath, icStrength, icAttentionStrength, icSkipStage2, speedProfile, streamingMode, ltxVideoDecoder }) => {
+  await assertByovRuntimeInstalled(model.runtime);
   // Map PortOS UI modes to the helper's subcommand. Native extend on ltx2
   // routes to ExtendPipeline.extend_from_video — conditions on the entire
   // source video's latent (motion + visual content) rather than just the
@@ -391,8 +391,8 @@ export const buildLtx2Args = ({ model, ltxModelPath, prompt, negativePrompt, wid
   return { bin: BYOV_RUNTIME_INFO[model.runtime].venvPython, args };
 };
 
-export const buildLtx25CudaArgs = ({ model, prompt, negativePrompt, width, height, numFrames, fps, steps, seed, sourceImagePath, mode, imageStrength, disableAudio, outputPath }) => {
-  assertByovRuntimeInstalled('ltx25_cuda');
+export const buildLtx25CudaArgs = async ({ model, prompt, negativePrompt, width, height, numFrames, fps, steps, seed, sourceImagePath, mode, imageStrength, disableAudio, outputPath }) => {
+  await assertByovRuntimeInstalled('ltx25_cuda');
   assertRenderModeContract({ model, mode, sourceImagePath });
   if (!model?.repo || !model?.revision) {
     throw new ServerError(
@@ -465,7 +465,7 @@ const LTX_UPSCALE_RUNNERS = Object.freeze({
  * `width`/`height`/`numFrames` are the ALIGNED target the caller already padded
  * its source up to, so this builder asserts the grid rather than re-deriving it.
  */
-export const buildLtxUpscaleArgs = ({
+export const buildLtxUpscaleArgs = async ({
   runtime, sourceVideoPath, baseModelPath, icLoraWeightPath, icMinReferences, icMaxReferences,
   width, height, numFrames, fps, seed, outputPath,
 }) => {
@@ -476,7 +476,7 @@ export const buildLtxUpscaleArgs = ({
       { status: 400, code: 'UPSCALE_RUNTIME_UNSUPPORTED' },
     );
   }
-  assertByovRuntimeInstalled(runtime);
+  await assertByovRuntimeInstalled(runtime);
   if (!baseModelPath) {
     throw new ServerError(
       'The LTX-2.5 model pack this backend renders against is not cached — download or repair it in Video Gen first.',

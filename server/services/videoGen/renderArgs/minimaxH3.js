@@ -32,12 +32,12 @@ import { assertRenderModeContract } from '../modeContract.js';
 // added to `assertRenderModeContract` can no longer be threaded into one H3
 // runner and forgotten in the other. `repoLabel` is the only real difference:
 // the MLX entry pins a *transformer* repo, the CUDA entry the model repo.
-const assertMiniMaxH3Preflight = ({
+const assertMiniMaxH3Preflight = async ({
   runtimeId, repoLabel, model, mode, sourceImagePath, lastImagePath, keyframes,
   extendFromVideoPath, audioFilePath, audioStartSec, icReferencePaths,
   negativePrompt, disableAudio, tiling, numFrames, fps,
 }) => {
-  assertByovRuntimeInstalled(runtimeId);
+  await assertByovRuntimeInstalled(runtimeId);
   assertRenderModeContract({
     model,
     mode,
@@ -93,8 +93,8 @@ const miniMaxH3HostMemoryArgs = (model) => {
 // Build args for PipeNetwork's pinned MiniMax H3 MLX port. The helper resolves
 // only exact, already-cached HF revisions; every network download remains an
 // explicit Video Gen UI action guarded by the model's terms acknowledgement.
-export const buildMiniMaxH3Args = ({ historyContext, speedProfile, model, prompt, negativePrompt, width, height, numFrames, fps, steps, seed, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath, audioFilePath, audioStartSec, icReferencePaths, mode, tiling, disableAudio, outputPath, previewDir, loras, textEncoder }) => {
-  assertMiniMaxH3Preflight({
+export const buildMiniMaxH3Args = async ({ historyContext, speedProfile, model, prompt, negativePrompt, width, height, numFrames, fps, steps, seed, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath, audioFilePath, audioStartSec, icReferencePaths, mode, tiling, disableAudio, outputPath, previewDir, loras, textEncoder }) => {
+  await assertMiniMaxH3Preflight({
     runtimeId: 'minimax_h3',
     repoLabel: 'transformer repo or revision',
     model, mode, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath,
@@ -193,8 +193,8 @@ export const buildMiniMaxH3Args = ({ historyContext, speedProfile, model, prompt
 // transformer, conditioner, both VAEs and the schedulers in the model's own
 // `repo`, so the file list rides on `repoFiles` and there is no separate
 // upstream-checkpoint dependency to resolve.
-export const buildMiniMaxH3CudaArgs = ({ historyContext, model, prompt, negativePrompt, width, height, numFrames, fps, steps, seed, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath, audioFilePath, audioStartSec, icReferencePaths, mode, tiling, disableAudio, outputPath, loras, speedProfile }) => {
-  assertMiniMaxH3Preflight({
+export const buildMiniMaxH3CudaArgs = async ({ historyContext, model, prompt, negativePrompt, width, height, numFrames, fps, steps, seed, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath, audioFilePath, audioStartSec, icReferencePaths, mode, tiling, disableAudio, outputPath, loras, speedProfile }) => {
+  await assertMiniMaxH3Preflight({
     runtimeId: 'minimax_h3_cuda',
     repoLabel: 'repo or revision',
     model, mode, sourceImagePath, lastImagePath, keyframes, extendFromVideoPath,
@@ -262,12 +262,12 @@ export const buildMiniMaxH3CudaArgs = ({ historyContext, model, prompt, negative
   return { bin: MINIMAX_H3_CUDA_VENV_PYTHON, args };
 };
 
-export const buildMiniMaxH3Ref2vaArgs = ({
+export const buildMiniMaxH3Ref2vaArgs = async ({
   model, ref2vaModelPath, prompt, negativePrompt, width, height, numFrames, fps,
   steps, seed, sourceImagePath, audioFilePath, audioStartSec, mode, tiling,
   disableAudio, outputPath, ffmpegPath, ffprobePath,
 }) => {
-  assertMiniMaxH3Preflight({
+  await assertMiniMaxH3Preflight({
     runtimeId: 'minimax_h3_ref2va',
     repoLabel: 'repo or revision',
     model,

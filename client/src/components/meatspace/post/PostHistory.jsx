@@ -8,7 +8,7 @@ import {
 import { getPostSessions, getPostStats } from '../../../services/apiMeatspace.js';
 import useChartColors from '../../../hooks/useChartColors.js';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
-import { todayKeyInTimezone, shiftDayKey } from '../../../utils/timezone.js';
+import { todayKeyInTimezone, shiftDayKey } from '../../../lib/timezone.js';
 import { DRILL_TO_DOMAIN, DRILL_LABELS, domainLabel } from './constants';
 import { clickableProps } from '../../../lib/a11yKeyboard.js';
 import ListLoadError from '../../ui/ListLoadError';

@@ -1,9 +1,9 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { Loader2, SlidersHorizontal, Sparkles } from '../icons';
-import { generateImage } from '../../services/apiSystem';
+
 import { getUniverse } from '../../services/apiUniverseBuilder';
 import { getCatalogFamilyContext } from '../../services/apiCatalog';
-import { previewImagePrompt } from '../../services/apiImageVideo';
+import { previewImagePrompt, generateImage } from '../../services/apiImageVideo';
 import { composeStyledPrompt, stylePromptAdditions } from '../../lib/composeStyledPrompt';
 import { universeStylePreset, withUniverseLabel } from '../../lib/universeStylePreset';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';

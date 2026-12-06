@@ -1103,7 +1103,7 @@ describe('MindTab', () => {
     renderTab('/cos/mind?view=context');
     expect(screen.getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('tab', { name: 'Memory' })).not.toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Operating playbook' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'What do you want Mind to do?' })).toBeInTheDocument();
     expect(screen.queryByText('# Effective context')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Identity', exact: true }));
     expect(screen.getByLabelText('Identity')).toHaveValue('Resident mind');

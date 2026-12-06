@@ -73,7 +73,7 @@ beforeEach(() => {
 });
 
 it('keeps classifier selection in the URL and mounts only the selected adapter', async () => {
-  renderAt('/models/decision-classifiers');
+  renderAt('/models/decision-classifiers/jev');
   expect(await screen.findByText('Jev controls')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Laya-MLX' }));
   expect(await screen.findByText('Laya controls')).toBeInTheDocument();
@@ -93,22 +93,54 @@ it('mounts the embedding head panel with that engine’s own status', async () =
   expect(screen.queryByText('Jev controls')).not.toBeInTheDocument();
 });
 
-it('lands on the engine recommended for this machine instead of always Jev', async () => {
+it('shows the recommended guided path first without mounting an engine form or downloading a model', async () => {
   mocks.overview.mockResolvedValue(overview({ primary: 'laya-mlx' }));
   renderAt('/models/decision-classifiers');
-  expect(await screen.findByText('Laya controls')).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: 'Laya-MLX' })).toHaveAttribute('aria-selected', 'true');
+  const guide = await screen.findByRole('region', { name: 'Classifier setup guide' });
+  expect(within(guide).getByRole('heading', { name: 'Start with Laya-MLX' })).toBeVisible();
+  expect(within(guide).getByText(/Built-in decisions still use Jev or the chat model/)).toBeVisible();
+  expect(screen.queryByText('Laya controls')).not.toBeInTheDocument();
+  expect(screen.getByText('Compare engines').closest('details')).not.toHaveAttribute('open');
+  expect(mocks.toggle).not.toHaveBeenCalled();
+  fireEvent.click(within(guide).getByRole('link', { name: 'Set up Laya-MLX' }));
+  expect((await screen.findByText('Laya controls')).closest('#decision-classifier-controls')).toHaveFocus();
 });
 
-it.each([
-  ['no engine is recommended', () => mocks.overview.mockResolvedValue(overview({ primary: null }))],
-  ['the recommendation cannot be read', () => mocks.overview.mockRejectedValue(new Error('offline'))],
-  ['the recommendation names an unknown engine', () => mocks.overview.mockResolvedValue(overview({ primary: 'constructor' }))],
-])('lands on Jev when %s', async (_label, arrange) => {
-  arrange();
+it('keeps the current provider instead of pushing an install when no engine fits', async () => {
+  mocks.overview.mockResolvedValue(overview({ primary: null }));
   renderAt('/models/decision-classifiers');
-  expect(await screen.findByText('Jev controls')).toBeInTheDocument();
+  expect(await screen.findByText(/Keep using your chat model/)).toBeVisible();
+  expect(screen.queryByText('Jev controls')).not.toBeInTheDocument();
 });
+
+it('does not recommend reinstalling when an engine status cannot be verified', async () => {
+  mocks.overview.mockResolvedValue(overview({ jevStatus: { supported: null, setupState: 'unknown' } }));
+  renderAt('/models/decision-classifiers');
+  const guide = await screen.findByRole('region', { name: 'Classifier setup guide' });
+  expect(within(guide).getByRole('button', { name: 'Retry engine status' })).toBeVisible();
+  expect(within(guide).queryByText('Recommended here')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Set up Jev' })).not.toBeInTheDocument();
+});
+
+it('keeps a useful retry on the guide when the recommendation cannot be read', async () => {
+  mocks.overview.mockRejectedValue(new Error('offline'));
+  renderAt('/models/decision-classifiers');
+  expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+  expect(screen.queryByText('Jev controls')).not.toBeInTheDocument();
+});
+
+it('points a ready Jev at a sample and an optional rollout instead of installing again', async () => {
+  renderAt('/models/decision-classifiers');
+  const guide = await screen.findByRole('region', { name: 'Classifier setup guide' });
+  expect(within(guide).getByRole('link', { name: 'Try Jev' })).toHaveAttribute('href', '/models/decision-classifiers/jev/try#decision-classifier-controls');
+  expect(within(guide).getByRole('link', { name: 'Open Jev integrations' })).toBeVisible();
+  expect(within(guide).queryByRole('link', { name: /set up jev/i })).not.toBeInTheDocument();
+});
+
+const openComparison = async () => {
+  const details = (await screen.findByText('Compare engines')).closest('details');
+  details.open = true;
+};
 
 it('shows concise engine states and puts specs in a collapsed disclosure', async () => {
   mocks.overview.mockResolvedValue(overview({
@@ -116,7 +148,7 @@ it('shows concise engine states and puts specs in a collapsed disclosure', async
     jevStatus: { supported: true, ready: false, setupState: 'incomplete', issue: { code: 'package-version-mismatch', message: 'Package versions do not match.', action: 'Repair jev.' } },
   }));
   renderAt('/models/decision-classifiers/laya-mlx');
-  expect(await screen.findByText('macOS · Apple Silicon · 64 GB RAM')).toBeInTheDocument();
+  await openComparison();
   expect(screen.queryByText('Example reason for this machine.')).not.toBeInTheDocument();
 
   const jev = within(screen.getByTestId('decision-engine-jev'));
@@ -139,14 +171,16 @@ it('opens and focuses the Jev Setup controls, even when starting on Jev', async 
     jevStatus: { supported: true, ready: false, setupState: 'not-installed' },
   }));
   renderAt('/models/decision-classifiers/jev');
-  fireEvent.click(await screen.findByRole('link', { name: 'Set up Jev' }));
+  await openComparison();
+  fireEvent.click(screen.getByRole('link', { name: 'Set up Jev' }));
   const setup = await screen.findByText('Jev setup view');
   expect(setup.closest('#decision-classifier-controls')).toHaveFocus();
 });
 
 it('focuses the engine controls on both cross-engine and same-engine Laya setup clicks', async () => {
   renderAt('/models/decision-classifiers/jev');
-  fireEvent.click(await screen.findByRole('link', { name: 'Set up Laya-MLX' }));
+  await openComparison();
+  fireEvent.click(screen.getByRole('link', { name: 'Set up Laya-MLX' }));
   const target = (await screen.findByText('Laya controls')).closest('#decision-classifier-controls');
   expect(target).toHaveFocus();
   const link = screen.getByRole('link', { name: 'Set up Laya-MLX' });
@@ -160,8 +194,9 @@ it('focuses training rather than offering an install for a local embedding head'
   base.engines.push(engine('embedding-head', 'Embedding head', 'trained', { supported: true, ready: false, setupState: 'not-installed' }));
   mocks.overview.mockResolvedValue(base);
   renderAt('/models/decision-classifiers/embedding-head');
-  expect(await screen.findByText('Not trained')).toBeVisible();
-  fireEvent.click(screen.getByRole('link', { name: 'Open training' }));
+  await openComparison();
+  expect(screen.getByText('Not trained')).toBeVisible();
+  await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Open training' })); });
   expect(screen.getByText('Embedding head controls: no issue').closest('#decision-classifier-controls')).toHaveFocus();
 });
 
@@ -174,7 +209,8 @@ it.each(['embedding-head-no-provider', 'embedding-head-no-model', 'embedding-hea
     }));
     mocks.overview.mockResolvedValue(base);
     renderAt('/models/decision-classifiers/embedding-head');
-    expect(await screen.findByText('Needs local embeddings')).toBeVisible();
+    await openComparison();
+    expect(screen.getByText('Needs local embeddings')).toBeVisible();
     fireEvent.click(screen.getByRole('link', { name: 'Configure local embeddings' }));
     expect(await screen.findByRole('heading', { name: 'Local embeddings settings' })).toBeVisible();
   },
@@ -186,7 +222,8 @@ it('does not show setup for an unsupported or unavailable model engine', async (
     layaStatus: { supported: false, ready: false, setupState: 'unsupported', issue: { message: 'Requires Apple Silicon.' } },
   }));
   renderAt('/models/decision-classifiers/jev');
-  const jev = within(await screen.findByTestId('decision-engine-jev'));
+  await openComparison();
+  const jev = within(screen.getByTestId('decision-engine-jev'));
   expect(jev.getByText('Run on the primary instance.')).toBeVisible();
   expect(jev.queryByRole('link')).not.toBeInTheDocument();
   const laya = within(screen.getByTestId('decision-engine-laya-mlx'));

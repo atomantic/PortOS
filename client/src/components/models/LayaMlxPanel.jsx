@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { getLayaStatus, installLaya, scoreLaya } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount, formatPercent } from '../../utils/formatters';
+import { formatCount, formatPercent } from '../../lib/formatters';
 
 const STATUS_EVENTS = ['laya:status'];
 const readStatus = () => getLayaStatus({ silent: true });
@@ -93,6 +93,13 @@ export default function LayaMlxPanel() {
         <a href="https://github.com/mizorewww/laya-mlx" target="_blank" rel="noreferrer" className="text-sm text-port-accent underline">Project and benchmarks</a>
       </div>
       {needsSetup && <p className="text-xs text-gray-400">Setup downloads about 650 MB of weights. Requires macOS 14+ and native Python 3.11+.</p>}
+      {status?.ready && supported && !statusError && !status.installing && <>
+        <button type="button" disabled={busy} onClick={() => {
+          setInstructions('Which topic best describes this request?');
+          setPremise('A customer was charged twice for the same invoice.');
+          setOptionsText('Billing\nSales');
+          setResult(null);
+        }} className="min-h-11 rounded border border-port-border px-3 text-sm text-port-accent">Use a sample</button>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <div className="space-y-3 min-w-0">
           <div><label htmlFor="laya-question" className="block text-sm text-gray-300 mb-1">Question</label>
@@ -101,8 +108,11 @@ export default function LayaMlxPanel() {
             <textarea id="laya-premise" value={premise} maxLength={12000} rows={5} onChange={edit(setPremise)} disabled={busy} className="w-full bg-port-bg border border-port-border rounded p-2" /></div>
           <div><label htmlFor="laya-options" className="block text-sm text-gray-300 mb-1">Options (2–12 unique answers, one per line)</label>
             <textarea id="laya-options" value={optionsText} rows={4} onChange={edit(setOptionsText)} disabled={busy} className="w-full bg-port-bg border border-port-border rounded p-2" /></div>
-          <div><label htmlFor="laya-margin" className="block text-sm text-gray-300 mb-1">Minimum margin (0–1)</label>
-            <input id="laya-margin" type="number" min="0" max="1" step="0.01" value={margin} onChange={edit(setMargin)} disabled={busy} className="w-28 bg-port-bg border border-port-border rounded p-2" /></div>
+          <details>
+            <summary className="min-h-11 cursor-pointer py-2 text-sm text-port-text-muted">Advanced scoring options</summary>
+            <label htmlFor="laya-margin" className="block text-sm text-gray-300 mb-1">Minimum margin (0–1)</label>
+            <input id="laya-margin" type="number" min="0" max="1" step="0.01" value={margin} onChange={edit(setMargin)} disabled={busy} className="w-28 bg-port-bg border border-port-border rounded p-2" />
+          </details>
           <button type="button" onClick={score} disabled={busy || !valid || !supported || !status?.ready || status.installing || status.scoring || !!statusError}
             className="px-3 py-2 rounded bg-port-accent/20 text-port-accent disabled:opacity-50">{busy ? 'Working…' : 'Run'}</button>
         </div>
@@ -114,9 +124,13 @@ export default function LayaMlxPanel() {
             <p className="text-xs text-gray-400">Total time: {formatCount(result.elapsedMs)} ms, including Python startup and model loading.</p>
             <ul className="space-y-2 text-sm">{result.scores.map(row => <li key={row.option} className="flex justify-between gap-4"><span className="break-words min-w-0">{row.option}</span><span>{formatPercent(row.probability * 100)}</span></li>)}</ul>
           </>}
-          <p className="text-xs text-gray-500">Choice probabilities and entropy confidence are not Jev entailment scores, and they are uncalibrated: the margin is an abstention threshold, not an accuracy guarantee. These timings are not comparable to upstream’s warm inference benchmarks.</p>
+          <details className="text-xs text-port-text-muted">
+            <summary className="min-h-11 cursor-pointer py-2">How to read these scores</summary>
+            <p>Choice probabilities are not Jev entailment scores, and they are uncalibrated. The margin controls when Laya-MLX passes; it is not an accuracy guarantee.</p>
+          </details>
         </div>
       </div>
+      </>}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import { ImageIcon, Loader2 } from '../icons';
 import { SHOT_TYPE_LABELS } from '../../lib/shotGrammar';
-import { formatTimecode } from '../../utils/formatters';
+import { formatTimecode } from '../../lib/formatters';
 import { aspectClass, formatPanelSeconds, selectedTake, takeSrc } from './storyboardArt';
 
 /**

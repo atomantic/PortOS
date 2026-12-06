@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { callRoute, hostControlApp } from './hostControlTestHarness.js';
+import { callRoute, hostControlApp } from '../test/helpers/hostControlTestHarness.js';
 
 const auth = vi.hoisted(() => ({ enabled: false, session: false }));
 vi.mock('../services/auth.js', () => ({

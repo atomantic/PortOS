@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PromptRefineModal from './PromptRefineModal';
 import { normalizeImage, normalizeVideo } from './normalize';
-import { generateImage } from '../../services/apiSystem.js';
+
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
-import { generateVideo } from '../../services/apiImageVideo.js';
+import { generateVideo, generateImage } from '../../services/apiImageVideo.js';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';
 
 vi.mock('../../hooks/useProviderModels', () => ({
@@ -19,10 +19,8 @@ vi.mock('../../hooks/useProviderModels', () => ({
   }),
 }));
 
-vi.mock('../../services/apiSystem.js', () => ({
-  generateImage: vi.fn(),
-}));
 vi.mock('../../services/apiImageVideo.js', () => ({
+  generateImage: vi.fn(),
   generateVideo: vi.fn(),
 }));
 vi.mock('../../services/apiMediaJobs.js', () => ({

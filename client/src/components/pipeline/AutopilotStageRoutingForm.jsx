@@ -1,7 +1,7 @@
 import CollapsibleSection from '../ui/CollapsibleSection';
 import ProviderModelSelector from '../ProviderModelSelector';
-import { providerDisplayName, providerModelLabel } from '../../utils/providerAssignments';
-import { formatCount } from '../../utils/formatters.js';
+import { providerDisplayName, providerModelLabel } from '../../lib/providers/providerAssignments';
+import { formatCount } from '../../lib/formatters.js';
 
 const AUTOPILOT_LLM_STAGES = [
   ['characterFoundation', 'Character foundation'],

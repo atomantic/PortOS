@@ -28,7 +28,7 @@ import {
   getEffectiveTier,
   recordFrame,
   resetRenderBudget,
-} from '../../utils/renderBudget';
+} from '../../lib/renderBudget';
 
 const radians = (degrees = 0) => THREE.MathUtils.degToRad(degrees);
 const rotation = (degrees = [0, 0, 0]) => degrees.map(radians);

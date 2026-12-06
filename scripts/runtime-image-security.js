@@ -3,6 +3,7 @@
  * Evidence helper for .github/workflows/runtime-image-security.yml: SBOM +
  * vulnerability inventories for the pinned runtime container images (#15656).
  *
+ *   node scripts/runtime-image-security.js plan                       # matrix + grype_db_day lines for $GITHUB_OUTPUT
  *   node scripts/runtime-image-security.js describe <target>          # KEY=value lines for $GITHUB_ENV
  *   node scripts/runtime-image-security.js build supercollider        # docker build, product argv + labels
  *   node scripts/runtime-image-security.js rapier-project <dir>       # package.json for the inline npm pin
@@ -31,14 +32,23 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } f
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {
-  SUPERCOLLIDER_IMAGE,
-  SUPERCOLLIDER_RECIPE_DIR,
-  SUPERCOLLIDER_SUPPORTED_ARCHITECTURES,
-  buildSuperColliderBuildArgs,
-  hashSuperColliderRecipe,
-} from '../server/lib/superColliderRuntime.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
+
+// Guarded dynamic import so `plan` and `unavailable` run under `sparse-checkout: scripts`
+// where `server/lib/superColliderRuntime.js` is not checked out.
+let superColliderRuntime = null;
+try {
+  superColliderRuntime = await import('../server/lib/superColliderRuntime.js');
+} catch (err) {
+  if (err?.code !== 'ERR_MODULE_NOT_FOUND') throw err;
+}
+
+const requireSuperColliderRuntime = () => {
+  if (!superColliderRuntime) {
+    throw new Error('server/lib/superColliderRuntime.js is unavailable in a sparse checkout');
+  }
+  return superColliderRuntime;
+};
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -49,7 +59,39 @@ export const EVIDENCE_SCHEMA = 1;
 const DIGEST_RE = /@sha256:[0-9a-f]{64}$/;
 const SEVERITIES = ['Critical', 'High', 'Medium', 'Low', 'Negligible', 'Unknown'];
 const ACTIONABLE_SEVERITIES = new Set(['Critical', 'High']);
-const DIGEST_SUFFIX_RE = /@sha256:[0-9a-f]{64}$/;
+
+/** Full matrix scanned on scheduled/dispatched runs and SuperCollider-touching PRs. */
+export const SCAN_MATRIX = Object.freeze([
+  Object.freeze({ target: 'pgvector', arch: 'amd64', runner: 'ubuntu-24.04' }),
+  Object.freeze({ target: 'pgvector', arch: 'arm64', runner: 'ubuntu-24.04-arm' }),
+  Object.freeze({ target: 'supercollider', arch: 'amd64', runner: 'ubuntu-24.04' }),
+  Object.freeze({ target: 'supercollider', arch: 'arm64', runner: 'ubuntu-24.04-arm' }),
+  // Inline npm pin from docker/eidoverse-video/Dockerfile; no image to build here.
+  Object.freeze({ target: 'eidoverse-rapier', arch: 'any', runner: 'ubuntu-24.04' }),
+]);
+
+const SUPERCOLLIDER_TRIGGER_PATHS = new Set([
+  'server/lib/superColliderRuntime.js',
+  'scripts/runtime-image-security.js',
+  '.github/workflows/runtime-image-security.yml',
+]);
+
+export function touchesSuperCollider(changedFiles) {
+  return changedFiles.some((file) => file.startsWith('docker/supercollider/') || SUPERCOLLIDER_TRIGGER_PATHS.has(file));
+}
+
+/**
+ * Choose the scan matrix for a workflow run. Scheduled and dispatched runs
+ * always scan all 5 targets. Pull requests omit the heavy SuperCollider builds
+ * unless the diff touches a SuperCollider recipe, runtime contract, or scanner
+ * script/workflow — or changedFiles is null (fail-safe fallback).
+ */
+export function planMatrix({ eventName, changedFiles = null } = {}) {
+  if (eventName !== 'pull_request' || changedFiles === null || touchesSuperCollider(changedFiles)) {
+    return [...SCAN_MATRIX];
+  }
+  return SCAN_MATRIX.filter((row) => row.target !== 'supercollider');
+}
 
 /** Targets this checkout cannot scan, reported instead of faked (acceptance: "explicitly unavailable"). */
 export const UNAVAILABLE_TARGETS = Object.freeze([{
@@ -72,6 +114,12 @@ const lineValue = (text, re, label, recipe) => {
  * @param {{compose: string, supercolliderDockerfile: string, eidoverseDockerfile: string, supercolliderRecipeFiles: {name: string, content: string}[]}} sources
  */
 export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDockerfile, supercolliderRecipeFiles }) {
+  const {
+    SUPERCOLLIDER_IMAGE,
+    SUPERCOLLIDER_RECIPE_DIR,
+    SUPERCOLLIDER_SUPPORTED_ARCHITECTURES,
+    hashSuperColliderRecipe,
+  } = requireSuperColliderRuntime();
   const [, pgvectorRef] = lineValue(compose, /^\s*image:\s*(pgvector\/pgvector:\S+)\s*$/m, 'the pgvector image', COMPOSE_PATH);
   if (!DIGEST_RE.test(pgvectorRef)) throw new Error(`${COMPOSE_PATH}: ${pgvectorRef} is not pinned by sha256 digest`);
 
@@ -92,7 +140,7 @@ export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDocke
       recipe: COMPOSE_PATH,
       imageRef: pgvectorRef,
       // The tag the pin was taken from: its newest digest is what a bump adopts.
-      latestImageRef: pgvectorRef.replace(DIGEST_SUFFIX_RE, ''),
+      latestImageRef: pgvectorRef.replace(DIGEST_RE, ''),
       expectedPackageTypes: ['deb'],
     },
     supercollider: {
@@ -123,6 +171,7 @@ export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDocke
 }
 
 export function loadTargets(root = REPO_ROOT) {
+  const { SUPERCOLLIDER_RECIPE_DIR } = requireSuperColliderRuntime();
   const read = (path) => readFileSync(join(root, path), 'utf8');
   const scDir = join(root, SUPERCOLLIDER_RECIPE_DIR);
   const supercolliderRecipeFiles = readdirSync(scDir, { withFileTypes: true })
@@ -273,7 +322,7 @@ const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
  * still contains the pin means the pin IS the newest, so no scan is expected.
  */
 function checkLatest(def, { repoDigests, sbomPath, scanPath }) {
-  const pinned = def.imageRef.match(DIGEST_SUFFIX_RE)?.[0].slice(1);
+  const pinned = def.imageRef.match(DIGEST_RE)?.[0].slice(1);
   const digests = String(repoDigests ?? '').split(',').map((entry) => entry.trim()).filter(Boolean);
   if (!digests.length) throw new Error(`No repo digest was recorded for the newest ${def.latestImageRef}`);
   const same = digests.some((entry) => entry.endsWith(`@${pinned}`));
@@ -349,9 +398,36 @@ const summaryWriter = (env) => (text) => {
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
 };
 
+function resolvePullRequestChangedFiles(execGit = execFileSync) {
+  try {
+    // actions/checkout builds refs/pull/<n>/merge with HEAD^1 = base, HEAD^2 = PR head.
+    execGit('git', ['rev-parse', '--verify', '--quiet', 'HEAD^2^{commit}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = execGit('git', ['diff', '--name-only', 'HEAD^1...HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return out.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  } catch {
+    // Fail safe: if we cannot prove which files changed, scan every target.
+    return null;
+  }
+}
+
 export function runCli(argv, env = process.env) {
   const [command, ...rest] = argv;
   const flags = parseFlags(rest);
+  if (command === 'plan') {
+    const eventName = env.GITHUB_EVENT_NAME ?? '';
+    const changedFiles = eventName === 'pull_request' ? resolvePullRequestChangedFiles() : null;
+    const matrix = planMatrix({ eventName, changedFiles });
+    const grypeDbDay = new Date().toISOString().slice(0, 10).replaceAll('-', '');
+    const lines = [
+      `matrix=${JSON.stringify(matrix)}`,
+      `grype_db_day=${grypeDbDay}`,
+    ];
+    for (const line of lines) {
+      process.stdout.write(`${line}\n`);
+      if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${line}\n`);
+    }
+    return 0;
+  }
   if (command === 'describe') {
     const target = loadTargets()[rest[0]];
     if (!target) throw new Error(`Unknown target: ${rest[0]}`);
@@ -360,6 +436,7 @@ export function runCli(argv, env = process.env) {
     return 0;
   }
   if (command === 'build' && rest[0] === 'supercollider') {
+    const { SUPERCOLLIDER_RECIPE_DIR, buildSuperColliderBuildArgs } = requireSuperColliderRuntime();
     const { recipeHash } = loadTargets().supercollider;
     const args = buildSuperColliderBuildArgs({
       recipeDir: join(REPO_ROOT, SUPERCOLLIDER_RECIPE_DIR),
@@ -402,7 +479,7 @@ export function runCli(argv, env = process.env) {
     }
     return 0;
   }
-  throw new Error('Usage: runtime-image-security.js describe|build|rapier-project|verify|unavailable');
+  throw new Error('Usage: runtime-image-security.js plan|describe|build|rapier-project|verify|unavailable');
 }
 
 if (isDirectlyInvoked(import.meta.url)) {

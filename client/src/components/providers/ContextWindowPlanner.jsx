@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getContextPlans } from '../../services/apiLocalLlm';
-import { formatBytes, formatContextTokens } from '../../utils/formatters';
+import { formatBytes, formatContextTokens } from '../../lib/formatters';
 import { modelNumCtxToText, parseModelNumCtxText } from './providerFormData';
 
 // Columns shown for every model; a model's own maximum is listed separately.

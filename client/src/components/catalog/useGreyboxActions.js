@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import toast from '../ui/Toast';
-import { readFileAsBase64 } from '../../utils/fileUpload';
+import { readFileAsBase64 } from '../../lib/fileUpload';
 import { captureCatalogGreyboxShot, renderCatalogGreyboxShot, detachCatalogIngredientMedia, uploadCatalogIngredientMediaFile, draftCatalogGreybox, previewCatalogGreyboxPrompt, saveCatalogGreybox } from '../../services/apiCatalog';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { blankGreybox, shotFromCamera, withShot, withoutShot, roundVec, greyboxEditErrors } from '../../lib/greybox';
 
 const EMPTY_LLM = { providerId: '', model: '', effort: '' };

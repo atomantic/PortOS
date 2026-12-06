@@ -5,12 +5,14 @@ import { Link, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, ArrowRightLeft, MessageSquare, Play, RefreshCw, Send, X } from '../components/icons';
 import PlaygroundModelSidebar from '../components/localLlm/PlaygroundModelSidebar';
 import PlaygroundResults from '../components/localLlm/PlaygroundResults';
-import ModelsTabsHeader, { ModelsSectionLayout } from '../components/models/ModelsTabsHeader';
+import ModelsTabsHeader from '../components/models/ModelsTabsHeader';
+import PageHeader from '../components/PageHeader';
+import PageLayout from '../components/PageLayout';
 import CollapsibleSection from '../components/ui/CollapsibleSection';
 import TabPills from '../components/ui/TabPills';
 import toast from '../components/ui/Toast';
 import { localLlmTargetKey } from '../lib/localLlmTargetKey';
-import { filterHardwareCompatibleModels } from '../utils/systemCapabilities';
+import { filterHardwareCompatibleModels } from '../lib/systemCapabilities';
 import {
   compareLocalLlmModels,
   getLoadedLlmModels,
@@ -366,34 +368,44 @@ export default function LocalLlmPlayground() {
   };
 
   return (
-    <ModelsSectionLayout activeTab="playground">
-      <div className="flex items-center justify-between gap-3 p-4 border-b border-port-border">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link to="/models/llms" className="p-2 rounded-lg bg-port-card border border-port-border text-gray-400 hover:text-white" title={`Back to ${getNavPageForPath('/models/llms')?.breadcrumb || 'its management page'}`}>
-            <ArrowLeft size={16} />
-          </Link>
-          <div className="min-w-0">
-            <h1 className="text-lg md:text-2xl font-bold text-white truncate">Local LLM Playground</h1>
-            <p className="text-xs md:text-sm text-gray-500 truncate">
+    <PageLayout
+      className="flex-1 overflow-hidden"
+      header={(
+        <PageHeader
+          icon={MessageSquare}
+          title="Local LLM Playground"
+          subtitle={(
+            <>
               {selectedTargets.length} model{selectedTargets.length === 1 ? '' : 's'} selected
               {loadedUnknown && <span className="text-port-warning"> · Memory status unavailable</span>}
               {!loadedUnknown && loadedModels.length > 0 && (
                 <span className="text-port-success"> · {loadedModels.length} in memory</span>
               )}
-            </p>
-          </div>
-        </div>
-        <button onClick={() => { loadStatus(); loadedResource.refetch(); }} disabled={loadingStatus} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white transition-colors" title="Refresh models" aria-label="Refresh models">
-          <RefreshCw size={16} className={loadingStatus ? 'animate-spin' : ''} />
-        </button>
-      </div>
-
+            </>
+          )}
+          actions={(
+            <>
+              <Link
+                to="/models/llms"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-port-card border border-port-border text-xs text-gray-400 hover:text-white transition-colors"
+                title={`Back to ${getNavPageForPath('/models/llms')?.breadcrumb || 'its management page'}`}
+              >
+                <ArrowLeft size={14} />
+                <span>Model Library</span>
+              </Link>
+              <button onClick={() => { loadStatus(); loadedResource.refetch(); }} disabled={loadingStatus} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white transition-colors" title="Refresh models" aria-label="Refresh models">
+                <RefreshCw size={16} className={loadingStatus ? 'animate-spin' : ''} />
+              </button>
+            </>
+          )}
+        />
+      )}
+      navigation={<ModelsTabsHeader activeTab="playground" />}
+      bodyClassName="overflow-auto p-4 space-y-4"
+    >
       {/* This page keeps its own `/local-llm/playground` path (it predates the
-          Models section and lives in ⌘K history), so without the section's tab
-          bar arriving here would strand the user outside it. */}
-      <ModelsTabsHeader activeTab="playground" />
-
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto p-4 space-y-4">
+          Models section and lives in ⌘K history), so ModelsTabsHeader keeps it
+          anchored inside the Models section. */}
         <div className="grid grid-cols-1 xl:grid-cols-[320px_1fr] gap-4">
           <PlaygroundModelSidebar
             backends={[...MANAGED_BACKENDS, ...(runtimeRows || []).map((runtime) => runtime.id)]}
@@ -535,7 +547,6 @@ export default function LocalLlmPlayground() {
             </div>
           </section>
         </div>
-      </div>
-    </ModelsSectionLayout>
+    </PageLayout>
   );
 }

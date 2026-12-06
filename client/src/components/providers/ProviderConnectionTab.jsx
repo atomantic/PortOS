@@ -3,10 +3,10 @@ import { AlertTriangle, Link2 } from '../icons';
 import Banner from '../ui/Banner';
 import { FormField } from '../ui/FormField';
 import { GatewayKeyHint } from './ProviderNotices';
-import { gatewayForProvider } from '../../utils/providerGateways';
-import { isClaudeCommandProvider, isCodexProvider, isProcessProvider } from '../../utils/providerTypes';
-import { isLocalEndpoint } from '../../utils/providerEndpoints';
-import { isRunnerAllowedCommand } from '../../utils/providerReadiness';
+import { gatewayForProvider } from '../../lib/providers/providerGateways';
+import { isClaudeCommandProvider, isCodexProvider, isProcessProvider } from '../../lib/providers/providerTypes';
+import { isLocalEndpoint } from '../../lib/providers/providerEndpoints';
+import { isRunnerAllowedCommand } from '../../lib/providers/providerReadiness';
 import { PROVIDER_FIELD_RANGES } from './providerFormData';
 
 export default function ProviderConnectionTab({

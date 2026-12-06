@@ -7,6 +7,7 @@ import { resolve } from 'path';
 import { resolveBundleNodeEnv } from '../lib/viteBuildEnv.js';
 import { bundleReport } from './vite.bundleReport.js';
 import { CHUNK_GROUPS } from './vite.chunkGroups.js';
+import { splitIcons } from './vite.splitIcons.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER, devProxyForwardedOrigin } from '../lib/portosAuthCore.js';
 import {
   EIDOVERSE_HOST_PATH_PREFIX,
@@ -247,6 +248,7 @@ export default defineConfig(({ command, mode }) => {
     },
     plugins: [
       react(),
+      splitIcons(),
       guardInitialApiBundle(),
       command === 'build' && ANALYZE_BUNDLE && bundleReport(),
     ].filter(Boolean),

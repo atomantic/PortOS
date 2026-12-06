@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Film, RefreshCw } from '../../icons';
 import { getMusicVideoShotFinalPreview, renderMusicVideoShotFinalPreview } from '../../../services/apiMusicVideo.js';
-import { formatTimecode } from '../../../utils/formatters.js';
+import { formatTimecode } from '../../../lib/formatters.js';
 import { shotButtonClass as BUTTON } from '../controlClasses.js';
 
 const SOURCE_LABELS = {

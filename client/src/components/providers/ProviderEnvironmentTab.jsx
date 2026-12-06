@@ -1,4 +1,4 @@
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 // The new-variable row's state is owned by ProviderForm: the drawer remounts
 // this panel on every tab switch, so state held here would be lost.

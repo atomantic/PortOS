@@ -1,15 +1,15 @@
 import { routingFormDefaults, findRoutingFormError, applyRoutingToPayload } from './providerRoutingForm';
-import { effortLevelsForProvider } from '../../utils/providerModels';
-import { isClaudeCommandProvider, isCodexProvider, isProcessProvider } from '../../utils/providerTypes';
-import { isEmbeddingModel } from '../../utils/localModelHeuristics';
-import { localBackendForProvider } from '../../utils/providerEndpoints';
+import { effortLevelsForProvider } from '../../lib/providers/providerModels';
+import { isClaudeCommandProvider, isCodexProvider, isProcessProvider } from '../../lib/providers/providerTypes';
+import { isEmbeddingModel } from '../../lib/localModelHeuristics';
+import { localBackendForProvider } from '../../lib/providers/providerEndpoints';
 import {
   formatCount,
   parseTimeoutMs,
   TIMEOUT_INPUT_MIN_MS,
   TIMEOUT_INPUT_MAX_MS,
-} from '../../utils/formatters';
-import { CONFIGURED_MODEL_KEYS, normalizeModelAccess, providerModelCatalog } from '../../utils/providerModelAccess';
+} from '../../lib/formatters';
+import { CONFIGURED_MODEL_KEYS, normalizeModelAccess, providerModelCatalog } from '../../lib/providers/providerModelAccess';
 
 // Numeric bounds for the editor's number inputs. Declared once so an input's own
 // `min`/`max` and the submit-time check that stands in for it (the drawer

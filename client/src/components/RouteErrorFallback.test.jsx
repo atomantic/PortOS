@@ -3,9 +3,9 @@ import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, Outlet, RouterProvider } from '../lib/router/index.js';
 import RouteErrorFallback from './RouteErrorFallback';
-import { isStaleChunkError, reloadOnceForStaleChunk } from '../utils/staleChunkReload';
+import { isStaleChunkError, reloadOnceForStaleChunk } from '../lib/staleChunkReload';
 
-vi.mock('../utils/staleChunkReload', () => ({
+vi.mock('../lib/staleChunkReload', () => ({
   isStaleChunkError: vi.fn(),
   reloadOnceForStaleChunk: vi.fn(),
 }));

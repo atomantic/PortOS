@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, Brain, Cpu, Database, Eraser, ListChecks, Settings2, Wrench } from '../../icons';
-import { formatDateTime, timeUntil } from '../../../utils/formatters';
+import { formatDateTime, timeUntil } from '../../../lib/formatters';
 import { mindTurnHeadline } from '../../../lib/mindTurnProgress.js';
 
 export const MAX_MESSAGE_IMAGES = 8;

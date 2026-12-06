@@ -3,7 +3,7 @@ import { Link, useNavigate } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { decideSetupRecipe, getGettingStarted, recordRecoveryCoverage } from '../../services/apiAppShell.js';
 import { RecommendedLocalSteps } from '../providers/RecommendedLocalModelCard.jsx';
-import { formatDate } from '../../utils/formatters.js';
+import { formatDate } from '../../lib/formatters.js';
 
 // The guided Voice setup is the same stateful VoiceTab the Voice settings page
 // uses, so choices, installs and status stay owned by one implementation.
@@ -104,7 +104,7 @@ function RecipeCard({ recipe, compact, data, refetch, saving, decide, onCoverage
         <button type="button" className={BUTTON} disabled={!!saving} onClick={() => decide([recipe.id], 'not_interested')}>Not interested</button>
       </>}
       {!compact && !recipe.proactive && !skipped && recipe.state !== 'unavailable' && <Link className={`${BUTTON} inline-flex items-center`} to={recipe.route}>
-        {recipe.state === 'ready_to_try' ? `Try ${recipe.title}` : `Open ${recipe.title} settings`}
+        {recipe.guideLabel || (recipe.state === 'ready_to_try' ? `Try ${recipe.title}` : `Open ${recipe.title} settings`)}
       </Link>}
     </div>
   </article>;
@@ -178,7 +178,7 @@ export default function GettingStarted({ compact = false, onRecipes }) {
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={searchId} className="text-sm">Search setup</label>
         <input id={searchId} type="search" value={query} onChange={event => setQuery(event.target.value)}
-          className="min-h-[44px] w-full max-w-sm rounded-lg border border-port-border bg-port-bg px-3 text-sm" placeholder="Voice, backup, calendar…" />
+          className="min-h-[44px] w-full max-w-sm rounded-lg border border-port-border bg-port-bg px-3 text-sm" placeholder="Voice, local models, automation…" />
       </div>
       {groups.filter(group => group !== 'Explore').map(groupSection)}
       <section aria-label="Explore more" className="space-y-2">

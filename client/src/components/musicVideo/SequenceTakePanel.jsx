@@ -5,7 +5,7 @@ import {
   defaultSequenceTakeModelId, SEQUENCE_TAKE_MAX_SHOTS, SEQUENCE_TAKE_MIN_SHOTS, SEQUENCE_TAKE_MODELS,
 } from '../../../../server/lib/musicVideo/musicVideoSequenceTake.js';
 import { musicVideoSequenceTake } from '../../services/apiMusicVideo.js';
-import { formatUsd } from '../../utils/formatters.js';
+import { formatUsd } from '../../lib/formatters.js';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 

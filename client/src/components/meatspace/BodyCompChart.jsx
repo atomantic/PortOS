@@ -10,7 +10,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import useChartColors from '../../hooks/useChartColors.js';
-import { formatMonthDay, formatPercent, formatWeight } from '../../utils/formatters.js';
+import { formatMonthDay, formatPercent, formatWeight } from '../../lib/formatters.js';
 
 export default function BodyCompChart() {
   const chartColors = useChartColors();

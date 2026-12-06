@@ -19,7 +19,7 @@
  * Routes consume this and forward as Server-Sent Events.
  */
 
-import { voiceCatalogHref, voiceGoalHref, voiceInboxHref } from '../../lib/voiceSourceRoutes.js';
+import { voiceCatalogHref, voiceGoalHref, voiceInboxHref } from '../lib/voice/voiceSourceRoutes.js';
 import { resolveSplashHarnessContext } from '../lib/splashHarnessLaunch.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { hybridSearchMemories, peekMemories, recordMemoryAccess } from './memory/memoryBackend.js';

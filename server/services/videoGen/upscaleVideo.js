@@ -76,12 +76,12 @@ export const resolveSourcePath = (item) => {
 // check, NOT the import probe — the plan endpoint must stay read-only and cheap,
 // and "the venv exists" is the honest answer to "does this machine have a
 // supported backend" at disclosure time.
-const describeLtxRuntime = () => {
+const describeLtxRuntime = async () => {
   const id = ltxUpscaleRuntimeId();
   if (!id) {
     return { id: null, label: null, supported: false, installed: false, reason: `No generative upscale backend exists for ${process.platform}.` };
   }
-  const installed = isByovRuntimeInstalled(id);
+  const installed = await isByovRuntimeInstalled(id);
   const label = BYOV_RUNTIME_INFO[id]?.label || id;
   return {
     id,

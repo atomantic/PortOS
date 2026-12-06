@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { KeyRound } from '../icons';
 import toast from '../ui/Toast';
 import { getAgentKeyStatus, setAgentKeyEnabled, rotateAgentKey } from '../../services/apiAuth.js';
-import { formatDateShort } from '../../utils/formatters';
+import { formatDateShort } from '../../lib/formatters';
 
 // The agent API key lets a Claude Code / Codex session on this computer call
 // the PortOS API without the password: the server keeps a revocable session

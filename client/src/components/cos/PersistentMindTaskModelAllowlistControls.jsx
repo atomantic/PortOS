@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { getProviders } from '../../services/apiProviders.js';
 import { updateCosConfig } from '../../services/apiAgents.js';
-import { filterHardwareCompatibleProviderModels } from '../../utils/providerSelection.js';
-import { filterSelectableModels, providerModelList, selectableModelsForProvider } from '../../utils/providerModels.js';
+import { filterHardwareCompatibleProviderModels } from '../../lib/providers/providerSelection.js';
+import { filterSelectableModels, providerModelList, selectableModelsForProvider } from '../../lib/providers/providerModels.js';
 import toast from '../ui/Toast';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 

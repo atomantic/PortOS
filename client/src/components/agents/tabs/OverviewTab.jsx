@@ -20,8 +20,8 @@ import {
 import { getProviders } from '../../../services/apiProviders.js';
 import { getAgentActivityStats } from '../../../services/apiAgents.js';
 import { updateAgentPersonality } from '../../../services/apiPersonalities.js';
-import { filterSelectableModels } from '../../../utils/providerModels';
-import { providerModeSelectionPolicy } from '../../../utils/providerSelection';
+import { filterSelectableModels } from '../../../lib/providers/providerModels';
+import { providerModeSelectionPolicy } from '../../../lib/providers/providerSelection';
 import BrailleSpinner from '../../BrailleSpinner';
 import { FormField } from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
@@ -29,7 +29,7 @@ import ProviderModelSelector from '../../ProviderModelSelector';
 import { PERSONALITY_STYLES, DEFAULT_PERSONALITY, DEFAULT_AVATAR, PLATFORM_TYPES, ACCOUNT_STATUSES } from '../constants';
 import { DEFAULT_AVATAR_COLOR } from '../../../themes/portosThemes';
 import { useCooldownTick } from '../../../hooks/useCooldownTick';
-import { formatCooldown, formatDateTime } from '../../../utils/formatters';
+import { formatCooldown, formatDateTime } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
 
 const splitList = (text) => text.split(',').map(t => t.trim()).filter(Boolean);

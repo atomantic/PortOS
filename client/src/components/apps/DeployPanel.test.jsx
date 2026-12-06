@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import socket from '../../services/socket';
-import DeployPanel from './DeployPanel';
+import DeployControls from './DeployControls';
 
 vi.mock('../../services/socket', () => ({
   default: {
@@ -18,15 +18,15 @@ const cancelEmit = vi.hoisted(() => vi.fn());
 beforeEach(() => vi.clearAllMocks());
 
 function renderPanel() {
-  render(<><button type="button">Outside</button><DeployPanel appId="app-1" appName="Example App" /></>);
+  render(<><button type="button">Outside</button><DeployControls appId="app-1" appName="Example App" /></>);
   return screen.getByRole('button', { name: 'Deploy options' });
 }
 
 describe('DeployPanel', () => {
-  it('dismisses options on Escape and outside pointerdown, while keeping flag selections', () => {
+  it('dismisses options on Escape and outside pointerdown, while keeping flag selections', async () => {
     const options = renderPanel();
     fireEvent.click(options);
-    const ios = screen.getByRole('checkbox', { name: 'iOS' });
+    const ios = await screen.findByRole('checkbox', { name: 'iOS' });
     expect(ios).toHaveFocus();
     fireEvent.pointerDown(ios);
     fireEvent.click(ios);
@@ -43,10 +43,10 @@ describe('DeployPanel', () => {
     expect(screen.queryByRole('checkbox', { name: 'iOS' })).not.toBeInTheDocument();
   });
 
-  it('confirms script defaults and allows cancellation without dispatch', () => {
+  it('confirms script defaults and allows cancellation without dispatch', async () => {
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Deploy', exact: true }));
-    const confirm = screen.getByRole('group', { name: /Deploy Example App/ });
+    const confirm = await screen.findByRole('group', { name: /Deploy Example App/ });
     expect(confirm).toHaveTextContent('No flags selected (script defaults).');
     expect(confirm).toHaveFocus();
     fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
@@ -54,12 +54,12 @@ describe('DeployPanel', () => {
     expect(socket.emit).not.toHaveBeenCalledWith('app:deploy', expect.anything());
   });
 
-  it('exposes dialog semantics and traps Tab/Shift+Tab inside the portaled options and confirm popovers', () => {
+  it('exposes dialog semantics and traps Tab/Shift+Tab inside the portaled options and confirm popovers', async () => {
     const options = renderPanel();
     options.focus();
     fireEvent.click(options);
 
-    const optionsDialog = screen.getByRole('dialog', { name: 'Deploy options' });
+    const optionsDialog = await screen.findByRole('dialog', { name: 'Deploy options' });
     const ios = within(optionsDialog).getByRole('checkbox', { name: 'iOS' });
     const deployFromOptions = within(optionsDialog).getByRole('button', { name: 'Deploy' });
     expect(ios).toHaveFocus();
@@ -98,10 +98,10 @@ describe('DeployPanel', () => {
     expect(deployTrigger).toHaveFocus();
   });
 
-  it('dispatches only after confirming the app and its flags, then reopens live output in one click', () => {
+  it('dispatches only after confirming the app and its flags, then reopens live output in one click', async () => {
     const options = renderPanel();
     fireEvent.click(options);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'iOS' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'iOS' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Skip Tests' }));
     fireEvent.click(screen.getByRole('button', { name: 'Deploy (--ios --skip-tests)' }));
     const confirm = screen.getByRole('group', { name: /Deploy Example App/ });

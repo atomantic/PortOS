@@ -1,5 +1,5 @@
-import { openExternalUrl } from '../../../utils/openExternalUrl.js';
-import { isHttpUrl } from '../../../utils/urlNormalize.js';
+import { openExternalUrl } from '../../../lib/openExternalUrl.js';
+import { isHttpUrl } from '../../../lib/urlNormalize.js';
 import { memo } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { ChevronDown, ChevronRight, CircleDot, ExternalLink, MessageSquare, User } from '../../icons';
@@ -7,7 +7,7 @@ import Pill from '../../ui/Pill';
 import { useThemeContext } from '../../ThemeContext';
 import ScopeAdherenceCheck from '../ScopeAdherenceCheck';
 import { chipColors } from '../../../lib/chipContrast';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import AddToThreadButton from '../../threads/AddToThreadButton';
 import RunActionButton from './RunActionButton';
 import { ACTION_ORDER, ISSUE_ACTIONS, RUN_STATUS_LABEL } from './useIssueRuns';

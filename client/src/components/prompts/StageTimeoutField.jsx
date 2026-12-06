@@ -6,7 +6,7 @@ import {
   TIMEOUT_INPUT_MIN_MS,
   TIMEOUT_INPUT_MAX_MS,
   TIMEOUT_INPUT_STEP_MS,
-} from '../../utils/formatters';
+} from '../../lib/formatters';
 
 // Buffered timeout input — typing "9" toward "900000" must NOT snap the field
 // to blank just because `parseTimeoutMs("9")` returns null (below the 1s

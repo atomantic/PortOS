@@ -13,7 +13,7 @@ import {
   updateReferenceRepo,
 } from '../../services/apiReferenceRepos.js';
 import { getAppWorkTracker } from '../../services/apiApps.js';
-import { formatDateTime, formatDurationMs } from '../../utils/formatters';
+import { formatDateTime, formatDurationMs } from '../../lib/formatters';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 // The add-reference form is dense, so its labels sit a step below FormField's

@@ -5,7 +5,7 @@ import Drawer from '../../Drawer';
 import BrailleSpinner from '../../BrailleSpinner';
 import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import useMounted from '../../../hooks/useMounted';
-import { formatContextTokens } from '../../../utils/formatters';
+import { formatContextTokens } from '../../../lib/formatters';
 import { compactTuning } from './assessmentDetails';
 
 /**

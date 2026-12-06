@@ -2,7 +2,7 @@ import { bareButtonClass as buttonClass } from '../controlClasses.js';
 import { useState } from 'react';
 import { MessageSquare, X } from '../../icons';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 
 /**
  * Plain-text feedback on a Cast & Sets sheet. Aimed at the whole sheet, the

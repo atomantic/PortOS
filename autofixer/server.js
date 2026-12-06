@@ -284,6 +284,100 @@ function markAsFixed(processName) {
   recentlyFixed.set(processName, Date.now());
 }
 
+async function loadRepairConfig() {
+  // Resolve the configured CLI provider/model (settings.autofixer), falling
+  // back to claude-code when unset, restricted to CLIs with an enforced
+  // restricted mode. `autoPromote` and `verifyCommand` come from the same slice.
+  const providers = await loadProviders();
+  const settings = await loadSettings();
+  const autofixerCfg = settings.autofixer || {};
+  const picked = pickRepairProvider(providers, autofixerCfg);
+  const autoPromote = autofixerCfg.autoPromote === true; // default OFF — stage only
+  const verifyCommand = typeof autofixerCfg.verifyCommand === 'string' ? autofixerCfg.verifyCommand.trim() : '';
+  // Explicit opt-in under Settings > Features > Docker containment.
+  const docker = {
+    enabled: settings.instanceFeatures?.['docker-containment']?.enabled === true,
+    settings: settings.dockerContainment ?? {},
+  };
+  return { picked, autoPromote, verifyCommand, docker };
+}
+
+function runRepairAgent({ processName, picked, prompt, worktreePath, childEnv, outputBuffer }) {
+  console.log(`🤖 [Autofixer] Repairing ${processName} in isolated worktree via ${picked.provider.id}${picked.model ? ` (${picked.model})` : ''} [${picked.mode}]`);
+
+  return runCliProviderPrompt({
+    provider: picked.provider,
+    model: picked.model,
+    prompt,
+    cwd: worktreePath,
+    baseEnv: childEnv,
+    timeoutMs: 600000, // 10 min — a fix may need several read/edit cycles
+    onData: (chunk, stream) => {
+      if (stream === 'stderr') {
+        outputBuffer.push(`[STDERR] ${chunk}`);
+        process.stderr.write(chunk);
+      } else {
+        outputBuffer.push(chunk);
+        process.stdout.write(chunk);
+      }
+    },
+  });
+}
+
+function validateRepair(result, diff, childEnv, provider) {
+  const agentOk = !result.error && result.partial === false && result.exitCode === 0;
+  // The live env's provider-auth values (incl. runner-injected provider.envVars
+  // keys) — reject any diff that tries to write one into the repo (agent
+  // read-then-promote exfil backstop).
+  const secretValues = collectSecretEnvValues(childEnv, provider?.envVars);
+  return agentOk
+    ? validateProposedDiff(diff, { maxBytes: MAX_DIFF_BYTES, secretValues })
+    : { ok: false, reason: `agent did not complete: ${result.error || 'repair process returned incomplete output or an unsuccessful exit'}`, files: [] };
+}
+
+async function verifyRepair(processName, verifyCommand, worktreePath, docker, outputBuffer) {
+  console.log(`🧪 [Autofixer] Verifying ${processName} fix: ${verifyCommand}`);
+  const verify = await runVerifyCommand(verifyCommand, worktreePath, { dataDir: DATA_DIR, docker });
+  if (!shuttingDown) {
+    if (!verify.contained) console.warn(`🛑 [Autofixer] ${verify.output}`);
+    outputBuffer.push(`\n[VERIFY exit ${verify.code}]\n${verify.output}`);
+  }
+  return verify;
+}
+
+async function inspectRepair({ result, processName, worktreePath, childEnv, provider, verifyCommand, docker, outputBuffer }) {
+  // Collect the agent's edits as a diff BEFORE tearing down the worktree. A
+  // spawn failure / timeout can leave a partial edit — don't promote or stage
+  // work from an agent that didn't finish cleanly.
+  if (shuttingDown) return null;
+  const diff = await collectWorktreeDiff(worktreePath);
+  if (shuttingDown) return null;
+  const validation = validateRepair(result, diff, childEnv, provider);
+  const verify = validation.ok && verifyCommand
+    ? await verifyRepair(processName, verifyCommand, worktreePath, docker, outputBuffer)
+    : null;
+  return { diff, validation, verify };
+}
+
+function promoteRepair(processName, repoPath, diff, completeRepair) {
+  return stagedFixes.serializePatch(async () => {
+    const applied = await applyDiffToLive(repoPath, diff, AUTOFIXER_DIR);
+    if (!applied.ok) {
+      console.error(`❌ [Autofixer] Promotion blocked: ${applied.error}`);
+      return completeRepair(false, false, applied.error, true);
+    }
+    const restart = await execPm2(['restart', processName]).catch(error => ({ error: error.message }));
+    if (restart.error) {
+      const reverted = await revertDiffFromLive(repoPath, diff, AUTOFIXER_DIR);
+      const error = `${restart.error}${reverted.error ? ` (rollback also failed: ${reverted.error})` : ''}`;
+      console.error(`❌ [Autofixer] Restart failed for ${processName}: ${error}`);
+      return completeRepair(false, false, error, true);
+    }
+    console.log(`🚀 [Autofixer] Promoted + restarted ${processName}`);
+    return completeRepair(true, false, null, true);
+  });
+}
+
 // Run an autonomous repair, ISOLATED from the live checkout.
 //
 // The crash logs handed to this agent are untrusted (a payload reflected into a
@@ -309,15 +403,7 @@ async function fixProcess(processName, app, errorLogs, outputLogs) {
   const prompt = buildFixPrompt({ processName, app, errorLogs, outputLogs });
   const outputBuffer = [];
 
-  // Resolve the configured CLI provider/model (settings.autofixer), falling
-  // back to claude-code when unset, restricted to CLIs with an enforced
-  // restricted mode. `autoPromote` and `verifyCommand` come from the same slice.
-  const providers = await loadProviders();
-  const settings = await loadSettings();
-  const autofixerCfg = settings.autofixer || {};
-  const picked = pickRepairProvider(providers, autofixerCfg);
-  const autoPromote = autofixerCfg.autoPromote === true; // default OFF — stage only
-  const verifyCommand = typeof autofixerCfg.verifyCommand === 'string' ? autofixerCfg.verifyCommand.trim() : '';
+  const { picked, autoPromote, verifyCommand, docker } = await loadRepairConfig();
 
   // Single completion path — write the session record + return the result.
   const finalize = async ({ success, exitCode, error, extra = {}, patch, cooldown }, promotionStarted = false) => {
@@ -393,63 +479,17 @@ async function fixProcess(processName, app, errorLogs, outputLogs) {
   // system + AI-provider auth. provider.envVars still overlays inside the runner.
   const childEnv = sanitizeChildEnv(process.env);
 
-  console.log(`🤖 [Autofixer] Repairing ${processName} in isolated worktree via ${picked.provider.id}${picked.model ? ` (${picked.model})` : ''} [${picked.mode}]`);
+  const result = await runRepairAgent({ processName, picked, prompt, worktreePath, childEnv, outputBuffer });
 
-  const result = await runCliProviderPrompt({
-    provider: picked.provider,
-    model: picked.model,
-    prompt,
-    cwd: worktreePath,
-    baseEnv: childEnv,
-    timeoutMs: 600000, // 10 min — a fix may need several read/edit cycles
-    onData: (chunk, stream) => {
-      if (stream === 'stderr') {
-        outputBuffer.push(`[STDERR] ${chunk}`);
-        process.stderr.write(chunk);
-      } else {
-        outputBuffer.push(chunk);
-        process.stdout.write(chunk);
-      }
-    },
-  });
-
-  // Collect the agent's edits as a diff BEFORE tearing down the worktree. A
-  // spawn failure / timeout can leave a partial edit — don't promote or stage
-  // work from an agent that didn't finish cleanly.
-  if (shuttingDown) return;
-  const diff = await collectWorktreeDiff(worktreePath);
-  if (shuttingDown) return;
-  const agentOk = !result.error && result.partial === false && result.exitCode === 0;
-  // The live env's provider-auth values (incl. runner-injected provider.envVars
-  // keys) — reject any diff that tries to write one into the repo (agent
-  // read-then-promote exfil backstop).
-  const secretValues = collectSecretEnvValues(childEnv, picked.provider?.envVars);
-  const validation = agentOk
-    ? validateProposedDiff(diff, { maxBytes: MAX_DIFF_BYTES, secretValues })
-    : { ok: false, reason: `agent did not complete: ${result.error || 'repair process returned incomplete output or an unsuccessful exit'}`, files: [] };
-
-  // Optional verification against the user-configured test command, contained
-  // over the isolated worktree — before anything reaches live.
-  let verify = null;
-  if (validation.ok && verifyCommand) {
-    console.log(`🧪 [Autofixer] Verifying ${processName} fix: ${verifyCommand}`);
-    verify = await runVerifyCommand(verifyCommand, worktreePath, {
-      dataDir: DATA_DIR,
-      // Settings > Features > Docker containment: the verify container used when
-      // bubblewrap is unavailable (always on macOS). An explicit opt-in only.
-      docker: { enabled: settings.instanceFeatures?.['docker-containment']?.enabled === true, settings: settings.dockerContainment ?? {} },
-    });
-    if (shuttingDown) return;
-    if (!verify.contained) console.warn(`🛑 [Autofixer] ${verify.output}`);
-    outputBuffer.push(`\n[VERIFY exit ${verify.code}]\n${verify.output}`);
-  }
-  const verifyOk = !verifyCommand || verify?.ok;
+  const repair = await inspectRepair({ result, processName, worktreePath, childEnv, provider: picked.provider, verifyCommand, docker, outputBuffer });
+  if (!repair || shuttingDown) return;
+  const { diff, validation, verify } = repair;
 
   // The worktree is disposable once its diff and verification result are in memory.
   await removeWorktree(app.repoPath, worktreePath);
   if (shuttingDown) return;
 
-  const producedFix = validation.ok && verifyOk;
+  const producedFix = validation.ok && (!verifyCommand || verify?.ok);
   const completeRepair = (promoted, staged, promotionError, promotionStarted = false) => finalize({
     success: producedFix && (autoPromote ? promoted : true),
     cooldown: producedFix,
@@ -476,22 +516,7 @@ async function fixProcess(processName, app, errorLogs, outputLogs) {
     return completeRepair(false, true, null);
   }
 
-  return stagedFixes.serializePatch(async () => {
-    const applied = await applyDiffToLive(app.repoPath, diff, AUTOFIXER_DIR);
-    if (!applied.ok) {
-      console.error(`❌ [Autofixer] Promotion blocked: ${applied.error}`);
-      return completeRepair(false, false, applied.error, true);
-    }
-    const restart = await execPm2(['restart', processName]).catch(error => ({ error: error.message }));
-    if (restart.error) {
-      const reverted = await revertDiffFromLive(app.repoPath, diff, AUTOFIXER_DIR);
-      const error = `${restart.error}${reverted.error ? ` (rollback also failed: ${reverted.error})` : ''}`;
-      console.error(`❌ [Autofixer] Restart failed for ${processName}: ${error}`);
-      return completeRepair(false, false, error, true);
-    }
-    console.log(`🚀 [Autofixer] Promoted + restarted ${processName}`);
-    return completeRepair(true, false, null, true);
-  });
+  return promoteRepair(processName, app.repoPath, diff, completeRepair);
 }
 
 // Main check function

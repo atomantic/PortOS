@@ -4,7 +4,7 @@ import { getMusicVideoSharingCopy, prepareMusicVideoSharingCopy, musicVideoShari
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 
 /** Keyed by the exact selected final render in ReviewStage. */
 export default function SharingCopyPanel({ projectId }) {

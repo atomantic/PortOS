@@ -8,7 +8,7 @@
  * closure; the functions here own no module-level state.
  */
 
-import { existsSync, statSync } from 'fs';
+import { stat } from 'fs/promises';
 import { join } from 'path';
 import { broadcastSse } from '../../lib/sseUtils.js';
 import {
@@ -520,9 +520,10 @@ export function planMetalBufferRetry({ signal = null, stderr = '', retriesUsed =
  * Whether a PortOS-fired completion-watchdog SIGKILL should be treated as success: the watchdog only
  * guards a post-completion teardown hang, so it is a SUCCESS when a real, non-empty output is on disk.
  */
-export function isWatchdogSuccess({ completionWatchdogFired, signal, outputPath }) {
-  return completionWatchdogFired && signal === 'SIGKILL'
-    && existsSync(outputPath) && statSync(outputPath).size > 0;
+export async function isWatchdogSuccess({ completionWatchdogFired, signal, outputPath }) {
+  if (!completionWatchdogFired || signal !== 'SIGKILL') return false;
+  const output = await stat(outputPath).catch(() => null);
+  return (output?.size ?? 0) > 0;
 }
 
 // ── verified post-completion native teardown abort (#6501) ──
@@ -616,14 +617,11 @@ export async function verifyPostCompletionOutputs({ outputPaths, completedOutput
   const expectedSeconds = expectedFrames / fps;
   for (const [index, outputPath] of outputPaths.entries()) {
     const label = outputPaths.length > 1 ? `output ${index + 1}/${outputPaths.length}` : 'the output';
-    if (!existsSync(outputPath)) return { ok: false, reason: `${label} is not on disk` };
     let stats;
-    // The file can be unlinked between the existsSync above and this stat
-    // (cleanup, an external move), and this runs from a child 'close' handler
-    // where an uncaught throw would take the process with it.
     try {
-      stats = statSync(outputPath);
+      stats = await stat(outputPath);
     } catch (err) {
+      if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return { ok: false, reason: `${label} is not on disk` };
       return { ok: false, reason: `${label} could not be read: ${err.message}` };
     }
     if (!(stats?.size > 0)) return { ok: false, reason: `${label} is empty` };

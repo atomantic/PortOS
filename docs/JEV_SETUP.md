@@ -10,6 +10,18 @@ they cannot separate the options. PortOS manages three engines:
 | **Laya-MLX** (multilingual) | Fast | About 650 MB download | 1,024 tokens for text, question and options together | Apple Silicon, macOS 14+, native Python 3.11+ |
 | **Embedding head** | Trained per decision | No download: the embeddings model already configured, and a few hundred KB per head | 5,000-character premise | Any platform with Ollama or LM Studio embeddings on this machine |
 
+Start at **Models → Decision Classifiers**. The setup guide recommends one
+engine for this host and keeps **Compare engines** available when you want a
+different path. If no local engine fits, keep using the chat provider.
+
+- **Jev:** install it, try an editable sample, then use **Shadow** to compare
+  with the current provider without changing live answers. Use **Prefer** only
+  for decisions where that evidence is useful.
+- **Laya-MLX:** use it for short manual tests and comparison on Apple Silicon.
+  Installing it does not make it answer the built-in decisions.
+- **Embedding head:** configure local embeddings, train on examples for one
+  decision, then review the held-out results before adopting the head.
+
 One feature, **Decision classifiers**, turns automated integrations on
 or off. Change it in **Settings → Features** or at the top of
 **Models → Decision Classifiers**. It is on by default. Installing an

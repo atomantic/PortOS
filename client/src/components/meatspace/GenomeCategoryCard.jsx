@@ -4,7 +4,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 const STATUS_DOT = {
   beneficial: 'bg-port-success',

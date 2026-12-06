@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import AuditSourceEvidence from './AuditSourceEvidence';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 afterEach(cleanup);
 it('distinguishes committed source context from claimed coverage and shows dirty state', () => {
   render(<AuditSourceEvidence evidence={{ status: 'captured', revision: 'a'.repeat(40), inventorySha256: 'b'.repeat(64), trackedEntryCount: 42, workingTreeState: 'modified', capturedAt: '2026-01-01T00:00:00Z' }} />);

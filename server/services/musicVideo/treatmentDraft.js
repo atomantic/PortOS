@@ -37,7 +37,7 @@ import {
 } from '../../lib/musicVideo/musicVideoValidation.js';
 import { performanceCapability } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { lyricOverlayOff, sheetDirectionOverlay } from '../../lib/musicVideo/musicVideoShotSheet.js';
-import { validSections } from './shotPlan.js';
+import { validSections } from './shots/shotPlan.js';
 import { CLIP_PROMPT_WRITING, FRAME_PROMPT_WRITING } from '../../lib/musicVideo/musicVideoShotPrompt.js';
 import { normalizeBrief } from './treatment.js';
 import { MUSIC_VIDEO_MEDIA, normalizeMusicVideoProductionPolicy, planMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediumPlan.js';

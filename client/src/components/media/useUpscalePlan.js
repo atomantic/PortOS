@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSseProgress } from '../../hooks/useSseProgress';
 import { getUpscalePlan, quoteTopazUpscale, upscaleAdapterDownloadUrl } from '../../services/apiImageVideo';
-import { hardwareUnavailableReason, isHardwareAvailable } from '../../utils/systemCapabilities';
+import { hardwareUnavailableReason, isHardwareAvailable } from '../../lib/systemCapabilities';
 import toast from '../ui/Toast';
 
 function getLtxReadiness(plan) {

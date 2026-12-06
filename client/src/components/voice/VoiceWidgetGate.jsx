@@ -5,8 +5,8 @@ import { getVoiceConfig } from '../../services/apiVoice';
 import { ENGAGE_EVENT, DISENGAGE_EVENT, readVoiceHidden, writeVoiceHidden } from '../../services/voiceVisibility';
 import { resumeVoiceAudioContext } from '../../services/voiceAudioContext';
 import { isPushToTalkKey } from '../../lib/a11yKeyboard';
-import { importWithRetry } from '../../utils/lazyWithReload';
-import { isStaleChunkError, reloadOnceForStaleChunk } from '../../utils/staleChunkReload';
+import { importWithRetry } from '../../lib/lazyWithReload';
+import { isStaleChunkError, reloadOnceForStaleChunk } from '../../lib/staleChunkReload';
 import useMounted from '../../hooks/useMounted';
 import toast from '../ui/Toast';
 

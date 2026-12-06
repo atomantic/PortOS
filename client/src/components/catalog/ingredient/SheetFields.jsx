@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown } from '../../icons';
 import { BIBLE_LIMITS } from '../../../lib/bibleLimits';
-import { formatCount } from '../../../utils/formatters';
+import { formatCount } from '../../../lib/formatters';
 
 // One editable scalar field in the character sheet. `kind` is 'text' (single
 // line) or 'textarea' (multi-line). Edits write straight through to the shared

@@ -1,12 +1,9 @@
-import { useState, useRef, useEffect, useId } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Rocket, X, ChevronDown, Loader2 } from '../icons';
+import { Rocket, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
-import Modal, { useEscLayer } from '../ui/Modal';
+import Modal from '../ui/Modal';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
-import usePopoverPosition from '../../hooks/usePopoverPosition';
-import useFocusTrap from '../../hooks/useFocusTrap';
-import { useAppDeploy } from './useAppDeploy';
 
 const FLAG_OPTIONS = [
   { value: '--ios', label: 'iOS' },
@@ -16,66 +13,24 @@ const FLAG_OPTIONS = [
   { value: '--skip-tests', label: 'Skip Tests' },
 ];
 
-const PLATFORM_FLAGS = new Set(['--ios', '--macos', '--watch', '--all']);
-
-export default function DeployPanel({ appId, appName }) {
-  const { output, isDeploying, isCancelling, error, result, startDeploy, cancelDeploy, clearDeploy } = useAppDeploy(appId);
-  const [popover, setPopover] = useState(null);
-  const [selectedFlags, setSelectedFlags] = useState([]);
-  const [dismissed, setDismissed] = useState(false);
+export default function DeployPanel({
+  appName, deploy, outputOpen, onCloseOutput, onEscapeOutput,
+  popover, popoverRef, popoverId, style, reposition, deployRef, selectedFlags,
+  onToggleFlag, onRequestConfirm, onConfirm, onCancel,
+}) {
+  const { output, isDeploying, isCancelling, error, result, cancelDeploy } = deploy;
+  const firstFlagRef = useRef(null);
   const outputRef = useRef(null);
   const rafRef = useRef(null);
-  const hasState = isDeploying || output.length > 0 || error || result;
-  const isOpen = hasState && !dismissed;
-  let resultMessage;
-  if (result?.success) resultMessage = 'Deploy completed successfully';
-  else if (result?.cancelled) resultMessage = 'Deploy cancelled';
-  else if (result?.timedOut) resultMessage = 'Deploy timed out';
-  else if (result) resultMessage = `Deploy failed (exit code ${result.code})`;
-
-  const deployRef = useRef(null);
-  const optionsRef = useRef(null);
-  const firstFlagRef = useRef(null);
-  const popoverId = useId();
-  const activePopover = isDeploying ? null : popover;
-  const { triggerRef, popoverRef, style } = usePopoverPosition({
-    open: Boolean(activePopover),
-    position: 'below',
-    align: 'start',
-    width: activePopover === 'confirm' ? 280 : 208,
-    minWidth: 0,
-    constrainHeight: true,
-    contentDeps: [activePopover],
-  });
-
   const isPositioned = Boolean(style);
 
-  useFocusTrap(Boolean(activePopover && isPositioned), popoverRef);
-
-  useEscLayer(Boolean(activePopover), () => {
-    if (popoverRef.current?.contains(document.activeElement)) {
-      (activePopover === 'options' ? optionsRef : deployRef).current?.focus();
-    }
-    setPopover(null);
-  });
+  useLayoutEffect(() => {
+    if (popover) reposition();
+  }, [popover, reposition]);
 
   useEffect(() => {
-    if (!activePopover) return undefined;
-    const dismissOutside = event => {
-      if (triggerRef.current?.contains(event.target) || popoverRef.current?.contains(event.target)) return;
-      setPopover(null);
-    };
-    window.addEventListener('pointerdown', dismissOutside);
-    return () => window.removeEventListener('pointerdown', dismissOutside);
-  }, [activePopover, triggerRef, popoverRef]);
-
-  useEffect(() => {
-    if (isPositioned && activePopover === 'options') firstFlagRef.current?.focus({ preventScroll: true });
-  }, [activePopover, isPositioned]);
-
-  useEffect(() => {
-    if (isDeploying) setPopover(null);
-  }, [isDeploying]);
+    if (isPositioned && popover === 'options') firstFlagRef.current?.focus({ preventScroll: true });
+  }, [popover, isPositioned]);
 
   // Throttled auto-scroll via rAF
   useEffect(() => {
@@ -85,91 +40,25 @@ export default function DeployPanel({ appId, appName }) {
       if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight;
       rafRef.current = null;
     });
-  }, [output]);
+  }, [output, outputOpen]);
 
   useEffect(() => () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); }, []);
 
-  // Pre-refactor, Esc always set dismissed=true (hide the modal, keep deploy
-  // state intact so output reappears when re-opened). X / backdrop ran the
-  // full handleClose which calls clearDeploy() once the deploy has finished.
-  // The shared Modal dispatches Esc via onClose by default, which would call
-  // clearDeploy after a finished deploy — losing the output. onEsc preserves
-  // the original "Esc always hides, never clears" semantics.
-  const handleEsc = () => setDismissed(true);
+  let resultMessage;
+  if (result?.success) resultMessage = 'Deploy completed successfully';
+  else if (result?.cancelled) resultMessage = 'Deploy cancelled';
+  else if (result?.timedOut) resultMessage = 'Deploy timed out';
+  else if (result) resultMessage = `Deploy failed (exit code ${result.code})`;
 
-  const toggleFlag = (flag) => {
-    setSelectedFlags(prev => {
-      if (PLATFORM_FLAGS.has(flag)) {
-        if (prev.includes(flag)) return prev.filter(f => f !== flag);
-        return flag === '--all'
-          ? [...prev.filter(f => !PLATFORM_FLAGS.has(f)), '--all']
-          : [...prev.filter(f => f !== '--all'), flag];
-      }
-      return prev.includes(flag) ? prev.filter(f => f !== flag) : [...prev, flag];
-    });
-  };
-
-  const handleDeploy = () => {
-    if (isDeploying) {
-      setDismissed(false);
-    } else {
-      setPopover('confirm');
-    }
-  };
-
-  const confirmDeploy = () => {
-    if (isDeploying) return;
-    setPopover(null);
-    setDismissed(false);
-    startDeploy(selectedFlags);
-  };
-
-  const handleClose = () => {
-    if (isDeploying) {
-      // Hide the modal but keep state — deploy continues server-side.
-      setDismissed(true);
-    } else {
-      // Deploy is finished; clear state so the panel resets.
-      clearDeploy();
-      setDismissed(false);
-    }
-  };
 
   return (
-    <div ref={triggerRef} className="inline-flex">
-      <div className="inline-flex rounded-lg overflow-hidden border border-port-border">
-        <button
-          ref={deployRef}
-          onClick={handleDeploy}
-          aria-expanded={isDeploying ? undefined : activePopover === 'confirm'}
-          aria-controls={activePopover === 'confirm' ? popoverId : undefined}
-          className="px-2 py-1 bg-port-accent-2/20 text-port-accent-2 hover:bg-port-accent-2/30 transition-colors flex items-center gap-1"
-          title={isDeploying && dismissed ? 'Show deploy output' : undefined}
-        >
-          {isDeploying ? <Loader2 size={14} className="animate-spin" /> : <Rocket size={14} />}
-          <span className="text-xs">
-            {isDeploying ? (dismissed ? 'View deploy…' : 'Deploying…') : 'Deploy'}
-          </span>
-        </button>
-        <button
-          ref={optionsRef}
-          onClick={() => setPopover(prev => prev === 'options' ? null : 'options')}
-          aria-expanded={activePopover === 'options'}
-          aria-controls={activePopover === 'options' ? popoverId : undefined}
-          disabled={isDeploying}
-          aria-label="Deploy options"
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-1 py-1 bg-port-accent-2/20 text-port-accent-2 hover:bg-port-accent-2/30 transition-colors disabled:opacity-50 border-l border-port-border"
-        >
-          <ChevronDown size={12} />
-        </button>
-      </div>
-
-      {activePopover && createPortal(
+    <>
+      {popover && createPortal(
         <div
           ref={popoverRef}
           id={popoverId}
           role="dialog"
-          aria-label={activePopover === 'options' ? 'Deploy options' : `Confirm deploy ${appName}`}
+          aria-label={popover === 'options' ? 'Deploy options' : `Confirm deploy ${appName}`}
           style={style ?? { visibility: 'hidden' }}
           onKeyDown={(e) => {
             // InlineConfirmRow focuses its tabIndex={-1} group container on open; wrap Shift+Tab from it to the last control.
@@ -181,7 +70,7 @@ export default function DeployPanel({ appId, appName }) {
           }}
           className="fixed z-50 max-w-[calc(100vw-1rem)] overflow-auto rounded-lg border border-port-border bg-port-card shadow-xl"
         >
-          {activePopover === 'options' ? (
+          {popover === 'options' ? (
             <div className="p-2">
               {FLAG_OPTIONS.map((opt, index) => (
                 <label key={opt.value} className="flex items-center gap-2 px-2 py-1.5 hover:bg-port-border/50 rounded cursor-pointer">
@@ -189,7 +78,7 @@ export default function DeployPanel({ appId, appName }) {
                     ref={index === 0 ? firstFlagRef : undefined}
                     type="checkbox"
                     checked={selectedFlags.includes(opt.value)}
-                    onChange={() => toggleFlag(opt.value)}
+                    onChange={() => onToggleFlag(opt.value)}
                     className="accent-port-accent-2"
                   />
                   <span className="text-xs text-gray-300">{opt.label}</span>
@@ -197,7 +86,7 @@ export default function DeployPanel({ appId, appName }) {
               ))}
               <div className="border-t border-port-border mt-1 pt-1">
                 <button
-                  onClick={handleDeploy}
+                  onClick={onRequestConfirm}
                   className="w-full px-2 py-1.5 text-xs bg-port-accent-2/20 text-port-accent-2 hover:bg-port-accent-2/30 rounded transition-colors"
                 >
                   Deploy{selectedFlags.length > 0 ? ` (${selectedFlags.join(' ')})` : ''}
@@ -213,19 +102,19 @@ export default function DeployPanel({ appId, appName }) {
               stacked
               autoFocus={isPositioned}
               returnFocusRef={deployRef}
-              onConfirm={confirmDeploy}
-              onCancel={() => setPopover(null)}
+              onConfirm={onConfirm}
+              onCancel={onCancel}
             />
           )}
         </div>,
         document.body,
       )}
 
-      {isOpen && (
+      {outputOpen && (
         <Modal
           open
-          onClose={handleClose}
-          onEsc={handleEsc}
+          onClose={onCloseOutput}
+          onEsc={onEscapeOutput}
           size="xl"
           backdropClassName="bg-black/60"
           panelClassName="bg-port-bg border border-port-border rounded-xl shadow-2xl flex flex-col"
@@ -249,7 +138,7 @@ export default function DeployPanel({ appId, appName }) {
                 </button>
               )}
               <button
-                onClick={handleClose}
+                onClick={onCloseOutput}
                 className="flex items-center justify-center min-h-[44px] min-w-[44px] text-gray-400 hover:text-white transition-colors"
                 title={isDeploying ? 'Hide (deploy keeps running)' : 'Close'}
                 aria-label={isDeploying ? 'Hide deploy output' : 'Close deploy panel'}
@@ -286,6 +175,6 @@ export default function DeployPanel({ appId, appName }) {
           )}
         </Modal>
       )}
-    </div>
+    </>
   );
 }

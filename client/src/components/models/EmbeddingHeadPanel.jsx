@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { Link } from '../../lib/router/index.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount, formatDateTime, formatPercent } from '../../utils/formatters';
+import { formatCount, formatDateTime, formatPercent } from '../../lib/formatters';
 import {
   adoptEmbeddingHead, cancelEmbeddingHeadTraining, deleteDecisionExamples, discardEmbeddingHead, getEmbeddingHeads,
   setDecisionExampleCollection, trainEmbeddingHead,
@@ -31,6 +32,7 @@ const REASONS = {
 };
 const reasonLabel = (code) => REASONS[code] || `Refused (${code}).`;
 const PHASES = { corpus: 'reading the corpus', embedding: 'embedding premises', 'zero-shot': 'measuring the zero-shot engine', fitting: 'fitting the head' };
+const MISSING_EMBEDDINGS = new Set(['embedding-head-no-provider', 'embedding-head-no-model', 'embedding-head-provider-not-local']);
 const ZERO_SHOT = { jev: 'Jev', 'embedding-similarity': 'embedding similarity' };
 
 function TrainingStatus({ training, onCancel, cancelling }) {
@@ -73,7 +75,8 @@ export default function EmbeddingHeadPanel({ status }) {
   const decisionId = selected || corpora[0]?.decisionId || '';
   const collected = corpora.find((corpus) => corpus.decisionId === decisionId)?.collected ?? 0;
   const examplesKey = `examples-${decisionId}`;
-  const usable = status?.supported === true && status?.issue?.code !== 'embedding-head-no-provider' && status?.issue?.code !== 'embedding-head-no-model';
+  const needsEmbeddings = MISSING_EMBEDDINGS.has(status?.issue?.code);
+  const usable = status?.supported === true && !needsEmbeddings;
 
   const act = (promise) => {
     setActionError('');
@@ -98,15 +101,20 @@ export default function EmbeddingHeadPanel({ status }) {
     <section className="min-w-0 space-y-4" aria-label="Embedding head">
       <div className="space-y-1">
         <h3 className="font-semibold text-white">Embedding head</h3>
-        <p className="text-sm text-gray-300">Train a decision using the local embeddings model. No extra download.</p>
-        {status?.issue && <p className="break-words text-xs text-port-warning">{[status.issue.message, status.issue.action].filter(Boolean).join(' ')}</p>}
+        <p className="text-sm text-gray-300">Teach one recurring decision from examples. No new model download.</p>
+        {needsEmbeddings ? (
+          <div>
+            <p className="text-xs text-port-warning">{status.issue.message}</p>
+            <Link to="/models/embeddings" className="inline-flex min-h-11 items-center text-sm text-port-accent underline">Configure local embeddings</Link>
+          </div>
+        ) : status?.issue && <p className="break-words text-xs text-port-warning">{status.issue.message}</p>}
       </div>
 
       {error && <p role="alert" className="text-xs text-port-warning">Embedding heads could not be read. <button type="button" onClick={refetch} className="underline">Retry</button></p>}
       {actionError && <p role="alert" className="text-xs text-port-warning">{actionError}</p>}
 
       <div className="space-y-2">
-        <h4 className="text-sm font-medium text-white">Train</h4>
+        <h4 className="text-sm font-medium text-white">1. Choose a decision and train</h4>
         <details className="text-xs text-gray-400">
           <summary className="min-h-8 cursor-pointer py-2">How training and adoption work</summary>
           <div className="max-w-3xl space-y-2">
@@ -160,7 +168,7 @@ export default function EmbeddingHeadPanel({ status }) {
       </div>
 
       <div className="space-y-2">
-        <h4 className="text-sm font-medium text-white">Heads</h4>
+        <h4 className="text-sm font-medium text-white">2. Review and adopt</h4>
         {data && !data.heads.length && <p className="text-xs text-gray-500">No head trained on this machine. Every decision is answered as before.</p>}
         {!data && !error && <p className="text-xs text-gray-400">Loading embedding heads…</p>}
         {data?.heads.length > 0 && (

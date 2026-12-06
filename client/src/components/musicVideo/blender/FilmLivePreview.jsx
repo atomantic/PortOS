@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { blenderShotClip } from '../../../lib/musicVideoBlender.js';
-import { formatTimecode } from '../../../utils/formatters.js';
+import { formatTimecode } from '../../../lib/formatters.js';
 import { buttonCls } from './blenderStyles.js';
 
 /** A timeline clock also works for silent films; missing shots deliberately show black.

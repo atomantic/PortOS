@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { generateImage } from '../../services/apiImageVideo';
 import { ImagePlus, Loader2 } from '../icons';
 import toast from '../ui/Toast';
-import { generateImage } from '../../services/apiSystem';
+
 import {
   attachWritersRoomSceneImage,
   getWritersRoomAnalysis,

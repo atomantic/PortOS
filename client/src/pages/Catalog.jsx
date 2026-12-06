@@ -49,7 +49,7 @@ import { useCatalogTypes } from '../hooks/useCatalogTypes.jsx';
 import useDrawerTab from '../hooks/useDrawerTab';
 import useUrlParams from '../hooks/useUrlParams';
 import useCancelableDebounce from '../hooks/useCancelableDebounce';
-import { formatCount } from '../utils/formatters';
+import { formatCount } from '../lib/formatters';
 
 // All type-derived UI (chips, badge color, inline-form primary content
 // key/label, snippet fallback) flows from the merged registry (system +

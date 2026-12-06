@@ -103,7 +103,8 @@ vi.mock('../services/socket', () => ({
   },
 }));
 
-vi.mock('../services/apiSystem', () => ({ generateImage: vi.fn(), getSettings: vi.fn(async () => ({})), updateSettings: vi.fn(async () => ({})), getSelfInstance: vi.fn(async () => ({ instanceId: 'canonical-owner' })), getInstances: vi.fn(async () => ({ peers: [{ instanceId: 'canonical-owner', host: 'canonical.example', port: 5555 }] })) }));
+vi.mock('../services/apiSystem', () => ({ getSettings: vi.fn(async () => ({})), updateSettings: vi.fn(async () => ({})), getSelfInstance: vi.fn(async () => ({ instanceId: 'canonical-owner' })) }));
+vi.mock('../services/apiInstances', () => ({ getInstances: vi.fn(async () => ({ peers: [{ instanceId: 'canonical-owner', host: 'canonical.example', port: 5555 }] })) }));
 
 vi.mock('../services/apiCatalogIdentity', () => ({
   listCatalogIdentities: vi.fn(async () => ({ items: [], nextOffset: null })), getCatalogIdentity: vi.fn(), acceptCatalogIdentity: vi.fn(), abortCatalogIdentity: vi.fn(),
@@ -146,6 +147,7 @@ vi.mock('../components/pipeline/MediaJobThumb', async () => {
 });
 
 vi.mock('../services/apiImageVideo', () => ({
+  generateImage: vi.fn(),
   listImageVariants: vi.fn(async () => ({ items: [] })),
   getGalleryImages: vi.fn(async () => []),
   listMediaGalleryPage: vi.fn(async () => ({ items: [] })),

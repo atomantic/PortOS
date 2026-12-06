@@ -185,9 +185,11 @@ export const videoGenStatus = (models, overrides = {}) => ({
 
 vi.mock('../services/apiMediaUsage.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
 vi.mock('../services/apiSystem.js', () => ({
-  getInstances: vi.fn(async () => ({ peers: state.peers })),
   patchSettingsSlice: vi.fn(async () => ({})),
   getSettings: vi.fn(async () => state.settings ?? ({ imageGen: { grok: { enabled: false } } })),
+}));
+vi.mock('../services/apiInstances.js', () => ({
+  getInstances: vi.fn(async () => ({ peers: state.peers })),
 }));
 vi.mock('../services/apiImageVideo.js', () => ({
   getVideoGenStatus: (...args) => state.getVideoGenStatus(...args),

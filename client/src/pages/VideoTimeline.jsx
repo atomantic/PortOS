@@ -13,7 +13,7 @@ import {
   createTimelineProject,
   deleteTimelineProject,
 } from '../services/apiImageVideo.js';
-import { formatDurationSec } from '../utils/formatters';
+import { formatDurationSec } from '../lib/formatters';
 import { projectSummary, historySourceDuration, CLIP_CATALOG_QUERY } from '../lib/videoTimelineModel';
 
 const loadTimelineProjects = () => listTimelineProjects({ silent: true });

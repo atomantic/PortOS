@@ -1,4 +1,4 @@
-import { formatWeekdayDate } from '../../../utils/formatters';
+import { formatWeekdayDate } from '../../../lib/formatters';
 
 export default function MemoryTimeline({ memories }) {
   const grouped = memories.reduce((acc, m) => {

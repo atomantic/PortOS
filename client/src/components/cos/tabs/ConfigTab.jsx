@@ -29,7 +29,7 @@ import {
   getDomainMode,
   normalizeBudgetLimit,
 } from '../constants';
-import EmbeddingSourceNotice from '../../settings/EmbeddingSourceNotice';
+import { EmbeddingSourceNoticeView, useEmbeddingSource } from '../../settings/EmbeddingSourceNotice';
 import { patchSettingsSlice } from '../../../services/apiSystem';
 import { coverageSummary, isRiggedAvatarStyle, riggedRecordForStyle } from '../../../hooks/useAvatarCapabilities';
 
@@ -237,9 +237,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
   const [domainBudgetOverrides, setDomainBudgetOverrides] = useState({});
   const [saveStatus, setSaveStatus] = useState('idle');
   const [budgetUsage, setBudgetUsage] = useState({});
-  // Remounts the embeddings notice after the recommendation saves, so it
-  // re-reads the backend it just switched to.
-  const [embeddingSaves, setEmbeddingSaves] = useState(0);
+  const embeddingSource = useEmbeddingSource();
   const configSaveQueueRef = useRef(Promise.resolve());
   const pendingSaveCountRef = useRef(0);
   const failedSaveKeysRef = useRef(new Set());
@@ -548,17 +546,21 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
           <SectionHeading icon={Database} title="Memory embeddings" description="The shared embedding provider and model that index CoS memory and the creative catalog for semantic retrieval." />
         </div>
         <div className="rounded-lg border border-port-border bg-port-card p-4">
-          <EmbeddingSourceNotice key={embeddingSaves} />
+          <EmbeddingSourceNoticeView config={embeddingSource} />
           <MemoryEmbeddingRecommendation
+            source={embeddingSource.data}
+            disabled={!embeddingSource.data}
             onSelect={async (provider, model) => {
               // Writes the shared settings.embeddings store (#18296); the server
               // re-points memory and catalog embedding on this save.
-              await patchSettingsSlice('embeddings', { provider, model }, { silent: true })
-                .then(() => {
-                  setEmbeddingSaves((n) => n + 1);
-                  toast.success(`Embeddings now use ${model}`);
-                })
-                .catch((err) => toast.error(`Save failed: ${err?.message || 'unknown error'}`));
+              const saved = await patchSettingsSlice('embeddings', { provider, model }, { silent: true });
+              embeddingSource.updateData({
+                source: 'settings',
+                provider: saved.embeddings.provider,
+                model: saved.embeddings.model,
+                disabled: false,
+              });
+              toast.success(`Embeddings now use ${model}`);
             }}
           />
         </div>

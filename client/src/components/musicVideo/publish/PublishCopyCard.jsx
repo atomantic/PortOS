@@ -5,7 +5,7 @@ import useProviderModels from '../../../hooks/useProviderModels.js';
 import ProviderModelSelector from '../../ProviderModelSelector.jsx';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import PublishCard from './PublishCard.jsx';
-import { formatCount, formatUsd } from '../../../utils/formatters.js';
+import { formatCount, formatUsd } from '../../../lib/formatters.js';
 
 // What each platform's copy is made of; `max` shows a live count against the platform's own ceiling.
 export const PUBLISH_FIELDS = [

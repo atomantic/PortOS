@@ -89,7 +89,9 @@ function checkout(host, name, workspace, configName, dependencies) {
   const configAt = args.indexOf('--config');
   if (configAt === -1) args.push('--config', join(root, configName));
   else args[configAt + 1] = join(root, configName);
-  args.push('--root', root, '--maxWorkers', '1');
+  // Each checkout already runs in its own process. A thread can execute its
+  // synthetic test without booting a second Node process for every publication.
+  args.push('--root', root, '--maxWorkers', '1', '--pool', 'threads');
   // This proof exercises cache publication, not DOM behavior. Three client
   // launches otherwise pay for happy-dom against one 15s enclosing budget.
   if (workspace === 'client') {
@@ -207,7 +209,7 @@ export async function checkDevCacheIsolation(expect, signal) {
         mkdirSync(cwd, { recursive: true });
         link(dependencies, join(root, 'node_modules'));
         put(join(root, 'package.json'), '{"type":"module"}');
-        for (const file of ['vite.config.js', 'vite.bundleReport.js', 'vite.chunkGroups.js', 'vite.react.js']) {
+        for (const file of ['vite.config.js', 'vite.bundleReport.js', 'vite.chunkGroups.js', 'vite.react.js', 'vite.splitIcons.js']) {
           copyFileSync(join(REPO, 'client', file), join(root, file));
         }
         put(join(parent, 'package.json'), '{"type":"module","version":"0.0.0"}');

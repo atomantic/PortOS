@@ -87,7 +87,7 @@ function claudeLocalEnvDefaults(provider) {
     // non-thinking mode; unset keeps the adaptive budget. Ollama-only: other
     // local backends take `chat_template_kwargs.enable_thinking`, which the
     // Anthropic wire cannot carry, so the var would be a no-op off switch (see
-    // `generationControlsFor` in client/src/utils/providerModels.js).
+    // `generationControlsFor` in client/src/lib/providers/providerModels.js).
     ...(provider.ollamaBacked === true && provider.thinking === false
       ? { MAX_THINKING_TOKENS: '0' }
       : {}),

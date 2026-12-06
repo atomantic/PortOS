@@ -4,11 +4,11 @@ import BrailleSpinner from '../BrailleSpinner';
 import Pill from '../ui/Pill';
 import ListLoadError from '../ui/ListLoadError';
 import BlenderModelPose from './BlenderModelPose.jsx';
-import { lazyWithReload } from '../../utils/lazyWithReload';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 import { blenderModelAssetUrl, blenderModelBuildFileUrl } from '../../services/apiBlenderModels.js';
 import { defaultPose, movedPose, poseClips } from '../../lib/blenderModelPose.js';
 import { blenderModelBuilds, formatMeters, shownBlenderModelBuild } from '../../lib/blenderModels.js';
-import { formatCount, formatDateTime } from '../../utils/formatters.js';
+import { formatCount, formatDateTime } from '../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls, primaryCls } from '../musicVideo/blender/blenderStyles.js';
 
 const GlbViewer = lazyWithReload(() => import('../media/GlbViewer'));

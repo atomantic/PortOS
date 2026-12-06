@@ -87,7 +87,8 @@ vi.mock('../services/apiProviders.js', () => ({
   getProviders: api.getProviders,
   getProviderCatalog: api.getProviderCatalog,
 }));
-vi.mock('../services/apiSystem.js', () => ({ getSettings: api.getSettings, generateImage: api.generateImage }));
+vi.mock('../services/apiSystem.js', () => ({ getSettings: api.getSettings }));
+vi.mock('../services/apiImageVideo.js', () => ({ generateImage: api.generateImage }));
 vi.mock('../services/apiCatalog.js', () => ({ listCatalogIngredientsByIds: api.listCatalogIngredientsByIds }));
 
 // Some descendants import Socket.IO directly rather than via the shared

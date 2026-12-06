@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getMusicVideoDependencyImpact } from '../../services/apiMusicVideo.js';
 import { openRevisionOf } from '../../lib/musicVideoAttention.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 
 const REVISION_HINT_ID = 'mv-repair-blocked-hint';
 // The preview decodes the song with ffmpeg, so the server gates it like other

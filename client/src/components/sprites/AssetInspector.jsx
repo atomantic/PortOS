@@ -16,7 +16,7 @@ import SpritePreview from './SpritePreview.jsx';
 import AssetPromptSection from './AssetPromptSection.jsx';
 import { spriteAssetUrl, hasSpritePreview, isVideoAsset, assetVersionToken } from './spriteAssets.js';
 import { isRuntimeVersionPath, isRuntimeSidecarManifest } from '../../lib/spriteFacets.js';
-import { formatBytes, timeAgo } from '../../utils/formatters.js';
+import { formatBytes, timeAgo } from '../../lib/formatters.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { deleteSpriteAsset } from '../../services/apiSprites.js';
 

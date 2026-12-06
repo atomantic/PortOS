@@ -12,16 +12,16 @@
  * READ of the already-loaded provider record, not a capability call.
  */
 
-import { formatCount, formatRuntime, formatUsd } from '../utils/formatters.js';
-import { credentialSource } from '../utils/providerReadiness.js';
-import { hasLocalRuntimeMarker, isApiProvider, isOllamaBackedProvider } from '../utils/providerTypes.js';
+import { formatCount, formatRuntime, formatUsd } from './formatters.js';
+import { credentialSource } from './providers/providerReadiness.js';
+import { hasLocalRuntimeMarker, isApiProvider, isOllamaBackedProvider } from './providers/providerTypes.js';
 import {
   isLocalInstanceProvider,
   isPrivateNetworkEndpoint,
   localBackendForProvider,
-} from '../utils/providerEndpoints.js';
+} from './providers/providerEndpoints.js';
 
-import { supportsStrictToolFreeOneShot, supportsToolFreeOneShot } from '../utils/providerSelection.js';
+import { supportsStrictToolFreeOneShot, supportsToolFreeOneShot } from './providers/providerSelection.js';
 
 export const mindProviderSelectionPolicy = (allowSandboxedProviderTools = false) => ({
   modes: ['api'],

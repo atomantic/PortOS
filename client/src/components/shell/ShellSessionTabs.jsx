@@ -1,5 +1,5 @@
 import { Plus, X, Terminal as TerminalIcon, Bot } from '../icons';
-import { formatDurationMs } from '../../utils/formatters';
+import { formatDurationMs } from '../../lib/formatters';
 
 const shortId = (id) => id?.slice(0, 6) ?? '';
 

@@ -5,7 +5,7 @@ import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription.js';
 import useMounted from '../../hooks/useMounted.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
-import { formatBytes, formatCount } from '../../utils/formatters.js';
+import { formatBytes, formatCount } from '../../lib/formatters.js';
 
 const gates = ['graph', 'outline', 'production', 'media', 'approval', 'cast'];
 const terminal = job => ['completed', 'failed', 'cancelled'].includes(job?.status);

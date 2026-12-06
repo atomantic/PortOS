@@ -92,6 +92,29 @@ describe('Settings › Software › Homebrew', () => {
     expect(screen.getByRole('button', { name: /Upgrade 2/ })).toBeDisabled();
   });
 
+  it('selects only safe packages, clears them, holds every breaking formula, and expands the log', async () => {
+    holdHomebrewPackages.mockResolvedValue({ names: ['pgvector'], held: true });
+    render(<HomebrewUpgrades />);
+    expect(await screen.findByLabelText('ffmpeg')).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Select safe' }));
+    expect(screen.getByLabelText('wget')).toBeChecked();
+    expect(screen.getByLabelText('ffmpeg')).not.toBeChecked();
+    expect(screen.getByLabelText('pgvector')).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByLabelText('wget')).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Hold all breaking' }));
+    await waitFor(() => expect(holdHomebrewPackages).toHaveBeenCalledWith(['pgvector'], true));
+    for (let line = 1; line <= 7; line += 1) {
+      act(() => fire('software:homebrew', {
+        jobId: 'brew-log', startedAt: '2026-11-21T18:00:00Z', sequence: line, status: 'running', message: `line ${line}`,
+      }));
+    }
+    expect(screen.queryByText('line 1')).not.toBeInTheDocument();
+    expect(screen.getByText('line 7')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show full log (7 lines)' }));
+    expect(screen.getByText('line 1')).toBeInTheDocument();
+  });
+
   it('restores the running job and merges buffered lines with later output', async () => {
     const line = { jobId: 'brew-job', startedAt: '2026-11-21T18:00:00Z', sequence: 1, status: 'running', message: 'Pouring wget' };
     getHomebrewStatus.mockResolvedValue({ ...status, job: { id: line.jobId, kind: 'upgrade', current: 'wget', lines: [line] } });

@@ -7,6 +7,7 @@ import { assertPublicHttpUrl } from '../lib/safeUrlFetch.js';
 import { getBrowserStatusSnapshot } from '../services/browserStatus.js';
 import { requestHasHostControl } from '../services/authGate.js';
 import * as browserService from '../services/browserService.js';
+import { recordSoftwareMaintenance } from '../services/softwareHistory.js';
 
 const router = express.Router();
 
@@ -77,6 +78,9 @@ router.post('/restart', asyncHandler(async (req, res) => {
   const status = ticket
     ? await (await import('../services/browserUpdateRestart.js')).confirmBrowserUpdateRestart(ticket)
     : await browserService.restartBrowser();
+  await recordSoftwareMaintenance({
+    area: 'software', component: 'PortOS Browser', kind: 'restart-browser', after: status?.runningVersion || null,
+  });
   res.json(status);
 }));
 

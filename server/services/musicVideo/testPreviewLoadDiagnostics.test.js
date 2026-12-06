@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { _withTestPreviewLoadDiagnostics } from './testPreviewLoadDiagnostics.js';
+import { _withTestPreviewLoadDiagnostics } from '../../test/helpers/testPreviewLoadDiagnostics.js';
 
 function fixture(evaluate = vi.fn().mockResolvedValue({ readyState: 'interactive', compositionReady: false,
   scriptCount: 3, moduleCount: 1, externalScriptCount: 0 }), browser = { isConnected: () => true }) {

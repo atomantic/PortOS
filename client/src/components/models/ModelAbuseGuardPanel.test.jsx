@@ -189,7 +189,9 @@ describe('ModelAbuseGuardPanel', () => {
     cancelModelAbuseGuardInstall.mockRejectedValueOnce(new Error('Could not reach the installer'));
     await renderPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Install model-abuse guard' }));
+    const installButton = screen.getByRole('button', { name: 'Install model-abuse guard' });
+    await waitFor(() => expect(installButton).toBeEnabled());
+    fireEvent.click(installButton);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the installer');
@@ -199,11 +201,17 @@ describe('ModelAbuseGuardPanel', () => {
   });
 
   it('marks the live install stage from security-guard progress events', async () => {
+    let finishTokenLookup;
+    getHfTokenStatus.mockReturnValueOnce(new Promise((resolve) => { finishTokenLookup = resolve; }));
     let deferred;
     installModelAbuseGuard.mockImplementation(() => new Promise((resolve) => { deferred = resolve; }));
     await renderPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Install model-abuse guard' }));
+    const installButton = screen.getByRole('button', { name: 'Install model-abuse guard' });
+    expect(installButton).toBeDisabled();
+    await act(async () => { finishTokenLookup({ hfTokenPresent: true, source: 'stored' }); });
+    await waitFor(() => expect(installButton).toBeEnabled());
+    fireEvent.click(installButton);
     await waitFor(() => expect(installModelAbuseGuard).toHaveBeenCalled());
     await act(async () => {});
 

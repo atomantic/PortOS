@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Archive, Trash2 } from '../icons';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 import { pluralize } from '../../lib/textUtils';
 import BrailleSpinner from '../BrailleSpinner';
 import CollapsibleListItem from '../ui/CollapsibleListItem';

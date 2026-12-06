@@ -861,10 +861,10 @@ async function startPreparedLocalVideo({
     stepwiseDir = await mkdtemp(join(tmpdir(), 'portos-video-stepwise-'));
     videoJobState.jobs.set(jobId, job);
 
-    // buildArgs throws synchronously on multi-keyframe pixel-budget overflow and
+    // buildArgs can reject for multi-keyframe pixel-budget overflow and
     // a few other validation paths; those failures converge with the allocation
     // and weight-download failures in the catch below.
-    const { bin, args } = buildArgs({ ...buildParams, previewDir: stepwiseDir });
+    const { bin, args } = await buildArgs({ ...buildParams, previewDir: stepwiseDir });
     if (batch) args.push('--batch-seeds', JSON.stringify(batch.map((item) => item.seed)));
     if (buildParams.textEncoder) {
       const { assertTextEncoderFilesComplete } = await import('./ensureWeights.js');

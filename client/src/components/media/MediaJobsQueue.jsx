@@ -7,10 +7,10 @@ import CollapsibleListItem from '../ui/CollapsibleListItem';
 import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, retryMediaJob, runMediaJobNow, listMediaVideoHolds, resumeMediaVideoHold } from '../../services/apiMediaJobs.js';
 import { Link } from '../../lib/router/index.js';
 import { useGpuQuietHours } from '../../hooks/useGpuQuietHours.js';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import { mediaJobLane } from '../../lib/imageGenBackends';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import JobRow from './MediaJobRow';
 
 const QUEUE_EVENTS = ['media-jobs:changed'];

@@ -121,8 +121,6 @@ function gitLines(root, args) {
 function eligible(path) {
   return SOURCE_EXTENSION.test(path)
     && !path.split('/').some(part => EXCLUDED_DIRS.has(part))
-    // This in-tree toolkit is vendored despite its directory name.
-    && !path.startsWith('server/lib/aiToolkit/')
     && !/\.(?:generated|min)\.(?:js|jsx|mjs|cjs)$/i.test(path);
 }
 
@@ -143,30 +141,48 @@ function printSection(label, section, limit) {
   if (!entries.length) console.log('  (none)');
 }
 
-// Repeatable `--exclude <glob>` (or `--exclude=<glob>`): path.matchesGlob patterns over repository-relative paths.
-// An unknown argument or a missing value is an error, so a mistyped flag cannot pass as an unfiltered scan.
-function parseExcludes(args) {
-  const globs = [];
+function parseOptions(args) {
+  const options = { excludes: [], dirs: [], limit: undefined, json: false };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
-    const glob = arg === '--exclude' ? args[++index] : arg.startsWith('--exclude=') ? arg.slice('--exclude='.length) : null;
-    if (glob === null) throw new Error(`unknown argument ${arg}; usage: complexity-report.js [--exclude <glob>]...`);
-    if (!glob) throw new Error('--exclude needs a glob');
-    globs.push(glob);
+    if (arg === '--json') {
+      options.json = true;
+      continue;
+    }
+    const equals = arg.indexOf('=');
+    const flag = equals < 0 ? arg : arg.slice(0, equals);
+    if (!['--exclude', '--dir', '--limit'].includes(flag)) throw new Error(`unknown argument ${arg}`);
+    const value = equals < 0 ? args[++index] : arg.slice(equals + 1);
+    if (!value || (equals < 0 && value.startsWith('--'))) {
+      throw new Error(flag === '--exclude' ? '--exclude needs a glob' : `${flag} requires a value`);
+    }
+    if (flag === '--exclude') options.excludes.push(value);
+    else if (flag === '--dir') {
+      const dir = posix.normalize(value.replaceAll('\\', '/')).replace(/\/$/, '');
+      if (posix.isAbsolute(dir) || dir === '..' || dir.startsWith('../') || /^[A-Za-z]:/.test(dir)) {
+        throw new Error('--dir requires a repository-relative directory');
+      }
+      options.dirs.push(dir);
+    } else {
+      const limit = Number(value);
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(limit)) throw new Error('--limit requires a non-negative integer');
+      options.limit = limit;
+    }
   }
-  return globs;
+  return options;
 }
 
 function run() {
-  const excludes = parseExcludes(process.argv.slice(2));
+  const { dirs, excludes, limit, json } = parseOptions(process.argv.slice(2));
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
   const deleted = new Set(gitLines(root, ['ls-files', '--deleted', '-z']));
   const candidates = [...new Set(gitLines(root, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']))]
-    .filter(path => !deleted.has(path) && eligible(path)).sort();
+    .filter(path => !deleted.has(path) && eligible(path))
+    .filter(path => !dirs.length || dirs.some(dir => dir === '.' || path.startsWith(`${dir}/`))).sort();
   const paths = candidates.filter(path => !excludes.some(glob => posix.matchesGlob(path, glob)));
   const sections = {
-    source: { files: 0, scanned: 0, count: 0, limit: SOURCE_LIMIT, entries: [] },
-    tests: { files: 0, scanned: 0, count: 0, limit: TEST_LIMIT, entries: [] },
+    source: { files: 0, scanned: 0, count: 0, limit: limit ?? SOURCE_LIMIT, entries: [] },
+    tests: { files: 0, scanned: 0, count: 0, limit: limit ?? TEST_LIMIT, entries: [] },
   };
   const failures = [];
 
@@ -194,11 +210,16 @@ function run() {
     }
   }
 
+  if (json) {
+    console.log(JSON.stringify({ ...sections, failures }, null, 2));
+    if (failures.length) process.exitCode = 1;
+    return;
+  }
   console.log('Cyclomatic complexity: classic variant (report only; a score is not a finding)');
   console.log('Scope: tracked and unignored untracked JS/JSX/MJS/CJS; excludes generated, vendor, build and migration files. Other languages are not scanned.');
   if (excludes.length) console.log(`Excluded: ${candidates.length - paths.length} file(s) matching ${excludes.length} --exclude glob(s)`);
-  printSection('Source', sections.source, SOURCE_LIMIT);
-  printSection('Tests and fixtures', sections.tests, TEST_LIMIT);
+  printSection('Source', sections.source, sections.source.limit);
+  printSection('Tests and fixtures', sections.tests, sections.tests.limit);
   if (failures.length) {
     console.error(`Scan incomplete: ${failures.length} error(s):`);
     for (const failure of failures.slice(0, ERROR_LIMIT)) console.error(`  ${failure}`);

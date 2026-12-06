@@ -10,7 +10,7 @@ import PublishPlatformsPanel from '../publish/PublishPlatformsPanel.jsx';
 import PublishCrossLinksPanel from '../publish/PublishCrossLinksPanel.jsx';
 import PromotionPlanPanel from '../publish/PromotionPlanPanel.jsx';
 import FlyerPanel from '../FlyerPanel.jsx';
-import { formatCount } from '../../../utils/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 
 /**
  * Publish: the release kit made from the final render (encodes, thumbnails,

@@ -1,5 +1,5 @@
 import { ArrowLeft } from '../icons';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import {
   formatMindCallOutcome,
   formatMindCallUsage,

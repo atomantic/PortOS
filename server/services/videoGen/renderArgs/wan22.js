@@ -10,8 +10,8 @@ import { assertRenderModeContract } from '../modeContract.js';
 
 // Build args for the pinned MLX-Gen Wan CLI. The helper itself never downloads:
 // all base + profile weights must already be present through the UI flow.
-export const buildWan22Args = ({ model, wanModelPath, wanRequiredWeights, prompt, negativePrompt, width, height, numFrames, fps, steps, guidance, seed, sourceImagePath, mode, outputPath }) => {
-  assertByovRuntimeInstalled('wan22');
+export const buildWan22Args = async ({ model, wanModelPath, wanRequiredWeights, prompt, negativePrompt, width, height, numFrames, fps, steps, guidance, seed, sourceImagePath, mode, outputPath }) => {
+  await assertByovRuntimeInstalled('wan22');
   const requestedMode = mode || (sourceImagePath ? 'image' : 'text');
   assertRenderModeContract({ model, mode, sourceImagePath });
   const args = [
@@ -40,8 +40,8 @@ export const buildWan22Args = ({ model, wanModelPath, wanRequiredWeights, prompt
   return { bin: WAN22_VENV_PYTHON, args };
 };
 
-export const buildWan22CudaArgs = ({ model, wanModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps, guidance, seed, sourceImagePath, mode, outputPath, ffmpegPath }) => {
-  assertByovRuntimeInstalled('wan22_cuda');
+export const buildWan22CudaArgs = async ({ model, wanModelPath, prompt, negativePrompt, width, height, numFrames, fps, steps, guidance, seed, sourceImagePath, mode, outputPath, ffmpegPath }) => {
+  await assertByovRuntimeInstalled('wan22_cuda');
   assertRenderModeContract({ model, mode, sourceImagePath });
   if (!model?.repo || !model?.revision || !wanModelPath) {
     throw new ServerError(

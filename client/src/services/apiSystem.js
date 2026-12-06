@@ -3,7 +3,7 @@
  * via `patchSettingsSlice`.
  */
 
-import { uploadBody, request, API_BASE, throwApiError } from './apiCore.js';
+import { request, API_BASE, throwApiError } from './apiCore.js';
 import { downloadBlob } from '../lib/downloadBlob.js';
 
 export {
@@ -103,6 +103,7 @@ export const getBrowserUpdateStatus = (options) => request('/update/browser', op
 // Settings › Software: every additional component PortOS manages, one row each.
 export const getSoftwareInventory = ({ fresh = false, ...options } = {}) =>
   request(`/update/software${fresh ? '?fresh=1' : ''}`, options);
+export const getSoftwareHistory = (options) => request('/update/software/history', options);
 // `acknowledgeBusy` proceeds although PortOS is busy (the owner override).
 export const updateNodeRuntime = (version, { acknowledgeBusy = false, ...options } = {}) => request('/update/node-runtime', {
   method: 'POST',
@@ -503,79 +504,6 @@ export const navigateBrowser = (url, options = {}) => request('/browser/navigate
   ...options
 });
 
-// Instances (Federation)
-export const getInstances = (options) => request('/instances', options);
-// Federated instances a CoS task may be pinned to (#4520): id/name/isSelf only.
-export const getAssignableInstances = (options) => request('/instances/assignable', options);
-export const updateSelfInstance = (data) => request('/instances/self', { method: 'PUT', body: JSON.stringify(data) });
-export const addPeer = (data) => request('/instances/peers', { method: 'POST', body: JSON.stringify(data) });
-export const addTailcatPeer = (data) => request('/instances/peers/tailcat', { method: 'POST', body: JSON.stringify(data) });
-// Saved tailcat forwards. Rows never carry the tc address — only its redacted
-// form — so a failed forward can be retried without re-pasting the capability.
-export const getTailcatForwards = (options) => request('/instances/peers/tailcat/forwards', options);
-export const retryTailcatForward = (id, data = {}) => request(`/instances/peers/tailcat/forwards/${id}/retry`, { method: 'POST', body: JSON.stringify(data) });
-export const forgetTailcatForward = (id) => request(`/instances/peers/tailcat/forwards/${id}`, { method: 'DELETE' });
-// Managed tailcat serve on this node (PORTS.TAILCAT_INGRESS). Status may include the full
-// tc address so the operator can Copy it — this is our own serve capability.
-export const getTailcatServe = (options) => request('/instances/peers/tailcat/serve', options);
-export const startTailcatServe = (data) => request('/instances/peers/tailcat/serve', { method: 'POST', body: JSON.stringify(data || {}) });
-export const retryTailcatServe = () => request('/instances/peers/tailcat/serve/retry', { method: 'POST' });
-export const stopTailcatServe = () => request('/instances/peers/tailcat/serve', { method: 'DELETE' });
-export const updatePeer = (id, data) => request(`/instances/peers/${id}`, { method: 'PUT', body: JSON.stringify(data) });
-export const pairPeerSyncSecret = (id, options) => request(`/instances/peers/${id}/pair-secret`, { method: 'POST', ...options });
-export const removePeer = (id) => request(`/instances/peers/${id}`, { method: 'DELETE' });
-export const connectPeer = (id) => request(`/instances/peers/${id}/connect`, { method: 'POST' });
-export const reciprocatePeer = (id, options) => request(`/instances/peers/${id}/reciprocate`, { method: 'POST', ...options });
-export const probePeer = (id) => request(`/instances/peers/${id}/probe`, { method: 'POST' });
-export const syncPeer = (id, options) => request(`/instances/peers/${id}/sync`, { method: 'POST', ...options });
-export const getPeerFullSyncCoverage = (id, options) => request(`/instances/peers/${id}/full-sync-coverage`, options);
-export const getTailnetInfo = (options) => request('/instances/tailnet-suffix', options);
-export const provisionTailnetCert = () => request('/instances/provision-cert', { method: 'POST' });
-
-// Image Generation
-// `mode` is an explicit override, not the saved one, so a surface that is not
-// in local mode can still ask "what would a local render of X do?" — which is
-// what the runtime status card asks. `options` lets a background probe pass
-// `{ silent, signal }`; a foreground check omits them and keeps the toast.
-export const getImageGenStatus = (mode, modelId, options = {}) => {
-  const params = new URLSearchParams();
-  if (mode) params.set('mode', mode);
-  if (modelId) params.set('modelId', modelId);
-  const query = params.toString();
-  return request(`/image-gen/status${query ? `?${query}` : ''}`, options);
-};
-export const generateImage = (data, options = {}) => request('/image-gen/generate', {
-  method: 'POST',
-  body: JSON.stringify(data),
-  ...options,
-});
-// Curated style presets — code-static on the server, so cache the in-flight
-// promise and reuse it for the lifetime of the page. Eliminates the repeat
-// fetch when the user navigates ImageGen → VideoGen → Writers Room.
-let stylePresetsPromise = null;
-export const listImageStylePresets = (options = {}) => {
-  if (!stylePresetsPromise) {
-    stylePresetsPromise = request('/image-gen/style-presets', options).catch((err) => {
-      stylePresetsPromise = null;
-      throw err;
-    });
-  }
-  return stylePresetsPromise;
-};
-export const generateAvatar = (data, options = {}) => request('/image-gen/avatar', {
-  method: 'POST',
-  body: JSON.stringify(data),
-  ...options
-});
-// Save an uploaded image into the gallery (`/data/images/`) and get back its
-// `{ filename, path }`. Use this (not the generic `uploadFile`) when the stored
-// URL must sync to peers — the `image` asset path only ships `/data/images/<f>`.
-export const uploadGalleryImage = (base64Data, options = {}) => request('/image-gen/upload', {
-  method: 'POST',
-  body: uploadBody(base64Data),
-  ...options,
-});
-
 // Tools Registry
 export const getToolsList = (options) => request('/tools', options);
 export const registerTool = (data, options) => request('/tools', {
@@ -588,44 +516,6 @@ export const updateTool = (id, data, options) => request(`/tools/${id}`, {
   body: JSON.stringify(data),
   ...options
 });
-
-// DataDog
-export const getDatadogInstances = (options) => request('/datadog/instances', options);
-export const searchDatadogErrors = (instanceId, serviceName, environment, fromTime, options) =>
-  request(`/datadog/instances/${instanceId}/search-errors`, {
-    method: 'POST',
-    body: JSON.stringify({ serviceName, environment, fromTime }),
-    ...options
-  });
-
-// JIRA
-export const getJiraInstances = (options) => request('/jira/instances', options);
-export const getJiraProjects = (instanceId, options) => request(`/jira/instances/${instanceId}/projects`, options);
-export const getJiraBoards = (instanceId, projectKey, options) =>
-  request(`/jira/instances/${instanceId}/projects/${encodeURIComponent(projectKey)}/boards`, options);
-export const getJiraBoardSprints = (instanceId, boardId, options) =>
-  request(`/jira/instances/${instanceId}/boards/${encodeURIComponent(boardId)}/sprints`, options);
-export const searchJiraEpics = (instanceId, projectKey, query, options) =>
-  request(`/jira/instances/${instanceId}/projects/${encodeURIComponent(projectKey)}/epics?q=${encodeURIComponent(query || '')}`, options);
-export const getJiraIssue = (instanceId, issueKey, options) =>
-  request(`/jira/instances/${instanceId}/issues/${encodeURIComponent(issueKey)}`, options);
-export const getMySprintTickets = (instanceId, projectKey, options) => request(`/jira/instances/${instanceId}/my-sprint-tickets/${projectKey}`, options);
-export const getJiraBoardColumns = (instanceId, projectKey, boardId, options) =>
-  request(`/jira/instances/${instanceId}/board-columns/${projectKey}${boardId ? `?boardId=${encodeURIComponent(boardId)}` : ''}`, options);
-export const getJiraTicketTransitions = (instanceId, ticketId, options) => request(`/jira/instances/${instanceId}/tickets/${ticketId}/transitions`, options);
-export const transitionJiraTicket = (instanceId, ticketId, transitionId, options) => request(`/jira/instances/${instanceId}/tickets/${ticketId}/transition`, {
-  method: 'POST',
-  body: JSON.stringify({ transitionId }),
-  ...options
-});
-
-// JIRA Status Reports
-export const getJiraReports = (options) => request('/jira/reports', options);
-export const generateJiraReport = (appId) => request('/jira/reports/generate', {
-  method: 'POST',
-  body: JSON.stringify(appId ? { appId } : {})
-});
-export const getJiraReport = (appId, date, options) => request(`/jira/reports/${appId}/${date}`, options);
 
 // Insights
 export const getInsightThemes = (options) => request('/insights/themes', options);
@@ -684,21 +574,4 @@ export const beginMaintenance = (reason, options = {}) => request('/system/maint
 export const resumeMaintenance = (hold, options = {}) => request('/system/maintenance/resume', {
   method: 'POST', body: JSON.stringify({ id: hold.id, revision: hold.revision }), ...options,
 });
-
-// Planning-only peer administration; never dispatches host operations.
-export const getPeerAdminSetup = (peerId, options) => request(`/peer-administration/peers/${encodeURIComponent(peerId)}`, options);
-export const savePeerAdminGrant = (data, options) => request('/peer-administration/grants', { ...options, method: 'POST', body: JSON.stringify(data) });
-export const previewPeerAdministration = (data, options) => request('/peer-administration/preview', { ...options, method: 'POST', body: JSON.stringify(data) });
-
-export const savePeerExecutionGrant = (data, options) => request('/peer-administration/execution-grants', { ...options, method: 'POST', body: JSON.stringify(data) });
-export const previewPeerExecution = (data, options) => request('/peer-administration/execution-preview', { ...options, method: 'POST', body: JSON.stringify(data) });
-export const dispatchPeerExecution = (data, options) => request('/peer-administration/execution-dispatch', { ...options, method: 'POST', body: JSON.stringify(data) });
-export const getPeerExecutionStatus = (data, options) => request('/peer-administration/execution-status', { ...options, method: 'POST', body: JSON.stringify(data) });
-export const getPeerCatalogReviews = (options) => request('/peer-administration/catalog-reviews', options);
-export const getPeerCatalogReview = (backend, catalogKey, options) => request(`/peer-administration/catalog-review?backend=${encodeURIComponent(backend)}&catalogKey=${encodeURIComponent(catalogKey)}`, options);
-export const savePeerCatalogReview = (data, options) => request('/peer-administration/catalog-review', { ...options, method: 'PUT', body: JSON.stringify(data) });
-
-export const approveTailcatDevice = (data, options) => request('/instances/peers/tailcat/devices', { ...options, method: 'POST', body: JSON.stringify(data) });
-export const revokeTailcatDevice = (id, options) => request(`/instances/peers/tailcat/devices/${id}`, { ...options, method: 'DELETE' });
-export const setTailcatDeviceEnforcement = (enabled, options) => request('/instances/peers/tailcat/devices/enforcement', { ...options, method: 'PATCH', body: JSON.stringify({ enabled }) });
 

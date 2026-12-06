@@ -1,6 +1,6 @@
 import { Play, Square } from '../icons';
 import { AGENT_STATES } from './constants';
-import { formatClockTime } from '../../utils/formatters';
+import { formatClockTime } from '../../lib/formatters';
 import { chipColors } from '../../lib/chipContrast';
 import { useThemeContext } from '../ThemeContext';
 

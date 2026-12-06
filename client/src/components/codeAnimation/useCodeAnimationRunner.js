@@ -10,7 +10,7 @@ import { uploadFile } from '../../services/apiMedia.js';
 import { uuidv4 } from '../../lib/uuid';
 import { pluralize } from '../../lib/textUtils';
 import { safeWriteJsonStorage } from '../../lib/safeStorage';
-import { validateImageFile } from '../../utils/fileUpload';
+import { validateImageFile } from '../../lib/fileUpload';
 import { DRAFT_KEY, KEEP_ON_BLANK, loadDraft, toBrief, toBriefIdeaInput, draftFromJob } from './codeAnimationDraft';
 
 const JOB_EVENTS = ['code-animation:changed'];

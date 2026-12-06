@@ -24,9 +24,9 @@ import {
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
-import { isHttpUrl, normalizeUrl } from '../../../utils/urlNormalize';
+import { isHttpUrl, normalizeUrl } from '../../../lib/urlNormalize';
 import LoadFailedState from '../../ui/LoadFailedState';
 import ListLoadError from '../../ui/ListLoadError';
 import useLatestRequest from '../../../hooks/useLatestRequest.js';

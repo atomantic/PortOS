@@ -11,7 +11,7 @@ import BlenderFilesTab from './blender/BlenderFilesTab.jsx';
 import BlenderJobsTab from './blender/BlenderJobsTab.jsx';
 import { buttonCls } from './blender/blenderStyles.js';
 import { BLENDER_TAB_IDS, BLENDER_TAB_PARAM, blenderFilmSummary, isBlenderJobActive } from '../../lib/musicVideoBlender.js';
-import { formatCount } from '../../utils/formatters.js';
+import { formatCount } from '../../lib/formatters.js';
 
 export { BLENDER_TAB_PARAM };
 export const BLENDER_FILM_ANCHOR = 'mv-blender-film';

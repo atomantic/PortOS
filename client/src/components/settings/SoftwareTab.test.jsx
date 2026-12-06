@@ -3,6 +3,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SoftwareTab from './SoftwareTab';
 import {
+  getSoftwareHistory,
   getSoftwareInventory,
   installManagedBlender,
   repairPm2BootPrivacy,
@@ -20,16 +21,22 @@ vi.mock('../../services/socket', () => ({ default: {
 const fire = (name, payload) => (listeners.get(name) || []).forEach((handler) => handler(payload));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../ui/Toast', () => ({ default: toast }));
+const brewRefresh = vi.hoisted(() => vi.fn());
 vi.mock('../../services/apiSystem.js', () => ({
   getSoftwareInventory: vi.fn(),
+  getSoftwareHistory: vi.fn(),
+  getBrowserUpdatePreflight: vi.fn(),
+  restartBrowser: vi.fn(),
   updateNodeRuntime: vi.fn(),
   updatePm2Runtime: vi.fn(),
   repairPm2BootPrivacy: vi.fn(),
   installManagedBlender: vi.fn(),
 }));
-vi.mock('./HomebrewUpgrades', () => ({ default: () => null }));
+vi.mock('../../services/apiHarnesses.js', () => ({ runHarnessAction: vi.fn() }));
+vi.mock('./HomebrewUpgrades', () => ({ default: ({ refreshNonce }) => { brewRefresh(refreshNonce); return null; } }));
 vi.mock('../../services/apiVideoDownload.js', () => ({
   updateYtDlp: vi.fn(),
+  installYtDlp: vi.fn(),
 }));
 vi.mock('../../services/apiLocalLlm.js', () => ({
   upgradeLocalLlmBackend: vi.fn(),
@@ -43,6 +50,7 @@ const inventory = {
   checkedAt: '2026-11-03T21:00:00Z',
   components: [
     { id: 'node', name: 'Node.js', group: 'Runtime', state: 'security', version: 'v26.12.1', latest: 'v26.13.0',
+      usedBy: 'PortOS server',
       home: { path: '/apps/portos/update', label: 'PortOS update' },
       action: { kind: 'node-update', label: 'Update to v26.13.0', version: 'v26.13.0', restarts: true } },
     { id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', state: 'update', version: '2026.01.01', latest: '2026.02.01',
@@ -57,13 +65,19 @@ const inventory = {
 
 const renderTab = (path = '/settings/software') => render(<MemoryRouter initialEntries={[path]}><SoftwareTab /></MemoryRouter>);
 
-beforeEach(() => { vi.clearAllMocks(); listeners.clear(); getSoftwareInventory.mockResolvedValue(inventory); });
+beforeEach(() => {
+  vi.clearAllMocks(); listeners.clear();
+  getSoftwareInventory.mockResolvedValue(inventory);
+  getSoftwareHistory.mockResolvedValue({ runs: [] });
+});
 
 describe('Settings › Software', () => {
   it('groups installed components with versions and home links, hiding not-installed rows until asked', async () => {
     renderTab();
     expect(await screen.findByText('Node.js')).toBeInTheDocument();
     expect(screen.getByText('Security update')).toBeInTheDocument();
+    expect(screen.getByText('Used by: PortOS server')).toBeInTheDocument();
+    expect(screen.getByText('1 actionable')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Video download/ })).toHaveAttribute('href', '/devtools/video-download');
     expect(screen.queryByText('Codex CLI')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 not installed' }));
@@ -208,6 +222,61 @@ describe('Settings › Software', () => {
     await act(async () => fire('software:changed', { reason: 'blender' }));
     expect(toast.success).toHaveBeenCalledWith('Blender updated');
     expect(screen.queryByText('Downloading Blender… 40%')).not.toBeInTheDocument();
+  });
+
+  it('updates every non-restarting row from one button and says which restarts it skips', async () => {
+    upgradeLocalLlmBackend.mockResolvedValue({ success: true });
+    updateYtDlp.mockResolvedValue({ success: true, version: '2026.02.01' });
+    getSoftwareInventory.mockResolvedValue({
+      ...inventory,
+      groups: [...inventory.groups, 'Local AI'],
+      components: [...inventory.components, {
+        id: 'ollama', name: 'Ollama', group: 'Local AI', state: 'update', version: '1', latest: '2',
+        action: { kind: 'ollama-upgrade', label: 'Update to 2', restarts: false },
+      }],
+    });
+    renderTab();
+    expect(await screen.findByText(/Update all safe skips Node.js/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Update all safe' }));
+    await waitFor(() => expect(updateYtDlp).toHaveBeenCalled());
+    await waitFor(() => expect(upgradeLocalLlmBackend).toHaveBeenCalledWith('ollama', expect.objectContaining({ silent: true })));
+    expect(upgradeLocalLlmBackend.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    expect(updateNodeRuntime).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith('Updated 2 components');
+  });
+
+  it('stops the safe batch when cancelled and does not start the next update', async () => {
+    updateYtDlp.mockImplementation(({ signal }) => new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })));
+    }));
+    getSoftwareInventory.mockResolvedValue({
+      ...inventory,
+      groups: [...inventory.groups, 'Local AI'],
+      components: [...inventory.components, {
+        id: 'ollama', name: 'Ollama', group: 'Local AI', state: 'update',
+        action: { kind: 'ollama-upgrade', label: 'Update to 2', restarts: false },
+      }],
+    });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update all safe' }));
+    expect(await screen.findByText(/Updating 1 of 2: yt-dlp/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText(/Updating 1 of 2/)).not.toBeInTheDocument());
+    expect(upgradeLocalLlmBackend).not.toHaveBeenCalled();
+  });
+
+  it('checks software and Homebrew together, filters the full list, and shows saved runs', async () => {
+    getSoftwareHistory.mockResolvedValue({ runs: [{ at: '2026-11-03T21:00:00Z', component: 'yt-dlp', kind: 'ytdlp-update', before: '1', after: '2', error: 'brew refused' }] });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
+    await waitFor(() => expect(getSoftwareInventory).toHaveBeenCalledWith({ fresh: true, silent: true }));
+    expect(brewRefresh).toHaveBeenCalledWith(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 not installed' }));
+    fireEvent.change(screen.getByLabelText('Filter software'), { target: { value: 'codex' } });
+    expect(screen.getByText('Codex CLI')).toBeInTheDocument();
+    expect(screen.queryByText('Node.js')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Recent activity'));
+    expect(screen.getByText(/brew refused/)).toBeInTheDocument();
   });
 
   it.each([

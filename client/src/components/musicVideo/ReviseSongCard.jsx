@@ -4,8 +4,8 @@ import { Check, RefreshCw } from '../icons';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { reviseMusicVideoSongFromTrack, actOnMusicVideoSongRevisionScenes } from '../../services/apiMusicVideo.js';
 import useYoutubeTrackImport from '../../hooks/useYoutubeTrackImport.js';
-import { formatCount } from '../../utils/formatters.js';
-import { trackOptionLabels } from '../../utils/trackOptionLabels.js';
+import { formatCount } from '../../lib/formatters.js';
+import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
 
 const buttonClass = 'min-h-[44px] rounded border border-port-border bg-port-bg px-3 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';
 const primaryClass = 'min-h-[44px] rounded bg-port-accent px-3 py-1.5 text-sm text-white disabled:opacity-50 pointer-fine:sm:min-h-0';

@@ -16,7 +16,7 @@ import {
 } from '../../../services/apiMemory.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { MEMORY_TYPES, MEMORY_TYPE_COLORS } from '../constants';
-import { getAppName, formatCount, formatDateNumeric, formatPercent } from '../../../utils/formatters';
+import { getAppName, formatCount, formatDateNumeric, formatPercent } from '../../../lib/formatters';
 import MemoryTimeline from './MemoryTimeline';
 // Lazy: MemoryGraph pulls the three.js stack; load it only when rendered.
 const MemoryGraph = lazy(() => import('./MemoryGraph'));

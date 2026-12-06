@@ -9,11 +9,11 @@ import AppContextPicker from '../AppContextPicker';
 import FilePickerButton from '../ui/FilePickerButton';
 import ReviewerPicker from './ReviewerPicker';
 import InstancePicker from './InstancePicker';
-import { ATTACHMENT_ACCEPT } from '../../utils/fileUpload';
-import { formatBytes, shortClaudeModelName } from '../../utils/formatters';
-import { effortAwareModelOptions, generationControlsFor } from '../../utils/providerModels';
-import { isOpencodeLocalProvider } from '../../utils/providerTypes';
-import { providerModeSelectionPolicy } from '../../utils/providerSelection';
+import { ATTACHMENT_ACCEPT } from '../../lib/fileUpload';
+import { formatBytes, shortClaudeModelName } from '../../lib/formatters';
+import { effortAwareModelOptions, generationControlsFor } from '../../lib/providers/providerModels';
+import { isOpencodeLocalProvider } from '../../lib/providers/providerTypes';
+import { providerModeSelectionPolicy } from '../../lib/providers/providerSelection';
 import { PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, reviewerLabel } from './constants';
 import { slashdoLabel } from '../../lib/slashdoCatalog';
 

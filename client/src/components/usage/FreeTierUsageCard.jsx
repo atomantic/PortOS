@@ -1,5 +1,5 @@
 import Pill from '../ui/Pill';
-import { formatCompactCount, timeAgo } from '../../utils/formatters';
+import { formatCompactCount, timeAgo } from '../../lib/formatters';
 
 // A free-tier token count that was never reported must never render as a
 // confident zero: `—` means "the provider exposes no usage API and PortOS

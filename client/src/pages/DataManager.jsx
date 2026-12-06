@@ -1,6 +1,8 @@
 import ProgressBar from '../components/ui/ProgressBar.jsx';
 import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { HardDrive, RefreshCw, Archive, Trash2, ChevronDown, ChevronRight, FolderOpen, File, Package } from '../components/icons';
+import PageHeader from '../components/PageHeader';
+import PageLayout from '../components/PageLayout';
 import { getTombstoneSweepStatus, sweepTombstonesNow } from '../services/apiPeerSync.js';
 import {
   getDataOverview,
@@ -10,7 +12,7 @@ import {
   purgeDataCategory,
   deleteDataBackup,
 } from '../services/apiSystem.js';
-import { formatBytes, formatCount, formatDateNumeric } from '../utils/formatters';
+import { formatBytes, formatCount, formatDateNumeric } from '../lib/formatters';
 import { pluralize } from '../lib/textUtils';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { SkeletonRegion, SkeletonRows } from '../components/ui/Skeleton';
@@ -735,34 +737,32 @@ export default function DataManager() {
   // `min-h-0` on the column and on the body keeps a tall body scrolling instead
   // of stretching the shell past `<main>` (#4145).
   return (
-    <div className="flex flex-col h-full min-h-0">
-      {/* Header */}
-      <div className="shrink-0 flex items-center justify-between p-4 border-b border-port-border">
-        <div className="flex items-center gap-3">
-          <HardDrive className="w-8 h-8 text-port-accent" />
-          <div>
-            <h1 className="text-xl font-bold text-white">Data Manager</h1>
-            <p className="text-sm text-gray-500">Storage visibility, archiving, and cleanup</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-4">
-          <div className="hidden sm:block text-right">
-            <div className="text-lg font-mono font-bold text-white">{overview ? formatBytes(overview.totalSize) : 'Storage unavailable'}</div>
-            <div className="text-xs text-gray-500">total in <code className="text-gray-400">{overview?.dataDir}/</code></div>
-          </div>
-          <button
-            onClick={fetchOverview}
-            disabled={overviewPending || backupsPending}
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white hover:bg-port-card rounded transition-colors"
-            title="Refresh" aria-label="Refresh"
-          >
-            <RefreshCw size={16} />
-          </button>
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 min-h-0 overflow-auto p-4">
+    <PageLayout
+      header={(
+        <PageHeader
+          icon={HardDrive}
+          title="Data Manager"
+          subtitle="Storage visibility, archiving, and cleanup"
+          actions={(
+            <>
+              <div className="hidden sm:block text-right">
+                <div className="text-lg font-mono font-bold text-white">{overview ? formatBytes(overview.totalSize) : 'Storage unavailable'}</div>
+                <div className="text-xs text-gray-500">total in <code className="text-gray-400">{overview?.dataDir}/</code></div>
+              </div>
+              <button
+                onClick={fetchOverview}
+                disabled={overviewPending || backupsPending}
+                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white hover:bg-port-card rounded transition-colors"
+                title="Refresh" aria-label="Refresh"
+              >
+                <RefreshCw size={16} />
+              </button>
+            </>
+          )}
+        />
+      )}
+      bodyClassName="overflow-auto p-4"
+    >
         {[
           { failed: overviewError, snapshot: overview, label: 'Storage overview', pending: overviewPending, retry: fetchStorageOverview },
           { failed: backupsError, snapshot: backups, label: 'Backups', pending: backupsPending, retry: fetchBackups },
@@ -850,12 +850,11 @@ export default function DataManager() {
             <TombstoneGcSection />
           </div>
         </div>
-      </div>
       {videoPreview && (
         <Suspense fallback={null}>
           <MediaLightbox item={videoPreview} onClose={() => setVideoPreview(null)} />
         </Suspense>
       )}
-    </div>
+    </PageLayout>
   );
 }

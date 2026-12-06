@@ -2,7 +2,7 @@ import PlateComparison from './PlateComparison.jsx';
 import ShotActionInspector from './shot/ShotActionInspector.jsx';
 import { MUSIC_VIDEO_MEDIUM_LABELS } from '../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 
 const MODES = ['performance', 'cutaway', 'graphic'];
 const ROUTES = [['generated', 'Generated'], ['supplied-asset', 'Supplied asset'], ['code-2d', 'Title card / still']];

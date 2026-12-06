@@ -22,6 +22,7 @@
  */
 
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { notifyJevChanged } from './jevEvents.js';
 import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
@@ -572,3 +573,6 @@ export async function decide({ premise, options, minMargin, head = null } = {}) 
   if (!scored.ok) return scored;
   return decideFromScores(scored.scores, minMargin);
 }
+
+registerShutdownHook('jev:stop', stopJevSidecar);
+registerShutdownHook('jev:drain', drainJevSidecarStops);

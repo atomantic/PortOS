@@ -81,9 +81,23 @@ describe('relativeSpecifiers ignores non-executable text', () => {
       "const q = obj.return / 2; await import('./AfterProp.js');",
       "const w = (a) / 2; await import('./AfterGroup.js');",
       "const of = 4; const r = of / 2; await import('./AfterOf.js');",
+      "for ((target) of /x'/) await import('./AfterForOf.js');",
     ].join('\n');
-    expect(relativeSpecifiers(source)).toEqual(['./AfterReturn.js', './AfterTypeof.js', './AfterIf.js', './AfterProp.js', './AfterGroup.js', './AfterOf.js']);
+    expect(relativeSpecifiers(source)).toEqual(['./AfterReturn.js', './AfterTypeof.js', './AfterIf.js', './AfterProp.js', './AfterGroup.js', './AfterOf.js', './AfterForOf.js']);
   });
+  it('treats of as a regex separator inside for headers', () => {
+    const source = [
+      "const f = () => { return of / 2 + import('./AfterReturnOf.js'); };",
+      "const g = function* () { yield of / 2 + import('./AfterYieldOf.js'); };",
+      "const h = typeof of / 2 + import('./AfterTypeofOf.js');",
+      "fn()\nof / 2 + import('./AfterCallOf.js');",
+      "for await (const target of /x'/) await import('./AfterForAwait.js');",
+    ].join('\n');
+    expect(relativeSpecifiers(source)).toEqual([
+      './AfterReturnOf.js', './AfterYieldOf.js', './AfterTypeofOf.js', './AfterCallOf.js', './AfterForAwait.js',
+    ]);
+  });
+
 });
 
 describe('importCaseMismatches', () => {
@@ -103,6 +117,17 @@ describe('importCaseMismatches', () => {
     expect(importCaseMismatches('src/entry.js', mixed, tracked)).toEqual([
       { file: 'src/entry.js', specifier: './util/helpers', resolved: 'src/util/helpers', tracked: 'src/util/Helpers.jsx' },
     ]);
+  });
+
+  it('checks escaped and template literals and ignores JSX prose', () => {
+    const source = [
+      String.raw`import '\x2e/foo.js';`,
+      'const a = import(`./foo.js`);',
+      "const b = <div>import('./foo.js') {import('./foo.js')}</div>;",
+    ].join('\n');
+    const mismatches = importCaseMismatches('src/entry.jsx', source, tracked);
+    expect(mismatches.map(({ specifier }) => specifier)).toEqual(['./foo.js', './foo.js', './foo.js']);
+    expect(importCaseMismatches('src/entry.js', String.raw`import '\x2e/foo.js';`, tracked)).toHaveLength(1);
   });
 
   it('passes exact spellings and ignores specifiers git does not track at all', () => {

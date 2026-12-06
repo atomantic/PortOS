@@ -1,4 +1,5 @@
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 
 async function wake() {
@@ -78,3 +79,5 @@ const recovery = createHarnessActionRecovery();
 export const startHarnessActionRecovery = () => recovery.start();
 export const stopHarnessActionRecovery = () => recovery.stop();
 export const __testing = { createHarnessActionRecovery };
+
+registerShutdownHook('harnessActionRecovery:stop', stopHarnessActionRecovery);

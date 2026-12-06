@@ -23,7 +23,7 @@ import {
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
-import { formatBytes } from '../../../utils/formatters';
+import { formatBytes } from '../../../lib/formatters';
 import FilePickerButton from '../../ui/FilePickerButton';
 import { pluralize } from '../../../lib/textUtils';
 import ListLoadError from '../../ui/ListLoadError';

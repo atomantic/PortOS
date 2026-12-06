@@ -5,27 +5,11 @@ import { markHostShuttingDown, writeHostShutdownMarker } from '../../lib/hostShu
 import { signalDetachedGroups } from '../../lib/credentialBootstrap.js';
 import { createHttpDrain } from '../../lib/httpDrain.js';
 import { createEventLoopLagProbe } from '../../lib/eventLoopLagProbe.js';
+import { hasShutdownHook, runShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { quiesce as quiesceScheduledEvents, drain as drainScheduledEvents } from '../eventScheduler.js';
 import { flushPendingUsageWrites } from '../usage/usage.js';
-import { stopHistoricalUsageBackfill } from '../usage/usageBackfill.js';
-import { stopHarnessActionRecovery } from '../harnessActionRecovery.js';
-import { stopAutomaticUpdateReservationRecovery } from '../automaticUpdateReservationRecovery.js';
 import { activeAgents, dispatchingAgentIds } from '../agent/agentState.js';
 import { flushSettingsLedger } from '../settings.js';
-import { drainJevSidecarStops, stopJevSidecar } from '../jev.js';
-import { drainLayaWorkerStops, stopLayaWorker } from '../layaMlxWorker.js';
-import { drainGuardCandidateWorkerStops, stopGuardCandidateWorker } from '../modelAbuseGuardCandidateWorker.js';
-import { stopAvatarForShutdown } from '../voice/avatarRuntime.js';
-import { cancelAllRuntimeInstalls } from '../../lib/runtimeInstallJob.js';
-import { stopRealtimeSidecar } from '../voice/realtimeRuntime.js';
-import mediaService from '../mediaService.js';
-import { stopBeeperSocket } from '../beeper/beeperSocket.js';
-import { flushAutoSync as flushIdeaLoomAutoSync } from '../idealoomAutoSync.js';
-import { flushMediaJobQueue, quiesceMediaJobQueue } from '../mediaJobQueue/index.js';
-import { quiesceSharingForExit, drainPeerSyncOperations } from '../sharing/index.js';
-import { flushCatalogUniverseFiling } from '../catalog/catalogUniverseFiling.js';
-import { stopHostedSessionSweep } from '../fableLoom/hostedSession.js';
-import { stopCodexAppServer } from '../codexAppServer.js';
 import { logFailureWithStack as logBootstrapFailure } from '../../lib/failureLogging.js';
 
 // Run an async close but resolve anyway after `ms` — so a close that never
@@ -130,7 +114,7 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     // Stop media-job dispatch before the first await too (#8691): a lane freed
     // during teardown must not promote a waiting job the process is about to
     // abandon — the next boot fails a running record but restores a queued one.
-    quiesceMediaJobQueue();
+    runShutdownHook('mediaJobQueue:quiesce');
     quiesceScheduledEvents();
     // Start alongside the request drain so a stuck background handler spends
     // no additional shutdown budget. The DB remains open until both settle.
@@ -141,11 +125,13 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
       ));
     // Stop the worker while HTTP drains. Any ledger work its last message
     // already queued must settle before the usage flush and DB close.
-    const usageBackfillStopped = withGrace('Historical usage backfill', HTTP_DRAIN_WINDOW_MS, ({ finish, finishWithError }) =>
-      stopHistoricalUsageBackfill().then(
-        () => finish(),
-        (err) => finishWithError('⚠️ Historical usage backfill stop failed', err),
-      ));
+    const usageBackfillStopped = hasShutdownHook('usageBackfill:stop')
+      ? withGrace('Historical usage backfill', HTTP_DRAIN_WINDOW_MS, ({ finish, finishWithError }) =>
+          Promise.resolve(runShutdownHook('usageBackfill:stop')).then(
+            () => finish(),
+            (err) => finishWithError('⚠️ Historical usage backfill stop failed', err),
+          ))
+      : Promise.resolve();
     const timing = createLagProbe().begin('tailcat');
     // Concurrent steps settle out of phase order; recorded as ms since the signal.
     const settledMs = {};
@@ -201,41 +187,48 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     // No teardown await may delay the hard deadline, recovery snapshot, or
     // disarming timers that could launch work while shutdown is suspended.
     stopIdleReaper();
-    stopHarnessActionRecovery();
-    stopAutomaticUpdateReservationRecovery();
-    stopHostedSessionSweep();
-    stopBeeperSocket();
+    runShutdownHook('harnessActionRecovery:stop');
+    runShutdownHook('automaticUpdateReservationRecovery:stop');
+    runShutdownHook('hostedSession:stop');
+    runShutdownHook('beeperSocket:stop');
     // Send SIGTERM before closing HTTP and let escalation overlap the drain.
     await Promise.all([
-      Promise.resolve().then(stopJevSidecar)
+      Promise.resolve().then(() => runShutdownHook('jev:stop'))
         .catch((err) => logBootstrapFailure('❌ JEV sidecar shutdown failed', err)),
-      Promise.resolve().then(stopLayaWorker)
+      Promise.resolve().then(() => runShutdownHook('layaWorker:stop'))
         .catch((err) => logBootstrapFailure('❌ Laya-MLX worker shutdown failed', err)),
-      Promise.resolve().then(stopGuardCandidateWorker)
+      Promise.resolve().then(() => runShutdownHook('guardCandidateWorker:stop'))
         .catch((err) => logBootstrapFailure('❌ Guard candidate worker shutdown failed', err)),
-      Promise.resolve().then(stopAvatarForShutdown)
+      Promise.resolve().then(() => runShutdownHook('avatarRuntime:stop'))
         .catch((err) => logBootstrapFailure('❌ AvatarForcing shutdown failed', err)),
-      Promise.resolve().then(stopRealtimeSidecar)
+      Promise.resolve().then(() => runShutdownHook('realtimeSidecar:stop'))
         .catch((err) => logBootstrapFailure('❌ Realtime voice shutdown failed', err)),
       // Bounded: a step that cannot be aborted (llama.cpp's own installer) must not hold teardown.
-      withGrace('Runtime install cancel', RUNTIME_INSTALL_CANCEL_GRACE_MS, ({ finish, finishWithError }) => {
-        cancelAllRuntimeInstalls().then(() => finish(), (err) => finishWithError('❌ Runtime install shutdown failed', err));
-      }),
-      Promise.resolve().then(() => mediaService.stopAll())
+      hasShutdownHook('runtimeInstall:cancel')
+        ? withGrace('Runtime install cancel', RUNTIME_INSTALL_CANCEL_GRACE_MS, ({ finish, finishWithError }) => {
+            Promise.resolve(runShutdownHook('runtimeInstall:cancel')).then(
+              () => finish(),
+              (err) => finishWithError('❌ Runtime install shutdown failed', err),
+            );
+          })
+        : Promise.resolve(),
+      Promise.resolve().then(() => runShutdownHook('mediaCapture:stop'))
         .catch((err) => logBootstrapFailure('❌ Media capture shutdown failed', err)),
     ]);
-    await import('../tailcatPeer.js').then(({ stopAllForwards }) => stopAllForwards())
+    await Promise.resolve().then(() => runShutdownHook('tailcatPeer:stop'))
       .catch((err) => logBootstrapFailure('❌ Tailcat forward shutdown failed', err));
-    await import('../tailcatServe.js').then(({ stopServeProcess }) => stopServeProcess())
+    await Promise.resolve().then(() => runShutdownHook('tailcatServe:stop'))
       .catch((err) => logBootstrapFailure('❌ Tailcat serve shutdown failed', err));
     timing.mark('modelHost');
     // Usage persistence is best effort; a stalled ledger write must leave
     // time for the media queue and DB to settle inside the shutdown ceiling.
-    await withGrace('Dedicated model host', 1000, ({ finish, finishWithError }) =>
-      import('../fleetLlmHost.js').then(({ stopFleetLlmHost }) => stopFleetLlmHost()).then(
-        () => finish(),
-        (err) => finishWithError('❌ Dedicated model host shutdown failed', err),
-      ));
+    if (hasShutdownHook('fleetLlmHost:stop')) {
+      await withGrace('Dedicated model host', 1000, ({ finish, finishWithError }) =>
+        Promise.resolve(runShutdownHook('fleetLlmHost:stop')).then(
+          () => finish(),
+          (err) => finishWithError('❌ Dedicated model host shutdown failed', err),
+        ));
+    }
 
     // Reach every child spawned into its own process group — agent runs, CLI
     // runs and vision calls alike. A credential-bootstrap-wrapped child is
@@ -256,11 +249,13 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     // `kill` of the server from orphaning a Codex process holding the user's
     // sign-in, and it is a no-op when nothing was ever spawned.
     timing.mark('codex');
-    await withGrace('Codex app-server', 2000, ({ finish, finishWithError }) =>
-      stopCodexAppServer().then(
-        () => finish(),
-        (err) => finishWithError('⚠️ Codex app-server stop failed', err),
-      ));
+    if (hasShutdownHook('codexAppServer:stop')) {
+      await withGrace('Codex app-server', 2000, ({ finish, finishWithError }) =>
+        Promise.resolve(runShutdownHook('codexAppServer:stop')).then(
+          () => finish(),
+          (err) => finishWithError('⚠️ Codex app-server stop failed', err),
+        ));
+    }
 
     // socket.io's io.close() closes engine.io AND its current this.httpServer — and
     // every io.attach() reassigns this.httpServer (socket.io index.js:303), so with
@@ -281,7 +276,7 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
         else finish('✅ Socket.IO closed');
       }));
     timing.mark('ingress');
-    await import('../tailcatIngress.js').then(({ stopTailcatIngress }) => stopTailcatIngress())
+    await Promise.resolve().then(() => runShutdownHook('tailcatIngress:stop'))
       .catch((err) => logBootstrapFailure('❌ Tailcat ingress shutdown failed', err));
     // Let accepted requests finish (bounded by the drain window), then force the
     // rest closed below — a handler mid-write loses its response only at the deadline.
@@ -311,16 +306,26 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     // lost. A local file write, so it overlaps the DB close below inside that
     // close's budget rather than adding to the shutdown ceiling; no request can
     // schedule another export now that the servers are closed.
-    const ideaLoomFlushed = withGrace('IdeaLoom auto-sync flush', 2500, ({ finish, finishWithError }) =>
-      flushIdeaLoomAutoSync().then(() => finish('✅ IdeaLoom auto-sync flushed'), (err) => finishWithError('⚠️ IdeaLoom auto-sync flush failed', err)));
+    const ideaLoomFlushed = hasShutdownHook('idealoomAutoSync:flush')
+      ? withGrace('IdeaLoom auto-sync flush', 2500, ({ finish, finishWithError }) =>
+          Promise.resolve(runShutdownHook('idealoomAutoSync:flush')).then(
+            () => finish('✅ IdeaLoom auto-sync flushed'),
+            (err) => finishWithError('⚠️ IdeaLoom auto-sync flush failed', err),
+          ))
+      : Promise.resolve();
     ideaLoomFlushed.then(recordSettled('ideaLoom'));
 
     // A debounced catalog universe filing (a render finished in the last second)
     // would otherwise be dropped, and a pass still running races the DB pool
     // close. Started here, awaited before the pool closes (it reads and writes
     // through the DB); the grace bounds it either way.
-    const catalogFilingFlushed = withGrace('Catalog universe filing flush', 2500, ({ finish, finishWithError }) =>
-      flushCatalogUniverseFiling().then(() => finish('✅ Catalog universe filing flushed'), (err) => finishWithError('⚠️ Catalog universe filing flush failed', err)));
+    const catalogFilingFlushed = hasShutdownHook('catalogUniverseFiling:flush')
+      ? withGrace('Catalog universe filing flush', 2500, ({ finish, finishWithError }) =>
+          Promise.resolve(runShutdownHook('catalogUniverseFiling:flush')).then(
+            () => finish('✅ Catalog universe filing flushed'),
+            (err) => finishWithError('⚠️ Catalog universe filing flush failed', err),
+          ))
+      : Promise.resolve();
 
     // Flush the media-job queue now that no request can admit another job
     // (#8325): terminal transitions and the latest progress reach the snapshot a
@@ -328,11 +333,13 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     // Started ahead of the sharing and DB steps, so its write is already in
     // flight when they run (#12853); awaited before exit and bounded by its own
     // timeout so it spends no budget beyond the DB close's.
-    const mediaQueueFlushed = flushMediaJobQueue().then((outcome) => {
-      recordSettled('mediaFlush')();
-      if (outcome.ok) console.log('✅ Media job queue flushed');
-      else console.error(`❌ Media job queue flush failed: ${outcome.error}`);
-    });
+    const mediaQueueFlushed = hasShutdownHook('mediaJobQueue:flush')
+      ? Promise.resolve(runShutdownHook('mediaJobQueue:flush')).then((outcome) => {
+          recordSettled('mediaFlush')();
+          if (outcome?.ok) console.log('✅ Media job queue flushed');
+          else console.error(`❌ Media job queue flush failed: ${outcome?.error}`);
+        })
+      : Promise.resolve();
 
     // Stop peer sync before the pool ends: a peer:online convergence walk still
     // running would otherwise log one pool-ended stack per remaining subscription.
@@ -340,11 +347,13 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     // The exit form leaves share-bucket watchers open: closing them blocks the
     // main thread for seconds on macOS, and process.exit releases them (#12853).
     timing.mark('peerSync');
-    await withGrace('Peer sync', PEER_SYNC_STOP_GRACE_MS, ({ finish, finishWithError }) =>
-      Promise.resolve().then(quiesceSharingForExit).then(() => drainPeerSyncOperations()).then(
-        () => finish(),
-        (err) => finishWithError('⚠️ Peer sync shutdown failed', err),
-      ));
+    if (hasShutdownHook('sharing:quiesce') || hasShutdownHook('sharing:drain')) {
+      await withGrace('Peer sync', PEER_SYNC_STOP_GRACE_MS, ({ finish, finishWithError }) =>
+        Promise.resolve().then(() => runShutdownHook('sharing:quiesce')).then(() => runShutdownHook('sharing:drain')).then(
+          () => finish(),
+          (err) => finishWithError('⚠️ Peer sync shutdown failed', err),
+        ));
+    }
 
     await scheduledEventsDrained;
     await catalogFilingFlushed;
@@ -368,7 +377,12 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
     await mediaQueueFlushed;
     await ideaLoomFlushed;
     // process.exit() would otherwise skip any pending escalation timer.
-    await Promise.all([drainJevSidecarStops(), drainLayaWorkerStops(), drainGuardCandidateWorkerStops(), mediaService.drainCaptureStops()]);
+    await Promise.all([
+      runShutdownHook('jev:drain'),
+      runShutdownHook('layaWorker:drain'),
+      runShutdownHook('guardCandidateWorker:drain'),
+      runShutdownHook('mediaCapture:drain'),
+    ]);
     clearTimeout(forceExitTimer);
     reportIfSlow();
     hostProcess.exit(0);

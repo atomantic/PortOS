@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp } from './hostControlTestHarness.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
@@ -107,14 +107,14 @@ vi.mock('../services/musicVideo/coverFonts.js', () => ({
   MAX_COVER_FONT_BYTES: 8 * 1024 * 1024,
 }));
 
-vi.mock('../services/musicVideo/lyricAlignJob.js', () => ({
+vi.mock('../services/musicVideo/lyrics/lyricAlignJob.js', () => ({
   startLyricAlign: effects.startLyricAlign,
   cancelLyricAlign: vi.fn(() => true),
   attachLyricAlignSseClient: vi.fn(() => true),
   getActiveLyricAlignJobId: vi.fn(() => null),
 }));
 
-vi.mock('../services/musicVideo/lyricVerifyJob.js', () => ({
+vi.mock('../services/musicVideo/lyrics/lyricVerifyJob.js', () => ({
   startLyricVerify: effects.startLyricVerify,
   cancelLyricVerify: vi.fn(() => true),
   attachLyricVerifySseClient: vi.fn(() => true),

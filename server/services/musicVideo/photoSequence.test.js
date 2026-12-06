@@ -9,7 +9,7 @@ vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(),
   dataRoot: () => lazyTempDataRoot('portos-photo-sequence-'),
 }));
 const { PATHS } = await import('../../lib/paths.js');
-const projects = await import('./projectsFile.js');
+const projects = await import('./projects/projectsFile.js');
 const { addScenes, applySceneUpdate, replaceScenes, splitScene } = await import('./projectsLogic.js');
 const { resolveSceneClips, buildMusicVideoFfmpegArgs } = await import('./render.js');
 const { resolveSceneMedia, buildDocumentData } = await import('./documentRender.js');

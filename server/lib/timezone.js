@@ -385,7 +385,7 @@ export function localDayRangeUtc(dateStr, timezone) {
 //     proactiveSpeech.js), which has always accepted single-digit hours.
 //   - HHMM_STRICT_RE: requires a zero-padded hour ("09:00"). Used by the
 //     dashboard activateWindow validator (services/dashboardLayouts.js) and
-//     mirrored client-side in client/src/utils/timeWindow.js — keep all three
+//     mirrored client-side in client/src/lib/timeWindow.js — keep all three
 //     in sync (each has a parity test against the literal pattern).
 // ---------------------------------------------------------------------------
 export const HHMM_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/

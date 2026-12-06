@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { formatDateTime } from '../../../utils/formatters.js';
+import { formatDateTime } from '../../../lib/formatters.js';
 import CompositionPreviewPlayer from '../CompositionPreviewPlayer.jsx';
 import StageSection from '../StageSection.jsx';
 import { compactButtonClass as buttonCls } from '../controlClasses.js';

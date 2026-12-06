@@ -42,7 +42,7 @@ import LoomMediaJobWatchers from '../components/fableloom/LoomMediaJobWatchers';
 import LoomNodeEditor from '../components/fableloom/LoomNodeEditor';
 import LoomValidationPanel from '../components/fableloom/LoomValidationPanel';
 import LoomAiRunStatus from '../components/fableloom/LoomAiRunStatus';
-import { lazyWithReload } from '../utils/lazyWithReload.js';
+import { lazyWithReload } from '../lib/lazyWithReload.js';
 import { fieldClass, labelClass } from '../components/fableloom/fieldStyles';
 import {
   buildFableLoomVideoRequest,
@@ -66,8 +66,8 @@ import {
   cancelLoomFalVideo,
   weaveLoomEpisode,
 } from '../services/apiFableLoom.js';
-import { generateImage } from '../services/apiSystem.js';
-import { generateVideo } from '../services/apiImageVideo.js';
+
+import { generateVideo, generateImage } from '../services/apiImageVideo.js';
 import { getPipelineSeries } from '../services/apiPipeline.js';
 import { getUniverse } from '../services/apiUniverseBuilder.js';
 

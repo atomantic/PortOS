@@ -3,8 +3,8 @@ import { Link } from '../../lib/router/index.js';
 import {
   Mail, MailOpen, Send, CalendarDays, Music, Play, MessageSquare, Activity, MapPin, Globe,
 } from '../icons';
-import { formatClockTime, formatDurationSec } from '../../utils/formatters';
-import { isHttpUrl } from '../../utils/urlNormalize';
+import { formatClockTime, formatDurationSec } from '../../lib/formatters';
+import { isHttpUrl } from '../../lib/urlNormalize';
 
 const SOURCE_ICON = {
   gmail: Mail,

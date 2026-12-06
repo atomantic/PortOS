@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Activity, Play, RefreshCw, X } from '../icons';
 import { buildMusicVideoRenderPreview, musicVideoShotRenderUrl } from '../../services/apiMusicVideo.js';
 import { useLocalStorageBool } from '../../hooks/useLocalStorageBool.js';
-import { formatDurationSec } from '../../utils/formatters.js';
+import { formatDurationSec } from '../../lib/formatters.js';
 
 /**
  * The composed final render's shots finished so far, stitched in order up to

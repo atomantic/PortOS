@@ -154,6 +154,8 @@ describe('VoiceTab TTS engine registry', () => {
     expect(within(guide).getByRole('button', { name: 'Install Piper before previewing' })).toBeDisabled();
     expect(voiceApi.fetchPiperVoice).not.toHaveBeenCalled();
     expect(voiceApi.updateVoiceConfig).not.toHaveBeenCalled();
+    const optional = within(guide).getByRole('button', { name: /Realtime speech and animated avatar/ });
+    if (optional.getAttribute('aria-expanded') === 'false') fireEvent.click(optional);
     fireEvent.click(within(guide).getByRole('checkbox', { name: 'Enable realtime speech-to-speech calls' }));
     fireEvent.click(within(guide).getByRole('checkbox', { name: 'Start an installed avatar automatically' }));
 
@@ -725,6 +727,8 @@ describe('VoiceTab fast-path and footer refresh', () => {
     ], { initialEntries: ['/settings/voice'] });
     render(<RouterProvider router={router} />);
     const guide = await screen.findByRole('region', { name: 'Guided Voice setup' });
+    const optional = within(guide).getByRole('button', { name: /Realtime speech and animated avatar/ });
+    if (optional.getAttribute('aria-expanded') === 'false') fireEvent.click(optional);
     fireEvent.click(within(guide).getByRole('checkbox', { name: 'Enable realtime speech-to-speech calls' }));
     await act(async () => { await router.navigate('/elsewhere'); });
     expect(screen.getByText('Discard your unsaved voice settings?')).toBeInTheDocument();

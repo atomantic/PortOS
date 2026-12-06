@@ -37,5 +37,5 @@ export const GRID_LEGACY_Y_MAX = 200;
 // auto-selects that layout on a fresh visit (unless the user picked a
 // different one today). Stored as a literal "HH:MM" pair so a hand-edited
 // JSON is human-readable. Sourced from the strict (zero-padded) shared regex
-// in server/lib/timezone.js; mirrored client-side in client/src/utils/timeWindow.js.
+// in server/lib/timezone.js; mirrored client-side in client/src/lib/timeWindow.js.
 export const TIME_STRING_RE = HHMM_STRICT_RE;

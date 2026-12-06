@@ -1,7 +1,7 @@
 import { Network } from '../icons';
-import { hardwareUnavailableReason } from '../../utils/systemCapabilities';
-import { isProcessProvider, providerTypeClass } from '../../utils/providerTypes';
-import { PROVIDER_CARD_STATE, isRunnerAllowedCommand } from '../../utils/providerReadiness';
+import { hardwareUnavailableReason } from '../../lib/systemCapabilities';
+import { isProcessProvider, providerTypeClass } from '../../lib/providers/providerTypes';
+import { PROVIDER_CARD_STATE, isRunnerAllowedCommand } from '../../lib/providers/providerReadiness';
 import ProviderRuntimeBadge from './ProviderRuntimeBadge';
 
 // One phrasing for "this command isn't on the CoS Agent Runner's allowlist".

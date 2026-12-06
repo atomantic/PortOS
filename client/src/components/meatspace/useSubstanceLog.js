@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { getAppleHealthCorrelation } from '../../services/apiHealth.js';
-import { localDateKey } from '../../utils/formatters';
+import { localDateKey } from '../../lib/formatters';
 import toast from '../ui/Toast';
 
 const DAYS_PER_PAGE = 50;

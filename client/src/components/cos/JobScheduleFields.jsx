@@ -1,6 +1,6 @@
 import CronSchedulePicker from '../CronSchedulePicker';
 import ScheduleAnchorSelect from './ScheduleAnchorSelect';
-import { DEFAULT_CRON, buildCronFromRecurrence, JOB_INTERVAL_OPTIONS as INTERVAL_OPTIONS, ON_DEMAND_INTERVAL, scheduleAnchorKindForInterval } from '../../utils/cronHelpers';
+import { DEFAULT_CRON, buildCronFromRecurrence, JOB_INTERVAL_OPTIONS as INTERVAL_OPTIONS, ON_DEMAND_INTERVAL, scheduleAnchorKindForInterval } from '../../lib/cronHelpers';
 
 const SCHEDULE_MODE_OPTIONS = [
   { value: 'interval', label: 'Interval' },

@@ -25,7 +25,7 @@
  */
 
 import { writeFileSync } from 'node:fs';
-import { applyPatch, resolveWorktree } from '../lib/containedWorktree.js';
+import { applyPatch, resolveWorktree } from './lib/containedWorktree.js';
 import { selectApplicablePatch } from '../server/lib/dockerContainment.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { requestApi, resolveCredentials } from './portos-api.js';

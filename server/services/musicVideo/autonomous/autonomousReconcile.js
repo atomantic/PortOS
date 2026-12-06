@@ -1,9 +1,9 @@
 /** Reconcile the autonomous run with the production, Cast & Sets, review and render it delegated. */
 
-import { CAST_SETS_WORKING } from '../castAndSets.js';
+import { CAST_SETS_WORKING } from '../cast/castAndSets.js';
 import { SONG_CHANGED_DURING_RENDER } from '../renderSettlement.js';
 import { trimTo } from '../../../lib/textUtils.js';
-import { productionTargets } from '../production.js';
+import { productionTargets } from '../production/production.js';
 import { AUTONOMOUS_LIMIT_BOUNDS, isOrchestratedRun } from '../../../lib/musicVideo/musicVideoAutonomous.js';
 import { getProject } from '../projects.js';
 import { musicVideoEvents } from '../events.js';

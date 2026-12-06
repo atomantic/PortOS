@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { FILM_LOOK_PRESETS, filmLookPreset } from '../../../../server/lib/filmLook.js';
 import useProviderModels from '../../hooks/useProviderModels.js';
-import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../utils/providerSelection.js';
+import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../lib/providers/providerSelection.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import {
   acceptCreativeDirectorComposition, creativeDirectorCompositionPreviewUrl, generateCreativeDirectorComposition,

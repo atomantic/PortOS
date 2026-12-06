@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getTailcatForwards, retryTailcatForward, forgetTailcatForward } from '../../services/apiInstances.js';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('../../services/apiSystem.js', () => ({
+vi.mock('../../services/apiInstances.js', () => ({
   getTailcatForwards: vi.fn(),
   retryTailcatForward: vi.fn(),
   forgetTailcatForward: vi.fn(),
@@ -10,7 +11,6 @@ vi.mock('../../services/apiSystem.js', () => ({
 
 vi.mock('../ui/Toast');
 
-import { getTailcatForwards, retryTailcatForward, forgetTailcatForward } from '../../services/apiSystem.js';
 import TailcatForwardsPanel from './TailcatForwardsPanel';
 
 const failedForward = {

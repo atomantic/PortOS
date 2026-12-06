@@ -89,6 +89,21 @@ it('keeps exact-file selection for a test-only diff and traverses a nested featu
 });
 
 describe('CI test impact planner', () => {
+  it('routes browser sidecar sources and colocated tests to the server runner', () => {
+    const source = 'browser/chromeLaunch.js';
+    const test = 'browser/server.test.js';
+    const trackedFiles = [...TRACKED, source, test];
+
+    const launch = buildCiTestPlan([source], { trackedFiles });
+    expect(launch.full).toBe(false);
+    expect(launch.server).toMatchObject({ mode: 'related', sources: [source] });
+    expect(launch.client.mode).toBe('skip');
+
+    const testOnly = buildCiTestPlan([test], { trackedFiles });
+    expect(testOnly.full).toBe(false);
+    expect(testOnly.server.files).toContain(test);
+  });
+
   it('selects executable documentation tests, including contracts outside the always-run list', () => {
     const paths = ['docs/features/example-contract.test.js', 'docs/example.test.js'];
     const plan = buildCiTestPlan(paths, { trackedFiles: [...TRACKED, ...paths] });
@@ -397,7 +412,7 @@ describe('CI test impact planner', () => {
     { changed: 'server/scripts/init-db.base.sql', runner: 'server', guards: ['server/lib/db.ddlParity.test.js'] },
     { changed: 'client/src/lib/catalogLinks.js', runner: 'client', guards: ['client/src/lib/moduleSummaries.test.js'] },
     { changed: 'client/src/hooks/useAsyncAction.js', runner: 'client', guards: ['client/src/hooks/moduleSummaries.test.js'] },
-    { changed: 'client/src/utils/formatters.js', runner: 'client', guards: ['client/src/utils/moduleSummaries.test.js'] },
+    { changed: 'client/src/lib/providers/providerModels.js', runner: 'client', guards: ['client/src/lib/moduleSummaries.test.js', 'client/src/lib/providers/moduleSummaries.test.js'] },
     { changed: 'client/src/services/apiSprites.js', runner: 'client', guards: ['client/src/services/moduleSummaries.test.js'] },
     { changed: 'client/src/components/catalog/CatalogCard.jsx', runner: 'client', guards: ['client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js'] },
   ];
@@ -907,7 +922,7 @@ describe('CI test impact planner', () => {
         'server/lib/pythonSetup.install.test.js',
         'server/lib/pythonSetup.test.js',
         'server/services/imageGen/flux3Runtime.test.js',
-        'server/services/musicVideo/lyricForcedAlign.test.js',
+        'server/services/musicVideo/lyrics/lyricForcedAlign.test.js',
         'server/services/videoGen/runtimes.test.js',
       ];
       const plan = buildCiTestPlan(requirements, { trackedFiles: [...TRACKED, ...requirements, ...owners] });
