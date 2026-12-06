@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../../lib/router/index.js';
+import { toast, Toaster } from '../../ui/Toast';
 import DocumentsTab from './DocumentsTab';
 
 vi.mock('../../../services/apiApps.js', () => ({
@@ -29,12 +30,14 @@ const renderTab = (initialPath = '/apps/app-1/documents') =>
   render(
     <MemoryRouter initialEntries={[initialPath]}>
       <DocumentsTab appId="app-1" repoPath="/repo/example" />
+      <Toaster />
     </MemoryRouter>
   );
 
 describe('DocumentsTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    toast.dismiss();
     getAppDocuments.mockResolvedValue(listing);
     getAppDocument.mockImplementation((_id, filename) =>
       Promise.resolve({ filename, content: `# ${filename}` }));
@@ -158,6 +161,22 @@ describe('DocumentsTab', () => {
     fireEvent.click(await screen.findByRole('button', { name: /AGENTS\.md/ }));
     fireEvent.click(screen.getByRole('button', { name: /Cancel/ }));
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+  });
+
+  it('shows the server refusal and preserves the draft when a save fails', async () => {
+    const message = 'App is not a git repository';
+    saveAppDocument.mockRejectedValueOnce(new Error(message));
+    renderTab();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const editor = screen.getByRole('textbox', { name: 'Document content' });
+    fireEvent.change(editor, { target: { value: 'typed text' } });
+    const save = screen.getByRole('button', { name: /Save & Commit/ });
+    fireEvent.click(save);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(editor).toHaveValue('typed text');
+    expect(save).toBeEnabled();
   });
 
   it('keeps a slow save out of the document opened meanwhile', async () => {

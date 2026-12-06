@@ -192,6 +192,9 @@ router.put('/:id/documents/*docPath', loadApp, asyncHandler(async (req, res) => 
   }
 
   const { content, commitMessage } = validateRequest(documentUpdateSchema, req.body);
+  if (!await git.isRepo(app.repoPath)) {
+    throw new ServerError(git.notGitRepoMessage(app.name), { status: 400, code: 'NOT_A_GIT_REPO' });
+  }
   const created = !await pathExists(resolved);
 
   await atomicWrite(resolved, content);

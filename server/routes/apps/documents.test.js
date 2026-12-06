@@ -15,7 +15,9 @@ import { request } from '../../lib/testHelper.js';
 import { pathExists } from './shared.js';
 
 vi.mock('../../services/apps.js', () => ({ getAppById: vi.fn() }));
-vi.mock('../../services/git/status.js', () => ({
+vi.mock('../../services/git/status.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  isRepo: vi.fn().mockResolvedValue(true),
   stageFiles: vi.fn().mockResolvedValue(undefined),
   getStatus: vi.fn().mockResolvedValue({ clean: false }),
   commit: vi.fn().mockResolvedValue({ hash: 'abc1234' })
@@ -124,6 +126,25 @@ describe('Apps Document Routes', () => {
     // Scoped so a doc edit cannot sweep in whatever the user had staged.
     expect(git.commit).toHaveBeenCalledWith(repoPath, expect.any(String), { paths: ['docs/decisions/2026-01-01-choice.md'] });
     expect(await readFile(join(repoPath, 'docs', 'decisions', '2026-01-01-choice.md'), 'utf-8')).toBe('# Revised');
+  });
+
+  it('refuses to create or change documents in a non-git app', async () => {
+    git.isRepo.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+
+    for (const filename of ['README.md', 'AGENTS.md']) {
+      const res = await request(app)
+        .put(`/api/apps/app-1/documents/${filename}`)
+        .send({ content: '# Revised' });
+
+      expect(res.status, filename).toBe(400);
+      expect(res.body, filename).toMatchObject({
+        code: 'NOT_A_GIT_REPO',
+        error: expect.stringContaining('App is not a git repository')
+      });
+    }
+    expect(await readFile(join(repoPath, 'README.md'), 'utf-8')).toBe('# Readme');
+    expect(await pathExists(join(repoPath, 'AGENTS.md'))).toBe(false);
+    expect(git.stageFiles).not.toHaveBeenCalled();
   });
 
   it('asks git about this document only, so unrelated dirt cannot force a partial commit that exits 1', async () => {
