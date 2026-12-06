@@ -279,6 +279,7 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
   const task = await spawnReviewLoopFollowUp({
     originalAgentId: null,
     originalTask,
+    appResolve: true,
     prUrl: pullRequest.url,
     prBranch: pullRequest.headBranch,
     // Null for a same-repo head. A FORK PR's head branch has no

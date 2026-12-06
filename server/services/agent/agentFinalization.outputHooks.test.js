@@ -472,6 +472,35 @@ describe('recovery output-hook dispatch (#3182)', () => {
     reviewLoopPRBranch: 'fix/example', failureCount: 2,
   } });
 
+  it('settles an app Resolve stand-down while the assigned fork PR is still open', async () => {
+    isProgrammaticIoTaskType.mockReturnValue(false);
+    mergedTarget.getOriginInfo.mockResolvedValue({ host: 'github.com', fullName: 'atomantic/PortOS' });
+    mergedTarget.probeChangeRequestState.mockResolvedValue({ readable: true, prState: 'OPEN' });
+    const task = reviewTask();
+    Object.assign(task.metadata, {
+      openPR: false,
+      reviewLoopAppResolve: true,
+      forkHead: { remoteUrl: 'https://github.com/contributor/PortOS.git', ownerLogin: 'contributor' },
+    });
+    const { declaresNoCommitCriterion: actualCriterion } = await vi.importActual('../taskTypeHooks.js');
+    const reported = {
+      status: 'no-action-needed',
+      reason: 'Merged PR #124 includes the same Claude import and covers each AGENTS behavior with more detail on the live base.',
+    };
+
+    await declaresNoCommitCriterion.withImplementation(actualCriterion, async () => {
+      const result = await finalizeAgent({ agentId: 'agent-example', task, success: true,
+        exitCode: 0, duration: 1000, workspacePath: '/example/repo', outputBuffer: '',
+        finalSummary: JSON.stringify({ summary: reported.reason, taskOutcome: reported }) });
+      expect(mergedTarget.probeChangeRequestState).toHaveBeenCalledWith('/example/repo', { number: 123, branch: 'fix/example' });
+      expect(result).toMatchObject({ success: true, taskOutcome: reported });
+      expect(completeAgent).toHaveBeenCalledWith('agent-example', expect.objectContaining({ validationPassed: null }));
+      expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({ status: 'completed',
+        metadata: expect.objectContaining({ taskOutcome: reported }) }), 'internal');
+      expect(addTask).not.toHaveBeenCalled();
+    });
+  });
+
   it.each(['normal', 'restart'])('completes a verified merged review target without retrying during %s completion', async mode => {
     isProgrammaticIoTaskType.mockReturnValue(false);
     mergedTarget.getOriginInfo.mockResolvedValue({ host: 'github.com', fullName: 'atomantic/PortOS' });

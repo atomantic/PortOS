@@ -258,6 +258,8 @@ describe('app pull-request routes', () => {
 
     expect(response.status).toBe(202);
     expect(spawnReviewLoopFollowUp).toHaveBeenCalledWith(expect.objectContaining({
+      originalAgentId: null,
+      appResolve: true,
       prBranch: 'contributor/fix-thing',
       forkHead,
     }));

@@ -183,7 +183,7 @@ function buildFollowUpTaskPayload({
   followUpTaskId, originalAgentId, originalTask, prUrl, prBranch, forkHead, parsedPr,
   prCompletion, kind, effectiveReviewers, effectiveUsernames, effectiveOptionalReviewers,
   reviewerIdentityFaults, effectiveReviewerMaxRounds, reviewStopMode, reviewerModels,
-  reviewerEfforts, mergeOnly, selfReviewMerge, leaveOpen, reviewTarget, reviewLoopForkTarget,
+  reviewerEfforts, mergeOnly, selfReviewMerge, leaveOpen, reviewTarget, reviewLoopForkTarget, appResolve,
 }) {
   // Reviewer-keyed model and reasoning-effort maps, narrowed to the selectable
   // reviewers actually in this loop's list (empty -> null so the prompt builder's
@@ -221,6 +221,7 @@ function buildFollowUpTaskPayload({
       simplify: false,
       // Marker flags consumed by the agent prompt + completion handler
       reviewLoopFollowUp: true,
+      ...(appResolve ? { reviewLoopAppResolve: true } : {}),
       ...(reviewTarget ? { cleanupReviewTarget: reviewTarget, resumeWorktreePath: reviewTarget.worktreePath } : {}),
       prCompletion,
       // Per-task merge choices (auto-merge, auto-approve, admin merge) outlive the PR-opening run; unset re-reads the app.
@@ -281,7 +282,7 @@ function buildFollowUpTaskPayload({
   };
 }
 
-export async function spawnReviewLoopFollowUp({ originalAgentId, originalTask, prUrl, prBranch, forkHead = null, sourceWorkspace, prCompletion = PR_COMPLETIONS.REVIEW_THEN_MERGE, reviewers = DEFAULT_REVIEWERS, usernames = [], optionalReviewers = [], reviewerMaxRounds = {}, reviewStopMode = DEFAULT_REVIEW_STOP_MODE, reviewerModels = null, reviewerEfforts = null, leaveOpen = false, selfReview = false, dispatch = 'queue', reviewTarget = null }) {
+export async function spawnReviewLoopFollowUp({ originalAgentId, originalTask, prUrl, prBranch, forkHead = null, sourceWorkspace, prCompletion = PR_COMPLETIONS.REVIEW_THEN_MERGE, reviewers = DEFAULT_REVIEWERS, usernames = [], optionalReviewers = [], reviewerMaxRounds = {}, reviewStopMode = DEFAULT_REVIEW_STOP_MODE, reviewerModels = null, reviewerEfforts = null, leaveOpen = false, selfReview = false, dispatch = 'queue', reviewTarget = null, appResolve = false }) {
   if (!prUrl || !prBranch) return null;
   if (prCompletion === PR_COMPLETIONS.LEAVE_OPEN) return null;
 
@@ -346,7 +347,7 @@ export async function spawnReviewLoopFollowUp({ originalAgentId, originalTask, p
     followUpTaskId, originalAgentId, originalTask, prUrl, prBranch, forkHead, parsedPr,
     prCompletion, kind, effectiveReviewers, effectiveUsernames, effectiveOptionalReviewers,
     reviewerIdentityFaults, effectiveReviewerMaxRounds, reviewStopMode, reviewerModels,
-    reviewerEfforts, mergeOnly, selfReviewMerge, leaveOpen, reviewTarget, reviewLoopForkTarget,
+    reviewerEfforts, mergeOnly, selfReviewMerge, leaveOpen, reviewTarget, reviewLoopForkTarget, appResolve,
   });
 
   // An immediate dispatch owns the spawn, so the automatic dequeue is suppressed:
