@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useLocation } from '../lib/router/index.js';
 import {
-  AlertTriangle, CircleDot, ExternalLink, GitPullRequest, RefreshCw, Search, Wrench,
+  AlertTriangle, CircleDot, GitPullRequest, RefreshCw, Search, Wrench,
 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
@@ -10,15 +10,13 @@ import ListLoadError from '../components/ui/ListLoadError';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import Pill from '../components/ui/Pill';
 import ProgressBar from '../components/ui/ProgressBar';
-import { LabelChip } from '../components/apps/tabs/IssueRow';
-import { checkSummary, reviewSummary } from '../components/apps/tabs/pullRequestStatus';
+import { IssueRows } from '../components/apps/tabs/IssuesTab';
+import PullRequestsTab from '../components/apps/tabs/PullRequestsTab';
 import useAppsForgeLists, { FORGE_LIST_KINDS } from '../components/apps/maintenance/useAppsForgeLists';
 import { useSidebarAppsState } from '../hooks/useSidebarApps';
-import { formatCount, timeAgo } from '../lib/formatters';
+import { formatCount } from '../lib/formatters';
 
-// Every open forge issue and PR/MR across the managed apps, one tab each. Rows
-// link out to the forge; each app's header opens that app's own tab, which is
-// where claim, review and merge live, so this page stays a read-only overview.
+// Each group uses the app tab’s actions, with the aggregate owning fetches and search.
 const TABS = [
   { id: 'issues', kind: 'issues', label: 'Issues', icon: CircleDot, to: '/apps/issues', appTab: 'issues', noun: 'issues' },
   { id: 'pull-requests', kind: 'pullRequests', label: 'Pull Requests', icon: GitPullRequest, to: '/apps/pull-requests', appTab: 'pull-requests', noun: 'pull requests' },
@@ -38,7 +36,8 @@ const byNewest = (a, b) => String(b.updatedAt || '').localeCompare(String(a.upda
 
 function matchesQuery(item, query) {
   if (!query) return true;
-  const haystack = [item.title, item.author, `#${item.number}`, ...(item.labels || []).map(l => l.name)]
+  const haystack = [item.title, item.author, `#${item.number}`, item.headBranch, item.baseBranch,
+    ...(item.labels || []).map(l => typeof l === "string" ? l : l.name)]
     .filter(Boolean).join(' ').toLowerCase();
   return haystack.includes(query);
 }
@@ -63,60 +62,16 @@ function groupApps(apps, entries, field, query) {
     const items = Array.isArray(data[field]) ? data[field] : [];
     total += items.length;
     const visible = items.filter(item => matchesQuery(item, query)).sort(byNewest);
-    if (visible.length) groups.push({ app, forge: data.forge, fullName: data.fullName, items: visible, refreshing: entry.status === 'loading' });
+    if (visible.length) groups.push({ app, data, items: visible, refreshing: entry.status === 'loading' });
   }
   return { groups, failed, noForge, pending, total };
-}
-
-function ItemPills({ kind, item }) {
-  if (kind === 'issues') {
-    return (item.labels || []).map(label => <LabelChip key={label.name} label={label} />);
-  }
-  const checks = checkSummary(item);
-  const review = reviewSummary(item);
-  return (
-    <>
-      {item.isDraft && <Pill tone="warning" size="xs">Draft</Pill>}
-      <Pill tone={review.tone} size="xs">{review.label}</Pill>
-      <Pill tone={checks.tone} size="xs" icon={checks.icon}>{checks.label}</Pill>
-    </>
-  );
-}
-
-function ItemRow({ kind, item, Icon }) {
-  const title = item.title || '(untitled)';
-  return (
-    <li className="bg-port-card px-3 py-2.5">
-      <div className="flex items-start gap-2 min-w-0">
-        <Icon size={14} className="text-port-success shrink-0 mt-1" />
-        <div className="flex-1 min-w-0">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className="text-xs font-mono text-gray-500 shrink-0">#{item.number}</span>
-            {item.url ? (
-              <a href={item.url} target="_blank" rel="noreferrer" className="text-sm text-white hover:text-port-accent break-words min-w-0">
-                {title}
-                <ExternalLink size={11} className="inline ml-1 text-gray-500" aria-hidden="true" />
-              </a>
-            ) : (
-              <span className="text-sm text-white break-words min-w-0">{title}</span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-xs text-gray-500">
-            <ItemPills kind={kind} item={item} />
-            {item.author && <span>{item.author}</span>}
-            {item.updatedAt && <span>{timeAgo(item.updatedAt)}</span>}
-          </div>
-        </div>
-      </div>
-    </li>
-  );
 }
 
 export default function AppsMaintenance() {
   const { pathname } = useLocation();
   const activeTab = tabForPath(pathname);
   const { apps, loaded: appsLoaded, error: appsError, refetch: refetchApps } = useSidebarAppsState();
-  const { lists, refresh, retryApp } = useAppsForgeLists(apps, { firstKind: activeTab.kind });
+  const { lists, refresh, retryApp, onPullRequestMerged } = useAppsForgeLists(apps, { firstKind: activeTab.kind });
   const [query, setQuery] = useState('');
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -198,7 +153,7 @@ export default function AppsMaintenance() {
           </div>
         ))}
 
-        {view.groups.map(({ app, items, fullName, refreshing }) => (
+        {view.groups.map(({ app, items, data, refreshing }) => (
           <section key={app.id} aria-label={app.name} className={`border border-port-border rounded-lg overflow-hidden ${refreshing ? 'opacity-70' : ''}`}>
             <Link
               to={`/apps/${app.id}/${activeTab.appTab}`}
@@ -206,11 +161,14 @@ export default function AppsMaintenance() {
             >
               <span className="text-sm font-semibold text-white truncate">{app.name}</span>
               <Pill tone="muted" size="xs">{formatCount(items.length)}</Pill>
-              {fullName && <span className="text-xs text-gray-500 font-mono truncate hidden sm:inline">{fullName}</span>}
+              {data.fullName && <span className="text-xs text-gray-500 font-mono truncate hidden sm:inline">{data.fullName}</span>}
             </Link>
-            <ul className="divide-y divide-port-border border-t border-port-border">
-              {items.map(item => <ItemRow key={item.number} kind={activeTab.kind} item={item} Icon={activeTab.icon} />)}
-            </ul>
+            {activeTab.kind === 'issues' ? (
+              <IssueRows appId={app.id} appName={app.name} forge={data.forge} issues={items} embedded />
+            ) : (
+              <PullRequestsTab appId={app.id} appName={app.name} aggregateData={data} visiblePullRequests={items}
+                onAggregateMerge={number => onPullRequestMerged(app.id, number)} />
+            )}
           </section>
         ))}
 
