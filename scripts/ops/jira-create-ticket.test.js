@@ -1,0 +1,184 @@
+import { execFileSync } from 'child_process';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  USAGE,
+  getActiveSprintId,
+  main,
+  parseArgs,
+  resolveEpic,
+  selectActiveSprint
+} from './jira-create-ticket.js';
+
+const SCRIPT_PATH = join(dirname(fileURLToPath(import.meta.url)), 'jira-create-ticket.js');
+
+describe('jira-create-ticket', () => {
+  describe('parseArgs', () => {
+    it('applies defaults and parses all supported options', () => {
+      expect(parseArgs(['--app', 'my-app', '--summary', 'Add widget'])).toEqual({
+        app: 'my-app',
+        summary: 'Add widget',
+        sprint: true,
+        points: 1
+      });
+
+      expect(parseArgs([
+        '--app', 'my-app',
+        '--summary', 'Fix crash',
+        '--description', 'Stack trace attached',
+        '--type', 'Bug',
+        '--points', '0',
+        '--no-sprint',
+        '--sprint-pattern', '^Sprint \\d+',
+        '--epic', 'PROJ-42',
+        '--assignee', 'alice'
+      ])).toEqual({
+        app: 'my-app',
+        summary: 'Fix crash',
+        description: 'Stack trace attached',
+        type: 'Bug',
+        points: 0,
+        sprint: false,
+        sprintPattern: '^Sprint \\d+',
+        epic: 'PROJ-42',
+        assignee: 'alice'
+      });
+    });
+
+    it('returns help sentinel on --help and -h', () => {
+      expect(parseArgs(['--help'])).toEqual({ help: true });
+      expect(parseArgs(['-h'])).toEqual({ help: true });
+    });
+
+    it('throws on missing values, invalid points, or unknown options', () => {
+      expect(() => parseArgs(['--app'])).toThrow('Missing value for --app');
+      expect(() => parseArgs(['--points', 'abc'])).toThrow('Invalid --points value');
+      expect(() => parseArgs(['--bogus'])).toThrow('Unknown option: --bogus');
+    });
+  });
+
+  describe('selectActiveSprint', () => {
+    const sprints = [
+      { id: 10, name: 'Support Queue' },
+      { id: 20, name: 'Sprint 42' }
+    ];
+
+    it('returns null when no active sprints exist', () => {
+      expect(selectActiveSprint([])).toBeNull();
+    });
+
+    it('defaults to the first active sprint when no pattern is supplied', () => {
+      expect(selectActiveSprint(sprints)).toEqual({ id: 10, name: 'Support Queue' });
+    });
+
+    it('prefers the sprint matching sprintPattern and falls back to the first sprint', () => {
+      expect(selectActiveSprint(sprints, '^Sprint \\d+')).toEqual({ id: 20, name: 'Sprint 42' });
+      expect(selectActiveSprint(sprints, '^Iteration \\d+')).toEqual({ id: 10, name: 'Support Queue' });
+    });
+
+    it('throws on an invalid regex pattern', () => {
+      expect(() => selectActiveSprint(sprints, '[unclosed')).toThrow('Invalid --sprint-pattern regex');
+    });
+  });
+
+  describe('getActiveSprintId', () => {
+    it('returns null without calling JIRA when boardId is missing', async () => {
+      const service = { getActiveSprints: vi.fn() };
+      expect(await getActiveSprintId('inst-1', undefined, { service })).toBeNull();
+      expect(service.getActiveSprints).not.toHaveBeenCalled();
+    });
+
+    it('fetches active sprints and applies sprintPattern', async () => {
+      const service = {
+        getActiveSprints: vi.fn().mockResolvedValue([
+          { id: 1, name: 'Kanban' },
+          { id: 2, name: 'Sprint 99' }
+        ])
+      };
+      const id = await getActiveSprintId('inst-1', 'board-7', {
+        sprintPattern: '^Sprint \\d+',
+        service
+      });
+      expect(id).toBe(2);
+      expect(service.getActiveSprints).toHaveBeenCalledWith('inst-1', 'board-7');
+    });
+  });
+
+  describe('resolveEpic', () => {
+    it('returns direct JIRA epic keys without searching', async () => {
+      const service = { searchEpics: vi.fn() };
+      expect(await resolveEpic('inst-1', 'PROJ', 'PROJ-123', service)).toBe('PROJ-123');
+      expect(await resolveEpic('inst-1', 'PROJ', 'APP_2-99', service)).toBe('APP_2-99');
+      expect(service.searchEpics).not.toHaveBeenCalled();
+    });
+
+    it('searches JIRA epics by name and returns the top match or undefined', async () => {
+      const service = {
+        searchEpics: vi.fn()
+          .mockResolvedValueOnce([{ key: 'PROJ-10', summary: 'Auth refactor' }])
+          .mockResolvedValueOnce([])
+      };
+
+      expect(await resolveEpic('inst-1', 'PROJ', 'auth refactor', service)).toBe('PROJ-10');
+      expect(await resolveEpic('inst-1', 'PROJ', 'nonexistent', service)).toBeUndefined();
+    });
+  });
+
+  describe('main', () => {
+    it('creates a ticket via the injected JIRA service using app config and CLI overrides', async () => {
+      const loadAppConfig = vi.fn().mockResolvedValue({
+        name: 'my-app',
+        jira: {
+          enabled: true,
+          instanceId: 'inst-1',
+          projectKey: 'PROJ',
+          boardId: '42',
+          issueType: 'Story',
+          labels: ['frontend'],
+          assignee: 'default-user'
+        }
+      });
+      const service = {
+        getActiveSprints: vi.fn().mockResolvedValue([{ id: 77, name: 'Sprint 12' }]),
+        searchEpics: vi.fn(),
+        createTicket: vi.fn().mockResolvedValue({
+          success: true,
+          ticketId: 'PROJ-500',
+          url: 'https://jira.example.com/browse/PROJ-500',
+          sprint: { id: 77, assigned: true, error: null }
+        })
+      };
+
+      const result = await main(
+        ['--app', 'my-app', '--summary', 'Build dashboard', '--points', '3', '--epic', 'PROJ-10'],
+        { loadAppConfig, service }
+      );
+
+      expect(result.ticketId).toBe('PROJ-500');
+      expect(service.createTicket).toHaveBeenCalledWith('inst-1', {
+        projectKey: 'PROJ',
+        summary: 'Build dashboard',
+        description: 'Build dashboard',
+        issueType: 'Story',
+        assignee: 'default-user',
+        storyPoints: 3,
+        epicKey: 'PROJ-10',
+        labels: ['frontend'],
+        sprintId: 77
+      });
+    });
+
+    it('requires --app and --summary', async () => {
+      await expect(main(['--app', 'my-app'])).rejects.toThrow('--app and --summary are required');
+    });
+  });
+
+  describe('CLI entrypoint', () => {
+    it('prints placeholder-only usage via --help without dynamic filesystem import failures', () => {
+      const out = execFileSync(process.execPath, [SCRIPT_PATH, '--help'], { encoding: 'utf-8' });
+      expect(out.trim()).toBe(USAGE.trim());
+      expect(out).toContain('PROJ-123');
+    });
+  });
+});
