@@ -237,6 +237,19 @@ describe('update repo readiness', () => {
     expect(verdict).toMatchObject({ ready: false, needsAgent: true, interrupted: 'merge' });
   });
 
+  it('blocks unattended updates for a lone REBASE_HEAD marker without mutating it', async () => {
+    const repo = makeRepo();
+    const marker = git(repo, 'rev-parse', 'HEAD');
+    writeFileSync(join(repo, '.git', 'REBASE_HEAD'), marker);
+    expect(git(repo, 'status', '--porcelain')).toBe('');
+
+    const { verdict, actions } = await prepareUpdateRepo({ repoPath: repo });
+    expect(actions).toEqual([]);
+    expect(verdict).toMatchObject({ ready: false, needsAgent: true, interrupted: 'rebase-marker',
+      reasons: ['rebase-marker'] });
+    expect(git(repo, 'rev-parse', 'REBASE_HEAD')).toBe(marker);
+  });
+
   // A clean feature branch loses nothing when the checkout moves: the commits
   // stay on the branch ref. That is what makes this remedy safe unattended.
   it('switches a clean feature branch back to the default branch itself', async () => {
