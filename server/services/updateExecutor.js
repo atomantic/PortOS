@@ -25,7 +25,7 @@ function verifyPeerUpdateCapability(peerExecution, digest) {
   return assertPeerExecutionCapability(peerExecution.capability, { action: 'portos.update' }, digest);
 }
 
-function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget }) {
+function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget, localHead }) {
   // For a reconcile (issue #1779), a bare `git pull` left stale node_modules
   // even though HEAD already advanced — so the scripts' commit-diff dependency
   // detection finds nothing to reinstall. Pass the workspaces whose deps are
@@ -48,6 +48,8 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
   delete childEnv.PORTOS_DEFERRED_UPDATE_ID;
   delete childEnv.PORTOS_UPDATE_INTERRUPT;
   delete childEnv.PORTOS_UPDATE_STOP_FIRST;
+  delete childEnv.PORTOS_UPDATE_LOCAL_HEAD;
+  if (localHead && !peerOperation) childEnv.PORTOS_UPDATE_LOCAL_HEAD = localHead;
   delete childEnv.PORTOS_DEFERRED_UPDATE_LAUNCH_ID;
   delete childEnv.PORTOS_PEER_UPDATE_OPERATION_ID;
   delete childEnv.PORTOS_PEER_UPDATE_TARGET_SHA;
@@ -71,7 +73,7 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
  * The script is launched via spawnDetached so it leaves this process's tree and
  * SURVIVES pm2's TreeKill. A plain `spawn(..., { detached: true })` does NOT
  * survive: pm2 walks PPID (`ps -e -o pid=,ppid=`), not the process group, so
- * when update.sh reaches its `pm2-stop` step (`pm2 delete ecosystem.config.cjs`)
+ * when update.sh reaches its `pm2-stop` step (deleting the PM2 server app)
  * the script itself — still a PPID-child of portos-server — was tree-killed with
  * the server, leaving every app stopped with nothing alive to run the final
  * `pm2 start` (the reconcile/update "shuts down but never comes back" failure).
@@ -85,8 +87,8 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
  * successful update to the target release (#6169). spawnDetached's Windows
  * supervisor handles that internally, so no option is needed here.
  *
- * The scripts pull the latest code via `git pull --rebase --autostash` and
- * write the actual resulting version to `data/update-complete.json`.
+ * The scripts normally pull the latest code, or reconcile a pinned local
+ * checkout, and write the actual resulting version to `data/update-complete.json`.
  * The `tag` parameter is used only for logging and the initial API response;
  * the true post-update version is determined by the script from package.json.
  *
@@ -102,7 +104,7 @@ export const launchUpdate = (tag, emit, options = {}) => withUpdateControlLock((
 
 async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecution, acknowledgePersistentMindImageBackup = false,
   automatic = false, acknowledgeInterruption = false, applyPm2Privacy = false,
-  expectedRefusalId,
+  expectedRefusalId, localHead,
   admission = maintenance, supervisorAbsent = processAbsent, monitorIntervalMs = 5000,
   supervisorSnapshot = async () => (await import('./maintenanceProcessInventory.js')).snapshotMaintenanceProcesses() } = {}) {
   let ticket = null;
@@ -124,7 +126,7 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   const peerTarget = peerExecution?.evidence.target;
   if (peerOperation && (!/^[a-f0-9]{40}$/.test(peerTarget.targetSha) || !/^[a-f0-9]{40}$/.test(peerTarget.headSha)))
     throw new Error('Invalid peer update revision.');
-  const childEnv = buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget });
+  const childEnv = buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget, localHead });
 
   // spawnDetached launches the script outside this process's tree (POSIX
   // double-fork, Windows supervisor) so it survives the pm2 TreeKill its own

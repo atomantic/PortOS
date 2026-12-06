@@ -18,6 +18,7 @@ const deps = vi.hoisted(() => ({
   schedule: vi.fn(),
   cancel: vi.fn(),
   reconcilePending: vi.fn(),
+  bootCommit: vi.fn(),
 }));
 vi.mock('../../scripts/lib/dependencyReconcile.js', () => ({ isDependencyReconcilePending: deps.reconcilePending }));
 
@@ -38,6 +39,7 @@ vi.mock('./updateRepoReadiness.js', () => ({
   prepareUpdateRepo: deps.prepareRepo,
   queueRepoRepairTask: deps.queueRepair,
 }));
+vi.mock('./installState.js', () => ({ getBootCommit: deps.bootCommit }));
 vi.mock('./updateChecker.js', () => ({
   getUpdateStatus: deps.status,
   getAutoUpdateGateState: deps.gateState,
@@ -119,6 +121,58 @@ describe('automatic update dispatch', () => {
 });
 
 describe('automatic update gates', () => {
+  describe('reconcile locally advanced main during cooldown', () => {
+    const currentCommit = 'a'.repeat(40);
+    beforeEach(() => {
+      deps.settings.mockResolvedValue({ autoUpdate: { enabled: true, channel: 'main', minIntervalHours: 6 } });
+      deps.gateState.mockResolvedValue({
+        runtime: { armedAt: iso(Date.now() - 48 * HOUR) },
+        lastUpdateResult: { success: true, completedAt: iso(Date.now() - HOUR) },
+        updateInProgress: false,
+      });
+      deps.bootCommit.mockReturnValue('b'.repeat(40));
+      deps.git.mockResolvedValue({ exitCode: 0, stdout: currentCommit });
+      deps.status.mockResolvedValue({ installState: { currentCommit, runningStaleCode: true, outOfSync: true } });
+      deps.readRepo.mockResolvedValue({ ...readyVerdict, branch: 'main' });
+    });
+
+    it('pins the already-checked-out commit and does not fetch or prepare the repository', async () => {
+      const io = recordingOperatorIo();
+      await expect(runAutoUpdateTick({ io })).resolves.toMatchObject({ ran: true, channel: 'main' });
+      expect(deps.readRepo).toHaveBeenCalledExactlyOnceWith({ fetch: false });
+      expect(deps.selfUpdate).toHaveBeenCalledExactlyOnceWith({ io, automatic: true, mode: 'reconcile', localHead: currentCommit });
+      expect(deps.appUpdate).not.toHaveBeenCalled();
+      expect(deps.prepareRepo).not.toHaveBeenCalled();
+    });
+
+    it('does not inspect or launch a healthy unchanged checkout', async () => {
+      deps.bootCommit.mockReturnValue(currentCommit);
+      await expect(runAutoUpdateTick()).resolves.toMatchObject({ ran: false, reason: 'cooldown' });
+      expect(deps.status).not.toHaveBeenCalled();
+      expect(deps.selfUpdate).not.toHaveBeenCalled();
+    });
+
+    it('does not reconcile a branch switch without a forward advance', async () => {
+      deps.status.mockResolvedValue({ installState: { currentCommit, runningStaleCode: false, outOfSync: true } });
+      await expect(runAutoUpdateTick()).resolves.toMatchObject({ ran: false, reason: 'cooldown' });
+      expect(deps.selfUpdate).not.toHaveBeenCalled();
+    });
+
+    it('defers repair while there is executing work', async () => {
+      deps.processing.mockResolvedValue({ activity: { blockers: [{ kind: 'media-running:video', label: 'Rendering' }] } });
+      await expect(runAutoUpdateTick()).resolves.toMatchObject({ ran: false, reason: 'busy' });
+      expect(deps.selfUpdate).not.toHaveBeenCalled();
+    });
+
+    it('does not repeat a recent failed update on each scheduler tick', async () => {
+      const state = await deps.gateState();
+      deps.gateState.mockResolvedValue({ ...state, lastUpdateResult: { success: false, completedAt: iso(Date.now() - 120_000) } });
+      await expect(runAutoUpdateTick()).resolves.toMatchObject({ ran: false, reason: 'cooldown' });
+      expect(deps.status).not.toHaveBeenCalled();
+      expect(deps.selfUpdate).not.toHaveBeenCalled();
+    });
+  });
+
   it('logs cooldown by reason while persisting every changing detail', async () => {
     const start = Date.now();
     const baseline = start - (6 * HOUR - 10 * 60_000);

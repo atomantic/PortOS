@@ -18,7 +18,7 @@ const SHIM = WINDOWS ? 'update.ps1' : 'update.sh';
 const ecosystem = JSON.parse(execFileSync(process.execPath, ['-p',
   'JSON.stringify(require(process.argv[1]).apps.map(x => x.name))', join(REPO_ROOT, 'ecosystem.config.cjs'),
 ], { encoding: 'utf8' }));
-const productionApps = ecosystem.filter(name => name !== 'portos-ui').join(',');
+const productionApps = ecosystem.filter(name => !['portos-ui', 'portos-browser'].includes(name)).join(',');
 
 // Everything update.sh shells out to between the pm2 delete and the pm2 start.
 // Stubbing them lets the success path run end to end offline, which is the only
@@ -123,7 +123,7 @@ async function populateSandbox(sandbox, {
   failAfterDelete = true, npmShim = 'ok',
   forceClean = false, pm2OnPath = false, withoutPathPm2 = false, healthy = true, stallDelete = false, nodeVersion = null, originAhead = false, peerTarget = false, aheadRefusesInCheckout = false, unknownPrevious = false, withoutDeps = false, pm2StartFailure = false,
   lockfileOnly = false, pendingLockfiles = null, verified = false, configOnly = false,
-  privacyDrift = false, omitAfterRestart = false,
+  privacyDrift = false, omitAfterRestart = false, browserStatus = 'online',
 }, setupContext = {}) {
   const { onStage, signal } = setupContext;
   if (signal?.aborted) throw abortError('Updater fixture setup aborted');
@@ -167,6 +167,10 @@ async function populateSandbox(sandbox, {
       `const fs = require('fs');
 const args = process.argv.slice(2).join(' ');
 fs.appendFileSync(${JSON.stringify(calls)}, args + '\\n');
+if (args === 'jlist') {
+  const status = ${JSON.stringify(browserStatus)};
+  console.log(JSON.stringify(status === 'missing' ? [] : [{ name: 'portos-browser', pm2_env: { status } }]));
+}
 if (${privacyDrift} && args === 'update') {
   const { PM2_DISABLE_VERSION_CHECK, PM2_DISCRETE_MODE } = process.env;
   fs.writeFileSync(${JSON.stringify(daemonEnv)}, JSON.stringify({
@@ -174,7 +178,7 @@ if (${privacyDrift} && args === 'update') {
     PM2_DISCRETE_MODE,
   }));
 }
-if (${stallDelete} && args.startsWith('delete ecosystem.config.cjs')) {
+if (${stallDelete} && args.startsWith('delete portos-server')) {
   const release = ${JSON.stringify(releaseFile)};
   fs.writeFileSync(release, 'stalled');
   const sleep = new Int32Array(new SharedArrayBuffer(4));
@@ -475,7 +479,7 @@ function terminatePosixTree(rootPid, killSignal) {
   try { process.kill(rootPid, killSignal); } catch { /* already exited */ }
 }
 
-function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false, signal } = {}) {
+function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false, signal, localHead } = {}) {
   if (signal?.aborted) return Promise.reject(abortError('Updater run aborted before start'));
   return new Promise((resolve, reject) => {
     let hostPath = (process.env.PATH || process.env.Path || '').split(delimiter);
@@ -485,6 +489,8 @@ function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2P
     }
     const env = { ...process.env, PORTOS_DATA_ROOT: sandbox.repo, HOME: sandbox.scratch,
       PATH: [sandbox.bin, ...hostPath].join(delimiter) };
+    delete env.PORTOS_UPDATE_LOCAL_HEAD;
+    if (localHead) env.PORTOS_UPDATE_LOCAL_HEAD = localHead;
     delete env.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
     if (applyPm2Privacy) {
       env.PORTOS_UPDATE_APPLY_PM2_PRIVACY = '1';
@@ -832,7 +838,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
 
   it('restarts the PM2 apps it deleted when a later step aborts the update', () => {
     const calls = pm2Calls(sandboxes.failed);
-    const deleteAt = calls.findIndex(c => c.startsWith('delete ecosystem.config.cjs'));
+    const deleteAt = calls.findIndex(c => c.startsWith('delete portos-server'));
     const startAt = calls.findIndex(c => c.startsWith('start ecosystem.config.cjs'));
     expect(deleteAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(-1);
     expect(startAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(deleteAt);
@@ -890,7 +896,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
     const box = sandboxes.pm2Wiped;
     expect(existsSync(join(box.repo, 'server', 'node_modules'))).toBe(false);
     const calls = pm2Calls(box);
-    const deleteAt = calls.findIndex(c => c.startsWith('delete ecosystem.config.cjs'));
+    const deleteAt = calls.findIndex(c => c.startsWith('delete portos-server'));
     const startAt = calls.findIndex(c => c.startsWith('start ecosystem.config.cjs'));
     expect(deleteAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(-1);
     expect(startAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(deleteAt);
@@ -904,7 +910,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
       expect(status, stdout).toBe(1);
       expect(stdout).toContain('npm install failed for server after retry');
       expect(existsSync(join(box.repo, 'server', 'node_modules'))).toBe(false);
-      expect(pm2Calls(box)).toContain('delete ecosystem.config.cjs --silent');
+      expect(pm2Calls(box)).toContain('delete portos-server --silent');
       expect(pm2Calls(box).some(call => call.startsWith('start '))).toBe(false);
       expect(readFileSync(box.npxCalls, 'utf8')).toBe('');
       expect(stdout).toContain('STEP:restart:error:Update failed and PortOS is DOWN');
@@ -948,7 +954,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
         }
       });
       const calls = pm2Calls(box);
-      const deleteAt = calls.findIndex(c => c.startsWith('delete ecosystem.config.cjs'));
+      const deleteAt = calls.findIndex(c => c.startsWith('delete portos-server'));
       const startAt = calls.findIndex(c => c.startsWith('start ecosystem.config.cjs'));
       expect(startAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(deleteAt);
       expect(result.status).toBe(status);
@@ -1036,6 +1042,8 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
       const start = calls.findIndex(line => line.startsWith('start ecosystem.config.cjs'));
       expect(start).toBeGreaterThan(0);
       expect(calls.slice(0, start)).toContain('delete portos-ui --silent');
+      expect(calls).not.toContain('delete ecosystem.config.cjs --silent');
+      expect(calls.some(line => line.startsWith('delete portos-browser'))).toBe(false);
       expect(calls.filter(line => line.startsWith('start '))).toEqual([`start ecosystem.config.cjs --only ${productionApps}`]);
     }
   });
@@ -1227,6 +1235,49 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
       }
     } finally {
       await destroyGitSandbox(box.scratch);
+    }
+  }, 120000);
+
+  it('reconciles the pinned local revision without pulling a newer origin commit or touching the running browser', async () => {
+    const box = await makeSandbox({ failAfterDelete: false, verified: true, originAhead: true });
+    try {
+      const result = await runUpdate(box, { automatic: true, localHead: box.headSha });
+      expect(result.status, result.stdout).toBe(0);
+      expect(result.stdout).toContain('Using the checked-out revision without pulling');
+      expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: box.repo, encoding: 'utf8' }).trim()).toBe(box.headSha);
+      for (const step of ['npm-install', 'migrations', 'build', 'verify']) {
+        expect(result.stdout).toContain(`STEP:${step}:done:`);
+      }
+      expect(pm2Calls(box).filter(line => line.startsWith('start '))).toEqual([`start ecosystem.config.cjs --only ${productionApps}`]);
+      expect(pm2Calls(box)).not.toContain('delete portos-browser --silent');
+    } finally {
+      await destroyGitSandbox(box.scratch);
+    }
+  }, 120000);
+
+  it('refuses a moved local revision before stopping any process', async () => {
+    const box = await makeSandbox({ verified: true, originAhead: true });
+    try {
+      const result = await runUpdate(box, { automatic: true, localHead: box.aheadSha });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toContain('The local revision changed before reconciliation');
+      expect(pm2Calls(box)).toEqual([]);
+    } finally {
+      await destroyGitSandbox(box.scratch);
+    }
+  }, 120000);
+
+  it('preserves a stopped browser and starts only a missing browser registration', async () => {
+    for (const browserStatus of ['stopped', 'missing']) {
+      const box = await makeSandbox({ failAfterDelete: false, verified: true, browserStatus });
+      try {
+        const result = await runUpdate(box, { automatic: true });
+        expect(result.status, result.stdout).toBe(0);
+        expect(pm2Calls(box).includes('start ecosystem.config.cjs --only portos-browser')).toBe(browserStatus === 'missing');
+        expect(pm2Calls(box)).not.toContain('delete portos-browser --silent');
+      } finally {
+        await destroyGitSandbox(box.scratch);
+      }
     }
   }, 120000);
 

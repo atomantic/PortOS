@@ -35,11 +35,13 @@ The managed app receives launch acceptance while the supervisor is still running
 
 ## Post-update health verification
 
+Routine updates leave an existing `portos-browser` process alone, including one you deliberately stopped. The updater can start it if it has never been registered. Updating the PM2 daemon itself (for example, after a PM2 or Node upgrade or an explicit PM2 privacy repair) can restart the browser and other PM2 apps. To load browser process changes separately, restart `portos-browser` when no one needs the session.
+
 The updater verifies `/api/system/health` after starting the production PM2 apps, beginning with the loopback HTTP mirror when available. If the probe cannot confirm healthy startup, it attempts the production restart recovery and probes again. A remaining failure exits nonzero and records diagnostic guidance in `data/update.log`. A trigger tag, an old marker or a launch that never emitted progress cannot prove success.
 
 ## Automatic updates (unattended, idle-gated)
 
-The opt-in Update tab setting selects release or main. The scheduler uses the corresponding manual implementation and dispatches only when cooldown, update availability, checkout readiness and system idleness all pass. The default cooldown is six hours. It records launch before restart and persists the latest skip reason for the panel.
+The opt-in Update tab setting selects release or main. The scheduler uses the corresponding manual implementation and dispatches only when cooldown, update availability, checkout readiness and system idleness all pass. The default cooldown is six hours. On the main channel, if the checkout already advanced while PortOS was running, the scheduler can reconcile that exact local revision during cooldown. It still waits for a clean, idle installation and runs dependency checks, migrations, the client build, and health verification without pulling another commit. It records launch before restart and persists the latest skip reason for the panel.
 
 Renders and jobs, running or queued CoS work, Persistent Mind turns/messages, app operations and unresolved ownership can block the idle gate. Unreadable activity is not proof of idleness. Readiness can switch a clean branch back to the default, restore approved generated lockfile drift, or repair a clean stale submodule ancestor to the pinned revision. Local commits, staged gitlinks, conflicts and untrusted state remain protected. The optional agent escalation is deduplicated and off when the operator disables it.
 

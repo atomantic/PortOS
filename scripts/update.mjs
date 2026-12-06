@@ -16,16 +16,20 @@ const updateId = process.env.PORTOS_DEFERRED_UPDATE_ID;
 const peerId = process.env.PORTOS_PEER_UPDATE_OPERATION_ID;
 const peerTarget = process.env.PORTOS_PEER_UPDATE_TARGET_SHA;
 const peerExpected = process.env.PORTOS_PEER_UPDATE_EXPECTED_SHA;
+const localHead = updateId && !peerId ? process.env.PORTOS_UPDATE_LOCAL_HEAD : undefined;
+if (peerId || updateId) delete process.env.PORTOS_UPDATE_LOCAL_HEAD;
 const applyPm2Privacy = !peerId && Boolean(updateId) && process.env.PORTOS_UPDATE_APPLY_PM2_PRIVACY === '1';
 if (peerId || updateId) delete process.env.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
 const workspaces = dependencyWorkspaces(root);
-const productionApps = 'portos-server,portos-cos,portos-autofixer,portos-browser';
+const coreApps = ['portos-server', 'portos-cos', 'portos-autofixer'];
+const retiredApps = ['portos-ui', 'portos-autofixer-ui'];
+const browserApp = 'portos-browser';
 const dataDir = join(root, 'data');
 const updateLog = join(dataDir, 'update.log');
 const marker = join(dataDir, 'update-complete.json');
 const pendingReconcile = pendingReconcilePath(dataDir);
 const pm2Local = [process.execPath, PM2_BIN];
-const pm2Start = ['start', 'ecosystem.config.cjs', '--only', productionApps];
+const pm2Start = ['start', 'ecosystem.config.cjs', '--only', coreApps.join(',')];
 const PM2_PRIVACY_UNVERIFIED = 2;
 const signals = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 };
 let stopped = false;
@@ -113,15 +117,30 @@ async function recover(code) {
   }
 }
 
+async function deleteCoreApps() {
+  // Deleting the whole ecosystem also kills the Chrome/CDP session.
+  for (const app of [...coreApps, ...retiredApps]) await pm2('delete', app, '--silent');
+}
+
+async function startMissingBrowser() {
+  const result = await capture(pm2Local[0], [...pm2Local.slice(1), 'jlist']);
+  if (result.code) return;
+  let apps;
+  try { apps = JSON.parse(result.stdout); } catch { return; }
+  // Preserve even a deliberately stopped browser. Bootstrap only if PM2
+  // positively confirms that it has no browser registration.
+  if (Array.isArray(apps) && !apps.some(app => app?.name === browserApp)) {
+    await pm2('start', 'ecosystem.config.cjs', '--only', browserApp);
+  }
+}
+
 async function stopApps() {
   if (stopped) return;
   step('pm2-stop', 'running', 'Stopping PortOS apps...');
   // Arm before the first delete. Await its settlement before restarting so a
   // late delete cannot remove a process that the recovery just brought back.
   stopped = true;
-  await pm2('delete', 'ecosystem.config.cjs', '--silent');
-  await pm2('delete', 'portos-ui', '--silent');
-  await pm2('delete', 'portos-autofixer-ui', '--silent');
+  await deleteCoreApps();
   step('pm2-stop', 'done', 'Apps stopped');
   log();
 }
@@ -177,8 +196,12 @@ async function pullRebasePaths() {
 }
 
 async function pull() {
-  step('git-pull', 'running', 'Pulling latest changes...');
+  step('git-pull', 'running', localHead ? 'Verifying the existing local revision...' : 'Pulling latest changes...');
   const rebasePaths = peerTarget ? [] : await pullRebasePaths();
+  if (localHead && rebasePaths.some(path => existsSync(path))) {
+    step('git-pull', 'failed', 'An existing rebase or patch application must be resolved before updating');
+    fail();
+  }
   const origin = (await capture('git', ['remote', 'get-url', 'origin'])).stdout;
   if (origin) {
     const safe = `🌐 Pulling from origin: ${origin.replace(/:\/\/[^@/]+@/, '://***@')}`;
@@ -188,6 +211,11 @@ async function pull() {
   // Best effort, before git takes the next index/submodule lock.
   await node('-e', "import('./server/lib/gitStaleLock.js').then(m => m.clearStaleGitLocksIn('.git')).catch(() => {})");
   const branch = (await capture('git', ['symbolic-ref', '-q', '--short', 'HEAD'])).stdout;
+  if (localHead && (!/^[a-f0-9]{40}$/.test(localHead) || branch !== 'main'
+    || (await capture('git', ['rev-parse', 'HEAD'])).stdout !== localHead)) {
+    step('git-pull', 'failed', 'The local revision changed before reconciliation');
+    fail();
+  }
   await repairStaleSubmodules();
   if ((await git('diff', '--quiet')).code || (await git('diff', '--cached', '--quiet')).code
     || (await capture('git', ['ls-files', '--others', '--exclude-standard'])).stdout) {
@@ -200,6 +228,11 @@ async function pull() {
     || branch !== 'main' || await head() !== peerExpected)) {
     step('git-pull', 'failed', 'Peer update evidence changed');
     fail();
+  }
+  if (localHead) {
+    await preflight(localHead);
+    step('git-pull', 'done', 'Using the checked-out revision without pulling');
+    return null;
   }
   if (branch !== 'main') {
     log(`⚠️  On branch '${branch || 'detached HEAD'}' — switching to main for update`);
@@ -400,11 +433,10 @@ async function restart() {
   step('restart', 'running', 'Starting PortOS...');
   try {
     if (!applyPm2Privacy && !(await node('scripts/pm2-daemon-refresh.js')).code) await pm2('update');
-    await pm2('delete', 'ecosystem.config.cjs', '--silent');
-    await pm2('delete', 'portos-ui', '--silent');
-    await pm2('delete', 'portos-autofixer-ui', '--silent');
+    await deleteCoreApps();
     const { code } = await pm2(...pm2Start);
     if (code) fail(windows ? code : 1);
+    await startMissingBrowser();
   } catch (error) {
     rmSync(marker, { force: true });
     throw error;

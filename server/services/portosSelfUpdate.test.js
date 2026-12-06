@@ -107,6 +107,21 @@ describe('startPortosSelfUpdate — refresh mode', () => {
     );
   });
 
+  it('binds an automatic local reconcile to the currently checked-out revision', async () => {
+    const localHead = 'a'.repeat(40);
+    updateChecker.getUpdateStatus.mockResolvedValue(inSyncStatus({
+      installState: { outOfSync: true, runningStaleCode: true, currentCommit: localHead,
+        staleDeps: { workspaces: [{ name: 'server', stale: true }] } },
+    }));
+    await expect(startPortosSelfUpdate({ io, mode: 'reconcile', automatic: true, localHead: 'b'.repeat(40) }))
+      .rejects.toMatchObject({ code: 'LOCAL_UPDATE_REVISION_CHANGED' });
+    expect(launchUpdate).not.toHaveBeenCalled();
+
+    await startPortosSelfUpdate({ io, mode: 'reconcile', automatic: true, localHead });
+    expect(launchUpdate).toHaveBeenCalledExactlyOnceWith('v1.26.0', expect.any(Function),
+      { automatic: true, localHead, forceCleanWorkspaces: ['server'] });
+  });
+
   it('mirrors every step to the caller as well as the portos:update:step bus', async () => {
     // App Management renders the run in its own `app:update:step` frames, so
     // the launcher has to feed both sinks — otherwise the Git tab's progress
