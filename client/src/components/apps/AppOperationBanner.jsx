@@ -13,7 +13,7 @@ const LABELS = {
  * app list rather than inside the expanded row so collapsing the row — or
  * returning to /apps mid-operation — still shows what is running (#3435).
  */
-export default function AppOperationBanner({ appName, type, steps, error, completed, onDismiss, completedMessage, restarting = false }) {
+export default function AppOperationBanner({ appName, type, steps, error, completed, onDismiss, completedMessage, restarting = false, actions }) {
   const labels = LABELS[type] || LABELS.update;
   const name = appName || 'app';
   const heading = error ? `${labels.failed} ${name}` : completed ? `${labels.done} ${name}` : `${labels.running} ${name}…`;
@@ -60,6 +60,7 @@ export default function AppOperationBanner({ appName, type, steps, error, comple
           </button>
         )}
       </div>
+      {actions && <div className="mt-2 flex flex-wrap items-center gap-2">{actions}</div>}
       <ActivityLog steps={steps} error={null} completed={false} />
     </div>
   );

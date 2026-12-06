@@ -1,0 +1,12 @@
+/** Shared read-only CoS investigation for a blocked Eidoverse save upgrade. */
+
+export const eidoverseUpgradeInvestigation = appId => ({
+  app: appId,
+  label: 'Resolve with agent',
+  description: `Prepare safe Eidoverse world migration for application ${appId}`,
+  prompt: [
+    'The managed Eidoverse update stopped at its world save preflight. Re-verify the active world, world format and exact target deployment revision; do not infer them from old logs.',
+    'Read the PortOS guide docs/EIDOVERSE_WORLD_UPGRADE.md and review the exact target importer before running it. Use only a private scratch copy on this machine, preserve the original, and report the validation result and any ownership difference.',
+    'Prepare the safest complete next step for the operator. Do not edit or move live saves, change ownership, enroll an agent, copy custody secrets, deploy, or stop a service without explicit approval. Do not bypass or silence the update guard.',
+  ].join(' '),
+});

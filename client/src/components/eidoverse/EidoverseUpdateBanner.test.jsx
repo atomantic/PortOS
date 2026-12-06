@@ -5,6 +5,9 @@ import { MemoryRouter } from '../../lib/router/index.js';
 vi.mock('../../services/apiApps.js', () => ({
   getAppRepositorySources: vi.fn(),
 }));
+vi.mock('../ui/QueueInvestigationButton', () => ({
+  default: ({ task }) => <button type="button" data-app={task.app}>{task.label}</button>,
+}));
 vi.mock('../../hooks/useAppOperation', () => ({
   useAppOperation: vi.fn(),
 }));
@@ -189,6 +192,51 @@ describe('Eidoverse out-of-date advisory', () => {
     getAppRepositorySources.mockResolvedValue(newer);
     renderBanner();
     expect(await screen.findByRole('status')).toHaveTextContent('Eidoverse update available');
+  });
+
+  it('offers the scoped investigation and a non-fork retry when the save guard stops the update', async () => {
+    useAppOperation.mockReturnValue({
+      steps: [{ step: 'eidoverse-world-check', status: 'failed', message: 'Legacy world found' }],
+      isOperating: false, error: 'Update paused', completed: false, startUpdate,
+    });
+    renderBanner();
+
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Resolve with agent' })).toHaveAttribute('data-app', 'app-eidoverse');
+    expect(screen.getByText(/Connecting the PortOS resident won’t clear it/)).toBeVisible();
+    expect(startUpdate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry update' }));
+    expect(startUpdate).toHaveBeenCalledWith('app-eidoverse', 'Eidoverse Worlds', { syncFork: false });
+  });
+
+  it('routes recovery to the existing fork confirmation for a fork writer', async () => {
+    const status = behindStatus();
+    status.sources[0] = source({
+      id: 'primary',
+      label: 'Eidoverse Worlds',
+      origin: { isUpstream: false, isFork: true, canPush: true },
+      forkVsUpstream: { available: true, ahead: 0, behind: 2, state: 'behind' },
+    });
+    getAppRepositorySources.mockResolvedValue(status);
+    useAppOperation.mockReturnValue({
+      steps: [{ step: 'eidoverse-world-check', status: 'failed', message: 'Legacy world found' }],
+      isOperating: false, error: 'Update paused', completed: false, startUpdate,
+    });
+    renderBanner();
+
+    expect(await screen.findByRole('link', { name: 'Review fork sync' })).toHaveAttribute('href', '/apps/app-eidoverse/git');
+    expect(screen.queryByRole('button', { name: 'Retry update' })).toBeNull();
+    expect(startUpdate).not.toHaveBeenCalled();
+  });
+
+  it('does not offer save recovery for unrelated update failures', async () => {
+    useAppOperation.mockReturnValue({
+      steps: [{ step: 'git-pull', status: 'failed', message: 'Remote disconnected' }],
+      isOperating: false, error: 'Update failed', completed: false, startUpdate,
+    });
+    renderBanner();
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'Resolve with agent' })).toBeNull();
   });
 
   it('reports the running update instead of the advisory, and rechecks when it finishes', async () => {
