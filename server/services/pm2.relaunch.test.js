@@ -41,7 +41,7 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllMocks(); clearJlistCache(pm2Home); });
 
 it('recreates a declared, registered process from the ecosystem config on restart', async () => {
-  await restartFromEcosystem('example-ui', dir, pm2Home);
+  expect(await restartFromEcosystem('example-ui', dir, pm2Home)).toMatchObject({ success: true, recreated: ['example-ui'] });
   expect(cliCalls()).toEqual([['delete', 'example-ui'], ['start', 'ecosystem.config.cjs', '--only', 'example-ui']]);
   expect(mocks.spawn.mock.calls[1][2].cwd).toBe(dir);
 });
@@ -53,7 +53,7 @@ it('plainly restarts a process the ecosystem config does not declare, or an app 
 });
 
 it('deletes only the registered declared processes before one ecosystem start', async () => {
-  await relaunchFromEcosystem(dir, ['example-api', 'example-ui'], pm2Home);
+  expect((await relaunchFromEcosystem(dir, ['example-api', 'example-ui'], pm2Home)).recreated).toEqual(['example-ui']);
   expect(cliCalls()).toEqual([['delete', 'example-ui'], ['start', 'ecosystem.config.cjs', '--only', 'example-api,example-ui']]);
 });
 

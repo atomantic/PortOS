@@ -201,6 +201,19 @@ describe('managed app updates', () => {
       message: expect.stringContaining('eidoverse-worlds: restarted at least twice') });
   });
 
+  it('counts crashes of an entry recreated from the ecosystem under the deleted entry\'s pm_id', async () => {
+    // PM2 reuses ids once its list empties, so the recreated entry matches the old one by pm_id
+    // while its restart counter starts again at zero.
+    mock.restart.mockResolvedValue({ success: true, recreated: ['example-api'] });
+    mock.status.mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 9 })
+      .mockResolvedValue({ status: 'online', pm_id: 1, restarts: 2 });
+    const result = await updateApp({ id: 'example-managed-app', repoPath: repo, pm2ProcessNames: ['example-api'] }, vi.fn());
+
+    expect(mock.ecosystemRestart).toHaveBeenCalledExactlyOnceWith('example-api', repo, undefined);
+    expect(result.steps.at(-1)).toMatchObject({ step: 'restart', success: false,
+      message: expect.stringContaining('example-api: restarted at least twice') });
+  });
+
   it('checks every PM2 instance sharing a process name', async () => {
     const instances = [1, 2].map(pm_id => ({ name: 'example-api', status: 'online', pm_id, restarts: 4 }));
     mock.status.mockResolvedValueOnce(instances)

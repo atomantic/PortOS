@@ -1005,6 +1005,10 @@ async function declaredEcosystemNames(cwd) {
  * So every requested name the config declares and PM2 has registered is deleted
  * first, and PM2 recreates it from the file. A name the config does not declare,
  * or an unreadable PM2 list, keeps PM2's ordinary start-or-restart behaviour.
+ * A config that does not parse declares no names, so it never deletes anything.
+ * A config that parses but cannot start (its script is missing, say) leaves the
+ * deleted processes unregistered and rejects with PM2's error, which the caller
+ * reports: keeping the old entry would keep running the stale launcher.
  *
  * Never use this for PortOS's own processes: the server cannot delete itself
  * and then issue the start.
@@ -1012,6 +1016,9 @@ async function declaredEcosystemNames(cwd) {
  * @param {string} cwd Working directory containing the ecosystem config
  * @param {string[]} processNames Processes to start (--only flag)
  * @param {string|null} [pm2Home]
+ * @returns {Promise<{success: boolean, output: string, recreated: string[]}>}
+ *   `recreated` names the processes that were deleted and started fresh: their
+ *   PM2 restart counters begin again at zero, possibly under the same pm_id.
  */
 export async function relaunchFromEcosystem(cwd, processNames = [], pm2Home = null) {
   return relaunchDeclared(cwd, processNames, pm2Home, await declaredEcosystemNames(cwd));
@@ -1019,10 +1026,9 @@ export async function relaunchFromEcosystem(cwd, processNames = [], pm2Home = nu
 
 async function relaunchDeclared(cwd, processNames, pm2Home, declared) {
   const registered = new Set((await listProcessesStrict(pm2Home) ?? []).map(proc => proc.name));
-  for (const name of processNames) {
-    if (declared.has(name) && registered.has(name)) await deleteApp(name, pm2Home);
-  }
-  return startFromEcosystem(cwd, processNames, pm2Home);
+  const recreated = processNames.filter(name => declared.has(name) && registered.has(name));
+  for (const name of recreated) await deleteApp(name, pm2Home);
+  return { ...await startFromEcosystem(cwd, processNames, pm2Home), recreated };
 }
 
 /**

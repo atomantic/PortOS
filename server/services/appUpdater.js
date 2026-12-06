@@ -231,7 +231,7 @@ async function readRestartProcesses(name, pm2Home) {
   return processes?.filter(process => process.name === name) ?? null;
 }
 
-async function observeRestart(name, pm2Home, before) {
+async function observeRestart(name, pm2Home, before, recreated = false) {
   const end = performance.now() + RESTART_WATCH_MS;
   let timer;
   const deadline = new Promise(resolve => { timer = setTimeout(resolve, RESTART_WATCH_MS, null); });
@@ -244,10 +244,11 @@ async function observeRestart(name, pm2Home, before) {
       for (const process of current ?? []) {
         if (['errored', 'stopped'].includes(process.status)) return `PM2 reports ${process.status}`;
         if (!baselines.has(process.pm_id)) {
-          const previous = before?.find(entry => entry.pm_id === process.pm_id);
-          // An explicit restart increments the same entry's counter only from online/launching.
           // A recreated entry starts at zero, so crashes before our first sample still count.
-          const baseline = before === null ? process.restarts
+          // PM2 can hand it the deleted entry's pm_id, so a matching id does not mean the same entry.
+          const previous = recreated ? undefined : before?.find(entry => entry.pm_id === process.pm_id);
+          // An explicit restart increments the same entry's counter only from online/launching.
+          const baseline = before === null && !recreated ? process.restarts
             : previous ? previous.restarts + (['online', 'launching'].includes(previous.status) ? 1 : 0) : 0;
           baselines.set(process.pm_id, baseline);
         }
@@ -268,7 +269,8 @@ async function observeRestart(name, pm2Home, before) {
 async function restartAndCheckProcess(app, name) {
   const before = await readRestartProcesses(name, app.pm2Home);
   const failure = await restartUpdatedProcess(app, name).then(
-    (result) => result?.success === false ? (result.error || 'PM2 refused the restart') : observeRestart(name, app.pm2Home, before),
+    (result) => result?.success === false ? (result.error || 'PM2 refused the restart')
+      : observeRestart(name, app.pm2Home, before, result?.recreated?.includes(name) === true),
     (error) => error.message,
   );
   if (!failure) return null;
