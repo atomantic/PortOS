@@ -1954,3 +1954,80 @@ describe('voice:image:attach enabled gate', () => {
     await vi.waitFor(() => expect(describeAttachedImage).toHaveBeenCalledTimes(1));
   });
 });
+
+describe('voice turn/dictation/image mid-await disconnect guards', () => {
+  const validImagePayload = {
+    id: 'img-disconnect',
+    source: 'upload',
+    name: 'chart.png',
+    dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getVoiceConfig.mockResolvedValue({ enabled: true });
+  });
+
+  it('aborts voice:turn without calling runTurn when the socket disconnects mid-config read', async () => {
+    let resolveConfig;
+    getVoiceConfig.mockImplementationOnce(() => new Promise((resolve) => { resolveConfig = resolve; }));
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+
+    const pending = socket.fire('voice:turn', { audio: Buffer.from('RIFF'), mimeType: 'audio/wav' });
+    await vi.waitFor(() => expect(resolveConfig).toBeTypeOf('function'));
+    socket.fire('disconnect');
+    resolveConfig({ enabled: true });
+    await pending;
+
+    expect(runTurn).not.toHaveBeenCalled();
+    expect(socket.emitted).toEqual([]);
+  });
+
+  it('aborts voice:text without calling runTurn when the socket disconnects mid-config read', async () => {
+    let resolveConfig;
+    getVoiceConfig.mockImplementationOnce(() => new Promise((resolve) => { resolveConfig = resolve; }));
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+
+    const pending = socket.fire('voice:text', { text: 'hello after disconnect' });
+    await vi.waitFor(() => expect(resolveConfig).toBeTypeOf('function'));
+    socket.fire('disconnect');
+    resolveConfig({ enabled: true });
+    await pending;
+
+    expect(runTurn).not.toHaveBeenCalled();
+    expect(socket.emitted).toEqual([]);
+  });
+
+  it('aborts voice:dictation:set without emitting when the socket disconnects mid-config read', async () => {
+    let resolveConfig;
+    getVoiceConfig.mockImplementationOnce(() => new Promise((resolve) => { resolveConfig = resolve; }));
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+
+    const pending = socket.fire('voice:dictation:set', { enabled: true, date: '2026-12-06' });
+    await vi.waitFor(() => expect(resolveConfig).toBeTypeOf('function'));
+    socket.fire('disconnect');
+    resolveConfig({ enabled: true });
+    await pending;
+
+    expect(socket.emitted).toEqual([]);
+  });
+
+  it('aborts voice:image:attach without calling describeAttachedImage when the socket disconnects mid-config read', async () => {
+    let resolveConfig;
+    getVoiceConfig.mockImplementationOnce(() => new Promise((resolve) => { resolveConfig = resolve; }));
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+
+    const pending = socket.fire('voice:image:attach', validImagePayload);
+    await vi.waitFor(() => expect(resolveConfig).toBeTypeOf('function'));
+    socket.fire('disconnect');
+    resolveConfig({ enabled: true });
+    await pending;
+
+    expect(describeAttachedImage).not.toHaveBeenCalled();
+    expect(socket.emitted).toEqual([]);
+  });
+});

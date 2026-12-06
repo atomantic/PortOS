@@ -145,6 +145,40 @@ describe('shell:start payload validation', () => {
     expect(socket.emit).toHaveBeenCalledWith('shell:started', { sessionId: 'sess-1' });
   });
 
+  it('aborts shell:start without creating a PTY when the socket disconnects during provider launch preparation', async () => {
+    let resolveVersion;
+    getProviderById.mockResolvedValue({
+      id: 'opencode-tui', type: 'tui', command: 'opencode', defaultModel: 'test/default',
+    });
+    commandOutput.mockImplementationOnce(() => new Promise((resolve) => { resolveVersion = resolve; }));
+    const { handlers, socket } = setup();
+
+    const pending = handlers['shell:start']({ providerId: 'opencode-tui', cwd: '/tmp/project' });
+    await vi.waitFor(() => expect(resolveVersion).toBeTypeOf('function'));
+    socket.disconnected = true;
+    resolveVersion('opencode v2.4.1');
+    await pending;
+
+    expect(createShellSession).not.toHaveBeenCalled();
+    expect(socket.emit).not.toHaveBeenCalled();
+  });
+
+  it('aborts shell:start before probing the provider when the socket disconnects during provider lookup', async () => {
+    let resolveProvider;
+    getProviderById.mockImplementationOnce(() => new Promise((resolve) => { resolveProvider = resolve; }));
+    const { handlers, socket } = setup();
+
+    const pending = handlers['shell:start']({ providerId: 'opencode-tui' });
+    await vi.waitFor(() => expect(resolveProvider).toBeTypeOf('function'));
+    socket.connected = false;
+    resolveProvider({ id: 'opencode-tui', type: 'tui', command: 'opencode', defaultModel: 'test/default' });
+    await pending;
+
+    expect(commandOutput).not.toHaveBeenCalled();
+    expect(createShellSession).not.toHaveBeenCalled();
+    expect(socket.emit).not.toHaveBeenCalled();
+  });
+
   it('starts the default shell across Socket.IO when the client emits undefined options', async () => {
     const http = createServer();
     const server = new Server(http);

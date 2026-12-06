@@ -17,6 +17,8 @@ import {
 
 export const detachShellSocket = (socket) => shellService.detachSocketSessions(socket);
 
+const isSocketClosed = (socket) => Boolean(socket.disconnected || socket.connected === false);
+
 export const registerShellHandlers = (socket, _io) => {
   // `providerId` is the AI Providers page's "Launch in Shell" path. The client
   // sends only the ID and the server resolves the command and secret-bearing
@@ -32,12 +34,17 @@ export const registerShellHandlers = (socket, _io) => {
       let executionOptions;
       if (providerId) {
         let provider = await getProviderById(providerId).catch(() => null);
+        if (isSocketClosed(socket)) return;
         if (provider) {
           const prepared = await prepareExecutionOptions(provider, provider.defaultModel, undefined, 'run', { cwd });
+          if (isSocketClosed(socket)) return;
           provider = prepared.provider;
           if (Object.keys(prepared.attribution.requested).length) executionOptions = prepared.attribution;
         }
-        const launch = await prepareTuiShellLaunch(await resolveSplashHarnessContext(provider), cwd);
+        const harness = await resolveSplashHarnessContext(provider);
+        if (isSocketClosed(socket)) return;
+        const launch = await prepareTuiShellLaunch(harness, cwd);
+        if (isSocketClosed(socket)) return;
         if (!launch) {
           socket.emit('shell:error', { error: `Provider '${providerId}' is not a launchable TUI provider` });
           return;
@@ -45,6 +52,7 @@ export const registerShellHandlers = (socket, _io) => {
         initialCommand = launch.commandLine;
         env = launch.env;
       }
+      if (isSocketClosed(socket)) return;
       // The service injects the command only after a shell round-trip proves it
       // can run commands; a fixed timer here races slow interactive shells.
       const sessionId = shellService.createShellSession(socket, {

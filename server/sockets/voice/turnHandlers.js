@@ -30,6 +30,9 @@ const requestedTurn = (payload) => (
 );
 
 export const createTurnHandlers = (socket, { isRealtimeActive }) => {
+  let disposed = false;
+  const isClosed = () => disposed || socket.disconnected === true || socket.connected === false;
+
   const state = {
     history: [],
     ctrl: null,
@@ -104,6 +107,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   // disabled clients can't run the LLM/TTS pipeline either.
   const ensureEnabled = async (stage, turn = {}) => {
     const cfg = await getVoiceConfig();
+    if (isClosed()) return false;
     if (cfg.enabled) return true;
     socket.emit('voice:error', { ...turn, stage, message: 'voice mode disabled' });
     return false;
@@ -112,6 +116,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   const onTurn = async (payload = {}) => {
     const turn = requestedTurn(payload);
     if (!(await ensureEnabled('turn', turn))) return;
+    if (isClosed()) return;
     if (realtimeOwnsTurn('turn', turn)) return;
     const { audio, mimeType: rawMime } = payload && typeof payload === 'object' ? payload : {};
     if (!audio) {
@@ -136,6 +141,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   const onText = async (payload = {}) => {
     const turn = requestedTurn(payload);
     if (!(await ensureEnabled('text', turn))) return;
+    if (isClosed()) return;
     if (realtimeOwnsTurn('text', turn)) return;
     const raw = payload?.text;
     if (typeof raw !== 'string' && typeof raw !== 'number') {
@@ -175,11 +181,16 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   // Enabling is gated on voice.enabled; disabling is always allowed as cleanup.
   const onDictationSet = async (payload) => {
     const { enabled, date } = payload && typeof payload === 'object' ? payload : {};
-    if (enabled && !(await ensureEnabled('dictation'))) {
-      state.dictation = { enabled: false, date: null };
-      socket.emit('voice:dictation', { enabled: false });
-      return;
+    if (enabled) {
+      const ok = await ensureEnabled('dictation');
+      if (isClosed()) return;
+      if (!ok) {
+        state.dictation = { enabled: false, date: null };
+        socket.emit('voice:dictation', { enabled: false });
+        return;
+      }
     }
+    if (isClosed()) return;
     const normalizedDate = isIsoDate(date) ? date : (state.dictation.date || null);
     state.dictation = { enabled: !!enabled, date: enabled ? normalizedDate : null };
     socket.emit('voice:dictation', { enabled: state.dictation.enabled, date: state.dictation.date });
@@ -245,11 +256,14 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
       if (parsed.id) socket.emit('voice:image', { id: parsed.id, status: 'error', error: parsed.error });
       return;
     }
-    if (!(await ensureEnabled('image'))) {
+    const enabled = await ensureEnabled('image');
+    if (isClosed()) return;
+    if (!enabled) {
       socket.emit('voice:image', { id: parsed.id, status: 'error', error: 'voice mode disabled' });
       return;
     }
     const { describeAttachedImage } = await import('../../services/voice/pipeline.js');
+    if (isClosed()) return;
     attachImage(state, parsed, {
       describe: (dataUrl) => describeAttachedImage(dataUrl, { hasHostControl: () => socketHasCurrentHostControl(socket) }),
       emit: (event, data) => socket.emit(event, data),
@@ -292,7 +306,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   // a tab that disconnected mid-read was already released and must not be re-added.
   const onOutputClaim = async () => {
     const cfg = await getVoiceConfig();
-    if (socket.connected === false) return;
+    if (isClosed()) return;
     if (!cfg.enabled) {
       noteVoiceOutputFocus(socket);
       return;
@@ -301,6 +315,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   };
 
   const dispose = () => {
+    disposed = true;
     releaseVoiceOutput(socket);
     state.ctrl?.abort();
     const waiters = state.uiWaiters;
