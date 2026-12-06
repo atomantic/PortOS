@@ -39,7 +39,7 @@ export * from './seriesAutopilot/arcVerify.js';
 export * from './seriesAutopilot/beatContinuity.js';
 export * from './seriesAutopilot/foundationRepair.js';
 export * from './seriesAutopilot/foundationGate.js';
-export * from './seriesAutopilot/childRuns.js';
+export { runBeats, runText } from './seriesAutopilot/childRuns.js';
 export * from './seriesAutopilot/editorialSteps.js';
 export * from './seriesAutopilot/visualSteps.js';
 export * from './seriesAutopilot/revisionSteps.js';
