@@ -256,7 +256,7 @@ vi.mock('./sharing/index.js', () => ({
 }));
 vi.mock('./mortalLoomStore.js', () => ({ initMortalLoomStore: asyncNoop }));
 vi.mock('./catalog/catalogUniverseFiling.js', () => ({ initCatalogUniverseFiling: noop, flushCatalogUniverseFiling: steps.flushCatalogFiling }));
-vi.mock('./fableLoom/hostedSession.js', () => ({ startHostedSessionSweep: steps.startHostedSessions, stopHostedSessionSweep: steps.stopHostedSessions }));
+vi.mock('./fableLoom/hostedSessionRegistry.js', () => ({ startHostedSessionSweep: steps.startHostedSessions, stopHostedSessionSweep: steps.stopHostedSessions }));
 vi.mock('./imageGenQuota.js', () => ({ initImageGenQuotaHook: steps.initImageQuotaHook }));
 vi.mock('./universeBuilder.js', () => ({ universeStore: collectionStore }));
 vi.mock('./pipeline/series.js', () => ({ seriesStore: collectionStore }));

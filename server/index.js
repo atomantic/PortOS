@@ -34,7 +34,7 @@ import './services/localModelObservations.js';
 import { initSocket } from './services/socket.js';
 import { registerSessionRevocation } from './sessionRevocation.js';
 import { remoteDesktopBroker } from './services/remoteDesktop.js';
-import { revokeAllHostedSessions, revokeHostedSessionsByOwner } from './services/fableLoom/hostedSession.js';
+import { revokeAllHostedSessions, revokeHostedSessionsByOwner } from './services/fableLoom/hostedSessionRegistry.js';
 import { authEvents } from './services/auth.js';
 import { mountEidoverseOnServer } from './services/eidoverse/eidoverseHost.js';
 import { closeEidoverseProxySockets, closeEidoverseProxySocketsForSessions } from './services/eidoverse/eidoverseProxy.js';
