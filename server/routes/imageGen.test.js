@@ -1442,6 +1442,61 @@ describe('Image Gen Routes', () => {
       expect(imageGen.generateImage).not.toHaveBeenCalled();
     });
 
+    // #21938 — an install that stores no settings.imageGen.mode must resolve
+    // the same default backend in preparation that generateImage resolves at
+    // execution time. Preparation used to treat unset as external, so a
+    // mode-less request fell through to synchronous imageGen.generateImage
+    // (bypassing the media queue) while input images were refused with
+    // IMAGE_EDIT_UNSUPPORTED_MODE even though execution renders local.
+    it('an unset install mode with a local python runtime enqueues instead of dispatching synchronously', async () => {
+      getSettings.mockResolvedValueOnce({ imageGen: { local: { pythonPath: '/usr/bin/python3' } } });
+      mediaJobQueue.enqueueJob.mockReturnValueOnce({ jobId: 'queued-unset-local', position: 1, status: 'queued' });
+
+      const response = await request(app)
+        .post('/api/image-gen/generate')
+        .send({ prompt: 'a wizard tower' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toBe('queued');
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image' }));
+      expect(imageGen.generateImage).not.toHaveBeenCalled();
+    });
+
+    it('an unset install mode with an enabled cloud CLI enqueues through it', async () => {
+      getSettings.mockResolvedValueOnce({ imageGen: { codex: { enabled: true, codexPath: '/bin/codex' } } });
+      mediaJobQueue.enqueueJob.mockReturnValueOnce({ jobId: 'queued-unset-codex', position: 1, status: 'queued' });
+
+      const response = await request(app)
+        .post('/api/image-gen/generate')
+        .send({ prompt: 'a wizard tower' });
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toBe('queued');
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image' }));
+      expect(imageGen.generateImage).not.toHaveBeenCalled();
+    });
+
+    it('prompt-preview agrees with the queued render when the install mode is unset', async () => {
+      const { localSentPrompt } = await import('../services/imageGen/local.js');
+      const { getImageModels } = await import('../lib/mediaModels.js');
+      const body = { prompt: 'The scout arrives', modelId: 'flux2-klein-9b' };
+      const settings = { imageGen: { local: { modelId: 'flux2-klein-9b', pythonPath: '/usr/bin/python3' } } };
+      getSettings.mockResolvedValueOnce(settings);
+      const preview = await request(app).post('/api/image-gen/prompt-preview').send(body);
+      expect(preview.status).toBe(200);
+      expect(preview.body.mode).toBe('local');
+      expect(imageGen.generateImage).not.toHaveBeenCalled();
+
+      getSettings.mockResolvedValueOnce(settings);
+      mediaJobQueue.enqueueJob.mockReturnValueOnce({ jobId: 'queued-unset-preview', status: 'queued' });
+      const submit = await request(app).post('/api/image-gen/generate').send(body);
+      expect(submit.status).toBe(200);
+      const params = mediaJobQueue.enqueueJob.mock.calls.at(-1)[0].params;
+      const sent = await localSentPrompt({ ...params, model: getImageModels().find(model => model.id === params.modelId) });
+      expect(preview.body.sentPrompt).toBe(sent.sentPrompt);
+      expect(preview.body.sentNegativePrompt).toBe(sent.sentNegativePrompt);
+    });
+
     // The base-style probe passes a `universeRun` identity so the SERVER files
     // the finished render into the universe collection. The route must resolve
     // the collectionId server-side and tag the queued job — the front-end never

@@ -60,7 +60,7 @@ import { usesTorchVenv } from '../../lib/imageRuntimeRemedies.js';
 import { imageRuntimeFor } from './isolatedRuntimes.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { QUICK_EDIT_PREFIX, QUICK_EDIT_PREFIX_WITH_REFERENCES } from '../../lib/quickEditPrompt.js';
-import { IMAGE_REFERENCE_REQUEST_LIMIT } from '../../lib/imageGenCapabilities.js';
+import { IMAGE_REFERENCE_REQUEST_LIMIT, resolveDefaultImageMode } from '../../lib/imageGenCapabilities.js';
 import { reviewedReferenceDigest } from './reviewedReference.js';
 
 // The job tags that name the record owning a render, each mapped to the record
@@ -348,7 +348,10 @@ export function referenceImageCap({ peerRouted, mode, localModel, fableLoom, clo
 }
 
 async function resolveRecordRenderPin(data, settings) {
-  let mode = data.mode || settings.imageGen?.mode || IMAGE_GEN_MODE.EXTERNAL;
+  // An unset `settings.imageGen.mode` resolves the same way every other
+  // surface resolves it (#21639): `resolveDefaultImageMode` — not a flat
+  // `external` default — so preparation and execution agree on the backend.
+  let mode = data.mode || resolveDefaultImageMode(settings);
   let musicVideoProject;
   // #3231 Phase 4 — a render tagged with the record that owns it resolves
   // through the render-target ladder: that record's pin
@@ -376,7 +379,7 @@ async function resolveRecordRenderPin(data, settings) {
       model: data.cloudModel || null,
       recordMode: pin.mode,
       recordModel: pin.modelId,
-      fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
+      fallbackMode: resolveDefaultImageMode(settings),
       usableInstallFallback: true,
     });
     mode = resolved.mode;
