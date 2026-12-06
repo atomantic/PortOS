@@ -407,7 +407,7 @@
     "server/services/pipeline/arcPlanner/arcGenerateVerify.js"
   ],
   "story-builder-idea-expand": [
-    "server/services/storyBuilder.js"
+    "server/services/storyBuilder/generation.js"
   ],
   "story-builder-reader-map": [
     "server/services/pipeline/arcPlanner/arcGenerateVerify.js"
