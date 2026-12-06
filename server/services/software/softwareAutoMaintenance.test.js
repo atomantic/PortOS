@@ -359,6 +359,47 @@ describe('runSoftwareAutoMaintenanceTick gates', () => {
     expect(third).toEqual({ ran: true, actions: ['homebrew-repair'] });
   });
 
+  it('does not starve yt-dlp or harness updates when Homebrew fallout repair and regular updates are both due', async () => {
+    const io = recordingOperatorIo();
+    const { deps, runtimeState } = makeDeps({
+      getSettings: vi.fn(async () => ({
+        softwareAutoMaintenance: {
+          enabled: true,
+          minIntervalHours: 24,
+          autoRepairHomebrewFallout: true,
+          upgradeSafeHomebrewFormulae: true,
+          updateYtDlp: true,
+          updateHarnesses: true,
+        },
+      })),
+      getYtDlpUpdateStatus: vi.fn(async () => ({
+        installed: true,
+        version: '2026.01.01',
+        latestVersion: '2026.02.01',
+        updateAvailable: true,
+        canUpdate: true,
+        job: null,
+      })),
+      listHarnesses: vi.fn(async () => [
+        { id: 'claude', vendor: 'claude', command: 'claude', installed: true, updateAvailable: true, latestVersion: '2.0.0', providers: [{ id: 'claude-cli', enabled: true }] },
+      ]),
+    });
+    deps.homebrew.getHomebrewStatus.mockResolvedValue({
+      supported: true,
+      packages: [{ name: 'jq', kind: 'formula', risk: 'safe' }],
+      problems: [{ id: 'postgres-extensions', label: 'pgvector does not load' }],
+    });
+
+    const res = await runSoftwareAutoMaintenanceTick({ io, deps });
+    expect(res).toMatchObject({ ran: true, actions: ['yt-dlp', 'harness:claude', 'homebrew-repair'] });
+    expect(deps.runYtDlpUpdate).toHaveBeenCalledTimes(1);
+    expect(deps.runHarnessAction).toHaveBeenCalledWith({ runtime: 'claude', action: 'update', io });
+    expect(deps.homebrew.startHomebrewJob).toHaveBeenCalledTimes(1);
+    expect(deps.homebrew.startHomebrewJob).toHaveBeenCalledWith({ kind: 'repair', acknowledgeBusy: false, io });
+    expect(runtimeState.lastRepairRunAt).toBe(iso(NOW));
+    expect(runtimeState.lastRunAt).toBe(iso(NOW));
+  });
+
   it('updates yt-dlp when updateAvailable && canUpdate', async () => {
     const io = recordingOperatorIo();
     const { deps, runtimeState } = makeDeps({
@@ -467,5 +508,17 @@ describe('scheduler registration and status snapshot', () => {
     expect(onStatus.activity).toEqual({ idle: true, blockers: [] });
     expect(onStatus.nextRunAt).toBe(iso(NOW + 22 * HOUR));
     expect(onStatus.nextRepairAt).toBe(iso(NOW + 45 * MINUTE));
+  });
+
+  it('resolves the real homebrewUpgrades module on darwin when deps.findBrew is omitted', async () => {
+    const status = await getSoftwareAutoMaintenanceStatus({
+      deps: {
+        platform: 'darwin',
+        getSettings: vi.fn(async () => ({ softwareAutoMaintenance: { enabled: false } })),
+        readRuntime: vi.fn(async () => ({})),
+      },
+    });
+    expect(status.platform.isMacOs).toBe(true);
+    expect(typeof status.platform.homebrewSupported).toBe('boolean');
   });
 });

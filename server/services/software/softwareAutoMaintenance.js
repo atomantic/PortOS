@@ -421,11 +421,20 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
       lock = null;
     };
 
-    // Priority 1: Homebrew fallout auto-repair (60m retry cooldown).
+    // Check Homebrew fallout first (60m retry cooldown). When regular updates are
+    // also due on this tick, run the awaited non-Homebrew categories (yt-dlp,
+    // harnesses) before launching the async Homebrew repair job so persistent
+    // fallout can never starve them and no two jobs race the shared Homebrew lock.
+    let needsRepair = false;
     if (repairDue) {
       const homebrewSvc = deps.homebrew || await import('../homebrewUpgrades.js');
       const status = await homebrewSvc.getHomebrewStatus({ fresh: false }).catch(() => null);
-      if (status?.supported && hasRepairableHomebrewFallout(status.problems)) {
+      needsRepair = Boolean(status?.supported && hasRepairableHomebrewFallout(status.problems));
+    }
+
+    if (!regularDue) {
+      if (needsRepair) {
+        const homebrewSvc = deps.homebrew || await import('../homebrewUpgrades.js');
         try {
           jobLock.assertSoftwareJobAvailable('homebrew', { usesHomebrew: true });
           // Release our coordination lock right before handing off so startHomebrewJob's
@@ -451,9 +460,6 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
         }, 'repair-record', saveRuntime);
         return { ran: true, actions: ['homebrew-repair'] };
       }
-    }
-
-    if (!regularDue) {
       if (regularEnabled) {
         const remainingMinutes = Math.max(1, Math.ceil((config.minIntervalMs - elapsedMs) / 60_000));
         return await standDown('cooldown', `${remainingMinutes} minute(s) left of the ${config.minIntervalHours}h interval`);
@@ -464,6 +470,7 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
     const actions = [];
     const errors = [];
     const skippedHarnesses = [];
+    let repairStarted = false;
 
     // Category 2: yt-dlp update (non-restarting).
     if (config.updateYtDlp) {
@@ -528,8 +535,26 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
       }
     }
 
-    // Category 4: Safe Homebrew formulae only (`kind === 'formula' && risk === 'safe'`).
-    if (config.upgradeSafeHomebrewFormulae && homebrewSupported) {
+    // Category 4: Homebrew fallout repair takes priority over safe formula upgrades
+    // on the shared Homebrew lane so we never upgrade more formulae onto broken DB/Python.
+    if (needsRepair) {
+      const homebrewSvc = deps.homebrew || await import('../homebrewUpgrades.js');
+      try {
+        jobLock.assertSoftwareJobAvailable('homebrew', { usesHomebrew: true });
+        releaseCoordinationLock();
+        await homebrewSvc.startHomebrewJob({ kind: 'repair', acknowledgeBusy: false, io });
+        repairStarted = true;
+        actions.push('homebrew-repair');
+        console.log('🔧 Software auto-maintenance: started Homebrew fallout repair');
+      } catch (err) {
+        if (err?.code === 'SOFTWARE_JOB_BUSY' || err?.code === 'SYSTEM_BUSY') {
+          if (actions.length === 0) return await standDown('busy', err.message);
+          errors.push(`homebrew-repair: ${err.message}`);
+        } else {
+          errors.push(`homebrew-repair: ${err.message}`);
+        }
+      }
+    } else if (config.upgradeSafeHomebrewFormulae && homebrewSupported) {
       const homebrewSvc = deps.homebrew || await import('../homebrewUpgrades.js');
       const status = await homebrewSvc.getHomebrewStatus({ fresh: true }).catch(() => null);
       const safeFormulae = status?.supported ? selectSafeHomebrewFormulae(status.packages) : [];
@@ -560,12 +585,13 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
     const doneIso = new Date(nowFn()).toISOString();
     if (actions.length > 0) {
       lastLoggedSkip = null;
+      const hasRegularActions = actions.some((action) => action !== 'homebrew-repair');
       const summary = errors.length
         ? `completed (${actions.join(', ')}); errors: ${errors.join('; ')}`
         : `completed (${actions.join(', ')})`;
       await writeRuntime({
-        lastRunAt: doneIso,
-        lastCheckedAt: doneIso,
+        ...(repairStarted ? { lastRepairRunAt: doneIso } : {}),
+        ...(hasRegularActions ? { lastRunAt: doneIso, lastCheckedAt: doneIso } : {}),
         lastAttemptAt: doneIso,
         lastSkip: null,
         lastOutcome: summary,
@@ -607,7 +633,7 @@ export async function getSoftwareAutoMaintenanceStatus({ deps = {} } = {}) {
   const resolved = resolveSoftwareAutoMaintenanceConfig(settings?.softwareAutoMaintenance);
   const brewPath = deps.findBrew !== undefined
     ? deps.findBrew({ platform })
-    : (platform === 'darwin' ? (await import('./homebrewUpgrades.js')).findBrew({ platform }) : null);
+    : (platform === 'darwin' ? (await import('../homebrewUpgrades.js')).findBrew({ platform }) : null);
   const homebrewSupported = platform === 'darwin' && Boolean(brewPath);
   const regularEnabled = anyRegularCategoryEnabled(resolved, homebrewSupported);
 
