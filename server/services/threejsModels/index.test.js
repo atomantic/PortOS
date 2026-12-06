@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+
+vi.mock('../../lib/paths.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-threejs-models-') }));
 
 vi.mock('../../lib/fileUtils.js', () => ({
   sleep: vi.fn().mockResolvedValue(undefined),
@@ -25,10 +29,16 @@ vi.mock('./db.js', () => ({
   recoverInterruptedModels: vi.fn(),
 }));
 
+import { maintenance } from '../../lib/maintenanceAdmission.js';
+import { summarizeSystemActivity } from '../../lib/systemIdle.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { getProviderById } from '../provider/providers.js';
+import { listActiveRenders } from '../renderActivity.js';
+import { drainActivityNotesForTests } from '../systemActivityNotify.js';
 import * as store from './db.js';
 import { createModel, startGeneration } from './index.js';
+
+afterAll(cleanupTempDataRoots);
 
 const spec = {
   schemaVersion: 1,
@@ -983,5 +993,101 @@ describe('Three.js model clip inventory', () => {
     await startGeneration(current.id, { providerId: 'vision-api' });
     expect(current.runs.at(-1).feedback).toContain('will not play cleanly');
     expect(current.runs.at(-1).feedback).toContain('Lens.position opens at [0, 0.9, 0]');
+    await vi.waitFor(() => expect(current.status).toBe('ready'));
+  });
+
+  it('tracks active generations in Live Activity + maintenance admission, updates active run attribution, and releases on settle', async () => {
+    let current = {
+      id: 'threejs-live-activity',
+      name: 'Example Beacon',
+      sourceImage: { filename: 'example.png' },
+      providerId: 'vision-api',
+      model: null,
+      prompt: '',
+      status: 'draft',
+      spec: null,
+      runs: [],
+    };
+    store.getModel.mockImplementation(async () => current);
+    store.mutateModel.mockImplementation(async (_id, mutate) => {
+      const next = mutate(current);
+      if (next) current = next;
+      return current;
+    });
+
+    let finishRun;
+    let capturedOnRunCreated;
+    runPromptThroughProvider.mockImplementationOnce((options) => {
+      capturedOnRunCreated = options.onRunCreated;
+      return new Promise((resolve) => { finishRun = resolve; });
+    });
+
+    drainActivityNotesForTests();
+    await startGeneration(current.id, { providerId: 'vision-api', model: 'vision-pro' });
+
+    expect(listActiveRenders()).toContainEqual(expect.objectContaining({
+      kind: 'threejs-model',
+      noun: 'Three.js model generation',
+      to: '/3d/threejs/threejs-live-activity',
+    }));
+    expect(summarizeSystemActivity({ renders: listActiveRenders() }).idle).toBe(false);
+    expect(drainActivityNotesForTests()).toContainEqual({ source: 'render', phase: 'start' });
+
+    const update = maintenance.deferredUpdate.request();
+    expect(maintenance.deferredUpdate.acquire(update.id)).toBe(false);
+
+    await vi.waitFor(() => expect(capturedOnRunCreated).toBeTypeOf('function'));
+    capturedOnRunCreated('run-primary', { providerId: 'vision-api', model: 'vision-pro' });
+    capturedOnRunCreated('run-fallback', { providerId: 'fallback-tui', model: 'fallback-model' });
+    await vi.waitFor(() => expect(current.runs.at(-1).runId).toBe('run-fallback'));
+    expect(current.providerId).toBe('fallback-tui');
+    expect(current.model).toBe('fallback-model');
+
+    finishRun({
+      text: JSON.stringify(spec),
+      runId: 'run-fallback',
+      provider: { id: 'fallback-tui' },
+      model: 'fallback-model',
+    });
+    await vi.waitFor(() => expect(current.status).toBe('ready'));
+    expect(listActiveRenders().filter((render) => render.kind === 'threejs-model')).toEqual([]);
+    expect(summarizeSystemActivity({ renders: listActiveRenders() }).idle).toBe(true);
+    expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true);
+
+    // While maintenance holds the drain, new generations are refused before mutating state.
+    await expect(startGeneration(current.id, { providerId: 'vision-api' }))
+      .rejects.toMatchObject({ status: 503, code: 'MAINTENANCE_HELD' });
+    expect(current.status).toBe('ready');
+    expect(listActiveRenders().filter((render) => render.kind === 'threejs-model')).toEqual([]);
+    maintenance.deferredUpdate.finish(update.id, false);
+
+    // Failed generations also release their Live Activity slot and preserve the failing runId/provider.
+    let failRun;
+    let failOnRunCreated;
+    runPromptThroughProvider.mockImplementationOnce((options) => {
+      failOnRunCreated = options.onRunCreated;
+      return new Promise((_resolve, reject) => { failRun = reject; });
+    });
+    await startGeneration(current.id, { providerId: 'vision-api', model: 'vision-pro' });
+    expect(listActiveRenders()).toContainEqual(expect.objectContaining({
+      kind: 'threejs-model',
+      to: '/3d/threejs/threejs-live-activity',
+    }));
+    await vi.waitFor(() => expect(failOnRunCreated).toBeTypeOf('function'));
+    failOnRunCreated('run-failed', { providerId: 'fallback-tui', model: 'fallback-model' });
+    failRun(new Error('TUI run timed out'));
+    await vi.waitFor(() => expect(current.status).toBe('failed'));
+    expect(current.runs.at(-1)).toMatchObject({
+      status: 'failed',
+      runId: 'run-failed',
+      providerId: 'fallback-tui',
+      model: 'fallback-model',
+    });
+    expect(listActiveRenders().filter((render) => render.kind === 'threejs-model')).toEqual([]);
+
+    // Startup mutation errors also release the slot immediately instead of leaking it.
+    store.mutateModel.mockRejectedValueOnce(new Error('db write failed'));
+    await expect(startGeneration(current.id, { providerId: 'vision-api' })).rejects.toThrow('db write failed');
+    expect(listActiveRenders().filter((render) => render.kind === 'threejs-model')).toEqual([]);
   });
 });

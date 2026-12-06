@@ -19,12 +19,19 @@ import { evaluateThreejsRigReadiness } from '../../lib/threejs/threejsModelRig.j
 import { GENERAL_FAMILY_ID } from '../../lib/threejs/threejsModelFamilies.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
 import { getProviderById } from '../provider/providers.js';
+import { admittedRenderMap } from '../renderActivity.js';
 import { buildThreejsGenerationPrompt, REFERENCE_IMAGE_UNAVAILABLE } from './prompt.js';
 import { trimRuns, updateRun } from '../modelStore.js';
 import * as store from './db.js';
 
 const SUPPORTED_PROVIDER_TYPES = new Set(['api', 'cli', 'tui']);
-const activeOperations = new Set();
+// Tracked in renderActivity + maintenance admission so Live Activity, the
+// system-idle verdict and update preflight observe in-flight Three.js
+// generations continuously across retries/fallbacks and post-LLM audits.
+const activeOperations = admittedRenderMap('threejs-model', {
+  noun: 'Three.js model generation',
+  link: (_operationId, modelId) => `/3d/threejs/${encodeURIComponent(modelId)}`,
+});
 
 const cleanError = (error) => String(error?.message || error || 'Generation failed').slice(0, 2_000);
 const isReferenceImageUnavailable = (value) => value?.error === REFERENCE_IMAGE_UNAVAILABLE && Object.keys(value).length === 1;
@@ -44,7 +51,7 @@ async function resolveProvider(providerId) {
   return provider;
 }
 
-async function failGeneration(id, operationId, error) {
+async function failGeneration(id, operationId, error, runMeta = null) {
   const message = cleanError(error);
   await store.mutateModel(id, (current) => {
     if (current.generationOperationId !== operationId) return null;
@@ -55,11 +62,15 @@ async function failGeneration(id, operationId, error) {
       generationOperationId: null,
       runs: updateRun(current.runs, operationId, {
         status: 'failed',
+        ...(runMeta?.runId ? { runId: runMeta.runId } : {}),
+        ...(runMeta?.providerId ? { providerId: runMeta.providerId } : {}),
+        ...(runMeta?.model !== undefined ? { model: runMeta.model } : {}),
         error: message,
         completedAt: new Date().toISOString(),
       }),
     };
   }).catch((persistError) => {
+    if (persistError?.status !== 404) activeOperations.markUnsettled(operationId);
     console.error(`❌ Three.js model ${id} failure could not be persisted: ${persistError.message}`);
   });
 }
@@ -97,6 +108,8 @@ async function executeGeneration({
   prompt,
   family,
 }) {
+  let lastRunMeta = null;
+  let runMetaWrite = Promise.resolve();
   try {
     const result = await runPromptThroughProvider({
       provider,
@@ -120,7 +133,27 @@ async function executeGeneration({
       // A provider reporting inaccessible input has completed the prompt. Keep it out of schema retries.
       responseSchema: isGenerationResponse,
       timeout: Math.max(provider.timeout || 0, 10 * 60 * 1000),
+      onRunCreated: (runId, meta) => {
+        const nextRunMeta = {
+          runId,
+          providerId: meta?.providerId || provider.id,
+          model: meta?.model ?? requestedModel ?? provider.defaultModel ?? null,
+        };
+        lastRunMeta = nextRunMeta;
+        runMetaWrite = runMetaWrite.then(() => store.mutateModel(id, (current) => {
+          if (current.generationOperationId !== operationId || lastRunMeta !== nextRunMeta) return null;
+          return {
+            ...current,
+            providerId: nextRunMeta.providerId,
+            model: nextRunMeta.model,
+            runs: updateRun(current.runs, operationId, nextRunMeta),
+          };
+        })).catch((persistError) => {
+          console.error(`❌ Three.js model ${id} active run could not be persisted: ${persistError.message}`);
+        });
+      },
     });
+    await runMetaWrite;
     const extracted = extractJson(result.text, {
       skipInnerFence: true,
       shapePredicate: isGenerationResponse,
@@ -220,8 +253,9 @@ async function executeGeneration({
       console.log(`🦴 Three.js model ${id} declares an articulation graph: ${rig.jointCount} joint(s), ${rig.socketCount} pivot socket(s)`);
     }
   } catch (error) {
+    await runMetaWrite;
     console.error(`❌ Three.js model generation failed for ${id}: ${cleanError(error)}`);
-    await failGeneration(id, operationId, error);
+    await failGeneration(id, operationId, error, lastRunMeta);
   } finally {
     activeOperations.delete(operationId);
   }
@@ -322,44 +356,50 @@ export async function startGeneration(id, {
     feedback: effectiveFeedback,
     family: effectiveFamily,
   });
-  const next = await store.mutateModel(id, (fresh) => {
-    if (fresh.status === 'generating') {
-      throw new ServerError('This model is already generating', { status: 409, code: 'MODEL_BUSY' });
-    }
-    return {
-      ...fresh,
-      prompt: effectivePrompt,
-      providerId: provider.id,
-      model: model || provider.defaultModel || null,
-      effort: effectiveEffort,
-      family: effectiveFamily,
-      referenceImages: effectiveReferences,
-      status: 'generating',
-      error: null,
-      generationOperationId: operationId,
-      runs: trimRuns([
-        ...(Array.isArray(fresh.runs) ? fresh.runs : []),
-        {
-          operationId,
-          status: 'running',
-          providerId: provider.id,
-          model: model || provider.defaultModel || null,
-          effort: effectiveEffort,
-          family: effectiveFamily,
-          images: [current.sourceImage.filename, ...effectiveReferences.map((ref) => ref.filename)],
-          feedback: effectiveFeedback || null,
-          startedAt,
-          completedAt: null,
-          runId: null,
-          error: null,
-        },
-      ]),
-    };
-  });
+  activeOperations.set(operationId, id);
+  let next;
+  try {
+    next = await store.mutateModel(id, (fresh) => {
+      if (fresh.status === 'generating') {
+        throw new ServerError('This model is already generating', { status: 409, code: 'MODEL_BUSY' });
+      }
+      return {
+        ...fresh,
+        prompt: effectivePrompt,
+        providerId: provider.id,
+        model: model || provider.defaultModel || null,
+        effort: effectiveEffort,
+        family: effectiveFamily,
+        referenceImages: effectiveReferences,
+        status: 'generating',
+        error: null,
+        generationOperationId: operationId,
+        runs: trimRuns([
+          ...(Array.isArray(fresh.runs) ? fresh.runs : []),
+          {
+            operationId,
+            status: 'running',
+            providerId: provider.id,
+            model: model || provider.defaultModel || null,
+            effort: effectiveEffort,
+            family: effectiveFamily,
+            images: [current.sourceImage.filename, ...effectiveReferences.map((ref) => ref.filename)],
+            feedback: effectiveFeedback || null,
+            startedAt,
+            completedAt: null,
+            runId: null,
+            error: null,
+          },
+        ]),
+      };
+    });
+  } catch (error) {
+    activeOperations.delete(operationId);
+    throw error;
+  }
 
-  activeOperations.add(operationId);
   setImmediate(() => {
-    void executeGeneration({
+    void activeOperations.run(operationId, () => executeGeneration({
       id,
       operationId,
       provider,
@@ -368,7 +408,7 @@ export async function startGeneration(id, {
       imagePaths,
       prompt: generationPrompt,
       family: effectiveFamily,
-    });
+    }));
   });
   return next;
 }
