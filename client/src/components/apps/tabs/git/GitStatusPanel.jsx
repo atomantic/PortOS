@@ -100,7 +100,9 @@ export default function GitStatusPanel({ repoPath, gitInfo, loadGitInfo }) {
             </div>
           ))}
           {(!gitInfo.status?.files || gitInfo.status.files.length === 0) && (
-            <div className="text-gray-500 text-sm">No changes</div>
+            <div className="text-gray-500 text-sm">
+              {gitInfo.status?.clean === null ? 'Unable to read working-tree status' : 'No changes'}
+            </div>
           )}
         </div>
       </div>

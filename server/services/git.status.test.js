@@ -60,4 +60,10 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('Git tab reads', () => {
     expect(info.status.clean).toBe(true);
     expect(info.pendingOperations).toContain('cherry-pick');
   });
+
+  it('reports status.clean as null rather than true when git status fails', async () => {
+    const info = await getGitInfo(join(sandbox.scratch, 'missing-repo'));
+    expect(info.status).toEqual({ clean: null, files: [] });
+    expect(info.pendingOperations).toBeNull();
+  });
 });

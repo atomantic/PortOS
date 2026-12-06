@@ -237,6 +237,21 @@ describe('GitTab clean-on-origin action gating', () => {
     await screen.findByText('No changes');
     expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
   });
+
+  it('keeps Open PR, Reset to origin, and View Diff enabled when working-tree status is unknown (null sentinel)', async () => {
+    getGitInfo.mockResolvedValue({
+      ...cleanSyncedDefault,
+      status: { clean: null, files: [] },
+    });
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    expect(await screen.findByText('Unable to read working-tree status')).toBeInTheDocument();
+    expect(screen.queryByText('Clean')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open PR with agent' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'View Diff' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Rebase & push' })).toBeDisabled();
+  });
 });
 
 describe('GitTab managed repository sources', () => {
