@@ -127,6 +127,7 @@ describe('GitTab clean-on-origin action gating', () => {
     diffStats: { files: 0, insertions: 0, deletions: 0 },
     status: { clean: true, files: [], staged: 0, unstaged: 0 },
     originComparison: { ahead: 0, behind: 0 },
+    pendingOperations: [],
   };
 
   it('disables mutation actions when clean and synced on the default branch, even if linked worktree branches are ahead', async () => {
@@ -219,6 +220,21 @@ describe('GitTab clean-on-origin action gating', () => {
 
     await screen.findByText('No changes');
     expect(screen.getByRole('button', { name: 'Open PR with agent' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
+  });
+
+  it('keeps Reset to origin enabled when a Git sequencer operation is pending or unknown on a clean synced branch', async () => {
+    getGitInfo.mockResolvedValue({ ...cleanSyncedDefault, pendingOperations: ['cherry-pick'] });
+    const { unmount } = render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    await screen.findByText('No changes');
+    expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
+    unmount();
+
+    getGitInfo.mockResolvedValue({ ...cleanSyncedDefault, pendingOperations: null });
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    await screen.findByText('No changes');
     expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
   });
 });

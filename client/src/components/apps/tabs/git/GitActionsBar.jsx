@@ -157,8 +157,12 @@ export default function GitActionsBar({
   const hasPushableBranches = pushableBranches.length > 0;
 
   const actionBusy = rebasingAndPushing || otherWorkBusy || updating || pushingAll || resetting;
+  // Require an explicit empty pendingOperations array before treating reset as
+  // a no-op: an empty cherry-pick or other paused sequencer operation leaves a
+  // clean, synced tree that still needs Reset to origin to clear.
+  const noPendingOperations = Array.isArray(gitInfo?.pendingOperations) && gitInfo.pendingOperations.length === 0;
   const nothingForPullRequest = isClean && onDefaultBranch && notAheadOfOrigin;
-  const nothingToReset = !hasTrackedChanges && onDefaultBranch && syncedWithOrigin;
+  const nothingToReset = !hasTrackedChanges && onDefaultBranch && syncedWithOrigin && noPendingOperations;
 
   const pushTitle = hasPushableBranches
     ? `Push ${pushableBranches.length} branch${pushableBranches.length === 1 ? '' : 'es'} with unpushed commits (${pushableBranches.map(b => b.name).join(', ')})`
