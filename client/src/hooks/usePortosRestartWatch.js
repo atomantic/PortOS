@@ -164,11 +164,14 @@ export function usePortosRestartWatch({ enabled = true, active = false, onRestar
         // exact real-disconnect case this confirmation exists for.
         const ok = await checkHealth({ silent: true }).catch(() => null);
         if (pollingRef.current || !mountedRef.current || disconnectAttemptRef.current !== attempt) return;
-        // Confirm while the server is still down OR when it already bounced
+        // Confirm while the server is still down (only if the update is still
+        // active) OR when health positively proves the server already bounced
         // back inside the confirmation window (e.g. fast recovery after an
         // early failure where `app:operations:active` already cleared `active`
         // on reconnect).
-        if (!ok || hasHealthRestarted(ok, preUpdateVersionRef.current, maxUptimeRef.current)) arm({ healthDown: true });
+        if (!ok ? activeRef.current : hasHealthRestarted(ok, preUpdateVersionRef.current, maxUptimeRef.current)) {
+          arm({ healthDown: true });
+        }
       }, DISCONNECT_CONFIRM_MS);
     };
 

@@ -126,6 +126,24 @@ describe('useAppOperation — PortOS self-update handoff', () => {
     );
   });
 
+  it('does not arm on an unreachable health probe after an explicit app:update:error ended the update', async () => {
+    const { result } = renderHook(() => useAppOperation({ appId: PORTOS_APP_ID }));
+    act(() => { result.current.startUpdate(PORTOS_APP_ID, 'PortOS'); });
+    await act(async () => {});
+
+    mockCheckHealth.mockResolvedValue(null);
+    vi.useFakeTimers();
+    socketHandlers.get('disconnect')();
+    act(() => {
+      socketHandlers.get('app:update:error')({ appId: PORTOS_APP_ID, message: 'Preflight refused' });
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    vi.useRealTimers();
+
+    expect(result.current.restarting).toBe(false);
+    expect(mockToast.loading).not.toHaveBeenCalled();
+  });
+
   it('arms immediately when pm2-stop starts for a PortOS self-update', () => {
     const { result } = renderHook(() => useAppOperation({ appId: PORTOS_APP_ID }));
     act(() => { result.current.startUpdate(PORTOS_APP_ID, 'PortOS'); });
