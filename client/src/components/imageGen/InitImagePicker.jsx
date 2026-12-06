@@ -1,4 +1,4 @@
-// Single init / source image uploader for the Image Gen page (local mflux/Flux
+// Single init / source image uploader for the Image Gen page (local and cloud
 // image-to-image, plus edit-only models like Qwen-Image-Edit which require a
 // source). The caller owns the `initImage` object — `{ source, file, name,
 // previewUrl }` — and the 0..1 `strength`; this component only renders the
@@ -21,16 +21,11 @@ export default function InitImagePicker({
   onClear,
   onBrowse,
   editOnly = false,
-  backend = 'local',
   disabled = false,
 }) {
-  // i2i runs on every backend the page offers it for. The "Flux only" caveat is
-  // a LOCAL-runner constraint (non-FLUX mflux/diffusers models ignore the init
-  // image) — the cloud CLIs each feed it to their own image tool, so the caveat
-  // must not follow them.
   const subtitle = editOnly
     ? '(required — this model edits an existing image)'
-    : backend === 'local' ? '(image-to-image — Flux only)' : '(image-to-image)';
+    : '(image-to-image)';
   return (
     <div>
       <span className="block text-xs font-medium text-gray-400 mb-1">

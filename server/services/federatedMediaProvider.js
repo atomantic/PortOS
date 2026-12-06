@@ -1,4 +1,4 @@
-import { assertFlux2InputsCompatible } from '../lib/flux2Inputs.js';
+import { assertFlux2InputsCompatible } from '../lib/localImageModelInputs.js';
 /**
  * Provider-side federated media contract (wire v1).
  *

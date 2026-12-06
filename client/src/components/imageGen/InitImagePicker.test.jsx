@@ -17,23 +17,6 @@ describe('InitImagePicker', () => {
       />,
     );
     expect(screen.getByText(/Upload \(PNG\/JPG\/WebP\)/i)).toBeTruthy();
-    expect(screen.getByText(/image-to-image — Flux only/i)).toBeTruthy();
-  });
-
-  // The caveat is a LOCAL-runner constraint (non-FLUX mflux/diffusers models
-  // ignore the init image). Every cloud CLI feeds it to its own image tool, so
-  // it must not follow them.
-  it.each(['codex', 'grok', 'agy'])('drops the "Flux only" caveat on the %s backend', (backend) => {
-    render(
-      <InitImagePicker
-        initImage={EMPTY}
-        initImageStrength={0.4}
-        onStrengthChange={vi.fn()}
-        onPick={vi.fn()}
-        onClear={vi.fn()}
-        backend={backend}
-      />,
-    );
     expect(screen.getByText('(image-to-image)')).toBeTruthy();
     expect(screen.queryByText(/Flux only/i)).toBeNull();
   });

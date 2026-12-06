@@ -15,7 +15,6 @@ const DEFAULT_MODEL_LABEL = 'Default (Settings)';
 export function imageModeHasModel(mode, { showLocal = true } = {}) {
   if (!mode) return false;
   if (showLocal && mode === IMAGE_GEN_MODE.LOCAL) return true;
-  if (mode === IMAGE_GEN_MODE.RUNWAY || mode === IMAGE_GEN_MODE.FAL || mode === IMAGE_GEN_MODE.HIGGSFIELD || mode === IMAGE_GEN_MODE.GOOGLE) return true;
   return supportsCloudModelOverride(mode);
 }
 

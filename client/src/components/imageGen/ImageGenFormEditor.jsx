@@ -255,7 +255,7 @@ function ImageGenActionBar({ form, generation }) {
 
 function ImageGenModelInputs({ form, backend }) {
   const { fields, catalogs, images, derived } = form;
-  const { isLocalMode, effectiveMode, cloudModeLabel } = backend;
+  const { isLocalMode, cloudModeLabel } = backend;
   return (
     <>
       {isLocalMode && catalogs.lorasState === 'error' && (
@@ -294,7 +294,6 @@ function ImageGenModelInputs({ form, backend }) {
           onClear={images.handleClearInitImage}
           onBrowse={() => images.setGalleryPicker({ kind: 'init' })}
           editOnly={derived.isEditOnlyModel}
-          backend={effectiveMode}
         />
       )}
 
