@@ -52,37 +52,53 @@ function validProcessRecords(records) {
 const DARWIN_READER = ['/usr/bin/python3', ['-I', '-S', join(dirname(fileURLToPath(import.meta.url)), 'darwinTestProcesses.py')]];
 const DARWIN_READ_LIMITS = { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024 };
 
-export function readTestProcesses(pids = null, { platform = process.platform, exec = execFileSync } = {}) {
+function classifyReadFailure(error) {
+  return error?.code === 'ETIMEDOUT' || error?.killed === true ? 'timeout' : 'unavailable';
+}
+
+export function readTestProcesses(pids = null, { platform = process.platform, exec = execFileSync, scope = null, onFailure } = {}) {
   try {
     let records = null;
     if (platform === 'darwin') {
+      const request = pids ?? scope;
       records = JSON.parse(exec(...DARWIN_READER, {
-        ...DARWIN_READ_LIMITS, input: JSON.stringify(pids), stdio: ['pipe', 'pipe', 'ignore'],
+        ...DARWIN_READ_LIMITS, killSignal: 'SIGKILL', input: JSON.stringify(request), stdio: ['pipe', 'pipe', 'ignore'],
       }));
     } else if (platform === 'linux') {
       const ids = pids ?? readdirSync('/proc').filter(name => /^\d+$/.test(name)).map(Number);
       records = ids.map(linuxProcess).filter(Boolean);
     }
-    return validProcessRecords(records) ? records : null;
-  } catch { return null; }
+    if (validProcessRecords(records)) return records;
+    onFailure?.('unavailable');
+    return null;
+  } catch (error) {
+    onFailure?.(classifyReadFailure(error));
+    return null;
+  }
 }
 
 /**
  * `readTestProcesses` for callers racing their own deadlines: the Darwin reader
  * runs without blocking the event loop those timers live on.
  */
-export async function readTestProcessesAsync(pids = null, { timeoutMs = DARWIN_READ_LIMITS.timeout } = {}) {
-  if (process.platform !== 'darwin') return readTestProcesses(pids);
+export async function readTestProcessesAsync(pids = null, { timeoutMs = DARWIN_READ_LIMITS.timeout, scope = null, onFailure } = {}) {
+  if (process.platform !== 'darwin') return readTestProcesses(pids, { scope, onFailure });
   try {
+    const request = pids ?? scope;
     const reading = promisify(execFile)(...DARWIN_READER, {
       ...DARWIN_READ_LIMITS, timeout: Math.min(DARWIN_READ_LIMITS.timeout, timeoutMs), killSignal: 'SIGKILL',
     });
     // A reader that dies before reading its request already rejects `reading`.
     reading.child.stdin.on('error', () => {});
-    reading.child.stdin.end(JSON.stringify(pids));
+    reading.child.stdin.end(JSON.stringify(request));
     const records = JSON.parse((await reading).stdout);
-    return validProcessRecords(records) ? records : null;
-  } catch { return null; }
+    if (validProcessRecords(records)) return records;
+    onFailure?.('unavailable');
+    return null;
+  } catch (error) {
+    onFailure?.(classifyReadFailure(error));
+    return null;
+  }
 }
 
 function rootUnder(path, parent, prefix) {
