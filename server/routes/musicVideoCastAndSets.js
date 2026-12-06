@@ -1,6 +1,6 @@
 /**
  * Cast and sets routes of the Music Video surface: catalog check-in, generation, image edits, feedback and approval (#16097).
- * Mounted from musicVideo.js at the position of its first route so match order
+ * Mounted from musicVideo/index.js at the position of its first route so match order
  * against the remaining routes is unchanged.
  */
 

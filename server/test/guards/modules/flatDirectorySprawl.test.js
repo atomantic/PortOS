@@ -23,8 +23,8 @@ const FLAT_LIMITS = {
     },
   },
   'server/routes': {
-    ceiling: 261,
-    clusters: { brain: 16, catalog: 10, cos: 14, meatspace: 10, media: 8, music: 19, video: 11 },
+    ceiling: 260,
+    clusters: { brain: 16, catalog: 10, cos: 14, meatspace: 10, media: 8, music: 18, video: 11 },
   },
   'client/src/components/musicVideo': {
     ceiling: 180,

@@ -24,7 +24,7 @@ vi.mock('../services/settings.js', () => ({
   updateSettingsWith: vi.fn(async (mutate) => { stored = await mutate(stored); return stored; }),
 }));
 
-const { default: musicVideoRoutes } = await import('./musicVideo.js');
+const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects.js');
 const fonts = await import('../services/musicVideo/coverFonts.js');
 const { sfntFont } = await import('../services/musicVideo/__fontFixture.js');

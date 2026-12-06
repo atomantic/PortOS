@@ -15,7 +15,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
 const { default: storyboardRoutes } = await import('../../routes/storyboards.js');
-const { default: musicVideoRoutes } = await import('../../routes/musicVideo.js');
+const { default: musicVideoRoutes } = await import('../../routes/musicVideo/index.js');
 const projects = await import('../musicVideo/projects.js');
 const { PATHS } = await import('../../lib/paths.js');
 const { mkdir, writeFile } = await import('node:fs/promises');

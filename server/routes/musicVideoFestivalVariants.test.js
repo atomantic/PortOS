@@ -39,7 +39,7 @@ const { PATHS } = await import('../lib/fileUtils.js');
 const { youtubeAdapter } = await import('../services/musicVideo/publish/youtube.js');
 const { sanitizeRecordForWire } = await import('../lib/syncWire.js');
 
-// Drive the routes over HTTP, mounted where musicVideo.js mounts them, with the
+// Drive the routes over HTTP, mounted where musicVideo/index.js mounts them, with the
 // production JSON parser and error middleware.
 const app = express();
 app.use(express.json());

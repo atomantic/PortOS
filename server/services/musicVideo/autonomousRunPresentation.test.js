@@ -12,7 +12,7 @@ const ROOT = () => lazyTempDataRoot('mv-auto-present-test-');
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
-const { default: musicVideoRoutes } = await import('../../routes/musicVideo.js');
+const { default: musicVideoRoutes } = await import('../../routes/musicVideo/index.js');
 const projects = await import('./projects.js');
 const { __autonomousProcessId } = await import('./autonomousService.js');
 

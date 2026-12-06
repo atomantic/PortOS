@@ -44,7 +44,7 @@ vi.mock('../services/musicVideo/excerptRender.js', async original => ({ ...await
 }));
 
 const { captureMusicVideoEvidence } = await import('../lib/musicVideo/musicVideoDependencies.js');
-const { default: router } = await import('./musicVideo.js');
+const { default: router } = await import('./musicVideo/index.js');
 const store = await import('../services/musicVideo/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 const { saveGeneratedDevArtifact } = await import('../services/musicVideo/devArtifactService.js');

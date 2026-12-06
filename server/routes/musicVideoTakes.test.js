@@ -69,7 +69,7 @@ const ROOT = () => lazyTempDataRoot('mv-takes-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
-const { default: musicVideoRoutes } = await import('./musicVideo.js');
+const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects.js');
 const boardEdits = await import('../services/musicVideo/projects/projectBoardEdits.js');
 const { productionReviewBasis } = await import('../services/musicVideo/productionReview.js');

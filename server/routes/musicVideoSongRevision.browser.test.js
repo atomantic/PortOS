@@ -47,7 +47,7 @@ describe.skipIf(!canRun)('song revision in Chrome (client dependencies required)
   it('forks, edits, generates, listens and selects without altering the previous version', async () => {
     // Load data-owning modules only when this browser workflow will actually run.
     const { PATHS } = await import('../lib/paths.js');
-    const { default: router } = await import('./musicVideo.js');
+    const { default: router } = await import('./musicVideo/index.js');
     const store = await import('../services/musicVideo/projects.js');
     songs = await import('../services/musicVideo/songRevision.js');
     ({ musicVideoEvents } = await import('../services/musicVideo/events.js'));

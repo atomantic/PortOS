@@ -1,6 +1,6 @@
 /**
  * Development-artifact routes of the Music Video surface: import, review notes and file download (#16097).
- * Mounted from musicVideo.js at the position of its first route so match order
+ * Mounted from musicVideo/index.js at the position of its first route so match order
  * against the remaining routes is unchanged.
  */
 

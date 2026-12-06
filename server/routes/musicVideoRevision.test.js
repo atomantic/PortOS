@@ -66,7 +66,7 @@ vi.mock('../services/musicVideo/render.js', async (importOriginal) => ({
   planMusicVideoRender: vi.fn(async () => ({ ffmpeg: 'ffmpeg', audioPath: '/a/song.wav', composed: true, clips: CLIPS, audioDurationSec: 30 })),
 }));
 
-const { default: musicVideoRoutes } = await import('./musicVideo.js');
+const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects.js');
 const { recoverStuckMusicVideoExcerpts } = await import('../services/musicVideo/excerptRender.js');
 const { captureMusicVideoEvidence } = await import('../lib/musicVideo/musicVideoDependencies.js');

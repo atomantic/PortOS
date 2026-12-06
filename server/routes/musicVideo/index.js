@@ -1,0 +1,245 @@
+/**
+ * Music Video Routes (`/api/music-video`) — core project CRUD plus domain sub-routers
+ * (`lyrics`, `mediaPool`, `treatment`, `render`) and existing feature routers.
+ *
+ * Static one-segment GET routes (`/picker`, `/catalog-completion`, `/names`, `/midi-sources`)
+ * are registered before `GET /:id` so they are never captured as a project id.
+ */
+
+import {
+  musicVideoCatalogCompletionSchema,
+  musicVideoCompletionSchema,
+  musicVideoFinishedOutsideSchema,
+  musicVideoPacingRecutSchema,
+  musicVideoProjectCloneSchema,
+  musicVideoProjectCreateSchema,
+  musicVideoProjectListQuerySchema,
+  musicVideoProjectPatchQuerySchema,
+  musicVideoProjectPickerQuerySchema,
+  musicVideoProjectUpdateSchema,
+} from '../../lib/musicVideo/routeValidation/project.js';
+import { activeDcp } from '../../services/musicVideo/dcp.js';
+import { Router } from '../../lib/http/index.js';
+import { finishedOutsideBlocker } from '../../lib/musicVideo/musicVideoFinishedOutside.js';
+import { musicVideoCompletionBlocker } from '../../lib/musicVideo/musicVideoCompletion.js';
+import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
+import { validateRequest } from '../../lib/validateRequest.js';
+import { recordRenderPinFields } from '../../lib/sharedSchemas.js';
+import { writeOriginScope } from '../../lib/writeOrigin.js';
+import { isPaginationRequested, parsePagination } from '../../lib/queryValidation.js';
+import {
+  listProjectPickerPage,
+  listProjectNames,
+  listMidiSourceRows,
+  listProjectPage,
+  listProjectVersionPage,
+  getProject,
+  createProject,
+  updateProject,
+  deleteProject,
+  mutateProjectRecord,
+} from '../../services/musicVideo/projects.js';
+import { updateProject as updateProjectEdit, previewProjectPacingRecut, recutProjectToPacing } from '../../services/musicVideo/projects/projectBoardEdits.js';
+import { listProjectCompletion, cloneProject } from '../../services/musicVideo/projects/projectFilmActions.js';
+import { requireProject } from '../../services/musicVideo/requireProject.js';
+import { resolveRenderVideoFile } from '../../services/musicVideo/finalRenderFile.js';
+import { labelProjectReferences } from '../../services/musicVideo/referenceLabels.js';
+import { getActiveMidiTranscriptionJobId } from '../../services/audioMidiTranscription.js';
+import { getActivePublishKitBuild } from '../../services/musicVideo/publishKit.js';
+import { presentProjectForRead } from '../../services/musicVideo/projects/projectPresentation.js';
+import { listProjectCards, listProjectCardPage } from '../../services/musicVideo/projects/projectCards.js';
+import { getMusicVideoOutroStats } from '../../services/musicVideo/statsOutro.js';
+import lyricsRoutes from './lyrics.js';
+import treatmentRoutes from './treatment.js';
+import mediaPoolRoutes from './mediaPool.js';
+import renderRoutes from './render.js';
+import storyRoutes from '../musicVideoStory.js';
+import festivalPacketRoutes from '../musicVideoFestivalPacket.js';
+import festivalVariantRoutes from '../musicVideoFestivalVariants.js';
+import makingOfStoryRoutes from '../musicVideoMakingOfStory.js';
+import researchSeedRoutes from '../musicVideoResearchSeed.js';
+import blenderRoutes from '../musicVideoBlender.js';
+import spendRoutes from '../musicVideoSpend.js';
+import productionReviewRoutes from '../musicVideoProductionReview.js';
+import compositionRoutes from '../musicVideoComposition.js';
+import sceneRoutes from '../musicVideoScenes.js';
+import deliveryRoutes from '../musicVideoDelivery.js';
+import publishRoutes from '../musicVideoPublish.js';
+import runRoutes from '../musicVideoRuns.js';
+import devArtifactRoutes from '../musicVideoDevArtifacts.js';
+import castAndSetsRoutes from '../musicVideoCastAndSets.js';
+
+const router = Router();
+// A take decision's reply carries the change, so its own tab can skip the refetch its broadcast asks for.
+router.use(writeOriginScope);
+
+// #3231 Phase 4: per-record image render pin extended at the route layer so sync schemas stay untouched.
+const projectCreateSchema = musicVideoProjectCreateSchema.extend(recordRenderPinFields);
+const projectUpdateSchema = musicVideoProjectUpdateSchema.extend(recordRenderPinFields);
+
+const withProjectCursor = (page) => ({
+  ...page, nextCursor: page.offset + page.limit < page.total ? String(page.offset + page.limit) : null,
+});
+const projectPaging = (query, useCursor) => {
+  const cursor = parseInt(query.cursor, 10);
+  return parsePagination(useCursor && Number.isInteger(cursor) && cursor >= 0 ? { ...query, offset: String(cursor) } : query,
+    { defaultLimit: 50, maxLimit: 500 });
+};
+
+// Unpaged requests return cards in store order; explicit pagination without summary=1 returns full records.
+router.get('/', asyncHandler(async (req, res) => {
+  const query = validateRequest(musicVideoProjectListQuerySchema, req.query);
+  if (query.summary === '1' || query.summary === 'true') {
+    const paging = projectPaging(query, true);
+    if (query.versionRoot) return res.json(withProjectCursor(await listProjectVersionPage(query.versionRoot, paging)));
+    return res.json(withProjectCursor(await listProjectCardPage({ ...paging, q: query.q, statusFilter: query.statusFilter })));
+  }
+  if (isPaginationRequested(query)) {
+    const page = await listProjectPage(projectPaging(query, false));
+    return res.json({ ...page, items: await Promise.all(page.items.map((project) => presentProjectForRead(project))) });
+  }
+  res.json(await listProjectCards());
+}));
+
+router.get('/picker', asyncHandler(async (req, res) => {
+  const query = validateRequest(musicVideoProjectPickerQuerySchema, req.query);
+  res.json(withProjectCursor(await listProjectPickerPage(projectPaging(query, true))));
+}));
+
+router.get('/catalog-completion', asyncHandler(async (req, res) => {
+  const { ingredientId } = validateRequest(musicVideoCatalogCompletionSchema, req.query);
+  res.json(await listProjectCompletion({ ingredientIds: [...new Set(ingredientId)] }));
+}));
+
+// Sidebar sub-nav rows; registered before /:id so "names" is not read as an id.
+router.get('/names', asyncHandler(async (_req, res) => {
+  res.json(await listProjectNames());
+}));
+
+// Newest MIDI transcription per linked track for the Tracks page read-through.
+router.get('/midi-sources', asyncHandler(async (_req, res) => {
+  const newest = new Map();
+  for (const p of await listMidiSourceRows()) {
+    const midi = p.midiTranscription;
+    if (!p.trackId || !midi?.filename) continue;
+    const prev = newest.get(p.trackId);
+    if (!prev || (midi.createdAt || '') > (prev.midiTranscription.createdAt || '')) {
+      newest.set(p.trackId, p);
+    }
+  }
+  res.json([...newest.values()]);
+}));
+
+router.get('/:id', asyncHandler(async (req, res) => {
+  const p = await requireProject(req.params.id);
+  const activePublishKitBuild = getActivePublishKitBuild(p.id);
+  const presented = await presentProjectForRead(p, { catalogCheckinResolved: true });
+  const activeDcpBuild = activeDcp(p.id);
+  const activeMidiJob = getActiveMidiTranscriptionJobId(p.id);
+  res.json({ ...presented, ...(activePublishKitBuild ? { activePublishKitBuild } : {}), ...(activeDcpBuild ? { activeDcpBuild } : {}), ...(activeMidiJob ? { activeMidiJob } : {}) });
+}));
+
+router.post('/', asyncHandler(async (req, res) => {
+  const data = validateRequest(projectCreateSchema, req.body);
+  const project = await createProject(data);
+  res.status(201).json(project);
+}));
+
+router.post('/:id/clone', asyncHandler(async (req, res) => {
+  const options = validateRequest(musicVideoProjectCloneSchema, req.body || {});
+  res.status(201).json(await cloneProject(req.params.id, options));
+}));
+
+router.patch('/:id', asyncHandler(async (req, res) => {
+  const data = validateRequest(projectUpdateSchema, req.body);
+  if (data.renderHistoryId !== undefined && data.renderHistoryId !== null) {
+    const current = await requireProject(req.params.id);
+    if (data.renderHistoryId !== current.renderHistoryId) {
+      const resolved = await resolveRenderVideoFile(data.renderHistoryId);
+      if (!resolved) {
+        throw new ServerError("That render is not in this machine's video history.", {
+          status: 422,
+          code: 'MUSIC_VIDEO_RENDER_NOT_FOUND',
+        });
+      }
+    }
+  }
+  const answerEdit = validateRequest(musicVideoProjectPatchQuerySchema, req.query).edit === '1';
+  res.json(await (answerEdit ? updateProjectEdit(req.params.id, data) : updateProject(req.params.id, data)));
+}));
+
+// Names references saved before catalog naming existed; answers only the labels it filled.
+router.post('/:id/references/catalog-labels', asyncHandler(async (req, res) => {
+  await requireProject(req.params.id);
+  res.json({ labels: (await labelProjectReferences(req.params.id, { backfill: true, getProject, mutateProjectRecord }))?.labels || {} });
+}));
+
+// Finished outside PortOS: earlier steps count as done without forging approvals.
+router.put('/:id/finished-outside', asyncHandler(async (req, res) => {
+  const { finished, note } = validateRequest(musicVideoFinishedOutsideSchema, req.body);
+  if (finished) {
+    const blocker = finishedOutsideBlocker(await getProject(req.params.id));
+    if (blocker) throw new ServerError(blocker, { status: 409, code: 'MUSIC_VIDEO_NO_FINAL_RENDER' });
+  }
+  const finishedOutside = finished ? { markedAt: new Date().toISOString(), ...(note ? { note } : {}) } : null;
+  await updateProject(req.params.id, { finishedOutside });
+  res.json(await presentProjectForRead(await getProject(req.params.id)));
+}));
+
+// Director's own word on whether the video is finished (`complete`, `in-progress`, or `auto`).
+router.put('/:id/completion', asyncHandler(async (req, res) => {
+  const { state } = validateRequest(musicVideoCompletionSchema, req.body);
+  if (state !== 'auto') {
+    const blocker = musicVideoCompletionBlocker(await requireProject(req.params.id), state);
+    if (blocker) throw new ServerError(blocker, { status: 409, code: 'MUSIC_VIDEO_NO_FINAL_RENDER' });
+  }
+  await updateProject(req.params.id, { completion: state === 'auto' ? null : { state, markedAt: new Date().toISOString() } });
+  res.json(await presentProjectForRead(await getProject(req.params.id)));
+}));
+
+router.delete('/:id', asyncHandler(async (req, res) => {
+  await deleteProject(req.params.id);
+  res.json({ ok: true });
+}));
+
+router.get('/:id/pacing-recut', asyncHandler(async (req, res) => {
+  res.json(await previewProjectPacingRecut(req.params.id));
+}));
+
+router.post('/:id/pacing-recut', asyncHandler(async (req, res) => {
+  const { revision } = validateRequest(musicVideoPacingRecutSchema, req.body ?? {});
+  res.json(await recutProjectToPacing(req.params.id, revision));
+}));
+
+router.get('/:id/stats-outro', asyncHandler(async (req, res) => {
+  const project = await requireProject(req.params.id);
+  res.json({ stats: await getMusicVideoOutroStats(project) });
+}));
+
+router.get('/:id/credits-prefill', asyncHandler(async (req, res) => {
+  const project = await requireProject(req.params.id);
+  const { getMusicVideoCreditsPrefill } = await import('../../services/musicVideo/creditsOutro.js');
+  res.json({ credits: await getMusicVideoCreditsPrefill(project) });
+}));
+
+router.use('/', lyricsRoutes);
+router.use('/', treatmentRoutes);
+router.use('/', storyRoutes);
+router.use('/', festivalPacketRoutes);
+router.use('/', festivalVariantRoutes);
+router.use('/', makingOfStoryRoutes);
+router.use('/', researchSeedRoutes);
+router.use('/', blenderRoutes);
+router.use('/', spendRoutes);
+router.use('/', mediaPoolRoutes);
+router.use('/', renderRoutes);
+router.use('/', productionReviewRoutes);
+router.use('/', compositionRoutes);
+router.use('/', sceneRoutes);
+router.use('/', deliveryRoutes);
+router.use('/', publishRoutes);
+router.use('/', runRoutes);
+router.use('/', devArtifactRoutes);
+router.use('/', castAndSetsRoutes);
+
+export default router;

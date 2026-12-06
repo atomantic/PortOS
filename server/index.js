@@ -196,7 +196,7 @@ const creativeDirectorRoutes = createLazyRouter(() => import('./routes/creativeD
 const creativeCommissionRoutes = createLazyRouter(() => import('./routes/creativeCommissions.js'));
 const gamesRoutes = createLazyRouter(() => import('./routes/games.js'));
 const fableLoomRoutes = createLazyRouter(() => import('./routes/fableLoom.js'));
-const musicVideoRoutes = createLazyRouter(() => import('./routes/musicVideo.js'));
+const musicVideoRoutes = createLazyRouter(() => import('./routes/musicVideo/index.js'));
 const musicVideoCharacterStyleRoutes = createLazyRouter(() => import('./routes/musicVideoCharacterStyles.js'));
 const musicVideoCameoRoutes = createLazyRouter(() => import('./routes/musicVideoCameos.js'));
 const spriteRoutes = createLazyRouter(() => import('./routes/sprites.js'));

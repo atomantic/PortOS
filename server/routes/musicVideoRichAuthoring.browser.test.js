@@ -59,7 +59,7 @@ describe.skipIf(!canRun)('rich document authoring in a real browser (Chrome, ffm
   it('[fidelity] authors and accepts a Three.js world through the real UI and renders its reviewed proof', async () => {
     // Skipped suites do not run cleanup hooks: load data-owning services only here.
     const { PATHS } = await import('../lib/paths.js');
-    const { default: router } = await import('./musicVideo.js');
+    const { default: router } = await import('./musicVideo/index.js');
     const store = await import('../services/musicVideo/projects.js');
     const { saveGeneratedDevArtifact } = await import('../services/musicVideo/devArtifactService.js');
     await mkdir(PATHS.music, { recursive: true });
