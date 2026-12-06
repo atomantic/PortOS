@@ -26,7 +26,7 @@ import { normalizePersistentMindMaintainer } from '../../lib/persistent/persiste
 import { getActiveApps, getAppWorkTracker } from '../apps.js';
 import { readPersistentMindManagedApps } from './persistentMindManagedApps.js';
 import { loadState } from '../cos/cosState.js';
-import { addTask, firstLine, getCosTasks, getTaskById } from '../cos/cosTaskStore.js';
+import { addTask, firstLine, getRecentInternalTaskSummaries, getTaskById } from '../cos/cosTaskStore.js';
 import { getProviderPrerequisiteReadinessMap } from '../provider/providerPrerequisites.js';
 import { listManagedBackendModels } from '../localLlm.js';
 // listSelectableProviders, not listProviders: both reads below OFFER models
@@ -227,19 +227,13 @@ const boundedPromptCatalog = (catalog) => {
  * the mind itself wrote, so nothing new crosses a privacy boundary.
  */
 export async function readPersistentMindTaskInventory() {
-  const { tasks } = await getCosTasks();
-  // A copy, not the store's array: `getCosTasks` serves a cached parse.
-  return [...(Array.isArray(tasks) ? tasks : [])]
-    // `metadata.updatedAt` is stamped at creation and on every content edit, so
-    // it orders the queue by recency. An unstamped legacy task sorts oldest
-    // rather than dropping out of the list.
-    .sort((a, b) => String(b?.metadata?.updatedAt || '').localeCompare(String(a?.metadata?.updatedAt || '')))
-    .slice(0, MAX_INVENTORY_TASKS)
+  const summaries = await getRecentInternalTaskSummaries(MAX_INVENTORY_TASKS);
+  return (Array.isArray(summaries) ? summaries : [])
     .map((task) => ({
       id: String(task?.id || ''),
       status: String(task?.status || 'unknown'),
       description: firstLine(task?.description).slice(0, MAX_INVENTORY_DESCRIPTION_CHARS),
-      appId: typeof task?.metadata?.app === 'string' ? task.metadata.app : null,
+      appId: typeof task?.appId === 'string' ? task.appId : null,
       queuedByMind: typeof task?.id === 'string' && task.id.startsWith(MIND_TASK_ID_PREFIX),
     }))
     .filter((entry) => entry.id && entry.description);

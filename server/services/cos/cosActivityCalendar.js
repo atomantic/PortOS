@@ -19,23 +19,20 @@ import { loadCompletionOrderIndex } from './cosAgentCompletionIndex.js';
 // Grid dates use UTC midnight to represent a local calendar label for date arithmetic.
 const gridDayKey = (date) => date.toISOString().slice(0, 10);
 
-function completionDay(completedAt, timezone) {
-  const ms = Date.parse(completedAt);
-  return Number.isFinite(ms) ? todayInTimezone(timezone, new Date(ms)) : null;
-}
-
 /**
  * Completed runs per day, from `sinceStr` forward, across both stores.
  *
  * Live state is walked FIRST so its ids can seed a set the index pass skips: a record caught mid-archive is
  * in both stores (`archiveStaleAgents` indexes it before evicting it), and deduping the other way would
- * copy the whole index. Days before `sinceStr` are dropped as read. `getAgentDates()` can't be used: it
- * discards the ids the live-state dedupe needs.
+ * copy the whole index. Days before `sinceStr` are dropped as read, and valid completion timestamps earlier
+ * than `sinceStartMs` are skipped before invoking `Intl.DateTimeFormat` via `todayInTimezone()`.
+ * `getAgentDates()` can't be used: it discards the ids the live-state dedupe needs.
  */
 async function countRunsByDate(sinceStr, timezone) {
   const [index, state, order] = await Promise.all([loadAgentIndex(), loadState(), loadCompletionOrderIndex()]);
   const counts = new Map();
   const liveIds = new Set();
+  const sinceStartMs = localDayRangeUtc(sinceStr, timezone)?.start.getTime() ?? null;
 
   const count = (date) => {
     if (date && date >= sinceStr) counts.set(date, (counts.get(date) || 0) + 1);
@@ -44,12 +41,20 @@ async function countRunsByDate(sinceStr, timezone) {
   for (const agent of Object.values(state.agents || {})) {
     if (agent.status !== 'completed' || !agent.completedAt) continue;
     liveIds.add(agent.id);
-    count(completionDay(agent.completedAt, timezone));
+    const ms = Date.parse(agent.completedAt);
+    if (!Number.isFinite(ms) || (sinceStartMs !== null && ms < sinceStartMs)) continue;
+    count(todayInTimezone(timezone, new Date(ms)));
   }
 
   for (const [agentId, date] of index) {
     if (liveIds.has(agentId)) continue;
-    count(completionDay(order.get(agentId)?.completedAt, timezone) ?? date);
+    const ms = Date.parse(order.get(agentId)?.completedAt);
+    if (Number.isFinite(ms)) {
+      if (sinceStartMs !== null && ms < sinceStartMs) continue;
+      count(todayInTimezone(timezone, new Date(ms)));
+    } else {
+      count(date);
+    }
   }
 
   return counts;

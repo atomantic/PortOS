@@ -8,8 +8,9 @@ const mocks = vi.hoisted(() => ({
     defaultModel: 'gpt-5', models: ['gpt-5', 'gpt-5-mini', 'gpt-5.6-sol', 'gpt-5.6-luna'],
   }],
   existing: null,
-  cosTasks: [],
+  cosTaskSummaries: [],
   addTask: vi.fn(),
+  getRecentInternalTaskSummaries: vi.fn(),
   getTaskById: vi.fn(),
   getAppWorkTracker: vi.fn(),
   resolveAppForgeTarget: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock('../cos/cosState.js', () => ({ loadState: vi.fn(async () => mocks.root) 
 vi.mock('../cos/cosTaskStore.js', () => ({
   addTask: (...args) => mocks.addTask(...args),
   firstLine: (value) => (value || '').split('\n').map((line) => line.trim()).find(Boolean) || '',
-  getCosTasks: vi.fn(async () => ({ tasks: mocks.cosTasks })),
+  getRecentInternalTaskSummaries: (...args) => mocks.getRecentInternalTaskSummaries(...args),
   getTaskById: (...args) => mocks.getTaskById(...args),
 }));
 vi.mock('../provider/providers.js', () => ({ listSelectableProviders: vi.fn(async () => mocks.providers) }));
@@ -84,7 +85,8 @@ beforeEach(() => {
     defaultModel: 'gpt-5', models: ['gpt-5', 'gpt-5-mini', 'gpt-5.6-sol', 'gpt-5.6-luna'],
   }];
   mocks.existing = null;
-  mocks.cosTasks = [];
+  mocks.cosTaskSummaries = [];
+  mocks.getRecentInternalTaskSummaries.mockImplementation(async (limit = Infinity) => mocks.cosTaskSummaries.slice(0, limit));
   mocks.getAppWorkTracker.mockResolvedValue({ resolved: 'plan' });
   mocks.resolveAppForgeTarget.mockResolvedValue({ tracker: 'plan', target: null });
   // The roster caches its forge resolution for 30s, which would otherwise carry
@@ -306,22 +308,32 @@ describe('persistent mind CoS-task capability', () => {
   });
 
   it('shows the mind what the CoS queue already holds, newest first, including completed work', async () => {
-    mocks.cosTasks = [
-      {
-        id: 'sys-mind-older',
-        status: 'completed',
-        description: 'Unify the tool-calling interface\nsecond line ignored',
-        metadata: { app: 'portos', updatedAt: '2026-09-01T00:00:00.000Z' },
-      },
+    mocks.cosTaskSummaries = [
       {
         id: 'sys-newer',
         status: 'in_progress',
         description: 'Fix the npm engine mismatch',
-        metadata: { app: 'portos', updatedAt: '2026-09-03T00:00:00.000Z' },
+        appId: 'portos',
+        updatedAt: '2026-09-03T00:00:00.000Z',
+      },
+      {
+        id: 'sys-mind-older',
+        status: 'completed',
+        description: 'Unify the tool-calling interface\nsecond line ignored',
+        appId: 'portos',
+        updatedAt: '2026-09-01T00:00:00.000Z',
+      },
+      {
+        id: '',
+        status: 'pending',
+        description: 'Dropped because id is empty',
+        appId: 'portos',
+        updatedAt: '2026-08-30T00:00:00.000Z',
       },
     ];
 
     const inventory = await readPersistentMindTaskInventory();
+    expect(mocks.getRecentInternalTaskSummaries).toHaveBeenCalledWith(25);
     expect(inventory).toEqual([
       { id: 'sys-newer', status: 'in_progress', description: 'Fix the npm engine mismatch', appId: 'portos', queuedByMind: false },
       { id: 'sys-mind-older', status: 'completed', description: 'Unify the tool-calling interface', appId: 'portos', queuedByMind: true },
