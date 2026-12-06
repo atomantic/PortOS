@@ -5,15 +5,19 @@ const spawnMock = vi.fn();
 vi.mock('../lib/childProcess.js', () => ({ spawn: (...args) => spawnMock(...args) }));
 vi.mock('./github/github.js', () => ({ execGh: vi.fn() }));
 
+import { SSE_CLEANUP_DELAY_MS } from '../lib/sseUtils.js';
 import { execGh } from './github/github.js';
 import {
   startForgeScopeRefresh,
   attachForgeScopeRefreshClient,
+  hasForgeScopeRefresh,
   cancelForgeScopeRefresh,
   forgeScopeMissingError,
   FORGE_REFRESH_TIMEOUT_MS,
 } from './forgeScopeRefresh.js';
 
+const APP_ID = 'app-001';
+const OTHER_APP_ID = 'app-002';
 const DEVICE_PROMPT = '\n! First copy your one-time code: ABCD-1234\nOpen this URL to continue in your web browser: https://ghe.example.com/login/device\n';
 
 const fakeChild = () => {
@@ -25,16 +29,16 @@ const fakeChild = () => {
 };
 
 // An SSE response double: every frame the job broadcasts, parsed.
-const attachFrames = (jobId) => {
+const attachFrames = (jobId, appId = APP_ID) => {
   const frames = [];
   const res = { writeHead: vi.fn(), write: (msg) => frames.push(JSON.parse(msg.replace(/^data: /, ''))), end: vi.fn(), on: vi.fn() };
-  expect(attachForgeScopeRefreshClient(jobId, res)).toBe(true);
+  expect(attachForgeScopeRefreshClient(jobId, res, appId)).toBe(true);
   return frames;
 };
 
 let child;
 // Settle a job so the per-host slot frees between tests.
-const settle = async (jobId) => { cancelForgeScopeRefresh(jobId); await vi.advanceTimersByTimeAsync(10); };
+const settle = async (jobId) => { cancelForgeScopeRefresh(jobId, APP_ID); await vi.advanceTimersByTimeAsync(10); };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -51,7 +55,7 @@ afterEach(() => {
 describe('startForgeScopeRefresh', () => {
   it('runs gh against the host with no env token and publishes the device code, then completes', async () => {
     process.env.GH_TOKEN = 'ambient-token';
-    const { jobId, adopted } = await startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['workflow'] });
+    const { jobId, adopted } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
     delete process.env.GH_TOKEN;
     const frames = attachFrames(jobId);
 
@@ -70,7 +74,7 @@ describe('startForgeScopeRefresh', () => {
   });
 
   it('replays the device code to a client that attaches after it was printed', async () => {
-    const { jobId } = await startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['workflow'] });
+    const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
     child.stderr.emit('data', Buffer.from(DEVICE_PROMPT));
 
     expect(attachFrames(jobId)).toEqual([expect.objectContaining({ type: 'device-code', code: 'ABCD-1234' })]);
@@ -78,7 +82,7 @@ describe('startForgeScopeRefresh', () => {
   });
 
   it('reports gh failing (user declined, restricted OAuth app) as an error frame', async () => {
-    const { jobId } = await startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['workflow'] });
+    const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
     const frames = attachFrames(jobId);
 
     child.stderr.emit('data', Buffer.from('X Authentication failed: access_denied\n'));
@@ -88,7 +92,7 @@ describe('startForgeScopeRefresh', () => {
   });
 
   it('reports a gh that cannot start as an error frame, not a crash', async () => {
-    const { jobId } = await startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['workflow'] });
+    const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
     const frames = attachFrames(jobId);
 
     child.emit('error', new Error('spawn gh ENOENT'));
@@ -97,19 +101,21 @@ describe('startForgeScopeRefresh', () => {
   });
 
   it('cancel stops gh and ends the stream with a canceled frame', async () => {
-    const { jobId } = await startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['workflow'] });
+    const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
     const frames = attachFrames(jobId);
 
-    expect(cancelForgeScopeRefresh(jobId)).toBe(true);
+    expect(cancelForgeScopeRefresh(jobId, APP_ID)).toEqual({ ok: true, canceled: true });
     await vi.advanceTimersByTimeAsync(10);
 
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     expect(frames.at(-1)).toEqual({ type: 'canceled' });
-    expect(cancelForgeScopeRefresh(jobId)).toBe(false);
+    expect(cancelForgeScopeRefresh(jobId, APP_ID)).toEqual({ ok: false, code: 'ALREADY_TERMINAL' });
+    await vi.advanceTimersByTimeAsync(SSE_CLEANUP_DELAY_MS);
+    expect(cancelForgeScopeRefresh(jobId, APP_ID)).toBeNull();
   });
 
   it('gives up when the one-time code expires unapproved', async () => {
-    const { jobId } = await startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['workflow'] });
+    const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
     const frames = attachFrames(jobId);
 
     await vi.advanceTimersByTimeAsync(FORGE_REFRESH_TIMEOUT_MS + 1);
@@ -119,28 +125,40 @@ describe('startForgeScopeRefresh', () => {
   });
 
   it('adopts the running refresh for a host instead of starting a second device flow', async () => {
-    const first = await startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['workflow'] });
-    const second = await startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['workflow'] });
+    const first = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
+    expect(hasForgeScopeRefresh(first.jobId, OTHER_APP_ID)).toBe(false);
+    expect(attachForgeScopeRefreshClient(first.jobId, { writeHead: vi.fn() }, OTHER_APP_ID)).toBe(false);
+    expect(cancelForgeScopeRefresh(first.jobId, OTHER_APP_ID)).toBeNull();
+    expect(child.kill).not.toHaveBeenCalled();
+
+    const second = await startForgeScopeRefresh({ appId: OTHER_APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
 
     expect(second).toMatchObject({ jobId: first.jobId, adopted: true });
     expect(spawnMock).toHaveBeenCalledTimes(1);
-    await settle(first.jobId);
+    expect(hasForgeScopeRefresh(first.jobId, OTHER_APP_ID)).toBe(true);
+    const starterFrames = attachFrames(first.jobId);
+    const adopterFrames = attachFrames(first.jobId, OTHER_APP_ID);
+    expect(cancelForgeScopeRefresh(first.jobId, OTHER_APP_ID)).toEqual({ ok: true, canceled: true });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(starterFrames).toEqual([{ type: 'canceled' }]);
+    expect(adopterFrames).toEqual(starterFrames);
   });
 
   it('refuses to adopt a refresh for a different account or insufficient scopes', async () => {
     execGh.mockResolvedValue('owner-acct');
-    const first = await startForgeScopeRefresh({ host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' });
+    const first = await startForgeScopeRefresh({ appId: APP_ID, host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' });
 
-    await expect(startForgeScopeRefresh({ host: 'github.com', scopes: ['workflow'], expectedAccount: 'other-acct' }))
+    await expect(startForgeScopeRefresh({ appId: OTHER_APP_ID, host: 'github.com', scopes: ['workflow'], expectedAccount: 'other-acct' }))
       .rejects.toMatchObject({ code: 'FORGE_REFRESH_IN_PROGRESS' });
-    await expect(startForgeScopeRefresh({ host: 'github.com', scopes: ['workflow', 'gist'], expectedAccount: 'owner-acct' }))
+    await expect(startForgeScopeRefresh({ appId: OTHER_APP_ID, host: 'github.com', scopes: ['workflow', 'gist'], expectedAccount: 'owner-acct' }))
       .rejects.toMatchObject({ code: 'FORGE_REFRESH_IN_PROGRESS' });
     expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(hasForgeScopeRefresh(first.jobId, OTHER_APP_ID)).toBe(false);
     await settle(first.jobId);
   });
 
   it('refuses a scope outside the closed set before spawning anything', async () => {
-    await expect(startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['admin:org'] }))
+    await expect(startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['admin:org'] }))
       .rejects.toMatchObject({ status: 400, code: 'FORGE_SCOPE_NOT_REFRESHABLE' });
     expect(spawnMock).not.toHaveBeenCalled();
   });
@@ -150,7 +168,7 @@ describe('startForgeScopeRefresh', () => {
   it('refuses when the credential in use comes from an environment token', async () => {
     process.env.GH_ENTERPRISE_TOKEN = 'ambient-token';
     try {
-      await expect(startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['workflow'] }))
+      await expect(startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] }))
         .rejects.toMatchObject({ status: 409, code: 'FORGE_TOKEN_FROM_ENV', context: { variable: 'GH_ENTERPRISE_TOKEN' } });
     } finally {
       delete process.env.GH_ENTERPRISE_TOKEN;
@@ -161,7 +179,7 @@ describe('startForgeScopeRefresh', () => {
   it('refreshes the pinned enterprise keyring account despite an unrelated ambient token', async () => {
     vi.stubEnv('GH_ENTERPRISE_TOKEN', 'ambient-token');
     execGh.mockResolvedValue('owner-acct');
-    const { jobId } = await startForgeScopeRefresh({ host: 'ghe.example.com', scopes: ['workflow'], expectedAccount: 'owner-acct' });
+    const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'], expectedAccount: 'owner-acct' });
     expect(execGh).toHaveBeenCalledWith(
       ['api', 'user', '--hostname', 'ghe.example.com', '--jq', '.login'],
       expect.any(Number), expect.objectContaining({ env: expect.not.objectContaining({ GH_ENTERPRISE_TOKEN: 'ambient-token' }) }),
@@ -172,12 +190,12 @@ describe('startForgeScopeRefresh', () => {
   it('refuses when the active account cannot be verified and releases the host reservation', async () => {
     execGh.mockRejectedValue(new Error('network unavailable'));
 
-    await expect(startForgeScopeRefresh({ host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' }))
+    await expect(startForgeScopeRefresh({ appId: APP_ID, host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' }))
       .rejects.toMatchObject({ status: 409, code: 'FORGE_ACCOUNT_UNVERIFIED' });
     expect(spawnMock).not.toHaveBeenCalled();
 
     execGh.mockResolvedValue('owner-acct');
-    const { jobId, adopted } = await startForgeScopeRefresh({ host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' });
+    const { jobId, adopted } = await startForgeScopeRefresh({ appId: APP_ID, host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' });
     expect(adopted).toBe(false);
     await settle(jobId);
   });
@@ -185,9 +203,9 @@ describe('startForgeScopeRefresh', () => {
   it('does not hand an adopting request a job whose account check later fails', async () => {
     let resolveLogin;
     execGh.mockImplementation(() => new Promise((resolve) => { resolveLogin = resolve; }));
-    const options = { host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' };
+    const options = { appId: APP_ID, host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' };
     const first = startForgeScopeRefresh(options);
-    const second = startForgeScopeRefresh(options);
+    const second = startForgeScopeRefresh({ ...options, appId: OTHER_APP_ID });
     const outcomes = Promise.allSettled([first, second]);
 
     resolveLogin('someone-else');
@@ -203,13 +221,13 @@ describe('startForgeScopeRefresh', () => {
   it('refuses when the account merges run as is not the host\'s active gh account', async () => {
     execGh.mockResolvedValue('someone-else');
 
-    await expect(startForgeScopeRefresh({ host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' }))
+    await expect(startForgeScopeRefresh({ appId: APP_ID, host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' }))
       .rejects.toMatchObject({ status: 409, code: 'FORGE_ACCOUNT_NOT_ACTIVE' });
     expect(spawnMock).not.toHaveBeenCalled();
 
     // The reservation is released, so the user can switch and retry at once.
     execGh.mockResolvedValue('owner-acct');
-    const { jobId } = await startForgeScopeRefresh({ host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' });
+    const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'github.com', scopes: ['workflow'], expectedAccount: 'owner-acct' });
     expect(spawnMock).toHaveBeenCalledTimes(1);
     await settle(jobId);
   });

@@ -14,6 +14,7 @@
 import { Router } from '../../lib/http/index.js';
 import { forgeAuthRefreshBodySchema, forgeAuthJobParamsSchema } from '../../lib/appValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
+import { assertCancelResult } from '../../lib/cancelResponse.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { resolveAppForgeTarget } from '../../lib/workTracker.js';
 import { resolveForgeForRepo } from '../../services/forgeAuth.js';
@@ -53,20 +54,23 @@ router.post('/:id/forge-auth/refresh', loadApp, asyncHandler(async (req, res) =>
     status: 409, code: 'FORGE_REFRESH_HOST_CHANGED',
   });
 
-  const job = await startForgeScopeRefresh({ host, scopes, expectedAccount: resolved.account || null });
+  const job = await startForgeScopeRefresh({ appId: app.id, host, scopes, expectedAccount: resolved.account || null });
   res.status(job.adopted ? 200 : 202).json(job);
 }));
 
-router.get('/:id/forge-auth/refresh/:jobId/events', asyncHandler(async (req, res) => {
+router.get('/:id/forge-auth/refresh/:jobId/events', loadApp, asyncHandler(async (req, res) => {
   const { jobId } = validateRequest(forgeAuthJobParamsSchema, req.params);
-  if (!hasForgeScopeRefresh(jobId) || !attachForgeScopeRefreshClient(jobId, res)) {
+  const { id } = req.loadedApp;
+  if (!hasForgeScopeRefresh(jobId, id) || !attachForgeScopeRefreshClient(jobId, res, id)) {
     throw new ServerError('No such refresh in progress', { status: 404, code: 'NOT_FOUND' });
   }
 }));
 
-router.post('/:id/forge-auth/refresh/:jobId/cancel', asyncHandler(async (req, res) => {
+router.post('/:id/forge-auth/refresh/:jobId/cancel', loadApp, asyncHandler(async (req, res) => {
   const { jobId } = validateRequest(forgeAuthJobParamsSchema, req.params);
-  res.json({ canceled: cancelForgeScopeRefresh(jobId) });
+  res.json(assertCancelResult(cancelForgeScopeRefresh(jobId, req.loadedApp.id), {
+    notFoundMessage: 'No such refresh in progress',
+  }));
 }));
 
 export default router;

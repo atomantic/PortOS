@@ -24,6 +24,7 @@ import { randomUUID } from 'crypto';
 import { execGh } from './github/github.js';
 import { REFRESHABLE_FORGE_SCOPES, forgeScopeRefreshCommand, isForgePersonalTokenRefusal } from '../lib/forgeAccessErrors.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { attachSseClient, broadcastSse, closeJobAfterDelay } from '../lib/sseUtils.js';
 
 // GitHub's device codes live 15 minutes; past that the flow cannot succeed.
@@ -119,12 +120,13 @@ async function activeLogin(host) {
  * Start (or adopt) the scope refresh for `host`.
  *
  * @param {object} options
+ * @param {string} options.appId - ID of the app starting or adopting the refresh
  * @param {string} options.host - forge host derived from the app's origin, never client-supplied
  * @param {string[]} options.scopes - must all be in `REFRESHABLE_FORGE_SCOPES`
  * @param {string|null} [options.expectedAccount] - login the merge actually authenticates as, when known
  * @returns {Promise<{jobId: string, host: string, scopes: string[], adopted: boolean}>}
  */
-export async function startForgeScopeRefresh({ host, scopes, expectedAccount = null }) {
+export async function startForgeScopeRefresh({ appId, host, scopes, expectedAccount = null }) {
   const refused = scopes.filter((scope) => !REFRESHABLE_FORGE_SCOPES.includes(scope));
   if (refused.length > 0) {
     throw new ServerError(`PortOS will not request the ${refused.join(', ')} scope. Run the gh command in a terminal instead.`, {
@@ -151,11 +153,12 @@ export async function startForgeScopeRefresh({ host, scopes, expectedAccount = n
     }
     // A reservation is not a usable job until its account check has succeeded.
     await running.ready;
+    running.appIds.add(appId);
     return { jobId: running.id, host, scopes: running.scopes, adopted: true };
   }
 
   // Reserve the host before the first await so two requests cannot both start a flow.
-  const job = { id: randomUUID(), host, scopes, expectedAccount, clients: [], lastPayload: null, settled: false, canceled: false, child: null, timer: null, deviceCode: null };
+  const job = { id: randomUUID(), appIds: new Set([appId]), host, scopes, expectedAccount, clients: [], lastPayload: null, settled: false, canceled: false, child: null, timer: null, deviceCode: null };
   jobs.set(job.id, job);
   jobIdByHost.set(host, job.id);
 
@@ -184,25 +187,31 @@ export async function startForgeScopeRefresh({ host, scopes, expectedAccount = n
   return { jobId: job.id, host, scopes, adopted: false };
 }
 
-/** Attach an SSE response to a refresh job. False when no such job exists. */
-export const attachForgeScopeRefreshClient = (jobId, res) => attachSseClient(jobs, jobId, res);
-
-/** Whether a refresh job exists (running, or inside its post-terminal replay window). */
-export const hasForgeScopeRefresh = (jobId) => jobs.has(jobId);
-
-/** Stop a refresh. Idempotent; false when the job is unknown or already finished. */
-export function cancelForgeScopeRefresh(jobId) {
+const getAppRefreshJob = (jobId, appId) => {
   const job = jobs.get(jobId);
-  if (!job || job.settled) return false;
+  return job?.appIds.has(appId) ? job : null;
+};
+
+/** Whether the app's refresh job is running or inside its post-terminal replay window. */
+export const hasForgeScopeRefresh = (jobId, appId) => getAppRefreshJob(jobId, appId) !== null;
+
+/** Attach an SSE response to a refresh started or adopted by the app. */
+export const attachForgeScopeRefreshClient = (jobId, res, appId) =>
+  hasForgeScopeRefresh(jobId, appId) && attachSseClient(jobs, jobId, res);
+
+/** Request cancellation of a refresh started or adopted by the app. */
+export function cancelForgeScopeRefresh(jobId, appId) {
+  const job = getAppRefreshJob(jobId, appId);
+  if (!job) return null;
+  if (job.settled) return CANCEL_ALREADY_TERMINAL;
   job.canceled = true;
-  if (!job.child) return true;
   try {
-    job.child.kill('SIGTERM');
+    job.child?.kill('SIGTERM');
   } catch (err) {
     console.error(`❌ Forge scope refresh: failed to stop gh: ${err.message}`);
     finish(job, { type: 'canceled' });
   }
-  return true;
+  return { ok: true, canceled: true };
 }
 
 /**
