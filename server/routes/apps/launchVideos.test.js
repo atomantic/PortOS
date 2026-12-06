@@ -357,7 +357,14 @@ describe('README publication admission', () => {
     expect(prompt).toContain('<!-- portos-launch-video:start -->');
     expect(prompt).toContain('Replace an existing marked block in place');
     expect(prompt).toContain('at most 8 MiB');
-    expect(prompt).toContain('for mp4 remove docs/assets/launch-video.gif');
+    expect(prompt).toContain('at most 10 MiB');
+    expect(prompt).toContain('https://uploads.github.com/user-attachments/assets');
+    expect(prompt).toContain('https://github.com/user-attachments/assets/');
+    expect(prompt).toContain('Put that URL alone in its own paragraph');
+    expect(prompt).toContain('require the returned HTML to contain a <video element');
+    expect(prompt).not.toContain('[![Watch launch video]');
+    expect(prompt).not.toContain('clickable poster');
+    expect(prompt).toContain('for mp4 remove docs/assets/launch-video.gif and docs/assets/launch-video-poster.jpg');
     expect(prompt).toContain('for gif remove docs/assets/launch-video.mp4 and docs/assets/launch-video-poster.jpg');
     expect(prompt).toContain('"format":"gif"');
     addTask.mockResolvedValue({ id: 'task-example', duplicate: true });
