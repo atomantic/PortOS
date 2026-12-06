@@ -1,4 +1,5 @@
-import { useCallback, lazy, Suspense } from 'react';
+import { useCallback, Suspense } from 'react';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { useParams, useNavigate } from '../lib/router/index.js';
 import { getDigitalTwinStatus, getDigitalTwinSettings } from '../services/apiDigitalTwin.js';
 import { Heart } from '../components/icons';
@@ -14,25 +15,25 @@ import { TABS, SECTION_GROUPS, getHealthColor, getHealthLabel } from '../compone
 
 // Lazy-load tab bodies so opening any one tab doesn't pull in all 17 — a user
 // typically views 1–2 of them. The page itself is already a lazy route chunk.
-const OverviewTab = lazy(() => import('../components/digital-twin/tabs/OverviewTab'));
-const DocumentsTab = lazy(() => import('../components/digital-twin/tabs/DocumentsTab'));
-const TestTab = lazy(() => import('../components/digital-twin/tabs/TestTab'));
-const PersonalityTab = lazy(() => import('../components/digital-twin/tabs/PersonalityTab'));
-const EnrichTab = lazy(() => import('../components/digital-twin/tabs/EnrichTab'));
-const TasteTab = lazy(() => import('../components/digital-twin/tabs/TasteTab'));
-const AccountsTab = lazy(() => import('../components/digital-twin/tabs/AccountsTab'));
-const InterviewTab = lazy(() => import('../components/digital-twin/tabs/InterviewTab'));
-const VoiceStyleTab = lazy(() => import('../components/digital-twin/tabs/VoiceStyleTab'));
-const AppearanceTab = lazy(() => import('../components/digital-twin/tabs/AppearanceTab'));
-const IdentityTab = lazy(() => import('../components/digital-twin/tabs/IdentityTab'));
-const PersonasTab = lazy(() => import('../components/digital-twin/tabs/PersonasTab'));
-const GoalsTab = lazy(() => import('../components/digital-twin/tabs/GoalsTab'));
-const AutobiographyTab = lazy(() => import('../components/digital-twin/tabs/AutobiographyTab'));
-const ImportTab = lazy(() => import('../components/digital-twin/tabs/ImportTab'));
-const AvatarBioTab = lazy(() => import('../components/digital-twin/tabs/AvatarBioTab'));
-const ExportTab = lazy(() => import('../components/digital-twin/tabs/ExportTab'));
-const LegacyExportTab = lazy(() => import('../components/digital-twin/tabs/LegacyExportTab'));
-const TimeCapsuleTab = lazy(() => import('../components/digital-twin/tabs/TimeCapsuleTab'));
+const OverviewTab = lazyWithReload(() => import('../components/digital-twin/tabs/OverviewTab'));
+const DocumentsTab = lazyWithReload(() => import('../components/digital-twin/tabs/DocumentsTab'));
+const TestTab = lazyWithReload(() => import('../components/digital-twin/tabs/TestTab'));
+const PersonalityTab = lazyWithReload(() => import('../components/digital-twin/tabs/PersonalityTab'));
+const EnrichTab = lazyWithReload(() => import('../components/digital-twin/tabs/EnrichTab'));
+const TasteTab = lazyWithReload(() => import('../components/digital-twin/tabs/TasteTab'));
+const AccountsTab = lazyWithReload(() => import('../components/digital-twin/tabs/AccountsTab'));
+const InterviewTab = lazyWithReload(() => import('../components/digital-twin/tabs/InterviewTab'));
+const VoiceStyleTab = lazyWithReload(() => import('../components/digital-twin/tabs/VoiceStyleTab'));
+const AppearanceTab = lazyWithReload(() => import('../components/digital-twin/tabs/AppearanceTab'));
+const IdentityTab = lazyWithReload(() => import('../components/digital-twin/tabs/IdentityTab'));
+const PersonasTab = lazyWithReload(() => import('../components/digital-twin/tabs/PersonasTab'));
+const GoalsTab = lazyWithReload(() => import('../components/digital-twin/tabs/GoalsTab'));
+const AutobiographyTab = lazyWithReload(() => import('../components/digital-twin/tabs/AutobiographyTab'));
+const ImportTab = lazyWithReload(() => import('../components/digital-twin/tabs/ImportTab'));
+const AvatarBioTab = lazyWithReload(() => import('../components/digital-twin/tabs/AvatarBioTab'));
+const ExportTab = lazyWithReload(() => import('../components/digital-twin/tabs/ExportTab'));
+const LegacyExportTab = lazyWithReload(() => import('../components/digital-twin/tabs/LegacyExportTab'));
+const TimeCapsuleTab = lazyWithReload(() => import('../components/digital-twin/tabs/TimeCapsuleTab'));
 
 const SNAPSHOT_EVENTS = ['digital-twin:changed'];
 

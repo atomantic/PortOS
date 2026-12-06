@@ -13,7 +13,8 @@ const TONE_CLASSES = {
 
 // The `mini` and `default` variants share one stacked layout and differ only by
 // scale, so they live in a size table instead of two near-identical returns.
-// `compact` keeps its own row layout but reads its shell classes from here too.
+// `compact` keeps its own row layout and `align="center"` uses a centered
+// value-first layout, both reading shell classes from here too.
 const SIZES = {
   default: {
     bg: 'bg-port-card',
@@ -41,8 +42,24 @@ const SIZES = {
   },
 };
 
-export default function StatCard({ label, value, icon, active, activeLabel, compact, mini, tone, onClick, title, className }) {
-  const ariaLabel = `${label}: ${value}${active && activeLabel ? `, ${activeLabel}` : ''}`;
+export default function StatCard({
+  label,
+  value,
+  suffix,
+  icon,
+  active,
+  activeLabel,
+  compact,
+  mini,
+  align,
+  tone,
+  valueClass = 'text-white',
+  onClick,
+  title,
+  className,
+}) {
+  const ariaValue = suffix ? `${value} ${suffix}` : value;
+  const ariaLabel = `${label}: ${ariaValue}${active && activeLabel ? `, ${activeLabel}` : ''}`;
   // Only tint the icon when a tone was asked for — tone-less callers pass a
   // pre-colored icon element of their own.
   const toneStyles = tone ? (TONE_CLASSES[tone] ?? TONE_CLASSES.default) : null;
@@ -52,6 +69,9 @@ export default function StatCard({ label, value, icon, active, activeLabel, comp
 
   const size = compact ? SIZES.compact : (mini ? SIZES.mini : SIZES.default);
   const borderClass = toneStyles?.border ?? (active ? size.activeBorder : 'border-port-border');
+  // Yield the default card background when a caller supplies its own `bg-*`
+  // utility (e.g. `bg-port-bg` for cards nested inside a `bg-port-card` widget).
+  const bgClass = /\bbg-/.test(className || '') ? '' : size.bg;
 
   // `onClick` promotes the card to a real <button> so it's keyboard- and
   // screen-reader-reachable; without it the card stays a labelled group. A card
@@ -63,16 +83,39 @@ export default function StatCard({ label, value, icon, active, activeLabel, comp
     : { role: 'group', title, 'aria-label': ariaLabel };
   const hasNeutralBorder = !toneStyles?.border && !active;
   const interactiveClass = onClick
-    ? `text-left hover:bg-port-card/60${hasNeutralBorder ? ' hover:border-port-accent-2/50' : ''}`
+    ? `${align === 'center' ? '' : 'text-left '}hover:bg-port-card/60${hasNeutralBorder ? ' hover:border-port-accent-2/50' : ''}`
     : '';
-  const shellClass = `${size.bg} border transition-all ${size.root} ${borderClass} ${interactiveClass}${className ? ` ${className}` : ''}`;
+  const rootClasses = align === 'center' ? 'rounded-lg p-3 text-center' : size.root;
+  const shellClass = [bgClass, 'border transition-all', rootClasses, borderClass, interactiveClass, className]
+    .filter(Boolean)
+    .join(' ');
+
+  if (align === 'center') {
+    return (
+      <Wrapper {...wrapperProps} className={shellClass}>
+        <div className={`text-2xl font-mono font-bold flex items-center justify-center gap-1.5 ${valueClass}`}>
+          {icon && <span className={iconClass} aria-hidden="true">{icon}</span>}
+          {value}
+          {suffix && <span className="text-xs font-normal text-gray-500 self-end mb-1">{suffix}</span>}
+        </div>
+        <div className="text-xs text-gray-500">{label}</div>
+        {showActiveLabel && (
+          <div className={`${size.activeLabel} truncate ${subLabelClass}`} aria-live="polite">
+            {activeLabel}
+          </div>
+        )}
+      </Wrapper>
+    );
+  }
 
   if (compact) {
     return (
       <Wrapper {...wrapperProps} className={shellClass}>
-        <div className={iconClass} aria-hidden="true">
-          {icon}
-        </div>
+        {icon && (
+          <div className={iconClass} aria-hidden="true">
+            {icon}
+          </div>
+        )}
         {/* Stacked, not a flex row: as flex items these keep min-width:auto, so
             on a narrow card the sub-label can't shrink and spills out. (The
             `min-w-0` here is what lets the column shrink at all — a nowrap
@@ -81,7 +124,10 @@ export default function StatCard({ label, value, icon, active, activeLabel, comp
             value like 'No data' clips to 'No dat…'. */}
         <div className="flex-1 min-w-0">
           <div className="text-[10px] text-gray-500 truncate">{label}</div>
-          <div className="text-sm font-bold text-white">{value}</div>
+          <div className={`text-sm font-bold ${valueClass}`}>
+            {value}
+            {suffix && <span className="text-xs font-normal text-gray-500 ml-1">{suffix}</span>}
+          </div>
           {showActiveLabel && (
             <div className={`${size.activeLabel} truncate ${subLabelClass}`} aria-live="polite">
               {activeLabel}
@@ -96,11 +142,16 @@ export default function StatCard({ label, value, icon, active, activeLabel, comp
     <Wrapper {...wrapperProps} className={shellClass}>
       <div className={`flex items-center justify-between ${size.header}`}>
         <span className={`${size.label} text-gray-500 truncate`}>{label}</span>
-        <div className={iconClass} aria-hidden="true">
-          {icon}
-        </div>
+        {icon && (
+          <div className={iconClass} aria-hidden="true">
+            {icon}
+          </div>
+        )}
       </div>
-      <div className={`${size.value} font-bold text-white`}>{value}</div>
+      <div className={`${size.value} font-bold ${valueClass}`}>
+        {value}
+        {suffix && <span className="text-xs font-normal text-gray-500 ml-1">{suffix}</span>}
+      </div>
       {showActiveLabel && (
         <div className={`${size.activeLabel} truncate ${subLabelClass}`} aria-live="polite">
           {activeLabel}

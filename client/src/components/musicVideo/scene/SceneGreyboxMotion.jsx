@@ -1,10 +1,11 @@
-import { lazy, Suspense, useId, useState } from 'react';
+import { Suspense, useId, useState } from 'react';
+import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { MOTION_GUIDE_FPS, MOTION_GUIDE_MAX_DURATION, MOTION_GUIDE_MIN_DURATION, MOTION_GUIDE_PRIMITIVES_ONLY, motionGuideAspect, motionGuideFrames, motionGuidePlan, sampleMotionGuide } from '../../../../../server/lib/musicVideo/musicVideoGreyboxMotion.js';
 import { sortByLabel } from '../../../lib/sortByLabel.js';
 import useSseJobSlot from '../../../hooks/useSseJobSlot.js';
 import { cancelMusicVideoGreyboxMotion, getMusicVideoGreyboxMotion, musicVideoGreyboxMotionEventsUrl, startMusicVideoGreyboxMotion } from '../../../services/apiMusicVideo.js';
 
-const GreyboxViewer = lazy(() => import('../../catalog/GreyboxViewer.jsx'));
+const GreyboxViewer = lazyWithReload(() => import('../../catalog/GreyboxViewer.jsx'));
 const FIELD = 'min-h-11 max-w-full rounded border border-port-border bg-port-bg px-2 text-xs';
 const BUTTON = 'min-h-11 rounded border border-port-border px-3 text-xs hover:bg-port-border disabled:opacity-50';
 const COORDINATES = ['End X (m)', 'End Y (m)', 'End Z (m)', 'End facing (°)'];

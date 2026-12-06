@@ -3,7 +3,8 @@
  *
  * Owns the mobile collapse preference and the lazy avatar registry, so three.js stays out of the page chunk until the chosen style needs it. The desktop-rail collapse state belongs to the page because its grid and skeleton also read it.
  */
-import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 import { ChevronDown, ChevronUp, PanelLeftClose } from '../icons';
 import useMediaQuery from '../../hooks/useMediaQuery';
 import { isRiggedAvatarStyle, riggedRecordForStyle } from '../../hooks/useAvatarCapabilities';
@@ -27,22 +28,22 @@ import CosStatsCards from './CosStatsCards';
 export const INLINE_RENDERED_AVATAR_STYLES = new Set(['svg', 'ascii']);
 
 export const LAZY_AVATARS = {
-  cyber:    lazy(() => import('./CyberCoSAvatar')),
-  sigil:    lazy(() => import('./SigilCoSAvatar')),
-  esoteric: lazy(() => import('./EsotericCoSAvatar')),
-  nexus:    lazy(() => import('./NexusCoSAvatar')),
-  muse:     lazy(() => import('./MuseCoSAvatar')),
-  core:     lazy(() => import('./CoreCoSAvatar')),
+  cyber:    lazyWithReload(() => import('./CyberCoSAvatar')),
+  sigil:    lazyWithReload(() => import('./SigilCoSAvatar')),
+  esoteric: lazyWithReload(() => import('./EsotericCoSAvatar')),
+  nexus:    lazyWithReload(() => import('./NexusCoSAvatar')),
+  muse:     lazyWithReload(() => import('./MuseCoSAvatar')),
+  core:     lazyWithReload(() => import('./CoreCoSAvatar')),
   // Bundled CC0 Kenney Mini Characters — animated rigged GLB avatars.
-  miniMaleC:   lazy(() => import('./MiniCharMaleC')),
-  miniFemaleD: lazy(() => import('./MiniCharFemaleD')),
+  miniMaleC:   lazyWithReload(() => import('./MiniCharMaleC')),
+  miniFemaleD: lazyWithReload(() => import('./MiniCharFemaleD')),
 };
 
 // A verified animated record renders through the same mini-character stage —
 // the variant URL resolves to the record's GLB via /api/avatar, and playback
 // falls back to a present clip per its coverage. Lazy like every other 3D
 // avatar so three.js stays out of the main chunk until it is picked.
-const LazyRiggedAvatar = lazy(() => import('./MiniCharacterCoSAvatar'));
+const LazyRiggedAvatar = lazyWithReload(() => import('./MiniCharacterCoSAvatar'));
 
 // `CANVAS_AVATAR_STYLES` means "needs the WebGL/three.js stage" — derives
 // directly from the registry's `webgl` flag (`lib/avatarStyles.js`).

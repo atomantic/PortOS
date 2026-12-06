@@ -5,7 +5,7 @@
  */
 import { useNavigate } from '../../lib/router/index.js';
 import { Play, Pause, Square, Clock, CheckCircle, AlertCircle, Cpu, Brain } from '../icons';
-import StatCard from './StatCard';
+import StatCard from '../ui/StatCard';
 import { summarizeHealthIssues, healthIssueTone } from './constants';
 
 const ICON_SIZE = {

@@ -117,3 +117,35 @@ describe('StatCard tone', () => {
     expect(wrapper.className).toContain('shrink-0');
   });
 });
+
+describe('StatCard align="center", suffix, and background override', () => {
+  it('renders centered value-first layout with suffix and valueClass', () => {
+    const { container } = render(
+      <StatCard
+        align="center"
+        label="Current Streak"
+        value={5}
+        suffix="days"
+        valueClass="text-port-success"
+        icon={<svg data-testid="icon" />}
+      />,
+    );
+
+    expect(root(container).className).toContain('text-center');
+    expect(screen.getByRole('group', { name: 'Current Streak: 5 days' })).toBeInTheDocument();
+    expect(screen.getByText('days')).toBeInTheDocument();
+    expect(screen.getByText('5').className).toContain('text-port-success');
+    expect(screen.getByTestId('icon')).toBeInTheDocument();
+  });
+
+  it('renders suffix in the default layout and yields default bg when className provides one', () => {
+    const { container } = render(
+      <StatCard label="Uptime" value={12} suffix="hrs" className="bg-port-bg" />,
+    );
+
+    expect(screen.getByRole('group', { name: 'Uptime: 12 hrs' })).toBeInTheDocument();
+    expect(screen.getByText('hrs')).toBeInTheDocument();
+    expect(root(container).className).toContain('bg-port-bg');
+    expect(root(container).className).not.toContain('bg-port-card');
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from '../lib/router/index.js';
+import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 
 const api = vi.hoisted(() => ({
@@ -28,16 +28,24 @@ vi.mock('../services/apiHistory.js', async (importOriginal) => ({
 
 import { HistoryPage } from './HistoryPage';
 
-function LocationSearch() {
-  const { search } = useLocation();
-  return <output aria-label="Location search">{search}</output>;
+function LocationDisplay() {
+  const { pathname, search } = useLocation();
+  return (
+    <>
+      <output aria-label="Location path">{pathname}</output>
+      <output aria-label="Location search">{search}</output>
+    </>
+  );
 }
 
-function renderHistory(search = '') {
+function renderHistory(suffix = '') {
   return render(
-    <MemoryRouter initialEntries={[`/devtools/history${search}`]}>
-      <HistoryPage />
-      <LocationSearch />
+    <MemoryRouter initialEntries={[`/devtools/history${suffix}`]}>
+      <Routes>
+        <Route path="/devtools/history" element={<HistoryPage />} />
+        <Route path="/devtools/history/:tab" element={<HistoryPage />} />
+      </Routes>
+      <LocationDisplay />
     </MemoryRouter>,
   );
 }
@@ -116,7 +124,7 @@ describe('HistoryPage list resources (#12171)', () => {
 });
 
 describe('HistoryPage operator ledger', () => {
-  const ledgerSearch = '?tab=operator-ledger';
+  const ledgerPath = '/operator-ledger';
   const filterOptions = { types: ['cos.task.create', 'settings.update'], actors: ['user', 'schedule'] };
   const action = {
     id: 'event-1', happenedAt: '2026-08-20T00:00:00Z', type: 'cos.task.create', actor: 'user',
@@ -139,23 +147,33 @@ describe('HistoryPage operator ledger', () => {
     api.getHistoryStats.mockResolvedValue(null);
   });
 
-  it('preserves Process History at the original URL and updates only the tab query', async () => {
+  it('uses URL-param routes for tabs while preserving unrelated query params', async () => {
     const user = userEvent.setup();
     renderHistory('?example=1');
     expect(await screen.findByText('No history entries')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Process History', selected: true })).toBeInTheDocument();
+    expect(screen.getByLabelText('Location path')).toHaveTextContent('/devtools/history');
     expect(api.ledgerRequest).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('tab', { name: 'Operator Ledger' }));
     expect(await screen.findByRole('tabpanel', { name: 'Operator Ledger' })).toBeInTheDocument();
     expect(await screen.findByText('No operator actions recorded yet')).toBeInTheDocument();
-    expect(screen.getByLabelText('Location search')).toHaveTextContent('?example=1&tab=operator-ledger');
+    expect(screen.getByLabelText('Location path')).toHaveTextContent('/devtools/history/operator-ledger');
+    expect(screen.getByLabelText('Location search')).toHaveTextContent('?example=1');
     expect(screen.queryByRole('button', { name: 'Clear History' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Process History' }));
     expect(await screen.findByRole('button', { name: 'Clear History' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Location path')).toHaveTextContent('/devtools/history/process-history');
     expect(screen.getByLabelText('Location search')).toHaveTextContent('?example=1');
-    expect(screen.getByLabelText('Location search')).not.toHaveTextContent('tab=');
+  });
+
+  it('redirects legacy ?tab=operator-ledger links onto /devtools/history/operator-ledger', async () => {
+    renderHistory('?example=1&tab=operator-ledger');
+    expect(await screen.findByRole('tabpanel', { name: 'Operator Ledger' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Location path')).toHaveTextContent('/devtools/history/operator-ledger');
+    expect(screen.getByLabelText('Location search')).toHaveTextContent('?example=1');
+    expect(api.getHistory).not.toHaveBeenCalled();
   });
 
   it('forwards selected filters and keeps a stable time window when loading more', async () => {
@@ -170,7 +188,7 @@ describe('HistoryPage operator ledger', () => {
       .mockResolvedValueOnce({ events: [{ ...action, id: 'event-51', targetName: 'Example task 51' }], filterOptions })
       .mockResolvedValueOnce({ events: [], filterOptions });
     const user = userEvent.setup();
-    renderHistory(ledgerSearch);
+    renderHistory(ledgerPath);
     expect(await screen.findByRole('option', { name: 'cos.task.create' })).toBeInTheDocument();
     expect(api.getHistory).not.toHaveBeenCalled();
     expect(ledgerQuery()).toEqual({ limit: '50', offset: '0', range: 'all' });
@@ -210,7 +228,7 @@ describe('HistoryPage operator ledger', () => {
   it('reveals the recorded payload through a dedicated keyboard-accessible control', async () => {
     api.ledgerRequest.mockResolvedValueOnce({ events: [action], filterOptions });
     const user = userEvent.setup();
-    renderHistory(ledgerSearch);
+    renderHistory(ledgerPath);
     const details = await screen.findByRole('button', { name: /^Details for cos.task.create on Example task/ });
     expect(details.parentElement.closest('button, [role="button"], a')).toBeNull();
     expect(details).toHaveAttribute('aria-expanded', 'false');
@@ -232,7 +250,7 @@ describe('HistoryPage operator ledger', () => {
       .mockRejectedValueOnce(new Error('Example network failure'))
       .mockResolvedValueOnce({ filterOptions });
     const user = userEvent.setup();
-    renderHistory(ledgerSearch);
+    renderHistory(ledgerPath);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load operator actions.');
     expect(screen.queryByText('No operator actions recorded yet')).not.toBeInTheDocument();

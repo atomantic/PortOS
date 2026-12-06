@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import { Check, Loader2, Minus, Plus, RotateCcw, RotateCw, Route, Trash2, X } from '../icons';
 import toast from '../ui/Toast';
@@ -16,7 +17,7 @@ import {
 import DraftNumber from '../ui/DraftNumber';
 
 // three.js stays out of the main chunk: the 3D view loads when it is opened.
-const WorldViewer = lazy(() => import('./WorldViewer'));
+const WorldViewer = lazyWithReload(() => import('./WorldViewer'));
 
 
 const buttonCls = 'min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';

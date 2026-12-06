@@ -15,6 +15,7 @@ import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import { Loader2, RefreshCw, X, ArrowLeft, BookOpen, AlertTriangle, BookMarked, Lock } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import EmptyState from '../components/EmptyState';
 import {
   getPipelineSeries,
   getContinuityBible,
@@ -210,7 +211,26 @@ export default function PipelineContinuityBible() {
       ) : null}
 
       {!hasLedger ? (
-        <EmptyState status={ledger?.status} active={busy} />
+        busy ? (
+          <EmptyState
+            icon={Loader2}
+            iconClassName="animate-spin text-gray-400 mb-3"
+            message="Extracting established facts from canon and the manuscript…"
+            messageClassName="max-w-lg"
+          />
+        ) : ledger?.status === 'no-content' ? (
+          <EmptyState
+            icon={BookOpen}
+            message="No canon and nothing drafted yet. Add characters/places/objects or write a manuscript, then build the ledger."
+            messageClassName="max-w-lg"
+          />
+        ) : (
+          <EmptyState
+            icon={BookMarked}
+            message="No continuity bible yet. Build one to ledger the facts your story has established."
+            messageClassName="max-w-lg"
+          />
+        )
       ) : (
         <div className="flex flex-col gap-5">
           {groups.map((group) => (
@@ -222,31 +242,6 @@ export default function PipelineContinuityBible() {
           </p>
         </div>
       )}
-    </div>
-  );
-}
-
-function EmptyState({ status, active }) {
-  if (active) {
-    return (
-      <div className="text-center text-gray-400 py-16">
-        <Loader2 className="animate-spin mx-auto mb-3" size={24} />
-        Extracting established facts from canon and the manuscript…
-      </div>
-    );
-  }
-  if (status === 'no-content') {
-    return (
-      <div className="text-center text-gray-400 py-16">
-        <BookOpen className="mx-auto mb-3 opacity-40" size={28} />
-        No canon and nothing drafted yet. Add characters/places/objects or write a manuscript, then build the ledger.
-      </div>
-    );
-  }
-  return (
-    <div className="text-center text-gray-400 py-16">
-      <BookMarked className="mx-auto mb-3 opacity-40" size={28} />
-      No continuity bible yet. Build one to ledger the facts your story has established.
     </div>
   );
 }

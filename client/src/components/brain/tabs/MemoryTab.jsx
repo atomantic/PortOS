@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
+import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { useNavigate, useParams, useLocation, useSearchParams } from '../../../lib/router/index.js';
 import {
   getBrainPeople,
@@ -84,7 +85,7 @@ const withCommaList = (form, inputKey, listKey) => {
   return text == null ? data : { ...data, [listKey]: text.split(',').map(s => s.trim()).filter(Boolean) };
 };
 
-const MemoryEditModal = lazy(() => import('../../cos/tabs/MemoryEditModal.jsx'));
+const MemoryEditModal = lazyWithReload(() => import('../../cos/tabs/MemoryEditModal.jsx'));
 
 export default function MemoryTab(props) {
   const { recordType, recordId } = useParams();

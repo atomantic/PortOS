@@ -255,6 +255,8 @@ export const NAV_PRESENTATION = {
   '/devtools/github/repos': { icon: GitBranch },
   '/devtools/github/accounts': { icon: Users },
   '/devtools/history': { icon: History },
+  '/devtools/history/operator-ledger': { icon: ClipboardList },
+  '/devtools/history/process-history': { icon: History },
   '/devtools/image-clean': { icon: Eraser },
   '/instances': { icon: Network },
   '/devtools/jira': { icon: Ticket },

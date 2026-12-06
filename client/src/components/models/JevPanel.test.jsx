@@ -104,6 +104,7 @@ const renderPanel = async () => {
   expect(screen.getByTestId('jev-card')).toHaveAttribute('aria-labelledby', heading.id);
   // Read from the one decision-classifiers feature; a renamed id would read "unknown".
   expect(screen.getByText(/Integrations: disabled\./)).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText('Checking status…')).not.toBeInTheDocument());
 };
 
 describe('JevPanel install', () => {
