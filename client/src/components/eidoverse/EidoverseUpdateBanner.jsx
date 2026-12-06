@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Download, RefreshCw } from '../icons';
 import { Link } from '../../lib/router/index.js';
+import QueueInvestigationButton from '../ui/QueueInvestigationButton';
+import { eidoverseUpgradeInvestigation, isEidoverseSaveCheckFailure } from '../../lib/eidoverseUpgradeInvestigation.js';
 import Banner from '../ui/Banner';
 import AppOperationBanner from '../apps/AppOperationBanner';
 import { useAppOperation } from '../../hooks/useAppOperation';
@@ -70,9 +72,14 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
     steps,
     isOperating,
     error: operationError,
+    errorCode: operationErrorCode,
     completed,
     startUpdate,
   } = useAppOperation({ appId, onComplete: handleOperationComplete });
+
+  const worldCheckFailed = Boolean(operationError) && !isOperating
+    && isEidoverseSaveCheckFailure(operationErrorCode, steps);
+  const syncFork = repositoryUpdateNeedsForkSync(primaryRepositorySource(status?.sources || []));
 
   if (isOperating || operationError || completed) {
     return (
@@ -84,6 +91,17 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
           error={operationError}
           completed={completed}
           completedMessage="Eidoverse restarted with the new code."
+          actions={worldCheckFailed && appId ? (
+            <>
+              <p className="text-xs text-gray-400">This check protects your world saves. Connecting the PortOS resident won’t clear it.</p>
+              <QueueInvestigationButton key={appId} task={eidoverseUpgradeInvestigation(appId)} className="min-h-[44px]" />
+              {status && (syncFork ? (
+                <Link to={`/apps/${appId}/git`} className="inline-flex min-h-[44px] items-center rounded border border-port-border px-2 text-xs">Review fork sync</Link>
+              ) : (
+                <button type="button" onClick={() => startUpdate(appId, appName, { syncFork: false })} className="min-h-[44px] rounded border border-port-border px-2 text-xs">Retry update</button>
+              ))}
+            </>
+          ) : null}
         />
       </div>
     );
@@ -95,7 +113,6 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
   if (dismissedRevision === revision) return null;
 
   const behind = describeRepositorySourcesBehind(sources);
-  const syncFork = repositoryUpdateNeedsForkSync(primaryRepositorySource(sources));
 
   const dismiss = () => {
     safeWriteStorage(dismissKey(appId), revision);
