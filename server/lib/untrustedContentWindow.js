@@ -3,6 +3,7 @@
 import { knownContextWindow } from './aiToolkit/providerStatus.js';
 import { isOllamaBackedProvider, withModelNumCtx } from './aiToolkit/internal/ollamaBacked.js';
 import { withOllamaRuntimeContextWindow } from './ollamaContext.js';
+import { isUntrustedContentProvider } from './untrustedContentSelection.js';
 
 /**
  * The token budget an analysis against this provider/model gets.
@@ -13,15 +14,17 @@ import { withOllamaRuntimeContextWindow } from './ollamaContext.js';
  * `knownContextWindow` clamps on `numCtx` only for Ollama-backed providers;
  * other OpenAI-compatible local endpoints (Splash, LM Studio, llama.cpp, vLLM,
  * MTPLX) ignore `num_ctx` and declare or serve their actual window via
- * `contextWindow` / `modelContextWindows`. Only Ollama without an explicit
- * `numCtx` is clamped to 4096 (Ollama's silent default); any provider with no
- * known window still falls back to 4096.
+ * `contextWindow` / `modelContextWindows`. Only loopback Ollama without an
+ * explicit `numCtx` is clamped to 4096 (Ollama's silent default); any provider
+ * with no known window still falls back to 4096.
  */
 export function resolveUntrustedContentWindow(selected, effectiveModel) {
   const runtimeProvider = withOllamaRuntimeContextWindow(withModelNumCtx(selected, effectiveModel));
   const claimedWindow = knownContextWindow(runtimeProvider, effectiveModel) ?? 4096;
-  const unconfiguredOllama = isOllamaBackedProvider(selected) && !(Number(runtimeProvider.numCtx) > 0);
-  return unconfiguredOllama ? Math.min(claimedWindow, 4096) : claimedWindow;
+  const unconfiguredLocalOllama = isOllamaBackedProvider(selected)
+    && isUntrustedContentProvider(selected, 'messages')
+    && !(Number(runtimeProvider.numCtx) > 0);
+  return unconfiguredLocalOllama ? Math.min(claimedWindow, 4096) : claimedWindow;
 }
 
 /** The default budget covers any model without a model-specific context setting. */
