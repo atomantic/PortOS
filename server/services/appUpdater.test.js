@@ -27,7 +27,7 @@ const mock = vi.hoisted(() => ({
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, PATHS: mock.paths, sleep: async (ms) => { mock.time += ms; } };
+  return { ...actual, PATHS: mock.paths, dataPath: (...parts) => join(mock.paths.root, ...parts), sleep: async (ms) => { mock.time += ms; } };
 });
 vi.mock('./git/sync.js', () => ({ updateDefaultBranch: mock.updateDefaultBranch }));
 vi.mock('./pm2.js', () => ({
@@ -217,6 +217,20 @@ describe('managed app updates', () => {
     expect(mock.syncFork).not.toHaveBeenCalled();
     expect(mock.updateDefaultBranch).not.toHaveBeenCalled();
     expect(mock.spawn).not.toHaveBeenCalled();
+    expect(mock.restartEidoverse).not.toHaveBeenCalled();
+  });
+
+  it('holds a selected world with an exact blocker before a fork sync can change the target', async () => {
+    await mkdir(join(repo, 'worlds', 'garden'), { recursive: true });
+    await mkdir(join(repo, 'eidoverse'));
+    await writeFile(join(repo, 'worlds', 'garden', 'log.jsonl'), 'legacy');
+    await writeFile(join(repo, 'eidoverse', 'portos-world.json'), '{"world":"garden"}');
+    const emit = vi.fn();
+    await expect(updateApp({ repoPath: repo, pm2ProcessNames: ['eidoverse-worlds'] }, emit, { syncFork: true }))
+      .rejects.toMatchObject({ context: { worldUpgrade: { reason: 'fork-sync-pending' } } });
+    expect(emit).toHaveBeenCalledWith('eidoverse-world-check', 'failed', expect.stringContaining('resulting commit'));
+    expect(mock.syncFork).not.toHaveBeenCalled();
+    expect(mock.updateDefaultBranch).not.toHaveBeenCalled();
     expect(mock.restartEidoverse).not.toHaveBeenCalled();
   });
 

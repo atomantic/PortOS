@@ -1,3 +1,4 @@
+import { constants } from 'node:fs';
 import { lstat, open, readdir, readFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
@@ -45,8 +46,9 @@ async function configuredWorldDirectories(app, inherited) {
 }
 
 async function hasCurrentGenesis(path) {
-  const handle = await open(path, 'r');
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
   try {
+    if (!(await handle.stat()).isFile()) return false;
     const bytes = Buffer.alloc(GENESIS_PEEK_BYTES);
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
     const newline = bytes.subarray(0, bytesRead).indexOf(10);
@@ -61,13 +63,21 @@ async function hasCurrentGenesis(path) {
   }
 }
 
-async function inspectWorld(path) {
-  const [legacy, current, swap] = await Promise.all([
+async function inspectWorld(path, hasStage) {
+  if (hasStage) return 'interrupted-conversion';
+  const [legacy, current, swap, original, identities] = await Promise.all([
     lstat(join(path, 'log.jsonl')).catch(ignoreMissing),
     lstat(join(path, 'world.jsonl')).catch(ignoreMissing),
     lstat(join(path, 'translation.lock')).catch(ignoreMissing),
+    lstat(join(path, 'log.original.jsonl')).catch(ignoreMissing),
+    lstat(join(path, '.identities.json')).catch(ignoreMissing),
   ]);
-  if (swap) return 'interrupted-conversion';
+  if (swap || identities || (current && legacy) || (original && !current)) return 'interrupted-conversion';
+  if (!current) {
+    const remnants = await Promise.all(['snapshot.original.json', 'poses.original.json', 'translation.json']
+      .map(name => lstat(join(path, name)).catch(ignoreMissing)));
+    if (remnants.some(Boolean)) return 'interrupted-conversion';
+  }
   if ((legacy && !legacy.isFile()) || (current && !current.isFile())) return 'non-regular-log';
   if (current) return await hasCurrentGenesis(join(path, 'world.jsonl')) ? null : 'unknown-world-log';
   return legacy ? 'legacy-world-log' : null;
@@ -111,10 +121,18 @@ async function inspectWorldRoot(root, selectedWorld, blocked, inactive) {
   // Only downgrade other saves when PortOS's saved selection actually exists
   // in this root. A missing/stale selector must not hide a problem.
   const hasSelected = selectedWorld && entries.some(entry => entry.name === selectedWorld && entry.isDirectory());
+  const staged = new Set(entries.map(entry => /^\.translating-([a-z0-9][a-z0-9_-]{0,63})-[a-f0-9]{8}$/i.exec(entry.name)?.[1]).filter(Boolean));
+  const names = new Set(entries.map(entry => entry.name));
+  for (const world of staged) {
+    if (!names.has(world)) {
+      const selected = world === selectedWorld;
+      (hasSelected && !selected ? inactive : blocked).push({ world, selected, kind: 'interrupted-conversion' });
+    }
+  }
   for (const entry of entries) {
     if (!WORLD_NAME.test(entry.name)) continue;
     const kind = entry.isSymbolicLink() ? 'linked-world'
-      : entry.isDirectory() ? await inspectWorld(join(root, entry.name)) : null;
+      : entry.isDirectory() ? await inspectWorld(join(root, entry.name), staged.has(entry.name)) : null;
     if (!kind) continue;
     const selected = entry.name === selectedWorld;
     (hasSelected && !selected ? inactive : blocked).push({ world: entry.name, kind, selected });
@@ -155,8 +173,16 @@ export async function inspectEidoverseWorldSaves(app, {
 export async function assertEidoverseWorldUpdateReady(app, options) {
   const { selectedWorld, blocked, inactive, rehearsal } = await inspectEidoverseWorldSaves(app, options);
   if (blocked.length) {
+    const recovery = rehearsal.status === 'legacy-candidate' && options?.prepareRehearsal
+      ? await options.prepareRehearsal(rehearsal, () => inspectEidoverseWorldSaves(app, options))
+      : null;
+    const guidance = recovery?.message || ({
+      'ambiguous-selection': 'Confirm one selected world and its configured save root before rehearsal.',
+      'linked-root': 'Resolve the linked save root before rehearsal.',
+      'unsupported-save': 'Inspect the save markers and recover interrupted or unrecognized files before rehearsal.',
+    }[rehearsal.status] ?? 'Back up WORLDS_DIR and use the reviewed migration procedure.');
     throw new ServerError(
-      `Eidoverse update paused: ${describeFindings(blocked)}. Back up WORLDS_DIR and use the reviewed migration or recovery procedure in docs/EIDOVERSE_WORLD_UPGRADE.md. PortOS did not migrate any saves or change ownership.`,
+      `Eidoverse update paused: ${describeFindings(blocked)}. ${guidance} See docs/EIDOVERSE_WORLD_UPGRADE.md.`,
       {
         status: 409,
         code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED',
@@ -164,6 +190,7 @@ export async function assertEidoverseWorldUpdateReady(app, options) {
           worldUpgrade: {
             selectedWorld,
             rehearsalStatus: rehearsal.status,
+            ...(recovery && { reason: recovery.reason, targetCommit: recovery.targetCommit }),
             blocked: blocked.slice(0, FINDING_LIMIT),
             blockedCount: blocked.length,
           },

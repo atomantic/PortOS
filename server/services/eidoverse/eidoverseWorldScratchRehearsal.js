@@ -15,8 +15,8 @@ const REPORT_TIMEOUT_MS = 5 * 60_000;
 const GIT_TIMEOUT_MS = 10_000;
 // The upstream importer reads and folds the whole log more than once. Leave
 // headroom for its JSON and state allocations rather than accepting any size.
-const MAX_LOG_BYTES = 64 * 1024 * 1024;
-const MAX_POSE_BYTES = 4 * 1024 * 1024;
+export const MAX_LOG_BYTES = 64 * 1024 * 1024;
+export const MAX_POSE_BYTES = 4 * 1024 * 1024;
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const pin = (bytes) => ({ size: bytes.length, sha256: sha256(bytes) });
@@ -73,6 +73,13 @@ function inspectReport(child, world, input) {
   if (child.timedOut) return { status: 'unavailable', reason: 'timeout' };
   if (child.code !== 0 && child.code !== 1) return { status: 'unavailable', reason: 'importer-failed' };
   const rows = child.stdout.split(/\r?\n/).filter(row => row.startsWith(REPORT_TAG));
+  // The reviewed CLI refuses an ownerless source *before* its JSON emitter.
+  // Classify this narrow negative result; never present or act on the CLI's
+  // suggested ownership claim, raw stderr or any stdout as authorization.
+  if (!rows.length && child.code === 1 && child.stderr.split(/\r?\n/).some(line =>
+    line.startsWith(`"${world}" has no owner, and every translation ends with one: translate it with --claim `))) {
+    return { status: 'unavailable', reason: 'ownerless-save' };
+  }
   if (rows.length !== 1) return { status: 'unavailable', reason: 'report-missing' };
   let parsed;
   try { parsed = JSON.parse(rows[0].slice(REPORT_TAG.length)); }

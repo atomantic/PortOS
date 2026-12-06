@@ -16,39 +16,35 @@ while an older PortOS world client is refused with WebSocket code 4005.
 The managed Eidoverse update handles the separate Eidoverse checkout;
 PortOS's own `update.sh` and `update.ps1` do not pull Eidoverse forward.
 
-## Review and convert a legacy save
+## A blocked managed update
 
-1. Find the active worlds root (`WORLDS_DIR` in the managed checkout's
-   `.env.portos`, unless exported in the launch environment). Make a verified
-   backup **outside** this root, including its custody and identity files.
-   Stop all sequencers or other processes writing to this root.
-2. In a separate checkout of the **reviewed target revision**, use its Bun
-   executable and copy of `tools/world.ts`. Keep the old runtime checkout in
-   place. Set `WORLDS_DIR` to the stopped runtime's world root and
-   `EIDOVERSE_DIR` to its asset library (from `.env.portos`). Also set
-   `OPT_DIR` to the active runtime's optimized asset directory (the active
-   checkout's `assets/opt` by default), not the separate checkout's directory.
-   Without it, locally uploaded assets can appear missing in the report.
-   With those three paths set, run:
-   ```sh
-   bun tools/world.ts translate WORLD_NAME --dry-run --no-founder-key
-   ```
-   Review the report, including unmapped or refused data and the printed
-   report hash. The upstream tool can create a host custody file during a
-   dry run. Do not use a dry run on a world with `translation.lock`; the
-   tool can resume an interrupted swap even in that mode.
-3. Apply only if the operator explicitly accepts that **the old account
-   cannot attest a founder key**. Pass the exact reviewed hash:
-   ```sh
-   bun tools/world.ts translate WORLD_NAME --no-founder-key --approved REVIEWED_HASH --operator-only-no-owner
-   ```
-   Do not add `--claim` to get past a refusal. That changes world ownership
-   and requires a separate ownership decision. If the hash changes, review
-   the new report first. The importer preserves the original as
-   `log.original.jsonl`; do not remove it.
-4. Retry the PortOS update. If it was stopped for migration, the sequencer may
-   remain stopped after updating. Start it explicitly, then join the world
-   and verify its content and permissions before relying on it.
+For a single selected legacy world, Update resolves the configured deployment
+branch on the supported Eidoverse origin. When its full commit matches a
+reviewed importer, PortOS stages that commit in a private detached checkout
+and runs its dry run on bounded copies of the log and optional poses. The live
+checkout must be clean and able to fast-forward to that target. Fork sync
+must already have a known result. Unrecognized targets and saves stay held.
+The world page shows the reason and offers **Resolve with agent**, which opens
+an investigation for that managed app.
+
+The rehearsal uses empty asset and identity directories and its own temporary
+custody key. Its counts describe those copies. An unmapped owner or missing
+model needs verification against the real bindings and asset index. The
+scratch report hash cannot approve a live migration.
+
+## Reviewing a recovery
+
+Use the exact staged revision’s `tools/import-v1/README.md` and
+`tools/world.ts` to check its backup, swap, identity and rollback behavior.
+The currently supported CLI cannot attest a v1 founder. A conversion leaves
+the founder tier empty. A v1 world with a known owner can be converted with
+the CLI's exact-report approval, but a name-only owner can still lose access.
+The in-world upgrade endpoint also supplies an ownership claim. PortOS keeps
+the update held until a recovery can verify the restricted backup, establish
+a writer fence across the selected root and shared identity directory, bind
+any ownership decision to a proven account, and verify replay and permissions
+before reopening the world. Keep the existing checkout and saves intact while
+those prerequisites are outstanding.
 
 For interrupted swaps, pre-names saves or unreadable logs, leave the originals
 and any lock file in place. Use the target revision's

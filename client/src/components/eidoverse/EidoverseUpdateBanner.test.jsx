@@ -239,6 +239,15 @@ describe('Eidoverse out-of-date advisory', () => {
     expect(screen.queryByRole('button', { name: 'Resolve with agent' })).toBeNull();
   });
 
+  it('keeps a stopped sequencer visible as stopped after a successful update', async () => {
+    useAppOperation.mockReturnValue({
+      steps: [{ step: 'restart', status: 'skipped', message: 'App is not running — checkout updated without restarting' }],
+      isOperating: false, error: null, completed: true, startUpdate,
+    });
+    renderBanner();
+    expect(await screen.findByRole('status', { name: 'App operation status' })).toHaveTextContent('checkout updated without restarting');
+  });
+
   it('reports the running update instead of the advisory, and rechecks when it finishes', async () => {
     useAppOperation.mockReturnValue({
       steps: [{ step: 'git-pull', status: 'running', message: 'Pulling Eidoverse Worlds...' }],
