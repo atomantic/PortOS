@@ -136,9 +136,9 @@ cmd_transfer() {
     shift 5
   fi
   if [ "$action" = import ] && [ "$EXPLICIT_ENDPOINT" = true ] && [ "$#" -eq 2 ] && [ "$1" = --cutover ]; then
-    # pg_dump --clean only drops source objects. Replay the fixed retirement
-    # even if the imported ledger already records it, in the same transaction.
-    cmd_import "$2" -X -f - -f "$ROOT_DIR/server/scripts/db-migrations/030-drop-retired-native-usage-tables.sql"
+    # pg_dump --clean only drops source objects. Replay all retired-table drops
+    # even if the imported ledger already records their migrations, in the same transaction.
+    cmd_import "$2" -X -f - -f "$ROOT_DIR/server/scripts/db-migrations/_cutover-drop-retired-tables.sql"
     return
   fi
   if [ "$#" -gt 1 ] || { [ "$action" = "import" ] && [ "$#" -ne 1 ]; }; then

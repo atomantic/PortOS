@@ -38,10 +38,10 @@ The owned worker verifies predecessor and detached-writer quiescence before tran
 
 A cutover installs the new configuration and starts verification-only server startup. The current PM2 server must prove its own pool matches the target and can read the schema, with proof bound to process identity. Only then can the coordinator write `data/database-authority.json`, move the journal into the completed directory and reopen admission. CoS restarts last if previously running. The old source is retained as a recovery copy. A managed process still pointed at the retired source refuses with `DATABASE_RETIRED_BACKEND`. Reload that process from the saved configuration. To move back, use another coordinated cutover.
 
-The cutover import replays the restricted migration that removes retired native-usage tables. If an earlier cutover left those tables and a snapshot restore flags them, confirm the active endpoint and apply only the matching migration script to that endpoint. Resolve any reported dependencies before retrying, then run the restore dry-run again.
+The cutover import replays the restricted cutover cleanup script that removes retired tables. If an earlier cutover left retired tables and a snapshot restore flags them, confirm the active endpoint and apply the cutover cleanup script to that endpoint. Resolve any reported dependencies before retrying, then run the restore dry-run again.
 
 ```sh
-bash scripts/db.sh import --endpoint <host> <port> <user> <database> server/scripts/db-migrations/030-drop-retired-native-usage-tables.sql
+bash scripts/db.sh import --endpoint <host> <port> <user> <database> server/scripts/db-migrations/_cutover-drop-retired-tables.sql
 ```
 
 ### Cutover recovery

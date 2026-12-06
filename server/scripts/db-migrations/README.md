@@ -10,7 +10,7 @@ schema.
 | --- | --- |
 | New table / new column / new index (additive, fresh-install) | A schema module under `server/lib/db/schema/` (run by `ensureSchema()`), then `node scripts/generate-init-db-sql.js` to regenerate `server/scripts/init-db.sql` (staleness-checked by `db.ddlParity.test.js`) |
 | Column **rename**, **type change**, data **transform**, **embedding-dimension** change, dropping a column | A migration file here |
-| Retiring a table (removing its DDL) | A `DROP TABLE IF EXISTS … RESTRICT` migration here, in the same change — the restore preflight refuses any table the current DDL no longer declares |
+| Retiring a table (removing its DDL) | A `DROP TABLE IF EXISTS … RESTRICT` migration here **and** adding the table to `_cutover-drop-retired-tables.sql` in the same change — the restore preflight refuses any table the current DDL no longer declares (guarded by `db.ddlParity.test.js`) |
 
 Additive DDL needs no numbered file migration in `scripts/migrations/` either: a log-only `up()` stub is rejected by `server/test/guards/repo/migrations.test.js` (#16093).
 
