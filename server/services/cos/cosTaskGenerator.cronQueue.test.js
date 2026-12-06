@@ -22,7 +22,7 @@ vi.mock('./cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () =>
 import { queueEligibleImprovementTasks } from './cosImprovementTasks.js';
 import { claimIssueBatchCron, getDueTasks, getTaskInterval, recordExecution } from '../taskSchedule.js';
 import { loadAppActivity } from '../appActivity.js';
-import { getActiveApps } from '../apps.js';
+import { getActiveApps, getAppTaskTypeOverrides } from '../apps.js';
 import { cosEvents, emitLog } from './cosEvents.js';
 import { getTaskById, getTaskView, updateTask } from './cosTaskStore.js';
 import { getAgentsWithArchive } from './cosAgentHistory.js';
@@ -143,6 +143,22 @@ describe('scheduled managed-app queue admission', () => {
       const nonSwarmInterval = { type: 'cron', taskMetadata: { parallelClaimBatches: true, swarmCount: 0 } };
       due = [{ ...dueCron('claim-issue'), interval: nonSwarmInterval }];
       getTaskInterval.mockResolvedValue(nonSwarmInterval);
+      prepareTask.mockResolvedValue({ task: {
+        description: 'Claim an issue',
+        metadata: { app: 'example-app', analysisType: 'claim-issue', claimFlow: true },
+      } });
+
+      await run();
+      expect(claimIssueBatchCron).not.toHaveBeenCalled();
+      expect(detectActionableWork).not.toHaveBeenCalled();
+      expect(persistTask).toHaveBeenCalledWith(expect.objectContaining({
+        id: expect.stringMatching(/^sys-example--claim-issue-/),
+      }), 'internal', expect.anything());
+      expect(recordExecution).toHaveBeenCalledExactlyOnceWith('task:claim-issue', 'example-app');
+    });
+
+    it('falls back to the ordinary cron when a per-app override disables swarm mode', async () => {
+      getAppTaskTypeOverrides.mockResolvedValueOnce({ 'claim-issue': { taskMetadata: { swarmCount: 0 } } });
       prepareTask.mockResolvedValue({ task: {
         description: 'Claim an issue',
         metadata: { app: 'example-app', analysisType: 'claim-issue', claimFlow: true },

@@ -69,6 +69,7 @@ vi.mock('../taskSchedule.js', async (importActual) => ({
 }));
 
 const { applyOnDemandRunResets, recordExecution, getNextTaskType, getTaskInterval } = await import('../taskSchedule.js');
+const { getAppTaskTypeOverrides } = await import('../apps.js');
 const { generateIdleReviewTask, prepareManagedAppImprovementTask } = await import('./cosImprovementTasks.js');
 
 const STATE = { config: { improvementEnabled: true, appReviewCooldownMs: 0 }, stats: {} };
@@ -112,6 +113,20 @@ describe('idle review forwards ignoreTaskId (#3179)', () => {
     const result = await generateIdleReviewTask(STATE);
     expect(result.task).toBeNull();
     expect(recordExecution).not.toHaveBeenCalled();
+  });
+
+  it('does not defer cron-due claim-issue in idle review when a per-app override disables swarm mode', async () => {
+    pipeline.securityPreflight.mockResolvedValueOnce({ skipped: false });
+    getNextTaskType.mockResolvedValueOnce({ taskType: 'claim-issue', reason: 'cron-due' });
+    getTaskInterval.mockResolvedValue({ type: 'cron', perpetual: false, taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } });
+    getAppTaskTypeOverrides.mockResolvedValue({ 'claim-issue': { taskMetadata: { swarmCount: 0 } } });
+    try {
+      await generateIdleReviewTask(STATE);
+      expect(pipeline.securityPreflight).toHaveBeenCalled();
+    } finally {
+      getTaskInterval.mockResolvedValue({ prompt: null, taskMetadata: {} });
+      getAppTaskTypeOverrides.mockResolvedValue({});
+    }
   });
 });
 
