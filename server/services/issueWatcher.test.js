@@ -789,11 +789,20 @@ describe('processTaskOutput', () => {
     expect(mergePrMock).not.toHaveBeenCalled();
   });
 
-  it('revalidates matching issue facts before approving and merging', async () => {
+  const unassignedFacts = { ...eligibilityFacts, openerAssignedIssueNumbers: [], unassignedIssueNumbers: [101] };
+  const unassignedMetadata = {
+    issueWatcher: {
+      ...eligibilityMetadata.issueWatcher,
+      pullRequests: [{ ...eligibilityMetadata.issueWatcher.pullRequests[0], eligibilityFacts: unassignedFacts }],
+    },
+  };
+
+  it.each([
+    ['opener only', [{ login: 'contributor' }], eligibilityMetadata],
+    ['unassigned', [], unassignedMetadata],
+  ])('revalidates matching issue facts before approving and merging (%s)', async (_state, assignees, metadata) => {
     installDefaultGhMock({
-      issueDetails: {
-        101: { number: 101, state: 'open', assignees: [{ login: 'contributor' }] },
-      },
+      issueDetails: { 101: { number: 101, state: 'open', assignees } },
     });
     mergePrMock.mockResolvedValue({ success: true });
     const payload = {
@@ -808,7 +817,7 @@ describe('processTaskOutput', () => {
       appId: APP.id,
       success: true,
       payload,
-      task: { metadata: eligibilityMetadata },
+      task: { metadata },
       requireEligibilityFacts: true,
     });
 
@@ -824,12 +833,15 @@ describe('processTaskOutput', () => {
   // has to carry both: a fresh approval drops silently (the review itself is
   // still visible on the PR), while a queued one tells the operator it lost an
   // approval they may have been waiting on.
-  it('drops a fresh approval without notifying when eligibility lapses before the merge', async () => {
-    const issue = { number: 101, state: 'open', assignees: [{ login: 'contributor' }] };
+  it.each([
+    ['the assigned issue closes', eligibilityMetadata, [{ login: 'contributor' }], { state: 'closed' }],
+    ['someone else claims the unassigned issue', unassignedMetadata, [], { assignees: [{ login: 'someone-else' }] }],
+  ])('drops a fresh approval before merge if %s', async (_change, metadata, assignees, issuePatch) => {
+    const issue = { number: 101, state: 'open', assignees };
     installDefaultGhMock({ issueDetails: { 101: issue } });
     const forgeRead = execGhMock.getMockImplementation();
     execGhMock.mockImplementation((args, ...rest) => {
-      if (args.includes('repos/o/r/pulls/7/reviews') && args.includes('--input')) issue.state = 'closed';
+      if (args.includes('repos/o/r/pulls/7/reviews') && args.includes('--input')) Object.assign(issue, issuePatch);
       return forgeRead(args, ...rest);
     });
     mergePrMock.mockResolvedValue({ success: true });
@@ -837,7 +849,7 @@ describe('processTaskOutput', () => {
     const result = await processTaskOutput({
       appId: APP.id,
       success: true,
-      task: { metadata: eligibilityMetadata },
+      task: { metadata },
       requireEligibilityFacts: true,
       payload: {
         issueComments: [],

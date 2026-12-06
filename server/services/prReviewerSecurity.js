@@ -22,6 +22,7 @@ import {
   MODEL_ABUSE_GUARD_MAX_INPUT_CHARS,
   LINKED_ISSUE_MAX_COUNT,
   LINKED_ISSUE_STANDARD_BODY_MAX_CHARS,
+  linkedIssueAssignmentFact,
   linkedIssueIntentContent,
   linkedIssueIntentFingerprint,
   normalizeLinkedIssues,
@@ -81,6 +82,7 @@ async function resolveEligibilityFacts(pr, repoFullName, readIssue) {
         linkedIssueNumbers: [],
         openLinkedIssueNumbers: [],
         openerAssignedIssueNumbers: [],
+        unassignedIssueNumbers: [],
         issueLookupComplete: true,
         intentFingerprint: null,
       },
@@ -92,7 +94,7 @@ async function resolveEligibilityFacts(pr, repoFullName, readIssue) {
     return { facts: { issueLookupComplete: false }, linkedIssues: [], inputComplete: false };
   }
   const openLinkedIssueNumbers = [];
-  const openerAssignedIssueNumbers = [];
+  const assignmentFacts = { openerAssignedIssueNumbers: [], unassignedIssueNumbers: [] };
   const openIssues = [];
   let issueLookupComplete = true;
   for (const issueNumber of linkedIssueNumbers) {
@@ -105,12 +107,8 @@ async function resolveEligibilityFacts(pr, repoFullName, readIssue) {
     if (isIssue && String(issue.state).toLowerCase() === 'open') {
       openLinkedIssueNumbers.push(issueNumber);
       openIssues.push({ number: issueNumber, title: issue.title, body: issue.body });
-      const assignedLogins = Array.isArray(issue.assignees)
-        ? issue.assignees.map((assignee) => String(assignee?.login || '').toLowerCase()).filter(Boolean)
-        : [];
-      if (assignedLogins.includes(String(pr.authorLogin).toLowerCase())) {
-        openerAssignedIssueNumbers.push(issueNumber);
-      }
+      const assignment = linkedIssueAssignmentFact(issue, pr.authorLogin);
+      if (assignment) assignmentFacts[assignment].push(issueNumber);
     }
   }
   const linkedIssues = normalizeLinkedIssues(openIssues);
@@ -118,7 +116,7 @@ async function resolveEligibilityFacts(pr, repoFullName, readIssue) {
     facts: {
       linkedIssueNumbers,
       openLinkedIssueNumbers,
-      openerAssignedIssueNumbers,
+      ...assignmentFacts,
       issueLookupComplete,
       intentFingerprint: linkedIssueIntentFingerprint(linkedIssues),
     },

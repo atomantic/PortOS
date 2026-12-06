@@ -424,12 +424,33 @@ export function normalizeEligibilityFacts(value) {
     linkedIssueNumbers: normalizeIssueNumbers(facts.linkedIssueNumbers),
     openLinkedIssueNumbers: normalizeIssueNumbers(facts.openLinkedIssueNumbers),
     openerAssignedIssueNumbers: normalizeIssueNumbers(facts.openerAssignedIssueNumbers),
+    unassignedIssueNumbers: normalizeIssueNumbers(facts.unassignedIssueNumbers),
     issueLookupComplete: facts.issueLookupComplete === true,
     maintainerTargeted: facts.maintainerTargeted === true,
     // Only a live operator policy may set this; not repository content.
     ...(facts.operatorListedAuthor === true ? { operatorListedAuthor: true } : {}),
     intentFingerprint: isSha256Hex(facts.intentFingerprint) ? facts.intentFingerprint.toLowerCase() : null,
   };
+}
+
+// Missing or malformed GitHub assignment data is not proof that an issue is free.
+export function linkedIssueAssignmentFact(issue, authorLogin) {
+  const opener = typeof authorLogin === 'string' ? authorLogin.trim().toLowerCase() : '';
+  if (!opener || !Array.isArray(issue?.assignees)) return null;
+  const logins = issue.assignees.map((assignee) => (
+    typeof assignee?.login === 'string' ? assignee.login.trim().toLowerCase() : ''
+  ));
+  if (logins.some((login) => !login)) return null;
+  if (logins.length === 0) return 'unassignedIssueNumbers';
+  return logins.every((login) => login === opener) ? 'openerAssignedIssueNumbers' : null;
+}
+
+export function linkedIssueAssignmentsAllowReview(facts) {
+  if (!facts.issueLookupComplete || !facts.openLinkedIssueNumbers.length) return false;
+  const linked = new Set(facts.linkedIssueNumbers);
+  const available = new Set([...facts.openerAssignedIssueNumbers, ...facts.unassignedIssueNumbers]);
+  // A free issue must not let a PR jump the queue on another linked open issue.
+  return facts.openLinkedIssueNumbers.every((number) => linked.has(number) && available.has(number));
 }
 
 /**

@@ -20,7 +20,7 @@
  */
 
 import { isDeepStrictEqual } from 'node:util';
-import { MODEL_ABUSE_GUARD_ID, issuePrerequisiteWaived, normalizeEligibilityFacts } from '../lib/modelAbuseGuard.js';
+import { MODEL_ABUSE_GUARD_ID, issuePrerequisiteWaived, linkedIssueAssignmentsAllowReview, normalizeEligibilityFacts } from '../lib/modelAbuseGuard.js';
 import { isScreenedPullRequestFingerprint } from '../lib/prReviewContent.js';
 import { PUBLIC_REVIEW_GATE_EXECUTION_PROFILE } from '../lib/agent/agentExecutionProfiles.js';
 import { PR_ELIGIBILITY_EXAMPLE } from '../lib/prReviewReport.js';
@@ -238,7 +238,7 @@ async function filterEligibilityRejections(app, target, contentMatches) {
     // Missing forge evidence is neither a match nor proof the PR changed.
     const facts = rejectionFacts(pr.eligibilityFacts);
     if (!pr.headRefOid || !facts.issueLookupComplete) return;
-    if (!isDeepStrictEqual(facts, rejection.facts)) {
+    if (!isDeepStrictEqual(facts, rejectionFacts(rejection.facts))) {
       stale.set(rejection.number, rejection);
       return;
     }
@@ -549,19 +549,15 @@ function normalizedExpectedPullRequests(task) {
 function eligibilityFactsAllow(facts) {
   // The model's own quality verdict still applies to a waived PR.
   if (issuePrerequisiteWaived(facts)) return true;
-  if (!facts.issueLookupComplete) return false;
   // "Related to a filed issue" is only half the bar: the gate also has to have
   // judged the diff against what that issue actually asks for. No screened
   // issue text reached it, no intent verdict is possible, so the answer is no —
   // a model that answered `eligible` without the requirement in front of it
   // guessed. A fact set the current preflight built always carries this
-  // whenever the open/assigned check below passes, so in practice this rejects
+  // whenever the linked-issue check below passes, so in practice this rejects
   // a set persisted before intent screening existed, or one that never came
   // from the preflight at all.
-  if (!facts.intentFingerprint) return false;
-  const linked = new Set(facts.linkedIssueNumbers);
-  const open = new Set(facts.openLinkedIssueNumbers);
-  return facts.openerAssignedIssueNumbers.some((number) => linked.has(number) && open.has(number));
+  return Boolean(facts.intentFingerprint) && linkedIssueAssignmentsAllowReview(facts);
 }
 
 function validateEligibilityDecision(raw, expected) {

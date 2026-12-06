@@ -1,5 +1,5 @@
 /** Recheck screened pull requests and advance fresh and previously queued approvals through CI, rebase, and merge. */
-import { MODEL_ABUSE_GUARD_MAX_INPUT_CHARS, issuePrerequisiteWaived, linkedIssueIntentFingerprint } from '../../lib/modelAbuseGuard.js';
+import { MODEL_ABUSE_GUARD_MAX_INPUT_CHARS, issuePrerequisiteWaived, linkedIssueAssignmentFact, linkedIssueAssignmentsAllowReview, linkedIssueIntentFingerprint } from '../../lib/modelAbuseGuard.js';
 import { PR_HANDBACK } from '../../lib/prHandbackPolicy.js';
 import { mergePR } from '../git/prs.js';
 import { getAppById } from '../apps.js';
@@ -90,21 +90,21 @@ export async function eligibilityFactsStillCurrent(ctx, pr, target, appId) {
     !issue.pull_request && isOpenIssue(issue)
   ));
   const openLinkedIssueNumbers = openIssues.map((issue) => issue.number);
-  const openerAssignedIssueNumbers = openIssues
-    .filter((issue) => Array.isArray(issue.assignees) && issue.assignees.some((assignee) => (
-      sameLogin(assignee?.login, authorLogin)
-    )))
-    .map((issue) => issue.number);
+  const assignmentFacts = { openerAssignedIssueNumbers: [], unassignedIssueNumbers: [] };
+  for (const issue of openIssues) {
+    const assignment = linkedIssueAssignmentFact(issue, authorLogin);
+    if (assignment) assignmentFacts[assignment].push(issue.number);
+  }
   const actual = normalizeEligibilityFacts({
     linkedIssueNumbers: expected.linkedIssueNumbers,
     openLinkedIssueNumbers,
-    openerAssignedIssueNumbers,
+    ...assignmentFacts,
     issueLookupComplete: true,
   });
-  if (!waived && (!sameNumberList(expected.linkedIssueNumbers, actual.linkedIssueNumbers)
+  if (!waived && (!linkedIssueAssignmentsAllowReview(actual)
     || !sameNumberList(expected.openLinkedIssueNumbers, actual.openLinkedIssueNumbers)
     || !sameNumberList(expected.openerAssignedIssueNumbers, actual.openerAssignedIssueNumbers)
-    || expected.issueLookupComplete !== actual.issueLookupComplete)) return false;
+    || !sameNumberList(expected.unassignedIssueNumbers, actual.unassignedIssueNumbers))) return false;
 
   // The gate judged the diff against the issue text as it read at scan time. A
   // requirement that was rewritten since is a different requirement, so the old
