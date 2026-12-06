@@ -41,6 +41,9 @@ server/test-data-status/
 
 # Environment files
 .env
+/.portos-eidoverse-resident.json
+/.portos-enroll-*/
+
 .env.local
 .env.*.local
 

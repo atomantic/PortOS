@@ -236,6 +236,7 @@ export const PUBLIC_ACTION_ROUTES = Object.freeze([
   ['POST /api/stacker-news/actions/:id/execute'],
   ['POST /api/x/drafts/:id/review', approves],
   ['POST /api/music-video/:id/festival-variants/:variantId/publish/:destination'],
+  ['POST /api/eidoverse/world/resident/connect'],
 ]);
 
 const COMPILED_PUBLIC_ACTION_ROUTES = PUBLIC_ACTION_ROUTES.map(([route, when]) => ({
