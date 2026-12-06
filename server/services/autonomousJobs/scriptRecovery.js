@@ -1,9 +1,10 @@
 /** Explicit opt-ins for deterministic scheduled scripts. Never replay an arbitrary script or shell command. */
 import { readEidoverseResidentCredential } from '../../lib/eidoverse/eidoverseResidentCredentials.js';
+import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 const EIDOVERSE_ENROLLMENT = Object.freeze({
   code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED',
   reason: 'Enroll this PortOS instance’s Eidoverse resident. Its server has no agent credential.',
-  remedy: 'Open Eidoverse for resident setup or Resolve with agent. After enrollment, configure PORTOS_EIDOVERSE_AGENT_TOKEN for the server. The next scheduled projection verifies recovery.',
+  remedy: 'On the Eidoverse page, select the world and choose Connect resident, or use Resolve with agent. For custom endpoints, configure the server-side agent credential instead. The next scheduled projection verifies recovery.',
   link: '/eidoverse',
 })
 
@@ -12,12 +13,12 @@ function isWorldProjection(job) {
 }
 
 /** A v4 enrollment refusal is authoritative; older worlds can work without a token. */
-export function checkScriptRecoveryBlock(job, env = process.env) {
-  if (isWorldProjection(job) && job.lastStatus === 'blocked_config'
-    && job.lastStatusCode === EIDOVERSE_ENROLLMENT.code && !readEidoverseResidentCredential('agent', env)) {
-    return EIDOVERSE_ENROLLMENT
-  }
-  return null
+export async function checkScriptRecoveryBlock(job) {
+  if (!isWorldProjection(job) || job.lastStatus !== 'blocked_config'
+    || job.lastStatusCode !== EIDOVERSE_ENROLLMENT.code) return null
+  const { readSelectedEidoverseWorld } = await loadLateBoundService('eidoverseWorld')
+  const world = await readSelectedEidoverseWorld()
+  return readEidoverseResidentCredential('agent', process.env, undefined, world) ? null : EIDOVERSE_ENROLLMENT
 }
 
 export function classifyScriptRecovery(job, error) {

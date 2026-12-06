@@ -322,7 +322,7 @@ export async function projectEidoverseWorld({ signal, compact = false, verbInter
     await assertInstalled();
     const config = await ensureEidoverseWorldConfig();
     const connect = () => ensureCosPresenceInternal({ fresh: true, signal, verbIntervalMs });
-    const authenticated = getWorldV4AgentToken() ? await connect() : null;
+    const authenticated = getWorldV4AgentToken(config.world) ? await connect() : null;
     if (authenticated) requireV4ProjectionOwner(authenticated.connection.getReplica());
     const lockedConfig = await resolveAndLockAssets(config, { signal, v4: Boolean(authenticated) });
     const presence = authenticated ?? await connect();

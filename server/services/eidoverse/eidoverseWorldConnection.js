@@ -821,7 +821,7 @@ export async function ensureCosPresenceInternal({ fresh = false, signal, verbInt
   const pacing = createVerbPacing();
   // A configured enrollment selects v4 directly and never falls back to
   // the legacy name-based owner setup if the credential is refused.
-  if (getWorldV4AgentToken()) {
+  if (getWorldV4AgentToken(config.world)) {
     return openV4Presence(config, { signal, pacing });
   }
   try {
