@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { BOUNDED_DYNAMIC_IMPORTS, createModuleGraph, MODULE_SOURCE_RE, moduleSpecifiers, resolveModuleCandidates } from './lib/moduleGraph.js';
-import { CATALOG_DIRS } from './lib/moduleCatalog.js';
+import { CATALOG_DIRS, moduleSummaryTestPath } from './lib/moduleCatalog.js';
 import { TEST_MEMO_NEVER } from './lib/testMemo/constants.js';
 
 const WORKSPACES = ['server', 'client', 'scripts', 'autofixer', 'browser'];
@@ -219,10 +219,14 @@ function docs(root, flat) {
       && !readme.includes(`\`${posix.basename(path)}/\``)
       && !readme.includes(`](${posix.basename(path)}/`)).sort();
   }
-  const memoDirs = new Set(Object.keys(TEST_MEMO_NEVER).filter((path) => path.endsWith('/moduleSummaries.test.js')).map(posix.dirname));
+  const catalogTests = new Set(CATALOG_DIRS.map(moduleSummaryTestPath));
+  const memoExemptionWithoutCatalog = Object.keys(TEST_MEMO_NEVER)
+    .filter((path) => /(?:\/|\.)moduleSummaries\.test\.js$/.test(path) && !catalogTests.has(path))
+    .map((path) => path === moduleSummaryTestPath('lib') ? 'lib' : posix.dirname(path))
+    .sort();
   return { unindexedFeatureCount: unindexedFeatures.length, unindexedFeatures, undocumented, missingReadmes,
-    catalogWithoutMemoExemption: CATALOG_DIRS.filter((dir) => !memoDirs.has(dir)).sort(),
-    memoExemptionWithoutCatalog: [...memoDirs].filter((dir) => !CATALOG_DIRS.includes(dir)).sort() };
+    catalogWithoutMemoExemption: CATALOG_DIRS.filter((dir) => !Object.hasOwn(TEST_MEMO_NEVER, moduleSummaryTestPath(dir))).sort(),
+    memoExemptionWithoutCatalog };
 }
 
 function pathSummary(label, paths) {

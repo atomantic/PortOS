@@ -115,7 +115,6 @@ compares the declared baseline and candidate Python dependencies in
 isolated environments with the same fixtures. Use it as supporting
 evidence for selective lock refreshes.
 
-
 ## Repository health audit
 
 Run `npm run audit:health` for a Markdown summary. For clean JSON on stdout, use

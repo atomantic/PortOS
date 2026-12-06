@@ -96,7 +96,7 @@ describe('repository health audit', () => {
       unindexedFeatureCount: 1, unindexedFeatures: ['docs/features/unindexed.md'],
       undocumented: { 'server/lib': ['server/lib/undocumented'], 'server/services': ['server/services/unlisted'] },
       missingReadmes: [],
-      catalogWithoutMemoExemption: expect.arrayContaining(['server/lib/acp']),
+      catalogWithoutMemoExemption: [],
       memoExemptionWithoutCatalog: [],
     });
   });
