@@ -393,7 +393,8 @@ export async function preparePersistentMindContext({
   ]);
   let rollups = initialRollups;
   let journal = initialJournal;
-  const recent = selectPersistentMindContextEvents(history, mindId).slice(-Math.max(1, recentEventLimit));
+  const projectedEvents = selectPersistentMindContextEvents(history, mindId);
+  const recent = projectedEvents.slice(-Math.max(1, recentEventLimit));
   const older = recent.length ? history.filter(event => event.sequence < recent[0].sequence) : [];
   let coverageGap = null;
 
@@ -429,7 +430,7 @@ export async function preparePersistentMindContext({
       const alreadyAttempted = rollups.some((rollup) => rollup.id === rollupId);
       // Validate coverage against the complete ledger, then project prompt evidence.
       // Filtering never edits retained history or its provenance chain.
-      const contextEvents = selectPersistentMindContextEvents(history, mindId)
+      const contextEvents = projectedEvents
         .filter(event => event.sequence > coveredThrough && event.sequence <= source.toSequence);
       // The journal is extracted BEFORE the range is sealed, so the summary
       // compacts from typed events — what is still decided, owed, open and
