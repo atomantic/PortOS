@@ -10,7 +10,7 @@ import { INSTANCE_FEATURES_CHANGED } from '../constants/events.js';
 import { CMD_K_SEARCH_OPEN_EVENT } from '../hooks/useCmdKSearch.js';
 
 // This suite locks the *integration* path that SingleNavRow.test.jsx can't reach:
-// pinning a top-level `single: true` row (Dashboard `/`, Review Hub `/review`,
+// pinning a stable destination (Dashboard `/`, Review Hub `/review`,
 // Eidoverse `/eidoverse`, Goals `/goals/list`) must make it render in the sidebar Pinned
 // section. That resolution lives in Layout itself — `navEntryByPath` indexes
 // `item.single` leaves, `resolveNavEntry` maps a stored path to a row, and
@@ -211,16 +211,17 @@ describe('Layout — manifest-derived sidebar structure', () => {
     }
   });
 
-  const workspaces = [
-    ['/brain', '/brain/inbox', 'Brain', '/brain/memory'],
-    ['/calendar', '/calendar/agenda', 'Calendar', '/calendar/week'],
-    ['/digital-twin', '/digital-twin/overview', 'Digital Twin', '/digital-twin/personas'],
-    ['/meatspace', '/meatspace/overview', 'MeatSpace', '/meatspace/body'],
-    ['/messages', '/messages/inbox', 'Messages', '/messages/beeper/example-conversation'],
-    ['/post', '/post/launcher', 'POST', '/post/morse/head-copy'],
+  const sectionLandings = [
+    ['/brain/inbox', 'Brain', '/brain/memory'],
+    ['/calendar/agenda', 'Calendar', '/calendar/week'],
+    ['/digital-twin/overview', 'Identity', '/digital-twin/personas'],
+    ['/meatspace/overview', 'Health', '/meatspace/body'],
+    ['/messages/inbox', 'Comms', '/messages/beeper/example-conversation'],
+    ['/post/launcher', 'POST', '/post/morse/head-copy'],
+    ['/goals/list', 'Goals', '/goals/tree'],
   ];
 
-  it('shows one sidebar link per workspace and keeps all other destinations with icons', async () => {
+  it('renders and exposes a pin control for every public page tab', async () => {
     await renderLayout('/');
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
     let expand = nav.querySelectorAll('button[aria-expanded="false"]');
@@ -230,23 +231,25 @@ describe('Layout — manifest-derived sidebar structure', () => {
     }
     const links = [...nav.querySelectorAll('a[href]')];
     const hrefs = new Set(links.map((link) => link.getAttribute('href')));
+    expect(Object.keys(NAV_PRESENTATION).filter(path => !hrefs.has(path))).toEqual([]);
 
-    for (const [prefix, landing, label] of workspaces) {
-      const workspace = links.filter((link) => link.textContent === label);
-      expect(workspace).toHaveLength(1);
-      expect(workspace[0]).toHaveAttribute('href', landing);
-      expect([...hrefs].filter((path) => path?.startsWith(`${prefix}/`))).toEqual([landing]);
-    }
+    const tabs = NAV_COMMANDS.filter(command => command.tabGroup || command.tabId);
+    const missingPins = tabs.filter(({ path }) =>
+      !links.some(link => link.getAttribute('href') === path
+        && within(link.parentElement).queryByRole('button', { name: /^Pin / })));
+    expect(missingPins.map(({ path }) => path)).toEqual([]);
 
-    const unrelatedPaths = Object.keys(NAV_PRESENTATION)
-      .filter((path) => !workspaces.some(([prefix]) => path.startsWith(`${prefix}/`)));
-    expect(unrelatedPaths.filter((path) => !hrefs.has(path))).toEqual([]);
+    const nestedTab = links.find(link => link.getAttribute('href') === '/media/gif');
+    fireEvent.click(within(nestedTab.parentElement).getByRole('button', { name: /^Pin / }));
+    expect(within(pinnedSection()).getByRole('link', { name: /GIF/i })).toHaveAttribute('href', '/media/gif');
+    expect(JSON.parse(localStorage.getItem(PINNED_KEY))).toContain('/media/gif');
   });
 
-  it.each(workspaces)('highlights the %s workspace on a nested route', async (_prefix, landing, label, activePath) => {
+  it.each(sectionLandings)('highlights the section for %s on a nested route', async (landing, label, activePath) => {
     await renderLayout(activePath);
-    const workspace = screen.getByRole('link', { name: label, exact: true });
-    expect(workspace).toHaveAttribute('href', landing);
+    const workspace = screen.getAllByRole('link', { name: label, exact: true })
+      .find(link => link.getAttribute('href') === landing);
+    expect(workspace).toBeInTheDocument();
     expect(workspace).toHaveClass('text-port-accent');
   });
 
@@ -544,7 +547,8 @@ describe('Layout — Comms section', () => {
     expect(signal).toHaveClass('text-port-accent');
     expect(signal.querySelector('svg')).toHaveClass('lucide-message-square');
     expect(pinned.getByRole('link', { name: 'Inbox' })).not.toHaveClass('text-port-accent');
-    expect(screen.getByRole('link', { name: 'Messages' })).toHaveClass('text-port-accent');
+    expect(screen.getByRole('link', { name: 'Messages' })).not.toHaveClass('text-port-accent');
+    expect(screen.getByRole('link', { name: 'Comms' })).toHaveClass('text-port-accent');
     const recent = within(screen.getByTestId('recent-section'));
     expect(recent.getByRole('link', { name: 'Drafts' })).toHaveAttribute('href', '/messages/drafts');
   });
@@ -694,8 +698,8 @@ describe('Layout — persistent mobile touch targets', () => {
       expect(link.className).toContain('flex');
       expect(link.className).toContain('items-center');
       expect(link.className).toContain('lg:min-h-0');
-      expect(link.className).toContain('lg:block');
       expect(link.className).toContain('pointer-coarse:min-h-11');
+      expect(within(link.parentElement).getByRole('button', { name: /^Pin / })).toBeInTheDocument();
     }
   });
 
@@ -858,7 +862,7 @@ describe('Layout — sidebar section grouping', () => {
   // list. That pins BOTH the ordering within each list and where the split sits:
   // moving a section across the Goals boundary lands it out of order here, which
   // per-list sort checks would happily accept.
-  it('reads as one alphabetical run through the standalone Goals row', () => {
+  it('reads as one alphabetical run through the Goals group', () => {
     const goalsLabel = NAV_COMMANDS.find((command) => command.path === '/goals/list').label;
     const run = [...SECTIONS_BEFORE_GOALS, goalsLabel, ...SECTIONS_AFTER_GOALS];
     expect(run).toEqual(alphabetical(run));
@@ -871,8 +875,8 @@ describe('Layout — sidebar section grouping', () => {
     const grouped = [...SECTIONS_BEFORE_GOALS, ...SECTIONS_AFTER_GOALS, ...SECTIONS_BELOW_MORE];
     expect(new Set(grouped).size).toBe(grouped.length);
 
-    // `Main` (Dashboard/Review/Eidoverse plus the dynamic Apps row) and `Goals`
-    // render as standalone top-level rows, not as collapsible section groups.
+    // Main is pinned above the named lists. Goals is explicitly inserted
+    // between the first two lists, so neither belongs to a named list.
     const UNGROUPED_SECTIONS = new Set(['Main', 'Goals']);
     const sectionByPath = new Map(NAV_COMMANDS.map((command) => [command.path, command.section]));
     const presented = new Set(

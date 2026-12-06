@@ -22,7 +22,7 @@ Root instructions also apply. Client routing (`client/src/lib/router/`) and icon
 - **Above the fold**: actionable content stays visible without scrolling.
 - **No hardcoded localhost**: build URLs from `window.location.hostname` (used over Tailscale).
 - Use `.port-media-overlay` variants for chrome over media in both themes.
-- Follow alphabetical order in sidebar sections and their children after the pinned top group.
+- Alphabetize unpinned sidebar groups and links. Keep page tabs visible and pinnable.
 - Claim Space with `useKeyCapture` and centralize global-key guards in `shouldIgnoreGlobalKey`. Spread `noPointerFocusSurfaceProps` on key-owning surfaces.
 - **Never `autoFocus` a control revealed by key-submit.** Keep focus on the submitting control and ignore repeated Enter events.
 - Use `lib/safeStorage.js` for Web Storage.

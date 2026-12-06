@@ -113,18 +113,21 @@ describe('SidebarNav accessibility', () => {
     expect(flyout.getByRole('link', { name: 'Timeline' })).toHaveAttribute('aria-current', 'page');
     expect(flyout.getByRole('link', { name: 'Schedule', exact: true })).not.toHaveAttribute('aria-current');
     expect(flyout.getByRole('link', { name: 'System Tasks' })).toHaveAttribute('href', '/cos/jobs');
+    fireEvent.click(flyout.getByRole('button', { name: 'Pin System Tasks' }));
+    expect(flyout.getByRole('button', { name: 'Unpin System Tasks' })).toBeInTheDocument();
+    fireEvent.click(flyout.getByRole('button', { name: 'Unpin System Tasks' }));
   });
 
-  it('keeps only the active Messages workspace link in the Comms flyout', () => {
+  it('keeps Messages sub-pages available in the Comms flyout', () => {
     renderRail('/messages/drafts');
     act(() => screen.getByRole('link', { name: 'Comms', exact: true }).focus());
 
     const flyout = within(screen.getByRole('navigation', { name: 'Comms pages' }));
     const workspace = flyout.getByRole('link', { name: 'Messages' });
     expect(workspace).toHaveAttribute('href', '/messages/inbox');
-    expect(workspace).toHaveClass('text-port-accent');
-    expect(flyout.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/messages/')))
-      .toEqual([workspace]);
+    expect(workspace).not.toHaveAttribute('aria-current');
+    expect(flyout.getByRole('link', { name: 'Drafts' })).toHaveAttribute('aria-current', 'page');
+    expect(flyout.getByRole('link', { name: 'Contacts' })).toHaveAttribute('href', '/messages/contacts');
   });
 
   describe('collapsed rail flyout keyboard access', () => {
