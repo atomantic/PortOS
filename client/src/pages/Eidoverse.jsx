@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowLeft,
   Maximize2,
   Orbit,
@@ -16,6 +15,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import useConfigDraftRevision from '../hooks/useConfigDraftRevision';
 import useEidoverseFrame from '../hooks/useEidoverseFrame';
 import EidoverseWorldDrawer from '../components/eidoverse/EidoverseWorldDrawer';
+import EidoverseProjectionNotice from '../components/eidoverse/EidoverseProjectionNotice';
 import EidoverseTravel from '../components/eidoverse/EidoverseTravel';
 import EidoverseUpdateBanner from '../components/eidoverse/EidoverseUpdateBanner';
 import {
@@ -102,7 +102,7 @@ export default function Eidoverse() {
   const [drafts, setDrafts] = useState(() => draftsFromWorld(null));
   const { recipe: recipeDraft, assets: assetOverridesDraft, aliases: labelAliasesDraft } = drafts;
   const [projectionStatus, setProjectionStatus] = useState('idle');
-  const [projectionError, setProjectionError] = useState('');
+  const [projectionError, setProjectionError] = useState(null);
   const [configStatus, setConfigStatus] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [iframeReady, setIframeReady] = useState(false);
@@ -174,7 +174,7 @@ export default function Eidoverse() {
     setWorldState(null);
     setDrafts(draftsFromWorld(null));
     setProjectionStatus('idle');
-    setProjectionError('');
+    setProjectionError(null);
     setConfigStatus('');
     resetDraftRevision();
 
@@ -226,7 +226,7 @@ export default function Eidoverse() {
 
   const runProjection = useCallback(async () => {
     setProjectionStatus('running');
-    setProjectionError('');
+    setProjectionError(null);
     const submittedDraft = snapshotDraft();
     return projectEidoverseWorld(silent).then((result) => {
       // A progress read begun before the mutation response must not regress it.
@@ -244,7 +244,7 @@ export default function Eidoverse() {
       return result;
     }, async (reason) => {
       setProjectionStatus('error');
-      setProjectionError(reason?.message || 'PortOS could not project its current state into Eidoverse.');
+      setProjectionError({ code: reason?.code, message: reason?.message || 'PortOS could not project its current state into Eidoverse.' });
       const failedStatus = await getEidoverseWorldStatus(silent).catch(() => null);
       if (failedStatus) {
         applyWorldResponse(failedStatus, { replaceDraft: false });
@@ -454,10 +454,8 @@ export default function Eidoverse() {
           )}
 
           {projectionError && (
-            <div className={`port-media-overlay-strong pointer-events-auto absolute inset-x-3 z-10 mx-auto flex max-w-2xl items-start gap-3 rounded-xl border border-port-error/50 p-3 text-sm text-port-error shadow-xl ${solo ? 'bottom-3' : 'top-3'}`} role="status">
-              <AlertTriangle className="mt-0.5 shrink-0" size={17} aria-hidden="true" />
-              <p className="min-w-0 flex-1"><strong>World projection unavailable.</strong> {projectionError}</p>
-            </div>
+            <EidoverseProjectionNotice error={projectionError} solo={solo} appId={appId}
+              onRetry={() => void runProjection().catch(() => {})} />
           )}
         </section>
       )}

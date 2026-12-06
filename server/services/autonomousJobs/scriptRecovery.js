@@ -1,8 +1,9 @@
 /** Explicit opt-ins for deterministic scheduled scripts. Never replay an arbitrary script or shell command. */
+import { readEidoverseResidentCredential } from '../../lib/eidoverse/eidoverseResidentCredentials.js';
 const EIDOVERSE_ENROLLMENT = Object.freeze({
   code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED',
-  reason: 'Enroll the PortOS resident in Eidoverse and configure its server-side agent credential.',
-  remedy: 'Set PORTOS_EIDOVERSE_AGENT_TOKEN in the PortOS server environment after enrolling the resident, then restart PortOS to load it. The next scheduled projection verifies recovery.',
+  reason: 'Enroll this PortOS instance’s Eidoverse resident. Its server has no agent credential.',
+  remedy: 'Open Eidoverse for resident setup or Resolve with agent. After enrollment, configure PORTOS_EIDOVERSE_AGENT_TOKEN for the server. The next scheduled projection verifies recovery.',
   link: '/eidoverse',
 })
 
@@ -13,7 +14,7 @@ function isWorldProjection(job) {
 /** A v4 enrollment refusal is authoritative; older worlds can work without a token. */
 export function checkScriptRecoveryBlock(job, env = process.env) {
   if (isWorldProjection(job) && job.lastStatus === 'blocked_config'
-    && job.lastStatusCode === EIDOVERSE_ENROLLMENT.code && !env.PORTOS_EIDOVERSE_AGENT_TOKEN?.trim()) {
+    && job.lastStatusCode === EIDOVERSE_ENROLLMENT.code && !readEidoverseResidentCredential('agent', env)) {
     return EIDOVERSE_ENROLLMENT
   }
   return null
