@@ -578,6 +578,33 @@ index 111..222 100644
     expect(validateProposedDiff(diff).ok).toBe(false);
   });
 
+  it.each([
+    ['fine-grained GitHub', 'github_pat_fakeExample_token_000000'],
+    ['GitHub OAuth', 'gho_fakeExampleToken000001'],
+    ['Slack', 'xoxb-fake-example-token'],
+    ['JWT', 'eyJfakeExampleHeader.fakeExamplePayload.fakeSignature'],
+    ['Bearer', 'Bearer fakeExampleToken000001'],
+    ['prefixed API key', 'rk_live_fakeExampleToken000001'],
+    ['PEM', '-----BEGIN RSA PRIVATE KEY-----'],
+    ['xAI', 'xai-fakeExampleKey0000'],
+    ['Google API key', 'AIzaFakeExampleKey_000000-'],
+    ['short Anthropic', 'sk-ant-example_fake'],
+    ['separator-adjacent OpenAI', 'sk-fakeExampleToken000001_suffix'],
+    ['separator-adjacent GitHub', 'ghp_fakeExampleToken000001_suffix'],
+  ])('rejects an added %s credential without including its value', (_family, token) => {
+    const diff = `diff --git a/src/config.js b/src/config.js
+--- a/src/config.js
++++ b/src/config.js
+@@ -1 +1 @@
+-const key = "";
++const key = "${token}";
+`;
+    const result = validateProposedDiff(diff);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toMatch(/diff introduces a credential/);
+    expect(result.reason).not.toContain(token);
+  });
+
   it('rejects a diff that writes a live credential value into a source file (read-then-promote exfil)', () => {
     const stolen = 'sk-ant-supersecretkeyvalue1234567890';
     const diff = `diff --git a/src/config.js b/src/config.js
@@ -628,6 +655,7 @@ describe('scanDiffForSecrets', () => {
   });
   it('flags an added AWS key and a verbatim live value', () => {
     expect(scanDiffForSecrets('+AKIAABCDEFGHIJKLMNOP')).toMatch(/pattern/);
+    expect(scanDiffForSecrets('+AWS_SECRET_ACCESS_KEY')).toMatch(/pattern/);
     expect(scanDiffForSecrets('+token=abcd1234efgh', ['abcd1234efgh'])).toMatch(/live credential/);
   });
   it('ignores short secretValues to avoid false positives', () => {

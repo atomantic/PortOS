@@ -1,9 +1,31 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  clearEphemeralSecrets, registerEphemeralSecret, scrubEphemeralSecrets, scrubEphemeralSecretsDeep, scrubSecretTokens, scrubSecretTokensDeep,
+  clearEphemeralSecrets, findSecretTokenMatch, registerEphemeralSecret, scrubEphemeralSecrets, scrubEphemeralSecretsDeep, scrubSecretTokens, scrubSecretTokensDeep,
 } from './secretText.js';
 
+describe('findSecretTokenMatch', () => {
+  it('returns a stable pattern description across repeated calls and redaction', () => {
+    const token = 'gho_fakeExampleToken000001';
+    const match = findSecretTokenMatch(token);
+    expect(match).toEqual(expect.any(String));
+    expect(match).not.toContain(token);
+    expect(findSecretTokenMatch(token)).toBe(match);
+    expect(scrubSecretTokens(token)).toBe('[REDACTED]');
+    expect(findSecretTokenMatch(token)).toBe(match);
+    expect(findSecretTokenMatch('ordinary text')).toBeNull();
+    expect(findSecretTokenMatch(null)).toBeNull();
+  });
+});
+
 describe('scrubSecretTokens', () => {
+  it.each([
+    '-----BEGIN ENCRYPTED PRIVATE KEY-----',
+    'xai-fakeExampleKey0000',
+    'AIzaFakeExampleKey_000000-',
+  ])('redacts the entire %s pattern match', (token) => {
+    expect(scrubSecretTokens(`before ${token} after`)).toBe('before [REDACTED] after');
+  });
+
   it('redacts well-known credential shapes by value', () => {
     const cases = [
       'queued with sk-abcdefghijklmnopqrstuvwx set',
