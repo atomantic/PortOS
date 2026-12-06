@@ -7,9 +7,9 @@ const store = new Map();
 vi.mock('./db.js', () => ({
   listRuns: vi.fn(async () => [...store.values()].filter((r) => !r.deleted)),
   getRun: vi.fn(async (id) => store.get(id) ?? null),
-  createRun: vi.fn(async ({ backend, modelId, route = null, pageCount, themes, planPrompts, prompts }) => {
+  createRun: vi.fn(async ({ backend, modelId, route = null, pageCount, themes, planPrompts, prompts, storyChallenge }) => {
     const run = {
-      id: `run-${store.size + 1}`, backend, modelId, route, pageCount, themes, planPrompts, prompts, status: 'queued',
+      id: `run-${store.size + 1}`, backend, modelId, route, pageCount, themes, planPrompts, prompts, storyChallenge, status: 'queued',
       progress: { done: 0, total: pageCount }, pages: [], detail: null, error: null, deleted: false,
     };
     store.set(run.id, run);
@@ -78,6 +78,7 @@ import { ensurePageFile, removeRunFiles, writePageFile } from './pageFiles.js';
 import { getMtplxServerStatus, isMtplxProvider, runOnMtplxCheckpoint } from '../mtplxServerManager.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { getProviderById, getSelectableProviders } from '../provider/providers.js';
+import { HTML_STORY_BASELINE, HTML_STORY_DIRECTOR, htmlStoryRequests, htmlStoryDirectedRenderPrompt } from '../../lib/htmlStoryBench.js';
 import { htmlPagePromptParts, htmlPagePrompt } from '../../lib/htmlPageBench.js';
 import { createRun, mutateRun } from './db.js';
 import { listRuns, listSelectableModels, pageFile, readRun, removeRun, resumeRun, startRuns } from './index.js';
@@ -734,5 +735,54 @@ describe('resumeRun', () => {
     await vi.waitFor(() => expect(listActiveRenders().filter((r) => r.kind === 'html-pages')).toHaveLength(0));
     await expect(resumeRun(done.id)).rejects.toMatchObject({ status: 409, code: 'HTML_PAGES_RUN_NOT_RESUMABLE' });
     expect(listActiveRenders().filter((r) => r.kind === 'html-pages')).toHaveLength(0);
+  });
+});
+
+
+describe('animated story challenges', () => {
+  it('sends the shipped, full baseline once per model with no planning request', async () => {
+    generate.mockResolvedValue({ text: goodPage });
+    const requests = htmlStoryRequests(HTML_STORY_BASELINE);
+    const [first, second] = await startRuns({
+      models: [model, { backend: 'mtplx', modelId: 'Example/Other-MTPLX' }],
+      storyChallenge: HTML_STORY_BASELINE,
+    });
+    const [one, two] = await Promise.all([settled(first.id), settled(second.id)]);
+    expect(requests.render).toContain('Last Light at Relay Nine');
+    expect(requests.render).toContain('window.renderAudio()');
+    expect(requests.render.length).toBeGreaterThan(4000);
+    expect(generate.mock.calls.map(([args]) => args.prompt)).toEqual([requests.render, requests.render]);
+    for (const run of [one, two]) {
+      expect(run.storyChallenge).toBe(HTML_STORY_BASELINE);
+      expect(run.pages[0]).toMatchObject({ theme: expect.stringContaining('Last Light at Relay Nine'), prompt: requests.render, planPrompt: null });
+    }
+  });
+
+  it('makes the Director and render independent requests and records the exact handoff', async () => {
+    const seed = '  A carousel moves once a year.\n Show why.  ';
+    const plan = 'The Still Point\n0–9 s: a carousel animal notices its shadow move.';
+    const { plan: planning, render } = htmlStoryRequests(HTML_STORY_DIRECTOR, seed);
+    const production = htmlStoryDirectedRenderPrompt(plan, render);
+    generate.mockResolvedValueOnce({ text: plan }).mockResolvedValueOnce({ text: goodPage });
+    const [queued] = await startRuns({ models: [model], storyChallenge: HTML_STORY_DIRECTOR, pages: [seed] });
+    const done = await settled(queued.id);
+    expect(generate.mock.calls.map(([args]) => [args.modelId, args.prompt])).toEqual([[model.modelId, planning], [model.modelId, production]]);
+    expect(planning).toContain(seed);
+    expect(production).toContain(seed);
+    expect(done.pages[0]).toMatchObject({ planPrompt: planning, plan, prompt: production, html: goodPage });
+  });
+
+  it('does not send an unplanned render if Director fails, and can retry explicitly', async () => {
+    generate.mockResolvedValueOnce({ text: '', error: 'Model stopped' }).mockResolvedValueOnce({ text: PLAN }).mockResolvedValueOnce({ text: goodPage });
+    const [queued] = await startRuns({ models: [model], storyChallenge: HTML_STORY_DIRECTOR });
+    const failed = await settled(queued.id);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(failed.pages[0]).toMatchObject({ planError: 'Model stopped', error: 'Director stage failed: Model stopped', prompt: null, html: '' });
+    expect(failed.detail.verdict).toBe('failed');
+    await resumeRun(queued.id);
+    const done = await settled(queued.id);
+    expect(generate).toHaveBeenCalledTimes(3);
+    expect(done.pages[0].planPrompt).toBe(failed.pages[0].planPrompt);
+    expect(done.pages[0].html).toBe(goodPage);
   });
 });

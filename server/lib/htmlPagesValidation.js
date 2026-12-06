@@ -5,6 +5,7 @@
 import { z } from './schema/index.js';
 import { localLlmModelIdSchema, localLlmRuntimeSchema } from './mediaValidation.js';
 import { HTML_BRIEF_MAX_CHARS, HTML_PAGES_MAX } from './htmlPageBench.js';
+import { HTML_STORY_BASELINE, HTML_STORY_DIRECTOR } from './htmlStoryBench.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 
 // Bounded so one request cannot queue an unbounded, hours-long sequence of generations the form never named.
@@ -29,7 +30,12 @@ export const htmlPagesRunSchema = z.object({
   routes: z.array(htmlPagesRouteSchema).max(HTML_PAGES_MAX_MODELS).default([])
     .refine((routes) => new Set(routes.map(routeKey)).size === routes.length, { message: 'each provider route may appear only once' }),
   // One entry per page, sent to every model verbatim between PortOS's fixed standalone-file rules. Over-long text is refused with a count, never cut.
-  pages: z.array(z.string().max(HTML_BRIEF_MAX_CHARS).refine((brief) => brief.trim().length > 0, 'a page brief cannot be blank')).min(1).max(HTML_PAGES_MAX),
+  storyChallenge: z.enum([HTML_STORY_BASELINE, HTML_STORY_DIRECTOR]).optional(),
+  pages: z.array(z.string().max(HTML_BRIEF_MAX_CHARS).refine((brief) => brief.trim().length > 0, 'a page brief cannot be blank')).min(1).max(HTML_PAGES_MAX).optional(),
+}).refine(({ storyChallenge, pages }) => (storyChallenge === HTML_STORY_BASELINE ? pages === undefined
+  : storyChallenge === HTML_STORY_DIRECTOR ? !pages || pages.length === 1 : Boolean(pages)), {
+  message: 'provide page briefs for a standard run, at most one seed for Director, and no overrides for the fixed story',
+  path: ['pages'],
 }).refine((body) => body.models.length + body.routes.length >= 1, { message: 'pick at least one model', path: ['models'] })
   .refine((body) => body.models.length + body.routes.length <= HTML_PAGES_MAX_MODELS, { message: `at most ${HTML_PAGES_MAX_MODELS} models per run`, path: ['models'] });
 
