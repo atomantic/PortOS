@@ -335,6 +335,37 @@ describe('Apps Task-Type Routes', () => {
   });
 
   describe('PUT /api/apps/:id/task-types/:taskType', () => {
+    it.each([
+      { providerId: 'claude.cli@anthropic' },
+      { providerId: 'invalid provider' },
+      { intervalMs: 59_999 },
+      { intervalMs: 60_000.5 },
+    ])('rejects invalid scheduling override %j before persisting it', async (patch) => {
+      const response = await request(app)
+        .put('/api/apps/app-001/task-types/layered-intelligence')
+        .send(patch);
+
+      expect(response.status).toBe(400);
+      expect(appsService.updateAppTaskTypeOverride).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { providerId: 'claude-code', intervalMs: 60_000 },
+      { providerId: '', intervalMs: 120_000 },
+      { providerId: null, intervalMs: null },
+    ])('accepts scheduling override %j', async (patch) => {
+      appsService.updateAppTaskTypeOverride.mockResolvedValue({ id: 'app-001', name: 'Test App', taskTypeOverrides: {} });
+
+      const response = await request(app)
+        .put('/api/apps/app-001/task-types/layered-intelligence')
+        .send(patch);
+
+      expect(response.status).toBe(200);
+      expect(appsService.updateAppTaskTypeOverride).toHaveBeenCalledWith(
+        'app-001', 'layered-intelligence', expect.objectContaining(patch)
+      );
+    });
+
     it('should accept valid taskMetadata with allowed boolean keys', async () => {
       appsService.updateAppTaskTypeOverride.mockResolvedValue({
         id: 'app-001',
