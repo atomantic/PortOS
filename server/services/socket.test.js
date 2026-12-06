@@ -1513,6 +1513,7 @@ describe('socket.js — initSocket', () => {
       ['https://other.example', 'cross-site', false],
       ['https://other.example', 'same-origin', false],
     ])('uses a Worlds cookie only from the same-origin handshake (%s)', async (origin, fetchSite, accepted) => {
+      vi.mocked(getAppById).mockResolvedValue({ ...APP, pm2ProcessNames: ['eidoverse-worlds'] });
       const socket = makeSocket('world-owner-update');
       const worldSession = 'a'.repeat(64);
       Object.assign(socket.handshake.headers, { origin, host: 'portos.example', 'sec-fetch-site': fetchSite, cookie: `ew_sess=${worldSession}` });

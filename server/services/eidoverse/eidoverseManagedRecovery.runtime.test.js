@@ -9,6 +9,7 @@ import { prepareEidoverseUpdateRehearsal } from './eidoverseUpdateRehearsal.js';
 import { applyEidoverseManagedRecovery } from './eidoverseManagedRecovery.js';
 import { MANAGED_RECOVERY_COMMIT } from './eidoverseUpgradeTarget.js';
 import { updatePinnedEidoverseCheckout } from './eidoversePinnedCheckout.js';
+import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 
 // Explicit opt-in: downloads the exact public Worlds commit into a private
 // temporary repository. Never point this test at the managed runtime.
@@ -25,7 +26,7 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTOS_TEST_EIDOVERSE_MAN
     const file = join(world, 'log.jsonl');
     const app = { repoPath, companionRepoPaths: [library], startCommands: ['bun --env-file=.fixture-env server/server.ts'] };
     function git(...args) {
-      const r = spawnSync('git', args, { cwd: repoPath, encoding: 'utf8' });
+      const r = spawnSync('git', args, { cwd: repoPath, env: withSpawnCwdEnv(process.env, repoPath), encoding: 'utf8' });
       assert.equal(r.status, 0, r.stdout + r.stderr);
     }
     try {

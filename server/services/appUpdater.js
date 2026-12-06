@@ -415,13 +415,13 @@ async function _doUpdate(app, emit, {
     ? await import('./eidoverse/eidoversePinnedCheckout.js')
       .then(({ updatePinnedEidoverseCheckout }) => updatePinnedEidoverseCheckout(dir, { branch: managedRecovery.branch, commit: managedRecovery.commit }))
       .catch(() => {
-      const message = 'The managed checkout could not advance to the exact reviewed Worlds commit. No save was converted.';
-      emit('eidoverse-world-check', 'failed', message);
-      throw eidoverseRecoveryHeld(message);
-    })
+        const message = 'The managed checkout could not advance to the exact reviewed Worlds commit. No save was converted.';
+        emit('eidoverse-world-check', 'failed', message);
+        throw eidoverseRecoveryHeld(message);
+      })
     : runtimeMerge
-    ? await gitService.updateDefaultBranch(dir, { expectedRuntime: runtimeMerge })
-    : await gitService.updateDefaultBranch(dir);
+      ? await gitService.updateDefaultBranch(dir, { expectedRuntime: runtimeMerge })
+      : await gitService.updateDefaultBranch(dir);
   if (pullResult.conflict) {
     return failWithGitConflict({ app, repoPath: dir, pullResult, stepId: 'git-pull', emit, steps });
   }
