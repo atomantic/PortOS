@@ -101,12 +101,12 @@ function protocolMismatch(version) {
   );
 }
 
-export function getWorldV4AgentToken() {
-  return readEidoverseResidentCredential('agent');
+export function getWorldV4AgentToken(world) {
+  return readEidoverseResidentCredential('agent', process.env, undefined, world);
 }
 
-function v4Join(url) {
-  const agentToken = getWorldV4AgentToken();
+function v4Join(url, world) {
+  const agentToken = getWorldV4AgentToken(world);
   if (!agentToken) {
     throw new ServerError('PortOS is missing the server-side Eidoverse agent credential for its resident. Your browser sign-in is separate.', {
       status: 409, code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED',
@@ -124,7 +124,7 @@ function v4Join(url) {
 
 export function createWorldConnection({ world, id, avatar, agent = true, guest = false, onClosed = null, v4 = false, spectate = false }) {
   const url = resolveWorldWsUrl();
-  const v4Fields = v4 ? v4Join(url) : null;
+  const v4Fields = v4 ? v4Join(url, world) : null;
   const socket = new WebSocket(url);
   let closed = false;
   let failure = null;

@@ -176,6 +176,11 @@ export const updateEidoverseWorldConfig = (payload, options = {}) => request('/e
   body: JSON.stringify(payload),
   ...options,
 });
+export const connectEidoverseResident = (world, options = {}) => request('/eidoverse/world/resident/connect', {
+  method: 'POST',
+  body: JSON.stringify({ world }),
+  ...options,
+});
 export const projectEidoverseWorld = (options = {}) => request('/eidoverse/world/project', {
   method: 'POST',
   ...options,

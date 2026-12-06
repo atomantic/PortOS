@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   getProjectionStatus: vi.fn(),
   getStatus: vi.fn(),
   project: vi.fn(),
+  connectResident: vi.fn(),
   updateConfig: vi.fn(),
   describeControllerDefinitions: vi.fn(),
   listControllers: vi.fn(),
@@ -29,6 +30,8 @@ vi.mock('../services/eidoverse/eidoverseWorld.js', () => ({
   projectEidoverseWorld: mocks.project,
   updateEidoverseWorldConfig: mocks.updateConfig,
 }));
+
+vi.mock('../services/eidoverse/eidoverseResidentEnrollment.js', () => ({ connectEidoverseResident: mocks.connectResident }));
 
 vi.mock('../services/eidoverse/eidoverseFoundationLedger.js', () => ({
   listEidoverseFoundations: mocks.listFoundations,
@@ -82,6 +85,18 @@ describe('Eidoverse world routes', () => {
     });
     mocks.updateConfig.mockResolvedValue({ world: 'portos', human: { name: 'example-user' } });
     mocks.project.mockResolvedValue({ success: true, summary: { operationCount: 0 } });
+  });
+
+  it('only accepts a world selector at the enrollment endpoint', async () => {
+    const app = makeApp();
+    mocks.connectResident.mockResolvedValue({ success: true, world: 'portos', name: 'Orchard', roleGranted: false });
+    const bad = await request(app).post('/api/eidoverse/world/resident/connect').send({ world: 'portos', role: 'owner' });
+    expect(bad.status).toBe(400);
+    expect(mocks.connectResident).not.toHaveBeenCalled();
+    const good = await request(app).post('/api/eidoverse/world/resident/connect').send({ world: 'portos' });
+    expect(good.status).toBe(200);
+    expect(good.body).toEqual({ success: true, world: 'portos', name: 'Orchard', roleGranted: false });
+    expect(mocks.connectResident).toHaveBeenCalledWith('portos');
   });
 
   it('returns private world status from the service boundary', async () => {

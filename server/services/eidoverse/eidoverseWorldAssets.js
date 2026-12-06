@@ -186,13 +186,13 @@ async function prepareCityAssetLock(resolutions, config, runtimeVersion, { signa
     });
     const head = await waitWithSignal(fetch(libraryUrl(`/library/${surface.path}`), { method: 'HEAD', signal }), signal);
     if (head.status === 404) {
-      const upload = libraryUrl('/upload', { by: 'portos', name: 'PortOS Commons paving and signs' });
+      const upload = libraryUrl('/upload', { by: 'portos', name: 'PortOS Commons paving and signs', ...(v4 ? { world: config.world } : {}) });
       if (v4 && upload.origin !== worldSocketHttpUrl().origin) {
         throw new ServerError('Eidoverse v4 asset uploads require the same origin as the enrolled world connection.', {
           status: 409, code: 'EIDOVERSE_CITY_ASSET_ORIGIN_MISMATCH',
         });
       }
-      const headers = { 'content-type': 'model/gltf-binary', ...(v4 ? { authorization: `Bearer ${getWorldV4AgentToken()}` } : {}) };
+      const headers = { 'content-type': 'model/gltf-binary', ...(v4 ? { authorization: `Bearer ${getWorldV4AgentToken(config.world)}` } : {}) };
       const response = await waitWithSignal(fetch(upload, {
         method: 'POST', headers, body: surface.bytes, signal, ...(v4 ? { redirect: 'error' } : {}),
       }), signal);
