@@ -128,6 +128,7 @@ describe('Privacy Center', () => {
     getPrivacyChanges.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce([]);
     getVaultRecords.mockRejectedValueOnce(new Error('Unavailable'));
     renderAt('/privacy/changes');
+    await act(() => vi.dynamicImportSettled());
 
     expect(await screen.findAllByRole('alert')).toHaveLength(2);
     expect(screen.queryByText(/No changes declared yet/)).toBeNull();
@@ -147,6 +148,7 @@ describe('Privacy Center', () => {
 
   it('renders vault records masked — no plaintext in the DOM until reveal', async () => {
     renderAt('/privacy/vault');
+    await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(screen.getByText('Home address')).toBeInTheDocument());
     // Masked value shows; plaintext does NOT.
     expect(screen.getByText('•••, Portland OR')).toBeInTheDocument();
@@ -155,6 +157,7 @@ describe('Privacy Center', () => {
 
   it('reveals plaintext only after clicking Reveal', async () => {
     renderAt('/privacy/vault');
+    await act(() => vi.dynamicImportSettled());
     await waitFor(() => screen.getByText('Home address'));
     const revealBtn = screen.getAllByLabelText('Reveal value')[0];
     fireEvent.click(revealBtn);
@@ -164,6 +167,7 @@ describe('Privacy Center', () => {
 
   it('renders the Organizations tab with a trust badge', async () => {
     renderAt('/privacy/organizations');
+    await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(screen.getByText('Acme Bank')).toBeInTheDocument());
     // "Trusted" appears both as a filter chip and the org's trust badge.
     expect(screen.getAllByText('Trusted').length).toBeGreaterThanOrEqual(1);
@@ -171,6 +175,7 @@ describe('Privacy Center', () => {
 
   it('exposes the Digital Twin social-account cross-link picker in the org drawer (#2147)', async () => {
     renderAt('/privacy/organizations');
+    await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(screen.getByText('Acme Bank')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /New organization/i }));
     // The picker labels itself and offers the twin's social account as an option.
@@ -180,6 +185,7 @@ describe('Privacy Center', () => {
 
   it('renders the Changes tab with a declared change and its progress', async () => {
     renderAt('/privacy/changes');
+    await act(() => vi.dynamicImportSettled());
     // Masked old → new values render; the change kind badge shows.
     await waitFor(() => expect(screen.getByText('•••, Portland OR')).toBeInTheDocument());
     expect(screen.getByText('•••, Seattle WA')).toBeInTheDocument();
@@ -261,6 +267,7 @@ describe('Privacy Center', () => {
 
     it('a broker grant made in the Household drawer clears that purpose from the Brokers warning (#8332)', async () => {
       renderAt('/privacy/brokers');
+      await act(() => vi.dynamicImportSettled());
       await screen.findByText(/No active consent for broker exposure scan or broker opt-out requests/);
       fireEvent.click(screen.getByRole('button', { name: 'Manage consent' }));
       fireEvent.click(await screen.findByLabelText('Grant broker exposure scan for Me'));

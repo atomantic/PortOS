@@ -11,19 +11,21 @@ import { usePostSession } from '../post/usePostSession';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import PostSessionLauncher from '../post/PostSessionLauncher';
+// usePostSession starts scoring before the basic drill renderer mounts.
 import PostDrillRunner from '../post/PostDrillRunner';
-import PostSessionResults from '../post/PostSessionResults';
-import PostSessionDetail from '../post/PostSessionDetail';
-import PostDrillConfig from '../post/PostDrillConfig';
-import PracticePlan from '../post/PracticePlan';
-import PracticeLibrary from '../post/PracticeLibrary';
-import MemoryBuilder from '../post/MemoryBuilder';
-import DrillTransition from '../post/DrillTransition';
-import WordplayTrainer from '../post/WordplayTrainer';
 import { LLM_DRILL_TYPES, COGNITIVE_DRILL_TYPES } from '../post/constants';
 import { ELEMENTS_MODE_IDS, MEMORY_PRACTICE_MODE_IDS, MORSE_MODE_IDS } from '../post/trainerModes';
 import BrailleSpinner from '../../BrailleSpinner';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
+
+const PostSessionResults = lazyWithReload(() => import('../post/PostSessionResults'));
+const PostSessionDetail = lazyWithReload(() => import('../post/PostSessionDetail'));
+const PostDrillConfig = lazyWithReload(() => import('../post/PostDrillConfig'));
+const PracticePlan = lazyWithReload(() => import('../post/PracticePlan'));
+const PracticeLibrary = lazyWithReload(() => import('../post/PracticeLibrary'));
+const MemoryBuilder = lazyWithReload(() => import('../post/MemoryBuilder'));
+const DrillTransition = lazyWithReload(() => import('../post/DrillTransition'));
+const WordplayTrainer = lazyWithReload(() => import('../post/WordplayTrainer'));
 
 // The largest trainers, runners and chart views load the first time their drill opens,
 // so the launcher, config and progress views never download them. Each starts

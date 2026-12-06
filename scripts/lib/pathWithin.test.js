@@ -5,8 +5,8 @@
  */
 import { join, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { pathWithin } from './pathWithin.js';
-import { pathWithin as scriptsPathWithin } from '../scripts/lib/pathWithin.js';
+import { pathWithin } from '../../lib/pathWithin.js';
+import { pathWithin as scriptsPathWithin } from './pathWithin.js';
 
 const DIR = resolve('fixtures', 'prompts');
 

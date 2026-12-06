@@ -6,7 +6,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { resolveShotBindings } from '../../../lib/continuityBindings.js';
+import { resolveShotBindings } from '../../lib/continuity/continuityBindings.js';
 import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { toPgJson } from '../../lib/pgJson.js';

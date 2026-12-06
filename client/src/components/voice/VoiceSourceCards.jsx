@@ -1,5 +1,5 @@
 import { Link } from '../../lib/router/index.js';
-import { isVoiceSourceHref, MAX_VOICE_SOURCE_CARDS, mergeVoiceSourceCards } from '../../../../lib/voiceSourceRoutes.js';
+import { isVoiceSourceHref, MAX_VOICE_SOURCE_CARDS, mergeVoiceSourceCards } from '../../../../server/lib/voice/voiceSourceRoutes.js';
 
 export function readVoiceSourceCards(incoming) {
   if (!Array.isArray(incoming)) return [];
