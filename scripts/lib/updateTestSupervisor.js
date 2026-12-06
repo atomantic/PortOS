@@ -5,7 +5,7 @@ import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Run the real admission supervisor against a synthetic script and private data. */
-export function installUpdateTestSupervisor(repo, { standalone = false, traceDir = null } = {}) {
+export function installUpdateTestSupervisor(repo, { standalone = false, traceDir = null, browserRunning = false } = {}) {
   writeFileSync(join(repo, '.portos-disposable-root'), '');
   mkdirSync(join(repo, 'scripts'), { recursive: true });
   if (standalone) {
@@ -42,7 +42,10 @@ const [command, id, pid, code] = process.argv.slice(2);
 if (command === '--enter') enterUpdate(id, Number(pid), admission);
 else if (command === '--terminal') admission.deferredUpdate.terminal(id, Number(pid), code === '0');
 else if (command === '--stopped') await settleInterruptedUpdate(id, { admission, cwd: ${JSON.stringify(repo)},
-  snapshot: async () => [{ pid: process.pid, command: 'node stopped', state: 'S' }], probeCwds: async () => new Map(), listeners: async () => [] });
+  snapshot: async () => [
+    { pid: process.pid, command: 'node stopped', state: 'S' },
+    ...(${JSON.stringify(browserRunning)} ? [{ pid: 2469, command: ${JSON.stringify(`node ${join(repo, 'browser/server.js')}`)}, state: 'S' }] : []),
+  ], probeCwds: async () => new Map(), listeners: async () => [] });
 else {
   const controller = new AbortController();
   process.on('SIGTERM', () => controller.abort());

@@ -106,6 +106,42 @@ describe('useAppOperation — PortOS self-update handoff', () => {
     expect(mockToast.loading).not.toHaveBeenCalled();
   });
 
+  it('arms when the server already restarted before disconnect confirmation resolves, even after fast reconnect clears active operations', async () => {
+    const { result } = renderHook(() => useAppOperation({ appId: PORTOS_APP_ID }));
+    act(() => { result.current.startUpdate(PORTOS_APP_ID, 'PortOS'); });
+    // Let captureBaseline settle at uptime 120 before disconnecting.
+    await act(async () => {});
+
+    // Server bounced back within the 1.5s confirmation delay (fresh uptime)
+    // and its reconnect cleared the in-flight operation before the timer fired.
+    mockCheckHealth.mockResolvedValue({ version: '2.24.0', uptime: 1 });
+    vi.useFakeTimers();
+    socketHandlers.get('disconnect')();
+    act(() => { socketHandlers.get('app:operations:active')({ operations: [] }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    vi.useRealTimers();
+
+    expect(mockToast.loading).toHaveBeenCalledWith(
+      'PortOS is restarting...', expect.objectContaining({ id: 'portos-update-restart' }),
+    );
+  });
+
+  it('arms immediately when pm2-stop starts for a PortOS self-update', () => {
+    const { result } = renderHook(() => useAppOperation({ appId: PORTOS_APP_ID }));
+    act(() => { result.current.startUpdate(PORTOS_APP_ID, 'PortOS'); });
+
+    act(() => {
+      socketHandlers.get('app:update:step')({
+        appId: PORTOS_APP_ID, step: 'pm2-stop', status: 'running', message: 'Stopping PortOS apps...',
+      });
+    });
+
+    expect(result.current.restarting).toBe(true);
+    expect(mockToast.loading).toHaveBeenCalledWith(
+      'PortOS is restarting...', expect.objectContaining({ id: 'portos-update-restart' }),
+    );
+  });
+
   it('registers no restart listeners on a surface scoped to another app', async () => {
     // Another app's update never restarts PortOS, so that surface must neither
     // poll for a restart that is not coming nor hold dead handlers.
