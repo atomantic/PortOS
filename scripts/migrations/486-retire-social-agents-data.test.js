@@ -66,20 +66,18 @@ describe('migration 486: retire Social Agents data', () => {
     if (process.platform !== 'win32') expect(statSync(path('managed-untrusted-credentials.json')).mode & 0o777).toBe(0o600);
   });
 
-  it('deletes the retired data/agents directory, platform credentials included', async () => {
+  it('leaves the retired data/agents directory for the user to delete', async () => {
     mkdirSync(join(rootDir, 'data', 'agents', 'activity'), { recursive: true });
     write('agents/accounts.json', { accounts: [{ id: 'acct-1', credentials: { apiKey: 'placeholder-key' } }] });
     write('agents/activity/2026-01-01.json', []);
-    writeFileSync(path('agents-other.json'), '{}');
 
-    expect(await migration.up({ rootDir })).toEqual({ agentsData: true, settings: false, credentials: false });
-    expect(existsSync(path('agents'))).toBe(false);
-    expect(existsSync(path('agents-other.json'))).toBe(true);
-    expect(await migration.up({ rootDir })).toEqual({ agentsData: false, settings: false, credentials: false });
+    expect(await migration.up({ rootDir })).toEqual({ settings: false, credentials: false });
+    expect(read('agents/accounts.json')).toEqual({ accounts: [{ id: 'acct-1', credentials: { apiKey: 'placeholder-key' } }] });
+    expect(read('agents/activity/2026-01-01.json')).toEqual([]);
   });
 
   it('writes nothing when no moltbook entry is stored, and tolerates absent stores', async () => {
-    expect(await migration.up({ rootDir })).toEqual({ agentsData: false, settings: false, credentials: false });
+    expect(await migration.up({ rootDir })).toEqual({ settings: false, credentials: false });
     expect(existsSync(path('settings.json'))).toBe(false);
 
     const settings = JSON.stringify({ untrustedContent: { sources: { email: { classifierMode: 'required' } } } });
@@ -87,7 +85,7 @@ describe('migration 486: retire Social Agents data', () => {
     write('managed-untrusted-credentials.json', { schemaVersion: 1, credentials: [credential('app', ['email'])] });
     const credentials = readFileSync(path('managed-untrusted-credentials.json'), 'utf8');
 
-    expect(await migration.up({ rootDir })).toEqual({ agentsData: false, settings: false, credentials: false });
+    expect(await migration.up({ rootDir })).toEqual({ settings: false, credentials: false });
     expect(readFileSync(path('settings.json'), 'utf8')).toBe(settings);
     expect(readFileSync(path('managed-untrusted-credentials.json'), 'utf8')).toBe(credentials);
   });
