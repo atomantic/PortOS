@@ -92,6 +92,9 @@ When you can view the primary image, return one raw JSON object with this top-le
   }]
 }
 
+Each detailInventory entry must link 1 to 12 implementationPartIds. Split a detail that
+spans more than 12 parts into component-level entries so all its parts stay referenced.
+
 "environment" is the image-based lighting the scene is composed against, and it is what the
 reflective channels actually read: "metalness", "transmission", "clearcoat" and "iridescence"
 reflect an environment or they reflect nothing, so a physically correct metal in a scene with
