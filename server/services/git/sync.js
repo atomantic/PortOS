@@ -541,6 +541,11 @@ async function ensureLatestUnserialized(dir) {
 
   const currentBranch = await getBranch(dir).catch(() => null);
   if (!currentBranch) return { success: true, branch: null, conflict: false, error: null, skipped: 'no-branch' };
+  // Git names a detached checkout HEAD. Don't fall back to origin/HEAD:
+  // agent prep must not move an operator-pinned revision (such as a release).
+  if (currentBranch === 'HEAD') {
+    return { success: true, branch: null, conflict: false, error: null, skipped: 'detached-head' };
+  }
 
   // Check for remote — no remote means nothing to pull
   const remote = await getRemote(dir).catch(() => null);
