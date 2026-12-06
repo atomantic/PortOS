@@ -1,10 +1,12 @@
+import { useState } from 'react';
+import { connectEidoverseResident } from '../../services/apiSystem.js';
 import { AlertTriangle } from '../icons';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton.jsx';
 
 const remedies = {
   EIDOVERSE_WORLD_ENROLLMENT_REQUIRED: {
     summary: 'PortOS needs its own Eidoverse sign-in. Your browser sign-in and world are separate.',
-    detail: 'Updating the app won’t create this identity. The local Eidoverse operator needs to enroll a dedicated resident and connect it to PortOS. Don’t paste a credential here or into an agent chat.',
+    detail: 'Connect a resident to this world only. PortOS stores the credential on this instance and never changes world roles. Don’t paste credentials into PortOS or agent chat.',
   },
   EIDOVERSE_WORLD_GRANT_REQUIRED: {
     summary: 'PortOS can sign in, but the resident needs access to this world.',
@@ -16,7 +18,22 @@ const remedies = {
   },
 };
 
-export default function EidoverseProjectionNotice({ error, solo, appId, onRetry }) {
+export default function EidoverseProjectionNotice({ error, solo, appId, world, onRetry }) {
+  const [connecting, setConnecting] = useState(false);
+  const [connection, setConnection] = useState(null);
+  const [connectError, setConnectError] = useState('');
+  const canConnect = error.code === 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED' && world && appId;
+  const connect = async () => {
+    setConnecting(true);
+    setConnectError('');
+    try {
+      setConnection(await connectEidoverseResident(world, { silent: true }));
+    } catch (reason) {
+      setConnectError(reason?.message || 'Resident setup could not finish. Try again.');
+    } finally {
+      setConnecting(false);
+    }
+  };
   const remedy = remedies[error.code];
   const task = remedy && appId ? {
     app: appId,
@@ -30,10 +47,22 @@ export default function EidoverseProjectionNotice({ error, solo, appId, onRetry 
       <div className="min-w-0 flex-1">
         <p><strong>World projection unavailable.</strong> {remedy?.summary || error.message}</p>
         {remedy && (
-          <details className="mt-2">
+          <details className="mt-2" open={canConnect ? true : undefined}>
             <summary className="cursor-pointer font-medium">How to connect PortOS</summary>
             <p className="mt-2">{remedy.detail}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
+              {canConnect && !connection && (
+                <button type="button" className="min-h-[44px] rounded-lg border border-current px-3 text-xs hover:underline" onClick={connect} disabled={connecting}>
+                  {connecting ? 'Connecting resident…' : 'Connect resident'}
+                </button>
+              )}
+              {connection && (
+                <div role="status">
+                  <p>{connection.name} is enrolled for {connection.world}. No roles changed.</p>
+                  <p>In Eidoverse, open <strong>World Settings → Who may come in</strong> and search by resident ID <code className="break-all select-all">{connection.actor}</code>. Choose a role to enable PortOS presence. Projection requires a separate Owner grant.</p>
+                </div>
+              )}
+              {connectError && <p role="alert">{connectError}</p>}
               {task && <QueueInvestigationButton task={task} />}
               <button type="button" className="min-h-[36px] rounded-lg border border-current px-2 text-xs" onClick={onRetry}>Retry projection</button>
             </div>

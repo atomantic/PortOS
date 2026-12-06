@@ -454,7 +454,7 @@ export default function Eidoverse() {
           )}
 
           {projectionError && (
-            <EidoverseProjectionNotice error={projectionError} solo={solo} appId={appId}
+            <EidoverseProjectionNotice key={worldState?.world} error={projectionError} solo={solo} appId={appId} world={worldState?.world}
               onRetry={() => void runProjection().catch(() => {})} />
           )}
         </section>

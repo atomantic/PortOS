@@ -8,7 +8,7 @@
 
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { eidoverseWorldConfigPatchSchema } from '../lib/eidoverse/eidoverseValidation.js';
+import { eidoverseResidentConnectSchema, eidoverseWorldConfigPatchSchema } from '../lib/eidoverse/eidoverseValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   eidoverseFoundationIdParamSchema,
@@ -70,6 +70,13 @@ router.get('/projection/status', asyncHandler(async (_req, res) => {
 router.put('/config', asyncHandler(async (req, res) => {
   const patch = validateRequest(eidoverseWorldConfigPatchSchema, req.body || {});
   res.json({ success: true, ...(await updateEidoverseWorldConfig(patch)) });
+}));
+
+// Explicit operator action; never runs from startup or scheduled projection.
+router.post('/resident/connect', asyncHandler(async (req, res) => {
+  const { world } = validateRequest(eidoverseResidentConnectSchema, req.body || {});
+  const { connectEidoverseResident } = await import('../services/eidoverse/eidoverseResidentEnrollment.js');
+  res.json(await connectEidoverseResident(world));
 }));
 
 // POST /api/eidoverse/world/project — refresh the world from live PortOS
