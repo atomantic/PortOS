@@ -9,59 +9,69 @@ import { findMergedPullRequest, readMergedPrDelivery } from './mergedPrEvidence.
 
 const prUrl = 'https://github.com/example/repo/pull/42';
 const head = 'a'.repeat(40);
+const mergeCommit = 'b'.repeat(40);
+const defaultHead = 'c'.repeat(40);
+const advertisedMain = `ref: refs/heads/main\tHEAD\n${defaultHead}\tHEAD\n${defaultHead}\trefs/heads/main\n`;
+const repo = { full_name: 'example/repo' };
 
 describe('merged PR delivery evidence', () => {
-  let pr;
   let detail;
   let compare;
   beforeEach(() => {
     vi.clearAllMocks();
-    pr = { url: prUrl, state: 'MERGED', headRefName: 'claim/42', headRefOid: head,
-      mergeCommit: { oid: 'b'.repeat(40) }, isCrossRepository: false, baseRefName: 'main' };
-    detail = { merged: true, head: { sha: head }, base: { ref: 'main' }, merge_commit_sha: 'b'.repeat(40) };
+    detail = { html_url: prUrl, number: 42, state: 'closed', merged: true, head: { ref: 'claim/42', sha: head, repo },
+      base: { ref: 'main', repo }, merge_commit_sha: mergeCommit };
     compare = null;
     mock.options.mockResolvedValue({ cwd: '/synthetic/repo', env: {} });
-    mock.git.mockResolvedValue({ stdout: '', exitCode: 0 });
+    mock.git.mockResolvedValue({ stdout: advertisedMain, exitCode: 0 });
     mock.gh.mockImplementation(async args => {
-      const path = args.at(-1);
-      if (args[0] === 'pr') return JSON.stringify(pr);
-      if (path.includes('/compare/')) {
+      if (args.at(-1).includes('/compare/')) {
         if (compare instanceof Error) throw compare;
         return JSON.stringify(compare);
       }
-      return JSON.stringify(path.includes('/pulls/') ? detail
-        : path.includes('/git/ref/') ? { object: { sha: 'c'.repeat(40) } } : { default_branch: 'main' });
+      expect(args).toEqual(['api', '--hostname', 'github.com', 'repos/example/repo/pulls/42']);
+      return JSON.stringify(detail);
     });
   });
 
-  it('binds the actual repository, default branch and PR refs using the managed app account', async () => {
+  it('uses one by-number GitHub read and one exact git ref advertisement with the managed app account', async () => {
     expect(await readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl, { forgeAccount: 'configured-owner' }))
-      .toEqual({ repository: 'github.com/example/repo', prUrl, prHead: head, mergeCommit: 'b'.repeat(40),
-        defaultBranch: 'main', defaultHead: 'c'.repeat(40), remoteHead: null });
+      .toEqual({ repository: 'github.com/example/repo', prUrl, prHead: head, mergeCommit,
+        defaultBranch: 'main', defaultHead, remoteHead: null });
     expect(mock.options).toHaveBeenCalledWith('/synthetic/repo', { forgeAccount: 'configured-owner' });
+    expect(mock.gh).toHaveBeenCalledExactlyOnceWith(['api', '--hostname', 'github.com', 'repos/example/repo/pulls/42'],
+      undefined, { cwd: '/synthetic/repo', env: {} });
+    expect(mock.git).toHaveBeenCalledExactlyOnceWith(
+      ['ls-remote', '--symref', '--', 'origin', 'HEAD', 'refs/heads/main', 'refs/heads/claim/42'], '/synthetic/repo', expect.any(Object));
   });
 
   it.each([
-    { state: 'OPEN' }, { state: 'CLOSED' }, { headRefName: 'another-claim' },
-    { isCrossRepository: true }, { baseRefName: null }, { baseRefName: '--upload-pack=x' }, { mergeCommit: null },
-  ])('refuses a nonmatching merged PR: %j', async change => {
-    Object.assign(pr, change);
+    { state: 'open' }, { merged: false }, { number: 41 }, { html_url: 'https://github.com/example/repo/pull/41' },
+    { head: { sha: head, repo, ref: 'another-claim' } }, { head: { sha: head, ref: 'claim/42', repo: { full_name: 'fork/repo' } } },
+    { head: { sha: null, repo, ref: 'claim/42' } }, { head: { sha: head, ref: 'claim/42', repo: null } },
+    { base: { ref: 'main', repo: { full_name: 'foreign/repo' } } },
+    { base: { ref: null, repo } }, { base: { ref: '--upload-pack=x', repo } }, { merge_commit_sha: null },
+  ])('refuses a nonmatching merged PR without observing local delivery refs: %j', async change => {
+    Object.assign(detail, change);
     await expect(readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).rejects.toThrow('merged-pr-not-matching');
+    expect(mock.git).not.toHaveBeenCalled();
   });
 
-  it.each([{ merged: false }, { merge_commit_sha: 'd'.repeat(40) }, { head: { sha: 'd'.repeat(40) } }])(
-    'refuses PR detail that disagrees with the merged PR: %j', async change => {
-      Object.assign(detail, change);
-      await expect(readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).rejects.toThrow('merged-pr-not-matching');
-    });
+  it('does not try a fallback when the by-number read is unavailable', async () => {
+    mock.gh.mockRejectedValueOnce(new Error('rate limited'));
+    await expect(readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).rejects.toThrow('merged-pr-forge-unavailable');
+    expect(mock.gh).toHaveBeenCalledTimes(1);
+    expect(mock.git).not.toHaveBeenCalled();
+  });
 
-  it('binds a merged release PR to its actual target and rejects inconsistent base evidence', async () => {
-    pr.baseRefName = 'release';
-    detail.base.ref = 'release';
-    expect(await readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).toMatchObject({ defaultBranch: 'main', targetBranch: 'release', targetHead: 'c'.repeat(40) });
-    expect(mock.gh).toHaveBeenCalledWith(['api', '--hostname', 'github.com', 'repos/example/repo/git/ref/heads/release'], undefined, expect.any(Object));
-    detail.base.ref = 'another-target';
-    await expect(readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).rejects.toThrow('merged-pr-not-matching');
+  it('binds a merged release PR to its actual target, distinct from the advertised default', async () => {
+    detail.base.ref = 'release/stream';
+    const releaseHead = 'd'.repeat(40);
+    mock.git.mockResolvedValue({ stdout: `ref: refs/heads/main\tHEAD\n${defaultHead}\tHEAD\n${releaseHead}\trefs/heads/release/stream\n`, exitCode: 0 });
+    expect(await readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl))
+      .toMatchObject({ defaultBranch: 'main', defaultHead, targetBranch: 'release/stream', targetHead: releaseHead });
+    expect(mock.git).toHaveBeenCalledExactlyOnceWith(
+      ['ls-remote', '--symref', '--', 'origin', 'HEAD', 'refs/heads/release/stream', 'refs/heads/claim/42'], '/synthetic/repo', expect.any(Object));
   });
 
   it('names an exact delivered head, or one the merged head contains, from fresh forge facts', async () => {
@@ -90,11 +100,43 @@ describe('merged PR delivery evidence', () => {
   it('distinguishes a failed remote lookup and a remote head moved past the merge from absence', async () => {
     mock.git.mockRejectedValueOnce(new Error('synthetic unavailable'));
     await expect(readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).rejects.toThrow('merged-pr-remote-ref-unreadable');
-    mock.git.mockResolvedValueOnce({ stdout: `${'d'.repeat(40)}\trefs/heads/claim/42\n`, exitCode: 0 });
+    mock.git.mockResolvedValueOnce({ stdout: `${advertisedMain}${'d'.repeat(40)}\trefs/heads/claim/42\n`, exitCode: 0 });
     await expect(readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).rejects.toThrow('merged-pr-remote-head-changed');
-    mock.git.mockResolvedValueOnce({ stdout: `${head}\trefs/heads/claim/42\n`, exitCode: 0 });
+    mock.git.mockResolvedValueOnce({ stdout: `${advertisedMain}${head}\trefs/heads/claim/42\n`, exitCode: 0 });
     expect(await readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).toMatchObject({ remoteHead: `${head}\trefs/heads/claim/42` });
   });
+
+  it('ignores unrelated refs that git tail-matches against the exact request', async () => {
+    const unrelatedHead = 'd'.repeat(40);
+    const advertised = [
+      'ref: refs/heads/main\tHEAD',
+      `${defaultHead}\tHEAD`,
+      `${unrelatedHead}\trefs/heads/foo/HEAD`,
+      `${defaultHead}\trefs/heads/main`,
+      `${unrelatedHead}\trefs/heads/x/refs/heads/claim/42`,
+      `${unrelatedHead}\trefs/heads/x/refs/heads/main`,
+    ];
+    mock.git.mockResolvedValueOnce({ stdout: advertised.join('\n'), exitCode: 0 });
+    expect(await readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl))
+      .toMatchObject({ defaultHead, remoteHead: null });
+    mock.git.mockResolvedValueOnce({ stdout: advertised.filter(line => !line.endsWith('\trefs/heads/main')).join('\n'), exitCode: 0 });
+    await expect(readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).rejects.toThrow('merged-pr-target-unreadable');
+  });
+
+  it.each([
+    ['', 'default-unreadable'],
+    [advertisedMain.replace(/^ref: .+\n/, ''), 'default-unreadable'],
+    [advertisedMain.replace(/.+\trefs\/heads\/main\n$/, ''), 'target-unreadable'],
+    [advertisedMain.replace(`${defaultHead}\trefs/heads/main`, `${head}\trefs/heads/main`), 'target-unreadable'],
+    [`${advertisedMain}${head}\trefs/heads/claim/42\n${head}\trefs/heads/claim/42\n`, 'remote-ref-unreadable'],
+    [`${advertisedMain}unreadable\trefs/heads/claim/42\n`, 'remote-ref-unreadable'],
+    [`${advertisedMain}unreadable\trefs/heads/foo/HEAD\n`, 'remote-ref-unreadable'],
+    [`${advertisedMain}${head}\tnot-a-ref\n`, 'remote-ref-unreadable'],
+  ])('holds cleanup when the ref advertisement is missing or inconsistent (%s)', async (stdout, reason) => {
+    mock.git.mockResolvedValueOnce({ stdout, exitCode: 0 });
+    await expect(readMergedPrDelivery('/synthetic/repo', 'claim/42', prUrl)).rejects.toThrow(`merged-pr-${reason}`);
+  });
+
 });
 
 describe('merged PR selection for an exact local tip', () => {
