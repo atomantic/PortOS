@@ -40,8 +40,10 @@ Follow this procedure when running `/do:release` for PortOS.
    there. Check that the proposed next tag is unused once you choose a version.
 2. Confirm at least two substantive user-visible changes since the last
    published tag. Choose the version from the commit markers: when
-   `git log -E --grep='BREAKING[ -]CHANGE:' --grep='^[a-z]+(\([^)]*\))?!:' <tag>..origin/main`
-   lists anything, the release is major. A scheduled release uses its assigned
+   `git log -E --grep='^BREAKING[ -]CHANGE:' --grep='^[a-z]+(\([^)]*\))?!:' <tag>..origin/main`
+   lists anything, the release is major. A footer counts only at the start of
+   a line, as the automatic-update gate reads it; prose that mentions the
+   marker does not. A scheduled release uses its assigned
    PR worktree and branch.
    For a manual release, create a dedicated worktree on a new `version-bump/vX.Y.Z`
    branch from `origin/main`. Update the root package version and the matching

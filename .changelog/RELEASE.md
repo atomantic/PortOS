@@ -1,37 +1,51 @@
-# Release v2.141.0 - Handy Raccoon
+# Release v2.142.0 - Watchful Heron
 
 Released: 2026-12-06
 
+## Coming in v3.0.0
+
+The next major release retires three integrations. **Updating to v3.0.0 deletes their data.**
+
+- **Beeper is retired.** The Messages → Beeper tab, its realtime connection, Tribe identity links made from Beeper participants and the Beeper feature flag go away. Updating deletes the mirrored Beeper conversations, messages and attachments, the stored Beeper access token, unsent outbox drafts and Beeper settings.
+- **Moltbook and Moltworld (Social Agents) are retired.** The Agents page, agent personalities, platform accounts, automation schedules, published-content history and the Moltworld exploration System Task go away. Moltworld's service has been unreachable since at least late October, and Moltbook is no longer used for the agents' social posting. Updating deletes the agent personalities, platform account credentials, schedules, drafts, activity and published-content history, and the Moltbook content-safety settings.
+- To keep any of these features, don't update to v3.0.0. Fork PortOS, stay on v2.142.0, and use **Update from Fork As-Is**.
+
+Automatic updates stop at v3.0.0, so nothing is deleted without you updating by hand from the Update tab after reading its notes.
+
 ## Highlights
 
-- **Guided setup.** Getting Started connects you to step-by-step guides for local models, Decision Classifiers, Persistent Mind, and scheduled tasks.
-- **Software maintenance.** Settings → Software brings updates, live progress, and maintenance history together. You can opt in to selected background maintenance while PortOS is idle.
+- **Safer automatic updates.** Automatic updates now stop at a major release, or at any incoming change marked as breaking, and the Update tab explains why so you can read the notes and update by hand.
+- **Eidoverse residents.** Connect a scoped Eidoverse resident from PortOS, get guidance on enrollment and world roles, and recover from a stalled save check directly on the update banner.
+- **Managed app reliability.** Restarts wait for a successful health check, app configuration changes reach open pages right away, and invalid task overrides are refused.
 
 ## Added
 
-- Run safe updates in sequence, start Ollama and yt-dlp upgrades as background jobs, and see Homebrew problems and update history in Settings → Software.
-- Compare models with *Last Light at Relay Nine*, a shared 50-second audiovisual brief in HTML Pages, or try the two-stage Director challenge with the same starting brief for each model.
-- Claim or replan issues and review, resolve, or merge pull requests from the cross-app lists using the same controls as the individual app pages.
-- See each turn’s runtime in the Mind turn activity report and whether Chief of Staff is using the recommended embedding model.
-- Review proposed changes to required GitHub CI checks in Review Hub and apply them for an allowlisted repository after verifying the evidence.
+- Automatic updates stand down at a new major version or a change marked as breaking, and the automatic-updates panel says a major release needs a manual update.
+- Connect a scoped Eidoverse resident from PortOS, with a guide that explains when a world needs enrollment, a world role or an Owner grant, plus a retry action.
+- Rehearse the selected legacy Eidoverse save on private copies during a managed update, including a check that the original models carry over, without changing the live world.
 
 ## Changed
 
-- Open or pin nested pages directly from the sidebar and the collapsed desktop flyout.
-- Open origin and upstream repository pages directly from managed app repository cards.
-- Load less code at startup and defer secondary views on heavier pages until you open them.
-- Bound overlapping scheduled issue batches by available Chief of Staff capacity and back off when GitHub reports quota limits.
-- Pause scheduled jobs that need setup, show the required action in System Tasks and Review Hub, and resume after setup is verified.
+- Eidoverse resident recovery stays scoped to the selected world, so a credential for one world never affects another.
+- The Eidoverse update banner offers the same read-only Resolve with agent action as the Git tab when the save check stops an update.
+- Three.js model generations in progress now appear in Live Activity and hold off maintenance until they finish.
+- Dynamic project rows in the navigation drawer use smaller type and tighter spacing.
+- Python, Swift, Blender and machine-learning helper processes no longer receive PortOS's server secrets.
+- Persistent Mind process audits read archived agent records faster.
 
 ## Fixed
 
-- Reconcile a clean PortOS checkout that is ahead of the running server and preserve browser sessions through routine updates.
-- Show live software job status even when the inventory is shared from cache, and refresh the inventory after Homebrew changes.
-- Coordinate software jobs around active work and prevent duplicate Homebrew upgrades in a selected batch.
-- Restore the Pipeline Series page layout and open the correct series tools from Pipeline shortcuts.
-- Keep streamed progress connected after a request is submitted and respond promptly when a fal media job is cancelled.
-- Detect when a fork pull request has been superseded before starting a Resolve review.
+- Managed app restarts wait for a successful health check before reporting success.
+- App configuration changes reach open pages immediately, and GitHub refreshes only update the apps they apply to.
+- Document saves outside a git repository are refused, and task overrides with invalid provider pins or intervals are rejected.
+- Self-update keeps the managed browser open and reliably detects when PortOS has restarted.
+- Three.js generation stays within its detail limit and handles large reference images.
+- Text-only models can no longer be chosen for image reconstruction.
+- Scheduled issue batches start right away instead of sitting out the app review cooldown with no agents running.
+- New managed apps keep every setting entered when they are created, including TLS port, processes and DataDog configuration.
+- Persistent Mind memories are read-only in Chief of Staff memory views, with full content and version history still available.
+- Restoring a backup keeps this machine's Runway and Suno sign-ins.
 
 ## Full Changelog
 
-[Compare v2.140.0 and v2.141.0](https://github.com/atomantic/PortOS/compare/v2.140.0...v2.141.0)
+[Compare v2.141.0 and v2.142.0](https://github.com/atomantic/PortOS/compare/v2.141.0...v2.142.0)
