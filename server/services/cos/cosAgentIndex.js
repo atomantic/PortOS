@@ -32,10 +32,24 @@ const INDEX_FILE = join(AGENTS_DIR, 'index.json');
 // metadata.json write so the next read sees it; the epoch stops a read that
 // started before a write from caching the superseded content.
 const MAX_ARCHIVED_RECORDS = 500;
+const MAX_ARCHIVED_RECORD_INVALIDATIONS = 256;
 const archivedRecordCache = new Map();
+const archivedRecordInvalidations = [];
 let archivedRecordEpoch = 0;
+let archivedRecordResetEpoch = 0;
 
 export const archivedRecordCacheEpoch = () => archivedRecordEpoch;
+export function archivedRecordInvalidationsSince(sinceEpoch) {
+  if (!Number.isInteger(sinceEpoch) || sinceEpoch < archivedRecordResetEpoch || sinceEpoch > archivedRecordEpoch) {
+    return { reset: true, ids: [] };
+  }
+  if (sinceEpoch === archivedRecordEpoch) return { reset: false, ids: [] };
+  const ids = new Set();
+  for (const entry of archivedRecordInvalidations) {
+    if (entry.epoch > sinceEpoch) ids.add(entry.agentId);
+  }
+  return { reset: false, ids: [...ids] };
+}
 export const getCachedArchivedRecord = (id, date) => {
   const hit = archivedRecordCache.get(id);
   if (!hit || hit.date !== date) return null;
@@ -59,8 +73,15 @@ export function invalidateArchivedRecord(agentId) {
   archivedRecordEpoch++;
   if (agentId === undefined) {
     archivedRecordCache.clear();
+    archivedRecordResetEpoch = archivedRecordEpoch;
+    archivedRecordInvalidations.length = 0;
   } else {
     archivedRecordCache.delete(agentId);
+    archivedRecordInvalidations.push({ epoch: archivedRecordEpoch, agentId });
+    if (archivedRecordInvalidations.length > MAX_ARCHIVED_RECORD_INVALIDATIONS) {
+      const evicted = archivedRecordInvalidations.shift();
+      archivedRecordResetEpoch = Math.max(archivedRecordResetEpoch, evicted.epoch);
+    }
   }
 }
 

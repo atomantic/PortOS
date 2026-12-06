@@ -5,19 +5,21 @@ import { join } from 'node:path';
 
 // Counts archived metadata.json reads through the shared reader while both
 // Learning tab endpoints run against a real temp archive.
-const fixture = vi.hoisted(() => ({ state: { agents: {} }, index: new Map(), root: '', epoch: 0, reads: new Map() }));
+const fixture = vi.hoisted(() => ({ state: { agents: {} }, index: new Map(), root: '', reads: new Map(), readHook: null }));
 vi.mock('./cosState.js', () => ({
   AGENTS_DIR: fixture.root,
   loadState: async () => fixture.state,
   saveState: async () => {},
   withStateLock: async (fn) => fn(),
 }));
-vi.mock('./cosAgentIndex.js', () => ({
-  loadAgentIndex: async () => fixture.index,
-  getAgentDir: (agentId, date) => join(fixture.root, date, agentId),
-  archivedRecordCacheEpoch: () => fixture.epoch,
-  invalidateArchivedRecord: () => { fixture.epoch++; },
-}));
+vi.mock('./cosAgentIndex.js', async () => {
+  const actual = await vi.importActual('./cosAgentIndex.js');
+  return {
+    ...actual,
+    loadAgentIndex: async () => fixture.index,
+    getAgentDir: (agentId, date) => join(fixture.root, date, agentId),
+  };
+});
 const ledgerRoot = await vi.hoisted(async () => {
   const { mkdtempSync: mk } = await import('node:fs');
   const { tmpdir: tmp } = await import('node:os');
@@ -32,14 +34,20 @@ vi.mock('../../lib/fileUtils.js', async () => {
     ...proxied,
     tryReadFileStrict: async (path, ...rest) => {
       if (path.endsWith('metadata.json')) fixture.reads.set(path, (fixture.reads.get(path) || 0) + 1);
-      return actual.tryReadFileStrict(path, ...rest);
+      const result = await actual.tryReadFileStrict(path, ...rest);
+      if (path.endsWith('metadata.json') && fixture.readHook) await fixture.readHook(path);
+      return result;
     },
   };
 });
 
 const { getFeedbackStats } = await import('./cosAgentFeedback.js');
 const { getReviewerVerdictStats } = await import('../reviewerVerdicts.js');
-const { invalidateArchivedRecord } = await import('./cosAgentIndex.js');
+const {
+  archivedRecordCacheEpoch,
+  archivedRecordInvalidationsSince,
+  invalidateArchivedRecord,
+} = await import('./cosAgentIndex.js');
 const { scanArchivedAgents } = await import('./cosArchivedAgentScan.js');
 
 fixture.root = mkdtempSync(join(tmpdir(), 'portos-archive-scan-'));
@@ -61,7 +69,8 @@ const verdict = { reviewer: 'codex', verdict: 'clean', round: 1, changedLines: 1
 beforeEach(() => {
   fixture.index = new Map();
   fixture.reads.clear();
-  fixture.epoch++;
+  fixture.readHook = null;
+  invalidateArchivedRecord();
 });
 
 describe('Learning tab archive reads (#16593)', () => {
@@ -78,18 +87,78 @@ describe('Learning tab archive reads (#16593)', () => {
     await openLearningTab();
     expect(takeReads()).toEqual({});
 
-    // A rating written to an archived record invalidates it, so the next open sees it.
+    // A rating written to an archived record invalidates only that entry, so untouched records stay cached.
     archive('agent-plain', { id: 'agent-plain', metadata: {}, feedback: { rating: 'negative', submittedAt: '2026-10-01T11:00:00Z' } });
     invalidateArchivedRecord('agent-plain');
     const [after] = await openLearningTab();
     expect(after).toMatchObject({ total: 2, negative: 1 });
-    expect(takeReads()['agent-plain']).toBe(1);
+    expect(takeReads()).toEqual({ 'agent-plain': 1 });
 
     // A newly archived record is read without re-reading the rest.
     archive('agent-new', { id: 'agent-new', metadata: { reviewVerdicts: [verdict] } });
     const [, newVerdicts] = await openLearningTab();
     expect(newVerdicts.reports).toBe(2);
     expect(takeReads()).toEqual({ 'agent-new': 1 });
+
+    // An unscoped invalidation (file restore) clears the whole cache and re-reads all entries.
+    invalidateArchivedRecord();
+    await openLearningTab();
+    expect(takeReads()).toEqual({ 'agent-rated': 1, 'agent-reviewed': 1, 'agent-plain': 1, 'agent-new': 1 });
+  });
+
+  it('does not retain stale bytes when an agent is invalidated mid-scan', async () => {
+    archive('agent-rated', { id: 'agent-rated', metadata: {}, feedback: { rating: 'positive', submittedAt: '2026-10-01T10:00:00Z' } });
+    archive('agent-plain', { id: 'agent-plain', metadata: {} });
+
+    let releaseRead;
+    let enteredRead;
+    const readPaused = new Promise(resolve => { enteredRead = resolve; });
+    fixture.readHook = async (path) => {
+      if (!path.includes('agent-plain')) return;
+      fixture.readHook = null;
+      enteredRead();
+      await new Promise(resolve => { releaseRead = resolve; });
+    };
+
+    const firstScan = scanArchivedAgents();
+    await readPaused;
+
+    // Rewrite and invalidate agent-plain while the first scan is paused mid-pass.
+    archive('agent-plain', { id: 'agent-plain', metadata: {}, feedback: { rating: 'negative', submittedAt: '2026-10-01T11:00:00Z' } });
+    invalidateArchivedRecord('agent-plain');
+    releaseRead();
+    await firstScan;
+    expect(takeReads()).toEqual({ 'agent-rated': 1, 'agent-plain': 1 });
+
+    // Next scan re-reads only agent-plain and observes the updated record.
+    const second = await scanArchivedAgents();
+    expect(takeReads()).toEqual({ 'agent-plain': 1 });
+    expect(second.byId.get('agent-plain')?.feedbackAgent?.feedback?.rating).toBe('negative');
+  });
+
+  it('discards the cache when a full invalidation occurs mid-scan', async () => {
+    archive('agent-rated', { id: 'agent-rated', metadata: {} });
+    archive('agent-plain', { id: 'agent-plain', metadata: {} });
+
+    let releaseRead;
+    let enteredRead;
+    const readPaused = new Promise(resolve => { enteredRead = resolve; });
+    fixture.readHook = async (path) => {
+      if (!path.includes('agent-plain')) return;
+      fixture.readHook = null;
+      enteredRead();
+      await new Promise(resolve => { releaseRead = resolve; });
+    };
+
+    const firstScan = scanArchivedAgents();
+    await readPaused;
+    invalidateArchivedRecord();
+    releaseRead();
+    await firstScan;
+    expect(takeReads()).toEqual({ 'agent-rated': 1, 'agent-plain': 1 });
+
+    await scanArchivedAgents();
+    expect(takeReads()).toEqual({ 'agent-rated': 1, 'agent-plain': 1 });
   });
 
   it('retains only the fields the stats use, not whole archived metadata', async () => {
@@ -115,5 +184,50 @@ describe('Learning tab archive reads (#16593)', () => {
 
     expect((await getReviewerVerdictStats()).unreadableRuns).toBe(1);
     expect(takeReads()).toEqual({ 'agent-broken': 1 });
+  });
+});
+
+describe('archivedRecordInvalidationsSince (#21932)', () => {
+  it('returns targeted ids since an epoch and deduplicates repeats', () => {
+    const start = archivedRecordCacheEpoch();
+    expect(archivedRecordInvalidationsSince(start)).toEqual({ reset: false, ids: [] });
+
+    invalidateArchivedRecord('agent-a');
+    invalidateArchivedRecord('agent-b');
+    invalidateArchivedRecord('agent-a');
+    expect(archivedRecordInvalidationsSince(start)).toEqual({ reset: false, ids: ['agent-a', 'agent-b'] });
+    expect(archivedRecordInvalidationsSince(start + 1)).toEqual({ reset: false, ids: ['agent-b', 'agent-a'] });
+    expect(archivedRecordInvalidationsSince(archivedRecordCacheEpoch())).toEqual({ reset: false, ids: [] });
+  });
+
+  it('signals a full reset on unscoped invalidation or out-of-range epochs', () => {
+    const before = archivedRecordCacheEpoch();
+    invalidateArchivedRecord('agent-a');
+    invalidateArchivedRecord();
+    const after = archivedRecordCacheEpoch();
+
+    expect(archivedRecordInvalidationsSince(before)).toEqual({ reset: true, ids: [] });
+    expect(archivedRecordInvalidationsSince(before + 1)).toEqual({ reset: true, ids: [] });
+    expect(archivedRecordInvalidationsSince(after)).toEqual({ reset: false, ids: [] });
+    expect(archivedRecordInvalidationsSince(-1)).toEqual({ reset: true, ids: [] });
+    expect(archivedRecordInvalidationsSince(after + 1)).toEqual({ reset: true, ids: [] });
+  });
+
+  it('signals a full reset when more than 256 targeted invalidations occur', () => {
+    const start = archivedRecordCacheEpoch();
+    for (let i = 1; i <= 256; i++) invalidateArchivedRecord(`agent-${i}`);
+    const atLimit = archivedRecordInvalidationsSince(start);
+    expect(atLimit.reset).toBe(false);
+    expect(atLimit.ids).toHaveLength(256);
+
+    // The 257th invalidation evicts epoch start + 1; callers at `start` must reset,
+    // while callers at `start + 1` still have complete history.
+    invalidateArchivedRecord('agent-257');
+    expect(archivedRecordInvalidationsSince(start)).toEqual({ reset: true, ids: [] });
+    const afterFirstEviction = archivedRecordInvalidationsSince(start + 1);
+    expect(afterFirstEviction.reset).toBe(false);
+    expect(afterFirstEviction.ids).toHaveLength(256);
+    expect(afterFirstEviction.ids[0]).toBe('agent-2');
+    expect(afterFirstEviction.ids.at(-1)).toBe('agent-257');
   });
 });
