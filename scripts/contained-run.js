@@ -92,8 +92,13 @@ export async function main(argv = process.argv.slice(2), env = process.env, deps
   let result = null;
   try { result = JSON.parse(text); } catch { result = null; }
 
-  if (status === 409 && result?.status === 'refused') {
-    console.error(`❌ contained-run refused (${result.state}): ${result.reason}`);
+  const refusal = result?.context?.status === 'refused'
+    ? result.context
+    : (result?.status === 'refused' ? result : null);
+  if (status === 409 && (refusal || result?.code === 'CONTAINMENT_UNAVAILABLE')) {
+    const state = refusal?.state ?? result?.context?.state ?? result?.state ?? 'unavailable';
+    const reason = refusal?.reason ?? result?.context?.reason ?? result?.reason ?? result?.error ?? 'Docker containment unavailable';
+    console.error(`❌ contained-run refused (${state}): ${reason}`);
     console.error('Nothing ran. The command was NOT executed on the host.');
     return 2;
   }

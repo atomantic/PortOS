@@ -159,7 +159,7 @@ describe('durable remote source-audio settlement', () => {
     const first = await startAudioJob();
     const client = () => {
       const frames = [];
-      return { frames, writeHead: vi.fn(), end: vi.fn(), req: { on: vi.fn() },
+      return { frames, writeHead: vi.fn(), end: vi.fn(), on: vi.fn(),
         write: (message) => frames.push(JSON.parse(message.slice('data: '.length).trim())) };
     };
     const original = client();

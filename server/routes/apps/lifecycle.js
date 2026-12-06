@@ -28,7 +28,7 @@ import { detectAppIcon, isUsableSvg, resolveContainedIcon } from '../../services
 import { loadApp, pathExists, deriveUiPort } from './shared.js';
 import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
 import { launchEidoverseProcess, restartEidoverseProcess } from '../../services/eidoverse/eidoverseLaunch.js';
-import { logsQuerySchema, pm2ProcessNameSchema } from '../../lib/sharedSchemas.js';
+import { appLogsQuerySchema, pm2ProcessNameSchema } from '../../lib/sharedSchemas.js';
 
 // PM2 failures are caught into per-process `{ success: false, error }` results so
 // every process is attempted; surface them as an HTTP error afterwards so the
@@ -275,8 +275,8 @@ router.post('/:id/build', loadApp, asyncHandler(async (req, res) => {
 // GET /api/apps/:id/logs - Get logs
 router.get('/:id/logs', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
-  const { lines } = validateRequest(logsQuerySchema.pick({ lines: true }), req.query);
-  const processName = req.query.process ?? app.pm2ProcessNames?.[0];
+  const { lines, process: requestedProcess } = validateRequest(appLogsQuerySchema, req.query);
+  const processName = requestedProcess ?? app.pm2ProcessNames?.[0];
 
   if (processName === undefined) {
     throw new ServerError('No process name specified', { status: 400, code: 'MISSING_PROCESS' });

@@ -23,12 +23,31 @@ describe('contained-run', () => {
   it('exits 2 with the resolver reason when Docker is stopped, and never runs or applies anything on the host', async () => {
     const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
     const applyPatch = vi.fn();
-    const request = respond(409, { status: 'refused', code: 'CONTAINMENT_UNAVAILABLE', state: 'docker-stopped', reason: 'Docker is installed but no local engine answered.' });
+    const request = respond(409, {
+      error: 'Docker is installed but no local engine answered.',
+      code: 'CONTAINMENT_UNAVAILABLE',
+      timestamp: 1700000000000,
+      context: {
+        status: 'refused',
+        state: 'docker-stopped',
+        reason: 'Docker is installed but no local engine answered.',
+        contained: false,
+      },
+    });
     expect(await run(['--phase', 'install', '--apply-patch', '--', 'npm ci'], request, { applyPatch })).toBe(2);
     const [url, init] = request.mock.calls[0];
     expect(url).toBe('http://127.0.0.1:5555/api/docker-containment/run');
     expect(init.headers.Authorization).toBe('Bearer example-token');
     expect(JSON.parse(init.body)).toEqual({ worktree: '/example/worktree', phase: 'install', command: 'npm ci' });
+    expect(stderr.mock.calls.flat().join('\n')).toMatch(/refused \(docker-stopped\): Docker is installed but no local engine answered[\s\S]*NOT executed on the host/);
+    expect(applyPatch).not.toHaveBeenCalled();
+  });
+
+  it('still exits 2 on legacy flat 409 refusal envelopes from older servers', async () => {
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const applyPatch = vi.fn();
+    const request = respond(409, { status: 'refused', code: 'CONTAINMENT_UNAVAILABLE', state: 'docker-stopped', reason: 'Docker is installed but no local engine answered.' });
+    expect(await run(['--phase', 'install', '--apply-patch', '--', 'npm ci'], request, { applyPatch })).toBe(2);
     expect(stderr.mock.calls.flat().join('\n')).toMatch(/refused \(docker-stopped\): Docker is installed but no local engine answered[\s\S]*NOT executed on the host/);
     expect(applyPatch).not.toHaveBeenCalled();
   });

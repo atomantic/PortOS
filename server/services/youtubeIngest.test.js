@@ -215,8 +215,7 @@ describe('YouTube ingest audio handoff', () => {
     const { attachIngestSseClient } = await import('./youtubeIngest.js');
     let resolveTerminal;
     const terminal = new Promise((resolve) => { resolveTerminal = resolve; });
-    const response = {
-      req: new EventEmitter(),
+    const response = Object.assign(new EventEmitter(), {
       writeHead: vi.fn(),
       end: vi.fn(),
       write: (frame) => {
@@ -230,7 +229,7 @@ describe('YouTube ingest audio handoff', () => {
           })).then((tempPresence) => resolveTerminal({ payload, tempPresence }));
         }
       },
-    };
+    });
     const { jobId } = await startYoutubeIngest({
       url: 'https://youtu.be/oCnxnaVg0bY',
       captureTranscript: false,

@@ -178,15 +178,15 @@ router.post('/series/:id/discover-voice', asyncHandler(async (req, res) => {
 }));
 
 router.get('/series/:id/issues', asyncHandler(async (req, res) => {
+  const query = validateRequest(issuesListQuerySchema, req.query);
   // Validate the series exists so a typo returns 404 instead of [] (less
   // confusing for the UI).
   await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  const hasPagination = req.query.offset !== undefined || req.query.limit !== undefined;
   // List endpoints strip per-stage runHistory; the UI never renders it on
   // these views and a maxed-out issue can otherwise ship ~12MB of payload.
   // Detail reads (`GET /issues/:id`) stay on the full shape.
-  if (hasPagination) {
-    const { offset, limit } = validateRequest(issuesListQuerySchema, req.query);
+  if (isPaginationRequested(query)) {
+    const { offset = 0, limit = 1000 } = query;
     res.json(await issuesSvc.listIssues({ seriesId: req.params.id, offset, limit, paginated: true, withHistory: false }));
   } else {
     res.json(await issuesSvc.listIssues({ seriesId: req.params.id, withHistory: false }));

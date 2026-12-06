@@ -633,7 +633,7 @@ it('cancels during preparation before starting a render', async () => {
 describe('videoGen/grok — frame sequence', () => {
   const record = (jobId) => {
     const frames = [];
-    const res = { writeHead: vi.fn(), write: (msg) => frames.push(JSON.parse(msg.slice(6))), end: vi.fn(), req: new EventEmitter() };
+    const res = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: (msg) => frames.push(JSON.parse(msg.slice(6))), end: vi.fn() });
     expect(grok.attachSseClient(jobId, res)).toBe(true);
     const events = [];
     for (const name of ['status', 'activity', 'completed', 'failed']) {

@@ -95,7 +95,7 @@ function attach(jobId) {
     writeHead: vi.fn(),
     write: (frame) => frames.push(JSON.parse(frame.slice('data: '.length))),
     end: vi.fn(),
-    req: { on: vi.fn() },
+    on: vi.fn(),
   };
   expect(runner.attachSseClient(jobId, client)).toBe(true);
   expect(client.writeHead).toHaveBeenCalledWith(200, expect.objectContaining({ 'Content-Type': 'text/event-stream' }));

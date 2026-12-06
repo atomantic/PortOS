@@ -150,9 +150,9 @@ describe('Google Veo video generation', () => {
       frameConformed: { aspect: '16:9', start: { from: '64x64', to: '64x36' }, end: { from: '80x60', to: '80x45' } },
     }]);
 
-    const client = { req: new EventEmitter(), writeHead: vi.fn(), write: vi.fn() };
+    const client = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn() });
     expect(attachSseClient(job.jobId, client)).toBe(true);
-    client.req.emit('close');
+    client.emit('close');
     const payload = JSON.parse(client.write.mock.calls[0][0].slice('data: '.length));
     expect(payload).toMatchObject({ type: 'complete', result: { filename: job.filename, path: job.path, seed: 0 } });
   });

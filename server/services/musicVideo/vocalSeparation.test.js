@@ -24,17 +24,16 @@ const success = { success: true };
 
 const nextTerminalFrame = (jobId) => {
   const { promise, resolve } = Promise.withResolvers();
-  const req = new EventEmitter();
-  const res = {
-    req, writeHead: vi.fn(), end: vi.fn(),
+  const res = Object.assign(new EventEmitter(), {
+    writeHead: vi.fn(), end: vi.fn(),
     write: (data) => {
       const frame = JSON.parse(data.slice('data: '.length));
       if (frame.type !== 'progress') {
-        req.emit('close');
+        res.emit('close');
         resolve(frame);
       }
     },
-  };
+  });
   expect(attachVocalSeparationSseClient(jobId, res)).toBe(true);
   return promise;
 };

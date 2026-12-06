@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { EventEmitter } from 'node:events';
+import http from 'node:http';
+import express from './http/index.js';
 import {
   PYTHON_NOISE_RE,
   SSE_CLEANUP_DELAY_MS,
@@ -13,15 +16,20 @@ import {
 const makeRes = () => {
   const writes = [];
   const closeListeners = [];
+  const reqCloseListeners = [];
   return {
     writes,
     closeListeners,
+    reqCloseListeners,
     writeHead: vi.fn(),
     write: vi.fn((msg) => writes.push(msg)),
     end: vi.fn(),
+    on: vi.fn((event, fn) => {
+      if (event === 'close') closeListeners.push(fn);
+    }),
     req: {
       on: vi.fn((event, fn) => {
-        if (event === 'close') closeListeners.push(fn);
+        if (event === 'close') reqCloseListeners.push(fn);
       })
     }
   };
@@ -125,7 +133,7 @@ describe('attachSseClient', () => {
     expect(res.write).not.toHaveBeenCalled();
   });
 
-  it('removes client from job.clients on req close', () => {
+  it('removes client from job.clients on res close, not req close', () => {
     const jobs = new Map();
     const job = { clients: [] };
     jobs.set('j1', job);
@@ -133,9 +141,65 @@ describe('attachSseClient', () => {
 
     attachSseClient(jobs, 'j1', res);
     expect(job.clients).toHaveLength(1);
+    expect(res.reqCloseListeners).toHaveLength(0);
+
+    // Simulating request-body completion emitting `req` close must not detach the response stream.
+    const reqEmitter = new EventEmitter();
+    res.req = reqEmitter;
+    reqEmitter.emit('close');
+    expect(job.clients).toHaveLength(1);
 
     for (const fn of res.closeListeners) fn();
     expect(job.clients).toHaveLength(0);
+  });
+
+  // Regression (#21778): binding `res.req.on('close')` broke POST-backed SSE
+  // routes because `express.json()` finishes consuming the request body before
+  // the handler runs, causing Node to emit `req` `'close'` immediately and
+  // detach the client before any SSE frames are written.
+  it('keeps a POST-backed SSE stream attached after express.json() consumes the request body', async () => {
+    const jobs = new Map();
+    const job = { clients: [] };
+    jobs.set('post-job', job);
+
+    const app = express();
+    app.use(express.json());
+    app.post('/events', (req, res) => {
+      expect(req.body).toEqual({ action: 'stream' });
+      attachSseClient(jobs, 'post-job', res);
+      // Defer broadcast past the tick where Node emits `req`'s `'close'` after body consumption.
+      setTimeout(() => {
+        broadcastSse(job, { type: 'progress', step: 1 });
+        res.end();
+      }, 25);
+    });
+
+    const server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+
+    try {
+      const body = await new Promise((resolve, reject) => {
+        const req = http.request(
+          { hostname: '127.0.0.1', port, path: '/events', method: 'POST', headers: { 'Content-Type': 'application/json' } },
+          (res) => {
+            let chunks = '';
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => { chunks += chunk; });
+            res.on('end', () => resolve(chunks));
+          },
+        );
+        req.on('error', reject);
+        req.end(JSON.stringify({ action: 'stream' }));
+      });
+
+      expect(body).toContain(`data: ${JSON.stringify({ type: 'progress', step: 1 })}\n\n`);
+      // Once the response closes, the client is cleaned up from `job.clients`.
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(job.clients).toHaveLength(0);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });
 

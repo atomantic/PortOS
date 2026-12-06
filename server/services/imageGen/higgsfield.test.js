@@ -171,17 +171,20 @@ it('publishes an edit with its exact sent prompt before deleting the hosted copy
   });
   const job = await generateImage({ ...editParams, negativePrompt, seed: 0, width: 1920, height: 1080, promptAdditions: [addition] });
   const frames = [];
-  const req = new EventEmitter();
+  const res = Object.assign(new EventEmitter(), {
+    writeHead: vi.fn(),
+    write: (frame) => frames.push(JSON.parse(frame.slice('data: '.length))),
+  });
   try {
     await vi.waitFor(() => expect(awaitHiggsfieldRequest).toHaveBeenCalledTimes(1));
     const [[poll]] = awaitHiggsfieldRequest.mock.calls;
     expect(poll).toMatchObject({ apiKey, kind: 'image', statusUrl: remote.statusUrl, entry: remoteEntry });
-    expect(attachSseClient(job.jobId, { req, writeHead: vi.fn(), write: (frame) => frames.push(JSON.parse(frame.slice('data: '.length))) })).toBe(true);
+    expect(attachSseClient(job.jobId, res)).toBe(true);
     poll.onStatus('queued');
     poll.onStatus('in_progress');
   } finally {
     complete.resolve({ outcome: 'completed', outputUrl });
-    req.emit('close');
+    res.emit('close');
   }
 
   expect(frames.filter(({ type }) => type === 'status').map(({ message }) => message)).toEqual([

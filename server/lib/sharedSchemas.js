@@ -208,6 +208,10 @@ export const logsQuerySchema = z.object({
   follow: z.enum(['true', 'false']).optional(),
 });
 
+export const appLogsQuerySchema = logsQuerySchema.pick({ lines: true }).extend({
+  process: pm2ProcessNameSchema.optional(),
+});
+
 // A service account JSON key is ~2.4 KB; leave room for a long one.
 export const GOOGLE_CREDENTIAL_MAX_LENGTH = 16_000;
 

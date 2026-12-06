@@ -487,7 +487,7 @@ describe('videoGen/fal — generateVideo', () => {
     const job = await fal.generateVideo({ apiKey: 'test-key', modelId: 'fal-ai/x', prompt: 'x' });
     // A client attached for the whole run: the terminal frame it receives is
     // what the UI keys off, and exactly what the guard used to swallow.
-    const client = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: { on: vi.fn() } };
+    const client = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), on: vi.fn() };
     expect(fal.attachSseClient(job.jobId, client)).toBe(true);
 
     await waitForTerminal(job.jobId);
@@ -840,7 +840,7 @@ describe('standalone lip-sync take', () => {
         apiKey: 'test-key', modelId: 'fal-ai/y', sourceImagePath: outside, audioFilePath: staged,
         uploadedTempPath: staged, uploadedTempPaths: [stagedFrame, outside],
       });
-      const client = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: { on: vi.fn() } };
+      const client = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), on: vi.fn() };
       fal.attachSseClient(job.jobId, client);
       if (outcome === 'canceled') expect(fal.cancel(job.jobId)).toBe(true);
       const frames = () => client.write.mock.calls.map(([msg]) => JSON.parse(msg.replace(/^data: /, '')));
