@@ -476,7 +476,9 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
     if (config.updateYtDlp) {
       const readYtDlpStatus = deps.getYtDlpUpdateStatus || (await import('../ytdlpUpdate.js')).getYtDlpUpdateStatus;
       const ytStatus = await readYtDlpStatus().catch(() => null);
-      if (ytStatus?.installed && ytStatus.updateAvailable && ytStatus.canUpdate && !ytStatus.job) {
+      if (!ytStatus) {
+        errors.push('yt-dlp: could not read update status');
+      } else if (ytStatus.installed && ytStatus.updateAvailable && ytStatus.canUpdate && !ytStatus.job) {
         console.log(`⬆️ Software auto-maintenance: updating yt-dlp (${ytStatus.version || 'unknown'} → ${ytStatus.latestVersion || 'latest'})`);
         const outcome = await runYtDlpUpdateThroughRunner({ io, deps }).catch((err) => ({ ok: false, message: err.message }));
         if (outcome.ok) actions.push('yt-dlp');
@@ -494,12 +496,16 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
 
       const [harnesses, enablement, agents] = await Promise.all([
         listHarnessesFn({ fresh: true }).catch(() => null),
-        listEnablementFn().catch(() => []),
+        listEnablementFn().catch(() => null),
         getAgentsFn().catch(() => null),
       ]);
       if (agents === null) {
         errors.push('harnesses: could not verify active CoS agents');
-      } else if (Array.isArray(harnesses)) {
+      } else if (!Array.isArray(enablement)) {
+        errors.push('harnesses: could not verify harness enablement');
+      } else if (!Array.isArray(harnesses)) {
+        errors.push('harnesses: could not list harnesses');
+      } else {
         const runningAgents = agents.filter((agent) => agent?.status === 'running');
         const updatableById = new Map();
         for (const harness of harnesses) {
@@ -557,26 +563,30 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
     } else if (config.upgradeSafeHomebrewFormulae && homebrewSupported) {
       const homebrewSvc = deps.homebrew || await import('../homebrewUpgrades.js');
       const status = await homebrewSvc.getHomebrewStatus({ fresh: true }).catch(() => null);
-      const safeFormulae = status?.supported ? selectSafeHomebrewFormulae(status.packages) : [];
-      if (safeFormulae.length > 0) {
-        try {
-          jobLock.assertSoftwareJobAvailable('homebrew', { usesHomebrew: true });
-          releaseCoordinationLock();
-          await homebrewSvc.startHomebrewJob({
-            kind: 'upgrade',
-            names: safeFormulae,
-            acknowledgeRisk: false,
-            acknowledgeBusy: false,
-            io,
-          });
-          actions.push(`homebrew-upgrade:${safeFormulae.join(',')}`);
-          console.log(`🍺 Software auto-maintenance: started safe Homebrew upgrade (${safeFormulae.join(', ')})`);
-        } catch (err) {
-          if (err?.code === 'SOFTWARE_JOB_BUSY' || err?.code === 'SYSTEM_BUSY') {
-            if (actions.length === 0) return await standDown('busy', err.message);
-            errors.push(`homebrew: ${err.message}`);
-          } else {
-            errors.push(`homebrew: ${err.message}`);
+      if (!status) {
+        errors.push('homebrew: could not read status');
+      } else {
+        const safeFormulae = status.supported ? selectSafeHomebrewFormulae(status.packages) : [];
+        if (safeFormulae.length > 0) {
+          try {
+            jobLock.assertSoftwareJobAvailable('homebrew', { usesHomebrew: true });
+            releaseCoordinationLock();
+            await homebrewSvc.startHomebrewJob({
+              kind: 'upgrade',
+              names: safeFormulae,
+              acknowledgeRisk: false,
+              acknowledgeBusy: false,
+              io,
+            });
+            actions.push(`homebrew-upgrade:${safeFormulae.join(',')}`);
+            console.log(`🍺 Software auto-maintenance: started safe Homebrew upgrade (${safeFormulae.join(', ')})`);
+          } catch (err) {
+            if (err?.code === 'SOFTWARE_JOB_BUSY' || err?.code === 'SYSTEM_BUSY') {
+              if (actions.length === 0) return await standDown('busy', err.message);
+              errors.push(`homebrew: ${err.message}`);
+            } else {
+              errors.push(`homebrew: ${err.message}`);
+            }
           }
         }
       }

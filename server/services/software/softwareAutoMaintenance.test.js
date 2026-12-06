@@ -460,6 +460,35 @@ describe('runSoftwareAutoMaintenanceTick gates', () => {
     expect(res).toMatchObject({ ran: false, reason: 'harness-busy' });
     expect(deps.runHarnessAction).not.toHaveBeenCalled();
   });
+
+  it('fails closed without updating harnesses or consuming the cooldown when enablement read fails', async () => {
+    const io = recordingOperatorIo();
+    const { deps, runtimeState } = makeDeps({
+      getSettings: vi.fn(async () => ({
+        softwareAutoMaintenance: { enabled: true, minIntervalHours: 24, updateHarnesses: true },
+      })),
+      listHarnesses: vi.fn(async () => [
+        { id: 'grok', vendor: 'grok', command: 'grok', installed: true, updateAvailable: true, latestVersion: '1.5.0', providers: [{ id: 'grok-cli', enabled: true }] },
+      ]),
+      listHarnessEnablement: vi.fn(async () => { throw new Error('settings unreadable'); }),
+    });
+    const res = await runSoftwareAutoMaintenanceTick({ io, deps });
+    expect(res).toMatchObject({ ran: false, reason: 'launch-failed' });
+    expect(deps.runHarnessAction).not.toHaveBeenCalled();
+    expect(runtimeState.lastCheckedAt).toBeNull();
+  });
+
+  it('does not stamp lastCheckedAt as up-to-date when a category probe fails', async () => {
+    const { deps, runtimeState } = makeDeps({
+      getSettings: vi.fn(async () => ({
+        softwareAutoMaintenance: { enabled: true, minIntervalHours: 24, updateYtDlp: true },
+      })),
+      getYtDlpUpdateStatus: vi.fn(async () => { throw new Error('probe failed'); }),
+    });
+    const res = await runSoftwareAutoMaintenanceTick({ deps });
+    expect(res).toMatchObject({ ran: false, reason: 'launch-failed', detail: 'yt-dlp: could not read update status' });
+    expect(runtimeState.lastCheckedAt).toBeNull();
+  });
 });
 
 describe('scheduler registration and status snapshot', () => {
