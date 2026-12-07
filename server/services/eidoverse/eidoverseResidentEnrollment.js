@@ -18,7 +18,11 @@ import { readEidoverseWorldConfig } from './eidoverseWorldConnection.js';
 
 const enrollLock = createMutex();
 const base = `http://127.0.0.1:${EIDOVERSE_PORT}`;
-const refusal = (message) => new ServerError(message, { status: 409, code: 'EIDOVERSE_RESIDENT_CONNECT_REFUSED' });
+// `retryable` marks a runtime that may still be starting (right after an update restart).
+const refusal = (message, { retryable = false } = {}) => Object.assign(
+  new ServerError(message, { status: 409, code: 'EIDOVERSE_RESIDENT_CONNECT_REFUSED' }),
+  retryable ? { retryable } : {},
+);
 const missing = async (path) => readFile(path, 'utf8').catch((error) => {
   if (error.code === 'ENOENT') return '';
   throw error;
@@ -43,7 +47,7 @@ async function verifyLoopbackRuntime(root) {
   if (!app) throw refusal('Connect resident requires an installed, local managed Eidoverse runtime.');
   const proc = await getAppStatusStrict(EIDOVERSE_PROCESS_NAME, app.pm2Home);
   if (proc?.status !== 'online' || !Number.isSafeInteger(proc.pid) || proc.pid <= 0) {
-    throw refusal('Start the local managed Eidoverse runtime before connecting the resident.');
+    throw refusal('Start the local managed Eidoverse runtime before connecting the resident.', { retryable: true });
   }
   const read = async (path, headers = {}) => {
     const response = await fetch(base + path, { headers, redirect: 'error', signal: AbortSignal.timeout(3000) });
@@ -52,14 +56,14 @@ async function verifyLoopbackRuntime(root) {
   };
   const version = await read('/version');
   const health = await read('/health', { 'x-portos-resident-root': digestResidentValue(root) });
-  if (health?.ok !== true || health.pid !== proc.pid) throw refusal('PortOS could not verify the managed loopback runtime.');
+  if (health?.ok !== true || health.pid !== proc.pid) throw refusal('PortOS could not verify the managed loopback runtime.', { retryable: true });
   if (version?.capabilities?.portosResident !== 1) {
     throw refusal('Update the managed Eidoverse runtime to a version with scoped resident support first.');
   }
   if (health.portosResidentRootMatches !== true) throw refusal('The running Eidoverse uses a different worlds folder. Nothing was enrolled.');
 }
 
-async function verifyResidentIdentity(world, token) {
+export async function verifyResidentIdentity(world, token) {
   const url = new URL('/portos-resident/identity', base);
   url.searchParams.set('world', world);
   const response = await fetch(url, {
@@ -136,6 +140,34 @@ export const connectEidoverseResident = (world) => enrollLock(async () => {
     return await provisionManagedResident({ root, world, name: config.cos.id, localPath: MANAGED_RESIDENT_PATH });
   } catch (error) {
     if (error instanceof ServerError) throw error;
-    throw refusal('PortOS could not safely enroll the resident. Check that the local managed runtime and selected world are ready, then retry.');
+    throw refusal('PortOS could not safely enroll the resident. Check that the local managed runtime and selected world are ready, then retry.', { retryable: true });
   }
 });
+
+/**
+ * Enroll without an operator click once enrollment can succeed. Expected
+ * refusals (runtime not ready or outdated, legacy save, custom endpoint,
+ * configured token) are a quiet `not-ready`; only a runtime that may still be
+ * starting is retried, for at most `waitMs`.
+ */
+export async function ensureManagedResidentEnrolled({
+  waitMs = 30_000, intervalMs = 2000, connect = connectEidoverseResident,
+  readConfig = readEidoverseWorldConfig, localPath = MANAGED_RESIDENT_PATH,
+} = {}) {
+  const { world } = await readConfig();
+  let local = null;
+  try { local = readPrivateResidentRecord(localPath); }
+  catch { return { status: 'not-ready', reason: 'The private resident record could not be read safely.' }; }
+  if (validManagedResident(local) && local.active === true && local.world === world) return { status: 'already' };
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      await connect(world);
+      return { status: 'enrolled' };
+    } catch (error) {
+      if (error?.code !== 'EIDOVERSE_RESIDENT_CONNECT_REFUSED') throw error;
+      if (!error.retryable || Date.now() + intervalMs > deadline) return { status: 'not-ready', reason: error.message };
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+}

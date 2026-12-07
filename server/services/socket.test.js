@@ -95,6 +95,9 @@ vi.mock('../lib/socketValidation.js', async (importOriginal) => {
   };
 });
 vi.mock('./appUpdater.js', () => ({ updateApp: vi.fn() }));
+vi.mock('./eidoverse/eidoverseResidentOwnerGrant.js', () => ({
+  reconcileResidentIfEnabled: vi.fn(async () => ({ enrollment: { status: 'already' }, grant: { status: 'granted' } })),
+}));
 vi.mock('./appDeployer.js', () => ({ hasDeployScript: vi.fn(), deployApp: vi.fn(), runDeployFlow: vi.fn(), cancelDeploy: vi.fn() }));
 vi.mock('../sockets/voice.js', () => ({ registerVoiceHandlers: vi.fn() }));
 
@@ -112,6 +115,7 @@ import { detachSocketSessions } from './shell.js';
 import * as shellService from './shell.js';
 import { getProviderById } from './provider/providers.js';
 import { updateApp as runAppUpdate } from './appUpdater.js';
+import { reconcileResidentIfEnabled } from './eidoverse/eidoverseResidentOwnerGrant.js';
 import { analyzeApp, standardizeRefusalFor } from './pm2Standardizer.js';
 import { handleErrorRecovery } from './autoFixer.js';
 import { registerVoiceHandlers } from '../sockets/voice.js';
@@ -1484,6 +1488,36 @@ describe('socket.js — initSocket', () => {
       await socket.handlers['app:update']({ appId: APP.id, eidoverseSession: 'b'.repeat(64) });
       expect(vi.mocked(runAppUpdate).mock.calls.at(-1)[2].eidoverseSession).toBe(accepted ? worldSession : undefined);
       expect(JSON.stringify(io.emitted)).not.toContain(worldSession);
+      await flush();
+      // Connecting with the owner's sign-in, and a successful Eidoverse
+      // update, both set up the resident automatically.
+      const calls = vi.mocked(reconcileResidentIfEnabled).mock.calls.map(([options]) => options);
+      expect(calls.some((options) => !options.waitMs && options.sessions.includes(worldSession))).toBe(accepted);
+      expect(calls.some((options) => options.waitMs === 30_000 && options.sessions.includes(worldSession))).toBe(accepted);
+    });
+
+    it('sets up the resident after a successful Eidoverse update even without a sign-in', async () => {
+      vi.mocked(getAppById).mockResolvedValue({ ...APP, pm2ProcessNames: ['eidoverse-worlds'] });
+      vi.mocked(reconcileResidentIfEnabled).mockClear();
+      const socket = makeSocket('eidoverse-update-no-session');
+      io.connect(socket);
+      vi.mocked(runAppUpdate).mockResolvedValueOnce({ success: true, steps: [] });
+      await socket.handlers['app:update']({ appId: APP.id });
+      await flush();
+      expect(reconcileResidentIfEnabled).toHaveBeenCalledWith(expect.objectContaining({ sessions: [], waitMs: 30_000 }));
+    });
+
+    it('does not set up the resident after a failed or unrelated update', async () => {
+      vi.mocked(reconcileResidentIfEnabled).mockClear();
+      const socket = makeSocket('unrelated-update');
+      io.connect(socket);
+      vi.mocked(runAppUpdate).mockResolvedValueOnce({ success: true, steps: [] });
+      await socket.handlers['app:update']({ appId: APP.id });
+      vi.mocked(getAppById).mockResolvedValue({ ...APP, pm2ProcessNames: ['eidoverse-worlds'] });
+      vi.mocked(runAppUpdate).mockResolvedValueOnce({ success: false, steps: [{ step: 'git-pull', success: false }] });
+      await socket.handlers['app:update']({ appId: APP.id });
+      await flush();
+      expect(reconcileResidentIfEnabled).not.toHaveBeenCalled();
     });
 
     it('rejects a second app:update for an app already updating, then frees the slot when it finishes', async () => {
