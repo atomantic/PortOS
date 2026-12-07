@@ -120,7 +120,9 @@ export async function updateClaimOwnership({ agentId, action, branch, handoff })
       : isTruthyMeta(agent.claimSelectionPending ?? meta.claimSelectionPending)
         || (isTruthyMeta(agent.claimPicksOwnBranch ?? meta.claimPicksOwnBranch) && !bound.length && !released.length);
     return withGitMutationLifetime(async () => {
-      const patch = action === 'bind' ? bindClaimBranch(agent, branch, Object.values(state.agents)) : releaseClaimBranch(agent, branch);
+      const patch = action === 'bind'
+        ? bindClaimBranch(agent, branch, Object.values(state.agents))
+        : releaseClaimBranch(agent, branch, { handoff: handoff === true });
       if (patch.refused) return { [done]: false, reason: patch.refused };
       const reserved = Array.isArray(meta.reconcileReservations)
         && meta.reconcileReservations.some(target => target?.branch === branch);

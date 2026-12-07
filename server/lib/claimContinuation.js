@@ -105,9 +105,11 @@ export function bindClaimBranch(agent, branch, agents = []) {
   if (occupancy === 'active') return { refused: 'owner-active' };
   const bound = ownershipList(agent, 'claimBranches');
   if (!bound.includes(branch) && bound.length >= MAX_BOUND_CLAIM_BRANCHES) return { refused: 'too-many-branches' };
+  const handoffs = ownershipList(agent, 'claimHandoffBranches');
   return {
     claimBranches: bound.includes(branch) ? bound : [...bound, branch],
     claimReleasedBranches: ownershipList(agent, 'claimReleasedBranches').filter((b) => b !== branch),
+    ...(handoffs.includes(branch) ? { claimHandoffBranches: handoffs.filter((b) => b !== branch) } : {}),
     claimSelectionPending: false,
   };
 }
@@ -118,16 +120,19 @@ export function bindClaimBranch(agent, branch, agents = []) {
  * releases everything without this. `{ refused }` on the same conditions as
  * `bindClaimBranch`. Pure.
  */
-export function releaseClaimBranch(agent, branch) {
+export function releaseClaimBranch(agent, branch, { handoff = false } = {}) {
   const refused = releaseRefusal(agent, branch);
   if (refused) return { refused };
   const released = ownershipList(agent, 'claimReleasedBranches');
+  const handoffs = ownershipList(agent, 'claimHandoffBranches');
   return {
     claimBranches: ownershipList(agent, 'claimBranches').filter((b) => b !== branch),
     ...(Array.isArray(agent.metadata?.reconcileReservations)
       ? { reconcileReservations: agent.metadata.reconcileReservations.filter(target => target.branch !== branch) } : {}),
     ...(agent.metadata?.reconcileMergeReservation?.branch === branch ? { reconcileMergeReservation: null } : {}),
     claimReleasedBranches: released.includes(branch) ? released : [...released, branch].slice(-MAX_BOUND_CLAIM_BRANCHES),
+    ...(handoff === true
+      ? { claimHandoffBranches: handoffs.includes(branch) ? handoffs : [...handoffs, branch].slice(-MAX_BOUND_CLAIM_BRANCHES) } : {}),
   };
 }
 
@@ -147,9 +152,11 @@ export function reserveReconcileBranch(agent, branch) {
   if (!isLiveAgent(agent)) return { refused: 'owner-not-running' };
   const held = ownershipList(agent, 'claimBranches');
   if (!held.includes(branch) && held.length >= MAX_BOUND_CLAIM_BRANCHES) return { refused: 'too-many-branches' };
+  const handoffs = ownershipList(agent, 'claimHandoffBranches');
   return {
     claimBranches: held.includes(branch) ? held : [...held, branch],
     claimReleasedBranches: ownershipList(agent, 'claimReleasedBranches').filter((b) => b !== branch),
+    ...(handoffs.includes(branch) ? { claimHandoffBranches: handoffs.filter((b) => b !== branch) } : {}),
   };
 }
 

@@ -279,6 +279,17 @@ describe('claim branch binding lifecycle', () => {
     const released = { ...bound, metadata: { ...bound.metadata, ...releaseClaimBranch(bound, 'claim/issue-101') } };
     expect(reason([released])).toBeNull();
     expect(reason([released], 'claim/issue-55', `${ROOT}/claim-portos-issue-55`)).toBeNull();
+    expect(released.metadata.claimHandoffBranches).toBeUndefined();
+  });
+
+  it('tracks handoff releases separately and clears handoff state if re-bound', () => {
+    const bound = bind(register({ metadata: { claimFlow: true } }), 'claim/issue-101');
+    const handedOff = { ...bound, metadata: { ...bound.metadata, ...releaseClaimBranch(bound, 'claim/issue-101', { handoff: true }) } };
+    expect(handedOff.metadata.claimReleasedBranches).toEqual(['claim/issue-101']);
+    expect(handedOff.metadata.claimHandoffBranches).toEqual(['claim/issue-101']);
+    const rebound = bind(handedOff, 'claim/issue-101');
+    expect(rebound.metadata.claimReleasedBranches).toEqual([]);
+    expect(rebound.metadata.claimHandoffBranches).toEqual([]);
   });
 
   it('refuses to bind a branch another live run in the repository already owns', () => {

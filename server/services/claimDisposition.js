@@ -34,20 +34,46 @@ function isOwnCheckout(metadata, branch, path) {
     && !metadata.claimReleasedBranches?.includes(branch) && sameCheckoutPath(metadata.workspacePath, path);
 }
 
-function unboundPicker(agent, source, instanceId) {
+function parseClaimIssueBranches(branches) {
+  if (!Array.isArray(branches) || !branches.length) return null;
+  const numbers = branches.map(branch => typeof branch === 'string'
+    ? positiveIssue(branch.match(/^claim\/issue-([1-9]\d*)$/)?.[1]) : null);
+  return numbers.every(Boolean) ? [...new Set(numbers)] : null;
+}
+
+// Non-handoff released branches may self-settle once their checkout is gone and
+// the forge confirms the disposition. Handoff releases transfer ownership to
+// another run, so the handing-off run cannot self-settle them.
+function releasedClaimIssues(agent) {
+  const released = agent?.metadata?.claimReleasedBranches;
+  if (!Array.isArray(released) || !released.length) return null;
+  const handoffs = agent.metadata?.claimHandoffBranches;
+  if (handoffs != null && (!Array.isArray(handoffs) || handoffs.length)) return null;
+  return parseClaimIssueBranches(released);
+}
+
+function hasLiveWorktreeForIssues(worktrees, numbers) {
+  const branches = new Set(Array.from(numbers, number => `claim/issue-${number}`));
+  return worktrees.some(tree => branches.has(tree.branch?.replace(/^refs\/heads\//, '')));
+}
+
+function unboundPicker(agent, source, instanceId, { allowReleasedBranches = false } = {}) {
   const meta = agent.metadata;
+  const emptyKeys = allowReleasedBranches
+    ? ['claimBranches', 'completedCheckouts']
+    : ['claimBranches', 'claimReleasedBranches', 'completedCheckouts'];
   return meta?.configClaimFlow === true && meta.claimPicksOwnBranch === true && meta.isWorktree === false
     && meta.instanceId === instanceId && sameCheckoutPath(meta.sourceWorkspace || meta.workspacePath, source)
     && sameCheckoutPath(meta.workspacePath, source)
     && !meta.claimBranch && !meta.worktreeBranch && !meta.resumedFromAgentId && meta.claimSelection == null
-    && ['claimBranches', 'claimReleasedBranches', 'completedCheckouts'].every(key =>
+    && emptyKeys.every(key =>
       meta[key] == null || (Array.isArray(meta[key]) && !meta[key].length))
     && (meta.checkoutCapture == null || meta.checkoutCapture.status === 'captured')
     && !meta.cleanupOutcome && !Object.keys(meta.cleanupOutcomes || {}).length
     && !meta.reviewHandoff && !agent.result?.cleanupPending;
 }
 
-async function verifyQueueOwnership({ task, agent, source, inFlight }) {
+async function verifyQueueOwnership({ task, agent, source, inFlight, target, run }) {
   const instanceId = await getInstanceId();
   if (!instanceId || instanceId === 'unknown' || !unboundPicker(agent, source, instanceId)) return false;
   const [{ readAgentsStateForSafetyCheck }, { getAgentRecord }] = await Promise.all([
@@ -65,14 +91,30 @@ async function verifyQueueOwnership({ task, agent, source, inFlight }) {
   const priorById = new Map(agents.filter(row => row.taskId === task.id && row.id !== current.id).map(row => [row.id, row]));
   const pending = new Set([...priorById.keys(), task.metadata?.deliveryDecisionAgentId, current.metadata.priorClaimDeliveryAgentId]
     .filter(id => id != null));
+  const priorReleasedIssues = new Set();
   for (const id of pending) {
     if (typeof id !== 'string' || !/^agent-[a-z0-9-]+$/i.test(id) || id === current.id) return false;
     const prior = priorById.get(id) || await getAgentRecord(id);
     if (prior?.id !== id || prior.taskId !== task.id || prior.status !== 'completed'
-      || !(Date.parse(prior.completedAt) <= Date.parse(current.startedAt))
-      || !unboundPicker(prior, source, instanceId)) return false;
+      || !(Date.parse(prior.completedAt) <= Date.parse(current.startedAt))) return false;
+    if (!unboundPicker(prior, source, instanceId)) {
+      if (!unboundPicker(prior, source, instanceId, { allowReleasedBranches: true })) return false;
+      const released = releasedClaimIssues(prior);
+      if (!released?.length) return false;
+      for (const number of released) priorReleasedIssues.add(number);
+      if (priorReleasedIssues.size > 50) return false;
+    }
     const predecessor = prior.metadata.priorClaimDeliveryAgentId;
     if (predecessor != null) pending.add(predecessor);
+  }
+  if (priorReleasedIssues.size) {
+    const worktrees = await listWorktrees(source).catch(() => null);
+    if (!Array.isArray(worktrees) || hasLiveWorktreeForIssues(worktrees, priorReleasedIssues)) return false;
+    for (const number of priorReleasedIssues) {
+      const disposition = await githubDisposition({ number, target, run });
+      if (disposition.status !== 'verified') return false;
+      if (NO_CODE_DISPOSITIONS.has(disposition.disposition) && !/^[a-f0-9]{40,64}$/i.test(disposition.defaultCommit || '')) return false;
+    }
   }
 
   // Use the ownership snapshot taken after the forge reads. A live binding may
@@ -96,7 +138,7 @@ async function verifyGithubQueueDisposition({ task, agent, source, target, run }
   const { readGithubClaimQueue } = await import('./claimGithubQueue.js');
   const queue = await readGithubClaimQueue({ target, run, source, metadata: task.metadata });
   if (!queue) return unverified('claim-queue-incomplete');
-  if (!await verifyQueueOwnership({ task, agent, source, inFlight: queue.inFlight })) return unverified('claim-queue-ownership-unverified');
+  if (!await verifyQueueOwnership({ task, agent, source, inFlight: queue.inFlight, target, run })) return unverified('claim-queue-ownership-unverified');
   if (queue.hasEligibleIssue()) return unverified('claim-queue-actionable');
   return { status: 'verified', disposition: 'queue-exhausted', tracker: 'github',
     repository: `${target.webHost}/${target.fullName}`, taskId: task.id, candidateCount: queue.candidateCount };
@@ -108,16 +150,22 @@ async function selectedIssues(task, agent, context) {
   if (Array.isArray(branches) && branches.length) {
     // Every bound child must be accounted for; never settle an entire swarm by
     // presenting one convenient closed issue. Unknown branch formats refuse.
-    const numbers = branches.map(branch => typeof branch === 'string'
-      ? positiveIssue(branch.match(/^claim\/issue-([1-9]\d*)$/)?.[1]) : null);
-    return numbers.every(Boolean) ? [...new Set(numbers)] : null;
+    const numbers = parseClaimIssueBranches(branches);
+    return numbers ? { numbers, fromReleased: false } : null;
   }
   const number = positiveIssue(task.metadata?.claimTarget);
-  if (number) return [number];
-  if (task.metadata?.claimTarget || !agent.metadata?.claimSelection
-    || agent.metadata?.claimReleasedBranches?.length) return null;
+  if (number) return { numbers: [number], fromReleased: false };
+  if (task.metadata?.claimTarget) return null;
+  const released = agent?.metadata?.claimReleasedBranches;
+  if (released != null && !Array.isArray(released)) return null;
+  if (Array.isArray(released) && released.length) {
+    const numbers = releasedClaimIssues(agent);
+    return numbers ? { numbers, fromReleased: true } : null;
+  }
+  if (!agent.metadata?.claimSelection) return null;
   const { claimSelectionIssues } = await import('./cos/cosClaimSelection.js');
-  return claimSelectionIssues(agent, task, { ...context, instanceId: await getInstanceId() });
+  const numbers = claimSelectionIssues(agent, task, { ...context, instanceId: await getInstanceId() });
+  return numbers ? { numbers, fromReleased: false } : null;
 }
 
 const PR_FIELDS = `number merged mergedAt baseRefName baseRepository { nameWithOwner }
@@ -304,7 +352,8 @@ async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false
   if (!['github', 'gitlab'].includes(tracker) || target?.forge !== tracker || !target?.fullName?.includes('/')) {
     return unverified('tracker-unsupported');
   }
-  const numbers = await selectedIssues(task, agent, { repoPath: source, tracker, target });
+  const selected = await selectedIssues(task, agent, { repoPath: source, tracker, target });
+  const numbers = selected?.numbers || null;
   const type = task.metadata?.analysisType || task.metadata?.taskAnalysisType || task.taskType;
   const checkQueue = allowQueueExhaustion && tracker === 'github' && ['claim-issue', 'claim-work'].includes(type)
     && task.metadata?.claimTarget == null && !task.metadata?.deliveryRecovery && !task.metadata?.resumedFromAgentId
@@ -325,6 +374,19 @@ async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false
     if (result.status !== 'verified') return result;
     issues.push(result);
   }
+  let cachedTrees = null;
+  const readWorktrees = async () => {
+    if (cachedTrees !== null) return cachedTrees;
+    cachedTrees = await listWorktrees(source).catch(() => false);
+    return cachedTrees;
+  };
+  if (selected?.fromReleased) {
+    const trees = await readWorktrees();
+    if (!Array.isArray(trees)) return unverified('checkout-unavailable');
+    if (hasLiveWorktreeForIssues(trees, numbers)) {
+      return unverified('checkout-has-undelivered-work');
+    }
+  }
   // Parking or a CI recovery settles this attempt, not unfinished code: neither
   // shipped a change for this claim. Bound claims, including a relaunch's own
   // checkout, must be clean and contained in the live default head. Other unbound
@@ -332,7 +394,7 @@ async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false
   // work.
   for (const issue of issues.filter(issue => NO_CODE_DISPOSITIONS.has(issue.disposition))) {
     if (!/^[a-f0-9]{40,64}$/i.test(issue.defaultCommit || '')) return unverified('default-branch-unavailable');
-    const trees = await listWorktrees(source).catch(() => null);
+    const trees = await readWorktrees();
     if (!Array.isArray(trees)) return unverified('checkout-unavailable');
     const branch = `claim/issue-${issue.issue}`;
     const holders = trees.filter(tree => tree.branch?.replace(/^refs\/heads\//, '') === branch);
