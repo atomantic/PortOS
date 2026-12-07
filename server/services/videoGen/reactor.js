@@ -2,16 +2,17 @@
 import { assertHeaderSafeKey } from '../../lib/headerSafeKey.js';
 import { createCancelRegistry, createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
 import { randomUUID } from 'crypto';
-import { stat, rm } from 'fs/promises';
+import { stat, rm, unlink } from 'fs/promises';
 import { spawn } from '../../lib/childProcess.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { attachSseClient as attachSse, closeJobAfterDelay, createJobFailureFinalizer } from '../../lib/sseUtils.js';
 import { videoGenEvents } from './events.js';
 import { finalizeGeneratedVideo, emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
+import { isStagedUpload } from './hostedJobRunner.js';
 import { mutateVideoHistory } from './history.js';
 import { getSettings } from '../settings.js';
 import {
@@ -216,7 +217,8 @@ export const generateVideo = (params) => preparations.run(params, generateVideoP
 async function generateVideoPrepared({
   settings, prompt = '',
   continueFromClipId, seconds, seed, aspect,
-  sourceImagePath = null, jobId: providedJobId = null,
+  sourceImagePath = null, uploadedTempPath = null, uploadedTempPaths = [],
+  jobId: providedJobId = null,
 }) {
   const request = validateReactorRequest({ prompt, continueFromClipId, sourceImagePath, seconds, seed, aspect });
   await ensureDir(PATHS.videos);
@@ -257,7 +259,7 @@ async function generateVideoPrepared({
   emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Preparing Reactor runtime…');
 
   runReactorVideo(job, jobId, {
-    apiKey, ...request, sourceImagePath, outputPath, filename, meta,
+    apiKey, ...request, sourceImagePath, uploadedTempPath, uploadedTempPaths, outputPath, filename, meta,
   }).catch((err) => {
     console.error(`❌ reactor video run failed [${jobId.slice(0, 8)}]: ${err?.message}`);
   });
@@ -270,7 +272,7 @@ async function generateVideoPrepared({
 }
 
 async function runReactorVideo(job, jobId, {
-  apiKey, prompt, seconds, seed, aspect, continueFromClipId, sourceImagePath, outputPath, filename, meta,
+  apiKey, prompt, seconds, seed, aspect, continueFromClipId, sourceImagePath, uploadedTempPath = null, uploadedTempPaths = [], outputPath, filename, meta,
 }) {
   const entry = { aborted: false, finalizing: false, stop: null };
   entry.aborted = preparations.take(jobId);
@@ -332,6 +334,12 @@ async function runReactorVideo(job, jobId, {
     await rm(`${outputPath}.capture`, { recursive: true, force: true }).catch((err) => { console.log(`⚠️ Reactor cleanup: could not remove capture dir ${outputPath}.capture (${err.code})`); });
     if (frame.fittedPath) await rm(frame.fittedPath, { force: true }).catch((err) => { console.log(`⚠️ Reactor cleanup: could not remove fitted frame ${frame.fittedPath} (${err.code})`); });
     if (entry.aborted && !entry.committed) await rm(outputPath, { force: true }).catch((err) => { console.log(`⚠️ Reactor cleanup: could not remove aborted output ${outputPath} (${err.code})`); });
+    for (const path of new Set([uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])])) {
+      if (!path || !isStagedUpload(path)) continue;
+      await unlink(path).catch((err) => {
+        if (err.code !== 'ENOENT') console.log(`⚠️ Reactor cleanup: could not remove staged upload ${basename(path)} (${err.code})`);
+      });
+    }
     activeRequests.delete(jobId);
     activeJobs.delete(jobId);
   }
