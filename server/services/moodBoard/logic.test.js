@@ -68,6 +68,9 @@ describe('applyBoardPatch', () => {
     expect(withStyle.style.prompt).toBe('ink wash dusk');
     expect(withStyle.style.negativePrompt).toBe('gloss');
     expect(withStyle.style.analyzedItemCount).toBe(2);
+    const tasted = applyBoardPatch(withStyle, { taste: { feels: 'dusk', rules: ['60% ground'] } });
+    expect(tasted.taste.feels).toBe('dusk');
+    expect(applyBoardPatch(tasted, { taste: null }).taste).toBeNull();
     expect(withStyle.style.composedAt).toEqual(expect.any(String));
     expect(withStyle.posterImageRef).toBe('poster.png');
     const cleared = applyBoardPatch(withStyle, { style: null, posterImageRef: null });

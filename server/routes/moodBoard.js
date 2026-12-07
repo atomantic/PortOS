@@ -29,6 +29,7 @@ import {
 import { moodBoardCombineSchema, moodBoardListQuerySchema } from '../lib/moodBoardValidation.js';
 import { synthesizeBoardStyle } from '../services/moodBoardStyleSynthesis.js';
 import { composeBoardPrompt } from '../services/moodBoardCompositeStyle.js';
+import { extractBoardTaste } from '../services/moodBoard/extractTaste.js';
 import { startAnalyzeJob, getAnalyzeJob } from '../services/moodBoard/analyzeJob.js';
 import {
   listBoards,
@@ -159,6 +160,14 @@ router.post('/:id/compose-prompt', asyncHandler(async (req, res) => {
   if (!board) throw new ServerError('Mood board not found', { status: 404, code: 'NOT_FOUND' });
   const style = await composeBoardPrompt({ board, ...body });
   res.json(await updateBoard(req.params.id, { style }));
+}));
+
+router.post('/:id/extract-taste', asyncHandler(async (req, res) => {
+  const body = validateRequest(composePromptSchema, req.body ?? {});
+  const board = await getBoard(req.params.id);
+  if (!board) throw new ServerError('Mood board not found', { status: 404, code: 'NOT_FOUND' });
+  const taste = await extractBoardTaste({ board, ...body });
+  res.json(await updateBoard(req.params.id, { taste }));
 }));
 
 // Link the board to a public Pinterest board's RSS feed.

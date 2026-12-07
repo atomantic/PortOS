@@ -14,6 +14,7 @@ import Modal from '../ui/Modal';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
 import MoodBoardAnalyzeSection from './MoodBoardAnalyzeSection';
 import MoodBoardPromptEditor from './MoodBoardPromptEditor';
+import MoodBoardTaste from './MoodBoardTaste';
 import useMoodBoardStyleActions from './useMoodBoardStyleActions';
 
 export default function MoodBoardStylePanel({ board, onBoardChange }) {
@@ -46,6 +47,12 @@ export default function MoodBoardStylePanel({ board, onBoardChange }) {
 
       <MoodBoardAnalyzeSection {...analysis} />
       <MoodBoardPromptEditor board={board} {...editor} />
+      <MoodBoardTaste
+        board={board}
+        extracting={analysis.extracting}
+        extractTaste={analysis.extractTaste}
+        busy={analysis.busy}
+      />
       {posterSrc ? (
         <Modal
           open={previewOpen}

@@ -209,6 +209,7 @@ export function applyBoardPatch(board, patch) {
   if (patch.name !== undefined) next.name = patch.name;
   if (patch.description !== undefined) next.description = patch.description;
   if (patch.style !== undefined) next.style = normalizeBoardStyle(patch.style);
+  if (patch.taste !== undefined) next.taste = patch.taste ?? null;
   if (patch.posterImageRef !== undefined) next.posterImageRef = patch.posterImageRef ?? null;
   if (patch.collageImageRef !== undefined) next.collageImageRef = patch.collageImageRef ?? null;
   next.updatedAt = nowIso();
@@ -449,6 +450,7 @@ export function applyBoardRestore(board, patch) {
   if (patch.description !== undefined) next.description = patch.description;
   if (Array.isArray(patch.items)) next.items = patch.items;
   if (patch.style !== undefined) next.style = normalizeBoardStyle(patch.style);
+  if (patch.taste !== undefined) next.taste = patch.taste ?? null;
   if (patch.posterImageRef !== undefined) next.posterImageRef = patch.posterImageRef ?? null;
   if (patch.collageImageRef !== undefined) next.collageImageRef = patch.collageImageRef ?? null;
   next.updatedAt = nowIso();
