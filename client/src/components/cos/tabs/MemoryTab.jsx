@@ -378,9 +378,11 @@ export default function MemoryTab({ apps = [] }) {
                         {memory.type}
                       </span>
                       <span className="text-xs text-gray-500">{memory.category}</span>
-                      <span className="text-xs text-yellow-400">
-                        {formatPercent((memory.confidence || 0) * 100, { decimals: 0 })} confidence
-                      </span>
+                      {Number.isFinite(memory.confidence) && (
+                        <span className="text-xs text-yellow-400">
+                          {formatPercent(memory.confidence * 100, { decimals: 0 })} confidence
+                        </span>
+                      )}
                     </div>
                     <p className="text-white text-sm whitespace-pre-wrap">{memory.summary || memory.content}</p>
                     {memory.tags?.length > 0 && (

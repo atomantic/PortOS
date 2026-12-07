@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { withTransaction } from '../../lib/db.js';
 import { mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
 import * as memoryDB from './memoryDB.js';
-import { createMemory, hybridSearchMemories } from './memoryDB.js';
+import { createMemory, getMemories, hybridSearchMemories } from './memoryDB.js';
 
 vi.mock('../../lib/db.js', async importOriginal => ({
   ...await importOriginal(),
@@ -39,6 +39,29 @@ it('reports the fused candidate count before truncating hybrid search results', 
   const result = await hybridSearchMemories('query', null, { limit: 2 });
   expect(result.memories).toHaveLength(2);
   expect(result.total).toBe(3);
+});
+
+it('selects and maps confidence on memory list rows, preserving 0 and normalizing absent values to null', async () => {
+  const { query: dbQuery } = await import('../../lib/db.js');
+  const now = new Date('2026-10-01T12:00:00.000Z');
+  dbQuery.mockReset();
+  dbQuery
+    .mockResolvedValueOnce({ rows: [{ total: '3' }] })
+    .mockResolvedValueOnce({
+      rows: [
+        { id: 'm1', type: 'fact', category: 'other', tags: [], summary: 's1', confidence: 0.78, importance: 0.5, created_at: now, status: 'pending_approval', source_app_id: null, source_agent_id: null },
+        { id: 'm2', type: 'fact', category: 'other', tags: [], summary: 's2', confidence: 0, importance: 0.5, created_at: now, status: 'pending_approval', source_app_id: null, source_agent_id: null },
+        { id: 'm3', type: 'fact', category: 'other', tags: [], summary: 's3', confidence: null, importance: 0.5, created_at: now, status: 'pending_approval', source_app_id: null, source_agent_id: null },
+      ],
+    });
+
+  const result = await getMemories({ status: 'pending_approval' });
+  expect(dbQuery.mock.calls[1][0]).toMatch(/SELECT\s+.*\bconfidence\b.*FROM\s+memories/is);
+  expect(result.memories.map(m => [m.id, m.confidence])).toEqual([
+    ['m1', 0.78],
+    ['m2', 0],
+    ['m3', null],
+  ]);
 });
 
 it('preserves the complete public memoryDB API across its decomposed modules', () => {

@@ -28,6 +28,7 @@ export function projectIndexMeta(memory) {
     category: memory.category,
     tags: memory.tags,
     summary: memory.summary,
+    confidence: memory.confidence ?? null,
     importance: memory.importance,
     createdAt: memory.createdAt,
     status: memory.status,

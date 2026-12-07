@@ -278,6 +278,27 @@ describe('MemoryTab live approvals', () => {
     expect(await screen.findByText('A synthetic pending memory')).toBeTruthy();
     expect(screen.getByText('Pending Approval (1)')).toBeTruthy();
   });
+
+  it('renders finite confidence on pending approvals and omits the badge when confidence is absent or non-finite', async () => {
+    const withConfidence = { ...pending, id: 'synthetic-pending-conf', summary: 'Scored pending memory', confidence: 0.78 };
+    const withoutConfidence = { ...pending, id: 'synthetic-pending-missing', summary: 'Unscored pending memory', confidence: null };
+    const withNonFinite = { ...pending, id: 'synthetic-pending-nan', summary: 'Invalid score pending memory', confidence: Number.NaN };
+    getMemories.mockImplementation(async params => pageOf(
+      params.status === 'pending_approval' ? [withConfidence, withoutConfidence, withNonFinite] : []
+    ));
+
+    renderTab();
+    await screen.findByText('Pending Approval (3)');
+
+    const scoredGroup = screen.getByRole('group', { name: 'Memory: Scored pending memory' });
+    expect(within(scoredGroup).getByText('78% confidence')).toBeInTheDocument();
+
+    for (const summary of ['Unscored pending memory', 'Invalid score pending memory']) {
+      const group = screen.getByRole('group', { name: `Memory: ${summary}` });
+      expect(within(group).queryByText(/confidence/i)).not.toBeInTheDocument();
+      expect(within(group).queryByText('0% confidence')).not.toBeInTheDocument();
+    }
+  });
 });
 
 describe('MemoryTab lifecycle reconciliation', () => {

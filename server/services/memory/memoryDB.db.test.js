@@ -460,7 +460,7 @@ describe.skipIf(!runDb)('memoryDB listing filters (#3447)', () => {
     await resetMemories();
     brainFact = await memoryDB.createMemory({
       type: 'fact', content: 'Brain fact.', category: 'science',
-      tags: ['astronomy'], importance: 0.9, sourceAgentId: 'persistent-mind', sourceAppId: 'brain',
+      tags: ['astronomy'], confidence: 0.78, importance: 0.9, sourceAgentId: 'persistent-mind', sourceAppId: 'brain',
     });
     studioPreference = await memoryDB.createMemory({
       type: 'preference', content: 'Studio preference.', category: 'style',
@@ -477,8 +477,9 @@ describe.skipIf(!runDb)('memoryDB listing filters (#3447)', () => {
     expect(memories.map((m) => m.id).sort()).toEqual([brainFact.id, studioPreference.id].sort());
     // rowToMeta is deliberately narrow — no content/embedding on list rows.
     expect(Object.keys(memories[0]).sort()).toEqual(
-      ['category', 'createdAt', 'id', 'importance', 'sourceAgentId', 'sourceAppId', 'status', 'summary', 'tags', 'type'],
+      ['category', 'confidence', 'createdAt', 'id', 'importance', 'sourceAgentId', 'sourceAppId', 'status', 'summary', 'tags', 'type'],
     );
+    expect(memories.find((m) => m.id === brainFact.id)?.confidence).toBeCloseTo(0.78, 5);
   });
 
   it('filters by status, type, category, tags and app', async () => {
