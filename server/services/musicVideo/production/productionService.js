@@ -114,12 +114,26 @@ const releaseSection = (projectId, revisionId, sceneId) => deps.releaseRevisionS
 // Test seam: the heavy collaborators (live settings/catalogs, the queue, the
 // generation lanes) are swappable so orchestration is testable with injected
 // queue events. Production code never calls the setter.
+/** First enabled tool-free one-shot provider for production review when no reviewer was pinned. */
+export async function findFallbackReviewer() {
+  const { listSelectableProviders } = await import('../../provider/providers.js');
+  const providers = await listSelectableProviders();
+  const match = providers.find((p) => p?.enabled !== false && !p?.executionSourceProviderId && isToolFreeOneShotProvider(p));
+  return match ? { providerId: match.id, model: match.defaultModel || null } : null;
+}
+
 /** Validate the same tool-free reviewer transport production will use. */
 export async function assertReviewerEligible(input) {
   const { resolveProviderAndModel } = await import('../../promptRunner.js');
   const { provider, selectedModel } = await resolveProviderAndModel(input || {});
   if (!provider) throw new ServerError('No enabled AI provider is available for production review; select a tool-free reviewer provider', { status: 422, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
-  if (!isToolFreeOneShotProvider(provider)) throw new ServerError(`Production reviewer "${provider.name || provider.id}" is not tool-free; select a tool-free reviewer provider and model`, { status: 422, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
+  if (!isToolFreeOneShotProvider(provider)) {
+    const label = provider.name || provider.id;
+    const message = input?.providerId
+      ? `Production reviewer "${label}" is not tool-free; select a tool-free reviewer provider and model`
+      : `Active provider "${label}" is not tool-free and cannot be used as the default production reviewer; select a tool-free reviewer provider and model`;
+    throw new ServerError(message, { status: 422, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
+  }
   if (input?.model && selectedModel !== input.model) throw new ServerError('The selected production reviewer is unavailable', { status: 409, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
 }
 
