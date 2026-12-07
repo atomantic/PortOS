@@ -45,22 +45,15 @@ export default function ReferenceWorkflow({
   const backfilling = mainLocked && !turnaroundLocked;
   // Whichever lock froze the canonical key closes the pin control.
   const keyFrozen = mainLocked || turnaroundLocked;
-  // What a reference reopen actually drops, named from THIS record's registry
-  // slice rather than as literal copy. The old wording said "walk/scanner",
-  // which was already wrong twice over since #3152 made every non-walk track
-  // user-defined: an install whose user deleted the seeded `scanner` row was
-  // warned about an animation it does not have, and one who authored a track of
-  // their own was not warned about the approvals they were about to lose.
-  //
-  // Directional is the client-side spelling of the server's `sourceReferenceFor`
-  // === 'anchor' (a per-facing track must seed from that facing's own anchor) —
-  // which is exactly the set `invalidateAnchorDependentTracks` sweeps, so this
-  // sentence and the invalidation it describes cannot drift.
+  // What a main or turnaround reopen actually drops, named from THIS record's
+  // registry slice rather than as literal copy. Both directional (anchor-seeded)
+  // and non-directional (main-seeded) tracks depend on the main reference and
+  // turnaround sheet, so unlocking either invalidates every track the record
+  // carries. Non-south directional anchor unlocks remain directional-only.
   const anchorSeededLabels = useMemo(() => (trackDefinitions || [])
-    .filter((row) => row.directional)
     .map((row) => row.label.toLowerCase()), [trackDefinitions]);
-  // Falls back to the generic noun when the record carries no directional track
-  // (or the caller passed no definitions) rather than rendering an empty list.
+  // Falls back to the generic noun when the caller passed no definitions rather
+  // than rendering an empty list.
   const anchorSeededPhrase = anchorSeededLabels.length
     ? anchorSeededLabels.join(' / ')
     : 'animations';

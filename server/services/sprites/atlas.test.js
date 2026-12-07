@@ -953,6 +953,47 @@ describe('compileAtlas', () => {
     await expect(compileAtlas(id)).rejects.toMatchObject({ status: 422 });
   });
 
+  it('rejects a finalized track whose packaged manifest carries a stale anchorSha256 and accepts legacy manifests without one', async () => {
+    const id = await finalizedCharacter({ frameCount: NARROW_WALK_FRAMES });
+    const dir = join(TEST_ROOT, 'sprites', id);
+    const selectionRel = `walk/${id}-walk-selection-v1.json`;
+    const walkSetRel = `walk/${id}-walk-set-v1.json`;
+
+    const rewriteEastManifest = async (mutate) => {
+      const selection = JSON.parse(await readFile(join(dir, selectionRel), 'utf8'));
+      const entry = selection.directions.east;
+      const runManifest = JSON.parse(await readFile(join(dir, entry.runManifest), 'utf8'));
+      mutate(runManifest);
+      const manifestBytes = JSON.stringify(runManifest);
+      await writeFile(join(dir, entry.runManifest), manifestBytes);
+      entry.runManifestSha256 = sha256(Buffer.from(manifestBytes));
+      const selectionBytes = JSON.stringify(selection);
+      await writeFile(join(dir, selectionRel), selectionBytes);
+      const walkSet = JSON.parse(await readFile(join(dir, walkSetRel), 'utf8'));
+      walkSet.directions.east = entry;
+      walkSet.selectionSha256 = sha256(Buffer.from(selectionBytes));
+      await writeFile(join(dir, walkSetRel), JSON.stringify(walkSet));
+    };
+
+    // Legacy manifest without anchorSha256 compiles cleanly.
+    await rewriteEastManifest((manifest) => { delete manifest.anchorSha256; });
+    await expect(compileAtlas(id)).resolves.toMatchObject({ version: 1 });
+
+    // Mismatched anchorSha256 is rejected with 422 instructing reopen + regenerate.
+    await rewriteEastManifest((manifest) => { manifest.anchorSha256 = '0'.repeat(64); });
+    await expect(compileAtlas(id)).rejects.toMatchObject({
+      status: 422,
+      code: 'ATLAS_COMPILE_INVALID',
+      message: expect.stringMatching(/reopen and regenerate/i),
+    });
+
+    // Matching anchorSha256 compiles cleanly.
+    const refManifest = await loadManifest(id);
+    const eastAnchor = refManifest.anchors.find((a) => a.direction === 'east');
+    await rewriteEastManifest((manifest) => { manifest.anchorSha256 = eastAnchor.sha256; });
+    await expect(compileAtlas(id)).resolves.toMatchObject({ atlasSha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  });
+
   it('honors geometry overrides at normal and 2x source density', async () => {
     const id = await finalizedCharacter({ frameCount: NARROW_WALK_FRAMES });
     const columnCount = NARROW_WALK_FRAMES + 1;

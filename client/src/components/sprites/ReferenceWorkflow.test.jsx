@@ -178,25 +178,30 @@ describe('ReferenceWorkflow workspace', () => {
   // name `scanner` (or any other seeded row) as copy: an install whose user
   // deleted it would be warned about an animation it does not have, and one who
   // authored their own would not be warned about the approvals being dropped.
-  it('names this record\'s own directional tracks in the reopen warnings', async () => {
+  // Main and turnaround unlocks invalidate both directional (anchor-seeded) and
+  // non-directional (main-seeded) tracks, so both appear in the warning copy.
+  it('names this record\'s directional and non-directional tracks in main and turnaround reopen warnings', async () => {
     const user = userEvent.setup();
     renderWorkflow({
       turnaround: { locked: true, path: 'reference/example-pioneer-turnaround-v1.png' },
       trackDefinitions: [
         { id: 'walk', label: 'Walk cycle', directional: true },
         { id: 'chest-open', label: 'Chest opening', directional: true },
-        // Non-directional tracks seed from the main itself, not a per-facing
-        // anchor, so they are NOT part of the anchor-dependent sweep.
-        { id: 'ambient', label: 'Ambient loop', directional: false },
+        { id: 'idle-loop', label: 'Idle loop', directional: false },
       ],
     });
 
     const main = screen.getByRole('region', { name: 'Main reference' });
     await user.click(within(main).getByRole('button', { name: 'Unlock main reference' }));
-    const warning = within(main).getByText(/Reopen the main reference and its south/);
-    expect(warning.textContent).toContain('walk cycle / chest opening');
-    expect(warning.textContent).not.toContain('scanner');
-    expect(warning.textContent).not.toContain('ambient loop');
+    const mainWarning = within(main).getByText(/Reopen the main reference and its south/);
+    expect(mainWarning.textContent).toContain('walk cycle / chest opening / idle loop');
+    expect(mainWarning.textContent).not.toContain('scanner');
+
+    const turnaround = screen.getByRole('region', { name: 'Turnaround sheet' });
+    await user.click(within(turnaround).getByRole('button', { name: 'Unlock turnaround' }));
+    const turnaroundWarning = within(turnaround).getByText(/Reopen the turnaround, main, all 8 anchors/);
+    expect(turnaroundWarning.textContent).toContain('walk cycle / chest opening / idle loop');
+    expect(turnaroundWarning.textContent).not.toContain('scanner');
   });
 
   it('re-processes one turnaround attempt with its own correction note', async () => {

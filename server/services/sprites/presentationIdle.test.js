@@ -1,5 +1,24 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'crypto';
+import { mkdtempSync, rmSync } from 'fs';
+import { mkdir, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import sharp from 'sharp';
+import { deriveTrackFields } from './animationTracks.js';
+
+const TEST_ROOT = mkdtempSync(join(tmpdir(), 'sprite-presentation-idle-test-'));
+afterAll(() => rmSync(TEST_ROOT, { recursive: true, force: true }));
+
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  Object.assign(actual.PATHS, {
+    data: TEST_ROOT,
+    sprites: join(TEST_ROOT, 'sprites'),
+    images: join(TEST_ROOT, 'images'),
+  });
+  return actual;
+});
 
 // The registry this module consults, pinned to an install that never authored an
 // `idle-loop` track — the default state of every install, since #3152 made every
@@ -15,25 +34,47 @@ import sharp from 'sharp';
 // green with the guard deleted. That is the exact machine-dependence this
 // suite's sibling fixes exist to remove.
 const NO_IDLE_LOOP = { walk: { id: 'walk' } };
+const WITH_IDLE_LOOP = {
+  walk: { id: 'walk', directional: true },
+  'idle-loop': {
+    id: 'idle-loop',
+    label: 'Idle loop',
+    directional: false,
+    kinds: ['character'],
+    minFrameCount: 4,
+    maxFrameCount: 12,
+    defaultFrameCount: 6,
+    minFps: 4,
+    maxFps: 12,
+    defaultFps: 6,
+    ...deriveTrackFields('idle-loop'),
+    standaloneContract: false,
+    builtin: false,
+    promptTemplate: 'Subtle idle breathing loop',
+  },
+};
+let currentTracks = NO_IDLE_LOOP;
 vi.mock('./animationTrackStore.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  getEffectiveAnimationTracks: () => NO_IDLE_LOOP,
+  getEffectiveAnimationTracks: () => currentTracks,
   effectiveTrack: (id) => {
-    if (!NO_IDLE_LOOP[id]) {
-      throw new Error(`Unknown animation track '${id}' — known tracks: ${Object.keys(NO_IDLE_LOOP).join(', ')}.`);
+    if (!currentTracks[id]) {
+      throw new Error(`Unknown animation track '${id}' — known tracks: ${Object.keys(currentTracks).join(', ')}.`);
     }
-    return NO_IDLE_LOOP[id];
+    return currentTracks[id];
   },
 }));
 
-import {
+const { trackColumnLabels } = await import('./atlasGrid.js');
+const records = await import('./records.js');
+const {
   buildPresentationIdle,
   buildPresentationIdleLayout,
   composePresentationIdleStrip,
   PRESENTATION_IDLE_CELL_SIZE,
   PRESENTATION_IDLE_LAYOUT_KIND,
   presentationIdleSidecarPath,
-} from './presentationIdle.js';
+} = await import('./presentationIdle.js');
 
 const chromaFrame = async (offset) => {
   const width = 32;
@@ -104,5 +145,124 @@ describe('presentation idle strip', () => {
       code: 'PRESENTATION_IDLE_TRACK_REQUIRED',
       message: expect.stringContaining("Create an animation track named 'idle-loop'"),
     });
+  });
+
+  it('rejects a stale anchorSha256 with 422 while accepting matching or legacy manifests', async () => {
+    const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+    const recordId = 'idle-evidence-hero';
+    const dir = join(TEST_ROOT, 'sprites', recordId);
+    const refDir = join(dir, 'reference');
+    const runRel = 'runs/idle-loop-00000001';
+    const framesDir = join(dir, runRel, 'frames');
+    const trackDir = join(dir, 'idle-loop');
+    await Promise.all([
+      mkdir(refDir, { recursive: true }),
+      mkdir(framesDir, { recursive: true }),
+      mkdir(trackDir, { recursive: true }),
+    ]);
+
+    const mainPng = await chromaFrame(0);
+    const mainSha = sha256(mainPng);
+    const mainRel = `reference/${recordId}-main-v1.png`;
+    await writeFile(join(dir, mainRel), mainPng);
+    await records.createRecord({ kind: 'character', name: 'Idle Hero', chromaKey: '#FF00FF' }, recordId);
+    const writeRefManifest = (includeSha) => writeFile(join(refDir, `${recordId}-reference-set-v1.json`), JSON.stringify({
+      schemaVersion: 1,
+      characterId: recordId,
+      status: 'complete',
+      chromaKey: '#FF00FF',
+      mainReference: {
+        locked: true,
+        path: mainRel,
+        ...(includeSha ? { sha256: mainSha } : {}),
+      },
+      anchors: [],
+    }));
+    await writeRefManifest(true);
+
+    const phases = trackColumnLabels('idle-loop', 4);
+    const frameEntries = [];
+    for (let i = 0; i < phases.length; i++) {
+      const bytes = await chromaFrame(i);
+      const frameRel = `${runRel}/frames/frame-${i}.png`;
+      await writeFile(join(dir, frameRel), bytes);
+      frameEntries.push({ outputIndex: i, phase: phases[i], path: frameRel, sha256: sha256(bytes) });
+    }
+
+    const writeFinalizedIdleLoop = async (anchorSha256) => {
+      const manifestRel = `${runRel}/manifest.json`;
+      const manifestBody = JSON.stringify({
+        schemaVersion: 1,
+        track: 'idle-loop',
+        characterId: recordId,
+        direction: 'south',
+        frameCount: frameEntries.length,
+        frameRate: 6,
+        ...(anchorSha256 !== undefined ? { anchorSha256 } : {}),
+        frames: frameEntries,
+      });
+      await writeFile(join(dir, manifestRel), manifestBody);
+      const manifestSha = sha256(Buffer.from(manifestBody));
+      const directions = {
+        south: {
+          status: 'approved',
+          runId: 'idle-loop-00000001',
+          runPath: runRel,
+          runManifest: manifestRel,
+          runManifestSha256: manifestSha,
+          approvedAt: new Date().toISOString(),
+        },
+      };
+      const selectionRel = `idle-loop/${recordId}-idle-loop-selection-v1.json`;
+      const selectionBody = JSON.stringify({
+        schemaVersion: 1,
+        kind: WITH_IDLE_LOOP['idle-loop'].selectionKind,
+        track: 'idle-loop',
+        characterId: recordId,
+        status: 'complete',
+        directions,
+      });
+      await writeFile(join(dir, selectionRel), selectionBody);
+      await writeFile(join(dir, `idle-loop/${recordId}-idle-loop-set-v1.json`), JSON.stringify({
+        schemaVersion: 1,
+        kind: WITH_IDLE_LOOP['idle-loop'].setKind,
+        track: 'idle-loop',
+        characterId: recordId,
+        status: 'final',
+        directionOrder: ['south'],
+        selectionPath: selectionRel,
+        selectionSha256: sha256(Buffer.from(selectionBody)),
+        directions,
+        finalizedAt: new Date().toISOString(),
+      }));
+    };
+
+    currentTracks = WITH_IDLE_LOOP;
+    try {
+      // Mismatched anchorSha256 is rejected with 422.
+      await writeFinalizedIdleLoop('0'.repeat(64));
+      await expect(buildPresentationIdle(recordId)).rejects.toMatchObject({
+        status: 422,
+        code: 'PRESENTATION_IDLE_TRACK_INVALID',
+        message: expect.stringMatching(/reopen and regenerate/i),
+      });
+
+      // Legacy manifest omitting anchorSha256 is accepted.
+      await writeFinalizedIdleLoop(undefined);
+      await expect(buildPresentationIdle(recordId)).resolves.toMatchObject({
+        frameCount: 4,
+        frameRate: 6,
+      });
+
+      // Matching anchorSha256 is accepted, including fallback to sha256File when lock entry omits sha256.
+      await writeRefManifest(false);
+      await writeFinalizedIdleLoop(mainSha);
+      await expect(buildPresentationIdle(recordId)).resolves.toMatchObject({
+        frameCount: 4,
+        frameRate: 6,
+      });
+    } finally {
+      currentTracks = NO_IDLE_LOOP;
+    }
   });
 });

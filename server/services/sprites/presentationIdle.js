@@ -7,14 +7,15 @@
 import { readFile } from 'fs/promises';
 import { basename } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
+import { sha256File } from '../../lib/fileUtils.js';
 import { keyChannelSplit } from './chromaKey.js';
-import { isAnimationTrack } from './animationTracks.js';
+import { isAnimationTrack, sourceReferenceFor } from './animationTracks.js';
 import { getEffectiveAnimationTracks } from './animationTrackStore.js';
 import { getTrackState } from './animationTrackWorkflow.js';
 import { resolveSpriteAssetPath } from './paths.js';
 import { loadManifest } from './reference.js';
 import { getRecord } from './records.js';
-import { resolveChromaKey } from './animationWorkflow.js';
+import { resolveChromaKey, lockedAnchorFor, lockedMainFor } from './animationWorkflow.js';
 import { verifyPackagedFrames } from './walkFrames.js';
 import { decodeTransparentSpriteSource, sha256Buffer } from './walkPostprocess.js';
 
@@ -136,6 +137,27 @@ export async function buildPresentationIdle(recordId) {
       'The approved idle-loop manifest is mislabeled',
       'PRESENTATION_IDLE_TRACK_INVALID',
     );
+  }
+  if (typeof runManifest.anchorSha256 === 'string' && runManifest.anchorSha256.trim()) {
+    const sourceKind = sourceReferenceFor(PRESENTATION_IDLE_TRACK_ID, getEffectiveAnimationTracks());
+    const lockedRef = sourceKind === 'main'
+      ? lockedMainFor(referenceManifest)
+      : lockedAnchorFor(referenceManifest, direction);
+    const refLabel = sourceKind === 'main' ? 'main reference' : `${direction} anchor`;
+    if (!lockedRef?.path) {
+      throw idleError(
+        `The approved idle-loop track references a ${refLabel} that is not locked — reopen and regenerate idle-loop from the current reference`,
+        'PRESENTATION_IDLE_TRACK_INVALID',
+      );
+    }
+    const currentSha256 = lockedRef.sha256
+      || await sha256File(resolveSpriteAssetPath(recordId, lockedRef.path)).catch(() => null);
+    if (runManifest.anchorSha256 !== currentSha256) {
+      throw idleError(
+        `The approved idle-loop track was rendered from an older ${refLabel} — reopen and regenerate idle-loop from the current reference`,
+        'PRESENTATION_IDLE_TRACK_INVALID',
+      );
+    }
   }
   const { frameBytes } = await verifyPackagedFrames(recordId, runManifest, {
     bytes: true,

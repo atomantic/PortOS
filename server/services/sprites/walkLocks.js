@@ -25,6 +25,7 @@ import {
 import { getEffectiveAnimationTracks } from './animationTrackStore.js';
 import {
   invalidateTrackDirectionForAnchorRevision, invalidateTrackForTurnaroundRevision,
+  trackAuthoringDirections,
 } from './animationTrackWorkflow.js';
 import {
   selectionRelPath, walkSetRelPath, withWalkWriteTail as walkWriteTail, loadWalkSet,
@@ -260,22 +261,35 @@ export async function unlockDirectionalAnchor(recordId, { direction }) {
 
 /**
  * Drop every non-walk track's approval for one facing, because the anchor those
- * clips were rendered from is being reopened.
+ * clips were rendered from is being reopened. When `includeMainSeeded` is true
+ * (main reference unlock), also drop every non-walk track seeded directly from
+ * the main reference.
  *
  * Iterates the registry rather than naming `scanner`: a stale approved clip whose
  * source image no longer exists would let the atlas compile frames drawn from it,
- * so leaving a second anchor-seeded track out of this loop is silent bad pixels
- * in a published atlas with no error anywhere. Only anchor-seeded tracks are
- * affected — a main-seeded one has no dependency on a directional anchor.
+ * so leaving a second track out of this loop is silent bad pixels in a published
+ * atlas with no error anywhere. Non-south directional anchor unlocks keep
+ * `includeMainSeeded: false` because main-seeded tracks have no dependency on a
+ * non-south directional anchor.
  *
  * Returns `{ tracksInvalidated: { <trackId>: bool }, scannerInvalidated }`; the
  * scalar is kept because `ReferenceWorkflow.jsx` and the route tests read it.
  */
-async function invalidateAnchorDependentTracks(recordId, direction) {
+async function invalidateAnchorDependentTracks(recordId, direction, { includeMainSeeded = false } = {}) {
   const tracksInvalidated = {};
   for (const row of anchorSeededTracks()) {
     // ordered: each track's selection write settles before the next
     tracksInvalidated[row.id] = await invalidateTrackDirectionForAnchorRevision(row.id, recordId, { direction });
+  }
+  if (includeMainSeeded) {
+    for (const row of mainSeededTracks()) {
+      // ordered: each track's selection write settles before the next
+      tracksInvalidated[row.id] = await invalidateTrackDirectionForAnchorRevision(
+        row.id,
+        recordId,
+        { direction: trackAuthoringDirections(row.id)[0] },
+      );
+    }
   }
   return { tracksInvalidated, scannerInvalidated: tracksInvalidated[SCANNER_TRACK] ?? false };
 }
@@ -292,14 +306,25 @@ const anchorSeededTracks = () => {
 };
 
 /**
+ * Every non-walk track seeded directly from the locked main reference — the
+ * ones a main or turnaround revision invalidates.
+ */
+const mainSeededTracks = () => {
+  const tracks = getEffectiveAnimationTracks();
+  return Object.values(tracks)
+    .filter((row) => row.id !== WALK_TRACK && sourceReferenceFor(row.id, tracks) === 'main');
+};
+
+/**
  * Reopen the main (south) reference and invalidate only animations conditioned
- * on it. The locked turnaround and every non-south anchor remain usable.
+ * on it (south directional anchors and main-seeded tracks). The locked
+ * turnaround and every non-south anchor remain usable.
  */
 export async function unlockMainReference(recordId) {
   await assertReferenceMainUnlockable(recordId);
   const direction = 'south';
   const walkInvalidated = await invalidateWalkDirectionForAnchorRevision(recordId, { direction });
-  const tracksInvalidated = await invalidateAnchorDependentTracks(recordId, direction);
+  const tracksInvalidated = await invalidateAnchorDependentTracks(recordId, direction, { includeMainSeeded: true });
   const reference = await unlockReferenceMain(recordId);
   return { ...reference, walkInvalidated, ...tracksInvalidated };
 }
@@ -316,10 +341,11 @@ export async function unlockTurnaroundReference(recordId) {
   await assertReferenceTurnaroundUnlockable(recordId);
   const walkInvalidatedDirections = await invalidateWalkForTurnaroundRevision(recordId);
   // Same registry sweep as the per-anchor path, across every facing: a
-  // regenerated turnaround resets the whole identity chain, so no anchor-seeded
-  // track may keep an approval descended from the old sheet.
+  // regenerated turnaround resets the whole identity chain, so neither
+  // anchor-seeded nor main-seeded tracks may keep an approval descended from
+  // the old sheet.
   const tracksInvalidatedDirections = {};
-  for (const row of anchorSeededTracks()) {
+  for (const row of [...anchorSeededTracks(), ...mainSeededTracks()]) {
     // ordered: each track's selection write settles before the next
     tracksInvalidatedDirections[row.id] = await invalidateTrackForTurnaroundRevision(row.id, recordId);
   }
