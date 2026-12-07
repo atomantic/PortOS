@@ -205,6 +205,11 @@ const {
   setWalkTarget, importedWalkDirections, getWalkSourceFrames,
 } = await import('./walk.js');
 const { SPRITE_DIRECTIONS, ANCHOR_DIRECTIONS } = await import('./prompts.js');
+const { deriveTrackFields } = await import('./animationTracks.js');
+const {
+  __resetAnimationTrackStore, animationTrackStorePath, animationTrackSeedPath,
+} = await import('./animationTrackStore.js');
+const { approveTrackRun, getTrackState } = await import('./animationTrackWorkflow.js');
 
 let seq = 0;
 const newId = () => `walker-${++seq}`;
@@ -1560,6 +1565,133 @@ describe('invalidateWalkDirectionForAnchorRevision', () => {
     expect(result.manifest.anchors.find((anchor) => anchor.direction === 'east')).toMatchObject({ status: 'locked' });
     expect(state.selection.directions.south).toBeUndefined();
     expect(state.selection.directions.east.status).toBe('approved');
+  });
+
+  describe('main-seeded track invalidation', () => {
+    const IDLE_LOOP_TRACK = {
+      id: 'idle-loop',
+      label: 'Idle loop',
+      directional: false,
+      kinds: ['character'],
+      minFrameCount: 4,
+      maxFrameCount: 12,
+      defaultFrameCount: 6,
+      minFps: 4,
+      maxFps: 12,
+      defaultFps: 6,
+      ...deriveTrackFields('idle-loop'),
+      standaloneContract: false,
+      promptTemplate: 'Subtle idle breathing loop',
+    };
+
+    async function withIdleLoopTrack(fn) {
+      const storePath = animationTrackStorePath();
+      const seed = JSON.parse(await readFile(animationTrackSeedPath(), 'utf8'));
+      await mkdir(join(TEST_ROOT, 'sprites'), { recursive: true });
+      await writeFile(storePath, JSON.stringify({
+        schemaVersion: 1,
+        tracks: [...seed.tracks, IDLE_LOOP_TRACK],
+      }));
+      __resetAnimationTrackStore();
+      try {
+        return await fn();
+      } finally {
+        await rm(storePath, { force: true });
+        __resetAnimationTrackStore();
+      }
+    }
+
+    async function approveIdleLoop(recordId) {
+      const runId = `idle-loop-${(seq++).toString(16).padStart(8, '0')}`;
+      const runRel = `runs/${runId}`;
+      const runAbs = join(TEST_ROOT, 'sprites', recordId, runRel);
+      const framesAbs = join(runAbs, 'frames');
+      await mkdir(framesAbs, { recursive: true });
+      const manifest = await loadManifest(recordId);
+      const frames = [];
+      for (let i = 0; i < 6; i++) {
+        const frameRel = `${runRel}/frames/frame-${i}.png`;
+        const bytes = Buffer.from(`idle-frame-${i}`);
+        await writeFile(join(TEST_ROOT, 'sprites', recordId, frameRel), bytes);
+        frames.push({ outputIndex: i, phase: `idle-loop-${i}`, path: frameRel, sha256: sha256(bytes) });
+      }
+      const postprocessRel = `${runRel}/manifest.json`;
+      await writeFile(join(TEST_ROOT, 'sprites', recordId, postprocessRel), JSON.stringify({
+        schemaVersion: 1,
+        track: 'idle-loop',
+        characterId: recordId,
+        direction: 'south',
+        frameCount: 6,
+        frameRate: 6,
+        anchorSha256: manifest.mainReference.sha256,
+        frames,
+      }));
+      await writeFile(join(runAbs, 'animation-run.json'), JSON.stringify({
+        schemaVersion: 1,
+        track: 'idle-loop',
+        id: runId,
+        characterId: recordId,
+        direction: 'south',
+        status: 'candidate',
+        frameCount: 6,
+        fps: 6,
+        anchorPath: manifest.mainReference.path,
+        anchorSha256: manifest.mainReference.sha256,
+        postprocessManifest: postprocessRel,
+        createdAt: new Date().toISOString(),
+      }));
+      await approveTrackRun('idle-loop', recordId, { runId });
+      return runId;
+    }
+
+    it('invalidates a finalized main-seeded idle-loop track on unlockMainReference', async () => {
+      await withIdleLoopTrack(async () => {
+        const id = await characterWithLockedAnchors(newId(), ['south', 'east']);
+        const runId = await approveIdleLoop(id);
+        expect((await getTrackState('idle-loop', id)).set?.status).toBe('final');
+
+        const result = await unlockMainReference(id);
+        const state = await getTrackState('idle-loop', id);
+        expect(result.tracksInvalidated['idle-loop']).toBe(true);
+        expect(state.set).toBeNull();
+        expect(state.selection.directions.south).toBeUndefined();
+        expect(state.runs.find((run) => run.id === runId)).toMatchObject({
+          status: 'superseded-anchor',
+          supersededReason: 'directional-anchor-revised',
+        });
+      });
+    });
+
+    it('invalidates a finalized main-seeded idle-loop track on unlockTurnaroundReference', async () => {
+      await withIdleLoopTrack(async () => {
+        const id = await characterWithLockedAnchors(newId(), ['south', 'east']);
+        const runId = await approveIdleLoop(id);
+
+        const result = await unlockTurnaroundReference(id);
+        const state = await getTrackState('idle-loop', id);
+        expect(result.tracksInvalidatedDirections['idle-loop']).toEqual(['south']);
+        expect(state.set).toBeNull();
+        expect(state.selection.directions.south).toBeUndefined();
+        expect(state.runs.find((run) => run.id === runId)).toMatchObject({
+          status: 'superseded-anchor',
+          supersededReason: 'directional-anchor-revised',
+        });
+      });
+    });
+
+    it('does not invalidate a main-seeded track on a non-south unlockDirectionalAnchor', async () => {
+      await withIdleLoopTrack(async () => {
+        const id = await characterWithLockedAnchors(newId(), ['south', 'east']);
+        const runId = await approveIdleLoop(id);
+
+        const result = await unlockDirectionalAnchor(id, { direction: 'east' });
+        const state = await getTrackState('idle-loop', id);
+        expect(result.tracksInvalidated['idle-loop']).toBeUndefined();
+        expect(state.set?.status).toBe('final');
+        expect(state.selection.directions.south?.status).toBe('approved');
+        expect(state.runs.find((run) => run.id === runId)?.status).toBe('candidate');
+      });
+    });
   });
 });
 

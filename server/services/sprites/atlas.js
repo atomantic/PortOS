@@ -32,7 +32,7 @@
 import { join } from 'path';
 import { readdir, readFile } from 'fs/promises';
 import {
-  atomicWrite, ensureDir, pathExists, readJSONFile, tryReadFile,
+  atomicWrite, ensureDir, pathExists, readJSONFile, sha256File, tryReadFile,
 } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
@@ -50,7 +50,7 @@ import {
 import { ATLAS_IDLE_COLUMN } from './walkBounds.js';
 import {
   WALK_TRACK, SCANNER_TRACK, AMBIENT_TRACK,
-  tracksForKind, primaryTrackForKind,
+  tracksForKind, primaryTrackForKind, sourceReferenceFor,
 } from './animationTracks.js';
 // #3152 — the DEFAULT registry table is the EFFECTIVE one (compiled `walk` + the
 // user-defined store), not the compiled constant. Load-bearing now that #3158 made
@@ -63,7 +63,7 @@ import { getEffectiveAnimationTracks } from './animationTrackStore.js';
 import {
   buildAtlasGrid, resolveTrackUniformity, compiledGridUpToDate, trackDirections,
 } from './atlasGrid.js';
-import { withAnimationWriteTail as withWalkWriteTail, resolveChromaKey } from './animationWorkflow.js';
+import { withAnimationWriteTail as withWalkWriteTail, resolveChromaKey, lockedMainFor } from './animationWorkflow.js';
 import { walkSetRelPath, importedWalkDirections } from './walkRecords.js';
 import { trackSetRelPath } from './animationTrackWorkflow.js';
 import { verifyPackagedFrames } from './walkFrames.js';
@@ -362,6 +362,7 @@ async function validateForCompileWithTracks(recordId, animationTracks) {
   for (const row of registryRows) {
     const track = loaded[row.id];
     if (!track) continue;
+    const sourceKind = sourceReferenceFor(row.id, animationTracks);
     const pendingRuns = {};
     const rows = [];
     for (const direction of track.directions) {
@@ -386,6 +387,24 @@ async function validateForCompileWithTracks(recordId, animationTracks) {
         : manifest?.track === row.id;
       if (!manifest || !manifestTrackMatches || manifest.direction !== direction) {
         throw compileError(`${row.label} run manifest for ${direction} is unreadable or mislabeled`);
+      }
+      if (typeof manifest.anchorSha256 === 'string' && manifest.anchorSha256.trim()) {
+        const lockedRef = sourceKind === 'main'
+          ? (mainReference || lockedMainFor(referenceManifest))
+          : anchors[direction];
+        const refLabel = sourceKind === 'main' ? 'main reference' : `${direction} anchor`;
+        if (!lockedRef?.path) {
+          throw compileError(
+            `${row.label} (${direction}) references a ${refLabel} that is not locked — reopen and regenerate ${row.label.toLowerCase()} from the current reference`,
+          );
+        }
+        const currentSha256 = lockedRef.sha256
+          || await sha256File(resolveSpriteAssetPath(recordId, lockedRef.path)).catch(() => null);
+        if (manifest.anchorSha256 !== currentSha256) {
+          throw compileError(
+            `${row.label} (${direction}) was rendered from an older ${refLabel} — reopen and regenerate ${row.label.toLowerCase()} from the current reference`,
+          );
+        }
       }
       pendingRuns[direction] = { entry, manifest };
       rows.push({
