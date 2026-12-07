@@ -106,8 +106,8 @@ describe.skipIf(!canRun)('saved storyboard pixels in a real browser', () => {
       titleCard: { enabled: true, title: 'Example title', artist: 'Example artist', startSec: 0, endSec: 5 } };
     state.lyricProject = project([{ ...still, referenceImageId: null }], extra);
     await show(project([still], extra), 2);
-    const frame = page.frameLocator('iframe');
-    await frame.locator('#stage').waitFor();
+    await page.frameLocator('[data-testid="animatic-lyrics"]').locator('#stage').waitFor();
+    await page.frameLocator('[data-testid="animatic-title-card"]').locator('canvas[data-portos-title-card]').waitFor();
     const withWords = await capture();
     await page.getByRole('button', { name: 'Lyrics', exact: true }).click();
     await page.evaluate(() => { window.uploads = []; });
