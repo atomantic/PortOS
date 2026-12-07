@@ -158,15 +158,16 @@ export function buildClaimLinkedScreen(forge) {
   When the diff is screened safe, it is still a proposal, not a patch to trust. Read it statically and keep only hunks that address this issue. Reject anything unrelated or that adds dependencies, install or build scripts, CI workflow changes, network calls, credential or environment access, or host-control behavior. Never run its code, scripts or tests before you have read every kept hunk. Apply what you keep inside the claim worktree, then validate it like your own work: reproduce the bug, add or fix tests, handle the edge cases it missed, and follow the repo conventions. Credit the contributor with a \`Co-authored-by:\` trailer${github ? ' (their GitHub noreply address: `<id>+<login>@users.noreply.github.com`, with `<id>` from `gh api users/<login> -q .id`)' : ''} and name their ${pr} in your ${pr} body. After your ${pr} merges, leave one short comment on theirs naming the merged ${pr} that shipped their fix, and close it as superseded.`;
 }
 
-// Phase 3's release paths run only when revalidation finds the issue already
-// delivered, superseded, stale or human-only; most claims go straight to Phase 3b.
+// Phase 3's release paths run only when verification finds the issue already
+// delivered, superseded, invalid/undesired, stale or needing human decisions.
 export function buildClaimReleasePaths(forge, leaveOpen) {
   const github = forge === 'github';
   const park = github ? 'gh issue edit "${NUM}" --add-label needs-input' : 'glab issue update "${NUM}" --label needs-input';
   const release = github ? 'gh issue edit "${NUM}" --remove-assignee @me --remove-label in-progress' : 'glab issue update "${NUM}" --unassign --unlabel in-progress';
   const close = github ? 'gh issue close "${NUM}" --reason completed' : 'glab issue close "${NUM}"';
-  return `- **Already fixed, superseded, or closed-then-reopened-for-tracking** — ${leaveOpen ? `Report the evidence, apply \`${park}\` for a human to reconcile, and release this run's markers with \`${release}\`.` : `Comment with the delivering PR/MR, commit or issue, close the issue with \`${close}\` (use the forge's not-planned disposition if superseded), and release this run's markers with \`${release}\`.`} **Evidence gate:** if a specific delivering change cannot be named, an inconclusive lookup is not proof of resolution; continue the work.
-- **Stale reference** — document what was searched and what now exists, apply \`${park}\`, then release this run's markers with \`${release}\`. Use the same parked path for a genuinely human-only, destructive or irreversible decision, explaining the blocker.`;
+  const notPlanned = github ? '`--reason not_planned`' : 'with an explanatory note';
+  return `- **Already fixed, superseded, or closed-then-reopened-for-tracking** (or **invalid/undesired** — disproven by code or goals/security) — ${leaveOpen ? `Comment evidence, apply \`${park}\`, and release with \`${release}\`.` : `Comment the delivering PR/MR, commit, issue or code/policy proof, close with \`${close}\` (${notPlanned} if superseded/invalid/undesired), and release with \`${release}\`.`} **Evidence gate:** without concrete proof of delivery or invalidity, continue.
+- **Stale reference** or **plan needing human decisions/corrections** — comment with code evidence explaining what is defective and what decisions/corrections are needed, apply \`${park}\`, then release with \`${release}\`. Use this path for genuinely human-only, destructive or irreversible decisions.`;
 }
 
 // The PR/MR-side wait only runs when the reviewer list names an @login or the
@@ -252,8 +253,8 @@ When Phase 1 lands on an epic (the second-pass undecomposed epic, or a selected 
   ...['github', 'gitlab'].flatMap((forge) => [false, true].map((leaveOpen) => ({
     name: `claim-release-paths-${forge}`,
     text: buildClaimReleasePaths(forge, leaveOpen),
-    trigger: '- **Release paths.** When the issue is already fixed, superseded, stale or needs a human-only decision',
-    instruction: 'follow it; if no specific delivering change can be named, continue the work.',
+    trigger: '- **Release paths.** When the issue is already fixed, superseded, invalid/undesired, stale or needs human decisions',
+    instruction: 'follow it; without concrete proof, continue.',
   }))),
   {
     name: 'claim-comment-fallback-github',
