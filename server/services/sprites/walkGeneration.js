@@ -254,7 +254,7 @@ async function runWalkTuiRender(recordId, { runId, direction, grokPath, task, ge
  * time this runs (grok writes it there directly; the local lane copies it out of
  * the media-job output), so there is no copy here either way.
  */
-export async function attachTuiWalkResult(recordId, runId, videoAbs) {
+export async function attachTuiWalkResult(recordId, runId, videoAbs, { canceled = false } = {}) {
   const run = await loadRunRecord(recordId, runId);
   if (!run) {
     console.error(`❌ sprite walk run record missing for ${recordId}/${runId} — skipping attach`);
@@ -267,6 +267,14 @@ export async function attachTuiWalkResult(recordId, runId, videoAbs) {
   const selection = await loadSelection(recordId);
   if (selection?.directions?.[run.direction]?.runId === runId) {
     console.error(`❌ sprite walk attach skipped for ${recordId}/${runId} — run is approved (immutable)`);
+    return;
+  }
+  if (canceled) {
+    run.status = 'error';
+    run.postprocessError = 'The local render was canceled';
+    run.completedAt = new Date().toISOString();
+    await saveRunRecord(recordId, run);
+    console.log(`🚶 sprite walk ${runProviderLabel(run)} run ${recordId}/${runId} → canceled`);
     return;
   }
   if (!await pathExists(videoAbs)) {

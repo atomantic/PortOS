@@ -990,6 +990,21 @@ describe('attachTuiWalkResult (grok-tui completion)', () => {
     await attachTuiWalkResult(id, 'walk-east-deadbeef', videoAbs); // no throw
     expect(runWalkPostprocess).not.toHaveBeenCalled();
   });
+
+  it('files a canceled retry as error without re-attaching a prior source-video.mp4 on disk', async () => {
+    const id = await characterWithLockedAnchors(newId(), ['east']);
+    const { runId } = await startWalkGeneration(id, { direction: 'east' });
+    const videoAbs = await landVideo(id, runId, 'prior-failed-clip');
+    runWalkPostprocess.mockClear();
+    await attachTuiWalkResult(id, runId, videoAbs, { canceled: true });
+    expect(runWalkPostprocess).not.toHaveBeenCalled();
+    const { runs } = await getWalkState(id);
+    const run = runs.find((r) => r.id === runId);
+    expect(run.status).toBe('error');
+    expect(run.postprocessError).toBe('The local render was canceled');
+    expect(run.completedAt).toBeTruthy();
+    expect(await readFile(videoAbs, 'utf8')).toBe('prior-failed-clip');
+  });
 });
 
 describe('rerunWalkPostprocess', () => {

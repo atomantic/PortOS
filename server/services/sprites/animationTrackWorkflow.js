@@ -437,12 +437,19 @@ async function runTrackTuiRender(row, recordId, { runId, direction, generatedAbs
   }
 }
 
-export async function attachTrackTuiResult(trackId, recordId, runId, videoAbs) {
+export async function attachTrackTuiResult(trackId, recordId, runId, videoAbs, { canceled = false } = {}) {
   const row = effectiveTrack(trackId);
   const run = await loadRun(recordId, runId);
   if (!run || run.track !== row.id || await loadSet(row.id, recordId)) return;
   const selection = await loadSelection(row.id, recordId);
   if (selection?.directions?.[run.direction]?.runId === runId) return;
+  if (canceled) {
+    run.status = 'error';
+    run.postprocessError = 'The local render was canceled';
+    run.completedAt = new Date().toISOString();
+    await saveRun(recordId, run);
+    return;
+  }
   if (!await pathExists(videoAbs)) {
     run.status = 'error';
     run.postprocessError = isLocalProviderRun(run)

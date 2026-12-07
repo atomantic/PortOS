@@ -21,6 +21,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { join } from 'path';
 import { mediaJobEvents, listJobs } from '../mediaJobQueue/index.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import { spriteDir, runRelPath, SOURCE_CLIP_NAME, RUN_RECORD_NAME } from './paths.js';
 import { WALK_TRACK } from './animationTargets.js';
@@ -41,9 +42,11 @@ const decodeSpriteAnimationJob = (job) => {
 
 /**
  * Stage the clip (when there is one) and run the track's attach, the single place
- * a run leaves `rendering`. The outcome is decided by WHAT IS ON DISK, not the
- * job's status, so a render interrupted after writing its MP4 is still recovered
- * and a clip-less job converges on an honest error.
+ * a run leaves `rendering`. For non-canceled jobs the outcome is decided by WHAT
+ * IS ON DISK, not the job's status, so a render interrupted after writing its MP4
+ * is still recovered and a clip-less job converges on an honest error. Canceled
+ * jobs forward `{ canceled: true }` so a canceled Render Queue retry never
+ * re-attaches a prior `source-video.mp4` left on disk by an earlier attempt.
  *
  * Staging and attach run INSIDE the per-record write tail: the clip lands where
  * Reprocess reads, and a racing copy would hand ffmpeg a truncated MP4.
@@ -84,8 +87,10 @@ async function settleSpriteAnimationJob(job) {
     // Stage the clip for a FAILED job too: a job interrupted by restart may have
     // written its final MP4 first, and skipping would file an error over an
     // existing render and orphan the clip. `canceled` is excluded on purpose: a
-    // stopped render must not yield a candidate.
-    if (job.status === 'canceled') {
+    // stopped render must not yield a candidate, even if a prior attempt left
+    // `source-video.mp4` on disk.
+    const canceled = job.status === 'canceled';
+    if (canceled) {
       console.log(`🎞️ ${label} local render canceled — filing the run as errored`);
     } else {
       const { collectLocalAnimationClip } = await import('./localAnimationRender.js');
@@ -93,13 +98,16 @@ async function settleSpriteAnimationJob(job) {
     }
     if (track === WALK_TRACK) {
       const { attachTuiWalkResult } = await import('./walkGeneration.js');
-      await attachTuiWalkResult(recordId, runId, videoAbs);
+      await attachTuiWalkResult(recordId, runId, videoAbs, { canceled });
     } else {
       const { attachTrackTuiResult } = await import('./animationTrackWorkflow.js');
-      await attachTrackTuiResult(track, recordId, runId, videoAbs);
+      await attachTrackTuiResult(track, recordId, runId, videoAbs, { canceled });
     }
     return true;
-  }));
+  }), {
+    timeoutMs: FINISHED_OUTPUT_ADMISSION_MS,
+    onWait: () => console.log(`⏸️ ${label} waiting for the backup to finish before settling`),
+  });
 }
 
 let terminalHandler = null;

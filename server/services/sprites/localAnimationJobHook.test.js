@@ -14,6 +14,7 @@ import { EventEmitter } from 'events';
 import { join } from 'path';
 import {
   acquireBackupSnapshotCut, runOutsideBackupAssetPublication, withBackupAssetPublication,
+  _backupSnapshotWaitersForTests,
 } from '../../lib/backupSnapshotBoundary.js';
 import { withAnimationWriteTail } from './animationWorkflow.js';
 
@@ -143,7 +144,7 @@ describe('settleSpriteAnimationJob', () => {
       videoAbs: clipPath('hero', 'walk-east-abc12345'),
     }));
     expect(attachTuiWalkResult).toHaveBeenCalledWith(
-      'hero', 'walk-east-abc12345', clipPath('hero', 'walk-east-abc12345'),
+      'hero', 'walk-east-abc12345', clipPath('hero', 'walk-east-abc12345'), { canceled: false },
     );
     expect(attachTrackTuiResult).not.toHaveBeenCalled();
   });
@@ -152,7 +153,7 @@ describe('settleSpriteAnimationJob', () => {
     await settleSpriteAnimationJob(trackJob());
     expect(attachTrackTuiResult).toHaveBeenCalledWith(
       'scanner', 'hero', 'scanner-east-abc12345',
-      clipPath('hero', 'scanner-east-abc12345'),
+      clipPath('hero', 'scanner-east-abc12345'), { canceled: false },
     );
     expect(attachTuiWalkResult).not.toHaveBeenCalled();
   });
@@ -180,12 +181,17 @@ describe('settleSpriteAnimationJob', () => {
     // the file happened to land.
     await settleSpriteAnimationJob(walkJob({ status: 'canceled' }));
     expect(collectLocalAnimationClip).not.toHaveBeenCalled();
-    expect(attachTuiWalkResult).toHaveBeenCalled();
+    expect(attachTuiWalkResult).toHaveBeenCalledWith(
+      'hero', 'walk-east-abc12345', clipPath('hero', 'walk-east-abc12345'), { canceled: true },
+    );
   });
 
   it('still runs the attach on a CANCELED track job', async () => {
     await settleSpriteAnimationJob(trackJob({ status: 'canceled' }));
-    expect(attachTrackTuiResult).toHaveBeenCalled();
+    expect(attachTrackTuiResult).toHaveBeenCalledWith(
+      'scanner', 'hero', 'scanner-east-abc12345',
+      clipPath('hero', 'scanner-east-abc12345'), { canceled: true },
+    );
   });
 
   it('still runs the attach when staging the clip failed', async () => {
@@ -239,6 +245,24 @@ describe('settle guard — a run is filed exactly once', () => {
     attachTuiWalkResult.mockClear();
     expect(await settleSpriteAnimationJob(walkJob({ id: 'mjob-99' }))).toBe(false);
     expect(attachTuiWalkResult).not.toHaveBeenCalled();
+  });
+
+  it('stamps the retry job id and passes canceled: true when a retry is canceled', async () => {
+    runRecords[runPath('hero', 'walk-east-abc12345')] = { status: 'error', jobId: 'mjob-1' };
+    runRecords[runPath('hero', 'scanner-east-abc12345')] = { status: 'error', jobId: 'mjob-2' };
+    expect(await settleSpriteAnimationJob(walkJob({ id: 'mjob-99', status: 'canceled' }))).toBe(true);
+    expect(collectLocalAnimationClip).not.toHaveBeenCalled();
+    expect(runRecords[runPath('hero', 'walk-east-abc12345')].jobId).toBe('mjob-99');
+    expect(attachTuiWalkResult).toHaveBeenCalledWith(
+      'hero', 'walk-east-abc12345', clipPath('hero', 'walk-east-abc12345'), { canceled: true },
+    );
+    expect(await settleSpriteAnimationJob(trackJob({ id: 'mjob-100', status: 'canceled' }))).toBe(true);
+    expect(collectLocalAnimationClip).not.toHaveBeenCalled();
+    expect(runRecords[runPath('hero', 'scanner-east-abc12345')].jobId).toBe('mjob-100');
+    expect(attachTrackTuiResult).toHaveBeenCalledWith(
+      'scanner', 'hero', 'scanner-east-abc12345',
+      clipPath('hero', 'scanner-east-abc12345'), { canceled: true },
+    );
   });
 
   it('does NOT re-file a CANDIDATE run just because a new job carries its tag', async () => {
@@ -383,6 +407,34 @@ describe('backup admission', () => {
     const release = await acquireBackupSnapshotCut();
     expect(await settleSpriteAnimationJob({ kind: 'video', params: {} })).toBe(false);
     release();
+  });
+
+  it('waits past 2 minutes for an open backup cut, logs a wait notice, keeps the boot permit settled, and completes once released', async () => {
+    const { maintenance } = await import('../../lib/maintenanceAdmission.js');
+    const release = await acquireBackupSnapshotCut();
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    queuedJobs = [walkJob()];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let reconciliation;
+    try {
+      reconciliation = reconcileSettledSpriteJobs();
+      await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().publications).toBe(1));
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+      expect(attachTuiWalkResult).not.toHaveBeenCalled();
+      expect(_backupSnapshotWaitersForTests().publications).toBe(1);
+      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('⏸️ sprite walk hero/east waiting for the backup to finish before settling'));
+      expect(maintenance.operations().some((op) => op.resource === 'sprite:mjob-1' && op.unsettled)).toBe(false);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      release();
+    }
+    expect(await reconciliation).toBe(1);
+    expect(attachTuiWalkResult).toHaveBeenCalledTimes(1);
+    expect(maintenance.operations().some((op) => op.resource === 'sprite:mjob-1')).toBe(false);
+    logSpy.mockRestore();
+    errorSpy.mockRestore();
   });
 });
 
