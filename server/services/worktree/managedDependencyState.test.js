@@ -85,4 +85,19 @@ describe('managed package state', () => {
     expect(emit.mock.calls.map(call => call[1])).toEqual(['running', 'done', 'running', 'done']);
     expect((await readManagedDependencyState(app)).map(row => row.status)).toEqual(['matching', 'matching']);
   });
+
+  it('refuses active worktree agents referencing the checkout via sourceWorkspace', async () => {
+    await fixture(repo, 'npm', '1');
+    const worktreePath = join(repo, '.fixture-worktree');
+    const run = vi.fn();
+    for (const agent of [
+      { status: 'running', metadata: { workspacePath: worktreePath, sourceWorkspace: repo } },
+      { status: 'running', workspacePath: worktreePath, sourceWorkspace: repo },
+      { status: 'running', workspacePath: repo },
+    ]) {
+      readClaimOwnershipAgents.mockResolvedValueOnce([agent]);
+      await expect(installManagedPackages(app, vi.fn(), run)).rejects.toThrow('active agent');
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
 });

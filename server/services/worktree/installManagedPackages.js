@@ -16,7 +16,13 @@ export async function installManagedPackages(app, emit, runCommand) {
   return withDependencyAdmission(root, true, async () => {
     const agents = await readClaimOwnershipAgents();
     if (!agents) throw new Error('Cannot verify whether an agent holds this checkout. Retry once agent status is available.');
-    if (agents.some(agent => agent.status !== 'completed' && pathsEqual(agent.metadata?.workspacePath, root))) {
+    const agentHoldsRoot = agent => agent.status !== 'completed' && [
+      agent.workspacePath,
+      agent.metadata?.workspacePath,
+      agent.sourceWorkspace,
+      agent.metadata?.sourceWorkspace,
+    ].some(p => p && pathsEqual(p, root));
+    if (agents.some(agentHoldsRoot)) {
       throw new Error('An active agent holds this checkout. Retry after its run finishes.');
     }
     const state = await readManagedDependencyState(app);
