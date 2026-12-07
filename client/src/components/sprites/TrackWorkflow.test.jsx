@@ -19,10 +19,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../services/apiSprites.js', () => ({
   approveSpriteTrack: vi.fn(() => Promise.resolve({})),
+  reopenSpriteTrack: vi.fn(() => Promise.resolve({})),
 }));
 
+import { MemoryRouter } from '../../lib/router/index.js';
 import TrackWorkflow from './TrackWorkflow.jsx';
-import { approveSpriteTrack } from '../../services/apiSprites.js';
+import { approveSpriteTrack, reopenSpriteTrack } from '../../services/apiSprites.js';
 
 const record = { id: 'example-walker' };
 const reference = { manifest: {
@@ -40,14 +42,16 @@ const AMBIENT_DEF = {
 };
 
 const renderTrack = (definition, state = {}, props = {}) => render(
-  <TrackWorkflow
-    record={record}
-    reference={reference}
-    state={{ definition, runs: [], selection: { directions: {} }, set: null, ...state }}
-    onGenerate={vi.fn()}
-    onChanged={vi.fn()}
-    {...props}
-  />,
+  <MemoryRouter>
+    <TrackWorkflow
+      record={record}
+      reference={reference}
+      state={{ definition, runs: [], selection: { directions: {} }, set: null, ...state }}
+      onGenerate={vi.fn()}
+      onChanged={vi.fn()}
+      {...props}
+    />
+  </MemoryRouter>,
 );
 
 // `facing` is the card the assertions target: a directional track's cards are the
@@ -263,5 +267,36 @@ describe('local endpoint conditioning', () => {
     expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
     fireEvent.click(checkbox);
     expect(screen.getByRole('button', { name: 'Generate' })).toBeEnabled();
+  });
+});
+
+describe('active render observability links and pre-finalization reopen (#22030)', () => {
+  it('links to the Shell session when a rendering run carries shellSession', () => {
+    renderTrack(SCANNER_DEF, {
+      runs: [{ id: 'scanner-east-1', direction: 'east', status: 'rendering', shellSession: 'scanner-east-1' }],
+    });
+    expect(screen.getByRole('link', { name: /Watch in Shell/ }))
+      .toHaveAttribute('href', '/shell/scanner-east-1');
+    expect(screen.queryByRole('link', { name: /Watch in Render Queue/ })).toBeNull();
+  });
+
+  it('links to the Render Queue when a rendering run has jobId without shellSession', () => {
+    renderTrack(SCANNER_DEF, {
+      runs: [{ id: 'scanner-east-1', direction: 'east', status: 'rendering', jobId: 'mjob-42' }],
+    });
+    expect(screen.getByRole('link', { name: /Watch in Render Queue/ }))
+      .toHaveAttribute('href', '/system-resources/queues');
+    expect(screen.queryByRole('link', { name: /Watch in Shell/ })).toBeNull();
+  });
+
+  it('allows reopening an approved facing before the directional track set is finalized', async () => {
+    renderTrack(SCANNER_DEF, {
+      set: null,
+      selection: { directions: { east: { status: 'approved', runId: 'scanner-east-1' } } },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen for replacement' }));
+    await waitFor(() => expect(reopenSpriteTrack).toHaveBeenCalledWith(
+      'example-walker', 'scanner', { direction: 'east' }, { silent: true },
+    ));
   });
 });

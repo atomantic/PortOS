@@ -1,6 +1,7 @@
 import LocalLoopConditioning, { useLoopConditioning } from './LocalLoopConditioning.jsx';
 import { useMemo } from 'react';
-import { Check, Film, Radio, RefreshCw, Wind } from '../icons';
+import { Link } from '../../lib/router/index.js';
+import { Check, Cpu, Film, Radio, RefreshCw, Terminal, Wind } from '../icons';
 import toast from '../ui/Toast';
 import { approveSpriteTrack, reopenSpriteTrack } from '../../services/apiSprites.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
@@ -110,7 +111,8 @@ export default function TrackWorkflow({
         {directions.map((direction) => {
           const run = latestByDirection[direction];
           const approved = selection?.directions?.[direction]?.status === 'approved';
-          const busy = ['rendering', 'postprocessing'].includes(run?.status);
+          const rendering = run?.status === 'rendering';
+          const busy = rendering || run?.status === 'postprocessing';
           const candidate = run?.status === 'candidate';
           const preview = run?.stripPreview;
           const cardLabel = directional ? direction : `${definition.label} row 0`;
@@ -146,6 +148,24 @@ export default function TrackWorkflow({
                 <div className="h-20 rounded text-xs text-gray-600 grid place-items-center" style={checkerboardStyle(5)}>
                   <Film className="w-4 h-4" />
                 </div>
+              )}
+              {rendering && run?.shellSession && (
+                <Link
+                  to={`/shell/${run.shellSession}`}
+                  title={`Watch grok render ${cardLabel} in the Shell (observe / course-correct / stop)`}
+                  className="flex items-center gap-1 w-full justify-center px-2 py-0.5 text-xs pointer-coarse:min-h-11 bg-port-card border border-port-accent rounded text-port-accent hover:bg-port-accent hover:text-white"
+                >
+                  <Terminal className="w-3 h-3" /> Watch in Shell
+                </Link>
+              )}
+              {rendering && !run?.shellSession && run?.jobId && (
+                <Link
+                  to="/system-resources/queues"
+                  title="Watch this local render in the Render Queue (progress / cancel)"
+                  className="flex items-center gap-1 w-full justify-center px-2 py-0.5 text-xs pointer-coarse:min-h-11 bg-port-card border border-port-accent rounded text-port-accent hover:bg-port-accent hover:text-white"
+                >
+                  <Cpu className="w-3 h-3" /> Watch in Render Queue
+                </Link>
               )}
               {!finalized && !approved && (
                 <div className="space-y-1.5">
@@ -205,7 +225,7 @@ export default function TrackWorkflow({
                   </div>
                 </div>
               )}
-              {finalized && approved && (
+              {approved && (
                 <button
                   type="button"
                   disabled={reopening}
