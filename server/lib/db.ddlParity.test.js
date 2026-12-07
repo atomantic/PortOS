@@ -16,7 +16,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { REQUIRED_DB_EXTENSIONS } from './db/extensions.js';
 import { FTS_PAYLOAD_FIELDS } from './catalog/catalogTypes.js';
 import {
@@ -25,6 +27,31 @@ import {
 
 const INIT_SQL = readFileSync(INIT_DB_SQL_PATH, 'utf8');
 const BASE_SQL = readFileSync(INIT_DB_BASE_PATH, 'utf8');
+const DB_MIGRATIONS_DIR = fileURLToPath(new URL('../scripts/db-migrations', import.meta.url));
+const CUTOVER_DROP_SQL_PATH = join(DB_MIGRATIONS_DIR, '_cutover-drop-retired-tables.sql');
+
+function stripMigrationComments(source, ext) {
+  const withoutBlock = source.replace(/\/\*[\s\S]*?\*\//g, '');
+  return ext === '.sql'
+    ? withoutBlock.replace(/--[^\n]*/g, '')
+    : withoutBlock.replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+}
+
+function extractDroppedTables(source, ext = '.sql') {
+  const stripped = stripMigrationComments(source, ext);
+  const dropped = new Set();
+  const re = /DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([^;'"`]+?)(?:\s+(?:RESTRICT|CASCADE))?(?=[;'"`\n]|$)/gi;
+  let match;
+  while ((match = re.exec(stripped)) !== null) {
+    for (const raw of match[1].split(',')) {
+      const cleaned = raw.trim().replaceAll('"', '').toLowerCase();
+      if (!cleaned || cleaned.startsWith('pg_temp.')) continue;
+      const name = cleaned.startsWith('public.') ? cleaned.slice('public.'.length) : cleaned;
+      if (/^[a-z_][a-z0-9_]*$/.test(name)) dropped.add(name);
+    }
+  }
+  return dropped;
+}
 
 function extractCreateTable(source, table) {
   const m = new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\s*\\(([\\s\\S]*?)\\)\\s*;`, 'i').exec(source);
@@ -136,5 +163,55 @@ describe('init-db.sql (generated from db/schema)', () => {
     const keys = new Set([...INIT_SQL.matchAll(/payload->>'([a-zA-Z0-9_]+)'/g)].map((m) => m[1]));
     expect(FTS_PAYLOAD_FIELDS.length, 'registry declares no FTS payload fields').toBeGreaterThan(0);
     for (const required of FTS_PAYLOAD_FIELDS) expect(keys.has(required), required).toBe(true);
+  });
+
+  // Cutover imports replay `_cutover-drop-retired-tables.sql` in the same
+  // transaction because `pg_dump --clean` only drops tables present in the
+  // source dump. Every table dropped by a shipped DB migration and no longer
+  // declared in `init-db.sql` must be listed there (#21925).
+  it('cutover cleanup script drops every retired table from db-migrations and no active table', () => {
+    const declaredTables = new Set(
+      [...INIT_SQL.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?(\w+)/gi)]
+        .map((m) => m[1].toLowerCase()),
+    );
+    const migrationFiles = readdirSync(DB_MIGRATIONS_DIR)
+      .filter((name) => /\.(sql|js)$/.test(name) && !name.endsWith('.test.js') && !name.startsWith('_'))
+      .sort();
+    const retiredTables = new Set();
+    for (const file of migrationFiles) {
+      const source = readFileSync(join(DB_MIGRATIONS_DIR, file), 'utf8');
+      for (const table of extractDroppedTables(source, extname(file))) {
+        if (!declaredTables.has(table)) retiredTables.add(table);
+      }
+    }
+    expect(retiredTables.size, 'expected at least one retired table in server/scripts/db-migrations/').toBeGreaterThan(0);
+
+    const cutoverSql = readFileSync(CUTOVER_DROP_SQL_PATH, 'utf8');
+    expect(cutoverSql).toMatch(/DROP\s+TABLE\s+IF\s+EXISTS\b/i);
+    expect(cutoverSql).toMatch(/\bRESTRICT\s*;/i);
+    expect(cutoverSql).not.toMatch(/\bCASCADE\b/i);
+
+    const cutoverTables = extractDroppedTables(cutoverSql, '.sql');
+    const missing = [...retiredTables].filter((t) => !cutoverTables.has(t)).sort();
+    expect(missing, 'add retired tables to server/scripts/db-migrations/_cutover-drop-retired-tables.sql').toEqual([]);
+
+    const stillActive = [...cutoverTables].filter((t) => declaredTables.has(t)).sort();
+    expect(stillActive, 'cutover cleanup script must not drop tables declared in init-db.sql').toEqual([]);
+  });
+
+  it('extractDroppedTables handles SQL lists, JS queries, pg_temp exclusions, and comments', () => {
+    const sql = [
+      '-- DROP TABLE IF EXISTS commented_out RESTRICT;',
+      'DROP TABLE IF EXISTS public.alpha_tbl, public.beta_tbl RESTRICT;',
+      'DROP TABLE IF EXISTS pg_temp.scratch_tbl;',
+    ].join('\n');
+    expect([...extractDroppedTables(sql, '.sql')].sort()).toEqual(['alpha_tbl', 'beta_tbl']);
+
+    const js = [
+      '// await client.query("DROP TABLE ignored_comment");',
+      "await client.query('DROP TABLE IF EXISTS gamma_tbl RESTRICT');",
+      "await client.query('DROP TABLE delta_tbl');",
+    ].join('\n');
+    expect([...extractDroppedTables(js, '.js')].sort()).toEqual(['delta_tbl', 'gamma_tbl']);
   });
 });
