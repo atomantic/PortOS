@@ -15,6 +15,7 @@
  */
 
 import { isAbsolute } from 'path';
+import { isDeepStrictEqual } from 'node:util';
 import { isPlainObject } from './objects.js';
 import { prHeldForOperator } from './prDisposition.js';
 import { isPathInsideDir } from './pathSafety.js';
@@ -177,9 +178,13 @@ export function reconcileAssignmentForTask(task) {
 export function reconcileAssignedTarget(agent, task, target, { bindCheckout = false } = {}) {
   const assignment = reconcileAssignmentForTask(task);
   const meta = agent?.metadata;
+  // `cos_tasks` persists task JSON as PostgreSQL `jsonb` (reordering object keys
+  // by length then lexicographically), while `cos_agents` persists `json`
+  // (preserving insertion order), so compare structurally rather than via
+  // `JSON.stringify`.
   if (!assignment || agent.status !== 'running' || agent.taskId !== task.id
     || ['completed', 'failed', 'cancelled'].includes(task.status)
-    || JSON.stringify(assignment) !== JSON.stringify(meta?.reconcileAssignment)
+    || !isDeepStrictEqual(assignment, meta?.reconcileAssignment)
     || !samePath(meta.sourceWorkspace || meta.workspacePath, assignment.repoPath)
     || !isPlainObject(target)) return null;
   const assigned = assignment.targets.find(row => row.branch === target.branch);

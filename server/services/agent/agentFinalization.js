@@ -17,6 +17,7 @@
  * enforces that.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { storeCompletionData, completionReplayInput } from './agentCompletionData.js';
 import { completionCleanupSettled } from '../../lib/agent/agentCompletionStages.js';
 import { prepareCompletionTaskHandoff, recoverCompletionTaskHandoff } from './agentCompletionTaskHandoff.js';
@@ -336,7 +337,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   if (cleanupEligible) {
     await prepareCompletionTaskHandoff(await getAgentRecord(agentId),
       Object.fromEntries(Object.entries(taskUpdate.metadata || {}).filter(([key, value]) =>
-        key !== 'privateSecurityScope' && JSON.stringify(value) !== JSON.stringify(preHookTask.metadata?.[key]))));
+        key !== 'privateSecurityScope' && !isDeepStrictEqual(value, preHookTask.metadata?.[key]))));
   }
   // Persist the prerequisite BEFORE retiring execution. A crash between the
   // agent and task writes must never expose this dispatch to generic retry.

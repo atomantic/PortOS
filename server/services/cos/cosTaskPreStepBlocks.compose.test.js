@@ -696,4 +696,26 @@ describe('scheduled reconciliation registration through handoff ownership', () =
     expect(await updateClaimOwnership({ agentId: owner().id, action: 'release', branch: ordinaryBranch })).toMatchObject({ released: true });
     expect(await handoffOwner()).toBeNull();
   });
+
+  it('still admits ownership rechecks and merge handoff after jsonb key reordering on task reload', async () => {
+    expect(await ownership()).toEqual({ admitted: true });
+    const raw = admissionFixture.task.metadata.reconcileAssignment;
+    // Simulate reloading `cos_tasks.task` from PostgreSQL `jsonb` (keys sorted
+    // by length then lexicographically) while `cos_agents.agent` (`json`) keeps
+    // insertion order.
+    admissionFixture.task.metadata.reconcileAssignment = {
+      appId: raw.appId,
+      origin: { host: raw.origin.host, fullName: raw.origin.fullName },
+      targets: raw.targets.map(({ merge, branch: targetBranch, workspacePath: targetPath }) => ({
+        merge, branch: targetBranch, workspacePath: targetPath,
+      })),
+      repoPath: raw.repoPath,
+    };
+    expect(JSON.stringify(admissionFixture.task.metadata.reconcileAssignment))
+      .not.toBe(JSON.stringify(owner().metadata.reconcileAssignment));
+    expect(await ownership()).toEqual({ admitted: true });
+    const handoff = await handoffOwner();
+    expect(handoff?.workspacePath).toBe(workspacePath);
+    expect(handoff?.owns(branch)).toBe(true);
+  });
 });
