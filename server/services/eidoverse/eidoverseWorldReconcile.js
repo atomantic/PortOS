@@ -271,6 +271,15 @@ function reconciliationErrorContext(error) {
   if (error?.code === 'EIDOVERSE_PROTOCOL_INCOMPATIBLE') {
     return { remediation: '/apps', required: 'world-design-v2' };
   }
+  if (['EIDOVERSE_WORLD_GRANT_REQUIRED', 'EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED'].includes(error?.code)
+    && typeof error.context?.reason === 'string') {
+    return {
+      reason: error.context.reason,
+      ...(typeof error.context.importedName === 'string' ? { importedName: error.context.importedName } : {}),
+      ...(typeof error.context.willRelease === 'boolean' ? { willRelease: error.context.willRelease } : {}),
+      ...(typeof error.context.reclaimAvailable === 'boolean' ? { reclaimAvailable: error.context.reclaimAvailable } : {}),
+    };
+  }
   return null;
 }
 

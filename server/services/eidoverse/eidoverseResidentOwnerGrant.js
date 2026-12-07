@@ -16,10 +16,33 @@ const lock = createMutex();
 // until it restarts and observes the resident without the role again.
 const ownerObserved = new Set();
 let lastSkip = null;
+let lastGrantSkip = null;
 
-const skipped = (reason) => ({ status: 'skipped', reason });
+const skipped = (reason, extra = null) => ({ status: 'skipped', reason, ...(extra || {}) });
 const unavailable = (error) => skipped(`unavailable: ${error?.message || 'unknown error'}`);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function grantSkipContext(grant) {
+  if (!grant || grant.status !== 'skipped' || typeof grant.reason !== 'string') return null;
+  if (grant.reason === 'imported-owner-unbound') {
+    return {
+      reason: 'imported-owner-unbound',
+      importedName: typeof grant.importedName === 'string' ? grant.importedName : null,
+      willRelease: Boolean(grant.willRelease),
+      reclaimAvailable: Boolean(grant.reclaimAvailable),
+    };
+  }
+  return { reason: grant.reason };
+}
+
+/** Last observed resident Owner grant skip reason for world status copy. */
+export const getResidentOwnerGrantSkip = () => (lastGrantSkip ? { ...lastGrantSkip } : null);
+
+export const __resetResidentOwnerGrantForTests = () => {
+  ownerObserved.clear();
+  lastSkip = null;
+  lastGrantSkip = null;
+};
 
 /** The managed record only when it is the credential PortOS would actually
  * use: a configured token or a custom endpoint keeps setup manual. */
@@ -40,7 +63,8 @@ async function grantAsHuman(join, actor, { signal, sleep, settleMs }) {
   try {
     const snapshot = await spectator.waitForSnapshot({ signal });
     if (v4Component(spectator.getReplica(), '@world', component)?.role === 'owner') return { status: 'already-owner' };
-    // A guest answer (no TRUST_NAMES) is a member, never an owner.
+    // A guest answer (no TRUST_NAMES) is a member with no sign-in, never an owner.
+    if (snapshot?.yourRights?.guest === true) return skipped('no-sign-in');
     if (snapshot?.yourRights?.role !== 'owner') return skipped('not-owner');
     if (spectator.hasPresentActor(snapshot.actor)) return skipped('human-present');
     await sleep(settleMs);
@@ -72,6 +96,7 @@ export async function ensureResidentOwnerGrant({ signal, deps = {} } = {}) {
   const {
     connect = createWorldConnection, readConfig = readEidoverseWorldConfig,
     resident = readManagedResident, identify = verifyResidentIdentity, sleep = delay, settleMs = SETTLE_MS,
+    checkImportedOwner = async (args) => (await import('./eidoverseManagedIdentity.js')).inspectImportedOwnerCandidate(args),
   } = deps;
   const config = await readConfig();
   let found;
@@ -80,9 +105,21 @@ export async function ensureResidentOwnerGrant({ signal, deps = {} } = {}) {
   if (!found) return skipped('not-enrolled');
   const key = `${config.world}:${found.id}`;
   if (ownerObserved.has(key)) return { status: 'already-owner' };
+  if (!config.human?.name) return skipped('no-sign-in');
   let actor;
   try { ({ actor } = await identify(config.world, found.token)); }
   catch (error) { return unavailable(error); }
+  // Bind before mint: before PortOS's first typed-name join as the human in
+  // this world, check for an unbound imported owner matching config.human.name
+  // so PortOS never mints a shadow `local:<name>` identity.
+  const candidate = await checkImportedOwner({ world: config.world, humanName: config.human.name }).catch(() => null);
+  if (candidate?.status === 'unbound') {
+    return skipped('imported-owner-unbound', {
+      importedName: candidate.importedName ?? config.human.name,
+      willRelease: Boolean(candidate.willRelease),
+      reclaimAvailable: Boolean(candidate.reclaimAvailable),
+    });
+  }
   const join = (spectate) => connect({
     world: config.world, id: config.human?.name, avatar: config.human?.avatar, v4: true, asName: true,
     ...(spectate ? { spectate: true } : {}),
@@ -114,6 +151,7 @@ export const reconcileManagedResident = ({ signal, waitMs = 0, deps = {} } = {})
     }
   }
   if (grant.status === 'granted') console.log('👑 Eidoverse resident granted Owner by the human world owner');
+  lastGrantSkip = grantSkipContext(grant);
   const skip = grant.status === 'skipped' ? `${grant.reason}${enrollment.reason ? `: ${enrollment.reason}` : ''}` : null;
   if (skip && skip !== lastSkip) console.log(`⏭️ Eidoverse resident Owner grant waits (${skip})`);
   lastSkip = skip;
@@ -132,7 +170,13 @@ export async function retryAfterResidentSetup(error, retry, { reconcile = reconc
     console.log(`⏭️ Eidoverse resident setup could not run: ${setupError.message}`);
     return null;
   });
-  if (result?.enrollment.status !== 'enrolled' && result?.grant.status !== 'granted') throw error;
+  if (result?.enrollment.status !== 'enrolled' && result?.grant.status !== 'granted') {
+    const context = grantSkipContext(result?.grant);
+    if (context && error && typeof error === 'object') {
+      error.context = { ...(error.context && typeof error.context === 'object' ? error.context : {}), ...context };
+    }
+    throw error;
+  }
   return retry();
 }
 

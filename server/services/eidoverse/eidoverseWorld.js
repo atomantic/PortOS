@@ -33,6 +33,7 @@ import {
   worldLock,
 } from './eidoverseWorldConnection.js';
 import { DEFAULT_HUMAN_AVATAR, resolveSuggestedCosId, safeText, updateWorldConfigState, validIdentity } from './eidoverseWorldState.js';
+import { getResidentOwnerGrantSkip } from './eidoverseResidentOwnerGrant.js';
 import { getSelf } from '../instanceIdentity.js';
 
 export { projectedJiraTickets, projectedStorage } from '../../lib/eidoverse/eidoverseWorldSignals.js';
@@ -159,6 +160,7 @@ export async function getEidoverseWorldStatus({ compact = false } = {}) {
     identity: config.human,
     suggestedCosId,
     presence: presenceSummary(),
+    residentGrant: getResidentOwnerGrantSkip(),
     setup: {
       installed: setup.installed,
       runtimeStatus: setup.runtimeStatus,

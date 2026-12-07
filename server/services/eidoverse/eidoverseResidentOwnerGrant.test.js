@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  ensureResidentOwnerGrant, reconcileManagedResident, reconcileResidentIfEnabled, retryAfterResidentSetup,
+  __resetResidentOwnerGrantForTests, ensureResidentOwnerGrant, getResidentOwnerGrantSkip,
+  reconcileManagedResident, reconcileResidentIfEnabled, retryAfterResidentSetup,
 } from './eidoverseResidentOwnerGrant.js';
 
 const actor = 'u-aaaaaaaaaaaaaaaaaaaa';
@@ -33,6 +34,7 @@ function fixture({ humanRole = 'owner', residentRole, residentValue, present = f
     identify: vi.fn(async () => ({ actor })),
     sleep: vi.fn(async () => { state.slept = true; }),
     settleMs: 5,
+    checkImportedOwner: vi.fn(async () => null),
   };
   return { deps, connect, request, closes };
 }
@@ -98,10 +100,45 @@ describe('Eidoverse resident Owner grant', () => {
       .toEqual({ status: 'skipped', reason: 'not-enrolled' });
     expect(f.connect).not.toHaveBeenCalled();
   });
+
+  it('skips before joining as the human when an unbound imported owner matches config.human.name', async () => {
+    const f = fixture();
+    f.deps.checkImportedOwner.mockResolvedValueOnce({
+      status: 'unbound', importedName: 'Ada', willRelease: false, reclaimAvailable: true,
+    });
+    expect(await ensureResidentOwnerGrant({ deps: f.deps })).toEqual({
+      status: 'skipped',
+      reason: 'imported-owner-unbound',
+      importedName: 'Ada',
+      willRelease: false,
+      reclaimAvailable: true,
+    });
+    expect(f.connect).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes no-sign-in when no human name is configured or the runtime answers as guest', async () => {
+    const unnamed = fixture();
+    unnamed.deps.readConfig = async () => ({ world: 'garden', human: { id: '', name: '', avatar: 'robot' } });
+    expect(await ensureResidentOwnerGrant({ deps: unnamed.deps })).toEqual({ status: 'skipped', reason: 'no-sign-in' });
+    expect(unnamed.connect).not.toHaveBeenCalled();
+
+    const guest = fixture();
+    guest.deps.connect = vi.fn(() => ({
+      waitForSnapshot: async () => ({ actor: human, yourRights: { role: 'member', guest: true } }),
+      getReplica: () => ({ entities: new Map([['@world', { components: new Map() }]]) }),
+      hasPresentActor: () => false,
+      request: vi.fn(),
+      close: vi.fn(async () => {}),
+    }));
+    expect(await ensureResidentOwnerGrant({ deps: guest.deps })).toEqual({ status: 'skipped', reason: 'no-sign-in' });
+  });
 });
 
 describe('resident reconcile', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    __resetResidentOwnerGrantForTests();
+    vi.restoreAllMocks();
+  });
 
   it('enrolls, then grants, without using stderr', async () => {
     const f = fixture();
@@ -130,6 +167,25 @@ describe('resident reconcile', () => {
     const gaveUp = await reconcileManagedResident({ waitMs: 0, deps: { ...stuck.deps, enroll: async () => ({ status: 'already' }) } });
     expect(gaveUp.grant.reason).toBe('unavailable: fetch failed');
   });
+
+  it('tracks the last grant skip reason for world status and clears it once granted', async () => {
+    const f = fixture({ humanRole: 'member' });
+    await reconcileManagedResident({ deps: { ...f.deps, enroll: async () => ({ status: 'already' }) } });
+    expect(getResidentOwnerGrantSkip()).toEqual({ reason: 'not-owner' });
+
+    const unbound = fixture();
+    unbound.deps.checkImportedOwner.mockResolvedValueOnce({
+      status: 'unbound', importedName: 'Ada', willRelease: true, reclaimAvailable: false,
+    });
+    await reconcileManagedResident({ deps: { ...unbound.deps, enroll: async () => ({ status: 'already' }) } });
+    expect(getResidentOwnerGrantSkip()).toEqual({
+      reason: 'imported-owner-unbound', importedName: 'Ada', willRelease: true, reclaimAvailable: false,
+    });
+
+    const ok = fixture();
+    await reconcileManagedResident({ deps: { ...ok.deps, enroll: async () => ({ status: 'already' }) } });
+    expect(getResidentOwnerGrantSkip()).toBeNull();
+  });
 });
 
 describe('projection retry after resident setup', () => {
@@ -151,6 +207,29 @@ describe('projection retry after resident setup', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const broken = async () => { throw new Error('disk failure'); };
     await expect(retryAfterResidentSetup(error, retry, { reconcile: broken })).rejects.toBe(error);
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it('attaches safe skip context to EIDOVERSE_WORLD_GRANT_REQUIRED when reconcile skips with imported-owner-unbound', async () => {
+    const error = refusal('EIDOVERSE_WORLD_GRANT_REQUIRED');
+    const retry = vi.fn();
+    const reconcile = async () => ({
+      enrollment: { status: 'already' },
+      grant: {
+        status: 'skipped',
+        reason: 'imported-owner-unbound',
+        importedName: 'Ada',
+        willRelease: true,
+        reclaimAvailable: true,
+      },
+    });
+    await expect(retryAfterResidentSetup(error, retry, { reconcile })).rejects.toBe(error);
+    expect(error.context).toEqual({
+      reason: 'imported-owner-unbound',
+      importedName: 'Ada',
+      willRelease: true,
+      reclaimAvailable: true,
+    });
     expect(retry).not.toHaveBeenCalled();
   });
 

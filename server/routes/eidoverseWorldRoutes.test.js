@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   getStatus: vi.fn(),
   project: vi.fn(),
   connectResident: vi.fn(),
+  reclaimOwner: vi.fn(),
+  hasHostControl: vi.fn(() => true),
   updateConfig: vi.fn(),
   describeControllerDefinitions: vi.fn(),
   listControllers: vi.fn(),
@@ -32,6 +34,20 @@ vi.mock('../services/eidoverse/eidoverseWorld.js', () => ({
 }));
 
 vi.mock('../services/eidoverse/eidoverseResidentEnrollment.js', () => ({ connectEidoverseResident: mocks.connectResident }));
+vi.mock('../services/eidoverse/eidoverseManagedIdentity.js', () => ({ reclaimEidoverseWorldOwner: mocks.reclaimOwner }));
+vi.mock('../services/authGate.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  const { ServerError } = await import('../lib/errorHandler.js');
+  return {
+    ...actual,
+    requestHasHostControl: (...args) => mocks.hasHostControl(...args),
+    assertHostControl: (req) => {
+      if (!mocks.hasHostControl(req)) {
+        throw new ServerError('Host control required', { status: 403, code: 'HOST_CONTROL_FORBIDDEN' });
+      }
+    },
+  };
+});
 
 vi.mock('../services/eidoverse/eidoverseFoundationLedger.js', () => ({
   listEidoverseFoundations: mocks.listFoundations,
@@ -78,6 +94,7 @@ const makeApp = () => {
 describe('Eidoverse world routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.hasHostControl.mockReturnValue(true);
     mocks.getStatus.mockResolvedValue({ world: 'portos', identity: { name: 'example-user' } });
     mocks.getProjectionStatus.mockResolvedValue({
       design: { reconciliation: { status: 'applying', checkpoint: 'applying-live' } },
@@ -97,6 +114,67 @@ describe('Eidoverse world routes', () => {
     expect(good.status).toBe(200);
     expect(good.body).toEqual({ success: true, world: 'portos', name: 'Orchard', roleGranted: false });
     expect(mocks.connectResident).toHaveBeenCalledWith('portos');
+  });
+
+  describe('POST /api/eidoverse/world/reclaim-owner', () => {
+    it('refuses without host control before invoking reclaim', async () => {
+      mocks.hasHostControl.mockReturnValue(false);
+      const res = await request(makeApp()).post('/api/eidoverse/world/reclaim-owner').send({});
+
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+      expect(mocks.reclaimOwner).not.toHaveBeenCalled();
+    });
+
+    it('rejects unexpected body fields with 400', async () => {
+      const res = await request(makeApp()).post('/api/eidoverse/world/reclaim-owner').send({ account: 'local:other' });
+
+      expect(res.status).toBe(400);
+      expect(mocks.reclaimOwner).not.toHaveBeenCalled();
+    });
+
+    it('reclaims ownership for an authorized host-control request', async () => {
+      mocks.reclaimOwner.mockResolvedValueOnce({
+        status: 'reclaimed',
+        world: 'portos',
+        importedName: 'Ada',
+        willRelease: false,
+        grant: { status: 'granted' },
+      });
+      const res = await request(makeApp()).post('/api/eidoverse/world/reclaim-owner').send({});
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        success: true,
+        status: 'reclaimed',
+        world: 'portos',
+        importedName: 'Ada',
+        willRelease: false,
+        grant: { status: 'granted' },
+      });
+      expect(mocks.reclaimOwner).toHaveBeenCalledOnce();
+    });
+
+    it('surfaces a runtime refusal reason verbatim with 409', async () => {
+      const runtimeReason = 'Current identity already wrote an entry in portos';
+      mocks.reclaimOwner.mockResolvedValueOnce({ status: 'refused', reason: runtimeReason });
+      const res = await request(makeApp()).post('/api/eidoverse/world/reclaim-owner').send({});
+
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('EIDOVERSE_OWNER_RECLAIM_REFUSED');
+      expect(res.body.error).toBe(runtimeReason);
+      expect(res.body.context).toEqual({ reason: runtimeReason });
+    });
+
+    it('returns 409 unavailable when the pinned runtime lacks the managed-identity verb', async () => {
+      const updateHint = 'Update Eidoverse Worlds to reclaim imported ownership automatically.';
+      mocks.reclaimOwner.mockResolvedValueOnce({ status: 'unavailable', reason: updateHint });
+      const res = await request(makeApp()).post('/api/eidoverse/world/reclaim-owner').send({});
+
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('EIDOVERSE_OWNER_RECLAIM_UNAVAILABLE');
+      expect(res.body.error).toBe(updateHint);
+    });
   });
 
   it('returns private world status from the service boundary', async () => {

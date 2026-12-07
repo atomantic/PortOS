@@ -8,8 +8,13 @@
 
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { eidoverseResidentConnectSchema, eidoverseWorldConfigPatchSchema } from '../lib/eidoverse/eidoverseValidation.js';
+import {
+  eidoverseReclaimOwnerSchema,
+  eidoverseResidentConnectSchema,
+  eidoverseWorldConfigPatchSchema,
+} from '../lib/eidoverse/eidoverseValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { assertHostControl } from '../services/authGate.js';
 import {
   eidoverseFoundationIdParamSchema,
   eidoverseFoundationInputSchema,
@@ -78,6 +83,31 @@ router.post('/resident/connect', asyncHandler(async (req, res) => {
   const { world } = validateRequest(eidoverseResidentConnectSchema, req.body || {});
   const { connectEidoverseResident } = await import('../services/eidoverse/eidoverseResidentEnrollment.js');
   res.json(await connectEidoverseResident(world));
+}));
+
+// POST /api/eidoverse/world/reclaim-owner — reclaim an unbound imported owner
+// for the configured human name via the pinned runtime's managed-identity CLI,
+// restart the runtime, reconcile resident ownership, and emit world status.
+router.post('/reclaim-owner', asyncHandler(async (req, res) => {
+  assertHostControl(req);
+  validateRequest(eidoverseReclaimOwnerSchema, req.body || {});
+  const { reclaimEidoverseWorldOwner } = await import('../services/eidoverse/eidoverseManagedIdentity.js');
+  const result = await reclaimEidoverseWorldOwner();
+  if (result.status === 'refused') {
+    throw new ServerError(result.reason, {
+      status: 409,
+      code: 'EIDOVERSE_OWNER_RECLAIM_REFUSED',
+      context: { reason: result.reason },
+    });
+  }
+  if (result.status === 'unavailable') {
+    throw new ServerError(result.reason, {
+      status: 409,
+      code: 'EIDOVERSE_OWNER_RECLAIM_UNAVAILABLE',
+      context: { reason: result.reason },
+    });
+  }
+  res.json({ success: true, ...result });
 }));
 
 // POST /api/eidoverse/world/project — refresh the world from live PortOS

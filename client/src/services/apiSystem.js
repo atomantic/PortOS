@@ -181,6 +181,11 @@ export const connectEidoverseResident = (world, options = {}) => request('/eidov
   body: JSON.stringify({ world }),
   ...options,
 });
+export const reclaimEidoverseWorldOwner = (options = {}) => request('/eidoverse/world/reclaim-owner', {
+  method: 'POST',
+  body: JSON.stringify({}),
+  ...options,
+});
 export const projectEidoverseWorld = (options = {}) => request('/eidoverse/world/project', {
   method: 'POST',
   ...options,

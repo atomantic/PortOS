@@ -14,6 +14,9 @@ import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 // eidoverseWorldScratchRehearsal. A configured fork or advancing ref cannot
 // grant permission to execute a new importer or any of its imports.
 export const MANAGED_RECOVERY_COMMIT = 'c52fb91e1f7fda9ec37214c8c013983de4a1a982';
+// Set once atomantic/eidoverse-worlds#25 (`tools/world.ts managed-identity`) is
+// reviewed and pinned here. Until then, inline reclaim shows the update hint.
+export const MANAGED_IDENTITY_COMMIT = null;
 const REVIEWED_COMMITS = new Set([
   MANAGED_RECOVERY_COMMIT,
   '1e460b735ac51d61cb8e2d782ac3880e3e70d54c',

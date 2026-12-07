@@ -249,7 +249,11 @@ export default function Eidoverse() {
       return result;
     }, async (reason) => {
       setProjectionStatus('error');
-      setProjectionError({ code: reason?.code, message: reason?.message || 'PortOS could not project its current state into Eidoverse.' });
+      setProjectionError({
+        code: reason?.code,
+        message: reason?.message || 'PortOS could not project its current state into Eidoverse.',
+        ...(reason?.context ? { context: reason.context } : {}),
+      });
       const failedStatus = await getEidoverseWorldStatus(silent).catch(() => null);
       if (failedStatus) {
         applyWorldResponse(failedStatus, { replaceDraft: false });
@@ -459,8 +463,16 @@ export default function Eidoverse() {
           )}
 
           {projectionError && (
-            <EidoverseProjectionNotice key={worldState?.world} error={projectionError} solo={solo} appId={appId} world={worldState?.world}
-              onRetry={() => void runProjection().catch(() => {})} />
+            <EidoverseProjectionNotice
+              key={worldState?.world}
+              error={projectionError}
+              solo={solo}
+              appId={appId}
+              world={worldState?.world}
+              humanName={worldState?.identity?.name || worldState?.human?.name}
+              residentGrant={worldState?.residentGrant}
+              onRetry={() => void runProjection().catch(() => {})}
+            />
           )}
         </section>
       )}

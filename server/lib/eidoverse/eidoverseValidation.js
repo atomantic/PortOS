@@ -26,6 +26,7 @@ const eidoverseWorldNameSchema = z.string().trim().min(1).max(64).regex(
   'must contain only letters, numbers, hyphens, and underscores',
 );
 export const eidoverseResidentConnectSchema = z.object({ world: eidoverseWorldNameSchema }).strict();
+export const eidoverseReclaimOwnerSchema = z.object({}).strict();
 const eidoverseIdentitySchema = z.string().trim().min(1).max(64).regex(
   /^[^\u0000-\u001f\u007f]+$/,
   'must not contain control characters',

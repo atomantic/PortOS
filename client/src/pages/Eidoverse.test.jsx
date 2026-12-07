@@ -19,6 +19,7 @@ vi.mock('../services/apiSystem.js', () => ({
   getInstanceFeatures: vi.fn(),
   projectEidoverseWorld: vi.fn(),
   connectEidoverseResident: vi.fn(),
+  reclaimEidoverseWorldOwner: vi.fn(),
   startEidoverseHost: vi.fn(),
   updateEidoverseWorldConfig: vi.fn(),
 }));
@@ -41,6 +42,7 @@ import {
   getEidoverseWorldProjectionStatus,
   projectEidoverseWorld,
   connectEidoverseResident,
+  reclaimEidoverseWorldOwner,
   updateEidoverseWorldConfig,
 } from '../services/apiSystem.js';
 import { getApp, getAppRepositorySources, startApp } from '../services/apiApps.js';
@@ -522,6 +524,63 @@ describe('Eidoverse hosted page', () => {
     expect(screen.getByText('u-aaaaaaaaaaaaaaaaaaaa')).toBeInTheDocument();
     expect(connectEidoverseResident).toHaveBeenCalledWith('portos', { silent: true });
     expect(projectEidoverseWorld).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers one-click Reclaim ownership for imported-owner-unbound and connects projection with no agent run', async () => {
+    const user = userEvent.setup();
+    projectEidoverseWorld.mockRejectedValueOnce(Object.assign(new Error('Grant required'), {
+      code: 'EIDOVERSE_WORLD_GRANT_REQUIRED',
+      context: { reason: 'imported-owner-unbound', importedName: 'Ada', willRelease: false, reclaimAvailable: true },
+    }));
+    reclaimEidoverseWorldOwner.mockResolvedValueOnce({
+      success: true, status: 'reclaimed', world: 'portos', importedName: 'Ada', willRelease: false,
+    });
+    renderPage();
+    expect(await screen.findByText(/Make your Eidoverse name/i)).toBeInTheDocument();
+    expect(screen.getByText('Ada')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reclaim ownership' }));
+    await waitFor(() => expect(reclaimEidoverseWorldOwner).toHaveBeenCalledWith({ silent: true }));
+    await waitFor(() => expect(projectEidoverseWorld).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText('World projection unavailable.')).not.toBeInTheDocument());
+  });
+
+  it('shows the runtime refusal verbatim when reclaim is refused', async () => {
+    const user = userEvent.setup();
+    projectEidoverseWorld.mockRejectedValueOnce(Object.assign(new Error('Grant required'), {
+      code: 'EIDOVERSE_WORLD_GRANT_REQUIRED',
+      context: { reason: 'imported-owner-unbound', importedName: 'Ada', willRelease: true, reclaimAvailable: true },
+    }));
+    reclaimEidoverseWorldOwner.mockRejectedValueOnce(new Error('Current identity already wrote an entry in portos'));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Reclaim ownership' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Current identity already wrote an entry in portos');
+  });
+
+  it('shows an Update Eidoverse Worlds hint instead of the Reclaim button when the runtime lacks the verb', async () => {
+    projectEidoverseWorld.mockRejectedValueOnce(Object.assign(new Error('Grant required'), {
+      code: 'EIDOVERSE_WORLD_GRANT_REQUIRED',
+      context: { reason: 'imported-owner-unbound', importedName: 'Ada', willRelease: false, reclaimAvailable: false },
+    }));
+    renderPage();
+    expect(await screen.findByText(/Update Eidoverse Worlds to reclaim ownership automatically/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reclaim ownership' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['not-owner', /not an owner of this world yet/i, /configured Eidoverse name is not an owner/i],
+    ['human-present', /waiting for you to leave the world/i, /Leave the world tab for a moment/i],
+    ['no-sign-in', /No signed-in Eidoverse human name/i, /Set your Eidoverse name in World controls/i],
+  ])('shows truthful copy for grant skip reason %s', async (reason, summary, detail) => {
+    const user = userEvent.setup();
+    projectEidoverseWorld.mockRejectedValueOnce(Object.assign(new Error('Grant required'), {
+      code: 'EIDOVERSE_WORLD_GRANT_REQUIRED',
+      context: { reason },
+    }));
+    renderPage();
+    expect(await screen.findByText(summary)).toBeInTheDocument();
+    const disclosure = screen.getByText('How to connect PortOS');
+    if (!disclosure.parentElement.open) await user.click(disclosure);
+    expect(screen.getByText(detail)).toBeInTheDocument();
   });
 
   it('stages a renderer name request in World Design and retains it when save fails', async () => {
