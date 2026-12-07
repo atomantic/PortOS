@@ -56,6 +56,25 @@ describe('generateAudio', () => {
     expect(capturedOnActivity).toBeInstanceOf(Function);
     expect(onActivityEvent).toHaveBeenCalledWith({ generationId: 'job-3' });
   });
+
+  it('forwards onProgress updates as audioGenEvents progress events keyed by jobId', async () => {
+    generateMusic.mockImplementation(async ({ onProgress }) => {
+      onProgress({ progress: 0.15, step: 0, totalSteps: 1, message: 'Sending the prompt to Gemini…' });
+      return { filename: 'f.wav' };
+    });
+    const onProgressEvent = vi.fn();
+    audioGenEvents.once('progress', onProgressEvent);
+
+    await generateAudio({ jobId: 'job-progress', prompt: 'x', engine: 'gemini-web' });
+
+    expect(onProgressEvent).toHaveBeenCalledWith({
+      generationId: 'job-progress',
+      progress: 0.15,
+      step: 0,
+      totalSteps: 1,
+      message: 'Sending the prompt to Gemini…',
+    });
+  });
 });
 
 describe('cancel', () => {

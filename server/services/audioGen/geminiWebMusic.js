@@ -18,6 +18,37 @@ import { formatRetryWait, runWithTransientRetry } from '../../lib/provider/provi
 import { closeGeminiWebSession, GEMINI_WEB_TOOLS, geminiRetryWaitBegan, isGeminiBusyRefusal, renderOnGeminiWeb } from '../videoGen/geminiWebDriver.js';
 
 const GEMINI_WEB_MUSIC_TIMEOUT_MS = 15 * 60 * 1000;
+// The page reports no render progress, so the meter's render stretch is an estimate that
+// approaches, but never reaches, its ceiling; it rests near it if a render runs long.
+const RENDER_METER_FLOOR = 0.2;
+const RENDER_METER_SPAN = 0.7;
+const RENDER_METER_SCALE_MS = 2 * 60 * 1000;
+
+// Each driver phase's place on the job's meter and the line the queue shows beside it.
+const PHASE_STATUS = {
+  open: { progress: 0.03, message: 'Opening Gemini in the PortOS Browser…' },
+  send: { progress: 0.15, message: 'Sending the prompt to Gemini…' },
+  fetch: { progress: 0.95, message: 'Downloading the track…' },
+};
+
+function reportPhase(onProgress, name, sentAtMs) {
+  const status = PHASE_STATUS[name] || {
+    message: 'Gemini is rendering…',
+    progress: RENDER_METER_FLOOR + RENDER_METER_SPAN * (1 - Math.exp(-(Date.now() - sentAtMs) / RENDER_METER_SCALE_MS)),
+  };
+  onProgress?.({ progress: status.progress, step: 0, totalSteps: 1, message: status.message });
+}
+
+function reportRetryWait(onProgress, { retry, retries, remainingMs }) {
+  const message = `Gemini is busy. Trying again in ${formatRetryWait(remainingMs)} (retry ${retry} of ${retries})…`;
+  onProgress?.({
+    progress: PHASE_STATUS.open.progress,
+    step: 0,
+    totalSteps: 1,
+    message,
+    retry: { attempt: retry, of: retries, inMs: remainingMs, reason: 'busy' },
+  });
+}
 
 /** The composer menus a render sets. A fresh composer forgets them, so each render sets its own. */
 export const geminiMusicChoices = ({ length, instrumentalOnly }) => [
@@ -40,7 +71,7 @@ async function extractAudio(bin, sourcePath, outputPath, signal) {
 /**
  * @returns {Promise<{ filename: string, durationSec: number|null, geminiChatUrl: string }>}
  */
-export async function generateMusicOnGeminiWeb({ prompt, length, instrumentalOnly = false, signal, onActivity, render = renderOnGeminiWeb }) {
+export async function generateMusicOnGeminiWeb({ prompt, length, instrumentalOnly = false, signal, onActivity, onProgress, render = renderOnGeminiWeb }) {
   // Checked before the render, which spends a track from the account's plan.
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new ServerError('ffmpeg is required to read the Gemini track', { status: 503, code: 'FFMPEG_MISSING' });
@@ -50,6 +81,7 @@ export async function generateMusicOnGeminiWeb({ prompt, length, instrumentalOnl
   const outputPath = join(PATHS.music, filename);
   const downloadPath = join(PATHS.music, `.gemini-${id}.download`);
   const session = {};
+  let sentAtMs = Date.now();
   console.log(`🎼 Generating music [gemini-web/${length || 'default'}]${instrumentalOnly ? ' instrumental' : ''}`);
   try {
     const { chatUrl } = await runWithTransientRetry(() => render({
@@ -61,7 +93,11 @@ export async function generateMusicOnGeminiWeb({ prompt, length, instrumentalOnl
       session,
       signal,
       // Every poll counts as activity, so the queue's idle watchdog waits out a long render.
-      onPhase: () => onActivity?.(),
+      onPhase: (name) => {
+        if (name === 'send') sentAtMs = Date.now();
+        reportPhase(onProgress, name, sentAtMs);
+        onActivity?.();
+      },
     }), {
       signal,
       isTransient: isGeminiBusyRefusal,
@@ -69,6 +105,7 @@ export async function generateMusicOnGeminiWeb({ prompt, length, instrumentalOnl
         if (geminiRetryWaitBegan(wait)) {
           console.log(`🔁 Gemini busy: music retry ${wait.retry} of ${wait.retries} in ${formatRetryWait(wait.remainingMs)}`);
         }
+        reportRetryWait(onProgress, wait);
         onActivity?.();
       },
     });
