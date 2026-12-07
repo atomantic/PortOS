@@ -20,7 +20,7 @@ vi.mock('./generateVideoHelpers.js', async (importOriginal) => ({
 vi.mock('../settings.js', () => ({ getSettings: mocks.settings }));
 vi.mock('../../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../../lib/fileUtils.js');
-  return { ...actual, PATHS: { ...actual.PATHS, videos: join(root, 'videos'), videoThumbnails: root, data: root }, ensureDir: (dir) => mkdir(dir, { recursive: true }) };
+  return { ...actual, PATHS: { ...actual.PATHS, videos: join(root, 'videos'), uploads: join(root, 'uploads'), images: join(root, 'images'), videoThumbnails: root, data: root }, ensureDir: (dir) => mkdir(dir, { recursive: true }) };
 });
 // fs/promises: real by default; mocks.rm allows a test to intercept rm without
 // affecting mkdir/writeFile/stat/readFile which are used directly in tests.
@@ -413,6 +413,49 @@ describe('Reactor SDK adapter', () => {
     expect(warning, 'expected a ⚠️ log naming EPERM for the failed rm').toBeTruthy();
     expect(warning).toContain('.start.png');
     spy.mockRestore();
+  });
+
+  it.each(['completed', 'failed', 'canceled'])('unlinks staged uploads under PATHS.uploads on %s while preserving gallery files', async (outcome) => {
+    const uploadsDir = join(root, 'uploads');
+    const imagesDir = join(root, 'images');
+    await mkdir(uploadsDir, { recursive: true });
+    await mkdir(imagesDir, { recursive: true });
+    const stagedStart = join(uploadsDir, 'staged-start.png');
+    const stagedExtra = join(uploadsDir, 'staged-extra.png');
+    const galleryImage = join(imagesDir, 'gallery-frame.png');
+    const sharp = (await import('sharp')).default;
+    const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#204080' } }).png().toBuffer();
+    await Promise.all([writeFile(stagedStart, png), writeFile(stagedExtra, png), writeFile(galleryImage, png)]);
+
+    const settled = once(videoGenEvents, outcome === 'completed' ? 'completed' : 'failed');
+    if (outcome === 'completed') {
+      const { finalizeGeneratedVideo } = await vi.importActual('./generateVideoHelpers.js');
+      mocks.finalize.mockImplementationOnce(finalizeGeneratedVideo);
+      mocks.optimize.mockResolvedValue(undefined);
+      mocks.thumbnail.mockResolvedValue('example-thumb.jpg');
+      mocks.history.mockImplementation(async (mutate) => mutate([]));
+    }
+    const job = await started({
+      sourceImagePath: stagedStart,
+      uploadedTempPath: stagedStart,
+      uploadedTempPaths: [stagedExtra, galleryImage],
+    });
+    if (outcome === 'completed') {
+      await writeFile(input.outputPath, 'example-video');
+      child.stdout.emit('data', Buffer.from('{"type":"complete","clipId":"clip-example","seconds":6}\n'));
+      child.emit('close', 0);
+    } else if (outcome === 'failed') {
+      child.stdout.emit('data', Buffer.from('{"type":"error","phase":"capture","errorType":"RuntimeError"}\n'));
+      child.emit('close', 1);
+    } else {
+      reactor.cancel(job.jobId);
+    }
+    await settled;
+    await vi.waitFor(async () => {
+      await expect(stat(stagedStart)).rejects.toBeTruthy();
+      await expect(stat(stagedExtra)).rejects.toBeTruthy();
+    });
+    expect((await stat(galleryImage)).isFile()).toBe(true);
   });
 
 });
