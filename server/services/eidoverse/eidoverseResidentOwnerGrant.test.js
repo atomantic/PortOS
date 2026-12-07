@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ensureResidentOwnerGrant, reconcileManagedResident } from './eidoverseResidentOwnerGrant.js';
+import { ensureResidentOwnerGrant, reconcileManagedResident, reconcileResidentOnConnect, retryAfterResidentSetup } from './eidoverseResidentOwnerGrant.js';
 
 const sid = 'd'.repeat(64);
 const actor = 'u-aaaaaaaaaaaaaaaaaaaa';
@@ -23,7 +23,8 @@ function fixture({ humanRole = 'owner', residentRole, present = false, signedIn 
   const deps = {
     fetchImpl, connect,
     readConfig: async () => ({ world: 'garden', human: { id: 'Ada', avatar: 'robot' } }),
-    resident: async () => ({ id: residentId, actor }),
+    resident: async () => ({ id: residentId, token: 'resident-token' }),
+    identify: vi.fn(async () => ({ actor })),
   };
   return { deps, connect, request, close, fetchImpl };
 }
@@ -40,6 +41,7 @@ describe('Eidoverse resident Owner grant', () => {
     expect(f.close).toHaveBeenCalled();
     expect(await ensureResidentOwnerGrant({ sessions: [sid], deps: f.deps })).toEqual({ status: 'already-owner' });
     expect(f.connect).toHaveBeenCalledTimes(1);
+    expect(f.deps.identify).toHaveBeenCalledTimes(1);
   });
 
   it('upgrades an existing timed role to a permanent Owner grant', async () => {
@@ -96,5 +98,44 @@ describe('Eidoverse resident Owner grant', () => {
     const result = await reconcileManagedResident({ sessions: [sid], deps: { ...f.deps, enroll: async () => ({ status: 'not-ready', reason: 'legacy save' }) } });
     expect(result.grant).toEqual({ status: 'skipped', reason: 'not-enrolled' });
     expect(f.fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('projection retry after resident setup', () => {
+  it('retries once when the reconcile enrolled or granted', async () => {
+    const error = Object.assign(new Error('grant'), { code: 'EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED' });
+    const retry = vi.fn(async () => 'projected');
+    const reconcile = vi.fn(async () => ({ enrollment: { status: 'already' }, grant: { status: 'granted' } }));
+    expect(await retryAfterResidentSetup(error, retry, { reconcile, sessions: [sid] })).toBe('projected');
+    expect(reconcile).toHaveBeenCalledWith({ sessions: [sid] });
+  });
+
+  it('rethrows the original refusal when nothing changed', async () => {
+    const error = Object.assign(new Error('enroll'), { code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED' });
+    const retry = vi.fn();
+    const reconcile = async () => ({ enrollment: { status: 'not-ready' }, grant: { status: 'skipped', reason: 'not-enrolled' } });
+    await expect(retryAfterResidentSetup(error, retry, { reconcile, sessions: [] })).rejects.toBe(error);
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it('leaves unrelated failures alone', async () => {
+    const error = Object.assign(new Error('offline'), { code: 'EIDOVERSE_WORLD_UNAVAILABLE' });
+    const reconcile = vi.fn();
+    await expect(retryAfterResidentSetup(error, vi.fn(), { reconcile, sessions: [] })).rejects.toBe(error);
+    expect(reconcile).not.toHaveBeenCalled();
+  });
+});
+
+describe('socket-connect trigger', () => {
+  it('does nothing when the Eidoverse feature is off', async () => {
+    const f = fixture();
+    expect(await reconcileResidentOnConnect(sid, { featureEnabled: async () => false, deps: { ...f.deps, enroll: vi.fn() } })).toBeNull();
+    expect(f.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('reconciles with the connecting sign-in when enabled', async () => {
+    const f = fixture();
+    const result = await reconcileResidentOnConnect(sid, { featureEnabled: async () => true, deps: { ...f.deps, enroll: async () => ({ status: 'already' }) } });
+    expect(result.grant).toEqual({ status: 'granted' });
   });
 });

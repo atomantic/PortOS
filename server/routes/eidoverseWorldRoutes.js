@@ -72,7 +72,8 @@ router.put('/config', asyncHandler(async (req, res) => {
   res.json({ success: true, ...(await updateEidoverseWorldConfig(patch)) });
 }));
 
-// Explicit operator action; never runs from startup or scheduled projection.
+// Manual retry. Enrollment also runs automatically after an Eidoverse update,
+// on a signed-in operator connection and on a projection refusal.
 router.post('/resident/connect', asyncHandler(async (req, res) => {
   const { world } = validateRequest(eidoverseResidentConnectSchema, req.body || {});
   const { connectEidoverseResident } = await import('../services/eidoverse/eidoverseResidentEnrollment.js');

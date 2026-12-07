@@ -18,9 +18,7 @@ const skipped = (reason) => ({ status: 'skipped', reason });
 
 async function readManagedResident(world) {
   const local = readPrivateResidentRecord(MANAGED_RESIDENT_PATH);
-  if (!validManagedResident(local) || local.active !== true || local.world !== world) return null;
-  const { actor } = await verifyResidentIdentity(world, local.token);
-  return { id: local.id, actor };
+  return validManagedResident(local) && local.active === true && local.world === world ? local : null;
 }
 
 // An embodied join by the human's account takes over their open world tab
@@ -49,7 +47,7 @@ async function humanState(fetchImpl, session, world) {
 export async function ensureResidentOwnerGrant({ sessions = [], signal, deps = {} } = {}) {
   const {
     fetchImpl = fetch, connect = createWorldConnection,
-    readConfig = readEidoverseWorldConfig, resident = readManagedResident,
+    readConfig = readEidoverseWorldConfig, resident = readManagedResident, identify = verifyResidentIdentity,
   } = deps;
   const config = await readConfig();
   const found = await resident(config.world);
@@ -57,6 +55,7 @@ export async function ensureResidentOwnerGrant({ sessions = [], signal, deps = {
   const key = `${config.world}:${found.id}`;
   if (ownerObserved.has(key)) return { status: 'already-owner' };
   if (!sessions.length) return skipped('no-sign-in');
+  const { actor } = await identify(config.world, found.token);
   let reason = 'not-owner';
   for (const session of new Set(sessions)) {
     const state = await humanState(fetchImpl, session, config.world);
@@ -67,7 +66,7 @@ export async function ensureResidentOwnerGrant({ sessions = [], signal, deps = {
     try {
       const snapshot = await connection.waitForSnapshot({ signal });
       if (snapshot?.yourRights?.role !== 'owner') { reason = 'not-owner'; continue; }
-      const component = `roles:${found.actor}`;
+      const component = `roles:${actor}`;
       const current = v4Component(connection.getReplica(), '@world', component);
       if (current?.role !== 'owner') {
         // Owner grants never expire; keep any note or exceptions, drop `until`.
@@ -99,3 +98,23 @@ export const reconcileManagedResident = ({ sessions = [], signal, waitMs = 0, de
   lastSkip = skip;
   return { enrollment, grant };
 });
+
+export const RESIDENT_SETUP_CODES = new Set([
+  'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED', 'EIDOVERSE_WORLD_GRANT_REQUIRED', 'EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED',
+]);
+
+/** Run resident setup for an enrollment or grant refusal and retry once if it
+ * changed anything; otherwise surface the original refusal unchanged. */
+export async function retryAfterResidentSetup(error, retry, { sessions, reconcile = reconcileManagedResident }) {
+  if (!RESIDENT_SETUP_CODES.has(error?.code)) throw error;
+  const { enrollment, grant } = await reconcile({ sessions });
+  if (enrollment.status !== 'enrolled' && grant.status !== 'granted') throw error;
+  return retry();
+}
+
+/** Socket-connect trigger for a same-origin handshake carrying the sign-in. */
+export async function reconcileResidentOnConnect(session, { featureEnabled, deps } = {}) {
+  const enabled = featureEnabled ?? (await import('../instanceFeatures.js')).isInstanceFeatureEnabled;
+  if (!await enabled('eidoverse')) return null;
+  return reconcileManagedResident({ sessions: [session], deps });
+}

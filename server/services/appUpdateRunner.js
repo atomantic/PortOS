@@ -28,6 +28,19 @@ import { stripAnsi } from '../lib/ansiStrip.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 
+// A completed Eidoverse update is when resident enrollment first becomes
+// possible: enroll and grant Owner with any connected owner sign-in. Not
+// awaited, so the update result never waits on the restarted runtime.
+function setUpEidoverseResident(io, eidoverseSession) {
+  Promise.all([
+    import('./eidoverse/eidoverseResidentOwnerGrant.js'),
+    import('../lib/eidoverse/eidoverseHandshakeSession.js'),
+  ]).then(([{ reconcileManagedResident }, { connectedEidoverseSessions }]) => {
+    const sessions = [...new Set([eidoverseSession, ...connectedEidoverseSessions(io)].filter(Boolean))];
+    return reconcileManagedResident({ sessions, waitMs: 30_000 });
+  }).catch((error) => console.error(`❌ Eidoverse resident setup after update failed: ${error.message}`));
+}
+
 /**
  * Run a full managed-app update cycle.
  *
@@ -169,7 +182,10 @@ export async function runAppUpdate({
       console.log(`♻️ PortOS self-update handed off — update.sh will restart this process`);
     } else if (result) {
       emitToOperatorsOn(io, 'app:update:complete', { appId: app.id, success: result.success, steps: result.steps });
-      if (result.success) console.log(`✅ Update complete for ${app.name}`);
+      if (result.success) {
+        console.log(`✅ Update complete for ${app.name}`);
+        if (app.pm2ProcessNames?.includes(EIDOVERSE_PROCESS_NAME)) setUpEidoverseResident(io, eidoverseSession);
+      }
       else {
         const step = result.steps.find(step => step.success === false);
         const message = redactPii(scrubSecretTokens(stripAnsi(step?.message))).replace(/\s+/g, ' ').trim().slice(0, 300);

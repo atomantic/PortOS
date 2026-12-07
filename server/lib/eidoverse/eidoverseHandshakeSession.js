@@ -23,7 +23,7 @@ export function eidoverseSessionFromHandshake(handshake) {
 /** Distinct sessions carried by connected operator sockets (peer relays excluded). */
 export function connectedEidoverseSessions(io) {
   const sessions = new Set();
-  for (const socket of io?.of('/').sockets.values() ?? []) {
+  for (const socket of io?.of?.('/')?.sockets?.values() ?? []) {
     if (socket.rooms?.has(PEER_SOCKET_ROOM)) continue;
     const session = eidoverseSessionFromHandshake(socket.handshake);
     if (session) sessions.add(session);
