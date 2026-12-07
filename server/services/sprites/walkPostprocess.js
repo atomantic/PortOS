@@ -27,8 +27,8 @@ import {
   median,
   sampleBorderKey as sampleBorderKeyShared,
 } from '../../lib/borderKey.js';
-import { ensureDir, atomicWrite, sha256File } from '../../lib/fileUtils.js';
-import { findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { ensureDir, atomicWrite, sha256File, rmGuarded } from '../../lib/fileUtils.js';
+import { findFfmpeg, runFfmpegProcess, FFMPEG_FRAME_TIMEOUT_MS } from '../../lib/ffmpeg.js';
 import { decodeRgbaFrame, encodePng } from '../../lib/imageRgba.js';
 import { keyChannelSplit, keyness, keyShareFn, hexToRgb } from './chromaKey.js';
 
@@ -999,6 +999,8 @@ export async function buildContrastSheet(frames) {
   return { data: sheet, width, height };
 }
 
+const RAW_FRAME_PATTERN = /^source-\d{4}\.png$/;
+
 /**
  * Extract raw frames from the walk video: 12fps, longest side capped at 512
  * (decrease-only), first 8 seconds. Returns the sorted raw PNG filenames.
@@ -1007,6 +1009,8 @@ export async function extractVideoFrames(videoPath, rawDir) {
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new Error('ffmpeg not found — install ffmpeg to postprocess walk videos');
   await ensureDir(rawDir);
+  const stale = (await readdir(rawDir)).filter((n) => RAW_FRAME_PATTERN.test(n));
+  await Promise.all(stale.map((n) => rmGuarded(join(rawDir, n), { force: true })));
   const result = await runFfmpegProcess({
     bin: ffmpeg,
     args: [
@@ -1016,9 +1020,10 @@ export async function extractVideoFrames(videoPath, rawDir) {
       '-t', String(MAX_SOURCE_SECONDS),
       join(rawDir, 'source-%04d.png'),
     ],
+    timeoutMs: FFMPEG_FRAME_TIMEOUT_MS,
   });
   if (!result.ok) throw new Error(`Frame extraction failed: ${result.reason}`);
-  const names = (await readdir(rawDir)).filter((n) => /^source-\d{4}\.png$/.test(n)).sort();
+  const names = (await readdir(rawDir)).filter((n) => RAW_FRAME_PATTERN.test(n)).sort();
   if (!names.length) throw new Error('Frame extraction produced no frames');
   return names;
 }
