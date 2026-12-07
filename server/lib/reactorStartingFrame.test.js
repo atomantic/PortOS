@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -75,12 +75,42 @@ describe('prepareReactorStartingFrame', () => {
     expect(frame).toMatchObject({ aspect: '16:9', framePath: source, fittedPath: null });
   });
 
-  // reactor decodes more container formats than sharp does, so failing to
-  // MEASURE a frame must not fail a render reactor could have fitted itself.
-  it('passes an unreadable frame through on the default canvas', async () => {
-    const frame = await prepareReactorStartingFrame(join(dir, 'missing.heic'), undefined, join(dir, 'missing-render.mp4'));
-    expect(frame).toMatchObject({ aspect: '16:9', framePath: join(dir, 'missing.heic'), fittedPath: null });
-    expect(frame.canvas).toMatchObject({ width: 1344, height: 768 });
+  // A canvas-matching frame with EXIF/GPS/XMP metadata must be stripped into a
+  // 0o600 copy while leaving the gallery original untouched.
+  it('strips EXIF and XMP metadata from a canvas-matching frame into a 0o600 copy', async () => {
+    const source = join(dir, 'tagged-exact.jpg');
+    const xmp = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>Example Camera</dc:creator></rdf:Description></rdf:RDF></x:xmpmeta>';
+    await sharp({ create: { width: 1344, height: 768, channels: 3, background: '#204080' } })
+      .withExif({ IFD0: { Make: 'TestPhone', Model: 'Model X' }, IFD3: { GPSLatitudeRef: 'N' } })
+      .withXmp(xmp)
+      .jpeg()
+      .toFile(source);
+    const originalBytes = await readFile(source);
+    const out = join(dir, 'tagged-exact-render.mp4');
+    const frame = await prepareReactorStartingFrame(source, undefined, out);
+    expect(frame.aspect).toBe('16:9');
+    expect(frame.fittedPath).toBeTruthy();
+    expect(frame.framePath).toBe(frame.fittedPath);
+    expect(frame.framePath).not.toBe(source);
+    const strippedMeta = await sharp(frame.framePath).metadata();
+    expect(strippedMeta.exif).toBeUndefined();
+    expect(strippedMeta.xmp).toBeUndefined();
+    const strippedBytes = await readFile(frame.framePath);
+    expect(strippedBytes.includes(Buffer.from('TestPhone'))).toBe(false);
+    expect(strippedBytes.includes(Buffer.from('Example Camera'))).toBe(false);
+    if (process.platform !== 'win32') {
+      expect((await stat(frame.framePath)).mode & 0o777).toBe(0o600);
+    }
+    // Original file on disk remains untouched.
+    expect(await readFile(source)).toEqual(originalBytes);
+  });
+
+  // Fail closed when a frame cannot be decoded or stripped safely so raw
+  // unstripped bytes are never uploaded to reactor.inc.
+  it('fails closed on an unreadable frame instead of uploading unstripped bytes', async () => {
+    await expect(
+      prepareReactorStartingFrame(join(dir, 'missing.heic'), undefined, join(dir, 'missing-render.mp4')),
+    ).rejects.toMatchObject({ status: 400, code: 'IMAGE_METADATA_STRIP_FAILED' });
   });
 
   it('resolves a text render to the requested canvas with no frame at all', async () => {

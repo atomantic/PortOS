@@ -25,8 +25,9 @@
 
 import { storyboardGuidanceMeta } from './storyboardGuidance.js';
 import { constants } from 'fs';
-import { lstat, open, readFile } from 'fs/promises';
-import { basename, extname } from 'path';
+import { chmod, lstat, mkdtemp, open, readFile, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { basename, extname, join } from 'path';
 import { ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
@@ -41,7 +42,7 @@ import {
   falHearsAudioReference,
   getFalVideoModel,
 } from '../../lib/falVideoModels.js';
-import { probeVideoDuration, probeVideoStreamInfo, safeUnder } from '../../lib/ffmpeg.js';
+import { probeVideoDuration, probeVideoStreamInfo, safeUnder, stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
 import { videoGenEvents } from './events.js';
 import { emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
 import { createHostedVideoJobRunner } from './hostedJobRunner.js';
@@ -364,9 +365,25 @@ function audioMimeType(path) {
   }[ext] || 'audio/wav';
 }
 
+async function strippedMediaDataUri(sourcePath, { kind, mime, fallbackExt, signal }) {
+  const rawExt = extname(sourcePath).toLowerCase();
+  const ext = /^\.[a-z0-9]{1,8}$/.test(rawExt) ? rawExt : fallbackExt;
+  const scratchDir = await mkdtemp(join(tmpdir(), `portos-fal-${kind}-`));
+  await chmod(scratchDir, 0o700);
+  try {
+    const outPath = join(scratchDir, `upload${ext}`);
+    await stripMediaContainerMetadata(sourcePath, outPath, { kind, signal });
+    const bytes = await readFile(outPath, { signal });
+    return `data:${mime};base64,${bytes.toString('base64')}`;
+  } finally {
+    await rm(scratchDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 async function editSourceDataUri({ path, identity }, signal) {
   const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0))
     .catch(() => { throw invalidRefinement('The selected source clip changed before upload.'); });
+  let snapshotBuffer;
   try {
     const information = await file.stat();
     if (!information.isFile() || sourceIdentity(information) !== identity) {
@@ -378,10 +395,23 @@ async function editSourceDataUri({ path, identity }, signal) {
     if (bytesRead !== information.size || sourceIdentity(await file.stat()) !== identity) {
       throw invalidRefinement('The selected source clip changed during upload preparation.');
     }
-    const mime = extname(path).toLowerCase() === '.mov' ? 'video/quicktime' : 'video/mp4';
-    return `data:${mime};base64,${buffer.toString('base64')}`;
+    snapshotBuffer = buffer;
   } finally {
     await file.close();
+  }
+  const ext = extname(path).toLowerCase() === '.mov' ? '.mov' : '.mp4';
+  const mime = ext === '.mov' ? 'video/quicktime' : 'video/mp4';
+  const scratchDir = await mkdtemp(join(tmpdir(), 'portos-fal-edit-'));
+  await chmod(scratchDir, 0o700);
+  try {
+    const snapshotPath = join(scratchDir, `snapshot${ext}`);
+    const strippedPath = join(scratchDir, `stripped${ext}`);
+    await writeFile(snapshotPath, snapshotBuffer, { mode: 0o600 });
+    await stripMediaContainerMetadata(snapshotPath, strippedPath, { kind: 'video', signal });
+    const cleanBytes = await readFile(strippedPath, { signal });
+    return `data:${mime};base64,${cleanBytes.toString('base64')}`;
+  } finally {
+    await rm(scratchDir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -419,14 +449,19 @@ async function runFalVideo(job, jobId, {
       meta.frameConformed = { aspect: frameAspect, ...(frame?.conformed ? { start: frame.conformed } : {}), ...(endFrame?.conformed ? { end: endFrame.conformed } : {}) };
     }
     const audioDataUri = audioFilePath
-      ? `data:${audioMimeType(audioFilePath)};base64,${(await readFile(audioFilePath, { signal })).toString('base64')}`
+      ? await strippedMediaDataUri(audioFilePath, { kind: 'audio', mime: audioMimeType(audioFilePath), fallbackExt: '.wav', signal })
       : null;
     // Most routes read inputs inline; a model that downloads them gets fal-hosted URLs.
     const hosted = getFalVideoModel(modelId)?.hostedInputs === true;
     const host = (dataUri, name) => (hosted && dataUri ? hostFalDataUri({ apiKey, dataUri, fileName: `${jobId}-${name}`, signal }) : dataUri);
     // An extend render continues the source clip, hosted like any other input.
     const extendUrl = async () => sourceVideoPath
-      ? host(`data:video/mp4;base64,${(await readFile(sourceVideoPath, { signal })).toString('base64')}`, 'source') : null;
+      ? host(await strippedMediaDataUri(sourceVideoPath, {
+        kind: 'video',
+        mime: extname(sourceVideoPath).toLowerCase() === '.mov' ? 'video/quicktime' : 'video/mp4',
+        fallbackExt: '.mp4',
+        signal,
+      }), 'source') : null;
     const [imageUrl, endImageUrl, audioUrl, videoUrl, ...referenceImageUrls] = editSource
       ? await uploadFalEditInputs(editSource, guidanceImages, host, signal)
       : await Promise.all([

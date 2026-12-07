@@ -9,14 +9,17 @@
  * reaches Gemini as written, with the source clip or start frame first and references after it.
  */
 import { randomUUID } from 'crypto';
-import { lstat, realpath } from 'fs/promises';
-import { basename, join, resolve } from 'path';
+import { chmod, lstat, mkdtemp, realpath, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import { basename, extname, join, resolve } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
+import { stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
 import { ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT, geminiWebAspectChoice, geminiWebSentPromptText } from '../../lib/geminiWebVideo.js';
 import { isSafeFilename } from '../../lib/pathSafety.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
 import { formatRetryWait, runWithTransientRetry } from '../../lib/provider/providerTransientRetry.js';
+import { cliPromptImageNames, stageCliPromptImages } from '../imageGen/inputImages.js';
 import { videoGenEvents } from './events.js';
 import { CLOUD_RENDER_PHASE, emitCloudRenderStatus } from './generateVideoHelpers.js';
 import { getHistoryItem } from './history.js';
@@ -201,6 +204,7 @@ async function runGeminiWebVideo(job, { prompt, aspectChoice, files, meta, uploa
   const { entry, outputPath, finishFailure, publish, fail } = runner.begin(job, { controller: new AbortController() }, { inputs: [...stagedInputs] });
   // Holds a busy chat open between resends so each one presses Gemini's Retry there.
   const session = {};
+  let scratchDir = null;
   try {
     if (entry.aborted) return finishFailure('Canceled');
     if (refining && (sourceImagePath || files.length > GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT || !prompt.trim())) {
@@ -210,9 +214,23 @@ async function runGeminiWebVideo(job, { prompt, aspectChoice, files, meta, uploa
     }
     const images = refining ? await approvedRefinementImages(files) : approvedUploadFiles(files, stagedInputs);
     const sourceClip = refining ? await approvedSourceClip(sourceVideoPath, refinement) : null;
-    const uploads = sourceClip ? [sourceClip, ...images] : images;
-    let sentAtMs = Date.now();
     const signal = entry.controller.signal;
+    const uploads = [];
+    if (sourceClip || images.length) {
+      scratchDir = await mkdtemp(join(tmpdir(), 'portos-gemini-web-vid-'));
+      await chmod(scratchDir, 0o700);
+      if (sourceClip) {
+        const ext = extname(sourceClip).toLowerCase() === '.mov' ? '.mov' : '.mp4';
+        const stagedClip = join(scratchDir, `input-clip${ext}`);
+        await stripMediaContainerMetadata(sourceClip, stagedClip, { kind: 'video', signal });
+        uploads.push(stagedClip);
+      }
+      if (images.length) {
+        await stageCliPromptImages({ paths: images, scratchDir });
+        uploads.push(...cliPromptImageNames({ paths: images, initPath: null }).paths.map((name) => join(scratchDir, name)));
+      }
+    }
+    let sentAtMs = Date.now();
     // Gemini answers "at capacity" in the chat without rendering; each resend presses Retry in that chat.
     const { chatUrl } = await runWithTransientRetry(() => renderOnGeminiWeb({
       prompt, files: uploads, sourceClip: Boolean(sourceClip), aspectChoice, outputPath, session,
@@ -233,11 +251,16 @@ async function runGeminiWebVideo(job, { prompt, aspectChoice, files, meta, uploa
         reportRetryWait(job, jobId, wait);
       },
     });
+    if (scratchDir) {
+      await rm(scratchDir, { recursive: true, force: true }).catch(() => {});
+      scratchDir = null;
+    }
     // The driver already wrote the clip to outputPath.
     await publish({ meta: { ...meta, geminiChatUrl: chatUrl } });
   } catch (err) {
     return fail(err);
   } finally {
     await closeGeminiWebSession(session);
+    if (scratchDir) await rm(scratchDir, { recursive: true, force: true }).catch(() => {});
   }
 }

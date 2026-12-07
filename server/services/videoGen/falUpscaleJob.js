@@ -8,11 +8,11 @@
  * history, takes, collections and `renderSpend` accounting.
  */
 
-import { readFile, writeFile } from 'fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { extname, join } from 'path';
 import { tmpdir } from 'os';
-import { probeVideoStreamInfo } from '../../lib/ffmpeg.js';
+import { probeVideoStreamInfo, stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
@@ -137,9 +137,21 @@ export async function runVideoUpscale(request) {
 
     const sourceStream = await probeVideoStreamInfo(sourcePath);
     assertNotAborted();
-    const sourceBytes = await readFile(sourcePath, { signal: entry.controller.signal });
-    assertNotAborted();
-    const dataUri = `data:video/mp4;base64,${sourceBytes.toString('base64')}`;
+    const stripDir = await mkdtemp(join(tmpdir(), 'portos-fal-upscale-strip-'));
+    await chmod(stripDir, 0o700);
+    let dataUri;
+    try {
+      const ext = extname(sourcePath).toLowerCase() === '.mov' ? '.mov' : '.mp4';
+      const strippedPath = join(stripDir, `upload${ext}`);
+      await stripMediaContainerMetadata(sourcePath, strippedPath, { kind: 'video', signal: entry.controller.signal });
+      assertNotAborted();
+      const sourceBytes = await readFile(strippedPath, { signal: entry.controller.signal });
+      assertNotAborted();
+      const mime = ext === '.mov' ? 'video/quicktime' : 'video/mp4';
+      dataUri = `data:${mime};base64,${sourceBytes.toString('base64')}`;
+    } finally {
+      await rm(stripDir, { recursive: true, force: true }).catch(() => {});
+    }
 
     console.log(`🔍 Upscaling video [${historyId.slice(0, 8)}] on fal-seedvr2 → ${targetResolution}`);
     videoGenEvents.emit('progress', { generationId: jobId, progress: 0.05, message: 'Uploading clip to fal.ai…' });

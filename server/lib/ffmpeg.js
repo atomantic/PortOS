@@ -64,4 +64,5 @@ export {
   buildExtendCopyArgs,
   upscaleVideo2x,
   optimizeForStreaming,
+  stripMediaContainerMetadata,
 } from './ffmpeg/transforms.js';

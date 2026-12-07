@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, rm, readFile, writeFile, stat } from 'fs/promises';
+import { chmod, copyFile, mkdir, rm, readFile, writeFile, stat } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import sharp from 'sharp';
@@ -27,6 +27,7 @@ vi.mock('../../lib/ffmpeg.js', async () => {
     optimizeForStreaming: vi.fn(async () => {}),
     generateThumbnail: vi.fn(async (_p, jobId) => `${jobId}.jpg`),
     probeVideoGeometry: vi.fn(async () => ({ width: 1280, height: 720, fps: 24, durationSec: 4, numFrames: 96 })),
+    stripMediaContainerMetadata: vi.fn(async (src, dst) => { await copyFile(src, dst); await chmod(dst, 0o600); return dst; }),
   };
 });
 

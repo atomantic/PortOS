@@ -19,8 +19,11 @@ import { maintenance } from '../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
+import { stripMediaContainerMetadata } from '../lib/ffmpeg.js';
 import { openAsBlob } from 'node:fs';
-import { basename } from 'node:path';
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 
 export const RUNWAY_API_BASE = 'https://api.dev.runwayml.com';
 // Every request names the API version it was written against.
@@ -48,28 +51,40 @@ const headers = (apiKey, json = false) => ({
 /** Upload just before dispatch: ephemeral URIs expire after 24h and never enter queue params. */
 export async function uploadRunwayVideo({ apiKey, filePath, signal }) {
   signal?.throwIfAborted();
-  const file = await openAsBlob(filePath);
-  if (file.size < 512 || file.size > 200 * 1024 * 1024) throw new Error('Runway uploads must be 512 bytes–200 MB.');
-  const registration = await fetchWithTimeout(`${RUNWAY_API_BASE}/v1/uploads`, {
-    method: 'POST', headers: headers(apiKey, true), signal,
-    body: JSON.stringify({ filename: basename(filePath), type: 'ephemeral' }),
-  }, RUNWAY_SUBMIT_TIMEOUT_MS);
-  if (!registration.ok) throw new Error(`Runway upload registration failed: HTTP ${registration.status}`);
-  const data = await registration.json();
-  if (typeof data.uploadUrl !== 'string' || !data.uploadUrl.startsWith('https://')
-    || typeof data.runwayUri !== 'string' || !data.runwayUri.startsWith('runway://')
-    || !data.fields || typeof data.fields !== 'object' || Array.isArray(data.fields)
-    || Object.values(data.fields).some((value) => typeof value !== 'string')) throw new Error('Invalid Runway upload registration.');
-  signal?.throwIfAborted();
-  const form = new FormData();
-  for (const [key, value] of Object.entries(data.fields)) form.append(key, value);
-  form.append('file', file, basename(filePath));
-  // The signed storage fields authorize this POST. Never send the API key to storage.
-  const uploaded = await fetchWithTimeout(data.uploadUrl, { method: 'POST', body: form, signal }, 10 * 60 * 1000);
-  await uploaded.body?.cancel?.();
-  if (!uploaded.ok) throw new Error(`Runway media upload failed: HTTP ${uploaded.status}`);
-  signal?.throwIfAborted();
-  return data.runwayUri;
+  const rawExt = extname(filePath).toLowerCase();
+  const ext = /^\.[a-z0-9]{1,8}$/.test(rawExt) ? rawExt : '.mp4';
+  const uploadName = `upload${ext}`;
+  const scratchDir = await mkdtemp(join(tmpdir(), 'portos-runway-upload-'));
+  await chmod(scratchDir, 0o700);
+  try {
+    const strippedPath = join(scratchDir, uploadName);
+    await stripMediaContainerMetadata(filePath, strippedPath, { kind: 'video', signal });
+    signal?.throwIfAborted();
+    const file = await openAsBlob(strippedPath);
+    if (file.size < 512 || file.size > 200 * 1024 * 1024) throw new Error('Runway uploads must be 512 bytes–200 MB.');
+    const registration = await fetchWithTimeout(`${RUNWAY_API_BASE}/v1/uploads`, {
+      method: 'POST', headers: headers(apiKey, true), signal,
+      body: JSON.stringify({ filename: uploadName, type: 'ephemeral' }),
+    }, RUNWAY_SUBMIT_TIMEOUT_MS);
+    if (!registration.ok) throw new Error(`Runway upload registration failed: HTTP ${registration.status}`);
+    const data = await registration.json();
+    if (typeof data.uploadUrl !== 'string' || !data.uploadUrl.startsWith('https://')
+      || typeof data.runwayUri !== 'string' || !data.runwayUri.startsWith('runway://')
+      || !data.fields || typeof data.fields !== 'object' || Array.isArray(data.fields)
+      || Object.values(data.fields).some((value) => typeof value !== 'string')) throw new Error('Invalid Runway upload registration.');
+    signal?.throwIfAborted();
+    const form = new FormData();
+    for (const [key, value] of Object.entries(data.fields)) form.append(key, value);
+    form.append('file', file, uploadName);
+    // The signed storage fields authorize this POST. Never send the API key to storage.
+    const uploaded = await fetchWithTimeout(data.uploadUrl, { method: 'POST', body: form, signal }, 10 * 60 * 1000);
+    await uploaded.body?.cancel?.();
+    if (!uploaded.ok) throw new Error(`Runway media upload failed: HTTP ${uploaded.status}`);
+    signal?.throwIfAborted();
+    return data.runwayUri;
+  } finally {
+    await rm(scratchDir, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 /** A short, single-line reason from a Runway error body (`error`, `issues`), or ''. */
