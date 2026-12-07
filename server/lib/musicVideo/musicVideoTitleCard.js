@@ -74,7 +74,7 @@ export const TITLE_CARD_DEFAULTS = Object.freeze({
   startSec: 2, endSec: 8, fadeSec: 0.8, fadeOutSec: 0.8, position: 'lower-left', font: 'display', size: 100, color: '#f3ead7',
   style: 'outline', titleColor: '', accentColor: '',
   outro: false, outroStartSec: null, outroEndSec: null,
-  slideIn: 'none', slideSec: 0.8, slidePct: 12, steady: false,
+  slideIn: 'none', slideSec: 0.8, slidePct: 12, steady: true,
 });
 
 const clampNum = (value, min, max, fallback) => {
@@ -88,10 +88,9 @@ const hexOr = (value, fallback) => (typeof value === 'string' && /^#[0-9a-f]{6}$
 /**
  * A stored title card from any input (null for none). Missing fields take
  * TITLE_CARD_DEFAULTS; the window keeps at least TITLE_CARD_LIMITS.windowMin.
- * Two defaults follow another field, so a card stored before they existed
- * draws as it did: `fadeOutSec` takes `fadeSec` (which was both fades), and
- * `steady` follows the look (the `mtv` lower third is a broadcast graphic,
- * the `outline` look reads like the lyrics and stays in the film).
+ * `fadeOutSec` takes `fadeSec` (which was both fades) so older cards keep
+ * symmetric fades, and `steady` defaults to `true` so every title card renders
+ * over film effects unless the director explicitly sets `steady: false`.
  */
 export function normalizeTitleCard(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
@@ -132,7 +131,7 @@ export function normalizeTitleCard(input) {
     slideIn: TITLE_CARD_SLIDES.includes(input.slideIn) ? input.slideIn : D.slideIn,
     slideSec: round3(clampNum(input.slideSec, L.slideSecMin, L.slideSecMax, D.slideSec)),
     slidePct: round3(clampNum(input.slidePct, L.slidePctMin, L.slidePctMax, D.slidePct)),
-    steady: typeof input.steady === 'boolean' ? input.steady : style === 'mtv',
+    steady: typeof input.steady === 'boolean' ? input.steady : D.steady,
   };
 }
 
@@ -166,7 +165,7 @@ export function titleCardVisible(card) {
 
 /** True when the card draws something and is drawn over the film look rather than under it. */
 export function titleCardSteady(card) {
-  return titleCardVisible(card) && (typeof card.steady === 'boolean' ? card.steady : card.style === 'mtv');
+  return titleCardVisible(card) && (typeof card.steady === 'boolean' ? card.steady : TITLE_CARD_DEFAULTS.steady);
 }
 
 /** Every render style can draw the card over the film look. */
@@ -419,7 +418,7 @@ export function titleCardRuntimeSource(card = null, { fonts = {}, untilSec = nul
   let canvas = null;
   const UNTIL = ${typeof untilSec === 'number' && Number.isFinite(untilSec) ? untilSec : 'Infinity'};
   const showing = () => !!card && t < UNTIL && titleCardAlpha(card, t) > 0;
-  const steady = () => !!card && (typeof card.steady === 'boolean' ? card.steady : card.style === 'mtv');
+  const steady = () => !!card && (typeof card.steady === 'boolean' ? card.steady : true);
   // Move the canvas into the top layer or back out of it. A browser without popovers keeps it an ordinary layer.
   const topLayer = (on) => {
     if (typeof canvas.showPopover !== 'function') return;

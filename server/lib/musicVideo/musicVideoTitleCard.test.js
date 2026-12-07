@@ -52,12 +52,12 @@ describe('end showing', () => {
 });
 
 describe('fades, slide and steady', () => {
-  // Uniquely catches a stored card drawing differently after the upgrade: a fade out that
-  // no longer matches the fade in, a slide nobody asked for, or an outline card lifted out of the film.
-  it('draws a card stored before these fields as it did, apart from an mtv card turning steady', () => {
+  // Uniquely catches a stored card losing symmetric fades, picking up an unrequested slide, or
+  // failing to default to steady (over film effects) for both outline and mtv looks.
+  it('keeps symmetric fades and no slide on older cards, and defaults every look to steady', () => {
     const stored = { enabled: true, title: 'Example Song', startSec: 2, endSec: 8, fadeSec: 0.5 };
     const card = normalizeTitleCard(stored);
-    expect(card).toMatchObject({ fadeSec: 0.5, fadeOutSec: 0.5, slideIn: 'none', slideSec: 0.8, slidePct: 12, steady: false });
+    expect(card).toMatchObject({ fadeSec: 0.5, fadeOutSec: 0.5, slideIn: 'none', slideSec: 0.8, slidePct: 12, steady: true });
     // The one fade at both ends of the window; a live page can also be handed the stored shape itself.
     for (const shape of [card, stored]) {
       expect([1.99, 2, 2.25, 2.5, 5, 7.5, 7.75, 8].map((t) => titleCardAlpha(shape, t))).toEqual([0, 0, 0.5, 1, 1, 1, 0.5, 0]);
@@ -65,12 +65,14 @@ describe('fades, slide and steady', () => {
     }
     expect(normalizeTitleCard({ ...stored, style: 'mtv' }).steady).toBe(true);
     expect(titleCardSteady({ ...stored, style: 'mtv' })).toBe(true);
-    expect(titleCardSteady(stored)).toBe(false);
+    expect(titleCardSteady(stored)).toBe(true);
   });
 
-  it('keeps the director\'s steady choice over the look\'s default, and counts only a card that draws', () => {
+  it('respects an explicit steady choice over the default, and counts only a card that draws', () => {
     expect(normalizeTitleCard({ style: 'mtv', steady: false }).steady).toBe(false);
+    expect(normalizeTitleCard({ style: 'outline', steady: false }).steady).toBe(false);
     expect(normalizeTitleCard({ style: 'outline', steady: true }).steady).toBe(true);
+    expect(titleCardSteady(normalizeTitleCard({ title: 'Example Song', steady: false }))).toBe(false);
     expect(titleCardSteady(normalizeTitleCard({ title: 'Example Song', steady: true }))).toBe(true);
     expect(titleCardSteady(normalizeTitleCard({ title: 'Example Song', steady: true, enabled: false }))).toBe(false);
     expect(titleCardSteady(normalizeTitleCard({ steady: true }))).toBe(false);

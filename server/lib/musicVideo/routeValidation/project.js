@@ -575,7 +575,7 @@ const musicVideoTitleCardSchema = z.object({
   slideIn: z.enum(TITLE_CARD_SLIDES).optional(),
   slideSec: z.number().min(TITLE_CARD_LIMITS.slideSecMin).max(TITLE_CARD_LIMITS.slideSecMax).optional(),
   slidePct: z.number().min(TITLE_CARD_LIMITS.slidePctMin).max(TITLE_CARD_LIMITS.slidePctMax).optional(),
-  // Drawn over the film look and shot effects; absent, the `mtv` look is steady and `outline` is not.
+  // Drawn over the film look and shot effects; defaults to true when absent.
   steady: z.boolean().optional(),
 }).strict();
 
