@@ -26,6 +26,7 @@ import { claimIssueNumber } from '../lib/issueClaimEvidence.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
 import { appWorktreeSlug } from '../lib/worktreeOwnership.js';
 import { queueWorktreeCreate } from './worktree/mutationQueue.js';
+import { pathsEqual } from './worktree/paths.js';
 
 /** The claim branch PortOS cuts for this task at spawn, or null when the agent cuts its own. */
 export function serverClaimCheckoutBranch(task) {
@@ -49,8 +50,8 @@ function claimCheckoutPath(app, issueNumber, worktreesRoot = PATHS.worktrees) {
  * there now is this add's debris. Best-effort: each step swallows its error.
  */
 async function rollBackClaimCheckout(sourceWorkspace, worktreePath, branch, addError) {
-  const [{ listWorktrees, WORKTREE_ADD_TIMEOUT_MS }, { cleanupOrphanBranch }, { pathsEqual }] = await Promise.all([
-    import('./worktreeManager.js'), import('./worktree/create.js'), import('./worktree/paths.js'),
+  const [{ listWorktrees, WORKTREE_ADD_TIMEOUT_MS }, { cleanupOrphanBranch }] = await Promise.all([
+    import('./worktreeManager.js'), import('./worktree/create.js'),
   ]);
   // Forced twice: a killed add leaves its registration locked as "initializing".
   await execGit(['worktree', 'remove', '--force', '--force', worktreePath], sourceWorkspace,
@@ -129,7 +130,7 @@ export async function provisionClaimCheckout({ app, sourceWorkspace, branch, wor
   if (refused) return { refused };
 
   const dependencies = await linkWorktreeDependencies(sourceWorkspace, worktreePath, {
-    verifyRootLockfile: app.id !== PORTOS_APP_ID,
+    verifyRootLockfile: Boolean(app?.id) && app.id !== PORTOS_APP_ID && !pathsEqual(sourceWorkspace, PATHS.root),
   }).catch(error => {
     console.error(`❌ Provisioning dependencies into ${worktreePath} failed: ${error.message}`);
     return null;
