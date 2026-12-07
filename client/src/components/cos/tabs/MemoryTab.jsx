@@ -532,7 +532,7 @@ export default function MemoryTab({ apps = [] }) {
                     <div className="text-xs text-gray-500 mt-2 flex flex-wrap items-center gap-2">
                       <span>{formatDateNumeric(memory.createdAt)}</span>
                       <span>*</span>
-                      <span>importance: {formatPercent((memory.importance || 0.5) * 100, { decimals: 0 })}</span>
+                      <span>importance: {formatPercent((memory.importance ?? 0.5) * 100, { decimals: 0 })}</span>
                       {getAppName(memory.sourceAppId, apps) && (
                         <>
                           <span>*</span>

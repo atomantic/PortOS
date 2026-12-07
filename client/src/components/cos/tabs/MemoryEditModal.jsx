@@ -31,8 +31,8 @@ export default function MemoryEditModal({ memory, apps, onSave, onClose, onArchi
     category: memory.category || 'other',
     tags: memory.tags || [],
     sourceAppId: memory.sourceAppId || '',
-    importance: memory.importance || 0.5,
-    confidence: memory.confidence || 0.8
+    importance: memory.importance ?? 0.5,
+    confidence: memory.confidence ?? 0.8
   });
   const [newTag, setNewTag] = useState('');
   const [saving, setSaving] = useState(false);
