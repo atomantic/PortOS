@@ -30,6 +30,41 @@ export const geminiRetryWaitBegan = (wait) => wait.remainingMs === TRANSIENT_RET
 /** The tab should stay open after this failure: the user has something to do or see there. */
 export const geminiWebKeepsTab = (err) => ['GEMINI_WEB_CONSENT_REQUIRED', 'PUBLISH_LOGIN_REQUIRED', 'GEMINI_WEB_TIMEOUT', 'GEMINI_WEB_DOWNLOAD_FAILED'].includes(err?.code);
 
+/**
+ * Return the live tab's URL, or null if the tab is closed or unreadable.
+ */
+export function getGeminiPageUrl(page) {
+  if (!page || page.isClosed?.()) return null;
+  try {
+    const raw = page.url?.();
+    return typeof raw === 'string' && raw ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Return the live Gemini conversation URL (e.g. `https://gemini.google.com/app/<id>`),
+ * or null when the tab is closed, unreadable, or still on the bare `/app` composer.
+ */
+export function getGeminiChatUrl(page) {
+  const raw = getGeminiPageUrl(page);
+  if (!raw) return null;
+  const parsed = URL.parse(raw);
+  if (!parsed || parsed.hostname !== 'gemini.google.com') return null;
+  if (!/^(\/u\/\d+)?\/app\/[^/]+\/?$/.test(parsed.pathname)) return null;
+  return raw;
+}
+
+/** Describe whether the Gemini conversation tab is still open, for download failure messages. */
+export function describeGeminiChatState(page) {
+  const chatUrl = getGeminiChatUrl(page);
+  if (chatUrl) return `The chat is still open in the PortOS Browser (${chatUrl}).`;
+  const pageUrl = getGeminiPageUrl(page);
+  if (pageUrl) return `No conversation URL was captured (tab is at ${pageUrl}).`;
+  return 'The Gemini tab is no longer open.';
+}
+
 export async function hasSignInLink(page) {
   return Boolean(await page.getByRole('link', { name: /^Sign in$/i }).count().catch(() => 0));
 }
@@ -152,6 +187,7 @@ export async function runGeminiWebChat({
   let keepTab = false;
   let keepSession = false;
   let retriedText = null;
+  let promptSent = false;
   try {
     page ||= await context.newPage();
     const tab = page;
@@ -162,6 +198,7 @@ export async function runGeminiWebChat({
       if (reuse) {
         retriedText = await step(LABEL, 'press Retry', () => pressRetry(tab, readLatestResponse));
         if (retriedText !== null) {
+          promptSent = true;
           onPhase?.('send');
           return;
         }
@@ -182,12 +219,13 @@ export async function runGeminiWebChat({
       const send = await step(LABEL, 'wait for the uploads', () => waitForSendReady(tab));
       await step(LABEL, `check ${tool.menuItem} is still on`, () => assertToolOn(tab, tool, enableTool));
       if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
+      promptSent = true;
       onPhase?.('send');
       await step(LABEL, 'send the prompt', () => send.click({ timeout: STEP_TIMEOUT_MS }));
     }, { label: LABEL, status: tool.status, focus: () => tab.bringToFront() });
 
     onPhase?.('wait');
-    const url = await waitForResult(page, { deadline, signal, retriedText, onWait: () => onPhase?.('wait') });
+    const url = await waitForResult(page, { deadline, signal, retriedText, promptSent, onWait: () => onPhase?.('wait') });
     if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
     onPhase?.('fetch');
     const result = await download(page, context, url);

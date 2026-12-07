@@ -301,11 +301,26 @@ describe('geminiWebDriver (imageGen)', () => {
     expect(log.fetches.map((fetch) => fetch.url)).toEqual(['https://lh3.googleusercontent.com/full.png']);
   });
 
-  it('times out naming an image', async () => {
-    const { connect } = fakeGeminiImage({ answers: [{ responded: true, mediaUrl: null, text: 'Working on it', finished: false }] });
+  it('times out naming an image and includes the conversation URL when open', async () => {
+    const chatUrl = 'https://gemini.google.com/app/img-chat-42';
+    const { connect } = fakeGeminiImage({ url: chatUrl, answers: [{ responded: true, mediaUrl: null, text: 'Working on it', finished: false }] });
     await expect(renderOnGeminiWebImage({ prompt: 'test', deadline: Date.now() - 1, connect })).rejects.toMatchObject({
       code: 'GEMINI_WEB_TIMEOUT',
-      message: 'Gemini did not deliver an image in time. The chat is still open in the PortOS Browser, so it may yet finish there.',
+      message: `Gemini did not deliver an image in time. The chat is still open in the PortOS Browser (${chatUrl}), so it may yet finish there.`,
     });
+  });
+
+  it('does not claim an open chat on image download failure when tab is on /app', async () => {
+    const { log, connect } = fakeGeminiImage({
+      url: 'https://gemini.google.com/app',
+      answers: [{ responded: true, mediaUrl: 'https://example.test/generated.png', text: '', finished: true }],
+    });
+    await expect(renderOnGeminiWebImage({
+      prompt: 'test', deadline: Date.now() + 60_000, connect,
+    })).rejects.toMatchObject({
+      code: 'GEMINI_WEB_DOWNLOAD_FAILED',
+      message: 'Gemini returned an unexpected image source. No conversation URL was captured (tab is at https://gemini.google.com/app).',
+    });
+    expect(log.fetches).toEqual([]);
   });
 });

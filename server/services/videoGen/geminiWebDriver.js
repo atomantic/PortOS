@@ -22,7 +22,7 @@ import { writeFile } from 'fs/promises';
 import { sleep } from '../../lib/fileCore.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
 import { step } from '../musicVideo/publish/browser.js';
-import { fail, isToolChipActive, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS, visibleToolChip } from '../geminiWebSession.js';
+import { describeGeminiChatState, fail, getGeminiChatUrl, getGeminiPageUrl, isToolChipActive, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS, visibleToolChip } from '../geminiWebSession.js';
 
 export { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal } from '../geminiWebSession.js';
 
@@ -115,14 +115,37 @@ const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.
   };
 }, { mark: RETRIED_MARK, selector: media });
 
+/** Build a timeout error that reflects whether a Gemini conversation tab is actually open. */
+function buildTimeoutError(page, tool, { responded = false, promptSent = true } = {}) {
+  const prefix = `Gemini did not deliver ${withArticle(tool.noun)} in time.`;
+  const chatUrl = getGeminiChatUrl(page);
+  if (chatUrl) {
+    return fail('GEMINI_WEB_TIMEOUT', `${prefix} The chat is still open in the PortOS Browser (${chatUrl}), so it may yet finish there.`, 504);
+  }
+  const pageUrl = getGeminiPageUrl(page);
+  if (responded) {
+    const detail = pageUrl
+      ? `Gemini began responding, but no conversation URL was captured (tab is at ${pageUrl}).`
+      : 'Gemini began responding, but the tab is no longer open.';
+    return fail('GEMINI_WEB_TIMEOUT', `${prefix} ${detail}`, 504);
+  }
+  if (!promptSent) {
+    return fail('GEMINI_WEB_TIMEOUT', `${prefix} The prompt was not sent and no conversation was started.`, 504);
+  }
+  const detail = pageUrl
+    ? `The prompt was sent, but no conversation started (tab is at ${pageUrl} with no response).`
+    : 'The prompt was sent, but no conversation tab is open.';
+  return fail('GEMINI_WEB_TIMEOUT', `${prefix} ${detail}`, 504);
+}
+
 /** Wait for the sent prompt's media. A short answer with none that reads as a refusal is reported in Gemini's own words. */
-async function waitForMedia(page, tool, read, { deadline, signal, onWait, retriedText = null }) {
+async function waitForMedia(page, tool, read, { deadline, signal, onWait, retriedText = null, promptSent = true }) {
   let refusal = null;
   let refusalPolls = 0;
   const settleAt = Date.now() + RETRY_SETTLE_MS;
   let replaced = retriedText === null;
   const pollMs = tool.pollMs ?? RENDER_POLL_MS;
-  const timedOut = () => fail('GEMINI_WEB_TIMEOUT', `Gemini did not deliver ${withArticle(tool.noun)} in time. The chat is still open in the PortOS Browser, so it may yet finish there.`, 504);
+  const timedOut = (state) => buildTimeoutError(page, tool, { responded: Boolean(state?.responded), promptSent });
   for (;;) {
     if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
     const state = await read(page);
@@ -131,7 +154,7 @@ async function waitForMedia(page, tool, read, { deadline, signal, onWait, retrie
     // retried answer on screen is the old one and says nothing about the retry.
     replaced ||= !state.retried || state.text !== retriedText || !state.finished || Date.now() > settleAt;
     if (!replaced) {
-      if (Date.now() > deadline) throw timedOut();
+      if (Date.now() > deadline) throw timedOut(state);
       onWait?.();
       await sleep(pollMs);
       continue;
@@ -156,14 +179,14 @@ async function waitForMedia(page, tool, read, { deadline, signal, onWait, retrie
       const snippet = state.text.replace(/\s+/g, ' ').slice(0, 200);
       throw fail(tool.noResultCode, `Gemini finished without returning ${withArticle(tool.noun)}${snippet ? `: "${snippet}"` : ''}.`, 502);
     }
-    if (Date.now() > deadline) throw timedOut();
+    if (Date.now() > deadline) throw timedOut(state);
     onWait?.();
     await sleep(pollMs);
   }
 }
 
-async function downloadMedia(context, tool, url, outputPath) {
-  const failed = (detail) => fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the ${tool.item} from Gemini (${detail}). It is still in the open chat.`);
+async function downloadMedia(page, context, tool, url, outputPath) {
+  const failed = (detail) => fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the ${tool.item} from Gemini (${detail}). ${describeGeminiChatState(page)}`);
   const response = await context.request.get(url, { timeout: DOWNLOAD_TIMEOUT_MS }).catch((err) => {
     throw failed(err.message.split('\n')[0]);
   });
@@ -197,7 +220,7 @@ async function downloadMedia(context, tool, url, outputPath) {
 export async function renderOnGeminiWeb({
   tool = GEMINI_WEB_TOOLS.video, aspectChoice = null, choices = [], outputPath,
   enableTool: enable = enableTool, chooseOptions, readLatestResponse: read = (page) => readLatestResponse(page, tool.media),
-  download = (_page, context, url) => downloadMedia(context, tool, url, outputPath),
+  download = (page, context, url) => downloadMedia(page, context, tool, url, outputPath),
   ...request
 }) {
   const { chatUrl, result } = await runGeminiWebChat({

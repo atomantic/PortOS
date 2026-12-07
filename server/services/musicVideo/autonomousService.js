@@ -349,7 +349,15 @@ export async function startAutonomousVideo(input, { autoApproveAuthorized = fals
     throw runError(400, 'VALIDATION_ERROR', 'Target duration is available when making a new song');
   }
   if (brief.orchestrator) Object.assign(brief, orchestratorGrant(autoApproveAuthorized));
-  await deps.assertReviewerEligible(autonomousProductionReviewer(brief));
+  try {
+    await deps.assertReviewerEligible(autonomousProductionReviewer(brief));
+  } catch (err) {
+    if (brief.llmStages?.review || err?.code !== 'PRODUCTION_REVIEWER_UNAVAILABLE' || err?.status !== 422) throw err;
+    const fallback = await deps.findFallbackReviewer();
+    if (!fallback) throw err;
+    await deps.assertReviewerEligible(fallback);
+    brief.llmStages = { ...brief.llmStages, review: fallback };
+  }
   const { review: _review, ...directionStages } = brief.llmStages || {};
   await assertBriefVideoModelsCapable(brief.tools, brief.models);
   const song = input?.fromProjectId ? await loadSongSource(input.fromProjectId) : null;
