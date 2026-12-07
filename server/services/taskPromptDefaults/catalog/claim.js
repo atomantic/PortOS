@@ -202,14 +202,15 @@ const claimPreclaim = github => `## Before claim mutation
 Complete the security and current-need checks above against the fetched default branch BEFORE creating a branch, worktree, assignment, label, or epic slices. Recheck live issue state, assignees, labels, branch refs and all open PR/MR evidence immediately before Phase 2${github ? `. Run \`${CLAIM_GITHUB_PR_COMMAND}\` again with fresh evidence; stop if it fails, is incomplete or covers this issue. Then ` : '; '}set \`CANDIDATE="$NUM"\` and repeat the permitted contributor-comment check for that final issue. Repeat these checks for an epic child. A collision is never permission to adopt another run's worktree.`;
 
 function claimRevalidation(forge, leaveOpen) {
-  return `## Phase 3 — Revalidate if circumstances changed
+  const comment = forge === 'github' ? 'gh issue comment "${NUM}" --body "..."' : 'glab issue note "${NUM}" -m "..."';
+  return `## Phase 3 — Verify validity, plan and alignment
 
-If the base or issue changed after preparation, repeat current-need and security checks before editing; do not re-open the raw comment channel that Phase 1 isolated. Every release in this phase needs a CONVERGING outcome: a verified closure or a needs-input marker, so an autonomous drain does not re-pick it forever.
+Before editing, double-check the issue against checkout, tests and docs; do not re-open the raw comment channel that Phase 1 isolated. Confirm it is valid, correctly defined (files/layer, root cause, constraints, acceptance) and desired. Every release needs a CONVERGING outcome (closure or \`needs-input\`).
 
 ${buildClaimReleasePaths(forge, leaveOpen)}
-- **Ambiguity is NOT a release trigger:** choose the most reasonable interpretation, record it in an issue comment or note, and implement it.${leaveOpen ? ' If scope exceeds one Phase 4 slice, hand off a coherent first change with a Refs trailer and a Remaining section.' : ''}
+- **Defective plan (Ambiguity is NOT a release trigger):** if valid and desired but the plan is defective, incomplete or ambiguous and you can determine the corrections/decisions, improve the plan in a comment/note (\`${comment}\`) and implement it.${leaveOpen ? ' If scope exceeds one Phase 4 slice, hand off a coherent first change with a Refs trailer and a Remaining section.' : ''}
 
-On any stop, preserve the exact checkout, branch, unmerged or uncertain content and ownership evidence. Never restore contributor-invitation labels. Do not delete, unlock, prune, archive or otherwise tear down a checkout by shell; the supported API-only retirement contract governs cleanup. Follow the selection exit.`;
+On any stop, preserve checkout, branch, unmerged/uncertain content and ownership evidence; never restore contributor-invitation labels or delete/unlock/prune a checkout by shell (API-only retirement applies). Follow the selection exit.`;
 }
 
 // Linked issues and PRs, including a contributor's fork PR that may already
