@@ -322,7 +322,7 @@ describe.skipIf(!canRun)('Environment greybox in Chromium', () => {
       launchOptions: { executablePath: chrome, args: ['--mute-audio', '--enable-unsafe-swiftshader',
         process.platform === 'darwin' ? '--disable-gpu' : '--use-angle=swiftshader'] },
       viteConfig: temp => ({
-        configFile: false, root: client, cacheDir: join(temp, 'vite-cache'),
+        configFile: false, root: client, publicDir: false, cacheDir: join(temp, 'vite-cache'),
         css: { postcss: { plugins: [tailwind({ base: client })] } },
         resolve: { dedupe: ['three'] },
         optimizeDeps: { entries: ['src/pages/CatalogIngredient.jsx', 'src/components/catalog/GreyboxPanel.jsx', 'src/components/catalog/GreyboxViewer.jsx'], include: ['react', 'react-dom/client'] },

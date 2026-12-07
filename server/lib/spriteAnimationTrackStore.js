@@ -13,6 +13,7 @@
 
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { fileURLToPath } from 'url';
 import { PATHS } from './fileUtils.js';
 import {
   ANIMATION_TRACKS, WALK_TRACK, assertAnimationTrackRows, getAnimationTrack,
@@ -23,10 +24,12 @@ export const ANIMATION_TRACK_STORE_REL = 'sprites/animation-tracks.json';
 /** The store's on-disk layout version (distinct from any per-row shape version). */
 export const ANIMATION_TRACK_STORE_SCHEMA_VERSION = 1;
 
+const ANIMATION_TRACK_SEED_PATH = fileURLToPath(new URL('../../data.reference/sprites/animation-tracks.json', import.meta.url));
+
 /** The user-owned store — authoritative when it exists. */
 export const animationTrackStorePath = () => join(PATHS.data, ANIMATION_TRACK_STORE_REL);
 /** The shipped seed, read only when the user copy is absent (see the header). */
-export const animationTrackSeedPath = () => join(PATHS.root, 'data.reference', ANIMATION_TRACK_STORE_REL);
+export const animationTrackSeedPath = () => ANIMATION_TRACK_SEED_PATH;
 
 // The merged table, `null` until first resolve; caches only the merged result (memoizing raw rows would pin a set that failed validation, so a fixed JSON would keep reporting the stale error).
 let cachedEffectiveTracks = null;
