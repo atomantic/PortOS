@@ -152,6 +152,7 @@ export function resolveRsyncBinary(env = process.env) {
 const OPENRSYNC_ERROR = /^rsync(?:\(\d+\))?: error: (.+): ([a-z_]+) \((\d+)\)(?: in (.+))?\s*:\s*(.+)$/;
 const OPENRSYNC_DIAGNOSTIC = /^rsync(?:\(\d+\))?: (?:warning|error): (.+): ([a-z_]+|\(l\)stat|could not stat|unreadable directory): (.+)$/;
 const OPENRSYNC_DIRECTORY_OPEN = /^rsync(?:\(\d+\))?: error: open (.+): (.+)$/;
+const OPENRSYNC_SKIPPING_EXCLUDED = /^rsync(?:\(\d+\))?: warning: (.+): skipping excluded file$/;
 const GNU_PARTIAL_SUMMARY = /^rsync error: some files(?:\/attrs)? were not transferred \(see previous errors\) \(code 23\) at \w+\.c\(\d+\)(?: \[[-\w=.]+\])?$/;
 const FILE_LIST_SOURCE_OPS = new Set(['could not stat', 'unreadable directory', 'readlink', 'stat', '(l)stat']);
 const MISSING_SOURCE_OPS = new Set([...FILE_LIST_SOURCE_OPS, 'open', 'lstat', 'opendir']);
@@ -180,6 +181,9 @@ function parseRsyncDiagnostic(line) {
   }
   const opening = line.match(OPENRSYNC_DIRECTORY_OPEN);
   if (opening) return { path: opening[1], missingSource: opening[2] === 'No such file or directory', sourceList: true };
+
+  const skipped = line.match(OPENRSYNC_SKIPPING_EXCLUDED);
+  if (skipped) return { path: skipped[1], skippedExcluded: true };
 
   return { path: line.match(/^rsync: .*?"(.+?)"/)?.[1] };
 }
@@ -243,10 +247,11 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
 
     const stderrReader = createLineReader((line) => {
       if (!line.trim() || GNU_PARTIAL_SUMMARY.test(line)) return;
-      const { path, cwd, vanished, missingSource, sourceList } = parseRsyncDiagnostic(line);
+      const { path, cwd, vanished, missingSource, sourceList, skippedExcluded } = parseRsyncDiagnostic(line);
       const absolute = Boolean(path && isAbsolute(path));
       const destinationPath = absolute ? pathWithin(destDir, path) : null;
       const sourcePath = destinationPath ? null : pathWithin(srcDir, path);
+      if (skippedExcluded && allowVanishedSources && scanningSourceFileList && sourcePath) return;
       const affectedPath = destinationPath ?? sourcePath;
       if (affectedPath) affectedPaths.add(affectedPath);
       // In a non-delete files-from pass the source list diagnostics can be
