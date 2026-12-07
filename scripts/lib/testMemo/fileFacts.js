@@ -312,6 +312,9 @@ function scanToken(x, i) {
   if (token.t === 'tpl') {
     // `${ROOT}/docs/x.md`: the hole holds the anchor, the template is the expression.
     if (token.exprs.some((expr) => anchorInside(ctx, expr))) recordWidest(x, i);
+    // Scan each hole too so calls like `readFileSync(new URL(..., import.meta.url))`
+    // nested inside a larger template literal are still recorded.
+    for (const expr of token.exprs) scanExpr(x, expr);
     return;
   }
   if (token.t !== 'id') return;
@@ -327,6 +330,12 @@ function scanToken(x, i) {
   else if (open !== null && token.v === 'toMatchFileSnapshot') scanFileSnapshot(x, open);
   // Anchors anywhere else: the widest path expression around them is an input.
   else if (isAnchorUse(x, i, open, isMember)) recordWidest(x, i);
+}
+
+function scanExpr(x, expr) {
+  if (!expr.length) return;
+  const sub = { ...x, tokens: expr, match: matchBrackets(expr) };
+  for (let i = 0; i < expr.length; i += 1) scanToken(sub, i);
 }
 
 function recordWidest(x, i) {

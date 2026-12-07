@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { pathWithin } from '../../../lib/pathWithin.js';
 import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
 import sharp from 'sharp';
 import { browserSuiteCanRun, resolveTestChrome } from '../browserSuiteGate.js';
@@ -16,6 +18,7 @@ import { TITLE_CARD_FONT_FACES, titleCardRuntimeSource } from './musicVideoTitle
  */
 const chrome = resolveTestChrome();
 const canRun = browserSuiteCanRun('title card browser', { Chrome: chrome });
+const TITLE_CARD_FONTS_DIR = join(import.meta.dirname, '../../services/musicVideo/titleCardFonts');
 
 const W = 640;
 const H = 360;
@@ -114,7 +117,7 @@ describe.skipIf(!canRun)('title card runtime in Chrome', () => {
 
   it('draws a bundled face it was handed, on a page that declares none', async () => {
     const { family, file } = TITLE_CARD_FONT_FACES.pacifico;
-    const src = `data:font/woff2;base64,${readFileSync(new URL(`../../services/musicVideo/titleCardFonts/${file}`, import.meta.url)).toString('base64')}`;
+    const src = `data:font/woff2;base64,${readFileSync(pathWithin(TITLE_CARD_FONTS_DIR, file)).toString('base64')}`;
     const other = await browser.newPage({ viewport: { width: W, height: H } });
     const card = { title: 'Example Song', artist: 'Example Artist', startSec: 0, endSec: 8, font: 'pacifico' };
     await other.setContent(`<!doctype html><html><head><script>${titleCardRuntimeSource(card, { fonts: { [family]: src } })}</script></head><body></body></html>`);

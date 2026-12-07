@@ -297,6 +297,19 @@ function cssReferences(a, rel) {
  * inputs (a PostCSS config, theme modules) were never served, so nothing
  * vouches for what they import: their relative imports are followed whole.
  */
+function ancestorManifests(a, dir) {
+  const found = [];
+  for (let at = dir; ; at = posix.dirname(at)) {
+    const base = at === '.' ? '' : at;
+    for (const name of SERVED_ROOT_MANIFESTS) {
+      const rel = base === '' ? name : `${base}/${name}`;
+      if (a.fs.kind(rel) === 'file') found.push(rel);
+    }
+    if (base === '') break;
+  }
+  return found;
+}
+
 function servedTree(a, dir, servedFiles) {
   const files = new Set();
   const absent = new Set();
@@ -304,19 +317,11 @@ function servedTree(a, dir, servedFiles) {
   const served = new Set(servedFiles);
   const rootFiles = tree(a, dir, /^[^.]/);
   if (rootFiles === null) return null;
-  const pending = [...served, ...rootFiles];
+  const pending = [...served, ...rootFiles, ...ancestorManifests(a, dir)];
   for (const input of BROWSER_SERVED_SHARED_INPUTS[dir] ?? []) {
     const kind = a.fs.kind(input);
     if (kind === 'file') pending.push(input);
     else if (kind === 'dir') pending.push(...(tree(a, input) ?? listedTree(a, input) ?? []));
-  }
-  for (let at = dir; ; at = posix.dirname(at)) {
-    const base = at === '.' ? '' : at;
-    for (const name of SERVED_ROOT_MANIFESTS) {
-      const rel = base === '' ? name : `${base}/${name}`;
-      if (a.fs.kind(rel) === 'file') pending.push(rel);
-    }
-    if (base === '') break;
   }
   while (pending.length) {
     const rel = pending.pop();
@@ -342,9 +347,9 @@ const IMPORT_GLOB = /\bimport\.meta\.glob/;
  * saw, or a served module expands `import.meta.glob`, whose matches a new
  * file joins without changing any served byte.
  */
-function servedFilesFor(a, testRel, served, dir) {
+function servedFilesFor(a, owners, served, dir) {
   if (!served || !served.roots.includes(dir) || served.files.some(outsideRepository)) return null;
-  if (UNRECORDED_SERVER_CALL.test(a.fs.read(testRel)?.toString('utf8') ?? '')) return null;
+  if (owners.some((rel) => UNRECORDED_SERVER_CALL.test(a.fs.read(rel)?.toString('utf8') ?? ''))) return null;
   const globs = served.files.some((rel) => JS_EXT.test(rel) && IMPORT_GLOB.test(a.fs.read(rel)?.toString('utf8') ?? ''));
   return globs ? null : served.files;
 }
@@ -708,7 +713,12 @@ function addHandedDir(a, dir, own, into, servedFiles = null) {
   if (data === null) return `directory input too large: ${dir}`;
   foldDataTree(into, dir, data);
   if (servedFiles) into.servedRoots?.add(dir);
-  else into.directoryInputs?.add(dir);
+  else {
+    // Tools rooted at `dir` (such as Vite) also walk upward for workspace manifests
+    // (`package.json`, `postcss.config.*`), matching what `servedTree` keys.
+    for (const manifest of ancestorManifests(a, dir)) into.inputs.add(manifest);
+    into.directoryInputs?.add(dir);
+  }
   return null;
 }
 
@@ -924,12 +934,26 @@ function reportVoidedTrusts(a, g) {
   }
 }
 
+const TEST_FIXTURE_HELPER = /(?:\.fixture|\.testFixtures)\.[cm]?[jt]sx?$/;
+
+function browserFixtureOwners(testRel, members) {
+  const owners = [testRel];
+  for (const rel of members) if (rel !== testRel && TEST_FIXTURE_HELPER.test(rel)) owners.push(rel);
+  return owners;
+}
+
 function addBrowserInputs(a, g, testRel, served) {
-  const own = factsFor(a, testRel);
-  for (const problem of own.handedProblems) g.unresolvedInputs.push(`${testRel}: ${problem}`);
-  for (const dir of own.handedDirs) {
-    const problem = addHandedDir(a, dir, own, g, servedFilesFor(a, testRel, served, dir));
-    if (problem) g.unresolvedInputs.push(`${testRel}: ${problem}`);
+  const owners = browserFixtureOwners(testRel, g.members);
+  const seenDirs = new Set();
+  for (const ownerRel of owners) {
+    const own = factsFor(a, ownerRel);
+    for (const problem of own.handedProblems) g.unresolvedInputs.push(`${ownerRel}: ${problem}`);
+    for (const dir of own.handedDirs) {
+      if (seenDirs.has(dir)) continue;
+      seenDirs.add(dir);
+      const problem = addHandedDir(a, dir, own, g, servedFilesFor(a, owners, served, dir));
+      if (problem) g.unresolvedInputs.push(`${ownerRel}: ${problem}`);
+    }
   }
 }
 
@@ -1060,7 +1084,9 @@ function verdict(a, testRel, gathered, extra, baseClosure, { requireEdges, readC
   }
   const keyWith = (head) => sha256([...head, ...lines].join('\n'));
   return {
-    ...(readCoverage ? { files, directories: new Set([...baseClosure.directoryInputs, ...gathered.directoryInputs]) } : {}),
+    // Directory listings (`readdir`/`glob`) inside a served root are accounted for by
+    // the instrumented fixture; individual file reads are still checked against `files`.
+    ...(readCoverage ? { files, directories: new Set([...baseClosure.directoryInputs, ...gathered.directoryInputs, ...gathered.servedRoots]) } : {}),
     key: keyWith(a.environmentLines),
     acceptedKeys: a.acceptedEnvironments.map(({ label, lines: head }) => ({ label, key: keyWith(head) })),
     memoizable: true,
@@ -1101,11 +1127,18 @@ const FULL = 2;
 function recordedReach(a, testRel, record) {
   const recordedDigest = new Map(record.modules.map((rel, index) => [rel, record.digests[index]]));
   const reach = new Set();
-  // The directories a real-browser test hands to a tool (`gather`); a problem there already failed the recorded key.
-  const own = factsFor(a, testRel);
-  if (reachesChrome(a, [testRel, ...record.modules], false)) {
-    for (const dir of own.handedDirs) {
-      addHandedDir(a, dir, own, { inputs: reach, absent: new Set(), dataPackages: new Map() }, servedFilesFor(a, testRel, record.served, dir));
+  // The directories a real-browser test (or its fixture helpers) hands to a tool (`gather`); a problem there already failed the recorded key.
+  const recordedMembers = [testRel, ...record.modules];
+  if (reachesChrome(a, recordedMembers, false)) {
+    const owners = browserFixtureOwners(testRel, recordedMembers);
+    const seenDirs = new Set();
+    for (const ownerRel of owners) {
+      const own = factsFor(a, ownerRel);
+      for (const dir of own.handedDirs) {
+        if (seenDirs.has(dir)) continue;
+        seenDirs.add(dir);
+        addHandedDir(a, dir, own, { inputs: reach, absent: new Set(), dataPackages: new Map() }, servedFilesFor(a, owners, record.served, dir));
+      }
     }
   }
   const walked = new Map(); // rel -> highest mode walked; a wider later visit re-walks it

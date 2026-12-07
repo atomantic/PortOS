@@ -100,6 +100,39 @@ describe('floor key', () => {
     expect(keyOf(TREE, 'server/lib/a.test.js', { nodeVersion: '24.1.1' }).floor.key).not.toBe(baseline.floor.key);
   });
 
+  it('scans readFileSync(new URL(..., import.meta.url)) and pathWithin calls nested inside template-literal expressions (#22053)', () => {
+    const templateUrl = [
+      "import { it } from 'vitest';",
+      "import { readFileSync } from 'node:fs';",
+      "const dataUrl = `data:text/plain;base64,${readFileSync(new URL('./fixture.txt', import.meta.url)).toString('base64')}`;",
+      "it('embeds fixture', () => { void dataUrl; });",
+    ].join('\n');
+    const facts = extractFileFacts(templateUrl, { fileRel: 'server/lib/a.test.js', cwdRel: 'server' });
+    expect(facts.paths.some((p) => p.rel === 'server/lib/fixture.txt')).toBe(true);
+    const urlBase = keyOf({ ...TREE, 'server/lib/a.test.js': templateUrl });
+    expect(urlBase.floor.memoizable).toBe(true);
+    expect(keyOf({ ...TREE, 'server/lib/a.test.js': templateUrl, 'server/lib/fixture.txt': 'fixture v2\n' }).floor.key).not.toBe(urlBase.floor.key);
+
+    const templateGuarded = [
+      "import { it } from 'vitest';",
+      "import { readFileSync } from 'node:fs';",
+      "import { join } from 'node:path';",
+      "import { pathWithin } from '../../lib/pathWithin.js';",
+      "const FONTS = join(import.meta.dirname, 'fonts');",
+      "const embed = (file) => `data:font/woff2;base64,${readFileSync(pathWithin(FONTS, file)).toString('base64')}`;",
+      "it('embeds font', () => { void embed('a.woff2'); });",
+    ].join('\n');
+    const fontTree = {
+      ...TREE,
+      'lib/pathWithin.js': 'export const pathWithin = (dir, name) => `${dir}/${name}`;\n',
+      'server/lib/fonts/a.woff2': 'font v1',
+      'server/lib/a.test.js': templateGuarded,
+    };
+    const fontBase = keyOf(fontTree);
+    expect(fontBase.floor.memoizable).toBe(true);
+    expect(keyOf({ ...fontTree, 'server/lib/fonts/a.woff2': 'font v2' }).floor.key).not.toBe(fontBase.floor.key);
+  });
+
   it('fails closed on a non-literal import, a git spawn, the never marker, a missing package, and the curated lists', () => {
     const cases = {
       'import(variable)': ["import { it } from 'vitest';", 'const m = await import(process.env.MODULE);', 'it(\'x\', () => {});'],
@@ -510,6 +543,61 @@ describe('floor key', () => {
           expect(changed.key, label).not.toBe(recordedKey(globbed, record, body).key);
         }
         expect(wholeTree.memoizable).toBe(true);
+      });
+
+      it('collects handedDirs, ancestor manifests and servedRoots from imported *.fixture.js helpers (#22053)', () => {
+        const fixtureRel = 'server/lib/view.browser.test.fixture.js';
+        const fixtureSrc = [
+          "import { chromium } from 'playwright-core';",
+          "const repo = resolve(import.meta.dirname, '../..');",
+          "const client = join(repo, 'client');",
+          'export async function startViewFixture() {',
+          `  ${FIXTURE}`,
+          '  return fixture;',
+          '}',
+        ].join('\n');
+        const delegatingTest = [
+          "import { it } from 'vitest';",
+          "import { startViewFixture } from './view.browser.test.fixture.js';",
+          "it('renders via fixture', async () => { await startViewFixture(); });",
+        ].join('\n');
+        const withFixture = {
+          ...tree,
+          'package.json': '{"name":"portos-root"}',
+          [fixtureRel]: fixtureSrc,
+          [test]: delegatingTest,
+        };
+        const recordedModules = [test, fixtureRel];
+        const analyzer = createTestMemoAnalyzer({
+          fs: memoryFs(withFixture), workspaceRel: 'server', env: ENV, platform: 'linux', arch: 'x64', nodeVersion: '24.1.0',
+        });
+        const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS.server, WORKSPACE_SETUP_ENTRIES.server);
+        const info = analyzer.analyzeTest(test, {
+          baseClosure,
+          recorded: recordedModules,
+          digests: digestsOf(withFixture, recordedModules),
+          served,
+          readCoverage: true,
+        });
+        expect(info.floor.memoizable).toBe(true);
+        expect(info.floor.files.has('package.json')).toBe(true);
+        expect(info.floor.directories.has('client')).toBe(true);
+        expect(info.recorded.memoizable).toBe(true);
+        expect(info.recorded.directories.has('client')).toBe(true);
+        expect(relatedTests(new Map([[test, info]]), ['client/src/Panel.jsx'])).toEqual([test]);
+        expect(relatedTests(new Map([[test, info]]), ['client/src/pages/HtmlPages.jsx'])).toEqual([]);
+
+        // An uninstrumented server call inside the fixture helper forces fallback to the whole root.
+        const unrecordedFixture = {
+          ...withFixture,
+          [fixtureRel]: `${fixtureSrc}\napp.use(express.static(client));\n`,
+        };
+        const fallbackKeys = computeTestMemoKeys([test], options(unrecordedFixture, {
+          records: new Map([[test, recordedModules]]),
+          digests: new Map([[test, digestsOf(unrecordedFixture, recordedModules)]]),
+          served: new Map([[test, served]]),
+        }));
+        expect(relatedTests(fallbackKeys, ['client/src/pages/HtmlPages.jsx'])).toEqual([test]);
       });
     });
   });

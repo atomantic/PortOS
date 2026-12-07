@@ -7,7 +7,11 @@
  * the composed overlay) without each page shipping font files.
  */
 import { readFileSync } from 'fs';
+import { join } from 'path';
+import { pathWithin } from '../../../lib/pathWithin.js';
 import { TITLE_CARD_FONT_FACES, titleCardRuntimeSource } from '../../lib/musicVideo/musicVideoTitleCard.js';
+
+const TITLE_CARD_FONTS_DIR = join(import.meta.dirname, 'titleCardFonts');
 
 let cached = null;
 
@@ -15,7 +19,7 @@ let cached = null;
 function titleCardFontSources() {
   if (!cached) {
     cached = Object.fromEntries(Object.values(TITLE_CARD_FONT_FACES).map(({ family, file }) => [
-      family, `data:font/woff2;base64,${readFileSync(new URL(`./titleCardFonts/${file}`, import.meta.url)).toString('base64')}`,
+      family, `data:font/woff2;base64,${readFileSync(pathWithin(TITLE_CARD_FONTS_DIR, file)).toString('base64')}`,
     ]));
   }
   return cached;
