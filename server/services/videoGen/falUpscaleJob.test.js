@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   awaitFalCompletion: vi.fn(),
   readCompletedFalResult: vi.fn(),
   cancelFalRequest: vi.fn(),
+  deleteFalRequestPayloads: vi.fn(),
   finalizeUpscaleOutput: vi.fn(),
   probeVideoStreamInfo: vi.fn(),
   probeVideoDuration: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock('../falQueue.js', async (importOriginal) => {
     awaitFalCompletion: mocks.awaitFalCompletion,
     readCompletedFalResult: mocks.readCompletedFalResult,
     cancelFalRequest: mocks.cancelFalRequest,
+    deleteFalRequestPayloads: mocks.deleteFalRequestPayloads,
   };
 });
 vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
@@ -488,6 +490,82 @@ describe('runVideoUpscale & spend accounting', () => {
       expect(cancel('job-terminal-err')).toBe(false);
     } finally {
       videoGenEvents.off('failed', failed);
+      errorLog.mockRestore();
+    }
+  });
+});
+
+describe('falUpscaleJob deleteAfterDownload', () => {
+  async function runCompletedUpscale(deleteAfterDownload) {
+    let history = [];
+    mocks.getSettings.mockResolvedValue({
+      videoGen: { fal: { apiKey: 'fal-test-key' } },
+      imageGen: { fal: { deleteAfterDownload } },
+    });
+    mocks.mutateVideoHistory.mockImplementation(async (fn) => { history = fn(history); });
+    mocks.getHistoryItem.mockImplementation(async (id) => (id === SOURCE_ID ? BASE_ITEM : history.find((h) => h.id === id) ?? null));
+    mocks.probeVideoStreamInfo
+      .mockResolvedValueOnce({ width: 854, height: 480, fps: 24, frameCount: 121 })
+      .mockResolvedValueOnce({ width: 1920, height: 1088, fps: 24, frameCount: 121 })
+      .mockResolvedValueOnce({ width: 1920, height: 1088, fps: 24, frameCount: 121 });
+    mocks.probeVideoDuration.mockResolvedValue(5.0);
+    mocks.generateThumbnail.mockResolvedValue('thumb.jpg');
+    mocks.hostFalDataUri.mockResolvedValue('https://fal.media/example-input.mp4');
+    mocks.submitFalRequest.mockResolvedValue({
+      request_id: 'fal-req-del',
+      status_url: 'https://queue.fal.run/status/del',
+      response_url: 'https://queue.fal.run/response/del',
+      cancel_url: 'https://queue.fal.run/cancel/del',
+    });
+    mocks.awaitFalCompletion.mockResolvedValueOnce({ outcome: 'completed' });
+    mocks.readCompletedFalResult
+      .mockResolvedValueOnce({ video: { url: 'https://fal.media/example-output.mp4' } })
+      .mockResolvedValueOnce(Buffer.from('upscaled-mp4').buffer);
+    mocks.finalizeUpscaleOutput.mockImplementationOnce(async (_raw, dest) => {
+      await writeFile(dest, Buffer.from('final-mp4'));
+      return { ok: true };
+    });
+
+    const completed = vi.fn();
+    videoGenEvents.once('completed', completed);
+    try {
+      const entry = await runVideoUpscale({ jobId: 'job-upscale-del', historyId: SOURCE_ID });
+      return { entry, history, completed };
+    } finally {
+      videoGenEvents.off('completed', completed);
+    }
+  }
+
+  it('skips remote deletion when imageGen.fal.deleteAfterDownload is disabled', async () => {
+    const { entry, history } = await runCompletedUpscale(false);
+    expect(entry).toMatchObject({ falRequestId: 'fal-req-del' });
+    await vi.waitFor(() => expect(mocks.getSettings).toHaveBeenCalledTimes(2));
+    expect(mocks.deleteFalRequestPayloads).not.toHaveBeenCalled();
+    expect(history[0].falDeletedAt).toBeUndefined();
+  });
+
+  it('triggers remote deletion when imageGen.fal.deleteAfterDownload is enabled', async () => {
+    mocks.deleteFalRequestPayloads.mockResolvedValueOnce({ deleted: true });
+    const { entry, history } = await runCompletedUpscale(true);
+    expect(entry).toMatchObject({ falRequestId: 'fal-req-del' });
+    await vi.waitFor(() => expect(history[0]?.falDeletedAt).toEqual(expect.any(String)));
+    expect(mocks.deleteFalRequestPayloads).toHaveBeenCalledExactlyOnceWith({
+      apiKey: 'fal-test-key',
+      requestId: 'fal-req-del',
+    });
+  });
+
+  it('completes locally without throwing when remote deletion fails', async () => {
+    mocks.deleteFalRequestPayloads.mockRejectedValueOnce(new Error('fal delete failed'));
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { entry, history, completed } = await runCompletedUpscale(true);
+      expect(entry).toMatchObject({ falRequestId: 'fal-req-del' });
+      expect(completed).toHaveBeenCalledWith(expect.objectContaining({ generationId: 'job-upscale-del', id: entry.id }));
+      await vi.waitFor(() => expect(mocks.deleteFalRequestPayloads).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('fal delete-after-download failed')));
+      expect(history[0].falDeletedAt).toBeUndefined();
+    } finally {
       errorLog.mockRestore();
     }
   });

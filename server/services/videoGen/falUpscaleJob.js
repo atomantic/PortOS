@@ -21,6 +21,7 @@ import {
   awaitFalCompletion, cancelFalRequest, createFalRequestEntry,
   hostFalDataUri, readCompletedFalResult, resolveFalApiKey, submitFalRequest,
 } from '../falQueue.js';
+import { autoDeleteHostedCopy } from '../hostedRenderRemoteDelete.js';
 import { videoGenEvents } from './events.js';
 import { getHistoryItem } from './history.js';
 import {
@@ -256,6 +257,7 @@ export async function runVideoUpscale(request) {
       },
       formatSuccessLog: row => `✅ Upscaled [${newId.slice(0, 8)}] on fal-seedvr2: ${newFilename} (${row.width}×${row.height}, $${row.estimatedCostUsd ?? '?'}, ${Math.round((row.renderMs ?? 0) / 1000)}s)`,
     });
+    if (result) void autoDeleteHostedCopy('fal', 'video', result.id, { apiKey });
   } catch (err) {
     await removeOwnedUpscaleFile(jobId, unpublishedPath);
     if (entry.cancelPromise || (entry.cancelUrl && !entry.remoteTerminal)) {

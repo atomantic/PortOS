@@ -28,6 +28,7 @@ import {
   awaitFalCompletion, cancelFalRequest, createFalRequestEntry,
   hostFalDataUri, readCompletedFalResult, resolveFalApiKey, submitFalRequest,
 } from '../falQueue.js';
+import { autoDeleteHostedCopy } from '../hostedRenderRemoteDelete.js';
 import { videoGenEvents } from './events.js';
 import { getHistoryItem, mutateVideoHistory } from './history.js';
 import { removeOwnedUpscaleFile, resolveUpscaleMusicVideo } from './upscaleJobHelpers.js';
@@ -525,6 +526,7 @@ export async function runVideoErase(request) {
       }),
       formatSuccessLog: (row) => `✅ Erased [${newId.slice(0, 8)}] on ${eraseMethod}: ${newFilename} (${row.width}×${row.height}, $${row.estimatedCostUsd ?? '?'}, ${Math.round((row.renderMs ?? 0) / 1000)}s)`,
     });
+    if (result) void autoDeleteHostedCopy('fal', 'video', result.id, { apiKey });
   } catch (err) {
     await removeOwnedUpscaleFile(jobId, unpublishedPath);
     if (entry.cancelPromise || (entry.cancelUrl && !entry.remoteTerminal)) {
