@@ -9,7 +9,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdir, rm } from 'fs/promises';
+import { mkdir, rm, writeFile } from 'fs/promises';
+import { execFile as realExecFile } from 'child_process';
+import { promisify } from 'util';
 import { join } from 'path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -26,7 +28,8 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   return makePathsProxy(actual, { dataRoot: testDataRoot, overrides: { rmGuarded } });
 });
 
-const { deleteBackup, getCategoryDetail } = await import('./dataManager.js');
+const { archiveCategory, deleteBackup, getCategoryDetail } = await import('./dataManager.js');
+const realExecFileAsync = promisify(realExecFile);
 
 describe('deleteBackup filename validation (#1822)', () => {
   beforeEach(() => {
@@ -83,4 +86,46 @@ it('bounds directory scans while building the detail listing', async () => {
   expect(execFile).toHaveBeenCalledTimes(names.length);
   expect(peak).toBeGreaterThan(1);
   expect(peak).toBeLessThanOrEqual(8);
+});
+
+describe('archiveCategory settings OAuth exclusions (#22044)', () => {
+  beforeEach(() => {
+    execFile.mockReset();
+    rmGuarded.mockClear();
+  });
+
+  it('excludes Runway Creative and Suno MCP OAuth files and temp siblings from settings archives', async () => {
+    const settingsDir = join(testDataRoot, 'settings');
+    await mkdir(settingsDir, { recursive: true });
+    await Promise.all([
+      writeFile(join(settingsDir, 'preferences.json'), '{"theme":"dark"}\n'),
+      writeFile(join(settingsDir, 'runway-creative.oauth.enc'), 'secret-runway'),
+      writeFile(join(settingsDir, 'runway-creative.oauth.enc.1234.tmp'), 'secret-runway-tmp'),
+      writeFile(join(settingsDir, 'suno-mcp.oauth.enc'), 'secret-suno'),
+      writeFile(join(settingsDir, 'suno-mcp.oauth.enc.5678.tmp'), 'secret-suno-tmp'),
+    ]);
+
+    execFile.mockImplementation((command, args, options, callback) => {
+      realExecFile(command, args, options, callback);
+    });
+
+    const result = await archiveCategory('settings');
+
+    expect(execFile).toHaveBeenCalledWith(
+      'tar',
+      expect.arrayContaining([
+        '--exclude=settings/runway-creative.oauth.enc*',
+        '--exclude=settings/suno-mcp.oauth.enc*',
+      ]),
+      expect.any(Object),
+      expect.any(Function),
+    );
+
+    const archiveName = result.archivePath.split('/').pop();
+    const { stdout } = await realExecFileAsync('tar', ['-tzf', join(testDataRoot, 'backup', archiveName)]);
+    const entries = stdout.trim().split('\n');
+    expect(entries).toContain('settings/preferences.json');
+    expect(entries.some(e => e.includes('runway-creative.oauth.enc'))).toBe(false);
+    expect(entries.some(e => e.includes('suno-mcp.oauth.enc'))).toBe(false);
+  });
 });
