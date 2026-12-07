@@ -184,16 +184,44 @@ describe('renderOnGeminiWeb', () => {
     expect(sends(fake.log)).toBe(1);
   });
 
-  it('keeps the chat open when the deadline passes after sending', async () => {
-    const fake = fakeGemini();
-    await expect(render(fake, { deadline: Date.now() - 1 })).rejects.toMatchObject({ code: 'GEMINI_WEB_TIMEOUT' });
+  it('keeps the chat open and includes its URL when the deadline passes in a conversation', async () => {
+    const chatUrl = 'https://gemini.google.com/app/abc123def456';
+    const fake = fakeGemini({ url: chatUrl });
+    await expect(render(fake, { deadline: Date.now() - 1 })).rejects.toMatchObject({
+      code: 'GEMINI_WEB_TIMEOUT',
+      message: `Gemini did not deliver a video in time. The chat is still open in the PortOS Browser (${chatUrl}), so it may yet finish there.`,
+    });
     expect(sends(fake.log)).toBe(1);
     expect(fake.log.closed).toBe(false);
   });
 
-  it('refuses a download that is not a video', async () => {
-    const fake = fakeGemini({ answers: [CLIP], video: { status: 200, type: 'text/html' } });
-    await expect(render(fake)).rejects.toMatchObject({ code: 'GEMINI_WEB_DOWNLOAD_FAILED' });
+  it('reports when timeout lands on the bare /app composer with no response instead of claiming an open chat', async () => {
+    const fake = fakeGemini({ url: 'https://gemini.google.com/app' });
+    await expect(render(fake, { tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, deadline: Date.now() - 1 })).rejects.toMatchObject({
+      code: 'GEMINI_WEB_TIMEOUT',
+      message: 'Gemini did not deliver a track in time. The prompt was sent, but no conversation started (tab is at https://gemini.google.com/app with no response).',
+    });
+    expect(fake.log.closed).toBe(false);
+  });
+
+  it('reports when Gemini began responding on timeout without a conversation URL', async () => {
+    const fake = fakeGemini({
+      url: 'https://gemini.google.com/app',
+      answers: [{ responded: true, mediaUrl: null, text: 'Generating your video…', finished: false }],
+    });
+    await expect(render(fake, { deadline: Date.now() - 1 })).rejects.toMatchObject({
+      code: 'GEMINI_WEB_TIMEOUT',
+      message: 'Gemini did not deliver a video in time. Gemini began responding, but no conversation URL was captured (tab is at https://gemini.google.com/app).',
+    });
+  });
+
+  it('refuses a download that is not a video and reports actual chat state', async () => {
+    const chatUrl = 'https://gemini.google.com/app/chat-download-1';
+    const fake = fakeGemini({ url: chatUrl, answers: [CLIP], video: { status: 200, type: 'text/html' } });
+    await expect(render(fake)).rejects.toMatchObject({
+      code: 'GEMINI_WEB_DOWNLOAD_FAILED',
+      message: expect.stringContaining(`The chat is still open in the PortOS Browser (${chatUrl}).`),
+    });
     expect(fake.log.closed).toBe(false);
   });
 
