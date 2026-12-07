@@ -3,7 +3,7 @@ import { connectEidoverseResident } from '../../services/apiSystem.js';
 import { AlertTriangle } from '../icons';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton.jsx';
 
-const signInToGrant = 'Sign in to Eidoverse as this world’s owner in this browser, then reload PortOS. PortOS grants its resident Owner for you; it waits while you are in the world so it never takes over your tab.';
+const signInToGrant = 'Sign in to Eidoverse as this world’s owner in this browser, then reload PortOS. PortOS grants its resident Owner for you, waiting until you are not in the world so it doesn’t take over your world tab.';
 
 const remedies = {
   EIDOVERSE_WORLD_ENROLLMENT_REQUIRED: {

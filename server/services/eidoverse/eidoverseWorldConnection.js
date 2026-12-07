@@ -105,6 +105,8 @@ export function getWorldV4AgentToken(world) {
   return readEidoverseResidentCredential('agent', process.env, undefined, world);
 }
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
+
 function v4Join(url, world) {
   const agentToken = getWorldV4AgentToken(world);
   if (!agentToken) {
@@ -113,7 +115,7 @@ function v4Join(url, world) {
     });
   }
   const endpoint = new URL(url);
-  if (endpoint.protocol !== 'wss:' && !['127.0.0.1', '[::1]', 'localhost'].includes(endpoint.hostname)) {
+  if (endpoint.protocol !== 'wss:' && !LOOPBACK_HOSTS.has(endpoint.hostname)) {
     throw new ServerError('Eidoverse agent credentials require a loopback or secure WebSocket.', {
       status: 409, code: 'EIDOVERSE_WORLD_ENROLLMENT_TRANSPORT',
     });
@@ -122,24 +124,40 @@ function v4Join(url, world) {
   return { agentToken, ...(token ? { token } : {}), hello: V4_HELLO, replica: true };
 }
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
-
 /** Join as the signed-in human. Eidoverse admits a cookie-bearing upgrade
- * with no Origin as a native client; the session never enters a frame. */
-function ownerSessionSocket(url, ownerSession) {
-  if (!LOOPBACK_HOSTS.has(new URL(url).hostname)) {
+ * with no Origin as a native client; the session never enters a frame. The
+ * sign-in belongs to the managed runtime, so it never follows a configured
+ * custom endpoint. */
+function ownerSessionSocket(ownerSession) {
+  if (process.env.EIDOVERSE_WS_URL?.trim()) {
     throw new ServerError('PortOS sends an Eidoverse sign-in only to its local managed runtime.', {
       status: 409, code: 'EIDOVERSE_OWNER_SESSION_TRANSPORT',
     });
   }
-  return new WebSocket(url, { headers: { cookie: `ew_sess=${ownerSession}` } });
+  return new WebSocket(`ws://127.0.0.1:${EIDOVERSE_PORT}/ws`, { headers: { cookie: `ew_sess=${ownerSession}` } });
+}
+
+/** Actor ids of embodied people present, from the snapshot and later
+ * arrive/leave broadcasts (leave names only the in-world id). */
+export function trackPresence(present, message) {
+  if (message?.type === 'snapshot') {
+    present.clear();
+    for (const person of Array.isArray(message.present) ? message.present : []) {
+      if (typeof person?.actorId === 'string' && typeof person.id === 'string') present.set(person.id, person.actorId);
+    }
+  } else if (message?.type === 'arrive' && typeof message.actorId === 'string' && typeof message.id === 'string') {
+    present.set(message.id, message.actorId);
+  } else if (message?.type === 'leave' && typeof message.id === 'string') {
+    present.delete(message.id);
+  }
 }
 
 export function createWorldConnection({ world, id, avatar, agent = true, guest = false, onClosed = null, v4 = false, spectate = false, ownerSession = null }) {
   const url = resolveWorldWsUrl();
   const owner = v4 && ownerSession;
   const v4Fields = owner ? { hello: V4_HELLO, replica: true } : v4 ? v4Join(url, world) : null;
-  const socket = owner ? ownerSessionSocket(url, ownerSession) : new WebSocket(url);
+  const socket = owner ? ownerSessionSocket(ownerSession) : new WebSocket(url);
+  const present = new Map();
   let closed = false;
   let failure = null;
   let openSettled = false;
@@ -278,6 +296,7 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
       return;
     }
     if (v4) {
+      trackPresence(present, message);
       if (message?.type === 'snapshot') {
         replica = adoptV4Snapshot(message, world, replica);
         const snapshot = { actor: replica.actor, you: message.you, yourRights: message.yourRights };
@@ -508,6 +527,7 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
         availability: closed || failure || socket.readyState !== WebSocket.OPEN ? 'unavailable' : sceneView.availability });
     },
     hasIdentity: (name) => occupiedIdentities.has(name),
+    hasPresentActor: (actorId) => [...present.values()].includes(actorId),
     readChat: (after = -1) => {
       const unread = chat.filter((entry) => entry.seq > after);
       const messages = [];

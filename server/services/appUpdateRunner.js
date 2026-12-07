@@ -35,9 +35,9 @@ function setUpEidoverseResident(io, eidoverseSession) {
   Promise.all([
     import('./eidoverse/eidoverseResidentOwnerGrant.js'),
     import('../lib/eidoverse/eidoverseHandshakeSession.js'),
-  ]).then(([{ reconcileManagedResident }, { connectedEidoverseSessions }]) => {
+  ]).then(([{ reconcileResidentIfEnabled }, { connectedEidoverseSessions }]) => {
     const sessions = [...new Set([eidoverseSession, ...connectedEidoverseSessions(io)].filter(Boolean))];
-    return reconcileManagedResident({ sessions, waitMs: 30_000 });
+    return reconcileResidentIfEnabled({ sessions, waitMs: 30_000 });
   }).catch((error) => console.error(`❌ Eidoverse resident setup after update failed: ${error.message}`));
 }
 

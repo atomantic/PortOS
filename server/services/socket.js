@@ -168,7 +168,7 @@ function reconcileEidoverseResidentFor(socket) {
   const session = eidoverseSessionFromHandshake(socket.handshake);
   if (!session) return;
   import('./eidoverse/eidoverseResidentOwnerGrant.js')
-    .then(({ reconcileResidentOnConnect }) => reconcileResidentOnConnect(session))
+    .then(({ reconcileResidentIfEnabled }) => reconcileResidentIfEnabled({ sessions: [session] }))
     .catch((error) => console.error(`❌ Eidoverse resident setup failed: ${error.message}`));
 }
 
