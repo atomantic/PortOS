@@ -41,8 +41,9 @@
  */
 
 import { readFile, writeFile, unlink, readdir, rename, mkdir, stat } from 'fs/promises';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { createHash } from 'crypto';
+import { chmodWithPolicy, syncDirectory } from '../../server/lib/fileCore.js';
 import { atomicWrite, readJSONFileStrict } from '../../server/lib/fileUtils.js';
 import { VIDEO_BUCKET_MLX, resolveVideoBucketKey } from '../../server/lib/mediaModelBuckets.js';
 
@@ -123,14 +124,27 @@ const splitReadJsonTolerant = async (path) => {
 // the prompt-replace family: a half-written stage prompt hashes as neither the
 // accepted-old nor the shipped body, so the next pass would classify it as
 // user-customized and leave the truncated prompt in place forever.
-export const writeTextAtomic = async (path, content) => {
+export const writeTextAtomic = async (path, content, options) => {
+  const { mode } = options ?? {};
+  const existingMode = await stat(path).then((s) => s.mode & 0o777, (err) => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  const writeMode = mode ?? existingMode;
   const tmp = `${path}.tmp-${process.pid}`;
-  await writeFile(tmp, content);
-  await rename(tmp, path);
+  try {
+    await writeFile(tmp, content, { ...(writeMode !== null ? { mode: writeMode } : {}), flush: true });
+    if (writeMode !== null && process.platform !== 'win32') await chmodWithPolicy(tmp, writeMode, false);
+    await rename(tmp, path);
+  } catch (err) {
+    await unlink(tmp).catch(() => {});
+    throw err;
+  }
+  await syncDirectory(dirname(path));
 };
 
-export const writeJsonAtomic = (path, value) =>
-  writeTextAtomic(path, JSON.stringify(value, null, 2) + '\n');
+export const writeJsonAtomic = (path, value, options) =>
+  writeTextAtomic(path, JSON.stringify(value, null, 2) + '\n', options);
 
 /**
  * Read a JSON document, or null when it is absent (ENOENT) or not valid JSON.

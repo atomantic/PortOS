@@ -14,11 +14,12 @@
  * migrations 149/152/185/195/201/231 used to re-assert one file at a time).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, mkdirSync, existsSync, statSync } from 'fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, mkdirSync, existsSync, statSync, chmodSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { applyPromptReplaceMigration, md5, readLayoutsDoc, writeLayoutsDoc, makeSplitMigration, makeProviderSeedMigration, readJsonOrNull, pickGridEntry, makeWidgetSeedMigration } from './_lib.js';
+import { applyPromptReplaceMigration, md5, readLayoutsDoc, writeLayoutsDoc, makeSplitMigration, makeProviderSeedMigration, readJsonOrNull, pickGridEntry, makeWidgetSeedMigration, writeTextAtomic, writeJsonAtomic } from './_lib.js';
+import { reconcileShippedProviderModels } from './shippedProviderModels.js';
 
 const FILENAME = 'pipeline-fake.md';
 const BODY_OLD = '# OLD\n';
@@ -552,6 +553,86 @@ describe('makeProviderSeedMigration', () => {
     expect(out.providers['seed-a']).toBeDefined();
     // The prototype itself is untouched — nothing leaked onto Object.prototype.
     expect({}.name).toBeUndefined();
+  });
+});
+
+describe('writeTextAtomic / writeJsonAtomic', () => {
+  let rootDir;
+
+  beforeEach(() => {
+    rootDir = mkdtempSync(join(tmpdir(), 'migration-atomic-write-'));
+  });
+
+  afterEach(() => {
+    rmSync(rootDir, { recursive: true, force: true });
+  });
+
+  it.skipIf(process.platform === 'win32')('preserves 0o600 permissions on existing files for writeTextAtomic and writeJsonAtomic', async () => {
+    const textPath = join(rootDir, 'secret.txt');
+    writeFileSync(textPath, 'old');
+    chmodSync(textPath, 0o600);
+
+    await writeTextAtomic(textPath, 'new');
+    expect(readFileSync(textPath, 'utf-8')).toBe('new');
+    expect(statSync(textPath).mode & 0o777).toBe(0o600);
+
+    const jsonPath = join(rootDir, 'secret.json');
+    writeFileSync(jsonPath, '{"old":true}\n');
+    chmodSync(jsonPath, 0o600);
+
+    await writeJsonAtomic(jsonPath, { updated: true });
+    expect(JSON.parse(readFileSync(jsonPath, 'utf-8'))).toEqual({ updated: true });
+    expect(statSync(jsonPath).mode & 0o777).toBe(0o600);
+  });
+
+  it.skipIf(process.platform === 'win32')('honors explicit { mode: 0o600 } on new files for writeTextAtomic and writeJsonAtomic', async () => {
+    const textPath = join(rootDir, 'new-secret.txt');
+    await writeTextAtomic(textPath, 'secret', { mode: 0o600 });
+    expect(readFileSync(textPath, 'utf-8')).toBe('secret');
+    expect(statSync(textPath).mode & 0o777).toBe(0o600);
+
+    const jsonPath = join(rootDir, 'new-secret.json');
+    await writeJsonAtomic(jsonPath, { secret: true }, { mode: 0o600 });
+    expect(JSON.parse(readFileSync(jsonPath, 'utf-8'))).toEqual({ secret: true });
+    expect(statSync(jsonPath).mode & 0o777).toBe(0o600);
+  });
+
+  it.skipIf(process.platform === 'win32')('reconcileShippedProviderModels keeps a 0o600 data/providers.json at 0o600 after updating models', async () => {
+    mkdirSync(join(rootDir, 'data'), { recursive: true });
+    mkdirSync(join(rootDir, 'data.reference'), { recursive: true });
+    const providersPath = join(rootDir, 'data', 'providers.json');
+    writeFileSync(join(rootDir, 'data.reference', 'providers.json'), JSON.stringify({
+      providers: { example: { type: 'api', models: ['m1', 'm2'] } },
+    }));
+    writeFileSync(providersPath, JSON.stringify({
+      providers: { example: { id: 'example', type: 'api', models: ['m1'] } },
+    }));
+    chmodSync(providersPath, 0o600);
+
+    await reconcileShippedProviderModels({ rootDir });
+
+    expect(JSON.parse(readFileSync(providersPath, 'utf-8')).providers.example.models).toEqual(['m1', 'm2']);
+    expect(statSync(providersPath).mode & 0o777).toBe(0o600);
+  });
+
+  it('removes ${path}.tmp-${process.pid} when writeTextAtomic fails during rename', async () => {
+    const targetDir = join(rootDir, 'target-is-dir');
+    mkdirSync(targetDir);
+
+    await expect(writeTextAtomic(targetDir, 'content')).rejects.toMatchObject({
+      code: expect.stringMatching(/EISDIR|EPERM|EACCES|ENOTEMPTY/),
+    });
+    expect(existsSync(`${targetDir}.tmp-${process.pid}`)).toBe(false);
+    expect(readdirSync(rootDir)).toEqual(['target-is-dir']);
+  });
+
+  it('rethrows non-ENOENT stat errors without leaving a temp file behind', async () => {
+    const blocker = join(rootDir, 'not-a-dir');
+    writeFileSync(blocker, 'x');
+    const unreachable = join(blocker, 'child.txt');
+
+    await expect(writeTextAtomic(unreachable, 'content')).rejects.toMatchObject({ code: 'ENOTDIR' });
+    expect(readdirSync(rootDir)).toEqual(['not-a-dir']);
   });
 });
 
