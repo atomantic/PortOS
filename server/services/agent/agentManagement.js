@@ -213,6 +213,12 @@ export async function pauseAgent(agentId, reason = null) {
     maintenance.continueSettlement(() => pauseAdmittedAgent(agentId, reason)));
 }
 
+function emitPauseLog(label, agentId, reason) {
+  const suffix = reason ? ` (reason: ${reason.length} chars)` : '';
+  const meta = { agentId, ...(reason ? { reasonLength: reason.length } : {}) };
+  emitLog('info', `⏸️ ${label} ${agentId}${suffix}`, meta);
+}
+
 async function pauseAdmittedAgent(agentId, reason) {
   const pausedAt = new Date().toISOString();
 
@@ -236,7 +242,7 @@ async function pauseAdmittedAgent(agentId, reason) {
       throw new ServerError('Failed to persist paused state', { status: 500, code: 'AGENT_PAUSE_FAILED' });
     }
     dropRunnerAgent(agentId);
-    emitLog('info', `⏸️ Paused runner agent ${agentId}${reason ? `: ${reason}` : ''}`, { agentId, reason });
+    emitPauseLog('Paused runner agent', agentId, reason);
     return { success: true, agentId, pausedAt, mode: 'runner' };
   }
 
@@ -279,7 +285,7 @@ async function pauseAdmittedAgent(agentId, reason) {
     if (agentEntry) agentEntry.killTimer = killTimer;
   }
 
-  emitLog('info', `⏸️ Paused agent ${agentId}${reason ? `: ${reason}` : ''}`, { agentId, reason });
+  emitPauseLog('Paused agent', agentId, reason);
   return { success: true, agentId, pausedAt, mode: agent.tuiSessionId ? 'tui' : 'direct' };
 }
 
