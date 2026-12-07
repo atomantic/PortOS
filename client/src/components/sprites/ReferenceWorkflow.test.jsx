@@ -294,3 +294,166 @@ describe('main-reference correction note (#3134)', () => {
     expect(screen.getByText(/No image backend configured/)).toBeInTheDocument();
   });
 });
+
+describe('record switching and unmount guards (#22034)', () => {
+  const buildProps = (id, { designPrompt = '', candidates = [] } = {}) => ({
+    record: { id, name: id, chromaKey: '#FF00FF' },
+    reference: {
+      manifest: {
+        status: 'in-progress',
+        designPrompt,
+        turnaround: { locked: false },
+        mainReference: { locked: false },
+        anchors: [],
+      },
+      candidates,
+    },
+    corrections: {},
+    onCorrectionChange: vi.fn(),
+    backends: [{ id: 'codex', label: 'Codex' }],
+    mode: 'codex',
+    onModeChange: vi.fn(),
+    onChanged: vi.fn(),
+    onForked: vi.fn(),
+  });
+
+  it('resets local designPrompt when remounted with a new record key', async () => {
+    const user = userEvent.setup();
+    const localRenders = {
+      pendingJobs: {},
+      beginSubmit: vi.fn(),
+      resolveSubmit: vi.fn(),
+      cancelSubmit: vi.fn(),
+    };
+    const { rerender } = render(
+      <ReferenceWorkflow
+        key="sprite-a"
+        {...buildProps('sprite-a', { designPrompt: 'initial A prompt' })}
+        renders={localRenders}
+      />,
+    );
+
+    const textarea = screen.getByPlaceholderText(/Describe the character/i);
+    expect(textarea).toHaveValue('initial A prompt');
+    await user.clear(textarea);
+    await typeSettled(user, textarea, 'edited A prompt');
+    expect(textarea).toHaveValue('edited A prompt');
+
+    rerender(
+      <ReferenceWorkflow
+        key="sprite-b"
+        {...buildProps('sprite-b', { designPrompt: 'initial B prompt' })}
+        renders={localRenders}
+      />,
+    );
+
+    expect(screen.getByPlaceholderText(/Describe the character/i)).toHaveValue('initial B prompt');
+  });
+
+  it('ignores stale generate submit settlement (resolve and reject) after unmount', async () => {
+    const user = userEvent.setup();
+    let resolveReq;
+    let rejectReq;
+    const localRenders = {
+      pendingJobs: {},
+      beginSubmit: vi.fn(),
+      resolveSubmit: vi.fn(),
+      cancelSubmit: vi.fn(),
+    };
+
+    generateSpriteReference.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveReq = resolve; }),
+    );
+
+    const first = render(
+      <ReferenceWorkflow
+        key="sprite-a"
+        {...buildProps('sprite-a', { designPrompt: 'hero' })}
+        renders={localRenders}
+      />,
+    );
+    await user.click(within(screen.getByRole('region', { name: 'Turnaround sheet' })).getByRole('button', { name: 'Generate candidate' }));
+    expect(localRenders.beginSubmit).toHaveBeenCalledWith('turnaround');
+
+    first.unmount();
+    resolveReq({ jobId: 'stale-job-a' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(localRenders.resolveSubmit).not.toHaveBeenCalled();
+
+    generateSpriteReference.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => { rejectReq = reject; }),
+    );
+    const second = render(
+      <ReferenceWorkflow
+        key="sprite-b"
+        {...buildProps('sprite-b', { designPrompt: 'villain' })}
+        renders={localRenders}
+      />,
+    );
+    await user.click(within(screen.getByRole('region', { name: 'Turnaround sheet' })).getByRole('button', { name: 'Generate candidate' }));
+    second.unmount();
+    rejectReq(new Error('network fail'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(localRenders.cancelSubmit).not.toHaveBeenCalled();
+  });
+
+  it('ignores stale reprocessTurnaround settlement (resolve and reject) after unmount', async () => {
+    const user = userEvent.setup();
+    let resolveReq;
+    let rejectReq;
+    const candidates = [{
+      target: 'turnaround',
+      path: 'reference/candidates/sprite-a-turnaround-01.png',
+      mode: 'codex',
+    }];
+    const localRenders = {
+      pendingJobs: {},
+      beginSubmit: vi.fn(),
+      resolveSubmit: vi.fn(),
+      cancelSubmit: vi.fn(),
+    };
+
+    generateSpriteReference.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveReq = resolve; }),
+    );
+
+    const first = render(
+      <ReferenceWorkflow
+        key="sprite-a"
+        {...buildProps('sprite-a', { candidates })}
+        renders={localRenders}
+      />,
+    );
+    const turnaround = screen.getByRole('region', { name: 'Turnaround sheet' });
+    await typeSettled(user, within(turnaround).getByPlaceholderText(/Correction for this attempt/), 'fix hat');
+    await user.click(within(turnaround).getByRole('button', { name: 'Re-process with note' }));
+    expect(localRenders.beginSubmit).toHaveBeenCalledWith('turnaround');
+
+    first.unmount();
+    resolveReq({ jobId: 'stale-reprocess-a' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(localRenders.resolveSubmit).not.toHaveBeenCalled();
+
+    generateSpriteReference.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => { rejectReq = reject; }),
+    );
+    const second = render(
+      <ReferenceWorkflow
+        key="sprite-b"
+        {...buildProps('sprite-b', { candidates })}
+        renders={localRenders}
+      />,
+    );
+    const turnaround2 = screen.getByRole('region', { name: 'Turnaround sheet' });
+    await typeSettled(user, within(turnaround2).getByPlaceholderText(/Correction for this attempt/), 'fix boots');
+    await user.click(within(turnaround2).getByRole('button', { name: 'Re-process with note' }));
+    second.unmount();
+    rejectReq(new Error('boom'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(localRenders.cancelSubmit).not.toHaveBeenCalled();
+  });
+});
