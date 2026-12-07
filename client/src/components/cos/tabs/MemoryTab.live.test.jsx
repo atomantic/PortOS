@@ -648,4 +648,25 @@ describe('MemoryTab header status reporting', () => {
     expect(statLabel).toBeDefined();
     expect(statLabel.className).not.toContain('opacity-75');
   });
+
+  it('displays 0% importance when importance is 0 and falls back to 50% when null or undefined', async () => {
+    const zeroImportance = { ...activeMemory, id: 'mem-zero-imp', summary: 'Zero importance', importance: 0 };
+    const nullImportance = { ...activeMemory, id: 'mem-null-imp', summary: 'Null importance', importance: null };
+    const undefinedImportance = { ...activeMemory, id: 'mem-undef-imp', summary: 'Undefined importance' };
+    getMemories.mockImplementation(async params => pageOf(
+      params.status ? [] : [zeroImportance, nullImportance, undefinedImportance]
+    ));
+
+    renderTab();
+    await screen.findByText('Zero importance');
+
+    const zeroGroup = screen.getByRole('group', { name: 'Memory: Zero importance' });
+    expect(within(zeroGroup).getByText('importance: 0%')).toBeInTheDocument();
+    expect(within(zeroGroup).queryByText('importance: 50%')).not.toBeInTheDocument();
+
+    for (const summary of ['Null importance', 'Undefined importance']) {
+      const group = screen.getByRole('group', { name: `Memory: ${summary}` });
+      expect(within(group).getByText('importance: 50%')).toBeInTheDocument();
+    }
+  });
 });

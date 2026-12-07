@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import MemoryEditModal from './MemoryEditModal';
 import { getMemory, getMemoryVersions, getMemoryVersion, getMemoryRuns, updateMemory } from '../../../services/apiMemory.js';
@@ -129,5 +129,27 @@ describe('MemoryEditModal', () => {
     expect(within(dialog).getByLabelText(/Content/)).toBeDisabled();
     expect(within(dialog).queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+  });
+
+  it('preserves zero importance and confidence in initial form state', async () => {
+    const zeroMemory = {
+      id: 'memory-example',
+      content: 'Zero-scored memory',
+      summary: 'Zero-scored',
+      type: 'fact',
+      category: 'other',
+      importance: 0,
+      confidence: 0,
+      version: 1,
+      status: 'active',
+    };
+    getMemory.mockResolvedValue(zeroMemory);
+    renderEditor([], { memory: zeroMemory });
+
+    expect(screen.getByText('Importance: 0%')).toBeInTheDocument();
+    expect(screen.getByText('Confidence: 0%')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Importance:/)).toHaveValue('0');
+    expect(screen.getByLabelText(/Confidence:/)).toHaveValue('0');
+    await act(async () => {});
   });
 });
