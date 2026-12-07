@@ -19,12 +19,12 @@ import { assessDownloadPreflight, assertDownloadFits, streamResumableDownload } 
 import { SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN, splashModelById } from '../lib/splashRuntime.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 
-export const SPLASH_VERSION = '1.7.6';
+export const SPLASH_VERSION = '1.7.7';
 const FILE = `splash-${SPLASH_VERSION}-arm64-macos26`;
 const ASSET_URL = `https://github.com/incoai/splash/releases/download/${SPLASH_VERSION}/${FILE}.tar.gz`;
 // The release's published SHA-256 for this exact asset (GitHub asset digest
 // and the release's own .sha256 file agree).
-const ASSET_SHA256 = 'c46573ebf623a2a7e54c9a1a8b676783bdca6a9ff013a47cf26743f75ef93765';
+const ASSET_SHA256 = '22a2dd6e6be1d083ef8f7f3638a2b995109f7291e731ef553ad88020a720c69b';
 
 // Only reviewed table entries reach Splash's argv; an unlisted id is refused
 // before any download or launch.
@@ -202,7 +202,7 @@ export async function installPinnedSplash({ previousVersion, modelId = SPLASH_MO
 }
 
 async function stageRelease(staging, emit, signal) {
-  // A persistent partial lets a retry resume the 103 MB asset. Only this
+  // A persistent partial lets a retry resume the release download. Only this
   // version's reviewed official SHA may pass the extraction boundary.
   const archive = join(splashRoot(), `${FILE}.tar.gz`);
   const idle = new AbortController();
