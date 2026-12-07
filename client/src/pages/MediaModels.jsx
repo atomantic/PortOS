@@ -400,7 +400,7 @@ export default function MediaModels() {
               )}
             </div>
             <div className="flex flex-wrap gap-1 shrink-0">
-              <button type="button" aria-label={`${m.enabled === false ? 'Enable' : 'Disable'} ${m.name}`} aria-pressed={m.enabled !== false} disabled={busy !== null} onClick={() => toggleEnabled(m)} className="px-2 py-1.5 text-xs bg-port-card border border-port-border rounded text-gray-300 disabled:opacity-50">
+              <button type="button" aria-label={`${m.enabled === false ? 'Enable' : 'Disable'} ${m.name}`} aria-pressed={m.enabled !== false} disabled={busy !== null} onClick={() => toggleEnabled(m)} className={`px-2 py-1.5 text-xs border rounded disabled:opacity-50 ${m.enabled === false ? 'bg-port-warning/15 text-port-warning border-port-warning/40' : 'bg-port-success/15 text-port-success border-port-success/40'}`}>
                 {m.enabled === false ? 'Disabled — enable' : 'Enabled — disable'}
               </button>
               {!m.builtIn && (
