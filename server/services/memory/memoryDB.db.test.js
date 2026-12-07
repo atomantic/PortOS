@@ -256,6 +256,40 @@ describe.skipIf(!runDb)('memoryDB CRUD (#3447)', () => {
     expect(await memoryDB.getMemory('00000000-0000-4000-8000-00000000dead')).toBeNull();
   });
 
+  it('getMemory with recordAccess: false leaves access stats and review eligibility unchanged while resolving links', async () => {
+    const mindId = 'cos-persistent-mind';
+    const target = await memoryDB.createMemory({ type: 'fact', content: 'Link target.' });
+    const replacement = await memoryDB.createMemory({ type: 'fact', content: 'Replacement.' });
+    const source = await memoryDB.createMemory({
+      type: 'observation',
+      content: 'Idle mind memory.',
+      importance: 0.5,
+      sourceAgentId: mindId,
+      relatedMemories: [target.id],
+    });
+    await query("UPDATE memories SET created_at = NOW() - INTERVAL '200 days' WHERE id = $1", [source.id]);
+    await query(
+      "INSERT INTO memory_links (source_id, target_id, link_type) VALUES ($1, $2, 'supersedes')",
+      [replacement.id, source.id],
+    );
+
+    expect(await memoryDB.selectMindMemoryForReview(mindId)).toMatchObject({ id: source.id, accessCount: 0, lastAccessed: null });
+
+    const inspected = await memoryDB.getMemory(source.id, { recordAccess: false });
+    expect(inspected).toMatchObject({
+      id: source.id,
+      accessCount: 0,
+      lastAccessed: null,
+      relatedMemories: [target.id],
+      supersededBy: [replacement.id],
+    });
+
+    const persisted = await memoryDB.peekMemory(source.id);
+    expect(persisted.accessCount).toBe(0);
+    expect(persisted.lastAccessed).toBeNull();
+    expect(await memoryDB.selectMindMemoryForReview(mindId)).toMatchObject({ id: source.id, accessCount: 0, lastAccessed: null });
+  });
+
   it('regenerates the summary when content changes without an explicit summary', async () => {
     const mem = await memoryDB.createMemory({ type: 'fact', content: 'Original content.', summary: 'Original summary' });
 

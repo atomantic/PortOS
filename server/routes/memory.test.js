@@ -552,6 +552,67 @@ describe('Memory version API', () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
+  it('GET /api/memory/:id inspects without mutating access metadata while resolving links (#22021)', async () => {
+    const { getMemory } = await import('../services/memory/memoryDB.js');
+    const backend = await import('../services/memory/memoryBackend.js');
+    const { query } = await import('../lib/db.js');
+    const { errorMiddleware } = await import('../lib/errorHandler.js');
+    const app = express();
+    app.use(express.json());
+    app.use('/api/memory', memoryRoutes);
+    app.use(errorMiddleware);
+
+    const id = '00000000-0000-4000-8000-000000000042';
+    const relatedId = '00000000-0000-4000-8000-000000000043';
+    const replacementId = '00000000-0000-4000-8000-000000000044';
+    const createdAt = new Date('2025-01-01T00:00:00.000Z');
+    backend.getMemory.mockClear();
+    backend.getMemory.mockImplementationOnce(getMemory);
+    query.mockClear();
+    query
+      .mockResolvedValueOnce({
+        rows: [{
+          id,
+          type: 'fact',
+          content: 'Inspect me',
+          summary: 'Inspect me',
+          category: 'other',
+          tags: [],
+          confidence: 0.8,
+          importance: 0.5,
+          access_count: 2,
+          last_accessed: null,
+          created_at: createdAt,
+          updated_at: createdAt,
+          expires_at: null,
+          status: 'archived',
+          source_task_id: null,
+          source_agent_id: null,
+          source_app_id: null,
+          embedding: null,
+          embedding_model: null,
+          version: 1,
+          archive_reason: 'Superseded',
+          last_review: null,
+          review_origin: null,
+        }],
+      })
+      .mockResolvedValueOnce({ rows: [{ target_id: relatedId }] })
+      .mockResolvedValueOnce({ rows: [{ id: replacementId }] });
+
+    const response = await request(app).get(`/api/memory/${id}`);
+    expect(response.status).toBe(200);
+    expect(backend.getMemory).toHaveBeenCalledExactlyOnceWith(id, { recordAccess: false });
+    expect(response.body).toMatchObject({
+      id,
+      accessCount: 2,
+      lastAccessed: null,
+      relatedMemories: [relatedId],
+      supersededBy: [replacementId],
+    });
+    expect(query.mock.calls.some(([sql]) => /UPDATE\s+memories/i.test(sql))).toBe(false);
+  });
+
   it('validates version reads and propagates stale-write conflicts without embedding work', async () => {
     const backend = await import('../services/memory/memoryBackend.js');
     const embeddings = await import('../services/memory/memoryEmbeddings.js');

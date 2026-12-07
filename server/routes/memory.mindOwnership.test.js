@@ -65,3 +65,43 @@ it('reads a legacy file-backed ID and returns its empty history', async () => {
   expect(history.status).toBe(200);
   expect(history.body).toEqual({ versions: [] });
 });
+
+it('GET /api/memory/:id preserves accessCount, lastAccessed, and review eligibility (#22021)', async () => {
+  const store = await import('../services/memory/memoryStore.js');
+  const { projectIndexMeta } = await import('../lib/memoryQuery.js');
+  const mindId = 'cos-persistent-mind';
+  const daysAgo = days => new Date(Date.now() - days * 86400000).toISOString();
+  const created = await memory.createMemory({
+    type: 'observation',
+    content: 'Fading mind memory for inspection test.',
+    importance: 0.5,
+    sourceAgentId: mindId,
+    relatedMemories: ['rel-1'],
+  });
+  const aged = {
+    ...created,
+    createdAt: daysAgo(200),
+    lastAccessed: null,
+    accessCount: 0,
+    supersededBy: ['rep-1'],
+  };
+  await store.saveMemory(aged);
+  const index = await store.loadIndex();
+  index.memories = index.memories.map(m => (m.id === aged.id ? projectIndexMeta(aged) : m));
+  await store.saveIndex(index);
+
+  expect(await memory.selectMindMemoryForReview(mindId)).toMatchObject({ id: aged.id, accessCount: 0, lastAccessed: null });
+
+  const inspected = await request(app).get(`/api/memory/${aged.id}`);
+  expect(inspected.status).toBe(200);
+  expect(inspected.body).toMatchObject({
+    id: aged.id,
+    accessCount: 0,
+    lastAccessed: null,
+    relatedMemories: ['rel-1'],
+    supersededBy: ['rep-1'],
+  });
+
+  expect(await memory.peekMemory(aged.id)).toMatchObject({ accessCount: 0, lastAccessed: null });
+  expect(await memory.selectMindMemoryForReview(mindId)).toMatchObject({ id: aged.id, accessCount: 0, lastAccessed: null });
+});
