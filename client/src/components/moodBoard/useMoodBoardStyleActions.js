@@ -6,7 +6,7 @@ import useProviderModels from '../../hooks/useProviderModels';
 import useVisionModelIds from '../../hooks/useVisionModelIds';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import useSingleImageRender from '../../hooks/useSingleImageRender';
-import { getMoodBoard, getMoodBoardAnalyze, startMoodBoardAnalyze, updateMoodBoard, composeMoodBoardPrompt } from '../../services/apiMoodBoard.js';
+import { getMoodBoard, getMoodBoardAnalyze, startMoodBoardAnalyze, updateMoodBoard, composeMoodBoardPrompt, extractMoodBoardTaste } from '../../services/apiMoodBoard.js';
 import {
   isVisionCapableCodexTuiProvider,
   isVisionCapableCliProvider,
@@ -50,6 +50,7 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
   }
 
   const [composing, setComposing] = useState(false);
+  const [extracting, setExtracting] = useState(false);
   const boardId = board?.id;
   const [startRequest, setStartRequest] = useState(null);
   const startingRef = useRef(null);
@@ -57,7 +58,7 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
   const [jobSnapshot, setJob] = useState(null);
   const job = jobSnapshot?.boardId === boardId ? jobSnapshot : null;
   const jobRunning = job?.status === 'running';
-  const busy = composing || jobRunning || starting;
+  const busy = composing || extracting || jobRunning || starting;
   const boardIdRef = useRef(boardId);
   boardIdRef.current = boardId;
   const refreshRef = useRef(0);
@@ -235,6 +236,24 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
     }
   };
 
+  const extractTaste = async () => {
+    if (!board?.id || busy || extracting) return;
+    setExtracting(true);
+    const updated = await extractMoodBoardTaste(board.id, {
+      providerId: selectedProviderId || undefined,
+      model: selectedModel || undefined,
+      effort: effort || undefined,
+    }, { silent: true }).catch((err) => {
+      if (mountedRef.current) toast.error(err?.message || 'Could not extract taste from this board');
+      return null;
+    });
+    if (!mountedRef.current) return;
+    setExtracting(false);
+    if (!updated?.taste) return;
+    onBoardChange(updated);
+    toast.success('Taste sample saved on this board');
+  };
+
   const composeOnly = async () => {
     if (!board?.id || busy) return;
     setComposing(true);
@@ -272,7 +291,7 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
   return {
     poster: { jobId, handleComplete, posterSrc },
     analysis: {
-      plan, job, jobRunning, busy, composing, showMakeComplete, jobId, styleDirty,
+      plan, job, jobRunning, busy, composing, extracting, extractTaste, showMakeComplete, jobId, styleDirty,
       canCompleteRender, analyzeBoard, composeOnly, providers, selectedProviderId, selectedModel,
       availableModels, setSelectedProviderId, setSelectedModel, effort, setEffort,
       providersLoading, providersError, retryProviders,

@@ -361,7 +361,7 @@ export const RESTORABLE_FIELDS = Object.freeze({
   // `items[]` carries the bulk; `style`/`posterImageRef` are user-triggered so must
   // be restorable. Restore routes through restoreBoard → applyBoardRestore
   // (which, unlike applyBoardPatch, accepts items).
-  moodBoard: ['name', 'description', 'items', 'style', 'posterImageRef', 'collageImageRef'],
+  moodBoard: ['name', 'description', 'items', 'style', 'taste', 'posterImageRef', 'collageImageRef'],
   writersRoomCharacters: ['characters'],
   writersRoomPlaces: ['places'],
   writersRoomObjects: ['objects'],

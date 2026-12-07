@@ -122,6 +122,29 @@ export const moodBoardStyleSchema = z.object({
   composedAt: z.string().datetime({ offset: true }).nullable().optional(),
 }).strict();
 
+// Extracted taste sample: measured palette plus a short rule sheet an image
+// model can follow. Written by POST /extract-taste. `null` on the PATCH clears it.
+const tasteColorSchema = z.object({
+  hex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  share: z.number().min(0).max(1),
+  role: z.string().trim().min(1).max(80),
+}).strict();
+
+export const moodBoardTasteSchema = z.object({
+  feels: z.string().trim().min(1).max(300),
+  rules: z.array(z.string().trim().min(1).max(160)).min(3).max(6),
+  avoid: z.array(z.string().trim().min(1).max(160)).max(8),
+  signature: z.string().trim().min(1).max(800),
+  application: z.string().trim().min(1).max(2000),
+  palette: z.array(tasteColorSchema).max(12),
+  measured: z.boolean(),
+  sampledItemCount: z.number().int().min(0).max(24),
+  sourceItemIds: z.array(z.string().max(128)).max(24),
+  providerId: z.string().max(128).nullable().optional(),
+  model: z.string().max(256).nullable().optional(),
+  extractedAt: z.string().datetime({ offset: true }),
+}).strict();
+
 // Board PATCH — only the editable board-level fields. items[] is managed via
 // the dedicated item endpoints, never a bulk board PATCH. `style` / 
 // `posterImageRef` are the composite prompt and the canonical poster.
@@ -129,6 +152,7 @@ export const moodBoardUpdateSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(5000).optional(),
   style: moodBoardStyleSchema.nullable().optional(),
+  taste: moodBoardTasteSchema.nullable().optional(),
   posterImageRef: posterFilenameSchema.nullable().optional(),
   collageImageRef: posterFilenameSchema.nullable().optional(),
 }).strict();

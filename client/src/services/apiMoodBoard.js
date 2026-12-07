@@ -75,6 +75,13 @@ export const getMoodBoardAnalyze = (id, options = {}) =>
 
 // Distill stored per-item analyses into the board's own composite style prompt
 // and persist it on the board (`style`). Resolves to the updated board.
+export const extractMoodBoardTaste = (id, { providerId, model, effort } = {}, options = {}) =>
+  request(`/mood-boards/${encodeURIComponent(id)}/extract-taste`, {
+    method: 'POST',
+    body: JSON.stringify({ providerId, model, effort }),
+    ...options,
+  });
+
 export const composeMoodBoardPrompt = (id, { providerId, model, effort } = {}, options = {}) =>
   request(`/mood-boards/${encodeURIComponent(id)}/compose-prompt`, {
     method: 'POST',
