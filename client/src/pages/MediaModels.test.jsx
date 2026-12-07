@@ -227,8 +227,10 @@ describe('MediaModels catalog/cache join', () => {
     requestMediaModelSupport.mockResolvedValue({ id: 'task-support' });
     render(<MediaModels />);
     const disable = await screen.findAllByRole('button', { name: /^Disable / });
+    expect(disable[0].className).toContain('text-port-success');
     fireEvent.click(disable[0]);
-    await screen.findByRole('button', { name: /^Enable / });
+    const enable = await screen.findByRole('button', { name: /^Enable / });
+    expect(enable.className).toContain('text-port-warning');
     fireEvent.change(screen.getByLabelText('Model or method, source links, and desired capabilities'), { target: { value: 'Example image model' } });
     fireEvent.click(screen.getByRole('button', { name: 'Investigate and open PR' }));
     await screen.findByText(/Request queued: task-support/);
