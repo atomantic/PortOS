@@ -9,6 +9,8 @@ import {
   releaseClaimBranch,
   claimCheckoutOwnerReason,
   injectReconcileAgentId,
+  reconcileAssignedTarget,
+  reconcileMergeTarget,
 } from './claimContinuation.js';
 
 const ROOT = '/data/cos/worktrees';
@@ -317,5 +319,49 @@ describe('injectReconcileAgentId', () => {
       expect(injectReconcileAgentId(text, id)).toBe(`curl -d '{"action":"check","branch":"b"}' and again '{"agentId":"{agentId}"}'`);
     }
     expect(injectReconcileAgentId(undefined, 'agent-1')).toBeUndefined();
+  });
+});
+
+describe('reconcileAssignedTarget', () => {
+  const repoPath = '/tmp/example-repo';
+  const worktreePath = '/tmp/example-repo/data/cos/worktrees/claim-example-issue-42';
+  const branch = 'claim/issue-42';
+
+  it('matches structurally when task assignment keys are reordered by jsonb persistence', () => {
+    const agentAssignment = {
+      appId: 'example-app',
+      repoPath,
+      origin: { host: 'github.com', fullName: 'example/repo' },
+      targets: [{ branch, workspacePath: worktreePath, merge: true }],
+    };
+    const jsonbAssignment = {
+      appId: 'example-app',
+      origin: { host: 'github.com', fullName: 'example/repo' },
+      targets: [{ merge: true, branch, workspacePath: worktreePath }],
+      repoPath,
+    };
+    const task = {
+      id: 'app-improve-example-branch-reconcile-1',
+      taskType: 'internal',
+      status: 'in_progress',
+      metadata: { app: 'example-app', analysisType: 'branch-reconcile', autoMerge: true, reconcileAssignment: jsonbAssignment },
+    };
+    const agent = {
+      id: 'agent-example',
+      taskId: task.id,
+      status: 'running',
+      metadata: {
+        workspacePath: repoPath,
+        reconcileAssignment: agentAssignment,
+        reconcileReservations: [{ branch, workspacePath: worktreePath }],
+      },
+    };
+    expect(reconcileAssignedTarget(agent, task, { branch, workspacePath: worktreePath }, { bindCheckout: true }))
+      .toMatchObject({ target: { branch, workspacePath: worktreePath, merge: true } });
+    expect(reconcileMergeTarget(agent, task, { branch, workspacePath: worktreePath }))
+      .toMatchObject({ target: { branch, workspacePath: worktreePath, merge: true } });
+    // An actual field change is still refused.
+    const alteredTask = { ...task, metadata: { ...task.metadata, reconcileAssignment: { ...jsonbAssignment, targets: [{ merge: false, branch, workspacePath: worktreePath }] } } };
+    expect(reconcileAssignedTarget(agent, alteredTask, { branch, workspacePath: worktreePath }, { bindCheckout: true })).toBeNull();
   });
 });
