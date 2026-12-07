@@ -157,6 +157,8 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       '--exclude=/[dD][aA][tT][aA][bB][aA][sS][eE]-[rR][eE][sS][tT][oO][rR][eE]-[rR][eE][cC][oO][vV][eE][rR][yY].[jJ][sS][oO][nN]',
         '--exclude=/[dD][aA][tT][aA][bB][aA][sS][eE]-[mM][aA][iI][nN][tT][eE][nN][aA][nN][cC][eE]',
         '--exclude=/[hH][oO][mM][eE][bB][rR][eE][wW]-[cC][hH][eE][cC][kK][pP][oO][iI][nN][tT][sS]',
+        '--exclude=/[uU][pP][dD][aA][tT][eE]-[dD][eE][tT][aA][cC][hH][eE][dD]',
+        '--exclude=/[dD][eE][pP][eE][nN][dD][eE][nN][cC][yY]-[rR][eE][cC][oO][nN][cC][iI][lL][eE]-[pP][eE][nN][dD][iI][nN][gG].[jJ][sS][oO][nN]',
         '--exclude=/.[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[aA][uU][tT][hH][oO][rR][iI][tT][yY]-[lL][oO][cC][kK]',
         '--exclude=/[mM][iI][gG][rR][aA][tT][iI][oO][nN][sS].[lL][oO][cC][kK]',
       '--exclude=/[pP][eE][eE][rR]-[aA][dD][mM][iI][nN]-[gG][rR][aA][nN][tT][sS].[jJ][sS][oO][nN]',
@@ -172,6 +174,11 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       '--exclude=/[tT][aA][iI][lL][cC][aA][tT]-[sS][eE][rR][vV][eE].[jJ][sS][oO][nN].*.[tT][mM][pP]',
       '--exclude=/[tT][aA][iI][lL][cC][aA][tT]-[fF][oO][rR][wW][aA][rR][dD][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
       '--exclude=/[aA][gG][eE][nN][tT][sS]/[aA][cC][cC][oO][uU][nN][tT][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
+      '--exclude=/[sS][pP][oO][tT][iI][fF][yY]/[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
+      '--exclude=/[sS][pP][oO][tT][iI][fF][yY]/[tT][oO][kK][eE][nN][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
+      '--exclude=/[jJ][iI][rR][aA].[jJ][sS][oO][nN].*.[tT][mM][pP]',
+      '--exclude=/[dD][aA][tT][aA][dD][oO][gG].[jJ][sS][oO][nN].*.[tT][mM][pP]',
+      '--exclude=/[aA][uU][tT][hH]-[sS][eE][sS][sS][iI][oO][nN][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
       '--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[rR][uU][nN][wW][aA][yY]-[cC][rR][eE][aA][tT][iI][vV][eE].[oO][aA][uU][tT][hH].[eE][nN][cC]*',
       '--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[sS][uU][nN][oO]-[mM][cC][pP].[oO][aA][uU][tT][hH].[eE][nN][cC]*',
       '--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[rR][uU][nN][wW][aA][yY]-[cC][rR][eE][aA][tT][iI][vV][eE].[oO][aA][uU][tT][hH].[eE][nN][cC].*.[tT][mM][pP]',
@@ -180,6 +187,7 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       '--exclude=/[mM][iI][gG][rR][aA][tT][iI][oO][nN][sS].[lL][oO][cC][kK].[rR][eE][tT][iI][rR][eE][dD]-*',
       '--exclude=/[pP][eE][eE][rR]-[aA][dD][mM][iI][nN]-[gG][rR][aA][nN][tT][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
       '--exclude=/[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[gG][rR][aA][nN][tT][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
+      '--exclude=/[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[cC][aA][tT][aA][lL][oO][gG].[jJ][sS][oO][nN].*.[tT][mM][pP]',
       '--exclude=/.[dD][aA][tT][aA][bB][aA][sS][eE]-[rR][eE][sS][tT][oO][rR][eE]-[rR][eE][cC][oO][vV][eE][rR][yY]-*.[pP][eE][nN][dD][iI][nN][gG]',
         '--exclude=/[dD][aA][tT][aA][bB][aA][sS][eE]-[aA][uU][tT][hH][oO][rR][iI][tT][yY]-*.[pP][eE][nN][dD][iI][nN][gG]',
         '--exclude=/.[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[aA][uU][tT][hH][oO][rR][iI][tT][yY]-*.[pP][eE][nN][dD][iI][nN][gG]',
@@ -257,6 +265,25 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
     it('echoes the subdirFilter back in the result', async () => {
       await expect(runRestore('/dest', 'snap-1', { dryRun: true, subdirFilter: 'brain' }))
         .resolves.toMatchObject({ subdirFilter: 'brain' });
+    });
+
+    it.each([
+      'spotify/credentials.json.1234.tmp',
+      './Spotify/Tokens.JSON.1234.TMP/',
+      'jira.json.1234.tmp',
+      'DATADOG.JSON.1234.TMP',
+      'auth-sessions.json.1234.tmp',
+      'peer-execution-catalog.json.1234.tmp',
+      'update-detached',
+      './Update-Detached/pid',
+      'dependency-reconcile-pending.json',
+      './DEPENDENCY-RECONCILE-PENDING.JSON/',
+    ])('refuses direct scoped restore of machine-local path %s before spawning rsync', async (subdirFilter) => {
+      for (const dryRun of [true, false]) {
+        await expect(restoreSnapshot('/dest', 'snap-1', { dryRun, subdirFilter }))
+          .rejects.toMatchObject({ status: 400, code: 'BACKUP_RESTORE_MACHINE_LOCAL' });
+      }
+      expect(spawn).not.toHaveBeenCalled();
     });
   });
 
