@@ -168,7 +168,7 @@ export function registerAgentControlRoutes(app, {
     }
 
     const pausedAt = new Date().toISOString();
-    console.log(`⏸️ Pausing agent ${agentId} (PID: ${agent.pid})${reason ? `: ${reason}` : ''}`);
+    console.log(`⏸️ Pausing agent ${agentId} (PID: ${agent.pid})${reason ? ` (reason: ${reason.length} chars)` : ''}`);
 
     agent.paused = true;
     agent.pausedAt = pausedAt;

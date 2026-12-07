@@ -932,9 +932,12 @@ describe('cos-runner termination, pause, and tui:kill delegation', () => {
     await post('/spawn', { agentId: 'a-pause', taskId: 't-pause', prompt: 'work', cliCommand: 'claude' });
     expect((await post('/pause/a-pause', { reason: 123 })).status).toBe(400);
 
+    console.log.mockClear();
     const firstPause = await post('/pause/a-pause', { reason: 'pause 1' });
     expect(firstPause.status).toBe(200);
     expect(firstPause.body).toMatchObject({ success: true, agentId: 'a-pause', pid: 1000, pausedAt: expect.any(String) });
+    expect(console.log).toHaveBeenCalledWith('⏸️ Pausing agent a-pause (PID: 1000) (reason: 7 chars)');
+    expect(console.log.mock.calls.flat().join('\n')).not.toContain('pause 1');
     expect(deps.killProcessTree).toHaveBeenCalledWith(children[0], 'SIGTERM');
     const firstTimer = runner.activeAgents.get('a-pause').killTimer;
     expect(firstTimer).toBeTruthy();

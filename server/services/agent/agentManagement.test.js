@@ -176,6 +176,7 @@ import { advanceAfterSceneSettled } from '../creativeDirector/completionHook.js'
 import { updateTask, addTask, getTaskById, getAllTasks, reviveBlockedTask } from '../cos/cosTaskStore.js';
 import { forceSpawnTask } from '../cos/cos.js';
 import { pauseAgentViaRunner, killAgentViaRunner, getActiveAgentsFromRunner } from '../cos/cosRunnerClient.js';
+import { emitLog } from '../cos/cosEvents.js';
 import * as shellService from '../shell.js';
 import { readHostShutdownMarker, clearHostShutdownMarker } from '../../lib/hostShutdown.js';
 import { committedDuringRun } from '../../lib/gitCommitProbe.js';
@@ -1332,7 +1333,31 @@ describe('pauseAgent', () => {
     }), 'user');
     expect(kill).toHaveBeenCalledWith('SIGTERM');
     expect(pausedAgents.has('agent-1')).toBe(true);
+    expect(emitLog).toHaveBeenCalledWith('info', '⏸️ Paused agent agent-1 (reason: 14 chars)', { agentId: 'agent-1', reasonLength: 14 });
+    expect(JSON.stringify(emitLog.mock.calls)).not.toContain('billing window');
     clearTimeout(activeAgents.get('agent-1')?.killTimer);
+  });
+
+  it('omits reasonLength from emitLog when no pause reason is provided', async () => {
+    const kill = vi.fn();
+    activeAgents.set('agent-no-reason', {
+      process: fakeChildProcess(kill),
+      taskId: 'task-nr',
+      runId: 'run-nr',
+      pid: 456,
+      workspacePath: '/repo/worktree'
+    });
+    getTaskById.mockResolvedValue({
+      id: 'task-nr',
+      taskType: 'user',
+      description: 'Do work',
+      metadata: {}
+    });
+
+    await pauseAgent('agent-no-reason');
+
+    expect(emitLog).toHaveBeenCalledWith('info', '⏸️ Paused agent agent-no-reason', { agentId: 'agent-no-reason' });
+    clearTimeout(activeAgents.get('agent-no-reason')?.killTimer);
   });
 });
 
@@ -1436,6 +1461,8 @@ describe('pauseAgent — runner branch', () => {
         pausedAgentId: 'runner-agent-1'
       })
     }), 'user');
+    expect(emitLog).toHaveBeenCalledWith('info', '⏸️ Paused runner agent runner-agent-1 (reason: 10 chars)', { agentId: 'runner-agent-1', reasonLength: 10 });
+    expect(JSON.stringify(emitLog.mock.calls)).not.toContain('cost limit');
   });
 
   it('failure path: pauseAgentViaRunner rejects → throws, pausedAgents rolled back, runnerAgents intact', async () => {
