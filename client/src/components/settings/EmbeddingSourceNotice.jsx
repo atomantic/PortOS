@@ -5,10 +5,9 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { getEmbeddingConfig } from '../../services/apiMemory';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 
-// No server event announces a settings.embeddings save; the resource still
-// re-reads on reconnect and when the tab is shown again, which covers editing
-// it on Models → Embeddings and coming back.
-const NO_EVENTS = [];
+// cosBridge.js emits memory:models:changed on settings.embeddings changes and
+// invalidations so other tabs/views update live without waiting for refocus.
+const EMBEDDING_CONFIG_EVENTS = ['memory:models:changed'];
 
 const PROVIDER_LABELS = { ollama: LOCAL_RUNTIME_LABELS.ollama, lmstudio: LOCAL_RUNTIME_LABELS.lmstudio, none: 'Disabled' };
 
@@ -18,7 +17,7 @@ const PROVIDER_LABELS = { ollama: LOCAL_RUNTIME_LABELS.ollama, lmstudio: LOCAL_R
 export function useEmbeddingSource() {
   return useSocketResource(
     ({ signal }) => getEmbeddingConfig({ signal, silent: true }),
-    { events: NO_EVENTS },
+    { events: EMBEDDING_CONFIG_EVENTS },
   );
 }
 
