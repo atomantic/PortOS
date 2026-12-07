@@ -32,12 +32,22 @@ vi.mock('../services/musicVideo/production/productionReviewService.js', async lo
   ...await load(), prepareProductionReview: vi.fn(async () => {}),
 }));
 const direction = vi.hoisted(() => ({ type: 'cli' }));
+const activeProvider = vi.hoisted(() => ({ current: { id: 'example-api', type: 'api' } }));
+const selectableProviders = vi.hoisted(() => ({ list: [] }));
+vi.mock('../services/provider/providers.js', async (load) => ({
+  ...await load(),
+  listSelectableProviders: async () => selectableProviders.list,
+}));
 vi.mock('../services/promptRunner.js', async (load) => ({
   ...await load(),
   resolveProviderAndModel: async ({ providerId, model } = {}) => ({
     provider: providerId === 'direction'
       ? { id: 'direction', name: 'Codex CLI', type: direction.type, command: 'codex' }
-      : { id: providerId || 'example-api', type: 'api' },
+      : providerId === 'tui-active'
+        ? { id: 'tui-active', name: 'Example TUI', type: 'tui', command: 'example-tui' }
+        : providerId
+          ? { id: providerId, type: 'api' }
+          : activeProvider.current,
     selectedModel: model || 'example-default',
   }),
 }));
@@ -128,6 +138,8 @@ const stageDoubles = () => ({
 });
 beforeEach(() => {
   direction.type = 'cli';
+  activeProvider.current = { id: 'example-api', type: 'api' };
+  selectableProviders.list = [];
   startProduction.mockClear();
   service.__setAutonomousDepsForTests(stageDoubles());
 });
@@ -271,6 +283,48 @@ describe('POST /api/music-video/autonomous', () => {
     const res = await begin({ prompt: 'p', providerId: 'direction', model: 'director' });
     expect(res.status).toBe(422);
     expect(res.body).toMatchObject({ code: 'PRODUCTION_REVIEWER_UNAVAILABLE', error: expect.stringMatching(/production reviewer.*Codex CLI.*not tool-free/i) });
+    expect(await projects.listProjects()).toEqual(before);
+  });
+
+  it('auto-selects an eligible tool-free reviewer when the active provider is a TUI and no reviewer is pinned', async () => {
+    activeProvider.current = { id: 'tui-active', name: 'Example TUI', type: 'tui', command: 'example-tui' };
+    selectableProviders.list = [
+      { id: 'tui-active', name: 'Example TUI', type: 'tui', enabled: true },
+      { id: 'disabled-api', name: 'Disabled API', type: 'api', enabled: false, defaultModel: 'disabled-model' },
+      { id: 'fallback-api', name: 'Fallback API', type: 'api', enabled: true, defaultModel: 'fallback-model' },
+    ];
+    const res = await begin({ prompt: 'p', tools: ['image:local'] });
+    expect(res.status).toBe(202);
+    expect(res.body.run.brief.llmStages.review).toEqual({ providerId: 'fallback-api', model: 'fallback-model' });
+    await settle();
+  });
+
+  it('names the active TUI provider in 422 when no eligible tool-free reviewer exists', async () => {
+    activeProvider.current = { id: 'tui-active', name: 'Example TUI', type: 'tui', command: 'example-tui' };
+    selectableProviders.list = [
+      { id: 'tui-active', name: 'Example TUI', type: 'tui', enabled: true },
+    ];
+    const before = await projects.listProjects();
+    const res = await begin({ prompt: 'p', tools: ['image:local'] });
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({
+      code: 'PRODUCTION_REVIEWER_UNAVAILABLE',
+      error: expect.stringMatching(/active provider "Example TUI" is not tool-free/i),
+    });
+    expect(await projects.listProjects()).toEqual(before);
+  });
+
+  it('refuses an explicit non-tool-free review pin even when a fallback provider exists', async () => {
+    selectableProviders.list = [
+      { id: 'fallback-api', name: 'Fallback API', type: 'api', enabled: true, defaultModel: 'fallback-model' },
+    ];
+    const before = await projects.listProjects();
+    const res = await begin({ prompt: 'p', llmStages: { review: { providerId: 'tui-active' } } });
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({
+      code: 'PRODUCTION_REVIEWER_UNAVAILABLE',
+      error: expect.stringMatching(/production reviewer "Example TUI" is not tool-free/i),
+    });
     expect(await projects.listProjects()).toEqual(before);
   });
 
