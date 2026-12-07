@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { execGit } from '../lib/execGit.js';
+import { PATHS } from '../lib/fileUtils.js';
 import { provisionClaimCheckout, serverClaimCheckoutBranch } from './claimCheckoutProvision.js';
 
 const app = { id: 'app-fixture', name: 'Fixture App' };
@@ -213,6 +214,36 @@ describe('provisionClaimCheckout', () => {
     const result = await provisionClaimCheckout({ app, sourceWorkspace: repo, branch: 'claim/issue-42', worktreesRoot });
     expect(result.refused).toBe(`${ref} already exists on origin`);
     expect(existsSync(claimDir())).toBe(false);
+  });
+
+  it('skips root lockfile verification without throwing when app is null or sourceWorkspace is PATHS.root', async () => {
+    await mkdir(join(repo, 'node_modules', '.pnpm'), { recursive: true });
+    await writeFile(join(repo, 'pnpm-lock.yaml'), pnpmLock('2.0.0'));
+    await execGit([...IDENTITY, 'add', 'pnpm-lock.yaml'], repo);
+    await execGit([...IDENTITY, 'commit', '-m', 'add lockfile'], repo);
+    await execGit(['push', 'origin', 'HEAD:main'], repo);
+    await writeFile(join(repo, 'node_modules', '.pnpm', 'lock.yaml'), pnpmLock('1.0.0'));
+
+    const nullApp = await provisionClaimCheckout({ app: null, sourceWorkspace: repo, branch: 'claim/issue-42', worktreesRoot });
+    expect(nullApp.refused).toBeUndefined();
+    expect(nullApp.claimCheckout.worktreePath).toBe(join(worktreesRoot, 'claim-app-issue-42'));
+    expect(nullApp.claimCheckout.dependencies).toEqual([{ path: 'node_modules', status: 'linked' }]);
+
+    const origRoot = PATHS.root;
+    PATHS.root = repo;
+    try {
+      const rootCheckout = await provisionClaimCheckout({ app: { id: 'other' }, sourceWorkspace: repo, branch: 'claim/issue-43', worktreesRoot });
+      expect(rootCheckout.refused).toBeUndefined();
+      expect(rootCheckout.claimCheckout.dependencies).toEqual([{ path: 'node_modules', status: 'linked' }]);
+    } finally {
+      PATHS.root = origRoot;
+    }
+
+    const managedApp = await provisionClaimCheckout({ app: { id: 'other' }, sourceWorkspace: repo, branch: 'claim/issue-44', worktreesRoot });
+    expect(managedApp.refused).toBeUndefined();
+    expect(managedApp.claimCheckout.dependencies).toEqual([
+      expect.objectContaining({ path: 'node_modules', status: 'stale', manager: 'pnpm' }),
+    ]);
   });
 });
 
