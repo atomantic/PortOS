@@ -112,7 +112,7 @@ export async function runVideoUpscale(request) {
   const entry = createFalRequestEntry(null);
   activeUpscales.set(jobId, entry);
   const renderStartedAtMs = Date.now();
-  const scratch = [];
+  let jobTmpDir = null;
   let unpublishedPath = null;
   let result = null;
   let failureReason = null;
@@ -220,9 +220,10 @@ export async function runVideoUpscale(request) {
       label: 'SeedVR2 video download',
     });
 
-    const rawPath = join(tmpdir(), `portos-fal-upscale-${jobId}.mp4`);
-    scratch.push(rawPath);
-    await writeFile(rawPath, Buffer.from(rawBytes));
+    jobTmpDir = await mkdtemp(join(tmpdir(), 'portos-fal-upscale-'));
+    await chmod(jobTmpDir, 0o700);
+    const rawPath = join(jobTmpDir, `upscaled-${jobId}.mp4`);
+    await writeFile(rawPath, Buffer.from(rawBytes), { mode: 0o600 });
 
     const outStream = await probeVideoStreamInfo(rawPath);
     const outWidth = outStream.width;
@@ -280,7 +281,7 @@ export async function runVideoUpscale(request) {
     else console.error(`❌ Video upscale failed [${jobId.slice(0, 8)}]: ${reason}`);
     failureReason = reason;
   } finally {
-    for (const path of scratch) await removeOwnedUpscaleFile(jobId, path);
+    if (jobTmpDir) await rm(jobTmpDir, { recursive: true, force: true }).catch(() => {});
     activeUpscales.delete(jobId);
   }
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { mkdtemp, rm, writeFile, readFile, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
@@ -199,6 +199,24 @@ describe('autoCleanGeneratedImage', () => {
     // magnitude of the original size — a wildly different size would suggest a
     // truncated write or format regression.
     expect(after.size).toBeLessThan(before.size * 10);
+  });
+
+  it('logs only the basename when the source PNG is missing', async () => {
+    const missingName = 'missing-generated-image.png';
+    const missingPath = join(sandbox, missingName);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await autoCleanGeneratedImage({
+        denoise: true, pngPath: missingPath, sidecarPath: null, mode: 'local',
+      });
+      expect(result.cleaned).toBe(false);
+      expect(warnSpy).toHaveBeenCalledWith(`⚠️ Auto-clean skipped (source missing): ${missingName}`);
+      for (const [msg] of warnSpy.mock.calls) {
+        expect(String(msg)).not.toContain(sandbox);
+      }
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
 
