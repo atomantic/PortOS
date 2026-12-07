@@ -4,14 +4,19 @@ import { computeEffectiveExcludes, DEFAULT_EXCLUDES, isRestorePreservedPath, RES
 const machineLocalCredentialPaths = [
   '/calendar/google-auth/',
   '/spotify/credentials.json',
+  '/spotify/credentials.json.*.tmp',
   '/spotify/tokens.json',
+  '/spotify/tokens.json.*.tmp',
   '/spotify/cache/',
   '/openclaw/',
   '/agents/accounts.json',
   '/agents/accounts.json.*.tmp',
   '/jira.json',
+  '/jira.json.*.tmp',
   '/datadog.json',
+  '/datadog.json.*.tmp',
   '/auth-sessions.json',
+  '/auth-sessions.json.*.tmp',
   '/settings/runway-creative.oauth.enc*',
   '/settings/suno-mcp.oauth.enc*',
 ];
@@ -35,12 +40,17 @@ describe('Machine-local OAuth and OpenClaw backup exclusions (#19173)', () => {
   it.each([
     ['calendar/google-auth', 'Calendar/Google-Auth/credentials.json'],
     ['spotify/credentials.json', 'Spotify/Credentials.JSON'],
+    ['spotify/credentials.json.1234.tmp', 'Spotify/Credentials.JSON.1234.TMP'],
     ['spotify/tokens.json', 'SPOTIFY/TOKENS.JSON'],
+    ['spotify/tokens.json.1234.tmp', 'SPOTIFY/TOKENS.JSON.1234.TMP'],
     ['spotify/cache', 'Spotify/Cache/raw/response.json'],
     ['openclaw', 'OpenClaw/profiles/default/token.json'],
     ['jira.json', 'JIRA.JSON'],
+    ['jira.json.1234.tmp', 'JIRA.JSON.1234.TMP'],
     ['datadog.json', 'Datadog.JSON'],
+    ['datadog.json.1234.tmp', 'Datadog.JSON.1234.TMP'],
     ['auth-sessions.json', 'AUTH-SESSIONS.JSON'],
+    ['auth-sessions.json.1234.tmp', 'AUTH-SESSIONS.JSON.1234.TMP'],
     ['settings/runway-creative.oauth.enc', 'Settings/Runway-Creative.OAuth.Enc'],
     ['settings/suno-mcp.oauth.enc', 'SETTINGS/SUNO-MCP.OAUTH.ENC'],
     ['settings/runway-creative.oauth.enc.1234.tmp', 'Settings/Runway-Creative.OAuth.Enc.1234.TMP'],
@@ -78,6 +88,7 @@ describe('Machine-local peer authority backup exclusions', () => {
     '/peer-execution/',
     '/peer-admin-grants.json.*.tmp',
     '/peer-execution-grants.json.*.tmp',
+    '/peer-execution-catalog.json.*.tmp',
   ])('keeps %s local even if the backup exclusion is disabled', path => {
     expect(computeEffectiveExcludes({ disabledDefaultExcludes: [path] })).toContain(path);
     expect(isRestorePreservedPath(path.slice(1).replace(/\/$/, '').replace('*', 'example').toUpperCase())).toBe(true);
@@ -150,5 +161,42 @@ describe('Machine-local lock and scratch backup exclusions', () => {
     const joined = RESTORE_PRESERVED_RSYNC_EXCLUDES.join('\n');
     expect(joined).toContain('--exclude=/[cC][oO][sS]/[aA][gG][eE][nN][tT][sS]/.[bB][rR][aA][nN][cC][hH]-[pP][oO][lL][iI][cC][yY]-[rR][eE][vV][iI][sS][iI][oO][nN]*');
     expect(joined).toContain('--exclude=/[mM][iI][gG][rR][aA][tT][iI][oO][nN][sS].[lL][oO][cC][kK].[rR][eE][tT][iI][rR][eE][dD]-*');
+  });
+});
+
+describe('Machine-local update control backup exclusions (#22043)', () => {
+  it.each([
+    '/update-detached/',
+    '/dependency-reconcile-pending.json',
+  ])('keeps %s out of backups even if disabled', (path) => {
+    expect(DEFAULT_EXCLUDES).toContainEqual(expect.objectContaining({ path, overridable: false }));
+    expect(computeEffectiveExcludes({ disabledDefaultExcludes: [path] })).toContain(path);
+  });
+
+  it('anchors update control excludes to the data root', () => {
+    const excludes = computeEffectiveExcludes();
+    expect(excludes).not.toContain('update-detached/');
+    expect(excludes).not.toContain('dependency-reconcile-pending.json');
+  });
+
+  it.each([
+    ['update-detached', 'Update-Detached/pid'],
+    ['dependency-reconcile-pending.json', 'DEPENDENCY-RECONCILE-PENDING.JSON'],
+  ])('preserves %s and %s case-insensitively on restore', (lower, upperOrNested) => {
+    expect(isRestorePreservedPath(lower)).toBe(true);
+    expect(isRestorePreservedPath(upperOrNested)).toBe(true);
+    expect(restoreScopeIsPreservedFile(`./${upperOrNested}/`)).toBe(true);
+  });
+
+  it('includes case-insensitive rsync excludes for credential atomicWrite temps and update control files', () => {
+    const joined = RESTORE_PRESERVED_RSYNC_EXCLUDES.join('\n');
+    expect(joined).toContain('--exclude=/[sS][pP][oO][tT][iI][fF][yY]/[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]');
+    expect(joined).toContain('--exclude=/[sS][pP][oO][tT][iI][fF][yY]/[tT][oO][kK][eE][nN][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]');
+    expect(joined).toContain('--exclude=/[jJ][iI][rR][aA].[jJ][sS][oO][nN].*.[tT][mM][pP]');
+    expect(joined).toContain('--exclude=/[dD][aA][tT][aA][dD][oO][gG].[jJ][sS][oO][nN].*.[tT][mM][pP]');
+    expect(joined).toContain('--exclude=/[aA][uU][tT][hH]-[sS][eE][sS][sS][iI][oO][nN][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]');
+    expect(joined).toContain('--exclude=/[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[cC][aA][tT][aA][lL][oO][gG].[jJ][sS][oO][nN].*.[tT][mM][pP]');
+    expect(joined).toContain('--exclude=/[uU][pP][dD][aA][tT][eE]-[dD][eE][tT][aA][cC][hH][eE][dD]');
+    expect(joined).toContain('--exclude=/[dD][eE][pP][eE][nN][dD][eE][nN][cC][yY]-[rR][eE][cC][oO][nN][cC][iI][lL][eE]-[pP][eE][nN][dD][iI][nN][gG].[jJ][sS][oO][nN]');
   });
 });

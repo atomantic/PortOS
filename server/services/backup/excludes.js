@@ -30,13 +30,18 @@ export const DEFAULT_EXCLUDES = [
   { path: '/certs/', reason: 'Machine-local HTTPS certificates and private keys — provisioned per host', overridable: false },
   { path: '/calendar/google-auth/', reason: 'Machine-local Google OAuth credentials — reauthorized per host', overridable: false },
   { path: '/spotify/credentials.json', reason: 'Machine-local Spotify OAuth client credentials', overridable: false },
+  { path: '/spotify/credentials.json.*.tmp', reason: 'Unpublished Spotify OAuth client credential writes', overridable: false },
   { path: '/settings/runway-creative.oauth.enc*', reason: 'Machine-local Runway Creative OAuth credentials — reauthorized per host', overridable: false },
   { path: '/settings/suno-mcp.oauth.enc*', reason: 'Machine-local Suno OAuth credentials — reauthorized per host', overridable: false },
   { path: '/spotify/tokens.json', reason: 'Machine-local Spotify OAuth tokens — reauthorized per host', overridable: false },
+  { path: '/spotify/tokens.json.*.tmp', reason: 'Unpublished Spotify OAuth token writes', overridable: false },
   { path: '/spotify/cache/', reason: 'Machine-local Spotify raw response cache', overridable: false },
   { path: '/jira.json', reason: 'Machine-local Jira API token — never export credentials', overridable: false },
+  { path: '/jira.json.*.tmp', reason: 'Unpublished Jira API token writes', overridable: false },
   { path: '/datadog.json', reason: 'Machine-local DataDog API and application keys — never export credentials', overridable: false },
+  { path: '/datadog.json.*.tmp', reason: 'Unpublished DataDog credential writes', overridable: false },
   { path: '/auth-sessions.json', reason: 'Machine-local authentication session hashes — never export active sessions', overridable: false },
+  { path: '/auth-sessions.json.*.tmp', reason: 'Unpublished authentication session writes', overridable: false },
   { path: '/openclaw/', reason: 'Machine-local OpenClaw credentials', overridable: false },
   // Retired Social Agents data stays until the user deletes it; its platform credentials still never leave this machine.
   { path: '/agents/accounts.json', reason: 'Machine-local agent platform credentials — never export credentials', overridable: false },
@@ -110,6 +115,9 @@ export const DEFAULT_EXCLUDES = [
   { path: '/peer-execution/', reason: 'Machine-local peer execution state', overridable: false },
   { path: '/peer-admin-grants.json.*.tmp', reason: 'Unpublished peer administration grants', overridable: false },
   { path: '/peer-execution-grants.json.*.tmp', reason: 'Unpublished peer execution grants', overridable: false },
+  { path: '/peer-execution-catalog.json.*.tmp', reason: 'Unpublished peer execution catalog writes', overridable: false },
+  { path: '/update-detached/', reason: 'Machine-local detached self-update control files', overridable: false },
+  { path: '/dependency-reconcile-pending.json', reason: 'Machine-local pending post-update dependency reconciliation marker', overridable: false },
   { path: '/.peer-execution-authority-lock', reason: 'Machine-local peer execution authority lock or adoption intent', overridable: false },
   { path: '/.peer-execution-authority-*.pending', reason: 'Unpublished peer execution authority writes', overridable: false },
   { path: '/.peer-execution-adoption-*.pending', reason: 'Unpublished peer execution adoption intent writes', overridable: false },
@@ -265,6 +273,7 @@ const RESTORE_PRESERVED_FILES = Object.freeze([
   'settings/runway-creative.oauth.enc', 'settings/suno-mcp.oauth.enc',
   'jira.json', 'datadog.json', 'auth-sessions.json', 'agents/accounts.json',
   'database-authority.json', 'database-restore-recovery.json', 'database-maintenance', 'homebrew-checkpoints',
+  'update-detached', 'dependency-reconcile-pending.json',
   '.peer-execution-authority-lock', 'migrations.lock', 'peer-admin-grants.json', 'peer-execution', 'peer-execution-catalog.json', 'peer-execution-grants.json', 'peer-execution-authority.json', 'peer-execution-recovery.jsonl', 'workflow-maintenance', 'backup-admission', 'cos/agents/.branch-policy-revision',
 ]);
 // Matched case-insensitively (rsync has no such flag, so each letter becomes a
@@ -294,6 +303,11 @@ export const RESTORE_PRESERVED_RSYNC_EXCLUDES = [
   `--exclude=/${caseInsensitiveGlob('tailcat-serve.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('tailcat-forwards.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('agents/accounts.json.*.tmp')}`,
+  `--exclude=/${caseInsensitiveGlob('spotify/credentials.json.*.tmp')}`,
+  `--exclude=/${caseInsensitiveGlob('spotify/tokens.json.*.tmp')}`,
+  `--exclude=/${caseInsensitiveGlob('jira.json.*.tmp')}`,
+  `--exclude=/${caseInsensitiveGlob('datadog.json.*.tmp')}`,
+  `--exclude=/${caseInsensitiveGlob('auth-sessions.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('settings/runway-creative.oauth.enc*')}`,
   `--exclude=/${caseInsensitiveGlob('settings/suno-mcp.oauth.enc*')}`,
   `--exclude=/${caseInsensitiveGlob('settings/runway-creative.oauth.enc.*.tmp')}`,
@@ -302,6 +316,7 @@ export const RESTORE_PRESERVED_RSYNC_EXCLUDES = [
   `--exclude=/${caseInsensitiveGlob('migrations.lock.retired-*')}`,
   `--exclude=/${caseInsensitiveGlob('peer-admin-grants.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('peer-execution-grants.json.*.tmp')}`,
+  `--exclude=/${caseInsensitiveGlob('peer-execution-catalog.json.*.tmp')}`,
   `--exclude=/${caseInsensitiveGlob('.database-restore-recovery-*.pending')}`,
   `--exclude=/${caseInsensitiveGlob('database-authority-*.pending')}`,
   `--exclude=/${caseInsensitiveGlob('.peer-execution-authority-*.pending')}`,
@@ -312,7 +327,7 @@ export const isRestorePreservedPath = (relativePath) => {
   if (typeof relativePath !== 'string') return false;
   const normalized = relativePath.toLowerCase();
   return RECORDING_STAGE_PATH.test(relativePath)
-    || /^(?:tailcat-(?:serve|forwards)|peer-(?:admin|execution)-grants|agents\/accounts)\.json\.[^/]+\.tmp$/.test(normalized)
+    || /^(?:tailcat-(?:serve|forwards)|peer-(?:admin|execution)-grants|peer-execution-catalog|agents\/accounts|spotify\/(?:credentials|tokens)|jira|datadog|auth-sessions)\.json\.[^/]+\.tmp$/.test(normalized)
     || /^settings\/(?:runway-creative|suno-mcp)\.oauth\.enc[^/]*(?:\/|$)/.test(normalized)
     || /^cos\/agents\/\.branch-policy-revision[^/]*(?:\/|$)/.test(normalized)
     || /^migrations\.lock\.retired-[^/]*(?:\/|$)/.test(normalized)
