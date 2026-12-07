@@ -492,10 +492,10 @@ describe('Eidoverse hosted page', () => {
   });
 
   it.each([
-    ['EIDOVERSE_WORLD_ENROLLMENT_REQUIRED', /needs its own Eidoverse sign-in/, /this world only/],
-    ['EIDOVERSE_WORLD_GRANT_REQUIRED', /resident needs access/, /grant the enrolled resident a role/],
-    ['EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED', /can’t refresh this world/, /explicitly grant Owner/],
-  ])('guides projection recovery for %s without scheduling anything automatically', async (code, summary, detail) => {
+    ['EIDOVERSE_WORLD_ENROLLMENT_REQUIRED', /sets up its own Eidoverse resident automatically/, /update Eidoverse Worlds first/],
+    ['EIDOVERSE_WORLD_GRANT_REQUIRED', /grants its resident Owner automatically/, /^Sign in to Eidoverse as this world’s owner/],
+    ['EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED', /needs Owner to refresh this world/, /^Sign in to Eidoverse as this world’s owner/],
+  ])('guides projection recovery for %s toward the automatic owner grant', async (code, summary, detail) => {
     const user = userEvent.setup();
     projectEidoverseWorld.mockRejectedValueOnce(Object.assign(new Error('Original server message'), { code }));
     renderPage();
@@ -510,7 +510,7 @@ describe('Eidoverse hosted page', () => {
     await waitFor(() => expect(screen.queryByText('World projection unavailable.')).not.toBeInTheDocument());
   });
 
-  it('only enrolls on click and does not start a projection or grant a role', async () => {
+  it('retries enrollment on click without starting a projection', async () => {
     const user = userEvent.setup();
     projectEidoverseWorld.mockRejectedValueOnce(Object.assign(new Error('Not connected'), { code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED' }));
     connectEidoverseResident.mockResolvedValueOnce({ success: true, name: 'Orchard', world: 'portos', actor: 'u-aaaaaaaaaaaaaaaaaaaa', roleGranted: false });
@@ -518,7 +518,7 @@ describe('Eidoverse hosted page', () => {
     await screen.findByText('How to connect PortOS');
     expect(connectEidoverseResident).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Connect resident' }));
-    expect(await screen.findByText(/Orchard is enrolled for portos. No roles changed/)).toBeInTheDocument();
+    expect(await screen.findByText(/Orchard is enrolled for portos. PortOS grants it Owner/)).toBeInTheDocument();
     expect(screen.getByText('u-aaaaaaaaaaaaaaaaaaaa')).toBeInTheDocument();
     expect(connectEidoverseResident).toHaveBeenCalledWith('portos', { silent: true });
     expect(projectEidoverseWorld).toHaveBeenCalledTimes(1);

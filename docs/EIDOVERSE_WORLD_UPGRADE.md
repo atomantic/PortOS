@@ -58,7 +58,9 @@ root lease, verifies a backup, converts, and replays the new log to check
 existing owner permissions before reopening Worlds. Backups are retained in a
 private directory outside the world root under PortOS data. PortOS restarts the
 app only if it was running before recovery. A successful update is not a
-test of the browser or the separate PortOS resident's projection.
+test of the browser or the separate PortOS resident's projection. After it
+succeeds, PortOS enrolls its resident and, with the same owner sign-in, grants
+it Owner (see [the Eidoverse feature guide](./features/eidoverse.md)).
 
 If an owner has no verified account binding, an asset is missing, or the save
 cannot be translated without changing ownership, **Update** stops without

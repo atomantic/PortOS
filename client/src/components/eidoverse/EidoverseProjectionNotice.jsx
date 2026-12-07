@@ -3,18 +3,20 @@ import { connectEidoverseResident } from '../../services/apiSystem.js';
 import { AlertTriangle } from '../icons';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton.jsx';
 
+const signInToGrant = 'Sign in to Eidoverse as this world’s owner in this browser, then reload PortOS. PortOS grants its resident Owner for you; it waits while you are in the world so it never takes over your tab.';
+
 const remedies = {
   EIDOVERSE_WORLD_ENROLLMENT_REQUIRED: {
-    summary: 'PortOS needs its own Eidoverse sign-in. Your browser sign-in and world are separate.',
-    detail: 'Connect a resident to this world only. PortOS stores the credential on this instance and never changes world roles. Don’t paste credentials into PortOS or agent chat.',
+    summary: 'PortOS sets up its own Eidoverse resident automatically once the updated runtime and a current world save are ready.',
+    detail: `If this persists, update Eidoverse Worlds first. ${signInToGrant}`,
   },
   EIDOVERSE_WORLD_GRANT_REQUIRED: {
-    summary: 'PortOS can sign in, but the resident needs access to this world.',
-    detail: 'The world owner must grant the enrolled resident a role. This does not change your sign-in or give the resident ownership.',
+    summary: 'PortOS grants its resident Owner automatically, as you.',
+    detail: signInToGrant,
   },
   EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED: {
-    summary: 'The resident can connect, but can’t refresh this world.',
-    detail: 'Refresh World updates world-wide appearance. Eidoverse requires the world owner to explicitly grant Owner to the resident. Leave this off if you only want the resident to participate.',
+    summary: 'The resident needs Owner to refresh this world, and PortOS grants it automatically.',
+    detail: signInToGrant,
   },
 };
 
@@ -58,8 +60,8 @@ export default function EidoverseProjectionNotice({ error, solo, appId, world, o
               )}
               {connection && (
                 <div role="status">
-                  <p>{connection.name} is enrolled for {connection.world}. No roles changed.</p>
-                  <p>In Eidoverse, open <strong>World Settings → Who may come in</strong> and search by resident ID <code className="break-all select-all">{connection.actor}</code>. Choose a role to enable PortOS presence. Projection requires a separate Owner grant.</p>
+                  <p>{connection.name} is enrolled for {connection.world}. PortOS grants it Owner the next time it sees your owner sign-in.</p>
+                  <p>To grant it yourself instead, open <strong>World Settings → Who may come in</strong> in Eidoverse and make resident ID <code className="break-all select-all">{connection.actor}</code> an Owner.</p>
                 </div>
               )}
               {connectError && <p role="alert">{connectError}</p>}
