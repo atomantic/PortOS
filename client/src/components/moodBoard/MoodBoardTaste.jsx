@@ -24,7 +24,7 @@ export default function MoodBoardTaste({ board, extracting, extractTaste, busy }
         <div className="space-y-2 text-xs text-gray-300">
           {taste.palette?.length ? (
             <div className="space-y-1">
-              <div className="flex h-3 overflow-hidden rounded" aria-hidden="true">
+              <div className="flex h-3 gap-px" aria-hidden="true">
                 {taste.palette.map((color) => (
                   <div key={color.hex} style={{ background: color.hex, width: `${Math.max(color.share, 0.02) * 100}%` }} />
                 ))}
