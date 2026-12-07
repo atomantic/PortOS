@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   awaitFalCompletion: vi.fn(),
   readCompletedFalResult: vi.fn(),
   cancelFalRequest: vi.fn(),
+  deleteFalRequestPayloads: vi.fn(),
   extractSegmentVideo: vi.fn(),
   renderMaskVideo: vi.fn(),
   finalizeEraseOutput: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock('../falQueue.js', async (importOriginal) => {
     awaitFalCompletion: mocks.awaitFalCompletion,
     readCompletedFalResult: mocks.readCompletedFalResult,
     cancelFalRequest: mocks.cancelFalRequest,
+    deleteFalRequestPayloads: mocks.deleteFalRequestPayloads,
   };
 });
 vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
@@ -425,5 +427,80 @@ describe('falEraseJob cancel contract and lifecycle', () => {
     expect(statusMsgs).toEqual(expectedMessages);
     expect(job.statusMsg).toBe('Compositing and finalizing clip…');
     expect(sseFrames.map((f) => f.message)).toEqual(expectedMessages);
+  });
+});
+
+describe('falEraseJob deleteAfterDownload', () => {
+  async function runCompletedErase(deleteAfterDownload) {
+    let history = [];
+    mocks.getSettings.mockResolvedValue({
+      videoGen: { fal: { apiKey: 'fal-test-key' } },
+      imageGen: { fal: { deleteAfterDownload } },
+    });
+    mocks.mutateVideoHistory.mockImplementation(async (fn) => { history = fn(history); });
+    mocks.getHistoryItem.mockImplementation(async (id) => (id === SOURCE_ID ? BASE_ITEM : history.find((h) => h.id === id) ?? null));
+    mocks.hostFalDataUri.mockResolvedValue('https://fal.media/example-erase-input.mp4');
+    mocks.submitFalRequest.mockResolvedValue({
+      request_id: 'fal-erase-del',
+      status_url: 'https://queue.fal.run/status/erase-del',
+      response_url: 'https://queue.fal.run/response/erase-del',
+      cancel_url: 'https://queue.fal.run/cancel/erase-del',
+    });
+    mocks.awaitFalCompletion.mockResolvedValueOnce({ outcome: 'completed' });
+    mocks.readCompletedFalResult
+      .mockResolvedValueOnce({ video: { url: 'https://fal.media/example-erase-output.mp4' } })
+      .mockResolvedValueOnce(Buffer.from('erased-mp4').buffer);
+    mocks.finalizeEraseOutput.mockImplementationOnce(async ({ outPath }) => {
+      await writeFile(outPath, Buffer.from('final-erased-mp4'));
+      return { ok: true };
+    });
+
+    const completed = vi.fn();
+    videoGenEvents.once('completed', completed);
+    try {
+      const entry = await runVideoErase({
+        jobId: 'job-erase-del',
+        historyId: SOURCE_ID,
+        eraseMethod: 'fal-void',
+        maskPrompt: 'boom mic',
+      });
+      return { entry, history, completed };
+    } finally {
+      videoGenEvents.off('completed', completed);
+    }
+  }
+
+  it('skips remote deletion when imageGen.fal.deleteAfterDownload is disabled', async () => {
+    const { entry, history } = await runCompletedErase(false);
+    expect(entry).toMatchObject({ falRequestId: 'fal-erase-del' });
+    await vi.waitFor(() => expect(mocks.getSettings).toHaveBeenCalledTimes(2));
+    expect(mocks.deleteFalRequestPayloads).not.toHaveBeenCalled();
+    expect(history[0].falDeletedAt).toBeUndefined();
+  });
+
+  it('triggers remote deletion when imageGen.fal.deleteAfterDownload is enabled', async () => {
+    mocks.deleteFalRequestPayloads.mockResolvedValueOnce({ deleted: true });
+    const { entry, history } = await runCompletedErase(true);
+    expect(entry).toMatchObject({ falRequestId: 'fal-erase-del' });
+    await vi.waitFor(() => expect(history[0]?.falDeletedAt).toEqual(expect.any(String)));
+    expect(mocks.deleteFalRequestPayloads).toHaveBeenCalledExactlyOnceWith({
+      apiKey: 'fal-test-key',
+      requestId: 'fal-erase-del',
+    });
+  });
+
+  it('completes locally without throwing when remote deletion fails', async () => {
+    mocks.deleteFalRequestPayloads.mockRejectedValueOnce(new Error('fal delete failed'));
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { entry, history, completed } = await runCompletedErase(true);
+      expect(entry).toMatchObject({ falRequestId: 'fal-erase-del' });
+      expect(completed).toHaveBeenCalledWith(expect.objectContaining({ generationId: 'job-erase-del', id: entry.id }));
+      await vi.waitFor(() => expect(mocks.deleteFalRequestPayloads).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('fal delete-after-download failed')));
+      expect(history[0].falDeletedAt).toBeUndefined();
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 });
