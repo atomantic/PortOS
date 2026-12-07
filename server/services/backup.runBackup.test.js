@@ -1264,6 +1264,47 @@ describe('runBackup lifecycle', () => {
     if (stderr) await expect(pending).rejects.toThrow(JSON.stringify(joinPath('folder', 'record')));
   });
 
+  const fakeFilesFromProc = () => Object.assign(fakeProc(), { stdin: { on: vi.fn(), end: vi.fn() } });
+
+  it('accepts exit 23 during filesFrom delta transfers when openrsync emits skipping-excluded-file alongside a vanished source', async () => {
+    const proc = fakeFilesFromProc();
+    spawn.mockReturnValue(proc);
+    const pending = runRsync(dataRoot, destRoot, [], {
+      allowVanishedSources: true,
+      filesFrom: './jira.json\0./gone.txt\0',
+    });
+    proc.stderr.emit('data', Buffer.from([
+      'rsync(42): warning: jira.json: skipping excluded file',
+      'rsync(42): warning: gone.txt: could not stat: No such file or directory',
+    ].join('\n')));
+    proc.emit('close', 23);
+    await expect(pending).resolves.toEqual([]);
+  });
+
+  it.each([
+    ['without a confirmed vanished source', { allowVanishedSources: true, filesFrom: './jira.json\0' }, [
+      'rsync(42): warning: jira.json: skipping excluded file',
+    ]],
+    ['alongside an unrecognized error', { allowVanishedSources: true, filesFrom: './jira.json\0./gone.txt\0' }, [
+      'rsync(42): warning: jira.json: skipping excluded file',
+      'rsync(42): warning: gone.txt: could not stat: No such file or directory',
+      'rsync: unexpected error',
+    ]],
+    ['when allowVanishedSources is false', { allowVanishedSources: false, filesFrom: './jira.json\0./gone.txt\0' }, [
+      'rsync(42): warning: jira.json: skipping excluded file',
+      'rsync(42): warning: gone.txt: could not stat: No such file or directory',
+    ]],
+  ])('rejects exit 23 when skipping-excluded-file appears %s', async (_label, options, lines) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const proc = fakeFilesFromProc();
+    spawn.mockReturnValue(proc);
+    const pending = runRsync(dataRoot, destRoot, [], options);
+    const rejected = expect(pending).rejects.toThrow(/rsync exited with code 23/);
+    proc.stderr.emit('data', Buffer.from(lines.join('\n')));
+    proc.emit('close', 23);
+    await rejected;
+  });
+
   it.each(['+++++++', '+++++++++'])('counts three itemized copies with attribute field %s', async attributes => {
     const proc = fakeProc();
     spawn.mockReturnValue(proc);
