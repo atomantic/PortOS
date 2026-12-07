@@ -43,7 +43,8 @@ managed optimized store or the registered companion model library. It checks
 store filenames against the hashes of their bytes. A second dry run reports
 how many originals the importer could hash. PortOS rechecks the source and
 copied bytes before showing the verified and missing counts. Rehearsal accepts
-up to 64 originals of up to 32 MiB each, with a 96 MiB total limit.
+up to 256 originals of up to 256 MiB each, with a 2 GiB total limit, and a
+refusal names the model and the check it failed.
 
 These counts cover original model bytes, not rendering quality. A scratch
 report cannot approve a live migration. The pinned Worlds CLI then reviews the

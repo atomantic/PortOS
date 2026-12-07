@@ -6,10 +6,18 @@ import { writeFileGuarded } from '../../lib/fileCore.js';
 import { copyInput, optionalStat, stableInput } from './eidoverseRehearsalInput.js';
 import { configuredEidoverseDirectories } from './eidoverseWorldUpgradePreflight.js';
 
-const MAX_MODELS = 64;
-const MAX_MODEL_BYTES = 32 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 96 * 1024 * 1024;
+// Sized against the shipped companion library (props reach ~90 MiB, ~1 GiB in
+// all), not a guess: a cap below a referenced original blocks every legacy
+// world that uses it. Only one model buffer is held at a time, so the total
+// bounds the private scratch copy on disk rather than memory.
+export const MAX_MODELS = 256;
+export const MAX_MODEL_BYTES = 256 * 1024 * 1024;
+export const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
 const unavailable = reason => ({ status: 'unavailable', reason });
+// Model identifiers come from the save, so quote and bound them before they
+// reach the update error and its history row.
+const refuse = (name, why) => ({ ...unavailable('asset-input'), detail: `Model ${JSON.stringify(String(name).slice(0, 160))} ${why}.` });
+const mib = bytes => `${Math.round(bytes / (1024 * 1024))} MiB`;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function admittedName(name) {
@@ -73,34 +81,48 @@ export async function verifyRehearsalModels(app, env, initial, rerun) {
   const inventory = initial.models;
   if (inventory?.hashed !== 0 || !Array.isArray(inventory.unhashed)) return unavailable('asset-report');
   const names = inventory.unhashed;
-  if (names.length > MAX_MODELS || !names.every(admittedName)
-    || new Set(names.map(name => name.toLowerCase())).size !== names.length) return unavailable('asset-input');
+  if (names.length > MAX_MODELS) {
+    return { ...unavailable('asset-input'), detail: `The save references ${names.length} original models; rehearsal accepts at most ${MAX_MODELS}.` };
+  }
+  const inadmissible = names.find(name => !admittedName(name));
+  if (inadmissible !== undefined) return refuse(inadmissible, 'is outside the managed model directories or uses an unsupported name');
+  const folded = names.map(name => name.toLowerCase());
+  const duplicate = names.find((_, i) => folded.indexOf(folded[i]) !== i);
+  if (duplicate !== undefined) return refuse(duplicate, 'is listed twice with different letter case');
 
   const bases = await rootsFor(app, names).catch(() => null);
   if (!bases) return unavailable('asset-roots');
   let remainingBytes = MAX_TOTAL_BYTES;
   const originals = [];
   const missing = [];
+  let current;
   try {
     for (const name of names) {
+      current = name;
       const store = name.startsWith('store/');
       const base = bases.get(store);
       const path = await locate(base, name);
+      // copyInput re-enforces the limit against the opened file; this check
+      // only turns the common oversize case into a precise refusal.
+      const size = Number((await optionalStat(path))?.size ?? 0);
+      if (size > MAX_MODEL_BYTES) return refuse(name, `is ${mib(size)}, over the ${mib(MAX_MODEL_BYTES)} per-model rehearsal limit`);
+      if (size > remainingBytes) return refuse(name, `would take the referenced originals past the ${mib(MAX_TOTAL_BYTES)} rehearsal total`);
       const { bytes, before } = await copyInput(path, Math.min(remainingBytes, MAX_MODEL_BYTES), true);
       const item = { store, name, path, before };
       originals.push(item);
       if (!before) { missing.push(name); continue; }
-      if (await realpath(path) !== path || !selfContainedGlb(bytes)) return unavailable('asset-input');
+      if (await realpath(path) !== path) return refuse(name, 'resolves through a link');
+      if (!selfContainedGlb(bytes)) return refuse(name, 'is not a self-contained binary glTF (invalid header or external URI)');
       item.hash = digest(bytes);
-      if (store && !item.hash.startsWith(name.slice(6, name.lastIndexOf('.')))) return unavailable('asset-input');
+      if (store && !item.hash.startsWith(name.slice(6, name.lastIndexOf('.')))) return refuse(name, 'does not match the content hash in its store filename');
       remainingBytes -= bytes.length;
       item.destination = join(store ? env.OPT_DIR : env.EIDOVERSE_DIR, name);
       await mkdir(dirname(item.destination), { recursive: true, mode: 0o700 });
-      if (await realpath(dirname(item.destination)) !== dirname(item.destination)) return unavailable('asset-input');
+      if (await realpath(dirname(item.destination)) !== dirname(item.destination)) return refuse(name, 'has a scratch copy path that resolved elsewhere');
       await writeFileGuarded(item.destination, bytes, { flag: 'wx', mode: 0o600 });
     }
   } catch {
-    return unavailable('asset-input');
+    return refuse(current, 'could not be read as a single unlinked regular file');
   }
   const verified = names.length - missing.length;
   const expectedMissing = missing.toSorted();
