@@ -211,4 +211,27 @@ describe('the default job waiter', () => {
     await expect(waitWith('job-7', { timeoutMs: 5, cancelJob })).rejects.toMatchObject({ code: 'LOCAL_SONG_TIMEOUT' });
     expect(cancelJob).toHaveBeenCalledWith('job-7'); // the abandoned render must not keep the GPU busy
   });
+
+  it('waits through an in-job retry and links the track when the later attempt succeeds', async () => {
+    const pending = waitWith('job-retry-ok');
+    await vi.waitFor(() => expect(queue.events.listenerCount('completed')).toBe(1));
+    queue.events.emit('progress', { id: 'job-retry-ok', statusMsg: 'Gemini stuck after 15 min: stopped and retrying (attempt 2 of 2)…' });
+    queue.events.emit('completed', { id: 'job-retry-ok', status: 'completed', result: { filename: 'song.wav' } });
+    await expect(pending).resolves.toMatchObject({ trackId: 't-1', jobId: 'job-retry-ok', filename: 'song.wav' });
+  });
+
+  it('fails with LOCAL_SONG_FAILED carrying the attempt count only after all retries are exhausted', async () => {
+    const pending = waitWith('job-retry-fail');
+    await vi.waitFor(() => expect(queue.events.listenerCount('failed')).toBe(1));
+    queue.events.emit('progress', { id: 'job-retry-fail', statusMsg: 'Gemini stuck after 15 min: stopped and retrying (attempt 2 of 2)…' });
+    queue.events.emit('failed', {
+      id: 'job-retry-fail',
+      status: 'failed',
+      error: 'Gemini music render stayed stuck after 2 attempts (attempt 1: stopped; attempt 2: not stopped).',
+    });
+    await expect(pending).rejects.toMatchObject({
+      code: 'LOCAL_SONG_FAILED',
+      message: expect.stringContaining('stayed stuck after 2 attempts'),
+    });
+  });
 });

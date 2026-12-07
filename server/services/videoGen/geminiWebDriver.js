@@ -24,7 +24,7 @@ import { escapeRegExp } from '../../lib/textUtils.js';
 import { step } from '../musicVideo/publish/browser.js';
 import { describeGeminiChatState, fail, getGeminiChatUrl, getGeminiPageUrl, isToolChipActive, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS, visibleToolChip } from '../geminiWebSession.js';
 
-export { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal } from '../geminiWebSession.js';
+export { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal, isGeminiStuckTimeout } from '../geminiWebSession.js';
 
 const RENDER_POLL_MS = 5000;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
@@ -116,36 +116,42 @@ const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.
 }, { mark: RETRIED_MARK, selector: media });
 
 /** Build a timeout error that reflects whether a Gemini conversation tab is actually open. */
-function buildTimeoutError(page, tool, { responded = false, promptSent = true } = {}) {
+function buildTimeoutError(page, tool, { responded = false, finished = false, hasMedia = false, promptSent = true } = {}) {
   const prefix = `Gemini did not deliver ${withArticle(tool.noun)} in time.`;
+  const context = { stuck: responded && !finished && !hasMedia, responded, finished, hasMedia };
   const chatUrl = getGeminiChatUrl(page);
   if (chatUrl) {
-    return fail('GEMINI_WEB_TIMEOUT', `${prefix} The chat is still open in the PortOS Browser (${chatUrl}), so it may yet finish there.`, 504);
+    return fail('GEMINI_WEB_TIMEOUT', `${prefix} The chat is still open in the PortOS Browser (${chatUrl}), so it may yet finish there.`, 504, context);
   }
   const pageUrl = getGeminiPageUrl(page);
   if (responded) {
     const detail = pageUrl
       ? `Gemini began responding, but no conversation URL was captured (tab is at ${pageUrl}).`
       : 'Gemini began responding, but the tab is no longer open.';
-    return fail('GEMINI_WEB_TIMEOUT', `${prefix} ${detail}`, 504);
+    return fail('GEMINI_WEB_TIMEOUT', `${prefix} ${detail}`, 504, context);
   }
   if (!promptSent) {
-    return fail('GEMINI_WEB_TIMEOUT', `${prefix} The prompt was not sent and no conversation was started.`, 504);
+    return fail('GEMINI_WEB_TIMEOUT', `${prefix} The prompt was not sent and no conversation was started.`, 504, context);
   }
   const detail = pageUrl
     ? `The prompt was sent, but no conversation started (tab is at ${pageUrl} with no response).`
     : 'The prompt was sent, but no conversation tab is open.';
-  return fail('GEMINI_WEB_TIMEOUT', `${prefix} ${detail}`, 504);
+  return fail('GEMINI_WEB_TIMEOUT', `${prefix} ${detail}`, 504, context);
 }
 
 /** Wait for the sent prompt's media. A short answer with none that reads as a refusal is reported in Gemini's own words. */
-async function waitForMedia(page, tool, read, { deadline, signal, onWait, retriedText = null, promptSent = true }) {
+export async function waitForMedia(page, tool, read, { deadline, signal, onWait, retriedText = null, promptSent = true }) {
   let refusal = null;
   let refusalPolls = 0;
   const settleAt = Date.now() + RETRY_SETTLE_MS;
   let replaced = retriedText === null;
   const pollMs = tool.pollMs ?? RENDER_POLL_MS;
-  const timedOut = (state) => buildTimeoutError(page, tool, { responded: Boolean(state?.responded), promptSent });
+  const timedOut = (state) => buildTimeoutError(page, tool, {
+    responded: Boolean(state?.responded),
+    finished: Boolean(state?.finished),
+    hasMedia: Boolean(state?.mediaUrl),
+    promptSent,
+  });
   for (;;) {
     if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
     const state = await read(page);

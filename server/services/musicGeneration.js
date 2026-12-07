@@ -207,6 +207,7 @@ export async function queueMusicGeneration(input) {
       repo,
       durationSec: body.durationSec,
       durationMode: body.durationMode,
+      ...(body.stuckRetries !== undefined ? { stuckRetries: body.stuckRetries } : {}),
       ...(remoteMedia ? { remoteMedia } : {}),
       musicStudio: {
         trackId: body.trackId || null,

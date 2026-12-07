@@ -5,12 +5,12 @@ import { tmpdir } from 'os';
 
 vi.mock('../../lib/fileCore.js', async () => ({ ...(await vi.importActual('../../lib/fileCore.js')), sleep: vi.fn(async () => {}) }));
 
-const { closeGeminiWebSession, GEMINI_WEB_TOOLS, renderOnGeminiWeb } = await import('./geminiWebDriver.js');
+const { closeGeminiWebSession, GEMINI_WEB_TOOLS, renderOnGeminiWeb, waitForMedia } = await import('./geminiWebDriver.js');
 
 // Just enough of a Playwright page to stand in for the Gemini composer. Each test
 // scripts what the app shows: the consent dialog, and the chat's answers in order.
 function fakeGemini({
-  consent = false, uploadClickFails = false, retryButton = true, multiple = true, rejectsFiles = false,
+  consent = false, uploadClickFails = false, retryButton = true, stopButton = false, multiple = true, rejectsFiles = false,
   hiddenChip = false, chipActivates = true, chipPressed = null, chipLabels = null, optionSticks = true,
   url = 'https://gemini.google.com/app', answers = [], video = { status: 200, type: 'video/mp4' },
 } = {}) {
@@ -70,12 +70,14 @@ function fakeGemini({
     getByRole: (role, { name } = {}) => (role === 'button' && name.test('Retry') ? retry : control(String(name))),
     evaluate: async () => { log.marked += 1; },
   };
+  const stop = { filter: () => stop, first: () => stop, count: async () => (stopButton ? 1 : 0), click: async () => { log.clicks.push('Stop'); } };
   const page = {
     goto: async () => { log.gotos += 1; },
     url: () => url,
     isClosed: () => log.closed,
     locator: () => ({ last: () => latestAnswer }),
     getByRole: (role, { name } = {}) => {
+      if (role === 'button' && name instanceof RegExp && name.test('Stop response')) return stop;
       if (role === 'dialog') return control('dialog');
       if (role === 'menuitemradio') return control('mode', { radioChoice: String(name) });
       if (role === 'menuitem' && /Upload files/.test(String(name))) return control('uploader');
@@ -417,6 +419,56 @@ describe('renderOnGeminiWeb', () => {
       const fake = fakeGemini({ answers: [CLIP] });
       await render(fake, { keepTabOnSuccess: true });
       expect(fake.log.closed).toBe(false);
+    });
+  });
+
+  describe('stuck timeout detection and stop-on-stuck', () => {
+    it('classifies a deadline hit with an unfinished media-free answer as stuck', async () => {
+      const read = vi.fn(async () => ({ responded: true, finished: false, mediaUrl: null, text: 'Creating your music…' }));
+      await expect(waitForMedia({}, GEMINI_WEB_TOOLS.music, read, { deadline: Date.now() - 1 }))
+        .rejects.toMatchObject({
+          code: 'GEMINI_WEB_TIMEOUT',
+          context: { stuck: true, responded: true, finished: false, hasMedia: false },
+        });
+    });
+
+    it('does not classify a deadline hit with no response as stuck', async () => {
+      const read = vi.fn(async () => ({ responded: false }));
+      await expect(waitForMedia({}, GEMINI_WEB_TOOLS.music, read, { deadline: Date.now() - 1 }))
+        .rejects.toMatchObject({
+          code: 'GEMINI_WEB_TIMEOUT',
+          context: { stuck: false, responded: false, finished: false, hasMedia: false },
+        });
+    });
+
+    it('presses Stop generation and closes the stuck tab when stopOnStuck is enabled', async () => {
+      const fake = fakeGemini({
+        stopButton: true,
+        answers: [{ responded: true, finished: false, mediaUrl: null, text: 'Working…' }],
+      });
+      await expect(render(fake, {
+        tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, deadline: Date.now() - 1, stopOnStuck: true,
+      })).rejects.toMatchObject({
+        code: 'GEMINI_WEB_TIMEOUT',
+        context: { stuck: true, stopped: true },
+      });
+      expect(fake.log.clicks).toContain('Stop');
+      expect(fake.log.closed).toBe(true);
+    });
+
+    it('records stopped: false and still closes the stuck tab when Stop is absent', async () => {
+      const fake = fakeGemini({
+        stopButton: false,
+        answers: [{ responded: true, finished: false, mediaUrl: null, text: 'Working…' }],
+      });
+      await expect(render(fake, {
+        tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, deadline: Date.now() - 1, stopOnStuck: true,
+      })).rejects.toMatchObject({
+        code: 'GEMINI_WEB_TIMEOUT',
+        context: { stuck: true, stopped: false },
+      });
+      expect(fake.log.clicks).not.toContain('Stop');
+      expect(fake.log.closed).toBe(true);
     });
   });
 });

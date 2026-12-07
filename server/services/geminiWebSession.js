@@ -10,11 +10,15 @@ export const STEP_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 120_000;
 const CONSENT_TITLE = /Creating content from images and files/i;
 const RETRY_BUTTON = /^(Retry|Try again|Redo|Regenerate)\b/i;
+const STOP_BUTTON = /^(Stop response|Stop generating|Stop generation|Stop)\b/i;
 export const RETRIED_MARK = 'data-portos-retried';
 export const fail = (code, message, status = 502, context = {}) => new ServerError(message, { status, code, context });
 
 // Only an answer in the chat with no media is safe to resend: a timeout may still render and charge.
 export const isGeminiBusyRefusal = (err) => err?.code === 'GEMINI_WEB_REFUSED' && isTransientProviderError(err);
+
+/** Whether a timeout happened while Gemini had started responding but never finished or returned media. */
+export const isGeminiStuckTimeout = (err) => err?.code === 'GEMINI_WEB_TIMEOUT' && err?.context?.stuck === true;
 
 /** The job's error once Gemini stayed busy through every retry: what it said and that Retry is the next step. */
 export function busyExhaustedMessage(err) {
@@ -132,6 +136,13 @@ async function pressRetry(page, readLatestResponse) {
   return text ?? '';
 }
 
+/** Press Gemini's Stop button on a hung response when present. Returns true if clicked. */
+export async function pressStopGeneration(page) {
+  const stop = page.getByRole('button', { name: STOP_BUTTON }).filter({ visible: true }).first();
+  if (!(await stop.count().catch(() => 0))) return false;
+  return stop.click({ timeout: STEP_TIMEOUT_MS }).then(() => true, () => false);
+}
+
 export const visibleToolChip = (page, tool) => page.getByRole('button', { name: tool.chip }).filter({ visible: true }).first();
 
 /** Whether the tool's visible composer chip is present and not explicitly inactive. */
@@ -178,7 +189,7 @@ async function assertToolOn(page, tool, enableTool) {
 export async function runGeminiWebChat({
   tool, enableTool, chooseOptions, readLatestResponse, waitForResult, download,
   prompt, files = [], sourceClip = false, deadline, signal, onPhase, session = null,
-  keepTabOnSuccess = false, connect = connectPortosBrowser,
+  keepTabOnSuccess = false, stopOnStuck = false, connect = connectPortosBrowser,
 }) {
   const reuse = session?.page && !session.page.isClosed?.() ? session : null;
   if (session && !reuse) await closeGeminiWebSession(session);
@@ -232,9 +243,16 @@ export async function runGeminiWebChat({
     if (keepTabOnSuccess) keepTab = true;
     return { result, chatUrl: page.url() };
   } catch (err) {
-    keepTab = geminiWebKeepsTab(err);
-    // A refusal is an answer in the chat with no media: the caller may resend, and Retry is there.
-    keepSession = Boolean(session) && err?.code === 'GEMINI_WEB_REFUSED';
+    if (stopOnStuck && isGeminiStuckTimeout(err) && page && !page.isClosed?.()) {
+      const stopped = await pressStopGeneration(page);
+      err.context = { ...err.context, stopped };
+      keepTab = false;
+      keepSession = false;
+    } else {
+      keepTab = geminiWebKeepsTab(err);
+      // A refusal is an answer in the chat with no media: the caller may resend, and Retry is there.
+      keepSession = Boolean(session) && err?.code === 'GEMINI_WEB_REFUSED';
+    }
     throw err;
   } finally {
     if (keepSession) {
