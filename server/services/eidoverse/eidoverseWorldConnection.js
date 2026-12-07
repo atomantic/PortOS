@@ -122,10 +122,24 @@ function v4Join(url, world) {
   return { agentToken, ...(token ? { token } : {}), hello: V4_HELLO, replica: true };
 }
 
-export function createWorldConnection({ world, id, avatar, agent = true, guest = false, onClosed = null, v4 = false, spectate = false }) {
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
+
+/** Join as the signed-in human. Eidoverse admits a cookie-bearing upgrade
+ * with no Origin as a native client; the session never enters a frame. */
+function ownerSessionSocket(url, ownerSession) {
+  if (!LOOPBACK_HOSTS.has(new URL(url).hostname)) {
+    throw new ServerError('PortOS sends an Eidoverse sign-in only to its local managed runtime.', {
+      status: 409, code: 'EIDOVERSE_OWNER_SESSION_TRANSPORT',
+    });
+  }
+  return new WebSocket(url, { headers: { cookie: `ew_sess=${ownerSession}` } });
+}
+
+export function createWorldConnection({ world, id, avatar, agent = true, guest = false, onClosed = null, v4 = false, spectate = false, ownerSession = null }) {
   const url = resolveWorldWsUrl();
-  const v4Fields = v4 ? v4Join(url, world) : null;
-  const socket = new WebSocket(url);
+  const owner = v4 && ownerSession;
+  const v4Fields = owner ? { hello: V4_HELLO, replica: true } : v4 ? v4Join(url, world) : null;
+  const socket = owner ? ownerSessionSocket(url, ownerSession) : new WebSocket(url);
   let closed = false;
   let failure = null;
   let openSettled = false;
