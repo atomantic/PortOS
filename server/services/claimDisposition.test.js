@@ -337,6 +337,75 @@ describe('selected claim tracker completion', () => {
     expect(await verify({ agent: { ...agent, metadata: { ...agent.metadata, claimBranches: ['claim/unrecognized'] } } })).toMatchObject({ status: 'unverified' });
   });
 
+  it('settles a released claim branch when the worktree is removed and the issue is operator-parked or closed', async () => {
+    const unpinnedTask = { ...task, metadata: { app: 'example', claimFlow: true } };
+    const releasedAgent = (extra = {}) => ({ ...agent, metadata: { sourceWorkspace: '/example/project',
+      workspacePath: '/example/project', isWorktree: false, configClaimFlow: true, claimPicksOwnBranch: true,
+      claimBranches: [], claimReleasedBranches: ['claim/issue-42'], ...extra } });
+    listWorktrees.mockResolvedValue([{ branch: 'refs/heads/main', path: '/example/project' }]);
+
+    parkIssue('blocked');
+    expect(await verify({ task: unpinnedTask, agent: releasedAgent() })).toMatchObject({
+      status: 'verified', issues: [{ issue: 42, disposition: 'operator-blocked', blockedBy: 'example' }],
+    });
+    expect(execGit).not.toHaveBeenCalled();
+
+    parkIssue('needs-input');
+    expect(await verify({ task: unpinnedTask, agent: releasedAgent() })).toMatchObject({
+      status: 'verified', issues: [{ issue: 42, disposition: 'operator-blocked', blockedBy: 'example' }],
+    });
+
+    repository.issue.state = 'CLOSED';
+    repository.issue.stateReason = 'COMPLETED';
+    repository.issue.timelineItems.nodes = [closure()];
+    expect(await verify({ task: unpinnedTask, agent: releasedAgent() })).toMatchObject({
+      status: 'verified', issues: [{ issue: 42, disposition: 'operator-closed', closedBy: 'example' }],
+    });
+  });
+
+  it('refuses released claim branches when open unparked, checkout remains, handed off, or malformed', async () => {
+    const unpinnedTask = { ...task, metadata: { app: 'example', claimFlow: true } };
+    const releasedAgent = (extra = {}) => ({ ...agent, metadata: { sourceWorkspace: '/example/project',
+      workspacePath: '/example/project', isWorktree: false, configClaimFlow: true, claimPicksOwnBranch: true,
+      claimBranches: [], claimReleasedBranches: ['claim/issue-42'], ...extra } });
+
+    // Open unparked issue cannot settle.
+    listWorktrees.mockResolvedValue([{ branch: 'refs/heads/main', path: '/example/project' }]);
+    repository.issue.state = 'OPEN';
+    repository.issue.labels = { nodes: [] };
+    expect(await verify({ task: unpinnedTask, agent: releasedAgent() })).toMatchObject({
+      status: 'unverified', reason: 'issue-not-closed-or-mismatched',
+    });
+
+    // Live worktree still holding the released branch refuses even when operator-parked or closed.
+    parkIssue('blocked');
+    listWorktrees.mockResolvedValue([{ branch: 'refs/heads/claim/issue-42', path: '/example/claim' }]);
+    expect(await verify({ task: unpinnedTask, agent: releasedAgent() })).toMatchObject({
+      status: 'unverified', reason: 'checkout-has-undelivered-work',
+    });
+    repository.issue.state = 'CLOSED';
+    repository.issue.stateReason = 'COMPLETED';
+    repository.issue.timelineItems.nodes = [closure()];
+    expect(await verify({ task: unpinnedTask, agent: releasedAgent() })).toMatchObject({
+      status: 'unverified', reason: 'checkout-has-undelivered-work',
+    });
+
+    // Handoff release or malformed release metadata refuses before querying the forge.
+    execGh.mockClear();
+    listWorktrees.mockResolvedValue([{ branch: 'refs/heads/main', path: '/example/project' }]);
+    for (const extra of [
+      { claimHandoffBranches: ['claim/issue-42'] },
+      { claimHandoffBranches: 'malformed' },
+      { claimReleasedBranches: ['claim/unrecognized'] },
+      { claimReleasedBranches: 'malformed' },
+    ]) {
+      expect(await verify({ task: unpinnedTask, agent: releasedAgent(extra) })).toMatchObject({
+        status: 'unverified', reason: 'selected-issue-unverified',
+      });
+    }
+    expect(execGh).not.toHaveBeenCalled();
+  });
+
   it('leaves unsupported trackers, malformed replies and GraphQL partial errors unverified', async () => {
     execGh.mockResolvedValue('not JSON');
     expect(await verify()).toMatchObject({ status: 'unverified' });
@@ -740,7 +809,7 @@ describe('GitHub picker queue completion', () => {
     ['dirty checkout with no PR', { claimBranches: ['claim/issue-42'] }],
     ['merged PR with an unfinished sibling', { claimBranches: ['claim/issue-42', 'claim/issue-43'],
       cleanupOutcomes: { 'claim/issue-42': { status: 'completed', prNumber: 7 } } }],
-    ['released claim', { claimReleasedBranches: ['claim/issue-42'] }],
+    ['handed-off released claim', { claimReleasedBranches: ['claim/issue-42'], claimHandoffBranches: ['claim/issue-42'] }],
     ['incomplete checkout capture', { checkoutCapture: { status: 'pending' } }],
   ])('keeps the existing delivery path for a prior %s behind an unbound retry', async (_name, evidence) => {
     records['agent-prior'] = prior({ priorClaimDeliveryAgentId: 'agent-earlier' });
@@ -749,6 +818,35 @@ describe('GitHub picker queue completion', () => {
     expect(await verifyPicker({ task })).toMatchObject({ status: 'unverified', reason: 'claim-queue-ownership-unverified' });
     expect(listWorktrees).not.toHaveBeenCalled();
     expect(execGit).not.toHaveBeenCalled();
+  });
+
+  it('allows a retry after a prior run with settled claimReleasedBranches when no eligible issues remain', async () => {
+    pages = [[issue(42, { labels: [{ name: 'blocked' }] })]];
+    parkIssue('blocked');
+    listWorktrees.mockResolvedValue([{ branch: 'refs/heads/main', path: '/example/project' }]);
+    records['agent-prior'] = prior({ priorClaimDeliveryAgentId: 'agent-earlier' });
+    const earlier = (extra = {}) => ({
+      ...prior({ claimReleasedBranches: ['claim/issue-42'], ...extra }), id: 'agent-earlier',
+    });
+    const task = { ...pickerTask, metadata: { ...pickerTask.metadata, deliveryDecisionAgentId: 'agent-prior' } };
+
+    getAgentRecord.mockResolvedValueOnce(earlier());
+    expect(await verifyPicker({ task })).toMatchObject({ status: 'verified', disposition: 'queue-exhausted' });
+
+    // A remaining worktree for the prior released branch still blocks queue exhaustion.
+    listWorktrees.mockResolvedValueOnce([{ branch: 'refs/heads/claim/issue-42', path: '/example/claim' }]);
+    getAgentRecord.mockResolvedValueOnce(earlier());
+    expect(await verifyPicker({ task })).toMatchObject({ status: 'unverified', reason: 'claim-queue-ownership-unverified' });
+
+    // An unsettled (open, unparked) prior released issue still blocks queue exhaustion.
+    repository.issue.state = 'OPEN';
+    repository.issue.labels = { nodes: [] };
+    getAgentRecord.mockResolvedValueOnce(earlier());
+    expect(await verifyPicker({ task })).toMatchObject({ status: 'unverified', reason: 'claim-queue-ownership-unverified' });
+
+    // A malformed prior released branch name still blocks queue exhaustion.
+    getAgentRecord.mockResolvedValueOnce(earlier({ claimReleasedBranches: ['claim/unrecognized'] }));
+    expect(await verifyPicker({ task })).toMatchObject({ status: 'unverified', reason: 'claim-queue-ownership-unverified' });
   });
 
   it('keeps the selected issue path even when the GitHub queue is empty', async () => {

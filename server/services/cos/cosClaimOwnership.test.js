@@ -131,7 +131,9 @@ describe('updateClaimOwnership', () => {
     expect(await updateClaimOwnership({ agentId, action: 'release', branch, handoff: true }))
       .toEqual({ released: true, branch });
     expect(listWorktrees).toHaveBeenCalledTimes(1);
-    expect(store.state.agents[agentId].metadata).toMatchObject({ claimBranches: [], claimReleasedBranches: [branch] });
+    expect(store.state.agents[agentId].metadata).toMatchObject({
+      claimBranches: [], claimReleasedBranches: [branch], claimHandoffBranches: [branch],
+    });
   });
 
   it('refuses an unknown or finished run without writing', async () => {
