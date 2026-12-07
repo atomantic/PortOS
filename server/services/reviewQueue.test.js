@@ -21,7 +21,7 @@ const storedItems = vi.fn();
 const reviewService = { reviewEvents: { emit: vi.fn() }, getItems: vi.fn(), dismissByReferenceId: vi.fn(), dismissItem: vi.fn(), resolveStoredItem: vi.fn(), completeItem: vi.fn(), reopenItem: vi.fn() };
 const notifications = { completeNotificationActions: vi.fn(), markAsRead: vi.fn(), getNotifications: vi.fn(), removeNotification: vi.fn(), removeByMetadata: vi.fn() };
 const memoryService = { approveMemory: vi.fn(), rejectMemory: vi.fn() };
-vi.mock('./memory/memory.js', () => memoryService);
+vi.mock('./memory/memoryBackend.js', () => memoryService);
 // Mocked so the meta-field / buildQueue cases don't pull the brain/cos/identity
 // stack in transitively (askPromote imports all three). The promoteAskQueueItem
 // suite drives this mock directly.
@@ -1807,6 +1807,48 @@ describe('reviewQueue.resolveQueueItem', () => {
     expect(reviewQueueTriageStore.removeReviewQueueTriage).toHaveBeenCalledWith(expect.objectContaining({
       actionKey: 'brain.classify:b1',
     }));
+  });
+
+  it('approves and rejects memory rows through memoryBackend', async () => {
+    memoryService.approveMemory.mockResolvedValue({ success: true, id: 'mem-1' });
+    memoryService.rejectMemory.mockResolvedValue({ success: true, id: 'mem-2' });
+
+    await expect(resolveQueueItem('memory:mem-1', 'approve')).resolves.toMatchObject({
+      source: 'memory',
+      id: 'memory:mem-1',
+      operation: 'approve',
+      resolved: true,
+    });
+    expect(memoryService.approveMemory).toHaveBeenCalledWith('mem-1');
+
+    await expect(resolveQueueItem('memory:mem-2', 'reject')).resolves.toMatchObject({
+      source: 'memory',
+      id: 'memory:mem-2',
+      operation: 'reject',
+      resolved: true,
+    });
+    expect(memoryService.rejectMemory).toHaveBeenCalledWith('mem-2');
+  });
+
+  it('propagates Mind-owned 409 errors on memory approve and reject without clearing projections', async () => {
+    const mindOwnedError = Object.assign(new Error('Only the Persistent Mind may change its memories'), {
+      status: 409,
+      code: 'MIND_MEMORY_OWNED_BY_MIND',
+    });
+    memoryService.approveMemory.mockRejectedValue(mindOwnedError);
+    memoryService.rejectMemory.mockRejectedValue(mindOwnedError);
+
+    await expect(resolveQueueItem('memory:mind-1', 'approve')).rejects.toMatchObject({
+      status: 409,
+      code: 'MIND_MEMORY_OWNED_BY_MIND',
+    });
+    await expect(resolveQueueItem('memory:mind-1', 'reject')).rejects.toMatchObject({
+      status: 409,
+      code: 'MIND_MEMORY_OWNED_BY_MIND',
+    });
+    expect(reviewService.dismissByReferenceId).not.toHaveBeenCalled();
+    expect(notifications.removeByMetadata).not.toHaveBeenCalled();
+    expect(reviewQueueTriageStore.removeReviewQueueTriage).not.toHaveBeenCalled();
   });
 
   it('treats rejecting an already-deleted memory as resolved and clears its stale projections', async () => {
