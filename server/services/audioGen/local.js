@@ -42,7 +42,7 @@ export async function generateAudio({ jobId, prompt, lyrics, engine, durationSec
       instrumentalOnly: musicStudio?.instrumentalOnly === true,
       signal: controller.signal,
       onActivity: () => audioGenEvents.emit('activity', { generationId: jobId }),
-      onProgress: (message) => audioGenEvents.emit('progress', { generationId: jobId, message }),
+      onProgress: (payload) => audioGenEvents.emit('progress', { generationId: jobId, ...payload }),
     });
     audioGenEvents.emit('completed', { generationId: jobId, ...result });
   } catch (err) {

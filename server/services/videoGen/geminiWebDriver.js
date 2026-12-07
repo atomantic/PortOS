@@ -22,7 +22,7 @@ import { writeFile } from 'fs/promises';
 import { sleep } from '../../lib/fileCore.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
 import { step } from '../musicVideo/publish/browser.js';
-import { fail, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS } from '../geminiWebSession.js';
+import { describeGeminiChatState, fail, getGeminiChatUrl, getGeminiPageUrl, isToolChipActive, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS, visibleToolChip } from '../geminiWebSession.js';
 
 export { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal, isGeminiStuckTimeout } from '../geminiWebSession.js';
 
@@ -51,12 +51,13 @@ const RETRY_SETTLE_MS = 60_000;
  */
 export const GEMINI_WEB_TOOLS = Object.freeze({
   video: Object.freeze({
-    menuItem: 'Create video', chip: 'Deselect Videos', status: 'Starting a Gemini video',
+    menuItem: 'Create video', chip: /^Deselect Videos\b/i, status: 'Starting a Gemini video',
     media: 'video', mediaType: /^video\//, noun: 'video', item: 'clip', stillFails: true,
   }),
   music: Object.freeze({
-    menuItem: 'Create music', chip: 'Deselect Music', status: 'Starting a Gemini track',
+    menuItem: 'Create music', chip: /^Deselect Music\b/i, status: 'Starting a Gemini track',
     media: 'audio, video', mediaType: /^(audio|video)\//, noun: 'track', item: 'track', stillFails: false,
+    noResultCode: 'GEMINI_WEB_NO_TRACK',
   }),
   image: Object.freeze({
     menuItem: 'Create image', chip: /^Deselect (Images?|Create image|Imagen)/i, status: 'Starting a Gemini image',
@@ -68,11 +69,10 @@ export const GEMINI_WEB_TOOLS = Object.freeze({
 const withArticle = (noun) => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
 
 async function enableTool(page, tool) {
-  const chip = page.getByRole('button', { name: tool.chip });
-  if (await chip.count()) return;
+  if (await isToolChipActive(page, tool)) return;
   await page.getByRole('button', { name: 'Upload & tools' }).click({ timeout: STEP_TIMEOUT_MS });
   await page.getByRole('menuitemcheckbox', { name: tool.menuItem }).click({ timeout: STEP_TIMEOUT_MS });
-  await chip.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  await visibleToolChip(page, tool).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 }
 
 /**
@@ -84,7 +84,17 @@ async function chooseOption(page, { button: name, choice }) {
   const current = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS });
   if (current?.includes(choice)) return;
   await button.click({ timeout: STEP_TIMEOUT_MS });
-  await page.getByRole('menuitemradio', { name: choice }).click({ timeout: STEP_TIMEOUT_MS });
+  const radio = page.getByRole('menuitemradio', { name: choice });
+  await radio.click({ timeout: STEP_TIMEOUT_MS });
+  const updated = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS });
+  if (updated?.includes(choice)) return;
+  const checked = await radio.getAttribute('aria-checked').catch(() => null);
+  if (checked === 'true') return;
+  throw fail(
+    'GEMINI_WEB_OPTION_NOT_SET',
+    `Gemini composer did not apply ${name}: ${choice}${updated ? ` (still "${updated}")` : ''}; nothing was sent.`,
+    502,
+  );
 }
 
 const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.evaluate(({ mark, selector }) => {
@@ -105,25 +115,43 @@ const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.
   };
 }, { mark: RETRIED_MARK, selector: media });
 
+/** Build a timeout error that reflects whether a Gemini conversation tab is actually open. */
+function buildTimeoutError(page, tool, { responded = false, finished = false, hasMedia = false, promptSent = true } = {}) {
+  const prefix = `Gemini did not deliver ${withArticle(tool.noun)} in time.`;
+  const context = { stuck: responded && !finished && !hasMedia, responded, finished, hasMedia };
+  const chatUrl = getGeminiChatUrl(page);
+  if (chatUrl) {
+    return fail('GEMINI_WEB_TIMEOUT', `${prefix} The chat is still open in the PortOS Browser (${chatUrl}), so it may yet finish there.`, 504, context);
+  }
+  const pageUrl = getGeminiPageUrl(page);
+  if (responded) {
+    const detail = pageUrl
+      ? `Gemini began responding, but no conversation URL was captured (tab is at ${pageUrl}).`
+      : 'Gemini began responding, but the tab is no longer open.';
+    return fail('GEMINI_WEB_TIMEOUT', `${prefix} ${detail}`, 504, context);
+  }
+  if (!promptSent) {
+    return fail('GEMINI_WEB_TIMEOUT', `${prefix} The prompt was not sent and no conversation was started.`, 504, context);
+  }
+  const detail = pageUrl
+    ? `The prompt was sent, but no conversation started (tab is at ${pageUrl} with no response).`
+    : 'The prompt was sent, but no conversation tab is open.';
+  return fail('GEMINI_WEB_TIMEOUT', `${prefix} ${detail}`, 504, context);
+}
+
 /** Wait for the sent prompt's media. A short answer with none that reads as a refusal is reported in Gemini's own words. */
-export async function waitForMedia(page, tool, read, { deadline, signal, onWait, retriedText = null }) {
+export async function waitForMedia(page, tool, read, { deadline, signal, onWait, retriedText = null, promptSent = true }) {
   let refusal = null;
   let refusalPolls = 0;
   const settleAt = Date.now() + RETRY_SETTLE_MS;
   let replaced = retriedText === null;
   const pollMs = tool.pollMs ?? RENDER_POLL_MS;
-  const timedOut = (state) => {
-    const responded = Boolean(state?.responded);
-    const finished = Boolean(state?.finished);
-    const hasMedia = Boolean(state?.mediaUrl);
-    const stuck = responded && !finished && !hasMedia;
-    return fail(
-      'GEMINI_WEB_TIMEOUT',
-      `Gemini did not deliver ${withArticle(tool.noun)} in time. The chat is still open in the PortOS Browser, so it may yet finish there.`,
-      504,
-      { stuck, responded, finished, hasMedia },
-    );
-  };
+  const timedOut = (state) => buildTimeoutError(page, tool, {
+    responded: Boolean(state?.responded),
+    finished: Boolean(state?.finished),
+    hasMedia: Boolean(state?.mediaUrl),
+    promptSent,
+  });
   for (;;) {
     if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
     const state = await read(page);
@@ -163,8 +191,8 @@ export async function waitForMedia(page, tool, read, { deadline, signal, onWait,
   }
 }
 
-async function downloadMedia(context, tool, url, outputPath) {
-  const failed = (detail) => fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the ${tool.item} from Gemini (${detail}). It is still in the open chat.`);
+async function downloadMedia(page, context, tool, url, outputPath) {
+  const failed = (detail) => fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the ${tool.item} from Gemini (${detail}). ${describeGeminiChatState(page)}`);
   const response = await context.request.get(url, { timeout: DOWNLOAD_TIMEOUT_MS }).catch((err) => {
     throw failed(err.message.split('\n')[0]);
   });
@@ -198,7 +226,7 @@ async function downloadMedia(context, tool, url, outputPath) {
 export async function renderOnGeminiWeb({
   tool = GEMINI_WEB_TOOLS.video, aspectChoice = null, choices = [], outputPath,
   enableTool: enable = enableTool, chooseOptions, readLatestResponse: read = (page) => readLatestResponse(page, tool.media),
-  download = (_page, context, url) => downloadMedia(context, tool, url, outputPath),
+  download = (page, context, url) => downloadMedia(page, context, tool, url, outputPath),
   ...request
 }) {
   const { chatUrl, result } = await runGeminiWebChat({

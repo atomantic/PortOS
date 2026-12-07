@@ -19,7 +19,7 @@ export default function AutonomousReviewerPicker({ value, onChange, orchestrated
         label="Reviewer"
         modelLabel="Reviewer model"
         selectionPolicy={strictToolFreeOneShotSelectionPolicy}
-        emptyProviderOption={orchestrated ? 'Default (use orchestrator)' : 'Default (use direction pin or active provider)'}
+        emptyProviderOption={orchestrated ? 'Auto (orchestrator, or first eligible tool-free provider)' : 'Auto (first eligible tool-free provider)'}
         emptyModelOption="Provider default"
         compose={false}
         loading={loading}

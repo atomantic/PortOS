@@ -28,6 +28,38 @@ export function normalizeStuckRetries(value) {
   return Math.max(0, Math.min(MAX_STUCK_RETRIES, Math.trunc(parsed)));
 }
 
+// The page reports no render progress, so the meter's render stretch is an estimate that
+// approaches, but never reaches, its ceiling; it rests near it if a render runs long.
+const RENDER_METER_FLOOR = 0.2;
+const RENDER_METER_SPAN = 0.7;
+const RENDER_METER_SCALE_MS = 2 * 60 * 1000;
+
+// Each driver phase's place on the job's meter and the line the queue shows beside it.
+const PHASE_STATUS = {
+  open: { progress: 0.03, message: 'Opening Gemini in the PortOS Browser…' },
+  send: { progress: 0.15, message: 'Sending the prompt to Gemini…' },
+  fetch: { progress: 0.95, message: 'Downloading the track…' },
+};
+
+function reportPhase(onProgress, name, sentAtMs, attempt = 1, maxAttempts = 1) {
+  const status = PHASE_STATUS[name] || {
+    message: attempt > 1 ? `Gemini is rendering (attempt ${attempt} of ${maxAttempts})…` : 'Gemini is rendering…',
+    progress: RENDER_METER_FLOOR + RENDER_METER_SPAN * (1 - Math.exp(-(Date.now() - sentAtMs) / RENDER_METER_SCALE_MS)),
+  };
+  onProgress?.({ progress: status.progress, step: 0, totalSteps: 1, message: status.message });
+}
+
+function reportRetryWait(onProgress, { retry, retries, remainingMs }) {
+  const message = `Gemini is busy. Trying again in ${formatRetryWait(remainingMs)} (retry ${retry} of ${retries})…`;
+  onProgress?.({
+    progress: PHASE_STATUS.open.progress,
+    step: 0,
+    totalSteps: 1,
+    message,
+    retry: { attempt: retry, of: retries, inMs: remainingMs, reason: 'busy' },
+  });
+}
+
 /** The composer menus a render sets. A fresh composer forgets them, so each render sets its own. */
 export const geminiMusicChoices = ({ length, instrumentalOnly }) => [
   ...(length ? [{ button: 'Length', choice: length }] : []),
@@ -71,6 +103,7 @@ export async function generateMusicOnGeminiWeb({
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       if (signal?.aborted) throw new ServerError('Canceled', { status: 499, code: 'GEMINI_WEB_CANCELED' });
       const session = {};
+      let sentAtMs = Date.now();
       try {
         const rendered = await runWithTransientRetry(() => render({
           tool: GEMINI_WEB_TOOLS.music,
@@ -82,11 +115,10 @@ export async function generateMusicOnGeminiWeb({
           signal,
           stopOnStuck: maxRetries > 0,
           // Every poll counts as activity, so the queue's idle watchdog waits out a long render.
-          onPhase: (phase) => {
+          onPhase: (name) => {
+            if (name === 'send') sentAtMs = Date.now();
+            reportPhase(onProgress, name, sentAtMs, attempt, maxAttempts);
             onActivity?.();
-            if (attempt > 1 && phase === 'wait') {
-              onProgress?.(`Waiting for Gemini music (attempt ${attempt} of ${maxAttempts})…`);
-            }
           },
         }), {
           signal,
@@ -95,6 +127,7 @@ export async function generateMusicOnGeminiWeb({
             if (geminiRetryWaitBegan(wait)) {
               console.log(`🔁 Gemini busy: music retry ${wait.retry} of ${wait.retries} in ${formatRetryWait(wait.remainingMs)}`);
             }
+            reportRetryWait(onProgress, wait);
             onActivity?.();
           },
         });
@@ -107,7 +140,12 @@ export async function generateMusicOnGeminiWeb({
         if (attempt < maxAttempts) {
           if (signal?.aborted) throw new ServerError('Canceled', { status: 499, code: 'GEMINI_WEB_CANCELED' });
           const action = stopped ? 'stopped and retrying' : 'starting fresh chat and retrying';
-          onProgress?.(`Gemini stuck after ${timeoutMin} min: ${action} (attempt ${attempt + 1} of ${maxAttempts})…`);
+          onProgress?.({
+            progress: PHASE_STATUS.open.progress,
+            step: 0,
+            totalSteps: 1,
+            message: `Gemini stuck after ${timeoutMin} min: ${action} (attempt ${attempt + 1} of ${maxAttempts})…`,
+          });
           console.log(`🔁 Gemini music stuck on attempt ${attempt} of ${maxAttempts} (${stopped ? 'stopped' : 'no Stop button'}); retrying`);
           onActivity?.();
           continue;

@@ -56,6 +56,7 @@ const defaults = {
   designCoverArt: async (projectId, input) => (await import('../coverArt.js')).designCoverArt(projectId, input),
   compileTreatment: async (...args) => (await import('../treatmentService.js')).compileTreatment(...args),
   assertReviewerEligible: async (reviewer) => (await import('../production/productionService.js')).assertReviewerEligible(reviewer),
+  findFallbackReviewer: async () => (await import('../production/productionService.js')).findFallbackReviewer(),
   startProduction: async (...args) => (await import('../production/productionService.js')).startProduction(...args),
   resumeProduction: async (...args) => (await import('../production/productionService.js')).resumeProduction(...args),
   stopProduction: async (...args) => (await import('../production/productionService.js')).stopProduction(...args),

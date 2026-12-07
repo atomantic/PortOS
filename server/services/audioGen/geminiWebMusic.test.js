@@ -88,7 +88,7 @@ describe('generateMusicOnGeminiWeb', () => {
       return { chatUrl: 'https://gemini.google.com/app/retry-ok' };
     });
     const result = await generateMusicOnGeminiWeb({
-      prompt: 'Ambient synth', length: 'Short', instrumentalOnly: true, render, onActivity, onProgress: (msg) => progress.push(msg),
+      prompt: 'Ambient synth', length: 'Short', instrumentalOnly: true, render, onActivity, onProgress: (payload) => progress.push(payload.message),
     });
     expect(render).toHaveBeenCalledTimes(2);
     expect(render.mock.calls[0][0]).toMatchObject({
@@ -159,6 +159,69 @@ describe('generateMusicOnGeminiWeb', () => {
     await expect(generateMusicOnGeminiWeb({ prompt: 'Synth pop', stuckRetries: 2, signal: controller.signal, render }))
       .rejects.toMatchObject({ code: 'GEMINI_WEB_CANCELED' });
     expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports open, send, wait, and fetch phases with progress and status messages', async () => {
+    findFfmpeg.mockResolvedValueOnce('/example/ffmpeg');
+    const onProgress = vi.fn();
+    const onActivity = vi.fn();
+    const nowSpy = vi.spyOn(Date, 'now');
+    let now = 1_000_000;
+    nowSpy.mockImplementation(() => now);
+    try {
+      const render = vi.fn(async ({ onPhase }) => {
+        onPhase('open');
+        onPhase('send');
+        now += 30_000;
+        onPhase('wait');
+        now += 60_000;
+        onPhase('wait');
+        onPhase('fetch');
+        throw new Error('stop-after-fetch');
+      });
+      await expect(generateMusicOnGeminiWeb({
+        prompt: 'Ambient synth', length: 'Standard', render, onActivity, onProgress,
+      })).rejects.toThrow('stop-after-fetch');
+
+      expect(onActivity).toHaveBeenCalledTimes(5);
+      expect(onProgress.mock.calls.map(([p]) => p.message)).toEqual([
+        'Opening Gemini in the PortOS Browser…',
+        'Sending the prompt to Gemini…',
+        'Gemini is rendering…',
+        'Gemini is rendering…',
+        'Downloading the track…',
+      ]);
+      const progresses = onProgress.mock.calls.map(([p]) => p.progress);
+      expect(progresses[0]).toBe(0.03);
+      expect(progresses[1]).toBe(0.15);
+      expect(progresses[2]).toBeGreaterThan(0.2);
+      expect(progresses[3]).toBeGreaterThan(progresses[2]);
+      expect(progresses[3]).toBeLessThan(0.9);
+      expect(progresses[4]).toBe(0.95);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('reports busy retry waits on progress with retry metadata', async () => {
+    findFfmpeg.mockResolvedValueOnce('/example/ffmpeg');
+    const ac = new AbortController();
+    const onProgress = vi.fn((payload) => {
+      if (payload.retry) ac.abort();
+    });
+    const onActivity = vi.fn();
+    const busyErr = Object.assign(new Error('Something went wrong, please try again later'), { code: 'GEMINI_WEB_REFUSED' });
+    const render = vi.fn(async () => { throw busyErr; });
+    await expect(generateMusicOnGeminiWeb({
+      prompt: 'Ambient synth', length: 'Standard', signal: ac.signal, render, onActivity, onProgress,
+    })).rejects.toThrow();
+
+    const retryCall = onProgress.mock.calls.map(([p]) => p).find((p) => p.retry);
+    expect(retryCall).toBeDefined();
+    expect(retryCall.progress).toBe(0.03);
+    expect(retryCall.message).toMatch(/^Gemini is busy\. Trying again in .+ \(retry 1 of \d+\)…$/);
+    expect(retryCall.retry).toMatchObject({ attempt: 1, reason: 'busy' });
+    expect(onActivity).toHaveBeenCalled();
   });
 });
 
