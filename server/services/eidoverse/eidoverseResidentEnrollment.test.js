@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MANAGED_RESIDENT_REGISTRY, digestResidentValue } from '../../lib/eidoverse/eidoverseManagedResident.js';
-import { provisionManagedResident } from './eidoverseResidentEnrollment.js';
+import { ensureManagedResidentEnrolled, provisionManagedResident } from './eidoverseResidentEnrollment.js';
 
 describe('managed resident enrollment transaction', () => {
   let root;
@@ -50,5 +50,51 @@ describe('managed resident enrollment transaction', () => {
     await rm(registryPath);
     await expect(provisionManagedResident(fixture)).rejects.toMatchObject({ code: 'EIDOVERSE_RESIDENT_CONNECT_REFUSED' });
     await expect(readFile(registryPath)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
+describe('automatic resident enrollment', () => {
+  let root, localPath;
+  const readConfig = async () => ({ world: 'fixture-yard' });
+  const refused = (message, retryable = false) => Object.assign(new Error(message), { code: 'EIDOVERSE_RESIDENT_CONNECT_REFUSED', ...(retryable && { retryable }) });
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'eido-auto-enroll-test-'));
+    localPath = join(root, 'private.json');
+  });
+  afterEach(async () => rm(root, { recursive: true, force: true }));
+
+  it('reports an active enrollment for the selected world without reconnecting', async () => {
+    await writeFile(localPath, JSON.stringify({ v: 1, world: 'fixture-yard', name: 'Orchard', id: 'a'.repeat(32), token: `portos-resident-1.${'b'.repeat(64)}`, active: true }), { mode: 0o600 });
+    const connect = vi.fn();
+    expect(await ensureManagedResidentEnrolled({ connect, readConfig, localPath })).toEqual({ status: 'already' });
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('enrolls the configured world', async () => {
+    const connect = vi.fn(async () => ({ success: true }));
+    expect(await ensureManagedResidentEnrolled({ connect, readConfig, localPath })).toEqual({ status: 'enrolled' });
+    expect(connect).toHaveBeenCalledWith('fixture-yard');
+  });
+
+  it('turns a refusal into a quiet not-ready result', async () => {
+    const connect = vi.fn(async () => { throw refused('Update the managed Eidoverse runtime first.'); });
+    expect(await ensureManagedResidentEnrolled({ connect, readConfig, localPath, waitMs: 1000, intervalMs: 1 }))
+      .toEqual({ status: 'not-ready', reason: 'Update the managed Eidoverse runtime first.' });
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits a bounded time for a runtime that is still starting', async () => {
+    const connect = vi.fn()
+      .mockRejectedValueOnce(refused('Start the runtime.', true))
+      .mockResolvedValueOnce({ success: true });
+    expect(await ensureManagedResidentEnrolled({ connect, readConfig, localPath, waitMs: 1000, intervalMs: 1 })).toEqual({ status: 'enrolled' });
+    const stuck = vi.fn(async () => { throw refused('Start the runtime.', true); });
+    expect(await ensureManagedResidentEnrolled({ connect: stuck, readConfig, localPath, waitMs: 0, intervalMs: 1 }))
+      .toMatchObject({ status: 'not-ready' });
+  });
+
+  it('rethrows unexpected failures', async () => {
+    const connect = vi.fn(async () => { throw new Error('disk failure'); });
+    await expect(ensureManagedResidentEnrolled({ connect, readConfig, localPath })).rejects.toThrow('disk failure');
   });
 });
