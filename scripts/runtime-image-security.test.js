@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -381,5 +381,28 @@ describe('Dependabot digest updates', () => {
   it('points at directories that exist and hold the pinned recipes', () => {
     expect(read('docker-compose.yml')).toContain('pgvector/pgvector:');
     for (const dir of ['supercollider', 'eidoverse-video']) expect(read(`docker/${dir}/Dockerfile`)).toContain('FROM ');
+  });
+
+  it('covers root workflows and composite .github/actions/* in github-actions updates', () => {
+    const githubActions = entry('github-actions');
+    expect(githubActions).toMatch(/directories:\n\s+- \/\n\s+- \/\.github\/actions\/\*\n/);
+    expect(githubActions).toMatch(/interval: weekly/);
+  });
+
+  it('keeps actions/setup-node pinned to one revision across workflows and composite actions', () => {
+    const root = new URL('..', import.meta.url);
+    const workflowFiles = readdirSync(new URL('.github/workflows', root))
+      .filter((name) => name.endsWith('.yml'))
+      .map((name) => `.github/workflows/${name}`);
+    const actionFiles = readdirSync(new URL('.github/actions', root), { withFileTypes: true })
+      .filter((dirent) => dirent.isDirectory())
+      .map((dirent) => `.github/actions/${dirent.name}/action.yml`);
+    const pins = new Set();
+    for (const file of [...workflowFiles, ...actionFiles]) {
+      for (const match of read(file).matchAll(/actions\/setup-node@([0-9a-f]{40})/g)) {
+        pins.add(match[1]);
+      }
+    }
+    expect(pins.size).toBe(1);
   });
 });
