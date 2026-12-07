@@ -458,6 +458,46 @@ describe('Reactor SDK adapter', () => {
     expect((await stat(galleryImage)).isFile()).toBe(true);
   });
 
+  it('logs only basenames (never absolute host paths) when cleanup fails', async () => {
+    const sourceImagePath = join(root, 'source-square.png');
+    await sharp({ create: { width: 512, height: 512, channels: 3, background: '#306090' } }).png().toFile(sourceImagePath);
+    const sampleName = 'sample-frame-0.jpg';
+    await writeFile(join(root, sampleName), 'sample');
+    mocks.samples.mockResolvedValueOnce([sampleName]);
+
+    // Trigger sample frame, failed output, capture dir, and fitted frame cleanup errors.
+    const { rm: realRm } = await vi.importActual('fs/promises');
+    const eperm = Object.assign(new Error('denied'), { code: 'EPERM' });
+    mocks.rm.mockRejectedValue(eperm);
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const failed = once(videoGenEvents, 'failed');
+    try {
+      const job = await started({ sourceImagePath, aspect: '16:9' });
+      await writeFile(input.outputPath, 'example-video');
+      mocks.finalize.mockRejectedValueOnce(new Error('disk full'));
+      child.stdout.emit('data', Buffer.from('{"type":"complete","clipId":"clip-example","seconds":6}\n'));
+      child.emit('close', 0);
+      await failed;
+      await vi.waitFor(() => {
+        const cleanupLogs = logSpy.mock.calls.map(([msg]) => String(msg)).filter((msg) => msg.includes('Reactor cleanup:'));
+        expect(cleanupLogs.length).toBeGreaterThanOrEqual(4);
+      });
+
+      const cleanupLogs = logSpy.mock.calls.map(([msg]) => String(msg)).filter((msg) => msg.includes('Reactor cleanup:'));
+      for (const line of cleanupLogs) {
+        expect(line).not.toContain(root);
+      }
+      expect(cleanupLogs.some((line) => line.includes(`sample frame ${sampleName}`))).toBe(true);
+      expect(cleanupLogs.some((line) => line.includes(`failed output ${job.filename}`))).toBe(true);
+      expect(cleanupLogs.some((line) => line.includes(`capture dir ${job.filename}.capture`))).toBe(true);
+      expect(cleanupLogs.some((line) => line.includes('fitted frame '))).toBe(true);
+    } finally {
+      mocks.rm.mockImplementation(realRm);
+      logSpy.mockRestore();
+    }
+  });
+
 });
 
 it('cancels during preparation before starting a render', async () => {

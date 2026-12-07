@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { existsSync } from 'node:fs';
-import { chmod, copyFile, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
@@ -60,7 +61,7 @@ const { PATHS } = await import('../../lib/paths.js');
 const { videoGenEvents } = await import('./events.js');
 const { makeGenDispatcher, ensureSseEntry, resetSseForTests } = await import('../mediaJobQueue/sse.js');
 const { createJobHandlers } = await import('../mediaJobQueue/jobLifecycle.js');
-const { runVideoErase, cancel } = await import('./falEraseJob.js');
+const { enqueueFalVideoErase, runVideoErase, cancel } = await import('./falEraseJob.js');
 
 const SOURCE_ID = '22222222-3333-4444-8555-666666666666';
 const BASE_ITEM = {
@@ -502,5 +503,89 @@ describe('falEraseJob deleteAfterDownload', () => {
     } finally {
       errorLog.mockRestore();
     }
+  });
+});
+
+describe('falEraseJob staging and temp file permissions', () => {
+  const VALID_MASK_DATA_URL = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]).toString('base64')}`;
+
+  it('creates .erase-staging at 0700 and writes staged mask PNG at 0600', async () => {
+    mocks.enqueueJob.mockResolvedValueOnce({ jobId: 'job-erase-perm', position: 1, status: 'queued' });
+    await enqueueFalVideoErase(SOURCE_ID, {
+      method: 'fal-void',
+      maskDataUrl: VALID_MASK_DATA_URL,
+    });
+
+    const maskFilename = mocks.enqueueJob.mock.calls[0][0].params.maskFilename;
+    expect(maskFilename).toMatch(/\.png$/);
+    const stagingDir = join(PATHS.videos, '.erase-staging');
+    const maskPath = join(stagingDir, maskFilename);
+    if (process.platform !== 'win32') {
+      expect((await stat(stagingDir)).mode & 0o777).toBe(0o700);
+      expect((await stat(maskPath)).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it('stores transient erase MP4s inside a 0700 mkdtemp directory with 0600 downloaded output and removes it in finally', async () => {
+    const stagingDir = join(PATHS.videos, '.erase-staging');
+    await mkdir(stagingDir, { recursive: true, mode: 0o700 });
+    const maskFilename = 'mask-perm-test.png';
+    await writeFile(join(stagingDir, maskFilename), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), { mode: 0o600 });
+
+    let segDir = null;
+    let maskDir = null;
+    let rawDir = null;
+    let rawDirMode = null;
+    let rawFileMode = null;
+
+    mocks.extractSegmentVideo.mockImplementationOnce(async (_src, dst) => {
+      segDir = dirname(dst);
+      await writeFile(dst, Buffer.from('seg-mp4'));
+      return { ok: true };
+    });
+    mocks.renderMaskVideo.mockImplementationOnce(async (_src, dst) => {
+      maskDir = dirname(dst);
+      await writeFile(dst, Buffer.from('mask-mp4'));
+      return { ok: true };
+    });
+    mocks.hostFalDataUri.mockResolvedValue('https://fal.media/example-erase-input.mp4');
+    mocks.submitFalRequest.mockResolvedValue({
+      request_id: 'fal-erase-perm',
+      status_url: 'https://queue.fal.run/status/perm',
+      response_url: 'https://queue.fal.run/response/perm',
+      cancel_url: 'https://queue.fal.run/cancel/perm',
+    });
+    mocks.awaitFalCompletion.mockResolvedValueOnce({ outcome: 'completed' });
+    mocks.readCompletedFalResult
+      .mockResolvedValueOnce({ video: { url: 'https://fal.media/example-erase-output.mp4' } })
+      .mockResolvedValueOnce(Buffer.from('erased-mp4').buffer);
+    mocks.finalizeEraseOutput.mockImplementationOnce(async ({ erasedPath, outPath }) => {
+      rawDir = dirname(erasedPath);
+      rawDirMode = (await stat(rawDir)).mode & 0o777;
+      rawFileMode = (await stat(erasedPath)).mode & 0o777;
+      await writeFile(outPath, Buffer.from('final-erased-mp4'));
+      return { ok: true };
+    });
+    mocks.mutateVideoHistory.mockImplementationOnce(async (fn) => fn([]));
+
+    const entry = await runVideoErase({
+      jobId: 'job-erase-tmp-perm',
+      historyId: SOURCE_ID,
+      eraseMethod: 'fal-void',
+      maskFilename,
+      startSec: 0,
+      endSec: 2,
+    });
+
+    expect(entry).toBeTruthy();
+    expect(segDir).toBe(maskDir);
+    expect(rawDir).toBe(segDir);
+    expect(rawDir).not.toBe(tmpdir());
+    expect(rawDir.startsWith(join(tmpdir(), 'portos-fal-erase-'))).toBe(true);
+    if (process.platform !== 'win32') {
+      expect(rawDirMode).toBe(0o700);
+      expect(rawFileMode).toBe(0o600);
+    }
+    expect(existsSync(rawDir)).toBe(false);
   });
 });

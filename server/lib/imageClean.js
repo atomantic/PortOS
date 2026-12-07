@@ -629,7 +629,7 @@ export async function autoCleanGeneratedImage({ cleanC2PA = false, denoise = fal
 
   const buffer = await tryReadFile(pngPath, null);
   if (!buffer) {
-    console.warn(`⚠️ Auto-clean skipped (source missing): ${pngPath}`);
+    console.warn(`⚠️ Auto-clean skipped (source missing): ${basename(pngPath)}`);
     return { cleaned: false };
   }
 

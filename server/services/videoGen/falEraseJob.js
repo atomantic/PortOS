@@ -158,9 +158,10 @@ export async function enqueueFalVideoErase(historyId, {
   let maskFilename = null;
   if (hasMask) {
     const maskBytes = decodeMaskPng(maskDataUrl);
-    await mkdir(eraseStagingDir(), { recursive: true });
+    await mkdir(eraseStagingDir(), { recursive: true, mode: 0o700 });
+    await chmod(eraseStagingDir(), 0o700);
     maskFilename = `${randomUUID()}.png`;
-    await writeFile(join(eraseStagingDir(), maskFilename), maskBytes);
+    await writeFile(join(eraseStagingDir(), maskFilename), maskBytes, { mode: 0o600 });
   }
 
   const musicVideoTag = musicVideoProjectId
@@ -303,6 +304,14 @@ export async function runVideoErase(request) {
   const renderStartedAtMs = Date.now();
   const scratch = [];
   if (stagedMaskPath) scratch.push(stagedMaskPath);
+  let jobTmpDir = null;
+  const ensureJobTmpDir = async () => {
+    if (!jobTmpDir) {
+      jobTmpDir = await mkdtemp(join(tmpdir(), 'portos-fal-erase-'));
+      await chmod(jobTmpDir, 0o700);
+    }
+    return jobTmpDir;
+  };
   let unpublishedPath = null;
   let result = null;
   let failureReason = null;
@@ -347,8 +356,7 @@ export async function runVideoErase(request) {
     let uploadVideoPath = sourcePath;
     if (segment.isPartial) {
       videoGenEvents.emit('progress', { generationId: jobId, progress: 0.05, message: 'Extracting selected clip window…' });
-      const segPath = join(tmpdir(), `portos-erase-seg-${jobId}.mp4`);
-      scratch.push(segPath);
+      const segPath = join(await ensureJobTmpDir(), `seg-${jobId}.mp4`);
       const extracted = await extractSegmentVideo(sourcePath, segPath, {
         startFrame: segment.startFrame,
         frameCount: segment.frameCount,
@@ -364,8 +372,7 @@ export async function runVideoErase(request) {
     let maskVideoUrl = null;
     if (hasMask) {
       videoGenEvents.emit('progress', { generationId: jobId, progress: 0.1, message: 'Rendering mask video…' });
-      const maskVideoPath = join(tmpdir(), `portos-erase-mask-${jobId}.mp4`);
-      scratch.push(maskVideoPath);
+      const maskVideoPath = join(await ensureJobTmpDir(), `mask-${jobId}.mp4`);
       const renderedMask = await renderMaskVideo(stagedMaskPath, maskVideoPath, {
         width: source.width,
         height: source.height,
@@ -489,9 +496,8 @@ export async function runVideoErase(request) {
       binaryTimeoutMs: FAL_ERASE_DOWNLOAD_TIMEOUT_MS,
       label: `${providerName} video download`,
     });
-    const rawPath = join(tmpdir(), `portos-fal-erase-${jobId}.mp4`);
-    scratch.push(rawPath);
-    await writeFile(rawPath, Buffer.from(rawBytes));
+    const rawPath = join(await ensureJobTmpDir(), `erased-${jobId}.mp4`);
+    await writeFile(rawPath, Buffer.from(rawBytes), { mode: 0o600 });
 
     videoGenEvents.emit('progress', { generationId: jobId, progress: 0.9, message: 'Compositing and finalizing clip…' });
     const newId = randomUUID();
@@ -555,6 +561,7 @@ export async function runVideoErase(request) {
     failureReason = reason;
   } finally {
     for (const path of scratch) await removeOwnedUpscaleFile(jobId, path);
+    if (jobTmpDir) await rm(jobTmpDir, { recursive: true, force: true }).catch(() => {});
     activeErases.delete(jobId);
   }
 

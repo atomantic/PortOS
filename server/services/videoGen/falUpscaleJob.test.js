@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { chmod, copyFile, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { chmod, copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
@@ -570,5 +572,47 @@ describe('falUpscaleJob deleteAfterDownload', () => {
     } finally {
       errorLog.mockRestore();
     }
+  });
+});
+
+describe('falUpscaleJob temp file permissions', () => {
+  it('writes downloaded MP4 inside a 0700 mkdtemp directory at 0600 and removes it in finally', async () => {
+    let rawDir = null;
+    let rawDirMode = null;
+    let rawFileMode = null;
+
+    mocks.probeVideoStreamInfo.mockResolvedValue({ width: 1920, height: 1088, fps: 24, frameCount: 121 });
+    mocks.probeVideoDuration.mockResolvedValue(5.04);
+    mocks.generateThumbnail.mockResolvedValue('upscale-thumb.jpg');
+    mocks.hostFalDataUri.mockResolvedValue('https://fal.media/example-input.mp4');
+    mocks.submitFalRequest.mockResolvedValue({
+      request_id: 'fal-req-perm',
+      status_url: 'https://queue.fal.run/status/perm',
+      response_url: 'https://queue.fal.run/response/perm',
+      cancel_url: 'https://queue.fal.run/cancel/perm',
+    });
+    mocks.awaitFalCompletion.mockResolvedValueOnce({ outcome: 'completed' });
+    mocks.readCompletedFalResult
+      .mockResolvedValueOnce({ video: { url: 'https://fal.media/example-output.mp4' } })
+      .mockResolvedValueOnce(Buffer.from('upscaled-mp4').buffer);
+    mocks.finalizeUpscaleOutput.mockImplementationOnce(async (rawPath, dest) => {
+      rawDir = dirname(rawPath);
+      rawDirMode = (await stat(rawDir)).mode & 0o777;
+      rawFileMode = (await stat(rawPath)).mode & 0o777;
+      await writeFile(dest, Buffer.from('final-mp4'));
+      return { ok: true };
+    });
+    mocks.mutateVideoHistory.mockImplementationOnce(async (fn) => fn([]));
+
+    const entry = await runVideoUpscale({ jobId: 'job-upscale-tmp-perm', historyId: SOURCE_ID });
+
+    expect(entry).toBeTruthy();
+    expect(rawDir).not.toBe(tmpdir());
+    expect(rawDir.startsWith(join(tmpdir(), 'portos-fal-upscale-'))).toBe(true);
+    if (process.platform !== 'win32') {
+      expect(rawDirMode).toBe(0o700);
+      expect(rawFileMode).toBe(0o600);
+    }
+    expect(existsSync(rawDir)).toBe(false);
   });
 });
