@@ -1,51 +1,51 @@
-# Release v2.142.0 - Watchful Heron
+# Release v3.0.0 - Worldbuilding Chameleon
 
-Released: 2026-12-06
+Released: 2026-12-07
 
-## Coming in v3.0.0
+## ⚠️ Before you update
 
-The next major release retires three integrations. **Updating to v3.0.0 deletes their data.**
-
-- **Beeper is retired.** The Messages → Beeper tab, its realtime connection, Tribe identity links made from Beeper participants and the Beeper feature flag go away. Updating deletes the mirrored Beeper conversations, messages and attachments, the stored Beeper access token, unsent outbox drafts and Beeper settings.
-- **Moltbook and Moltworld (Social Agents) are retired.** The Agents page, agent personalities, platform accounts, automation schedules, published-content history and the Moltworld exploration System Task go away. Moltworld's service has been unreachable since at least late October, and Moltbook is no longer used for the agents' social posting. Updating deletes the agent personalities, platform account credentials, schedules, drafts, activity and published-content history, and the Moltbook content-safety settings.
-- To keep any of these features, don't update to v3.0.0. Fork PortOS, stay on v2.142.0, and use **Update from Fork As-Is**.
-
-Automatic updates stop at v3.0.0, so nothing is deleted without you updating by hand from the Update tab after reading its notes.
+- **Beeper is retired.** The Messages → Beeper tab, Beeper sync, and live Tribe identity links from Beeper are gone. Updating removes Beeper settings and leaves mirrored conversations, messages, attachments, the stored access token, outbox drafts, and stored Tribe identity links on the install.
+- **Social Agents, Moltbook, and Moltworld are retired.** The Social Agents page, social posting tools, and the Moltworld Exploration task are gone. Updating removes the retired Moltbook settings and leaves agent personalities, platform credentials, schedules, drafts, activity, and published history on the install.
+- v2.142.0 announced these retirements and warned of automatic data deletion. v3.0.0 preserves the stored data listed above. You can remove it under **Data Manager → Retired feature data** by confirming a deletion.
+- To keep using these integrations, fork PortOS, stay on v2.142.0, and use **Update from Fork As-Is**. To install v3.0.0, update manually from the **Update** tab.
 
 ## Highlights
 
-- **Safer automatic updates.** Automatic updates now stop at a major release, or at any incoming change marked as breaking, and the Update tab explains why so you can read the notes and update by hand.
-- **Eidoverse residents.** Connect a scoped Eidoverse resident from PortOS, get guidance on enrollment and world roles, and recover from a stalled save check directly on the update banner.
-- **Managed app reliability.** Restarts wait for a successful health check, app configuration changes reach open pages right away, and invalid task overrides are refused.
+- **Eidoverse worlds set themselves up.** PortOS enrolls its resident automatically, founds a fresh managed world when needed, and gives the resident and the configured human name Owner access.
+- **Mood Boards turn references into a reusable look.** **Extract taste** measures pinned images and saves a palette and short visual rule sheet for later renders.
 
 ## Added
 
-- Automatic updates stand down at a new major version or a change marked as breaking, and the automatic-updates panel says a major release needs a manual update.
-- Connect a scoped Eidoverse resident from PortOS, with a guide that explains when a world needs enrollment, a world role or an Owner grant, plus a retry action.
-- Rehearse the selected legacy Eidoverse save on private copies during a managed update, including a check that the original models carry over, without changing the live world.
+- Data Manager shows the stored data for retired integrations and offers a confirmed cleanup for each integration.
+- Managed Eidoverse updates can convert an eligible legacy world with verified ownership, retain a private backup, and check that the owner can still access the converted world.
 
 ## Changed
 
-- Eidoverse resident recovery stays scoped to the selected world, so a credential for one world never affects another.
-- The Eidoverse update banner offers the same read-only Resolve with agent action as the Git tab when the save check stops an update.
-- Three.js model generations in progress now appear in Live Activity and hold off maintenance until they finish.
-- Dynamic project rows in the navigation drawer use smaller type and tighter spacing.
-- Python, Swift, Blender and machine-learning helper processes no longer receive PortOS's server secrets.
-- Persistent Mind process audits read archived agent records faster.
+- Eidoverse update checks support larger model libraries and name the model when a save check blocks the update.
+- New Music Video title cards render over film effects by default, keeping the lettering steady.
+- Enabled and disabled Media Models use distinct colors in the catalog.
+- Scheduled Chief of Staff issue batches can overlap as full swarms when Swarm Mode is enabled and agent capacity is available.
+- The managed Apple Silicon Splash runtime uses version 1.7.7.
+- Cloud media uploads strip hidden source metadata, and temporary video inputs are cleaned up as jobs finish.
 
 ## Fixed
 
-- Managed app restarts wait for a successful health check before reporting success.
-- App configuration changes reach open pages immediately, and GitHub refreshes only update the apps they apply to.
-- Document saves outside a git repository are refused, and task overrides with invalid provider pins or intervals are rejected.
-- Self-update keeps the managed browser open and reliably detects when PortOS has restarted.
-- Three.js generation stays within its detail limit and handles large reference images.
-- Text-only models can no longer be chosen for image reconstruction.
-- Scheduled issue batches start right away instead of sitting out the app review cooldown with no agents running.
-- New managed apps keep every setting entered when they are created, including TLS port, processes and DataDog configuration.
-- Persistent Mind memories are read-only in Chief of Staff memory views, with full content and version history still available.
-- Restoring a backup keeps this machine's Runway and Suno sign-ins.
+- Chief of Staff screens have clearer accessible controls and focus behavior.
+- Memory previews preserve access history, zero confidence stays visible, and changes to available embedding models appear immediately.
+- Managed apps pick up a changed launcher on start, restart, or update, and PortOS stays running when an unfinished Git operation blocks its own update.
+- Git Status disables actions that have nothing to do when the checkout is clean and matches its remote.
+- Backup and restore protect local credentials, preserve file permissions during migration, and handle read-only folders and standard macOS backup exclusions.
+- Image generation uses the configured default mode and keeps reference-image refusals visible beside other errors.
+- Music Video reports failed story track renders and clears outdated tracks when their source changes.
+- Reference and walk workflows keep late submissions from spilling into a different record.
+- Sprite forks clean up unfinished records when a render cannot start, and video frame extraction stops cleanly if it times out.
+- Launch videos in generated GitHub README files appear as playable videos.
+
+## Removed
+
+- Beeper sync, the Messages tab for Beeper, and its Tribe identity links are retired. The stored data stays on the install until you remove it from Data Manager.
+- Social Agents, including Moltbook and Moltworld posting, automation, and exploration, are retired. The stored data stays on the install until you remove it from Data Manager.
 
 ## Full Changelog
 
-[Compare v2.141.0 and v2.142.0](https://github.com/atomantic/PortOS/compare/v2.141.0...v2.142.0)
+[Compare v2.142.0 and v3.0.0](https://github.com/atomantic/PortOS/compare/v2.142.0...v3.0.0)
