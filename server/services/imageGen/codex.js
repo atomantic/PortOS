@@ -51,7 +51,7 @@ import {
 import { buildNoImageReason } from './noImageReason.js';
 import { conformImageAspect } from './aspectConform.js';
 import { aspectRatioPhrase } from '../../lib/aspectRatio.js';
-import { resolveInputImages, stageSanitizedInputImages } from './inputImages.js';
+import { cliPromptImageNames, resolveInputImages, stageCliPromptImages } from './inputImages.js';
 import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/imageInputProvenance.js';
 import { assertSnapshotForAdapter } from './reviewedReference.js';
 import { cloudPromptRequired } from './cloudProviderConfig.js';
@@ -289,11 +289,12 @@ async function generateImagePrepared({
   // read `PATHS.tmp`, which has never existed on the object — `ensureDir`
   // received `undefined` and every Codex render died here before spawning.
   const scratchDir = await mkdtemp(join(tmpdir(), 'portos-codex-image-'));
-  let cliInputImages;
+  const cliInputImages = cliPromptImageNames(inputImages);
+  const stagedInputPaths = cliInputImages.paths.map((name) => join(scratchDir, name));
   try {
     const reviewedReferenceBytes = await assertSnapshotForAdapter(reviewedReferenceSnapshot, jobId, inputImages.initPath, inputImages.referencePaths);
     await assertReadableInputImages(inputImages.paths);
-    cliInputImages = await stageSanitizedInputImages({ inputImages, scratchDir, reviewedReferenceBytes });
+    await stageCliPromptImages({ paths: inputImages.paths, scratchDir, reviewedReferenceBytes });
   } catch (error) {
     await runner.removeScratchDirectory(scratchDir);
     throw error;
@@ -340,7 +341,7 @@ async function generateImagePrepared({
   const job = await runner.registerJob({ meta, renderStartedAtMs, scratchDir, referenceEventFields: referenceEventFields(meta) });
   runner.run(job, {
     bin: codexPath || undefined, args, scratchDir, meta, cleanC2PA, denoise,
-    prepareAttempt: () => prepareCodexAttempt(job, cliInputImages.paths),
+    prepareAttempt: () => prepareCodexAttempt(job, stagedInputPaths),
     conformAspect: conformImageAspect,
     recordUsage: recordCodexRender,
     referenceEventFields: referenceEventFields(meta),

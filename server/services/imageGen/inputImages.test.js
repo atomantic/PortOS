@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, readFile, rm, writeFile } from 'fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import sharp from 'sharp';
@@ -12,7 +12,7 @@ vi.mock('../../lib/fileUtils.js', async () => {
   return actual;
 });
 
-const { resolveInputImages, stageCliPromptImages, stageSanitizedInputImages } = await import('./inputImages.js');
+const { resolveInputImages, stageCliPromptImages } = await import('./inputImages.js');
 const { IMAGE_GEN_MODE } = await import('./modes.js');
 const { maxInputImages } = await import('./cloudProviderConfig.js');
 
@@ -104,7 +104,7 @@ describe('resolveInputImages', () => {
 });
 
 describe('CLI input staging', () => {
-  it('stages upright JPEGs without EXIF in both CLI layouts', async () => {
+  it('stages upright JPEGs without EXIF with 0600 permissions while preserving originals', async () => {
     const name = 'portrait.jpg';
     await mkdir(FAKE_IMAGES_DIR, { recursive: true });
     const source = await sharp({ create: { width: 96, height: 64, channels: 3, background: 'orange' } })
@@ -112,16 +112,30 @@ describe('CLI input staging', () => {
       .jpeg()
       .toBuffer();
     await writeFile(abs(name), source);
-    const inputImages = { paths: [abs(name)], initPath: abs(name), referencePaths: [] };
-    await stageCliPromptImages({ paths: inputImages.paths, scratchDir: TEST_ROOT });
-    const staged = await stageSanitizedInputImages({ inputImages, scratchDir: TEST_ROOT });
-    expect(staged.initPath).toBe(join(TEST_ROOT, 'inputs', `0-${name}`));
+    await stageCliPromptImages({ paths: [abs(name)], scratchDir: TEST_ROOT });
 
-    for (const path of [join(TEST_ROOT, 'input-1.jpg'), staged.initPath]) {
-      const meta = await sharp(path).metadata();
-      expect(meta).toMatchObject({ width: 64, height: 96, format: 'jpeg' });
-      expect(meta).not.toHaveProperty('exif');
+    const stagedPath = join(TEST_ROOT, 'input-1.jpg');
+    const meta = await sharp(stagedPath).metadata();
+    expect(meta).toMatchObject({ width: 64, height: 96, format: 'jpeg' });
+    expect(meta).not.toHaveProperty('exif');
+    if (process.platform !== 'win32') {
+      expect((await stat(stagedPath)).mode & 0o777).toBe(0o600);
     }
     expect(await readFile(abs(name))).toEqual(source);
+  });
+
+  it('preserves reviewedReferenceBytes even for metadata-free PNGs', async () => {
+    const name = 'clean.png';
+    await mkdir(FAKE_IMAGES_DIR, { recursive: true });
+    const liveDiskBytes = await sharp({ create: { width: 16, height: 16, channels: 3, background: 'red' } }).png().toBuffer();
+    const reviewedBytes = await sharp({ create: { width: 16, height: 16, channels: 3, background: 'blue' } }).png().toBuffer();
+    await writeFile(abs(name), liveDiskBytes);
+
+    await stageCliPromptImages({ paths: [abs(name)], scratchDir: TEST_ROOT, reviewedReferenceBytes: reviewedBytes });
+    const stagedPath = join(TEST_ROOT, 'input-1.png');
+    expect(await readFile(stagedPath)).toEqual(reviewedBytes);
+    if (process.platform !== 'win32') {
+      expect((await stat(stagedPath)).mode & 0o777).toBe(0o600);
+    }
   });
 });
