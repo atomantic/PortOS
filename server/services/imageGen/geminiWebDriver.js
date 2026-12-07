@@ -11,7 +11,7 @@ import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { ISOLATED_SIDECARS_REASON } from '../../lib/runtimeEnv.js';
 import { getBrowserHealthProbe } from '../browserService.js';
 import { loginRequired, serializeBrowserOperation, step } from '../musicVideo/publish/browser.js';
-import { fail, GEMINI_APP_URL, hasSignInLink, LABEL, RETRIED_MARK, STEP_TIMEOUT_MS } from '../geminiWebSession.js';
+import { describeGeminiChatState, fail, GEMINI_APP_URL, hasSignInLink, LABEL, RETRIED_MARK, STEP_TIMEOUT_MS } from '../geminiWebSession.js';
 import { GEMINI_WEB_TOOLS, renderOnGeminiWeb } from '../videoGen/geminiWebDriver.js';
 
 export { closeGeminiWebSession as closeGeminiWebImageSession, geminiWebKeepsTab as geminiWebImageKeepsTab } from '../geminiWebSession.js';
@@ -195,11 +195,13 @@ async function downloadImageBytes(page, context, url) {
   ).catch(() => null);
   if (fullSize) return fullSize;
 
+  const chatTail = () => describeGeminiChatState(page);
+
   if (url.startsWith('data:')) {
     const comma = url.indexOf(',');
-    if (comma < 0) throw fail('GEMINI_WEB_DOWNLOAD_FAILED', 'Gemini returned a malformed data URL. The chat is still open in the PortOS Browser.');
+    if (comma < 0) throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Gemini returned a malformed data URL. ${chatTail()}`);
     const bytes = Buffer.from(url.slice(comma + 1), 'base64');
-    if (!detectImageFormat(bytes)) throw fail('GEMINI_WEB_DOWNLOAD_FAILED', 'Gemini returned non-image bytes. The chat is still open in the PortOS Browser.');
+    if (!detectImageFormat(bytes)) throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Gemini returned non-image bytes. ${chatTail()}`);
     return bytes;
   }
   if (url.startsWith('blob:')) {
@@ -213,28 +215,28 @@ async function downloadImageBytes(page, context, url) {
       for (let i = 0; i < view.length; i++) binary += String.fromCharCode(view[i]);
       return btoa(binary);
     }, url).catch((err) => {
-      throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not read image blob from Gemini (${err.message.split('\n')[0]}). It is still in the open chat.`);
+      throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not read image blob from Gemini (${err.message.split('\n')[0]}). ${chatTail()}`);
     });
     const bytes = Buffer.from(b64, 'base64');
-    if (!detectImageFormat(bytes)) throw fail('GEMINI_WEB_DOWNLOAD_FAILED', 'Gemini blob did not contain valid image bytes. It is still in the open chat.');
+    if (!detectImageFormat(bytes)) throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Gemini blob did not contain valid image bytes. ${chatTail()}`);
     return bytes;
   }
   // Do not let a generated response turn the browser's HTTP client into an arbitrary fetcher.
   const source = URL.parse(url);
   if (source?.protocol !== 'https:' || source.username || source.password || source.port ||
       !(/(^|\.)(googleusercontent\.com|gstatic\.com)$/i.test(source.hostname) || source.hostname === 'gemini.google.com')) {
-    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', 'Gemini returned an unexpected image source. The chat is still open in the PortOS Browser.');
+    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Gemini returned an unexpected image source. ${chatTail()}`);
   }
   const response = await context.request.get(url, { timeout: DOWNLOAD_TIMEOUT_MS, maxRedirects: 0 }).catch((err) => {
-    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (${err.message.split('\n')[0]}). It is still in the open chat.`);
+    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (${err.message.split('\n')[0]}). ${chatTail()}`);
   });
   const type = response.headers()['content-type'] || '';
   if (!response.ok()) {
-    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (HTTP ${response.status()}, ${type || 'no type'}). It is still in the open chat.`);
+    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (HTTP ${response.status()}, ${type || 'no type'}). ${chatTail()}`);
   }
   const bytes = await response.body();
   if (!detectImageFormat(bytes)) {
-    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (HTTP ${response.status()}, ${type || 'no type'}). It is still in the open chat.`);
+    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (HTTP ${response.status()}, ${type || 'no type'}). ${chatTail()}`);
   }
   return bytes;
 }
