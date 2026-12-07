@@ -11,7 +11,7 @@ import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { ISOLATED_SIDECARS_REASON } from '../../lib/runtimeEnv.js';
 import { getBrowserHealthProbe } from '../browserService.js';
 import { loginRequired, serializeBrowserOperation, step } from '../musicVideo/publish/browser.js';
-import { describeGeminiChatState, fail, GEMINI_APP_URL, hasSignInLink, LABEL, RETRIED_MARK, STEP_TIMEOUT_MS } from '../geminiWebSession.js';
+import { describeGeminiChatState, fail, GEMINI_APP_URL, hasSignInLink, isToolChipActive, LABEL, RETRIED_MARK, STEP_TIMEOUT_MS, visibleToolChip } from '../geminiWebSession.js';
 import { GEMINI_WEB_TOOLS, renderOnGeminiWeb } from '../videoGen/geminiWebDriver.js';
 
 export { closeGeminiWebSession as closeGeminiWebImageSession, geminiWebKeepsTab as geminiWebImageKeepsTab } from '../geminiWebSession.js';
@@ -43,8 +43,7 @@ export async function checkPortosBrowserReady({
 }
 
 async function enableImageTool(page, tool) {
-  const chip = page.getByRole('button', { name: tool.chip });
-  if (await chip.count()) return;
+  if (await isToolChipActive(page, tool)) return;
   await page.getByRole('button', { name: 'Upload & tools' }).click({ timeout: STEP_TIMEOUT_MS });
   const item = page.getByRole('menuitemcheckbox', { name: /^Create image/i })
     .or(page.getByRole('menuitem', { name: /^Create image/i }))
@@ -55,7 +54,7 @@ async function enableImageTool(page, tool) {
     throw fail('GEMINI_WEB_IMAGE_UNAVAILABLE', 'Create image is disabled in Gemini Web for this account. Sign into an eligible Google account in the PortOS Browser.', 409);
   }
   await item.click({ timeout: STEP_TIMEOUT_MS });
-  await chip.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  await visibleToolChip(page, tool).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 }
 
 async function chooseAspectIfOffered(page, aspectChoice) {

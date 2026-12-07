@@ -9,26 +9,54 @@ const { closeGeminiWebSession, GEMINI_WEB_TOOLS, renderOnGeminiWeb } = await imp
 
 // Just enough of a Playwright page to stand in for the Gemini composer. Each test
 // scripts what the app shows: the consent dialog, and the chat's answers in order.
-function fakeGemini({ consent = false, uploadClickFails = false, retryButton = true, multiple = true, rejectsFiles = false, url = 'https://gemini.google.com/app', answers = [], video = { status: 200, type: 'video/mp4' } } = {}) {
+function fakeGemini({
+  consent = false, uploadClickFails = false, retryButton = true, multiple = true, rejectsFiles = false,
+  hiddenChip = false, chipActivates = true, chipPressed = null, chipLabels = null, optionSticks = true,
+  url = 'https://gemini.google.com/app', answers = [], video = { status: 200, type: 'video/mp4' },
+} = {}) {
   const log = { clicks: [], files: null, typed: '', closed: false, front: 0, uploaderFilters: [], tabs: 0, connects: 0, gotos: 0, marked: 0 };
   let chooserResolve;
   let chooserReject;
   const chooserEvent = new Promise((resolve, reject) => { chooserResolve = resolve; chooserReject = reject; });
   // Playwright only makes this waiter when a render attaches files; a render without them never reads it.
   chooserEvent.catch(() => {});
-  const control = (name) => ({
+  let activeChip = null;
+  let pendingOption = null;
+  const optionLabels = { 'Aspect ratio': 'Aspect ratio, Landscape (16:9)' };
+  const matchesChip = (matcher) => {
+    const labels = chipLabels ?? (activeChip ? [activeChip] : []);
+    return labels.some((label) => (matcher instanceof RegExp ? matcher.test(label) : label.toLowerCase().includes(String(matcher).toLowerCase())));
+  };
+  const control = (name, { matcher = null, visibleOnly = false, optionButton = null, radioChoice = null } = {}) => ({
     filter: (options) => {
       if (name === 'uploader') log.uploaderFilters.push(options);
-      return control(name);
+      return control(name, { matcher, visibleOnly: visibleOnly || Boolean(options?.visible), optionButton, radioChoice });
     },
-    first: () => control(name),
+    first: () => control(name, { matcher, visibleOnly, optionButton, radioChoice }),
     waitFor: async () => {
       if (name === 'dialog' && !consent) await new Promise(() => {});
+      if (name === 'tool-chip' && !matchesChip(matcher)) throw new Error('Timed out waiting for tool chip');
     },
-    count: async () => 0,
-    getAttribute: async (attr) => (attr === 'aria-label' ? 'Aspect ratio, Landscape (16:9)' : 'false'),
+    count: async () => {
+      if (name === 'tool-chip') {
+        if (matchesChip(matcher)) return 1;
+        return !visibleOnly && hiddenChip ? 1 : 0;
+      }
+      return 0;
+    },
+    getAttribute: async (attr) => {
+      if (name === 'tool-chip') return attr === 'aria-pressed' ? chipPressed : null;
+      if (attr === 'aria-label' && optionButton) return optionLabels[optionButton] ?? null;
+      if (attr === 'aria-label') return 'Aspect ratio, Landscape (16:9)';
+      if (attr === 'aria-checked' && radioChoice) return optionSticks && optionLabels[pendingOption]?.includes(radioChoice) ? 'true' : 'false';
+      return 'false';
+    },
     click: async () => {
       log.clicks.push(name);
+      if (name === 'Create video' && chipActivates) activeChip = 'Deselect Videos';
+      if (name === 'Create music' && chipActivates) activeChip = 'Deselect Music';
+      if (optionButton) pendingOption = optionButton;
+      if (radioChoice && optionSticks && pendingOption) optionLabels[pendingOption] = `${pendingOption}, ${radioChoice}`;
       if (name === 'uploader' && uploadClickFails) throw new Error('uploader click timed out');
       if (name === 'uploader' && !consent) chooserResolve({ isMultiple: () => multiple, setFiles: async (files) => {
         if (rejectsFiles) throw new Error('File chooser rejected the mixed attachment');
@@ -47,7 +75,17 @@ function fakeGemini({ consent = false, uploadClickFails = false, retryButton = t
     url: () => url,
     isClosed: () => log.closed,
     locator: () => ({ last: () => latestAnswer }),
-    getByRole: (role, { name } = {}) => control(role === 'dialog' ? 'dialog' : role === 'menuitemradio' ? 'mode' : role === 'menuitem' && /Upload files/.test(String(name)) ? 'uploader' : String(name)),
+    getByRole: (role, { name } = {}) => {
+      if (role === 'dialog') return control('dialog');
+      if (role === 'menuitemradio') return control('mode', { radioChoice: String(name) });
+      if (role === 'menuitem' && /Upload files/.test(String(name))) return control('uploader');
+      if (role === 'button' && /Deselect/i.test(String(name))) return control('tool-chip', { matcher: name });
+      if (role === 'button' && name instanceof RegExp) {
+        const optionButton = ['Aspect ratio', 'Length', 'Vocals'].find((label) => name.test(label));
+        if (optionButton) return control(String(name), { optionButton });
+      }
+      return control(String(name));
+    },
     waitForEvent: () => chooserEvent,
     keyboard: { insertText: async (text) => { log.typed = text; } },
     evaluate: async () => answers.shift() ?? { responded: false },
@@ -240,6 +278,72 @@ describe('renderOnGeminiWeb', () => {
     expect(fake.log.typed).toBe('Dusty soul ballad\n\nLyrics:\nslow light');
     expect(sends(fake.log)).toBe(1);
     expect(await readFile(outputPath, 'utf8')).toBe('clip-bytes');
+  });
+
+  it('ignores a hidden Deselect Music element and still enables Create music', async () => {
+    const fake = fakeGemini({
+      hiddenChip: true,
+      answers: [{ responded: true, mediaUrl: 'https://example.test/track', text: 'Here is your track.', finished: true }],
+    });
+    await render(fake, {
+      tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, prompt: 'Midnight jazz',
+    });
+    expect(fake.log.clicks).toContain('Upload & tools');
+    expect(fake.log.clicks).toContain('Create music');
+    expect(sends(fake.log)).toBe(1);
+  });
+
+  it('aborts with GEMINI_WEB_TOOL_NOT_ACTIVE after one retry and never sends when Create music never activates', async () => {
+    const fake = fakeGemini({ chipActivates: false });
+    await expect(render(fake, {
+      tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, prompt: 'Midnight jazz',
+    })).rejects.toMatchObject({
+      code: 'GEMINI_WEB_TOOL_NOT_ACTIVE',
+      message: 'Create music is not selected in the Gemini composer; nothing was sent.',
+    });
+    expect(fake.log.clicks.filter((name) => name === 'Create music')).toHaveLength(2);
+    expect(sends(fake.log)).toBe(0);
+  });
+
+  it('rejects a visible chip with aria-pressed="false" and never sends', async () => {
+    const fake = fakeGemini({ chipPressed: 'false' });
+    await expect(render(fake, {
+      tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, prompt: 'Midnight jazz',
+    })).rejects.toMatchObject({ code: 'GEMINI_WEB_TOOL_NOT_ACTIVE' });
+    expect(sends(fake.log)).toBe(0);
+  });
+
+  it('does not treat a substring button name as the active Deselect Music chip', async () => {
+    const fake = fakeGemini({ chipActivates: false, chipLabels: ['Help: Deselect Music'] });
+    await expect(render(fake, {
+      tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, prompt: 'Midnight jazz',
+    })).rejects.toMatchObject({ code: 'GEMINI_WEB_TOOL_NOT_ACTIVE' });
+    expect(sends(fake.log)).toBe(0);
+  });
+
+  it('fails before sending when a Length or Vocals selection does not stick', async () => {
+    const fake = fakeGemini({ optionSticks: false });
+    await expect(render(fake, {
+      tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, prompt: 'Midnight jazz',
+      choices: [{ button: 'Length', choice: 'Short' }, { button: 'Vocals', choice: 'Instrumental' }],
+    })).rejects.toMatchObject({
+      code: 'GEMINI_WEB_OPTION_NOT_SET',
+      message: expect.stringContaining('Length: Short'),
+    });
+    expect(sends(fake.log)).toBe(0);
+  });
+
+  it('fails a music render promptly with GEMINI_WEB_NO_TRACK when Gemini finishes with text and no track', async () => {
+    const fake = fakeGemini({
+      answers: [{ responded: true, mediaUrl: null, text: 'Here is a Python script for your song.', finished: true }],
+    });
+    await expect(render(fake, {
+      tool: GEMINI_WEB_TOOLS.music, files: [], aspectChoice: null, prompt: 'Midnight jazz',
+    })).rejects.toMatchObject({
+      code: 'GEMINI_WEB_NO_TRACK',
+      message: 'Gemini finished without returning a track: "Here is a Python script for your song.".',
+    });
+    expect(sends(fake.log)).toBe(1);
   });
 
   describe('resending after a busy answer', () => {

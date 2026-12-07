@@ -22,7 +22,7 @@ import { writeFile } from 'fs/promises';
 import { sleep } from '../../lib/fileCore.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
 import { step } from '../musicVideo/publish/browser.js';
-import { describeGeminiChatState, fail, getGeminiChatUrl, getGeminiPageUrl, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS } from '../geminiWebSession.js';
+import { describeGeminiChatState, fail, getGeminiChatUrl, getGeminiPageUrl, isToolChipActive, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS, visibleToolChip } from '../geminiWebSession.js';
 
 export { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal } from '../geminiWebSession.js';
 
@@ -51,12 +51,13 @@ const RETRY_SETTLE_MS = 60_000;
  */
 export const GEMINI_WEB_TOOLS = Object.freeze({
   video: Object.freeze({
-    menuItem: 'Create video', chip: 'Deselect Videos', status: 'Starting a Gemini video',
+    menuItem: 'Create video', chip: /^Deselect Videos\b/i, status: 'Starting a Gemini video',
     media: 'video', mediaType: /^video\//, noun: 'video', item: 'clip', stillFails: true,
   }),
   music: Object.freeze({
-    menuItem: 'Create music', chip: 'Deselect Music', status: 'Starting a Gemini track',
+    menuItem: 'Create music', chip: /^Deselect Music\b/i, status: 'Starting a Gemini track',
     media: 'audio, video', mediaType: /^(audio|video)\//, noun: 'track', item: 'track', stillFails: false,
+    noResultCode: 'GEMINI_WEB_NO_TRACK',
   }),
   image: Object.freeze({
     menuItem: 'Create image', chip: /^Deselect (Images?|Create image|Imagen)/i, status: 'Starting a Gemini image',
@@ -68,11 +69,10 @@ export const GEMINI_WEB_TOOLS = Object.freeze({
 const withArticle = (noun) => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
 
 async function enableTool(page, tool) {
-  const chip = page.getByRole('button', { name: tool.chip });
-  if (await chip.count()) return;
+  if (await isToolChipActive(page, tool)) return;
   await page.getByRole('button', { name: 'Upload & tools' }).click({ timeout: STEP_TIMEOUT_MS });
   await page.getByRole('menuitemcheckbox', { name: tool.menuItem }).click({ timeout: STEP_TIMEOUT_MS });
-  await chip.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  await visibleToolChip(page, tool).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 }
 
 /**
@@ -84,7 +84,17 @@ async function chooseOption(page, { button: name, choice }) {
   const current = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS });
   if (current?.includes(choice)) return;
   await button.click({ timeout: STEP_TIMEOUT_MS });
-  await page.getByRole('menuitemradio', { name: choice }).click({ timeout: STEP_TIMEOUT_MS });
+  const radio = page.getByRole('menuitemradio', { name: choice });
+  await radio.click({ timeout: STEP_TIMEOUT_MS });
+  const updated = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS });
+  if (updated?.includes(choice)) return;
+  const checked = await radio.getAttribute('aria-checked').catch(() => null);
+  if (checked === 'true') return;
+  throw fail(
+    'GEMINI_WEB_OPTION_NOT_SET',
+    `Gemini composer did not apply ${name}: ${choice}${updated ? ` (still "${updated}")` : ''}; nothing was sent.`,
+    502,
+  );
 }
 
 const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.evaluate(({ mark, selector }) => {
