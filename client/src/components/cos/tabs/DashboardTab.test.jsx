@@ -111,13 +111,14 @@ describe('Chief of Staff dashboard', () => {
     expect(decisions.getByText('2 tasks awaiting approval')).toBeInTheDocument();
     expect(decisions.getByText('3 completed runs need feedback')).toBeInTheDocument();
     expect(decisions.queryByText('4 pending tasks')).not.toBeInTheDocument();
-    expect(decisions.getAllByRole('button', { name: /Approve/ })).toHaveLength(2);
+    expect(decisions.getByRole('button', { name: 'Approve Deploy the API' })).toBeInTheDocument();
+    expect(decisions.getByRole('button', { name: 'Approve Rotate logs' })).toBeInTheDocument();
 
-    await act(async () => fireEvent.click(decisions.getAllByRole('button', { name: /Approve/ })[1]));
+    await act(async () => fireEvent.click(decisions.getByRole('button', { name: 'Approve Rotate logs' })));
     expect(api.approveCosTask).toHaveBeenCalledWith('task-b', { silent: true });
     expect(cos.fetchData).toHaveBeenCalled();
 
-    await act(async () => fireEvent.click(decisions.getByRole('button', { name: /Unblock/ })));
+    await act(async () => fireEvent.click(decisions.getByRole('button', { name: 'Unblock Prune memories' })));
     expect(api.updateCosTask).toHaveBeenCalledWith('sys-1', { status: 'pending', type: 'internal' }, { silent: true });
     expect(cos.handleTaskUnblocked).toHaveBeenCalledWith('sys-1');
   });
@@ -178,12 +179,14 @@ describe('Chief of Staff dashboard', () => {
     }));
     const decisions = within(panel('Decisions'));
     expect(decisions.getAllByRole('button', { name: /Run Now/ })).toHaveLength(4);
+    expect(decisions.getByRole('button', { name: 'Run Now Repo 0' })).toBeInTheDocument();
     const toggle = decisions.getByRole('button', { name: 'Show 3 more' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle);
     expect(decisions.getAllByRole('button', { name: /Run Now/ })).toHaveLength(7);
     fireEvent.click(decisions.getByRole('button', { name: 'Show fewer' }));
     expect(decisions.getAllByRole('button', { name: /Run Now/ })).toHaveLength(4);
+    expect(decisions.getByRole('button', { name: 'Run Now Repo 0' })).toBeInTheDocument();
   });
 
   it('shows the first running agents and links the rest to the Agents tab', async () => {

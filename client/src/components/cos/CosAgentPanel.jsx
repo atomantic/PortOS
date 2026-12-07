@@ -111,7 +111,7 @@ function MobilePanelToggle({ status, agentState, collapsed, onToggle, controls, 
       aria-controls={controls}
     >
       <div className="flex items-center gap-2">
-        <h2 className="text-base font-bold" style={COS_TITLE_STYLE}>CoS</h2>
+        <span className="text-base font-bold" style={COS_TITLE_STYLE}>CoS</span>
         <StatusIndicator running={status?.running} paused={status?.paused} />
       </div>
       <div className="flex items-center gap-1.5 text-gray-400">

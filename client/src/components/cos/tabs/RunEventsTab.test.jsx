@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -110,6 +110,11 @@ describe('RunEventsTab', () => {
     expect(await screen.findByText('run.spawned')).toBeInTheDocument();
     expect(screen.getByText('run.finalized')).toBeInTheDocument();
     expect(api.getRunEventDiagnostic).toHaveBeenCalledWith('run-a', { silent: true });
+
+    const table = within(screen.getByRole('table', { name: 'Run lifecycle events' }));
+    const columns = table.getAllByRole('columnheader');
+    expect(columns).toHaveLength(3);
+    columns.forEach((col) => expect(col).toHaveAttribute('scope', 'col'));
   });
 
   it('links the diagnostic Agent and Task values, and shows a dash when null', async () => {

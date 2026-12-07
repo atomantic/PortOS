@@ -12,7 +12,7 @@ describe('LearningTab FeedbackSummary', () => {
       satisfactionRate: 75
     }} />);
 
-    expect(screen.getByText('User Feedback')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'User Feedback' })).toBeInTheDocument();
     expect(screen.getByText('Durable ratings across live and archived agent runs')).toBeInTheDocument();
     expect(screen.getByText('75%')).toBeInTheDocument();
     expect(screen.getByText('12 rated runs retained in the current archive window')).toBeInTheDocument();

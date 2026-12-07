@@ -96,14 +96,14 @@ const getDefaultFormData = (config, avatarStyle) => ({
   ])),
 });
 
-function SectionHeading({ icon: Icon, title, description }) {
+function SectionHeading({ id, icon: Icon, title, description }) {
   return (
     <div className="flex items-start gap-3">
       <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-port-accent/10 text-port-accent">
         <Icon size={17} aria-hidden="true" />
       </span>
       <div>
-        <h4 className="text-sm font-semibold text-port-text">{title}</h4>
+        <h3 id={id} className="text-sm font-semibold text-port-text">{title}</h3>
         {description && <p className="mt-0.5 text-xs leading-relaxed text-port-text-muted">{description}</p>}
       </div>
     </div>
@@ -127,7 +127,7 @@ function DomainAutomationControl({ config, usage, onDomainChange, onBudgetChange
           <article key={domain.id} className="rounded-lg border border-port-border bg-port-card p-4">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h5 className="text-sm font-medium text-port-text">{domain.label}</h5>
+                <h4 className="text-sm font-medium text-port-text">{domain.label}</h4>
                 <p className="mt-1 text-xs leading-relaxed text-port-text-muted">{domain.description}</p>
               </div>
               <span className="shrink-0 rounded-full bg-port-bg px-2 py-1 text-[11px] text-port-text-muted">
@@ -187,7 +187,7 @@ function DomainAutomationControl({ config, usage, onDomainChange, onBudgetChange
       <article className="rounded-lg border border-port-border bg-port-card p-4 md:col-span-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h5 className="text-sm font-medium text-port-text">{CREATIVE_DOMAIN.label}</h5>
+            <h4 className="text-sm font-medium text-port-text">{CREATIVE_DOMAIN.label}</h4>
             <p className="mt-1 text-xs leading-relaxed text-port-text-muted">{CREATIVE_DOMAIN.description}</p>
           </div>
           <span className="shrink-0 rounded-full bg-port-bg px-2 py-1 text-[11px] text-port-text-muted">
@@ -430,13 +430,12 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
       </header>
 
       <section className="space-y-3" aria-labelledby="persistent-mind-config-heading">
-        <div id="persistent-mind-config-heading">
-          <SectionHeading
-            icon={Brain}
-            title="Persistent Mind"
-            description="The saved profile determines which provider and model the Mind uses on each wake."
-          />
-        </div>
+        <SectionHeading
+          id="persistent-mind-config-heading"
+          icon={Brain}
+          title="Persistent Mind"
+          description="The saved profile determines which provider and model the Mind uses on each wake."
+        />
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-port-border bg-port-card p-4">
           <p className="min-w-0 max-w-full break-words text-sm text-port-text">
             {!mindProfile?.enabled
@@ -452,13 +451,12 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
       </section>
 
       <section className="space-y-3" aria-labelledby="automation-heading">
-        <div id="automation-heading">
-          <SectionHeading
-            icon={ShieldCheck}
-            title="Automation guardrails"
-            description="Choose what each domain may do automatically and cap its daily action or runtime allowance. Blank budgets are unlimited."
-          />
-        </div>
+        <SectionHeading
+          id="automation-heading"
+          icon={ShieldCheck}
+          title="Automation guardrails"
+          description="Choose what each domain may do automatically and cap its daily action or runtime allowance. Blank budgets are unlimited."
+        />
         <DomainAutomationControl
           config={displayConfig}
           usage={budgetUsage}
@@ -466,7 +464,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
           onBudgetChange={handleBudgetChange}
         />
         <div className="space-y-3" aria-labelledby="approval-gates-heading">
-          <h5 id="approval-gates-heading" className="text-sm font-medium text-port-text">Approval gates</h5>
+          <h4 id="approval-gates-heading" className="text-sm font-medium text-port-text">Approval gates</h4>
           <p className="text-xs leading-relaxed text-port-text-muted">
             By default one thing waits for you: work that acts in public as you. That is a public post, an email or message from your account, or public media publication. The confidence gate is optional and off by default; turn it on to also hold task types with a low success rate. Any task type can still be marked Require approval on its schedule.
           </p>
@@ -491,20 +489,17 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
       </section>
 
       <section className="space-y-3" aria-labelledby="optimizer-heading">
-        <div id="optimizer-heading">
-          <SectionHeading
-            icon={CalendarClock}
-            title="Automation optimizer"
-            description="A System task that reviews your managed apps, decides which automations each needs and how often, and reschedules them inside your hours with less agent overlap."
-          />
-        </div>
+        <SectionHeading
+          id="optimizer-heading"
+          icon={CalendarClock}
+          title="Automation optimizer"
+          description="A System task that reviews your managed apps, decides which automations each needs and how often, and reschedules them inside your hours with less agent overlap."
+        />
         <AutomationOptimizerSettings />
       </section>
 
       <section className="space-y-3" aria-labelledby="capacity-heading">
-        <div id="capacity-heading">
-          <SectionHeading icon={Gauge} title="Capacity and health" description="Concurrency and health thresholds for the local CoS runtime." />
-        </div>
+        <SectionHeading id="capacity-heading" icon={Gauge} title="Capacity and health" description="Concurrency and health thresholds for the local CoS runtime." />
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <ConfigRow label="Concurrent agents" description="Maximum active agents across all projects." type="number" inputValue={formData.maxConcurrentAgents} min={1} onChange={(value) => updateSetting('maxConcurrentAgents', value)} />
           <ConfigRow label="Agents per project" description="Prevents one project from consuming every agent slot." type="number" inputValue={formData.maxConcurrentAgentsPerProject} min={1} onChange={(value) => updateSetting('maxConcurrentAgentsPerProject', value)} />
@@ -515,9 +510,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
       </section>
 
       <section className="space-y-3" aria-labelledby="work-heading">
-        <div id="work-heading">
-          <SectionHeading icon={Sparkles} title="Work generation and scheduling" description="Independent switches for how eligible work enters and moves through the queue." />
-        </div>
+        <SectionHeading id="work-heading" icon={Sparkles} title="Work generation and scheduling" description="Independent switches for how eligible work enters and moves through the queue." />
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <ConfigRow label="Improvement tasks" description="Allow improvement work for PortOS and managed apps." type="checkbox" inputValue={formData.improvementEnabled} onChange={(value) => updateSetting('improvementEnabled', value)} />
           <ConfigRow label="Idle app review" description="Look for app improvements when user work is idle." type="checkbox" inputValue={formData.idleReviewEnabled} onChange={(value) => updateSetting('idleReviewEnabled', value)} />
@@ -529,9 +522,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
       </section>
 
       <section className="space-y-3" aria-labelledby="appearance-heading">
-        <div id="appearance-heading">
-          <SectionHeading icon={Palette} title="Appearance" description="Set the default avatar and whether active work may choose a matching style." />
-        </div>
+        <SectionHeading id="appearance-heading" icon={Palette} title="Appearance" description="Set the default avatar and whether active work may choose a matching style." />
         <div className="grid gap-3 sm:grid-cols-2">
           <ConfigRow label="Default avatar" description="Visual style used by the CoS panel." type="select" inputValue={formData.avatarStyle} options={avatarOptions} onChange={(value) => updateSetting('avatarStyle', value)} />
           <ConfigRow label="Dynamic avatar" description="Switch style based on task type, provider, or priority." type="checkbox" inputValue={formData.dynamicAvatar} onChange={(value) => updateSetting('dynamicAvatar', value)} />
@@ -542,9 +533,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
       </section>
 
       <section className="space-y-3" aria-labelledby="embeddings-heading">
-        <div id="embeddings-heading">
-          <SectionHeading icon={Database} title="Memory embeddings" description="The shared embedding provider and model that index CoS memory and the creative catalog for semantic retrieval." />
-        </div>
+        <SectionHeading id="embeddings-heading" icon={Database} title="Memory embeddings" description="The shared embedding provider and model that index CoS memory and the creative catalog for semantic retrieval." />
         <div className="rounded-lg border border-port-border bg-port-card p-4">
           <EmbeddingSourceNoticeView config={embeddingSource} />
           <MemoryEmbeddingRecommendation

@@ -9,10 +9,10 @@ export default function LearningRecommendations({ recommendations, dismissed, on
   return (
     <div className="bg-gradient-to-r from-port-accent-2/10 to-port-accent/10 border border-port-accent-2/30 rounded-lg p-4">
       <div className="flex items-center justify-between mb-3">
-        <h4 className="text-sm font-medium text-white flex items-center gap-2">
+        <h3 className="text-sm font-medium text-white flex items-center gap-2">
           <Zap size={14} className="text-yellow-400" />
           AI Recommendations
-        </h4>
+        </h3>
         {dismissed.length > 0 && (
           <button
             type="button"

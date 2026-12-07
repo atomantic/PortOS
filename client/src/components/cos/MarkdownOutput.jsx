@@ -175,7 +175,7 @@ function parseBlocks(md, baseLevel, { linkifyText, preserveLineBreaks, allowImag
       blocks.push(
         <div key={`tbl${i}`} className="overflow-x-auto my-1">
           <table className="text-xs border-collapse w-full">
-            <thead className="border-b border-port-border"><tr className="border-b border-port-border/50">{headers.map((h, j) => <th key={j} className="text-left px-2 py-1 text-gray-400 font-medium">{inline(h)}</th>)}</tr></thead>
+            <thead className="border-b border-port-border"><tr className="border-b border-port-border/50">{headers.map((h, j) => <th key={j} scope="col" className="text-left px-2 py-1 text-gray-400 font-medium">{inline(h)}</th>)}</tr></thead>
             <tbody>{rows.map((row, j) => <tr key={j} className="border-b border-port-border/50">{row.map((cell, k) => <td key={k} className="px-2 py-1 text-gray-300">{inline(cell)}</td>)}</tr>)}</tbody>
           </table>
         </div>
