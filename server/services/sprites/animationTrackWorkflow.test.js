@@ -122,7 +122,7 @@ const records = await import('./records.js');
 const { lockReference } = await import('./reference.js');
 const {
   getTrackState, startTrackGeneration, approveTrackRun, trackAuthoringDirections, trackSetRelPath,
-  recordsCarryingTrack, reopenTrackDirection,
+  recordsCarryingTrack, reopenTrackDirection, attachTrackTuiResult,
 } = await import('./animationTrackWorkflow.js');
 const {
   getAnimationTrack, sourceReferenceFor, SCANNER_TRACK, AMBIENT_TRACK,
@@ -219,6 +219,21 @@ describe.each(TRACKS)('the generic workflow drives the $id track', (track) => {
       expect(runs.find(run => run.id === runId)).toMatchObject({ status: 'candidate' });
     });
     expect(runWalkPostprocess).toHaveBeenCalledOnce();
+  });
+
+  it('files a canceled retry as error without re-attaching a prior source-video.mp4 on disk', async () => {
+    const id = await track.seed(newId());
+    const { runId } = await startTrackGeneration(track.id, id, track.body);
+    const videoAbs = join(TEST_ROOT, 'sprites', id, 'runs', runId, 'generated', 'source-video.mp4');
+    await writeFile(videoAbs, 'prior-failed-clip');
+    runWalkPostprocess.mockClear();
+    await attachTrackTuiResult(track.id, id, runId, videoAbs, { canceled: true });
+    expect(runWalkPostprocess).not.toHaveBeenCalled();
+    const { runs } = await getTrackState(track.id, id);
+    const run = runs.find((r) => r.id === runId);
+    expect(run.status).toBe('error');
+    expect(run.postprocessError).toBe('The local render was canceled');
+    expect(run.completedAt).toBeTruthy();
   });
 
   it('is provider-silent on reads, then starts one user-triggered render at the row\'s defaults', async () => {
