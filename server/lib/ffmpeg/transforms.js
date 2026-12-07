@@ -1,8 +1,9 @@
 /** Build FFmpeg clip transforms and run thumbnail, trim, upscale, and streaming encodes. */
 
 import { existsSync } from 'fs';
-import { unlink } from 'fs/promises';
+import { chmod, unlink } from 'fs/promises';
 import { dirname, join, resolve as resolvePath } from 'path';
+import { ServerError } from '../errorHandler.js';
 import { ensureDir, PATHS } from '../fileUtils.js';
 import { BT709_CONTAINER_ARGS, bt709TagFilter, findFfmpeg, vfrSyncArgs } from './discovery.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, FFMPEG_SCAN_TIMEOUT_MS, installEncodedVideo, runFfmpegProcess } from './process.js';
@@ -629,4 +630,47 @@ export const optimizeForStreaming = async (videoPath) => {
   // swallowed rather than surfaced — the original clip is already restored.
   const installed = await installEncodedVideo(tmpPath, videoPath, 'streaming-optimized');
   if (!installed.ok) console.log(`⚠️ ${installed.reason} (at ${videoPath})`);
+};
+
+/**
+ * Losslessly remux a video or audio file into `outPath` while dropping
+ * container metadata, per-stream tags, chapters, and non-A/V tracks (timecode,
+ * data, embedded cover art). Fails closed with `ServerError` when ffmpeg is
+ * unavailable or the remux fails so callers never upload raw unstripped bytes.
+ */
+export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 'video', signal } = {}) => {
+  signal?.throwIfAborted();
+  if (kind !== 'video' && kind !== 'audio') {
+    throw new ServerError(`Unsupported media metadata strip kind: ${kind}`, { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  if (typeof sourcePath !== 'string' || !sourcePath || !existsSync(sourcePath)) {
+    throw new ServerError('Source media file is unavailable for metadata stripping', { status: 400, code: 'MEDIA_SOURCE_MISSING' });
+  }
+  if (typeof outPath !== 'string' || !outPath || resolvePath(sourcePath) === resolvePath(outPath)) {
+    throw new ServerError('Invalid output path for metadata stripping', { status: 500, code: 'MEDIA_METADATA_STRIP_FAILED' });
+  }
+  const ffmpeg = await findFfmpeg();
+  if (!ffmpeg) {
+    throw new ServerError('ffmpeg is required to strip media metadata before upload', { status: 500, code: 'FFMPEG_MISSING' });
+  }
+  await ensureDir(dirname(outPath));
+  const args = kind === 'audio'
+    ? ['-v', 'error', '-i', sourcePath, '-vn', '-map', '0:a:0', '-c:a', 'copy', '-map_metadata', '-1', '-map_metadata:s', '-1', '-y', outPath]
+    : ['-v', 'error', '-i', sourcePath, '-map', '0:v?', '-map', '0:a?', '-c', 'copy', '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-y', outPath];
+  const result = await runFfmpegProcess({
+    bin: ffmpeg,
+    args,
+    signal,
+    timeoutMs: FFMPEG_SCAN_TIMEOUT_MS,
+  });
+  if (!result.ok) {
+    await unlink(outPath).catch(() => {});
+    signal?.throwIfAborted();
+    throw new ServerError(`Failed to strip ${kind} metadata before upload: ${result.reason}`, {
+      status: 500,
+      code: 'MEDIA_METADATA_STRIP_FAILED',
+    });
+  }
+  await chmod(outPath, 0o600);
+  return outPath;
 };

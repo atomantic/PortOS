@@ -3,6 +3,7 @@ import { EventEmitter, once } from 'events';
 import { mkdir, readFile, rm, stat, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import sharp from 'sharp';
 
 const root = join(tmpdir(), `reactor-test-${process.pid}`);
 const mocks = vi.hoisted(() => ({ spawn: vi.fn(), finalize: vi.fn(), settings: vi.fn(), samples: vi.fn(), runtime: vi.fn(), optimize: vi.fn(), thumbnail: vi.fn(), history: vi.fn(), rm: vi.fn() }));
@@ -74,9 +75,11 @@ describe('Reactor SDK adapter', () => {
     vi.stubEnv('REACTOR_API_KEY', 'example-key');
     vi.stubEnv('PORTOS_API_TOKEN', 'example-session');
     vi.stubEnv('CUDA_VISIBLE_DEVICES', '0');
-    const job = await started({ sourceImagePath: '/example/first-frame.png', seed: 42 });
+    const sourceImagePath = join(root, 'first-frame.png');
+    await sharp({ create: { width: 1344, height: 768, channels: 3, background: '#204080' } }).png().toFile(sourceImagePath);
+    const job = await started({ sourceImagePath, seed: 42 });
     expect(fetch).toHaveBeenCalledWith('https://api.reactor.inc/tokens', expect.objectContaining({ headers: { 'Reactor-API-Key': 'example-key', 'Content-Type': 'application/json' }, body: JSON.stringify({ authorization_details: [{ type: 'session', resources: { models: { match: ['reactor/fast-h3'] } }, constraints: { max_sessions: 1 } }] }) }));
-    expect(input).toMatchObject({ jwt: 'example-jwt', seconds: 6, seed: 42, sourceImagePath: '/example/first-frame.png' });
+    expect(input).toMatchObject({ jwt: 'example-jwt', seconds: 6, seed: 42, sourceImagePath });
     expect(JSON.stringify(mocks.spawn.mock.calls)).not.toContain('example-jwt');
     const { env } = mocks.spawn.mock.calls[0][2];
     expect(env).not.toHaveProperty('REACTOR_API_KEY');

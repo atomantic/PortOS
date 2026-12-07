@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdir, rm, writeFile, access, readFile, symlink } from 'fs/promises';
-import { join } from 'path';
+import { chmod, copyFile, mkdir, rm, writeFile, access, readFile, symlink } from 'fs/promises';
+import { basename, dirname, join } from 'path';
 import { tmpdir } from 'os';
 
 const TEST_ROOT = join(tmpdir(), `portos-gemini-video-test-${process.pid}-${Date.now()}`);
@@ -21,6 +21,7 @@ vi.mock('../../lib/ffmpeg.js', async () => ({
   optimizeForStreaming: vi.fn(async () => {}),
   generateThumbnail: vi.fn(async (_path, jobId) => `${jobId}.jpg`),
   probeVideoGeometry: vi.fn(async () => ({ width: 1280, height: 720, fps: 24, durationSec: 10, numFrames: 240 })),
+  stripMediaContainerMetadata: vi.fn(async (src, dst) => { await copyFile(src, dst); await chmod(dst, 0o600); return dst; }),
 }));
 
 // Short waits so the busy-retry tests run in milliseconds; the classifier and loop are the real ones.
@@ -90,10 +91,13 @@ describe('Gemini web video lane', () => {
     });
     expect((await done).type).toBe('completed');
 
-    // The start frame goes first, and the prompt and aspect reach the composer as chosen.
+    // The start frame goes first with sanitized staged filenames, and the prompt and aspect reach the composer as chosen.
     expect(renderOnGeminiWeb).toHaveBeenCalledWith(expect.objectContaining({
-      prompt: 'she rides past', aspectChoice: 'Portrait (9:16)', files: [staged, sheet, bikes],
+      prompt: 'she rides past', aspectChoice: 'Portrait (9:16)',
     }));
+    const uploadedFiles = renderOnGeminiWeb.mock.calls[0][0].files;
+    expect(uploadedFiles.map((p) => basename(p))).toEqual(['input-1.png', 'input-2.png', 'input-3.png']);
+    await expect(access(dirname(uploadedFiles[0]))).rejects.toThrow();
     const record = (await loadHistory()).find((item) => item.id === 'job-1');
     expect(record).toMatchObject({ modelId: 'gemini:gemini-omni-1.2-flash', sentPrompt: 'she rides past',
       geminiChatUrl: 'https://gemini.google.com/app/example', durationSec: 10 });
@@ -123,9 +127,11 @@ describe('Gemini web video lane', () => {
     expect(renderOnGeminiWeb).toHaveBeenCalledWith(expect.objectContaining({
       prompt: expectedPrompt,
       aspectChoice: 'Landscape (16:9)',
-      files: [staged, endFrame, sheet, bikes],
       keepTabOnSuccess: true,
     }));
+    expect(renderOnGeminiWeb.mock.calls[0][0].files.map((p) => basename(p))).toEqual([
+      'input-1.png', 'input-2.png', 'input-3.png', 'input-4.png',
+    ]);
     const record = (await loadHistory()).find((item) => item.id === 'job-end-1');
     expect(record).toMatchObject({
       modelId: 'gemini:gemini-omni-1.2-flash',
@@ -168,8 +174,11 @@ describe('Gemini web video lane', () => {
       castReferences: [{ path: bikes }, { path: sheet }] });
     expect((await done).type).toBe('completed');
     expect(renderOnGeminiWeb).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      files: [source.sourceVideoPath, bikes, sheet], sourceClip: true, aspectChoice: null, prompt,
+      sourceClip: true, aspectChoice: null, prompt,
     }));
+    const refineFiles = renderOnGeminiWeb.mock.calls[0][0].files;
+    expect(refineFiles.map((p) => basename(p))).toEqual(['input-clip.mp4', 'input-1.png', 'input-2.png']);
+    await expect(access(dirname(refineFiles[0]))).rejects.toThrow();
     expect(await readFile(source.sourceVideoPath, 'utf8')).toBe('original clip');
     expect(await loadHistory()).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'original-take', filename: 'original.mp4' }),

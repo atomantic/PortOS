@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   probeVideoStreamInfo: vi.fn(),
   probeVideoDuration: vi.fn(),
   generateThumbnail: vi.fn(),
+  stripMediaContainerMetadata: vi.fn(async (src, dst) => { await copyFile(src, dst); await chmod(dst, 0o600); return dst; }),
 }));
 
 vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: mocks.enqueueJob }));
@@ -45,6 +46,7 @@ vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
   probeVideoStreamInfo: mocks.probeVideoStreamInfo,
   probeVideoDuration: mocks.probeVideoDuration,
   generateThumbnail: mocks.generateThumbnail,
+  stripMediaContainerMetadata: mocks.stripMediaContainerMetadata,
 }));
 
 const { PATHS } = await import('../../lib/paths.js');

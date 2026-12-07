@@ -79,6 +79,8 @@ async function sliceAudioWindow(sourcePath, outPath, { startSec, endSec }) {
       '-vn',
       '-af', `atrim=start=${startSec}:end=${endSec},asetpts=PTS-STARTPTS`,
       '-c:a', 'pcm_s16le',
+      '-map_metadata', '-1',
+      '-map_metadata:s', '-1',
       '-y', outPath,
     ],
   });

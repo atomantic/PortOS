@@ -10,15 +10,15 @@
  */
 
 import { existsSync } from 'fs';
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { extname, join } from 'path';
 import { tmpdir } from 'os';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
-  generateThumbnail, probeVideoDuration, probeVideoStreamInfo, safeUnder,
+  generateThumbnail, probeVideoDuration, probeVideoStreamInfo, safeUnder, stripMediaContainerMetadata,
 } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { omitDerivedRenderFields, renderTimingFields } from '../../lib/renderTiming.js';
@@ -393,11 +393,28 @@ export async function runVideoErase(request) {
     videoGenEvents.emit('progress', { generationId: jobId, progress: 0.15, message: 'Uploading clip to fal.ai…' });
     videoGenEvents.emit('activity', { generationId: jobId });
 
-    const videoBytes = await readFile(uploadVideoPath, { signal: entry.controller.signal });
+    let videoBytes;
+    let videoMime = 'video/mp4';
+    if (segment.isPartial) {
+      videoBytes = await readFile(uploadVideoPath, { signal: entry.controller.signal });
+    } else {
+      const stripDir = await mkdtemp(join(tmpdir(), 'portos-fal-erase-strip-'));
+      await chmod(stripDir, 0o700);
+      try {
+        const ext = extname(sourcePath).toLowerCase() === '.mov' ? '.mov' : '.mp4';
+        videoMime = ext === '.mov' ? 'video/quicktime' : 'video/mp4';
+        const strippedPath = join(stripDir, `upload${ext}`);
+        await stripMediaContainerMetadata(sourcePath, strippedPath, { kind: 'video', signal: entry.controller.signal });
+        assertNotAborted();
+        videoBytes = await readFile(strippedPath, { signal: entry.controller.signal });
+      } finally {
+        await rm(stripDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
     assertNotAborted();
     const videoUrl = await hostFalDataUri({
       apiKey,
-      dataUri: `data:video/mp4;base64,${videoBytes.toString('base64')}`,
+      dataUri: `data:${videoMime};base64,${videoBytes.toString('base64')}`,
       fileName: `erase-src-${historyId.slice(0, 8)}`,
       signal: entry.controller.signal,
     });
