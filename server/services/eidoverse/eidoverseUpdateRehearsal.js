@@ -76,7 +76,8 @@ export async function prepareEidoverseUpdateRehearsal(app, selection, inspect, s
   if (result.status === 'ready') return result;
   const target = result.targetCommit ? `Target ${result.targetCommit}. ` : '';
   if (result.status === 'unavailable') {
-    return { reason: result.reason, targetCommit: result.targetCommit, message: target + (result.message || reasons[result.reason] || 'The isolated importer could not verify the save.') };
+    const detail = result.detail ? ` ${result.detail}` : '';
+    return { reason: result.reason, targetCommit: result.targetCommit, message: target + (result.message || reasons[result.reason] || 'The isolated importer could not verify the save.') + detail };
   }
   const { old, projected, divergences, unparsed } = result.entries;
   const report = `Private rehearsal: ${old} source entries, ${projected} projected, ${divergences} divergences and ${unparsed} unparsed. `

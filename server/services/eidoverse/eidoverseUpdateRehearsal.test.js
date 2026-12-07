@@ -57,6 +57,14 @@ describe.skipIf(process.platform === 'win32')('selected legacy world update', ()
     await expect(guard()).rejects.toMatchObject({ context: { worldUpgrade: { reason: 'source-changed' } } });
   });
 
+  it('carries the refused model and reason into the update error', async () => {
+    rehearseEidoverseLegacyWorld.mockResolvedValueOnce({ status: 'unavailable', reason: 'asset-input', detail: 'Model "eidoverse/assets/models/big.glb" is over the limit.' });
+    const error = await guard().catch(error => error);
+    expect(error).toMatchObject({ context: { worldUpgrade: { reason: 'asset-input' } } });
+    expect(error.message).toContain('A referenced original model is unsafe');
+    expect(error.message).toContain('eidoverse/assets/models/big.glb');
+  });
+
   it('does not stage any files when the system temporary directory points into the save', async () => {
     vi.stubEnv('TMPDIR', world);
     await expect(guard()).rejects.toMatchObject({ context: { worldUpgrade: { reason: 'unsafe-scratch' } } });

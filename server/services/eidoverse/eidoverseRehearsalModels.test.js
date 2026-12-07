@@ -3,18 +3,23 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { verifyRehearsalModels } from './eidoverseRehearsalModels.js';
+import { MAX_MODEL_BYTES, MAX_MODELS, verifyRehearsalModels } from './eidoverseRehearsalModels.js';
 
-function glb(extra = {}) {
+function glb(extra = {}, binBytes = 0) {
   const json = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, ...extra }));
   const length = Math.ceil(json.length / 4) * 4;
-  const bytes = Buffer.alloc(20 + length, 32);
+  const binChunk = binBytes ? 8 + binBytes : 0;
+  const bytes = Buffer.alloc(20 + length + binChunk, 32);
   bytes.write('glTF');
   bytes.writeUInt32LE(2, 4);
   bytes.writeUInt32LE(bytes.length, 8);
   bytes.writeUInt32LE(length, 12);
   bytes.write('JSON', 16);
   json.copy(bytes, 20);
+  if (binChunk) {
+    bytes.writeUInt32LE(binBytes, 20 + length);
+    bytes.writeUInt32LE(0x004e4942, 24 + length);
+  }
   return bytes;
 }
 
@@ -58,9 +63,25 @@ describe.skipIf(process.platform === 'win32')('original Eidoverse model snapshot
     expect(await readFile(join(opt, 'eido-index.json'), 'utf8')).toBe('stale private index');
   });
 
+  it('admits real-world library models larger than the former 32 MiB rehearsal cap', async () => {
+    // Shipped companion-library props reach ~90 MiB; a 40 MiB embedded mesh must rehearse.
+    await writeFile(join(library, named), glb({ buffers: [{ byteLength: 40 * 1024 * 1024 }] }, 40 * 1024 * 1024));
+    rerun.mockImplementationOnce(async () => reported(1, []));
+    expect(await verifyRehearsalModels(app, env, reported(0, [named]), rerun))
+      .toMatchObject({ originalModels: { requested: 1, verified: 1 } });
+  });
+
+  it('names the refused model and why, so the update error is actionable', async () => {
+    await truncate(join(library, named), MAX_MODEL_BYTES + 1);
+    const result = await verifyRehearsalModels(app, env, reported(0, [named]), rerun);
+    expect(result).toMatchObject({ status: 'unavailable', reason: 'asset-input' });
+    expect(result.detail).toContain(named);
+    expect(result.detail).toContain('per-model');
+  });
+
   it.each(['../outside.glb', 'eidoverse/assets/models/../../outside.glb', '/outside.glb', 'store/anything.env',
     'eidoverse/assets/models/%2e%2e/outside.glb', 'eidoverse/assets/models/.private.glb'])('rejects inadmissible model identifier %s', async path => {
-    expect(await verifyRehearsalModels(app, env, reported(0, [path]), rerun)).toEqual({ status: 'unavailable', reason: 'asset-input' });
+    expect(await verifyRehearsalModels(app, env, reported(0, [path]), rerun)).toMatchObject({ status: 'unavailable', reason: 'asset-input' });
     expect(rerun).not.toHaveBeenCalled();
   });
 
@@ -73,16 +94,18 @@ describe.skipIf(process.platform === 'win32')('original Eidoverse model snapshot
       await symlink(join(library, named), join(library, absent));
       requested = [absent];
     } else if (scenario === 'oversize model') {
-      await truncate(join(library, named), 32 * 1024 * 1024 + 1);
+      await truncate(join(library, named), MAX_MODEL_BYTES + 1);
     } else if (scenario === 'wrong store digest') {
       await writeFile(join(opt, store), glb({ scene: 0 }));
       requested = [store];
     } else if (scenario === 'too many models') {
-      requested = Array.from({ length: 65 }, (_, i) => named.replace('example', String(i)));
+      requested = Array.from({ length: MAX_MODELS + 1 }, (_, i) => named.replace('example', String(i)));
     } else {
       await writeFile(join(library, named), scenario === 'external URI' ? glb({ images: [{ uri: 'external.png' }] }) : Buffer.from('plain input'));
     }
-    expect(await verifyRehearsalModels(app, env, reported(0, requested), rerun)).toMatchObject({ reason: 'asset-input' });
+    const result = await verifyRehearsalModels(app, env, reported(0, requested), rerun);
+    expect(result).toMatchObject({ reason: 'asset-input' });
+    expect(result.detail).toEqual(expect.any(String));
     expect(rerun).not.toHaveBeenCalled();
   });
 
