@@ -97,9 +97,47 @@ async function pressRetry(page, readLatestResponse) {
   return text ?? '';
 }
 
+export const visibleToolChip = (page, tool) => page.getByRole('button', { name: tool.chip }).filter({ visible: true }).first();
+
+/** Whether the tool's visible composer chip is present and not explicitly inactive. */
+export async function isToolChipActive(page, tool) {
+  const chip = visibleToolChip(page, tool);
+  if (!(await chip.count().catch(() => 0))) return false;
+  const [pressed, checked] = await Promise.all([
+    chip.getAttribute('aria-pressed').catch(() => null),
+    chip.getAttribute('aria-checked').catch(() => null),
+  ]);
+  return pressed !== 'false' && checked !== 'false';
+}
+
+const toolNotActive = (tool) => fail(
+  'GEMINI_WEB_TOOL_NOT_ACTIVE',
+  `${tool.menuItem} is not selected in the Gemini composer; nothing was sent.`,
+  502,
+);
+
+async function tryEnableTool(page, tool, enableTool) {
+  await enableTool(page, tool).catch((err) => {
+    if (err instanceof ServerError && err.code !== 'GEMINI_WEB_TOOL_NOT_ACTIVE') throw err;
+  });
+}
+
 // Sending without the tool would spend the prompt on an ordinary chat answer.
-const assertToolOn = (page, tool) => page.getByRole('button', { name: tool.chip })
-  .waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+async function ensureToolOn(page, tool, enableTool) {
+  if (await isToolChipActive(page, tool)) return;
+  await tryEnableTool(page, tool, enableTool);
+  if (await isToolChipActive(page, tool)) return;
+  await tryEnableTool(page, tool, enableTool);
+  if (await isToolChipActive(page, tool)) return;
+  throw toolNotActive(tool);
+}
+
+async function assertToolOn(page, tool, enableTool) {
+  if (await isToolChipActive(page, tool)) return;
+  await tryEnableTool(page, tool, enableTool);
+  if (await isToolChipActive(page, tool)) return;
+  throw toolNotActive(tool);
+}
 
 /** Run one Gemini composer submission or in-chat retry, with media-specific adapters. */
 export async function runGeminiWebChat({
@@ -131,7 +169,7 @@ export async function runGeminiWebChat({
       }
       onPhase?.('open');
       const editor = await step(LABEL, 'open a new chat', () => openComposer(tab));
-      await step(LABEL, `turn on ${tool.menuItem}`, () => enableTool(tab, tool));
+      await step(LABEL, `turn on ${tool.menuItem}`, () => ensureToolOn(tab, tool, enableTool));
       await chooseOptions(tab);
       if (files.length) {
         onPhase?.('attach');
@@ -142,7 +180,7 @@ export async function runGeminiWebChat({
         await tab.keyboard.insertText(prompt);
       });
       const send = await step(LABEL, 'wait for the uploads', () => waitForSendReady(tab));
-      await step(LABEL, `check ${tool.menuItem} is still on`, () => assertToolOn(tab, tool));
+      await step(LABEL, `check ${tool.menuItem} is still on`, () => assertToolOn(tab, tool, enableTool));
       if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
       onPhase?.('send');
       await step(LABEL, 'send the prompt', () => send.click({ timeout: STEP_TIMEOUT_MS }));

@@ -47,6 +47,7 @@ function fakeGeminiImage({
     },
     detach: async () => {},
   };
+  let chipActive = false;
   const makeControl = (name) => ({
     filter: () => makeControl(name),
     or: () => makeControl(name),
@@ -57,15 +58,18 @@ function fakeGeminiImage({
     count: async () => {
       if (name === 'full-size') return fullSize ? 1 : 0;
       if (name === 'signin') return signInVisible ? 1 : 0;
+      if (name === 'tool-chip') return chipActive ? 1 : 0;
       return 0;
     },
     isDisabled: async () => name === 'create-image' && toolDisabled,
     getAttribute: async (attr) => {
       if (attr === 'aria-disabled' && name === 'create-image') return toolDisabled ? 'true' : 'false';
+      if (name === 'tool-chip') return null;
       return 'false';
     },
     click: async () => {
       log.clicks.push(name);
+      if (name === 'create-image') chipActive = true;
       if (name === 'full-size') {
         cdpListeners['Browser.downloadWillBegin']({ guid: 'unrelated', frameId: 'another-tab' });
         await writeFile(join(downloadPath, 'unrelated'), Buffer.from('unrelated'));
@@ -102,6 +106,7 @@ function fakeGeminiImage({
     getByRole: (role, { name } = {}) => {
       if (role === 'dialog') return makeControl('dialog');
       if (role === 'link' && /Sign in/i.test(String(name))) return makeControl('signin');
+      if (role === 'button' && name instanceof RegExp && name.test('Deselect Image')) return makeControl('tool-chip');
       if (role === 'menuitemcheckbox' && /Create image/i.test(String(name))) return makeControl('create-image');
       if (role === 'menuitem' && /Upload files/i.test(String(name))) return makeControl('uploader');
       return makeControl(String(name));
