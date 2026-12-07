@@ -329,6 +329,53 @@ describe('backup snapshot admission for media completion', () => {
       files: [`${recovered}.mp4`], queueStatus: 'completed', rows: new Map([[recovered, `${recovered}.mp4`]]),
     });
   });
+
+  it('waits out a backup cut longer than two minutes during deferred completion recovery', async () => {
+    const recovered = await startJob();
+    const failures = failTerminalWrites(1);
+    renderFinishes(recovered);
+    await waitFor(() => failures.count === 1);
+    await settle();
+
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let release;
+    try {
+      release = await boundary.acquireBackupSnapshotCut({ timeoutMs: 50 });
+      const parked = nextPublicationParked();
+      await mediaJobQueue.enqueueJob({ kind: 'video', params: { prompt: 'unrelated' } });
+      mediaJobQueue.quiesceMediaJobQueue();
+      await parked;
+
+      await vi.advanceTimersByTimeAsync(185_000);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('⏸️ media-job completion recovery waiting for the backup to finish'));
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('waiting for the backup'));
+      expect(error).not.toHaveBeenCalledWith(expect.stringContaining('completion recovery commit failed'));
+      expect(mediaJobQueue.getJob(recovered).status).toBe('running');
+      expect(capture(recovered)).toEqual({ files: [`${recovered}.mp4`], queueStatus: 'running', rows: new Map() });
+
+      release();
+      release = null;
+      await vi.advanceTimersByTimeAsync(0);
+      await flush();
+      await vi.waitFor(() => expect(rows.has(recovered)).toBe(true));
+      expect(capture(recovered)).toEqual({
+        files: [`${recovered}.mp4`], queueStatus: 'completed', rows: new Map([[recovered, `${recovered}.mp4`]]),
+      });
+      expect(mediaJobQueue.getJob(recovered).durabilityPending).toBeUndefined();
+      expect(error).not.toHaveBeenCalledWith(expect.stringContaining('completion recovery commit failed'));
+    } finally {
+      release?.();
+      await flush();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      log.mockRestore();
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  });
   it('shutdown flush waits on a recovery commit held behind an open cut and reports its failure on timeout', async () => {
     const recovered = await startJob();
     const failures = failTerminalWrites(1);
