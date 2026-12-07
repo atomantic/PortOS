@@ -470,6 +470,8 @@ describe('Eidoverse private-world lifecycle', () => {
       world: 'portos',
       identity: { name: DEFAULT_HUMAN_NAME, source: 'instance-id' },
       presence: { connected: false },
+      // Read-only: no reconcile ran in this process, so there is no grant outcome yet.
+      residentGrant: null,
     });
     expect(mocks.writes).toBe(0);
     expect(mocks.persistedState).toBeNull();

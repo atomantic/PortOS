@@ -510,6 +510,16 @@ describe('Eidoverse hosted page', () => {
     await waitFor(() => expect(screen.queryByText('World projection unavailable.')).not.toBeInTheDocument());
   });
 
+  it('states the grant skip the refusal carries rather than promising an automatic grant', async () => {
+    projectEidoverseWorld.mockRejectedValueOnce(Object.assign(new Error('Original server message'), {
+      code: 'EIDOVERSE_WORLD_GRANT_REQUIRED',
+      context: { residentGrant: { status: 'skipped', reason: 'imported-owner-unbound', importedName: 'Example Human' } },
+    }));
+    renderPage();
+    expect(await screen.findByText(/owners came over from the old save without accounts/)).toBeInTheDocument();
+    expect(screen.queryByText(/grants its resident Owner automatically/)).not.toBeInTheDocument();
+  });
+
   it('retries enrollment on click without starting a projection', async () => {
     const user = userEvent.setup();
     projectEidoverseWorld.mockRejectedValueOnce(Object.assign(new Error('Not connected'), { code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED' }));
