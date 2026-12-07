@@ -171,7 +171,7 @@ describe('Eidoverse hosted page', () => {
     renderPage();
 
     const frame = await screen.findByTitle('Eidoverse Worlds');
-    expect(frame).toHaveAttribute('src', `${window.location.protocol}//${window.location.host}/eidoverse-host/?world=portos&name=example-portos-user`);
+    expect(frame).toHaveAttribute('src', `${window.location.protocol}//${window.location.host}/eidoverse-host/?world=portos&name=example-portos-user&account=example-portos-user`);
     expect(screen.getByRole('button', { name: 'Refresh world' }))
       .toHaveAttribute('aria-label', 'Refresh world');
     expect(screen.getByRole('button', { name: 'Refresh world' })).not.toHaveClass('port-media-overlay');
@@ -448,7 +448,7 @@ describe('Eidoverse hosted page', () => {
     const frame = await screen.findByTitle('Eidoverse Worlds');
     expect(frame).toHaveAttribute(
       'src',
-      `${window.location.protocol}//${window.location.host}/eidoverse-host/?world=portos&name=example-portos-user`,
+      `${window.location.protocol}//${window.location.host}/eidoverse-host/?world=portos&name=example-portos-user&account=example-portos-user`,
     );
     expect(screen.getByRole('heading', { name: 'Eidoverse · world only' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to Eidoverse controls' })).toHaveAttribute('href', '/eidoverse');
@@ -493,8 +493,8 @@ describe('Eidoverse hosted page', () => {
 
   it.each([
     ['EIDOVERSE_WORLD_ENROLLMENT_REQUIRED', /sets up its own Eidoverse resident automatically/, /update Eidoverse Worlds first/],
-    ['EIDOVERSE_WORLD_GRANT_REQUIRED', /grants its resident Owner automatically/, /^Sign in to Eidoverse as this world’s owner/],
-    ['EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED', /needs Owner to refresh this world/, /^Sign in to Eidoverse as this world’s owner/],
+    ['EIDOVERSE_WORLD_GRANT_REQUIRED', /grants its resident Owner automatically/, /^PortOS grants it as your Eidoverse name/],
+    ['EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED', /needs Owner to refresh this world/, /^PortOS grants it as your Eidoverse name/],
   ])('guides projection recovery for %s toward the automatic owner grant', async (code, summary, detail) => {
     const user = userEvent.setup();
     projectEidoverseWorld.mockRejectedValueOnce(Object.assign(new Error('Original server message'), { code }));
@@ -564,7 +564,7 @@ describe('Eidoverse hosted page', () => {
       expect.objectContaining({ world: 'portos-draft', humanName: 'Example Visitor' }),
       { silent: true },
     );
-    expect(frame).toHaveAttribute('src', `${window.location.protocol}//${window.location.host}/eidoverse-host/?world=portos&name=example-portos-user`);
+    expect(frame).toHaveAttribute('src', `${window.location.protocol}//${window.location.host}/eidoverse-host/?world=portos&name=example-portos-user&account=example-portos-user`);
 
     updateEidoverseWorldConfig.mockResolvedValueOnce({
       ...worldResponse,
@@ -575,7 +575,7 @@ describe('Eidoverse hosted page', () => {
     await user.click(screen.getByRole('button', { name: 'Save and project' }));
     await waitFor(() => expect(frame).toHaveAttribute(
       'src',
-      `${window.location.protocol}//${window.location.host}/eidoverse-host/?world=portos-draft&name=Example+Visitor`,
+      `${window.location.protocol}//${window.location.host}/eidoverse-host/?world=portos-draft&name=Example+Visitor&account=Example+Visitor`,
     ));
   });
 
@@ -613,7 +613,7 @@ describe('Eidoverse hosted page', () => {
 
     await waitFor(() => expect(screen.getByTitle('Eidoverse Worlds')).toHaveAttribute(
       'src',
-      `${window.location.protocol}//${window.location.host}/eidoverse-host/?world=portos-two&name=example-portos-user`,
+      `${window.location.protocol}//${window.location.host}/eidoverse-host/?world=portos-two&name=example-portos-user&account=example-portos-user`,
     ));
   });
 

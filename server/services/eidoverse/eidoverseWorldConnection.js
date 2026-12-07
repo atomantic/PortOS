@@ -124,17 +124,13 @@ function v4Join(url, world) {
   return { agentToken, ...(token ? { token } : {}), hello: V4_HELLO, replica: true };
 }
 
-/** Join as the signed-in human. Eidoverse admits a cookie-bearing upgrade
- * with no Origin as a native client; the session never enters a frame. The
- * sign-in belongs to the managed runtime, so it never follows a configured
- * custom endpoint. */
-function ownerSessionSocket(ownerSession) {
-  if (process.env.EIDOVERSE_WS_URL?.trim()) {
-    throw new ServerError('PortOS sends an Eidoverse sign-in only to its local managed runtime.', {
-      status: 409, code: 'EIDOVERSE_OWNER_SESSION_TRANSPORT',
-    });
-  }
-  return new WebSocket(`ws://127.0.0.1:${EIDOVERSE_PORT}/ws`, { headers: { cookie: `ew_sess=${ownerSession}` } });
+/** Join as a typed-name account (the managed runtime's TRUST_NAMES): the
+ * same identity the PortOS Eidoverse page gives the human's browser. It
+ * carries no secret; a runtime without TRUST_NAMES admits it as a guest,
+ * which the snapshot's `yourRights.guest` reports. */
+function v4NameJoin(name) {
+  const token = readEidoverseResidentCredential('join');
+  return { id: name, account: name, ...(token ? { token } : {}), hello: V4_HELLO, replica: true };
 }
 
 /** Actor ids of embodied people present, from the snapshot and later
@@ -152,11 +148,10 @@ export function trackPresence(present, message) {
   }
 }
 
-export function createWorldConnection({ world, id, avatar, agent = true, guest = false, onClosed = null, v4 = false, spectate = false, ownerSession = null }) {
+export function createWorldConnection({ world, id, avatar, agent = true, guest = false, onClosed = null, v4 = false, spectate = false, asName = false }) {
   const url = resolveWorldWsUrl();
-  const owner = v4 && ownerSession;
-  const v4Fields = owner ? { hello: V4_HELLO, replica: true } : v4 ? v4Join(url, world) : null;
-  const socket = owner ? ownerSessionSocket(ownerSession) : new WebSocket(url);
+  const v4Fields = !v4 ? null : asName ? v4NameJoin(id) : v4Join(url, world);
+  const socket = new WebSocket(url);
   const present = new Map();
   let closed = false;
   let failure = null;
@@ -564,6 +559,36 @@ function v4GrantRequired() {
   });
 }
 
+/**
+ * Make the configured human an Owner beside the resident. Their identity is
+ * the typed-name account the PortOS Eidoverse page gives their browser; a
+ * spectator join as that name reads its actor id without taking over an open
+ * world tab. A guest answer (a runtime without TRUST_NAMES) is never granted.
+ */
+export async function grantHumanOwner(connection, config, {
+  signal, connect = createWorldConnection,
+  component = (actor) => v4Component(connection.getReplica(), '@world', `roles:${actor}`),
+} = {}) {
+  const name = config.human?.name;
+  if (!name || name === config.cos?.id) return 'skipped';
+  const probe = connect({ world: config.world, id: name, avatar: config.human.avatar, v4: true, asName: true, spectate: true });
+  // The replica refuses a guest's view, which is the answer without TRUST_NAMES.
+  const snapshot = await probe.waitForSnapshot({ signal }).catch((error) => {
+    if (error?.code === 'EIDOVERSE_WORLD_REPLICA_INCOMPLETE' && !signal?.aborted) return null;
+    throw error;
+  }).finally(() => probe.close());
+  const actor = snapshot?.actor;
+  if (!snapshot?.yourRights || snapshot.yourRights.guest === true || typeof actor !== 'string'
+    || actor === connection.getReplica().actor) return 'skipped';
+  const current = component(actor);
+  if (current?.role === 'owner') return 'already';
+  // Owner grants never expire; keep any note or exceptions, drop `until`.
+  const { until: _until, ...kept } = current ?? {};
+  await connection.request('set', { id: '@world', component: `roles:${actor}`, value: { ...kept, role: 'owner' } }, { signal });
+  console.log('👑 Eidoverse resident granted the PortOS human Owner');
+  return 'granted';
+}
+
 async function openV4Presence(config, { signal, pacing }) {
   const options = { world: config.world, id: config.cos.id, avatar: config.cos.avatar, v4: true };
   const spectator = createWorldConnection({ ...options, spectate: true });
@@ -584,7 +609,19 @@ async function openV4Presence(config, { signal, pacing }) {
     const snapshot = await connection.waitForSnapshot({ signal });
     const role = readGrant(connection, snapshot);
     if (snapshot.actor !== inspected.actor || connection.getReplica().world !== inspected.world) throw v4StateError();
-    await rememberObservedRoles({ humanRole: null, cosRole: role === 'member' ? 'visitor' : role });
+    let humanRole = null;
+    if (role === 'owner') {
+      // A failed human grant must not cost the resident its presence; the next presence open retries.
+      humanRole = await grantHumanOwner(connection, config, { signal }).then(
+        (outcome) => (outcome === 'skipped' ? null : 'owner'),
+        (error) => {
+          if (signal?.aborted) throw error;
+          console.log(`⏭️ Eidoverse human Owner grant skipped: ${error.message}`);
+          return null;
+        },
+      );
+    }
+    await rememberObservedRoles({ humanRole, cosRole: role === 'member' ? 'visitor' : role });
     cosPresence = { connection, snapshot, joinedAt: new Date().toISOString(), pacing };
     return cosPresence;
   } catch (error) {

@@ -6,8 +6,7 @@ import * as gitService from './git/sync.js';
 import * as pm2Service from './pm2.js';
 import { bufferedSpawnOrThrow, prepareCliSpawn } from '../lib/bufferedSpawn.js';
 import { parseCommandArgs, validateCommand } from '../lib/commandSecurity.js';
-import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../lib/eidoverse/eidoversePort.js';
-import { createConnection } from 'node:net';
+import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoverse/eidoversePort.js';
 import { isDetachedRunning, spawnDetached } from '../lib/detachedSpawn.js';
 import { PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
@@ -281,27 +280,6 @@ async function restartAndCheckProcess(app, name) {
   return `${name}: ${failure}${lastError ? `. Last PM2 error: ${lastError}` : ''}`;
 }
 
-async function stopEidoverseWriter(app) {
-  const status = () => pm2Service.getAppStatusStrict(EIDOVERSE_PROCESS_NAME, app.pm2Home);
-  const stopped = value => ['not_found', 'stopped', 'errored'].includes(value?.status) && !(value?.pid > 0);
-  const before = await status();
-  if (!before) return false;
-  if (!stopped(before)) {
-    if ((await pm2Service.stopApp(EIDOVERSE_PROCESS_NAME, app.pm2Home))?.success !== true) return false;
-    if (!stopped(await status())) return false;
-  }
-  // The managed app is loopback only. Detect another listener even if PM2
-  // reported the requested process stopped. The CLI also excludes writers
-  // on this particular root that honor its on-disk lease.
-  return new Promise(done => {
-    const socket = createConnection({ host: '127.0.0.1', port: EIDOVERSE_PORT });
-    const finish = value => { socket.destroy(); done(value); };
-    socket.once('connect', () => finish(false));
-    socket.once('error', error => finish(error.code === 'ECONNREFUSED'));
-    socket.setTimeout(1500, () => finish(false));
-  });
-}
-
 async function _doUpdate(app, emit, {
   syncFork = false,
   acknowledgeFork = false,
@@ -512,7 +490,9 @@ async function _doUpdate(app, emit, {
   if (managedRecovery) {
     emit('eidoverse-world-check', 'running', 'Backing up and converting the legacy save with the Worlds runtime stopped...');
     try {
-      const { applyEidoverseManagedRecovery } = await import('./eidoverse/eidoverseManagedRecovery.js');
+      const [{ applyEidoverseManagedRecovery }, { stopEidoverseWriter }] = await Promise.all([
+        import('./eidoverse/eidoverseManagedRecovery.js'), import('./eidoverse/eidoverseWorldFounding.js'),
+      ]);
       await applyEidoverseManagedRecovery(app, managedRecovery, () => stopEidoverseWriter(app));
     } catch (error) {
       emit('eidoverse-world-check', 'failed', error.message);

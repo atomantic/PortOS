@@ -6,7 +6,6 @@ import { getBuildId } from '../lib/buildId.js';
 import { errorRecoverSchema, validateSocketData } from '../lib/socketValidation.js';
 import { registerAgentProcessHandlers } from '../sockets/agentProcesses.js';
 import { registerAppHandlers } from '../sockets/apps.js';
-import { eidoverseSessionFromHandshake } from '../lib/eidoverse/eidoverseHandshakeSession.js';
 import { registerEidoverseTravelHandlers } from '../sockets/eidoverseTravel.js';
 import { registerFableLoomHostedNamespace } from '../sockets/fableLoomHosted.js';
 import { detachItermSocket, registerItermHandlers } from '../sockets/iterm.js';
@@ -162,16 +161,6 @@ function setupEventForwarding() {
   setupPeerSyncEventForwarding();
 }
 
-// A browser signed in to Eidoverse lets PortOS enroll its resident and grant it
-// Owner without a manual step. The sign-in stays in memory (see the helper).
-function reconcileEidoverseResidentFor(socket) {
-  const session = eidoverseSessionFromHandshake(socket.handshake);
-  if (!session) return;
-  import('./eidoverse/eidoverseResidentOwnerGrant.js')
-    .then(({ reconcileResidentIfEnabled }) => reconcileResidentIfEnabled({ sessions: [session] }))
-    .catch((error) => console.error(`❌ Eidoverse resident setup failed: ${error.message}`));
-}
-
 export function initSocket(io) {
   registerAuthRevocationHandler(io);
   registerFableLoomHostedNamespace(io);
@@ -182,7 +171,6 @@ export function initSocket(io) {
     // today), past Node's default cap of 10 — which warned on every connect.
     socket.setMaxListeners(50);
     if (isPeerSocket(socket)) socket.join?.(PEER_SOCKET_ROOM);
-    else reconcileEidoverseResidentFor(socket);
     for (const registerHandlers of SOCKET_HANDLER_REGISTRARS) {
       registerHandlers(socket, io);
     }

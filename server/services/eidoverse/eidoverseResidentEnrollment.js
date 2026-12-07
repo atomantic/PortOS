@@ -1,4 +1,4 @@
-/** Explicit onboarding for the one local managed Eidoverse resident. */
+/** Onboarding for the one local managed Eidoverse resident, founding its world when there is none yet. */
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, link, readFile, realpath, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -8,13 +8,14 @@ import { atomicWrite, syncDirectory } from '../../lib/fileCore.js';
 import { parseEnvContents, PORTOS_ENV_PATH } from '../../lib/portosEnv.js';
 import {
   MANAGED_RESIDENT_PATH, MANAGED_RESIDENT_PREFIX, MANAGED_RESIDENT_REGISTRY,
-  digestResidentValue, readPrivateResidentRecord, validManagedResident,
+  digestResidentValue, managedResidentAccount, readPrivateResidentRecord, validManagedResident,
 } from '../../lib/eidoverse/eidoverseManagedResident.js';
 import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
 import { getAllApps } from '../apps.js';
 import { getAppStatusStrict } from '../pm2.js';
 import { findManagedApp, getEidoversePaths } from './eidoverse.js';
 import { readEidoverseWorldConfig } from './eidoverseWorldConnection.js';
+import { foundManagedWorld } from './eidoverseWorldFounding.js';
 
 const enrollLock = createMutex();
 const base = `http://127.0.0.1:${EIDOVERSE_PORT}`;
@@ -61,6 +62,23 @@ async function verifyLoopbackRuntime(root) {
     throw refusal('Update the managed Eidoverse runtime to a version with scoped resident support first.');
   }
   if (health.portosResidentRootMatches !== true) throw refusal('The running Eidoverse uses a different worlds folder. Nothing was enrolled.');
+  return app;
+}
+
+const present = (path) => lstat(path).then((entry) => entry, (error) => {
+  if (error.code === 'ENOENT') return null;
+  throw error;
+});
+
+/** `current` (a v4 save), `absent` (nothing to convert or keep: PortOS founds it) or `other`. */
+export async function selectedWorldSave(worldPath) {
+  const dir = await present(worldPath);
+  if (!dir) return 'absent';
+  if (!dir.isDirectory()) return 'other';
+  const [log, legacy, lock] = await Promise.all(['world.jsonl', 'log.jsonl', 'translation.lock'].map((name) => present(join(worldPath, name))));
+  if (lock) return 'other';
+  if (log) return log.isFile() ? 'current' : 'other';
+  return legacy ? 'other' : 'absent';
 }
 
 export async function verifyResidentIdentity(world, token) {
@@ -87,9 +105,11 @@ function registryEquals(saved, record) {
 }
 
 /** Both files are machine-local. The runtime stores only a digest, and an
- * incomplete attempt can resume from the private inactive PortOS record. */
+ * incomplete attempt can resume from the private inactive PortOS record.
+ * `foundWorld(account)` is given only when the selected world has no save: it
+ * founds the world owned by the resident before the identity is verified. */
 export async function provisionManagedResident({
-  root, world, name, localPath, verifyIdentity = verifyResidentIdentity,
+  root, world, name, localPath, verifyIdentity = verifyResidentIdentity, foundWorld = null,
 }) {
   const registry = join(root, MANAGED_RESIDENT_REGISTRY);
   let local = readPrivateResidentRecord(localPath);
@@ -107,6 +127,7 @@ export async function provisionManagedResident({
   const record = { v: 1, world, name, id: local.id, sha256: digestResidentValue(local.token) };
   if (prior && !registryEquals(prior, record)) throw refusal('Eidoverse has a different resident enrollment. PortOS will not replace it.');
   if (!prior) await publishNewFile(registry, record);
+  if (foundWorld) await foundWorld(managedResidentAccount(local.id));
   const identity = await verifyIdentity(world, local.token);
   if (local.active !== true) await atomicWrite(localPath, { ...local, active: true }, { mode: 0o600 });
   return { success: true, world, name: identity.name, actor: identity.actor, roleGranted: false };
@@ -125,19 +146,17 @@ export const connectEidoverseResident = (world) => enrollLock(async () => {
     const config = await readEidoverseWorldConfig();
     if (config.world !== world) throw refusal('The selected world changed. Reopen this page before connecting.');
     const root = await realpath(getEidoversePaths().worldData);
-    const worldPath = join(root, world);
-    const log = join(worldPath, 'world.jsonl');
-    if (!(await lstat(worldPath)).isDirectory() || !(await lstat(log)).isFile()
-      || await lstat(join(worldPath, 'translation.lock')).then(() => true, (error) => {
-        if (error.code === 'ENOENT') return false;
-        throw error;
-      })) {
-      throw refusal('The selected world is not a current, available Eidoverse save.');
-    }
-    await verifyLoopbackRuntime(root);
+    const save = await selectedWorldSave(join(root, world));
+    if (save === 'other') throw refusal('The selected world is not a current, available Eidoverse save.');
+    const app = await verifyLoopbackRuntime(root);
     // .env.portos is not consulted for authorization; /health attested the
     // effective world's root rather than assuming it from edited launch inputs.
-    return await provisionManagedResident({ root, world, name: config.cos.id, localPath: MANAGED_RESIDENT_PATH });
+    const foundWorld = save === 'absent'
+      ? (account) => foundManagedWorld({ app, world, account }).catch((error) => {
+        throw refusal(`PortOS could not found the "${world}" world for its resident: ${error.message}`);
+      })
+      : null;
+    return await provisionManagedResident({ root, world, name: config.cos.id, localPath: MANAGED_RESIDENT_PATH, foundWorld });
   } catch (error) {
     if (error instanceof ServerError) throw error;
     throw refusal('PortOS could not safely enroll the resident. Check that the local managed runtime and selected world are ready, then retry.', { retryable: true });

@@ -1488,23 +1488,20 @@ describe('socket.js — initSocket', () => {
       await socket.handlers['app:update']({ appId: APP.id, eidoverseSession: 'b'.repeat(64) });
       expect(vi.mocked(runAppUpdate).mock.calls.at(-1)[2].eidoverseSession).toBe(accepted ? worldSession : undefined);
       expect(JSON.stringify(io.emitted)).not.toContain(worldSession);
-      await flush();
-      // Connecting with the owner's sign-in, and a successful Eidoverse
-      // update, both set up the resident automatically.
-      const calls = vi.mocked(reconcileResidentIfEnabled).mock.calls.map(([options]) => options);
-      expect(calls.some((options) => !options.waitMs && options.sessions.includes(worldSession))).toBe(accepted);
-      expect(calls.some((options) => options.waitMs === 30_000 && options.sessions.includes(worldSession))).toBe(accepted);
     });
 
-    it('sets up the resident after a successful Eidoverse update even without a sign-in', async () => {
+    it('sets up the resident after a successful Eidoverse update, and never on a mere connect', async () => {
       vi.mocked(getAppById).mockResolvedValue({ ...APP, pm2ProcessNames: ['eidoverse-worlds'] });
       vi.mocked(reconcileResidentIfEnabled).mockClear();
       const socket = makeSocket('eidoverse-update-no-session');
-      io.connect(socket);
       vi.mocked(runAppUpdate).mockResolvedValueOnce({ success: true, steps: [] });
+      Object.assign(socket.handshake.headers, { origin: 'https://portos.example', host: 'portos.example', cookie: `ew_sess=${'a'.repeat(64)}` });
+      io.connect(socket);
+      await flush();
+      expect(reconcileResidentIfEnabled).not.toHaveBeenCalled();
       await socket.handlers['app:update']({ appId: APP.id });
       await flush();
-      expect(reconcileResidentIfEnabled).toHaveBeenCalledWith(expect.objectContaining({ sessions: [], waitMs: 30_000 }));
+      expect(reconcileResidentIfEnabled).toHaveBeenCalledExactlyOnceWith({ waitMs: 30_000 });
     });
 
     it('does not set up the resident after a failed or unrelated update', async () => {

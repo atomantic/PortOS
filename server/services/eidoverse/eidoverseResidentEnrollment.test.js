@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MANAGED_RESIDENT_REGISTRY, digestResidentValue } from '../../lib/eidoverse/eidoverseManagedResident.js';
-import { ensureManagedResidentEnrolled, provisionManagedResident } from './eidoverseResidentEnrollment.js';
+import { ensureManagedResidentEnrolled, provisionManagedResident, selectedWorldSave } from './eidoverseResidentEnrollment.js';
 
 describe('managed resident enrollment transaction', () => {
   let root;
@@ -51,6 +51,31 @@ describe('managed resident enrollment transaction', () => {
     await expect(provisionManagedResident(fixture)).rejects.toMatchObject({ code: 'EIDOVERSE_RESIDENT_CONNECT_REFUSED' });
     await expect(readFile(registryPath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
+  it('founds an absent world for the resident account before verifying it', async () => {
+    const order = [];
+    const foundWorld = vi.fn(async (account) => {
+      order.push('found');
+      // The runtime resolves the account from the published digest when it restarts.
+      expect((await read(registryPath)).world).toBe('fixture-yard');
+      expect((await read(localPath)).active).toBe(false);
+      return account;
+    });
+    fixture.verifyIdentity.mockImplementation(async () => { order.push('verify'); return { actor: 'u-aaaaaaaaaaaaaaaaaaaa', name: 'Orchard' }; });
+    await provisionManagedResident({ ...fixture, foundWorld });
+    const local = await read(localPath);
+    expect(foundWorld).toHaveBeenCalledWith(`agent:token:portos-resident/${local.id}`);
+    expect(order).toEqual(['found', 'verify']);
+    expect(local.active).toBe(true);
+  });
+
+  it('leaves the resident inactive when founding fails, and resumes without refounding', async () => {
+    const foundWorld = vi.fn(async () => { throw new Error('found refused'); });
+    await expect(provisionManagedResident({ ...fixture, foundWorld })).rejects.toThrow('found refused');
+    expect((await read(localPath)).active).toBe(false);
+    expect(fixture.verifyIdentity).not.toHaveBeenCalled();
+    await provisionManagedResident(fixture);
+    expect((await read(localPath)).active).toBe(true);
+  });
 });
 
 describe('automatic resident enrollment', () => {
@@ -96,5 +121,39 @@ describe('automatic resident enrollment', () => {
   it('rethrows unexpected failures', async () => {
     const connect = vi.fn(async () => { throw new Error('disk failure'); });
     await expect(ensureManagedResidentEnrolled({ connect, readConfig, localPath })).rejects.toThrow('disk failure');
+  });
+});
+
+describe('selected world save', () => {
+  let root;
+  beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'eido-save-test-')); });
+  afterEach(async () => rm(root, { recursive: true, force: true }));
+  const world = async (files) => {
+    const dir = join(root, 'fixture-yard');
+    await mkdir(dir);
+    for (const name of files) await writeFile(join(dir, name), '{}');
+    return dir;
+  };
+
+  it('founds only a world with nothing to convert or keep', async () => {
+    expect(await selectedWorldSave(join(root, 'fixture-yard'))).toBe('absent');
+    expect(await selectedWorldSave(await world([]))).toBe('absent');
+  });
+
+  it('uses a current save', async () => {
+    expect(await selectedWorldSave(await world(['world.jsonl']))).toBe('current');
+  });
+
+  it.each([
+    ['a legacy save', ['log.jsonl', 'snapshot.json']],
+    ['an interrupted conversion', ['world.jsonl', 'translation.lock']],
+    ['a conversion lock alone', ['translation.lock']],
+  ])('never founds over %s', async (_label, files) => {
+    expect(await selectedWorldSave(await world(files))).toBe('other');
+  });
+
+  it('refuses a file where the world folder belongs', async () => {
+    await writeFile(join(root, 'fixture-yard'), 'not a world');
+    expect(await selectedWorldSave(join(root, 'fixture-yard'))).toBe('other');
   });
 });

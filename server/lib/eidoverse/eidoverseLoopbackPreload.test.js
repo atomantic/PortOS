@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { installLoopbackServe } from './eidoverseLoopbackPreload.js';
+import { installLoopbackServe, trustNamesOnLoopback } from './eidoverseLoopbackPreload.js';
 
 const wrapped = (env = {}) => {
   const serve = vi.fn((options) => options);
@@ -25,5 +25,25 @@ describe('Eidoverse loopback preload', () => {
     const { bun } = wrapped({ PORT: '8940' });
     const options = { port: 4000, hostname: '0.0.0.0' };
     expect(bun.serve(options)).toBe(options);
+  });
+
+  it('treats typed names as accounts only for the loopback sequencer', () => {
+    const managed = { PORT: '8940' };
+    trustNamesOnLoopback(managed);
+    expect(managed.TRUST_NAMES).toBe('1');
+
+    const elsewhere = { PORT: '4000' };
+    trustNamesOnLoopback(elsewhere);
+    expect(elsewhere).not.toHaveProperty('TRUST_NAMES');
+
+    const unset = {};
+    trustNamesOnLoopback(unset);
+    expect(unset).not.toHaveProperty('TRUST_NAMES');
+  });
+
+  it('keeps an operator-set TRUST_NAMES', () => {
+    const env = { PORT: '8940', TRUST_NAMES: '0' };
+    trustNamesOnLoopback(env);
+    expect(env.TRUST_NAMES).toBe('0');
   });
 });
