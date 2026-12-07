@@ -27,7 +27,7 @@ import { join } from 'path';
 import { readdir } from 'fs/promises';
 import {
   PATHS, ensureDir, sha256File, atomicWrite, pathExists, readJSONFile,
-  listDirectoryByExtension, resolveGalleryImage, copyFileGuarded,
+  listDirectoryByExtension, resolveGalleryImage, copyFileGuarded, rmGuarded,
 } from '../../lib/fileUtils.js';
 import { importFileToDir } from '../../lib/uploads.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -43,7 +43,7 @@ import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js'
 import { imageModeCandidates, pickUsableMode } from '../../lib/renderModeLadder.js';
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
 import { getSettings } from '../settings.js';
-import { getRecord, updateRecord, listRecords, createCharacter } from './records.js';
+import { getRecord, updateRecord, listRecords, createCharacter, removeUnreferencedRecord } from './records.js';
 import { spriteDir, resolveSpriteAssetPath, listSpriteAssets } from './paths.js';
 import {
   SPRITE_DIRECTIONS, ANCHOR_DIRECTIONS, anchorIdForDirection, TURNAROUND_VIEWS, TURNAROUND_ID,
@@ -835,15 +835,33 @@ export async function forkSprite(sourceId, body) {
     name: body.name, id: body.id, kind: 'character',
     imageMode: body.mode || null, imageModelId: body.model || null,
   });
-  const gen = await startReferenceGeneration(record.id, {
-    target: TURNAROUND_ID,
-    designPrompt: body.designPrompt,
-    initImageSpriteId: sourceId,
-    ...(body.mode ? { mode: body.mode } : {}),
-    ...(body.model ? { model: body.model } : {}),
-    ...(body.effort ? { effort: body.effort } : {}),
-    ...(Number.isFinite(body.initImageStrength) ? { initImageStrength: body.initImageStrength } : {}),
-  });
+  let gen;
+  try {
+    gen = await startReferenceGeneration(record.id, {
+      target: TURNAROUND_ID,
+      designPrompt: body.designPrompt,
+      initImageSpriteId: sourceId,
+      ...(body.mode ? { mode: body.mode } : {}),
+      ...(body.model ? { model: body.model } : {}),
+      ...(body.effort ? { effort: body.effort } : {}),
+      ...(Number.isFinite(body.initImageStrength) ? { initImageStrength: body.initImageStrength } : {}),
+    });
+  } catch (err) {
+    // Roll back the freshly created record and any seeded directory so a
+    // failed queue call leaves no orphan character and an immediate retry
+    // with the same name/id succeeds instead of 409ing.
+    try {
+      await rmGuarded(spriteDir(record.id), { recursive: true, force: true });
+    } catch (rollbackErr) {
+      console.error(`❌ sprite fork asset rollback failed for ${record.id}: ${rollbackErr?.message || rollbackErr}`);
+    }
+    try {
+      await removeUnreferencedRecord(record.id);
+    } catch (rollbackErr) {
+      console.error(`❌ sprite fork record rollback failed for ${record.id}: ${rollbackErr?.message || rollbackErr}`);
+    }
+    throw err;
+  }
   console.log(`🧬 sprite fork ${sourceId} → ${record.id} jobId=${gen.jobId.slice(0, 8)}`);
   return { record, ...gen };
 }

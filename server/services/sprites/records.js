@@ -87,6 +87,15 @@ export async function deleteRecord(id) {
   return (await selectBackend()).deleteRecord(id);
 }
 
+/**
+ * Internal rollback helper: hard-remove a freshly created live record that
+ * never produced referenced assets, without leaving a tombstone behind.
+ * User-initiated deletes continue to use `deleteRecord` (soft tombstone).
+ */
+export async function removeUnreferencedRecord(id) {
+  return (await selectBackend()).removeUnreferencedRecord(id);
+}
+
 export async function upsertImportedRecord(id, input) {
   return (await selectBackend()).upsertImportedRecord(id, input);
 }

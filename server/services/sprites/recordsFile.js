@@ -68,6 +68,17 @@ export async function deleteRecord(id) {
   return { ok: true };
 }
 
+/**
+ * Hard-delete an unreferenced live record during creation rollback (mirrors
+ * recordsDB.js `DELETE FROM sprite_records WHERE id = $1 AND deleted = FALSE`).
+ */
+export async function removeUnreferencedRecord(id) {
+  const all = await loadAll();
+  const next = all.filter((r) => !(r.id === id && !r.deleted));
+  if (next.length === all.length) return;
+  await saveAll(next);
+}
+
 /** Importer upsert — create or refresh a record from a source-tree import. */
 export async function upsertImportedRecord(id, input) {
   const now = new Date().toISOString();

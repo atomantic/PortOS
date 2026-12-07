@@ -8,7 +8,7 @@ import { spriteEvents } from './events.js';
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync } from 'fs';
+import { mkdtempSync, rmSync, readFileSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createHash } from 'crypto';
@@ -18,6 +18,7 @@ import { writeCandidatePng, placeCandidate as placeCandidateFixture, expectCarri
 
 const TEST_ROOT = mkdtempSync(join(tmpdir(), 'sprite-reference-test-'));
 const manifestWrites = [];
+let rmGuardedOverride = null;
 const localImageModels = [
   { id: 'dev', hardwareCompatibility: { state: 'available' } },
   { id: 'flux-dev-4bit', hardwareCompatibility: { state: 'available' } },
@@ -41,6 +42,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
       if (path.endsWith('-reference-set-v1.json')) manifestWrites.push(path);
       return actual.atomicWrite(path, ...args);
     },
+    rmGuarded: (...args) => (rmGuardedOverride ? rmGuardedOverride(...args) : actual.rmGuarded(...args)),
   };
 });
 
@@ -146,6 +148,7 @@ const legacyLockedMain = (recordId) => writeLegacyManifest(recordId, { lockedMai
 
 beforeEach(() => {
   enqueueJob.mockClear();
+  rmGuardedOverride = null;
   rmSync(join(TEST_ROOT, 'sprite-records.json'), { force: true });
 });
 afterAll(() => rmSync(TEST_ROOT, { recursive: true, force: true }));
@@ -1547,6 +1550,59 @@ describe('forkSprite', () => {
     // The invariant this test names: the source is resolved BEFORE the record is
     // created, so a rejected fork leaves no orphan character behind.
     expect((await records.listRecords()).length).toBe(before);
+  });
+
+  it('rolls back the newly created record and seeded directory when queueing the turnaround fails', async () => {
+    const source = newId();
+    await createCharacter(source, { name: 'Origin' });
+    await lockMain(source);
+    const forkId = 'rollback-fork';
+    enqueueJob.mockRejectedValueOnce(new Error('queue unavailable'));
+
+    await expect(forkSprite(source, { id: forkId, name: 'Rollback Fork', designPrompt: 'wearing a red coat' }))
+      .rejects.toThrow('queue unavailable');
+
+    expect(await records.getRecord(forkId, { includeDeleted: true })).toBeNull();
+    expect(existsSync(join(TEST_ROOT, 'sprites', forkId))).toBe(false);
+  });
+
+  it('allows an immediate retry with the same name/id after a failed fork rolls back', async () => {
+    const source = newId();
+    await createCharacter(source, { name: 'Origin' });
+    await lockMain(source);
+    const forkId = 'retry-fork';
+    enqueueJob.mockRejectedValueOnce(new Error('transient queue failure'));
+
+    await expect(forkSprite(source, { id: forkId, name: 'Retry Fork', designPrompt: 'wearing a blue coat' }))
+      .rejects.toThrow('transient queue failure');
+
+    const retried = await forkSprite(source, { id: forkId, name: 'Retry Fork', designPrompt: 'wearing a blue coat' });
+    expect(retried.record.id).toBe(forkId);
+    expect(retried.jobId).toBe('job-1234567890');
+    expect(await records.getRecord(forkId)).toMatchObject({ id: forkId, name: 'Retry Fork' });
+  });
+
+  it('logs rollback errors and still surfaces the original startReferenceGeneration error', async () => {
+    const source = newId();
+    await createCharacter(source, { name: 'Origin' });
+    await lockMain(source);
+    const forkId = 'rollback-error-fork';
+    enqueueJob.mockRejectedValueOnce(new Error('original queue failure'));
+    rmGuardedOverride = async () => {
+      throw new Error('disk busy');
+    };
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(forkSprite(source, { id: forkId, name: 'Rollback Error Fork', designPrompt: 'wearing a green coat' }))
+        .rejects.toThrow('original queue failure');
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('disk busy'));
+      // Record rollback still runs even if asset directory removal fails.
+      expect(await records.getRecord(forkId, { includeDeleted: true })).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+      rmGuardedOverride = null;
+      rmSync(join(TEST_ROOT, 'sprites', forkId), { recursive: true, force: true });
+    }
   });
 });
 

@@ -103,6 +103,15 @@ export async function deleteRecord(id) {
   });
 }
 
+/**
+ * Hard-delete an unreferenced live record during creation rollback (e.g.,
+ * when `forkSprite` fails to queue its initial render). Leaves tombstoned
+ * rows untouched so user-initiated `deleteRecord` tombstones stay intact.
+ */
+export async function removeUnreferencedRecord(id) {
+  await query(`DELETE FROM sprite_records WHERE id = $1 AND deleted = FALSE`, [id]);
+}
+
 /** Importer upsert — create or refresh a record from a source-tree import. */
 export async function upsertImportedRecord(id, input) {
   return withTransaction(async (client) => {

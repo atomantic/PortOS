@@ -42,6 +42,19 @@ describe('recordsFile backend', () => {
     await expect(file.createRecord({ name: 'Hero 2' }, 'hero')).rejects.toMatchObject({ code: 'ALREADY_EXISTS' });
   });
 
+  it('removeUnreferencedRecord hard-removes a live record without tombstoning and leaves tombstoned records intact', async () => {
+    await file.createRecord({ kind: 'character', name: 'Live' }, 'live-one');
+    await file.createRecord({ kind: 'character', name: 'Deleted' }, 'deleted-one');
+    await file.deleteRecord('deleted-one');
+
+    await file.removeUnreferencedRecord('live-one');
+    await file.removeUnreferencedRecord('deleted-one');
+    await file.removeUnreferencedRecord('never-existed');
+
+    expect(await file.getRecord('live-one', { includeDeleted: true })).toBeNull();
+    expect((await file.getRecord('deleted-one', { includeDeleted: true }))?.deleted).toBe(true);
+  });
+
   it('upsertImportedRecord creates then refreshes while preserving user fields', async () => {
     const first = await file.upsertImportedRecord('hero', { kind: 'character', name: 'Hero', status: 'imported' });
     expect(first.status).toBe('imported');
