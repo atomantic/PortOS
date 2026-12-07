@@ -64,6 +64,7 @@ const SCANNERS_WITHOUT_SUFFIX = new Map([
   ['server/services/musicVideo/compositionDocument.lyricType.test.js', 'walks a staged composition document under a temporary data root'],
   ['server/services/worktreeReap.test.js', 'walks temporary git repositories to snapshot them'],
   ['scripts/lib/guardCorpus.test.js', 'lists a temporary git repository it builds to pin the corpus against git; selected by its imports'],
+  ['server/sockets/asyncHandlerGuard.test.js', 'selected by structuralTestsFor on all scanned socket handler paths (#21946)'],
 ]);
 
 const SERVER_CHECK_DIRS = GUARD_CHECK_DIRS.filter(({ dir }) => dir.startsWith('server/'));

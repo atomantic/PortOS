@@ -22,12 +22,14 @@
  *
  * ## Scope
  *
- * Every `<emitter>.on('<event>', …)` in this directory, not just `socket.on` —
- * `ns.on('connection', …)` and the `pm2 logs` child's `.on('data', …)` in
- * `logs.js` sit in the identical blast radius, and scoping to the literal
- * `socket.` would let the next one in unnoticed. `server/routes/` is out of
- * scope (the centralized error middleware owns those), and so are timer and
- * child-process callbacks (their own guard files).
+ * Every `<emitter>.on('<event>', …)` in `server/sockets/` (including nested
+ * subdirectories such as `server/sockets/voice/`), `server/services/socket.js`,
+ * `server/services/socket/`, and `server/cos-runner/runnerSockets.js`, not just
+ * `socket.on` — `ns.on('connection', …)` and the `pm2 logs` child's
+ * `.on('data', …)` in `logs.js` sit in the identical blast radius, and scoping
+ * to the literal `socket.` would let the next one in unnoticed. `server/routes/`
+ * is out of scope (the centralized error middleware owns those), and so are
+ * timer and child-process callbacks (their own guard files).
  *
  * ## Allowlist
  *
@@ -38,11 +40,12 @@
 
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { blankLiterals, matchBracket, parseCallbackAt, unguardedAwaits } from '../lib/sourceScan.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const SERVER_DIR = dirname(HERE);
 
 // `.once` as well as `.on`: a one-shot listener returns its promise to nobody
 // exactly the same way, so leaving it out would be a silent hole rather than a
@@ -118,8 +121,30 @@ export function findUnguardedHandlerAwaits(src) {
 // (#7953) — the recognizer test below proves the filter itself, not just the
 // current directory contents, actually accepts them.
 const SOCKET_FILE_RE = /\.(?:js|mjs|cjs)$/;
-const socketFiles = readdirSync(HERE)
-  .filter((f) => SOCKET_FILE_RE.test(f) && !f.includes('.test.'))
+const isScannedSocketFile = (name) => SOCKET_FILE_RE.test(name) && !name.includes('.test.');
+
+function walkSocketFiles(dir) {
+  const files = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...walkSocketFiles(fullPath));
+    } else if (entry.isFile() && isScannedSocketFile(entry.name)) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+const toServerRel = (absPath) => relative(SERVER_DIR, absPath).replace(/\\/g, '/');
+
+const socketFiles = [
+  ...walkSocketFiles(HERE),
+  join(SERVER_DIR, 'services/socket.js'),
+  ...walkSocketFiles(join(SERVER_DIR, 'services/socket')),
+  join(SERVER_DIR, 'cos-runner/runnerSockets.js'),
+]
+  .map(toServerRel)
   .sort();
 
 describe('async socket handlers own their rejections (#5661)', () => {
@@ -127,12 +152,22 @@ describe('async socket handlers own their rejections (#5661)', () => {
     // Without this, a refactor of the registration shape would leave the scan
     // below iterating nothing and passing green forever.
     expect(socketFiles.length).toBeGreaterThan(3);
-    const handlers = socketFiles.flatMap((f) => socketHandlers(readFileSync(join(HERE, f), 'utf8')));
-    expect(handlers.filter((h) => h.isAsync).length).toBeGreaterThan(10);
+    expect(socketFiles.some((f) => f.startsWith('sockets/voice/'))).toBe(true);
+    expect(socketFiles).toEqual(expect.arrayContaining([
+      'services/socket.js',
+      'cos-runner/runnerSockets.js',
+    ]));
+
+    const handlers = socketFiles.flatMap((f) => socketHandlers(readFileSync(join(SERVER_DIR, f), 'utf8')));
+    const asyncEvents = handlers.filter((h) => h.isAsync).map((h) => h.event);
+    expect(asyncEvents.length).toBeGreaterThan(10);
     // Sync handlers must survive extraction too, or `isAsync` is doing nothing.
     expect(handlers.filter((h) => !h.isAsync).length).toBeGreaterThan(0);
     expect(handlers.map((h) => h.event)).toEqual(expect.arrayContaining([
       'voice:call:detach', 'logs:subscribe', 'shell:start', 'app:update',
+    ]));
+    expect(asyncEvents).toEqual(expect.arrayContaining([
+      'error:recover', 'tui:kill',
     ]));
   });
 
@@ -147,8 +182,8 @@ describe('async socket handlers own their rejections (#5661)', () => {
 
   it('has no unguarded await in any async socket handler', () => {
     const violations = socketFiles.flatMap((file) => (
-      findUnguardedHandlerAwaits(readFileSync(join(HERE, file), 'utf8'))
-        .map((hit) => `server/sockets/${file} ${hit}`)
+      findUnguardedHandlerAwaits(readFileSync(join(SERVER_DIR, file), 'utf8'))
+        .map((hit) => `server/${file} ${hit}`)
     ));
 
     expect(

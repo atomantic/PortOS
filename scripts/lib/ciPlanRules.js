@@ -688,10 +688,11 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   if (changedFiles.some((path) => /^server\/scripts\/init-db(?:\.base)?\.sql$/.test(path))) {
     add('server/lib/db.ddlParity.test.js');
   }
-  // The socket guard readdir-scans server/sockets/ rather than importing it, so
-  // no import edge reaches it — a handler added there would otherwise only be
-  // checked on a full suite.
-  if (changedFiles.some((path) => /^server\/sockets\//.test(path))) {
+  // The socket guard walks server/sockets/, server/services/socket(.js|/),
+  // and server/cos-runner/runnerSockets.js rather than importing them, so no
+  // import edge reaches it — a handler added or edited there would otherwise
+  // only be checked on a full suite.
+  if (changedFiles.some((path) => /^(?:server\/sockets\/|server\/services\/socket(?:\/|\.js$)|server\/cos-runner\/runnerSockets\.js$)/.test(path))) {
     add('server/sockets/asyncHandlerGuard.test.js');
   }
   // The client structural guard runners (src/test/guards/{a11y,ui}.guard.test.js,
