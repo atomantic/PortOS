@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import sharp from 'sharp';
@@ -224,13 +224,34 @@ describe('outbound metadata stripping', () => {
 
     // Codex
     await codexImage.generateImage({ prompt: 'relight', initImagePath: 'cli-gps.jpg' });
-    const codexArgs = spawnCalls[2].args;
-    const codexStagedPath = codexArgs[codexArgs.indexOf('-i') + 1];
-    expect(codexStagedPath).not.toBe(origPath);
+    const codexCall = spawnCalls[2];
+    const codexArgs = codexCall.args;
+    const codexInput = codexArgs[codexArgs.indexOf('-i') + 1];
+    expect(codexInput).toBe('input-1.jpg');
+    expect(codexArgs.join(' ')).not.toContain(FAKE_IMAGES_DIR);
+    expect(codexArgs.join(' ')).not.toContain('cli-gps.jpg');
+    const codexStagedPath = join(codexCall.opts.cwd, codexInput);
+    if (process.platform !== 'win32') {
+      expect((await stat(codexStagedPath)).mode & 0o777).toBe(0o600);
+    }
     const codexBytes = await readFile(codexStagedPath);
     expect((await sharp(codexBytes).metadata()).exif).toBeUndefined();
     expect(codexBytes.includes(Buffer.from('private-location-tag'))).toBe(false);
     await closeSpawned(2);
+
+    // Codex with a metadata-free PNG still stages to a generic relative name with 0600 permissions.
+    const cleanPng = await sharp(noiseRaw(32, 32), { raw: { width: 32, height: 32, channels: 3 } }).png().toBuffer();
+    await writeFile(join(FAKE_IMAGES_DIR, 'gallery-clean.png'), cleanPng);
+    await codexImage.generateImage({ prompt: 'relight', initImagePath: 'gallery-clean.png' });
+    const codexCleanCall = spawnCalls[3];
+    const codexCleanInput = codexCleanCall.args[codexCleanCall.args.indexOf('-i') + 1];
+    expect(codexCleanInput).toBe('input-1.png');
+    expect(codexCleanCall.args.join(' ')).not.toContain(FAKE_IMAGES_DIR);
+    expect(codexCleanCall.args.join(' ')).not.toContain('gallery-clean.png');
+    if (process.platform !== 'win32') {
+      expect((await stat(join(codexCleanCall.opts.cwd, codexCleanInput))).mode & 0o777).toBe(0o600);
+    }
+    await closeSpawned(3);
 
     // Gallery original was never mutated.
     expect((await readFile(origPath)).equals(source)).toBe(true);

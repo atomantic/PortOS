@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, writeFile, rm, readFile, utimes } from 'fs/promises';
+import { mkdir, writeFile, rm, readFile, stat, utimes } from 'fs/promises';
 import { existsSync, realpathSync } from 'fs';
 import { join, relative, resolve, basename } from 'path';
 import { tmpdir } from 'os';
@@ -71,6 +71,7 @@ vi.mock('../../lib/fileUtils.js', async () => {
   // a spread-only override would leave the original PATHS.images intact
   // for any function closing over the actual module's binding.
   actual.PATHS.images = FAKE_IMAGES_DIR;
+  actual.PATHS.imageRefs = join(TEST_HOME, 'image-refs');
   actual.PATHS.data = join(TEST_HOME, 'data');
   // NOTE: do not invent PATHS keys here. An earlier revision set `PATHS.tmp`,
   // a key the real object has never had, so the suite exercised a property
@@ -311,13 +312,18 @@ describe('codex provider — generateImage', () => {
       prompt: 'cover art', initImagePath: 'proof.png', initImageStrength: 0.2,
       referenceImagePaths: ['ref-a.png', 'ref-b.png'],
     });
-    const { args } = spawnCalls[0];
+    const { args, options } = spawnCalls[0];
     const i = args.indexOf('-i');
-    expect(args.slice(i + 1, i + 4)).toEqual([
-      join(FAKE_IMAGES_DIR, 'proof.png'),
-      join(FAKE_IMAGES_DIR, 'ref-a.png'),
-      join(FAKE_IMAGES_DIR, 'ref-b.png'),
-    ]);
+    expect(args.slice(i + 1, i + 4)).toEqual(['input-1.png', 'input-2.png', 'input-3.png']);
+    expect(args.join(' ')).not.toContain(FAKE_IMAGES_DIR);
+    expect(args.join(' ')).not.toContain(TEST_HOME);
+    for (const stagedName of ['input-1.png', 'input-2.png', 'input-3.png']) {
+      const stagedPath = join(options.cwd, stagedName);
+      expect(existsSync(stagedPath)).toBe(true);
+      if (process.platform !== 'win32') {
+        expect((await stat(stagedPath)).mode & 0o777).toBe(0o600);
+      }
+    }
     // The `--` terminator still bounds the variadic so the prompt lands as the
     // positional rather than being swallowed as a fourth image path.
     expect(args).toContain('--');
@@ -336,7 +342,7 @@ describe('codex provider — generateImage', () => {
     await codex.generateImage({ prompt: 'a fox', referenceImagePaths: ['ref-a.png'] });
     const { args } = spawnCalls[0];
     expect(args.slice(args.indexOf('-i') + 1, args.indexOf('-i') + 2))
-      .toEqual([join(FAKE_IMAGES_DIR, 'ref-a.png')]);
+      .toEqual(['input-1.png']);
     expect(args[args.length - 1]).toMatch(/conditioned on the attached image/i);
     expect(args[args.length - 1]).toMatch(/pass the 1 attached image as image inputs, in attachment order, using their local paths in referenced_image_paths/i);
     expect(args[args.length - 1]).not.toMatch(/^\$imagegen Edit /);
@@ -388,7 +394,7 @@ describe('codex provider — generateImage', () => {
     const { args } = spawnCalls[0];
     const iIdx = args.indexOf('-i');
     expect(iIdx).toBeGreaterThan(-1);
-    expect(args[iIdx + 1]).toBe(join(FAKE_IMAGES_DIR, 'proof.png'));
+    expect(args[iIdx + 1]).toBe('input-1.png');
     // `-i` is VARIADIC in codex exec — without a `--` terminator it swallows the
     // prompt as a second image file ("No prompt provided"). Assert `--` follows
     // the options and the prompt is the positional AFTER it.
@@ -405,6 +411,42 @@ describe('codex provider — generateImage', () => {
     expect(promptArg).toContain('cover art');
     spawnCalls[0].child.exitCode = 1;
     spawnCalls[0].child.emit('close', 1, null);
+    await flush();
+  });
+
+  it('stages metadata-free PNGs with relative names, 0600 permissions, and reviewed snapshot bytes', async () => {
+    const { reviewedReferenceDigest, stageReviewedReference, markSnapshotState } = await import('./reviewedReference.js');
+    await mkdir(FAKE_IMAGES_DIR, { recursive: true });
+    const cleanPng = await sharp({ create: { width: 16, height: 16, channels: 3, background: 'navy' } }).png().toBuffer();
+    const galleryPath = join(FAKE_IMAGES_DIR, 'private-gallery-name.png');
+    await writeFile(galleryPath, cleanPng);
+    const jobId = '12345678-1234-4123-8123-1234567890ab';
+    const digest = await reviewedReferenceDigest(galleryPath);
+    const snapshot = await stageReviewedReference(jobId, galleryPath, digest);
+    await markSnapshotState(snapshot, 'invoked');
+    // Overwrite the gallery file after review to verify the snapshot bytes are staged.
+    const replacedPng = await sharp({ create: { width: 16, height: 16, channels: 3, background: 'red' } }).png().toBuffer();
+    await writeFile(galleryPath, replacedPng);
+
+    await codex.generateImage({
+      jobId,
+      prompt: 'keep the reviewed navy square',
+      referenceImagePaths: [join(PATHS.imageRefs, snapshot.filename)],
+      reviewedReferenceSnapshot: snapshot,
+    });
+    const { args, options, child } = spawnCalls[0];
+    const iIdx = args.indexOf('-i');
+    expect(args[iIdx + 1]).toBe('input-1.png');
+    expect(args.join(' ')).not.toContain(TEST_HOME);
+    expect(args.join(' ')).not.toContain(tmpdir());
+    expect(args.join(' ')).not.toContain(snapshot.filename);
+    const stagedPath = join(options.cwd, 'input-1.png');
+    if (process.platform !== 'win32') {
+      expect((await stat(stagedPath)).mode & 0o777).toBe(0o600);
+    }
+    expect(await readFile(stagedPath)).toEqual(cleanPng);
+    child.exitCode = 1;
+    child.emit('close', 1, null);
     await flush();
   });
 
@@ -1014,7 +1056,7 @@ describe('codex provider — Windows shim lifecycle', () => {
     expect(call.options.shell).toBe(false);
     expect(call.args.slice(0, 2)).toEqual([script, 'exec']);
     expect(call.args).toEqual(expect.arrayContaining([
-      'model_reasoning_effort=high', '-i', image, '-m', 'gpt-6.1-sol&example', '--',
+      'model_reasoning_effort=high', '-i', 'input-1.png', '-m', 'gpt-6.1-sol&example', '--',
     ]));
     expect(call.args.at(-1)).toContain('a fox & tree | sky > clouds');
     expect(call.args.at(-1)).toMatch(/^\$imagegen /);
@@ -1348,9 +1390,9 @@ describe('codex provider — reference readability and missing-reference retry',
     expect(failed.mock.calls[0][0].error).toContain('reference path could not be found');
   });
 
-  it('does not retry if a reference disappeared before the retry starts and names the missing file', async () => {
+  it('does not retry if a staged reference disappeared before the retry starts and names the missing file', async () => {
     await stageRef('cast.png');
-    const setPath = await stageRef('vanished-set.png');
+    await stageRef('vanished-set.png');
     const failed = vi.fn();
     imageGenEvents.on('failed', failed);
 
@@ -1358,7 +1400,7 @@ describe('codex provider — reference readability and missing-reference retry',
       prompt: 'scene frame',
       referenceImagePaths: ['cast.png', 'vanished-set.png'],
     });
-    await rm(setPath);
+    await rm(join(spawnCalls[0].options.cwd, 'input-2.png'));
     const first = spawnCalls[0].child;
     first.stderr.emit('data', Buffer.from('session id: 11111111-1111-4111-8111-111111111114\n'));
     first.stdout.emit('data', Buffer.from('Image generation failed because the set reference path could not be found.\n'));
@@ -1367,7 +1409,7 @@ describe('codex provider — reference readability and missing-reference retry',
 
     await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
     expect(spawnCalls).toHaveLength(1);
-    expect(failed.mock.calls[0][0].error).toContain('vanished-set.png');
+    expect(failed.mock.calls[0][0].error).toContain('input-2.png');
   });
 
   it('does not retry on an unrelated no-image reply even when references are attached', async () => {
