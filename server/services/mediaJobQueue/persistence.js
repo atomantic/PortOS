@@ -322,7 +322,10 @@ function recoverCompletionsUnderAdmission() {
   if (completionRecovery || completionRecoveryDeferred) return;
   // Tracked as a terminal operation so the shutdown flush drains it (and times
   // out, reporting failure, if an open cut still holds the commit).
-  completionRecovery = trackTerminalOperation(withBackupAssetPublication(() => persist())
+  completionRecovery = trackTerminalOperation(withBackupAssetPublication(() => persist(), {
+    timeoutMs: FINISHED_OUTPUT_ADMISSION_MS,
+    onWait: () => console.log('⏸️ media-job completion recovery waiting for the backup to finish'),
+  })
     .catch((error) => console.error(`❌ media-job completion recovery commit failed: ${error.message}`))
     .finally(() => { completionRecovery = null; }));
 }
