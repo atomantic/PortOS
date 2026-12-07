@@ -2,6 +2,8 @@
 import { createMutex } from '../../lib/asyncMutex.js';
 import { MANAGED_RESIDENT_PATH, readPrivateResidentRecord, validManagedResident } from '../../lib/eidoverse/eidoverseManagedResident.js';
 import { readEidoverseResidentCredential } from '../../lib/eidoverse/eidoverseResidentCredentials.js';
+import { getEidoversePaths } from './eidoverse.js';
+import { findImportedNamesake } from './eidoverseImportedOwner.js';
 import { ensureManagedResidentEnrolled, verifyResidentIdentity } from './eidoverseResidentEnrollment.js';
 import { createWorldConnection, readEidoverseWorldConfig } from './eidoverseWorldConnection.js';
 import { v4Component } from './eidoverseWorldV4Replica.js';
@@ -16,10 +18,12 @@ const lock = createMutex();
 // until it restarts and observes the resident without the role again.
 const ownerObserved = new Set();
 let lastSkip = null;
+let lastGrant = null;
 
-const skipped = (reason) => ({ status: 'skipped', reason });
+const skipped = (reason, extra = {}) => ({ status: 'skipped', reason, ...extra });
 const unavailable = (error) => skipped(`unavailable: ${error?.message || 'unknown error'}`);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const readImportedNamesake = (world, name) => findImportedNamesake(getEidoversePaths().worldData, world, name);
 
 /** The managed record only when it is the credential PortOS would actually
  * use: a configured token or a custom endpoint keeps setup manual. */
@@ -63,6 +67,29 @@ async function grantAsHuman(join, actor, { signal, sleep, settleMs }) {
 }
 
 /**
+ * Bind before mint. The human's first typed-name join mints a fresh identity
+ * for its account, after which the runtime's `bind` refuses to hand that
+ * account an imported owner's identity. So when an imported, account-less
+ * identity named like the human still owns the world and the account has never
+ * joined, PortOS does not join as the human at all. The roles are read from the
+ * resident's own spectator view, which mints nothing for the human.
+ */
+async function unboundImportedOwner(config, actor, { connect, findNamesake, signal }) {
+  const { worn, candidates } = await findNamesake(config.world, config.human.name);
+  if (worn || !candidates.length) return null;
+  const spectator = connect({ world: config.world, id: config.cos?.id, avatar: config.cos?.avatar, v4: true, spectate: true });
+  try {
+    await spectator.waitForSnapshot({ signal });
+    const role = (id) => v4Component(spectator.getReplica(), '@world', `roles:${id}`)?.role;
+    if (role(actor) === 'owner') return { status: 'already-owner' };
+    const owner = candidates.find(({ id }) => role(id) === 'owner');
+    return owner ? skipped('imported-owner-unbound', { importedName: owner.name }) : null;
+  } finally {
+    await spectator.close();
+  }
+}
+
+/**
  * Grant the enrolled resident Owner through Eidoverse's own role component,
  * for a world the resident did not found, acting as the configured human's
  * typed-name account and only after Eidoverse reports it as an owner. An
@@ -72,8 +99,10 @@ export async function ensureResidentOwnerGrant({ signal, deps = {} } = {}) {
   const {
     connect = createWorldConnection, readConfig = readEidoverseWorldConfig,
     resident = readManagedResident, identify = verifyResidentIdentity, sleep = delay, settleMs = SETTLE_MS,
+    findNamesake = readImportedNamesake,
   } = deps;
   const config = await readConfig();
+  if (!config.human?.name) return skipped('no-sign-in');
   let found;
   try { found = await resident(config.world); }
   catch (error) { return unavailable(error); }
@@ -88,7 +117,10 @@ export async function ensureResidentOwnerGrant({ signal, deps = {} } = {}) {
     ...(spectate ? { spectate: true } : {}),
   });
   let outcome;
-  try { outcome = await grantAsHuman(join, actor, { signal, sleep, settleMs }); }
+  try {
+    outcome = await unboundImportedOwner(config, actor, { connect, findNamesake, signal })
+      ?? await grantAsHuman(join, actor, { signal, sleep, settleMs });
+  }
   catch (error) {
     if (signal?.aborted) throw error;
     return unavailable(error);
@@ -117,8 +149,20 @@ export const reconcileManagedResident = ({ signal, waitMs = 0, deps = {} } = {})
   const skip = grant.status === 'skipped' ? `${grant.reason}${enrollment.reason ? `: ${enrollment.reason}` : ''}` : null;
   if (skip && skip !== lastSkip) console.log(`⏭️ Eidoverse resident Owner grant waits (${skip})`);
   lastSkip = skip;
+  lastGrant = grantSummary(grant);
   return { enrollment, grant };
 });
+
+/** What a client may show about a grant outcome: the skip reason without its
+ * detail text and, for an imported owner, only its display name. */
+function grantSummary(grant) {
+  if (grant.status !== 'skipped') return { status: grant.status };
+  const reason = grant.reason.startsWith('unavailable') ? 'unavailable' : grant.reason;
+  return { status: 'skipped', reason, ...(grant.importedName ? { importedName: grant.importedName } : {}) };
+}
+
+/** The last reconcile's grant outcome in this process (null before the first), for world status. */
+export const getResidentGrantStatus = () => lastGrant;
 
 export const RESIDENT_SETUP_CODES = new Set([
   'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED', 'EIDOVERSE_WORLD_GRANT_REQUIRED', 'EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED',
@@ -132,7 +176,10 @@ export async function retryAfterResidentSetup(error, retry, { reconcile = reconc
     console.log(`⏭️ Eidoverse resident setup could not run: ${setupError.message}`);
     return null;
   });
-  if (result?.enrollment.status !== 'enrolled' && result?.grant.status !== 'granted') throw error;
+  if (result?.enrollment.status !== 'enrolled' && result?.grant.status !== 'granted') {
+    if (result?.grant.status === 'skipped') error.context = { ...error.context, residentGrant: grantSummary(result.grant) };
+    throw error;
+  }
   return retry();
 }
 

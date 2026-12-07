@@ -3,7 +3,7 @@ import { connectEidoverseResident } from '../../services/apiSystem.js';
 import { AlertTriangle } from '../icons';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton.jsx';
 
-const grantedAsYou = 'PortOS grants it as your Eidoverse name, which is an owner of this world, waiting until you are not in the world so it doesn’t take over your world tab. If your name is not an owner, make the resident an Owner in World Settings.';
+const grantedAsYou = 'PortOS grants it as your Eidoverse name when that name is an owner of this world, waiting until you are not in the world so it doesn’t take over your world tab. If your name is not an owner, make the resident an Owner in World Settings.';
 
 const remedies = {
   EIDOVERSE_WORLD_ENROLLMENT_REQUIRED: {
@@ -20,7 +20,47 @@ const remedies = {
   },
 };
 
-export default function EidoverseProjectionNotice({ error, solo, appId, world, onRetry }) {
+// The last automatic grant attempt's actual skip reason replaces the generic
+// promise above, so the notice never claims a grant PortOS is not making.
+const grantSkips = {
+  'not-owner': () => ({
+    summary: 'Your Eidoverse name is not an owner of this world, so PortOS cannot grant its resident Owner as you.',
+    detail: 'An owner of this world can make the resident an Owner in World Settings → Who may come in. PortOS grants it as you once your name is an owner.',
+  }),
+  'human-present': () => ({
+    summary: 'PortOS grants its resident Owner as you once you leave the world.',
+    detail: 'You are in the world now, and joining as your Eidoverse name would take over your world tab. Close the world tab, then retry.',
+  }),
+  'no-sign-in': () => ({
+    summary: 'PortOS has no Eidoverse name to grant its resident Owner as.',
+    detail: 'Set My Eidoverse name in World controls, then retry.',
+  }),
+  'imported-owner-unbound': (name) => ({
+    summary: 'This world’s owners came over from the old save without accounts.',
+    detail: `One of them is named ${name}, like your Eidoverse name. PortOS did not join as you, because that would give your name a new identity without ${name}’s roles. Resolve with agent can bind ${name} to your Eidoverse name while the runtime is stopped.`,
+  }),
+};
+
+const GRANT_CODES = new Set(['EIDOVERSE_WORLD_GRANT_REQUIRED', 'EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED']);
+
+function remedyFor(code, grant) {
+  const skip = GRANT_CODES.has(code) && grant?.status === 'skipped' && Object.hasOwn(grantSkips, grant.reason)
+    && (grant.reason !== 'imported-owner-unbound' || grant.importedName) ? grantSkips[grant.reason](grant.importedName) : null;
+  return skip ?? remedies[code];
+}
+
+function agentPrompt(code, grant, world) {
+  return [
+    `PortOS could not connect its Eidoverse resident to the selected world "${world}" (${code}${grant?.reason ? `, last grant skip: ${grant.reason}` : ''}).`,
+    'On this PortOS instance and its registered local managed Eidoverse runtime, find out why the enrolled PortOS resident is not enrolled or not an Owner of that world, and fix it when a documented local repair applies.',
+    'Documented repairs: use the runtime checkout’s `tools/world.ts managed-identity review` then `apply` when that verb exists.',
+    'Otherwise, when an imported world owner (kind "imported", no account) carries the human’s Eidoverse name and that name’s typed account `local:<name, lowercased>` has never signed in (it wears no identity), stop the managed Eidoverse app through PortOS, run `WORLDS_DIR=<worlds dir> bun tools/operator/operator-repair.ts bind <world> <imported u-id> local:<name>` from the runtime checkout, start the app again, and retry the projection.',
+    'Never read, print, generate, or transmit credentials: no tokens, session cookies, or account strings beyond the identity ids, names and kinds the repair needs. Do not change PortOS settings or world content.',
+    'Finish with the repair applied and verified, or quote the runtime’s exact refusal and stop.',
+  ].join(' ');
+}
+
+export default function EidoverseProjectionNotice({ error, solo, appId, world, residentGrant, onRetry }) {
   const [connecting, setConnecting] = useState(false);
   const [connection, setConnection] = useState(null);
   const [connectError, setConnectError] = useState('');
@@ -36,12 +76,14 @@ export default function EidoverseProjectionNotice({ error, solo, appId, world, o
       setConnecting(false);
     }
   };
-  const remedy = remedies[error.code];
+  // The refusal carries the reconcile it just ran; world status is the fallback.
+  const grant = error.context?.residentGrant ?? residentGrant;
+  const remedy = remedyFor(error.code, grant);
   const task = remedy && appId ? {
     app: appId,
     label: 'Resolve with agent',
-    description: `Diagnose Eidoverse resident setup (${error.code})`,
-    prompt: 'Use read-only checks on this PortOS instance and its registered Eidoverse runtime. Determine whether the runtime is local and managed, whether a dedicated PortOS resident is already enrolled without reading or printing any token, and whether the current world needs a separate role grant. Report the smallest safe next step. Do not generate, read, transmit, or change credentials; do not change settings, grants, world data, or service state.',
+    description: `Resolve Eidoverse resident setup (${error.code}${grant?.reason ? `, ${grant.reason}` : ''})`,
+    prompt: agentPrompt(error.code, grant, world),
   } : null;
   return (
     <div className={`port-media-overlay-strong pointer-events-auto absolute inset-x-3 z-10 mx-auto flex max-w-2xl items-start gap-3 rounded-xl border border-port-error/50 p-3 text-sm text-port-error shadow-xl ${solo ? 'bottom-3' : 'top-3'}`} role="status">

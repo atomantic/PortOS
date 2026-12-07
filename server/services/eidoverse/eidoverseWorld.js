@@ -154,11 +154,15 @@ export async function getEidoverseWorldStatus({ compact = false } = {}) {
       assetsTruncated: Object.keys(assets).length < availableAssets.length,
     };
   }
+  // Deferred like the projection's own resident setup: status reads only the
+  // last in-process grant outcome and never starts a reconcile.
+  const { getResidentGrantStatus } = await import('./eidoverseResidentOwnerGrant.js');
   return {
     ...config,
     identity: config.human,
     suggestedCosId,
     presence: presenceSummary(),
+    residentGrant: getResidentGrantStatus(),
     setup: {
       installed: setup.installed,
       runtimeStatus: setup.runtimeStatus,
