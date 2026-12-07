@@ -396,15 +396,11 @@ export async function projectEidoverseWorld({ signal, compact = false, verbInter
     };
   };
 
-  // A missing enrollment or Owner grant is set up automatically (with the
-  // signed-in owner's browser session when one is connected), then retried once.
+  // A missing enrollment or Owner grant is set up automatically (founding the
+  // world for the resident when it has no save), then retried once.
   const setUpResident = async (error) => {
-    const { RESIDENT_SETUP_CODES, retryAfterResidentSetup } = await import('./eidoverseResidentOwnerGrant.js');
-    if (!RESIDENT_SETUP_CODES.has(error?.code)) throw error;
-    const [{ connectedEidoverseSessions }, { getIo }] = await Promise.all([
-      import('../../lib/eidoverse/eidoverseHandshakeSession.js'), import('../socketIo.js'),
-    ]);
-    return retryAfterResidentSetup(error, run, { sessions: connectedEidoverseSessions(getIo()) });
+    const { retryAfterResidentSetup } = await import('./eidoverseResidentOwnerGrant.js');
+    return retryAfterResidentSetup(error, run);
   };
 
   return worldLock(() => run().catch(setUpResident).catch(async (error) => {

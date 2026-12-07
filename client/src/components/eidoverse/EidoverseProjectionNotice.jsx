@@ -3,20 +3,20 @@ import { connectEidoverseResident } from '../../services/apiSystem.js';
 import { AlertTriangle } from '../icons';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton.jsx';
 
-const signInToGrant = 'Sign in to Eidoverse as this world’s owner in this browser, then reload PortOS. PortOS grants its resident Owner for you, waiting until you are not in the world so it doesn’t take over your world tab.';
+const grantedAsYou = 'PortOS grants it as your Eidoverse name, which is an owner of this world, waiting until you are not in the world so it doesn’t take over your world tab. If your name is not an owner, make the resident an Owner in World Settings.';
 
 const remedies = {
   EIDOVERSE_WORLD_ENROLLMENT_REQUIRED: {
-    summary: 'PortOS sets up its own Eidoverse resident automatically once the updated runtime and a current world save are ready.',
-    detail: `If this persists, update Eidoverse Worlds first. ${signInToGrant}`,
+    summary: 'PortOS sets up its own Eidoverse resident automatically once the updated runtime is running, founding the world for it when there is no save yet.',
+    detail: 'If this persists, update Eidoverse Worlds first. A legacy save must be converted by the update before the resident can join it.',
   },
   EIDOVERSE_WORLD_GRANT_REQUIRED: {
     summary: 'PortOS grants its resident Owner automatically, as you.',
-    detail: signInToGrant,
+    detail: grantedAsYou,
   },
   EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED: {
     summary: 'The resident needs Owner to refresh this world, and PortOS grants it automatically.',
-    detail: signInToGrant,
+    detail: grantedAsYou,
   },
 };
 
@@ -60,7 +60,7 @@ export default function EidoverseProjectionNotice({ error, solo, appId, world, o
               )}
               {connection && (
                 <div role="status">
-                  <p>{connection.name} is enrolled for {connection.world}. PortOS grants it Owner the next time it sees your owner sign-in.</p>
+                  <p>{connection.name} is enrolled for {connection.world}. PortOS grants it Owner as your Eidoverse name when that name is an owner.</p>
                   <p>To grant it yourself instead, open <strong>World Settings → Who may come in</strong> in Eidoverse and make resident ID <code className="break-all select-all">{connection.actor}</code> an Owner.</p>
                 </div>
               )}

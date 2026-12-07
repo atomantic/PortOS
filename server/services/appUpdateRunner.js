@@ -28,17 +28,13 @@ import { stripAnsi } from '../lib/ansiStrip.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 
-// A completed Eidoverse update is when resident enrollment first becomes
-// possible: enroll and grant Owner with any connected owner sign-in. Not
-// awaited, so the update result never waits on the restarted runtime.
-function setUpEidoverseResident(io, eidoverseSession) {
-  Promise.all([
-    import('./eidoverse/eidoverseResidentOwnerGrant.js'),
-    import('../lib/eidoverse/eidoverseHandshakeSession.js'),
-  ]).then(([{ reconcileResidentIfEnabled }, { connectedEidoverseSessions }]) => {
-    const sessions = [...new Set([eidoverseSession, ...connectedEidoverseSessions(io)].filter(Boolean))];
-    return reconcileResidentIfEnabled({ sessions, waitMs: 30_000 });
-  }).catch((error) => console.error(`❌ Eidoverse resident setup after update failed: ${error.message}`));
+// Once the updated Eidoverse runtime is back, enroll the resident (founding its
+// world when there is none) and make sure it is an Owner. Not awaited, so the
+// update result never waits on the restarted runtime.
+function setUpEidoverseResident() {
+  import('./eidoverse/eidoverseResidentOwnerGrant.js')
+    .then(({ reconcileResidentIfEnabled }) => reconcileResidentIfEnabled({ waitMs: 30_000 }))
+    .catch((error) => console.error(`❌ Eidoverse resident setup after update failed: ${error.message}`));
 }
 
 /**
@@ -184,7 +180,7 @@ export async function runAppUpdate({
       emitToOperatorsOn(io, 'app:update:complete', { appId: app.id, success: result.success, steps: result.steps });
       if (result.success) {
         console.log(`✅ Update complete for ${app.name}`);
-        if (app.pm2ProcessNames?.includes(EIDOVERSE_PROCESS_NAME)) setUpEidoverseResident(io, eidoverseSession);
+        if (app.pm2ProcessNames?.includes(EIDOVERSE_PROCESS_NAME)) setUpEidoverseResident();
       }
       else {
         const step = result.steps.find(step => step.success === false);

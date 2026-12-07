@@ -9,6 +9,8 @@ export const MANAGED_RESIDENT_REGISTRY = '.portos-resident.json';
 export const MANAGED_RESIDENT_PATH = join(PATHS.installRoot, MANAGED_RESIDENT_BASENAME);
 export const MANAGED_RESIDENT_PREFIX = 'portos-resident-1.';
 export const digestResidentValue = (value) => createHash('sha256').update(value).digest('hex');
+/** The Eidoverse account a managed resident id proves (the runtime's portos-resident.ts). Not a secret. */
+export const managedResidentAccount = (id) => `agent:token:portos-resident/${id}`;
 
 export function readPrivateResidentRecord(path) {
   let fd;

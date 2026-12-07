@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { connectedEidoverseSessions, eidoverseSessionFromHandshake } from './eidoverseHandshakeSession.js';
-import { PEER_SOCKET_ROOM } from '../socketAudience.js';
+import { eidoverseSessionFromHandshake } from './eidoverseHandshakeSession.js';
 
 const sid = 'a'.repeat(64);
-const other = 'b'.repeat(64);
 const handshake = (headers) => ({ headers: { host: 'portos.example:5555', origin: 'https://portos.example:5555', ...headers } });
 
 describe('Eidoverse session from a Socket.IO handshake', () => {
@@ -20,17 +18,5 @@ describe('Eidoverse session from a Socket.IO handshake', () => {
     ['no cookie', {}],
   ])('ignores %s', (_label, headers) => {
     expect(eidoverseSessionFromHandshake(handshake(headers))).toBeNull();
-  });
-
-  it('collects distinct operator sessions and skips peer relay sockets', () => {
-    const socket = (cookie, rooms = []) => ({ handshake: handshake({ cookie }), rooms: new Set(rooms) });
-    const io = { of: () => ({ sockets: new Map([
-      ['1', socket(`ew_sess=${sid}`)],
-      ['2', socket(`ew_sess=${sid}`)],
-      ['3', socket(`ew_sess=${other}`, [PEER_SOCKET_ROOM])],
-      ['4', socket('')],
-    ]) }) };
-    expect(connectedEidoverseSessions(io)).toEqual([sid]);
-    expect(connectedEidoverseSessions(null)).toEqual([]);
   });
 });

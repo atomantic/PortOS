@@ -71,7 +71,12 @@ export const hostUrlFor = (host, location = window.location, identity = null) =>
 
   const url = new URL(baseUrl);
   if (identity.world) url.searchParams.set('world', identity.world);
-  if (identity.name) url.searchParams.set('name', identity.name);
+  if (identity.name) {
+    url.searchParams.set('name', identity.name);
+    // The managed runtime treats this name as the account (TRUST_NAMES), the
+    // identity PortOS grants Owner; never a stale one the browser remembered.
+    url.searchParams.set('account', identity.name);
+  }
   if (identity.avatar) url.searchParams.set('avatar', identity.avatar);
   return url.toString();
 };

@@ -1,4 +1,4 @@
-// Bun `--preload` module that keeps the managed Eidoverse sequencer on loopback by wrapping `Bun.serve`.
+// Bun `--preload` module that keeps the managed Eidoverse sequencer on loopback and trusts typed names there.
 //
 // Upstream hardcodes `hostname: "0.0.0.0"` and reads no bind-address variable,
 // and PortOS does not edit the external checkout (#17865). Everything that needs
@@ -23,4 +23,18 @@ export function installLoopbackServe(bun, env = process.env) {
   );
 }
 
-if (globalThis.Bun) installLoopbackServe(globalThis.Bun);
+/**
+ * A PortOS install has one human and no Eidoverse sign-in, so a name is the
+ * stable identity PortOS grants Owner to. Upstream warns this is for private
+ * servers only: it is set only for the loopback-bound managed port, where the
+ * proxy admits the operator alone and rewrites federated visitors to guests,
+ * which TRUST_NAMES never applies to. An operator's own value is kept.
+ */
+export function trustNamesOnLoopback(env = process.env) {
+  if (Number(env.PORT) === EIDOVERSE_PORT && env.TRUST_NAMES === undefined) env.TRUST_NAMES = '1';
+}
+
+if (globalThis.Bun) {
+  trustNamesOnLoopback();
+  installLoopbackServe(globalThis.Bun);
+}

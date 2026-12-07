@@ -1,4 +1,4 @@
-/** Enroll the managed resident and grant it Owner as the signed-in human, with no manual step. */
+/** Enroll the managed resident and make sure it is an Owner of its world, with no manual step. */
 import { createMutex } from '../../lib/asyncMutex.js';
 import { MANAGED_RESIDENT_PATH, readPrivateResidentRecord, validManagedResident } from '../../lib/eidoverse/eidoverseManagedResident.js';
 import { readEidoverseResidentCredential } from '../../lib/eidoverse/eidoverseResidentCredentials.js';
@@ -31,16 +31,17 @@ async function readManagedResident(world) {
 
 /**
  * Look first as a spectator, which never takes over the human's open world
- * tab. Only when they are an owner, the resident lacks Owner and the human
- * is not (and does not become) present, join embodied as them to grant it.
+ * tab. Only when the resident lacks Owner, the human is an owner and is not
+ * (and does not become) present, join embodied as them to grant it.
  */
-async function grantWithSession(join, actor, { signal, sleep, settleMs }) {
+async function grantAsHuman(join, actor, { signal, sleep, settleMs }) {
   const component = `roles:${actor}`;
   const spectator = join(true);
   try {
     const snapshot = await spectator.waitForSnapshot({ signal });
-    if (snapshot?.yourRights?.role !== 'owner') return skipped('not-owner');
     if (v4Component(spectator.getReplica(), '@world', component)?.role === 'owner') return { status: 'already-owner' };
+    // A guest answer (no TRUST_NAMES) is a member, never an owner.
+    if (snapshot?.yourRights?.role !== 'owner') return skipped('not-owner');
     if (spectator.hasPresentActor(snapshot.actor)) return skipped('human-present');
     await sleep(settleMs);
     if (spectator.hasPresentActor(snapshot.actor)) return skipped('human-present');
@@ -63,11 +64,11 @@ async function grantWithSession(join, actor, { signal, sleep, settleMs }) {
 
 /**
  * Grant the enrolled resident Owner through Eidoverse's own role component,
- * only after Eidoverse reports the signed-in human as an owner. The sign-in
- * stays in memory for loopback connections; never log, persist or echo it.
- * An unreachable runtime or a lost join is a handled skip.
+ * for a world the resident did not found, acting as the configured human's
+ * typed-name account and only after Eidoverse reports it as an owner. An
+ * unreachable runtime or a lost join is a handled skip.
  */
-export async function ensureResidentOwnerGrant({ sessions = [], signal, deps = {} } = {}) {
+export async function ensureResidentOwnerGrant({ signal, deps = {} } = {}) {
   const {
     connect = createWorldConnection, readConfig = readEidoverseWorldConfig,
     resident = readManagedResident, identify = verifyResidentIdentity, sleep = delay, settleMs = SETTLE_MS,
@@ -79,34 +80,26 @@ export async function ensureResidentOwnerGrant({ sessions = [], signal, deps = {
   if (!found) return skipped('not-enrolled');
   const key = `${config.world}:${found.id}`;
   if (ownerObserved.has(key)) return { status: 'already-owner' };
-  if (!sessions.length) return skipped('no-sign-in');
   let actor;
   try { ({ actor } = await identify(config.world, found.token)); }
   catch (error) { return unavailable(error); }
-  let reason = 'not-owner';
-  for (const session of new Set(sessions)) {
-    const join = (spectate) => connect({
-      world: config.world, id: config.human?.id, avatar: config.human?.avatar, v4: true, ownerSession: session,
-      ...(spectate ? { spectate: true } : {}),
-    });
-    let outcome;
-    try { outcome = await grantWithSession(join, actor, { signal, sleep, settleMs }); }
-    catch (error) {
-      if (signal?.aborted) throw error;
-      outcome = unavailable(error);
-    }
-    if (outcome.status !== 'skipped') {
-      ownerObserved.add(key);
-      return outcome;
-    }
-    reason = outcome.reason;
+  const join = (spectate) => connect({
+    world: config.world, id: config.human?.name, avatar: config.human?.avatar, v4: true, asName: true,
+    ...(spectate ? { spectate: true } : {}),
+  });
+  let outcome;
+  try { outcome = await grantAsHuman(join, actor, { signal, sleep, settleMs }); }
+  catch (error) {
+    if (signal?.aborted) throw error;
+    return unavailable(error);
   }
-  return skipped(reason);
+  if (outcome.status !== 'skipped') ownerObserved.add(key);
+  return outcome;
 }
 
 /** Enroll (when possible) and then grant Owner. One run at a time; an
  * unreachable runtime is retried for up to `waitMs` (after an update). */
-export const reconcileManagedResident = ({ sessions = [], signal, waitMs = 0, deps = {} } = {}) => lock(async () => {
+export const reconcileManagedResident = ({ signal, waitMs = 0, deps = {} } = {}) => lock(async () => {
   const enroll = deps.enroll ?? (() => ensureManagedResidentEnrolled({ waitMs }));
   const sleep = deps.sleep ?? delay;
   const enrollment = await enroll();
@@ -115,12 +108,12 @@ export const reconcileManagedResident = ({ sessions = [], signal, waitMs = 0, de
   if (enrollment.status !== 'not-ready') {
     const deadline = Date.now() + waitMs;
     for (;;) {
-      grant = await ensureResidentOwnerGrant({ sessions, signal, deps });
+      grant = await ensureResidentOwnerGrant({ signal, deps });
       if (!grant.reason?.startsWith('unavailable') || Date.now() + RETRY_MS > deadline) break;
       await sleep(RETRY_MS);
     }
   }
-  if (grant.status === 'granted') console.log('👑 Eidoverse resident granted Owner by the signed-in world owner');
+  if (grant.status === 'granted') console.log('👑 Eidoverse resident granted Owner by the human world owner');
   const skip = grant.status === 'skipped' ? `${grant.reason}${enrollment.reason ? `: ${enrollment.reason}` : ''}` : null;
   if (skip && skip !== lastSkip) console.log(`⏭️ Eidoverse resident Owner grant waits (${skip})`);
   lastSkip = skip;
@@ -133,9 +126,9 @@ export const RESIDENT_SETUP_CODES = new Set([
 
 /** Run resident setup for an enrollment or grant refusal and retry once if it
  * changed anything; otherwise surface the original refusal unchanged. */
-export async function retryAfterResidentSetup(error, retry, { sessions, reconcile = reconcileManagedResident }) {
+export async function retryAfterResidentSetup(error, retry, { reconcile = reconcileManagedResident } = {}) {
   if (!RESIDENT_SETUP_CODES.has(error?.code)) throw error;
-  const result = await reconcile({ sessions }).catch((setupError) => {
+  const result = await reconcile().catch((setupError) => {
     console.log(`⏭️ Eidoverse resident setup could not run: ${setupError.message}`);
     return null;
   });
@@ -143,8 +136,7 @@ export async function retryAfterResidentSetup(error, retry, { sessions, reconcil
   return retry();
 }
 
-/** Trigger entry point for socket connects and updates; inert while the
- * Eidoverse instance feature is off. */
+/** Trigger entry point after an update; inert while the Eidoverse instance feature is off. */
 export async function reconcileResidentIfEnabled({ featureEnabled, ...options } = {}) {
   const enabled = featureEnabled ?? (await import('../instanceFeatures.js')).isInstanceFeatureEnabled;
   if (!await enabled('eidoverse')) return null;

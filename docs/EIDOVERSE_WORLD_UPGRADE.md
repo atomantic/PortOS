@@ -59,8 +59,15 @@ existing owner permissions before reopening Worlds. Backups are retained in a
 private directory outside the world root under PortOS data. PortOS restarts the
 app only if it was running before recovery. A successful update is not a
 test of the browser or the separate PortOS resident's projection. After it
-succeeds, PortOS enrolls its resident and, with the same owner sign-in, grants
-it Owner (see [the Eidoverse feature guide](./features/eidoverse.md)).
+succeeds, PortOS enrolls its resident and makes sure it is an Owner (see
+[the Eidoverse feature guide](./features/eidoverse.md)).
+
+A legacy save PortOS can't convert (no owner account binding) can instead be
+set aside: stop Eidoverse Worlds, move the world's folder out of the worlds
+directory into a backup location under PortOS data, and run **Update**. With
+no save to convert, the update goes straight through, and PortOS founds a
+fresh world owned by its resident. **Refresh World** then projects the
+content again; the old save's chat history stays only in the backup.
 
 If an owner has no verified account binding, an asset is missing, or the save
 cannot be translated without changing ownership, **Update** stops without
