@@ -78,32 +78,66 @@ function canonicalPath(p) {
 }
 
 /**
+ * Confirm `worktreePath` sits directly under `worktreesRoot` (both lexically
+ * and canonicalized) and exists as a real directory with no `.git` marker.
+ * Returns `{ target, canonicalTarget }`, or null when any check fails.
+ */
+async function residueTarget(worktreePath, worktreesRoot = WORKTREES_DIR) {
+  if (!isAbsolute(worktreePath)) return null;
+  const target = resolve(worktreePath);
+  if (!pathsEqual(dirname(target), worktreesRoot)) return null;
+  const canonicalTarget = canonicalPath(target);
+  if (!pathsEqual(dirname(canonicalTarget), worktreesRoot)) return null;
+  const directory = await lstat(target).catch(() => null);
+  if (!directory?.isDirectory?.()) return null;
+  const noGitMarker = await lstat(join(target, '.git')).then(() => false, error => error.code === 'ENOENT');
+  return noGitMarker ? { target, canonicalTarget } : null;
+}
+
+/**
  * Finish removing a managed directory after Git has let go of it. The caller
  * must already have authority over its contents (an admitted removal or the
  * reserved path for a new claim). A Git marker of any kind keeps it intact.
  */
 export async function removeUnregisteredWorktreeResidue(repo, worktreePath, { worktreesRoot = WORKTREES_DIR, beforeMutation, emptyOnly = false } = {}) {
-  if (!isAbsolute(worktreePath)) return false;
-  const target = resolve(worktreePath);
-  if (!pathsEqual(dirname(target), worktreesRoot)) return false;
   const isResidue = async () => {
-    const canonicalTarget = canonicalPath(target);
-    if (!pathsEqual(dirname(canonicalTarget), worktreesRoot)) return false;
+    const resolved = await residueTarget(worktreePath, worktreesRoot);
+    if (!resolved) return false;
     const entries = await listWorktrees(repo).catch(() => null);
-    if (!entries?.length || entries.some(wt => canonicalPath(wt.path) === canonicalTarget)) return false;
-    const directory = await lstat(target).catch(() => null);
-    return directory?.isDirectory() && await lstat(join(target, '.git')).then(() => false, error => error.code === 'ENOENT');
+    return Boolean(entries?.length) && !entries.some(wt => canonicalPath(wt.path) === resolved.canonicalTarget);
   };
   if (!await isResidue()) return false;
   if (beforeMutation) {
     await beforeMutation();
     if (!await isResidue()) return false;
   }
+  const target = resolve(worktreePath);
   // Recovery starting with no checkout identity only has authority over an
   // empty folder. Let the OS check emptiness at the mutation, even if a file
   // arrived after the inspection. Never fall through to recursive removal.
   if (emptyOnly) return rmdir(target).then(() => true, () => false);
   return await rmGuarded(target, { recursive: true, force: true, maxRetries: 3 }).then(() => true, () => false);
+}
+
+/**
+ * Remove an empty managed directory whose `.git` marker is missing and whose
+ * Git registration is already `prunable`, then prune the stale registration.
+ * Fails closed if the path is outside `worktreesRoot`, still has `.git`, has
+ * a locked/bare/non-prunable registration, or gained entries before `rmdir`.
+ */
+async function removePrunableEmptyWorktreeResidue(repo, worktreePath, { worktreesRoot = WORKTREES_DIR } = {}) {
+  const resolved = await residueTarget(worktreePath, worktreesRoot);
+  if (!resolved) return false;
+  const entries = await listWorktrees(repo).catch(() => null);
+  if (!entries?.length) return false;
+  const matches = entries.filter(wt => canonicalPath(wt.path) === resolved.canonicalTarget);
+  if (matches.length !== 1 || matches[0].prunable !== true || matches[0].locked || matches[0].bare) return false;
+  // Remove the empty folder first so an arriving file fails rmdir closed
+  // instead of pruning Git's registration out from under a surviving tree.
+  const removed = await rmdir(resolved.target).then(() => true, () => false);
+  if (!removed) return false;
+  await execGit(['worktree', 'prune'], repo).catch(() => null);
+  return true;
 }
 
 /**
@@ -524,7 +558,8 @@ export async function removeWorktreeNow(agentId, sourceWorkspace, branchName, op
     return withClaimOwnershipLock(async () => {
       const owner = await ownershipHold();
       if (owner) return held(owner);
-      await removeUnregisteredWorktreeResidue(sourceWorkspace, worktreePath, { emptyOnly: true });
+      await removeUnregisteredWorktreeResidue(sourceWorkspace, worktreePath, { emptyOnly: true })
+        || await removePrunableEmptyWorktreeResidue(sourceWorkspace, worktreePath);
       const gone = removalOutcome(worktreePath, await probeWorktreeRemoval(sourceWorkspace, worktreePath));
       if (!gone.removed) return held(gone.warning);
       await cleanupBranch(undefined);

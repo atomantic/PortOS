@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { dirname, join } from 'path';
 
 // Stub every git operation; lifecycle tests exercise the real service without
@@ -1133,6 +1133,74 @@ describe('removeWorktree identity, dirt and branch preservation', () => {
     }
   });
 
+  it.each([
+    'prunable-empty',
+    'locked',
+    'arriving-file',
+    'git-marker',
+    'non-empty',
+    'outside-worktrees-dir',
+  ])('handles prunable empty residue safely (%s)', async (scenario) => {
+    const agentId = scenario === 'outside-worktrees-dir' ? '../escape' : 'agent-x';
+    const path = join(PATHS.worktrees, agentId);
+    const branch = 'cos/task-1/agent-x';
+    scriptGit({ detectedToplevel: '/repo' });
+    let pruned = false;
+    let present = true;
+    const scripted = execGitMock.getMockImplementation();
+    execGitMock.mockImplementation((args, ...rest) => {
+      if (args[0] === 'worktree' && args[1] === 'list') {
+        if (pruned) return Promise.resolve({ stdout: 'worktree /repo\nbranch refs/heads/main\n', exitCode: 0 });
+        const lines = [`worktree ${path}`, `HEAD ${'a'.repeat(40)}`, `branch refs/heads/${branch}`];
+        if (scenario === 'locked') lines.push('locked');
+        lines.push('prunable gitdir file points to non-existent location', '');
+        return Promise.resolve({ stdout: lines.join('\n'), exitCode: 0 });
+      }
+      if (args[0] === 'worktree' && args[1] === 'prune') {
+        pruned = true;
+        return Promise.resolve({ stdout: '', stderr: '', exitCode: 0 });
+      }
+      return scripted(args, ...rest);
+    });
+    const statPath = lstat.getMockImplementation();
+    const readdirImpl = readdir.getMockImplementation();
+    readdir.mockImplementation(async (target) => {
+      if (target === path && scenario === 'non-empty') return ['keep.txt'];
+      if (target === path) return [];
+      return readdirImpl?.(target) ?? [];
+    });
+    lstat.mockImplementation(async (target) => {
+      if (target === path && present) return { isDirectory: () => true };
+      if (target === join(path, '.git')) {
+        if (scenario === 'git-marker') return { isFile: () => true };
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      }
+      if (target === path) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return statPath?.(target);
+    });
+    rmdir.mockImplementation(async () => {
+      if (scenario === 'arriving-file') throw Object.assign(new Error('not empty'), { code: 'ENOTEMPTY' });
+      present = false;
+    });
+    try {
+      const result = await removeWorktree(agentId, '/repo', branch);
+      const shouldRemove = scenario === 'prunable-empty';
+      expect(result.removed).toBe(shouldRemove);
+      if (!shouldRemove) expect(result.cleanupIncomplete).toBe(true);
+      expect(pruned).toBe(shouldRemove);
+      expect(rm).not.toHaveBeenCalled();
+      expect(rmdir).toHaveBeenCalledTimes(
+        scenario === 'prunable-empty' || scenario === 'arriving-file' ? 1 : 0,
+      );
+      expect(execGitMock.mock.calls.some(([args]) => args[0] === 'push' && args.includes(`:refs/heads/${branch}`))).toBe(shouldRemove);
+      expect(execGitMock.mock.calls.some(([args]) => args[0] === 'status')).toBe(false);
+    } finally {
+      lstat.mockImplementation(statPath);
+      readdir.mockImplementation(readdirImpl);
+      rmdir.mockReset().mockResolvedValue(undefined);
+    }
+  });
+
   it('preserves dirt when git reports a symlink-equivalent worktree identity', async () => {
     const worktreePath = join(PATHS.worktrees, 'agent-x');
     const alias = join('/alias', 'agent-x');
@@ -2080,5 +2148,110 @@ describe('cleanupOrphanedWorktrees ownership and removal', () => {
 
     expect(await cleanupOrphanedWorktrees('/repo', () => new Set(), { claimOwners: { agents: null } })).toBe(0);
     expect(execGitMock.mock.calls.some(([args]) => args[0] === 'worktree' && args[1] === 'remove')).toBe(false);
+  });
+});
+
+const skipHeavyIntegration = ['1', 'true', 'yes'].includes(
+  String(process.env.VITEST_FAST || '').toLowerCase(),
+) || process.env.npm_lifecycle_event === 'test:fast';
+
+describe.skipIf(skipHeavyIntegration)('removeWorktree prunable empty residue (real Git)', () => {
+  let realExistsSync;
+  let realMkdir;
+  let realReaddir;
+  let realRm;
+  let realWriteFile;
+  let realExecGit;
+  let realListWorktrees;
+  let realRemoveWorktree;
+  let realPaths;
+  let materializeGitRepo;
+  let pathsCleanup;
+  let tempRoot;
+
+  beforeAll(async () => {
+    vi.doUnmock('fs');
+    vi.doUnmock('fs/promises');
+    vi.doUnmock('../lib/execGit.js');
+    vi.doUnmock('../lib/gitStaleLock.js');
+    vi.doUnmock('./git/status.js');
+    vi.doUnmock('./git/branchEvidence.js');
+    vi.doUnmock('./cos/cosClaimOwnershipState.js');
+    vi.doUnmock('./branchCompletionPolicy.js');
+    vi.doUnmock('./branchReconcileOutcome.js');
+    vi.doUnmock('./prProbe.js');
+    vi.doUnmock('./heldCheckoutRecovery.js');
+    vi.doUnmock('./instanceIdentity.js');
+    vi.resetModules();
+
+    const { mockPathsDataRoot, mockTestIdentity } = await import('../lib/mockPathsDataRoot.js');
+    const pathsMock = mockPathsDataRoot({ prefix: 'portos-worktree-prunable-' });
+    tempRoot = pathsMock.tempRoot;
+    pathsCleanup = pathsMock.cleanup;
+    vi.doMock('../lib/fileUtils.js', async importOriginal => pathsMock.makeProxy(await importOriginal()));
+    vi.doMock('../lib/paths.js', async importOriginal => pathsMock.makeProxy(await importOriginal()));
+    vi.doMock('./instanceIdentity.js', () => mockTestIdentity());
+
+    ({ existsSync: realExistsSync } = await import('fs'));
+    ({ mkdir: realMkdir, readdir: realReaddir, rm: realRm, writeFile: realWriteFile } = await import('fs/promises'));
+    ({ execGit: realExecGit } = await import('../lib/execGit.js'));
+    ({ materializeGitRepo } = await import('../lib/gitTestRepo.js'));
+    ({ PATHS: realPaths } = await import('../lib/fileUtils.js'));
+    ({ removeWorktree: realRemoveWorktree, listWorktrees: realListWorktrees } = await import('./worktreeManager.js'));
+
+    await realMkdir(realPaths.worktrees, { recursive: true });
+    await realWriteFile(join(realPaths.cos, 'state.json'), JSON.stringify({ agents: {} }));
+  });
+
+  afterAll(async () => {
+    await pathsCleanup?.();
+  });
+
+  it('removes an empty directory whose .git marker is missing and prunes its prunable Git registration', async () => {
+    const repo = join(tempRoot, 'source-empty-residue');
+    await materializeGitRepo(repo);
+    const agentId = 'agent-prunable-empty';
+    const branch = `cos/task-22056/${agentId}`;
+    const worktreePath = join(realPaths.worktrees, agentId);
+    await realExecGit(['worktree', 'add', '-b', branch, worktreePath, 'main'], repo);
+
+    // Simulate a partially removed worktree: delete every entry inside, including
+    // .git, while leaving the empty worktree directory on disk.
+    const entries = await realReaddir(worktreePath);
+    await Promise.all(entries.map(entry => realRm(join(worktreePath, entry), { recursive: true, force: true })));
+    expect(realExistsSync(worktreePath)).toBe(true);
+    expect(await realReaddir(worktreePath)).toEqual([]);
+    const beforeTrees = await realListWorktrees(repo);
+    expect(beforeTrees.some(wt => wt.path.endsWith(agentId) && wt.prunable === true)).toBe(true);
+
+    const result = await realRemoveWorktree(agentId, repo, branch, { merge: false });
+
+    expect(result).toMatchObject({ removed: true, merged: false, warnings: [] });
+    expect(realExistsSync(worktreePath)).toBe(false);
+    const afterTrees = await realListWorktrees(repo);
+    expect(afterTrees.some(wt => wt.path.endsWith(agentId))).toBe(false);
+    const branchRef = await realExecGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], repo, { ignoreExitCode: true });
+    expect(branchRef.exitCode).toBe(1);
+  });
+
+  it('fails closed when a prunable broken worktree directory is non-empty', async () => {
+    const repo = join(tempRoot, 'source-nonempty-residue');
+    await materializeGitRepo(repo);
+    const agentId = 'agent-prunable-nonempty';
+    const branch = `cos/task-22056/${agentId}`;
+    const worktreePath = join(realPaths.worktrees, agentId);
+    await realExecGit(['worktree', 'add', '-b', branch, worktreePath, 'main'], repo);
+
+    await realRm(join(worktreePath, '.git'), { recursive: true, force: true });
+    await realWriteFile(join(worktreePath, 'keep.txt'), 'surviving work\n');
+
+    const result = await realRemoveWorktree(agentId, repo, branch, { merge: false });
+
+    expect(result).toMatchObject({ removed: false, cleanupIncomplete: true });
+    expect(realExistsSync(join(worktreePath, 'keep.txt'))).toBe(true);
+    const afterTrees = await realListWorktrees(repo);
+    expect(afterTrees.some(wt => wt.path.endsWith(agentId) && wt.prunable === true)).toBe(true);
+    const branchRef = await realExecGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], repo, { ignoreExitCode: true });
+    expect(branchRef.exitCode).toBe(0);
   });
 });
