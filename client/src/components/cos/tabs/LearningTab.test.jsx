@@ -314,3 +314,32 @@ it('reports disclosure state and names its analytics tables and row actions', as
     expect(within(header.closest('tbody')).getAllByRole('row')).toHaveLength(rows);
   }
 });
+
+it('uses h2/h3 heading hierarchy and accessible table captions and scopes in ReviewerVerdictSummary', async () => {
+  dashboard.learning = {
+    totals: { completed: 2, succeeded: 2, failed: 0, successRate: 100 },
+    recommendations: [{ id: 'rec-1', type: 'suggestion', message: 'Keep going' }],
+  };
+  dashboard.reviewerVerdicts = {
+    runs: 1,
+    reports: 1,
+    byReviewer: [{ reviewer: 'codex', reports: 1, clean: 1, findings: 0, cleanRate: 100, runs: 1, avgRounds: 1 }],
+    bySize: [{ bucket: 'xs', label: '0-20 lines', reports: 1, clean: 1, findings: 0, cleanRate: 100 }],
+  };
+  renderTab();
+  await screen.findByText('Tasks Analyzed');
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Learning Analytics' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 3, name: 'AI Recommendations' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 3, name: 'Reviewer Verdicts' })).toBeInTheDocument();
+
+  const byReviewer = within(screen.getByRole('table', { name: 'Reviewer clean rates by reviewer' }));
+  expect(byReviewer.getAllByRole('columnheader')).toHaveLength(4);
+  byReviewer.getAllByRole('columnheader').forEach((col) => expect(col).toHaveAttribute('scope', 'col'));
+  expect(byReviewer.getByRole('rowheader', { name: 'codex' })).toHaveAttribute('scope', 'row');
+
+  const bySize = within(screen.getByRole('table', { name: 'Reviewer clean rates by diff size' }));
+  expect(bySize.getAllByRole('columnheader')).toHaveLength(3);
+  bySize.getAllByRole('columnheader').forEach((col) => expect(col).toHaveAttribute('scope', 'col'));
+  expect(bySize.getByRole('rowheader', { name: '0-20 lines' })).toHaveAttribute('scope', 'row');
+});

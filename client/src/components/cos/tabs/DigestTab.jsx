@@ -191,7 +191,7 @@ export default function DigestTab() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           <Calendar className="w-5 h-5 text-port-accent" />
-          <h3 className="text-lg font-semibold text-white">Weekly Digest</h3>
+          <h2 className="text-lg font-semibold text-white">Weekly Digest</h2>
           {digestList.length > 0 && (
             <select
               aria-label="Week"
@@ -221,10 +221,10 @@ export default function DigestTab() {
       {weekProgress && !selectedWeek && (
         <div className="bg-port-card border border-port-border rounded-lg p-4">
           <div className="flex items-center justify-between mb-3">
-            <h4 className="text-sm font-medium text-gray-400 flex items-center gap-2">
+            <h3 className="text-sm font-medium text-gray-400 flex items-center gap-2">
               <BarChart2 size={14} className="text-port-accent" />
               Live Week Progress
-            </h4>
+            </h3>
             <span className="text-xs text-gray-500">
               {weekProgress.daysRemaining} days remaining
             </span>
@@ -349,7 +349,7 @@ export default function DigestTab() {
                         {getInsightIcon(insight.type)}
                         <div>
                           <div className="font-medium text-sm text-white">{insight.title}</div>
-                          <div className="text-sm text-gray-400">{insight.message}</div>
+                          <div className="text-sm text-port-text">{insight.message}</div>
                         </div>
                       </div>
                     </div>
@@ -465,11 +465,11 @@ export default function DigestTab() {
                         tone="error"
                         size="md"
                         align="center"
-                        actions={<span className="text-xs text-gray-500">{issue.count}x</span>}
+                        actions={<span className="text-xs text-port-text">{issue.count}x</span>}
                       >
                         <span className="font-medium">{issue.error}</span>
                         {issue.tasks?.length > 0 && (
-                          <div className="text-xs text-gray-500 mt-2">
+                          <div className="text-xs text-port-text mt-2">
                             Affected: {issue.tasks.map(t => t.description || t.id).join(', ')}
                           </div>
                         )}

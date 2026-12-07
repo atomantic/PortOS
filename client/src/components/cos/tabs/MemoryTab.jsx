@@ -241,7 +241,7 @@ export default function MemoryTab({ apps = [] }) {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-white">Memory System</h3>
+          <h2 className="text-lg font-semibold text-white">Memory System</h2>
           <p className="text-sm text-gray-500">
             {formatCount(stats?.active)} active memories
             {stats?.pendingApproval > 0 && <span className="text-yellow-400"> * {stats.pendingApproval} pending</span>}
@@ -357,7 +357,7 @@ export default function MemoryTab({ apps = [] }) {
           {Object.entries(stats.byType || {}).map(([type, count]) => (
             <div key={type} className={`p-2 rounded-lg border text-center ${MEMORY_TYPE_COLORS[type] || 'border-port-border'}`}>
               <div className="text-lg font-bold">{count}</div>
-              <div className="text-xs opacity-75">{type}</div>
+              <div className="text-xs">{type}</div>
             </div>
           ))}
         </div>

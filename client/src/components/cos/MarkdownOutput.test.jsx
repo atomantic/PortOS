@@ -170,3 +170,10 @@ it('keeps protocol-relative paths from becoming links or image fetches', () => {
   expect(screen.getByText('one')).toBeInTheDocument();
   expect(screen.getByText('two')).toBeInTheDocument();
 });
+
+it('adds scope="col" to markdown table column headers', () => {
+  render(<MarkdownOutput content={'| Metric | Value |\n| --- | --- |\n| Pass | 100% |'} />);
+  const columns = screen.getAllByRole('columnheader');
+  expect(columns).toHaveLength(2);
+  columns.forEach((col) => expect(col).toHaveAttribute('scope', 'col'));
+});

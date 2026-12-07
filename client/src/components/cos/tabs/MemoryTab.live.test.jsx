@@ -638,4 +638,14 @@ describe('MemoryTab header status reporting', () => {
     await screen.findByText(/Memory extraction online/);
     expect(screen.queryByRole('link', { name: /Memory extraction/ })).not.toBeInTheDocument();
   });
+
+  it('renders an h2 tab heading and full-opacity memory-type stat tile labels', async () => {
+    getMemoryStats.mockResolvedValue({ active: 3, byType: { fact: 2, learning: 1 } });
+    renderTab();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Memory System' })).toBeInTheDocument();
+    const factLabels = await screen.findAllByText('fact');
+    const statLabel = factLabels.find((el) => el.tagName === 'DIV');
+    expect(statLabel).toBeDefined();
+    expect(statLabel.className).not.toContain('opacity-75');
+  });
 });

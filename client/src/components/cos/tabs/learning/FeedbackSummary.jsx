@@ -16,7 +16,7 @@ export default function FeedbackSummary({ feedback }) {
         <div>
           <div className="flex items-center gap-2">
             <MessageSquare size={16} className="text-port-accent" />
-            <h4 className="text-sm font-medium text-white">User Feedback</h4>
+            <h3 className="text-sm font-medium text-white">User Feedback</h3>
           </div>
           <p className="text-xs text-gray-500 mt-1">
             Durable ratings across live and archived agent runs

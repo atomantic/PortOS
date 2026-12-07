@@ -445,11 +445,12 @@ function RunDiagnostic({ detail }) {
 
       <div className="max-h-72 overflow-auto">
         <table className="w-full min-w-[480px] text-left text-xs">
+          <caption className="sr-only">Run lifecycle events</caption>
           <thead className="text-port-text-muted">
             <tr>
-              <th className="py-1 pr-2 font-normal">When</th>
-              <th className="py-1 pr-2 font-normal">Event</th>
-              <th className="py-1 font-normal">Detail</th>
+              <th scope="col" className="py-1 pr-2 font-normal">When</th>
+              <th scope="col" className="py-1 pr-2 font-normal">Event</th>
+              <th scope="col" className="py-1 font-normal">Detail</th>
             </tr>
           </thead>
           <tbody>

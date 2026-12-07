@@ -626,3 +626,20 @@ describe('boot startup compatibility', () => {
     ));
   });
 });
+
+describe('heading hierarchy and section labels', () => {
+  it('renders h2 -> h3 -> h4 with no skipped levels and labels each section by its h3', async () => {
+    const { container } = renderConfig();
+    await screen.findByRole('heading', { level: 2, name: 'Chief of Staff settings' });
+    expect(container.querySelectorAll('h5, h6')).toHaveLength(0);
+    expect(screen.getByRole('heading', { level: 4, name: 'Approval gates' })).toBeInTheDocument();
+
+    const sections = [...container.querySelectorAll('section[aria-labelledby]')];
+    expect(sections).toHaveLength(7);
+    for (const section of sections) {
+      const target = document.getElementById(section.getAttribute('aria-labelledby'));
+      expect(target).not.toBeNull();
+      expect(target.tagName).toBe('H3');
+    }
+  });
+});

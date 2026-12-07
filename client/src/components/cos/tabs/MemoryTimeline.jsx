@@ -14,9 +14,9 @@ export default function MemoryTimeline({ memories }) {
     <div className="space-y-6">
       {dates.map(date => (
         <div key={date}>
-          <h4 className="text-sm font-medium text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
+          <h3 className="text-sm font-medium text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
             {formatWeekdayDate(date)}
-          </h4>
+          </h3>
           <ul role="list" className="border-l border-port-border pl-4 space-y-3">
             {grouped[date].map(m => (
               <li key={m.id} className="relative">

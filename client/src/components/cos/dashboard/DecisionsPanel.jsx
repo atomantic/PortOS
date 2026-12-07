@@ -99,6 +99,7 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
                           type="button"
                           onClick={() => approveTask(task)}
                           disabled={isApproving(task.id)}
+                          aria-label={`Approve ${task.description}`}
                           className={`${ROW_BUTTON} border-port-success/40 bg-port-success/15 text-port-success hover:bg-port-success/25`}
                         >
                           <Check size={12} aria-hidden="true" />
@@ -115,6 +116,7 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
                         <button
                           type="button"
                           onClick={() => unblockTask(task.id, task.taskType)}
+                          aria-label={`Unblock ${task.description}`}
                           className={`${ROW_BUTTON} border-port-success/40 bg-port-success/15 text-port-success hover:bg-port-success/25`}
                           title="Unblock and move to pending"
                         >
@@ -135,6 +137,7 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
                             type="button"
                             onClick={() => runReconcile(app)}
                             disabled={button.disabled}
+                            aria-label={`${button.label} ${app.appName}`}
                             className={`${ROW_BUTTON} border-port-accent/40 bg-port-accent/15 text-port-accent hover:bg-port-accent/25`}
                             title={`Queue branch-reconcile for ${app.appName}`}
                           >

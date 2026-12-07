@@ -191,20 +191,29 @@ describe('CoS DigestTab ?week= deep link', () => {
   });
 });
 
-it('reports digest disclosure state and names the task-type table', async () => {
-  api.getCosWeekProgress.mockResolvedValue(null);
+it('reports digest disclosure state, heading hierarchy, contrast classes, and task-type table', async () => {
+  api.getCosWeekProgress.mockResolvedValue({
+    daysRemaining: 3,
+    current: { totalTasks: 5, successRate: 80, totalWorkTime: '1h', runningAgents: 0 },
+    projected: { tasks: 8 },
+  });
   api.listCosWeeklyDigests.mockResolvedValue({ digests: [] });
   api.getCosWeeklyDigest.mockResolvedValue({
     weekId: '2026-W40',
     summary: {},
     weekOverWeek: {},
-    insights: [{ title: 'Example insight' }],
+    insights: [{ title: 'Example insight', message: 'Insight details', type: 'success' }],
     accomplishments: [{ description: 'Example result', taskType: 'example-task', duration: 60000 }],
     byTaskType: [{ type: 'example-task', completed: 1, successRate: 100, totalDurationMs: 60000 }],
-    issues: [{ error: 'Example error', count: 1 }],
+    issues: [{ error: 'Example error', count: 2, tasks: [{ id: 't1', description: 'Task one' }] }],
   });
   renderTab();
   await screen.findByRole('button', { name: /^Insights/ });
+  expect(screen.getByRole('heading', { level: 2, name: 'Weekly Digest' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 3, name: 'Live Week Progress' })).toBeInTheDocument();
+  expect(screen.getByText('Insight details').className).toContain('text-port-text');
+  expect(screen.getByText('2x').className).toContain('text-port-text');
+  expect(screen.getByText(/Affected: Task one/).className).toContain('text-port-text');
   expect(screen.getByText('Example error').closest('li')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
