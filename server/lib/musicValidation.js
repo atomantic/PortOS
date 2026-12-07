@@ -80,6 +80,8 @@ export const generateSchema = z.object({
   remoteMusicProfile: federatedMediaAudioProfileSchema.optional(),
   durationSec: z.number().positive().max(600).optional(),
   durationMode: z.enum(['auto', 'manual']).optional(),
+  // Optional retry cap for stuck hosted renders (e.g. Gemini Web music), bounded to 0–2.
+  stuckRetries: z.number().int().min(0).max(2).optional(),
   // Attach the result to an existing track (else a new one is created). The
   // title seeds a freshly-created track; ignored when trackId is given.
   trackId: z.string().trim().max(80).optional(),

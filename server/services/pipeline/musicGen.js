@@ -784,7 +784,7 @@ export async function generateMusic(options = {}) {
     () => generateMusicAdmitted(options), { continuation: true });
 }
 
-async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAULT_ENGINE_ID, durationSec, durationMode, modelId, repo, provenance, instrumentalOnly = false, signal, onActivity }) {
+async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAULT_ENGINE_ID, durationSec, durationMode, modelId, repo, provenance, instrumentalOnly = false, stuckRetries, signal, onActivity, onProgress }) {
   const text = prompt || '';
   if (!text.trim()) {
     throw new ServerError('prompt is required', { status: 400, code: 'PIPELINE_MUSIC_EMPTY_PROMPT' });
@@ -794,7 +794,7 @@ async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAUL
   if (engine.generate) {
     const result = await engine.generate({
       prompt: composeMusicMessage(text, composeMusicLyrics({ engine: engine.id, lyrics }).sentLyrics),
-      model: shippedModel, instrumentalOnly, signal, onActivity,
+      model: shippedModel, instrumentalOnly, stuckRetries, signal, onActivity, onProgress,
     });
     return { ...result, modelId: shippedModel.id, model: shippedModel.name, engine: engine.id, ...(provenance ? { provenance } : {}) };
   }

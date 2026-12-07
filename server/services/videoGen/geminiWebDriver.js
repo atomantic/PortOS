@@ -24,7 +24,7 @@ import { escapeRegExp } from '../../lib/textUtils.js';
 import { step } from '../musicVideo/publish/browser.js';
 import { fail, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS } from '../geminiWebSession.js';
 
-export { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal } from '../geminiWebSession.js';
+export { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal, isGeminiStuckTimeout } from '../geminiWebSession.js';
 
 const RENDER_POLL_MS = 5000;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
@@ -106,13 +106,24 @@ const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.
 }, { mark: RETRIED_MARK, selector: media });
 
 /** Wait for the sent prompt's media. A short answer with none that reads as a refusal is reported in Gemini's own words. */
-async function waitForMedia(page, tool, read, { deadline, signal, onWait, retriedText = null }) {
+export async function waitForMedia(page, tool, read, { deadline, signal, onWait, retriedText = null }) {
   let refusal = null;
   let refusalPolls = 0;
   const settleAt = Date.now() + RETRY_SETTLE_MS;
   let replaced = retriedText === null;
   const pollMs = tool.pollMs ?? RENDER_POLL_MS;
-  const timedOut = () => fail('GEMINI_WEB_TIMEOUT', `Gemini did not deliver ${withArticle(tool.noun)} in time. The chat is still open in the PortOS Browser, so it may yet finish there.`, 504);
+  const timedOut = (state) => {
+    const responded = Boolean(state?.responded);
+    const finished = Boolean(state?.finished);
+    const hasMedia = Boolean(state?.mediaUrl);
+    const stuck = responded && !finished && !hasMedia;
+    return fail(
+      'GEMINI_WEB_TIMEOUT',
+      `Gemini did not deliver ${withArticle(tool.noun)} in time. The chat is still open in the PortOS Browser, so it may yet finish there.`,
+      504,
+      { stuck, responded, finished, hasMedia },
+    );
+  };
   for (;;) {
     if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
     const state = await read(page);
@@ -121,7 +132,7 @@ async function waitForMedia(page, tool, read, { deadline, signal, onWait, retrie
     // retried answer on screen is the old one and says nothing about the retry.
     replaced ||= !state.retried || state.text !== retriedText || !state.finished || Date.now() > settleAt;
     if (!replaced) {
-      if (Date.now() > deadline) throw timedOut();
+      if (Date.now() > deadline) throw timedOut(state);
       onWait?.();
       await sleep(pollMs);
       continue;
@@ -146,7 +157,7 @@ async function waitForMedia(page, tool, read, { deadline, signal, onWait, retrie
       const snippet = state.text.replace(/\s+/g, ' ').slice(0, 200);
       throw fail(tool.noResultCode, `Gemini finished without returning ${withArticle(tool.noun)}${snippet ? `: "${snippet}"` : ''}.`, 502);
     }
-    if (Date.now() > deadline) throw timedOut();
+    if (Date.now() > deadline) throw timedOut(state);
     onWait?.();
     await sleep(pollMs);
   }
