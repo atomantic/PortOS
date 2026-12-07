@@ -565,7 +565,10 @@ export default function Sprites() {
                 <>
                   {detail.record.kind === 'character' && (
                     <>
+                      {/* Keyed by record so local state and in-flight submit guards
+                          never bleed across character switches. */}
                       <ReferenceWorkflow
+                        key={detail.record.id}
                         record={detail.record}
                         reference={detail.reference}
                         renders={referenceRenders}
@@ -581,6 +584,7 @@ export default function Sprites() {
                         onRetryBackends={retryImageBackends}
                       />
                       <WalkWorkflow
+                        key={detail.record.id}
                         record={detail.record}
                         reference={detail.reference}
                         walk={detail.walk}

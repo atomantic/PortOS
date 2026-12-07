@@ -6,6 +6,7 @@
 // only renders it and fires the generate/lock/override actions.
 
 import { useEffect, useMemo, useState } from 'react';
+import useMounted from '../../hooks/useMounted.js';
 import toast from '../ui/Toast';
 import { generateSpriteReference, lockSpriteReference, unlockSpriteReferenceAnchor, unlockSpriteMainReference, unlockSpriteTurnaround, updateSpriteRecord } from '../../services/apiSprites.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction.js';
@@ -29,6 +30,10 @@ export default function ReferenceWorkflow({
   backendsError = null, onRetryBackends = null,
 }) {
   const recordId = record.id;
+  // Track mount status so an in-flight generate/reprocess request that settles
+  // after a record switch (keyed unmount) never writes into the new record's
+  // page-owned `pendingJobs` map.
+  const mountedRef = useMounted();
   // Local shadow of record.imageModelId (#3231 Phase 3) — pin PATCHes update
   // this directly instead of refetching the whole detail payload; re-seeded
   // when the user switches records.
@@ -158,9 +163,11 @@ export default function ReferenceWorkflow({
           ? correctionPromptPayload(corrections, MAIN_CORRECTION_KEY)
           : correctionPromptPayload(corrections, anchorCorrectionKey(target))),
       }, { silent: true });
+      if (!mountedRef.current) return;
       resolveSubmit(target, jobId);
       if (target === 'turnaround') clearSource();
     } catch (err) {
+      if (!mountedRef.current) return;
       cancelSubmit(target);
       toast.error(err?.message || `Failed to queue ${target} render`);
     }
@@ -177,8 +184,10 @@ export default function ReferenceWorkflow({
         initImageCandidate: candidate.path,
         correctionPrompt,
       }, { silent: true });
+      if (!mountedRef.current) return;
       resolveSubmit('turnaround', jobId);
     } catch (err) {
+      if (!mountedRef.current) return;
       cancelSubmit('turnaround');
       toast.error(err?.message || 'Failed to re-process turnaround');
     }
