@@ -5,12 +5,28 @@
  * The video-in e2e lives in walkPostprocess.e2e.test.js (ffmpeg-gated).
  */
 
-import { describe, it, expect, afterAll } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
+import { describe, it, expect, afterAll, beforeEach, vi } from 'vitest';
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import sharp from 'sharp';
-import { pyRound, pyRoundTo, median, sampleBorderKey, validateMeasuredKey, isUsableMeasuredKey, longestUsableSpan, recoverAlphaFrame, despillKeyFrame, imageDistance, estimateMotionPeriod, isPeriodAgreement, selectCycleIndices, selectAmbientLoopIndices, _selectArclengthIndices as selectArclengthIndices, alphaBbox, rootX, robustBottomRow, alignFrames, packStrip, validateFrames, buildContrastSheet, rootBandForManifest, ROOT_BAND_TORSO, ROOT_BAND_HIP, ALIGN_OP_TORSO_X, decodeTransparentSpriteSource, prepareWalkAnchorChromaInput, WALK_CELL_SIZE } from './walkPostprocess.js';
+import { FFMPEG_FRAME_TIMEOUT_MS } from '../../lib/ffmpeg.js';
+
+const { mockFindFfmpeg, mockRunFfmpegProcess } = vi.hoisted(() => ({
+  mockFindFfmpeg: vi.fn(),
+  mockRunFfmpegProcess: vi.fn(),
+}));
+
+vi.mock('../../lib/ffmpeg.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    findFfmpeg: (...args) => mockFindFfmpeg(...args),
+    runFfmpegProcess: (...args) => mockRunFfmpegProcess(...args),
+  };
+});
+
+import { pyRound, pyRoundTo, median, sampleBorderKey, validateMeasuredKey, isUsableMeasuredKey, longestUsableSpan, recoverAlphaFrame, despillKeyFrame, imageDistance, estimateMotionPeriod, isPeriodAgreement, selectCycleIndices, selectAmbientLoopIndices, _selectArclengthIndices as selectArclengthIndices, alphaBbox, rootX, robustBottomRow, alignFrames, packStrip, validateFrames, buildContrastSheet, rootBandForManifest, ROOT_BAND_TORSO, ROOT_BAND_HIP, ALIGN_OP_TORSO_X, decodeTransparentSpriteSource, prepareWalkAnchorChromaInput, extractVideoFrames, WALK_CELL_SIZE } from './walkPostprocess.js';
 import { keyChannelSplit } from './chromaKey.js';
 
 const TEST_ROOT = mkdtempSync(join(tmpdir(), 'sprite-walkpp-test-'));
@@ -643,6 +659,58 @@ describe('prepareWalkAnchorChromaInput', () => {
     expect([data[0], data[1], data[2], data[3]]).toEqual([255, 0, 255, 255]); // hole → opaque magenta
     const charI = ((8 * w) + 8) * 4;
     expect([data[charI], data[charI + 1], data[charI + 2], data[charI + 3]]).toEqual([30, 110, 60, 255]);
+  });
+});
+
+describe('extractVideoFrames', () => {
+  beforeEach(() => {
+    mockFindFfmpeg.mockReset();
+    mockRunFfmpegProcess.mockReset();
+  });
+
+  it('passes timeoutMs: FFMPEG_FRAME_TIMEOUT_MS to runFfmpegProcess', async () => {
+    const rawDir = join(TEST_ROOT, 'extract-timeout');
+    mockFindFfmpeg.mockResolvedValue('/usr/bin/ffmpeg');
+    mockRunFfmpegProcess.mockImplementation(async () => {
+      writeFileSync(join(rawDir, 'source-0001.png'), 'frame1');
+      writeFileSync(join(rawDir, 'source-0002.png'), 'frame2');
+      return { ok: true };
+    });
+
+    const names = await extractVideoFrames('/fake/walk.mp4', rawDir);
+    expect(names).toEqual(['source-0001.png', 'source-0002.png']);
+    expect(mockRunFfmpegProcess).toHaveBeenCalledWith(expect.objectContaining({
+      bin: '/usr/bin/ffmpeg',
+      timeoutMs: FFMPEG_FRAME_TIMEOUT_MS,
+    }));
+  });
+
+  it('removes pre-existing source-NNNN.png files before running ffmpeg and preserves other files', async () => {
+    const rawDir = join(TEST_ROOT, 'extract-stale');
+    mkdirSync(rawDir, { recursive: true });
+    for (const name of ['source-0001.png', 'source-0002.png', 'source-0003.png', 'source-0004.png', 'keep.png', 'notes.txt', 'source-extra.png']) {
+      writeFileSync(join(rawDir, name), `old-${name}`);
+    }
+
+    let entriesDuringFfmpeg = [];
+    mockFindFfmpeg.mockResolvedValue('/usr/bin/ffmpeg');
+    mockRunFfmpegProcess.mockImplementation(async () => {
+      entriesDuringFfmpeg = readdirSync(rawDir).sort();
+      writeFileSync(join(rawDir, 'source-0001.png'), 'new-1');
+      writeFileSync(join(rawDir, 'source-0002.png'), 'new-2');
+      return { ok: true };
+    });
+
+    const names = await extractVideoFrames('/fake/walk.mp4', rawDir);
+    expect(entriesDuringFfmpeg).toEqual(['keep.png', 'notes.txt', 'source-extra.png']);
+    expect(names).toEqual(['source-0001.png', 'source-0002.png']);
+    expect(readdirSync(rawDir).sort()).toEqual([
+      'keep.png',
+      'notes.txt',
+      'source-0001.png',
+      'source-0002.png',
+      'source-extra.png',
+    ]);
   });
 });
 
