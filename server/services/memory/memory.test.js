@@ -326,6 +326,30 @@ describe('memory service', () => {
       expect(result.lastAccessed).toBeDefined();
     });
 
+    it('should skip access stat updates and disk writes when recordAccess is false', async () => {
+      const mockMemory = {
+        id: 'mem-1',
+        type: 'fact',
+        content: 'test',
+        accessCount: 5,
+        lastAccessed: null,
+        relatedMemories: ['mem-2'],
+        supersededBy: ['mem-3']
+      };
+      readJSONFile.mockImplementation((path, def) => {
+        if (path.includes('memory.json')) return Promise.resolve({ ...mockMemory });
+        return Promise.resolve(def);
+      });
+
+      const result = await getMemory('mem-1', { recordAccess: false });
+
+      expect(result.accessCount).toBe(5);
+      expect(result.lastAccessed).toBeNull();
+      expect(result.relatedMemories).toEqual(['mem-2']);
+      expect(result.supersededBy).toEqual(['mem-3']);
+      expect(atomicWrite).not.toHaveBeenCalled();
+    });
+
     it('should return null for non-existent memory', async () => {
       readJSONFile.mockImplementation((path, def) => Promise.resolve(def));
 

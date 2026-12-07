@@ -57,20 +57,21 @@ export async function recordMemoryAccess(ids) {
   return result.rowCount ?? 0;
 }
 
-export async function getMemory(id) {
+export async function getMemory(id, { recordAccess = true } = {}) {
   if (!UUID_RE.test(id)) return null;
   const result = await query(`SELECT ${MEMORY_READ_COLUMNS}, embedding FROM memories WHERE id = $1`, [id]);
   if (result.rows.length === 0) return null;
 
-  // Update access stats
-  await query(
-    'UPDATE memories SET access_count = access_count + 1, last_accessed = NOW() WHERE id = $1',
-    [id]
-  );
-
   const memory = rowToMemory(result.rows[0]);
-  memory.accessCount += 1;
-  memory.lastAccessed = new Date().toISOString();
+  if (recordAccess) {
+    // Update access stats
+    await query(
+      'UPDATE memories SET access_count = access_count + 1, last_accessed = NOW() WHERE id = $1',
+      [id]
+    );
+    memory.accessCount += 1;
+    memory.lastAccessed = new Date().toISOString();
+  }
 
   // Load related memory IDs from links table
   const links = await query(

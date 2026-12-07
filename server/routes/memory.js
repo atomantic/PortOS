@@ -120,11 +120,13 @@ router.post('/', asyncHandler(async (req, res) => {
   res.status(201).json(created);
 }));
 
-// GET /api/memory/:id - Get a single memory
+// GET /api/memory/:id - Get a single memory (UI/API inspection; does not count as agent recall)
 router.get('/:id', asyncHandler(async (req, res) => {
   const { id } = validateRequest(memoryIdParamSchema, req.params);
   const { version } = validateRequest(memoryVersionQuerySchema, req.query);
-  const mem = version === undefined ? await memory.getMemory(id) : await memory.getMemoryVersion(id, version);
+  const mem = version === undefined
+    ? await memory.getMemory(id, { recordAccess: false })
+    : await memory.getMemoryVersion(id, version);
   if (!mem) {
     throw new ServerError('Memory not found', { status: 404 });
   }

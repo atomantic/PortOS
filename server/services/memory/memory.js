@@ -192,17 +192,19 @@ export async function recordMemoryAccess(ids) {
 }
 
 /**
- * Get a memory by ID (updates access stats)
+ * Get a memory by ID (updates access stats unless `recordAccess` is false)
  */
-export async function getMemory(id) {
+export async function getMemory(id, { recordAccess = true } = {}) {
   return withMemoryLock(async () => {
     const memory = await loadMemory(id);
     if (!memory) return null;
 
-    // Update access stats
-    memory.accessCount += 1;
-    memory.lastAccessed = new Date().toISOString();
-    await saveMemory(memory);
+    if (recordAccess) {
+      // Update access stats
+      memory.accessCount += 1;
+      memory.lastAccessed = new Date().toISOString();
+      await saveMemory(memory);
+    }
 
     return memory;
   });

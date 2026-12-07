@@ -148,9 +148,9 @@ export async function recordMemoryAccess(ids) {
   return b.recordMemoryAccess(ids);
 }
 
-export async function getMemory(id) {
+export async function getMemory(id, options) {
   const b = await getBackend();
-  return b.getMemory(id);
+  return b.getMemory(id, options);
 }
 
 export async function getMemories(options) {
