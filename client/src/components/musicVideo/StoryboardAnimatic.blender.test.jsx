@@ -330,11 +330,11 @@ describe('StoryboardAnimatic Blender film effects', () => {
 
     rerender(player(film({ filmLook, titleCard: { ...card, steady: false } }), blenderFilmState()));
     await waitFor(async () => expect(look().contains(await layer())).toBe(true));
-    // Outlined type reads like the lyrics and stays in the film, until Keep steady is ticked.
+    // Outlined type defaults to steady (over the film look) too, until Keep steady is unticked.
     rerender(player(film({ filmLook, titleCard: { ...card, style: 'outline' } }), blenderFilmState()));
-    await waitFor(async () => expect(look().contains(await layer())).toBe(true));
-    rerender(player(film({ filmLook, titleCard: { ...card, style: 'outline', steady: true } }), blenderFilmState()));
     await waitFor(async () => expect(look().contains(await layer())).toBe(false));
+    rerender(player(film({ filmLook, titleCard: { ...card, style: 'outline', steady: false } }), blenderFilmState()));
+    await waitFor(async () => expect(look().contains(await layer())).toBe(true));
     await act(async () => {});
   });
 

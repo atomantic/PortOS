@@ -254,8 +254,8 @@ describe('StoryboardAnimatic lyrics', () => {
     await waitFor(() => expect(screen.queryByTestId('animatic-lyrics')).toBeNull());
   });
 
-  it('keeps the title card while the local Lyrics toggle hides only the lyric canvas', async () => {
-    render(<StoryboardAnimatic project={{ ...lyricProject, titleCard: { enabled: true, title: 'Example Song' } }} audioUrl="/song.mp3" />);
+  it('keeps an in-film title card while the local Lyrics toggle hides only the lyric canvas', async () => {
+    render(<StoryboardAnimatic project={{ ...lyricProject, titleCard: { enabled: true, title: 'Example Song', steady: false } }} audioUrl="/song.mp3" />);
     const overlay = await screen.findByTestId('animatic-lyrics');
     await act(async () => {});
     const post = vi.spyOn(overlay.contentWindow, 'postMessage');
@@ -273,19 +273,19 @@ describe('StoryboardAnimatic lyrics', () => {
     expect(screen.queryByRole('button', { name: 'Lyrics' })).toBeNull();
   });
 
-  // Uniquely catches the animatic's lyric layer dropping the opening title card or its live edits.
-  it('hands the opening title card to the lyric layer and again when it is edited', async () => {
+  // Uniquely catches the animatic's steady title card layer dropping the opening title card or its live edits.
+  it('hands the opening title card to its steady layer and again when it is edited', async () => {
     const card = { enabled: true, title: 'Example Song', startSec: 2, endSec: 8 };
     const { rerender } = render(<StoryboardAnimatic project={{ ...lyricProject, titleCard: card }} audioUrl="/song.mp3" />);
     // Flush the preview promise AND its message-listener effect before the one-shot
     // handshake. Finding the iframe only observes the DOM commit, not effect readiness.
     await act(async () => {});
-    const overlay = screen.getByTestId('animatic-lyrics');
+    const overlay = screen.getByTestId('animatic-title-card');
     const post = vi.spyOn(overlay.contentWindow, 'postMessage');
     await act(async () => { window.dispatchEvent(new MessageEvent('message', { source: overlay.contentWindow, data: { type: 'portos-mv:loaded' } })); });
-    expect(post).toHaveBeenCalledWith({ type: 'portos-mv:title-card', card: expect.objectContaining({ title: 'Example Song', position: 'lower-left' }) }, '*');
+    expect(post).toHaveBeenCalledWith({ type: 'portos-mv:title-card', card: expect.objectContaining({ title: 'Example Song', position: 'lower-left', steady: true }) }, '*');
     rerender(<StoryboardAnimatic project={{ ...lyricProject, titleCard: { ...card, position: 'upper-right' } }} audioUrl="/song.mp3" />);
-    await waitFor(() => expect(post).toHaveBeenCalledWith({ type: 'portos-mv:title-card', card: expect.objectContaining({ position: 'upper-right' }) }, '*'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith({ type: 'portos-mv:title-card', card: expect.objectContaining({ position: 'upper-right', steady: true }) }, '*'));
   });
 
   // Uniquely catches a steady card left on the lyric layer inside the film look (the look would weave

@@ -103,24 +103,26 @@ describe('TitleCardPanel', () => {
     expect(screen.queryByLabelText('Slide time (s)')).toBeNull();
   });
 
-  // Covers the look defaults, explicit overrides and availability on composed cuts.
-  it('keeps the lower third steady and outlined type in the film, lets the director change either, including on a composed cut', () => {
+  // Covers the steady-by-default contract across looks, explicit overrides and availability on composed cuts.
+  it('keeps every title card steady over film effects by default, preserves the choice across look switches, and lets the director toggle it on composed cuts', () => {
     const onSave = vi.fn().mockResolvedValue({});
     const titleCard = { enabled: true, title: 'Example Song', startSec: 1, endSec: 5 };
     const { unmount } = render(<Harness initial={{ ...base, titleCard }} onSave={onSave} />);
     const steady = () => screen.getByLabelText('Keep steady');
-    expect(steady()).not.toBeChecked();
+    expect(steady()).toBeChecked();
     expect(steady()).toHaveAccessibleDescription('Draws the card over the film look and shot effects, so weave, flicker and grain do not touch it.');
     fireEvent.change(screen.getByLabelText('Look'), { target: { value: 'mtv' } });
     expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ style: 'mtv', steady: true }) });
     expect(steady()).toBeChecked();
+    fireEvent.change(screen.getByLabelText('Look'), { target: { value: 'outline' } });
+    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ style: 'outline', steady: true }) });
+    expect(steady()).toBeChecked();
     fireEvent.click(steady());
+    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ style: 'outline', steady: false }) });
+    fireEvent.change(screen.getByLabelText('Look'), { target: { value: 'mtv' } });
     expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ style: 'mtv', steady: false }) });
     fireEvent.click(steady());
-    fireEvent.change(screen.getByLabelText('Look'), { target: { value: 'outline' } });
-    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ style: 'outline', steady: false }) });
-    fireEvent.click(steady());
-    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ style: 'outline', steady: true }) });
+    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ style: 'mtv', steady: true }) });
     unmount();
 
     render(<Harness initial={{ ...base, composition: { mode: 'composed' }, titleCard: { ...titleCard, style: 'mtv' } }} onSave={onSave} />);

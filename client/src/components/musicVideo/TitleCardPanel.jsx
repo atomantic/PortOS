@@ -59,8 +59,8 @@ function lyricDuringCard(project, card) {
  * and out over the opener, outlined like the lyrics or as a classic lower
  * third. Drawn in the docked live preview, the storyboard animatic and the
  * final render (composed or document styles), and over a Blender film's cuts,
- * excerpts and final render. Keep steady draws it over the film look instead
- * of under it; a composed cut cannot, so the control is not offered there.
+ * excerpts and final render. Keep steady is on by default so the card draws
+ * over the film look and shot effects instead of under them.
  * Turning it on fills the song title, the artist named for DistroKid under
  * Where you post, this year and a window that ends before the first sung line.
  * Edits reach the preview at once (`onEditLocal`); leaving a field saves.
@@ -220,8 +220,7 @@ export default function TitleCardPanel({ project, onEditLocal, onSave, onPreview
           </div>
           <div>
             <label htmlFor="mv-title-card-look" className={labelCls}>Look</label>
-            {/* Each look brings its own Keep steady: a lower third is a broadcast graphic, outlined type reads like the lyrics. */}
-            <select id="mv-title-card-look" value={card.style} onChange={(e) => commit({ style: e.target.value, steady: e.target.value === 'mtv' })} className={inputCls}>
+            <select id="mv-title-card-look" value={card.style} onChange={(e) => commit({ style: e.target.value })} className={inputCls}>
               {LOOKS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
