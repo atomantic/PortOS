@@ -323,6 +323,72 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     await expect(native.readFile(protectedRecord, 'utf8')).resolves.toBe('protected local bytes');
   });
 
+  authorityBodies.it('replaces a conflicting live directory containing a 0o500 subdirectory and sibling file inside a 0o500 parent', async context => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) {
+      context.skip('The runner cannot enforce POSIX directory permissions for this process.');
+    }
+    const parentDir = join(source(), 'ro-parent');
+    await native.mkdir(parentDir);
+    await put('ro-parent/as-file', 'snapshot file');
+    const backup = await nextRun();
+
+    await native.unlink(join(parentDir, 'as-file'));
+    const liveDir = join(parentDir, 'as-file');
+    const roSub = join(liveDir, 'ro-sub');
+    await native.mkdir(roSub, { recursive: true });
+    await put('ro-parent/as-file/sibling.txt', 'live sibling');
+    await put('ro-parent/as-file/ro-sub/nested.txt', 'live nested');
+    await native.chmod(roSub, 0o500);
+    await native.chmod(parentDir, 0o500);
+    try {
+      await expect(restoreSnapshot(dest, backup.snapshotId, { dryRun: false, subdirFilter: fixture })).resolves.toMatchObject({
+        typeConflicts: [{ path: `${fixture}/ro-parent/as-file`, liveType: 'directory', snapshotType: 'file' }],
+      });
+      await expect(native.readFile(join(parentDir, 'as-file'), 'utf8')).resolves.toBe('snapshot file');
+    } finally {
+      await native.chmod(parentDir, 0o700).catch(() => {});
+      await native.chmod(liveDir, 0o700).catch(() => {});
+      await native.chmod(roSub, 0o700).catch(() => {});
+    }
+  });
+
+  authorityBodies.it('aborts with beforeTransfer: true, zero sibling deletion, and restored parent mode when conflict removal cannot be prepared', async context => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) {
+      context.skip('The runner cannot enforce POSIX directory permissions for this process.');
+    }
+    const parentDir = join(source(), 'ro-parent');
+    await native.mkdir(parentDir);
+    await put('ro-parent/as-file', 'snapshot file');
+    const backup = await nextRun();
+
+    await native.unlink(join(parentDir, 'as-file'));
+    const liveDir = join(parentDir, 'as-file');
+    const roSub = join(liveDir, 'ro-sub');
+    await native.mkdir(roSub, { recursive: true });
+    await put('ro-parent/as-file/sibling.txt', 'must survive');
+    await put('ro-parent/as-file/ro-sub/nested.txt', 'live nested');
+    await native.chmod(roSub, 0o500);
+    await native.chmod(parentDir, 0o500);
+    try {
+      fs.access.mockImplementation((path, mode) => {
+        if (path === roSub) return Promise.reject(Object.assign(new Error('Permission denied'), { code: 'EACCES' }));
+        return native.access(path, mode);
+      });
+
+      await expect(restoreSnapshot(dest, backup.snapshotId, { dryRun: false, subdirFilter: fixture })).rejects.toMatchObject({
+        code: 'BACKUP_RESTORE_TYPE_CONFLICT',
+        beforeTransfer: true,
+      });
+      await expect(native.readFile(join(liveDir, 'sibling.txt'), 'utf8')).resolves.toBe('must survive');
+      await expect(native.readFile(join(roSub, 'nested.txt'), 'utf8')).resolves.toBe('live nested');
+      expect((await native.stat(parentDir)).mode & 0o777).toBe(0o500);
+    } finally {
+      await native.chmod(parentDir, 0o700).catch(() => {});
+      await native.chmod(liveDir, 0o700).catch(() => {});
+      await native.chmod(roSub, 0o700).catch(() => {});
+    }
+  });
+
   authorityBodies.it('still fails on a real rsync source permission error', async context => {
     if (process.platform === 'win32' || process.getuid?.() === 0) {
       context.skip('The runner cannot enforce POSIX read permissions for this process.');
