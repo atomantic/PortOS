@@ -71,7 +71,10 @@ vi.mock('../../lib/fileUtils.js', async (importActual) => {
 
 vi.mock('../../lib/eidoverse/eidoverseResidentCredentials.js', async (original) => {
   const { readEidoverseResidentCredential } = await original();
-  return { readEidoverseResidentCredential: (kind, env, path, worldName) => readEidoverseResidentCredential(kind, env, mocks.residentEnvPath ?? path, worldName) };
+  // Never the real install's .env or enrolled resident: an enrolled
+  // developer machine would otherwise switch every suite to the v4 path.
+  const isolated = join(tmpdir(), 'portos-eidoverse-no-install', '.env');
+  return { readEidoverseResidentCredential: (kind, env, path, worldName) => readEidoverseResidentCredential(kind, env, mocks.residentEnvPath ?? path ?? isolated, worldName) };
 });
 
 vi.mock('../persistent/persistentMindContext.js', () => ({ readPersistentMindName: vi.fn(async () => mocks.mindName) }));
