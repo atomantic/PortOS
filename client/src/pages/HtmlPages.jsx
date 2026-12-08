@@ -1,5 +1,5 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
-import { HTML_STORY_BASELINE, HTML_STORY_DIRECTOR } from '../../../server/lib/htmlStoryBench.js';
+import { htmlStoryRunLabel } from '../../../server/lib/htmlStoryBench.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from '../lib/router/index.js';
@@ -67,7 +67,7 @@ const briefLabel = (brief) => {
 /** Where a run's pages came from, for card and column subtitles: the provider and effort for a route, else the runtime. */
 const runSource = (run) => [
   ...(run.route ? [run.route.providerName, run.route.effort] : [run.backend]),
-  run.storyChallenge === HTML_STORY_BASELINE ? 'Story baseline v1' : run.storyChallenge === HTML_STORY_DIRECTOR ? 'Story director v1' : null,
+  htmlStoryRunLabel(run.storyChallenge),
 ].filter(Boolean).join(' · ');
 
 // Installed local models join the picker as one entry per runtime, grouped apart from the configured providers. They run straight on the runtime (with tok/s, and a downloaded MTPLX pack switched in for its run), which a provider route cannot do. ProviderModelSelector names a harness id it does not know verbatim, so the group id is its label.
@@ -165,8 +165,11 @@ function RunForm({ catalog, onStarted }) {
   const [challengeId, setChallengeId] = useState('');
   const challenges = catalog.storyChallenges ?? [];
   const challenge = challenges.find(({ id }) => id === challengeId);
-  const director = challenge?.id === HTML_STORY_DIRECTOR;
-  const [seed, setSeed] = useState(() => challenges.find(({ id }) => id === HTML_STORY_DIRECTOR)?.brief ?? '');
+  const director = challenge?.mode === 'director';
+  // Each director challenge keeps its own seed, so editing a variation does not replace the free-form seed.
+  const [seeds, setSeeds] = useState(() => Object.fromEntries(challenges.filter((c) => c.mode === 'director').map((c) => [c.id, c.brief])));
+  const seed = director ? (seeds[challenge.id] ?? challenge.brief ?? '') : '';
+  const setSeed = (value) => setSeeds((prev) => ({ ...prev, [challenge.id]: value }));
 
   const setBrief = (index, value) => setPages((prev) => prev.map((brief, i) => (i === index ? value : brief)));
   const addPage = () => setPages((prev) => [...prev, catalog.defaultPages[prev.length] ?? '']);
@@ -230,7 +233,7 @@ function RunForm({ catalog, onStarted }) {
         </label>
       )}
 
-      {challenge ? <StoryChallengeFields challenge={challenge} seed={seed} setSeed={setSeed} problem={seedProblem} limit={catalog.briefMaxChars} /> : (
+      {challenge ? <StoryChallengeFields challenge={challenge} seed={seed} setSeed={setSeed} problem={director ? seedProblem : null} limit={catalog.briefMaxChars} /> : (
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-white">Pages</h2>
@@ -283,7 +286,7 @@ function RunForm({ catalog, onStarted }) {
           {starting ? <LoaderCircle size={14} className="animate-spin" /> : <Play size={14} />}
           {targets.length ? `Run ${targets.length} model${targets.length === 1 ? '' : 's'} × ${pageCount} page${pageCount === 1 ? '' : 's'}` : 'Pick a model to run'}
         </button>
-        <p className="text-[11px] text-gray-500">{challenge?.id === HTML_STORY_BASELINE ? 'One render request per model.' : 'One model after another, a plan request then a page request for each page.'} Pages preview sandboxed with network access blocked, and are stored exactly as returned.</p>
+        <p className="text-[11px] text-gray-500">{challenge?.mode === 'fixed' ? 'One render request per model.' : 'One model after another, a plan request then a page request for each page.'} Pages preview sandboxed with network access blocked, and are stored exactly as returned.</p>
       </div>
     </form>
   );

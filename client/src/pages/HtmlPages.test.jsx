@@ -72,7 +72,7 @@ vi.mock('../components/ProviderModelSelector', () => ({
 }));
 
 import HtmlPages from './HtmlPages';
-import { HTML_STORY_BASELINE, HTML_STORY_DIRECTOR, HTML_STORY_CHALLENGES } from '../../../server/lib/htmlStoryBench.js';
+import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_CHALLENGES } from '../../../server/lib/htmlStoryBench.js';
 import { deleteHtmlPageRun, getHtmlPageFilePath, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns } from '../services/apiHtmlPages.js';
 import { copyToClipboard } from '../lib/clipboard.js';
 
@@ -425,11 +425,17 @@ describe('animated story presets', () => {
   it('previews the full locked baseline but queues by versioned id', async () => {
     startHtmlPageRuns.mockResolvedValue([]);
     renderPage();
-    fireEvent.change(await screen.findByLabelText('Challenge'), { target: { value: HTML_STORY_BASELINE } });
-    expect(screen.getByRole('heading', { name: 'Last Light at Relay Nine' })).toBeInTheDocument();
+    const challenge = await screen.findByLabelText('Challenge');
+    expect(within(challenge).getByRole('option', { name: 'The Last Resort: fixed benchmark' })).toBeInTheDocument();
+    expect(within(challenge).getByRole('option', { name: 'The Last Resort: variations' })).toBeInTheDocument();
+    expect(within(challenge).getByRole('option', { name: 'Animated story: model directs' })).toBeInTheDocument();
+    expect(within(challenge).queryByRole('option', { name: 'Animated story: fixed benchmark' })).not.toBeInTheDocument();
+    fireEvent.change(challenge, { target: { value: HTML_STORY_BASELINE } });
+    expect(screen.getByRole('heading', { name: 'The Last Resort' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Page 1')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Show the full prompt'));
     expect(screen.getByText(/window.renderAudio/)).toHaveTextContent('2,400,000 sample frames');
+    expect(screen.getByText(/EXECUTE LAST_RESORT/)).toBeInTheDocument();
     expect(startHtmlPageRuns).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
     fireEvent.click(screen.getByRole('button', { name: 'Run 1 model × 1 page' }));
@@ -453,5 +459,40 @@ describe('animated story presets', () => {
     await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledWith({
       models: [{ backend: 'ollama', modelId: 'example-a:7b' }], routes: [], storyChallenge: HTML_STORY_DIRECTOR, pages: ['  Last train through a blue city.  '],
     }, { silent: true }));
+  });
+
+  it('starts The Last Resort variations from its own seed and can restore that seed', async () => {
+    startHtmlPageRuns.mockResolvedValue([]);
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('Challenge'), { target: { value: HTML_STORY_LAST_RESORT_VARIATIONS } });
+    const seed = screen.getByLabelText('Creative seed');
+    expect(seed.value).toContain('The Last Resort');
+    expect(seed.value).toContain('EXECUTE LAST_RESORT');
+    const canonical = seed.value;
+    fireEvent.change(seed, { target: { value: 'Night rain only.' } });
+    fireEvent.change(screen.getByLabelText('Challenge'), { target: { value: HTML_STORY_DIRECTOR } });
+    expect(screen.getByLabelText('Creative seed').value).toMatch(/Invent an original/);
+    fireEvent.change(screen.getByLabelText('Challenge'), { target: { value: HTML_STORY_LAST_RESORT_VARIATIONS } });
+    expect(screen.getByLabelText('Creative seed')).toHaveValue('Night rain only.');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset seed' }));
+    expect(screen.getByLabelText('Creative seed')).toHaveValue(canonical);
+    fireEvent.change(screen.getByLabelText('Creative seed'), { target: { value: 'Night rain only.' } });
+    fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run 1 model × 1 page' }));
+    await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledWith({
+      models: [{ backend: 'ollama', modelId: 'example-a:7b' }], routes: [], storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS, pages: ['Night rain only.'],
+    }, { silent: true }));
+  });
+
+  it('labels a stored Relay Nine run separately from The Last Resort', async () => {
+    listHtmlPageRuns.mockResolvedValue([
+      run('r1', 'example-a:7b', { storyChallenge: HTML_STORY_BASELINE_V1 }),
+      run('r2', 'example-b:7b', { storyChallenge: HTML_STORY_BASELINE }),
+      run('r3', 'example-a:7b', { storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS, modelId: 'example-c:7b' }),
+    ]);
+    renderPage('/html-pages/runs');
+    expect(await screen.findByText(/Story baseline v1/)).toBeInTheDocument();
+    expect(screen.getByText(/ollama · The Last Resort ·/)).toBeInTheDocument();
+    expect(screen.getByText(/The Last Resort variations/)).toBeInTheDocument();
   });
 });

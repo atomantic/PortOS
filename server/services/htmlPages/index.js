@@ -24,7 +24,7 @@ import { splashHarnessTarget } from '../../lib/provider/splashHarnessContext.js'
 import {
   HTML_BRIEF_MAX_CHARS, HTML_PAGE_DEFAULT_BRIEFS, HTML_PAGES_MAX, htmlPagePlanPrompt, htmlPagePrompt, htmlPagePromptParts, extractHtmlDocument, extractHtmlPagePlan, scoreHtmlPage, scoreHtmlPages,
 } from '../../lib/htmlPageBench.js';
-import { HTML_STORY_CHALLENGES, HTML_STORY_DIRECTOR, htmlStoryDirectedRenderPrompt, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
+import { HTML_STORY_CHALLENGES, htmlStoryDirectedRenderPrompt, htmlStoryIsDirector, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
 import { listRuntimeModels } from '../localModelAssessments.js';
 import { generate } from '../modelCapabilityTests.js';
 import { trackedRenderMap } from '../renderActivity.js';
@@ -328,7 +328,7 @@ async function processRun(id) {
           planElapsedMs = Math.max(0, Date.now() - planStartedAt);
         }
         const savedPrompt = run.prompts?.[index];
-        const director = run.storyChallenge === HTML_STORY_DIRECTOR;
+        const director = htmlStoryIsDirector(run.storyChallenge);
         const prompt = director
           ? (plan ? htmlStoryDirectedRenderPrompt(plan, savedPrompt) : null)
           : (planPrompt ? htmlPagePrompt(theme, plan) : (savedPrompt ?? htmlPagePrompt(theme)));

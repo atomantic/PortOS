@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../services/htmlPages/index.js', () => mocks);
 
 import htmlPagesRoutes from './htmlPages.js';
+import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS } from '../lib/htmlStoryBench.js';
 
 const app = express();
 app.use(express.json());
@@ -48,7 +49,7 @@ describe('POST /api/html-pages/runs', () => {
     expect(mocks.startRuns).toHaveBeenCalledWith({ models: [], routes: [{ providerId: 'example-cli', model: null, effort: 'high' }], pages: ['A'] });
   });
 
-  it.each(['story-baseline-v1', 'story-director-v1'])('queues the shipped challenge %s without needing pasted text', async (storyChallenge) => {
+  it.each([HTML_STORY_BASELINE, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_DIRECTOR])('queues the shipped challenge %s without needing pasted text', async (storyChallenge) => {
     mocks.startRuns.mockResolvedValue([{ id: 'run-1', status: 'queued' }]);
     const res = await request(app).post('/api/html-pages/runs').send({ models: [model], storyChallenge });
     expect(res.status).toBe(202);
@@ -61,8 +62,10 @@ describe('POST /api/html-pages/runs', () => {
     ['an unknown runtime', { models: [{ backend: 'cloud', modelId: 'x' }], pages: ['A'] }],
     ['no pages', { models: [model] }],
     ['an unknown challenge', { models: [model], storyChallenge: 'imaginary-v2' }],
-    ['an overridden fixed benchmark', { models: [model], storyChallenge: 'story-baseline-v1', pages: ['A'] }],
-    ['more than one director seed', { models: [model], storyChallenge: 'story-director-v1', pages: ['A', 'B'] }],
+    ['a retired fixed benchmark', { models: [model], storyChallenge: HTML_STORY_BASELINE_V1 }],
+    ['an overridden fixed benchmark', { models: [model], storyChallenge: HTML_STORY_BASELINE, pages: ['A'] }],
+    ['more than one director seed', { models: [model], storyChallenge: HTML_STORY_DIRECTOR, pages: ['A', 'B'] }],
+    ['more than one variation seed', { models: [model], storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS, pages: ['A', 'B'] }],
     ['an empty page list', { models: [model], pages: [] }],
     ['more pages than the cap', { models: [model], pages: Array.from({ length: 6 }, (_, i) => `page ${i}`) }],
     ['a blank brief', { models: [model], pages: ['   '] }],
