@@ -25,6 +25,13 @@ describe('HtmlPreviewFrame', () => {
     expect(screen.queryByTitle('Empty page')).not.toBeInTheDocument();
   });
 
+  it('keeps a caller sandbox, including one that runs no scripts', () => {
+    render(<HtmlPreviewFrame html="<p>desk</p>" title="Design demo" sandbox="" />);
+    expect(screen.getByTitle('Design demo').getAttribute('sandbox')).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Open Design demo full size' }));
+    expect(screen.getByTitle('Design demo (full size)').getAttribute('sandbox')).toBe('');
+  });
+
   it('opens a full-size view of the same page', () => {
     render(<HtmlPreviewFrame html="<html><head></head><body>hi</body></html>" title="Example page" />);
     fireEvent.click(screen.getByRole('button', { name: 'Open Example page full size' }));

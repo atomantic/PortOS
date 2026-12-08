@@ -122,13 +122,28 @@ export const moodBoardStyleSchema = z.object({
   composedAt: z.string().datetime({ offset: true }).nullable().optional(),
 }).strict();
 
-// Extracted taste sample: measured palette plus a short rule sheet an image
-// model can follow. Written by POST /extract-taste. `null` on the PATCH clears it.
+// Extracted taste: measured palette, a short rule sheet, and a design-demo
+// document. Written by POST /extract-taste. `null` on the PATCH clears it.
+// `demoHtml` / `tokens` / `imageItemIds` are optional so a sample saved before
+// the demo still validates; new extractions always include the document.
 const tasteColorSchema = z.object({
   hex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   share: z.number().min(0).max(1),
   role: z.string().trim().min(1).max(80),
 }).strict();
+
+const tasteTokensSchema = z.object({
+  ground: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  surface: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  ink: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  inkSoft: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  line: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  font: z.string().trim().min(1).max(180),
+  radius: z.string().regex(/^\d{1,3}px$/),
+}).strict();
+
+const TASTE_DEMO_HTML_MAX = 100_000;
 
 export const moodBoardTasteSchema = z.object({
   feels: z.string().trim().min(1).max(300),
@@ -140,6 +155,12 @@ export const moodBoardTasteSchema = z.object({
   measured: z.boolean(),
   sampledItemCount: z.number().int().min(0).max(24),
   sourceItemIds: z.array(z.string().max(128)).max(24),
+  imageItemIds: z.array(z.string().max(128)).max(500).optional(),
+  tokens: tasteTokensSchema.optional(),
+  demoHtml: z.string().min(1).max(TASTE_DEMO_HTML_MAX).refine(
+    (value) => !/<\s*script/i.test(value) && !/javascript\s*:/i.test(value),
+    'demoHtml cannot contain a script',
+  ).optional(),
   providerId: z.string().max(128).nullable().optional(),
   model: z.string().max(256).nullable().optional(),
   extractedAt: z.string().datetime({ offset: true }),

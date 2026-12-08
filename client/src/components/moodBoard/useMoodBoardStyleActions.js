@@ -251,7 +251,7 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
     setExtracting(false);
     if (!updated?.taste) return;
     onBoardChange(updated);
-    toast.success('Taste sample saved on this board');
+    toast.success('Design demo saved — it is at the top of this board');
   };
 
   const composeOnly = async () => {
