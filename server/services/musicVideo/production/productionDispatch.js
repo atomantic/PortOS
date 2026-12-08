@@ -88,7 +88,9 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   if (missingPicks.length) {
     throw new ServerError(`A reference picked for "${scene.label || scene.sceneId}" is unavailable. Restore it or reset the shot's references.`, { status: 409, code: 'PRODUCTION_FRAME_REFERENCE_MISSING' });
   }
-  const allReferences = conditioningReferences(project, scene, castMedia, greybox);
+  const [{ loadLinkedStoryboardPanel }, { loadMusicVideoSubjectSizes }] = await Promise.all([import('../linkedPanel.js'), import('../subjectScale.js')]);
+  const [panel, sizes] = await Promise.all([loadLinkedStoryboardPanel(project, scene), loadMusicVideoSubjectSizes(project)]);
+  const allReferences = conditioningReferences(project, scene, castMedia, greybox, { panel });
   // As many references, in priority order, as this route's image renderer takes.
   const capacity = musicVideoReferenceCapacity(route.mode, { modelId: resolved.cloud?.modelId || route.model, localModel });
   if (allReferences.length && !capacity) {
@@ -111,8 +113,6 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   const selected = files.map((file) => remaining.splice(remaining.findIndex(({ ref }) => ref.imageId === file), 1)[0]);
   const sent = selected.map(({ ref }) => ref);
   const referenceImagePaths = selected.map(({ path }) => path);
-  const [{ loadLinkedStoryboardPanel }, { loadMusicVideoSubjectSizes }] = await Promise.all([import('../linkedPanel.js'), import('../subjectScale.js')]);
-  const [panel, sizes] = await Promise.all([loadLinkedStoryboardPanel(project, scene), loadMusicVideoSubjectSizes(project)]);
   const panelReference = scene.panelArt ? sent.findIndex((ref) => ref.imageId === scene.panelArt) + 1 : 0;
   const { prompt, promptAdditions } = musicVideoFrameModelInput(project, scene, { repairs: unmet, fixes, greybox, panel, panelReference, references: sent, sizes });
   if (!prompt) throw unprompted(scene, 'frame');

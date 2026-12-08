@@ -186,7 +186,7 @@ function placeGreyboxReferences(namedReferenceFiles, imageIds, { cached = [], fr
 // The shot card's reference set, shared with POST /music-video/:id/scenes/:sceneId/frame.
 // An omitted file list is filled. An explicit pick that is missing, or a sent
 // list that drops one, is refused before a take is spent.
-function reconcileCardFrameReferences(data, namedReferenceFiles, { project, scene, castMedia, greybox, referenceFilesOmitted }) {
+function reconcileCardFrameReferences(data, namedReferenceFiles, { project, scene, castMedia, greybox, panel = null, referenceFilesOmitted }) {
   const tag = data.musicVideo;
   if (!tag?.compose || !scene) return;
   if (tag.refine && tag.includeReferences === false) {
@@ -204,7 +204,7 @@ function reconcileCardFrameReferences(data, namedReferenceFiles, { project, scen
   if (!referenceFilesOmitted && !explicit) return;
   const lead = ((tag.fromFrame || tag.refine) && namedReferenceFiles[0]) || tag.leadImageId
     || ((tag.fromFrame || tag.refine || tag.slot === 'end') ? scene.referenceImageId : null) || null;
-  const conditioning = musicVideoConditioningReferences(project, scene, castMedia, greybox);
+  const conditioning = musicVideoConditioningReferences(project, scene, castMedia, greybox, { panel });
   const expected = musicVideoFrameReferenceFiles(lead, conditioning, MUSIC_VIDEO_MAX_REFERENCE_CHOICES, { reservePanel: !explicit });
   if (referenceFilesOmitted) {
     if (!expected.length) return;
@@ -301,7 +301,7 @@ async function applyMusicVideoSceneInputs(data, { project, mode, localModel, clo
     referencesOff ? null : castGuideMedia?.loadSceneCastMedia(scene, { project }),
     referencesOff ? null : subjectScale?.loadMusicVideoSubjectSizes(project),
   ]);
-  reconcileCardFrameReferences(data, namedReferenceFiles, { project, scene, castMedia, greybox, referenceFilesOmitted });
+  reconcileCardFrameReferences(data, namedReferenceFiles, { project, scene, castMedia, greybox, panel, referenceFilesOmitted });
   tag = data.musicVideo;
   const greyboxFiles = musicVideoGreyboxReferences(greybox).map((ref) => ref.imageId);
   if (greybox) {

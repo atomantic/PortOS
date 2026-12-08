@@ -32,7 +32,7 @@ describe('musicVideoClipCastReferences', () => {
   beforeEach(() => { getProject.mockReset(); loadSceneCastMedia.mockReset().mockResolvedValue(null); });
 
   it('returns the lead and the named cast sheets, never the set plate', async () => {
-    const scene = { sceneId: 'shot-example', sectionIndex: 0, prompt: 'Guest steps into view' };
+    const scene = { sceneId: 'shot-example', sectionIndex: 0, prompt: 'Lead watches as Guest steps into view' };
     getProject.mockResolvedValue(project(scene, REFS));
     expect(await musicVideoClipCastReferences({ projectId: 'mv-1', sceneId: 'shot-example' })).toEqual([
       { path: '/gallery/lead.png', label: 'Lead — character sheet' },
@@ -87,7 +87,7 @@ describe('musicVideoLocalReferencePaths', () => {
   beforeEach(() => { getProject.mockReset(); loadSceneCastMedia.mockReset().mockResolvedValue(null); });
 
   it('names the cast sheets as gallery files, never the set plate, within the limit', async () => {
-    const scene = { sceneId: 'shot-example', sectionIndex: 0, prompt: 'Guest steps into view' };
+    const scene = { sceneId: 'shot-example', sectionIndex: 0, prompt: 'Lead watches as Guest steps into view' };
     getProject.mockResolvedValue(project(scene, REFS));
     expect(await musicVideoLocalReferencePaths({ projectId: 'mv-1', sceneId: 'shot-example' }, 8)).toEqual(['/gallery/lead.png', '/gallery/guest.png']);
     expect(await musicVideoLocalReferencePaths({ projectId: 'mv-1', sceneId: 'shot-example' }, 1)).toEqual(['/gallery/lead.png']);
@@ -95,7 +95,7 @@ describe('musicVideoLocalReferencePaths', () => {
   });
 
   it('excludes the source path before filling the remaining reference slots', async () => {
-    const scene = { sceneId: 'shot-example', sectionIndex: 0, prompt: 'Guest steps into view' };
+    const scene = { sceneId: 'shot-example', sectionIndex: 0, prompt: 'Lead watches as Guest steps into view' };
     getProject.mockResolvedValue(project(scene, REFS));
     expect(await musicVideoLocalReferencePaths({ projectId: 'mv-1', sceneId: 'shot-example' }, 1,
       { excludePath: '/gallery/lead.png' })).toEqual(['/gallery/guest.png']);

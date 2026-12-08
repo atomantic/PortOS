@@ -43,12 +43,18 @@ async function resolveCardFrameRender(project, scene, { slot = 'start', referenc
     return { prompt: refine, referenceImageFiles: [lead], castInputs: castInputsFromReferences(scene, []),
       greybox: null, fromFrame: false, refine: true, leadImageId: lead };
   }
-  const { loadSceneCastMedia } = await import('./cast/castGuideMedia.js');
-  const { loadMusicVideoGreybox } = await import('./greyboxReferences.js');
-  const castMedia = await loadSceneCastMedia(scene, { project });
+  const [{ loadSceneCastMedia }, { loadMusicVideoGreybox }, { loadLinkedStoryboardPanel }] = await Promise.all([
+    import('./cast/castGuideMedia.js'),
+    import('./greyboxReferences.js'),
+    import('./linkedPanel.js'),
+  ]);
+  const [castMedia, greybox, panel] = await Promise.all([
+    loadSceneCastMedia(scene, { project }),
+    loadMusicVideoGreybox(project, scene),
+    loadLinkedStoryboardPanel(project, scene),
+  ]);
   if (musicVideoMissingFrameLinkedPicks(project, scene, castMedia).length) refuseMissingFrameReference();
-  const greybox = await loadMusicVideoGreybox(project, scene);
-  const conditioning = musicVideoConditioningReferences(project, scene, castMedia, greybox);
+  const conditioning = musicVideoConditioningReferences(project, scene, castMedia, greybox, { panel });
   const referenceImageFiles = musicVideoFrameReferenceFiles(lead, conditioning, MUSIC_VIDEO_MAX_REFERENCE_CHOICES, {
     reservePanel: !Array.isArray(scene?.frameReferenceIds),
   });

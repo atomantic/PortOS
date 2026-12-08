@@ -200,6 +200,113 @@ describe('musicVideoConditioningReferences with an approved Cast & Sets check-in
   });
 });
 
+describe('automatic protagonist conditioning with an approved Cast & Sets check-in (#22091)', () => {
+  const PROTAGONIST_ING = 'cat-chr-drone';
+  const references = [
+    { id: 'mvr-cs-character', imageId: 'drone-sheet.png', role: 'character', label: 'The Flower Drone — character sheet', condition: true },
+    { id: 'mvr-cs-expressions', imageId: 'drone-face.png', role: 'character', label: 'The Flower Drone — expressions', condition: false },
+    { id: 'mvr-cs-set-terminal', imageId: 'terminal.png', role: 'set', label: 'Terminal room', condition: true },
+    { id: 'mvr-cs-set-factory', imageId: 'factory.png', role: 'set', label: 'Factory', condition: false },
+    { id: 'mvr-cs-cast-ben', imageId: 'ben-sheet.png', role: 'character', label: 'Ben — cast sheet', condition: false },
+    { id: 'mvr-cs-face-ben', imageId: 'ben-face.png', role: 'character', label: 'Ben — face sheet', condition: false },
+    { id: 'mvr-cs-props', imageId: 'props.png', role: 'prop', label: 'Props', condition: false },
+  ];
+  const checkedIn = {
+    concept: {
+      subjects: [
+        { id: 'cs-protagonist', kind: 'character', role: 'protagonist', name: 'The Flower Drone', description: 'brass hovering bot', ingredientId: PROTAGONIST_ING },
+      ],
+    },
+    visualSpec: { references },
+    castAndSets: {
+      status: 'approved',
+      direction: {
+        protagonist: { name: 'The Flower Drone', description: 'brass hovering bot' },
+        cast: [{ id: 'ben', name: 'Ben', role: 'mechanic' }],
+        props: [{ id: 'compass', name: 'brass compass', description: 'cracked glass dial' }],
+        songMap: [{ section: 0, setId: 'terminal' }, { section: 1, setId: 'factory' }],
+      },
+    },
+  };
+
+  it('omits the protagonist sheet on empty-set and No-people shots, sending only the set and props', () => {
+    const empty = { sectionIndex: 0, framePrompt: 'No people in frame. Location: Terminal room. Dusty consoles flicker in the dark.' };
+    expect(ids(musicVideoConditioningReferences(checkedIn, empty))).toEqual(['terminal.png']);
+    // Cold-open shot with no mapped section must not re-inject mvr-cs-character via condition: true fallback.
+    expect(ids(musicVideoConditioningReferences(checkedIn, { ...empty, sectionIndex: null }))).toEqual(['terminal.png']);
+    // Set-only shot with a prop sends set + props, never the protagonist.
+    const withProp = { sectionIndex: 0, framePrompt: 'No people in frame. Location: Terminal room. A brass compass rests on the console.' };
+    expect(ids(musicVideoConditioningReferences(checkedIn, withProp))).toEqual(['terminal.png', 'props.png']);
+    // Unmarked empty factory shot (no Subject: line, no protagonist name) omits the protagonist.
+    expect(ids(musicVideoConditioningReferences(checkedIn, { sectionIndex: 1, framePrompt: 'Empty factory floor at dusk, rusted machinery.' })))
+      .toEqual(['factory.png']);
+    // Auto clip conditioning also omits the protagonist on an empty set.
+    expect(ids(musicVideoClipConditioningReferences(checkedIn, empty))).toEqual([]);
+    // Production bible and reference map for an empty set omit the protagonist too.
+    const frameRefs = musicVideoConditioningReferences(checkedIn, empty);
+    const input = musicVideoFrameModelInput(checkedIn, empty, { references: frameRefs });
+    expect(input.prompt).not.toContain('The Flower Drone');
+  });
+
+  it('omits the protagonist sheet on shots of other subjects, animals, or supporting cast alone', () => {
+    expect(ids(musicVideoConditioningReferences(checkedIn, {
+      sectionIndex: 1, framePrompt: 'Subject: stray dogs in the ruins Location: Factory. Dogs cross the courtyard.',
+    }))).toEqual(['factory.png']);
+    // A Subject: line naming someone else wins even if the prose mentions the protagonist.
+    expect(ids(musicVideoConditioningReferences(checkedIn, {
+      sectionIndex: 1, framePrompt: 'Subject: kids playing in the alley Location: Factory. Kids laugh before The Flower Drone arrives.',
+    }))).toEqual(['factory.png']);
+    // Supporting cast alone gets only their sheet (and face sheet on close-ups), never the protagonist.
+    expect(ids(musicVideoConditioningReferences(checkedIn, {
+      sectionIndex: 1, framePrompt: 'Ben inspects the broken turbine alone.',
+    }))).toEqual(['factory.png', 'ben-sheet.png']);
+    expect(ids(musicVideoConditioningReferences(checkedIn, {
+      sectionIndex: 1, framePrompt: 'Close-up of Ben smiling.',
+    }))).toEqual(['ben-sheet.png', 'ben-face.png', 'factory.png']);
+  });
+
+  it('attaches the protagonist sheet when named by Subject: line, shot sheet, panel cast, variant, performance, or prompt', () => {
+    expect(ids(musicVideoConditioningReferences(checkedIn, {
+      sectionIndex: 0, framePrompt: 'Subject: The Flower Drone; brass hovering bot Location: Terminal room. Hovering over the desk.',
+    }))).toEqual(['drone-sheet.png', 'terminal.png']);
+    expect(ids(musicVideoConditioningReferences(checkedIn, {
+      sectionIndex: 0, shotSheet: { characters: ['The Flower Drone'] }, framePrompt: 'Hovering near the window.',
+    }))).toEqual(['drone-sheet.png', 'terminal.png']);
+    // Explicit shotSheet.characters without the protagonist excludes it even if the prompt mentions them.
+    expect(ids(musicVideoConditioningReferences(checkedIn, {
+      sectionIndex: 0, shotSheet: { characters: ['Ben'] }, framePrompt: 'Ben looks where The Flower Drone used to be.',
+    }))).toEqual(['terminal.png', 'ben-sheet.png']);
+    expect(ids(musicVideoConditioningReferences(checkedIn, {
+      sectionIndex: 0, shotSheet: { characters: [] }, framePrompt: 'The Flower Drone left a petal behind.',
+    }))).toEqual(['terminal.png']);
+    // Storyboard panel cast controls protagonist inclusion when provided.
+    expect(ids(musicVideoConditioningReferences(checkedIn, { sectionIndex: 0, framePrompt: 'Hovering silently.' }, null, null, { panel: { castIds: [PROTAGONIST_ING] } })))
+      .toEqual(['drone-sheet.png', 'terminal.png']);
+    expect(ids(musicVideoConditioningReferences(checkedIn, { sectionIndex: 0, framePrompt: 'Wide of the room.' }, null, null, { panel: { castIds: [] } })))
+      .toEqual(['terminal.png']);
+    expect(ids(musicVideoConditioningReferences(checkedIn, { sectionIndex: 0, framePrompt: 'Wide of the room.' }, null, null, { panel: { castIds: ['cat-chr-other'] } })))
+      .toEqual(['terminal.png']);
+    // Explicit characterVariant, performance mode, prompt mention, and close-up all attach the protagonist.
+    expect(ids(musicVideoConditioningReferences(checkedIn, { sectionIndex: 0, characterVariant: { ingredientId: PROTAGONIST_ING }, framePrompt: 'Hovering silently.' })))
+      .toEqual(['drone-sheet.png', 'terminal.png']);
+    expect(ids(musicVideoConditioningReferences(checkedIn, { sectionIndex: 0, shotMode: 'performance', framePrompt: 'Singing under warm lamps.' })))
+      .toEqual(['drone-sheet.png', 'terminal.png']);
+    expect(ids(musicVideoConditioningReferences(checkedIn, { sectionIndex: 0, framePrompt: 'Close-up of The Flower Drone lens.' })))
+      .toEqual(['drone-sheet.png', 'drone-face.png', 'terminal.png']);
+    expect(ids(musicVideoClipConditioningReferences(checkedIn, { sectionIndex: 0, framePrompt: 'The Flower Drone drifts across the room.' })))
+      .toEqual(['drone-sheet.png']);
+  });
+
+  it('still respects explicit frameReferenceIds regardless of shot subject', () => {
+    expect(ids(musicVideoConditioningReferences(checkedIn, {
+      sectionIndex: 0, framePrompt: 'No people in frame. Location: Terminal room.', frameReferenceIds: ['mvr-cs-character'],
+    }))).toEqual(['drone-sheet.png']);
+    expect(ids(musicVideoConditioningReferences(checkedIn, {
+      sectionIndex: 0, framePrompt: 'Subject: The Flower Drone Location: Terminal room.', frameReferenceIds: ['mvr-cs-set-terminal'],
+    }))).toEqual(['terminal.png']);
+  });
+});
+
 describe('musicVideoReferenceCapacity', () => {
   it('follows the image renderer, not a fixed four', () => {
     expect(musicVideoReferenceCapacity('codex')).toBe(5);
