@@ -5,6 +5,7 @@ import ProviderModelSelector from '../ProviderModelSelector';
 import CodeAnimationSoundtrack from './CodeAnimationSoundtrack';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { BOARD_FOLLOW_UNIVERSE } from '../media/UniverseMoodBoardPicker';
+import SentPromptPanel from '../media/SentPromptPanel';
 import { copyToClipboard } from '../../lib/clipboard';
 import { inputClass, buttonPrimary, buttonSecondary } from './codeAnimationFields';
 
@@ -33,6 +34,9 @@ function PromptOutput({ draft, boards, built, promptStale, handleBuild, canBuild
           {promptStale && <p className="text-xs text-port-warning">The brief changed since this prompt was built. Rebuild to include your edits.</p>}
           {built.moodBoardId && draft.moodBoardChoice === BOARD_FOLLOW_UNIVERSE && (
             <p className="text-xs text-gray-500">Using the universe&apos;s mood board: {boardName(built.moodBoardId)}</p>
+          )}
+          {built.promptAdditions?.length > 0 && (
+            <SentPromptPanel prompt={draft.concept} sentPrompt={built.prompt} additions={built.promptAdditions} />
           )}
           <textarea readOnly aria-label="Generated prompt" value={built.prompt} rows={14} className={`${inputClass} font-mono text-xs`} />
           {built.attachments?.length > 0 && (

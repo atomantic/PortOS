@@ -34,6 +34,27 @@ describe('withStyleSnapshots (#9105)', () => {
     expect(out.concept.moodBoardStyle).not.toContain('Loose brush strokes');
   });
 
+  it('appends the mood board reference kit rule sheet and tokens only to the mood board snapshot', async () => {
+    getBoard.mockResolvedValue({
+      ...BOARD,
+      style: { prompt: 'Teal and red neon, 35mm grain', negativePrompt: 'daylight' },
+      taste: {
+        feels: 'Amber phosphor CRT.',
+        rules: ['Use 2px borders.', 'Keep 80% dark ground.', 'Use 12px mono.'],
+        avoid: ['drop shadows'],
+        signature: 'Recessed bezel.',
+        tokens: { ground: '#101210', surface: '#1a1e1a', ink: '#f4c668', inkSoft: '#9c7f44', line: '#2f382f', accent: '#ff9d2e', font: 'ui-monospace, monospace', radius: '2px' },
+        demoHtml: '<html><head><style>:root{}</style><style>.taste-root .shell{color:red;}</style></head><body><section class="application taste-root"><div class="shell">READY</div></section></body></html>',
+      },
+    });
+    const out = await withStyleSnapshots({ name: 'MV', visualSpec: { moodBoardId: 'b1' }, concept: {} });
+    expect(out.concept.moodBoardStyle).toContain('Board reference kit:');
+    expect(out.concept.moodBoardStyle).toContain('Feels: Amber phosphor CRT.');
+    expect(out.concept.moodBoardStyle).toContain('ground #101210');
+    expect(out.concept.moodBoardStyle).not.toContain('.taste-root .shell');
+    expect(out.concept.moodBoardStyle).not.toContain('<div class="shell">');
+  });
+
   it('keeps an explicit snapshot and does not refetch an unchanged, already-snapshotted source', async () => {
     const existing = { concept: { universeId: 'u1', universeStyle: 'kept', moodBoardStyle: 'kept' }, visualSpec: { moodBoardId: 'b1' } };
     const patch = { concept: { universeId: 'u1', subjects: [] }, visualSpec: { moodBoardId: 'b1' } };

@@ -24,7 +24,8 @@
  */
 
 import { isNonBlankStr, trimTo } from '../../lib/textUtils.js';
-import { moodBoardSection, universeStyleLines } from '../../lib/styleSourcePrompt.js';
+import { moodBoardSection, moodBoardTasteKit, universeStyleLines } from '../../lib/styleSourcePrompt.js';
+import { promptAddition } from '../../lib/modelInput.js';
 import { renderFilmStyleGrammarPrompt } from '../../lib/filmStyleGrammars.js';
 import {
   CODE_ANIMATION_ASPECT_RATIOS,
@@ -289,7 +290,7 @@ export function buildCodeAnimationPrompt({
     sections.push(`ON-SCREEN TEXT / NARRATION BEATS (render typography procedurally, timed to the story; system fonts only):\n${trimTo(onScreenText, CODE_ANIMATION_LIMITS.textMax)}`);
   }
   sections.push(`ART DIRECTION:\n${artDirectionSection({ universe, styleNotes, styleGrammarId, hasMoodBoard: !!moodBoard })}`);
-  const boardText = moodBoardSection(moodBoard);
+  const boardText = moodBoardSection(moodBoard, { includeMarkup: true });
   if (boardText) sections.push(boardText);
   const videoText = referenceVideoSection(referenceVideo);
   if (videoText) sections.push(videoText);
@@ -302,6 +303,16 @@ export function buildCodeAnimationPrompt({
   sections.push(SELF_REVIEW);
   sections.push(`OUTPUT: Return ONLY the finished HTML document in a single \`\`\`html fenced code block, starting with <!DOCTYPE html>. No explanation before or after it.${delivery === 'cli' ? ' Do not create or edit any files — print the document as your final answer.' : ''}`);
   return sections.join('\n\n');
+}
+
+/**
+ * Labeled prompt-addition chips for Code Animation (shown in SentPromptPanel
+ * per the AI Provider Usage Policy). Pure; mirrors what `buildCodeAnimationPrompt`
+ * embeds from the mood board's saved reference kit.
+ */
+export function codeAnimationPromptAdditions({ moodBoard = null } = {}) {
+  const kit = moodBoardTasteKit(moodBoard?.taste, { includeMarkup: true });
+  return [promptAddition('mood-board-taste-kit', 'Board reference kit', kit)].filter(Boolean);
 }
 
 // A fork extends a finished animation: its HTML is the first cut to build on.

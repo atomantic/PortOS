@@ -672,4 +672,19 @@ describe('Code Animation page', () => {
     expect(screen.queryByRole('button', { name: /cancel/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Generate animation' })).toBeEnabled();
   });
+
+  it('shows the board reference kit as an openable chip in the sent-prompt panel', async () => {
+    const user = userEvent.setup();
+    getCodeAnimationJob.mockResolvedValue({
+      ...runningJob,
+      prompt: 'Full prompt with kit',
+      promptAdditions: [{ id: 'mood-board-taste-kit', label: 'Board reference kit', text: 'Board reference kit:\nFeels: Amber CRT.' }],
+    });
+    await renderPage('/code-animation/job-1');
+
+    const chip = screen.getByRole('button', { name: '+ Board reference kit' });
+    expect(chip).toBeInTheDocument();
+    await user.click(chip);
+    expect(screen.getByText(/Feels: Amber CRT\./)).toBeInTheDocument();
+  });
 });

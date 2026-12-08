@@ -272,6 +272,7 @@ export default function useCodeAnimationRunner({ jobId, draftId }) {
       setEffort(next.input.effort || '');
       setBuilt(next.prompt ? {
         prompt: next.prompt,
+        promptAdditions: next.promptAdditions || [],
         attachments: next.attachments || [],
         frame: next.frame,
         audioUrl: next.audioUrl,
@@ -308,7 +309,7 @@ export default function useCodeAnimationRunner({ jobId, draftId }) {
     setStarting(false);
     if (!started) return;
     locallyStartedJobIdRef.current = started.id;
-    setBuilt({ prompt: started.prompt, attachments: started.attachments, frame: started.frame, audioUrl: started.audioUrl, moodBoardId: started.moodBoardId, briefKey });
+    setBuilt({ prompt: started.prompt, promptAdditions: started.promptAdditions || [], attachments: started.attachments, frame: started.frame, audioUrl: started.audioUrl, moodBoardId: started.moodBoardId, briefKey });
     setJob(started);
     setPreview(null);
     navigate(`/code-animation/${encodeURIComponent(started.id)}`);

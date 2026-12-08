@@ -111,7 +111,7 @@ export async function composeBoardPrompt({ board, sourceBoards, providerId, mode
   // Pin recomposition must not reinforce its last output; combined boards use source styles.
   const context = sourceBoards
     ? { sourceStyles: sourceBoards.map(source => ({ name: source.name, style: source.style })) }
-    : collectBoardStyleContext(withAnalysesFirst({ ...board, style: null }));
+    : collectBoardStyleContext(withAnalysesFirst({ ...board, style: null, taste: null }));
   const fed = sourceBoards ? 0 : context.items.filter((it) => it.analyzedPrompt || it.caption).length;
   if (!sourceBoards && !fed) {
     throw new ServerError(

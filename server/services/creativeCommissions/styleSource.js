@@ -48,15 +48,6 @@ async function orSkipMissing(label, promise, fallback) {
  * Returns '' when there is nothing to say.
  */
 function renderCommissionStyleSource({ universe = null, board = null, images = [] }) {
-  const sections = [];
-  if (universe) {
-    const lines = [`The look comes from the universe "${universe.name}" — match its established style so this work sits beside its other artwork.`];
-    lines.push(...universeStyleLines(universe));
-    if (isNonBlankStr(universe.styleNotes)) lines.push(`Tone and staging notes: ${universe.styleNotes}`);
-    sections.push(lines.join('\n'));
-  }
-  const boardText = moodBoardSection(board);
-  if (boardText) sections.push(boardText);
   const imageLines = images.map((image, index) => {
     const origin = image.origin === 'mood-board' ? 'mood board' : 'universe';
     return `${index + 1}. ${trimTo(image.label, IMAGE_LABEL_MAX)} [${origin}] ${image.url}`;
@@ -64,10 +55,22 @@ function renderCommissionStyleSource({ universe = null, board = null, images = [
   const imageBlock = imageLines.length
     ? `Reference images (served by PortOS at these paths — study them for palette, composition, texture, and lighting):\n${imageLines.join('\n')}`
     : '';
-  if (!sections.length && !imageBlock) return '';
   // The image list is short and bounded; the free text gives way first.
-  const textBudget = MAX_STYLE_SOURCE_LEN - STYLE_SOURCE_HEADER.length - 1 - (imageBlock ? imageBlock.length + 2 : 0);
-  const text = clamp(sections.join('\n\n'), Math.max(0, textBudget));
+  const textBudget = Math.max(0, MAX_STYLE_SOURCE_LEN - STYLE_SOURCE_HEADER.length - 1 - (imageBlock ? imageBlock.length + 2 : 0));
+  const sections = [];
+  let remainingBudget = textBudget;
+  if (universe) {
+    const lines = [`The look comes from the universe "${universe.name}" — match its established style so this work sits beside its other artwork.`];
+    lines.push(...universeStyleLines(universe));
+    if (isNonBlankStr(universe.styleNotes)) lines.push(`Tone and staging notes: ${universe.styleNotes}`);
+    const universeSection = lines.join('\n');
+    sections.push(universeSection);
+    remainingBudget = Math.max(0, remainingBudget - universeSection.length - 2);
+  }
+  const boardText = moodBoardSection(board, { maxChars: remainingBudget });
+  if (boardText) sections.push(boardText);
+  if (!sections.length && !imageBlock) return '';
+  const text = clamp(sections.join('\n\n'), textBudget);
   return `${STYLE_SOURCE_HEADER}\n${[text, imageBlock].filter(Boolean).join('\n\n')}`;
 }
 

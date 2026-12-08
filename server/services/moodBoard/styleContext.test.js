@@ -106,4 +106,46 @@ describe('collectBoardStyleContext', () => {
     expect(idx[idx.length - 1]).toBeGreaterThan(190);
     expect(ctx.droppedItems).toBe(140);
   });
+
+  it('carries saved taste through and reserves its rule sheet characters from the item budget', () => {
+    const taste = {
+      feels: 'Amber CRT terminal.',
+      rules: ['2px borders everywhere.', '80% dark ground.', '12px mono labels.'],
+      avoid: ['soft shadows'],
+      signature: 'Blinking amber prompt.',
+      tokens: {
+        ground: '#101210',
+        surface: '#1a1e1a',
+        ink: '#f4c668',
+        inkSoft: '#9c7f44',
+        line: '#2f382f',
+        accent: '#ff9d2e',
+        font: 'ui-monospace, monospace',
+        radius: '2px',
+      },
+      demoHtml: '<html><head><style>:root{}</style><style>.taste-root{color:red;}</style></head><body><section class="application taste-root"><div>ok</div></section></body></html>',
+      providerId: 'openai',
+      model: 'gpt-5',
+    };
+    const withoutTaste = collectBoardStyleContext(boardWith([analyzedItem]));
+    expect(withoutTaste.taste).toBeNull();
+
+    const ctx = collectBoardStyleContext({ ...boardWith([analyzedItem]), taste });
+    expect(ctx.taste).toEqual({
+      feels: taste.feels,
+      rules: taste.rules,
+      avoid: taste.avoid,
+      signature: taste.signature,
+      tokens: taste.tokens,
+      demoHtml: taste.demoHtml,
+    });
+    expect(ctx.taste).not.toHaveProperty('providerId');
+
+    // Reserve rule-sheet text budget from the 24k item cap without letting raw demoHtml wipe out items.
+    const big = Array.from({ length: 50 }, (_, i) => ({ id: `t${i}`, type: 'text', text: 'x'.repeat(600) }));
+    const overWithout = collectBoardStyleContext(boardWith(big));
+    const overWith = collectBoardStyleContext({ ...boardWith(big), taste: { ...taste, demoHtml: '<div>x</div>'.repeat(4000) } });
+    expect(overWith.items.length).toBeGreaterThan(0);
+    expect(overWith.items.length).toBeLessThanOrEqual(overWithout.items.length);
+  });
 });

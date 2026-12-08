@@ -8,6 +8,7 @@
 import { MUSIC_VIDEO_MAX_SUBJECTS, MUSIC_VIDEO_MAX_VISUAL_REFERENCES } from '../../lib/musicVideo/musicVideoLimits.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { collectBoardStyleContext } from '../../lib/moodBoardStyleContext.js';
+import { moodBoardTasteKit } from '../../lib/styleSourcePrompt.js';
 import {
   assembleUniverseStyleText,
   universeStyleRefusal,
@@ -44,15 +45,25 @@ function universeStyleSnapshot(universe) {
 // avoid list) over its raw item captions, which name the pictured places and
 // subjects ("a woman sitting in a bathtub") rather than the look.
 function moodBoardStyleSnapshot(board) {
+  const kit = moodBoardTasteKit(board?.taste);
   const synthesized = board?.style?.prompt?.trim();
   if (synthesized) {
     const avoid = board.style.negativePrompt?.trim();
-    return [synthesized, avoid ? `Avoid: ${avoid}` : ''].filter(Boolean).join('\n').slice(0, STYLE_SNAPSHOT_MAX);
+    const base = [synthesized, avoid ? `Avoid: ${avoid}` : ''].filter(Boolean).join('\n');
+    const kitReserve = kit ? kit.length + 1 : 0;
+    const boundedBase = kitReserve && base.length + kitReserve > STYLE_SNAPSHOT_MAX
+      ? base.slice(0, Math.max(0, STYLE_SNAPSHOT_MAX - kitReserve))
+      : base;
+    return [boundedBase, kit].filter(Boolean).join('\n').slice(0, STYLE_SNAPSHOT_MAX);
   }
   const context = board ? collectBoardStyleContext(board) : null;
   if (!context) return '';
-  return [context.name, context.description, ...context.items.map((item) => Object.values(item).join('; '))]
-    .filter(Boolean).join('\n').slice(0, STYLE_SNAPSHOT_MAX);
+  const head = [context.name, context.description].filter(Boolean).join('\n');
+  const kitReserve = kit ? kit.length + 1 : 0;
+  const headReserve = head ? head.length + 1 : 0;
+  const itemsRoom = Math.max(0, STYLE_SNAPSHOT_MAX - headReserve - kitReserve);
+  const itemsText = context.items.map((item) => Object.values(item).join('; ')).join('\n').slice(0, itemsRoom);
+  return [head, itemsText, kit].filter(Boolean).join('\n').slice(0, STYLE_SNAPSHOT_MAX);
 }
 
 // A dangling or deleted source yields an empty snapshot rather than failing the
