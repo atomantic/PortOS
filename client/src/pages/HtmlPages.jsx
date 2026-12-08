@@ -1,5 +1,6 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { htmlStoryMusicChoice, htmlStoryRunLabel } from '../../../server/lib/htmlStoryBench.js';
+import { htmlPagesAllowToolsByDefault, htmlPagesToolAccessForced, htmlPagesToolLabel } from '../../../server/lib/htmlPagesToolAccess.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from '../lib/router/index.js';
@@ -79,6 +80,7 @@ const musicLine = (run) => {
 /** Where a run's pages came from, for card and column subtitles: the provider and effort for a route, else the runtime. */
 const runSource = (run) => [
   ...(run.route ? [run.route.providerName, run.route.effort] : [run.backend]),
+  htmlPagesToolLabel(run),
   htmlStoryRunLabel(run.storyChallenge),
 ].filter(Boolean).join(' · ');
 
@@ -111,16 +113,32 @@ function TargetRow({ rowKey, index, installed, duplicate, onChange, onRemove }) 
   const [local, setLocal] = useState(null);
   const localRef = useRef(null);
   const [effort, setEffort] = useState('');
+  const [restricted, setRestricted] = useState(true);
   const localEntry = local ? installed.find((p) => p.id === local.providerId) : null;
   const providerId = localEntry ? local.providerId : (routeAvailable ? selectedProviderId : '');
   const model = localEntry ? local.model : (routeAvailable ? selectedModel : '');
+  const selectedProvider = localEntry ? null : providers.find((provider) => provider.id === providerId) || null;
+  const forcedToolFree = htmlPagesToolAccessForced(selectedProvider);
+
+  useEffect(() => {
+    if (!providerId) return;
+    if (localEntry) {
+      setRestricted(true);
+      return;
+    }
+    const provider = providers.find((item) => item.id === providerId) || null;
+    setRestricted(htmlPagesToolAccessForced(provider) || !htmlPagesAllowToolsByDefault(provider));
+    // Reset only when the picked provider changes. `providers` is a fresh array each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [providerId]);
 
   useEffect(() => {
     let target = null;
-    if (localEntry) target = local.model ? { backend: localEntry.backend, modelId: local.model } : null;
-    else if (routeAvailable) target = { providerId: selectedProviderId, model: selectedModel || null, effort: effort || null };
+    const allowTools = !restricted && !forcedToolFree;
+    if (localEntry) target = local.model ? { backend: localEntry.backend, modelId: local.model, allowTools } : null;
+    else if (routeAvailable) target = { providerId: selectedProviderId, model: selectedModel || null, effort: effort || null, allowTools };
     onChange(rowKey, target);
-  }, [rowKey, onChange, localEntry, local, routeAvailable, selectedProviderId, selectedModel, effort]);
+  }, [rowKey, onChange, localEntry, local, routeAvailable, selectedProviderId, selectedModel, effort, restricted, forcedToolFree]);
 
   const pickProvider = (id) => {
     setEffort('');
@@ -163,6 +181,22 @@ function TargetRow({ rowKey, index, installed, duplicate, onChange, onRemove }) 
           dense
         />
         {duplicate && <p role="alert" className="mt-1 text-[11px] text-port-error">Already picked above.</p>}
+        {providerId && (
+          <label className="mt-2 flex items-start gap-2 text-xs text-gray-300">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={restricted || forcedToolFree}
+              disabled={forcedToolFree}
+              onChange={(event) => setRestricted(event.target.checked)}
+              aria-label={`Restricted (HTML only, no write access) for ${index + 1}`}
+            />
+            <span>
+              Restricted (HTML only, no write access)
+              {forcedToolFree && <span className="mt-0.5 block text-[11px] text-gray-500">OpenCode on MTPLX is always tool-free.</span>}
+            </span>
+          </label>
+        )}
       </div>
       <button type="button" onClick={() => onRemove(rowKey)} aria-label={`Remove model ${index + 1}`} className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-gray-500 hover:text-port-error"><X size={14} /></button>
     </div>
@@ -216,7 +250,7 @@ function RunForm({ catalog, onStarted }) {
     setStarting(true);
     const runs = await startHtmlPageRuns(
       {
-        models: targets.filter((t) => t.backend).map(({ backend, modelId }) => ({ backend, modelId })),
+        models: targets.filter((t) => t.backend).map(({ backend, modelId, allowTools }) => ({ backend, modelId, allowTools })),
         routes: targets.filter((t) => !t.backend),
         ...(challenge ? { storyChallenge: challenge.id, ...(director ? { pages: [seed] } : {}) } : { pages }),
       },

@@ -35,20 +35,23 @@ describe('brief', () => {
 });
 
 describe('extractHtmlDocument', () => {
-  it('cuts the document out of a fence and preamble, unchanged', () => {
+  it('cuts the document out of a fence and a following line, and drops prose after </html>', () => {
     expect(extractHtmlDocument(`Sure!\n\`\`\`html\n${good}\n\`\`\`\nEnjoy`)).toBe(good);
-    expect(extractHtmlDocument(`Here it is: ${good}`)).toBe(good);
+    expect(extractHtmlDocument(`Here it is:\n${good}\nThanks`)).toBe(good);
   });
-  it('takes the last document start, so a plan that mentions the doctype is skipped', () => {
-    expect(extractHtmlDocument(`I will start with <!doctype html> and then add <html lang="en"> tags.\n\n${good}`)).toBe(good);
+  it('takes the last complete document, so a plan that mentions the doctype is skipped', () => {
+    const plan = 'After you approve this plan, the reply is only the document, starting at `<!doctype html>`.';
+    expect(extractHtmlDocument(`${plan}\n\n${good}`)).toBe(good);
+    expect(extractHtmlDocument(plan)).toBe('');
   });
-  it('does not treat reasoning prose that mentions tags as a page', () => {
+  it('does not treat reasoning prose or a bare fragment as a page', () => {
     expect(extractHtmlDocument('Let me think. I will use an <svg> for the orbits and a <div> for the controls, then write the code.')).toBe('');
-    expect(extractHtmlDocument('<header>bare fragment</header><main></main>')).toBe('<header>bare fragment</header><main></main>');
+    expect(extractHtmlDocument('<header>bare fragment</header><main></main>')).toBe('');
+    expect(extractHtmlDocument(`Here it is: ${good}`)).toBe('');
   });
-  it('keeps a truncated document as truncated and returns nothing for a reply without HTML', () => {
-    const cut = good.replace('</html>', '');
-    expect(extractHtmlDocument(cut)).toBe(cut);
+  it('rejects a truncated document and a reply without HTML', () => {
+    expect(extractHtmlDocument(good.replace('</html>', ''))).toBe('');
+    expect(extractHtmlDocument('<!doctype html>\n<html><body>cut')).toBe('');
     expect(extractHtmlDocument('I cannot do that.')).toBe('');
     expect(extractHtmlDocument('')).toBe('');
   });

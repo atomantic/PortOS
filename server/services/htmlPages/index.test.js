@@ -7,10 +7,11 @@ const store = new Map();
 vi.mock('./db.js', () => ({
   listRuns: vi.fn(async () => [...store.values()].filter((r) => !r.deleted)),
   getRun: vi.fn(async (id) => store.get(id) ?? null),
-  createRun: vi.fn(async ({ backend, modelId, route = null, pageCount, themes, planPrompts, prompts, storyChallenge }) => {
+  createRun: vi.fn(async (fields) => {
     const run = {
-      id: `run-${store.size + 1}`, backend, modelId, route, pageCount, themes, planPrompts, prompts, storyChallenge, status: 'queued',
-      progress: { done: 0, total: pageCount }, pages: [], detail: null, error: null, deleted: false,
+      id: `run-${store.size + 1}`, status: 'queued',
+      progress: { done: 0, total: fields.pageCount }, pages: [], detail: null, error: null, deleted: false,
+      ...fields,
     };
     store.set(run.id, run);
     return run;
@@ -159,6 +160,7 @@ describe('startRuns', () => {
     expect(generate.mock.calls.map(([args]) => args.prompt)).toEqual([
       queued.planPrompts[0], htmlPagePrompt(PAGES[0], PLAN), queued.planPrompts[1], htmlPagePrompt(PAGES[1], PLAN),
     ]);
+    expect(generate.mock.calls[0][0]).toMatchObject({ timeoutMs: 12 * 60 * 60 * 1000, progressBound: true });
     expect(run.pages[1]).toMatchObject({ planPrompt: queued.planPrompts[1], plan: PLAN, planError: null, prompt: htmlPagePrompt(PAGES[1], PLAN) });
     expect(run.pages.map((p) => p.html)).toEqual([goodPage, goodPage]);
     expect(run.detail).toMatchObject({ verdict: 'passed', complete: 2, pageCount: 2 });
@@ -179,12 +181,12 @@ describe('startRuns', () => {
     expect(run.pages.map((p) => p.html)).toEqual([goodPage, goodPage]);
   });
 
-  it('keeps a page the model truncated as returned and scores the run partial', async () => {
+  it('does not store a truncated reply as a page and scores the run partial', async () => {
     replyWith({ text: goodPage }, { text: goodPage.replace('</html>', '') });
     const [queued] = await startRuns({ models: [model], pages: PAGES });
     const run = await settled(queued.id);
     expect(run.status).toBe('complete');
-    expect(run.pages[1].html.endsWith('</html>')).toBe(false);
+    expect(run.pages[1]).toMatchObject({ html: '', error: expect.stringContaining('did not return a complete HTML document') });
     expect(run.detail.verdict).toBe('partial');
   });
 
@@ -192,7 +194,7 @@ describe('startRuns', () => {
     generate.mockResolvedValue({ text: 'Let me think about the <svg> and the <div> first. Then I will write the code.', timings: { completionTokens: 48_000 } });
     const [queued] = await startRuns({ models: [model], pages: PAGES.slice(0, 1) });
     const run = await settled(queued.id);
-    expect(run.pages[0]).toMatchObject({ html: '', error: 'Model returned no HTML', hitTokenLimit: true });
+    expect(run.pages[0]).toMatchObject({ html: '', error: expect.stringContaining('did not return a complete HTML document'), hitTokenLimit: true });
     expect(run.detail.verdict).toBe('failed');
   });
 
@@ -260,11 +262,26 @@ describe('other targets', () => {
     expect(run).toMatchObject({ status: 'complete', error: null, detail: { verdict: 'passed', rendered: 1 } });
     // A provider route reports no token count; null, never a made-up zero.
     expect(run.pages[0]).toMatchObject({ completionTokens: null, tokensPerSecond: null });
-    expect(runPromptThroughProvider.mock.calls.map(([args]) => args.prompt)).toEqual([queued.planPrompts[0], htmlPagePrompt(PAGES[0], PLAN)]);
-    expect(runPromptThroughProvider.mock.calls[1][0]).toMatchObject({
+    const calls = runPromptThroughProvider.mock.calls.map(([args]) => args);
+    expect(calls[0].prompt).toBe(queued.planPrompts[0]);
+    expect(calls.at(-1).prompt).toBe(run.pages[0].prompt);
+    expect(calls.at(-1).prompt).toContain(htmlPagePrompt(PAGES[0], PLAN));
+    expect(calls.at(-1)).toMatchObject({
       provider: expect.objectContaining({ id: providerId, type: providers[providerId].type }),
-      prompt: run.pages[0].prompt, model: 'example-default', effort: 'high', allowFallback: false, reportFailure: false, toolFree: true, source: 'html-pages-bench',
+      model: 'example-default', effort: 'high', allowFallback: false, reportFailure: false, toolFree: false,
+      absoluteTimeoutMs: 0, stallTimeoutMs: 12 * 60 * 60 * 1000, source: 'html-pages-bench',
     });
+    expect(calls.at(-1).timeout({ type: 'cli', timeout: 300000 })).toBe(0);
+    expect(calls.at(-1).timeout({ type: 'api', timeout: 0 })).toBe(12 * 60 * 60 * 1000);
+    if (providerId === 'example-cli') {
+      expect(calls.at(-1).prompt).toContain('Agent delivery');
+      expect(calls.at(-1).prompt).toContain('page.html');
+      expect(calls.at(-1).provider.args).toContain('--dangerously-skip-permissions');
+      expect(calls.at(-1).provider.args.join(' ')).not.toContain('--permission-mode plan');
+      expect(calls.at(-1).provider.args).not.toContain('--no-subagents');
+    } else {
+      expect(calls.at(-1).prompt).toBe(htmlPagePrompt(PAGES[0], PLAN));
+    }
     expect(generate).not.toHaveBeenCalled();
   });
 
@@ -272,7 +289,10 @@ describe('other targets', () => {
     runPromptThroughProvider.mockImplementation(async ({ prompt }) => ({ text: isPlanRequest(prompt) ? PLAN : reply }));
     const [queued] = await startRuns({ routes: [{ providerId: 'example-api' }], pages: [PAGES[0]] });
     const run = await settled(queued.id);
-    const failure = { error: 'Model returned no HTML', passed: 0, total: 6, bytes: 0 };
+    const failure = {
+      error: reply.trim() ? expect.stringContaining('did not return a complete HTML document') : 'Model returned no HTML',
+      passed: 0, total: 6, bytes: 0,
+    };
     expect(run).toMatchObject({
       status: 'failed',
       error: failure.error,
@@ -296,7 +316,7 @@ describe('other targets', () => {
     const recovered = reply === goodPage;
     const error = recovered ? null : matched
       ? 'Model returned no HTML. The first turn reached the 48000-token output limit, using 47998 tokens on thinking and returning no answer text.'
-      : 'Model returned no HTML';
+      : expect.stringContaining('did not return a complete HTML document');
     expect(run).toMatchObject({
       status: recovered ? 'complete' : 'failed',
       error,
@@ -310,10 +330,13 @@ describe('other targets', () => {
     const routeOptions = {
       provider: expect.objectContaining({ id: 'example-splash' }),
       model: 'inkling2-mini', effort: 'xhigh', maxTokens: 128_000, toolFree: true, allowFallback: false,
+      absoluteTimeoutMs: 0, stallTimeoutMs: 12 * 60 * 60 * 1000,
     };
     expect(plan).toMatchObject({ ...routeOptions, prompt: queued.planPrompts[0] });
     expect(plan).not.toHaveProperty('captureClaudeOutputLimit');
-    expect(page).toMatchObject({ ...routeOptions, prompt: htmlPagePrompt(PAGES[0], PLAN), captureClaudeOutputLimit: true });
+    expect(page).toMatchObject({ ...routeOptions, captureClaudeOutputLimit: true });
+    expect(page.prompt).toContain(htmlPagePrompt(PAGES[0], PLAN));
+    expect(page.prompt).not.toContain('page.html');
     expect(writePageFile).toHaveBeenCalledTimes(recovered ? 1 : 0);
   });
 
@@ -326,7 +349,7 @@ describe('other targets', () => {
     expect(run).toMatchObject({
       status: 'complete',
       error: null,
-      pages: [{ html: '', error: 'Model returned no HTML', passed: 0 }, { html: goodPage, error: null, passed: 6 }],
+      pages: [{ html: '', error: expect.stringContaining('did not return a complete HTML document'), passed: 0 }, { html: goodPage, error: null, passed: 6 }],
       detail: { verdict: 'partial', rendered: 1, complete: 1 },
     });
     expect(writePageFile.mock.calls).toEqual([[queued.id, 1, PAGES[1], goodPage]]);
@@ -382,7 +405,7 @@ describe('other targets', () => {
     expect(run.pages[0]).toMatchObject({ html: goodPage, plan: PLAN });
     expect(runPromptThroughProvider.mock.lastCall[0]).toMatchObject({
       provider: expect.objectContaining({ id: route.providerId, args: providers['opencode-mtplx'].args }),
-      model: route.model, toolFree: false, allowFallback: false,
+      model: route.model, toolFree: true, allowFallback: false,
     });
     expect(runPromptThroughProvider.mock.lastCall[0]).not.toHaveProperty('isolateMtplxOpenCode');
   });
@@ -485,6 +508,54 @@ describe('other targets', () => {
   it.each(['gone', 'disabled-provider'])('refuses an unavailable provider (%s) before queueing anything', async (providerId) => {
     await expect(startRuns({ routes: [{ providerId }], pages: PAGES })).rejects.toMatchObject({ status: 409, code: 'HTML_PAGES_PROVIDER_UNAVAILABLE' });
     expect(store.size).toBe(0);
+  });
+
+  it('stores a restricted CLI as chat-only and resumes it that way', async () => {
+    runPromptThroughProvider.mockImplementation(async ({ prompt }) => ({ text: isPlanRequest(prompt) ? PLAN : 'a written plan, not a document' }));
+    const [queued] = await startRuns({ routes: [{ providerId: 'example-cli', allowTools: false }], pages: [PAGES[0]] });
+    expect(queued).toMatchObject({ allowTools: false, toolAccess: 'restricted' });
+    expect((await settled(queued.id)).pages[0].html).toBe('');
+    expect(runPromptThroughProvider.mock.calls.at(-1)[0]).toMatchObject({ toolFree: true });
+    expect(runPromptThroughProvider.mock.calls.at(-1)[0].prompt).not.toContain('page.html');
+    runPromptThroughProvider.mockImplementation(async ({ prompt }) => ({ text: isPlanRequest(prompt) ? PLAN : goodPage }));
+    await resumeRun(queued.id);
+    expect((await settled(queued.id)).pages[0].html).toBe(goodPage);
+    expect(runPromptThroughProvider.mock.calls.at(-1)[0].toolFree).toBe(true);
+    expect((await readRun(queued.id)).allowTools).toBe(false);
+  });
+
+  it('defaults local models and gateways to restricted, known CLIs to full access, and keeps MTPLX OpenCode tool-free', async () => {
+    generate.mockResolvedValue({ text: goodPage });
+    runPromptThroughProvider.mockResolvedValue({ text: goodPage });
+    const [local] = await startRuns({ models: [{ backend: 'ollama', modelId: 'example-coder:7b' }], pages: [PAGES[0]] });
+    const [overridden] = await startRuns({ models: [{ backend: 'ollama', modelId: 'example-coder:7b', allowTools: true }], pages: [PAGES[0]] });
+    const [cli] = await startRuns({ routes: [{ providerId: 'example-cli' }], pages: [PAGES[0]] });
+    providers.openrouter = { name: 'OpenRouter', type: 'api' };
+    const [gateway] = await startRuns({ routes: [{ providerId: 'openrouter' }], pages: [PAGES[0]] });
+    const [forced] = await startRuns({
+      routes: [{ providerId: 'opencode-mtplx', model: providers['opencode-mtplx'].models[0], allowTools: true }],
+      pages: [PAGES[0]],
+    });
+    expect(local).toMatchObject({ allowTools: false, toolAccess: 'restricted' });
+    expect(overridden).toMatchObject({ allowTools: true, toolAccess: 'full' });
+    expect(cli).toMatchObject({ allowTools: true, toolAccess: 'full' });
+    expect(gateway).toMatchObject({ allowTools: false, toolAccess: 'restricted' });
+    expect(forced).toMatchObject({ allowTools: false, toolAccess: 'forced' });
+    delete providers.openrouter;
+  });
+
+  it('keeps a written HTML file when the CLI reply is only a plan that mentions the doctype', async () => {
+    const prose = 'Nothing is committed. After you approve this plan, the reply is only the document, starting at `<!doctype html>`.';
+    runPromptThroughProvider.mockImplementation(async ({ prompt, cwd }) => {
+      if (isPlanRequest(prompt)) return { text: PLAN };
+      await writeFile(join(cwd, 'page.html'), goodPage);
+      return { text: prose };
+    });
+    const [queued] = await startRuns({ routes: [{ providerId: 'example-cli' }], pages: [PAGES[0]] });
+    const run = await settled(queued.id);
+    expect(run.pages[0]).toMatchObject({ html: goodPage, error: null });
+    expect(run.pages[0].html).not.toContain('Nothing is committed');
+    expect(run.status).toBe('complete');
   });
 
   it.each(['antigravity-cli', 'antigravity-tui', 'example-tui', 'example-sandbox'])('runs %s directly through the shared prompt runner with toolFree disabled', async (providerId) => {

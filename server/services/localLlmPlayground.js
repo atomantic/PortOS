@@ -176,6 +176,8 @@ export async function runLocalLlmTest({
   temperature = 0.3,
   maxTokens = 1000,
   timeoutMs = 300000,
+  // When set, timeoutMs is a no-progress bound: each streamed chunk re-arms it.
+  progressBound = false,
   // Backend-specific request knobs merged into the chat-completions body (see
   // `lib/localModelTuning.js#requestBody`). Empty for a plain playground run.
   extraBody = {},
@@ -216,7 +218,7 @@ export async function runLocalLlmTest({
         runtime: backend,
         endpoint,
         apiKey,
-        modelId, prompt, systemPrompt, images, temperature, maxTokens, timeoutMs, extraBody,
+        modelId, prompt, systemPrompt, images, temperature, maxTokens, timeoutMs, progressBound, extraBody,
         signal: clientSignal,
         onToken,
       }), { signal: clientSignal });
@@ -263,7 +265,13 @@ export async function runLocalLlmTest({
     }
 
     // Either the caller's deadline or a browser disconnect ends the upstream request.
-    const timeoutHandle = setTimeout(() => timeoutController.abort(), timeoutMs);
+    let timeoutHandle = null;
+    const armTimeout = () => {
+      clearTimeout(timeoutHandle);
+      if (!(timeoutMs > 0)) return;
+      timeoutHandle = setTimeout(() => timeoutController.abort(), timeoutMs);
+    };
+    armTimeout();
     const signal = anyAbortSignal([clientSignal, timeoutController.signal]);
     const text = await streamChatCompletion({
       provider,
@@ -279,6 +287,7 @@ export async function runLocalLlmTest({
       nativeOllamaUsage,
       onStats,
       onChunk: (chunk, kind = 'content') => {
+        if (progressBound && chunk) armTimeout();
         // First token of EITHER channel marks TTFT: for a reasoning model the
         // first thing it emits is reasoning, so timing it from that chunk is the
         // honest time-to-first-token (previously reasoning-only runs reported a
@@ -374,6 +383,7 @@ export async function runEndpointLlmTest({
   temperature = 0.3,
   maxTokens = 1000,
   timeoutMs = 300000,
+  progressBound = false,
   extraBody = {},
   signal: clientSignal,
   onToken,
@@ -383,7 +393,13 @@ export async function runEndpointLlmTest({
   let usage = null;
   let streamChunks = 0;
   const timeoutController = new AbortController();
-  const timeoutHandle = setTimeout(() => timeoutController.abort(), timeoutMs);
+  let timeoutHandle = null;
+  const armTimeout = () => {
+    clearTimeout(timeoutHandle);
+    if (!(timeoutMs > 0)) return;
+    timeoutHandle = setTimeout(() => timeoutController.abort(), timeoutMs);
+  };
+  armTimeout();
   const signal = anyAbortSignal([clientSignal, timeoutController.signal]);
 
   try {
@@ -398,6 +414,7 @@ export async function runEndpointLlmTest({
       signal,
       onStats: (stats) => { usage = stats; },
       onChunk: (chunk, kind = 'content') => {
+        if (progressBound && chunk) armTimeout();
         if (!firstChunkAt && chunk) firstChunkAt = Date.now();
         if (chunk) streamChunks += 1;
         if (chunk) return onToken?.(chunk, kind);

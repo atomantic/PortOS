@@ -23,6 +23,7 @@ import { getClaudeSettingsEnv } from '../lib/claudeSettingsEnv.js';
 import { resolveCliSpawn, needsProcessGroup, processGroupKillable, trackDetachedGroup } from '../lib/credentialBootstrap.js';
 import { createImmediateFallbackSignalDetector, ERROR_CATEGORIES } from '../lib/aiToolkit/errorDetection.js';
 import { killProcessTree, guardChildStdin, deliverChildStdin } from '../lib/bufferedSpawn.js';
+import { activityAdvanced, sampleCliActivity } from '../lib/cliRunActivity.js';
 import { isHostShuttingDown } from '../lib/hostShutdown.js';
 // `./ollamaAgentContext.js` (and the ollama daemon manager behind it) is imported
 // lazily inside the predicate-gated branch below, NOT here — see that call site.
@@ -390,7 +391,7 @@ export async function executeCliRun(options) {
 }
 
 async function executeAdmittedCliRun({
-  runId, provider, prompt, workspacePath, screenshots = [], onData, onComplete, timeout,
+  runId, provider, prompt, workspacePath, screenshots = [], onData, onComplete, timeout, stallTimeoutMs = 0,
   reportFailure = true, toolFree = false, isolateMtplxOpenCode = false, beforeExecute, maxTokens, captureClaudeOutputLimit = false,
 }, permit) {
   const toolkit = requireToolkit();
@@ -531,6 +532,7 @@ async function executeAdmittedCliRun({
     ? await import('./ollamaAgentContext.js').then(({ beginOllamaAgentWork }) => beginOllamaAgentWork(provider))
     : null;
   let openCodeCwd;
+  let runCwd = effectiveCwd;
   const removeOpenCodeCwd = async () => {
     if (openCodeCwd) await rm(openCodeCwd, { recursive: true, force: true }).catch((error) => {
       console.error(`❌ Failed to remove restricted OpenCode workspace: ${error.code || error.name}`);
@@ -540,7 +542,7 @@ async function executeAdmittedCliRun({
     // OpenCode can import project plugins during discovery even with --pure.
     // Use a fresh cwd outside the workspace as well as private home and XDG roots.
     if (restrictedOpenCodeCommand) openCodeCwd = await mkdtemp(join(tmpdir(), 'portos-opencode-run-'));
-    const runCwd = openCodeCwd || vision?.invocation.cwd || effectiveCwd;
+    runCwd = openCodeCwd || vision?.invocation.cwd || effectiveCwd;
     const childEnv = buildCliChildEnv({
       before: visionSettingsEnv, provider: launchProvider, cwd: runCwd, guard: true,
       ...(toolFreeOpenCode ? { toolFree: true, model: launchModel } : {}),
@@ -631,21 +633,44 @@ async function executeAdmittedCliRun({
     `Run ${runId} onRunStarted hook`,
   );
 
-  // Set timeout (default 5 min, guard against undefined which would fire immediately)
+  // Set timeout (default 5 min, guard against undefined which would fire immediately).
+  // A caller can pass 0 to refuse that wall clock and, with stallTimeoutMs, stop
+  // only after a stretch with no output and no process or workspace activity.
   const effectiveTimeout = timeout ?? provider.timeout ?? 300000;
+  const stallMs = !(effectiveTimeout > 0) && Number(stallTimeoutMs) > 0 ? Number(stallTimeoutMs) : 0;
+  let lastProgressAt = Date.now();
+  let clockStopped = false;
+  const noteProgress = () => { lastProgressAt = Date.now(); };
+  const killForClock = (message) => {
+    if (!childProcess || childProcess.killed) return;
+    console.log(`⏱️ Run ${runId} ${message}`);
+    // Record the verdict BEFORE the kill: the close handler cannot otherwise
+    // tell this SIGKILL apart from a provider failure, and killProcessTree
+    // leaves `exitCode: null` — not the 124 the TUI runner synthesizes for
+    // the same condition.
+    timeoutError = message;
+    killProcessTree(childProcess, 'SIGTERM', { processGroup });
+  };
   const timeoutHandle = effectiveTimeout > 0 ? setTimeout(() => {
-    if (childProcess && !childProcess.killed) {
-      console.log(`⏱️ Run ${runId} timed out after ${effectiveTimeout}ms`);
-      // Record the verdict BEFORE the kill: the close handler cannot otherwise
-      // tell this SIGKILL apart from a provider failure, and killProcessTree
-      // leaves `exitCode: null` — not the 124 the TUI runner synthesizes for
-      // the same condition.
-      timeoutError = `CLI run timed out after ${effectiveTimeout}ms`;
-      killProcessTree(childProcess, 'SIGTERM', { processGroup });
-    }
+    killForClock(`CLI run timed out after ${effectiveTimeout}ms`);
   }, effectiveTimeout) : null;
+  let stallSample = null;
+  const stallHandle = stallMs > 0 ? setInterval(() => {
+    if (clockStopped) return;
+    const pid = childProcess?.pid;
+    void sampleCliActivity(pid, runCwd).then((sample) => {
+      if (clockStopped) return;
+      if (activityAdvanced(stallSample, sample)) noteProgress();
+      stallSample = sample;
+      if (Date.now() - lastProgressAt >= stallMs) {
+        killForClock(`CLI run stalled after ${stallMs}ms with no output or process activity`);
+      }
+    }).catch(() => { /* a failed probe is not a stall */ });
+  }, Math.min(30_000, stallMs)) : null;
+  stallHandle?.unref?.();
 
   childProcess.stdout?.on('data', (data) => {
+    noteProgress();
     if (claudeMessages) {
       claudeMessages.push(stdoutDecoder.write(data));
       return;
@@ -658,6 +683,7 @@ async function executeAdmittedCliRun({
   });
 
   childProcess.stderr?.on('data', (data) => {
+    noteProgress();
     const text = data.toString();
     output += text;
     if (isClaude && !claudeSignInExpiring) {
@@ -716,7 +742,9 @@ async function executeAdmittedCliRun({
     const canceled = !spawnError && !immediateFallbackAnalysis && (stopRequested || hostInterrupted);
 
     try {
+      clockStopped = true;
       if (timeoutHandle) clearTimeout(timeoutHandle);
+      if (stallHandle) clearInterval(stallHandle);
       toolkit.services.runner.unregisterExternalRun(runId);
       cleanupPromptFile();
       await cleanupVisionFiles().catch((error) => console.error(`❌ Failed to clean CLI vision files: ${error.message}`));

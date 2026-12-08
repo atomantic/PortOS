@@ -39,6 +39,7 @@ export const htmlPagePromptParts = () => ({
     'Rules:',
     '- Implement the plan directly. Keep any additional planning brief so you can return the complete page.',
     '- Everything inline: one file with its own <style> and <script>. No external fonts, images, scripts or network requests.',
+    '- You may use subagents when your runtime provides them. The final deliverable is still one standalone HTML document.',
     '- Reply with only the complete HTML document, starting at <!doctype html>.',
   ].join('\n'),
 });
@@ -67,24 +68,28 @@ export const extractHtmlPagePlan = (text) => {
 /** Smallest document that can plausibly be a designed page rather than a stub. */
 const HTML_MIN_BYTES = 1200;
 
+const DOCTYPE_LINE = /(?:^|\n)[ \t]*(<!doctype html\b[^>\n]*>)/gi;
+
 /**
- * Pull the HTML document out of a model reply.
+ * Pull a real HTML document out of a model reply.
  *
- * Models wrap it in a fence or add a sentence of preamble even when told not to; both are format slips, not failures of the page itself, so the document is cut out rather than the whole reply being scored. A thinking model may also write its plan first and mention `<!doctype html>` or `<svg>` in it, so the LAST document start wins and prose that merely mentions tags is not a page. The page is kept exactly as written — nothing is repaired — so a truncated one still reads as truncated.
+ * The doctype has to sit at the start of a line (a fenced block's body is such a line). After it there must be an `<html>` element and a closing `</html>`. A mention inside a sentence, including a plan that says it will start at `<!doctype html>`, is not a page. The last complete document wins, and the cut ends at `</html>` so trailing prose is not stored. Nothing is repaired.
  *
- * @returns {string} the document, or '' when the reply holds no HTML at all
+ * @returns {string} the document, or '' when the reply holds no complete document
  */
 export function extractHtmlDocument(text) {
-  const raw = String(text || '');
-  const fenced = /```(?:html)?[ \t]*\r?\n([\s\S]*?)(?:\r?\n```|$)/i.exec(raw);
-  const body = fenced && /<(?:!doctype|html|body|style|div|canvas|svg)\b/i.test(fenced[1]) ? fenced[1] : raw;
-  // A doctype opens the document when there is one; `<html>` alone only when there is not, so the two never split a single document.
-  const lastIndex = (re) => [...body.matchAll(re)].reduce((_, match) => match.index, -1);
-  const doctype = lastIndex(/<!doctype html/gi);
-  const start = doctype >= 0 ? doctype : lastIndex(/<html[\s>]/gi);
-  if (start >= 0) return body.slice(start).trim();
-  // No document start: accept a bare fragment only when the whole reply is markup, never prose that mentions a tag.
-  return /^\s*<[a-z]/i.test(body) ? body.trim() : '';
+  const raw = String(text || '').replace(/\r\n/g, '\n');
+  let document = '';
+  for (const match of raw.matchAll(DOCTYPE_LINE)) {
+    const start = match.index + match[0].length - match[1].length;
+    const slice = raw.slice(start);
+    const open = /<html\b/i.exec(slice);
+    if (!open) continue;
+    const close = /<\/html>/i.exec(slice.slice(open.index));
+    if (!close) continue;
+    document = slice.slice(0, open.index + close.index + '</html>'.length).trim();
+  }
+  return document;
 }
 
 /**

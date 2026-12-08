@@ -99,6 +99,7 @@ export async function executeProviderRunOnce({
   onRunSettled,
   beforeExecute,
   timeout: timeoutOverride,
+  stallTimeoutMs = 0,
   absoluteTimeoutMs,
   apiResponseFormat,
   maxTokens,
@@ -311,7 +312,7 @@ export async function executeProviderRunOnce({
     return dispatchProviderRun({
       runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
       prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort: effectiveEffort, toolFree, allowFallback,
-      maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source, reportFailure,
+      maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, stallTimeoutMs, onRunReady, source, reportFailure,
       apiResponseFormat: proactivelySwapped ? undefined : apiResponseFormat,
     }).finally(() => ollamaRun?.release());
   }).finally(() => {
@@ -325,7 +326,7 @@ export async function executeProviderRunOnce({
 function dispatchProviderRun({
   runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
   prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort, toolFree, allowFallback,
-  maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source, reportFailure, apiResponseFormat,
+  maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, stallTimeoutMs = 0, onRunReady, source, reportFailure, apiResponseFormat,
 }) {
   return new Promise((resolve, reject) => {
     let text = '';
@@ -457,7 +458,7 @@ function dispatchProviderRun({
     if (effectiveProvider.type === PROVIDER_TYPES.CLI) {
       executeCliRun({
         runId, provider: providerForRun, prompt, workspacePath: effectiveCwd, screenshots,
-        onData, onComplete, timeout: effectiveTimeout, toolFree, reportFailure,
+        onData, onComplete, timeout: effectiveTimeout, stallTimeoutMs: effectiveTimeout > 0 ? 0 : stallTimeoutMs, toolFree, reportFailure,
         ...(toolFree && !allowFallback && maxTokens != null ? { maxTokens } : {}),
         ...(isolateMtplxOpenCode ? { isolateMtplxOpenCode } : {}),
         ...(captureClaudeOutputLimit && toolFree && !allowFallback ? { captureClaudeOutputLimit } : {}),

@@ -4,6 +4,7 @@ import PageFileActions from './PageFileActions';
 import PagePrompts from './PagePrompts';
 import { getHtmlPageRun } from '../../services/apiHtmlPages.js';
 import { formatCount, formatDurationMs, timeAgo } from '../../lib/formatters';
+import { htmlPagesToolLabel } from '../../../../server/lib/htmlPagesToolAccess.js';
 
 // Enough to fill a wide screen twice; each frame is a live sandboxed page, so the rest wait for "Show more".
 const PAGE_SIZE = 12;
@@ -18,7 +19,10 @@ export const galleryEntries = (runs) => (runs || [])
   .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
 const modelKey = (run) => `${run.backend}:${run.route?.providerId ?? ''}:${run.modelId}`;
-const sourceLabel = (run) => (run.route ? [run.route.providerName, run.route.effort].filter(Boolean).join(' · ') : run.backend);
+const sourceLabel = (run) => [
+  run.route ? [run.route.providerName, run.route.effort].filter(Boolean).join(' · ') : run.backend,
+  htmlPagesToolLabel(run),
+].filter(Boolean).join(' · ');
 
 function GalleryCard({ entry, loadRun, inComparison, compareFull, onCompare }) {
   const { run, page, index, at } = entry;

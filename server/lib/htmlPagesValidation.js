@@ -18,12 +18,18 @@ const htmlPagesRouteSchema = z.object({
   providerId: z.string().trim().min(1).max(200),
   model: z.preprocess(emptyToNull, z.string().max(200).nullable().optional()),
   effort: z.preprocess(emptyToNull, z.enum(EFFORT_LEVELS).nullable().optional()),
+  // Omitted means the server picks from the provider: local runners and gateways start restricted.
+  allowTools: z.boolean().optional(),
 });
 
 const routeKey = (r) => `${r.providerId}:${r.model ?? ''}:${r.effort ?? ''}`;
 
 export const htmlPagesRunSchema = z.object({
-  models: z.array(z.object({ backend: localLlmRuntimeSchema, modelId: localLlmModelIdSchema })).max(HTML_PAGES_MAX_MODELS).default([])
+  models: z.array(z.object({
+    backend: localLlmRuntimeSchema,
+    modelId: localLlmModelIdSchema,
+    allowTools: z.boolean().optional(),
+  })).max(HTML_PAGES_MAX_MODELS).default([])
     .refine((models) => new Set(models.map((m) => `${m.backend}:${m.modelId}`)).size === models.length, {
       message: 'each model may appear only once',
     }),
