@@ -7,7 +7,7 @@
  *
  * Each page is two requests to the run's model: a planning request that expands the brief into a detailed plan, then the page request built from the brief and that plan. Both prompts and the plan are stored on the page so they can be copied and reused on another model.
  *
- * Runs are queued and executed one at a time under the machine-wide heavy-job claim, each page a separate request. Nothing here runs from boot or a read path: `startRuns` is the only way a model is reached, from an explicit request that named the models and page count. Queued and generating runs are tracked live work (Live activity, the idle verdict and the update preflight see them), so the updater waits for them. A run a restart still cut off is reported as failed and never resumed on its own; `resumeRun` re-queues it from its first unfinished page when the person asks.
+ * Runs are queued and executed one at a time under the machine-wide heavy-job claim, each page a separate request. Nothing here runs from boot or a read path: `startRuns` is the only way a model is reached, from an explicit request that named the models and page count. Queued and generating runs are tracked live work (Live activity, the idle verdict and the update preflight see them), so the updater waits for them and navigating away does not cancel them. A run a restart still cut off is reported as failed and never resumed on its own; `resumeRun` re-queues it from its first unfinished page when the person asks. Agentic CLIs are not held to a wall clock; a stall is only a long stretch with no output and no process activity.
  */
 
 import { isDeepStrictEqual } from 'node:util';
@@ -18,6 +18,7 @@ import { ASSESSABLE_RUNTIMES, LOCAL_RUNTIMES, localEndpointPort } from '../../li
 import { awaitMtplxRequest, mtplxRequestLogPath } from '../../lib/mtplxRequestLog.js';
 import { isEmbeddingModel } from '../../lib/localModelHeuristics.js';
 import { htmlPagesProviderCapability } from '../../lib/provider/htmlPagesProvider.js';
+import { htmlPagesAgentProvider } from '../../lib/provider/htmlPagesAgentMode.js';
 import { restrictedOpenCodeExecutable } from '../../lib/provider/restrictedOpenCodeCli.js';
 import { bareLocalModelId } from '../../lib/provider/providerModels.js';
 import { splashHarnessTarget } from '../../lib/provider/splashHarnessContext.js';
@@ -30,14 +31,20 @@ import { generate } from '../modelCapabilityTests.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { createRun, deleteRun as deleteStoredRun, getRun, listRuns as listStoredRuns, mutateRun } from './db.js';
 import { ensurePageFile, pageFileName, removeRunFiles, writePageFile } from './pageFiles.js';
+import { chooseHtmlDocument, createHtmlPagesWorkspace, htmlPagesCliDeliveryPrompt, HTML_PAGE_OUTPUT_NAME, readWorkspaceHtml, removeHtmlPagesWorkspace } from './cliDelivery.js';
 
 const ACTIVE = new Set(['queued', 'generating']);
-// Thinking models spend most of their budget reasoning before the page starts (8,000 left pages cut off mid-CSS; 24,000 still cut off a 35B thinking model mid-page), and a designed page itself runs several thousand tokens. At ~70 tok/s the cap takes about 12 minutes, inside the page timeout.
+// Thinking models spend most of their budget reasoning before the page starts (8,000 left pages cut off mid-CSS; 24,000 still cut off a 35B thinking model mid-page), and a designed page itself runs several thousand tokens. The cap is a token budget, not a wall clock.
 const PAGE_MAX_TOKENS = 48_000;
 // Claude Code requires a request allowance. Ask for its documented ceiling
 // for custom model IDs; Splash enforces the actual room left in context.
 const SPLASH_CLAUDE_MAX_TOKENS = 128_000;
-const PAGE_TIMEOUT_MS = 20 * 60 * 1000;
+// No wall-clock cap. A run that keeps streaming, writing, or using the process
+// tree can take as long as it needs. This is only how long it may sit with
+// none of that before it is treated as stalled.
+const HTML_PAGE_STALL_MS = 12 * 60 * 60 * 1000;
+const htmlPageRunTimeout = (provider) => (provider?.type === 'api' ? Math.max(provider.timeout || 0, HTML_PAGE_STALL_MS) : 0);
+const NO_DOCUMENT_ERROR = 'The model did not return a complete HTML document. A page needs a <!doctype html> line, an <html> element, and a closing </html>.';
 // Within this share of the cap the model was cut off, not finished.
 const TRUNCATION_SHARE = 0.98;
 // Higher than the capability tests' 0.2: this brief asks for variety.
@@ -314,14 +321,15 @@ async function processRun(id) {
           : (planPrompt ? htmlPagePrompt(theme, plan) : (savedPrompt ?? htmlPagePrompt(theme)));
         const startedAt = Date.now();
         // An absent director brief is a failed creative stage, not a baseline render.
-        const result = prompt ? await send(prompt, { captureOutputLimit: true }) : { error: `Director stage failed: ${planError}` };
+        const result = prompt ? await send(prompt, { captureOutputLimit: true, expectDocument: true }) : { error: `Director stage failed: ${planError}` };
         if (controller.signal.aborted) return;
         // Cut to the document, never repaired: a truncated page must read as truncated.
-        const html = extractHtmlDocument(String(result?.text || '')).slice(0, MAX_PAGE_HTML_CHARS);
+        const replyText = String(result?.text || '');
+        const html = extractHtmlDocument(replyText).slice(0, MAX_PAGE_HTML_CHARS);
         const limit = html ? null : result?.reasoningOutputLimit;
         const missingHtmlError = limit
           ? `Model returned no HTML. The first turn reached the ${limit.outputTokens}-token output limit, using ${limit.thinkingTokens} tokens on thinking and returning no answer text.`
-          : noHtmlError;
+          : (replyText.trim() ? NO_DOCUMENT_ERROR : noHtmlError);
         const page = {
           theme,
           html,
@@ -339,7 +347,7 @@ async function processRun(id) {
           plan,
           planError,
           planElapsedMs,
-          prompt,
+          prompt: result?.prompt || prompt,
         };
         await mutateRun(id, (c) => ({ ...c, pages: [...c.pages, page], progress: { done: c.pages.length + 1, total: c.pageCount } }));
         // The record is what counts; a file that could not be written is written from it when first asked for.
@@ -348,7 +356,7 @@ async function processRun(id) {
     };
     const local = (modelId) => (prompt) => generate({
       backend: run.backend, modelId, prompt, maxTokens: PAGE_MAX_TOKENS,
-      temperature: PAGE_TEMPERATURE, timeoutMs: PAGE_TIMEOUT_MS, signal: controller.signal,
+      temperature: PAGE_TEMPERATURE, timeoutMs: HTML_PAGE_STALL_MS, progressBound: true, signal: controller.signal,
     });
     if (run.route) {
       await generatePages((prompt, options) => generateViaProvider(run.route, prompt, controller.signal, options));
@@ -403,9 +411,11 @@ async function reasoningOnlyTimeoutError({ provider, route, capability, message,
 }
 
 /**
- * One page through a provider route: the configured provider, model and effort exactly as picked, with no fallback (the gallery must name what answered). Tool-free providers and compatible MTPLX OpenCode CLIs run tool-free; all other configured CLI and TUI providers run directly. Resolves to the same `{ text, error, timings }` shape `generate` does.
+ * One page through a provider route: the configured provider, model and effort exactly as picked, with no fallback (the gallery must name what answered).
+ * Agentic CLIs run in agent mode, in a private directory, and may write `page.html` or use subagents. The isolated MTPLX OpenCode recipe stays tool-free. API runs have no process. There is no wall-clock cap.
+ * Resolves to the same `{ text, error, timings }` shape `generate` does. `text` is a recovered document when the agent wrote one, otherwise the reply.
  */
-async function generateViaProvider(route, prompt, signal, { captureOutputLimit = false } = {}) {
+async function generateViaProvider(route, prompt, signal, { captureOutputLimit = false, expectDocument = false } = {}) {
   const [{ runPromptThroughProvider }, { stopRun }] = await Promise.all([
     import('../promptRunner.js'), import('../runner.js'),
   ]);
@@ -415,21 +425,27 @@ async function generateViaProvider(route, prompt, signal, { captureOutputLimit =
   const isolateMtplxOpenCode = capability.kind === 'opencode-mtplx'
     && Boolean(await restrictedOpenCodeExecutable(provider.command, PATHS.data));
   signal.throwIfAborted();
-  const toolFree = capability.kind === 'tool-free' || isolateMtplxOpenCode;
+  const agentCli = !isolateMtplxOpenCode && provider.type !== 'api';
+  const toolFree = isolateMtplxOpenCode;
+  const workspace = agentCli && expectDocument ? await createHtmlPagesWorkspace() : null;
+  const outputPath = workspace ? `${workspace}/${HTML_PAGE_OUTPUT_NAME}` : null;
+  const sentPrompt = outputPath ? htmlPagesCliDeliveryPrompt(prompt, outputPath) : prompt;
   let runId = null;
   const stop = () => { if (runId) stopRun(runId).catch(() => { /* best-effort cancel */ }); };
   signal.addEventListener('abort', stop, { once: true });
   const startedAtMs = Date.now();
+  const launchProvider = isolateMtplxOpenCode ? { ...provider, args: [] } : htmlPagesAgentProvider(provider);
   try {
     const splashClaude = splashHarnessTarget(provider, model)?.kind === 'claude';
-    const result = await runPromptThroughProvider({
+    const runOnce = (body) => runPromptThroughProvider({
       // The restricted recipe is fresh. Saved argv model or variant pins
       // cannot take precedence over the run's recorded selection.
-      provider: isolateMtplxOpenCode ? { ...provider, args: [] } : provider,
-      model: route.model || undefined, effort: route.effort || undefined, prompt,
-      source: RUN_SOURCE, timeout: PAGE_TIMEOUT_MS, allowFallback: false, reportFailure: false, toolFree, cwd: PATHS.data,
+      provider: launchProvider,
+      model: route.model || undefined, effort: route.effort || undefined, prompt: body,
+      source: RUN_SOURCE, timeout: htmlPageRunTimeout, stallTimeoutMs: HTML_PAGE_STALL_MS, absoluteTimeoutMs: 0,
+      allowFallback: false, reportFailure: false, toolFree, cwd: workspace || PATHS.data,
       ...(isolateMtplxOpenCode ? { isolateMtplxOpenCode } : {}),
-      ...(splashClaude ? { maxTokens: SPLASH_CLAUDE_MAX_TOKENS, ...(captureOutputLimit ? { captureClaudeOutputLimit: true } : {}) } : {}),
+      ...(splashClaude ? { maxTokens: SPLASH_CLAUDE_MAX_TOKENS, ...(captureOutputLimit && toolFree ? { captureClaudeOutputLimit: true } : {}) } : {}),
       beforeExecute: async () => {
         const { provider: current } = await requireRouteProvider(route);
         if (!isDeepStrictEqual(current, provider) || current.apiKey !== provider.apiKey) {
@@ -441,15 +457,32 @@ async function generateViaProvider(route, prompt, signal, { captureOutputLimit =
       },
       onRunCreated: (createdId) => { runId = createdId; if (signal.aborted) stop(); },
     });
+    let usedPrompt = sentPrompt;
+    let result = await runOnce(usedPrompt);
+    let files = workspace ? await readWorkspaceHtml(workspace) : [];
+    const replyOf = (value) => String(value?.text || '').split(usedPrompt).join('').split(sentPrompt).join('').split(prompt).join('');
+    let chosen = chooseHtmlDocument({ reply: replyOf(result), files });
+    if (expectDocument && !chosen && !signal.aborted) {
+      usedPrompt = outputPath
+        ? `${sentPrompt}\n\nThe previous reply was not an HTML document. Write the complete document to the output file.`
+        : `${sentPrompt}\n\nThe previous reply was not an HTML document. Reply with only the complete document, beginning with a line that is <!doctype html>, then an <html> element, and close it with </html>.`;
+      result = await runOnce(usedPrompt);
+      files = workspace ? await readWorkspaceHtml(workspace) : files;
+      chosen = chooseHtmlDocument({ reply: replyOf(result), files }) || chosen;
+    }
     // A CLI transcript can echo the prompt, whose rules mention `<!doctype html>`; drop it so only the reply is read.
     return {
-      text: String(result?.text || '').split(prompt).join(''), error: null, timings: null,
-      ...(splashClaude && captureOutputLimit ? { reasoningOutputLimit: result?.reasoningOutputLimit } : {}),
+      text: chosen || replyOf(result), error: null, timings: null, prompt: usedPrompt,
+      ...(result?.reasoningOutputLimit ? { reasoningOutputLimit: result.reasoningOutputLimit } : {}),
     };
   } catch (err) {
     const message = err?.message || 'The provider run failed';
-    return { text: '', error: await reasoningOnlyTimeoutError({ provider, route, capability, message, startedAtMs, aborted: signal.aborted }) ?? message, timings: null };
+    const files = workspace ? await readWorkspaceHtml(workspace).catch(() => []) : [];
+    const chosen = chooseHtmlDocument({ files });
+    if (chosen) return { text: chosen, error: null, timings: null, prompt: sentPrompt };
+    return { text: '', error: await reasoningOnlyTimeoutError({ provider, route, capability, message, startedAtMs, aborted: signal.aborted }) ?? message, timings: null, prompt: sentPrompt };
   } finally {
     signal.removeEventListener('abort', stop);
+    if (workspace) await removeHtmlPagesWorkspace(workspace).catch(() => {});
   }
 }
