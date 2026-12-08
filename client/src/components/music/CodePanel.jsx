@@ -181,13 +181,18 @@ export default function CodePanel({
     }
   };
 
-  const uploadTake = async (id, wav, durationSec) => {
+  const uploadTake = async (id, wav, durationSec, provenance = null) => {
     const { description: prompt, title: takeTitle, onRendered: done } = saveContextRef.current;
     setSavePhase('uploading');
     const form = new FormData();
     form.append('track', new Blob([wav], { type: 'audio/wav' }), 'code-take.wav');
     if (prompt.trim()) form.append('prompt', prompt.trim());
     if (takeTitle.trim()) form.append('title', takeTitle.trim());
+    if (provenance?.codeLanguage) form.append('codeLanguage', provenance.codeLanguage);
+    if (provenance?.codeSource) form.append('codeSource', provenance.codeSource);
+    if (provenance?.runtimeVersion) form.append('runtimeVersion', provenance.runtimeVersion);
+    if (Number.isInteger(provenance?.seed)) form.append('seed', String(provenance.seed));
+    if (Number.isInteger(provenance?.tempoBpm)) form.append('tempoBpm', String(provenance.tempoBpm));
     const res = await renderTrackCode(id, form, { silent: true })
       .catch((err) => { toast.error(err?.message || 'Could not save the take'); return null; });
     if (!mountedRef.current) return;
@@ -368,6 +373,43 @@ export default function CodePanel({
     setRecordedSec(0);
     setSavePhase('recording');
     post({ type: 'record', code, seconds, recordingId });
+  };
+
+  // Walzer records the parent player, not the compile iframe. The source stored
+  // on the take is the last accepted module, so a broken edit is never saved.
+  const saveWalzer = async () => {
+    const playback = walzerPlayback;
+    if (!playback?.score || playback.error || !playback.ready || !playback.source?.trim() || filmTooLong) {
+      if (!playback?.score || !playback?.source?.trim()) toast.error('Play the song before saving a take.');
+      else if (playback.error) toast.error('Fix the compile error before saving. The broken edit is not recorded.');
+      else if (!playback.ready) toast.error('Walzer sounds are not installed yet. Run setup first.');
+      return;
+    }
+    const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
+    if (!targetTrackId || !mountedRef.current) return;
+    const seconds = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
+    setTakeSec(seconds);
+    setRecordedSec(0);
+    setSavePhase('recording');
+    const wav = await playback.controls.record(seconds, (sec) => {
+      if (mountedRef.current) setRecordedSec(sec);
+    }).catch((err) => {
+      toast.error(err?.message || 'Could not record the Walzer take');
+      return null;
+    });
+    if (!mountedRef.current) return;
+    if (!(wav instanceof ArrayBuffer)) {
+      setSavePhase(null);
+      return;
+    }
+    const score = playback.score;
+    await uploadTake(targetTrackId, wav, seconds, {
+      codeLanguage: 'walzer',
+      codeSource: playback.source,
+      runtimeVersion: WALZER_VERSION,
+      ...(Number.isInteger(score.seed) ? { seed: score.seed } : {}),
+      ...(Number.isFinite(score.bpm) ? { tempoBpm: Math.round(score.bpm) } : {}),
+    });
   };
 
   const hasCode = !!code.trim();
@@ -621,6 +663,48 @@ export default function CodePanel({
               controls={walzerPlayback.controls}
             />
           )}
+          <div className="flex flex-wrap items-end gap-2">
+            {fixedLengthSec ? (
+              <p className="self-end pb-2 text-xs text-gray-500">{fixedLengthSec}s, the film&apos;s length</p>
+            ) : (
+              <label htmlFor="music-code-length" className="block">
+                <span className={LABEL_CLASS}>Take length (sec)</span>
+                <input
+                  id="music-code-length"
+                  type="number"
+                  min={TAKE_SEC.MIN}
+                  max={TAKE_SEC.MAX}
+                  value={lengthInput}
+                  onChange={(event) => setLengthInput(event.target.value)}
+                  disabled={disabled || busy}
+                  className={`${FIELD_CLASS} w-28`}
+                />
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={saveWalzer}
+              disabled={disabled || busy || filmTooLong || !canSaveTo || !walzerPlayback?.score || !walzerPlayback?.ready || !!walzerPlayback?.error}
+              className={PRIMARY_BTN}
+            >
+              {savePhase ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              <span>{savePhase === 'recording' ? 'Recording…' : savePhase === 'uploading' ? 'Saving…' : 'Save as take'}</span>
+            </button>
+            {savePhase === 'recording' && (
+              <span className="pb-2 text-xs font-mono tabular-nums text-gray-500">
+                {formatTimecode(recordedSec)}{' / '}{formatTimecode(takeSec)}
+              </span>
+            )}
+          </div>
+          {!walzerPlayback?.score && (
+            <p className="text-xs text-gray-500">Play the song before saving a take.</p>
+          )}
+          {walzerPlayback?.error && (
+            <p role="status" className="text-xs text-gray-500">Fix the compile error before saving. The broken edit is not recorded.</p>
+          )}
+          <p className="text-xs text-gray-500">
+            Saving plays the accepted song for {takeLength}s and records it from the player.
+          </p>
         </>
       ) : (
         <div className="space-y-2">

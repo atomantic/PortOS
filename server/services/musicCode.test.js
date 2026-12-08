@@ -1,5 +1,36 @@
-import { describe, it, expect } from 'vitest';
-import { previewMusicCodePrompt } from './musicCode.js';
+import { createHash } from 'crypto';
+import { describe, it, expect, vi } from 'vitest';
+
+const publishMusicTake = vi.hoisted(() => vi.fn(async ({ take }) => ({
+  track: { id: 'track-1', renders: [take] },
+  filename: 'music-test.wav',
+})));
+const getTrack = vi.hoisted(() => vi.fn(async () => ({ id: 'track-1', prompt: 'saved prompt' })));
+
+vi.mock('./musicTakePublication.js', () => ({ publishMusicTake }));
+vi.mock('./tracks/index.js', () => ({ getTrack }));
+
+import { previewMusicCodePrompt, saveCodeTakeToTrack } from './musicCode.js';
+
+const stereoWav = (seconds, sampleRate = 8000) => {
+  const frames = seconds * sampleRate;
+  const dataBytes = frames * 4;
+  const buf = Buffer.alloc(44 + dataBytes);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + dataBytes, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(2, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 4, 28);
+  buf.writeUInt16LE(4, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(dataBytes, 40);
+  return buf;
+};
 
 describe('musicCode Strudel prompt', () => {
   it('lists the five local palette names alongside synths while still forbidding samples() and URLs', () => {
@@ -22,5 +53,45 @@ describe('musicCode Strudel prompt', () => {
     const sc = previewMusicCodePrompt({ language: 'supercollider', description: 'ambient pad' }).sentPrompt;
     expect(tone).not.toContain('portos-palette');
     expect(sc).not.toContain('portos-palette');
+  });
+});
+
+describe('saveCodeTakeToTrack provenance', () => {
+  it('stores a Walzer take as engine code with the pinned runtime, and leaves a plain take alone', async () => {
+    const source = 'export default song({ bpm: 104, bars: 4 }, { kick });';
+    const wav = stereoWav(1);
+    const walzer = await saveCodeTakeToTrack({
+      trackId: 'track-1',
+      wav,
+      prompt: 'neon',
+      title: 'Night',
+      codeLanguage: 'walzer',
+      codeSource: source,
+      runtimeVersion: '9.9.9',
+      seed: 3,
+      tempoBpm: 104,
+    });
+    expect(walzer.durationSec).toBe(1);
+    expect(publishMusicTake).toHaveBeenCalledWith(expect.objectContaining({
+      take: expect.objectContaining({
+        engine: 'code',
+        durationSec: 1,
+        codeProvenance: {
+          language: 'walzer',
+          source,
+          sourceHash: createHash('sha256').update(source).digest('hex'),
+          seed: 3,
+          runtimeVersion: '0.2.0',
+          policyVersion: '1',
+          settings: { durationSec: 1, sampleRate: 8000, channels: 2, tempoBpm: 104 },
+        },
+      }),
+    }));
+
+    publishMusicTake.mockClear();
+    await saveCodeTakeToTrack({ trackId: 'track-1', wav, prompt: 'strudel groove' });
+    const plain = publishMusicTake.mock.calls[0][0].take;
+    expect(plain.engine).toBe('code');
+    expect(plain.codeProvenance).toBeUndefined();
   });
 });

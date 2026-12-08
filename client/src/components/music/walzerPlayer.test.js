@@ -90,6 +90,51 @@ describe('createWalzerSession transport', () => {
     expect(session.analyser()).toBeNull();
   });
 
+  it('records the player output as a PCM WAV of the requested length', async () => {
+    const ctx = {
+      state: 'running',
+      sampleRate: 8000,
+      destination: {},
+      processor: null,
+      createGain() { return { gain: { value: 1 }, connect() {} }; },
+      createScriptProcessor() {
+        const node = { connect() {}, onaudioprocess: null };
+        this.processor = node;
+        return node;
+      },
+      resume() { return Promise.resolve(); },
+      close() { this.state = 'closed'; return Promise.resolve(); },
+    };
+    let options = null;
+    const player = fakePlayer();
+    player.seek = async (seconds) => {
+      player.calls.push(['seek', seconds]);
+      const samples = new Float32Array(8000).fill(0.25);
+      ctx.processor?.onaudioprocess?.({
+        inputBuffer: {
+          length: samples.length,
+          numberOfChannels: 2,
+          getChannelData: () => samples,
+        },
+      });
+    };
+    const session = createWalzerSession({
+      AudioContextCtor: class { constructor() { return ctx; } },
+      PlayerCtor: class { constructor(opts) { options = opts; return player; } },
+    });
+    await session.play(validated);
+    expect(options.output).toBeTruthy();
+    const wav = await session.record(1, () => {});
+    const view = new DataView(wav);
+    expect(String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3))).toBe('RIFF');
+    expect(view.getUint16(22, true)).toBe(2);
+    expect(view.getUint32(24, true)).toBe(8000);
+    const duration = view.getUint32(40, true) / (8000 * 2 * 2);
+    expect(duration).toBeCloseTo(1, 5);
+    expect(session.isPlaying()).toBe(false);
+    expect(session.isPaused()).toBe(true);
+  });
+
   it('refuses to keep playing when the local sample cache is missing files', async () => {
     const player = fakePlayer();
     player.missing = ['bd'];

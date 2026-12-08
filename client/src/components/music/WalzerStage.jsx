@@ -89,6 +89,17 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
       intensity: () => sessionRef.current?.intensity() ?? 0.7,
       setTrackLevel: (name, level) => sessionRef.current?.setTrackLevel(name, level),
       analyser: () => sessionRef.current?.analyser() ?? null,
+      record: async (seconds, onProgress) => {
+        if (!sessionRef.current?.record) throw new Error('Play the song before saving a take.');
+        try {
+          return await sessionRef.current.record(seconds, onProgress);
+        } finally {
+          if (mountedRef.current) {
+            setPlaying(sessionRef.current?.isPlaying() ?? false);
+            setPaused(sessionRef.current?.isPaused() ?? false);
+          }
+        }
+      },
     };
   }
 
