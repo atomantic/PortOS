@@ -79,6 +79,43 @@ describe('renderScoreToPcm', () => {
     for (const v of pcm) peak = Math.max(peak, Math.abs(v));
     expect(peak).toBeGreaterThan(0.05);
   });
+
+  it('renders an identical full mix whether or not channels specify enterAt', () => {
+    const legacy = score();
+    const layered = score();
+    layered.channels[0].enterAt = 0.75;
+    layered.channels[2].enterAt = 0.4;
+    const hash = (arr) => createHash('sha256').update(Buffer.from(arr.buffer)).digest('hex');
+    expect(hash(renderScoreToPcm(layered))).toBe(hash(renderScoreToPcm(legacy)));
+  });
+
+  it('filters to a single channelId at the exact same loop length', () => {
+    const full = renderScoreToPcm(score());
+    const noiseStem = renderScoreToPcm(score(), { channelId: 'noise' });
+    const pulseStem = renderScoreToPcm(score(), { channelId: 'pulse1' });
+    const triangleStem = renderScoreToPcm(score(), { channelId: 'triangle' });
+
+    expect(noiseStem.length).toBe(full.length);
+    expect(pulseStem.length).toBe(full.length);
+    expect(triangleStem.length).toBe(full.length);
+
+    // Each stem has audio and differs from the full mix.
+    const peak = (arr) => arr.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    expect(peak(noiseStem)).toBeGreaterThan(0.05);
+    expect(peak(pulseStem)).toBeGreaterThan(0.05);
+    expect(peak(triangleStem)).toBeGreaterThan(0.05);
+
+    // Filtering a single-channel score matches rendering that channel directly.
+    const noiseOnly = score();
+    noiseOnly.patterns.A.notes.pulse1 = [];
+    noiseOnly.patterns.A.notes.triangle = [];
+    expect(Buffer.from(noiseStem.buffer).equals(Buffer.from(renderScoreToPcm(noiseOnly).buffer))).toBe(true);
+
+    // A silent channel stem still preserves the exact full-loop sample count.
+    const emptyStem = renderScoreToPcm(score(), { channelId: 'pulse2' });
+    expect(emptyStem.length).toBe(full.length);
+    expect(peak(emptyStem)).toBe(0);
+  });
 });
 
 describe('pcmToWavBuffer', () => {

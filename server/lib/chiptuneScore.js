@@ -26,6 +26,7 @@ import { z } from './schema/index.js';
 import { pitchToMidi, midiToFreq } from './pitchMath.js';
 
 export const CHIPTUNE_SCORE_VERSION = 1;
+export const CHIPTUNE_INTENSITY_FADE = 0.15;
 
 // Bounds — shared by the Zod schema, the LLM prompt contract, and the tests.
 export const CHIPTUNE_LIMITS = Object.freeze({
@@ -84,6 +85,7 @@ const channelSchema = z.object({
   wave: z.enum(['square', 'triangle', 'noise']),
   duty: z.number().min(0.05).max(0.95).optional(),
   gain: z.number().min(0).max(1).optional(),
+  enterAt: z.number().min(0).max(1).optional(),
 });
 
 const patternSchema = z.object({
@@ -221,9 +223,13 @@ export function scoreTotalSteps(score) {
 /** Total loop length in seconds — whole-step exact, so loops are seamless. */
 export const scoreDurationSec = (score) => scoreTotalSteps(score) * scoreStepSec(score);
 
+/** True when at least one channel fades in above intensity 0. */
+export const scoreHasIntensityLayers = (score) =>
+  Boolean(score && Array.isArray(score.channels) && score.channels.some((c) => Number(c?.enterAt) > 0));
+
 /**
  * Flatten a validated score into absolute-time events, one per sounding note:
- *   { channelId, wave, duty, gain, freq|null, noise|null, startSec, durSec, vel }
+ *   { channelId, wave, duty, gain, enterAt, freq|null, noise|null, startSec, durSec, vel }
  *
  * Timing semantics (MIRRORED by client/src/lib/chiptunePlayback.js — keep in
  * lockstep): the order walk lays patterns back to back; a note sounds at
@@ -257,6 +263,7 @@ export function buildScoreEvents(score) {
           wave: channel.wave,
           duty: channel.duty ?? 0.5,
           gain: channel.gain ?? 0.5,
+          enterAt: channel.enterAt ?? 0,
           freq,
           noise,
           startSec: (baseStep + note.step) * stepSec,

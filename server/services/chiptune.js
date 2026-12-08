@@ -20,7 +20,10 @@ import { ServerError } from '../lib/errorHandler.js';
 import { atomicWrite, isPathInsideDir } from '../lib/fileUtils.js';
 import { isSymlinkFreeRepoPath } from '../lib/repoPublishPath.js';
 import { writeWavAudioFile } from '../lib/wavAudioFile.js';
-import { chiptuneScoreSchema, CHIPTUNE_LIMITS, CHIPTUNE_NOISE_PRESETS, scoreDurationSec } from '../lib/chiptuneScore.js';
+import {
+  chiptuneScoreSchema, CHIPTUNE_INTENSITY_FADE, CHIPTUNE_LIMITS,
+  CHIPTUNE_NOISE_PRESETS, scoreDurationSec, scoreHasIntensityLayers,
+} from '../lib/chiptuneScore.js';
 import { renderScoreToWav } from '../lib/chiptuneRender.js';
 import { resolveProviderAndModel, assertProvider, runPromptThroughProvider } from './promptRunner.js';
 import * as tracks from './tracks/index.js';
@@ -42,7 +45,7 @@ const requireScore = (track) => {
 /** The generation contract sent to the LLM. Exported for tests. */
 export function buildChiptunePrompt({ prompt, currentScore }) {
   const iterate = currentScore
-    ? `\nCURRENT SCORE (revise this per the request above — keep what works, change what's asked):\n${JSON.stringify(currentScore)}\n`
+    ? `\nCURRENT SCORE (revise this per the request above — keep what works, change what's asked; keep enterAt values already on the score unless the request changes the intensity swell):\n${JSON.stringify(currentScore)}\n`
     : '';
   return `You are a chiptune composer writing a seamlessly LOOPING 8-bit background-music score for a game.
 
@@ -56,10 +59,10 @@ Return ONLY a JSON object (no prose, no code fence) in exactly this shape:
   "stepsPerBeat": <int 1-${CHIPTUNE_LIMITS.STEPS_PER_BEAT_MAX}, 4 = sixteenth notes>,
   "beatsPerBar": <int 1-${CHIPTUNE_LIMITS.BEATS_PER_BAR_MAX}, usually 4>,
   "channels": [
-    {"id": "pulse1", "wave": "square", "duty": 0.5, "gain": 0.5},
-    {"id": "pulse2", "wave": "square", "duty": 0.25, "gain": 0.4},
-    {"id": "triangle", "wave": "triangle", "gain": 0.55},
-    {"id": "noise", "wave": "noise", "gain": 0.35}
+    {"id": "pulse1", "wave": "square", "duty": 0.5, "gain": 0.5, "enterAt": 0.75},
+    {"id": "pulse2", "wave": "square", "duty": 0.25, "gain": 0.4, "enterAt": 0},
+    {"id": "triangle", "wave": "triangle", "gain": 0.55, "enterAt": 0},
+    {"id": "noise", "wave": "noise", "gain": 0.35, "enterAt": 0.4}
   ],
   "patterns": {
     "A": {"bars": <int 1-${CHIPTUNE_LIMITS.BARS_PER_PATTERN_MAX}>, "notes": {
@@ -72,6 +75,7 @@ Return ONLY a JSON object (no prose, no code fence) in exactly this shape:
 
 Rules:
 - pulse1 carries melody, pulse2 harmony/counter-melody, triangle the bassline, noise the drums.
+- Optional "enterAt" (0–1) on each channel sets the game intensity where that layer fades in (0 or omitted = always audible). Unless the request asks for a flat loop, put the bed (triangle, and pulse2 unless it is the lead) at 0, noise around 0.4, and the lead around 0.75. On a revision, keep enterAt values already on the score unless the request changes the swell.
 - Tonal pitches are scientific notation ("C5", "F#3", "Bb2"). Noise pitches are ONLY: ${CHIPTUNE_NOISE_PRESETS.join(', ')}.
 - "step" is the note's onset within its pattern (0-indexed, stepsPerBeat × beatsPerBar × bars steps per pattern); "len" is its length in steps. Notes must fit inside their pattern.
 - 1-${CHIPTUNE_LIMITS.PATTERNS_MAX} patterns, order length 1-${CHIPTUNE_LIMITS.ORDER_MAX}, total loop under ${CHIPTUNE_LIMITS.MAX_LOOP_SEC}s. Aim for a 15-40 second loop that ends back where it starts musically (the playback loops the whole order seamlessly).
@@ -113,7 +117,8 @@ export async function generateChiptuneScore({ trackId, prompt, providerId, model
   return { track: updated, providerId: run.provider?.id || provider.id, model: run.model ?? selectedModel ?? null };
 }
 
-const renderScoreToFile = (score, dir, basename) => writeWavAudioFile(renderScoreToWav(score), dir, basename);
+const renderScoreToFile = (score, dir, basename, options) =>
+  writeWavAudioFile(renderScoreToWav(score, options), dir, basename);
 
 /**
  * Render the track's current score into the shared music library and append
@@ -182,12 +187,21 @@ export async function publishChiptuneTrack({ trackId, appId, subdir, slug }) {
 
   const name = slugify(slug) || slugify(track.title) || 'track';
   const scoreFilename = `${name}.score.json`;
-  // Preflight EVERY destination (WAV fallback, OGG, score sidecar) before the
-  // first mutation so a bad one can't leave a partial publish behind.
+  const hasStems = scoreHasIntensityLayers(score);
+  const stemBasenames = hasStems ? score.channels.map((c) => `${name}.${c.id}`) : [];
+  const expectedDestinations = [
+    `${name}.wav`,
+    `${name}.ogg`,
+    ...stemBasenames.flatMap((b) => [`${b}.wav`, `${b}.ogg`]),
+    scoreFilename,
+  ];
+  // Preflight EVERY destination (full mix, per-channel stems, WAV fallback,
+  // OGG, score sidecar) before the first mutation so a bad one can't leave a
+  // partial publish behind.
   const assertDestinationsContained = async () => {
     const targetOk = await isSymlinkFreeRepoPath(repoRoot, targetDir, { leaf: 'dir' });
     const leavesOk = targetOk && (await Promise.all(
-      [`${name}.wav`, `${name}.ogg`, scoreFilename].map((f) => isSymlinkFreeRepoPath(repoRoot, join(targetDir, f), { leaf: 'file' })),
+      expectedDestinations.map((f) => isSymlinkFreeRepoPath(repoRoot, join(targetDir, f), { leaf: 'file' })),
     )).every(Boolean);
     if (!leavesOk) throw badSubdir('Publish target must stay inside the app repo without symlinks');
   };
@@ -198,18 +212,28 @@ export async function publishChiptuneTrack({ trackId, appId, subdir, slug }) {
   await assertDestinationsContained();
 
   const audioFilename = await renderScoreToFile(score, targetDir, name);
+  const stemFilenames = [];
+  if (hasStems) {
+    for (const channel of score.channels) {
+      stemFilenames.push(await renderScoreToFile(score, targetDir, `${name}.${channel.id}`, { channelId: channel.id }));
+    }
+  }
   await atomicWrite(join(targetDir, scoreFilename), `${JSON.stringify(score, null, 2)}\n`);
 
   const rel = (f) => (cleanSubdir ? `${cleanSubdir}/${f}` : f);
   const isOgg = audioFilename.endsWith('.ogg');
-  console.log(`🎮 Published chiptune "${name}" to app ${app.name} (${rel(audioFilename)})`);
+  const stemNote = hasStems
+    ? ` Start the channel stems (${stemFilenames.join(', ')}) together so they stay in phase, and fade each stem linearly over a ${CHIPTUNE_INTENSITY_FADE} intensity window (0 at or below enterAt, 1 at or above enterAt + ${CHIPTUNE_INTENSITY_FADE}; enterAt 0 stays audible).`
+    : '';
+  const baseNote = isOgg
+    ? 'Godot auto-imports the OGG; enable "Loop" in its import settings for seamless background playback.'
+    : 'ffmpeg was not found, so the loop was published as WAV. Install ffmpeg for OGG output.';
+  console.log(`🎮 Published chiptune "${name}" to app ${app.name} (${rel(audioFilename)}${hasStems ? ` + ${stemFilenames.length} stems` : ''})`);
   return {
     appId: app.id,
     appName: app.name,
-    files: [rel(audioFilename), rel(scoreFilename)],
+    files: [rel(audioFilename), ...stemFilenames.map(rel), rel(scoreFilename)],
     format: isOgg ? 'ogg' : 'wav',
-    note: isOgg
-      ? 'Godot auto-imports the OGG; enable "Loop" in its import settings for seamless background playback.'
-      : 'ffmpeg was not found, so the loop was published as WAV. Install ffmpeg for OGG output.',
+    note: `${baseNote}${stemNote}`,
   };
 }
