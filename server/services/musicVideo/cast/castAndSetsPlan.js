@@ -49,7 +49,7 @@ import { heightScaleLine, resolveHeight } from '../../../lib/characterHeight.js'
 import { isOutsideMusicVideoReference, MUSIC_VIDEO_MAX_REFERENCE_CHOICES } from '../../../lib/musicVideo/musicVideoConditioning.js';
 // A sentence naming a person or the protagonist puts someone in an empty plate.
 import { withoutPeople } from '../../../lib/musicVideo/musicVideoCreativeContext.js';
-import { peopleLightLine } from '../../../lib/musicVideo/musicVideoSnapshotLight.js';
+import { peopleLightLine, subjectLightLine } from '../../../lib/musicVideo/musicVideoSnapshotLight.js';
 import { CAST_SETS_SUBJECT_PREFIX, fixedCasting, fixedSupportingCast, formSubjects, leadingAge, musicVideoLipSyncs, songSections, subjectNameParts } from './castAndSetsDirection.js';
 
 export const CAST_SETS_IMAGE_SIZE = Object.freeze({ width: 1536, height: 1024 });
@@ -62,6 +62,8 @@ export { CAST_SETS_SUBJECT_PREFIX };
 // Scene plates and in-set frames carry film stock, lighting and grading.
 const PHOTO = 'photorealistic, editorial photography';
 const FLAT_GRAY_SHEET_CLOSE = 'Flat 18% neutral gray color field, uniform corner-to-corner: not a physical room, backdrop, floor or wall; no seam, gradient or vignette. Flat, shadowless frontal illumination with matched frontal fill in every panel: zero cast, contact, floor or ambient-occlusion shadow, zero light bleed outside the silhouette. Natural true skin tone and wardrobe colors, without cool-shifting; identical skin value and hue across front, rear and face panels, never darken the rear panel. Everything in sharp focus, no depth-of-field blur. Render no text, no labels, no captions, no numbering anywhere in the image';
+const FLAT_GRAY_SUBJECT_SHEET_CLOSE = 'Flat 18% neutral gray color field, uniform corner-to-corner: not a physical room, backdrop, floor or wall; no seam, gradient or vignette. Flat, shadowless frontal illumination with matched frontal fill in every panel: zero cast, contact, floor or ambient-occlusion shadow, zero light bleed outside the silhouette. Natural true surface, finish and material colors, without cool-shifting; identical color value and hue across all panels, never darken the rear panel. Everything in sharp focus, no depth-of-field blur. Render no text, no labels, no captions, no numbering anywhere in the image';
+const NON_HUMAN_VIEWS = 'Four orthographic turnaround views side by side on one sheet, left to right: FRONT, 3/4 FRONT, SIDE PROFILE, and REAR view of the complete subject at one consistent scale. No people, no human body, no hands, no clothing, no extra angles';
 const SQUARE_FRONT = 'FRONT views dead-on orthographic: shoulders and hips square to the lens and level, weight even across both feet, regardless of how the figure stands in the reference';
 const SQUARE_FACE = 'FACE close-ups and FRONT face panels dead-on orthographic and level, eyes level and face square to the lens, regardless of how the face is angled in the reference; keep the other explicitly requested head angles and mood poses';
 const FIVE_VIEWS = `Five views: FRONT, 3/4, PROFILE, BACK full-body, plus a FACE close-up. ${SQUARE_FRONT}. BACK view dead-on orthographic from directly behind, shoulders and hips square and level, weight even across both feet, no glance back, regardless of how the figure stands in the reference. ${SQUARE_FACE}`;
@@ -108,6 +110,103 @@ const join = (...parts) => parts.map(sentence).filter(Boolean).join(' ');
 function identity(p, { includeSignature = true } = {}) {
   return [p.face && `face: ${p.face}`, p.hair && `hair: ${p.hair}`,
     includeSignature && p.signature && `signature: ${p.signature} (keep physical and worn details; carried objects belong on the prop sheet)`].filter(Boolean).join('; ');
+}
+
+function nonHumanIdentity(p, { includeSignature = true } = {}) {
+  return [p.face, p.hair, includeSignature && p.signature && `signature detail: ${p.signature}`].filter(Boolean).join('; ');
+}
+
+const EXPLICIT_PROTAGONIST_KINDS = Object.freeze({
+  human: 'human',
+  person: 'human',
+  vehicle: 'vehicle',
+  drone: 'vehicle',
+  aircraft: 'vehicle',
+  spacecraft: 'vehicle',
+  ship: 'vehicle',
+  robot: 'robot',
+  android: 'robot',
+  mech: 'robot',
+  mecha: 'robot',
+  machine: 'robot',
+  droid: 'robot',
+  creature: 'creature',
+  animal: 'creature',
+  monster: 'creature',
+  object: 'object',
+  prop: 'object',
+  'non-human': 'object',
+  nonhuman: 'object',
+});
+
+const EXPLICIT_NON_HUMAN_CUE = /\b(?:not a (?:human|person)|no human(?: body| face)?|non-?human|unmanned|inanimate)\b/i;
+const HUMAN_SUBJECT_NOUN = /\b(?:woman|women|man|men|girl|girls|boy|boys|teen(?:ager)?s?|kid|kids|child|children|person|people|human|singer|vocalist|musician|guitarist|drummer|bassist|pianist|rapper|dj|dancer|actor|actress|pilot|driver|operator|mechanic|engineer|astronaut|soldier|sailor|nurse|doctor|teacher|student|artist|painter|poet|writer|photographer|detective|courier|rider|cyclist|skater|surfer|mother|mom|father|dad|sister|brother|daughter|son|lady|gentleman|guy|dude|female|male|non-?binary|youth|adult|elder)\b/i;
+const HUMAN_APPEARANCE = /\b(?:freckles|eyebrows?|eyelashes|stubble|beard|mustache|moustache|ponytail|pigtails?|braids?|bangs|dreadlocks|afro|buzzcut|mullet|pompadour|perm|brunette|blonde|ginger hair|auburn hair|shoulder-length|parted hair|skin tone|sunburned|pale skin|olive skin|dark skin|brown skin|warm skin|tan skin|complexion)\b/i;
+const NON_HUMAN_CATEGORIES = [
+  ['vehicle', /\b(?:drones?|uavs?|quadcopters?|missiles?|rockets?|spacecrafts?|spaceships?|starships?|shuttles?|satellites?|probes?|rovers?|vehicles?|cars?|sedans?|coupes?|trucks?|pickups?|vans?|bus(?:es)?|taxis?|cabs?|trains?|locomotives?|trams?|trolleys?|subways?|planes?|airplanes?|aircraft|jets?|helicopters?|choppers?|airships?|blimps?|zeppelins?|boats?|ships?|vessels?|yachts?|submarines?|ferries|ferry|barges?|tanks?|motorcycles?|motorbikes?|scooters?|bicycles?|bikes?|tricycles?|wagons?|carriages?|sleds?|sleighs?|hovercrafts?|skiffs?)\b/i],
+  ['robot', /\b(?:robots?|bots?|androids?|automatons?|mechs?|mechas?|cyborgs?|droids?|machines?|machinery|turrets?|golems?|constructs?|cybernetic|clockwork)\b/i],
+  ['creature', /\b(?:cats?|kittens?|dogs?|pupp(?:y|ies)|hounds?|wol(?:f|ves)|fox(?:es)?|bears?|deer|stags?|horses?|mares?|stallions?|pon(?:y|ies)|birds?|crows?|ravens?|owls?|hawks?|eagles?|sparrows?|pigeons?|doves?|swans?|ducks?|geese|goose|chickens?|roosters?|fish|whales?|dolphins?|sharks?|octopus(?:es)?|squids?|crabs?|lobsters?|frogs?|toads?|turtles?|tortoises?|lizards?|snakes?|serpents?|dragons?|phoenix(?:es)?|griffins?|unicorns?|monsters?|creatures?|beasts?|critters?|animals?|insects?|beetles?|ants?|bees?|wasps?|butterfl(?:y|ies)|moths?|spiders?|firefl(?:y|ies)|mammals?|reptiles?|amphibians?|rodents?|mice|mouse|rats?|rabbits?|hares?|squirrels?|raccoons?|possums?|otters?|seals?|penguins?|monkeys?|apes?|chimps?|gorillas?|lions?|tigers?|panthers?|leopards?|cheetahs?|elephants?|giraffes?|zebras?|sheep|lambs?|goats?|pigs?|cows?|bulls?|boars?|bats?|hedgehogs?|ferrets?|weasels?|badgers?|coyotes?|hyenas?|jackals?|elk|moose|reindeer|camels?|llamas?|alpacas?|kangaroos?|koalas?|sloths?|pandas?)\b/i],
+  ['object', /\b(?:puppets?|marionettes?|dolls?|plush(?:ies?)?|mannequins?|statues?|sculptures?|figurines?|scarecrows?|snowm[ae]n|balloons?|kites?|lanterns?|lamps?|candles?|clocks?|watches|compass(?:es)?|cameras?|radios?|televisions?|monitors?|computers?|terminals?|telephones?|typewriters?|pianos?|guitars?|violins?|turntables?|jukeboxes?|vending machines?|appliances?|toasters?|refrigerators?|books?|bottles?|jars?|vases?|teapots?|umbrellas?|suitcases?|trunks?|crates?|chests?|lockets?|mirrors?|crystals?|orbs?|spheres?|cubes?|monoliths?|totems?|skulls?|skeletons?|ghosts?|wisps?|flames?|trees?|flowers?|plants?|cact(?:us|i)|mushrooms?|boulders?)\b/i],
+];
+const NON_HUMAN_ANATOMY = [
+  ['vehicle', /\b(?:fuselages?|nose\s?cones?|hulls?|thrusters?|propellers?|rotors?|stabilizers?|tail\s?fins?|wingtips?|cockpits?|windshields?|headlights?|grilles?|bumpers?|fenders?|exhausts?|payloads?|warheads?|treads)\b/i],
+  ['robot', /\b(?:chassis|optical sensors?|sensor arrays?|led (?:strip|eye|display|matrix)|crt (?:screen|monitor)|pistons?|servos?|hydraulics?|antennas?|aerials?|casing|armou?r plating|riveted|welded)\b/i],
+  ['creature', /\b(?:snouts?|muzzles?|whiskers|beaks?|feathers?|plumage|carapaces?|mandibles?|tentacles?|paws|hooves|claws|antlers|furry|feathered|scaled|fur|pelt)\b/i],
+];
+
+const subjectHead = (text) => String(text || '')
+  .split(/[.!?\n;]/)[0]
+  .split(/\b(?:who|that|which|carrying|holding|driving|riding|piloting|operating|building|fixing|watching|chasing|drifting|flying|hovering|floating|roaming|wandering|standing|sitting|walking|running|living|working|wearing|with|without|in|on|at|by|from|for|of|near|past|over|through|among|beside|around|into|across)\b/i)[0]
+  .trim();
+
+const matchNonHumanCategory = (text, table = NON_HUMAN_CATEGORIES) => {
+  for (const [kind, pattern] of table) {
+    if (pattern.test(text)) return kind;
+  }
+  return null;
+};
+
+/**
+ * Classify whether the protagonist is a human person or a non-human subject
+ * ('vehicle' | 'robot' | 'creature' | 'object') so Cast & Sets sheets and
+ * in-set test frames never wrap a drone, robot, animal or object in human
+ * fashion lookbook or wardrobe prompts.
+ */
+export function protagonistSubjectKind(protagonist, project = null) {
+  const p = protagonist || {};
+  for (const raw of [p.kind, p.subjectKind, p.entityKind, typeof p.form === 'string' ? p.form : '']) {
+    const key = String(raw || '').trim().toLowerCase();
+    if (key && EXPLICIT_PROTAGONIST_KINDS[key]) return EXPLICIT_PROTAGONIST_KINDS[key];
+  }
+  const subjects = Array.isArray(project?.concept?.subjects) ? project.concept.subjects : [];
+  const leadName = String(p.name || '').trim().toLowerCase();
+  const matchedSubject = subjects.find((s) => s?.role === 'protagonist')
+    || (leadName ? subjects.find((s) => String(s?.name || '').trim().toLowerCase() === leadName) : null)
+    || null;
+  const name = String(p.name || matchedSubject?.name || '').trim();
+  const description = String(p.description || matchedSubject?.description || '').trim();
+  const faceHair = [p.face, p.hair].filter(Boolean).join('. ');
+  const allText = [name, description, faceHair, matchedSubject?.description].filter(Boolean).join('. ');
+  if (matchedSubject?.kind === 'object') {
+    return matchNonHumanCategory(allText) || matchNonHumanCategory(allText, NON_HUMAN_ANATOMY) || 'object';
+  }
+  if (EXPLICIT_NON_HUMAN_CUE.test(allText)) {
+    return matchNonHumanCategory(allText) || matchNonHumanCategory(allText, NON_HUMAN_ANATOMY) || 'object';
+  }
+  const heads = [subjectHead(p.description), subjectHead(matchedSubject?.description)].filter(Boolean);
+  for (const head of heads) {
+    if (HUMAN_SUBJECT_NOUN.test(head)) return 'human';
+    const kind = matchNonHumanCategory(head);
+    if (kind) return kind;
+  }
+  if (HUMAN_APPEARANCE.test(faceHair)) return 'human';
+  const anatomyKind = matchNonHumanCategory(faceHair, NON_HUMAN_ANATOMY);
+  if (anatomyKind) return anatomyKind;
+  if (name && !HUMAN_SUBJECT_NOUN.test(name)) {
+    const nameKind = matchNonHumanCategory(name);
+    if (nameKind) return nameKind;
+  }
+  return 'human';
 }
 
 /**
@@ -180,10 +279,13 @@ export function plannedTests(project, direction) {
   const cover = setCoverage(project, direction);
   const ranked = [...(direction?.sets || [])].sort((a, b) => (cover.get(b.id) || 0) - (cover.get(a.id) || 0));
   const look = direction?.looks?.[0]?.name || '';
+  const nonHuman = protagonistSubjectKind(direction?.protagonist, project) !== 'human';
   for (const set of ranked) {
     if (tests.length >= 2) break;
     if (tests.some((t) => t.setId === set.id)) continue;
-    const action = musicVideoLipSyncs(project) ? 'performing the song straight to camera' : 'lost in a quiet moment, unaware of the camera';
+    const action = nonHuman
+      ? `positioned naturally in the ${set.name}`
+      : (musicVideoLipSyncs(project) ? 'performing the song straight to camera' : 'lost in a quiet moment, unaware of the camera');
     tests.push({ setId: set.id, look, action, caption: set.sections?.[0] || set.name });
   }
   return tests;
@@ -248,6 +350,9 @@ const CAST_FACE_MOODS = '1) open laugh; 2) shy half-smile; 3) startled; 4) conce
 export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = {}, greyboxes = {}, catalogLikeness = {} } = {}) {
   if (direction.medium === 'procedural') return buildProceduralImagePlan(direction, { revisionNotes, greyboxes });
   const p = direction.protagonist || {};
+  const subjectKind = protagonistSubjectKind(p, project);
+  const nonHuman = subjectKind !== 'human';
+  const subjectName = p.name || `the ${subjectKind}`;
   const views = sheetViews(direction);
   const looks = direction.looks || [];
   const firstLook = looks[0];
@@ -308,7 +413,19 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
     deps: [],
     refKeys: [],
     refImages: identities,
-    prompt: join(
+    prompt: nonHuman ? join(
+      `Reference sheet of ONE consistent non-human ${subjectKind}, ${subjectName}: ${p.description || ''}`,
+      `NOT a human person: show only ${subjectName} itself, with no human body, no human face and no clothing`,
+      identities.length && 'The SAME subject as the identity reference images: keep its exact silhouette, proportions, markings and finish',
+      nonHumanIdentity(p),
+      heightLine(protagonistHeight),
+      firstLook && `State (${firstLook.name}): ${firstLook.description}`,
+      rulesLine(p),
+      NON_HUMAN_VIEWS,
+      peopleMedium,
+      FLAT_GRAY_SUBJECT_SHEET_CLOSE,
+      note('character'),
+    ) : join(
       `Character reference sheet of ONE consistent person, ${p.name || 'the protagonist'}: ${p.description || ''}`,
       identities.length && 'The SAME person as the identity reference images: keep their face, hair and build exactly',
       identity(p),
@@ -324,7 +441,24 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
   };
 
   const moods = (p.expressions || []).slice(0, 6);
-  plan.expressions = {
+  plan.expressions = nonHuman ? {
+    key: 'expressions',
+    kind: 'expressions',
+    label: 'Detail sheet',
+    deps: ['character'],
+    refKeys: ['character'],
+    refImages: identities,
+    prompt: join(
+      `Detail and angle reference sheet of the SAME ${subjectName} as the reference sheet, with separate panels. TOP ROW, five tight views of the subject from different angles: FRONT, 3/4 LEFT, SIDE PROFILE LEFT, 3/4 RIGHT, SIDE PROFILE RIGHT${moods.length ? `. BELOW IT, a ${expressionGrid(moods.length)} grid of tight detail views showing each state or variation` : ''}`,
+      `NOT a human person: show only ${subjectName} itself (${subjectKind}), with no human body, no human face and no clothing`,
+      nonHumanIdentity(p),
+      moods.length && `Panels: ${moods.map((mood, i) => `${i + 1}) ${mood}`).join('; ')}`,
+      'Consistent design, silhouette, markings and finish across all panels',
+      peopleMedium,
+      FLAT_GRAY_SUBJECT_SHEET_CLOSE,
+      note('expressions'),
+    ),
+  } : {
     key: 'expressions',
     kind: 'expressions',
     label: 'Face sheet',
@@ -376,7 +510,18 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
     deps: ['character'],
     refKeys: ['character'],
     refImages: identities,
-    prompt: join(
+    prompt: nonHuman ? join(
+      `State reference sheet of the SAME ${subjectName} as the reference sheet, ${looks.length} full-view panels side by side showing each distinct state or configuration`,
+      'Keep the exact same design, silhouette and proportions from the references, changing only the surface condition, state or configuration described for each panel so no two panels are identical',
+      `The same ${subjectName} alone in every panel: NOT a human person, no human body, no clothing and nobody else in frame`,
+      nonHumanIdentity(p),
+      rulesLine(p),
+      ...looks.map((l, i) => `Panel ${i + 1} from the left shows ${l.name}: ${l.description}`),
+      'Show the complete subject cleanly centered in each panel at one consistent scale and orthographic angle',
+      peopleMedium,
+      FLAT_GRAY_SUBJECT_SHEET_CLOSE,
+      note('looks'),
+    ) : join(
       `Fashion lookbook sheet of the SAME person as the character reference, ${looks.length} full-body panels side by side`,
       // The character sheet wears the first look; without this the model copies
       // that outfit into every panel.
@@ -408,7 +553,22 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       deps: ['character'],
       refKeys: ['character'],
       ...(formRefs.length ? { refImages: formRefs } : {}),
-      prompt: join(
+      prompt: nonHuman ? join(
+        `Reference sheet of ${subjectName} (${form.label}${form.age ? `, ${form.age}` : ''}): the SAME ${subjectKind} as the reference sheet in another variant or period`,
+        `NOT a human person: show only ${subjectName} itself, with no human body, no human face and no clothing`,
+        formRefs.length && 'The SAME subject as the variant reference images: keep its silhouette, markings and build exactly',
+        form.description,
+        heightLine(formHeight(form)),
+        'Keep its core identity and silhouette consistent with the reference sheet while showing the described changes',
+        form.hair && form.hair,
+        form.wardrobe && `State: ${form.wardrobe}`,
+        rulesLine(p),
+        form.era && `Era: ${form.era}`,
+        NON_HUMAN_VIEWS,
+        form.renderingMedium ? explicitSheetMedium(form.renderingMedium) : direction.renderingMedium ? peopleMedium : sheetMedium(form.look, peopleMedium),
+        FLAT_GRAY_SUBJECT_SHEET_CLOSE,
+        note(key),
+      ) : join(
         `Character reference sheet of ${p.name || 'the protagonist'}${form.age ? ` at age ${form.age}` : ''}: the SAME person as the character reference, at a different age`,
         formRefs.length && 'The SAME person as the age reference images: keep their face, hair and build at this age exactly',
         form.description,
@@ -528,7 +688,20 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
       test: { ...test },
       deps: (form ? [`form:${form.id}`, `set:${test.setId}`] : ['character', `set:${test.setId}`, 'looks']).filter((k) => plan[k]),
       refKeys: (form ? [`set:${test.setId}`, `form:${form.id}`] : [`set:${test.setId}`, 'character', 'looks']).filter((k) => plan[k]),
-      prompt: join(
+      prompt: nonHuman ? join(
+        `${form?.renderingMedium || direction.renderingMedium ? `Music video still. Rendering medium: ${form?.renderingMedium || direction.renderingMedium}` : 'Photorealistic music video still'}, wide 16:9. Recreate the ${set?.name || 'set'} from the set plate reference, same camera angle and light`,
+        form
+          ? `Place ${subjectName} from the ${form.label} reference sheet in it (${[form.age && `${subjectName} (${form.age})`, form.description].filter(Boolean).join('; ') || form.label}). Show ${subjectName} itself as a ${subjectKind}, NOT a human person and with no human body or clothing`
+          : `Place ${subjectName} from the reference sheet in it${nonHumanIdentity(p, { includeSignature: false }) ? ` (${nonHumanIdentity(p, { includeSignature: false })})` : ''}. Show ${subjectName} itself as a ${subjectKind}, NOT a human person and with no human body or clothing`,
+        form ? form.wardrobe && `In state: ${form.wardrobe}` : look && `In state ${look.name}: ${look.description}`,
+        test.action,
+        heightScaleLine(form ? `${subjectName} (${form.label})` : subjectName, form ? formHeight(form) : protagonistHeight),
+        era ? eraLine(era) : form && `The place as it was during ${form.age || form.label}, with period-correct buildings, vehicles and props`,
+        set?.lighting && `Light: ${set.lighting}`,
+        subjectLightLine([testLook || style], { always: true }),
+        (testLook || style) && `Look: ${testLook || style}`,
+        note(key),
+      ) : join(
         `${form?.renderingMedium || direction.renderingMedium ? `Music video still. Rendering medium: ${form?.renderingMedium || direction.renderingMedium}` : 'Photorealistic music video still'}, wide 16:9. Recreate the ${set?.name || 'set'} from the set plate reference, same camera angle and light`,
         // Test actions may use a prop, and legacy cards match their exact saved
         // prompt. Keep sheet-only signature instructions out of these frames.

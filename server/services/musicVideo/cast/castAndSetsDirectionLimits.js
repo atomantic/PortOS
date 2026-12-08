@@ -17,6 +17,7 @@ export const CAST_SETS_LIMITS = Object.freeze({
   forms: 3,
 });
 export const CAST_SETS_IMAGE_ROLES = Object.freeze(['background', 'texture', 'decoration', 'cutout']);
+export const CAST_SETS_PROTAGONIST_KINDS = Object.freeze(['human', 'vehicle', 'robot', 'creature', 'object']);
 export const TEXT = 1000;
 export const SHORT = 120;
 export const HEIGHT = 80;

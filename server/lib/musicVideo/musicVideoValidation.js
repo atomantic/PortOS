@@ -763,6 +763,7 @@ export const musicVideoCastAndSetsDirectionEditSchema = z.object({
     movement: castSetsText(1000).optional(),
     expressions: z.array(castSetsText(300)).max(8).optional(),
     name: castSetsText(120).optional(),
+    kind: z.enum(['human', 'vehicle', 'robot', 'creature', 'object']).optional(),
     description: castSetsText(1000).optional(),
     height: castSetsText(80).optional(),
     face: castSetsText(1000).optional(),

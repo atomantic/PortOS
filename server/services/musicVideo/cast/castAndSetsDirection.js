@@ -296,7 +296,8 @@ const OUTPUT_SHAPE = `{
   "look": "<one line of photographic look: palette, light quality, film stock, grain, texture; no people, places, objects or poses>",
   "protagonist": {
     "name": "<a name or designation>",
-    "description": "<who they are in the song: age, vibe, attitude>",
+    "kind": "<human | vehicle | robot | creature | object>",
+    "description": "<who or what they are in the song: age or form, vibe, attitude>",
     "height": "<their height at their present-story age, e.g. 5 ft 6 in (168 cm)>",
     "face": "<face: skin, eyes, brows, distinguishing features>",
     "hair": "<hair that reads in silhouette>",
@@ -468,7 +469,8 @@ export function buildCastAndSetsPrompt(project, { moodImages = [], board = null,
     '- Give every set ONE dominant light color or quality so a cut tells the viewer where we are.',
     LOOK_AND_SET_RULES,
     '- songMap: one entry per song section index listed above, naming the set that section plays in.',
-    '- looks: each is a different complete outfit the protagonist wears at their present-story age. An outfit from another age goes in that age\'s protagonist.forms wardrobe, never in looks.',
+    '- looks: each is a different complete outfit the protagonist wears at their present-story age. An outfit from another age goes in that age\'s protagonist.forms wardrobe, never in looks. When protagonist.kind is non-human (vehicle, robot, creature, object), each look is a distinct physical state or configuration (e.g. factory-fresh, weathered, payload open) rather than clothing.',
+    '- protagonist.kind: "human" for a person; otherwise "vehicle", "robot", "creature" or "object". When non-human, describe physical hull/chassis/body/markings in description, face and hair with no human anatomy or wardrobe.',
     '- For protagonist and each cast member, stillness describes weight, posture, hands and default expression at rest; movement describes gait, gesture quality and physical habits.',
     '- People and wardrobe sheets show empty, relaxed hands. In protagonist/cast/form appearance descriptions, looks and wardrobe, describe the person, worn clothing and worn accessories only. Put carried or held objects in props, never in these descriptions; signature may describe a story prop, but it is not drawn on a person or wardrobe sheet.',
     '- sets in another era: a place the story shows in a memory or another period gets that era and, when the story gives the era its own film stock or color, that look; the same place in two eras is two sets. Present-story sets leave both empty.',
@@ -565,6 +567,7 @@ const formSchema = z.preprocess(withoutNulls, z.object({
 
 const protagonistSchema = z.preprocess(withoutNulls, z.object({
   name: prose(SHORT).optional(),
+  kind: prose(40).optional(),
   description: prose(TEXT).optional(),
   height: prose(HEIGHT).optional(),
   face: prose(TEXT).optional(),
