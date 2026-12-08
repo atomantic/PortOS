@@ -1,6 +1,6 @@
 /** Normalize and merge partial Cast & Sets responses while retaining absent fields. */
 import { trimTo } from '../../../lib/textUtils.js';
-import { CAST_SETS_IMAGE_ROLES, CAST_SETS_LIMITS, TEXT } from './castAndSetsDirectionLimits.js';
+import { CAST_SETS_IMAGE_ROLES, CAST_SETS_LIMITS, CAST_SETS_PROTAGONIST_KINDS, TEXT } from './castAndSetsDirectionLimits.js';
 
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
@@ -9,6 +9,11 @@ export const hasOwn = (obj, key) => obj != null && Object.hasOwn(obj, key);
 const normalizeRole = (role) => {
   const r = String(role || '').trim().toLowerCase();
   return CAST_SETS_IMAGE_ROLES.includes(r) ? r : 'background';
+};
+
+const normalizeProtagonistKind = (kind) => {
+  const k = String(kind || '').trim().toLowerCase();
+  return CAST_SETS_PROTAGONIST_KINDS.includes(k) ? k : '';
 };
 
 function normalizeSets(sets, sections, procedural = false) {
@@ -167,6 +172,8 @@ function mergeProtagonist(p0, p1, procedural) {
     rules: (hasOwn(p1, 'rules') ? p1.rules : (p0.rules || [])).filter(Boolean).slice(0, CAST_SETS_LIMITS.rules),
   };
   // Optional so a protagonist without one keeps its legacy shape.
+  const kind = normalizeProtagonistKind(pField('kind'));
+  if (!procedural && kind) protagonist.kind = kind;
   if (!procedural && pField('height')) protagonist.height = pField('height');
   if (pField('stillness')) protagonist.stillness = pField('stillness');
   if (!procedural && pField('movement')) protagonist.movement = pField('movement');

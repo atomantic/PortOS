@@ -14,7 +14,7 @@ function testsWithMissingForm(tests, forms) {
 // is held to. Procedural protagonists keep their construction fields; a
 // photographic one its face, hair and signature.
 export const CAST_SETS_EDITABLE_PROTAGONIST = Object.freeze({ construction: TEXT, shapeLanguage: 500, materials: 500, palette: 300, movement: TEXT });
-export const CAST_SETS_EDITABLE_PHOTO_PROTAGONIST = Object.freeze({ name: SHORT, description: TEXT, height: HEIGHT, face: TEXT, hair: TEXT, signature: TEXT, gesture: TEXT });
+export const CAST_SETS_EDITABLE_PHOTO_PROTAGONIST = Object.freeze({ name: SHORT, kind: 40, description: TEXT, height: HEIGHT, face: TEXT, hair: TEXT, signature: TEXT, gesture: TEXT });
 export const CAST_SETS_EDITABLE_WORLD = Object.freeze({ layout: TEXT, depth: 500, lighting: 500, camera: 500, transitions: 500 });
 const EDITABLE_CAST = Object.freeze({ name: SHORT, role: SHORT, description: TEXT, height: HEIGHT, face: TEXT, hair: TEXT, wardrobe: TEXT });
 const EDITABLE_SET = Object.freeze({ name: SHORT, description: TEXT, lighting: 300, era: SHORT, look: 500 });

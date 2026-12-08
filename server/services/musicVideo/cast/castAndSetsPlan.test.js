@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildCastAndSetsImagePlan, castAndSetsReferences, castAndSetsSubjects, noteImageKeys } from './castAndSetsPlan.js';
+import { buildCastAndSetsImagePlan, castAndSetsReferences, castAndSetsSubjects, noteImageKeys, plannedTests, protagonistSubjectKind } from './castAndSetsPlan.js';
 
 const DIRECTION = {
   logline: 'Two teens ride all night.',
@@ -304,5 +304,109 @@ describe('Cast & Sets test frames', () => {
     const plan = buildCastAndSetsImagePlan({ scenes: [] }, { ...DIRECTION, sets, look: 'Faded VHS home video', tests });
     expect(plan['test:1'].prompt).toContain('People are lit only by the light already in the place');
     expect(plan['test:1'].prompt).not.toContain('Authentic amateur snapshot lighting');
+  });
+});
+
+describe('Cast & Sets non-human protagonists', () => {
+  const FLOWER_DRONE = {
+    logline: 'A hover drone drops wildflower seeds over ruins.',
+    sheetLayout: 'standard',
+    look: 'Anamorphic 35mm cinema, overcast tungsten contrast',
+    protagonist: {
+      name: 'The Flower Drone',
+      description: 'A missile-shaped hover drone that scatters wildflower seeds over abandoned cities',
+      face: 'matte olive-drab nosecone with a single glass optical sensor lens',
+      hair: 'three brushed-steel rear stabilizer fins',
+      signature: 'painted white daisy emblem on the port fuselage',
+      forms: [{ id: 'prototype', label: 'Prototype', age: '1999', description: 'unpainted raw aluminum prototype', wardrobe: 'unpainted bare metal with test striping', era: '1999' }],
+    },
+    looks: [
+      { name: 'FACTORY', description: 'factory-fresh matte olive hull, clean stenciling, payload bay sealed' },
+      { name: 'WEATHERED', description: 'soot-streaked hull with chipped paint and tangled vines on the fins' },
+      { name: 'BLOOM', description: 'ventral payload bay hinged open, spilling golden wildflower seeds' },
+    ],
+    sets: [
+      { id: 'factory', name: 'Assembly Hall', description: 'cavernous abandoned factory floor with overhead cranes', lighting: 'pale skylight shafts' },
+      { id: 'ruins', name: 'Overgrown Ruins', description: 'crumbled concrete plaza with wild grass', lighting: 'overcast dusk' },
+    ],
+    songMap: [],
+    tests: [
+      { setId: 'factory', look: 'FACTORY', action: 'hovering above the conveyor line', caption: 'birth' },
+      { setId: 'ruins', formId: 'prototype', action: 'drifting low over the cracked plaza', caption: 'memory' },
+    ],
+    testsFixed: true,
+  };
+
+  it('classifies non-human protagonists by explicit kind, object subject, description or hull details without misclassifying humans', () => {
+    expect(protagonistSubjectKind(FLOWER_DRONE.protagonist, { concept: { subjects: [{ kind: 'character', role: 'protagonist', name: 'The Flower Drone' }] } })).toBe('vehicle');
+    expect(protagonistSubjectKind({ name: 'Unit 7', description: 'A rusted maintenance robot drifting past workers', face: 'cracked CRT screen', hair: 'bent copper antenna' })).toBe('robot');
+    expect(protagonistSubjectKind({ name: 'Mochi', description: 'A stray ginger tabby cat watching people pass', face: 'notched ear, white whiskers', hair: 'orange fur' })).toBe('creature');
+    expect(protagonistSubjectKind({ name: 'The Lantern', description: 'An antique brass lantern floating through fog' })).toBe('object');
+    expect(protagonistSubjectKind({ name: 'Signal', description: 'A silent messenger', face: 'olive fuselage nosecone', hair: 'swept tail fins' })).toBe('vehicle');
+    expect(protagonistSubjectKind({ name: 'Aether', kind: 'robot', description: 'A sleek silver courier' })).toBe('robot');
+    expect(protagonistSubjectKind({ name: 'Rover', kind: 'human', description: 'A wanderer' })).toBe('human');
+    expect(protagonistSubjectKind({ name: 'Old Radio', description: 'A glowing presence on the shelf' }, { concept: { subjects: [{ kind: 'object', role: 'protagonist', name: 'Old Radio' }] } })).toBe('object');
+    // Human protagonists who operate, ride or are nicknamed after non-human things stay human.
+    expect(protagonistSubjectKind({ name: 'Mina', description: 'A weary drone pilot in her thirties', face: 'weathered skin, dark eyes', hair: 'short black bob' })).toBe('human');
+    expect(protagonistSubjectKind({ name: 'Sam', description: 'A teenage boy riding a chrome BMX', face: 'freckles', hair: 'messy curls' })).toBe('human');
+    expect(protagonistSubjectKind({ name: 'Nora', description: 'A mechanic who builds robots in her garage', face: 'warm skin', hair: 'messy ponytail' })).toBe('human');
+    expect(protagonistSubjectKind({ name: 'Cat', description: 'A 24-year-old singer with a silver nose ring', face: 'sharp eyeliner', hair: 'bleached bob' })).toBe('human');
+    expect(protagonistSubjectKind({ name: 'Fox', face: 'freckles, warm skin', hair: 'wavy auburn hair' })).toBe('human');
+    expect(protagonistSubjectKind(DIRECTION.protagonist)).toBe('human');
+  });
+
+  it('builds non-human turnaround, detail, state, variant and in-set prompts without person/fashion/wardrobe templates', () => {
+    const project = { scenes: [], concept: { subjects: [{ id: 's-1', kind: 'character', role: 'protagonist', name: 'The Flower Drone', description: 'missile-shaped hover drone' }] } };
+    const plan = buildCastAndSetsImagePlan(project, FLOWER_DRONE);
+
+    // Character sheet: orthographic turnaround of the vehicle, not a headless mannequin or person.
+    expect(plan.character.prompt).toContain('Reference sheet of ONE consistent non-human vehicle, The Flower Drone');
+    expect(plan.character.prompt).toContain('NOT a human person: show only The Flower Drone itself, with no human body, no human face and no clothing');
+    expect(plan.character.prompt).toContain('Four orthographic turnaround views side by side');
+    expect(plan.character.prompt).toContain('State (FACTORY): factory-fresh matte olive hull');
+    expect(plan.character.prompt).not.toMatch(/ONE consistent person|headless display mannequin|Hands empty|Wearing |skin tone|weight even across both feet/);
+
+    // Detail/expressions sheet: no human face template or mouth-closed instruction.
+    expect(plan.expressions.label).toBe('Detail sheet');
+    expect(plan.expressions.refTemplates).toBeUndefined();
+    expect(plan.expressions.prompt).toContain('Detail and angle reference sheet of the SAME The Flower Drone');
+    expect(plan.expressions.prompt).toContain('NOT a human person');
+    expect(plan.expressions.prompt).not.toMatch(/Face reference sheet of the SAME person|head-and-shoulders|Mouth closed|eyes level/);
+
+    // Looks sheet: subject alone in each state, no fashion lookbook or outfits.
+    expect(plan.looks.prompt).toContain('State reference sheet of the SAME The Flower Drone');
+    expect(plan.looks.prompt).toContain('The same The Flower Drone alone in every panel: NOT a human person, no human body, no clothing and nobody else in frame');
+    expect(plan.looks.prompt).toContain('Panel 1 from the left shows FACTORY: factory-fresh matte olive hull');
+    expect(plan.looks.prompt).toContain('Panel 2 from the left shows WEATHERED: soot-streaked hull');
+    expect(plan.looks.prompt).toContain('Panel 3 from the left shows BLOOM: ventral payload bay hinged open');
+    expect(plan.looks.prompt).not.toMatch(/Fashion lookbook|wears |outfit|Hands empty|shoulders and hips|weight even across both feet|skin tone/);
+
+    // Variant/form sheet: no person/age/skin/wardrobe phrasing.
+    expect(plan['form:prototype'].prompt).toContain('Reference sheet of The Flower Drone (Prototype, 1999)');
+    expect(plan['form:prototype'].prompt).toContain('State: unpainted bare metal with test striping');
+    expect(plan['form:prototype'].prompt).not.toMatch(/SAME person|skin tone|Wearing |Hands empty|headless display mannequin/);
+
+    // Test stills: place the subject with state and subject lighting, no "Place the person" or "Wearing".
+    expect(plan['test:1'].prompt).toContain('Place The Flower Drone from the reference sheet in it');
+    expect(plan['test:1'].prompt).toContain('Show The Flower Drone itself as a vehicle, NOT a human person and with no human body or clothing');
+    expect(plan['test:1'].prompt).toContain('In state FACTORY: factory-fresh matte olive hull');
+    expect(plan['test:1'].prompt).toContain('The subject is lit only by the light already in the place');
+    expect(plan['test:1'].prompt).not.toMatch(/Place the person|Wearing |People are lit/);
+
+    expect(plan['test:2'].prompt).toContain('Place The Flower Drone from the Prototype reference sheet in it');
+    expect(plan['test:2'].prompt).toContain('In state: unpainted bare metal with test striping');
+    expect(plan['test:2'].prompt).not.toMatch(/Place the person|Wearing |People are lit/);
+  });
+
+  it('uses amateur subject lighting for non-human test frames on amateur looks and avoids human body language in auto-filled tests', () => {
+    const auto = plannedTests({ scenes: [{ shotMode: 'performance' }] }, { ...FLOWER_DRONE, tests: [], testsFixed: false });
+    expect(auto).toHaveLength(2);
+    for (const test of auto) {
+      expect(test.action).not.toMatch(/performing the song|lost in a quiet moment/);
+      expect(test.action).toContain('positioned naturally in the');
+    }
+    const amateurPlan = buildCastAndSetsImagePlan({ scenes: [] }, { ...FLOWER_DRONE, look: 'Faded VHS home video, harsh pop-up flash' });
+    expect(amateurPlan['test:1'].prompt).toContain('Authentic amateur snapshot lighting: the subject is lit only by the scene\'s own light');
+    expect(amateurPlan['test:1'].prompt).not.toContain('people are lit');
   });
 });

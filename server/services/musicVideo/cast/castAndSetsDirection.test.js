@@ -482,3 +482,19 @@ describe('Cast & Sets props', () => {
     expect(direction.props).toEqual([{ id: 'lantern', name: 'Lantern', owner: '', description: 'Lantern' }]);
   });
 });
+
+describe('Cast & Sets protagonist kind', () => {
+  it('parses, preserves and lets the director edit optional protagonist.kind without altering legacy directions', () => {
+    expect(buildCastAndSetsPrompt(project)).toContain('"kind": "<human | vehicle | robot | creature | object>"');
+    const legacy = mergeCastAndSetsDirection(null, parseCastAndSetsResponse(JSON.stringify(ANSWER)), { sections }).direction;
+    expect(legacy.protagonist).not.toHaveProperty('kind');
+    const vehicle = mergeCastAndSetsDirection(null, parseCastAndSetsResponse(JSON.stringify({
+      ...ANSWER,
+      protagonist: { ...ANSWER.protagonist, kind: 'vehicle' },
+    })), { sections }).direction;
+    expect(vehicle.protagonist.kind).toBe('vehicle');
+    const edited = applyCastAndSetsDirectionEdits(vehicle, { protagonist: { kind: 'robot' } }, { sections });
+    expect(edited.direction.protagonist.kind).toBe('robot');
+    expect(edited.changed).toContain('kind');
+  });
+});
