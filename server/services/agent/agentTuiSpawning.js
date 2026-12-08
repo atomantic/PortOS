@@ -62,6 +62,14 @@ import { isOllamaBackedProvider } from '../provider/providers.js';
 import { shellHasLiveChild } from '../../lib/shellLivenessProbe.js';
 import { appendRunEvent } from './agentRunEventLog.js';
 
+// Env for the login shell that HOSTS an agent TUI. oh-my-zsh's periodic update check
+// prompts `[Y/n]` with `read -k 1` while `.zshrc` loads; the PTY has no human, so the
+// read swallowed the first byte of the readiness probe / injected CLI command
+// (`turnstile …` ran as `urnstile`, exit 127). `DISABLE_AUTO_UPDATE=true` is the
+// legacy switch oh-my-zsh honors when no `:omz:update` zstyle is set; an rc file that
+// sets the zstyle explicitly still wins, which is the operator's choice.
+const AGENT_HOST_SHELL_ENV = Object.freeze({ DISABLE_AUTO_UPDATE: 'true' });
+
 // The pure launch-shape builder. Re-exported rather than moved outright so
 // `agentLifecycle.js` and the existing tests keep their entry point (#8021).
 export { buildTuiSpawnConfig };
@@ -265,7 +273,10 @@ export async function createAgentTuiSession({
       // and NOT what buildCliChildEnv's `guard` does, because this is an overlay
       // whose real base env is assembled downstream. Only AI agent sessions get
       // the shim; the user's own Shell page does not.
-      env,
+      //
+      // AGENT_HOST_SHELL_ENV is unioned last: it only steers the hosting shell's
+      // rc file so it never stops to read the keyboard.
+      env: { ...env, ...AGENT_HOST_SHELL_ENV },
       onData,
       onExit,
     }, prepareLaunch);
