@@ -781,11 +781,15 @@ describe('Layout — nav footer', () => {
     expect(footer.className).toContain('py-2.5');
 
     const row = version.parentElement;
-    expect(row.className).toContain('lg:flex-row');
-    expect(row.className).toContain('lg:justify-between');
+    expect(row.className).toContain('pointer-fine:lg:flex-row');
+    expect(row.className).toContain('pointer-fine:lg:justify-between');
 
     const iconsContainer = row.querySelector('.flex.items-center');
     expect(iconsContainer.className).toContain('gap-0.5');
+    expect(iconsContainer.className).toContain('min-w-0');
+    expect(iconsContainer.className).toContain('max-w-full');
+    expect(iconsContainer.className).toContain('flex-wrap');
+    expect(iconsContainer.className).toContain('pointer-fine:lg:flex-nowrap');
   });
 });
 

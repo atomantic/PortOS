@@ -50,12 +50,14 @@ export function NotificationBell({ position = 'above' }) {
         aria-expanded={false}
         aria-haspopup="dialog"
       >
-        <Bell size={18} className={count > 0 ? 'text-yellow-400' : 'text-gray-500'} aria-hidden="true" />
-        {showBadge && (
-          <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] flex items-center justify-center text-[9px] font-bold rounded-full bg-port-warning text-port-on-warning px-0.5" aria-hidden="true">
-            {badgeText}
-          </span>
-        )}
+        <span className="relative inline-flex">
+          <Bell size={18} className={count > 0 ? 'text-yellow-400' : 'text-gray-500'} aria-hidden="true" />
+          {showBadge && (
+            <span className="absolute -top-1.5 -right-1.5 min-w-[15px] h-[15px] flex items-center justify-center text-[9px] leading-none font-bold rounded-full bg-port-warning text-port-on-warning px-0.5 whitespace-nowrap" aria-hidden="true">
+              {badgeText}
+            </span>
+          )}
+        </span>
       </button>
     </div>
   );

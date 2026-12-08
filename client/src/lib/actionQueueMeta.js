@@ -22,6 +22,6 @@ export function getNotificationBellMeta(actionQueue) {
     : count === 0 ? (partialCount ? 'action checks incomplete' : 'no action items')
       : `${partialCount ? 'at least ' : ''}${formatCount(count)} ${countSubject}${count === 1 ? '' : 's'}`;
   const showBadge = count > 0 || (partialCount && !onlyUnverifiedChecks);
-  const badgeText = !count ? '?' : `${formatCount(count)}${partialCount ? '+' : ''}`;
+  const badgeText = !count ? '?' : count > 99 ? '99+' : `${formatCount(count)}${partialCount ? '+' : ''}`;
   return { count, actionCountLabel, showBadge, badgeText };
 }
