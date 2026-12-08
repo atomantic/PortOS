@@ -696,7 +696,6 @@ describe('isVisionCapableCliProvider', () => {
   });
 
   it('rejects API providers and non-vision CLIs', () => {
-    expect(isVisionCapableCliProvider({ type: 'cli', command: 'claude', splashBacked: true })).toBe(false);
     expect(isVisionCapableCliProvider({ type: 'api', command: 'codex' })).toBe(false);
     expect(isVisionCapableCliProvider({ type: 'cli', command: 'aider' })).toBe(false);
     expect(isVisionCapableCliProvider({ type: 'tui', command: 'claude' })).toBe(false);
@@ -849,7 +848,7 @@ describe('withModelCapabilityOptionLabel', () => {
 
   it('does not mark non-vision models on local-backed CLI providers with image analysis', () => {
     expect(withModelCapabilityOptionLabel('inkling2-mini', 'inkling2-mini', { id: 'claude-splash', type: 'cli', command: 'claude', splashBacked: true }))
-      .toBe('inkling2-mini · 🔧 tool use');
+      .toBe('inkling2-mini · 🔧 tool use · 🖼 image analysis');
     expect(withModelCapabilityOptionLabel('qwen3-coder:30b', 'qwen3-coder:30b', { id: 'claude-ollama', type: 'cli', command: 'claude', ollamaBacked: true }))
       .toBe('qwen3-coder:30b · 🔧 tool use');
   });
@@ -924,8 +923,10 @@ describe('modelCapabilityInfo', () => {
   it('shows known CLI harness capabilities separately from per-model metadata', () => {
     expect(modelCapabilityInfo({ id: 'codex', type: 'cli', command: 'codex' }, 'gpt-5'))
       .toEqual({ capabilities: ['tools', 'vision'], source: 'provider', recommendation: null });
-    expect(modelCapabilityInfo({ id: 'claude-splash', type: 'cli', command: 'claude', splashBacked: true }, 'inkling2-mini'))
+    expect(modelCapabilityInfo({ id: 'claude-ollama', type: 'cli', command: 'claude', ollamaBacked: true }, 'qwen3-coder:30b'))
       .toEqual({ capabilities: ['tools'], source: 'inferred', recommendation: null });
+    expect(modelCapabilityInfo({ id: 'claude-splash', type: 'cli', command: 'claude', splashBacked: true }, 'inkling2-mini'))
+      .toEqual({ capabilities: ['tools', 'vision'], source: 'inferred', recommendation: null });
   });
 
   it('keeps a local model unknown while its authoritative status is loading', () => {
@@ -1237,8 +1238,9 @@ describe('visionLocalModelFilter', () => {
     const splashApi = { id: 'splash', name: 'Splash (local)', type: 'api', splashBacked: true };
     const claudeSplash = { id: 'claude-splash', name: 'Claude Code · Splash (local)', type: 'cli', command: 'claude', splashBacked: true };
     const claudeOllama = { id: 'claude-ollama', name: 'Claude Code · Ollama', type: 'cli', command: 'claude', ollamaBacked: true };
-    expect(visionLocalModelFilter('inkling2-mini', splashApi)).toBe(false);
-    expect(visionLocalModelFilter('inkling2-mini', claudeSplash)).toBe(false);
+    expect(visionLocalModelFilter('inkling2-mini', splashApi)).toBe(true);
+    expect(visionLocalModelFilter('qwen4-35b-a3b', claudeSplash)).toBe(true);
+    expect(visionLocalModelFilter('flint-1.1', splashApi)).toBe(false);
     expect(visionLocalModelFilter('qwen3-coder:30b', claudeOllama)).toBe(false);
     expect(visionLocalModelFilter('llava:latest', claudeOllama)).toBe(true);
   });

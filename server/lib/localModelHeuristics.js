@@ -60,6 +60,7 @@ const VISION_RE = new RegExp([
   'nemotron-?3\\.5?-bolt', 'nemotron-?3\\.5-?super',
   'ornith-?1\\.5', 'lfm3-?omni',
   'mimo-?v2\\.6', 'glm-?ocr',
+  'inkling-?2', 'qwen-?4',
 ].join('|'), 'i');
 
 // CLI providers whose CLI accepts an image file (codex `-i`, claude via a file in the working dir). CLI providers expose no capability-tagged model list,
@@ -72,8 +73,6 @@ const VISION_CLI_COMMANDS = new Set(['codex', 'claude', 'grok', 'agy', 'antigrav
  */
 export function isVisionCapableCliProvider(provider) {
   if (!provider || provider.type !== 'cli' || typeof provider.command !== 'string') return false;
-  // PortOS launches Splash with `--language-only` and its reviewed models serve without vision.
-  if (provider.splashBacked === true) return false;
   // Basename, as the client does, so a path-configured `/usr/local/bin/codex` qualifies.
   return VISION_CLI_COMMANDS.has(provider.command.split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, ''));
 }

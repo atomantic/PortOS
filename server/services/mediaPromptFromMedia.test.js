@@ -332,21 +332,6 @@ describe('promptFromMedia', () => {
     expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
-  it('refuses a splash-backed Claude CLI (language-only runtime) without running it', async () => {
-    providers.getProviderById.mockResolvedValue({
-      id: 'claude-splash',
-      name: 'Claude Code · Splash (local)',
-      type: 'cli',
-      command: 'claude',
-      splashBacked: true,
-      defaultModel: 'inkling2-mini',
-      enabled: true,
-    });
-    await expect(promptFromMedia({ sourceKind: 'image', filename: 'still.png', targets: ['image'], providerId: 'claude-splash' }))
-      .rejects.toMatchObject({ code: 'NOT_VISION_CAPABLE', status: 400 });
-    expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
-  });
-
   it('404s a missing provider instead of silently swapping', async () => {
     providers.getProviderById.mockResolvedValue(null);
     await expect(promptFromMedia({

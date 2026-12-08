@@ -192,6 +192,8 @@ describe('localModelHeuristics', () => {
         'molmo3:8b',
         'lfm3-vl:2b',
         'lfm3-omni',
+        'inkling2-mini',
+        'qwen4-35b-a3b',
       ]) {
         expect(isVisionModel(id), id).toBe(true);
       }
@@ -250,8 +252,7 @@ describe('localModelHeuristics', () => {
       expect(isVisionCapableCliProvider({ type: 'cli', command: 'C:\\tools\\Codex.exe' })).toBe(true);
     });
 
-    it('rejects non-vision CLI commands, splash-backed CLIs and non-CLI providers', () => {
-      expect(isVisionCapableCliProvider({ type: 'cli', command: 'claude', splashBacked: true })).toBe(false);
+    it('rejects non-vision CLI commands and non-CLI providers', () => {
       expect(isVisionCapableCliProvider({ type: 'cli', command: 'aider' })).toBe(false);
       expect(isVisionCapableCliProvider({ type: 'api', command: 'codex' })).toBe(false);
       expect(isVisionCapableCliProvider({ type: 'tui', command: 'claude' })).toBe(false);
