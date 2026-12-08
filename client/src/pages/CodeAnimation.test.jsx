@@ -60,6 +60,7 @@ vi.mock('../services/apiSystem.js', async (importOriginal) => {
     patchSettingsSlice: vi.fn(),
   };
 });
+vi.mock('../services/apiHtmlPages.js', () => ({ listHtmlPageRuns: vi.fn(async () => []) }));
 vi.mock('../services/apiMusic.js', () => ({
   listMusicEngines: vi.fn().mockResolvedValue({ engines: [] }),
   previewMusicPrompt: vi.fn(),

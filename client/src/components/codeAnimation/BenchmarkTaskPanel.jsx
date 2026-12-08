@@ -1,9 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Clapperboard } from '../icons';
+import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { listCodeAnimationTasks, startCodeAnimationTask } from '../../services/apiCodeAnimation.js';
+import { getHtmlPageRun, listHtmlPageRuns } from '../../services/apiHtmlPages.js';
+import { isActiveRun } from '../htmlPages/RunStatusChip';
+import BenchmarkRunStatus from './BenchmarkRunStatus';
 import { buttonPrimary, buttonSecondary, inputClass, labelClass } from './codeAnimationFields';
+
+const RUN_EVENTS = ['html-page-run:changed'];
+
+// The row needs no generated HTML, plans or prompts.
+const summarizeRun = ({ id, status, modelId, route, storyChallenge, pageCount, progress, detail, error, createdAt, startedAt, finishedAt }) => (
+  { id, status, modelId, route, storyChallenge, pageCount, progress, detail, error, createdAt, startedAt, finishedAt }
+);
+const isNotFound = (error) => error?.status === 404 || error?.code === 'NOT_FOUND';
+
+/**
+ * Story-challenge runs (the benchmark, whether queued here or from HTML Pages) that are still
+ * working, plus runs queued from this panel. The run list is read once (and on reconnect); a
+ * change event re-reads only that run, so the full HTML Pages history is not re-read per page.
+ */
+const readBenchmarkRuns = (queuedIds, shown) => async ({ reconcile, events, signal }) => {
+  if (reconcile) {
+    const runs = await listHtmlPageRuns({ silent: true, signal });
+    return runs.filter((run) => queuedIds.current.has(run.id) || (run.storyChallenge && isActiveRun(run))).map(summarizeRun);
+  }
+  const ids = [...new Set(events.map(({ payload }) => payload?.id))];
+  const fresh = await Promise.all(ids.map((id) => getHtmlPageRun(id, { silent: true, signal })
+    .then(summarizeRun, (error) => { if (isNotFound(error)) return { id, removed: true }; throw error; })));
+  const byId = new Map(fresh.map((run) => [run.id, run]));
+  return shown.current.map((run) => byId.get(run.id) || run).filter((run) => !run.removed);
+};
 
 /**
  * Starts The Last Resort benchmark without retyping the brief, and sets the
@@ -16,6 +45,15 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   const [seed, setSeed] = useState('');
   const [starting, setStarting] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
+  // Runs queued here stay listed after they finish so the result is visible on this page.
+  const queuedIds = useRef(new Set());
+  const shown = useRef([]);
+  const { data: benchmarkRuns, updateData } = useSocketResource(readBenchmarkRuns(queuedIds, shown), {
+    events: RUN_EVENTS,
+    matchesEvent: (payload) => shown.current.some((run) => run.id === payload?.id),
+    requestTimeoutMs: 30_000,
+  });
+  shown.current = benchmarkRuns || [];
 
   useEffect(() => {
     let cancelled = false;
@@ -60,7 +98,10 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
     });
     setStarting(false);
     if (!started) return;
-    toast.success(`Queued ${started.runs?.length || 1} ${started.task?.label || 'benchmark'} run${started.runs?.length === 1 ? '' : 's'}`);
+    const created = (started.runs || []).map(summarizeRun);
+    for (const run of created) queuedIds.current.add(run.id);
+    updateData((prev) => [...created, ...(prev || []).filter((run) => !created.some(({ id }) => id === run.id))]);
+    toast.success(`Queued ${created.length || 1} ${started.task?.label || 'benchmark'} run${created.length === 1 ? '' : 's'}`);
   };
 
   return (
@@ -107,6 +148,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
           Install: allow paid
         </button>
       </div>
+      <BenchmarkRunStatus runs={benchmarkRuns || []} />
       {!providerId && <p className="text-xs text-gray-500">Choose the code provider below. That model is the benchmark route.</p>}
     </section>
   );
