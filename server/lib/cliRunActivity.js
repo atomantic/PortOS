@@ -1,6 +1,6 @@
 /** Whether a CLI process tree is still doing work, for a progress stall rather than a wall clock. */
 
-import { execFile } from 'node:child_process';
+import { execFile } from './childProcess.js';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
