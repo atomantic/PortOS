@@ -685,17 +685,21 @@ describe('isVisionModel', () => {
 });
 
 describe('isVisionCapableCliProvider', () => {
-  it('accepts Claude, Codex and Grok CLIs, including a path-configured command', () => {
+  it('accepts Claude, Codex, Grok and Antigravity CLIs, including a path-configured command', () => {
     expect(isVisionCapableCliProvider({ type: 'cli', command: 'codex' })).toBe(true);
     expect(isVisionCapableCliProvider({ type: 'cli', command: 'grok' })).toBe(true);
     expect(isVisionCapableCliProvider({ type: 'cli', command: 'claude' })).toBe(true);
     expect(isVisionCapableCliProvider({ type: 'cli', command: '/opt/homebrew/bin/claude' })).toBe(true);
+    expect(isVisionCapableCliProvider({ type: 'cli', command: 'agy' })).toBe(true);
+    expect(isVisionCapableCliProvider({ type: 'cli', command: '/usr/local/bin/agy' })).toBe(true);
+    expect(isVisionCapableCliProvider({ type: 'cli', command: 'antigravity' })).toBe(true);
   });
 
   it('rejects API providers and non-vision CLIs', () => {
     expect(isVisionCapableCliProvider({ type: 'api', command: 'codex' })).toBe(false);
-    expect(isVisionCapableCliProvider({ type: 'cli', command: 'agy' })).toBe(false);
+    expect(isVisionCapableCliProvider({ type: 'cli', command: 'aider' })).toBe(false);
     expect(isVisionCapableCliProvider({ type: 'tui', command: 'claude' })).toBe(false);
+    expect(isVisionCapableCliProvider({ type: 'tui', command: 'agy' })).toBe(false);
     expect(isVisionCapableCliProvider(null)).toBe(false);
   });
 });

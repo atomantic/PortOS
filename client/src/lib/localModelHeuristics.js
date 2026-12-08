@@ -10,21 +10,12 @@
 
 import { isLocalEndpoint, isLocalInstanceProvider, localBackendForProvider } from './providers/providerEndpoints.js';
 import { filterSelectableModels } from './providers/providerModels.js';
-import { commandBasename, hasLocalRuntimeMarker, isOllamaBackedProvider } from './providers/providerTypes.js';
-import { isEmbeddingModel, isToolUseModel, isVisionModel } from '../../../server/lib/localModelHeuristics.js';
+import { hasLocalRuntimeMarker, isOllamaBackedProvider } from './providers/providerTypes.js';
+import { isEmbeddingModel, isToolUseModel, isVisionModel, isVisionCapableCliProvider } from '../../../server/lib/localModelHeuristics.js';
 
 export { isVisionCapableCodexTuiProvider } from '../../../server/lib/codex.js';
 
-export { isEmbeddingModel, isToolUseModel, isVisionModel } from '../../../server/lib/localModelHeuristics.js';
-
-/**
- * Whether a CLI-type provider can read an image file. Keyed on the command
- * basename (as on the server) so a path-configured Claude/Codex/Grok qualifies;
- * API providers use `visionLocalModelFilter`.
- */
-export const isVisionCapableCliProvider = (provider) =>
-  provider?.type === 'cli'
-  && ['codex', 'claude', 'grok'].includes(commandBasename(provider.command));
+export { isEmbeddingModel, isToolUseModel, isVisionModel, isVisionCapableCliProvider } from '../../../server/lib/localModelHeuristics.js';
 
 /**
  * The provider id whose entry in the server's per-provider capability maps vouches
