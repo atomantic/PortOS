@@ -23,7 +23,7 @@ describe('imported owner lookup', () => {
       [freshId]: entry('Example Human', 'account', ['human:example:1']),
     });
     expect(await findImportedNamesake(root, 'garden', 'example-human'))
-      .toEqual({ worn: false, candidates: [{ id: importedId, name: 'Éxample Human' }] });
+      .toEqual({ worn: false, wornId: null, candidates: [{ id: importedId, name: 'Éxample Human' }] });
   });
 
   it('reports a typed-name account that already wears an identity', async () => {
@@ -31,7 +31,9 @@ describe('imported owner lookup', () => {
       [importedId]: entry('Example Human', 'imported'),
       [freshId]: entry('Example Human', 'account', [typedNameAccount(' Example Human ')]),
     });
-    expect(await findImportedNamesake(root, 'garden', 'Example Human')).toEqual({ worn: true, candidates: [] });
+    const found = await findImportedNamesake(root, 'garden', 'Example Human');
+    expect(found).toEqual({ worn: true, wornId: freshId, candidates: [{ id: importedId, name: 'Example Human' }] });
+    expect(JSON.stringify(found)).not.toContain('local:');
   });
 
   it('ignores a world-scoped wearer and other worlds, and reads the pre-rename file', async () => {
@@ -41,11 +43,11 @@ describe('imported owner lookup', () => {
       [freshId]: entry('Example Human', 'account', ['local:example human'], { world: 'garden' }),
     }, '.v4-directory.json');
     expect(await findImportedNamesake(root, 'garden', 'Example Human'))
-      .toEqual({ worn: false, candidates: [{ id: importedId, name: 'Example Human' }] });
+      .toEqual({ worn: false, wornId: null, candidates: [{ id: importedId, name: 'Example Human' }] });
   });
 
   it('treats a missing directory as nobody imported, and refuses one it cannot parse without quoting it', async () => {
-    expect(await findImportedNamesake(root, 'garden', 'Example Human')).toEqual({ worn: false, candidates: [] });
+    expect(await findImportedNamesake(root, 'garden', 'Example Human')).toEqual({ worn: false, wornId: null, candidates: [] });
     await writeFile(join(root, '.directory.json'), '{"ids": {"u-x": {"subs": ["human:example:secret"]');
     await expect(findImportedNamesake(root, 'garden', 'Example Human'))
       .rejects.toThrow(/^The Eidoverse identity directory has an unknown shape$/);

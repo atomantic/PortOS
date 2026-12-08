@@ -19,6 +19,7 @@ vi.mock('../services/apiSystem.js', () => ({
   getInstanceFeatures: vi.fn(),
   projectEidoverseWorld: vi.fn(),
   connectEidoverseResident: vi.fn(),
+  reclaimEidoverseWorldOwner: vi.fn(),
   startEidoverseHost: vi.fn(),
   updateEidoverseWorldConfig: vi.fn(),
 }));

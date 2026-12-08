@@ -11,11 +11,12 @@ const imported = 'u-cccccccccccccccccccc';
 
 function fixture({
   humanRole = 'owner', residentRole, residentValue, present = false, arrives = false, embodiedFails = false,
-  namesake = { worn: false, candidates: [] }, importedRole,
+  namesake = { worn: false, wornId: null, candidates: [] }, importedRole, wornRole,
 } = {}) {
   const residentId = `resident-${++residentSeq}`;
   const components = new Map(residentRole || residentValue ? [[`roles:${actor}`, residentValue ?? { role: residentRole }]] : []);
   if (importedRole) components.set(`roles:${imported}`, { role: importedRole });
+  if (wornRole && namesake.wornId) components.set(`roles:${namesake.wornId}`, { role: wornRole });
   const state = { slept: false };
   const request = vi.fn(async () => ({ ok: true }));
   const closes = [];
@@ -129,6 +130,29 @@ describe('Eidoverse resident Owner grant', () => {
       expect(joins(f)).toEqual([...inspected, 'human spectate', 'human embody']);
     });
 
+    it('offers reclaim when the account already wears a fresh identity that is not an owner', async () => {
+      const wornId = 'u-dddddddddddddddddddd';
+      const f = fixture({
+        namesake: { worn: true, wornId, candidates: [{ id: imported, name: 'ADA' }] },
+        importedRole: 'owner',
+      });
+      expect(await ensureResidentOwnerGrant({ deps: f.deps }))
+        .toEqual({ status: 'skipped', reason: 'imported-owner-unbound', importedName: 'ADA', willRelease: true });
+      expect(joins(f)).toEqual(['resident spectate']);
+      expect(f.request).not.toHaveBeenCalled();
+    });
+
+    it('grants as the human when the identity the account wears is already an owner', async () => {
+      const wornId = 'u-dddddddddddddddddddd';
+      const f = fixture({
+        namesake: { worn: true, wornId, candidates: [{ id: imported, name: 'ADA' }] },
+        importedRole: 'owner',
+        wornRole: 'owner',
+      });
+      expect(await ensureResidentOwnerGrant({ deps: f.deps })).toEqual({ status: 'granted' });
+      expect(joins(f)).toEqual(['resident spectate', 'human spectate', 'human embody']);
+    });
+
     it('waits on an unreadable identity directory instead of joining', async () => {
       const f = fixture();
       f.deps.findNamesake.mockRejectedValueOnce(new Error('The Eidoverse identity directory has an unknown shape'));
@@ -176,6 +200,20 @@ describe('resident reconcile', () => {
     offline.deps.identify.mockRejectedValue(new Error('fetch failed at 127.0.0.1'));
     await reconcileManagedResident({ deps: { ...offline.deps, enroll: async () => ({ status: 'already' }) } });
     expect(getResidentGrantStatus()).toEqual({ status: 'skipped', reason: 'unavailable' });
+  });
+
+  it('publishes willRelease for a shadowed identity without its id', async () => {
+    const wornId = 'u-dddddddddddddddddddd';
+    const f = fixture({
+      namesake: { worn: true, wornId, candidates: [{ id: imported, name: 'Ada' }] },
+      importedRole: 'owner',
+    });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await reconcileManagedResident({ deps: { ...f.deps, enroll: async () => ({ status: 'already' }) } });
+    const status = getResidentGrantStatus();
+    expect(status).toEqual({ status: 'skipped', reason: 'imported-owner-unbound', importedName: 'Ada', willRelease: true });
+    expect(JSON.stringify(status)).not.toContain(wornId);
+    expect(JSON.stringify(status)).not.toContain(imported);
   });
 
   it('does not attempt a grant before enrollment is possible', async () => {

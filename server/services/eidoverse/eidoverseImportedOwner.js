@@ -43,10 +43,12 @@ async function readDirectory(root) {
 }
 
 /**
- * `worn` when the human's typed-name account already has an identity (a join
- * changes nothing then). Otherwise `candidates` are the imported identities
- * with no account whose folded name matches the human's, for `world` or
- * server-wide. No directory yet means nobody was imported.
+ * `worn` and `wornId` when the human's typed-name account already has an
+ * unscoped identity. `candidates` are still the imported identities with no
+ * account whose folded name matches the human's, for `world` or server-wide,
+ * including when one is already worn: that is the shadowed install reclaim
+ * has to see. No directory yet means nobody was imported. The account string
+ * is not returned.
  */
 export async function findImportedNamesake(root, world, name) {
   const ids = await readDirectory(root);
@@ -54,11 +56,11 @@ export async function findImportedNamesake(root, world, name) {
   const entries = Object.entries(ids).filter(([, entry]) => record(entry) && Array.isArray(entry.subs));
   // A world-scoped entry is indexed under `<account>|<world>`, which a join's
   // server-wide lookup never finds, so only an unscoped one is worn.
-  if (entries.some(([, entry]) => !entry.world && entry.subs.includes(account))) return { worn: true, candidates: [] };
+  const wornId = entries.find(([, entry]) => !entry.world && entry.subs.includes(account))?.[0] ?? null;
   const folded = foldEidoverseName(name);
   const candidates = entries
     .filter(([, entry]) => entry.kind === 'imported' && entry.subs.length === 0 && typeof entry.name === 'string'
       && (!entry.world || entry.world === world) && foldEidoverseName(entry.name) === folded)
     .map(([id, entry]) => ({ id, name: entry.name }));
-  return { worn: false, candidates };
+  return { worn: wornId !== null, wornId, candidates };
 }

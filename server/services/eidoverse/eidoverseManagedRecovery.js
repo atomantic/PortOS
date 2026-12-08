@@ -19,7 +19,7 @@ const SCOPED_RESIDENT = /^portos-resident-1\.[a-f0-9]{64}$/;
 const TIMEOUT = 5 * 60_000;
 const refused = (reason, message) => ({ status: 'unavailable', reason, message });
 
-async function recoveryPaths(app, selection) {
+export async function recoveryPaths(app, selection) {
   const one = async (variable, fallback) => {
     const dirs = await configuredEidoverseDirectories(app, process.env[variable], variable, fallback);
     if (dirs.length !== 1) throw new Error('Ambiguous Eidoverse environment');
@@ -39,7 +39,9 @@ async function recoveryPaths(app, selection) {
   return { WORLDS_DIR: canonicalRoot, SESSIONS_PATH: sessions, OPT_DIR: opt, EIDOVERSE_DIR: library, PATCH_DIR: patches };
 }
 
-async function runManagedCli(target, paths, verb, world, proof, backups) {
+// `proof` is stdin only. Callers pass an account or a credential there; this
+// function never logs, returns, or puts that text on argv or in the environment.
+export async function runManagedCli(target, paths, verb, world, proof, backups, { command = 'managed-recovery', tag = TAG } = {}) {
   const scratch = dirname(target.checkout);
   const env = {
     ...paths, BACKUPS_DIR: backups, HOME: scratch, TMPDIR: scratch, PATH: dirname(target.git),
@@ -49,16 +51,19 @@ async function runManagedCli(target, paths, verb, world, proof, backups) {
     BUN_INSTALL_CACHE_DIR: join(scratch, 'bun-cache'),
   };
   const result = await bufferedSpawn(target.bun, [
-    '--no-env-file', '--no-install', join(target.checkout, 'tools', 'world.ts'), 'managed-recovery', verb,
+    '--no-env-file', '--no-install', join(target.checkout, 'tools', 'world.ts'), command, verb,
     ...(world ? [world] : []),
   ], { cwd: scratch, env: withSpawnCwdEnv(env, scratch), shell: false, processGroup: true, timeoutMs: TIMEOUT, ...(proof ? { stdin: JSON.stringify(proof) } : {}) });
   if (result.timedOut || result.aborted) return null;
-  const rows = result.stdout.split(/\r?\n/).filter(row => row.startsWith(TAG));
+  const rows = result.stdout.split(/\r?\n/).filter(row => row.startsWith(tag));
   if (rows.length !== 1) return null;
   try {
-    const receipt = JSON.parse(rows[0].slice(TAG.length));
-    if (receipt?.v !== 1 || (result.code !== 0 && result.code !== 1)) return null;
-    return { ...receipt, ok: result.success === true, code: result.code };
+    const receipt = JSON.parse(rows[0].slice(tag.length));
+    // Exit 2 is the identity CLI's incomplete apply. The process code overwrites
+    // a receipt `code` string; keep that string for the caller that needs it.
+    if (receipt?.v !== 1 || ![0, 1, 2].includes(result.code)) return null;
+    const runtimeCode = typeof receipt.code === 'string' ? receipt.code : undefined;
+    return { ...receipt, ok: result.success === true, code: result.code, ...(runtimeCode ? { runtimeCode } : {}) };
   } catch { return null; }
 }
 

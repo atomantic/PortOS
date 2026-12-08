@@ -67,23 +67,30 @@ async function grantAsHuman(join, actor, { signal, sleep, settleMs }) {
 }
 
 /**
- * Bind before mint. The human's first typed-name join mints a fresh identity
- * for its account, after which the runtime's `bind` refuses to hand that
- * account an imported owner's identity. So when an imported, account-less
- * identity named like the human still owns the world and the account has never
- * joined, PortOS does not join as the human at all. The roles are read from the
- * resident's own spectator view, which mints nothing for the human.
+ * Bind before mint, and recognize a mint that already happened. The human's
+ * first typed-name join mints a fresh identity for its account, after which
+ * the runtime's `bind` refuses to hand that account an imported owner's
+ * identity. When an imported, account-less identity named like the human still
+ * owns the world, PortOS does not join as the human. That includes the
+ * shadowed install, where the account already wears a fresh identity that is
+ * not itself an owner: `willRelease` tells the notice reclaim would drop that
+ * recordless identity. The roles are read from the resident's own spectator
+ * view, which mints nothing for the human. The worn id stays here.
  */
 async function unboundImportedOwner(config, actor, { connect, findNamesake, signal }) {
-  const { worn, candidates } = await findNamesake(config.world, config.human.name);
-  if (worn || !candidates.length) return null;
+  const { worn, wornId, candidates } = await findNamesake(config.world, config.human.name);
+  if (!candidates.length) return null;
   const spectator = connect({ world: config.world, id: config.cos?.id, avatar: config.cos?.avatar, v4: true, spectate: true });
   try {
     await spectator.waitForSnapshot({ signal });
-    const role = (id) => v4Component(spectator.getReplica(), '@world', `roles:${id}`)?.role;
+    const role = (id) => id && v4Component(spectator.getReplica(), '@world', `roles:${id}`)?.role;
     if (role(actor) === 'owner') return { status: 'already-owner' };
     const owner = candidates.find(({ id }) => role(id) === 'owner');
-    return owner ? skipped('imported-owner-unbound', { importedName: owner.name }) : null;
+    if (!owner || role(wornId) === 'owner') return null;
+    return skipped('imported-owner-unbound', {
+      importedName: owner.name,
+      ...(worn || wornId ? { willRelease: true } : {}),
+    });
   } finally {
     await spectator.close();
   }
@@ -158,7 +165,12 @@ export const reconcileManagedResident = ({ signal, waitMs = 0, deps = {} } = {})
 function grantSummary(grant) {
   if (grant.status !== 'skipped') return { status: grant.status };
   const reason = grant.reason.startsWith('unavailable') ? 'unavailable' : grant.reason;
-  return { status: 'skipped', reason, ...(grant.importedName ? { importedName: grant.importedName } : {}) };
+  return {
+    status: 'skipped',
+    reason,
+    ...(grant.importedName ? { importedName: grant.importedName } : {}),
+    ...(grant.willRelease === true ? { willRelease: true } : {}),
+  };
 }
 
 /** The last reconcile's grant outcome in this process (null before the first), for world status. */

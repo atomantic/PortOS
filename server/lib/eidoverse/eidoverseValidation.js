@@ -26,6 +26,8 @@ const eidoverseWorldNameSchema = z.string().trim().min(1).max(64).regex(
   'must contain only letters, numbers, hyphens, and underscores',
 );
 export const eidoverseResidentConnectSchema = z.object({ world: eidoverseWorldNameSchema }).strict();
+// The reclaim route reads the configured name itself. A client cannot submit an account, an id, or an approval.
+export const eidoverseOwnerReclaimSchema = z.object({}).strict();
 const eidoverseIdentitySchema = z.string().trim().min(1).max(64).regex(
   /^[^\u0000-\u001f\u007f]+$/,
   'must not contain control characters',
