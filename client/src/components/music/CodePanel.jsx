@@ -700,7 +700,7 @@ export default function CodePanel({
             <p className="text-xs text-gray-500">Play the song before saving a take.</p>
           )}
           {walzerPlayback?.error && (
-            <p className="text-xs text-gray-500">Fix the compile error before saving. The broken edit is not recorded.</p>
+            <p role="status" className="text-xs text-gray-500">Fix the compile error before saving. The broken edit is not recorded.</p>
           )}
           <p className="text-xs text-gray-500">
             Saving plays the accepted song for {takeLength}s and records it from the player.
