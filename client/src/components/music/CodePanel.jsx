@@ -42,6 +42,36 @@ const CODE_MAX = 20000;
 // Recording length. At 120s a 48 kHz stereo WAV is ~23 MB, under the 50 MB
 // music upload cap.
 const TAKE_SEC = { MIN: 4, MAX: 120, DEFAULT: 30 };
+// Pause after the last keystroke before live-updating a playing Strudel song.
+const LIVE_UPDATE_DELAY_MS = 400;
+
+// Extract a 1-based line number from parser/runtime errors such as
+// "Unexpected token (3:12)", "SyntaxError at line 3", or "<anonymous>:3:12".
+const extractErrorLine = (message) => {
+  if (typeof message !== 'string') return null;
+  const match = message.match(/\bline\s*:?\s*(\d+)\b/i)
+    || message.match(/\((\d+):\d+\)/)
+    || message.match(/:(\d+):\d+\b/);
+  if (!match) return null;
+  const line = Number(match[1]);
+  return Number.isInteger(line) && line > 0 ? line : null;
+};
+
+const selectErrorLine = (textarea, message) => {
+  if (!textarea) return;
+  const lineNumber = extractErrorLine(message);
+  if (!lineNumber) return;
+  const lines = textarea.value.split('\n');
+  if (lineNumber > lines.length) return;
+  let start = 0;
+  for (let i = 0; i < lineNumber - 1; i += 1) start += lines[i].length + 1;
+  const end = start + lines[lineNumber - 1].length;
+  const active = document.activeElement;
+  if (active !== textarea && (!active || active === document.body || active.tagName === 'BUTTON')) {
+    textarea.focus();
+  }
+  textarea.setSelectionRange(start, end);
+};
 
 // Each browser language's frame document are static per version, so build each once.
 const LANGUAGES = {
@@ -90,6 +120,9 @@ export default function CodePanel({
 }) {
   const mountedRef = useMounted();
   const frameRef = useRef(null);
+  const editorRef = useRef(null);
+  const updateTimerRef = useRef(null);
+  const lastSentCodeRef = useRef(null);
   const draftId = draftKey || trackId;
   const initialStored = useMemo(() => readStoredCode(draftId), [draftId]);
   const [code, setCode] = useState(initialStored.code);
@@ -116,6 +149,12 @@ export default function CodePanel({
   const busy = !!writing || !!savePhase;
 
   const post = (msg) => frameRef.current?.contentWindow?.postMessage(msg, '*');
+  const cancelPendingUpdate = () => {
+    if (updateTimerRef.current !== null) {
+      clearTimeout(updateTimerRef.current);
+      updateTimerRef.current = null;
+    }
+  };
 
   const uploadTake = async (id, wav, durationSec) => {
     const { description: prompt, title: takeTitle, onRendered: done } = saveContextRef.current;
@@ -141,11 +180,20 @@ export default function CodePanel({
       const msg = event.data;
       if (!msg || msg.source !== CODE_FRAME_SOURCE) return;
       if (msg.type === 'ready') setFrameReady(true);
-      else if (msg.type === 'state') setFrameState(msg.state);
-      else if (msg.type === 'progress') setRecordedSec(Number(msg.seconds) || 0);
+      else if (msg.type === 'state') {
+        if (msg.state === 'playing') {
+          if (lastSentCodeRef.current === null) lastSentCodeRef.current = editorRef.current?.value ?? '';
+          setFrameError('');
+        } else {
+          lastSentCodeRef.current = null;
+        }
+        setFrameState(msg.state);
+      } else if (msg.type === 'progress') setRecordedSec(Number(msg.seconds) || 0);
       else if (msg.type === 'error') {
         pendingRecordingRef.current = null;
-        setFrameError(String(msg.message || 'The code failed to run'));
+        const message = String(msg.message || 'The code failed to run');
+        setFrameError(message);
+        selectErrorLine(editorRef.current, message);
         setSavePhase((phase) => (phase === 'recording' ? null : phase));
       } else if (msg.type === 'recorded' && msg.wav instanceof ArrayBuffer) {
         const pending = pendingRecordingRef.current;
@@ -178,10 +226,26 @@ export default function CodePanel({
     if (!previous && draftId && code) rememberCode(code);
   }, [draftId]);
 
+  // Local-only UI debounce: while Strudel is playing (and not recording), push
+  // edits to the frame after 400ms of inactivity so half-typed tokens don't swap.
+  useEffect(() => {
+    cancelPendingUpdate();
+    if (language !== 'strudel' || frameState !== 'playing' || savePhase) return undefined;
+    if (code === lastSentCodeRef.current) return undefined;
+    updateTimerRef.current = setTimeout(() => {
+      updateTimerRef.current = null;
+      lastSentCodeRef.current = code;
+      post({ type: 'update', code });
+    }, LIVE_UPDATE_DELAY_MS);
+    return cancelPendingUpdate;
+  }, [code, frameState, language, savePhase]);
+
   // Switching languages invalidates the code in the box (it's the wrong
   // dialect for the new frame), so clear it and remount the player fresh.
   const switchLanguage = (next) => {
     if (next === language || busy) return;
+    cancelPendingUpdate();
+    lastSentCodeRef.current = null;
     setLanguage(next);
     setCode('');
     setFrameError('');
@@ -214,11 +278,15 @@ export default function CodePanel({
   };
 
   const play = () => {
+    cancelPendingUpdate();
+    lastSentCodeRef.current = code;
     setFrameError('');
     post({ type: 'play', code });
   };
   // Stop also cancels a recording (or one waiting on the audio unlock).
   const stop = () => {
+    cancelPendingUpdate();
+    lastSentCodeRef.current = null;
     pendingRecordingRef.current = null;
     post({ type: 'stop' });
     setSavePhase((phase) => (phase === 'recording' ? null : phase));
@@ -237,6 +305,7 @@ export default function CodePanel({
 
   const save = async () => {
     if (!code.trim() || filmTooLong || pendingRecordingRef.current) return;
+    cancelPendingUpdate();
     // Short-circuits so a known track records in the same tick as the tap.
     const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
     if (!targetTrackId || !mountedRef.current || pendingRecordingRef.current
@@ -346,6 +415,7 @@ export default function CodePanel({
       <label htmlFor="music-code-editor" className="block">
         <span className={LABEL_CLASS}>{lang.label} code</span>
         <textarea
+          ref={editorRef}
           id="music-code-editor"
           value={code}
           onChange={(event) => setCode(event.target.value)}
