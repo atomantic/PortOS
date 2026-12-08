@@ -35,6 +35,10 @@ import { renderTrackCode } from '../../services/apiTracks.js';
 import {
   CODE_FRAME_SOURCE, STRUDEL_VERSION, TONE_VERSION, buildStrudelFrameDoc, buildToneFrameDoc,
 } from './strudelFrame';
+import {
+  DEFAULT_LAYER_GAIN, LAYER_GAIN_MAX, LAYER_GAIN_MIN, LAYER_GAIN_STEP,
+  NON_SIMPLE_STACK_MESSAGE, formatLayerGain, parseStrudelLayers, setStrudelLayerGain,
+} from './codeLayers';
 
 const CODE_KEY = 'portos.musicDesigner.strudelCode';
 // Mirrors MUSIC_CODE_MAX in server/lib/musicCodeLimits.js.
@@ -123,10 +127,13 @@ export default function CodePanel({
   const editorRef = useRef(null);
   const updateTimerRef = useRef(null);
   const lastSentCodeRef = useRef(null);
+  const undoSnapshotRef = useRef(null);
+  const draftGainsRef = useRef({});
   const draftId = draftKey || trackId;
   const initialStored = useMemo(() => readStoredCode(draftId), [draftId]);
   const [code, setCode] = useState(initialStored.code);
   const [language, setLanguage] = useState(initialStored.language);
+  const [draftGains, setDraftGains] = useState({});
   const [guidance, setGuidance] = useState('');
   // Raw field text, clamped only when used (same as the waveform panel).
   const [lengthInput, setLengthInput] = useState(String(TAKE_SEC.DEFAULT));
@@ -246,6 +253,9 @@ export default function CodePanel({
     if (next === language || busy) return;
     cancelPendingUpdate();
     lastSentCodeRef.current = null;
+    undoSnapshotRef.current = null;
+    draftGainsRef.current = {};
+    setDraftGains({});
     setLanguage(next);
     setCode('');
     setFrameError('');
@@ -272,6 +282,9 @@ export default function CodePanel({
     if (!mountedRef.current) return;
     setWriting(null);
     if (!res?.code) return;
+    undoSnapshotRef.current = null;
+    draftGainsRef.current = {};
+    setDraftGains({});
     setCode(res.code);
     setFrameError('');
     rememberCode(res.code);
@@ -324,6 +337,65 @@ export default function CodePanel({
   const playing = frameState === 'playing';
   const lang = LANGUAGES[language];
   const serverRendered = !!lang.serverRendered;
+  const parsedLayers = useMemo(
+    () => (language === 'strudel' ? parseStrudelLayers(code) : null),
+    [code, language],
+  );
+
+  const handleEditorChange = (event) => {
+    undoSnapshotRef.current = null;
+    draftGainsRef.current = {};
+    setDraftGains({});
+    setCode(event.target.value);
+  };
+
+  const handleEditorKeyDown = (event) => {
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
+      && event.key.toLowerCase() === 'z' && undoSnapshotRef.current !== null) {
+      event.preventDefault();
+      const previous = undoSnapshotRef.current;
+      undoSnapshotRef.current = null;
+      draftGainsRef.current = {};
+      setDraftGains({});
+      setCode(previous);
+      rememberCode(previous);
+    }
+  };
+
+  const handleLayerSliderChange = (layerIndex, rawValue) => {
+    const next = Number(rawValue);
+    if (!Number.isFinite(next)) return;
+    const updated = { ...draftGainsRef.current, [layerIndex]: next };
+    draftGainsRef.current = updated;
+    setDraftGains(updated);
+  };
+
+  const commitLayerGain = (layerIndex, explicitValue) => {
+    if (!(layerIndex in draftGainsRef.current)) return;
+    const targetGain = explicitValue ?? draftGainsRef.current[layerIndex];
+    const remaining = { ...draftGainsRef.current };
+    delete remaining[layerIndex];
+    draftGainsRef.current = remaining;
+    setDraftGains(remaining);
+
+    const nextCode = setStrudelLayerGain(code, layerIndex, targetGain);
+    if (nextCode === code) return;
+    undoSnapshotRef.current = code;
+    setCode(nextCode);
+    rememberCode(nextCode);
+    if (frameState === 'playing' && !savePhase) {
+      cancelPendingUpdate();
+      lastSentCodeRef.current = nextCode;
+      setFrameError('');
+      post({ type: 'play', code: nextCode });
+    }
+  };
+
+  const handleLayerSliderKeyUp = (layerIndex, event) => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+      commitLayerGain(layerIndex, Number(event.currentTarget.value));
+    }
+  };
   const takeLength = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
   const canSaveTo = !!trackId || !!resolveTrackId;
   const sentPreview = useModelInputPreview(previewMusicCode, {
@@ -418,7 +490,8 @@ export default function CodePanel({
           ref={editorRef}
           id="music-code-editor"
           value={code}
-          onChange={(event) => setCode(event.target.value)}
+          onChange={handleEditorChange}
+          onKeyDown={handleEditorKeyDown}
           onBlur={() => rememberCode(code)}
           disabled={disabled || !!writing}
           rows={12}
@@ -428,6 +501,46 @@ export default function CodePanel({
           className={`${FIELD_CLASS} font-mono text-xs leading-relaxed`}
         />
       </label>
+
+      {language === 'strudel' && parsedLayers && !parsedLayers.empty && (
+        parsedLayers.ok ? (
+          <div role="region" aria-label="Layer gain mixer" className="rounded border border-port-border bg-port-bg/60 p-3 space-y-2">
+            <span className={LABEL_CLASS}>Layer gains</span>
+            <div className="space-y-2">
+              {parsedLayers.layers.map((layer) => {
+                const sliderId = `music-code-layer-gain-${layer.index}`;
+                const value = draftGains[layer.index] ?? layer.gain ?? DEFAULT_LAYER_GAIN;
+                return (
+                  <div key={layer.index} className="flex items-center gap-3 min-w-0">
+                    <label htmlFor={sliderId} className="w-28 shrink-0 truncate font-mono text-xs text-gray-300" title={layer.label}>
+                      {layer.label}
+                    </label>
+                    <input
+                      id={sliderId}
+                      type="range"
+                      min={LAYER_GAIN_MIN}
+                      max={LAYER_GAIN_MAX}
+                      step={LAYER_GAIN_STEP}
+                      value={value}
+                      disabled={disabled || busy}
+                      onChange={(event) => handleLayerSliderChange(layer.index, event.target.value)}
+                      onPointerUp={(event) => commitLayerGain(layer.index, Number(event.currentTarget.value))}
+                      onKeyUp={(event) => handleLayerSliderKeyUp(layer.index, event)}
+                      onBlur={() => commitLayerGain(layer.index)}
+                      className="min-w-0 flex-1 accent-port-accent"
+                    />
+                    <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-gray-300">
+                      {formatLayerGain(value)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-gray-500">{NON_SIMPLE_STACK_MESSAGE}</p>
+        )
+      )}
 
       {frameError && (
         <p role="alert" className="whitespace-pre-wrap break-words rounded border border-port-error/50 bg-port-error/10 px-3 py-2 font-mono text-xs text-port-error">

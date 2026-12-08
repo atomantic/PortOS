@@ -361,6 +361,81 @@ describe('<CodePanel>', () => {
       vi.useRealTimers();
     }
   });
+
+  it('renders layer gain sliders for simple Strudel stacks, commits on pointer-up, supports one-step undo, and replays when playing', async () => {
+    const stackCode = 'stack(s("sbd*4"), note("c3").s("sawtooth"))';
+    window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: stackCode }));
+    await mountReady();
+
+    const editor = screen.getByLabelText('Strudel code');
+    const kickSlider = screen.getByLabelText('sbd*4');
+    const sawSlider = screen.getByLabelText('sawtooth');
+    expect(kickSlider).toHaveAttribute('min', '0');
+    expect(kickSlider).toHaveAttribute('max', '1.5');
+    expect(kickSlider).toHaveAttribute('step', '0.01');
+
+    // Moving the slider previews the value without rewriting code until pointer-up.
+    fireEvent.change(sawSlider, { target: { value: '0.4' } });
+    expect(editor).toHaveValue(stackCode);
+    expect(posted).not.toHaveBeenCalled();
+
+    // Pointer-up commits `.gain(0.40)` on the second chain only; stopped frame gets no play message.
+    fireEvent.pointerUp(sawSlider);
+    const afterFirstCommit = 'stack(s("sbd*4"), note("c3").s("sawtooth").gain(0.40))';
+    expect(editor).toHaveValue(afterFirstCommit);
+    expect(posted).not.toHaveBeenCalled();
+
+    // Cmd/Ctrl+Z while editor is focused restores the pre-commit snapshot once.
+    editor.focus();
+    fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    expect(editor).toHaveValue(stackCode);
+
+    // Commit again while playing -> sends existing `play` message immediately.
+    fireEvent.click(screen.getByRole('button', { name: /^Play$/ }));
+    await fromFrame({ type: 'state', state: 'playing' });
+    posted.mockClear();
+
+    fireEvent.change(sawSlider, { target: { value: '0.2' } });
+    fireEvent.pointerUp(sawSlider);
+    const withPointTwo = 'stack(s("sbd*4"), note("c3").s("sawtooth").gain(0.20))';
+    expect(editor).toHaveValue(withPointTwo);
+    expect(posted).toHaveBeenLastCalledWith({ type: 'play', code: withPointTwo }, '*');
+
+    // Adjusting an existing literal `.gain(...)` replaces the number in place.
+    fireEvent.change(sawSlider, { target: { value: '0.4' } });
+    fireEvent.pointerUp(sawSlider);
+    expect(editor).toHaveValue(afterFirstCommit);
+
+    // Typing clears the snapshot so a subsequent Ctrl+Z does not revert typed code.
+    const typed = `${afterFirstCommit}\n// edited`;
+    fireEvent.change(editor, { target: { value: typed } });
+    fireEvent.keyDown(editor, { key: 'z', ctrlKey: true });
+    expect(editor).toHaveValue(typed);
+  });
+
+  it('explains why non-simple Strudel songs have no mixer and hides sliders on Tone.js and SuperCollider', async () => {
+    const patterned = 'stack(s("sbd*4").gain("0.2 0.8"))';
+    window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: patterned }));
+    getSuperColliderStatus.mockResolvedValue({ state: 'ready', ready: true, message: 'ready', action: '' });
+    await mountReady();
+
+    expect(screen.getByText('This song is not a simple stack, so the mixer will not rewrite it.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Layer gain mixer' })).toBeNull();
+    expect(screen.getByLabelText('Strudel code')).toHaveValue(patterned);
+
+    // Tone.js shows no sliders and no mixer notice.
+    fireEvent.click(screen.getByRole('button', { name: 'Tone.js' }));
+    fireEvent.change(screen.getByLabelText('Tone.js code'), { target: { value: 'stack(s("sbd*4"))' } });
+    expect(screen.queryByRole('region', { name: 'Layer gain mixer' })).toBeNull();
+    expect(screen.queryByText(/not a simple stack/)).toBeNull();
+
+    // SuperCollider shows no sliders and no mixer notice.
+    fireEvent.click(screen.getByRole('button', { name: 'SuperCollider' }));
+    await screen.findByText('Render preview');
+    fireEvent.change(screen.getByLabelText('SuperCollider code'), { target: { value: 'stack(s("sbd*4"))' } });
+    expect(screen.queryByRole('region', { name: 'Layer gain mixer' })).toBeNull();
+    expect(screen.queryByText(/not a simple stack/)).toBeNull();
+  });
 });
 
 describe('strudelFrame controller', () => {
