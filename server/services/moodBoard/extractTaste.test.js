@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { quantizePalette, normalizeTaste, spreadSamples, buildTastePrompt } from './extractTaste.js';
+import { quantizePalette, normalizeTaste, spreadSamples, buildTastePrompt, extractBoardTaste } from './extractTaste.js';
+import { listActiveRenders } from '../renderActivity.js';
 
 const shell = '<div class="shell"><nav class="nav"><span>CORE</span></nav><main class="screen"><p>phosphor ready</p><p>command row</p></main><script>alert(1)</script></div>';
 
@@ -84,5 +85,24 @@ describe('buildTastePrompt', () => {
     expect(prompt).toContain('Application');
     expect(prompt).toContain('Widget');
     expect(prompt).toContain('4 reference images');
+  });
+});
+
+describe('extractBoardTaste live activity tracking', () => {
+  it('registers an active render slot while running and clears it on failure', async () => {
+    let seenDuringMeasure = [];
+    const measure = async () => {
+      seenDuringMeasure = listActiveRenders().filter((entry) => entry.kind === 'mood-board-taste');
+      return { palette: [], sampledItemCount: 0, sourceItemIds: [], measured: false };
+    };
+    await expect(extractBoardTaste({ board: { id: 'board-123', items: [] }, measure })).rejects.toThrow(/Pin a local image/);
+    expect(seenDuringMeasure).toEqual([
+      expect.objectContaining({
+        kind: 'mood-board-taste',
+        noun: 'mood board taste extraction',
+        to: '/mood-boards/board-123',
+      }),
+    ]);
+    expect(listActiveRenders().filter((entry) => entry.kind === 'mood-board-taste')).toEqual([]);
   });
 });
