@@ -17,6 +17,14 @@ vi.mock('../claudeCodeUsage.js', () => ({
 vi.mock('../../lib/tuiUsageScrape.js', () => ({
   scrapeTuiUsage: vi.fn()
 }));
+vi.mock('../../lib/bufferedSpawn.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    bufferedSpawn: vi.fn().mockResolvedValue({ success: false, code: 1, stdout: '', stderr: '' }),
+    prepareCliSpawn: vi.fn((command, args) => ({ command, args })),
+  };
+});
 // The image-gen card keys off imageGen SETTINGS (a cloud image backend is
 // enabled per-mode, independently of the agent-provider registry). Default to
 // none enabled so the family assertions below stay about provider families.
@@ -63,10 +71,11 @@ import { join } from 'path';
 
 import {
   parseCodexRateLimits, mapCodexQuota, fetchCodexQuota, resolveEnabledFamilies, getProviderQuotas,
-  parseAgyUsage, parseGrokUsage, agyRefreshToIso, __resetUsageScrapeCache, __resetCodexLiveQuotaCache,
+  parseAgyUsage, parseGrokUsage, parseGrokUsageJson, agyRefreshToIso, __resetUsageScrapeCache, __resetCodexLiveQuotaCache,
 } from './providerUsage.js';
 import { getAllProviders } from './providers.js';
 import { scrapeTuiUsage } from '../../lib/tuiUsageScrape.js';
+import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { getClaudeCodeUsage, systemTimeZone } from '../claudeCodeUsage.js';
 import { getSettings } from '../settings.js';
 import { getImageGenQuota } from '../imageGenQuota.js';
@@ -865,10 +874,97 @@ describe('parseGrokUsage', () => {
   });
 });
 
+describe('parseGrokUsageJson', () => {
+  it('parses a weekly ok payload, rounding and clamping usedPercent and normalizing resetsAt', () => {
+    const parsed = parseGrokUsageJson(JSON.stringify({
+      status: 'ok',
+      plan: 'Super',
+      period: 'weekly',
+      usedPercent: 1.5038059285846896,
+      resetsAt: '2026-12-15T17:33:08Z',
+      payAsYouGo: { mode: 'unlimited', usedCents: 0 },
+      partialFailure: null,
+    }));
+    expect(parsed).toEqual({
+      status: 'ok',
+      plan: 'Super',
+      limits: [{
+        key: 'weekly',
+        label: 'Weekly',
+        scope: 'week',
+        periodHours: 168,
+        model: null,
+        percentUsed: 2,
+        percentRemaining: 98,
+        resetsAt: '2026-12-15T17:33:08.000Z',
+        timezone: null,
+      }],
+    });
+  });
+
+  it('parses a monthly ok payload and omits unknown plan names', () => {
+    const parsed = parseGrokUsageJson(JSON.stringify({
+      status: 'ok',
+      plan: 'unknown',
+      period: 'monthly',
+      usedPercent: 104.2,
+      resetsAt: null,
+    }));
+    expect(parsed.plan).toBeNull();
+    expect(parsed.limits[0]).toMatchObject({
+      key: 'monthly',
+      label: 'Monthly',
+      scope: 'month',
+      periodHours: 720,
+      percentUsed: 100,
+      percentRemaining: 0,
+      resetsAt: null,
+    });
+  });
+
+  it('maps non-metered account statuses without inventing limits', () => {
+    expect(parseGrokUsageJson(JSON.stringify({ status: 'managedByTeam' }))).toMatchObject({
+      status: 'managedByTeam',
+      limits: [],
+      error: 'Usage limits are managed by your team.',
+    });
+    expect(parseGrokUsageJson(JSON.stringify({ status: 'selfMetered' }))).toMatchObject({
+      status: 'selfMetered',
+      limits: [],
+      error: 'Usage limits are managed by your team.',
+    });
+    expect(parseGrokUsageJson(JSON.stringify({ status: 'noBillingData' }))).toMatchObject({
+      status: 'noBillingData',
+      limits: [],
+      error: 'No billing data available for this Grok account.',
+    });
+    expect(parseGrokUsageJson(JSON.stringify({ status: 'apiKey' }))).toMatchObject({
+      status: 'apiKey',
+      supported: false,
+      limits: [],
+    });
+    expect(parseGrokUsageJson(JSON.stringify({ status: 'modelEndpoint' }))).toMatchObject({
+      status: 'modelEndpoint',
+      supported: false,
+      limits: [],
+    });
+  });
+
+  it('returns null for non-JSON or unrecognized payloads so the caller can fall back', () => {
+    expect(parseGrokUsageJson('')).toBeNull();
+    expect(parseGrokUsageJson('Weekly limit: 12%')).toBeNull();
+    expect(parseGrokUsageJson('{bad json')).toBeNull();
+    expect(parseGrokUsageJson(JSON.stringify({ foo: 'bar' }))).toBeNull();
+  });
+});
+
 describe('TUI usage fetchers (via getProviderQuotas)', () => {
   beforeEach(() => {
     __resetUsageScrapeCache();
     scrapeTuiUsage.mockReset();
+    bufferedSpawn.mockReset();
+    bufferedSpawn.mockResolvedValue({ success: false, code: 1, stdout: '', stderr: '' });
+    prepareCliSpawn.mockClear();
   });
 
   it('scrapes through the credential-bootstrap CLI when the provider names one', async () => {
@@ -964,6 +1060,110 @@ describe('TUI usage fetchers (via getProviderQuotas)', () => {
     expect(card).toMatchObject({ family: 'grok', supported: true });
     expect(card.limits).toEqual([]);
     expect(card.error).toMatch(/No quota data/);
+  });
+
+  it('reads Grok quota directly from `grok usage --json` without spawning a TUI PTY', async () => {
+    getAllProviders.mockResolvedValueOnce({
+      activeProvider: 'grok',
+      providers: [{ id: 'grok-cli', enabled: true, type: 'cli', command: 'grok', args: ['--prompt-file', '/dev/stdin'] }],
+    });
+    bufferedSpawn.mockResolvedValueOnce({
+      success: true,
+      code: 0,
+      stdout: JSON.stringify({
+        status: 'ok',
+        plan: 'Super',
+        period: 'weekly',
+        usedPercent: 14.6,
+        resetsAt: '2026-12-15T17:33:08Z',
+      }),
+      stderr: '',
+    });
+    const [card] = await getProviderQuotas();
+    expect(bufferedSpawn).toHaveBeenCalledWith('grok', ['usage', '--json'], expect.objectContaining({ processGroup: false }));
+    expect(scrapeTuiUsage).not.toHaveBeenCalled();
+    expect(card).toMatchObject({
+      family: 'grok',
+      supported: true,
+      approximate: false,
+      plan: 'Super',
+    });
+    expect(card.error).toBeUndefined();
+    expect(card.limits).toHaveLength(1);
+    expect(card.limits[0]).toMatchObject({
+      key: 'weekly',
+      label: 'Weekly',
+      percentUsed: 15,
+      percentRemaining: 85,
+      resetsAt: '2026-12-15T17:33:08.000Z',
+    });
+  });
+
+  it('wraps `grok usage --json` through credentialBootstrap and isolates its process group', async () => {
+    getAllProviders.mockResolvedValueOnce({
+      activeProvider: 'grok',
+      providers: [{
+        id: 'grok-cli', enabled: true, type: 'cli', command: 'grok',
+        credentialBootstrap: { command: 'token-cli', args: ['run'] },
+      }],
+    });
+    bufferedSpawn.mockResolvedValueOnce({
+      success: true,
+      code: 0,
+      stdout: JSON.stringify({ status: 'ok', plan: 'Super', period: 'weekly', usedPercent: 5, resetsAt: null }),
+      stderr: '',
+    });
+    const [card] = await getProviderQuotas();
+    expect(bufferedSpawn).toHaveBeenCalledWith('token-cli', ['run', 'grok', 'usage', '--json'], expect.objectContaining({ processGroup: EXPECT_GROUP }));
+    expect(scrapeTuiUsage).not.toHaveBeenCalled();
+    expect(card.limits[0].percentUsed).toBe(5);
+  });
+
+  it('surfaces team-managed, API-key, and signed-out Grok CLI states without falling back to TUI scrape', async () => {
+    getAllProviders.mockResolvedValueOnce({ providers: [{ id: 'grok-cli', enabled: true, type: 'cli', command: 'grok' }] });
+    bufferedSpawn.mockResolvedValueOnce({ success: true, code: 0, stdout: JSON.stringify({ status: 'managedByTeam' }), stderr: '' });
+    const [teamCard] = await getProviderQuotas();
+    expect(teamCard).toMatchObject({ family: 'grok', supported: true, limits: [], error: 'Usage limits are managed by your team.' });
+    expect(scrapeTuiUsage).not.toHaveBeenCalled();
+
+    __resetUsageScrapeCache();
+    getAllProviders.mockResolvedValueOnce({ providers: [{ id: 'grok-cli', enabled: true, type: 'cli', command: 'grok' }] });
+    bufferedSpawn.mockResolvedValueOnce({ success: true, code: 0, stdout: JSON.stringify({ status: 'apiKey' }), stderr: '' });
+    const [apiKeyCard] = await getProviderQuotas();
+    expect(apiKeyCard).toMatchObject({ family: 'grok', supported: false, limits: [] });
+    expect(scrapeTuiUsage).not.toHaveBeenCalled();
+
+    __resetUsageScrapeCache();
+    getAllProviders.mockResolvedValueOnce({ providers: [{ id: 'grok-cli', enabled: true, type: 'cli', command: 'grok' }] });
+    bufferedSpawn.mockResolvedValueOnce({ success: false, code: 1, stdout: '', stderr: 'Error: You are not signed in.' });
+    const [signedOutCard] = await getProviderQuotas();
+    expect(signedOutCard).toMatchObject({ family: 'grok', supported: true, limits: [] });
+    expect(signedOutCard.error).toMatch(/not signed in/i);
+    expect(scrapeTuiUsage).not.toHaveBeenCalled();
+  });
+
+  it('fails fast on ENOENT without spawning a PTY for the same missing Grok binary', async () => {
+    getAllProviders.mockResolvedValueOnce({ providers: [{ id: 'grok-cli', enabled: true, type: 'cli', command: 'grok' }] });
+    const enoent = Object.assign(new Error('spawn grok ENOENT'), { code: 'ENOENT' });
+    bufferedSpawn.mockResolvedValueOnce({ success: false, code: -1, stdout: '', stderr: '', error: enoent });
+    const [card] = await getProviderQuotas();
+    expect(card).toMatchObject({ family: 'grok', supported: true, limits: [] });
+    expect(card.error).toMatch(/ENOENT/);
+    expect(scrapeTuiUsage).not.toHaveBeenCalled();
+  });
+
+  it('falls back to TUI `/usage` when `grok usage --json` directs the caller to the TUI', async () => {
+    getAllProviders.mockResolvedValueOnce({ providers: [{ id: 'grok-cli', enabled: true, type: 'cli', command: 'grok' }] });
+    bufferedSpawn.mockResolvedValueOnce({
+      success: false,
+      code: 1,
+      stdout: '',
+      stderr: "Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead.",
+    });
+    scrapeTuiUsage.mockResolvedValueOnce('Weekly limit: 12% Next reset: Jan 1');
+    const [card] = await getProviderQuotas();
+    expect(scrapeTuiUsage).toHaveBeenCalledWith(expect.objectContaining({ command: 'grok', slashCommand: '/usage' }));
+    expect(card.limits[0].percentUsed).toBe(12);
   });
 
   it('does NOT scrape when only the API provider is enabled — reports it unsupported', async () => {

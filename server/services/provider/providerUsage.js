@@ -8,6 +8,8 @@ import { getClaudeCodeUsage, systemTimeZone } from '../claudeCodeUsage.js';
 import { commandBasename } from '../../lib/provider/providerModels.js';
 import { PROVIDER_FAMILIES, familyForProvider } from '../../lib/provider/providerFamilies.js';
 import { scrapeTuiUsage } from '../../lib/tuiUsageScrape.js';
+import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
+import { buildCliChildEnv } from '../../lib/cliChildEnv.js';
 import { applyCredentialBootstrap, needsProcessGroup } from '../../lib/credentialBootstrap.js';
 import { createStaleWhileRevalidate, PENDING, WAIT } from '../../lib/staleWhileRevalidate.js';
 import { parseHumanReset, limitWindowExpired } from '../../lib/quotaReset.js';
@@ -56,8 +58,10 @@ import { enabledCloudImageModes } from '../imageGen/modes.js';
  * AI Provider Usage Policy: these fetches run only on user request from the
  * usage page — never at server boot — and none of them consume tokens (the
  * Claude `/usage` print-mode call is 0-token; the Codex adapter only reads
- * local session logs or reads account quota via app-server; the Antigravity/Grok adapters drive an interactive
- * `/usage` slash command that renders synchronously, with no LLM turn).
+ * local session logs or reads account quota via app-server; Grok queries
+ * `grok usage --json` (falling back to the interactive TUI `/usage` panel on
+ * older/non-daemon builds); Antigravity drives an interactive `/usage` slash
+ * command that renders synchronously, with no LLM turn).
  *
  * Caching: the claude adapter carries its own 60s cache + single-flight inside
  * claudeCodeUsage.js; the codex adapter is a bounded local-file tail read (1-2
@@ -623,6 +627,151 @@ const GROK_WINDOWS = {
   monthly: { label: 'Monthly', scope: 'month', periodHours: 30 * 24 },
 };
 
+const GROK_CLI_USAGE_TIMEOUT_MS = 15_000;
+
+const GROK_STATUS_RESULTS = {
+  managedByTeam: { error: 'Usage limits are managed by your team.' },
+  selfMetered: { error: 'Usage limits are managed by your team.' },
+  noBillingData: { error: 'No billing data available for this Grok account.' },
+  apiKey: { supported: false, note: 'Grok Build CLI is authenticated with an API key — no subscription quota to report.' },
+  modelEndpoint: { supported: false, note: 'Grok Build CLI is using a custom model endpoint — no subscription quota to report.' },
+};
+
+function normalizePlanName(plan) {
+  const trimmed = typeof plan === 'string' ? plan.trim() : '';
+  return trimmed && trimmed.toLowerCase() !== 'unknown' ? trimmed : null;
+}
+
+/**
+ * Parse the structured JSON emitted by `grok usage --json` (Grok Build 2.x+).
+ * Returns null when `text` is not a recognized JSON payload so the caller can
+ * fall back to plain-text parsing or TUI scraping. Pure. Exported for tests.
+ *
+ * @returns {{ status: string, plan: string|null, limits: Array, supported?: boolean, note?: string, error?: string } | null}
+ */
+export function parseGrokUsageJson(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed.startsWith('{')) return null;
+  let data;
+  try {
+    data = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== 'object' || typeof data.status !== 'string') return null;
+
+  const plan = normalizePlanName(data.plan);
+  const partialFailure = typeof data.partialFailure === 'string' && data.partialFailure.trim()
+    ? data.partialFailure.trim()
+    : null;
+
+  if (data.status === 'ok') {
+    const period = typeof data.period === 'string' ? data.period.toLowerCase() : '';
+    const windowSpec = GROK_WINDOWS[period];
+    if (!windowSpec || typeof data.usedPercent !== 'number' || !Number.isFinite(data.usedPercent)) {
+      return { status: 'ok', plan, limits: [], error: partialFailure || 'No quota data found in Grok Build CLI usage output.' };
+    }
+    const percentUsed = Math.min(100, Math.max(0, Math.round(data.usedPercent)));
+    return {
+      status: 'ok',
+      plan,
+      limits: [{
+        key: period,
+        label: windowSpec.label,
+        scope: windowSpec.scope,
+        periodHours: windowSpec.periodHours,
+        model: null,
+        percentUsed,
+        percentRemaining: 100 - percentUsed,
+        resetsAt: telemetryIso(data.resetsAt),
+        timezone: null,
+      }],
+    };
+  }
+
+  const mapped = GROK_STATUS_RESULTS[data.status];
+  if (mapped) return { status: data.status, plan, limits: [], ...mapped };
+  return { status: data.status, plan, limits: [], error: partialFailure || `Grok Build CLI reported usage status "${data.status}".` };
+}
+
+/**
+ * Query Grok 2.x's non-interactive `grok usage --json` subcommand (0-token,
+ * no PTY). Returns `{ card }` when the CLI gave a definitive answer,
+ * `{ fallbackSlashCommand }` when the CLI directs us to the TUI `/usage` panel,
+ * or `null` to fall back to the legacy `/usage show` TUI scrape (Grok 1.x).
+ */
+async function tryGrokCliUsage({ provider, command, env, tz, base }) {
+  const spawned = applyCredentialBootstrap(provider, command, ['usage', '--json']);
+  const childEnv = buildCliChildEnv({ before: env });
+  const launch = prepareCliSpawn(spawned.command, spawned.args, childEnv);
+  const result = await bufferedSpawn(launch.command, launch.args, {
+    env: childEnv,
+    timeoutMs: GROK_CLI_USAGE_TIMEOUT_MS,
+    processGroup: needsProcessGroup(spawned.wrapped),
+  });
+
+  if (result.error?.code === 'ENOENT') {
+    throw new Error(`Failed to run Grok Build CLI '${command}': ${result.error.message}`);
+  }
+
+  if (result.success) {
+    const parsed = parseGrokUsageJson(result.stdout);
+    if (parsed) {
+      const fetchedAt = new Date().toISOString();
+      const planPatch = parsed.plan ? { plan: parsed.plan } : {};
+      if (parsed.supported === false) {
+        return { card: { ...base, ...planPatch, supported: false, approximate: false, limits: [], note: parsed.note, fetchedAt } };
+      }
+      if (parsed.limits.length) {
+        return {
+          card: {
+            ...base,
+            ...planPatch,
+            supported: true,
+            approximate: false,
+            limits: parsed.limits,
+            note: 'Live Grok Build CLI plan usage.',
+            fetchedAt,
+          },
+        };
+      }
+      return { card: { ...base, ...planPatch, supported: true, approximate: false, limits: [], error: parsed.error, fetchedAt } };
+    }
+    const textParsed = parseGrokUsage(result.stdout, { now: Date.now(), timezone: tz });
+    if (textParsed.limits.length) {
+      const namedPlan = normalizePlanName(textParsed.plan);
+      return {
+        card: {
+          ...base,
+          ...(namedPlan ? { plan: namedPlan } : {}),
+          supported: true,
+          approximate: false,
+          limits: textParsed.limits,
+          note: 'Live Grok Build CLI plan usage.',
+          fetchedAt: new Date().toISOString(),
+        },
+      };
+    }
+  }
+
+  const stderr = String(result.stderr || '');
+  if (/not signed in/i.test(stderr)) {
+    return {
+      card: {
+        ...base,
+        supported: true,
+        limits: [],
+        error: 'Not signed in to Grok Build CLI — run `grok login` to see quota.',
+        fetchedAt: new Date().toISOString(),
+      },
+    };
+  }
+  if (/(?:run|use)\s+\/usage\b/i.test(stderr)) {
+    return { fallbackSlashCommand: '/usage' };
+  }
+  return null;
+}
+
 /**
  * Parse the Grok Build `/usage show` panel text. Emits one row per usage window
  * present (`Weekly limit: N%` and/or `Monthly limit: N%`, percent USED) plus a
@@ -732,7 +881,7 @@ function pickScrapeProvider(providers, binary) {
  * becomes a `supported`-but-`error` card so the UI shows a soft warning rather
  * than a blank card. `name` is the human product name spliced into the copy.
  */
-function makeTuiUsageFetcher({ id, binary, slashCommand, label, parse, name, readyMarker }) {
+function makeTuiUsageFetcher({ id, binary, slashCommand, label, parse, name, readyMarker, tryCli }) {
   return async ({ wait = WAIT.CACHED, providers = [] } = {}) => {
     const base = { family: id, label, plan: null, activity: [], approximate: true, fetchedAt: new Date().toISOString() };
     const provider = pickScrapeProvider(providers, binary);
@@ -758,12 +907,18 @@ function makeTuiUsageFetcher({ id, binary, slashCommand, label, parse, name, rea
     // doesn't serve the previous account's quota from a stale entry.
     const cacheKey = `${id}:${command}:${provider.type}:${JSON.stringify(env)}:${JSON.stringify(args)}`;
     const card = await scrapeCache.read(cacheKey, async () => {
+      let effectiveSlashCommand = slashCommand;
+      if (tryCli) {
+        const cliResult = await tryCli({ provider, command, env, tz, base });
+        if (cliResult?.card) return cliResult.card;
+        if (cliResult?.fallbackSlashCommand) effectiveSlashCommand = cliResult.fallbackSlashCommand;
+      }
       // The scrape spawns the provider like any other site: wrapped by its
       // credential bootstrap when configured (credentialBootstrap.js), or the
       // TUI comes up unauthenticated and never renders a usage panel.
       const spawned = applyCredentialBootstrap(provider, command, args);
       const text = await scrapeTuiUsage({
-        command: spawned.command, args: spawned.args, slashCommand, env, readyMarker,
+        command: spawned.command, args: spawned.args, slashCommand: effectiveSlashCommand, env, readyMarker,
         // The scrape kills the PTY on every exit path; with a wrapper in front
         // that has to reach the harness behind it, not just the wrapper (#7496).
         processGroup: needsProcessGroup(spawned.wrapped),
@@ -771,10 +926,10 @@ function makeTuiUsageFetcher({ id, binary, slashCommand, label, parse, name, rea
       // The panel's reset is relative (agy) or zone-less (grok) — both resolve
       // against the read's own clock and the zone the child rendered in.
       const { limits, plan } = parse(text, { now: Date.now(), timezone: tz });
-      const namedPlan = typeof plan === 'string' && plan.trim() && plan !== 'unknown' ? plan.trim() : null;
+      const namedPlan = normalizePlanName(plan);
       return limits.length
-        ? { ...base, supported: true, limits, ...(namedPlan ? { plan: namedPlan } : {}), note: `Scraped from the ${name} /usage panel — local, approximate.` }
-        : { ...base, supported: true, limits: [], error: `No quota data found in the ${name} /usage panel.` };
+        ? { ...base, supported: true, limits, ...(namedPlan ? { plan: namedPlan } : {}), note: `Scraped from the ${name} /usage panel — local, approximate.`, fetchedAt: new Date().toISOString() }
+        : { ...base, supported: true, limits: [], error: `No quota data found in the ${name} /usage panel.`, fetchedAt: new Date().toISOString() };
     }, { wait });
     return card === PENDING ? pendingCard(base, name) : card;
   };
@@ -831,7 +986,7 @@ const FAMILY_FETCHERS = {
   claude: fetchClaudeQuota,
   codex: fetchCurrentCodexQuota,
   agy: makeTuiUsageFetcher({ id: 'agy', binary: 'agy', slashCommand: '/usage', label: 'Antigravity', parse: parseAgyUsage, name: 'Antigravity CLI', readyMarker: /Weekly Limit(?:\s+Remaining)?|Five Hour Limit(?:\s+Remaining)?|Models & Quota/i }),
-  grok: makeTuiUsageFetcher({ id: 'grok', binary: 'grok', slashCommand: '/usage show', label: 'Grok', parse: parseGrokUsage, name: 'Grok Build CLI', readyMarker: /(Weekly|Monthly) limit/i })
+  grok: makeTuiUsageFetcher({ id: 'grok', binary: 'grok', slashCommand: '/usage show', label: 'Grok', parse: parseGrokUsage, name: 'Grok Build CLI', readyMarker: /(Weekly|Monthly) limit/i, tryCli: tryGrokCliUsage })
 };
 
 const FAMILIES = PROVIDER_FAMILIES.map((family) => ({ ...family, fetch: FAMILY_FETCHERS[family.id] }));
