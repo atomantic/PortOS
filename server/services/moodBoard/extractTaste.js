@@ -277,7 +277,6 @@ export async function extractBoardTaste({ board, providerId, model, effort, meas
       toolFree: true,
       maxTokens: 16_000,
       outputReserveTokens: 16_000,
-      timeout: 180_000,
     });
     if (screenshots.length) assertVisionRunUsedImages(result, provider);
     let parsed;

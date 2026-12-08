@@ -1,4 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+const { getProviderById, runPromptThroughProvider } = vi.hoisted(() => ({
+  getProviderById: vi.fn(),
+  runPromptThroughProvider: vi.fn(),
+}));
+
+vi.mock('../provider/providers.js', () => ({ getProviderById }));
+vi.mock('../promptRunner.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, runPromptThroughProvider };
+});
+
 import { quantizePalette, normalizeTaste, spreadSamples, buildTastePrompt, extractBoardTaste } from './extractTaste.js';
 import { listActiveRenders } from '../renderActivity.js';
 
@@ -104,5 +116,39 @@ describe('extractBoardTaste live activity tracking', () => {
       }),
     ]);
     expect(listActiveRenders().filter((entry) => entry.kind === 'mood-board-taste')).toEqual([]);
+  });
+
+  it('defers timeout to the configured provider instead of clamping to 180s', async () => {
+    const provider = { id: 'codex', type: 'cli', command: 'codex', enabled: true, timeout: 900_000 };
+    getProviderById.mockResolvedValueOnce(provider);
+    runPromptThroughProvider.mockResolvedValueOnce({
+      provider,
+      model: 'gpt-6.2-sol',
+      text: JSON.stringify({
+        feels: 'dense dusk',
+        rules: ['ground covers 60% of the frame', 'horizon sits in the lower 30%', 'grain stays under 8%'],
+        avoid: ['pure white'],
+        signature: 'a low horizon',
+        application: 'a desk called CORE',
+        roles: ['ground'],
+        ...demoFields(),
+      }),
+    });
+    const measure = async () => ({
+      palette: [{ hex: '#1a1a1c', share: 0.6 }],
+      measured: true,
+      sampledItemCount: 1,
+      sourceItemIds: ['a'],
+    });
+    await extractBoardTaste({
+      board: { id: 'board-456', description: 'Terminal study', items: [] },
+      providerId: 'codex',
+      model: 'gpt-6.2-sol',
+      measure,
+    });
+    expect(runPromptThroughProvider).toHaveBeenCalledTimes(1);
+    const callArgs = runPromptThroughProvider.mock.calls[0][0];
+    expect(callArgs.timeout).toBeUndefined();
+    expect(callArgs.provider).toBe(provider);
   });
 });
