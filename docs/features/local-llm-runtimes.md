@@ -36,9 +36,10 @@ GPU start with Unsloth's suggested `UD-IQ4_XS` and leave room for runtime
 buffers and KV cache (offload the Engram table if needed). Compare against
 Inkling/Splash on the same repository tasks with the same harness, context,
 and tool permissions. Measure passing patches, tool round-trip reliability,
-wall-clock time and peak memory rather than decode speed alone. Validate
-the exact split build and backend before offering a one-click install in
-the PortOS Ollama or LM Studio catalog.
+wall-clock time and peak memory rather than decode speed alone. Unified Ollama
+(`qwen4:35b-a3b`) and LM Studio (`lmstudio-community/Qwen4-35B-A3B-GGUF`) builds
+are available in the catalog for 64 GB+ hosts, while Splash remains the
+benchmarked Apple Silicon trial path.
 
 ## MTPLX on Apple Silicon
 

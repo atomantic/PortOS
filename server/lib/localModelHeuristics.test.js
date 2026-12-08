@@ -34,7 +34,9 @@ describe('localModelHeuristics', () => {
         'mimo-v2.6:9b',
         'laguna-xs-2.1',
         'qwen3-coder-next',
+        'qwen4:35b-a3b',
         'flint:40b',
+        'flint-1.1:40b-a2b',
         'muse-glimmer:30b',
         'inkling-2-mini:26b-a5b-nvfp4',
         'lmstudio-community/Inkling-2-Mini-GGUF',
@@ -187,6 +189,7 @@ describe('localModelHeuristics', () => {
         'ornith-1.5:122b',
         'mimo-v2.6:9b',
         'glm-ocr',
+        'molmo3:8b',
         'lfm3-vl:2b',
         'lfm3-omni',
       ]) {
@@ -309,10 +312,12 @@ describe('localModelHeuristics', () => {
       const rec = recommendEditorialModel([
         { id: 'qwen3-vl:30b', params: '30B' },
         { id: 'glm-4.6v-flash', params: '30B' },
+        { id: 'molmo3:8b', params: '8B' },
         { id: 'deepseek-ocr:3b', params: '3B' },
         { id: 'gemma4:31b', params: '31B' },
       ]);
       expect(rec?.id).toBe('gemma4:31b');
+      expect(recommendEditorialModel([{ id: 'molmo3:8b', params: '8B' }])).toBeNull();
     });
 
     it('accepts plain string ids', () => {

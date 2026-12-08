@@ -264,7 +264,8 @@ describe('localLlmCatalog', () => {
       expect(ollama.find((m) => m.key === 'nemotron-3.5-lightning')?.id).toBe('nemotron-3.5-lightning:30b');
       expect(ollama.find((m) => m.key === 'nemotron-3.5-bolt')?.id).toBe('nemotron-3.5-bolt');
       expect(ollama.find((m) => m.key === 'ministral-3-3b')?.id).toBe('ministral-3:3b');
-      expect(ollama.find((m) => m.key === 'gemma4-e2b')?.id).toBe('gemma4:e2b');
+      expect(ollama.find((m) => m.key === 'gemma4-e2b')).toMatchObject({ id: 'gemma4:e2b', size: '4.6 GB' });
+      expect(ollama.find((m) => m.key === 'gpt-oss-20b')).toMatchObject({ id: 'gpt-oss:20b', size: '14 GB' });
       expect(ollama.find((m) => m.key === 'gpt-oss-120b')?.id).toBe('gpt-oss:120b');
       expect(ollama.find((m) => m.key === 'lfm3-1.7b')?.id).toBe('lfm3:1.7b');
       expect(ollama.find((m) => m.key === 'lfm3-vl-2b')?.id).toBe('lfm3-vl:2b');
@@ -280,7 +281,29 @@ describe('localLlmCatalog', () => {
       expect(ollama.find((m) => m.key === 'laguna-xs-2.1')?.id).toBe('laguna-xs-2.1');
       expect(ollama.find((m) => m.key === 'qwen3-coder-next')?.id).toBe('qwen3-coder-next');
       expect(ollama.find((m) => m.key === 'glm-ocr')?.id).toBe('glm-ocr');
-      expect(ollama.find((m) => m.key === 'flint-40b-a2b')?.id).toBe('flint:40b');
+      expect(ollama.find((m) => m.key === 'flint-1.1-40b-a2b')).toMatchObject({
+        id: 'flint-1.1:40b-a2b',
+        size: '24 GB',
+        contextLength: 262144,
+      });
+      expect(ollama.some((m) => m.key === 'flint-40b-a2b')).toBe(false);
+      expect(ollama.find((m) => m.key === 'qwen4-35b-a3b')).toMatchObject({
+        id: 'qwen4:35b-a3b',
+        category: 'general',
+        featured: null,
+        size: '37 GB',
+        contextLength: 1048576,
+        publisherReview: 'established-publisher',
+      });
+      expect(getCatalog('ollama', [], { appleSilicon: true }).find((m) => m.key === 'molmo3-8b')).toMatchObject({
+        id: 'molmo3:8b',
+        category: 'vision',
+        format: 'mlx',
+        size: '7.4 GB',
+        contextLength: 16384,
+        publisherReview: 'established-publisher',
+      });
+      expect(getCatalog('ollama', [], { appleSilicon: false }).some((m) => m.key === 'molmo3-8b')).toBe(false);
       expect(ollama.find((m) => m.key === 'embeddinggemma-2-270m')).toMatchObject({
         id: 'embeddinggemma-2:270m',
         contextLength: 8192,
@@ -362,8 +385,16 @@ describe('localLlmCatalog', () => {
         .toEqual({ targetId: 'lmstudio-community/Qwen3-Coder-Next-GGUF', exact: true });
       expect(mapModelToBackend('ollama', 'glm-ocr', 'lmstudio'))
         .toEqual({ targetId: 'ggml-org/GLM-OCR-GGUF', exact: true });
+      expect(mapModelToBackend('ollama', 'flint-1.1:40b-a2b', 'lmstudio'))
+        .toEqual({ targetId: 'lmstudio-community/flint-v1.1-GGUF', exact: true });
       expect(mapModelToBackend('ollama', 'flint:40b', 'lmstudio'))
         .toEqual({ targetId: 'lmstudio-community/flint-GGUF', exact: true });
+      expect(mapModelToBackend('ollama', 'qwen4:35b-a3b', 'lmstudio'))
+        .toEqual({ targetId: 'lmstudio-community/Qwen4-35B-A3B-GGUF', exact: true });
+      expect(mapModelToBackend('lmstudio', 'unsloth/Qwen4-35B-A3B-GGUF', 'ollama'))
+        .toEqual({ targetId: 'qwen4:35b-a3b', exact: true });
+      expect(mapModelToBackend('ollama', 'molmo3:8b', 'lmstudio'))
+        .toEqual({ targetId: null, exact: false });
       expect(mapModelToBackend('ollama', 'embeddinggemma-2:270m', 'lmstudio'))
         .toEqual({ targetId: 'ggml-org/embeddinggemma-2-GGUF', exact: true });
     });
