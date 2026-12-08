@@ -53,6 +53,7 @@ import {
   CODE_ANIMATION_RESOLUTIONS,
 } from './prompt.js';
 import { assertProvider, assertVisionRunUsedImages, resolveProviderAndModel, runPromptThroughProvider } from '../promptRunner.js';
+import { enforceCodeAnimationProvider } from './providerPolicy.js';
 import { getProviderById } from '../provider/providers.js';
 import { admittedRenderMap } from '../renderActivity.js';
 import { stopRun } from '../runner.js';
@@ -335,6 +336,7 @@ export async function generateCodeAnimationBrief(input) {
     resolveUniverse(input.universeId, { imageSlots: 0, narrative: true }),
   ]);
   assertProvider(provider, { message: 'No AI provider available to write the brief', code: 'PROVIDER_UNAVAILABLE', status: 400 });
+  const providerPolicy = await enforceCodeAnimationProvider({ kind: 'llm', provider }, input.providerPolicy);
   const moodBoardId = input.moodBoardId === undefined ? universe?.moodBoardId : input.moodBoardId;
   const { board } = await resolveMoodBoard(moodBoardId, { imageSlots: 0 });
   const prompt = buildCodeAnimationBriefPrompt({
@@ -352,6 +354,7 @@ export async function generateCodeAnimationBrief(input) {
     effort: input.effort || undefined,
     prompt,
     source: 'code-animation-brief',
+    creativeProviderPolicy: providerPolicy,
     // Runtime data is the authoring working directory, not a sandbox. CLI/TUI
     // providers retain host tools; the HTTP entry point requires operator authority.
     cwd: PATHS.data,
@@ -487,7 +490,7 @@ const codeAnimationRunTimeout = (provider) => (provider?.type === 'api'
   ? Math.max(provider.timeout || 0, CODE_ANIMATION_API_STALL_MS)
   : 0);
 
-async function runGeneration({ provider, model, effort, prompt, referencePaths, signal, ownedRuns, onRunId }) {
+async function runGeneration({ provider, model, effort, prompt, referencePaths, signal, ownedRuns, onRunId, providerPolicy }) {
   signal.throwIfAborted();
   const stopping = new Map();
   const stopProvider = (runId) => {
@@ -507,6 +510,7 @@ async function runGeneration({ provider, model, effort, prompt, referencePaths, 
     effort: effort || undefined,
     prompt,
     source: 'code-animation-generation',
+    creativeProviderPolicy: providerPolicy,
     // Start authoring in runtime data. This does not restrict CLI/TUI host tools;
     // operator authorization is separate from the later render containment.
     cwd: PATHS.data,
@@ -569,6 +573,7 @@ export async function startCodeAnimationGeneration(input) {
   if (!provider || provider.enabled === false) {
     throw new ServerError('Choose an enabled AI provider', { status: 400, code: 'PROVIDER_UNAVAILABLE' });
   }
+  const providerPolicy = await enforceCodeAnimationProvider({ kind: 'llm', provider }, input.providerPolicy);
   const built = await buildCodeAnimationRequest(input, { delivery: provider.type === 'api' ? 'api' : 'cli' });
   const id = randomUUID();
   const now = new Date().toISOString();
@@ -614,6 +619,7 @@ export async function startCodeAnimationGeneration(input) {
     signal: controller.signal,
     ownedRuns,
     onRunId: (runId) => { lastRunId = runId; },
+    providerPolicy,
   })
     .then(async ({ html, provider: ranOn, model, runId }) => {
       if (controller.signal.aborted) throw canceledError();

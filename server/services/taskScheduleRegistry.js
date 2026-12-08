@@ -327,6 +327,9 @@ const TASK_INTERVAL_DEFAULTS = {
   // set so nothing metered is spent until the operator opts in. It has no Quota
   // Burn form: image/video spend is bounded by its own budget and limits.
   'music-video-autopilot': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Autonomous run', providerId: null, model: null, prompt: null, taskMetadata: { musicVideoAutopilot: normalizeAutopilotParams({}) } },
+  // Queues The Last Resort fixed benchmark once a provider is chosen on the card.
+  // Variations and extra models live in taskMetadata.codeAnimationBenchmark.
+  'code-animation-benchmark': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Last Resort benchmark', providerId: null, model: null, prompt: null, taskMetadata: { codeAnimationBenchmark: { taskId: 'story-baseline-v2' } } },
   'universe-bible-describe': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { universeId: 'all', scope: 'all', depth: 'full', maxEntries: 10 } },
   'universe-bible-images':   { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { universeId: 'all', scope: 'all', maxEntries: 10, requireDescribed: false } }
 };
@@ -498,6 +501,7 @@ export const TASK_TYPE_DESCRIPTIONS = {
   'layered-intelligence': "Use app goals + performance metrics to file at most one deduplicated improvement issue; inspect read-only context and file a visibility gap when evidence is insufficient — no code",
   'development-watchdog': 'Inspect maintainer repository ownership and queue eligible work without an inference call',
   'music-video-autopilot': 'Turn the next unused Brain idea into a fully autonomous music video — lyrics, Suno song, mood board and video. No agent',
+  'code-animation-benchmark': 'Queue The Last Resort fixed benchmark, or its variations, for the provider and model on this card. No agent and no retyped brief',
   'universe-bible-describe': 'Fill in blank universe bible sheets — one expand prompt per entry, emptiest first. No agent',
   'universe-bible-images': 'Render images for universe bible entries that have none yet. No agent — PortOS enqueues the renders itself'
 };
@@ -540,6 +544,10 @@ export const TASK_TYPE_PROMPT_INFO = Object.freeze({
   'music-video-autopilot': Object.freeze({
     mode: 'programmatic',
     description: 'PortOS picks the oldest unused active Brain idea and runs the autonomous music-video pipeline itself — no agent and no prompt template. Tools, per-tool models, budget, checkpoints and idea tags are the settings that bound it.'
+  }),
+  'code-animation-benchmark': Object.freeze({
+    mode: 'programmatic',
+    description: 'PortOS queues The Last Resort benchmark itself — no agent and no prompt template. Choose the provider and model on this card. taskMetadata.codeAnimationBenchmark.taskId selects the fixed brief (story-baseline-v2) or variations (story-last-resort-variations).'
   }),
   'universe-bible-describe': Object.freeze({
     mode: 'programmatic',

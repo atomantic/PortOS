@@ -194,6 +194,7 @@ export async function queueMusicGeneration(input) {
 
   const result = await enqueueJob({
     kind: 'audio',
+    ...(input.creativeProviderPolicy ? { creativeProviderPolicy: input.creativeProviderPolicy } : {}),
     params: {
       // Keep only the fixed-vocabulary profile and routing request under the
       // versioned remote marker. An older PortOS that does not understand

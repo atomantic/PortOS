@@ -27,6 +27,14 @@ const GENERATION_BACKENDS = Object.freeze([
   { id: 'google', label: 'Google', image: true, video: true, credentialId: 'google-cloud', metered: true },
 ].map(Object.freeze));
 
+// Creative provider policy reads this. `metered` is a paid upstream API; every other
+// backend is local or already on the user's plan (Codex, Grok Imagine, Gemini, Agy).
+export const MEDIA_BACKEND_BILLING = Object.freeze(GENERATION_BACKENDS.map(({ id, label, metered }) => Object.freeze({
+  id,
+  label,
+  metered: metered === true,
+})));
+
 export const HOSTED_MEDIA_BACKENDS = Object.freeze(GENERATION_BACKENDS.filter(({ hosted }) => hosted !== false));
 
 export const CLOUD_IMAGE_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filter(({ image }) => image).map(({ id }) => id));

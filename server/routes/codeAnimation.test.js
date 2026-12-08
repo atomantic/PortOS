@@ -170,7 +170,7 @@ beforeEach(() => {
   codeAnimationPosters.clear();
   getUniverse.mockResolvedValue(UNIVERSE);
   getBoard.mockResolvedValue(BOARD);
-  resolveProviderAndModel.mockResolvedValue({ provider: { id: 'api-1', type: 'api' }, selectedModel: 'example-model' });
+  resolveProviderAndModel.mockResolvedValue({ provider: { id: 'api-1', type: 'api', servicePlan: 'local' }, selectedModel: 'example-model' });
 });
 
 describe('Code Animation fast-export audio notes', () => {
@@ -265,7 +265,7 @@ describe('POST /api/code-animation/:id/soundtrack', () => {
     expect(started.status).toBe(202);
     expect(started.body).toMatchObject({ trackId: 'track-soundtrack', mediaJobId: 'media-audio', engine: 'acestep15', durationSec: 120, instrumentalOnly: true });
     expect(createTrackWithAlbum).toHaveBeenCalledWith({ title: 'Lantern soundtrack' }, { preserveUnassigned: true });
-    expect(queueMusicGeneration).toHaveBeenCalledWith({ trackId: 'track-soundtrack', prompt: 'Warm analog synths', instrumentalOnly: true, engine: 'acestep15', durationSec: 120 });
+    expect(queueMusicGeneration).toHaveBeenCalledWith({ trackId: 'track-soundtrack', prompt: 'Warm analog synths', instrumentalOnly: true, engine: 'acestep15', durationSec: 120, creativeProviderPolicy: 'local-free' });
     expect(codeAnimationRecords.get(id).soundtrack).toMatchObject({ trackId: 'track-soundtrack', mediaJobId: 'media-audio' });
     expect(emitCodeAnimationChanged).toHaveBeenCalledWith(id);
 
@@ -697,7 +697,7 @@ describe('POST /api/code-animation/prompt', () => {
     expect(unknown.status).toBe(400);
     expect((await request(app).post('/api/code-animation/prompt').send({ ...brief, styleGrammarId: 'Not Kebab' })).status).toBe(400);
 
-    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true });
+    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true, servicePlan: 'local' });
     runPromptThroughProvider.mockResolvedValue({ text: '```html\n<!DOCTYPE html><html></html>\n```', provider: { id: 'api-1' } });
     const started = await request(app).post('/api/code-animation/generate').send({ ...brief, styleGrammarId: 'blueprint-draft', providerId: 'api-1' });
     expect(started.status).toBe(202);
@@ -804,7 +804,7 @@ describe('POST /api/code-animation/generate', () => {
   };
 
   it('runs the prompt on an API provider with the references attached and returns the HTML', async () => {
-    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true });
+    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true, servicePlan: 'local' });
     runPromptThroughProvider.mockResolvedValue({
       runId: 'run-1',
       text: 'Here:\n```html\n<!DOCTYPE html><html><body><canvas></canvas></body></html>\n```',
@@ -835,7 +835,7 @@ describe('POST /api/code-animation/generate', () => {
     const baseHtml = '<!DOCTYPE html><html><body><script>const DURATION = 20;</script></body></html>';
     codeAnimationRecords.set(baseId, { id: baseId, status: 'completed', title: 'Lantern', frame: { durationSeconds: 20 } });
     codeAnimationHtml.set(baseId, baseHtml);
-    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true });
+    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true, servicePlan: 'local' });
     runPromptThroughProvider.mockResolvedValue({ text: '```html\n<!DOCTYPE html><html></html>\n```', provider: { id: 'api-1' } });
     const app = makeApp();
     const extend = { ...brief, providerId: 'api-1', baseJobId: baseId, format: { durationSeconds: 120 } };
@@ -906,7 +906,7 @@ describe('POST /api/code-animation/generate', () => {
   });
 
   it('tracks active runs in renderActivity + maintenance admission and releases permits on completion and failure', async () => {
-    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true });
+    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true, servicePlan: 'local' });
     let finishRun;
     runPromptThroughProvider.mockImplementationOnce(() => new Promise((resolve) => { finishRun = resolve; }));
     const app = makeApp();
@@ -947,7 +947,7 @@ describe('POST /api/code-animation/generate', () => {
   });
 
   it('cancels before run creation, enforces beforeExecute abort, and stops any late-created runId', async () => {
-    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true });
+    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true, servicePlan: 'local' });
     let capturedHooks;
     runPromptThroughProvider.mockImplementationOnce((options) => {
       capturedHooks = options;
@@ -979,7 +979,7 @@ describe('POST /api/code-animation/generate', () => {
   });
 
   it('cancels mid-run via stopRun, ignores already-settled runs, discards late completion, and supports idempotent cancel', async () => {
-    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true });
+    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true, servicePlan: 'local' });
     let resolveLate;
     runPromptThroughProvider.mockImplementationOnce((options) => {
       options.onRunCreated('run-settled');
@@ -1026,7 +1026,7 @@ describe('POST /api/code-animation/generate', () => {
     expect(finishedCancel.status).toBe(409);
     expect(finishedCancel.body.code).toBe('CODE_ANIMATION_NOT_RUNNING');
 
-    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true });
+    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true, servicePlan: 'local' });
     runPromptThroughProvider.mockResolvedValue({ text: '```html\n<!DOCTYPE html><html></html>\n```', provider: { id: 'api-1' } });
     let finishHtmlWrite;
     saveCodeAnimationHtml.mockImplementationOnce(() => new Promise((resolve) => { finishHtmlWrite = resolve; }));

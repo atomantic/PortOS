@@ -7,6 +7,7 @@
  */
 
 import { recipeIds } from './setupRecipes.js';
+import { CREATIVE_PROVIDER_POLICIES } from './codeAnimation/benchmarkParams.js';
 import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
 import { deepMerge, isPlainObject } from './objects.js';
@@ -163,6 +164,12 @@ export const musicSettingsSchema = z.object({
 // back to the coding agent); treatment and plan run as CoS agent tasks.
 // Reuses the shared feature-provider shape so an empty-string picker value
 // normalizes to unset.
+// Install default for Code Animation and the creative tools it dispatches.
+// Absent means local-free. A run may override it.
+export const creativeProvidersSettingsSchema = z.object({
+  policy: z.enum(CREATIVE_PROVIDER_POLICIES).optional(),
+}).strict();
+
 export const creativeDirectorSettingsSchema = z.object({
   treatment: featureProviderConfigSchema.partial().optional(),
   plan: featureProviderConfigSchema.partial().optional(),

@@ -1,0 +1,63 @@
+/**
+ * Schedule and request bounds for a Code Animation benchmark task, with no story text or provider catalog.
+ *
+ * Cos task metadata and the schedule card import this leaf. The story briefs and provider
+ * classification stay on the modules that actually run a task.
+ */
+
+import { z } from '../schema/index.js';
+
+export const CODE_ANIMATION_BENCHMARK_TASK_IDS = Object.freeze([
+  'story-baseline-v2',
+  'story-last-resort-variations',
+]);
+export const CODE_ANIMATION_FIXED_BENCHMARK_ID = 'story-baseline-v2';
+export const CODE_ANIMATION_VARIATIONS_ID = 'story-last-resort-variations';
+
+export const CREATIVE_PROVIDER_LOCAL_FREE = 'local-free';
+export const CREATIVE_PROVIDER_PAID = 'paid';
+export const CREATIVE_PROVIDER_POLICIES = Object.freeze([CREATIVE_PROVIDER_LOCAL_FREE, 'allow-paid']);
+export const CREATIVE_PROVIDER_POLICY_DEFAULT = CREATIVE_PROVIDER_LOCAL_FREE;
+
+const ACCEPTS_SEED = new Set([CODE_ANIMATION_VARIATIONS_ID]);
+const emptyToUndefined = (value) => (value == null || value === '' ? undefined : value);
+
+const benchmarkModelSchema = z.object({
+  backend: z.string().trim().min(1).max(64),
+  modelId: z.string().trim().min(1).max(256),
+}).strict();
+
+const benchmarkRouteSchema = z.object({
+  providerId: z.string().trim().min(1).max(200),
+  model: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(200).optional()),
+  effort: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(40).optional()),
+}).strict();
+
+/** What a schedule may store. A fixed benchmark cannot carry a seed. */
+export const codeAnimationBenchmarkParamsSchema = z.object({
+  taskId: z.enum(CODE_ANIMATION_BENCHMARK_TASK_IDS).default(CODE_ANIMATION_FIXED_BENCHMARK_ID),
+  providerPolicy: z.enum(CREATIVE_PROVIDER_POLICIES).optional(),
+  seed: z.string().trim().min(1).max(2000).optional(),
+  models: z.array(benchmarkModelSchema).max(8).optional(),
+  routes: z.array(benchmarkRouteSchema).max(8).optional(),
+}).strict().superRefine((body, ctx) => {
+  if (body.seed && !ACCEPTS_SEED.has(body.taskId)) {
+    ctx.addIssue({ code: 'custom', message: 'The fixed benchmark does not take a seed', path: ['seed'] });
+  }
+});
+
+/** A start request: the schedule bag plus at least one model or provider route. */
+export const codeAnimationTaskStartSchema = codeAnimationBenchmarkParamsSchema.refine(
+  (body) => (body.models?.length || 0) + (body.routes?.length || 0) >= 1,
+  { message: 'pick at least one model', path: ['models'] },
+);
+
+/**
+ * A schedule's `codeAnimationBenchmark` bag, or null when it cannot be stored.
+ * Omitted fields keep the shipped fixed-benchmark default.
+ */
+export function normalizeCodeAnimationBenchmarkParams(raw) {
+  if (raw == null) return codeAnimationBenchmarkParamsSchema.parse({});
+  const parsed = codeAnimationBenchmarkParamsSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}

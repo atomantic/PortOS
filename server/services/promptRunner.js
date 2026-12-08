@@ -261,6 +261,14 @@ async function runPromptThroughProviderAdmitted(rawArgs) {
   if (typeof rawArgs.source !== 'string' || !rawArgs.source.length) {
     throw new Error('runPromptThroughProvider: source must be a non-empty string');
   }
+  // Code Animation authoring, review, and repair all share this source prefix.
+  // The policy is enforced here so a caller cannot skip it by forgetting the check.
+  if (rawArgs.source.startsWith('code-animation-')) {
+    const { assertCreativeProviderAllowed } = await import('../lib/creative/providerPolicy.js');
+    const policy = rawArgs.creativeProviderPolicy
+      || await (await import('./codeAnimation/providerPolicy.js')).resolveCodeAnimationProviderPolicy();
+    assertCreativeProviderAllowed({ kind: 'llm', provider: rawArgs.provider }, policy);
+  }
 
   // Creative requests carry the IP-latitude clause (lib/creativeLatitude.js) so a
   // model doesn't quietly genericize a reference the artist put there on purpose.

@@ -30,6 +30,14 @@ export const listCodeAnimationProjectHistory = (id, { cursor, signal, limit = 50
 
 export const getCodeAnimationOptions = (options) => request('/code-animation/options', options);
 
+export const listCodeAnimationTasks = (options) => request('/code-animation/tasks', options);
+
+export const startCodeAnimationTask = (input, options) => request('/code-animation/tasks', {
+  method: 'POST',
+  body: JSON.stringify(input),
+  ...options,
+});
+
 // The vendored three.js modules (path + source) a three-renderer preview inlines.
 export const getCodeAnimationThreeVendor = (options) => request('/code-animation/vendor/three', options);
 
