@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { IMAGE_GEN_MODE } from '../../lib/imageGenModes';
 
 const {
-  mockProviders, mockRender, mockCompose, mockStart, mockGetJob, mockGetBoard, mockUpdateBoard, socketHandlers,
+  mockProviders, mockRender, mockCompose, mockExtractTaste, mockStart, mockGetJob, mockGetBoard, mockUpdateBoard, socketHandlers,
 } = vi.hoisted(() => ({
   mockProviders: vi.fn(),
   mockStart: vi.fn(),
@@ -13,6 +13,7 @@ const {
   socketHandlers: new Map(),
   mockRender: vi.fn(async () => 'job-9'),
   mockCompose: vi.fn(),
+  mockExtractTaste: vi.fn(),
   mockUpdateBoard: vi.fn(),
 }));
 
@@ -21,6 +22,7 @@ vi.mock('../../services/apiProviders.js', () => ({
 }));
 vi.mock('../../services/apiMoodBoard.js', () => ({
   composeMoodBoardPrompt: (...args) => mockCompose(...args),
+  extractMoodBoardTaste: (...args) => mockExtractTaste(...args),
   startMoodBoardAnalyze: (...args) => mockStart(...args),
   getMoodBoardAnalyze: (...args) => mockGetJob(...args),
   getMoodBoard: (...args) => mockGetBoard(...args),
@@ -73,6 +75,10 @@ beforeEach(() => {
     ...analyzedBoard,
     style: { ...analyzedBoard.style, prompt: 'composed ink' },
   });
+  mockExtractTaste.mockResolvedValue({
+    ...analyzedBoard,
+    taste: { feels: 'inked', demoHtml: '<div>demo</div>' },
+  });
   mockGetJob.mockResolvedValue(null);
   mockGetBoard.mockResolvedValue(analyzedBoard);
   mockStart.mockResolvedValue({ boardId: 'mb-1', status: 'running', phase: 'preparing', total: 0, done: 0 });
@@ -95,5 +101,18 @@ describe('mood board default execution selection', () => {
     await userEvent.selectOptions(screen.getByLabelText('Analysis model'), 'other-model');
     await userEvent.click(screen.getByRole('button', { name: /Compose style prompt/i }));
     await waitFor(() => expect(mockCompose).toHaveBeenLastCalledWith('mb-1', { providerId: 'example-codex-tui', model: 'other-model' }, { silent: true }));
+  });
+
+  it('includes enabled Antigravity CLI preset for prompt creation and extract taste', async () => {
+    mockProviders.mockResolvedValue({ activeProvider: 'antigravity-cli', providers: [
+      { id: 'antigravity-cli', name: 'Antigravity CLI', enabled: true, type: 'cli', command: 'agy', defaultModel: 'gemini-4-neon-medium', models: ['gemini-4-neon-medium'] },
+    ] });
+    render(<MoodBoardStylePanel board={analyzedBoard} onBoardChange={vi.fn()} />);
+    await waitFor(() => expect(mockProviders).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: /Analysis AI: Antigravity CLI/i })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /Compose style prompt/i }));
+    await waitFor(() => expect(mockCompose).toHaveBeenCalledWith('mb-1', { providerId: 'antigravity-cli', model: 'gemini-4-neon-medium' }, { silent: true }));
+    await userEvent.click(screen.getByRole('button', { name: /Extract taste/i }));
+    await waitFor(() => expect(mockExtractTaste).toHaveBeenCalledWith('mb-1', { providerId: 'antigravity-cli', model: 'gemini-4-neon-medium' }, { silent: true }));
   });
 });
