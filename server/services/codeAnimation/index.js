@@ -679,7 +679,7 @@ export async function startCodeAnimationGeneration(input) {
   return job;
 }
 
-/** Cancel an active Fast HTML generation, stopping any tracked provider run. */
+/** Cancel an active Run generation, stopping any tracked provider run. */
 export async function cancelCodeAnimationGeneration(id) {
   const active = activeJobs.get(id);
   if (!active) {

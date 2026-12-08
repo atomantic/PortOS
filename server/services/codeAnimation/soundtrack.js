@@ -1,5 +1,5 @@
 /**
- * Generated soundtrack for a finished Fast HTML animation. The animation code is
+ * Generated soundtrack for a finished Run animation. The animation code is
  * never re-run: one Music-library track is rendered by a local music engine at
  * the film's length and becomes the job's audio, which the preview and the
  * frame-exact export (muxed) already read from `job.audioUrl`.

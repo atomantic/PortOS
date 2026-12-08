@@ -479,6 +479,7 @@ const routeContent = (
           <Route path="catalog/objects" element={<CreativeLibrary key="objects" libraryId="objects" />} />
           <Route path="objects/:id/:tab?" element={<CatalogIngredient />} />
           <Route path="code-animation" element={<CodeAnimation />} />
+          <Route path="code-animation/run" element={<CodeAnimation />} />
           <Route path="code-animation/gallery" element={<CodeAnimation />} />
           <Route path="code-animation/drafts/:draftId" element={<CodeAnimation />} />
           <Route path="code-animation/:jobId" element={<CodeAnimation />} />

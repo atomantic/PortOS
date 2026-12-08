@@ -12,7 +12,7 @@ export default function GifGen() {
     <section className="space-y-2 rounded-lg border border-port-border bg-port-card p-4">
       <h3 className="font-medium text-port-text">Start from a prompt</h3>
       <p className="text-sm text-port-text-muted">Ask Codex or another code provider for a short, seamless loop in Code Animation. After frame-exact export, use Make a GIF under the rendered video.</p>
-      <Link to="/code-animation?gif=1" className="text-sm text-port-accent underline">Create a Code Animation</Link>
+      <Link to="/code-animation/run?gif=1" className="text-sm text-port-accent underline">Create a Code Animation</Link>
     </section>
     <section className="space-y-2 rounded-lg border border-port-border bg-port-card p-4">
       <h3 className="font-medium text-port-text">Start from a clip</h3>

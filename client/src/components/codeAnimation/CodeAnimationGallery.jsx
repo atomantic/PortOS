@@ -100,7 +100,7 @@ function GalleryCard({ item, capturing, canceling, confirming, deleting, onCance
   );
 }
 
-/** Every saved Fast HTML generation, newest first, each opening its job route. */
+/** Every saved Run generation, newest first, each opening its job route. */
 export default function CodeAnimationGallery() {
   const fetchPage = useCallback(async ({ cursor, signal }) => {
     const page = await listCodeAnimationJobPage({ cursor, signal });
@@ -180,7 +180,7 @@ export default function CodeAnimationGallery() {
           {formatCount(counts?.completed)} completed · {formatCount(counts?.running)} in progress
         </p>
         <Link
-          to="/code-animation"
+          to="/code-animation/run"
           className="inline-flex items-center gap-2 rounded-lg bg-port-accent px-3 py-1.5 text-sm text-white hover:opacity-90"
         >
           <Sparkles className="h-4 w-4" /> New animation
@@ -190,7 +190,7 @@ export default function CodeAnimationGallery() {
       {gallery.loaded && items.length === 0 && !gallery.error && (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-port-border p-10 text-center">
           <FileCode2 className="h-8 w-8 text-gray-600" aria-hidden="true" />
-          <p className="text-sm text-gray-400">Animations you generate in Fast HTML appear here.</p>
+          <p className="text-sm text-gray-400">Animations you generate in Run appear here.</p>
         </div>
       )}
       {items.length > 0 && (

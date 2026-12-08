@@ -19,7 +19,7 @@ import GenerationOutputSection from '../components/codeAnimation/GenerationOutpu
 import useCodeAnimationRunner from '../components/codeAnimation/useCodeAnimationRunner';
 import { DRAFT_KEY } from '../components/codeAnimation/codeAnimationDraft';
 
-const TABS = buildPageNavTabs(getPageNavTabs('code-animation'), { fast: { icon: FileCode2 }, gallery: { icon: Images }, production: { icon: Film } }, 'Code Animation');
+const TABS = buildPageNavTabs(getPageNavTabs('code-animation'), { run: { icon: FileCode2 }, gallery: { icon: Images }, production: { icon: Film } }, 'Code Animation');
 
 const ProductionProjects = lazyWithReload(() => import('../components/codeAnimation/ProductionProjects'));
 const CodeAnimationGallery = lazyWithReload(() => import('../components/codeAnimation/CodeAnimationGallery'));
@@ -103,10 +103,12 @@ function NewCodeAnimation() {
 }
 
 export default function CodeAnimation() {
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
+  // The bare hub path (sidebar row, old links such as `?job=` and `?gif=1`) opens Run.
+  if (pathname === '/code-animation' || pathname === '/code-animation/') return <Navigate to={`/code-animation/run${search}${hash}`} replace />;
   const mode = pathname.startsWith('/code-animation/production')
     ? 'production'
-    : pathname === '/code-animation/gallery' || pathname.startsWith('/code-animation/gallery/') ? 'gallery' : 'fast';
+    : pathname === '/code-animation/gallery' || pathname.startsWith('/code-animation/gallery/') ? 'gallery' : 'run';
   return (
     <PageLayout
       header={<PageHeader
@@ -122,7 +124,7 @@ export default function CodeAnimation() {
     >
       <div className="mx-auto max-w-7xl">
         <Suspense fallback={<PageSkeleton header="none" label="Loading animation workspace" cards={3} sidebar={false} />}>
-          {mode === 'production' ? <ProductionProjects /> : mode === 'gallery' ? <CodeAnimationGallery /> : pathname === '/code-animation' && !new URLSearchParams(search).get('job') ? <NewCodeAnimation /> : <FastCodeAnimation />}
+          {mode === 'production' ? <ProductionProjects /> : mode === 'gallery' ? <CodeAnimationGallery /> : pathname === '/code-animation/run' && !new URLSearchParams(search).get('job') ? <NewCodeAnimation /> : <FastCodeAnimation />}
         </Suspense>
       </div>
     </PageLayout>
