@@ -26,7 +26,7 @@ import {
 const LIVE_UPDATE_DELAY_MS = 400;
 const LOG_TAIL = 12;
 
-export default function WalzerStage({ code, disabled = false, onErrorLine }) {
+export default function WalzerStage({ code, disabled = false, onErrorLine, onPlayback }) {
   const mountedRef = useMounted();
   const frameRef = useRef(null);
   const sessionRef = useRef(null);
@@ -48,8 +48,49 @@ export default function WalzerStage({ code, disabled = false, onErrorLine }) {
   const [playing, setPlaying] = useState(false);
   const [loadingPlay, setLoadingPlay] = useState(false);
   const [playError, setPlayError] = useState('');
+  const [paused, setPaused] = useState(false);
+  // Last score the validator accepted. A later compile error keeps this picture.
+  const [accepted, setAccepted] = useState(null);
 
   playingRef.current = playing;
+  const onPlaybackRef = useRef(onPlayback);
+  onPlaybackRef.current = onPlayback;
+  const startRef = useRef(() => {});
+  const controlsRef = useRef(null);
+  if (!controlsRef.current) {
+    controlsRef.current = {
+      start: () => startRef.current(),
+      pause: async () => {
+        try {
+          await sessionRef.current?.pause();
+          if (mountedRef.current) {
+            setPlaying(false);
+            setPaused(true);
+          }
+        } catch (err) {
+          if (mountedRef.current) setPlayError(String(err?.message || err || 'Could not pause'));
+        }
+      },
+      resume: async () => {
+        try {
+          await sessionRef.current?.resume();
+          if (mountedRef.current) {
+            setPlaying(true);
+            setPaused(false);
+          }
+        } catch (err) {
+          if (mountedRef.current) setPlayError(String(err?.message || err || 'Could not resume'));
+        }
+      },
+      seek: (seconds) => sessionRef.current?.seek(seconds),
+      position: () => sessionRef.current?.position() ?? 0,
+      loops: () => sessionRef.current?.loops() ?? 0,
+      setIntensity: (value) => sessionRef.current?.setIntensity(value),
+      intensity: () => sessionRef.current?.intensity() ?? 0.7,
+      setTrackLevel: (name, level) => sessionRef.current?.setTrackLevel(name, level),
+      analyser: () => sessionRef.current?.analyser() ?? null,
+    };
+  }
 
   const cancelPendingUpdate = () => {
     if (updateTimerRef.current !== null) {
@@ -89,7 +130,21 @@ export default function WalzerStage({ code, disabled = false, onErrorLine }) {
     pendingRef.current = null;
     sessionRef.current?.stop();
     sessionRef.current = null;
+    onPlaybackRef.current?.(null);
   }, []);
+
+  useEffect(() => {
+    onPlaybackRef.current?.({
+      score: accepted?.score ?? null,
+      source: accepted?.source ?? '',
+      error: playError,
+      playing,
+      paused,
+      busy: loadingPlay,
+      ready: !!status?.ready,
+      controls: controlsRef.current,
+    });
+  }, [accepted, playError, playing, paused, loadingPlay, status]);
 
   const ensurePlayerModule = async () => {
     if (!playerModuleRef.current) {
@@ -143,11 +198,16 @@ export default function WalzerStage({ code, disabled = false, onErrorLine }) {
           await sessionRef.current.update(validated);
         } else {
           await sessionRef.current.play(validated);
-          if (mountedRef.current) setPlaying(true);
         }
-        if (mountedRef.current) {
-          setPlayError('');
-          setLoadingPlay(false);
+        // A newer compile started while this one was loading: keep that one.
+        if (pendingRef.current && pendingRef.current.requestId !== pending.requestId) return;
+        if (!mountedRef.current) return;
+        setAccepted({ score: validated.score, source: pending.code });
+        setPlayError('');
+        setLoadingPlay(false);
+        if (pending.mode !== 'update') {
+          setPlaying(true);
+          setPaused(false);
         }
       } catch (err) {
         if (!mountedRef.current) return;
@@ -225,8 +285,11 @@ export default function WalzerStage({ code, disabled = false, onErrorLine }) {
     lastCompiledCodeRef.current = null;
     setLoadingPlay(false);
     setPlaying(false);
+    setPaused(false);
     sessionRef.current?.stop();
   };
+
+  startRef.current = handlePlay;
 
   const settingUp = setupLog !== null;
   const hasCode = !!code.trim();
@@ -275,7 +338,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine }) {
         </p>
       )}
 
-      {playError && (
+      {playError && !accepted && (
         <p role="alert" className="whitespace-pre-wrap break-words rounded border border-port-error/50 bg-port-error/10 px-3 py-2 font-mono text-xs text-port-error">
           {playError}
         </p>
@@ -294,15 +357,17 @@ export default function WalzerStage({ code, disabled = false, onErrorLine }) {
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={handlePlay}
-          disabled={disabled || settingUp || !frameReady || !hasCode || loadingPlay}
-          className={GHOST_BTN}
-        >
-          {loadingPlay ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-          <span>{loadingPlay ? 'Loading…' : playing ? 'Re-run' : 'Play'}</span>
-        </button>
+        {!accepted && (
+          <button
+            type="button"
+            onClick={handlePlay}
+            disabled={disabled || settingUp || !frameReady || !hasCode || loadingPlay}
+            className={GHOST_BTN}
+          >
+            {loadingPlay ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+            <span>{loadingPlay ? 'Loading…' : 'Play'}</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={handleStop}

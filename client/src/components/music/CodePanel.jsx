@@ -29,6 +29,7 @@ import useMounted from '../../hooks/useMounted';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage.js';
 import { clamp, formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
+import WalzerPreview from './WalzerPreview';
 import WalzerStage from './WalzerStage';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import { previewMusicCode, writeMusicCode } from '../../services/apiMusic.js';
@@ -161,6 +162,7 @@ export default function CodePanel({
   const [savePhase, setSavePhase] = useState(null);
   const [recordedSec, setRecordedSec] = useState(0);
   const [takeSec, setTakeSec] = useState(TAKE_SEC.DEFAULT);
+  const [walzerPlayback, setWalzerPlayback] = useState(null);
   const saveContextRef = useRef({});
   const recordingIdRef = useRef(0);
   const pendingRecordingRef = useRef(null);
@@ -602,11 +604,24 @@ export default function CodePanel({
           onRendered={onRendered}
         />
       ) : isWalzer ? (
-        <WalzerStage
-          code={code}
-          disabled={disabled}
-          onErrorLine={(message) => selectErrorLine(editorRef.current, message)}
-        />
+        <>
+          <WalzerStage
+            code={code}
+            disabled={disabled}
+            onErrorLine={(message) => selectErrorLine(editorRef.current, message)}
+            onPlayback={setWalzerPlayback}
+          />
+          {walzerPlayback?.score && (
+            <WalzerPreview
+              score={walzerPlayback.score}
+              error={walzerPlayback.error}
+              playing={walzerPlayback.playing}
+              paused={walzerPlayback.paused}
+              busy={walzerPlayback.busy}
+              controls={walzerPlayback.controls}
+            />
+          )}
+        </>
       ) : (
         <div className="space-y-2">
           <iframe
