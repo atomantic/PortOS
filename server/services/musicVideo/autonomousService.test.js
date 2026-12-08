@@ -907,7 +907,7 @@ describe('starting on an existing project\'s song (fromProjectId)', () => {
     expect(tagsOnly.output.lyrics).toBe('');
 
     store.delete('mv-auto');
-    const vocalLyrics = '[Instrumental Intro]\n\n[Verse 1]\nWalking down the rain-slicked street';
+    const vocalLyrics = '[Instrumental]\n\n[Verse 1]\nWalking down the rain-slicked street';
     doubles.getTrack.mockResolvedValueOnce({
       id: 'track-src',
       title: 'Vocal With Instrumental Intro',

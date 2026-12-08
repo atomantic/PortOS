@@ -329,9 +329,7 @@ const REUSED_SONG_FIELDS = ['audioAnalysis', 'midiTranscription', 'lyricCues', '
 function usableTrackLyrics(raw) {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (/^\[instrumental\]\s*(?:\r?\n|$)/i.test(trimmed)) return '';
-  return parseLyricSheet(trimmed).cues.length ? trimmed : '';
+  return trimmed && parseLyricSheet(trimmed).cues.length ? trimmed : '';
 }
 
 /** The song an autonomous run reuses from another project, or a 4xx naming why it cannot. */
