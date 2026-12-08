@@ -72,6 +72,7 @@ const UniverseBuilder = lazyWithReload(() => import('./pages/UniverseBuilder'));
 const Universes = lazyWithReload(() => import('./pages/Universes'));
 const Authors = lazyWithReload(() => import('./pages/Authors'));
 const Music = lazyWithReload(() => import('./pages/Music'));
+const CatalogVoices = lazyWithReload(() => import('./pages/CatalogVoices'));
 const Catalog = lazyWithReload(() => import('./pages/Catalog'));
 const Rounds = lazyWithReload(() => import('./pages/Rounds'));
 const SongBook = lazyWithReload(() => import('./pages/SongBook'));
@@ -470,6 +471,8 @@ const routeContent = (
           <Route path="songbook/import" element={<SongBookImport />} />
           <Route path="songbook/:id" element={<SongBookViewer />} />
           <Route path="catalog" element={<Catalog />} />
+          <Route path="catalog/voices" element={<CatalogVoices />} />
+          <Route path="catalog/voices/:designId" element={<CatalogVoices />} />
           <Route path="catalog/ingest" element={<CatalogIngest />} />
           <Route path="catalog/:type/:id" element={<CatalogIngredient />} />
           <Route path="catalog/casting" element={<CreativeLibrary key="casting" libraryId="casting" />} />

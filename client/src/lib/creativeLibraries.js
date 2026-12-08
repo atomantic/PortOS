@@ -3,7 +3,7 @@
  * `libraryById`, `libraryForType` and `libraryForPathname` lookups.
  */
 
-import { Sparkles, Drama, Mountain, Package } from '../components/icons';
+import { Sparkles, Drama, Mountain, Package, AudioLines } from '../components/icons';
 import { GREYBOX_SHOT_ROLE_PREFIX } from '../../../server/lib/greyboxVocabulary.js';
 import { isDesignRole } from '../../../server/lib/catalog/catalogDesign.js';
 
@@ -13,6 +13,7 @@ import { isDesignRole } from '../../../server/lib/catalog/catalogDesign.js';
 
 export const CATALOG_NAV_TABS = Object.freeze([
   Object.freeze({ id: 'catalog', label: 'Catalog', to: '/catalog', icon: Sparkles }),
+  Object.freeze({ id: 'voices', label: 'Voices', to: '/catalog/voices', icon: AudioLines }),
   Object.freeze({ id: 'casting', label: 'Casting', to: '/catalog/casting', icon: Drama }),
   Object.freeze({ id: 'environments', label: 'Environments', to: '/catalog/environments', icon: Mountain }),
   Object.freeze({ id: 'objects', label: 'Objects', to: '/catalog/objects', icon: Package }),

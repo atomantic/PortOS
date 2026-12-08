@@ -12,6 +12,7 @@ import useMounted from '../hooks/useMounted';
 import { listUniverseNames, getUniverse } from '../services/apiUniverseBuilder';
 import { listStudioVoices, getStudioVoice, getVoiceStudioStatus, setupVoiceStudio, cancelVoiceStudioSetup, unloadVoiceStudio,
   designStudioVoice, assignStudioVoice } from '../services/apiVoice';
+import { getVoiceDesign } from '../services/apiVoiceDesigns';
 import { formatCount } from '../lib/formatters';
 
 const EVENTS = ['voice-studio:changed'];
@@ -20,10 +21,10 @@ const fieldClass = 'w-full min-w-0 rounded border border-port-border bg-port-bg 
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-40';
 const audioUrl = filename => `/data/${filename.split('/').map(encodeURIComponent).join('/')}`;
 
-function VoiceDesignForm({ character, source, ready, onCreated }) {
+function VoiceDesignForm({ character, source, design, ready, onCreated }) {
   const mounted = useMounted();
-  const [label, setLabel] = useState(source?.label ? `${source.label} variation` : character?.name ? `${character.name} voice` : '');
-  const [instructions, setInstructions] = useState(source?.inference?.instructions || [character?.speechAccent, character?.speechPattern].filter(Boolean).join('. '));
+  const [label, setLabel] = useState(source?.label ? `${source.label} variation` : design?.label || (character?.name ? `${character.name} voice` : ''));
+  const [instructions, setInstructions] = useState(source?.inference?.instructions || design?.description || [character?.speechAccent, character?.speechPattern].filter(Boolean).join('. '));
   const [text, setText] = useState(source?.sourceAssets?.[0]?.transcript || 'There is more to this story than we first imagined.');
   const [seed, setSeed] = useState(source?.inference?.seed ?? 42);
   const [rate, setRate] = useState(source?.inference?.rate || 1);
@@ -100,6 +101,7 @@ export default function VoiceStudio() {
   const context = params.toString() ? `?${params}` : '';
   const newVoiceParams = new URLSearchParams(params);
   newVoiceParams.delete('from');
+  newVoiceParams.delete('design');
   const fetchPage = useCallback(({ cursor, signal }) => listStudioVoices({ cursor, limit: 30 }, { signal, silent: true }), []);
   const library = usePagedCollection(fetchPage);
   const engine = useSocketResource(async ({ reconcile, events }) => {
@@ -109,6 +111,10 @@ export default function VoiceStudio() {
   const detailId = profileId === 'new' ? params.get('from') : profileId;
   const detail = useSocketResource(async ({ signal }) => (await getStudioVoice(detailId, { signal, silent: true })).profile,
     { events: EVENTS, resourceKey: detailId, enabled: Boolean(detailId) });
+  const designId = profileId === 'new' && !detailId ? params.get('design') : null;
+  const design = useSocketResource(({ signal }) => getVoiceDesign(designId, { signal, silent: true }),
+    { events: NO_EVENTS, resourceKey: designId, enabled: Boolean(designId) });
+  const sourceDesign = design.data?.id === designId ? design.data : null;
   const universes = useSocketResource(() => listUniverseNames({ silent: true }), { events: NO_EVENTS });
   const universe = useSocketResource(() => getUniverse(universeId, { silent: true }),
     { events: NO_EVENTS, resourceKey: universeId, enabled: Boolean(universeId) });
@@ -168,8 +174,9 @@ export default function VoiceStudio() {
       {!profileId && libraryPane}
       <section aria-label="Voice workspace" className="min-w-0 rounded border border-port-border p-4 @[760px]:col-start-2 @[760px]:row-start-1">
         {compactLibrary && <button type="button" className={`${buttonClass} mb-3`} aria-haspopup="dialog" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(true)}>Choose voice</button>}
-        {detailId && detail.error ? <p role="alert">Voice not found or unavailable. Select another voice from the library.</p> : detailId && detail.loading ? <p>Loading voice…</p> : profileId === 'new' ? ((universeId && universe.loading) || (detailId && detail.loading) ? <p>Loading voice direction…</p> :
-          <VoiceDesignForm key={`${universeId}:${characterId}:${variation?.id || ""}`} character={character} source={variation} ready={status?.ready && !status.busy && status.state !== 'running'} onCreated={profile => {
+        {detailId && detail.error ? <p role="alert">Voice not found or unavailable. Select another voice from the library.</p> : detailId && detail.loading ? <p>Loading voice…</p> : profileId === 'new' ? (designId && design.error ? <p role="alert">Saved design unavailable. <Link to="/catalog/voices">Choose a voice design</Link> or <Link to={`/voices/new?${newVoiceParams}`}>start a blank voice</Link>.</p>
+          : (universeId && universe.loading) || (detailId && detail.loading) || (designId && !sourceDesign) ? <p>Loading voice direction…</p> :
+          <VoiceDesignForm key={`${universeId}:${characterId}:${variation?.id || sourceDesign?.id || ''}`} character={character} source={variation} design={sourceDesign} ready={status?.ready && !status.busy && status.state !== 'running'} onCreated={profile => {
             putProfile(profile); navigate(`/voices/${profile.id}${context}`);
           }} />) : selected ? <div className="space-y-4">
             <h2 className="text-lg font-semibold break-words">{selected.label || selected.voiceId}</h2>

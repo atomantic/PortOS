@@ -17,6 +17,8 @@ import catalogScenesRouter from './catalogScenes.js';
 import catalogStoriesRouter from './catalogStories.js';
 import catalogTypesRouter from './catalogTypes.js';
 
+import catalogVoiceDesignsRouter from './catalog/voiceDesigns.js';
+
 const router = Router();
 
 router.get('/stats', asyncHandler(async (req, res) => {
@@ -68,6 +70,7 @@ router.get('/sync', asyncHandler(async (req, res) => {
   });
 }));
 
+router.use('/voice-designs', catalogVoiceDesignsRouter);
 router.use('/identity', catalogIdentityRouter);
 router.use('/ingredients/:id', catalogPrimitivesRouter);
 router.use(catalogIngestRouter);

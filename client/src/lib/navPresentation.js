@@ -193,6 +193,7 @@ export const NAV_PRESENTATION = {
   '/3d/threejs': { icon: Boxes },
   '/authors': { icon: FilePen },
   '/catalog': { icon: Sparkles, activePathPrefixes: ['/catalog', '/casting', '/environments', '/objects'] },
+  '/catalog/voices': { icon: AudioLines },
   '/catalog/casting': { icon: Drama },
   '/catalog/environments': { icon: Mountain },
   '/catalog/objects': { icon: Package },

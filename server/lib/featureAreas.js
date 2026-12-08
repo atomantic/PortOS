@@ -290,6 +290,7 @@ export const FEATURE_AREAS = Object.freeze([
     navPathPrefixes: ['/catalog', '/casting'],
     codeGlobs: [
       'server/routes/catalog*',
+      'server/routes/catalog/**',
       'server/lib/catalog/**',
       'server/lib/{catalog,cast,greybox}*',
       'server/services/catalog*/**',

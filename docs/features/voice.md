@@ -38,6 +38,14 @@ To carry the conversation, install BlackHole through the setup prompt or your pa
 
 For meeting capture, route the meeting's output to BlackHole 16ch and open **Capture system audio** at `/voice/call-host?mode=capture`. Start and stop capture there. PortOS uses Whisper to append the transcript to the daily journal and Brain inbox without a model analysis call. A call and capture cannot run together.
 
+## Creative Catalog voice designs
+
+Open **Create → Catalog → Voices** to keep an instance-local library of named, editable performance directions. Write one by hand or pick an AI provider, describe the qualities you want, and draft or refine an original voice. The draft does not save until you confirm it. The model gets only your brief, current direction and refinement notes plus the visible prompt instructions; it does not read your cast or recordings. Copy the direction to use in other tools.
+
+In a cast member’s **Voice → Voice canon**, **Choose from voice library** copies the direction into the character as an unapproved candidate. That copy follows the character’s normal save and sync behavior. It does not change the assigned speaking voice, and later library edits do not change the character. To hear it, open **Audition in Voice Studio** and explicitly generate a preview. Voice Studio saves previews and their controls separately.
+
+The local, file-primary library lives in `data/catalog-voice-designs/`, outside catalog federation. It is included with ordinary instance file backups. There is no shipped seed.
+
 ## Character Voice Studio
 
 Open **Create → Voice Studio** to draft and audition voices. Assign an approved library reference to a universe character to copy it into a separate character voice profile. Library experiments then leave the cast voice intact. Voice profiles and references stay local.
