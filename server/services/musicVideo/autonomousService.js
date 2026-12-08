@@ -434,22 +434,22 @@ export async function startAutonomousVideo(input, { autoApproveAuthorized = fals
 }
 
 const assertResumable = (run) => {
-  // A run canceled while it waited on production can pick up again: resume adopts the
-  // director's own production run, or starts a new one from the brief.
+  // A canceled run can pick up again from the stage where it was canceled: pre-production
+  // stages retry from their stored outputs, and production adopts or starts a new run.
   const resumable = AUTONOMOUS_LIVE_STATUSES.includes(run.status) || run.status === 'failed'
-    || (run.status === 'canceled' && run.stage === 'produce');
+    || run.status === 'canceled';
   if (!resumable) throw runError(409, 'NOT_RESUMABLE', `A ${run.status} run cannot be resumed`);
   if (run.status === 'running' && run.processId === PROCESS_ID) throw runError(409, 'ALREADY_RUNNING', 'This run is already running');
 };
 
 // A retake is only meaningful while the run sits on the song it would replace: parked for
-// approval of it, or stopped / failed inside the song stage (a Suno request whose rows
-// vanished leaves ids no export can find — the retake discards them and submits afresh).
+// approval of it, or stopped / failed / canceled inside the song stage (a Suno request whose
+// rows vanished leaves ids no export can find — the retake discards them and submits afresh).
 const assertAtSongCheckpoint = (run) => {
   const parkedOnSong = run.status === 'awaiting-approval' && run.awaiting === 'song';
-  const stuckInSong = run.stage === 'song' && ['stopped', 'failed', 'needs-human'].includes(run.status);
+  const stuckInSong = run.stage === 'song' && ['stopped', 'failed', 'needs-human', 'canceled'].includes(run.status);
   if (!parkedOnSong && !stuckInSong) {
-    throw runError(409, 'NOT_AT_SONG_CHECKPOINT', 'A song can only be retaken while the run is waiting for approval of its song, or is stopped or failed in the song stage');
+    throw runError(409, 'NOT_AT_SONG_CHECKPOINT', 'A song can only be retaken while the run is waiting for approval of its song, or is stopped, failed or canceled in the song stage');
   }
 };
 
@@ -565,6 +565,8 @@ function buildResumePatch(run, edits, plan) {
     output: {
       ...(retake || swapTrack ? Object.fromEntries(SONG_OUTPUT_KEYS.map((key) => [key, null])) : {}),
       ...(swapTrack ? { trackId: swapTrack.id, songSource: 'reused' } : {}),
+      // A canceled song job must never be rejoined on resume; clear its id so a fresh render queues.
+      ...(run.status === 'canceled' && stage === 'song' ? { localSongJobId: null } : {}),
       ...(adoptSong ? { sunoSongIds: [edits.sunoSongId], sunoSongPick: null, songTakeApproved: false } : {}),
       ...(!retake && !swapTrack && pickingSong(run) ? { songTakeApproved: true, ...(edits.sunoSongId ? { sunoSongPick: edits.sunoSongId } : {}) } : {}),
       ...(typeof edits.lyrics === 'string' ? { lyrics: edits.lyrics } : swappedLyrics ? { lyrics: swappedLyrics } : {}),
@@ -636,6 +638,10 @@ export async function resumeAutonomousVideo(projectId, edits = {}, { autoApprove
   await inflight.get(projectId)?.done;
   let retakenTrackId = null;
   const out = await patchRun(projectId, (latest, current) => {
+    // Honor a Cancel that arrived while this resume waited for an earlier attempt to settle.
+    if (run.status !== 'canceled' && latest.status === 'canceled') {
+      throw runError(409, 'NOT_RESUMABLE', 'A canceled run cannot be resumed');
+    }
     const patch = buildResumePatch(latest, edits, plan);
     // Unlink only the track this run linked, never one the director picked since.
     if (plan.retake && latest.output.trackId && latest.output.trackId === current.trackId) retakenTrackId = latest.output.trackId;
