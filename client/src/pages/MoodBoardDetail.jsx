@@ -310,7 +310,7 @@ function MoodBoardEditor({ id }) {
         </nav>
       ) : null}
 
-      <MoodBoardDesignDemo board={board} />
+      <MoodBoardDesignDemo board={board} onBoardChange={setBoard} />
 
       <div className="grid grid-cols-1 @4xl/board:grid-cols-[minmax(0,1fr)_24rem] gap-6 items-start">
         <section aria-label="Mood board items" className="min-w-0 space-y-3">

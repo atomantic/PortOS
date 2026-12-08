@@ -10,6 +10,7 @@ import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from './imageLimits.js';
 import { QUEUEABLE_IMAGE_MODES } from './generationModes.js';
 import { influencesSchema, lockedSchema } from './universeBuilderValidation.js';
 import { STYLE_NOTES_MAX } from './universeBibleLimits.js';
+import { MOOD_BOARD_REFINE_INSTRUCTIONS_MAX, MOOD_BOARD_REFINE_MAX_PINS } from './moodBoardRefineLimits.js';
 
 // =============================================================================
 // MOOD BOARD SCHEMAS (issue #911)
@@ -337,6 +338,17 @@ export const composePromptSchema = z.object({
   model: z.string().trim().max(256).optional(),
   effort: z.string().trim().max(64).optional(),
 }).strict();
+
+// Refine the saved design demo (POST /:id/refine-taste and its /preview): the
+// operator's instructions, the pins to look at, and an optional gallery image
+// that is not on the board. Any enabled provider may run it.
+export const refineTasteSchema = composePromptSchema.extend({
+  itemIds: z.array(z.string().trim().min(1).max(128)).max(MOOD_BOARD_REFINE_MAX_PINS).default([]),
+  instructions: z.string().trim().min(1).max(MOOD_BOARD_REFINE_INSTRUCTIONS_MAX),
+  referenceImage: posterFilenameSchema.nullable().optional(),
+}).strict().refine(({ itemIds }) => new Set(itemIds).size === itemIds.length, {
+  message: 'Pick each pin once', path: ['itemIds'],
+});
 
 // Background analyze job: prompt-from-media over un-analyzed pins, then compose
 // the board style. Survives the page unmounting; progress follows the

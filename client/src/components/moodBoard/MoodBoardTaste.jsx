@@ -1,10 +1,11 @@
 /**
  * Extract taste, and the design demo it saves on the board.
- * The demo is a dashboard in the board's look. An older sample that only
+ * The demo is a reference kit in the board's look. An older sample that only
  * has a rule sheet still renders until it is extracted again.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import HtmlPreviewFrame from '../htmlPages/HtmlPreviewFrame';
+import MoodBoardDemoRefine from './MoodBoardDemoRefine';
 
 function PaletteStrip({ palette }) {
   if (!palette?.length) return <p className="text-gray-500">No local images were measured. The rules come from notes and analyses.</p>;
@@ -61,12 +62,14 @@ export function tasteSampleIsStale(board) {
 
 /**
  * The saved design demo, full width. Scripts stay off: the page is markup and CSS.
+ * With `onBoardChange`, a Refine action opens the refine form under the demo.
  */
-export function MoodBoardDesignDemo({ board }) {
+export function MoodBoardDesignDemo({ board, onBoardChange }) {
   const taste = board?.taste;
   const html = taste?.demoHtml;
   const frame = useRef(null);
   const seen = useRef(null);
+  const [refining, setRefining] = useState(false);
   useEffect(() => {
     // Replacing a demo already on screen brings the new one into view.
     // The first demo mounts at the top of the page, so it does not scroll.
@@ -81,9 +84,24 @@ export function MoodBoardDesignDemo({ board }) {
     <section ref={frame} aria-label="Design demo" className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-medium text-white">Design demo</h2>
-        <p className="min-w-0 text-xs text-gray-400">{taste.feels}</p>
+        <div className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-baseline justify-end gap-2">
+          <p className="min-w-0 text-xs text-gray-400">{taste.feels}</p>
+          {onBoardChange ? (
+            <button
+              type="button"
+              onClick={() => setRefining((open) => !open)}
+              aria-expanded={refining}
+              className="min-h-[36px] shrink-0 rounded border border-port-border bg-port-bg px-2.5 text-xs text-gray-200 hover:text-white"
+            >
+              {refining ? 'Close refine' : 'Refine demo'}
+            </button>
+          ) : null}
+        </div>
       </div>
       <HtmlPreviewFrame html={html} title="Design demo" sandbox="" />
+      {refining && onBoardChange ? (
+        <MoodBoardDemoRefine board={board} onBoardChange={onBoardChange} onDone={() => setRefining(false)} />
+      ) : null}
       {stale ? <p className="text-xs text-port-warning">Pins changed since this demo. Extract taste again to include them.</p> : null}
     </section>
   );
@@ -114,7 +132,7 @@ export default function MoodBoardTaste({ board, extracting, extractTaste, busy }
           <RuleSheet taste={taste} />
         </>
       ) : (
-        <p className="text-xs text-gray-500">Builds a reference page from the pins: a dashboard in this board's look, with the widgets the references are made of, plus palette and type.</p>
+        <p className="text-xs text-gray-500">Builds a reference kit from the pins: the components, textures, type, and motion this board's look is made of, plus palette and one full composition. Use it as the reference for HTML animations and other work in this look.</p>
       )}
       {taste && !taste.demoHtml && stale ? <p className="text-xs text-port-warning">Pins changed since this sample. Extract taste again to include them.</p> : null}
     </div>

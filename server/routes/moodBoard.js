@@ -25,11 +25,13 @@ import {
   synthesizeStyleSchema,
   composePromptSchema,
   analyzeSchema,
+  refineTasteSchema,
 } from '../lib/moodBoardValidation.js';
 import { moodBoardCombineSchema, moodBoardListQuerySchema } from '../lib/moodBoardValidation.js';
 import { synthesizeBoardStyle } from '../services/moodBoardStyleSynthesis.js';
 import { composeBoardPrompt } from '../services/moodBoardCompositeStyle.js';
 import { extractBoardTaste } from '../services/moodBoard/extractTaste.js';
+import { previewBoardTasteRefine, refineBoardTaste } from '../services/moodBoard/refineTaste.js';
 import { startAnalyzeJob, getAnalyzeJob } from '../services/moodBoard/analyzeJob.js';
 import {
   listBoards,
@@ -167,6 +169,33 @@ router.post('/:id/extract-taste', asyncHandler(async (req, res) => {
   const board = await getBoard(req.params.id);
   if (!board) throw new ServerError('Mood board not found', { status: 404, code: 'NOT_FOUND' });
   const taste = await extractBoardTaste({ board, ...body });
+  res.json(await updateBoard(req.params.id, { taste }));
+}));
+
+async function requireBoard(id) {
+  const board = await getBoard(id);
+  if (!board) throw new ServerError('Mood board not found', { status: 404, code: 'NOT_FOUND' });
+  return board;
+}
+
+// What a refine would send: the exact prompt and its labeled additions. No model call.
+router.post('/:id/refine-taste/preview', asyncHandler(async (req, res) => {
+  const body = validateRequest(refineTasteSchema, req.body ?? {});
+  res.json(await previewBoardTasteRefine({ board: await requireBoard(req.params.id), ...body }));
+}));
+
+// Refine the saved design demo with any enabled provider. A demo replaced
+// while this ran is not overwritten.
+router.post('/:id/refine-taste', asyncHandler(async (req, res) => {
+  const body = validateRequest(refineTasteSchema, req.body ?? {});
+  const board = await requireBoard(req.params.id);
+  const taste = await refineBoardTaste({ board, ...body });
+  const current = await requireBoard(req.params.id);
+  if (current.taste?.extractedAt !== board.taste?.extractedAt) {
+    throw new ServerError('The design demo changed while this refinement ran. Refine the new demo instead.', {
+      status: 409, code: 'DESIGN_DEMO_CHANGED',
+    });
+  }
   res.json(await updateBoard(req.params.id, { taste }));
 }));
 

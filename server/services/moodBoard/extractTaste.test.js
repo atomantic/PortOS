@@ -33,7 +33,7 @@ describe('quantizePalette', () => {
 });
 
 describe('normalizeTaste', () => {
-  it('keeps measured hex values and drops a rule with no number', () => {
+  it('keeps measured hex values and plain-language rules', () => {
     const taste = normalizeTaste({
       feels: 'dense dusk',
       rules: ['ground covers 60% of the frame', 'horizon sits in the lower 30%', 'grain stays under 8%', 'soft, no number here'],
@@ -54,6 +54,7 @@ describe('normalizeTaste', () => {
       'ground covers 60% of the frame',
       'horizon sits in the lower 30%',
       'grain stays under 8%',
+      'soft, no number here',
     ]);
     expect(taste.measured).toBe(true);
     expect(taste.tokens.ground).toBe('#c8c4b8');
@@ -74,16 +75,17 @@ describe('spreadSamples', () => {
 });
 
 describe('buildTastePrompt', () => {
-  it('asks for a dashboard demo and the widgets the references are made of', () => {
+  it('asks for a reference kit other agents build from, with pieces and one composition', () => {
     const prompt = buildTastePrompt({
       context: { name: 'Terminal core' },
       measurement: { palette: [{ hex: '#112211', share: 0.7 }], measured: true },
       imageCount: 4,
     });
     expect(prompt).toContain('#112211');
-    expect(prompt).toContain('computer terminals');
-    expect(prompt).toContain('Application');
-    expect(prompt).toContain('Widget');
+    expect(prompt).toContain('HTML animations');
+    expect(prompt).toContain('Motion ·');
+    expect(prompt).toContain('Application: one full composition');
+    expect(prompt).not.toMatch(/each containing a number/);
     expect(prompt).toContain('4 reference images');
   });
 

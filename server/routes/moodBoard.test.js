@@ -36,6 +36,12 @@ vi.mock('../services/moodBoardCompositeStyle.js', () => ({
   composeBoardPrompt: vi.fn(),
 }));
 
+vi.mock('../services/moodBoard/refineTaste.js', () => ({
+  refineBoardTaste: vi.fn(),
+  previewBoardTasteRefine: vi.fn(),
+}));
+import { previewBoardTasteRefine, refineBoardTaste } from '../services/moodBoard/refineTaste.js';
+
 vi.mock('../services/moodBoard/generateMore.js', () => ({ startGenerateJob: vi.fn(), getGenerateJob: vi.fn() }));
 import { startGenerateJob, getGenerateJob } from '../services/moodBoard/generateMore.js';
 
@@ -186,6 +192,55 @@ describe('mood-board routes', () => {
       const res = await request(makeApp()).post('/api/mood-boards/mb-1/compose-prompt').send({ bogus: 'high' });
       expect(res.status).toBe(400);
       expect(composeBoardPrompt).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /:id/refine-taste', () => {
+    const board = { id: 'mb-1', items: [], taste: { extractedAt: '2026-12-01T00:00:00.000Z' } };
+    const refined = { extractedAt: '2026-12-02T00:00:00.000Z', demoHtml: '<p>new</p>' };
+
+    it('saves the refined demo with the validated request', async () => {
+      svc.getBoard.mockResolvedValueOnce(board).mockResolvedValueOnce(board);
+      refineBoardTaste.mockResolvedValueOnce(refined);
+      svc.updateBoard.mockResolvedValueOnce({ ...board, taste: refined });
+      const body = { providerId: 'claude-tui', itemIds: ['p1', 'p2'], instructions: '  Denser nav  ', referenceImage: 'ref.png' };
+      const res = await request(makeApp()).post('/api/mood-boards/mb-1/refine-taste').send(body);
+      expect(res.status).toBe(200);
+      expect(refineBoardTaste).toHaveBeenCalledWith({ board, ...body, instructions: 'Denser nav' });
+      expect(svc.updateBoard).toHaveBeenCalledWith('mb-1', { taste: refined });
+    });
+
+    it('does not overwrite a demo replaced while the refinement ran', async () => {
+      svc.getBoard.mockResolvedValueOnce(board).mockResolvedValueOnce({ ...board, taste: { extractedAt: '2026-12-03T00:00:00.000Z' } });
+      refineBoardTaste.mockResolvedValueOnce(refined);
+      const res = await request(makeApp()).post('/api/mood-boards/mb-1/refine-taste').send({ instructions: 'x' });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('DESIGN_DEMO_CHANGED');
+      expect(svc.updateBoard).not.toHaveBeenCalled();
+    });
+
+    it('400s on missing instructions, too many pins, repeated pins, or a path as the reference', async () => {
+      for (const body of [
+        {},
+        { instructions: '   ' },
+        { instructions: 'x', itemIds: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] },
+        { instructions: 'x', itemIds: ['a', 'a'] },
+        { instructions: 'x', referenceImage: '../secret.png' },
+      ]) {
+        const res = await request(makeApp()).post('/api/mood-boards/mb-1/refine-taste').send(body);
+        expect(res.status).toBe(400);
+      }
+      expect(refineBoardTaste).not.toHaveBeenCalled();
+    });
+
+    it('previews the exact prompt without running a model', async () => {
+      svc.getBoard.mockResolvedValueOnce(board);
+      previewBoardTasteRefine.mockResolvedValueOnce({ sentPrompt: 'full prompt', promptAdditions: [] });
+      const res = await request(makeApp()).post('/api/mood-boards/mb-1/refine-taste/preview').send({ instructions: 'x' });
+      expect(res.status).toBe(200);
+      expect(res.body.sentPrompt).toBe('full prompt');
+      expect(previewBoardTasteRefine).toHaveBeenCalledWith({ board, itemIds: [], instructions: 'x' });
+      expect(refineBoardTaste).not.toHaveBeenCalled();
     });
   });
 
