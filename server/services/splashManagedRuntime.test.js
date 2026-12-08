@@ -97,7 +97,7 @@ describe('Splash installation', () => {
     await seedPreviousRelease();
     // Model the official digest for the fixture archive so the real download
     // helper can pass verification without fetching the vendor's release.
-    vi.spyOn(fileCore, 'sha256File').mockResolvedValue('22a2dd6e6be1d083ef8f7f3638a2b995109f7291e731ef553ad88020a720c69b');
+    vi.spyOn(fileCore, 'sha256File').mockResolvedValue('6d92a0fdf7b4347e19290519750496b11f365ee4033ed5fdb457a72dc63fa1c2');
     runStreamingCommand
       .mockImplementationOnce(async (_command, _args, _onLine, { cwd }) => {
         await writeRelease(join(cwd, asset));
@@ -143,8 +143,8 @@ describe('Splash model table', () => {
     expect(() => splashLaunchArgs(SPLASH_VERSION, 'example/unlisted', 65536, 8001)).toThrow('Choose a supported Splash model');
   });
 
-  it('pins the reviewed 1.7.7 release', () => {
-    expect(SPLASH_VERSION).toBe('1.7.7');
+  it('pins the reviewed 1.7.8 release', () => {
+    expect(SPLASH_VERSION).toBe('1.7.8');
   });
 
   it('refuses an unlisted model before downloading anything', async () => {

@@ -157,8 +157,8 @@ it('installs the verified bundle and checkpoint, starts only from cache, and sto
   const progress = vi.fn();
   await expect(installSplashRuntime({ onProgress: progress })).resolves.toMatchObject({ success: true });
   expect(mocks.download).toHaveBeenCalledWith(expect.objectContaining({
-    url: expect.stringMatching(/^https:\/\/github\.com\/incoai\/splash\/releases\/download\/1\.7\.7\//),
-    expectedSha256: '22a2dd6e6be1d083ef8f7f3638a2b995109f7291e731ef553ad88020a720c69b',
+    url: 'https://github.com/incoai/splash/releases/download/1.7.8/splash-1.7.8-arm64-macos26.tar.gz',
+    expectedSha256: '6d92a0fdf7b4347e19290519750496b11f365ee4033ed5fdb457a72dc63fa1c2',
   }));
   expect(progress.mock.calls.flat()).toContain('Downloading Inkling 2 Mini drafter: 50%');
   expect(progress.mock.calls.flat().join('\n')).not.toContain('unexpected URL');

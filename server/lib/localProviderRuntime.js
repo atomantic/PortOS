@@ -100,7 +100,7 @@ export const LOCAL_RUNTIMES = Object.freeze({
     command: 'splash',
     defaultBaseUrl: opencodeLocalBaseUrl('splash'),
     manageUrl: LOCAL_RUNTIME_MANAGE_URLS.splash,
-    docsUrl: 'https://github.com/incoai/splash/blob/1.7.7/docs/server.md',
+    docsUrl: 'https://github.com/incoai/splash/blob/1.7.8/docs/server.md',
     modelsHint: 'Choose Start on the Splash card in {page} and wait for its model to load.',
     servesOneModel: true,
     standbyWhenStopped: true,
