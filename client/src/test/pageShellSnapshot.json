@@ -42,6 +42,7 @@
   "/code-animation/drafts/:draftId": "full",
   "/code-animation/gallery": "full",
   "/code-animation/production": "full",
+  "/code-animation/run": "full",
   "/code-animation/production/:projectId": "full",
   "/code-animation/production/films/:filmId/:tab?/:shotId?": "full",
   "/cos/:tab": "full",

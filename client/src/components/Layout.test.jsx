@@ -252,7 +252,7 @@ describe('Layout — manifest-derived sidebar structure', () => {
     else await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Expand Create' })));
     const nav = screen.getByRole('navigation', { name: collapsed ? 'Create pages' : 'Primary navigation' });
 
-    const paths = ['/html-pages/runs', '/html-pages/gallery', '/code-animation/gallery', '/code-animation/production'];
+    const paths = ['/html-pages/runs', '/html-pages/gallery', '/code-animation/run', '/code-animation/gallery', '/code-animation/production'];
     for (const path of paths) {
       const link = [...nav.querySelectorAll('a[href]')].find(link => link.getAttribute('href') === path);
       expect(link, path).toBeDefined();

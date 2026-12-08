@@ -136,13 +136,14 @@ function CurrentRoute() {
   return <output data-testid="route">{useLocation().pathname}</output>;
 }
 
-const renderPage = async (initialEntry = '/code-animation', navLinks = []) => {
+const renderPage = async (initialEntry = '/code-animation/run', navLinks = []) => {
   const result = render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <CurrentRoute />
       {navLinks.map((to) => <Link key={to} to={to}>Open {to}</Link>)}
       <Routes>
         <Route path="/code-animation" element={<CodeAnimation />} />
+        <Route path="/code-animation/run" element={<CodeAnimation />} />
         <Route path="/code-animation/gallery" element={<CodeAnimation />} />
         <Route path="/code-animation/drafts/:draftId" element={<CodeAnimation />} />
         <Route path="/code-animation/:jobId" element={<CodeAnimation />} />
@@ -226,8 +227,10 @@ describe('Code Animation page', () => {
     expect(startCodeAnimationGeneration).not.toHaveBeenCalled();
   });
 
-  it('starts GIF handoffs with a four-second loop brief', async () => {
+  it('opens Run from the old hub link and starts GIF handoffs with a four-second loop brief', async () => {
     await renderPage('/code-animation?gif=1');
+    expect(screen.getByRole('tab', { name: /Run/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('route').textContent).toMatch(/^\/code-animation\/drafts\//);
     const path = screen.getByTestId('route').textContent;
     const draft = JSON.parse(localStorage.getItem(`portos.codeAnimation.draft.${path.split('/').pop()}`));
     expect(draft.format.durationSeconds).toBe(4);
@@ -335,11 +338,11 @@ describe('Code Animation page', () => {
     expect(screen.getByText('Reference images (0/8)')).toBeInTheDocument();
   });
 
-  it('keeps the job list off Fast HTML and opens it as the Gallery tab', async () => {
+  it('keeps the job list off Run and opens it as the Gallery tab', async () => {
     await renderPage();
     expect(listCodeAnimationJobPage).not.toHaveBeenCalled();
     await userEvent.setup().click(screen.getByRole('tab', { name: /Gallery/ }));
-    expect(await screen.findByText('Animations you generate in Fast HTML appear here.')).toBeInTheDocument();
+    expect(await screen.findByText('Animations you generate in Run appear here.')).toBeInTheDocument();
     expect(listCodeAnimationJobPage).toHaveBeenCalledTimes(1);
   });
 
