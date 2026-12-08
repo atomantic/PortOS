@@ -19,12 +19,12 @@ import { assessDownloadPreflight, assertDownloadFits, streamResumableDownload } 
 import { SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN, splashModelById } from '../lib/splashRuntime.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 
-export const SPLASH_VERSION = '1.7.7';
+export const SPLASH_VERSION = '1.7.8';
 const FILE = `splash-${SPLASH_VERSION}-arm64-macos26`;
 const ASSET_URL = `https://github.com/incoai/splash/releases/download/${SPLASH_VERSION}/${FILE}.tar.gz`;
 // The release's published SHA-256 for this exact asset (GitHub asset digest
 // and the release's own .sha256 file agree).
-const ASSET_SHA256 = '22a2dd6e6be1d083ef8f7f3638a2b995109f7291e731ef553ad88020a720c69b';
+const ASSET_SHA256 = '6d92a0fdf7b4347e19290519750496b11f365ee4033ed5fdb457a72dc63fa1c2';
 
 // Only reviewed table entries reach Splash's argv; an unlisted id is refused
 // before any download or launch.
