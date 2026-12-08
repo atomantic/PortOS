@@ -48,8 +48,11 @@ const capabilityProviderId = (provider) => {
  * resolves to the same backend, and a local id must not vouch for a remote model
  * that merely shares its name.
  */
+const isLocalModelProvider = (provider) =>
+  Boolean(localBackendForProvider(provider) || isOllamaBackedProvider(provider) || hasLocalRuntimeMarker(provider));
+
 export const localToolUseHint = (id, provider, toolUseIdsByProvider = null) =>
-  (localBackendForProvider(provider) || isOllamaBackedProvider(provider) || hasLocalRuntimeMarker(provider))
+  isLocalModelProvider(provider)
     && typeof id === 'string' && id.length > 0
     ? { toolCapable: toolUseIdsByProvider?.[capabilityProviderId(provider)]?.has(id) === true || isToolUseModel(id) }
     : null;
@@ -81,8 +84,9 @@ export const withModelCapabilityOptionLabel = (
   const badges = [];
   const toolHint = localToolUseHint(id, provider, toolUseIdsByProvider);
   if (includeToolUse && toolHint) badges.push(toolHint.toolCapable ? '🔧 tool use' : '⚠ no known tool use');
-  const visionCapable = isVisionCapableCliProvider(provider)
-    || (localBackendForProvider(provider)
+  const isLocal = isLocalModelProvider(provider);
+  const visionCapable = (isVisionCapableCliProvider(provider) && !isLocal)
+    || (isLocal
       && (visionIdsByProvider?.[provider?.id]?.has(id) === true || isVisionModel(id)));
   if (includeVision && visionCapable) badges.push('🖼 image analysis');
   return badges.length ? `${label} · ${badges.join(' · ')}` : label;
@@ -112,7 +116,7 @@ export const filterGenerationModels = (models) =>
  */
 export const visionLocalModelFilter = (id, provider, visionIdsByProvider = null) => {
   // Cloud/API providers are left intact (see the docblock).
-  if (!localBackendForProvider(provider)) return true;
+  if (!isLocalModelProvider(provider)) return true;
   return visionIdsByProvider?.[provider?.id]?.has(id) === true || isVisionModel(id);
 };
 
@@ -162,15 +166,17 @@ export const modelCapabilityInfo = (provider, model, {
     }
   }
 
-  // A Codex or Claude CLI can attach/read an image and invoke tools through its
-  // harness; labelled provider-level, not per-model published metadata.
-  if (isVisionCapableCliProvider(provider)) {
+  // A cloud Codex or Claude CLI can attach/read an image and invoke tools through its
+  // harness; labelled provider-level, not per-model published metadata. Local-backed
+  // wrappers depend on the served local model instead.
+  const isLocal = isLocalModelProvider(provider);
+  if (isVisionCapableCliProvider(provider) && !isLocal) {
     return { capabilities: ['tools', 'vision'], source: 'provider', recommendation: null };
   }
 
   const inferred = [];
-  if (backend && isToolUseModel(modelId)) inferred.push('tools');
-  if (backend && isVisionModel(modelId)) inferred.push('vision');
+  if (isLocal && isToolUseModel(modelId)) inferred.push('tools');
+  if (isLocal && isVisionModel(modelId)) inferred.push('vision');
   return {
     capabilities: inferred.length ? inferred : null,
     source: inferred.length ? 'inferred' : 'unknown',

@@ -1011,6 +1011,33 @@ describe('Error Detection', () => {
       expect(analyzeHttpError({ status: 400, statusText: 'Bad Request', body: echoed }).category).toBe(ERROR_CATEGORIES.UNKNOWN);
     });
 
+    it('recognizes Splash\'s 400 unsupported-image error in HTTP and Claude CLI output', () => {
+      const splashBody = JSON.stringify({ error: { message: 'image input is not supported: this model is serving without vision' } });
+      expect(analyzeHttpError({ status: 400, statusText: 'Bad Request', body: splashBody })).toMatchObject({
+        category: ERROR_CATEGORIES.IMAGE_UNSUPPORTED,
+        message: 'The selected model does not support image inputs.',
+        requiresFallback: false,
+        actionable: true,
+      });
+      expect(analyzeHttpError({ status: 500, statusText: 'Server Error', body: splashBody }).category).toBe(ERROR_CATEGORIES.UNKNOWN);
+
+      const cliOutput = [
+        '[claude-code:unrecognized_model] {"model":"inkling2-mini","query_source":"sdk"}',
+        'API Error: 400 image input is not supported: this model is serving without vision',
+        '',
+        'If other sessions work and this one keeps failing, start a new session.',
+      ].join('\n');
+      expect(analyzeError(cliOutput, 1)).toMatchObject({
+        category: ERROR_CATEGORIES.IMAGE_UNSUPPORTED,
+        message: 'The selected model does not support image inputs.',
+        requiresFallback: false,
+        actionable: true,
+      });
+      expect(analyzeError(cliOutput, 0).category).toBeNull();
+      expect(analyzeError('Quoted: API Error: 400 image input is not supported: this model is serving without vision', 1).category)
+        .toBe(ERROR_CATEGORIES.UNKNOWN);
+    });
+
     it('preserves a status-zero readiness failure instead of inventing HTTP 0', () => {
       const result = analyzeHttpError({
         status: 0,

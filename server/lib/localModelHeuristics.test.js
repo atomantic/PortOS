@@ -250,7 +250,8 @@ describe('localModelHeuristics', () => {
       expect(isVisionCapableCliProvider({ type: 'cli', command: 'C:\\tools\\Codex.exe' })).toBe(true);
     });
 
-    it('rejects non-vision CLI commands and non-CLI providers', () => {
+    it('rejects non-vision CLI commands, splash-backed CLIs and non-CLI providers', () => {
+      expect(isVisionCapableCliProvider({ type: 'cli', command: 'claude', splashBacked: true })).toBe(false);
       expect(isVisionCapableCliProvider({ type: 'cli', command: 'aider' })).toBe(false);
       expect(isVisionCapableCliProvider({ type: 'api', command: 'codex' })).toBe(false);
       expect(isVisionCapableCliProvider({ type: 'tui', command: 'claude' })).toBe(false);

@@ -44,7 +44,8 @@ import { localModelInventoryRow } from '../lib/modelInventory.js'
 import { recordModelInstall, recordModelUninstall } from './modelManifest.js'
 import { getProviderById, getAllProviders, updateProvider, refreshProviderModelsBatch } from './provider/providers.js'
 import { resolveModelFetcher } from '../lib/aiToolkit/internal/modelFetchers.js'
-import { ollamaBaseFromProvider } from '../lib/aiToolkit/internal/ollamaBacked.js'
+import { hasLocalRuntimeMarker } from '../lib/aiToolkit/internal/localRuntimeMarkers.js'
+import { isOllamaBackedProvider, ollamaBaseFromProvider } from '../lib/aiToolkit/internal/ollamaBacked.js'
 import { createSingleFlight } from '../lib/singleFlight.js'
 import { getSettings } from './settings.js'
 import { canAutoInstall, canAutoUpgrade, DOWNLOAD_URL, ollamaUpgradeJobs, resolveLatestOllamaVersion } from './localLlmBackendInstall.js'
@@ -385,10 +386,15 @@ export async function listVisionModels() {
   const tag = (backend, models) => models
     .filter((m) => m.vision)
     .map((m) => ({ providerId: LOCAL_LLM_PROVIDER_ID_BY_BACKEND[backend], backend, id: m.id, name: m.name || m.id, vision: true }))
+  const ollamaVisionEntries = tag('ollama', ollamaVision)
+  const lmstudioVisionEntries = tag('lmstudio', lmstudio)
   return [
-    ...tag('ollama', ollamaVision),
-    ...tag('lmstudio', lmstudio),
-    ...await listVisionCliModels(),
+    ...ollamaVisionEntries,
+    ...lmstudioVisionEntries,
+    ...await listVisionCliModels({
+      ollama: new Set(ollamaVisionEntries.map((m) => m.id)),
+      lmstudio: new Set(lmstudioVisionEntries.map((m) => m.id)),
+    }),
   ]
 }
 
@@ -448,21 +454,33 @@ export async function listToolUseModels() {
   ]
 }
 
+const isLoopbackBackendUrl = (url) => {
+  try { return isLocalInstanceHost(new URL(url).hostname) } catch { return false }
+}
+
 /**
  * Vision-capable CLI providers (codex / claude-code), expanded to one entry per
  * configured model so the caption picker can offer e.g. "codex / gpt-5" or
- * "claude-code / claude-opus-5". A disabled provider is skipped. Each entry
- * mirrors the local-backend shape with `backend: 'cli'`. Best-effort: a load
- * failure yields no CLI entries rather than breaking the whole picker.
+ * "claude-code / claude-opus-5". A disabled provider is skipped. Local-backed
+ * CLI wrappers (Ollama, LM Studio, vLLM, ...) only emit models that are
+ * actually vision-capable rather than claiming vision for every local model.
+ * Each entry mirrors the local-backend shape with `backend: 'cli'`. Best-effort:
+ * a load failure yields no CLI entries rather than breaking the whole picker.
  */
-async function listVisionCliModels() {
+async function listVisionCliModels(visionIdsByBackend = {}) {
   const { providers } = await getAllProviders().catch(() => ({ providers: [] }))
   const entries = []
   for (const p of providers || []) {
     if (p.enabled === false) continue
     if (!isVisionCapableCliProvider(p)) continue
+    const localBacked = hasLocalRuntimeMarker(p) || isOllamaBackedProvider(p)
+    const backend = localBacked ? catalogBackendForProvider(p) : null
+    const knownVision = backend && isLoopbackBackendUrl(providerDaemonUrl(backend, p))
+      ? visionIdsByBackend[backend]
+      : null
     const models = Array.isArray(p.models) && p.models.length ? p.models : [p.defaultModel].filter(Boolean)
     for (const id of models) {
+      if (localBacked && !knownVision?.has(id) && !isVisionModel(id)) continue
       entries.push({ providerId: p.id, backend: 'cli', id, name: `${p.name || p.id} / ${id}`, vision: true })
     }
   }
