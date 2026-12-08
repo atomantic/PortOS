@@ -81,6 +81,7 @@ const COUNT = /^(0|[1-9]\d*)$/;
 const COUNT_OR_UNSET = /^(-1|0|[1-9]\d*)$/;
 const PHASE_FIELDS = {
   LOCAL_PHASE_START_SHA: value => SHA.test(value),
+  LOCAL_REVIEWER_START_SHA: value => SHA.test(value),
   LOCAL_OVERALL_STATUS: value => value === 'incomplete' || STATUSES.includes(value),
   LOCAL_STOP_TRIGGERED: value => ['false', 'true'].includes(value),
   LOCAL_STOP_INDEX: value => COUNT_OR_UNSET.test(value),

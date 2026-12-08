@@ -211,6 +211,7 @@ it('confines writes to the selected linked checkout across a blocked review and 
       const before = await Promise.all(files.map(path => readFile(path)));
       const actions = [
         ['init-phase'], ['write-phase', 'LOCAL_OVERALL_STATUS=review-blocked'],
+        ['write-phase', `LOCAL_REVIEWER_START_SHA=${inspected}`],
         ['init-status'], ['write-status', 'review-blocked'], ['record-head', inspected],
       ];
       for (const [action, ...args] of actions) {
@@ -253,6 +254,63 @@ it('confines writes to the selected linked checkout across a blocked review and 
     await rm(primaryPhase);
     await cli(primary, 'init-phase', primary, 'main');
     expect(await readFile(primaryPhase, 'utf8')).toContain(`LOCAL_PHASE_START_SHA=${inspected}\n`);
+  } finally {
+    assertGitWorkSettled(root);
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30000);
+
+it('saves and updates LOCAL_REVIEWER_START_SHA through the checked CLI writer while preserving checkout, branch and SHA guards', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'review-reviewer-start-'));
+  const primary = join(root, 'primary');
+  const claim = join(root, 'claim');
+  const branch = 'claim/issue-22102';
+  const git = async (cwd, ...args) => (await execGit(args, cwd)).stdout.trim();
+  const cli = (cwd, ...args) => exec(process.execPath, [script, ...args], { cwd, timeout: 15000 });
+  const commit = cwd => git(cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'change');
+  try {
+    await mkdir(primary);
+    await git(primary, 'init', '-q', '-b', 'main');
+    await git(primary, 'remote', 'add', 'origin', 'https://github.com/example/repo.git');
+    await commit(primary);
+    await git(primary, 'worktree', 'add', '-qb', branch, claim);
+
+    const initialHead = await git(claim, 'rev-parse', 'HEAD');
+    const phasePath = await git(claim, 'rev-parse', '--path-format=absolute', '--git-path', 'portos-local-review-state');
+
+    await cli(claim, 'init-phase', claim, branch);
+    const initialized = await readFile(phasePath, 'utf8');
+    expect(initialized).toContain(`LOCAL_PHASE_START_SHA=${initialHead}\n`);
+    expect(initialized).not.toContain('LOCAL_REVIEWER_START_SHA=');
+
+    // Reject wrong checkout, wrong branch, and invalid SHA values without modifying state.
+    await expect(cli(primary, 'write-phase', claim, branch, `LOCAL_REVIEWER_START_SHA=${initialHead}`)).rejects.toMatchObject({ code: 1 });
+    await expect(cli(claim, 'write-phase', claim, 'main', `LOCAL_REVIEWER_START_SHA=${initialHead}`)).rejects.toMatchObject({ code: 1 });
+    await expect(cli(claim, 'write-phase', claim, branch, 'LOCAL_REVIEWER_START_SHA=')).rejects.toMatchObject({ code: 1 });
+    await expect(cli(claim, 'write-phase', claim, branch, 'LOCAL_REVIEWER_START_SHA=not-a-sha')).rejects.toMatchObject({ code: 1 });
+    expect(await readFile(phasePath, 'utf8')).toBe(initialized);
+
+    // Save the reviewer-start SHA, reload the phase file, and confirm it persists alongside existing fields.
+    await cli(claim, 'write-phase', claim, branch, `LOCAL_REVIEWER_START_SHA=${initialHead}`);
+    const afterFirst = await readFile(phasePath, 'utf8');
+    expect(afterFirst).toContain(`LOCAL_PHASE_START_SHA=${initialHead}\n`);
+    expect(afterFirst).toContain(`LOCAL_REVIEWER_START_SHA=${initialHead}\n`);
+
+    // A later reviewer updates LOCAL_REVIEWER_START_SHA without altering LOCAL_PHASE_START_SHA, and completion succeeds.
+    await commit(claim);
+    const secondHead = await git(claim, 'rev-parse', 'HEAD');
+    await cli(claim, 'write-phase', claim, branch, `LOCAL_REVIEWER_START_SHA=${secondHead}`);
+    const afterSecond = await readFile(phasePath, 'utf8');
+    expect(afterSecond).toContain(`LOCAL_PHASE_START_SHA=${initialHead}\n`);
+    expect(afterSecond).toContain(`LOCAL_REVIEWER_START_SHA=${secondHead}\n`);
+
+    await cli(claim, 'write-phase', claim, branch,
+      'LOCAL_OVERALL_STATUS=clean', 'LOCAL_PHASE_COMMITS=1',
+      `LOCAL_REVIEWED_HEAD_SHA=${secondHead}`, `LOCAL_REMEDIATED_HEAD_SHA=${secondHead}`);
+    const { stdout } = await cli(claim, 'complete', 'main', 'clean');
+    expect(JSON.parse(stdout)).toMatchObject({
+      version: 2, branch, status: 'clean', completedHead: secondHead, reviewedHead: secondHead, inspectionProvenance: 'recorded',
+    });
   } finally {
     assertGitWorkSettled(root);
     await rm(root, { recursive: true, force: true });
