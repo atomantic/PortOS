@@ -39,6 +39,46 @@ vi.mock('./walzerFrame', () => ({
   loadWalzerCompilerScript: vi.fn(async () => '/* stub */'),
 }));
 
+const walzerHarness = vi.hoisted(() => {
+  const score = {
+    bpm: 120,
+    bars: 4,
+    seconds: 8,
+    tracks: [{ name: 'kick' }, { name: 'hats', intensity: 0.8 }],
+    events: [
+      { t: 0, d: 0.2, track: 0 },
+      { t: 2, d: 0.2, track: 1 },
+    ],
+  };
+  const session = {
+    play: vi.fn(async () => {}),
+    update: vi.fn(async () => ({})),
+    pause: vi.fn(async () => {}),
+    resume: vi.fn(async () => {}),
+    seek: vi.fn(async () => {}),
+    stop: vi.fn(),
+    isPlaying: vi.fn(() => true),
+    isPaused: vi.fn(() => false),
+    position: vi.fn(() => 0),
+    loops: vi.fn(() => 0),
+    setIntensity: vi.fn(),
+    intensity: vi.fn(() => 0.7),
+    setTrackLevel: vi.fn(),
+    analyser: vi.fn(() => null),
+  };
+  const validateWalzerScore = vi.fn((_compiled, source) => (
+    String(source).includes('broken')
+      ? { ok: false, error: 'Line 1: not a song', line: 1 }
+      : { ok: true, score }
+  ));
+  return { score, session, validateWalzerScore };
+});
+
+vi.mock('./walzerPlayer', () => ({
+  validateWalzerScore: walzerHarness.validateWalzerScore,
+  createWalzerSession: () => walzerHarness.session,
+}));
+
 const CODE = 'setcps(0.5)\nnote("c3 e3 g3").s("sawtooth")';
 
 const renderPanel = (props = {}) => render(
@@ -712,5 +752,58 @@ describe('strudelFrame controller', () => {
     fireEvent.change(editor, { target: { value: 'const kick = sound("bd*4"); export default song({ bpm: 120, bars: 1 }, { kick });' } });
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/not installed/i);
+  });
+
+  it('shows the Walzer preview after a score is accepted and keeps Strudel on its gain mixer', async () => {
+    expect(screen.queryByRole('region', { name: 'Walzer preview' })).toBeNull();
+    getWalzerStatus.mockResolvedValue({
+      ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
+    });
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Walzer' }));
+    const walzerIframe = await screen.findByTitle(/Walzer 0\.2\.0 compiler/);
+    const posted = vi.spyOn(walzerIframe.contentWindow, 'postMessage').mockImplementation(() => {});
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'ready' },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+    const editor = screen.getByLabelText(/Walzer code/i);
+    fireEvent.change(editor, { target: { value: 'const kick = sound("bd"); export default song({ bpm: 120, bars: 4 }, { kick });' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    const compile = posted.mock.calls.at(-1)[0];
+    expect(compile.type).toBe('compile');
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'compiled', requestId: compile.requestId, result: { score: walzerHarness.score } },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+
+    expect(await screen.findByRole('region', { name: 'Walzer preview' })).toBeTruthy();
+    expect(screen.getByText('kick')).toBeTruthy();
+    expect(screen.getByText('hats')).toBeTruthy();
+    expect(walzerHarness.session.play).toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'Layer gain mixer' })).toBeNull();
+
+    fireEvent.change(editor, { target: { value: 'broken' } });
+    await waitFor(() => expect(posted.mock.calls.some((call) => call[0]?.code === 'broken')).toBe(true));
+    const update = posted.mock.calls.findLast((call) => call[0]?.code === 'broken')[0];
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'compiled', requestId: update.requestId, result: {} },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not a song/);
+    expect(screen.getByText('kick')).toBeTruthy();
+    expect(walzerHarness.session.update).not.toHaveBeenCalled();
+    expect(walzerHarness.session.stop).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Strudel' }));
+    expect(screen.queryByRole('region', { name: 'Walzer preview' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: 'stack(s("sbd*4"), note("c3").s("sawtooth"))' } });
+    expect(screen.getByRole('region', { name: 'Layer gain mixer' })).toBeTruthy();
   });
 });
