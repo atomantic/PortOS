@@ -21,7 +21,8 @@
     "@xterm/xterm": "6.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "three": "0.187.0"
+    "three": "0.187.0",
+    "walzerjs": "0.2.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

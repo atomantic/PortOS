@@ -136,3 +136,10 @@ export const cancelSuperColliderRender = (jobId, requestOptions = {}) => request
   method: 'POST',
   ...requestOptions,
 });
+
+// ---- Walzer (sandboxed compile + parent WASM playback for the Code engine, #22108) ----
+// Readiness is read-only: status never downloads samples. → { ready, version, installedCount, totalCount, missingCount, message }.
+export const getWalzerStatus = (requestOptions = {}) => request('/music/walzer/status', requestOptions);
+
+// Explicit setup: downloads the pinned permissive sample set into the local cache.
+export const setupWalzer = (onEvent) => postForSseFrames('/api/music/walzer/setup', {}, onEvent);
