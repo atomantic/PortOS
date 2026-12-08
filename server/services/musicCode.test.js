@@ -10,6 +10,7 @@ const getTrack = vi.hoisted(() => vi.fn(async () => ({ id: 'track-1', prompt: 's
 vi.mock('./musicTakePublication.js', () => ({ publishMusicTake }));
 vi.mock('./tracks/index.js', () => ({ getTrack }));
 
+import { WALZER_PERMISSIVE_SOUND_NAMES } from '../lib/walzerSampleCatalog.js';
 import { previewMusicCodePrompt, saveCodeTakeToTrack } from './musicCode.js';
 
 const stereoWav = (seconds, sampleRate = 8000) => {
@@ -53,6 +54,41 @@ describe('musicCode Strudel prompt', () => {
     const sc = previewMusicCodePrompt({ language: 'supercollider', description: 'ambient pad' }).sentPrompt;
     expect(tone).not.toContain('portos-palette');
     expect(sc).not.toContain('portos-palette');
+  });
+});
+
+describe('musicCode Walzer prompt', () => {
+  it('names the permissive sounds, forbids samples() and URLs, and adds a compile error only when one is sent', () => {
+    const { sentPrompt, promptAdditions } = previewMusicCodePrompt({
+      language: 'walzer',
+      description: 'a slow build',
+      current: 'export default song({ bpm: 100, bars: 4 }, { kick });',
+      compileError: 'Line 2: unknown sound',
+    });
+    for (const name of WALZER_PERMISSIVE_SOUND_NAMES) {
+      expect(sentPrompt).toContain(`"${name}"`);
+    }
+    expect(sentPrompt).toContain('samples(');
+    expect(sentPrompt).toMatch(/never use a URL/i);
+    expect(sentPrompt).toContain('Dirt-Samples');
+    expect(sentPrompt).toContain('drum-machine');
+    expect(sentPrompt).toContain('export default song({ bpm: 100, bars: 4 }, { kick });');
+    expect(sentPrompt).toContain('Line 2: unknown sound');
+    expect(sentPrompt).toContain('Return ONLY the module');
+    const error = promptAdditions.find((addition) => addition.id === 'compile-error');
+    expect(error).toMatchObject({ label: 'Compile error', text: 'Line 2: unknown sound' });
+    expect(promptAdditions.find((addition) => addition.id === 'code-rules').text).toContain('samples(');
+
+    const clean = previewMusicCodePrompt({ language: 'walzer', description: 'a slow build' });
+    expect(clean.promptAdditions.find((addition) => addition.id === 'compile-error')).toBeUndefined();
+    expect(clean.sentPrompt).not.toContain('Line 2');
+
+    for (const language of ['strudel', 'tonejs', 'supercollider']) {
+      const other = previewMusicCodePrompt({ language, description: 'a slow build', compileError: 'Line 2: unknown sound' });
+      expect(other.sentPrompt).not.toContain('intensity group');
+      expect(other.sentPrompt).not.toContain('"pulseKick"');
+      expect(other.promptAdditions.find((addition) => addition.id === 'compile-error')).toBeUndefined();
+    }
   });
 });
 

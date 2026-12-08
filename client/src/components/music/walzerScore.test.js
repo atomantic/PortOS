@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import { compileProgram, evaluate } from 'walzerjs';
-import { WALZER_BUNDLED_SAMPLES, WALZER_VERSION } from '../../../../server/lib/walzerSampleCatalog.js';
+import { WALZER_BUNDLED_SAMPLES, WALZER_PERMISSIVE_SOUND_NAMES, WALZER_VERSION } from '../../../../server/lib/walzerSampleCatalog.js';
 import { offsetToLine, validateWalzerScore } from './walzerScore';
 
 const compileSong = (source) => {
@@ -123,6 +123,15 @@ export default song({ title: "Eight bars", bpm: 104, bars: 2 }, { kick, bass, ke
     const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
     expect(WALZER_VERSION).toBe(pkg.version);
     expect(WALZER_BUNDLED_SAMPLES.length).toBe(174);
+  });
+
+  it('accepts every documented permissive sound and nothing that needs samples()', () => {
+    for (const name of WALZER_PERMISSIVE_SOUND_NAMES) {
+      const source = `const part = sound("${name}");\nexport default song({ bpm: 120, bars: 1 }, { part });\n`;
+      const program = evaluate(source);
+      const result = validateWalzerScore({ ...compileProgram(program), programSamples: program.samples || [] }, source);
+      expect(result.ok, name).toBe(true);
+    }
   });
 
   it('converts character offsets to 1-based line numbers', () => {

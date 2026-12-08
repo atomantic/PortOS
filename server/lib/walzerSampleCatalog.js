@@ -198,3 +198,21 @@ export const WALZER_BUNDLED_SAMPLES = Object.freeze([
 export const WALZER_BUNDLED_BY_FILE = Object.freeze(
   Object.fromEntries(WALZER_BUNDLED_SAMPLES.map((entry) => [entry.file, entry])),
 );
+
+/**
+ * Sound names the pinned walzerjs documents as bundled (playable offline).
+ * On-demand General MIDI and VCSL names, Dirt-Samples, and drum-machine
+ * banks are not in this list. Every name passes the permissive allowlist.
+ */
+export const WALZER_PERMISSIVE_SOUND_NAMES = Object.freeze([
+  'sine', 'triangle', 'sawtooth', 'square', 'pulse', 'supersaw', 'user', 'white', 'pink', 'brown',
+  'z_sine', 'z_sawtooth', 'z_square', 'z_tan', 'z_noise',
+  'keys', 'bell', 'bass', 'sub', 'lead', 'pluck', 'pad', 'kickSynth', 'snareSynth', 'hatSynth', 'clap',
+  'bd', 'sd', 'hh', 'oh', 'cp', 'rim', 'cr', 'rd', 'lt', 'mt', 'ht', 'cb', 'sh', 'tb', 'misc', 'pulseKick',
+  'kick', 'kick808', 'kickSoft', 'snare', 'snareSoft', 'snareElectronic', 'hat', 'openhat', 'crash', 'tom', 'snap', 'swoosh',
+  'grand', 'piano', 'tubularBells', 'timpani', 'timpaniRoll', 'gong', 'cymbalSwell', 'bassDrum',
+  'vibraphone', 'harp', 'marimba', 'kalimba_tanzania',
+  'voxAh', 'voxOh', 'voxEh', 'voxOo',
+  'warmPad', 'brassChord', 'brassLead',
+  'kalimba', 'glass', 'shaker', 'rimclick',
+]);

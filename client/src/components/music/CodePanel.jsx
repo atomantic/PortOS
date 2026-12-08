@@ -316,6 +316,7 @@ export default function CodePanel({
       ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
       guidance: guidance.trim() || undefined,
       ...(mode === 'revise' && code.trim() ? { current: code } : {}),
+      ...(mode === 'revise' && language === 'walzer' && walzerPlayback?.error ? { compileError: walzerPlayback.error } : {}),
       language,
       providerId: providerId || undefined,
       model: model || undefined,
@@ -481,7 +482,8 @@ export default function CodePanel({
   const sentPreview = useModelInputPreview(previewMusicCode, {
     description: description.trim(), lyrics: lyrics.trim(), scene, guidance, language,
     ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
-  }, { enabled: !!brief && !filmTooLong && !isWalzer });
+    ...(language === 'walzer' && code.trim() && walzerPlayback?.error ? { compileError: walzerPlayback.error } : {}),
+  }, { enabled: !!brief && !filmTooLong });
 
   return (
     <div className="space-y-4">
@@ -508,9 +510,7 @@ export default function CodePanel({
         ))}
       </div>
 
-      {!isWalzer && (
-        <>
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
             <label htmlFor="music-code-guidance" className="block">
               <span className={LABEL_CLASS}>Code guidance (optional)</span>
               <input
@@ -561,8 +561,6 @@ export default function CodePanel({
           </div>
 
           <ModelInputPreview preview={sentPreview} prompt={description.trim()} />
-        </>
-      )}
 
       {filmTooLong && (
         <p role="alert" className="text-xs text-port-warning">
@@ -664,23 +662,6 @@ export default function CodePanel({
             />
           )}
           <div className="flex flex-wrap items-end gap-2">
-            {fixedLengthSec ? (
-              <p className="self-end pb-2 text-xs text-gray-500">{fixedLengthSec}s, the film&apos;s length</p>
-            ) : (
-              <label htmlFor="music-code-length" className="block">
-                <span className={LABEL_CLASS}>Take length (sec)</span>
-                <input
-                  id="music-code-length"
-                  type="number"
-                  min={TAKE_SEC.MIN}
-                  max={TAKE_SEC.MAX}
-                  value={lengthInput}
-                  onChange={(event) => setLengthInput(event.target.value)}
-                  disabled={disabled || busy}
-                  className={`${FIELD_CLASS} w-28`}
-                />
-              </label>
-            )}
             <button
               type="button"
               onClick={saveWalzer}

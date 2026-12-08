@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import CodePanel from './CodePanel';
 import {
-  writeMusicCode, getSuperColliderStatus, renderSuperCollider, getWalzerStatus, setupWalzer,
+  writeMusicCode, previewMusicCode, getSuperColliderStatus, renderSuperCollider, getWalzerStatus, setupWalzer,
 } from '../../services/apiMusic.js';
 import { renderTrackCode } from '../../services/apiTracks.js';
 import * as codePalette from './codePalette';
@@ -722,7 +722,7 @@ describe('strudelFrame controller', () => {
     expect(strudel.evaluate).toHaveBeenLastCalledWith('s("bd*4")', true);
   });
 
-  it('switches to Walzer, hides Write/Revise, mounts an opaque-origin compile iframe, and explains missing sample cache', async () => {
+  it('switches to Walzer, offers Write without calling it, mounts an opaque-origin compile iframe, and explains missing sample cache', async () => {
     getWalzerStatus.mockResolvedValue({
       ready: false,
       version: '0.2.0',
@@ -736,10 +736,15 @@ describe('strudelFrame controller', () => {
 
     expect(await screen.findByText(/Walzer sounds are not installed yet/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Set up Walzer sounds' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Write/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /Write the code/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Revise/i })).toBeNull();
-    expect(screen.queryByTestId('picker')).toBeNull();
+    expect(screen.getByTestId('picker')).toBeTruthy();
+    expect(writeMusicCode).not.toHaveBeenCalled();
     expect(setupWalzer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Write the code/ }));
+    await waitFor(() => expect(writeMusicCode).toHaveBeenCalled());
+    expect(writeMusicCode.mock.calls[0][0]).toMatchObject({ language: 'walzer', description: 'neon synthwave drive' });
+    expect(writeMusicCode.mock.calls[0][0].compileError).toBeUndefined();
 
     const walzerIframe = await screen.findByTitle(/Walzer 0\.2\.0 compiler/);
     expect(walzerIframe.getAttribute('sandbox')).toBe('allow-scripts');
@@ -871,5 +876,19 @@ describe('strudelFrame controller', () => {
     fireEvent.click(blocked);
     expect(walzerHarness.session.record).not.toHaveBeenCalled();
     expect(renderTrackCode).not.toHaveBeenCalled();
+
+    writeMusicCode.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /Revise code/ }));
+    await waitFor(() => expect(writeMusicCode).toHaveBeenCalled());
+    expect(writeMusicCode.mock.calls[0][0]).toMatchObject({
+      language: 'walzer',
+      current: 'broken',
+      compileError: 'Line 1: not a song',
+    });
+    await waitFor(() => expect(previewMusicCode.mock.calls.some((call) => call[0]?.compileError === 'Line 1: not a song')).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: /Write from scratch/ }));
+    await waitFor(() => expect(writeMusicCode).toHaveBeenCalledTimes(2));
+    expect(writeMusicCode.mock.calls[1][0].compileError).toBeUndefined();
+    expect(writeMusicCode.mock.calls[1][0].current).toBeUndefined();
   });
 });

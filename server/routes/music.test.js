@@ -465,18 +465,29 @@ describe('music routes', () => {
       expect(promptRunner.runPromptThroughProvider.mock.calls[0][0].prompt).toContain('note("a2 e3").s("triangle")');
     });
 
-    it('rejects walzer on /code and /code/preview until the AI writer lands (#22108)', async () => {
+    it('writes a Walzer module and previews the rules, including a compile error only when revising', async () => {
+      promptRunner.runPromptThroughProvider.mockResolvedValue({ text: 'export default song({ bpm: 120, bars: 4 }, { kick });', model: 'fake-model' });
       const writeRes = await request(app).post('/api/music/code').send({
         description: 'four on the floor', language: 'walzer', providerId: 'fake-provider',
+        current: 'export default song({ bpm: 100, bars: 2 }, { kick });',
+        compileError: 'Line 1: unknown sound',
       });
+      expect(writeRes.status).toBe(200);
+      expect(writeRes.body.language).toBe('walzer');
+      expect(writeRes.body.code).toContain('song(');
+      const prompt = promptRunner.runPromptThroughProvider.mock.calls[0][0].prompt;
+      expect(prompt).toContain('"bd"');
+      expect(prompt).toContain('samples(');
+      expect(prompt).toContain('Line 1: unknown sound');
+      expect(prompt).not.toContain('setcps(');
+
       const previewRes = await request(app).post('/api/music/code/preview').send({
         description: 'four on the floor', language: 'walzer',
       });
-      expect(writeRes.status).toBe(400);
-      expect(writeRes.body.code).toBe('MUSIC_CODE_LANGUAGE_UNSUPPORTED');
-      expect(previewRes.status).toBe(400);
-      expect(previewRes.body.code).toBe('MUSIC_CODE_LANGUAGE_UNSUPPORTED');
-      expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
+      expect(previewRes.status).toBe(200);
+      expect(previewRes.body.sentPrompt).toContain('samples(');
+      expect(previewRes.body.promptAdditions.find((addition) => addition.id === 'compile-error')).toBeUndefined();
+      expect(previewRes.body.promptAdditions.find((addition) => addition.id === 'code-rules').text).toContain('"pulseKick"');
     });
 
     it('rejects a missing description, oversize editor code, or an unknown language', async () => {
