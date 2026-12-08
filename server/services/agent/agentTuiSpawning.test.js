@@ -584,6 +584,9 @@ describe('spawnTuiAgent runtime', () => {
     const opts = vi.mocked(shellService.createShellSession).mock.calls[0][1];
     expect(opts.initialCommand).toBe('codex');
     expect(opts.waitForPromptReady).toBe(true);
+    // An oh-my-zsh update prompt in the rc file would otherwise eat the first
+    // injected byte (`turnstile` → `urnstile`, exit 127).
+    expect(opts.env.DISABLE_AUTO_UPDATE).toBe('true');
 
     await sessionCallbacks.onExit({ exitCode: 0, killed: false });
     await completeDone;
