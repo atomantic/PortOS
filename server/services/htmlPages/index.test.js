@@ -57,6 +57,9 @@ const providers = {
   },
   'example-tui': { name: 'Example TUI', type: 'tui', command: 'claude' },
   'example-sandbox': { name: 'Example Sandbox', type: 'cli', command: 'codex' },
+  'antigravity-cli': { name: 'Antigravity CLI', type: 'cli', command: 'agy' },
+  'antigravity-tui': { name: 'Antigravity TUI', type: 'tui', command: 'agy' },
+  'disabled-provider': { name: 'Disabled Provider', type: 'api', enabled: false },
   'opencode-mtplx': {
     name: 'Example OpenCode MTPLX', type: 'cli', command: 'opencode', mtplxBacked: true,
     endpoint: 'http://127.0.0.1:8000/v1', models: ['mtplx-inkling-2-mini-optimized-speed'],
@@ -77,7 +80,7 @@ import { listActiveRenders } from '../renderActivity.js';
 import { ensurePageFile, removeRunFiles, writePageFile } from './pageFiles.js';
 import { getMtplxServerStatus, isMtplxProvider, runOnMtplxCheckpoint } from '../mtplxServerManager.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
-import { getProviderById, getSelectableProviders } from '../provider/providers.js';
+import { getProviderById } from '../provider/providers.js';
 import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_CHALLENGES, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, htmlStoryChallenge, htmlStoryRequests, htmlStoryDirectedRenderPrompt, htmlStoryRunLabel } from '../../lib/htmlStoryBench.js';
 import { HTML_BRIEF_MAX_CHARS, htmlPagePromptParts, htmlPagePrompt } from '../../lib/htmlPageBench.js';
 import { createRun, mutateRun } from './db.js';
@@ -112,25 +115,6 @@ beforeEach(() => {
 });
 
 describe('listSelectableModels', () => {
-  it('returns only scoped OpenCode models whose configured CLI supports the restricted recipe', async () => {
-    const cli = { id: 'opencode-mtplx', ...providers['opencode-mtplx'] };
-    getSelectableProviders.mockResolvedValue({ providers: [
-      { ...cli, models: [...cli.models, 'mtplx-embedding-model'], modelCatalog: ['mtplx-hidden'] },
-      { ...cli, id: 'opencode-mtplx-tui', type: 'tui' },
-      { ...cli, id: 'opencode-remote', endpoint: 'https://example.com/v1' },
-      { ...cli, id: 'opencode-disabled', enabled: false },
-    ] });
-    const options = { includeRestrictedProviders: true };
-    expect((await listSelectableModels(options)).restrictedProviderModels).toEqual({ [cli.id]: cli.models });
-    expect(bufferedSpawn).toHaveBeenCalledExactlyOnceWith(process.execPath, ['run', '--help'], expect.objectContaining({
-      cwd: expect.any(String), env: expect.objectContaining({ OPENCODE_DISABLE_PROJECT_CONFIG: '1' }),
-    }));
-    const [, , { cwd, env }] = bufferedSpawn.mock.lastCall;
-    expect(env.PWD).toBe(cwd);
-    bufferedSpawn.mockResolvedValueOnce(incompatibleHelp);
-    expect((await listSelectableModels(options)).restrictedProviderModels).toEqual({});
-  });
-
   it('offers installed chat models, hides embeddings, and reports a runtime it could not read', async () => {
     const result = await listSelectableModels();
     expect(result.models).toEqual([
@@ -388,47 +372,25 @@ describe('other targets', () => {
     });
   });
 
-  it('refuses a new or previously saved OpenCode route after the configured CLI loses compatibility', async () => {
+  it('falls back to direct execution when the OpenCode CLI lacks --pure support', async () => {
     const route = { providerId: 'opencode-mtplx', model: providers['opencode-mtplx'].models[0] };
-    const input = { routes: [route], pages: [PAGES[0]] };
-    runPromptThroughProvider.mockRejectedValue(new Error('Previous run failed'));
-    const [saved] = await startRuns(input);
-    await settled(saved.id);
     bufferedSpawn.mockResolvedValue(incompatibleHelp);
-    runPromptThroughProvider.mockClear();
-    createRun.mockClear();
-
-    const incompatibility = { status: 409, code: 'HTML_PAGES_OPENCODE_INCOMPATIBLE', message: expect.stringContaining('opencode run --pure') };
-    await expect(startRuns(input)).rejects.toMatchObject(incompatibility);
-    await expect(resumeRun(saved.id)).rejects.toMatchObject(incompatibility);
-    expect(await readRun(saved.id)).toMatchObject({ status: 'failed', error: 'Previous run failed', route });
-    expect(createRun).not.toHaveBeenCalled();
-    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    runPromptThroughProvider.mockImplementation(async ({ prompt }) => ({ text: isPlanRequest(prompt) ? PLAN : goodPage }));
+    const [queued] = await startRuns({ routes: [route], pages: [PAGES[0]] });
+    const run = await settled(queued.id);
+    expect(run.status).toBe('complete');
+    expect(run.pages[0]).toMatchObject({ html: goodPage, plan: PLAN });
+    expect(runPromptThroughProvider.mock.lastCall[0]).toMatchObject({
+      provider: expect.objectContaining({ id: route.providerId, args: providers['opencode-mtplx'].args }),
+      model: route.model, toolFree: false, allowFallback: false,
+    });
+    expect(runPromptThroughProvider.mock.lastCall[0]).not.toHaveProperty('isolateMtplxOpenCode');
   });
 
   it.each([
-    { type: 'tui' },
-    { endpoint: 'https://example.com/v1' },
-    { envVars: { OPENCODE_CONFIG_CONTENT: '{"provider":{"mtplx":{"npm":"example-adapter"}}}' } },
-    { credentialBootstrap: { launchCommand: 'example-wrapper' } },
-  ])('refuses an unsupported OpenCode configuration (%j)', async (override) => {
-    const provider = providers['opencode-mtplx'];
-    getProviderById.mockResolvedValueOnce({ ...provider, ...override });
-    await expect(startRuns({ routes: [{ providerId: 'opencode-mtplx', model: provider.models[0] }], pages: [PAGES[0]] }))
-      .rejects.toMatchObject({ code: 'HTML_PAGES_PROVIDER_NOT_TOOL_FREE' });
-    expect(createRun).not.toHaveBeenCalled();
-  });
-
-  it('refuses an unconfigured OpenCode model before queueing', async () => {
-    await expect(startRuns({ routes: [{ providerId: 'opencode-mtplx', model: 'other/unknown' }], pages: [PAGES[0]] }))
-      .rejects.toMatchObject({ code: 'HTML_PAGES_PROVIDER_NOT_TOOL_FREE' });
-    expect(createRun).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    [{ type: 'tui' }, 'cannot run HTML Pages without tools'],
+    [{ enabled: false }, 'is unavailable'],
     [{ endpoint: 'http://127.0.0.1:8001/v1' }, 'provider changed during dispatch'],
-  ])('rechecks the OpenCode route when it changes during preparation (%j)', async (change, message) => {
+  ])('rechecks the route when the provider changes during preparation (%j)', async (change, message) => {
     const spawnHarness = vi.fn();
     runPromptThroughProvider.mockImplementation(async ({ beforeExecute }) => {
       getProviderById.mockResolvedValueOnce({ ...providers['opencode-mtplx'], enabled: true, defaultModel: 'example-default', id: 'opencode-mtplx', ...change });
@@ -520,24 +482,28 @@ describe('other targets', () => {
     });
   });
 
-  it('refuses a provider that is not configured before queueing anything', async () => {
-    await expect(startRuns({ routes: [{ providerId: 'gone' }], pages: PAGES })).rejects.toMatchObject({ status: 409, code: 'HTML_PAGES_PROVIDER_UNAVAILABLE' });
+  it.each(['gone', 'disabled-provider'])('refuses an unavailable provider (%s) before queueing anything', async (providerId) => {
+    await expect(startRuns({ routes: [{ providerId }], pages: PAGES })).rejects.toMatchObject({ status: 409, code: 'HTML_PAGES_PROVIDER_UNAVAILABLE' });
     expect(store.size).toBe(0);
   });
 
-  it.each(['example-tui', 'example-sandbox'])('refuses %s before queueing any target in the batch', async (providerId) => {
-    await expect(startRuns({ models: [model], routes: [{ providerId }], pages: PAGES })).rejects.toMatchObject({
-      status: 409, code: 'HTML_PAGES_PROVIDER_NOT_TOOL_FREE', message: expect.stringContaining('Start a new run with an API provider'),
+  it.each(['antigravity-cli', 'antigravity-tui', 'example-tui', 'example-sandbox'])('runs %s directly through the shared prompt runner with toolFree disabled', async (providerId) => {
+    runPromptThroughProvider.mockImplementation(async ({ prompt }) => ({ text: isPlanRequest(prompt) ? PLAN : goodPage }));
+    const [queued] = await startRuns({ routes: [{ providerId, model: 'custom-model', effort: 'high' }], pages: PAGES.slice(0, 1) });
+    const run = await settled(queued.id);
+    expect(run).toMatchObject({ status: 'complete', error: null, detail: { verdict: 'passed', rendered: 1 } });
+    expect(runPromptThroughProvider.mock.lastCall[0]).toMatchObject({
+      provider: expect.objectContaining({ id: providerId, type: providers[providerId].type }),
+      model: 'custom-model', effort: 'high', allowFallback: false, reportFailure: false, toolFree: false, source: 'html-pages-bench',
     });
-    expect(createRun).not.toHaveBeenCalled();
-    expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
-  it('fails the saved route before dispatch if the provider becomes ineligible after admission', async () => {
-    getProviderById.mockResolvedValueOnce({ id: 'example-tui', ...providers['example-cli'] });
-    const [queued] = await startRuns({ routes: [{ providerId: 'example-tui' }], pages: PAGES });
+  it('fails the saved route before dispatch if the provider is disabled after admission', async () => {
+    getProviderById.mockResolvedValueOnce({ id: 'antigravity-tui', enabled: true, defaultModel: 'example-default', ...providers['antigravity-tui'] });
+    getProviderById.mockResolvedValueOnce({ id: 'antigravity-tui', enabled: false, defaultModel: 'example-default', ...providers['antigravity-tui'] });
+    const [queued] = await startRuns({ routes: [{ providerId: 'antigravity-tui' }], pages: PAGES });
     await expect(settled(queued.id)).resolves.toMatchObject({
-      status: 'failed', pages: [], error: expect.stringContaining('Start a new run with an API provider'),
+      status: 'failed', pages: [], error: expect.stringContaining('is unavailable'),
     });
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
@@ -676,16 +642,18 @@ describe('resumeRun', () => {
     progress: { done: pages.length, total: 2 }, pages, detail: null, error: null, deleted: false,
   });
 
-  it('refuses to requeue a saved TUI route and keeps its stored result', async () => {
+  it('resumes a saved TUI route directly through the shared prompt runner', async () => {
     cutOff([{ theme: PAGES[0], html: goodPage }]);
-    const saved = { ...store.get('cut'), status: 'failed', route: { providerId: 'example-tui', model: 'example-default', effort: 'high' } };
+    const saved = { ...store.get('cut'), status: 'failed', route: { providerId: 'antigravity-tui', model: 'example-default', effort: 'high' } };
     store.set('cut', saved);
-    await expect(resumeRun('cut')).rejects.toMatchObject({
-      status: 409, code: 'HTML_PAGES_PROVIDER_NOT_TOOL_FREE', message: expect.stringContaining('Start a new run with an API provider'),
-    });
-    expect(store.get('cut')).toEqual(saved);
-    expect(runPromptThroughProvider).not.toHaveBeenCalled();
-    expect(listActiveRenders().filter((r) => r.kind === 'html-pages')).toHaveLength(0);
+    runPromptThroughProvider.mockResolvedValue({ text: goodPage });
+    await expect(resumeRun('cut')).resolves.toMatchObject({ status: 'queued', progress: { done: 1, total: 2 } });
+    const run = await settled('cut');
+    expect(run.status).toBe('complete');
+    expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
+      provider: expect.objectContaining({ id: 'antigravity-tui', type: 'tui' }),
+      model: 'example-default', effort: 'high', toolFree: false, allowFallback: false,
+    }));
   });
 
   it('re-queues a run a restart cut off from its first unfinished page, with the prompts it recorded', async () => {

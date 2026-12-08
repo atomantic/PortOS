@@ -1,7 +1,7 @@
 /**
  * HTML Pages bench: run installed local models against the fixed creative HTML brief and keep each model's pages as a durable run for side-by-side comparison.
  *
- * A run targets either an installed local model (`backend` + `modelId`, talked to directly) or a tool-free provider route (`route`: provider, model and effort, run through the shared prompt runner with no fallback, so the gallery names what really answered). An MTPLX pack that is downloaded but not serving is a target too: MTPLX is switched to it for the run and switched back after.
+ * A run targets either an installed local model (`backend` + `modelId`, talked to directly) or any configured provider route (`route`: provider, model and effort — API, CLI, or TUI — run through the shared prompt runner with no fallback, so the gallery names what really answered). An MTPLX pack that is downloaded but not serving is a target too: MTPLX is switched to it for the run and switched back after.
  *
  * Each page is also written as a file under `data/html-pages/<runId>/` (`pageFiles.js`) so it can be downloaded or opened by path; the record stays authoritative, and a page whose file is missing gets it written from the record when it is first asked for.
  *
@@ -18,7 +18,7 @@ import { ASSESSABLE_RUNTIMES, LOCAL_RUNTIMES, localEndpointPort } from '../../li
 import { awaitMtplxRequest, mtplxRequestLogPath } from '../../lib/mtplxRequestLog.js';
 import { isEmbeddingModel } from '../../lib/localModelHeuristics.js';
 import { htmlPagesProviderCapability } from '../../lib/provider/htmlPagesProvider.js';
-import { incompatibleOpenCodeError, restrictedOpenCodeExecutable } from '../../lib/provider/restrictedOpenCodeCli.js';
+import { restrictedOpenCodeExecutable } from '../../lib/provider/restrictedOpenCodeCli.js';
 import { bareLocalModelId } from '../../lib/provider/providerModels.js';
 import { splashHarnessTarget } from '../../lib/provider/splashHarnessContext.js';
 import {
@@ -71,22 +71,8 @@ const liveRuns = trackedRenderMap('html-pages', { noun: 'HTML pages run', link: 
 let draining = false;
 const isCutOff = (run) => ACTIVE.has(run.status) && !liveRuns.has(run.id);
 
-async function listRestrictedProviderModels() {
-  const { getSelectableProviders } = await import('../provider/providers.js');
-  const { providers } = await getSelectableProviders();
-  const probes = new Map();
-  const entries = await Promise.all(providers.map(async (provider) => {
-    const models = [...new Set([...(provider.models ?? []), provider.defaultModel])]
-      .filter((model) => htmlPagesProviderCapability(provider, model)?.kind === 'opencode-mtplx');
-    if (!models.length) return null;
-    if (!probes.has(provider.command)) probes.set(provider.command, restrictedOpenCodeExecutable(provider.command, PATHS.data));
-    return await probes.get(provider.command) ? [provider.id, models] : null;
-  }));
-  return Object.fromEntries(entries.filter(Boolean));
-}
-
-/** Installed chat models and, for an operator, verified restricted provider choices. No model is called. */
-export async function listSelectableModels({ includeRestrictedProviders = false } = {}) {
+/** Installed chat models and prompt defaults for the Create form. No model is called. */
+export async function listSelectableModels() {
   const listed = await Promise.all(ASSESSABLE_RUNTIMES.map(async (runtime) => [runtime, await listRuntimeModels(runtime)]));
   const models = [];
   const listErrors = [];
@@ -103,7 +89,6 @@ export async function listSelectableModels({ includeRestrictedProviders = false 
   return {
     models,
     listErrors,
-    restrictedProviderModels: includeRestrictedProviders ? await listRestrictedProviderModels() : {},
     // What the form starts with, and the fixed text PortOS adds around each brief, so the form can show the exact prompt that will be sent.
     defaultPages: [...HTML_PAGE_DEFAULT_BRIEFS],
     promptParts: htmlPagePromptParts(),
@@ -145,30 +130,21 @@ export const readRun = async (id) => {
 };
 
 /** Check the current configuration each time a route is admitted or dispatched. */
-async function requireRouteProvider({ providerId, providerName = providerId, model, effort }, { checkExecutable = false } = {}) {
+async function requireRouteProvider({ providerId, providerName = providerId, model, effort }) {
   const { getProviderById } = await import('../provider/providers.js');
   const provider = await getProviderById(providerId).catch(() => null);
-  if (!provider || provider.enabled === false) {
+  const resolvedModel = model || provider?.defaultModel || null;
+  const capability = htmlPagesProviderCapability(provider, resolvedModel, effort);
+  if (!capability) {
     throw new ServerError(`Provider ${providerName} is unavailable. Re-enable it or start a new run with another provider.`, {
       status: 409, code: 'HTML_PAGES_PROVIDER_UNAVAILABLE',
     });
-  }
-  const resolvedModel = model || provider.defaultModel || null;
-  const capability = htmlPagesProviderCapability(provider, resolvedModel, effort);
-  if (!capability) {
-    throw new ServerError(`Provider ${provider.name || providerName} cannot run HTML Pages without tools. Start a new run with an API provider, a tool-free CLI, or an installed model.`, {
-      status: 409, code: 'HTML_PAGES_PROVIDER_NOT_TOOL_FREE',
-    });
-  }
-  if (checkExecutable && capability.kind === 'opencode-mtplx'
-    && !await restrictedOpenCodeExecutable(provider.command, PATHS.data)) {
-    throw incompatibleOpenCodeError();
   }
   return { provider, model: resolvedModel, capability };
 }
 
 async function resolveRoute({ providerId, model, effort }) {
-  const { provider, model: resolvedModel } = await requireRouteProvider({ providerId, model, effort }, { checkExecutable: true });
+  const { provider, model: resolvedModel } = await requireRouteProvider({ providerId, model, effort });
   return { providerId, providerName: provider.name || providerId, model: resolvedModel, effort: effort || null };
 }
 
@@ -229,7 +205,7 @@ export async function resumeRun(id) {
   let run;
   try {
     const saved = await getRun(id);
-    if (saved && !saved.deleted && isRetryable(saved) && saved.route) await requireRouteProvider(saved.route, { checkExecutable: true });
+    if (saved && !saved.deleted && isRetryable(saved) && saved.route) await requireRouteProvider(saved.route);
     run = await mutateRun(id, (current) => {
       if (!isRetryable(current)) return null;
       const firstMissing = current.pages.findIndex((page) => !page.html || page.passed !== page.total);
@@ -423,7 +399,7 @@ async function reasoningOnlyTimeoutError({ provider, route, capability, message,
 }
 
 /**
- * One page through a provider route: the configured provider, model and effort exactly as picked, no fallback (the gallery must name what answered) and tool-free (the reply is the page, not files an agent wrote). Resolves to the same `{ text, error, timings }` shape `generate` does.
+ * One page through a provider route: the configured provider, model and effort exactly as picked, with no fallback (the gallery must name what answered). Tool-free providers and compatible MTPLX OpenCode CLIs run tool-free; all other configured CLI and TUI providers run directly. Resolves to the same `{ text, error, timings }` shape `generate` does.
  */
 async function generateViaProvider(route, prompt, signal, { captureOutputLimit = false } = {}) {
   const [{ runPromptThroughProvider }, { stopRun }] = await Promise.all([
@@ -432,19 +408,22 @@ async function generateViaProvider(route, prompt, signal, { captureOutputLimit =
   // A provider can change after queueing or between the plan and page requests.
   const { provider, capability, model } = await requireRouteProvider(route);
   signal.throwIfAborted();
+  const isolateMtplxOpenCode = capability.kind === 'opencode-mtplx'
+    && Boolean(await restrictedOpenCodeExecutable(provider.command, PATHS.data));
+  signal.throwIfAborted();
+  const toolFree = capability.kind === 'tool-free' || isolateMtplxOpenCode;
   let runId = null;
   const stop = () => { if (runId) stopRun(runId).catch(() => { /* best-effort cancel */ }); };
   signal.addEventListener('abort', stop, { once: true });
   const startedAtMs = Date.now();
   try {
-    const isolateMtplxOpenCode = capability.kind === 'opencode-mtplx';
     const splashClaude = splashHarnessTarget(provider, model)?.kind === 'claude';
     const result = await runPromptThroughProvider({
       // The restricted recipe is fresh. Saved argv model or variant pins
       // cannot take precedence over the run's recorded selection.
       provider: isolateMtplxOpenCode ? { ...provider, args: [] } : provider,
       model: route.model || undefined, effort: route.effort || undefined, prompt,
-      source: RUN_SOURCE, timeout: PAGE_TIMEOUT_MS, allowFallback: false, reportFailure: false, toolFree: true, cwd: PATHS.data,
+      source: RUN_SOURCE, timeout: PAGE_TIMEOUT_MS, allowFallback: false, reportFailure: false, toolFree, cwd: PATHS.data,
       ...(isolateMtplxOpenCode ? { isolateMtplxOpenCode } : {}),
       ...(splashClaude ? { maxTokens: SPLASH_CLAUDE_MAX_TOKENS, ...(captureOutputLimit ? { captureClaudeOutputLimit: true } : {}) } : {}),
       beforeExecute: async () => {
