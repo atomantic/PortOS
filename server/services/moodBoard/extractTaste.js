@@ -31,6 +31,14 @@ const MAX_VISION_IMAGES = 6;
 const SAMPLE_SIDE = 16;
 const SAMPLE_BYTES = SAMPLE_SIDE * SAMPLE_SIDE * 3;
 const MAX_COLORS = 8;
+const TASTE_API_STALL_MS = 180_000;
+
+// Resolved per attempt so a fallback of another type gets its own bound:
+// CLI/TUI read `timeout` as a total-runtime cap (0 = unbounded, let a working
+// model finish); API runs read it as a no-progress (stall) bound, which stays.
+const tasteRunTimeout = (provider) => (provider?.type === 'api'
+  ? Math.max(provider.timeout || 0, TASTE_API_STALL_MS)
+  : 0);
 
 function hexByte(n) {
   return n.toString(16).padStart(2, '0');
@@ -277,7 +285,8 @@ export async function extractBoardTaste({ board, providerId, model, effort, meas
       toolFree: true,
       maxTokens: 16_000,
       outputReserveTokens: 16_000,
-      timeout: 180_000,
+      timeout: tasteRunTimeout,
+      absoluteTimeoutMs: 0,
     });
     if (screenshots.length) assertVisionRunUsedImages(result, provider);
     let parsed;
