@@ -19,7 +19,7 @@ import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels';
 import useMounted from '../../hooks/useMounted';
 import ProviderModelSelector from '../ProviderModelSelector';
-import { buildChiptuneSchedule, createChiptunePlayer } from '../../lib/chiptunePlayback.js';
+import { buildChiptuneSchedule, createChiptunePlayer, scoreHasIntensityLayers } from '../../lib/chiptunePlayback.js';
 import { formatTimecode } from '../../lib/formatters';
 import { generateTrackChiptune, renderTrackChiptune, publishTrackChiptune } from '../../services/apiTracks.js';
 import { getApps } from '../../services/apiApps.js';
@@ -41,6 +41,7 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
   const [rendering, setRendering] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [intensity, setIntensity] = useState(1);
   const [publishOpen, setPublishOpen] = useState(false);
   const [apps, setApps] = useState([]);
   const [appsError, setAppsError] = useState(null);
@@ -63,14 +64,27 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
   } = useProviderModels({ silent: true });
 
   const score = track?.chiptuneScore || null;
-  // The player re-reads this ref on every play, so a regeneration is heard
-  // without rebuilding the player instance.
+  const hasIntensityLayers = useMemo(() => scoreHasIntensityLayers(score), [score]);
+  // The player re-reads these refs on every play, so a regeneration or
+  // intensity tweak is heard without rebuilding the player instance.
   const scoreRef = useRef(score);
   scoreRef.current = score;
+  const intensityRef = useRef(intensity);
+  intensityRef.current = intensity;
   const playerRef = useRef(null);
   if (!playerRef.current) {
-    playerRef.current = createChiptunePlayer(() => scoreRef.current);
+    playerRef.current = createChiptunePlayer(() => scoreRef.current, {
+      getIntensity: () => intensityRef.current,
+    });
   }
+
+  const updateIntensity = (next) => {
+    const clamped = Math.min(1, Math.max(0, Number(next)));
+    if (!Number.isFinite(clamped)) return;
+    intensityRef.current = clamped;
+    setIntensity(clamped);
+    playerRef.current?.setIntensity?.(clamped);
+  };
 
   // Stop playback when the selected track changes or the panel unmounts.
   useEffect(() => () => { playerRef.current?.stop(); setPlaying(false); }, [track?.id]);
@@ -81,7 +95,18 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
     setFresh(false);
     setPublishedFiles(null);
     setPublishSlug(slugify(track?.title));
+    intensityRef.current = 1;
+    setIntensity(1);
   }, [track?.id]);
+
+  // Reset intensity to 1 when switching to a flat score (no enterAt > 0).
+  useEffect(() => {
+    if (!hasIntensityLayers) {
+      intensityRef.current = 1;
+      setIntensity(1);
+      playerRef.current?.setIntensity?.(1);
+    }
+  }, [hasIntensityLayers]);
 
   // Remix from a chiptune take: seed the panel prompt with the take's prompt
   // and default to a FRESH composition — renders don't snapshot their score,
@@ -383,6 +408,29 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
               <span ref={totalRef} data-testid="chiptune-progress-total">{formatTimecode(summary.totalSec)}</span>
             </span>
           </div>
+
+          {hasIntensityLayers ? (
+            <div className="flex items-center gap-2">
+              <label htmlFor="chiptune-intensity" className="text-[11px] uppercase tracking-wider text-gray-400 whitespace-nowrap">
+                Intensity
+              </label>
+              <input
+                id="chiptune-intensity"
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={intensity}
+                onChange={(e) => updateIntensity(e.target.value)}
+                onDoubleClick={() => updateIntensity(1)}
+                title="Preview game intensity (double-click to reset to 1)"
+                className="flex-1 min-w-0 accent-port-accent"
+              />
+              <span className="text-[11px] font-mono text-gray-400 tabular-nums w-8 text-right">
+                {intensity.toFixed(2)}
+              </span>
+            </div>
+          ) : null}
 
           {publishOpen ? (
             <div className="space-y-2 border border-port-border rounded-lg p-2 bg-port-bg">

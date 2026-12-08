@@ -125,9 +125,14 @@ describe('buildChiptunePrompt', () => {
     const fresh = buildChiptunePrompt({ prompt: 'spooky cave theme', currentScore: null });
     expect(fresh).toContain('spooky cave theme');
     expect(fresh).not.toContain('CURRENT SCORE');
+    expect(fresh).toContain('enterAt');
+    expect(fresh).toContain('0.4');
+    expect(fresh).toContain('0.75');
+    expect(fresh).toContain('flat loop');
     const iterate = buildChiptunePrompt({ prompt: 'more drums', currentScore: validScore() });
     expect(iterate).toContain('CURRENT SCORE');
     expect(iterate).toContain('"order":["A"]');
+    expect(iterate).toContain('keep enterAt values already on the score');
   });
 });
 
@@ -218,6 +223,85 @@ describe('publishChiptuneTrack', () => {
     expect(result.files[0]).toBe('assets/bgm/overworld-theme.wav');
   });
 
+  it('publishes no stems when all enterAt values are 0 or omitted', async () => {
+    const flatScore = {
+      ...validScore(),
+      channels: [
+        { id: 'pulse1', wave: 'square', duty: 0.5, gain: 0.5, enterAt: 0 },
+        { id: 'triangle', wave: 'triangle', gain: 0.6 },
+      ],
+      patterns: {
+        A: {
+          bars: 1,
+          notes: {
+            pulse1: [{ step: 0, pitch: 'C5', len: 4 }],
+            triangle: [{ step: 0, pitch: 'C3', len: 16 }],
+          },
+        },
+      },
+    };
+    tracks.getTrack.mockResolvedValue(baseTrack({ chiptuneScore: flatScore }));
+    const repo = await makeTmp('chiptune-repo-');
+    apps.getAppById.mockResolvedValue({ id: 'app-1', name: 'Game', repoPath: repo });
+
+    const result = await publishChiptuneTrack({ trackId: 'track-1', appId: 'app-1' });
+    expect(result.files).toEqual(['game/assets/music/farm-theme.wav', 'game/assets/music/farm-theme.score.json']);
+    expect(result.note).not.toContain('stems');
+  });
+
+  it('publishes per-channel stems alongside the full mix when any enterAt > 0', async () => {
+    const layeredScore = {
+      version: 1,
+      bpm: 120,
+      stepsPerBeat: 4,
+      beatsPerBar: 4,
+      channels: [
+        { id: 'pulse1', wave: 'square', duty: 0.5, gain: 0.5, enterAt: 0.75 },
+        { id: 'triangle', wave: 'triangle', gain: 0.6, enterAt: 0 },
+        { id: 'noise', wave: 'noise', gain: 0.35, enterAt: 0.4 },
+      ],
+      patterns: {
+        A: {
+          bars: 1,
+          notes: {
+            pulse1: [{ step: 0, pitch: 'C5', len: 8 }],
+            triangle: [{ step: 0, pitch: 'C3', len: 16 }],
+            noise: [{ step: 0, pitch: 'kick', len: 2 }, { step: 8, pitch: 'snare', len: 2 }],
+          },
+        },
+      },
+      order: ['A'],
+    };
+    tracks.getTrack.mockResolvedValue(baseTrack({ chiptuneScore: layeredScore }));
+    const repo = await makeTmp('chiptune-repo-');
+    apps.getAppById.mockResolvedValue({ id: 'app-1', name: 'Game', repoPath: repo });
+
+    const result = await publishChiptuneTrack({ trackId: 'track-1', appId: 'app-1' });
+
+    expect(result.files).toEqual([
+      'game/assets/music/farm-theme.wav',
+      'game/assets/music/farm-theme.pulse1.wav',
+      'game/assets/music/farm-theme.triangle.wav',
+      'game/assets/music/farm-theme.noise.wav',
+      'game/assets/music/farm-theme.score.json',
+    ]);
+    expect(result.note).toContain('farm-theme.pulse1.wav');
+    expect(result.note).toContain('farm-theme.triangle.wav');
+    expect(result.note).toContain('farm-theme.noise.wav');
+    expect(result.note).toContain('0.15');
+    expect(result.note.toLowerCase()).toContain('together');
+
+    // Every stem matches the full mix's exact byte length & sample rate.
+    const full = await readFile(join(repo, 'game/assets/music/farm-theme.wav'));
+    for (const ch of ['pulse1', 'triangle', 'noise']) {
+      const stem = await readFile(join(repo, `game/assets/music/farm-theme.${ch}.wav`));
+      expect(stem.toString('ascii', 0, 4)).toBe('RIFF');
+      expect(stem.readUInt32LE(24)).toBe(full.readUInt32LE(24)); // sample rate
+      expect(stem.readUInt32LE(40)).toBe(full.readUInt32LE(40)); // data bytes (duration)
+      expect(stem.equals(full)).toBe(false); // each stem is a single channel, not the full mix
+    }
+  });
+
   describe('symlink containment (#10894)', () => {
     // Disposable synthetic roots: <root>/app is the managed repo, <root>/outside is
     // an unrelated directory holding pre-existing files a publish must not touch.
@@ -271,6 +355,19 @@ describe('publishChiptuneTrack', () => {
       await symlink(join(outside, 'missing.ogg'), join(dir, 'example.ogg')); // dangling OGG link
       await expect(publish('assets')).rejects.toMatchObject({ code: 'CHIPTUNE_BAD_SUBDIR' });
       expect(await readdir(dir)).toEqual(['example.ogg']);
+      await expectOutsideUntouched(outside);
+    });
+
+    it('refuses a symlinked stem leaf before writing the full mix', async () => {
+      const { repo, outside } = await setup();
+      const layered = validScore();
+      layered.channels[0].enterAt = 0.5;
+      tracks.getTrack.mockResolvedValue(baseTrack({ chiptuneScore: layered }));
+      const dir = join(repo, 'assets');
+      await mkdir(dir);
+      await symlink(join(outside, 'example.wav'), join(dir, 'example.pulse1.wav'));
+      await expect(publish('assets')).rejects.toMatchObject({ code: 'CHIPTUNE_BAD_SUBDIR' });
+      expect(await readdir(dir)).toEqual(['example.pulse1.wav']);
       await expectOutsideUntouched(outside);
     });
 

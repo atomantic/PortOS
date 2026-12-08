@@ -9,16 +9,23 @@ import { renderTrackChiptune, generateTrackChiptune, publishTrackChiptune } from
 // jsdom). Stub only the PLAYER — the pure schedule build stays real, since the
 // summary line and the loop-length readout are derived from it — with a
 // hand-driven transport so the preview playhead is assertable.
-const audio = vi.hoisted(() => ({ playing: false, position: 0, loopSec: 0 }));
+const audio = vi.hoisted(() => ({
+  playing: false, position: 0, loopSec: 0,
+  playCalls: 0, stopCalls: 0, setIntensityCalls: [], getIntensity: null,
+}));
 vi.mock('../../lib/chiptunePlayback.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  createChiptunePlayer: () => ({
-    play: async () => { audio.playing = true; },
-    stop: () => { audio.playing = false; },
-    isPlaying: () => audio.playing,
-    position: () => audio.position,
-    loopSec: () => audio.loopSec,
-  }),
+  createChiptunePlayer: (_getScore, opts = {}) => {
+    audio.getIntensity = opts.getIntensity || null;
+    return {
+      play: async () => { audio.playCalls += 1; audio.playing = true; },
+      stop: () => { audio.stopCalls += 1; audio.playing = false; },
+      isPlaying: () => audio.playing,
+      position: () => audio.position,
+      loopSec: () => audio.loopSec,
+      setIntensity: (v) => { audio.setIntensityCalls.push(v); },
+    };
+  },
 }));
 
 vi.mock('../../services/apiTracks.js', () => ({
@@ -69,6 +76,10 @@ describe('ChiptunePanel', () => {
     audio.playing = false;
     audio.position = 0;
     audio.loopSec = 0;
+    audio.playCalls = 0;
+    audio.stopCalls = 0;
+    audio.setIntensityCalls = [];
+    audio.getIntensity = null;
     getSettings.mockResolvedValue({ music: {} });
     getApps.mockResolvedValue([GAME_APP]);
     patchSettingsSlice.mockResolvedValue({});
@@ -265,6 +276,60 @@ describe('ChiptunePanel', () => {
       cancelSpy.mockClear();
       unmount();
       expect(cancelSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('intensity slider', () => {
+    const LAYERED_SCORE = {
+      ...SCORE,
+      channels: [
+        { id: 'triangle', wave: 'triangle', enterAt: 0 },
+        { id: 'noise', wave: 'noise', enterAt: 0.4 },
+        { id: 'pulse1', wave: 'square', enterAt: 0.75 },
+      ],
+    };
+    const LAYERED_TRACK = { ...TRACK, chiptuneScore: LAYERED_SCORE };
+
+    it('is hidden when no channel has enterAt > 0', async () => {
+      render(<ChiptunePanel track={TRACK} onTrackUpdate={vi.fn()} />);
+      await screen.findByRole('button', { name: /preview loop/i });
+      expect(screen.queryByRole('slider', { name: /intensity/i })).toBeNull();
+    });
+
+    it('defaults to 1, fades buses live without restarting playback, and resets to 1 on double-click', async () => {
+      render(<ChiptunePanel track={LAYERED_TRACK} onTrackUpdate={vi.fn()} />);
+      const playBtn = await screen.findByRole('button', { name: /preview loop/i });
+      await act(async () => { fireEvent.click(playBtn); });
+      expect(audio.playCalls).toBe(1);
+      expect(audio.stopCalls).toBe(0);
+
+      const slider = screen.getByRole('slider', { name: /intensity/i });
+      expect(slider).toHaveValue('1');
+      expect(audio.getIntensity?.()).toBe(1);
+
+      fireEvent.change(slider, { target: { value: '0.45' } });
+      expect(slider).toHaveValue('0.45');
+      expect(audio.getIntensity?.()).toBe(0.45);
+      expect(audio.setIntensityCalls.at(-1)).toBe(0.45);
+      // Moving the slider never stops or restarts the loop.
+      expect(audio.playCalls).toBe(1);
+      expect(audio.stopCalls).toBe(0);
+
+      fireEvent.doubleClick(slider);
+      expect(slider).toHaveValue('1');
+      expect(audio.getIntensity?.()).toBe(1);
+      expect(audio.setIntensityCalls.at(-1)).toBe(1);
+    });
+
+    it('hides and resets intensity to 1 when switching to a score without enterAt', async () => {
+      const { rerender } = render(<ChiptunePanel track={LAYERED_TRACK} onTrackUpdate={vi.fn()} />);
+      const slider = await screen.findByRole('slider', { name: /intensity/i });
+      fireEvent.change(slider, { target: { value: '0.2' } });
+      expect(audio.getIntensity?.()).toBe(0.2);
+
+      rerender(<ChiptunePanel track={TRACK} onTrackUpdate={vi.fn()} />);
+      await waitFor(() => expect(screen.queryByRole('slider', { name: /intensity/i })).toBeNull());
+      expect(audio.getIntensity?.()).toBe(1);
     });
   });
 });

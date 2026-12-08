@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pitchToMidi, midiToFreq } from './pitchMath.js';
 import {
   chiptuneScoreSchema, sanitizeChiptuneScore,
-  buildScoreEvents, scoreDurationSec, scoreTotalSteps, CHIPTUNE_LIMITS,
+  buildScoreEvents, scoreDurationSec, scoreTotalSteps, scoreHasIntensityLayers, CHIPTUNE_LIMITS,
 } from './chiptuneScore.js';
 
 // A minimal valid score: 1 bar of 4/4 at 120 BPM, 4 steps/beat → 16 steps,
@@ -134,6 +134,22 @@ describe('chiptuneScoreSchema', () => {
     score.patterns.A.notes.pulse1[0].step = 1.5;
     expect(chiptuneScoreSchema.safeParse(score).success).toBe(false);
   });
+
+  it('accepts optional channel enterAt in [0, 1] and rejects out-of-range values', () => {
+    const score = validScore();
+    score.channels[0].enterAt = 0.75;
+    score.channels[1].enterAt = 0;
+    score.channels[2].enterAt = 0.4;
+    const parsed = chiptuneScoreSchema.safeParse(score);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data.channels.map((c) => c.enterAt)).toEqual([0.75, 0, 0.4]);
+
+    for (const bad of [-0.01, 1.01, Number.NaN, '0.5']) {
+      const invalid = validScore();
+      invalid.channels[0].enterAt = bad;
+      expect(chiptuneScoreSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
 });
 
 describe('sanitizeChiptuneScore', () => {
@@ -142,6 +158,31 @@ describe('sanitizeChiptuneScore', () => {
     expect(sanitizeChiptuneScore(null)).toBeNull();
     expect(sanitizeChiptuneScore('nope')).toBeNull();
     expect(sanitizeChiptuneScore({ version: 1 })).toBeNull();
+  });
+
+  it('preserves valid channel enterAt values and rejects invalid ones', () => {
+    const score = validScore();
+    score.channels[0].enterAt = 0.75;
+    score.channels[2].enterAt = 0.4;
+    const sanitized = sanitizeChiptuneScore(score);
+    expect(sanitized.channels.find((c) => c.id === 'pulse1').enterAt).toBe(0.75);
+    expect(sanitized.channels.find((c) => c.id === 'noise').enterAt).toBe(0.4);
+    expect(sanitized.channels.find((c) => c.id === 'triangle').enterAt).toBeUndefined();
+
+    score.channels[0].enterAt = 1.5;
+    expect(sanitizeChiptuneScore(score)).toBeNull();
+  });
+});
+
+describe('scoreHasIntensityLayers', () => {
+  it('is true only when at least one channel has enterAt > 0', () => {
+    const flat = validScore();
+    expect(scoreHasIntensityLayers(flat)).toBe(false);
+    flat.channels[0].enterAt = 0;
+    expect(scoreHasIntensityLayers(flat)).toBe(false);
+    flat.channels[2].enterAt = 0.4;
+    expect(scoreHasIntensityLayers(flat)).toBe(true);
+    expect(scoreHasIntensityLayers(null)).toBe(false);
   });
 });
 
@@ -205,5 +246,15 @@ describe('buildScoreEvents', () => {
     expect(scoreTotalSteps(score)).toBe(48);
     expect(scoreDurationSec(score)).toBeCloseTo(6);
     expect(buildScoreEvents(score).totalSec).toBeCloseTo(scoreDurationSec(score));
+  });
+
+  it('carries channelId and enterAt (defaulting omitted enterAt to 0) on every event', () => {
+    const score = validScore();
+    score.channels[0].enterAt = 0.75;
+    score.channels[2].enterAt = 0.4;
+    const { events } = buildScoreEvents(score);
+    expect(events.filter((e) => e.channelId === 'pulse1').every((e) => e.enterAt === 0.75)).toBe(true);
+    expect(events.filter((e) => e.channelId === 'triangle').every((e) => e.enterAt === 0)).toBe(true);
+    expect(events.filter((e) => e.channelId === 'noise').every((e) => e.enterAt === 0.4)).toBe(true);
   });
 });

@@ -31,6 +31,27 @@ const safeCall = makeSafeCall('chiptune playback');
 
 export { CHIPTUNE_NOISE_PRESETS };
 
+export const CHIPTUNE_INTENSITY_FADE = 0.15;
+
+/** True when at least one channel fades in above intensity 0. */
+export const scoreHasIntensityLayers = (score) =>
+  Boolean(score && Array.isArray(score.channels) && score.channels.some((c) => Number(c?.enterAt) > 0));
+
+/**
+ * Channel bus gain multiplier (0–1) for a channel's `enterAt` threshold at a
+ * given `intensity`. Channels with `enterAt` 0 (or missing) ignore the slider
+ * and stay at 1. Otherwise 0 at or below `enterAt`, 1 at or above
+ * `enterAt + 0.15`, and linear between.
+ */
+export function channelIntensityGain(enterAt, intensity) {
+  const threshold = Number(enterAt);
+  if (!(threshold > 0)) return 1;
+  const level = Number.isFinite(intensity) ? intensity : 1;
+  if (level <= threshold) return 0;
+  if (level >= threshold + CHIPTUNE_INTENSITY_FADE) return 1;
+  return Math.min(1, Math.max(0, (level - threshold) / CHIPTUNE_INTENSITY_FADE));
+}
+
 // MIDI number for a scientific-pitch STRING ("C4" = 60), or null — the shared
 // server/lib/pitchMath.js parser. Differs from scorePlayback.pitchToMidi, which
 // takes a parsed { letter, accidental, octave }.
@@ -46,9 +67,10 @@ export function buildChiptuneSchedule(score) {
     !score || !Array.isArray(score.channels) || !Array.isArray(score.order)
     || !(score.bpm > 0) || !(score.stepsPerBeat > 0) || !(score.beatsPerBar > 0)
   ) {
-    return { events: [], stepSec: 0, totalSec: 0 };
+    return { events: [], channels: [], stepSec: 0, totalSec: 0 };
   }
   const stepSec = 60 / (score.bpm * score.stepsPerBeat);
+  const channels = score.channels.map((c) => ({ id: c.id, enterAt: c.enterAt ?? 0 }));
   const channelsById = new Map(score.channels.map((c) => [c.id, c]));
   const events = [];
   let baseStep = 0;
@@ -67,9 +89,11 @@ export function buildChiptuneSchedule(score) {
         const freq = isNoise ? null : midiToFreq(parseChiptunePitch(note.pitch));
         if (isNoise ? !noise : !freq) continue;
         events.push({
+          channelId,
           wave: channel.wave,
           duty: channel.duty ?? 0.5,
           gain: channel.gain ?? 0.5,
+          enterAt: channel.enterAt ?? 0,
           freq,
           noise,
           startSec: (baseStep + note.step) * stepSec,
@@ -81,7 +105,7 @@ export function buildChiptuneSchedule(score) {
     baseStep += steps;
   }
   events.sort((a, b) => a.startSec - b.startSec);
-  return { events, stepSec, totalSec: baseStep * stepSec };
+  return { events, channels, stepSec, totalSec: baseStep * stepSec };
 }
 
 // --- WebAudio voices --------------------------------------------------------
@@ -160,24 +184,55 @@ function scheduleChipVoice(c, ev, startAt, destination, waveCache) {
 
 // --- Player -----------------------------------------------------------------
 
+const BUS_RAMP_TAU = 0.015; // short glide so sounding notes fade without popping
+
+const clampIntensity = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1;
+};
+
 /**
  * Looping chiptune preview player over the shared lookahead transport.
  * `getScore` is re-read on every play() so the preview always sounds the
  * freshest generation. Loops until stop() — `getTotalSec` is Infinity and the
  * cursor re-bases itself each pass, so the loop boundary is scheduler-exact.
  *
+ * Each channel gets its own GainNode bus into `master`. Notes keep being
+ * scheduled regardless of intensity; changing intensity glides each channel's
+ * bus smoothly so sounding notes fade in/out while staying in phase.
+ *
  * @param {() => object|null} getScore — returns the current score (or null)
- * @param {{ onLoop?: (loopCount:number) => void }} [callbacks]
- * @returns {{ play, stop, isPlaying, position, loopSec }} — `position()` is the
+ * @param {{ onLoop?: (loopCount:number) => void, getIntensity?: () => number }} [callbacks]
+ * @returns {{ play, stop, isPlaying, position, loopSec, setIntensity }} — `position()` is the
  *   elapsed preview time in seconds, MONOTONIC across loop passes (the cursor
  *   re-bases rather than restarting), and `loopSec()` the exact length of one
  *   pass, so a UI renders the per-pass playhead as `position() % loopSec()`.
  */
-export function createChiptunePlayer(getScore, { onLoop } = {}) {
+export function createChiptunePlayer(getScore, { onLoop, getIntensity } = {}) {
   let schedule = null;
   let master = null;
+  let channelBuses = new Map();
+  let lastIntensity = null;
   let waveCache = new Map();
   let cursor = { idx: 0, loopStartSec: 0, loops: 0 };
+
+  const readIntensity = () => (typeof getIntensity === 'function' ? clampIntensity(getIntensity()) : 1);
+
+  const applyIntensity = (value, immediate = false) => {
+    if (!channelBuses.size) return;
+    const c = ctx();
+    const now = c.currentTime;
+    for (const { bus, enterAt } of channelBuses.values()) {
+      const target = channelIntensityGain(enterAt, value);
+      if (immediate) {
+        bus.gain.value = target;
+        bus.gain.setValueAtTime(target, now);
+      } else {
+        bus.gain.setTargetAtTime(target, now, BUS_RAMP_TAU);
+      }
+    }
+    lastIntensity = value;
+  };
 
   const transport = createLookaheadTransport({
     getTotalSec: () => Infinity,
@@ -189,12 +244,23 @@ export function createChiptunePlayer(getScore, { onLoop } = {}) {
       master = c.createGain();
       master.gain.value = 1;
       master.connect(c.destination);
+      channelBuses = new Map();
+      for (const ch of built.channels) {
+        const bus = c.createGain();
+        bus.connect(master);
+        channelBuses.set(ch.id, { bus, enterAt: ch.enterAt });
+      }
+      applyIntensity(readIntensity(), true);
       waveCache = new Map();
       cursor = { idx: 0, loopStartSec: 0, loops: 0 };
       return true;
     },
     scheduleWindow: (now, startTime, track) => {
       if (!schedule || !master) return;
+      if (typeof getIntensity === 'function') {
+        const nextIntensity = readIntensity();
+        if (nextIntensity !== lastIntensity) applyIntensity(nextIntensity, false);
+      }
       const horizon = now + SCHEDULE_AHEAD;
       // Hand every event due inside the window to the audio clock; when the
       // list is exhausted, re-base onto the next loop pass and keep going.
@@ -210,7 +276,8 @@ export function createChiptunePlayer(getScore, { onLoop } = {}) {
         if (at >= horizon) break;
         cursor.idx += 1;
         if (at < now - 0.01) continue; // already past (first tick after a stall)
-        track(scheduleChipVoice(ctx(), ev, at, master, waveCache));
+        const destination = channelBuses.get(ev.channelId)?.bus ?? master;
+        track(scheduleChipVoice(ctx(), ev, at, destination, waveCache));
       }
     },
     seekCursors: () => { cursor = { idx: 0, loopStartSec: 0, loops: 0 }; },
@@ -219,6 +286,11 @@ export function createChiptunePlayer(getScore, { onLoop } = {}) {
     // playing. Claimed on play and released on teardown by the transport.
     audioSession: 'playback',
     onTeardown: () => {
+      for (const { bus } of channelBuses.values()) {
+        try { bus.disconnect(); } catch { /* already gone */ }
+      }
+      channelBuses.clear();
+      lastIntensity = null;
       if (master) { try { master.disconnect(); } catch { /* already gone */ } master = null; }
     },
   });
@@ -233,5 +305,6 @@ export function createChiptunePlayer(getScore, { onLoop } = {}) {
     // re-scale a playhead against a loop nobody is hearing yet. 0 before the
     // first play.
     loopSec: () => (schedule ? schedule.totalSec : 0),
+    setIntensity: (value) => applyIntensity(clampIntensity(value), false),
   };
 }

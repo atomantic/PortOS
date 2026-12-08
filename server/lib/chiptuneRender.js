@@ -58,13 +58,16 @@ function oscSample(wave, duty, phase) {
 /**
  * Render a validated score to mono Float32 PCM. Sample count is
  * round(totalSec · sampleRate) — whole-loop exact for seamless looping.
+ * Pass `channelId` to render a single-channel stem at the exact same length
+ * and sample rate as the full mix.
  */
-export function renderScoreToPcm(score, { sampleRate = CHIPTUNE_SAMPLE_RATE } = {}) {
+export function renderScoreToPcm(score, { sampleRate = CHIPTUNE_SAMPLE_RATE, channelId = null } = {}) {
   const { events, totalSec } = buildScoreEvents(score);
   const totalSamples = Math.max(1, Math.round(totalSec * sampleRate));
   const out = new Float32Array(totalSamples);
 
   for (const ev of events) {
+    if (channelId != null && ev.channelId !== channelId) continue;
     const start = Math.floor(ev.startSec * sampleRate);
     const end = Math.min(totalSamples, Math.round((ev.startSec + ev.durSec) * sampleRate));
     const durSamples = end - start;
