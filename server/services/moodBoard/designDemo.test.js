@@ -27,6 +27,13 @@ describe('scopeCss', () => {
     expect(css).not.toContain('evil.example');
     expect(css).not.toContain('@import');
   });
+
+  it('keeps keyframe names stable when a refined demo sends them back', () => {
+    const once = scopeCss('@keyframes blink { to { opacity: .2 } } .lamp { animation: blink 1s infinite; }');
+    const twice = scopeCss(once);
+    expect(twice).toContain('@keyframes taste-blink-0');
+    expect(twice).toContain('animation:taste-blink-0');
+  });
 });
 
 describe('sanitizeFragment', () => {
@@ -68,6 +75,21 @@ describe('isDesignDemoResponse', () => {
     expect(isDesignDemoResponse(value)).toBe(true);
     expect(isDesignDemoResponse({ ...value, regions: value.regions.slice(0, 5) })).toBe(false);
   });
+
+  it('takes plain-language rules and up to sixteen pieces', () => {
+    const base = {
+      feels: 'dense', signature: 'bezel', application: 'CORE desk', css: '', tokens: {},
+      rules: ['edges stay hard', 'light comes from the screen', 'type is set tight'],
+      regions: [
+        { name: 'Palette · x', html: '' }, { name: 'Fonts · x', html: '' }, { name: 'Type · x', html: '' },
+        { name: 'Signature · x', html: '' },
+        { name: 'Application · CORE', html: '<div class="shell"><nav>CORE</nav><main>phosphor ready on the desk, with a command row</main></div>' },
+      ],
+    };
+    const pieces = (n) => Array.from({ length: n }, (_, i) => ({ name: `Motion · sweep ${i}`, html: '<div></div>' }));
+    expect(isDesignDemoResponse({ ...base, regions: [...base.regions, ...pieces(11)] })).toBe(true);
+    expect(isDesignDemoResponse({ ...base, regions: [...base.regions, ...pieces(12)] })).toBe(false);
+  });
 });
 
 describe('assembleDesignDemo', () => {
@@ -98,5 +120,24 @@ describe('assembleDesignDemo', () => {
     expect(html).toContain('class="prompt"');
     expect(html).not.toMatch(/<script/i);
     expect(html).not.toContain('#00ff00');
+  });
+
+  it('drops the last kit pieces that do not fit instead of failing the page', () => {
+    const big = (label) => `<div class="${label}">${'x'.repeat(5900)}</div>`;
+    const { html } = assembleDesignDemo({
+      feels: 'f', rules: ['a', 'b', 'c'], avoid: [], signature: 's', application: 'A',
+      tokens: {}, css: `.a { color: red; } ${'.b { color: blue; } '.repeat(900)}`,
+      regions: [
+        { name: 'Palette · p', html: big('p') }, { name: 'Fonts · f', html: big('f') },
+        { name: 'Type · t', html: big('t') }, { name: 'Signature · s', html: big('s') },
+        ...Array.from({ length: 11 }, (_, i) => ({ name: `Widget · w${i}`, html: big(`w${i}`) })),
+        { name: 'Application · A', html: big('app') },
+      ],
+      palette: [],
+    });
+    expect(html.length).toBeLessThanOrEqual(100_000);
+    expect(html).toContain('Signature · s');
+    expect(html).toContain('Widget · w0');
+    expect(html).not.toContain('Widget · w10');
   });
 });

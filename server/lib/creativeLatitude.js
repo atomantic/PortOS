@@ -133,6 +133,7 @@ export const CREATIVE_NAMES = Object.freeze([
   'mood-board-composite-style',
   'mood-board-extract-taste',
   'mood-board-generate-more',
+  'mood-board-refine-taste',
   'mood-board-style-synthesis',
   'series-review-feedback', // routes the user's free-text notes back into the series
   'taste-deep-question', // follow-up questions that cite the user's named books/music

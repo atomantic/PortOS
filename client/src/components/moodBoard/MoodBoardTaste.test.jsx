@@ -29,7 +29,7 @@ describe('MoodBoardTaste', () => {
   it('describes the design demo before one has been built', () => {
     render(<MoodBoardTaste board={{ items: [] }} extracting={false} extractTaste={() => {}} busy={false} />);
     expect(screen.getByRole('button', { name: 'Extract taste' })).toBeEnabled();
-    expect(screen.getByText(/dashboard in this board/)).toBeInTheDocument();
+    expect(screen.getByText(/reference kit from the pins/)).toBeInTheDocument();
   });
 
   it('points at the demo once it is saved', () => {

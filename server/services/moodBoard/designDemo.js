@@ -1,7 +1,8 @@
 /**
  * Assemble a mood board's taste into one sandboxed HTML design demo.
- * The page is a personal dashboard in the board's look, plus palette, type,
- * signature, and the widgets that look is made of. Markup and CSS only.
+ * The page is a reference kit in the board's look: palette, type, signature,
+ * the pieces that look is made of, and one composition built from them.
+ * Markup and CSS only.
  */
 
 const SCOPE = '.taste-root';
@@ -44,6 +45,8 @@ const ATTR_CANONICAL = Object.freeze({
 });
 const INPUT_TYPES = new Set(['text', 'search', 'checkbox', 'radio', 'range', 'button']);
 const REQUIRED_KINDS = ['palette', 'fonts', 'type', 'signature', 'application'];
+const MAX_REGIONS = 16;
+const MAX_KIT_PIECES = MAX_REGIONS - REQUIRED_KINDS.length;
 const KIND_ORDER = ['palette', 'fonts', 'type', 'signature'];
 
 function fail(message) {
@@ -70,8 +73,8 @@ export function isDesignDemoResponse(value) {
   if (typeof value.css !== 'string') return false;
   if (!value.tokens || typeof value.tokens !== 'object' || Array.isArray(value.tokens)) return false;
   if (!Array.isArray(value.rules) || !Array.isArray(value.regions)) return false;
-  const numbered = value.rules.filter((rule) => typeof rule === 'string' && /\d/.test(rule));
-  if (numbered.length < 3 || value.regions.length < 6 || value.regions.length > 12) return false;
+  const rules = value.rules.filter((rule) => typeof rule === 'string' && rule.trim());
+  if (rules.length < 3 || value.regions.length < 6 || value.regions.length > MAX_REGIONS) return false;
   const kinds = new Set(value.regions.map((region) => regionKind(region?.name)));
   if (!REQUIRED_KINDS.every((kind) => kinds.has(kind)) || !kinds.has('widget')) return false;
   const application = value.regions.find((region) => regionKind(region?.name) === 'application');
@@ -301,7 +304,9 @@ function scopeBlock(css, keyframes) {
     if (/^@(?:media|supports)\b/i.test(prelude)) out += `${prelude}{${scopeBlock(body, keyframes)}}`;
     else if (/^@keyframes\b/i.test(prelude)) {
       const raw = prelude.replace(/^@keyframes\s+/i, '').trim();
-      const safe = raw.replace(/[^A-Za-z0-9_-]/g, '') || 'motion';
+      // A refined demo sends back names this scoper already wrote; unwrap them so
+      // each refinement does not grow `taste-taste-…-0-0`.
+      const safe = raw.replace(/^taste-(.+)-\d+$/, '$1').replace(/[^A-Za-z0-9_-]/g, '') || 'motion';
       const name = `taste-${safe}-${keyframes.size}`;
       if (raw) keyframes.set(raw, name);
       out += `@keyframes ${name}{${body}}`;
@@ -341,7 +346,7 @@ function takeRegions(regions) {
   const missing = REQUIRED_KINDS.filter((kind) => !seen.has(kind));
   if (missing.length) fail(`The design demo is missing: ${missing.join(', ')}`);
   if (!kept.some((region) => region.kind === 'widget')) fail('The design demo has no widget from the references');
-  const widgets = kept.filter((region) => region.kind === 'widget').slice(0, 7);
+  const widgets = kept.filter((region) => region.kind === 'widget').slice(0, MAX_KIT_PIECES);
   const ordered = [
     ...KIND_ORDER.map((kind) => kept.find((region) => region.kind === kind)),
     ...widgets,
@@ -376,7 +381,7 @@ export function assembleDesignDemo({ feels, rules, avoid, signature, application
   const ruleLines = (Array.isArray(rules) ? rules : []).map((rule) => `- ${commentSafe(rule)}`).join('\n');
   const avoidLine = (Array.isArray(avoid) ? avoid : []).map(commentSafe).join('; ');
   const title = escapeHtml(String(application || 'Design demo').slice(0, 120));
-  const html = `<!doctype html>
+  const page = (sheet) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -421,12 +426,23 @@ body { margin: 0; background: var(--canvas); color: var(--canvas-ink); font: 13p
 <p class="feel">${escapeHtml(feels || '')}</p>
 <section class="application taste-root">${applicationHtml}</section>
 <section class="sheet">
-${cardHtml.map((card) => `<article class="card" style="--w: ${card.w}px"><h2>${escapeHtml(card.name)}</h2><div class="stage taste-root">${card.html}</div></article>`).join('\n')}
+${sheet}
 </section>
 <details class="rules"><summary>Rules</summary><ul>${(Array.isArray(rules) ? rules : []).map((rule) => `<li>${escapeHtml(rule)}</li>`).join('')}</ul>${avoidLine ? `<p>Avoid: ${escapeHtml(avoid.join('; '))}</p>` : ''}<p>${escapeHtml(signature || '')}</p></details>
 </body>
 </html>`;
-  if (html.length > DEMO_HTML_MAX) fail('The design demo was too large');
+  // The required cards always ship. Kit pieces are added in order while the
+  // page fits, so a long answer loses its last pieces instead of failing.
+  const articles = cardHtml.map((card) => `<article class="card" style="--w: ${card.w}px"><h2>${escapeHtml(card.name)}</h2><div class="stage taste-root">${card.html}</div></article>`);
+  const kept = articles.slice(0, KIND_ORDER.length);
+  let size = page(kept.join('\n')).length;
+  for (const article of articles.slice(KIND_ORDER.length)) {
+    if (size + article.length + 1 > DEMO_HTML_MAX) break;
+    kept.push(article);
+    size += article.length + 1;
+  }
+  if (kept.length === KIND_ORDER.length || size > DEMO_HTML_MAX) fail('The design demo was too large');
+  const html = page(kept.join('\n'));
   if (/<\s*script/i.test(html) || /javascript\s*:/i.test(html)) fail('The design demo included a script');
   return { html, tokens: resolved };
 }

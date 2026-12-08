@@ -82,6 +82,24 @@ export const extractMoodBoardTaste = (id, { providerId, model, effort } = {}, op
     ...options,
   });
 
+// Refine the saved design demo with any enabled provider: the operator's
+// instructions, the pins to look at, and an optional gallery reference image.
+// Resolves to the updated board. The preview returns the exact prompt it would
+// send (`{ sentPrompt, promptAdditions, imageDelivery, images }`) without a model call.
+export const refineMoodBoardTaste = (id, { providerId, model, effort, itemIds, instructions, referenceImage } = {}, options = {}) =>
+  request(`/mood-boards/${encodeURIComponent(id)}/refine-taste`, {
+    method: 'POST',
+    body: JSON.stringify({ providerId, model, effort, itemIds, instructions, referenceImage }),
+    ...options,
+  });
+
+export const previewMoodBoardTasteRefine = ({ boardId, providerId, itemIds, instructions, referenceImage } = {}, options = {}) =>
+  request(`/mood-boards/${encodeURIComponent(boardId)}/refine-taste/preview`, {
+    method: 'POST',
+    body: JSON.stringify({ providerId, itemIds, instructions, referenceImage }),
+    ...options,
+  });
+
 export const composeMoodBoardPrompt = (id, { providerId, model, effort } = {}, options = {}) =>
   request(`/mood-boards/${encodeURIComponent(id)}/compose-prompt`, {
     method: 'POST',
