@@ -1,7 +1,7 @@
 /**
  * Agent tools that start a Code Animation benchmark and call its creative tools.
  *
- * The registry gate still applies. Provider policy and the pure-code asset lock
+ * The registry gate still applies. Provider policy and the music-only benchmark lock
  * are enforced inside the code-animation services, not only here. Those services
  * load when a tool runs, so listing the registry does not pull the story catalog.
  */
@@ -25,14 +25,14 @@ const CREATIVE_TOOL_NAMES = [
 const creativeDispatchSchema = z.object({
   name: z.enum(CREATIVE_TOOL_NAMES),
   args: z.record(z.any()).optional(),
-  assetMode: z.enum(['pure-code', 'creative']).default('creative'),
+  assetMode: z.enum(['pure-code', 'music', 'creative']).default('creative'),
   providerPolicy: z.enum(CREATIVE_PROVIDER_POLICIES).optional(),
 }).strict();
 
 export const CODE_ANIMATION_AGENT_TOOLS = [
   {
     name: 'code_animation_list_tasks',
-    description: 'List Code Animation tasks, including The Last Resort fixed benchmark and variations, plus which creative tools a creative-mode run may call and how providers are classified.',
+    description: 'List Code Animation tasks, including The Last Resort fixed benchmark and variations, the tools each task may call, and how providers are classified.',
     costClass: COST_FREE,
     schema: z.object({}).strict(),
     parameters: { type: 'object', properties: {} },
@@ -40,14 +40,14 @@ export const CODE_ANIMATION_AGENT_TOOLS = [
   },
   {
     name: 'code_animation_start_task',
-    description: 'Queue The Last Resort benchmark (fixed brief or variations) for one or more models. The fixed task takes no seed and stays a pure-code, no-asset document. providerPolicy overrides the install default for this run only.',
+    description: 'Queue The Last Resort benchmark (fixed 150 s brief or variations) for one or more models. The fixed task takes no seed. Those tasks may use music tools only; picture stays procedural. providerPolicy overrides the install default for this run only.',
     costClass: COST_LLM,
     longRunning: true,
     schema: codeAnimationTaskStartSchema,
     parameters: {
       type: 'object',
       properties: {
-        taskId: { type: 'string', description: 'story-baseline-v2 (fixed) or story-last-resort-variations.' },
+        taskId: { type: 'string', description: 'story-baseline-v3 (150 s fixed) or story-last-resort-variations-v2.' },
         models: { type: 'array', description: 'Local runtime targets: { backend, modelId }.' },
         routes: { type: 'array', description: 'Provider routes: { providerId, model, effort }.' },
         seed: { type: 'string', description: 'Optional variation seed. Refused for the fixed benchmark.' },
@@ -59,7 +59,7 @@ export const CODE_ANIMATION_AGENT_TOOLS = [
   },
   {
     name: 'code_animation_use_tool',
-    description: 'Call a creative tool (music, catalog cast and sets, image, or video) for a creative-mode animation. Refused for the pure-code benchmark. Paid providers are refused unless the run policy is allow-paid.',
+    description: 'Call a creative tool. Last Resort benchmark runs use assetMode music, which allows music_create, music_analyze, and music_import_suno only. creative allows catalog, image, and video too. pure-code refuses every tool. Paid providers are refused unless the run policy is allow-paid.',
     costClass: COST_RENDER,
     longRunning: true,
     schema: creativeDispatchSchema,
@@ -68,7 +68,7 @@ export const CODE_ANIMATION_AGENT_TOOLS = [
       properties: {
         name: { type: 'string', description: 'music_create, music_analyze, music_import_suno, catalog_search, catalog_create, catalog_load, catalog_sheet, image_generate, or video_generate.' },
         args: { type: 'object' },
-        assetMode: { type: 'string', enum: ['creative', 'pure-code'] },
+        assetMode: { type: 'string', enum: ['music', 'creative', 'pure-code'], description: 'music for The Last Resort benchmark, creative for the full toolset, pure-code to refuse tools.' },
         providerPolicy: { type: 'string', enum: ['local-free', 'allow-paid'] },
       },
       required: ['name'],

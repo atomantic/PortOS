@@ -24,7 +24,7 @@ import { splashHarnessTarget } from '../../lib/provider/splashHarnessContext.js'
 import {
   HTML_BRIEF_MAX_CHARS, HTML_PAGE_DEFAULT_BRIEFS, HTML_PAGES_MAX, htmlPagePlanPrompt, htmlPagePrompt, htmlPagePromptParts, extractHtmlDocument, extractHtmlPagePlan, scoreHtmlPage, scoreHtmlPages,
 } from '../../lib/htmlPageBench.js';
-import { HTML_STORY_CHALLENGES, htmlStoryDirectedRenderPrompt, htmlStoryIsDirector, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
+import { HTML_STORY_CHALLENGES, htmlStoryDirectedRenderPrompt, htmlStoryIsDirector, htmlStoryMusicChoice, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
 import { listRuntimeModels } from '../localModelAssessments.js';
 import { generate } from '../modelCapabilityTests.js';
 import { trackedRenderMap } from '../renderActivity.js';
@@ -100,7 +100,11 @@ export async function listSelectableModels() {
 
 /** A run without its generated HTML, plans and prompts: the list refetches on every progress event, and the pages are read one run at a time. */
 const summarize = ({ prompts, planPrompts, ...run }) => ({
-  ...run, pages: (run.pages || []).map(({ html, plan, planPrompt, prompt, ...page }) => page),
+  ...run,
+  pages: (run.pages || []).map(({ html, plan, planPrompt, prompt, ...page }) => {
+    const musicChoice = htmlStoryMusicChoice(html);
+    return musicChoice ? { ...page, musicChoice } : page;
+  }),
 });
 
 /** Stored run summaries, newest first. A run still marked active that this process is not working on was cut off by a restart. */

@@ -18,7 +18,7 @@ import {
   CREATIVE_PROVIDER_PAID,
   CREATIVE_PROVIDER_POLICIES,
   CREATIVE_PROVIDER_POLICY_DEFAULT,
-} from '../codeAnimation/benchmarkParams.js';
+} from './benchmarkParams.js';
 
 export {
   CREATIVE_PROVIDER_LOCAL_FREE,

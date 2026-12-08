@@ -329,7 +329,7 @@ const TASK_INTERVAL_DEFAULTS = {
   'music-video-autopilot': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Autonomous run', providerId: null, model: null, prompt: null, taskMetadata: { musicVideoAutopilot: normalizeAutopilotParams({}) } },
   // Queues The Last Resort fixed benchmark once a provider is chosen on the card.
   // Variations and extra models live in taskMetadata.codeAnimationBenchmark.
-  'code-animation-benchmark': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Last Resort benchmark', providerId: null, model: null, prompt: null, taskMetadata: { codeAnimationBenchmark: { taskId: 'story-baseline-v2' } } },
+  'code-animation-benchmark': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Last Resort benchmark', providerId: null, model: null, prompt: null, taskMetadata: { codeAnimationBenchmark: { taskId: 'story-baseline-v3' } } },
   'universe-bible-describe': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { universeId: 'all', scope: 'all', depth: 'full', maxEntries: 10 } },
   'universe-bible-images':   { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { universeId: 'all', scope: 'all', maxEntries: 10, requireDescribed: false } }
 };
@@ -547,7 +547,7 @@ export const TASK_TYPE_PROMPT_INFO = Object.freeze({
   }),
   'code-animation-benchmark': Object.freeze({
     mode: 'programmatic',
-    description: 'PortOS queues The Last Resort benchmark itself — no agent and no prompt template. Choose the provider and model on this card. taskMetadata.codeAnimationBenchmark.taskId selects the fixed brief (story-baseline-v2) or variations (story-last-resort-variations).'
+    description: 'PortOS queues the 150-second Last Resort benchmark itself — no agent and no prompt template. Choose the provider and model on this card. taskMetadata.codeAnimationBenchmark.taskId selects the fixed brief (story-baseline-v3) or variations (story-last-resort-variations-v2).'
   }),
   'universe-bible-describe': Object.freeze({
     mode: 'programmatic',

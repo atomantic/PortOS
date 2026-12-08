@@ -7,11 +7,11 @@ import { buttonPrimary, buttonSecondary, inputClass, labelClass } from './codeAn
 
 /**
  * Starts The Last Resort benchmark without retyping the brief, and sets the
- * install-wide creative provider policy. The fixed benchmark stays pure code.
+ * install-wide creative provider policy. The benchmark may use music tools. Picture stays procedural.
  */
 export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   const [catalog, setCatalog] = useState(null);
-  const [taskId, setTaskId] = useState('story-baseline-v2');
+  const [taskId, setTaskId] = useState('story-baseline-v3');
   const [runPolicy, setRunPolicy] = useState('');
   const [seed, setSeed] = useState('');
   const [starting, setStarting] = useState(false);
@@ -69,13 +69,13 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
         <Clapperboard className="h-4 w-4 text-port-accent" /> Benchmark task
       </h2>
       <p className="text-xs text-gray-400">
-        The Last Resort fixed benchmark and its variations are selectable tasks. Both stay pure code: one offline document, no music, catalog items, or generated pictures. Creative mode, used by Generate animation, may call those tools. Provider policy is enforced on the server.
+        The Last Resort benchmark is a 150-second film. The model chooses the music. Picture stays drawn in the document. Music tools follow the provider policy. Catalog, image, and video tools stay off for this benchmark.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label htmlFor="ca-benchmark-task" className={labelClass}>Task</label>
           <select id="ca-benchmark-task" className={inputClass} value={task?.id || taskId} onChange={(event) => setTaskId(event.target.value)}>
-            {(catalog?.tasks || [{ id: 'story-baseline-v2', label: 'The Last Resort: fixed benchmark' }]).map((item) => (
+            {(catalog?.tasks || [{ id: 'story-baseline-v3', label: 'The Last Resort: fixed benchmark' }]).map((item) => (
               <option key={item.id} value={item.id}>{item.label}</option>
             ))}
           </select>

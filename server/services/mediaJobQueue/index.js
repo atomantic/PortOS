@@ -302,7 +302,7 @@ export function assertMediaQueueRoom(count = 1) {
 // before admission.
 export async function enqueueJob(job, { jobId } = {}) {
   if (job?.creativeProviderPolicy) {
-    const { assertCreativeProviderAllowed } = await import('../../lib/creative/providerPolicy.js');
+    const { assertCreativeProviderAllowed } = await import('../../lib/codeAnimation/providerPolicy.js');
     const kind = job.kind === 'audio' ? 'music' : 'media';
     const id = job.kind === 'audio' ? job.params?.engine : job.params?.mode;
     if (id) assertCreativeProviderAllowed({ kind, id }, job.creativeProviderPolicy);

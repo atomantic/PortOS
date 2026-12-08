@@ -88,7 +88,7 @@ describe('programmatic scheduled handlers — shipped params', () => {
       // and model) plus taskMetadata, not a Quota Burn form.
       if (taskType === 'code-animation-benchmark') {
         expect(params).toEqual({});
-        expect(DEFAULT_TASK_INTERVALS[taskType].taskMetadata).toEqual({ codeAnimationBenchmark: { taskId: 'story-baseline-v2' } });
+        expect(DEFAULT_TASK_INTERVALS[taskType].taskMetadata).toEqual({ codeAnimationBenchmark: { taskId: 'story-baseline-v3' } });
         continue;
       }
       expect(Object.keys(params).length, taskType).toBeGreaterThan(0);

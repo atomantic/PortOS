@@ -2,7 +2,7 @@
  * Loads the install's creative provider policy and refuses a dispatch the run is not allowed to make.
  */
 
-import { assertCreativeProviderAllowed, resolveCreativeProviderPolicy } from '../../lib/creative/providerPolicy.js';
+import { assertCreativeProviderAllowed, resolveCreativeProviderPolicy } from '../../lib/codeAnimation/providerPolicy.js';
 
 /** Per-run override, else `settings.creativeProviders.policy`, else local-free. */
 export async function resolveCodeAnimationProviderPolicy(override) {

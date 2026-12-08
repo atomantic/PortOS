@@ -11,7 +11,7 @@ import {
   presentCodeAnimationTask,
 } from '../../lib/codeAnimation/tasks.js';
 import { CREATIVE_PROVIDER_POLICIES, CREATIVE_PROVIDER_POLICY_DEFAULT } from '../../lib/codeAnimation/benchmarkParams.js';
-import { creativeProviderCatalog } from '../../lib/creative/providerPolicy.js';
+import { creativeProviderCatalog } from '../../lib/codeAnimation/providerPolicy.js';
 import { listCodeAnimationCreativeTools } from './creativeTools.js';
 import { enforceCodeAnimationProvider, resolveCodeAnimationProviderPolicy } from './providerPolicy.js';
 
@@ -33,14 +33,14 @@ export async function describeCodeAnimationTasks() {
 
 /**
  * Queue the benchmark for the selected local models and provider routes.
- * Pure-code tasks never attach assets. Provider policy is checked before any model is called.
+ * Provider policy is checked before any model is called. The benchmark may use music tools; picture stays in the document.
  */
 export async function startCodeAnimationTask({ taskId, models = [], routes = [], seed, providerPolicy }, deps = {}) {
   const task = codeAnimationTask(taskId);
   if (!task) throw fail(400, 'UNKNOWN_TASK', `Unknown code animation task: ${taskId}`);
   const mode = codeAnimationAssetMode(task.assetMode);
   if (!mode || mode.allowsAssets) {
-    throw fail(500, 'TASK_ASSET_MODE', `Task ${taskId} is not a pure-code benchmark`);
+    throw fail(500, 'TASK_ASSET_MODE', `Task ${taskId} is not a benchmark asset mode`);
   }
   if (!task.acceptsSeed && seed) throw fail(400, 'TASK_SEED_FORBIDDEN', 'The fixed benchmark does not take a seed');
   if (models.length + routes.length < 1) throw fail(400, 'TASK_TARGET_REQUIRED', 'Pick at least one model');
@@ -71,6 +71,7 @@ export async function startCodeAnimationTask({ taskId, models = [], routes = [],
     task: presentCodeAnimationTask(task),
     assetMode: mode.id,
     allowsAssets: false,
+    tools: mode.tools,
     providerPolicy: policy,
     runs,
   };

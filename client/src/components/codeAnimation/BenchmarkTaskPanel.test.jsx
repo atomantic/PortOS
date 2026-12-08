@@ -24,8 +24,8 @@ import BenchmarkTaskPanel from './BenchmarkTaskPanel';
 const catalog = {
   providerPolicy: 'local-free',
   tasks: [
-    { id: 'story-baseline-v2', label: 'The Last Resort: fixed benchmark', summary: 'Locked brief.', acceptsSeed: false, assetMode: 'pure-code' },
-    { id: 'story-last-resort-variations', label: 'The Last Resort: variations', summary: 'Each model writes a variation.', acceptsSeed: true, assetMode: 'pure-code' },
+    { id: 'story-baseline-v3', label: 'The Last Resort: fixed benchmark', summary: 'Locked brief.', acceptsSeed: false, assetMode: 'music' },
+    { id: 'story-last-resort-variations-v2', label: 'The Last Resort: variations', summary: 'Each model writes a variation.', acceptsSeed: true, assetMode: 'music' },
   ],
 };
 
@@ -36,15 +36,15 @@ describe('BenchmarkTaskPanel', () => {
     const user = userEvent.setup();
     render(<BenchmarkTaskPanel providerId="codex" model="gpt-5.6-terra" effort="high" />);
     expect(await screen.findByRole('heading', { name: 'Benchmark task' })).toBeTruthy();
-    expect(screen.getByText(/pure code/i)).toBeTruthy();
+    expect(screen.getByText(/150-second film/i)).toBeTruthy();
     expect(screen.queryByLabelText(/Variation seed/)).toBeNull();
-    await user.selectOptions(screen.getByLabelText('Task'), 'story-last-resort-variations');
+    await user.selectOptions(screen.getByLabelText('Task'), 'story-last-resort-variations-v2');
     expect(screen.getByLabelText(/Variation seed/)).toBeTruthy();
-    await user.selectOptions(screen.getByLabelText('Task'), 'story-baseline-v2');
+    await user.selectOptions(screen.getByLabelText('Task'), 'story-baseline-v3');
     await user.selectOptions(screen.getByLabelText('This run'), 'allow-paid');
     await user.click(screen.getByRole('button', { name: 'Run benchmark' }));
     expect(api.startCodeAnimationTask).toHaveBeenCalledWith({
-      taskId: 'story-baseline-v2',
+      taskId: 'story-baseline-v3',
       routes: [{ providerId: 'codex', model: 'gpt-5.6-terra', effort: 'high' }],
       providerPolicy: 'allow-paid',
     }, { silent: true });

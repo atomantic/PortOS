@@ -264,7 +264,7 @@ async function runPromptThroughProviderAdmitted(rawArgs) {
   // Code Animation authoring, review, and repair all share this source prefix.
   // The policy is enforced here so a caller cannot skip it by forgetting the check.
   if (rawArgs.source.startsWith('code-animation-')) {
-    const { assertCreativeProviderAllowed } = await import('../lib/creative/providerPolicy.js');
+    const { assertCreativeProviderAllowed } = await import('../lib/codeAnimation/providerPolicy.js');
     const policy = rawArgs.creativeProviderPolicy
       || await (await import('./codeAnimation/providerPolicy.js')).resolveCodeAnimationProviderPolicy();
     assertCreativeProviderAllowed({ kind: 'llm', provider: rawArgs.provider }, policy);

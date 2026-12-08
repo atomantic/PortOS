@@ -29,7 +29,7 @@ export default function StoryChallengeFields({ challenge, seed, setSeed, problem
           <p className="text-xs text-gray-400">Every model gets the same locked brief. No planning pass.</p>
         </>
       )}
-      <p className="text-xs text-gray-400">Compare story clarity, motion, lighting and how sound lands on each beat. Open a result full size to start audio. The automated checks only score the HTML structure.</p>
+      <p className="text-xs text-gray-400">Compare story clarity, motion, lighting, the music choice, and how the picture syncs to it. Open a result full size to start audio. The automated checks only score the HTML structure.</p>
       <details className="rounded-lg border border-port-border bg-port-bg px-3 py-2 text-xs text-gray-400">
         <summary className="cursor-pointer text-gray-300">Show the full {director ? 'prompts' : 'prompt'}</summary>
         {director && (

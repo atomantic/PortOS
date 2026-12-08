@@ -14,6 +14,15 @@ const deps = () => ({
 });
 
 describe('code animation creative tools', () => {
+  it('allows music tools on the benchmark and still refuses picture tools', async () => {
+    const doubles = deps();
+    const song = await dispatchCodeAnimationCreativeTool('music_create', { prompt: 'dusty oscillators', engine: 'acestep' }, { assetMode: 'music', deps: doubles });
+    expect(song.result.jobId).toBe('audio-1');
+    await expect(dispatchCodeAnimationCreativeTool('image_generate', { prompt: 'a terminal' }, { assetMode: 'music', deps: doubles }))
+      .rejects.toMatchObject({ code: 'ASSET_MODE_FORBIDDEN' });
+    expect(doubles.enqueueJob).not.toHaveBeenCalled();
+  });
+
   it('refuses every tool for the pure-code benchmark before calling a service', async () => {
     const doubles = deps();
     await expect(dispatchCodeAnimationCreativeTool('music_create', { prompt: 'a drone' }, { assetMode: 'pure-code', deps: doubles }))

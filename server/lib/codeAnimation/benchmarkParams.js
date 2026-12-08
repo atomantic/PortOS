@@ -8,11 +8,11 @@
 import { z } from '../schema/index.js';
 
 export const CODE_ANIMATION_BENCHMARK_TASK_IDS = Object.freeze([
-  'story-baseline-v2',
-  'story-last-resort-variations',
+  'story-baseline-v3',
+  'story-last-resort-variations-v2',
 ]);
-export const CODE_ANIMATION_FIXED_BENCHMARK_ID = 'story-baseline-v2';
-export const CODE_ANIMATION_VARIATIONS_ID = 'story-last-resort-variations';
+export const CODE_ANIMATION_FIXED_BENCHMARK_ID = 'story-baseline-v3';
+export const CODE_ANIMATION_VARIATIONS_ID = 'story-last-resort-variations-v2';
 
 export const CREATIVE_PROVIDER_LOCAL_FREE = 'local-free';
 export const CREATIVE_PROVIDER_PAID = 'paid';

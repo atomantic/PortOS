@@ -1,8 +1,9 @@
 /**
  * Creative tools a Code Animation run may call. Each one wraps a service the music-video pipeline already uses.
  *
- * Pure-code benchmark runs cannot call them. Creative runs can, and every provider they name is checked
- * against the run's provider policy before the service is reached.
+ * Pure-code runs cannot call them. Music-mode benchmark runs may call the music tools only.
+ * Creative runs may call all of them. Every provider they name is checked against the run's
+ * provider policy before the service is reached.
  */
 
 import { z } from '../../lib/schema/index.js';
@@ -213,8 +214,13 @@ export async function dispatchCodeAnimationCreativeTool(name, args = {}, { asset
   if (!tool) throw fail(404, 'UNKNOWN_TOOL', `Unknown code animation tool: ${name}`);
   const mode = codeAnimationAssetMode(assetMode);
   if (!mode) throw fail(400, 'UNKNOWN_ASSET_MODE', `Unknown asset mode: ${assetMode}`);
-  if (!mode.allowsAssets) {
-    throw fail(403, 'ASSET_MODE_FORBIDDEN', 'The pure-code benchmark cannot use music, catalog items, or generated images and video. Those tools are for creative-mode animations.');
+  if (Array.isArray(mode.tools) && !mode.tools.includes(name)) {
+    throw fail(403, 'ASSET_MODE_FORBIDDEN', mode.tools.length
+      ? 'This benchmark may use music tools only. Picture stays procedural code, so catalog, image, and video tools are refused.'
+      : 'This run cannot use music, catalog items, or generated images and video.');
+  }
+  if (!mode.allowsAssets && !Array.isArray(mode.tools)) {
+    throw fail(403, 'ASSET_MODE_FORBIDDEN', 'This run cannot use music, catalog items, or generated images and video.');
   }
   const parsed = tool.schema.parse(args ?? {});
   const result = await runTool(name, parsed, { providerPolicy, deps });

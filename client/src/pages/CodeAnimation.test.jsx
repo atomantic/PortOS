@@ -45,8 +45,8 @@ vi.mock('../services/apiCodeAnimation.js', () => ({
   cancelCodeAnimationGeneration: vi.fn(),
   listCodeAnimationTasks: vi.fn().mockResolvedValue({
     tasks: [
-      { id: 'story-baseline-v2', label: 'The Last Resort: fixed benchmark', summary: 'Locked brief.', acceptsSeed: false, assetMode: 'pure-code' },
-      { id: 'story-last-resort-variations', label: 'The Last Resort: variations', summary: 'Variation seed.', acceptsSeed: true, assetMode: 'pure-code' },
+      { id: 'story-baseline-v3', label: 'The Last Resort: fixed benchmark', summary: 'Locked brief.', acceptsSeed: false, assetMode: 'music' },
+      { id: 'story-last-resort-variations-v2', label: 'The Last Resort: variations', summary: 'Variation seed.', acceptsSeed: true, assetMode: 'music' },
     ],
     providerPolicy: 'local-free',
   }),
