@@ -844,7 +844,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
 
         {/* Footer with version and notifications */}
         <div className={`border-t border-port-border ${collapsed ? 'lg:flex lg:justify-center lg:p-2 px-3 py-2.5' : 'px-3 py-2.5'}`}>
-          <div className={`flex flex-col items-center gap-2 ${collapsed ? 'lg:flex-col lg:justify-center lg:gap-1' : 'lg:flex-row lg:items-center lg:justify-between lg:gap-0'}`}>
+          <div className={`flex flex-col items-center gap-2 min-w-0 ${collapsed ? 'lg:flex-col lg:justify-center lg:gap-1' : 'pointer-fine:lg:flex-row pointer-fine:lg:items-center pointer-fine:lg:justify-between pointer-fine:lg:gap-0'}`}>
             <span
               className={`text-xs text-gray-500 shrink-0 font-medium select-none ${collapsed ? 'lg:hidden' : ''}`}
               // The version is identical across every development commit (it
@@ -859,7 +859,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
             >
               v{__APP_VERSION__}
             </span>
-            <div className={`flex items-center gap-0.5 ${collapsed ? 'lg:flex-col lg:gap-1' : ''}`}>
+            <div className={`flex items-center gap-0.5 min-w-0 max-w-full ${collapsed ? 'lg:flex-col lg:gap-1' : 'flex-wrap justify-center pointer-fine:lg:flex-nowrap'}`}>
               <button
                 type="button"
                 onClick={openCmdKSearch}

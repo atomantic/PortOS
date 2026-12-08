@@ -132,25 +132,25 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
               className={`flex-1 flex flex-col min-w-0 max-w-full transition-all duration-300 print:ml-0 ${collapsed ? 'lg:ml-16' : 'lg:ml-64'}`}
             >
               {/* Mobile header */}
-              <header className="port-app-topbar lg:hidden flex items-center justify-between px-2 py-1.5 border-b border-port-border bg-port-card print:hidden">
+              <header className="port-app-topbar lg:hidden flex items-center justify-between gap-1 min-w-0 px-2 py-1.5 border-b border-port-border bg-port-card print:hidden">
                 <button
                   ref={menuButtonRef}
                   onClick={() => {
                     menuButtonRef.current?.focus();
                     setMobileOpen(true);
                   }}
-                  className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -ml-1 rounded-lg text-gray-400 hover:text-white"
+                  className="inline-flex shrink-0 items-center justify-center min-w-[44px] min-h-[44px] -ml-1 rounded-lg text-gray-400 hover:text-white"
                   aria-label="Open navigation menu"
                   aria-expanded={mobileNavActive}
                   aria-controls="app-sidebar"
                 >
                   <Menu size={20} aria-hidden="true" />
                 </button>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <Logo size={22} className="shrink-0" />
-                  <span className="sr-only min-[370px]:not-sr-only font-bold text-sm text-port-accent">PortOS</span>
+                  <span className="sr-only min-[390px]:not-sr-only font-bold text-sm text-port-accent truncate">PortOS</span>
                 </div>
-                <div className="flex items-center gap-0.5">
+                <div className="flex shrink-0 items-center gap-0.5">
                   <button
                     type="button"
                     onClick={openCmdKSearch}
