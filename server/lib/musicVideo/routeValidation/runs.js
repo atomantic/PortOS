@@ -211,6 +211,8 @@ export const musicVideoAutonomousResumeSchema = z.object({
   // At the song checkpoint before the download: the Suno song to download, one of the run's
   // renders or one the director made or revised in Suno (default: the run's second render).
   sunoSongId: z.string().trim().regex(/^[0-9a-f-]{36}$/i, 'A Suno song id').optional(),
+  // At the song checkpoint: swap in an existing library track instead of keeping or retaking the song.
+  trackId: z.string().trim().min(1).max(128).optional(),
   // Swap a tool's model (null clears the pin) and raise or lower the run's limits. A changed
   // model at the produce stage starts a new production run with the new pool.
   models: z.partialRecord(z.enum(MUSIC_VIDEO_AUTOMATION_TOOL_IDS), z.string().trim().min(1).max(200).nullable()).optional(),

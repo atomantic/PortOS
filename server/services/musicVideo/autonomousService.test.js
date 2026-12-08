@@ -1309,6 +1309,74 @@ describe('retaking the song at the song checkpoint', () => {
     expect(runOf().brief.suno).toEqual({ excludeStyles: 'metal', vocalGender: 'female', model: null, maxMode: null });
     expect(doubles.generateSunoSong).toHaveBeenCalledWith(expect.objectContaining({ excludeStyles: 'metal', vocalGender: 'female', model: null }), expect.any(Object));
   });
+
+  it('swaps in an existing library track at a local song checkpoint, clears stale song keys, updates project trackId, and analyzes it', async () => {
+    await service.startAutonomousVideo({ prompt: 'p', songSource: 'local', checkpoints: ['song'] });
+    await settled('awaiting-approval');
+    expect(runOf()).toMatchObject({
+      status: 'awaiting-approval', awaiting: 'song', stage: 'analyze',
+      output: { trackId: 'track-1', localTrackId: 'track-1', localSongJobId: 'job-local', songSource: 'local' },
+    });
+    expect(store.get('mv-auto').trackId).toBe('track-1');
+
+    service.__setAutonomousDepsForTests({
+      ...doubles,
+      getTrack: vi.fn(async (id) => (id === 'track-imported'
+        ? { id: 'track-imported', title: 'Imported Suno', audioFilename: 'imported.mp3', lyrics: '[verse]\nimported words' }
+        : id === 'track-no-audio'
+          ? { id: 'track-no-audio', title: 'Empty Track', audioFilename: null }
+          : null)),
+    });
+
+    await expect(service.resumeAutonomousVideo('mv-auto', { trackId: 'track-missing' }))
+      .rejects.toMatchObject({ status: 404, code: 'TRACK_NOT_FOUND' });
+    await expect(service.resumeAutonomousVideo('mv-auto', { trackId: 'track-no-audio' }))
+      .rejects.toMatchObject({ status: 400, code: 'TRACK_NO_AUDIO' });
+    await expect(service.resumeAutonomousVideo('mv-auto', { trackId: 'track-imported', retakeSong: true }))
+      .rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+
+    const { project, run } = await service.resumeAutonomousVideo('mv-auto', { trackId: 'track-imported' });
+    expect(project.trackId).toBe('track-imported');
+    expect(run).toMatchObject({
+      status: 'running', awaiting: null, stage: 'analyze',
+      output: { trackId: 'track-imported', songSource: 'reused', localTrackId: null, localSongJobId: null, lyrics: '[verse]\nimported words' },
+    });
+
+    await vi.waitFor(() => expect(calls).toContain('production'));
+    expect(store.get('mv-auto').trackId).toBe('track-imported');
+    expect(doubles.analyzeSong).toHaveBeenCalledWith('mv-auto');
+    expect(runOf().output).toMatchObject({ trackId: 'track-imported', songSource: 'reused', localTrackId: null });
+  });
+
+  it('swaps in an existing library track at Suno download approval without spending a Suno download, and refuses trackId outside the song checkpoint', async () => {
+    await service.startAutonomousVideo({ prompt: 'p', checkpoints: ['song'] });
+    await settled('awaiting-approval');
+    expect(runOf()).toMatchObject({ awaiting: 'song', stage: 'song', output: { sunoSongIds: ['song-a', 'song-b'] } });
+
+    service.__setAutonomousDepsForTests({
+      ...doubles,
+      getTrack: vi.fn(async (id) => (id === 'track-lib'
+        ? { id: 'track-lib', title: 'Library Track', audioFilename: 'lib.wav' }
+        : null)),
+    });
+
+    const { project, run } = await service.resumeAutonomousVideo('mv-auto', { trackId: 'track-lib' });
+    expect(project.trackId).toBe('track-lib');
+    expect(run).toMatchObject({
+      status: 'running', awaiting: null, stage: 'analyze',
+      output: { trackId: 'track-lib', songSource: 'reused', sunoSongIds: null },
+    });
+    expect(run.stages.song.status).toBe('completed');
+
+    await vi.waitFor(() => expect(calls).toContain('production'));
+    expect(doubles.generateSunoSong).not.toHaveBeenCalled();
+    expect(doubles.analyzeSong).toHaveBeenCalledWith('mv-auto');
+
+    // Past the song checkpoint (stopped in produce), swapping a track is refused.
+    await service.stopAutonomousVideo('mv-auto');
+    await expect(service.resumeAutonomousVideo('mv-auto', { trackId: 'track-lib' }))
+      .rejects.toMatchObject({ status: 409, code: 'NOT_AT_SONG_CHECKPOINT' });
+  });
 });
 
 describe('song sub-step', () => {

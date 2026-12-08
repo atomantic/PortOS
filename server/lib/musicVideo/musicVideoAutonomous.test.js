@@ -90,6 +90,8 @@ describe('normalizeAutonomousBrief', () => {
     }
     // A resume patches per key and may clear one with null; retakeSong rides the same request.
     expect(musicVideoAutonomousResumeSchema.parse({ suno: { vocalGender: null }, retakeSong: true })).toEqual({ suno: { vocalGender: null }, retakeSong: true });
+    expect(musicVideoAutonomousResumeSchema.parse({ trackId: 'track-123' })).toEqual({ trackId: 'track-123' });
+    expect(() => musicVideoAutonomousResumeSchema.parse({ trackId: '   ' })).toThrow();
     // The scheduled task stores the same options and they survive a re-normalize.
     expect(normalizeAutopilotParams({ suno: { model: 'v6' } }).suno).toEqual({ excludeStyles: null, vocalGender: null, model: 'v6', maxMode: null });
   });
