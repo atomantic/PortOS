@@ -2162,9 +2162,20 @@ describe('createStallNudgeGate', () => {
   it('nudges a session that went quiet with its task unfinished', () => {
     const gate = createStallNudgeGate();
     const quietSince = 0;
-    // Still inside the threshold: a slow tool call is not a stall.
+    // Still inside the default 20-minute threshold: a slow test suite is not a stall.
+    expect(gate.takeNudge(15 * 60 * 1000, quietSince)).toBe(0);
     expect(gate.takeNudge(STALL_NUDGE_IDLE_MS - 1, quietSince)).toBe(0);
     expect(gate.takeNudge(STALL_NUDGE_IDLE_MS, quietSince)).toBe(1);
+  });
+
+  it('honors a custom idleMs threshold for both the first and repeat nudges', () => {
+    const customIdleMs = 45 * 60 * 1000;
+    const gate = createStallNudgeGate({ idleMs: customIdleMs });
+    expect(gate.takeNudge(STALL_NUDGE_IDLE_MS, 0)).toBe(0);
+    expect(gate.takeNudge(customIdleMs - 1, 0)).toBe(0);
+    expect(gate.takeNudge(customIdleMs, 0)).toBe(1);
+    expect(gate.takeNudge(customIdleMs * 2 - 1, 0)).toBe(0);
+    expect(gate.takeNudge(customIdleMs * 2, 0)).toBe(2);
   });
 
   it('waits out the threshold from the NUDGE, not from output', () => {

@@ -45,6 +45,7 @@ export function createTuiSessionController({
   sentinel,
   finalization,
   probeMergeGatePr,
+  stallNudgeIdleMinutes,
 }) {
   const { appendLine } = spooler;
   // An exit can arrive before attachment. Refusals and failure evidence must
@@ -91,6 +92,7 @@ export function createTuiSessionController({
     agentId, task, runId, model, provider, securityScanGrant, tuiConfig, launchShape, session,
     persistence, appendLine, pushRaw, run, isCodexSession, delivery, teardown,
     sentinelPresent: sentinelTracker.sentinelPresent,
+    stallNudgeIdleMinutes,
   });
 
   return {

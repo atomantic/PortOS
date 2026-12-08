@@ -129,6 +129,29 @@ describe('ConfigTab autosave', () => {
     await waitFor(() => expect(screen.getByTestId('config-save-status')).toHaveTextContent('All changes saved'));
   });
 
+  it('defaults stallNudgeIdleMinutes to 20, saves valid integers, and rejects out-of-range or fractional values', async () => {
+    api.updateCosConfig.mockResolvedValue({ ...config, stallNudgeIdleMinutes: 45 });
+    renderConfig();
+
+    const input = screen.getByRole('spinbutton', { name: 'Nudge a silent agent after (minutes)' });
+    expect(input).toHaveValue(20);
+
+    for (const invalid of ['4', '241', '12.5']) {
+      fireEvent.change(input, { target: { value: invalid } });
+      fireEvent.blur(input);
+      expect(api.updateCosConfig).not.toHaveBeenCalled();
+      expect(input).toHaveValue(20);
+    }
+
+    fireEvent.change(input, { target: { value: '45' } });
+    fireEvent.blur(input);
+
+    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
+      { stallNudgeIdleMinutes: 45 },
+      { silent: true },
+    ));
+  });
+
   it('restores a failed auto-save and lets the user retry without a success toast', async () => {
     api.updateCosConfig
       .mockRejectedValueOnce(new Error('network down'))

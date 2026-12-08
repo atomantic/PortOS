@@ -24,6 +24,7 @@ export const cosPauseSchema = z.object({
 
 export const cosConfigSchema = z.object({
   healthCheckIntervalMs: z.number().int().min(1000).optional(),
+  stallNudgeIdleMinutes: z.number().int().min(5).max(240).optional(),
   maxConcurrentAgents: z.number().int().min(1).optional(),
   maxConcurrentAgentsPerProject: z.number().int().min(1).optional(),
   maxTotalProcesses: z.number().int().min(1).optional(),

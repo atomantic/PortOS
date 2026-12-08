@@ -297,6 +297,21 @@ describe('CoS Routes', () => {
       expect(updateConfig).toHaveBeenCalledWith(updates);
     });
 
+    it.each([5, 20, 45, 240])('accepts valid stallNudgeIdleMinutes = %i', async (stallNudgeIdleMinutes) => {
+      const updates = { stallNudgeIdleMinutes };
+      updateConfig.mockResolvedValue(updates);
+
+      const response = await request(app).put('/api/cos/config').send(updates);
+      expect(response.status).toBe(200);
+      expect(updateConfig).toHaveBeenCalledWith(updates);
+    });
+
+    it.each([4, 241, 12.5, '20'])('rejects out-of-range or non-integer stallNudgeIdleMinutes = %p with 400', async (stallNudgeIdleMinutes) => {
+      const response = await request(app).put('/api/cos/config').send({ stallNudgeIdleMinutes });
+      expect(response.status).toBe(400);
+      expect(updateConfig).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['autonomyLevel', 'manager'],
       ['comprehensiveAppImprovement', true],

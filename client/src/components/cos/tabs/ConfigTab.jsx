@@ -73,6 +73,7 @@ const removeOverride = (overrides, key) => {
 
 const getDefaultFormData = (config, avatarStyle) => ({
   healthCheckIntervalMs: config?.healthCheckIntervalMs ?? 900_000,
+  stallNudgeIdleMinutes: config?.stallNudgeIdleMinutes ?? 20,
   maxConcurrentAgents: config?.maxConcurrentAgents ?? 3,
   maxConcurrentAgentsPerProject: config?.maxConcurrentAgentsPerProject ?? 2,
   maxTotalProcesses: config?.maxTotalProcesses ?? 50,
@@ -505,6 +506,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
           <ConfigRow label="Agents per project" description="Prevents one project from consuming every agent slot." type="number" inputValue={formData.maxConcurrentAgentsPerProject} min={1} onChange={(value) => updateSetting('maxConcurrentAgentsPerProject', value)} />
           <ConfigRow label="Process count alert" description="Flags an unexpectedly large PM2 process fleet." type="number" inputValue={formData.maxTotalProcesses} min={1} onChange={(value) => updateSetting('maxTotalProcesses', value)} />
           <ConfigRow label="Health check interval" description="How often CoS checks processes and memory." type="number" inputValue={formData.healthCheckIntervalMs / 60_000} min={1} step="any" suffix="minutes" onChange={(value) => updateSetting('healthCheckIntervalMs', Math.round(value * 60_000))} />
+          <ConfigRow label="Nudge a silent agent after (minutes)" description="Long test suites and CI waits are silent; wait this long before nudging a silent TUI agent." type="number" inputValue={formData.stallNudgeIdleMinutes} min={5} max={240} step={1} suffix="minutes" onChange={(value) => updateSetting('stallNudgeIdleMinutes', value)} />
           <ConfigRow label="Start on server boot" description="Start the CoS daemon when PortOS starts." type="checkbox" inputValue={formData.startOnBoot} onChange={(value) => updateSetting('startOnBoot', value)} />
         </div>
       </section>

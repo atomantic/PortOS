@@ -51,6 +51,7 @@ function makeController({
   securityScanGrant = null,
   sentinelRead = async () => sentinelSummary ?? '',
   spoolerOverrides = {},
+  stallNudgeIdleMinutes,
 } = {}) {
   // A DISTINCT closer per arm: the merge-gate case below has to tell the
   // re-armed watcher apart from the one it replaced, which one shared spy
@@ -91,6 +92,7 @@ function makeController({
     launchShape: 'direct',
     prOwnership: { prOpenedBy: 'agent-inline', prClaimExpected: true, taskOpenPR: true },
     mergeGateIsOwed,
+    stallNudgeIdleMinutes,
     spooler: {
       appendLine: vi.fn(),
       pushRaw: vi.fn(),
@@ -636,5 +638,42 @@ describe('Codex paste output settles before submission', () => {
     await controller.handleExit({ exitCode: 1 });
     await vi.advanceTimersByTimeAsync(5000);
     expect(write.mock.calls.filter(([, keys]) => keys === '\r')).toHaveLength(0);
+  });
+});
+
+describe('Configurable stall-nudge idle threshold', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const startSilentSession = async (overrides = {}) => {
+    const subject = makeController(overrides);
+    subject.controller.attachSession({ sessionId: 'session-stall-config', pid: 4242 });
+    subject.controller.markCommandInjected();
+    await subject.controller.handleData('› Ask Codex to do anything\n');
+    await vi.advanceTimersByTimeAsync(3000);
+    await subject.controller.handleData('do the work\n');
+    await vi.advanceTimersByTimeAsync(4000);
+    subject.paste.mockClear();
+    return subject;
+  };
+
+  it('uses the 20-minute default when stallNudgeIdleMinutes is omitted', async () => {
+    const { controller, paste } = await startSilentSession();
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(paste).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 5_000);
+    expect(paste).toHaveBeenCalledWith(STALL_NUDGE_TEXT, expect.any(Object));
+    await controller.handleExit({ exitCode: 0 });
+  });
+
+  it('threads configured stallNudgeIdleMinutes to the stall nudge gate', async () => {
+    const { controller, paste } = await startSilentSession({ stallNudgeIdleMinutes: 45 });
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(paste).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(24 * 60_000);
+    expect(paste).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000 + 5_000);
+    expect(paste).toHaveBeenCalledWith(STALL_NUDGE_TEXT, expect.any(Object));
+    await controller.handleExit({ exitCode: 0 });
   });
 });

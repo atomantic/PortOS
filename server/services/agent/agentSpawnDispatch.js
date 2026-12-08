@@ -462,7 +462,7 @@ async function persistInProgressDispatch(d, prep) {
 // Builds the CLI/TUI config, records attribution and hands the process to the
 // TUI, runner or direct spawner. `handedOff` flips immediately before launch.
 async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask) {
-  const { context, provider, publicReview, executionProfile, spawnHeadless, dispatchUseRunner, spawnViaRunner } = d;
+  const { context, config, provider, publicReview, executionProfile, spawnHeadless, dispatchUseRunner, spawnViaRunner } = d;
   const { task, agentId } = context;
   const { workspacePath, worktreeInfo } = prep;
   const { prompt, storedPrompt, runProvider, selectedModel, taskEffort, executionAttribution, leanMode } = runtime;
@@ -512,6 +512,7 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
       useDurableRunner: dispatchUseRunner,
       safetyProfile,
       securityScanGrant,
+      stallNudgeIdleMinutes: config?.stallNudgeIdleMinutes,
     });
   } else if (dispatchUseRunner) {
     launched = await spawnViaRunner(agentId, dispatchedTask, { prompt, workspacePath, model: selectedModel, provider: runProvider, runId, cliConfig, securityScanGrant });

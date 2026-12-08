@@ -478,7 +478,7 @@ export function createToolPermissionGate() {
 // How long the session must have printed NOTHING before it counts as stopped. Deliberately a
 // silence test rather than a chrome test, for the reason OOM_NUDGE_SETTLE_MS spells out: in-flight
 // chrome is per-provider vocabulary, while silence is universal.
-const STALL_NUDGE_IDLE_MS = 10 * 60 * 1000;
+const STALL_NUDGE_IDLE_MS = 20 * 60 * 1000;
 // How much output AFTER a nudge proves the session took the hint. Long enough to exclude the
 // bracketed-paste echo of the nudge itself (which lands within a second or so), short enough that
 // a session that genuinely resumed clears its streak immediately.
