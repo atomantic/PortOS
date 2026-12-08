@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const state = vi.hoisted(() => ({ root: null, calls: [], staged: [], providers: {} }));
 
@@ -137,6 +138,16 @@ describe('refineBoardTaste', () => {
       .rejects.toMatchObject({ code: 'REFINE_PROVIDER_UNAVAILABLE' });
     await expect(refineBoardTaste({ board: makeBoard(), providerId: 'api', referenceImage: 'missing.png', instructions: 'x' }))
       .rejects.toMatchObject({ code: 'REFINE_REFERENCE_NOT_FOUND' });
+    expect(state.calls).toHaveLength(0);
+  });
+
+  it('removes the scratch folder when an image cannot be copied into it', async () => {
+    await mkdir(join(state.root, 'images', 'folder.png'), { recursive: true });
+    const board = { ...makeBoard(), items: [{ id: 'dir', type: 'image', mediaKey: 'image:folder.png' }] };
+    const staged = async () => (await readdir(tmpdir())).filter((name) => name.startsWith('portos-mood-refine-')).sort();
+    const before = await staged();
+    await expect(refineBoardTaste({ board, providerId: 'claude-tui', itemIds: ['dir'], instructions: 'x' })).rejects.toThrow();
+    expect(await staged()).toEqual(before);
     expect(state.calls).toHaveLength(0);
   });
 

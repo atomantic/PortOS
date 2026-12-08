@@ -187,7 +187,12 @@ export async function previewBoardTasteRefine({ board, providerId, itemIds = [],
 
 async function stageImages(images) {
   const dir = await mkdtemp(join(tmpdir(), 'portos-mood-refine-'));
-  for (const image of images) await copyFile(image.filePath, join(dir, image.file));
+  try {
+    for (const image of images) await copyFile(image.filePath, join(dir, image.file));
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
   return dir;
 }
 
