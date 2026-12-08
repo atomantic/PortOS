@@ -1,51 +1,43 @@
-# Release v3.0.0 - Worldbuilding Chameleon
+# Release v3.1.0 - Pocket Orchestra
 
-Released: 2026-12-07
-
-## ⚠️ Before you update
-
-- **Beeper is retired.** The Messages → Beeper tab, Beeper sync, and live Tribe identity links from Beeper are gone. Updating removes Beeper settings and leaves mirrored conversations, messages, attachments, the stored access token, outbox drafts, and stored Tribe identity links on the install.
-- **Social Agents, Moltbook, and Moltworld are retired.** The Social Agents page, social posting tools, and the Moltworld Exploration task are gone. Updating removes the retired Moltbook settings and leaves agent personalities, platform credentials, schedules, drafts, activity, and published history on the install.
-- v2.142.0 announced these retirements and warned of automatic data deletion. v3.0.0 preserves the stored data listed above. You can remove it under **Data Manager → Retired feature data** by confirming a deletion.
-- To keep using these integrations, fork PortOS, stay on v2.142.0, and use **Update from Fork As-Is**. To install v3.0.0, update manually from the **Update** tab.
+Released: 2026-12-08
 
 ## Highlights
 
-- **Eidoverse worlds set themselves up.** PortOS enrolls its resident automatically, founds a fresh managed world when needed, and gives the resident and the configured human name Owner access.
-- **Mood Boards turn references into a reusable look.** **Extract taste** measures pinned images and saves a palette and short visual rule sheet for later renders.
+- **Music Designer** adds local drum and pluck sounds, layer volume controls for simple Strudel songs, and adaptive chiptunes that bring in instruments as intensity rises.
+- **Music Videos** can swap in a different library track at the autonomous song checkpoint and resume a canceled run from any stage.
 
 ## Added
 
-- Data Manager shows the stored data for retired integrations and offers a confirmed cleanup for each integration.
-- Managed Eidoverse updates can convert an eligible legacy world with verified ownership, retain a private backup, and check that the owner can still access the converted world.
+### Music Designer
 
-## Changed
+- Use a built-in palette of local drum and pluck sounds in the Strudel player.
+- Adjust individual layer volumes in simple Strudel songs with sliders.
+- Preview chiptunes with an Intensity slider that fades channels in and out, and publish separate channel stems alongside the full mix for adaptive soundtracks.
 
-- Eidoverse update checks support larger model libraries and name the model when a save check blocks the update.
-- New Music Video title cards render over film effects by default, keeping the lettering steady.
-- Enabled and disabled Media Models use distinct colors in the catalog.
-- Scheduled Chief of Staff issue batches can overlap as full swarms when Swarm Mode is enabled and agent capacity is available.
-- The managed Apple Silicon Splash runtime uses version 1.7.7.
-- Cloud media uploads strip hidden source metadata, and temporary video inputs are cleaned up as jobs finish.
+### Music Videos and local models
+
+- Choose a different library track at the autonomous Music Video song checkpoint.
+- Find Qwen4 35B-A3B, Flint 1.1, and Molmo 3 in the local model catalog.
 
 ## Fixed
 
-- Chief of Staff screens have clearer accessible controls and focus behavior.
-- Memory previews preserve access history, zero confidence stays visible, and changes to available embedding models appear immediately.
-- Managed apps pick up a changed launcher on start, restart, or update, and PortOS stays running when an unfinished Git operation blocks its own update.
-- Git Status disables actions that have nothing to do when the checkout is clean and matches its remote.
-- Backup and restore protect local credentials, preserve file permissions during migration, and handle read-only folders and standard macOS backup exclusions.
-- Image generation uses the configured default mode and keeps reference-image refusals visible beside other errors.
-- Music Video reports failed story track renders and clears outdated tracks when their source changes.
-- Reference and walk workflows keep late submissions from spilling into a different record.
-- Sprite forks clean up unfinished records when a render cannot start, and video frame extraction stops cleanly if it times out.
-- Launch videos in generated GitHub README files appear as playable videos.
+### Music Designer and Music Videos
 
-## Removed
+- Keep the last playable Strudel arrangement running when an edit introduces an error.
+- Stop and retry stalled Gemini music renders, show the current phase and retry wait in job progress, and report the browser tab state when a render or download fails.
+- Verify Gemini's Create music tool and requested options before submitting a render.
+- Resume autonomous Music Video runs canceled at any stage.
+- Treat reused Suno tracks with only section markers as instrumental while preserving vocal lyrics that follow an opening `[Instrumental]` marker.
+- Use Cast & Sets templates suited to non-human protagonists and automatically include the protagonist's reference sheet only in shots that feature them.
 
-- Beeper sync, the Messages tab for Beeper, and its Tribe identity links are retired. The stored data stays on the install until you remove it from Data Manager.
-- Social Agents, including Moltbook and Moltworld posting, automation, and exploration, are retired. The stored data stays on the install until you remove it from Data Manager.
+### Eidoverse and PortOS
+
+- Preserve the ability to recover an imported world's original owner when the account has yet to sign in, and explain what blocked the owner grant.
+- Keep the notification badge and navigation controls within the available space.
+- Select an eligible tool-free reviewer when the active provider uses a terminal interface.
+- Verify released claim branches before marking stand-down work complete.
 
 ## Full Changelog
 
-[Compare v2.142.0 and v3.0.0](https://github.com/atomantic/PortOS/compare/v2.142.0...v3.0.0)
+**Full Diff**: https://github.com/atomantic/PortOS/compare/v3.0.0...v3.1.0
