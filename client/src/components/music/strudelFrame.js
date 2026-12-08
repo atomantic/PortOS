@@ -17,9 +17,11 @@
  * shared by both frame documents):
  *   panel → frame  { type: 'play', code } · { type: 'update', code } · { type: 'stop' }
  *                  { type: 'record', code, seconds, recordingId }
+ *                  { type: 'palette', sounds }           Strudel only; local WAV ArrayBuffers
  *   frame → panel  { type: 'ready' }
  *                  { type: 'state', state: 'playing' | 'stopped' | 'recording' | 'blocked' }
  *                  { type: 'error', message }
+ *                  { type: 'warning', message }
  *                  { type: 'progress', seconds }       while recording
  *                  { type: 'recorded', wav, durationSec, recordingId }  wav: a transferred ArrayBuffer
  *
@@ -30,6 +32,8 @@
  * The tap works for any Web Audio library, which is what lets the same
  * bootstrap serve both Strudel and Tone.js without change.
  */
+
+import { CODE_PALETTE_SCHEME } from './codePalette';
 
 export const STRUDEL_VERSION = '1.3.0';
 export const STRUDEL_BUNDLE_URL = `https://cdn.jsdelivr.net/npm/@strudel/web@${STRUDEL_VERSION}/dist/index.js`;
@@ -116,6 +120,46 @@ const FRAME_BOOTSTRAP = `
 })();
 `;
 
+// Runs inside the Strudel frame BEFORE the bundle, right next to the audio tap.
+// Answers only local `portos-palette:` URLs from parent-posted WAV buffers;
+// every other URL delegates to the original `fetch`, which `connect-src 'none'`
+// rejects. Tone.js never loads this script.
+const STRUDEL_PALETTE_BOOTSTRAP = `
+(() => {
+  'use strict';
+  const SCHEME = ${JSON.stringify(CODE_PALETTE_SCHEME)};
+  const buffers = new Map();
+  const origFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
+
+  window.fetch = function fetch(input, init) {
+    const url = typeof input === 'string'
+      ? input
+      : (input instanceof URL ? input.href : (input && typeof input.url === 'string' ? input.url : ''));
+    if (url.startsWith(SCHEME)) {
+      const name = url.slice(SCHEME.length);
+      const buf = buffers.get(name);
+      if (!buf) return Promise.reject(new TypeError('Unknown local palette sound: ' + name));
+      return Promise.resolve(new Response(buf.slice(0), { status: 200, headers: { 'Content-Type': 'audio/wav' } }));
+    }
+    if (!origFetch) return Promise.reject(new TypeError('fetch is not available'));
+    return origFetch(input, init);
+  };
+
+  window.__portosPalette = {
+    scheme: SCHEME,
+    set(sounds) {
+      buffers.clear();
+      if (!sounds || typeof sounds !== 'object') return;
+      for (const [name, buf] of Object.entries(sounds)) {
+        if (buf instanceof ArrayBuffer && buf.byteLength > 44) buffers.set(name, buf);
+      }
+    },
+    hasAny() { return buffers.size > 0; },
+    names() { return Array.from(buffers.keys()); },
+  };
+})();
+`;
+
 // Runs after the bundle: boots Strudel and answers the panel's messages.
 const FRAME_CONTROLLER = `
 (() => {
@@ -195,8 +239,28 @@ const FRAME_CONTROLLER = `
     }, fail);
   });
 
+  const palette = window.__portosPalette;
+  let paletteRegistered = false;
+  const ensurePaletteRegistered = async () => {
+    if (paletteRegistered || !palette || !palette.hasAny()) return;
+    if (typeof lib.samples !== 'function') return;
+    const map = {};
+    for (const name of palette.names()) {
+      const url = palette.scheme + name;
+      map[name] = name === 'pluck' ? { c3: url } : url;
+    }
+    try {
+      await lib.samples(map);
+      paletteRegistered = true;
+    } catch {
+      paletteRegistered = true;
+      post({ type: 'warning', message: 'Local drum and pluck sounds could not be loaded; built-in synths still work.' });
+    }
+  };
+
   const evaluate = async (code) => {
     failed = false;
+    await ensurePaletteRegistered();
     try {
       await lib.evaluate(code, true);
     } catch (err) {
@@ -309,6 +373,13 @@ const FRAME_CONTROLLER = `
   window.addEventListener('message', (event) => {
     if (event.source !== parent) return;
     const msg = event.data || {};
+    if (msg.type === 'palette') {
+      if (palette) {
+        palette.set(msg.sounds);
+        paletteRegistered = false;
+      }
+      return;
+    }
     if (msg.type === 'stop') { stop(); return; }
     const code = typeof msg.code === 'string' ? msg.code : '';
     if (msg.type === 'update') { update(code).catch(fail); return; }
@@ -336,6 +407,7 @@ export function buildStrudelFrameDoc() {
 <button id="unlock" type="button" hidden>Enable audio</button>
 <span id="status">Loading Strudel ${STRUDEL_VERSION}…</span>
 <script>${FRAME_BOOTSTRAP}</script>
+<script>${STRUDEL_PALETTE_BOOTSTRAP}</script>
 <script src="${STRUDEL_BUNDLE_URL}" integrity="${STRUDEL_BUNDLE_INTEGRITY}" crossorigin="anonymous"></script>
 <script>${FRAME_CONTROLLER}</script>
 </body></html>`;
@@ -531,6 +603,13 @@ const TONE_FRAME_CONTROLLER = `
   window.addEventListener('message', (event) => {
     if (event.source !== parent) return;
     const msg = event.data || {};
+    if (msg.type === 'palette') {
+      if (palette) {
+        palette.set(msg.sounds);
+        paletteRegistered = false;
+      }
+      return;
+    }
     if (msg.type === 'stop') { stop(); return; }
     const code = typeof msg.code === 'string' ? msg.code : '';
     if (!code.trim()) { fail('There is no code to run.'); return; }

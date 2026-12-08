@@ -61,8 +61,8 @@ Return ONLY the Strudel code: no prose and no markdown fence. It is evaluated ex
 - End with ONE pattern expression, usually stack(...) with one layer per part (lead, bass, harmony, drums).
 - Double-quoted strings are mini-notation: "c3 e3 g3" steps, "~" rests, "[a b]" subdivides a step, "<a b c>" picks one per cycle, "a*4" repeats, "a!2" duplicates, "a@3" lengthens.
 - Pitch: note("c3 eb3 g3") or n("0 2 4 <5 7>").scale("C4:minor"). Chords: note("<[c3,eb3,g3] [ab2,c3,eb3]>").
-- Sounds: ONLY these built-in synths exist: "sine", "triangle", "square", "sawtooth", "supersaw", "pulse", the noises "white", "pink", "brown", "crackle", and the synth kick "sbd". Pick one with .s("sawtooth"). NO samples are loaded, so s("bd"), s("hh"), s("piano"), and samples(...) fail. Never load or fetch anything.
-- Drums from synths: kick s("sbd*4"); snare s("~ pink ~ pink").decay(.12).sustain(0); hats s("white*8").decay(.04).sustain(0).gain(.35).
+- Sounds: ONLY these built-in synths exist: "sine", "triangle", "square", "sawtooth", "supersaw", "pulse", the noises "white", "pink", "brown", "crackle", and the synth kick "sbd", PLUS five preloaded local samples: "bd" (kick), "sd" (snare), "hh" (closed hat), "oh" (open hat), and "pluck" (pitched tonal pluck, e.g. s("pluck").note("c3 e3 g3")). Pick one with .s("sawtooth") or s("bd*4"). NO other samples are loaded, so s("piano"), samples(...), URLs, and any other sample name fail. Never load or fetch anything.
+- Drums: use the local hits directly (e.g. s("bd*4"), s("~ sd ~ sd"), s("hh*8"), s("~ ~ ~ oh")) or synth drums like s("sbd*4"), s("~ pink ~ pink").decay(.12).sustain(0), and s("white*8").decay(.04).sustain(0).gain(.35).
 - Shape sounds with .lpf(), .hpf(), .attack(), .decay(), .sustain(), .release(), .gain(), .pan(), .room(), .delay(), .vowel(); slow or vary with .slow(), .fast(), .every(4, x => x.rev()), .sometimes(...).
 - Keep master levels sensible (layer gains around 0.3-0.8).
 
