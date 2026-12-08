@@ -78,8 +78,8 @@ import { ensurePageFile, removeRunFiles, writePageFile } from './pageFiles.js';
 import { getMtplxServerStatus, isMtplxProvider, runOnMtplxCheckpoint } from '../mtplxServerManager.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { getProviderById, getSelectableProviders } from '../provider/providers.js';
-import { HTML_STORY_BASELINE, HTML_STORY_DIRECTOR, htmlStoryRequests, htmlStoryDirectedRenderPrompt } from '../../lib/htmlStoryBench.js';
-import { htmlPagePromptParts, htmlPagePrompt } from '../../lib/htmlPageBench.js';
+import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_CHALLENGES, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, htmlStoryChallenge, htmlStoryRequests, htmlStoryDirectedRenderPrompt, htmlStoryRunLabel } from '../../lib/htmlStoryBench.js';
+import { HTML_BRIEF_MAX_CHARS, htmlPagePromptParts, htmlPagePrompt } from '../../lib/htmlPageBench.js';
 import { createRun, mutateRun } from './db.js';
 import { listRuns, listSelectableModels, pageFile, readRun, removeRun, resumeRun, startRuns } from './index.js';
 
@@ -740,6 +740,19 @@ describe('resumeRun', () => {
 
 
 describe('animated story challenges', () => {
+  it('offers The Last Resort, keeps Relay Nine labeled, and fits the variation seed in the brief cap', () => {
+    expect(HTML_STORY_CHALLENGES.map((c) => c.id)).toEqual([HTML_STORY_BASELINE, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_DIRECTOR]);
+    expect(htmlStoryRunLabel(HTML_STORY_BASELINE_V1)).toBe('Story baseline v1');
+    expect(htmlStoryRunLabel(HTML_STORY_BASELINE)).toBe('The Last Resort');
+    expect(htmlStoryRunLabel(HTML_STORY_LAST_RESORT_VARIATIONS)).toBe('The Last Resort variations');
+    expect(htmlStoryRunLabel(HTML_STORY_DIRECTOR)).toBe('Story director v1');
+    expect(htmlStoryChallenge(HTML_STORY_BASELINE_V1).brief).toContain('Last Light at Relay Nine');
+    const seed = HTML_STORY_CHALLENGES.find((c) => c.id === HTML_STORY_LAST_RESORT_VARIATIONS).brief;
+    expect(seed.length).toBeLessThanOrEqual(HTML_BRIEF_MAX_CHARS);
+    expect(seed).toContain('EXECUTE LAST_RESORT');
+    expect(htmlStoryRequests(HTML_STORY_BASELINE_V1).render).toContain('Last Light at Relay Nine');
+  });
+
   it('sends the shipped, full baseline once per model with no planning request', async () => {
     generate.mockResolvedValue({ text: goodPage });
     const requests = htmlStoryRequests(HTML_STORY_BASELINE);
@@ -748,23 +761,27 @@ describe('animated story challenges', () => {
       storyChallenge: HTML_STORY_BASELINE,
     });
     const [one, two] = await Promise.all([settled(first.id), settled(second.id)]);
-    expect(requests.render).toContain('Last Light at Relay Nine');
+    expect(requests.render).toContain('The Last Resort');
+    expect(requests.render).toContain('EXECUTE LAST_RESORT');
+    expect(requests.render).toContain('DEER 0.91');
+    expect(requests.render).toContain('HUMAN CHILD 0.94');
+    expect(requests.render).not.toContain('Last Light at Relay Nine');
     expect(requests.render).toContain('window.renderAudio()');
     expect(requests.render.length).toBeGreaterThan(4000);
     expect(generate.mock.calls.map(([args]) => args.prompt)).toEqual([requests.render, requests.render]);
     for (const run of [one, two]) {
       expect(run.storyChallenge).toBe(HTML_STORY_BASELINE);
-      expect(run.pages[0]).toMatchObject({ theme: expect.stringContaining('Last Light at Relay Nine'), prompt: requests.render, planPrompt: null });
+      expect(run.pages[0]).toMatchObject({ theme: expect.stringContaining('The Last Resort'), prompt: requests.render, planPrompt: null });
     }
   });
 
-  it('makes the Director and render independent requests and records the exact handoff', async () => {
+  it.each([HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS])('makes the Director and render independent requests for %s and records the exact handoff', async (storyChallenge) => {
     const seed = '  A carousel moves once a year.\n Show why.  ';
     const plan = 'The Still Point\n0–9 s: a carousel animal notices its shadow move.';
-    const { plan: planning, render } = htmlStoryRequests(HTML_STORY_DIRECTOR, seed);
+    const { plan: planning, render } = htmlStoryRequests(storyChallenge, seed);
     const production = htmlStoryDirectedRenderPrompt(plan, render);
     generate.mockResolvedValueOnce({ text: plan }).mockResolvedValueOnce({ text: goodPage });
-    const [queued] = await startRuns({ models: [model], storyChallenge: HTML_STORY_DIRECTOR, pages: [seed] });
+    const [queued] = await startRuns({ models: [model], storyChallenge, pages: [seed] });
     const done = await settled(queued.id);
     expect(generate.mock.calls.map(([args]) => [args.modelId, args.prompt])).toEqual([[model.modelId, planning], [model.modelId, production]]);
     expect(planning).toContain(seed);
@@ -772,9 +789,22 @@ describe('animated story challenges', () => {
     expect(done.pages[0]).toMatchObject({ planPrompt: planning, plan, prompt: production, html: goodPage });
   });
 
-  it('does not send an unplanned render if Director fails, and can retry explicitly', async () => {
+  it('uses the Last Resort variation seed when the request does not replace it', async () => {
+    const plan = 'The Last Resort, night variant\n0.0–50.0 s: the same drone, a different sky.';
+    const seed = HTML_STORY_CHALLENGES.find((c) => c.id === HTML_STORY_LAST_RESORT_VARIATIONS).brief;
+    const { plan: planning, render } = htmlStoryRequests(HTML_STORY_LAST_RESORT_VARIATIONS, seed);
+    generate.mockResolvedValueOnce({ text: plan }).mockResolvedValueOnce({ text: goodPage });
+    const [queued] = await startRuns({ models: [model], storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS });
+    const done = await settled(queued.id);
+    expect(done.storyChallenge).toBe(HTML_STORY_LAST_RESORT_VARIATIONS);
+    expect(done.pages[0].planPrompt).toBe(planning);
+    expect(done.pages[0].prompt).toBe(htmlStoryDirectedRenderPrompt(plan, render));
+    expect(planning).toContain('EXECUTE LAST_RESORT');
+  });
+
+  it.each([HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS])('does not send an unplanned render if %s fails, and can retry explicitly', async (storyChallenge) => {
     generate.mockResolvedValueOnce({ text: '', error: 'Model stopped' }).mockResolvedValueOnce({ text: PLAN }).mockResolvedValueOnce({ text: goodPage });
-    const [queued] = await startRuns({ models: [model], storyChallenge: HTML_STORY_DIRECTOR });
+    const [queued] = await startRuns({ models: [model], storyChallenge });
     const failed = await settled(queued.id);
     expect(generate).toHaveBeenCalledTimes(1);
     expect(failed.pages[0]).toMatchObject({ planError: 'Model stopped', error: 'Director stage failed: Model stopped', prompt: null, html: '' });

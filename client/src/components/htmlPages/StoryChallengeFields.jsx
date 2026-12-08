@@ -1,14 +1,17 @@
-import { HTML_STORY_DIRECTOR, htmlStoryDirectedRenderPrompt, htmlStoryRequests } from '../../../../server/lib/htmlStoryBench.js';
+import { htmlStoryDirectedRenderPrompt, htmlStoryRequests } from '../../../../server/lib/htmlStoryBench.js';
 
 /** Preview the exact fixed brief, or the two requests with a slot for the Director response. */
 export default function StoryChallengeFields({ challenge, seed, setSeed, problem, limit }) {
-  const director = challenge.id === HTML_STORY_DIRECTOR;
+  const director = challenge.mode === 'director';
   const requests = htmlStoryRequests(challenge.id, seed);
   return (
     <section className="space-y-2" aria-label="Animated story setup">
       {director ? (
         <>
-          <label htmlFor="html-story-seed" className="text-sm font-medium text-white">Creative seed</label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="html-story-seed" className="text-sm font-medium text-white">Creative seed</label>
+            <button type="button" onClick={() => setSeed(challenge.brief)} className="inline-flex min-h-[44px] items-center rounded px-2 text-xs text-gray-400 hover:text-white">Reset seed</button>
+          </div>
           <textarea
             id="html-story-seed"
             value={seed}
@@ -17,7 +20,7 @@ export default function StoryChallengeFields({ challenge, seed, setSeed, problem
             aria-invalid={Boolean(problem)}
             className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none"
           />
-          <p className="text-xs text-gray-400">{seed.length}/{limit} characters. Every model gets the same seed and directs its own film.</p>
+          <p className="text-xs text-gray-400">{seed.length}/{limit} characters. {challenge.seedNote || 'Every model gets the same seed and directs its own film.'}</p>
           {problem && <p role="alert" className="text-xs text-port-error">{problem}</p>}
         </>
       ) : (

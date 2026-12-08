@@ -1,4 +1,11 @@
-/** Versioned audiovisual film briefs and shared request builders for HTML Pages benchmarks. */
+/**
+ * Versioned audiovisual film briefs and shared request builders for HTML Pages benchmarks.
+ *
+ * The offered fixed benchmark is The Last Resort (`story-baseline-v2`). `story-baseline-v1`
+ * is the retired Relay Nine brief: stored runs still use that id, and new runs cannot select it.
+ * Director-mode challenges take one editable seed and plan before they render. The Last Resort
+ * variations challenge is that path with a seed that keeps the same story.
+ */
 
 const HTML_STORY_CONTRACT = `Production contract for the animator:
 - Deliver one complete standalone HTML document with inline CSS and JavaScript. Draw and synthesize everything here using browser primitives (Canvas, SVG, CSS, or native WebGL). No libraries, imports, network requests, remote assets, fonts, or audio; no files besides the document. It must run in an offline sandboxed iframe without a privileged origin.
@@ -8,7 +15,32 @@ const HTML_STORY_CONTRACT = `Production contract for the animator:
 - Start on a composed, silent preview frame with a clearly labeled Play with sound button. Unlock audio from the user gesture, then drive the picture from the sound playback clock using the same synthesized track as renderAudio(). Give the viewer a way to replay from zero; restart sound and picture together without leaving an old soundtrack running. Keep controls outside the film image.
 - Verify the code against scene continuity, frame order, visible camera motion, synchronized sound cues, a readable silent thumbnail, and a clean start and replay. Use bounded, reusable drawing state so the film remains practical to preview. Output the whole HTML document and nothing else, starting at <!doctype html>.`;
 
-const HTML_STORY_BASELINE_BRIEF = `Last Light at Relay Nine
+const HTML_STORY_BASELINE_BRIEF = `The Last Resort
+
+An empty automated terminal receives a final emergency signal and executes its own last order. A dark factory with no people builds missile-shaped drones and sends one across the world, always left to right, level and high. The drone's camera reduces what it passes to targets, including animals and a child, so the flight reads as a strike. Over a village at the edge it opens and drops flowers, then continues on. Make the misdirection and the payoff clear from action, scale, light and sound, not a line of explanation. No flower, petal, blossom or bouquet appears before the bay releases them.
+
+Art direction
+Mood reference, not a reproduction: the terminal is a shipboard computer left running, in the spirit of MU/TH/ER, and the factory powers on with the scale and dread of the Blade Runner opening. Do not copy frames, titles, logos, characters or skylines from those films.
+- Cold open on a straight-on closeup of an old automated terminal in the manner of a shipboard computer left running: thick bezel, curved phosphor, dust on the glass, a dark empty room. No hands, no face, no reflection of an operator. The machine receives a signal and prints and executes by itself. The only words on that glass are a short signal trace and the line EXECUTE LAST_RESORT. Do not add a title, a translation, a logo or a subtitle.
+- The factory is vast, windowless and heavy-industrial, powering on in the dark the way a night city does: stacked ducts, sodium and cyan practicals, wet steel, long pools of black. No workers. The line builds simple missile-shaped drones — a cylinder, a nose cone, four small fins — not quadcopters and not cockpits. One drone carries a readable identity at every scale: a pale chevron and a scratched serial on its flank. Establish that mark on the line, keep it in the air, and show it again when the bay opens. Do not swap airframes.
+- Once that drone is airborne it has one screen direction for the rest of the film: nose to screen-right, travel left to right, level, high above the ground, sitting in the top third of the wide frames. It does not spin, bank, yaw, turn back, dive, hover or pass near the ground. Cut from the cradle to the drone already high; do not show a takeoff roll or a climb from the ground.
+- The real world is warm and solid: bombed masonry, then plants and animals, then a field of grain or grass, a forest and a desert, then a small village. No blooms in those landscapes. Draw overlap, contact shadows, parallax and a low horizon so the altitude reads. The drone stays tiny in these wides.
+- Intercut the drone's camera over the same geography, drawn as a detuned fuzzy point cloud: sparse soft blobs, slightly misregistered, like an unfinished Gaussian splat, with no photographic detail underneath. Crisp targeting squares and monospace metrics sit on that fuzz. A still of this view must not be mistakable for the warm world. Use DEER 0.91 and HUMAN CHILD 0.94 as locks. Metrics live inside the squares, not in a caption bar.
+
+Timed picture and sound
+Sound is dusty and lo-fi: tape hiss and two or three detuned analog oscillators with a slow pitch drift. The motif is three descending notes. It stays ominous through the flight. At the flower release the same figure returns with the middle interval lifted, a slower attack and a lower level, so the meaning flips. No drums, no cymbal, no orchestral hit, no rise into triumph.
+
+0.0–6.5 | Terminal. Hold the empty terminal. At 2.0 s a final emergency signal arrives as a dry carrier and a short teletype burst. The screen prints EXECUTE LAST_RESORT and confirms the execute at 4.0 s, a hard key-click together with the first low oscillator. The room stays empty. Let the phosphor hum thin into the factory.
+6.5–14.5 | Assembly. At 8.0 s the factory powers on with one heavy thump, then staggered lights and machines. The line builds missile-shaped drones and sends finished ones out of the hall. At 12.0 s the marked drone, chevron and serial readable, moves onto the launch cradle while another drone exits. The motif enters under the thump: the three notes at 8.4, 8.9 and 9.4 s, slow and detuned. No voice and no siren.
+14.5–23.0 | Over the ruins. At 16.0 s the marked drone is already airborne, nose right, level and high, traveling left to right over a bombed, decayed city of collapsed blocks and ash. No people. At 19.0 s cut to the point-cloud camera and lock STRUCTURE 0.62 with a dry chirp on that exact time, then return to the warm wide. Heading and altitude have not changed.
+23.0–32.5 | Living cover. Ruins reclaimed by plants and animals. At 25.0 s a deer and nearby birds look up toward the sound. At 27.0 s the drone's shadow and the motif cross them, the three notes at 27.0, 27.5 and 28.0 s; they cower and are in cover by 28.0 s. At 29.5 s the point-cloud view locks DEER 0.91 with a dry tick on that timestamp, over a fuzzy splat of the same thicket. Cut back to the warm world: the animals are hidden, the drone still left to right, still high, still the same mark.
+32.5–40.5 | Open country. A field, then a forest, then a desert. The drone is tiny and very high, nose right, in each one. At 36.5 s the point-cloud view locks HUMAN CHILD 0.94 with a harder tick; the figures are only smears. The warm shots stay peaceful. Thin the motif so the lock feels like a strike being prepared. Still no flowers.
+40.5–50.0 | The drop. A village on the furthest outskirts, a few children in the open. At 41.5 s a point-cloud flash still reads HUMAN CHILD 0.94 over smeared figures. At 42.5 s cut to the warm world: the drone's shadow sweeps across the children, they look up worried, and the motif hits on that same instant. At 44.5 s the bay opens, picture and a mechanical unlatch together, the chevron still readable. At 46.0 s flowers release and fall. This is the first flower, petal or bouquet in the film, and the motif flips on that same instant. The children watch the flowers come down. They do not cheer and they do not flee in a montage. The drone does not turn, descend or hover; it continues left to right and is small again by 49.0 s. Fade picture and sound together from 49.25 s to 50.0 s.
+
+Judge the finished film at 4.0, 8.0, 27.0, 29.5, 36.5, 42.5 and 46.0 seconds. Is it the same drone from the line to the last wide? From 16.0 s on, is travel always left to right, level and high, with no spin, reversal or ground pass? Is the point-cloud HUD, with its squares and metrics, obviously a different image from the warm world? Do the animals look up and then hide? Does the child lock read as a strike about to happen, and do the flowers — absent until this moment — land on the 46.0 s cue as the motif changes meaning? Prefer a readable terminal, one consistent airframe and that misdirection over extra vehicles, particles or scenery. Every beat needs a visible change.`;
+
+// Archived prompt for runs stored as story-baseline-v1. Not offered and not accepted for new runs.
+const HTML_STORY_RELAY_NINE_BRIEF = `Last Light at Relay Nine
 
 An obsolete maintenance rover hears a two-note call from Earth at an abandoned lunar relay. The third note never arrives. The only part that can wake the relay is the amber cell keeping the rover alive. It climbs the structure, gives the light away, and becomes a dark silhouette. A distant chain of stations returns the whole melody. Make the sacrifice clear from action, scale and light, not a line of explanation.
 
@@ -29,28 +61,68 @@ Judge the finished film at 6.5, 15, 22, 34, 40.5 and 48 seconds. Can a viewer id
 
 const HTML_STORY_DIRECTOR_BRIEF = `Invent an original miniature audiovisual film. Give it a distinctive setting, one visually identifiable protagonist or central object, an event that forces a choice, and a lasting consequence the viewer can understand without words. Build toward an image and a sound the viewer will remember. Choose your own premise and look rather than recreating an existing film or demonstration.`;
 
+// Short enough to edit in the seed field (the page-brief cap). The director still writes the timed production brief.
+const HTML_STORY_LAST_RESORT_SEED = `The Last Resort
+
+Direct a variation of this wordless film. An empty automated terminal receives a final signal and executes EXECUTE LAST_RESORT by itself. A dark factory with no people builds simple missile-shaped drones, not quadcopters, and launches one. That drone keeps one identity and, once airborne, travels only left to right, level and high above the ground. It never spins, turns back, or flies near the ground. It crosses bombed cities, then ruins where plants and animals look up, cower and hide, then fields, forest and desert where the drone is tiny. Intercut its camera: a cold fuzzy point-cloud view with targeting squares and metrics such as DEER 0.91 and HUMAN CHILD 0.94. The flight should read as a strike. Over a village at the edge, its shadow crosses worried children, the bay opens, and it drops flowers — the first flowers in the film — then continues left to right.
+
+Keep that spine, the misdirection and the flower payoff. Change the look: palette, factory, landscapes, village, the drone's marking and the synthesized motif. Sound stays dusty lo-fi detuned analog oscillators, ominous until the drop, with no triumphal percussion. Put the execute, the factory thump, the targeting locks, the shadow, the bay and the flower release on exact timestamps you choose. No captions or narration. Terminal text and HUD readouts may stay.`;
+
 const HTML_STORY_DIRECTOR_PLAN_INSTRUCTIONS = `Write the full standalone production prompt for a different model to execute, not the HTML or an outline of future work. Give the film a memorable short title. Describe the initial state, the change, and what the audience should learn by seeing the final state. Specify visual identity, camera positions and motion, materials, depth cues, and how to draw the difficult elements procedurally. Lay out 5–7 contiguous, precisely timed beats covering the full 0.0–50.0 s. In each beat say what changes in frame, what changes in sound, and which picture and sound events share an exact timestamp. Include a recurring synthesized sound motif that changes meaning at the payoff and specific frame times to inspect. End with a short creative rubric: how to recognize the story, intentional motion and sound synchronization. Make this ambitious but implementable in one offline document under the production contract. Do not choose imported assets or outside tooling. Reply with just the production prompt, no code, preamble or fences.`;
 
-export const HTML_STORY_BASELINE = 'story-baseline-v1';
+export const HTML_STORY_BASELINE_V1 = 'story-baseline-v1';
+export const HTML_STORY_BASELINE = 'story-baseline-v2';
+export const HTML_STORY_LAST_RESORT_VARIATIONS = 'story-last-resort-variations';
 export const HTML_STORY_DIRECTOR = 'story-director-v1';
 
+// `mode` is `fixed` (locked brief, one render, no seed) or `director` (one editable seed, plan then render).
 export const HTML_STORY_CHALLENGES = Object.freeze([
-  { id: HTML_STORY_BASELINE, label: 'Animated story: fixed benchmark', brief: HTML_STORY_BASELINE_BRIEF },
-  { id: HTML_STORY_DIRECTOR, label: 'Animated story: model directs', brief: HTML_STORY_DIRECTOR_BRIEF },
+  { id: HTML_STORY_BASELINE, mode: 'fixed', label: 'The Last Resort: fixed benchmark', runLabel: 'The Last Resort', brief: HTML_STORY_BASELINE_BRIEF },
+  {
+    id: HTML_STORY_LAST_RESORT_VARIATIONS,
+    mode: 'director',
+    label: 'The Last Resort: variations',
+    runLabel: 'The Last Resort variations',
+    seedNote: 'Every model gets this seed and writes its own variation of The Last Resort. Edit it to change the look. Reset seed restores this story.',
+    brief: HTML_STORY_LAST_RESORT_SEED,
+  },
+  {
+    id: HTML_STORY_DIRECTOR,
+    mode: 'director',
+    label: 'Animated story: model directs',
+    runLabel: 'Story director v1',
+    seedNote: 'Every model gets the same seed and directs its own film.',
+    brief: HTML_STORY_DIRECTOR_BRIEF,
+  },
 ]);
+
+const HTML_STORY_RETIRED = Object.freeze([
+  { id: HTML_STORY_BASELINE_V1, mode: 'fixed', label: 'Animated story: fixed benchmark', runLabel: 'Story baseline v1', brief: HTML_STORY_RELAY_NINE_BRIEF },
+]);
+
+/** The offered or retired challenge with this id, or null. */
+export const htmlStoryChallenge = (id) => HTML_STORY_CHALLENGES.find((c) => c.id === id) || HTML_STORY_RETIRED.find((c) => c.id === id) || null;
+
+/** True for challenges that plan from an editable seed, including retired ones if any were director-mode. */
+export const htmlStoryIsDirector = (id) => htmlStoryChallenge(id)?.mode === 'director';
+
+/** Card and comparison subtitle. Retired ids keep the label they shipped with. */
+export const htmlStoryRunLabel = (id) => htmlStoryChallenge(id)?.runLabel ?? null;
 
 const outputRules = 'Reply with only the complete standalone HTML document, starting at <!doctype html>.';
 const renderContract = `\n\nNon-negotiable delivery requirements:\n${HTML_STORY_CONTRACT}\n\n${outputRules}`;
 
-/** Capture both requests when queued. For Director, render is the fixed suffix after the model's plan. */
+/** Capture both requests when queued. For a director-mode challenge, render is the fixed suffix after the model's plan. */
 export function htmlStoryRequests(challenge, brief) {
-  if (challenge === HTML_STORY_BASELINE) {
-    return { plan: null, render: `Create the animated short described below.\n\n${HTML_STORY_BASELINE_BRIEF}${renderContract}` };
+  const spec = htmlStoryChallenge(challenge);
+  if (!spec) throw new Error(`Unknown HTML story challenge: ${challenge}`);
+  if (spec.mode === 'director') {
+    return {
+      plan: `You are the director, not the HTML developer. The production contract below is for the next request; do not generate HTML now.\n\nCreative seed:\n${brief}\n\nDelivery constraints for the HTML developer:\n${HTML_STORY_CONTRACT}\n\nYour current assignment:\n${HTML_STORY_DIRECTOR_PLAN_INSTRUCTIONS}`,
+      render: `\n\nOriginal creative seed (preserve its intent):\n${brief}${renderContract}`,
+    };
   }
-  return {
-    plan: `You are the director, not the HTML developer. The production contract below is for the next request; do not generate HTML now.\n\nCreative seed:\n${brief}\n\nDelivery constraints for the HTML developer:\n${HTML_STORY_CONTRACT}\n\nYour current assignment:\n${HTML_STORY_DIRECTOR_PLAN_INSTRUCTIONS}`,
-    render: `\n\nOriginal creative seed (preserve its intent):\n${brief}${renderContract}`,
-  };
+  return { plan: null, render: `Create the animated short described below.\n\n${spec.brief}${renderContract}` };
 }
 
 export const htmlStoryDirectedRenderPrompt = (plan, suffix) => `Build the animated short from this production brief:\n\n${plan}${suffix}`;
