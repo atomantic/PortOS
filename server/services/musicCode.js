@@ -104,9 +104,19 @@ const PROMPT_BUILDERS = { strudel: buildStrudelPrompt, tonejs: buildTonejsPrompt
 
 const LANGUAGE_LABELS = { strudel: 'Strudel', tonejs: 'Tone.js', supercollider: 'SuperCollider' };
 
+const assertWritableLanguage = (language) => {
+  if (!PROMPT_BUILDERS[language]) {
+    throw new ServerError(`AI code authoring is not available for ${language} yet.`, {
+      status: 400,
+      code: 'MUSIC_CODE_LANGUAGE_UNSUPPORTED',
+    });
+  }
+};
+
 /** The exact prompt writeMusicCode sends for `input`. */
 function buildMusicCodePrompt({ language = 'strudel', current, ...input } = {}) {
-  const buildPrompt = PROMPT_BUILDERS[language] || buildStrudelPrompt;
+  assertWritableLanguage(language);
+  const buildPrompt = PROMPT_BUILDERS[language];
   return buildPrompt({ ...input, current: trimTo(current, MUSIC_CODE_MAX) });
 }
 
@@ -115,7 +125,8 @@ function buildMusicCodePrompt({ language = 'strudel', current, ...input } = {}) 
  * in it beyond the description as labeled additions. Pure; no provider call.
  */
 export function previewMusicCodePrompt(input = {}) {
-  const language = PROMPT_BUILDERS[input.language] ? input.language : 'strudel';
+  const language = input.language ?? 'strudel';
+  assertWritableLanguage(language);
   const sentPrompt = withCreativeLatitude(buildMusicCodePrompt({ ...input, language }));
   const rules = buildMusicCodePrompt({ language }).replace(briefSections({}), '');
   const promptAdditions = [
@@ -144,6 +155,7 @@ function extractCode(text) {
  * the editor) turns the call into a revision of it.
  */
 export async function writeMusicCode({ language = 'strudel', providerId, model, effort, ...brief } = {}) {
+  assertWritableLanguage(language);
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   assertProvider(provider, { message: 'No AI provider available to write the music code', code: 'NO_PROVIDER' });
 

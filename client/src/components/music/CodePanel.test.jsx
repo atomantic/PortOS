@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import CodePanel from './CodePanel';
-import { writeMusicCode, getSuperColliderStatus, renderSuperCollider } from '../../services/apiMusic.js';
+import {
+  writeMusicCode, getSuperColliderStatus, renderSuperCollider, getWalzerStatus, setupWalzer,
+} from '../../services/apiMusic.js';
 import { renderTrackCode } from '../../services/apiTracks.js';
 import * as codePalette from './codePalette';
 
@@ -13,6 +15,8 @@ vi.mock('../../services/apiMusic.js', () => ({
   renderSuperCollider: vi.fn(),
   cancelSuperColliderRender: vi.fn(),
   superColliderRenderEventsUrl: (id) => `/events/${id}`,
+  getWalzerStatus: vi.fn(),
+  setupWalzer: vi.fn(),
 }));
 vi.mock('../../services/apiTracks.js', () => ({
   renderTrackCode: vi.fn(),
@@ -27,6 +31,12 @@ vi.mock('./strudelFrame', () => ({
   TONE_VERSION: '0.0.0-test',
   buildStrudelFrameDoc: () => '<!doctype html><title>stub-strudel</title>',
   buildToneFrameDoc: () => '<!doctype html><title>stub-tonejs</title>',
+}));
+vi.mock('./walzerFrame', () => ({
+  WALZER_FRAME_SOURCE: 'portos-walzer-frame',
+  WALZER_VERSION: '0.2.0',
+  buildWalzerFrameDoc: () => '<!doctype html><title>stub-walzer</title>',
+  loadWalzerCompilerScript: vi.fn(async () => '/* stub */'),
 }));
 
 const CODE = 'setcps(0.5)\nnote("c3 e3 g3").s("sawtooth")';
@@ -667,5 +677,40 @@ describe('strudelFrame controller', () => {
     await send({ type: 'update', code: 's("bd*4")' });
     expect(strudel.samples).toHaveBeenCalledTimes(1);
     expect(strudel.evaluate).toHaveBeenLastCalledWith('s("bd*4")', true);
+  });
+
+  it('switches to Walzer, hides Write/Revise, mounts an opaque-origin compile iframe, and explains missing sample cache', async () => {
+    getWalzerStatus.mockResolvedValue({
+      ready: false,
+      version: '0.2.0',
+      installedCount: 0,
+      totalCount: 174,
+      missingCount: 174,
+      message: 'Walzer sounds are not installed yet (0/174). Run setup to download the permissive sample set.',
+    });
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Walzer' }));
+
+    expect(await screen.findByText(/Walzer sounds are not installed yet/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set up Walzer sounds' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Write/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Revise/i })).toBeNull();
+    expect(screen.queryByTestId('picker')).toBeNull();
+    expect(setupWalzer).not.toHaveBeenCalled();
+
+    const walzerIframe = await screen.findByTitle(/Walzer 0\.2\.0 compiler/);
+    expect(walzerIframe.getAttribute('sandbox')).toBe('allow-scripts');
+
+    // Mark frame ready and enter code; clicking Play while cache is missing refuses with a clear message.
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'ready' },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+    const editor = screen.getByLabelText(/Walzer code/i);
+    fireEvent.change(editor, { target: { value: 'const kick = sound("bd*4"); export default song({ bpm: 120, bars: 1 }, { kick });' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not installed/i);
   });
 });

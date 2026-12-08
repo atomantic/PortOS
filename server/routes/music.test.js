@@ -465,6 +465,20 @@ describe('music routes', () => {
       expect(promptRunner.runPromptThroughProvider.mock.calls[0][0].prompt).toContain('note("a2 e3").s("triangle")');
     });
 
+    it('rejects walzer on /code and /code/preview until the AI writer lands (#22108)', async () => {
+      const writeRes = await request(app).post('/api/music/code').send({
+        description: 'four on the floor', language: 'walzer', providerId: 'fake-provider',
+      });
+      const previewRes = await request(app).post('/api/music/code/preview').send({
+        description: 'four on the floor', language: 'walzer',
+      });
+      expect(writeRes.status).toBe(400);
+      expect(writeRes.body.code).toBe('MUSIC_CODE_LANGUAGE_UNSUPPORTED');
+      expect(previewRes.status).toBe(400);
+      expect(previewRes.body.code).toBe('MUSIC_CODE_LANGUAGE_UNSUPPORTED');
+      expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
+    });
+
     it('rejects a missing description, oversize editor code, or an unknown language', async () => {
       const missing = await request(app).post('/api/music/code').send({});
       const oversize = await request(app).post('/api/music/code').send({ description: 'x', current: 'x'.repeat(20001) });

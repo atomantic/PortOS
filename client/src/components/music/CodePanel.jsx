@@ -29,12 +29,14 @@ import useMounted from '../../hooks/useMounted';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage.js';
 import { clamp, formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
+import WalzerStage from './WalzerStage';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import { previewMusicCode, writeMusicCode } from '../../services/apiMusic.js';
 import { renderTrackCode } from '../../services/apiTracks.js';
 import {
   CODE_FRAME_SOURCE, STRUDEL_VERSION, TONE_VERSION, buildStrudelFrameDoc, buildToneFrameDoc,
 } from './strudelFrame';
+import { WALZER_VERSION } from './walzerFrame';
 import { CODE_PALETTE_NAMES, buildCodePalette } from './codePalette';
 import {
   DEFAULT_LAYER_GAIN, LAYER_GAIN_MAX, LAYER_GAIN_MIN, LAYER_GAIN_STEP,
@@ -103,6 +105,16 @@ const LANGUAGES = {
     frameDoc: null,
     serverRendered: true,
     placeholder: 'SynthDef(\\pad, { |out=0, freq=220, amp=0.15, gate=1|\n  var sig = Splay.ar(Saw.ar(freq * [1, 1.005]) * 0.3);\n  sig = sig * EnvGen.kr(Env.asr(0.5, 1, 1), gate, doneAction: 2);\n  Out.ar(out, sig * amp);\n}).add;\n\nPbind(\\instrument, \\pad, \\degree, Pseq([0, 2, 4, 7], inf), \\dur, 2)',
+  },
+  // Compiled in a zero-network opaque-origin iframe (WalzerStage) and played on
+  // the parent page via walzerjs's WASM engine against the local permissive cache.
+  walzer: {
+    label: 'Walzer',
+    docsUrl: 'https://dominikscholz.github.io/walzer/',
+    version: WALZER_VERSION,
+    frameDoc: null,
+    walzerEngine: true,
+    placeholder: 'const kick = sound("bd*4");\nconst bass = note("c2 ~ g1 ~").sound("bass").gain(0.2).duck(0.4);\nconst keys = chord("<Cm7 Abmaj7>").voicing().sound("keys").gain(0.06);\n\nexport default song(\n  { title: "Eight bars", bpm: 104, bars: 4 },\n  { kick, bass, keys },\n);',
   },
 };
 const DEFAULT_LANGUAGE = 'strudel';
@@ -360,6 +372,7 @@ export default function CodePanel({
   const playing = frameState === 'playing';
   const lang = LANGUAGES[language];
   const serverRendered = !!lang.serverRendered;
+  const isWalzer = !!lang.walzerEngine;
   const parsedLayers = useMemo(
     () => (language === 'strudel' ? parseStrudelLayers(code) : null),
     [code, language],
@@ -424,14 +437,16 @@ export default function CodePanel({
   const sentPreview = useModelInputPreview(previewMusicCode, {
     description: description.trim(), lyrics: lyrics.trim(), scene, guidance, language,
     ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
-  }, { enabled: !!brief && !filmTooLong });
+  }, { enabled: !!brief && !filmTooLong && !isWalzer });
 
   return (
     <div className="space-y-4">
       <p className="text-sm text-gray-400">
         {serverRendered
           ? <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and PortOS renders it offline in a contained runtime. Edit the code freely, preview the render, then save it as a take.</>
-          : <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and your browser plays it in a sandboxed player. Edit the code freely, then save a recording of it as a take.{language === 'strudel' && <> Built-in sounds: oscillators, noises, <code>sbd</code>, and local hits <code>bd</code>, <code>sd</code>, <code>hh</code>, <code>oh</code>, <code>pluck</code> (<code>samples(...)</code>, URLs, and other sample names are blocked).</>}</>}
+          : isWalzer
+            ? <>Write a <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> song module with named parts. PortOS compiles it in a network-blocked sandbox, validates every sound against the bundled permissive set, and plays it locally with the pinned WASM engine.</>
+            : <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and your browser plays it in a sandboxed player. Edit the code freely, then save a recording of it as a take.{language === 'strudel' && <> Built-in sounds: oscillators, noises, <code>sbd</code>, and local hits <code>bd</code>, <code>sd</code>, <code>hh</code>, <code>oh</code>, <code>pluck</code> (<code>samples(...)</code>, URLs, and other sample names are blocked).</>}</>}
       </p>
 
       <div role="group" aria-label="Code language" className="flex gap-2">
@@ -449,57 +464,61 @@ export default function CodePanel({
         ))}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-        <label htmlFor="music-code-guidance" className="block">
-          <span className={LABEL_CLASS}>Code guidance (optional)</span>
-          <input
-            id="music-code-guidance"
-            value={guidance}
-            onChange={(event) => setGuidance(event.target.value)}
-            disabled={disabled}
-            maxLength={4000}
-            placeholder={hasCode ? 'Double the hats and add a filter sweep on the bass…' : 'Four-on-the-floor, a supersaw lead, 124 BPM…'}
-            className={FIELD_CLASS}
-          />
-        </label>
-        {fixedLengthSec ? (
-          <p className="self-end pb-2 text-xs text-gray-500">{fixedLengthSec}s, the film&apos;s length</p>
-        ) : (
-          <label htmlFor="music-code-length" className="block">
-            <span className={LABEL_CLASS}>{serverRendered ? 'Render length (sec)' : 'Take length (sec)'}</span>
-            <input
-              id="music-code-length"
-              type="number"
-              min={TAKE_SEC.MIN}
-              max={TAKE_SEC.MAX}
-              value={lengthInput}
-              onChange={(event) => setLengthInput(event.target.value)}
-              disabled={disabled || busy}
-              className={`${FIELD_CLASS} sm:w-28`}
-            />
-          </label>
-        )}
-      </div>
+      {!isWalzer && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+            <label htmlFor="music-code-guidance" className="block">
+              <span className={LABEL_CLASS}>Code guidance (optional)</span>
+              <input
+                id="music-code-guidance"
+                value={guidance}
+                onChange={(event) => setGuidance(event.target.value)}
+                disabled={disabled}
+                maxLength={4000}
+                placeholder={hasCode ? 'Double the hats and add a filter sweep on the bass…' : 'Four-on-the-floor, a supersaw lead, 124 BPM…'}
+                className={FIELD_CLASS}
+              />
+            </label>
+            {fixedLengthSec ? (
+              <p className="self-end pb-2 text-xs text-gray-500">{fixedLengthSec}s, the film&apos;s length</p>
+            ) : (
+              <label htmlFor="music-code-length" className="block">
+                <span className={LABEL_CLASS}>{serverRendered ? 'Render length (sec)' : 'Take length (sec)'}</span>
+                <input
+                  id="music-code-length"
+                  type="number"
+                  min={TAKE_SEC.MIN}
+                  max={TAKE_SEC.MAX}
+                  value={lengthInput}
+                  onChange={(event) => setLengthInput(event.target.value)}
+                  disabled={disabled || busy}
+                  className={`${FIELD_CLASS} sm:w-28`}
+                />
+              </label>
+            )}
+          </div>
 
-      <div className="rounded border border-port-border bg-port-bg/60 p-3">
-        <span className={LABEL_CLASS}>AI provider</span>
-        {providerPicker}
-      </div>
+          <div className="rounded border border-port-border bg-port-bg/60 p-3">
+            <span className={LABEL_CLASS}>AI provider</span>
+            {providerPicker}
+          </div>
 
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => write('fresh')} disabled={disabled || busy || !brief || filmTooLong} className={hasCode ? GHOST_BTN : PRIMARY_BTN}>
-          {writing === 'fresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Code2 className="h-4 w-4" />}
-          <span>{writing === 'fresh' ? 'Writing…' : hasCode ? 'Write from scratch' : 'Write the code'}</span>
-        </button>
-        {hasCode && (
-          <button type="button" onClick={() => write('revise')} disabled={disabled || busy || !brief || filmTooLong} className={PRIMARY_BTN}>
-            {writing === 'revise' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-            <span>{writing === 'revise' ? 'Revising…' : 'Revise code'}</span>
-          </button>
-        )}
-      </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => write('fresh')} disabled={disabled || busy || !brief || filmTooLong} className={hasCode ? GHOST_BTN : PRIMARY_BTN}>
+              {writing === 'fresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Code2 className="h-4 w-4" />}
+              <span>{writing === 'fresh' ? 'Writing…' : hasCode ? 'Write from scratch' : 'Write the code'}</span>
+            </button>
+            {hasCode && (
+              <button type="button" onClick={() => write('revise')} disabled={disabled || busy || !brief || filmTooLong} className={PRIMARY_BTN}>
+                {writing === 'revise' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
+                <span>{writing === 'revise' ? 'Revising…' : 'Revise code'}</span>
+              </button>
+            )}
+          </div>
 
-      <ModelInputPreview preview={sentPreview} prompt={description.trim()} />
+          <ModelInputPreview preview={sentPreview} prompt={description.trim()} />
+        </>
+      )}
 
       {filmTooLong && (
         <p role="alert" className="text-xs text-port-warning">
@@ -581,6 +600,12 @@ export default function CodePanel({
           title={title}
           disabled={disabled || !!writing || filmTooLong}
           onRendered={onRendered}
+        />
+      ) : isWalzer ? (
+        <WalzerStage
+          code={code}
+          disabled={disabled}
+          onErrorLine={(message) => selectErrorLine(editorRef.current, message)}
         />
       ) : (
         <div className="space-y-2">
