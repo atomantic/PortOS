@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-libra
 import CodePanel from './CodePanel';
 import { writeMusicCode, getSuperColliderStatus, renderSuperCollider } from '../../services/apiMusic.js';
 import { renderTrackCode } from '../../services/apiTracks.js';
+import * as codePalette from './codePalette';
 
 vi.mock('../../services/apiMusic.js', () => ({
   writeMusicCode: vi.fn(),
@@ -64,6 +65,7 @@ describe('<CodePanel>', () => {
     renderPanel(props);
     posted = vi.spyOn(frame().contentWindow, 'postMessage').mockImplementation(() => {});
     await fromFrame({ type: 'ready' });
+    posted.mockClear();
   };
 
   it('swaps the browser player for the server-side SuperCollider stage', async () => {
@@ -92,6 +94,55 @@ describe('<CodePanel>', () => {
     const bundle = doc.querySelector('script[src]');
     expect(bundle.getAttribute('src')).toBe(real.STRUDEL_BUNDLE_URL);
     expect(bundle.getAttribute('integrity')).toMatch(/^sha384-/);
+
+    const toneDoc = real.buildToneFrameDoc();
+    expect(toneDoc).not.toContain('portos-palette:');
+  });
+
+  it('posts the five local palette buffers once after Strudel is ready and names them in the blurb', async () => {
+    renderPanel();
+    const spy = vi.spyOn(frame().contentWindow, 'postMessage').mockImplementation(() => {});
+    const intro = screen.getByText(/Built-in sounds:/);
+    for (const name of ['bd', 'sd', 'hh', 'oh', 'pluck', 'sbd', 'samples(...)']) {
+      expect(intro.textContent).toContain(name);
+    }
+
+    await fromFrame({ type: 'ready' });
+    expect(spy).toHaveBeenCalledTimes(1);
+    const [msg, targetOrigin, transfer] = spy.mock.calls[0];
+    expect(targetOrigin).toBe('*');
+    expect(msg.type).toBe('palette');
+    expect(Object.keys(msg.sounds)).toEqual(['bd', 'sd', 'hh', 'oh', 'pluck']);
+    expect(transfer).toHaveLength(5);
+    for (const buf of transfer) expect(buf).toBeInstanceOf(ArrayBuffer);
+
+    // Tone.js does not receive the Strudel palette or show its sound list.
+    fireEvent.click(screen.getByRole('button', { name: 'Tone.js' }));
+    expect(screen.queryByText(/Built-in sounds:/)).toBeNull();
+    const toneFrame = screen.getByTitle(/Tone\.js .* player/);
+    const toneSpy = vi.spyOn(toneFrame.contentWindow, 'postMessage').mockImplementation(() => {});
+    await fromFrame({ type: 'ready' }, toneFrame.contentWindow);
+    expect(toneSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows a one-line warning and still allows Play when building the local palette fails', async () => {
+    window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: CODE }));
+    const buildSpy = vi.spyOn(codePalette, 'buildCodePalette').mockImplementationOnce(() => {
+      throw new Error('pcm synth failure');
+    });
+    renderPanel();
+    const spy = vi.spyOn(frame().contentWindow, 'postMessage').mockImplementation(() => {});
+
+    await fromFrame({ type: 'ready' });
+    expect(buildSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent(/Local drum and pluck sounds could not be built/);
+    expect(spy).not.toHaveBeenCalled();
+
+    const playBtn = screen.getByRole('button', { name: /^Play$/ });
+    expect(playBtn).toBeEnabled();
+    fireEvent.click(playBtn);
+    expect(spy).toHaveBeenLastCalledWith({ type: 'play', code: CODE }, '*');
+    buildSpy.mockRestore();
   });
 
   it('switches the code language, clearing the code and remounting the matching frame', async () => {
@@ -443,6 +494,7 @@ describe('strudelFrame controller', () => {
     const real = await vi.importActual('./strudelFrame');
     const doc = new DOMParser().parseFromString(real.buildStrudelFrameDoc(), 'text/html');
     const scripts = [...doc.querySelectorAll('script:not([src])')];
+    const paletteBootstrapCode = scripts[1].textContent;
     const controllerCode = scripts[scripts.length - 1].textContent;
 
     const statusEl = document.createElement('span');
@@ -460,6 +512,7 @@ describe('strudelFrame controller', () => {
     const ctx = { state: 'running', sampleRate: 48000, resume: vi.fn(async () => {}) };
     let onEvalError;
     let onToggle;
+    const callOrder = [];
     const strudel = {
       initStrudel: vi.fn((opts) => {
         onEvalError = opts.onEvalError;
@@ -467,11 +520,17 @@ describe('strudelFrame controller', () => {
         return Promise.resolve();
       }),
       getAudioContext: vi.fn(() => ctx),
-      evaluate: vi.fn(async (code) => evaluateImpl(code, { onEvalError, onToggle })),
+      samples: vi.fn(async (map) => { callOrder.push(['samples', map]); }),
+      evaluate: vi.fn(async (code) => {
+        callOrder.push(['evaluate', code]);
+        return evaluateImpl(code, { onEvalError, onToggle });
+      }),
       hush: vi.fn(() => { onToggle?.(false); }),
     };
+    const origFetch = vi.fn(async (url) => { throw new TypeError(`CSP blocked ${url}`); });
     const fakeWindow = {
       strudel,
+      fetch: origFetch,
       __portosCapture: {
         post: (msg) => postedMessages.push({ source: real.CODE_FRAME_SOURCE, ...msg }),
         start: vi.fn(() => ({ ctx, left: [], right: [], frames: 0, limit: 48000 })),
@@ -485,7 +544,8 @@ describe('strudelFrame controller', () => {
       },
     };
 
-    // Execute the frame controller in an isolated Function scope with our fakes.
+    // Execute the palette bootstrap and controller in isolated Function scopes with our fakes.
+    new Function('window', 'Response', paletteBootstrapCode)(fakeWindow, Response);
     new Function('window', 'document', 'parent', controllerCode)(fakeWindow, fakeDoc, fakeParent);
     await Promise.resolve();
 
@@ -494,7 +554,7 @@ describe('strudelFrame controller', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     };
 
-    return { send, postedMessages, strudel, statusEl };
+    return { send, postedMessages, strudel, statusEl, fakeWindow, origFetch, callOrder };
   };
 
   it('keeps playing on a broken update, recovers on a good edit, and still hushes first Play or Stop', async () => {
@@ -564,5 +624,48 @@ describe('strudelFrame controller', () => {
     expect(strudel.evaluate).not.toHaveBeenCalled();
 
     await send({ type: 'stop' });
+  });
+
+  it('serves portos-palette: URLs from posted buffers, forwards external URLs, and registers samples before evaluate', async () => {
+    const { send, strudel, fakeWindow, origFetch, callOrder } = await bootStrudelController({
+      evaluateImpl: (_code, { onToggle }) => { onToggle(true); },
+    });
+
+    const sounds = codePalette.buildCodePalette();
+    const bdBytes = new Uint8Array(sounds.bd.slice(0));
+    await send({ type: 'palette', sounds });
+
+    // Local palette URLs are answered in-memory without touching origFetch.
+    const bdRes = await fakeWindow.fetch('portos-palette:bd');
+    expect(bdRes.status).toBe(200);
+    expect(bdRes.headers.get('Content-Type')).toBe('audio/wav');
+    expect(new Uint8Array(await bdRes.arrayBuffer())).toEqual(bdBytes);
+    expect(origFetch).not.toHaveBeenCalled();
+
+    // Unknown local palette names reject without touching origFetch.
+    await expect(fakeWindow.fetch('portos-palette:piano')).rejects.toThrow(/Unknown local palette sound/);
+    expect(origFetch).not.toHaveBeenCalled();
+
+    // External URLs pass through to origFetch (which CSP rejects in the browser).
+    await expect(fakeWindow.fetch('https://example.com/x')).rejects.toThrow(/CSP blocked/);
+    expect(origFetch).toHaveBeenCalledWith('https://example.com/x', undefined);
+
+    // Registration happens before evaluate, leaves user code untouched, and runs once.
+    const userCode = 'stack(s("bd*4"), s("pluck").note("c3 e3 g3"))';
+    await send({ type: 'play', code: userCode });
+    expect(callOrder).toEqual([
+      ['samples', {
+        bd: 'portos-palette:bd',
+        sd: 'portos-palette:sd',
+        hh: 'portos-palette:hh',
+        oh: 'portos-palette:oh',
+        pluck: { c3: 'portos-palette:pluck' },
+      }],
+      ['evaluate', userCode],
+    ]);
+
+    await send({ type: 'update', code: 's("bd*4")' });
+    expect(strudel.samples).toHaveBeenCalledTimes(1);
+    expect(strudel.evaluate).toHaveBeenLastCalledWith('s("bd*4")', true);
   });
 });

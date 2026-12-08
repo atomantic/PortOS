@@ -35,6 +35,7 @@ import { renderTrackCode } from '../../services/apiTracks.js';
 import {
   CODE_FRAME_SOURCE, STRUDEL_VERSION, TONE_VERSION, buildStrudelFrameDoc, buildToneFrameDoc,
 } from './strudelFrame';
+import { CODE_PALETTE_NAMES, buildCodePalette } from './codePalette';
 import {
   DEFAULT_LAYER_GAIN, LAYER_GAIN_MAX, LAYER_GAIN_MIN, LAYER_GAIN_STEP,
   NON_SIMPLE_STACK_MESSAGE, formatLayerGain, parseStrudelLayers, setStrudelLayerGain,
@@ -141,6 +142,9 @@ export default function CodePanel({
   const [frameReady, setFrameReady] = useState(false);
   const [frameState, setFrameState] = useState('stopped'); // 'stopped' | 'playing' | 'recording' | 'blocked'
   const [frameError, setFrameError] = useState('');
+  const [paletteWarning, setPaletteWarning] = useState('');
+  const languageRef = useRef(language);
+  languageRef.current = language;
   // null → not saving; 'recording' → the frame is capturing; 'uploading' → sending the WAV.
   const [savePhase, setSavePhase] = useState(null);
   const [recordedSec, setRecordedSec] = useState(0);
@@ -186,7 +190,25 @@ export default function CodePanel({
       if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
       const msg = event.data;
       if (!msg || msg.source !== CODE_FRAME_SOURCE) return;
-      if (msg.type === 'ready') setFrameReady(true);
+      if (msg.type === 'ready') {
+        setFrameReady(true);
+        if (languageRef.current === 'strudel') {
+          try {
+            const sounds = buildCodePalette();
+            const buffers = CODE_PALETTE_NAMES.map((name) => {
+              const buf = sounds?.[name];
+              if (!(buf instanceof ArrayBuffer) || buf.byteLength <= 44) {
+                throw new Error(`Invalid palette buffer: ${name}`);
+              }
+              return buf;
+            });
+            setPaletteWarning('');
+            frameRef.current?.contentWindow?.postMessage({ type: 'palette', sounds }, '*', buffers);
+          } catch {
+            setPaletteWarning('Local drum and pluck sounds could not be built; built-in synths still work.');
+          }
+        }
+      } else if (msg.type === 'warning') setPaletteWarning(String(msg.message || ''));
       else if (msg.type === 'state') {
         if (msg.state === 'playing') {
           if (lastSentCodeRef.current === null) lastSentCodeRef.current = editorRef.current?.value ?? '';
@@ -259,6 +281,7 @@ export default function CodePanel({
     setLanguage(next);
     setCode('');
     setFrameError('');
+    setPaletteWarning('');
     setFrameReady(false);
     setFrameState('stopped');
     rememberCode('', next);
@@ -408,7 +431,7 @@ export default function CodePanel({
       <p className="text-sm text-gray-400">
         {serverRendered
           ? <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and PortOS renders it offline in a contained runtime. Edit the code freely, preview the render, then save it as a take.</>
-          : <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and your browser plays it in a sandboxed player. Edit the code freely, then save a recording of it as a take.</>}
+          : <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and your browser plays it in a sandboxed player. Edit the code freely, then save a recording of it as a take.{language === 'strudel' && <> Built-in sounds: oscillators, noises, <code>sbd</code>, and local hits <code>bd</code>, <code>sd</code>, <code>hh</code>, <code>oh</code>, <code>pluck</code> (<code>samples(...)</code>, URLs, and other sample names are blocked).</>}</>}
       </p>
 
       <div role="group" aria-label="Code language" className="flex gap-2">
@@ -593,6 +616,9 @@ export default function CodePanel({
           </div>
           {frameState === 'blocked' && (
             <p className="text-xs text-port-warning">The browser is holding audio back. Click “Enable audio” in the player above.</p>
+          )}
+          {language === 'strudel' && paletteWarning && (
+            <p role="status" className="text-xs text-port-warning">{paletteWarning}</p>
           )}
           <p className="text-xs text-gray-500">
             Saving plays the code in real time while it records, so a {takeLength}s take takes that long.
