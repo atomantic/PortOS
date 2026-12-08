@@ -1404,6 +1404,29 @@ describe('localLlm', () => {
         { providerId: 'antigravity-cli', backend: 'cli', id: 'gemini-4-argon', name: 'antigravity-cli / gemini-4-argon', vision: true },
       ]);
     });
+
+    it('filters local-backed CLI wrappers to vision-capable models only', async () => {
+      mocks.ollama.getInstalledModels.mockResolvedValueOnce([
+        { id: 'qwen3.6:35b', name: 'qwen3.6:35b' },
+        { id: 'qwen3-coder:30b', name: 'qwen3-coder:30b' },
+      ]);
+      mocks.ollama.getModelCapabilities.mockImplementation(async (id) =>
+        id === 'qwen3.6:35b' ? ['completion', 'vision', 'tools'] : ['completion', 'tools']);
+      mocks.providers.getAllProviders.mockResolvedValueOnce({
+        providers: [
+          { id: 'claude-splash', type: 'cli', command: 'claude', splashBacked: true, enabled: true, models: ['inkling2-mini', 'flint-1.1'] },
+          { id: 'claude-ollama', type: 'cli', command: 'claude', ollamaBacked: true, endpoint: 'http://127.0.0.1:11434/v1', enabled: true, models: ['qwen3.6:35b', 'qwen3-coder:30b', 'llava:latest'] },
+        ],
+      });
+
+      const models = await svc.listVisionModels();
+      const cli = models.filter((m) => m.backend === 'cli');
+      expect(cli).toEqual([
+        { providerId: 'claude-splash', backend: 'cli', id: 'inkling2-mini', name: 'claude-splash / inkling2-mini', vision: true },
+        { providerId: 'claude-ollama', backend: 'cli', id: 'qwen3.6:35b', name: 'claude-ollama / qwen3.6:35b', vision: true },
+        { providerId: 'claude-ollama', backend: 'cli', id: 'llava:latest', name: 'claude-ollama / llava:latest', vision: true },
+      ]);
+    });
   });
 
   describe('listToolUseModels', () => {

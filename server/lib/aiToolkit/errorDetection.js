@@ -101,6 +101,14 @@ export function analyzeError(errorText, exitCode = null, { prompt } = {}) {
     };
   }
 
+  // Claude Code CLI surfaces upstream HTTP 400 vision rejections as an anchored
+  // `API Error: 400 <upstream message>` line (e.g. `claude-splash` against a
+  // language-only Splash server). Require a non-zero exit and the anchored CLI
+  // prefix so quoted text in transcripts or non-400 HTTP bodies do not match.
+  if (exitCode && CLI_UNSUPPORTED_IMAGE_RE.test(text)) {
+    return imageUnsupportedAnalysis();
+  }
+
   for (const errorPattern of ERROR_PATTERNS) {
     if (errorPattern.pattern.test(text)) {
       return {
@@ -173,6 +181,24 @@ function extractErrorMessage(text) {
   return lines[0]?.substring(0, 200) || text.substring(0, 200);
 }
 
+// Upstream messages when a model/runtime rejects image inputs because it was
+// loaded or built without vision support:
+// - Ollama: "Multimodal data provided, but model does not support multimodal requests."
+// - Splash: "image input is not supported: this model is serving without vision"
+const UNSUPPORTED_IMAGE_PHRASES = '(?:multimodal data provided, but model does not support multimodal requests|image input is not supported:\\s*this model is serving without vision)';
+const UNSUPPORTED_IMAGE_MESSAGE_RE = new RegExp(`^${UNSUPPORTED_IMAGE_PHRASES}\\.?$`, 'i');
+const CLI_UNSUPPORTED_IMAGE_RE = new RegExp(`^API Error:\\s*400\\s+${UNSUPPORTED_IMAGE_PHRASES}\\.?[ \\t]*$`, 'im');
+
+const imageUnsupportedAnalysis = () => ({
+  hasError: true,
+  category: ERROR_CATEGORIES.IMAGE_UNSUPPORTED,
+  message: 'The selected model does not support image inputs.',
+  waitTime: null,
+  requiresFallback: false,
+  actionable: true,
+  suggestedFix: 'Choose a vision-capable model for this request.',
+});
+
 // Ollama can encode an error object as a JSON string inside another error
 // object. Follow only error/message fields, not echoed prompts or other body
 // fields, and require the actual error message to match.
@@ -181,7 +207,7 @@ function isUnsupportedImageError(body) {
   for (let depth = 0; depth < 8; depth += 1) {
     if (typeof value === 'string') {
       const text = value.trim();
-      if (/^multimodal data provided, but model does not support multimodal requests\.?$/i.test(text)) return true;
+      if (UNSUPPORTED_IMAGE_MESSAGE_RE.test(text)) return true;
       if (text.length > 65536) return false;
       try { value = JSON.parse(text); } catch { return false; }
     } else if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -236,15 +262,7 @@ export function analyzeHttpError(response) {
   // only this specific 400 and emit a fixed message rather than copying an
   // untrusted response body (which may contain prompts or credentials).
   if (status === 400 && isUnsupportedImageError(body)) {
-    return {
-      hasError: true,
-      category: ERROR_CATEGORIES.IMAGE_UNSUPPORTED,
-      message: 'The selected model does not support image inputs.',
-      waitTime: null,
-      requiresFallback: false,
-      actionable: true,
-      suggestedFix: 'Choose a vision-capable model for this request.'
-    };
+    return imageUnsupportedAnalysis();
   }
 
   if (body) {

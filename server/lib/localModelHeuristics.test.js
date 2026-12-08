@@ -192,6 +192,8 @@ describe('localModelHeuristics', () => {
         'molmo3:8b',
         'lfm3-vl:2b',
         'lfm3-omni',
+        'inkling2-mini',
+        'qwen4-35b-a3b',
       ]) {
         expect(isVisionModel(id), id).toBe(true);
       }

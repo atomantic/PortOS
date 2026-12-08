@@ -134,13 +134,28 @@ describe('Splash installation', () => {
 });
 
 describe('Splash model table', () => {
-  it('launches only reviewed models at their pinned revisions and refuses anything unlisted', () => {
+  it('launches only reviewed models at their pinned revisions with vision enabled and refuses anything unlisted', () => {
     const args = splashLaunchArgs(SPLASH_VERSION, 'qwen4-35b-a3b', 65536, 8001);
     expect(args).toEqual(expect.arrayContaining([
       '--model', 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M', '--revision', '85a51187d937d87d799be9a10fa30732ee31432c',
       '--served-model-name', 'qwen4-35b-a3b', '--offline', '--persistent-cache',
     ]));
+    expect(args).not.toContain('--language-only');
     expect(() => splashLaunchArgs(SPLASH_VERSION, 'example/unlisted', 65536, 8001)).toThrow('Choose a supported Splash model');
+  });
+
+  it('requires re-preparing models that were previously prepared without vision', async () => {
+    dataRoot = await createTempDataRoot('portos-splash-runtime-test-');
+    try {
+      const dir = join(splashRoot(), `runtime-${SPLASH_VERSION}`);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'portos-prepared-models.json'), '{"models":["inkling2-mini"]}\n');
+      await expect(readPreparedSplashModels(SPLASH_VERSION)).resolves.toEqual([]);
+      await writeFile(join(dir, 'portos-prepared-models.json'), '{"models":["inkling2-mini"],"vision":true}\n');
+      await expect(readPreparedSplashModels(SPLASH_VERSION)).resolves.toEqual(['inkling2-mini']);
+    } finally {
+      await rm(dataRoot, { recursive: true, force: true });
+    }
   });
 
   it('pins the reviewed 1.7.8 release', () => {

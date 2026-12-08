@@ -385,11 +385,11 @@ it('prepares a chosen reviewed model beside the cached default, serves it on Sta
   await expect(saveSplashModel('inkling2-mini')).rejects.toThrow('Stop Splash before choosing another model');
 });
 
-it('keeps the default model prepared for a release installed before PortOS recorded prepared models', async () => {
+it('marks a pre-vision release as needing re-preparation before starting with vision', async () => {
   const old = '1.7.2';
   await stageFakeRelease(join(splashRoot(), `runtime-${old}`));
   await writeFile(join(splashRoot(), 'active-version'), old);
   await expect(getSplashManagedState()).resolves.toMatchObject({
-    version: old, updateAvailable: true, preparedModels: ['inkling2-mini'], selectedModelPrepared: true,
+    version: old, updateAvailable: true, preparedModels: [], selectedModelPrepared: false,
   });
 });

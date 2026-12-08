@@ -34,7 +34,9 @@ export function requireSplashModel(id) {
   return model;
 }
 
-const modelArgs = ({ repo, revision }) => ['--model', repo, '--revision', revision, '--language-only'];
+// Splash 1.7.8 serves both reviewed models with their vision projectors
+// (`mmproj-BF16.gguf` is present in both pinned revisions).
+const modelArgs = ({ repo, revision }) => ['--model', repo, '--revision', revision];
 
 export const splashRoot = () => join(PATHS.data, 'cache', 'runtimes', 'splash');
 const releaseDirectory = (version) => join(splashRoot(), `runtime-${version}`);
@@ -144,10 +146,11 @@ function parseJson(line) {
 }
 
 /**
- * Served ids of the models prepared for this installed release. A release
- * installed before PortOS recorded them prepared only Inkling 2 Mini. A new
- * release starts with only the model its install prepared: other models keep
- * their cache, so preparing them again for the new release is quick.
+ * Served ids of the models prepared for this installed release with vision
+ * enabled. Releases prepared before PortOS recorded `vision: true` ran with
+ * `--language-only` (a distinct Splash selection hash without the vision
+ * projector), so they return empty and prompt a quick Prepare that reuses the
+ * cached weights and fetches only the projector.
  */
 export async function readPreparedSplashModels(version) {
   if (!VERSION.test(version ?? '')) return [];
@@ -155,14 +158,16 @@ export async function readPreparedSplashModels(version) {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
-  if (raw === null) return [SPLASH_MODEL];
-  const ids = parseJson(raw)?.models;
+  if (raw === null) return [];
+  const parsed = parseJson(raw);
+  if (parsed?.vision !== true) return [];
+  const ids = parsed.models;
   return Array.isArray(ids) ? SPLASH_MODELS.map(({ id }) => id).filter((id) => ids.includes(id)) : [];
 }
 
 async function recordPreparedModel(version, id) {
   const existing = await readPreparedSplashModels(version).catch(() => []);
-  await atomicWrite(preparedFile(version), `${JSON.stringify({ models: [...new Set([...existing, id])] })}\n`);
+  await atomicWrite(preparedFile(version), `${JSON.stringify({ models: [...new Set([...existing, id])], vision: true })}\n`);
 }
 
 export async function installPinnedSplash({ previousVersion, modelId = SPLASH_MODEL, emit, signal }) {
@@ -229,7 +234,7 @@ async function publishRelease(directory) {
   await rm(finalDirectory, { recursive: true, force: true });
   await rename(directory, finalDirectory);
   // A fresh release records its own prepared models; none carry over.
-  await atomicWrite(preparedFile(SPLASH_VERSION), '{"models":[]}\n');
+  await atomicWrite(preparedFile(SPLASH_VERSION), '{"models":[],"vision":true}\n');
   await atomicWrite(activeFile(), `${SPLASH_VERSION}\n`);
 }
 

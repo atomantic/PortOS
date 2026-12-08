@@ -60,6 +60,7 @@ const VISION_RE = new RegExp([
   'nemotron-?3\\.5?-bolt', 'nemotron-?3\\.5-?super',
   'ornith-?1\\.5', 'lfm3-?omni',
   'mimo-?v2\\.6', 'glm-?ocr',
+  'inkling-?2', 'qwen-?4',
 ].join('|'), 'i');
 
 // CLI providers whose CLI accepts an image file (codex `-i`, claude via a file in the working dir). CLI providers expose no capability-tagged model list,
