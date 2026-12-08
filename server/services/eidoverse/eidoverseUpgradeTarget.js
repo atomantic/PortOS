@@ -10,12 +10,14 @@ import { isSafeGitRef } from '../../lib/gitArgs.js';
 import { findCommandOnPath } from '../../lib/processEnv.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 
-// Only these reviewed source trees have been exercised with the fixed CLI in
-// eidoverseWorldScratchRehearsal. A configured fork or advancing ref cannot
-// grant permission to execute a new importer or any of its imports.
-export const MANAGED_RECOVERY_COMMIT = 'c52fb91e1f7fda9ec37214c8c013983de4a1a982';
+// Reviewed source trees the managed CLI may execute. A configured fork or an
+// advancing ref is not permission to run a new importer. The constant is the
+// portos tip that publishes `managed-identity`; older commits stay reviewed so
+// a checkout still on one of them can stage recovery.
+export const MANAGED_RECOVERY_COMMIT = '1949a0f267aa3224f3fcfc84fb4f3d91daa0ea1e';
 const REVIEWED_COMMITS = new Set([
   MANAGED_RECOVERY_COMMIT,
+  'c52fb91e1f7fda9ec37214c8c013983de4a1a982',
   '1e460b735ac51d61cb8e2d782ac3880e3e70d54c',
   'b0d6aa2fb2e3efa8bb114abeea3dd6bc4dd1ecc3',
 ]);

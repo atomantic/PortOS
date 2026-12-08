@@ -8,7 +8,7 @@
 
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { eidoverseResidentConnectSchema, eidoverseWorldConfigPatchSchema } from '../lib/eidoverse/eidoverseValidation.js';
+import { eidoverseOwnerReclaimSchema, eidoverseResidentConnectSchema, eidoverseWorldConfigPatchSchema } from '../lib/eidoverse/eidoverseValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   eidoverseFoundationIdParamSchema,
@@ -78,6 +78,22 @@ router.post('/resident/connect', asyncHandler(async (req, res) => {
   const { world } = validateRequest(eidoverseResidentConnectSchema, req.body || {});
   const { connectEidoverseResident } = await import('../services/eidoverse/eidoverseResidentEnrollment.js');
   res.json(await connectEidoverseResident(world));
+}));
+
+// POST /api/eidoverse/world/reclaim-owner — adopt the unbound imported owner
+// named like the configured human. Host control is decided before any CLI
+// work. The body is empty: the server reads the name and never accepts an
+// account, identity id, or approval from the client. Loaded on click so the
+// managed-CLI graph stays out of the server boot closure.
+router.post('/reclaim-owner', asyncHandler(async (req, res) => {
+  // Both stay dynamic: authGate and the managed-CLI graph are not part of every
+  // world-route import or the server boot closure. Host control is still decided
+  // before the body is trusted and before any reclaim work starts.
+  const { assertHostControl } = await import('../services/authGate.js');
+  assertHostControl(req);
+  validateRequest(eidoverseOwnerReclaimSchema, req.body ?? {});
+  const { reclaimEidoverseWorldOwner } = await import('../services/eidoverse/eidoverseOwnerReclaim.js');
+  res.json(await reclaimEidoverseWorldOwner());
 }));
 
 // POST /api/eidoverse/world/project — refresh the world from live PortOS

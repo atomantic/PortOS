@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { connectEidoverseResident } from '../../services/apiSystem.js';
+import { connectEidoverseResident, reclaimEidoverseWorldOwner } from '../../services/apiSystem.js';
 import { AlertTriangle } from '../icons';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton.jsx';
 
@@ -35,9 +35,9 @@ const grantSkips = {
     summary: 'PortOS has no Eidoverse name to grant its resident Owner as.',
     detail: 'Set My Eidoverse name in World controls, then retry.',
   }),
-  'imported-owner-unbound': (name) => ({
+  'imported-owner-unbound': () => ({
     summary: 'This world’s owners came over from the old save without accounts.',
-    detail: `One of them is named ${name}, like your Eidoverse name. PortOS did not join as you, because that would give your name a new identity without ${name}’s roles. Resolve with agent can bind ${name} to your Eidoverse name while the runtime is stopped.`,
+    detail: '',
   }),
 };
 
@@ -64,6 +64,8 @@ export default function EidoverseProjectionNotice({ error, solo, appId, world, r
   const [connecting, setConnecting] = useState(false);
   const [connection, setConnection] = useState(null);
   const [connectError, setConnectError] = useState('');
+  const [reclaiming, setReclaiming] = useState(false);
+  const [reclaimError, setReclaimError] = useState(null);
   const canConnect = error.code === 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED' && world && appId;
   const connect = async () => {
     setConnecting(true);
@@ -79,6 +81,20 @@ export default function EidoverseProjectionNotice({ error, solo, appId, world, r
   // The refusal carries the reconcile it just ran; world status is the fallback.
   const grant = error.context?.residentGrant ?? residentGrant;
   const remedy = remedyFor(error.code, grant);
+  const reclaimName = grant?.reason === 'imported-owner-unbound' ? grant.importedName : '';
+  const verbMissing = reclaimError?.code === 'EIDOVERSE_MANAGED_IDENTITY_UNAVAILABLE';
+  const reclaim = async () => {
+    setReclaiming(true);
+    setReclaimError(null);
+    try {
+      await reclaimEidoverseWorldOwner({ silent: true });
+      onRetry();
+    } catch (reason) {
+      setReclaimError(reason);
+    } finally {
+      setReclaiming(false);
+    }
+  };
   const task = remedy && appId ? {
     app: appId,
     label: 'Resolve with agent',
@@ -90,10 +106,25 @@ export default function EidoverseProjectionNotice({ error, solo, appId, world, r
       <AlertTriangle className="mt-0.5 shrink-0" size={17} aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p><strong>World projection unavailable.</strong> {remedy?.summary || error.message}</p>
+        {reclaimName && (
+          <div className="mt-2">
+            <p>Make your Eidoverse name <em>{reclaimName}</em> its owner again?</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {verbMissing ? (
+                <p role="alert">{reclaimError.message}</p>
+              ) : (
+                <button type="button" className="min-h-[44px] rounded-lg border border-current px-3 text-xs hover:underline" onClick={reclaim} disabled={reclaiming}>
+                  {reclaiming ? 'Reclaiming ownership…' : 'Reclaim ownership'}
+                </button>
+              )}
+              {reclaimError && !verbMissing && <p role="alert">{reclaimError.message}</p>}
+            </div>
+          </div>
+        )}
         {remedy && (
           <details className="mt-2" open={canConnect ? true : undefined}>
             <summary className="cursor-pointer font-medium">How to connect PortOS</summary>
-            <p className="mt-2">{remedy.detail}</p>
+            {remedy.detail && <p className="mt-2">{remedy.detail}</p>}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {canConnect && !connection && (
                 <button type="button" className="min-h-[44px] rounded-lg border border-current px-3 text-xs hover:underline" onClick={connect} disabled={connecting}>
