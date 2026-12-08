@@ -883,6 +883,42 @@ describe('starting on an existing project\'s song (fromProjectId)', () => {
     await expect(service.resumeAutonomousVideo('mv-auto', { retakeSong: true })).rejects.toMatchObject({ status: 409 });
   });
 
+  it('treats a reused track whose lyrics are only Suno section tags or start with [Instrumental] as instrumental', async () => {
+    store.set('mv-src', { ...clone(SONG_SOURCE), lyricCues: [] });
+    doubles.getTrack.mockResolvedValueOnce({
+      id: 'track-src',
+      title: 'Dusty Pulse',
+      prompt: 'analog lo-fi',
+      lyrics: '[Instrumental]\n\n[Intro - soft sequenced analog arpeggio pulse, dusty lo-fi]\n[Outro - tape fade]',
+    });
+    const { run } = await service.startAutonomousVideo({ prompt: 'p', fromProjectId: 'mv-src' });
+    expect(run.brief.instrumental).toBe(true);
+    expect(run.output.lyrics).toBe('');
+
+    store.delete('mv-auto');
+    doubles.getTrack.mockResolvedValueOnce({
+      id: 'track-src',
+      title: 'Section Tags Only',
+      prompt: 'ambient',
+      lyrics: '[Intro - warm pad]\n[Bridge - synth swell]\n[Outro]',
+    });
+    const { run: tagsOnly } = await service.startAutonomousVideo({ prompt: 'p', fromProjectId: 'mv-src' });
+    expect(tagsOnly.brief.instrumental).toBe(true);
+    expect(tagsOnly.output.lyrics).toBe('');
+
+    store.delete('mv-auto');
+    const vocalLyrics = '[Instrumental]\n\n[Verse 1]\nWalking down the rain-slicked street';
+    doubles.getTrack.mockResolvedValueOnce({
+      id: 'track-src',
+      title: 'Vocal With Instrumental Intro',
+      prompt: 'indie rock',
+      lyrics: vocalLyrics,
+    });
+    const { run: vocal } = await service.startAutonomousVideo({ prompt: 'p', fromProjectId: 'mv-src' });
+    expect(vocal.brief.instrumental).toBe(false);
+    expect(vocal.output.lyrics).toBe(vocalLyrics);
+  });
+
   it('refuses a missing source or one with no song before creating anything', async () => {
     await expect(service.startAutonomousVideo({ prompt: 'p', fromProjectId: 'mv-missing' })).rejects.toMatchObject({ status: 404 });
     store.set('mv-src', { ...clone(SONG_SOURCE), trackId: null });

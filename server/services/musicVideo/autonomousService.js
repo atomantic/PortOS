@@ -60,6 +60,7 @@ import { normalizeMusicVideoProductionPolicy } from '../../lib/musicVideo/musicV
 import { MUSIC_VIDEO_AUTOMATION_TOOL_IDS, normalizeMusicVideoLlmStages } from '../../lib/musicVideo/musicVideoAutomation.js';
 import { castSetsVisionOutage } from '../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { randomUUID } from 'crypto';
+import { parseLyricSheet } from '../../lib/lyricMarkers.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { assertFootageVideoModelsCapable, loadPoolEnv } from './production/productionPool.js';
 import { PRODUCTION_RESUMABLE_STATUSES } from './production/production.js';
@@ -325,6 +326,12 @@ const REUSED_SONG_FIELDS = ['audioAnalysis', 'midiTranscription', 'lyricCues', '
   'lyricTimingMasterFilename',
   'vocalStemFilename', 'vocalStemMasterFilename', 'vocalStemDerived', 'performanceConditioningSource', 'lyricAlignSource', 'lyricAlignSilentWords'];
 
+function usableTrackLyrics(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  return trimmed && parseLyricSheet(trimmed).cues.length ? trimmed : '';
+}
+
 /** The song an autonomous run reuses from another project, or a 4xx naming why it cannot. */
 async function loadSongSource(projectId) {
   const source = await getProject(projectId);
@@ -336,7 +343,7 @@ async function loadSongSource(projectId) {
     source,
     title: trimTo(track?.title || source.name, SUNO_LIMITS.title) || 'Untitled',
     style: trimTo(source.concept?.songStyle || track?.prompt || '', 2000),
-    lyrics: cueLines.length ? cueLines.join('\n') : (typeof track?.lyrics === 'string' ? track.lyrics.trim() : ''),
+    lyrics: cueLines.length ? cueLines.join('\n') : usableTrackLyrics(track?.lyrics),
     // Verified timing carries over only while it is still verified on the source.
     verified: productionReadiness(source).alignment.status === 'verified',
   };
