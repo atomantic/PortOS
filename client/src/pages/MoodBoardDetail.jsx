@@ -16,6 +16,7 @@ import MoodBoardItemCard from '../components/moodBoard/MoodBoardItemCard';
 import SavedAnalysisCard from '../components/moodBoard/SavedAnalysisCard';
 import MoodBoardGeneratePanel from '../components/moodBoard/MoodBoardGeneratePanel';
 import MoodBoardStylePanel from '../components/moodBoard/MoodBoardStylePanel';
+import { MoodBoardDesignDemo } from '../components/moodBoard/MoodBoardTaste';
 import MoodBoardCollagePanel from '../components/moodBoard/MoodBoardCollagePanel';
 import VideoFramePicker from '../components/moodBoard/VideoFramePicker';
 import useMoodBoardData from '../components/moodBoard/useMoodBoardData';
@@ -308,6 +309,8 @@ function MoodBoardEditor({ id }) {
           ))}
         </nav>
       ) : null}
+
+      <MoodBoardDesignDemo board={board} />
 
       <div className="grid grid-cols-1 @4xl/board:grid-cols-[minmax(0,1fr)_24rem] gap-6 items-start">
         <section aria-label="Mood board items" className="min-w-0 space-y-3">

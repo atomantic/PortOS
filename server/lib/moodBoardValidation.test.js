@@ -12,6 +12,7 @@ import {
   moodBoardItemCreateSchema,
   moodBoardItemUpdateSchema,
   moodBoardXPostImportSchema,
+  moodBoardTasteSchema,
   isVideoItemMediaKey,
 } from './moodBoardValidation.js';
 
@@ -202,5 +203,38 @@ describe('moodBoardItemUpdateSchema', () => {
     expect(() => moodBoardItemUpdateSchema.parse({ analysis: { prompt: '   ' } })).toThrow();
     expect(() => moodBoardItemUpdateSchema.parse({ analysis: { prompt: 'p', extra: true } })).toThrow();
     expect(() => moodBoardItemUpdateSchema.parse({ analysis: { prompt: 'p', analyzedAt: 'yesterday' } })).toThrow();
+  });
+});
+
+describe('moodBoardTasteSchema', () => {
+  const taste = {
+    feels: 'phosphor dusk',
+    rules: ['ground is 70% of the frame', 'type is 14/20', 'radius is 2px'],
+    avoid: ['pure white'],
+    signature: 'a curved glass',
+    application: 'a desk called CORE',
+    palette: [{ hex: '#112211', share: 0.8, role: 'ground' }],
+    measured: true,
+    sampledItemCount: 1,
+    sourceItemIds: ['a'],
+    imageItemIds: ['a', 'b'],
+    tokens: {
+      ground: '#112211', surface: '#112211', ink: '#c6f5b0', inkSoft: '#7ea56e', line: '#224422', accent: '#d6ff4a',
+      font: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', radius: '2px',
+    },
+    demoHtml: '<!doctype html><html><body><div class="taste-root">desk</div></body></html>',
+    extractedAt: '2026-08-14T00:00:00.000Z',
+  };
+
+  it('accepts a design demo and still accepts a rule sheet from before demos existed', () => {
+    expect(moodBoardTasteSchema.parse(taste).demoHtml).toContain('taste-root');
+    const { demoHtml, tokens, imageItemIds, ...legacy } = taste;
+    expect(moodBoardTasteSchema.parse(legacy).feels).toBe('phosphor dusk');
+    expect(demoHtml && tokens && imageItemIds).toBeTruthy();
+  });
+
+  it('rejects a script in the demo', () => {
+    const parsed = moodBoardTasteSchema.safeParse({ ...taste, demoHtml: '<script>alert(1)</script>' });
+    expect(parsed.success).toBe(false);
   });
 });

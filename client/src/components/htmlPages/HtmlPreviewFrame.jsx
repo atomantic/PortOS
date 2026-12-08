@@ -11,7 +11,7 @@ const VIEWPORT_H = 800;
 /**
  * One generated page in an opaque-origin sandbox with a policy restricting resource loads.
  */
-export default function HtmlPreviewFrame({ html, title }) {
+export default function HtmlPreviewFrame({ html, title, sandbox = 'allow-scripts' }) {
   const wrapRef = useRef(null);
   const [width, setWidth] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -41,7 +41,7 @@ export default function HtmlPreviewFrame({ html, title }) {
         {scale > 0 && (
           <iframe
             title={title}
-            sandbox="allow-scripts"
+            sandbox={sandbox}
             referrerPolicy="no-referrer"
             inert
             tabIndex={-1}
@@ -67,7 +67,7 @@ export default function HtmlPreviewFrame({ html, title }) {
               <h3 className="min-w-0 truncate text-sm font-medium text-white">{title}</h3>
               <button type="button" onClick={() => setExpanded(false)} className="min-h-[44px] rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent">Close</button>
             </div>
-            <iframe title={`${title} (full size)`} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={srcDoc} className="h-[70vh] w-full rounded-lg border border-port-border bg-white" />
+            <iframe title={`${title} (full size)`} sandbox={sandbox} referrerPolicy="no-referrer" srcDoc={srcDoc} className="h-[70vh] w-full rounded-lg border border-port-border bg-white" />
           </div>
         </Modal>
       )}
