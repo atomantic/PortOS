@@ -12,6 +12,7 @@ import { lazyWithReload } from '../lib/lazyWithReload';
 import { useStyleSourceLists } from '../components/media/UniverseMoodBoardPicker';
 import { uuidv4 } from '../lib/uuid';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../lib/safeStorage';
+import BenchmarkTaskPanel from '../components/codeAnimation/BenchmarkTaskPanel';
 import BriefInputSection from '../components/codeAnimation/BriefInputSection';
 import ReferenceAssetsSection from '../components/codeAnimation/ReferenceAssetsSection';
 import GenerationOutputSection from '../components/codeAnimation/GenerationOutputSection';
@@ -38,6 +39,7 @@ function FastCodeAnimation() {
       {searchParams.has('gif') && <p className="rounded border border-port-border bg-port-card p-3 text-sm text-port-text">For a GIF, have the code provider design a silent loop of up to 8 seconds with a smooth join. Export frame-exact MP4, then choose Make a GIF below the result.</p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-4">
+          <BenchmarkTaskPanel providerId={output.selectedProviderId} model={output.selectedModel} effort={output.effort} />
           <BriefInputSection
             draft={draft}
             update={update}

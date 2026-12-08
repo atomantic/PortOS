@@ -11,6 +11,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { enforceCodeAnimationProvider } from './providerPolicy.js';
 import { emitCodeAnimationChanged } from './events.js';
 import { getCodeAnimationJobRecord, isCodeAnimationJobId, saveCodeAnimationJobRecord } from './jobStore.js';
 
@@ -93,6 +94,7 @@ export async function startCodeAnimationSoundtrack(id, request, overrides = {}) 
   if (!await deps.isEngineHealthy(engine.id)) {
     throw fail(409, 'CODE_ANIMATION_SOUNDTRACK_ENGINE_NOT_READY', `${engine.name} is not installed yet. Install it in Music › Generate, or pick another model.`);
   }
+  const providerPolicy = await enforceCodeAnimationProvider({ kind: 'music', id: engine.id }, request.providerPolicy);
   const durationSec = Math.max(engine.minDurationSec ?? 1, filmSec);
 
   starting.add(id);
@@ -106,6 +108,7 @@ export async function startCodeAnimationSoundtrack(id, request, overrides = {}) 
       engine: engine.id,
       ...(request.modelId ? { modelId: request.modelId } : {}),
       durationSec,
+      creativeProviderPolicy: providerPolicy,
     });
     const now = new Date().toISOString();
     const soundtrack = {

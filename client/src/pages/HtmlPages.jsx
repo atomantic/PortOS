@@ -1,5 +1,5 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
-import { htmlStoryRunLabel } from '../../../server/lib/htmlStoryBench.js';
+import { htmlStoryMusicChoice, htmlStoryRunLabel } from '../../../server/lib/htmlStoryBench.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from '../lib/router/index.js';
@@ -61,6 +61,19 @@ const briefLabel = (brief) => {
   const first = String(brief || '').trim().split('\n')[0].replace(/^[-*•]\s*/, '');
   const clause = /^(.{1,40}?)[:.]/.exec(first)?.[1] || first;
   return clause.length > 40 ? `${clause.slice(0, 40).trimEnd()}…` : clause;
+};
+
+/** Music approaches declared in the stored document, for the results list. */
+const musicLine = (run) => {
+  const choices = [];
+  for (const page of run.pages || []) {
+    const found = page.musicChoice || htmlStoryMusicChoice(page.html);
+    for (const choice of found || []) {
+      if (!choices.some((item) => item.id === choice.id)) choices.push(choice);
+    }
+  }
+  if (!choices.length) return '';
+  return `Music: ${choices.map((choice) => (choice.available === false ? `${choice.label} (not available)` : choice.label)).join(', ')}`;
 };
 
 /** Where a run's pages came from, for card and column subtitles: the provider and effort for a route, else the runtime. */
@@ -317,6 +330,7 @@ function RunCard({ run, selected, compareFull, onToggle, onDelete, onResume }) {
         <div className="min-w-0">
           <h3 className="break-all font-mono text-sm text-white">{run.modelId}</h3>
           <p className="text-[11px] text-gray-500">{runSource(run)} · {timeAgo(run.createdAt)}</p>
+          {musicLine(run) && <p className="text-[11px] text-gray-400">{musicLine(run)}</p>}
         </div>
         <StatusChip run={run} />
       </div>

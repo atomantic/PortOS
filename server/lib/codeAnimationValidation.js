@@ -11,6 +11,9 @@ import {
   CODE_ANIMATION_RENDERERS,
   CODE_ANIMATION_RESOLUTIONS,
 } from './codeAnimationPresets.js';
+import { CREATIVE_PROVIDER_POLICIES } from './codeAnimation/benchmarkParams.js';
+
+const providerPolicySchema = z.preprocess(emptyToNull, z.enum(CREATIVE_PROVIDER_POLICIES).nullable().optional());
 
 const L = CODE_ANIMATION_LIMITS;
 
@@ -88,6 +91,7 @@ export const generateSchema = briefSchema.extend({
   providerId: z.string().trim().min(1).max(128),
   model: z.string().trim().max(256).optional(),
   effort: z.preprocess(emptyToNull, z.enum(EFFORT_LEVELS).nullable().optional()),
+  providerPolicy: providerPolicySchema,
 }).strict();
 
 // Writing the brief needs only the art-direction selections plus whatever the
@@ -110,6 +114,7 @@ export const briefIdeaSchema = z.object({
   providerId: z.string().trim().max(128).optional(),
   model: z.string().trim().max(256).optional(),
   effort: z.preprocess(emptyToNull, z.enum(EFFORT_LEVELS).nullable().optional()),
+  providerPolicy: providerPolicySchema,
 }).strict();
 
 export const jobsPageSchema = z.object({
@@ -131,6 +136,7 @@ export const soundtrackSchema = z.object({
   engine: z.string().trim().min(1).max(80),
   modelId: z.string().trim().min(1).max(256).optional(),
   instrumentalOnly: z.boolean().default(true),
+  providerPolicy: providerPolicySchema,
 }).strict();
 
 export const revisionBodySchema = z.object({ revisionId: z.string().uuid() }).strict();

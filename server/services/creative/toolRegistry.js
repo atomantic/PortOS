@@ -31,6 +31,7 @@ import { PIPELINE_TOOLS } from './tools/pipeline.js';
 import { MEDIA_TOOLS } from './tools/media.js';
 import { CATALOG_TOOLS } from './tools/catalog.js';
 import { CD_TOOLS } from './tools/cd.js';
+import { CODE_ANIMATION_AGENT_TOOLS } from './tools/codeAnimation.js';
 
 // The daily action budget the creative gate charges against. Creative
 // orchestration mirrors the cos autonomy posture (see getCreativeAutonomyMode),
@@ -48,6 +49,7 @@ export const CREATIVE_TOOLS = [
   ...MEDIA_TOOLS,
   ...CATALOG_TOOLS,
   ...CD_TOOLS,
+  ...CODE_ANIMATION_AGENT_TOOLS,
 ];
 
 const COST_SET = new Set(COST_CLASSES);

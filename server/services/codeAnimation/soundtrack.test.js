@@ -20,7 +20,7 @@ const completedJob = () => ({
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
 });
-const engine = { id: 'ace', name: 'ACE', minDurationSec: 1, maxDurationSec: 600 };
+const engine = { id: 'acestep', name: 'ACE', minDurationSec: 1, maxDurationSec: 600 };
 const baseDeps = () => ({
   getEngine: async () => engine,
   isEngineHealthy: async () => true,

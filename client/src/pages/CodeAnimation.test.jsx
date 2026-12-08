@@ -43,7 +43,23 @@ vi.mock('../services/apiCodeAnimation.js', () => ({
   requestCodeAnimationPoster: vi.fn(),
   startCodeAnimationGeneration: vi.fn(),
   cancelCodeAnimationGeneration: vi.fn(),
+  listCodeAnimationTasks: vi.fn().mockResolvedValue({
+    tasks: [
+      { id: 'story-baseline-v3', label: 'The Last Resort: fixed benchmark', summary: 'Locked brief.', acceptsSeed: false, assetMode: 'music' },
+      { id: 'story-last-resort-variations-v2', label: 'The Last Resort: variations', summary: 'Variation seed.', acceptsSeed: true, assetMode: 'music' },
+    ],
+    providerPolicy: 'local-free',
+  }),
+  startCodeAnimationTask: vi.fn(),
 }));
+vi.mock('../services/apiSystem.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getSettings: vi.fn().mockResolvedValue({}),
+    patchSettingsSlice: vi.fn(),
+  };
+});
 vi.mock('../services/apiMusic.js', () => ({
   listMusicEngines: vi.fn().mockResolvedValue({ engines: [] }),
   previewMusicPrompt: vi.fn(),

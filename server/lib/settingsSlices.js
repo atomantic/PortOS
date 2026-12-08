@@ -10,7 +10,7 @@ import { POLLUTING_KEYS } from './objects.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
 import {
-  localLlmSettingsSchema, autoUpdateSettingsSchema, softwareAutoMaintenanceSettingsSchema, autofixerSettingsSchema, featureProviderConfigSchema, creativeDirectorSettingsSchema, musicSettingsSchema,
+  localLlmSettingsSchema, autoUpdateSettingsSchema, softwareAutoMaintenanceSettingsSchema, autofixerSettingsSchema, featureProviderConfigSchema, creativeDirectorSettingsSchema, creativeProvidersSettingsSchema, musicSettingsSchema,
   seriesAutopilotSettingsSchema, imageGenGrokSettingsSchema, imageGenAgySettingsSchema, imageGenFalSettingsSchema, imageGenRunwaySettingsSchema,
   imageGenHiggsfieldSettingsSchema, imageGenGoogleSettingsSchema, imageGenGeminiSettingsSchema, renderDefaultsSettingsSchema, videoGenSettingsSchema,
   onboardingSettingsSchema, timezoneSettingSchema, themeSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, overlayParsedSlice,
@@ -60,6 +60,7 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['calendarSync', featureProviderConfigSchema.partial()],
   ['codeReview', codeReviewSettingsSchema.partial()],
   ['creativeDirector', creativeDirectorSettingsSchema.partial()],
+  ['creativeProviders', creativeProvidersSettingsSchema],
   ['music', musicSettingsSchema.partial()],
   ['location', locationSettingsSchema],
   ['networkSetupPreference', networkSetupPreferenceSchema],
@@ -180,7 +181,7 @@ const explicitSlicePartialSchemas = {
 // request partial — the write re-checks the MERGED slice against the whole schema, which is where such a rule can actually be judged.
 // Executable-policy parents, credentials and auth keep their dedicated routes and are deliberately absent.
 const PATCHABLE_VALIDATOR_SLICES = [
-  'apiAccess', 'agentContext', 'autofixer', 'backup', 'calendarSync', 'codeReview', 'embeddings', 'federation', 'imessage',
+  'apiAccess', 'agentContext', 'autofixer', 'backup', 'calendarSync', 'codeReview', 'creativeProviders', 'embeddings', 'federation', 'imessage',
   'location', 'messages', 'mortalloom', 'signal', 'spotify', 'untrustedContent', 'youtube',
 ];
 const validatorFor = (path) => SETTINGS_SLICE_VALIDATORS.find(([candidate]) => candidate === path)[1];

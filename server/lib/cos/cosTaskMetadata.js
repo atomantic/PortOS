@@ -12,6 +12,7 @@ import { isValidSlashdoCommand } from '../slashdoInvocation.js';
 import { PR_COMPLETION_VALUES } from '../prDisposition.js';
 import { QUEUEABLE_IMAGE_MODES } from '../generationModes.js';
 import { normalizeAutopilotParams } from '../musicVideo/musicVideoAutonomous.js';
+import { normalizeCodeAnimationBenchmarkParams } from '../codeAnimation/benchmarkParams.js';
 import { PUBLIC_REVIEW_EXECUTION_PROFILES } from '../agent/agentExecutionProfiles.js';
 import { DEPFREE_MODES } from '../auditCatalog.js';
 import { emptyToUndefined } from '../zodCompat.js';
@@ -333,6 +334,10 @@ export function sanitizeTaskMetadata(raw) {
     if (params) {
       clean.musicVideoAutopilot = params;
     }
+  }
+  if (Object.hasOwn(raw, 'codeAnimationBenchmark')) {
+    const params = normalizeCodeAnimationBenchmarkParams(raw.codeAnimationBenchmark);
+    if (params) clean.codeAnimationBenchmark = params;
   }
   if (Object.hasOwn(raw, 'pipeline')) {
     const pipeline = sanitizePipeline(raw.pipeline);

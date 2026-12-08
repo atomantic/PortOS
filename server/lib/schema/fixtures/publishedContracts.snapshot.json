@@ -200,6 +200,7 @@
            "backup",
            "calendarSync",
            "codeReview",
+           "creativeProviders",
            "embeddings",
            "federation",
            "imessage",

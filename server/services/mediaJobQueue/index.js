@@ -301,6 +301,12 @@ export function assertMediaQueueRoom(count = 1) {
 // Internal callers can supply their generated UUID to stage job-owned inputs
 // before admission.
 export async function enqueueJob(job, { jobId } = {}) {
+  if (job?.creativeProviderPolicy) {
+    const { assertCreativeProviderAllowed } = await import('../../lib/codeAnimation/providerPolicy.js');
+    const kind = job.kind === 'audio' ? 'music' : 'media';
+    const id = job.kind === 'audio' ? job.params?.engine : job.params?.mode;
+    if (id) assertCreativeProviderAllowed({ kind, id }, job.creativeProviderPolicy);
+  }
   if (jobId !== undefined && (typeof jobId !== 'string' || !UUID_RE.test(jobId) || jobId !== jobId.toLowerCase())) {
     throw new Error('enqueueJob: invalid job ID');
   }

@@ -17,6 +17,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/aiToolkit/routes',
   'server/lib/backup',
   'server/lib/catalog',
+  'server/lib/codeAnimation',
   'server/lib/continuity',
   'server/lib/cos',
   'server/lib/databaseMaintenance',

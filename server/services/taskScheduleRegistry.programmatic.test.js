@@ -84,6 +84,13 @@ describe('programmatic scheduled handlers — shipped params', () => {
         expect(Object.keys(DEFAULT_TASK_INTERVALS[taskType].taskMetadata)).toEqual(['musicVideoAutopilot']);
         continue;
       }
+      // The Last Resort benchmark is configured on its schedule card (provider
+      // and model) plus taskMetadata, not a Quota Burn form.
+      if (taskType === 'code-animation-benchmark') {
+        expect(params).toEqual({});
+        expect(DEFAULT_TASK_INTERVALS[taskType].taskMetadata).toEqual({ codeAnimationBenchmark: { taskId: 'story-baseline-v3' } });
+        continue;
+      }
       expect(Object.keys(params).length, taskType).toBeGreaterThan(0);
       const expected = Object.fromEntries(
         Object.entries(params)

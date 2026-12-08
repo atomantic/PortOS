@@ -8,6 +8,7 @@ import { z } from './schema/index.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { codeAnimationManifestSchema } from './codeAnimationPackage.js';
 import { partialWithoutDefaults } from './zodCompat.js';
+import { CREATIVE_PROVIDER_POLICIES } from './codeAnimation/benchmarkParams.js';
 
 export const codeAnimationBudgetsSchema = z.object({
   iterations: z.number().int().min(1).max(1000).default(8),
@@ -62,4 +63,5 @@ export const codeAnimationStageRunSchema = z.object({
   audioProviderId: z.string().trim().min(1).max(128).optional(),
   audioModel: z.string().trim().min(1).max(256).optional(),
   audioBudgetUsd: z.number().positive().max(1000).optional(),
+  providerPolicy: z.enum(CREATIVE_PROVIDER_POLICIES).optional(),
 }).strict().refine(value => !(value.revisionId && value.resumeFromRunId), 'Choose a revision or a run to resume, not both');

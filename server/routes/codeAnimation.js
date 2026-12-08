@@ -40,6 +40,8 @@ import {
 } from '../lib/codeAnimationValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { describeCodeAnimationTasks, startCodeAnimationTask } from '../services/codeAnimation/tasks.js';
+import { codeAnimationTaskStartSchema } from '../lib/codeAnimation/benchmarkParams.js';
 import {
   buildCodeAnimationRequest,
   cancelCodeAnimationGeneration,
@@ -74,6 +76,15 @@ router.use('/films', codeAnimationFilms);
 router.get('/options', (_req, res) => {
   res.json(getCodeAnimationOptions());
 });
+
+router.get('/tasks', asyncHandler(async (_req, res) => {
+  res.json(await describeCodeAnimationTasks());
+}));
+
+router.post('/tasks', asyncHandler(async (req, res) => {
+  const input = validateRequest(codeAnimationTaskStartSchema, req.body ?? {});
+  res.status(202).json(await startCodeAnimationTask(input));
+}));
 
 // The preview iframe has an opaque origin, so it cannot fetch these itself: the
 // client reads them once here and inlines them. Fixed for the installed three

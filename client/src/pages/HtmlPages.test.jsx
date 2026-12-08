@@ -75,7 +75,7 @@ vi.mock('../components/ProviderModelSelector', () => ({
 }));
 
 import HtmlPages from './HtmlPages';
-import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_CHALLENGES } from '../../../server/lib/htmlStoryBench.js';
+import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_BASELINE_V2, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_CHALLENGES } from '../../../server/lib/htmlStoryBench.js';
 import { deleteHtmlPageRun, getHtmlPageFilePath, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns } from '../services/apiHtmlPages.js';
 import { copyToClipboard } from '../lib/clipboard.js';
 
@@ -426,7 +426,8 @@ describe('animated story presets', () => {
     expect(screen.getByRole('heading', { name: 'The Last Resort' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Page 1')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Show the full prompt'));
-    expect(screen.getByText(/window.renderAudio/)).toHaveTextContent('2,400,000 sample frames');
+    expect(screen.getByText(/window.renderAudio/)).toHaveTextContent('7,200,000 sample frames');
+    expect(screen.getByText(/__MUSIC_CHOICE__/)).toBeInTheDocument();
     expect(screen.getByText(/EXECUTE LAST_RESORT/)).toBeInTheDocument();
     expect(startHtmlPageRuns).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
@@ -479,11 +480,14 @@ describe('animated story presets', () => {
   it('labels a stored Relay Nine run separately from The Last Resort', async () => {
     listHtmlPageRuns.mockResolvedValue([
       run('r1', 'example-a:7b', { storyChallenge: HTML_STORY_BASELINE_V1 }),
-      run('r2', 'example-b:7b', { storyChallenge: HTML_STORY_BASELINE }),
+      run('r2', 'example-b:7b', { storyChallenge: HTML_STORY_BASELINE_V2, pages: [{ html: "window.__MUSIC_CHOICE__ = ['web-audio'];" }] }),
+      run('r4', 'example-b:7b', { storyChallenge: HTML_STORY_BASELINE, modelId: 'example-d:7b' }),
       run('r3', 'example-a:7b', { storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS, modelId: 'example-c:7b' }),
     ]);
     renderPage('/html-pages/runs');
     expect(await screen.findByText(/Story baseline v1/)).toBeInTheDocument();
+    expect(screen.getByText(/The Last Resort \(50 s\)/)).toBeInTheDocument();
+    expect(screen.getByText('Music: In-document Web Audio')).toBeInTheDocument();
     expect(screen.getByText(/ollama · The Last Resort ·/)).toBeInTheDocument();
     expect(screen.getByText(/The Last Resort variations/)).toBeInTheDocument();
   });

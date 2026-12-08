@@ -234,7 +234,7 @@ const reviewPrompt = ({ manifest, artifacts }) => [
 ].join('\n');
 
 /** The explicit vision route: the project's own saved authoring settings, images attached, no fallback unless the user allowed it. */
-async function reviewViaAuthoringRoute({ project, manifest, artifacts, signal, timeoutMs }) {
+async function reviewViaAuthoringRoute({ project, manifest, artifacts, signal, timeoutMs, providerPolicy }) {
   const { preflightProductionProject, _recordEffectiveRoute } = await import('./preflight.js');
   const preflight = await preflightProductionProject(project.id);
   if (!preflight.resolved || preflight.problems.length) {
@@ -254,6 +254,7 @@ async function reviewViaAuthoringRoute({ project, manifest, artifacts, signal, t
     onRunCreated: id => { providerRunId = id; if (signal?.aborted) stopProvider(); },
     screenshots: artifacts.map(item => join(PATHS.data, item.relativePath)),
     source: 'code-animation-review', cwd: PATHS.data, allowFallback: preflight.allowFallback, toolFree: true,
+    ...(providerPolicy ? { creativeProviderPolicy: providerPolicy } : {}),
   }).finally(() => signal?.removeEventListener('abort', stopProvider));
   const route = _recordEffectiveRoute(preflight.resolved, project.localSettings, result);
   const parsed = parseReviewFindings(result.text?.split(prompt).join(''));
@@ -276,7 +277,7 @@ async function reviewStage(ctx, revision, style) {
   if (prior) { ctx.state.stages.push({ ...prior, reusedFrom: ctx.resumedFrom }); return prior; }
   if (!style.artifacts?.length) return null;
   return runStage(ctx, 'review', revision, async ({ signal }) => {
-    const out = await ctx.deps.review({ project: ctx.project, manifest: revision.manifest, artifacts: style.artifacts, signal, timeoutMs: remainingMs(ctx).ms });
+    const out = await ctx.deps.review({ project: ctx.project, manifest: revision.manifest, artifacts: style.artifacts, signal, timeoutMs: remainingMs(ctx).ms, providerPolicy: ctx.state.providerPolicy });
     ctx.state.spent.tokens += out.tokens || 0;
     if (out.effective) ctx.state.effective = out.effective;
     return { reviewer: out.reviewer, reviewFindings: out.findings, evaluatedStageRunId: style.stageRunId };
@@ -326,7 +327,7 @@ const repairPrompt = ({ manifest, files, entryPath, findings }) => [
  * settings, run one prompt, and reject a substituted route unless the user
  * allowed it. Only reached from a user-started run.
  */
-async function repairViaAuthoringRoute({ project, manifest, files, entryPath, findings, signal, timeoutMs }) {
+async function repairViaAuthoringRoute({ project, manifest, files, entryPath, findings, signal, timeoutMs, providerPolicy }) {
   signal.throwIfAborted();
   const deadline = Date.now() + timeoutMs;
   const { preflightProductionProject, _recordEffectiveRoute } = await import('./preflight.js');
@@ -358,6 +359,7 @@ async function repairViaAuthoringRoute({ project, manifest, files, entryPath, fi
       onRunCreated: id => { ownedRuns.add(id); if (signal.aborted) stopProvider(id); },
       onRunSettled: id => ownedRuns.delete(id),
       source: 'code-animation-repair', cwd: PATHS.data, allowFallback: preflight.allowFallback,
+      ...(providerPolicy ? { creativeProviderPolicy: providerPolicy } : {}),
     });
     signal.throwIfAborted();
   } finally {
@@ -378,7 +380,7 @@ async function repairStage(ctx, revision, findings) {
   await runStage(ctx, 'repair', revision, async ({ signal, entry }) => {
     const intent = { findingKinds: [...new Set(errors.map(finding => finding.kind))], fromRevisionId: revision.id };
     signal.throwIfAborted();
-    const out = await ctx.deps.repair({ project: ctx.project, manifest: revision.manifest, files: revision.files, entryPath: revision.entryPath, findings: errors, signal, timeoutMs: remainingMs(ctx).ms });
+    const out = await ctx.deps.repair({ project: ctx.project, manifest: revision.manifest, files: revision.files, entryPath: revision.entryPath, findings: errors, signal, timeoutMs: remainingMs(ctx).ms, providerPolicy: ctx.state.providerPolicy });
     signal.throwIfAborted();
     spent.tokens += out.tokens || 0;
     spent.iterations += 1;
@@ -547,6 +549,7 @@ export async function startProductionStageRun(projectId, input, deps = {}) {
     budgets: project.budgets, requested: project.localSettings, effective: null, reservedBytes: 0,
     spent: { iterations: priorSpent?.iterations ?? 0, tokens: priorSpent?.tokens ?? 0, renderMs: priorSpent?.renderMs ?? 0, diskBytes: 0, elapsedMs: 0, priorElapsedMs: priorSpent?.elapsedMs ?? 0 },
     visualReview: request.visualReview ?? prior?.data.visualReview ?? false,
+    providerPolicy: request.providerPolicy ?? prior?.data.providerPolicy,
     stages: [], findings: [], verdict: null, soundtrack: null, output: null, repairs: prior?.data.repairs ?? [],
     resumedFrom: prior?.id ?? null, stopReason: null, resumable: false, executed: true,
   };
