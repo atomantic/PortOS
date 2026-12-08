@@ -310,6 +310,7 @@ export async function spawnTuiAgent({
   // ordinary agent task). Threaded through to the session so the PTY child
   // gets the same allowlisted environment its headless sibling would.
   safetyProfile = null,
+  stallNudgeIdleMinutes,
 }) {
   // Resolved here once because the prompt handshake below is wired before the
   // spawn happens. Threaded through to createAgentTuiSession and the controller
@@ -407,6 +408,7 @@ export async function spawnTuiAgent({
     launchShape,
     prOwnership,
     mergeGateIsOwed,
+    stallNudgeIdleMinutes,
     spooler,
     session: {
       write: (sessionId, keys, options) => options

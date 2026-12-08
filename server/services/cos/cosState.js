@@ -96,6 +96,7 @@ export const withConfigLock = createFileWriteQueue();
 
 export const DEFAULT_CONFIG = {
   healthCheckIntervalMs: 900000,
+  stallNudgeIdleMinutes: 20,
   maxConcurrentAgents: 3,
   maxConcurrentAgentsPerProject: 2,
   maxTotalProcesses: 50,

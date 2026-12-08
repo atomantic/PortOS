@@ -47,6 +47,7 @@ const PROVIDER_SIGNAL_POLL_MS = 5000;
 export function createPtyEventHandlers({
   agentId, task, runId, model, provider, securityScanGrant, tuiConfig, launchShape,
   session, persistence, appendLine, pushRaw, run, isCodexSession, delivery, teardown, sentinelPresent,
+  stallNudgeIdleMinutes,
 }) {
   const { isTerminal, isRunning, finish, finishStartupFailure } = teardown;
   // The login shell prints "command not found" for the binary it was asked to
@@ -119,7 +120,11 @@ export function createPtyEventHandlers({
   const toolPermissionGate = createToolPermissionGate();
   // The stall no detector can see, because nothing is on screen: a turn that
   // ended with the task unfinished. Reads pure silence. See createStallNudgeGate.
-  const stallNudgeGate = createStallNudgeGate();
+  const stallNudgeGate = createStallNudgeGate(
+    Number.isFinite(stallNudgeIdleMinutes) && stallNudgeIdleMinutes > 0
+      ? { idleMs: stallNudgeIdleMinutes * 60_000 }
+      : undefined,
+  );
   let hasStartedWorking = false;
   // Guards the once-per-run `run.output` boundary (#4540). Kept separate from
   // `firstOutputAt` / `hasStartedWorking`: both of those are also set by paths
