@@ -40,14 +40,15 @@ vi.mock('../hooks/useProviderModels', async () => {
       const setSelectedProviderId = (id) => { setProviderId(id); setSelectedModel(id ? 'example-model' : ''); };
       const availableModels = selectedProviderId ? ['example-model'] : [];
       const providers = [
-        { id: 'example-cli', name: 'Example CLI', type: 'cli', toolFreeOneShot: true },
+        { id: 'example-cli', name: 'Example CLI', type: 'cli', command: 'claude', toolFreeOneShot: true },
         { id: 'example-api', name: 'Example API', type: 'api' },
-        { id: 'antigravity-cli', name: 'Antigravity CLI', type: 'cli' },
-        { id: 'antigravity-tui', name: 'Antigravity TUI', type: 'tui' },
-        { id: 'opencode-mtplx', name: 'OpenCode MTPLX', type: 'cli' },
-        { id: 'example-opencode', name: 'Other OpenCode', type: 'cli' },
-        { id: 'example-tui', name: 'Example TUI', type: 'tui' },
-        { id: 'example-sandbox', name: 'Example Sandbox', type: 'cli', authoringOneShot: true },
+        { id: 'antigravity-cli', name: 'Antigravity CLI', type: 'cli', command: 'agy' },
+        { id: 'antigravity-tui', name: 'Antigravity TUI', type: 'tui', command: 'agy' },
+        { id: 'opencode-mtplx', name: 'OpenCode MTPLX', type: 'cli', command: 'opencode', mtplxBacked: true },
+        { id: 'example-opencode', name: 'Other OpenCode', type: 'cli', command: 'opencode' },
+        { id: 'openrouter', name: 'OpenRouter', type: 'api' },
+        { id: 'example-tui', name: 'Example TUI', type: 'tui', command: 'claude' },
+        { id: 'example-sandbox', name: 'Example Sandbox', type: 'cli', command: 'codex', authoringOneShot: true },
         { id: 'disabled-api', name: 'Disabled API', type: 'api', enabled: false },
       ].filter(filter);
       return { providers, loading: false, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel };
@@ -136,6 +137,7 @@ describe('HtmlPages', () => {
     // Installed models are offered per runtime beside the configured providers, with no separate checkbox list.
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
+    expect(screen.getByRole('checkbox', { name: /Restricted \(HTML only, no write access\)/ })).toBeChecked();
     expect(screen.getByLabelText('Model 1')).toHaveValue('example-a:7b');
     fireEvent.click(screen.getByRole('button', { name: 'Add a model' }));
     fireEvent.change(screen.getByLabelText('Provider 2'), { target: { value: 'installed:ollama' } });
@@ -147,7 +149,10 @@ describe('HtmlPages', () => {
 
     await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledTimes(1));
     expect(startHtmlPageRuns.mock.calls[0][0]).toEqual({
-      models: [{ backend: 'ollama', modelId: 'example-a:7b' }, { backend: 'ollama', modelId: 'example-b:7b' }],
+      models: [
+        { backend: 'ollama', modelId: 'example-a:7b', allowTools: false },
+        { backend: 'ollama', modelId: 'example-b:7b', allowTools: false },
+      ],
       routes: [],
       pages: ['  A lighthouse at dusk\nwith a sweeping beam  ', CATALOG.defaultPages[1]],
     });
@@ -183,8 +188,8 @@ describe('HtmlPages', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run 2 models × 3 pages' }));
     await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledTimes(1));
     expect(startHtmlPageRuns.mock.calls[0][0]).toMatchObject({
-      models: [{ backend: 'ollama', modelId: 'example-a:7b' }],
-      routes: [{ providerId: 'antigravity-tui', model: 'example-model', effort: 'high' }],
+      models: [{ backend: 'ollama', modelId: 'example-a:7b', allowTools: false }],
+      routes: [{ providerId: 'antigravity-tui', model: 'example-model', effort: 'high', allowTools: true }],
     });
     expect(await screen.findByText(/Antigravity TUI · high/)).toBeInTheDocument();
   });
@@ -413,6 +418,25 @@ describe('HtmlPages', () => {
 });
 
 
+describe('tool access', () => {
+  it('starts a known CLI with tools, a gateway restricted, and keeps a per-run override', async () => {
+    startHtmlPageRuns.mockResolvedValue([]);
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('Provider 1'), { target: { value: 'antigravity-cli' } });
+    const box = screen.getByRole('checkbox', { name: /Restricted \(HTML only, no write access\)/ });
+    expect(box).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'openrouter' } });
+    expect(screen.getByRole('checkbox', { name: /Restricted \(HTML only, no write access\)/ })).toBeChecked();
+    fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'opencode-mtplx' } });
+    expect(screen.getByRole('checkbox', { name: /Restricted \(HTML only, no write access\)/ })).toBeDisabled();
+    expect(screen.getByText('OpenCode on MTPLX is always tool-free.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'antigravity-cli' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Restricted \(HTML only, no write access\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run 1 model × 3 pages' }));
+    await waitFor(() => expect(startHtmlPageRuns.mock.calls[0][0].routes[0].allowTools).toBe(false));
+  });
+});
+
 describe('animated story presets', () => {
   it('previews the full locked baseline but queues by versioned id', async () => {
     startHtmlPageRuns.mockResolvedValue([]);
@@ -433,7 +457,7 @@ describe('animated story presets', () => {
     fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
     fireEvent.click(screen.getByRole('button', { name: 'Run 1 model × 1 page' }));
     await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledWith(
-      { models: [{ backend: 'ollama', modelId: 'example-a:7b' }], routes: [], storyChallenge: HTML_STORY_BASELINE }, { silent: true },
+      { models: [{ backend: 'ollama', modelId: 'example-a:7b', allowTools: false }], routes: [], storyChallenge: HTML_STORY_BASELINE }, { silent: true },
     ));
   });
 
@@ -450,7 +474,7 @@ describe('animated story presets', () => {
     fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
     fireEvent.click(screen.getByRole('button', { name: 'Run 1 model × 1 page' }));
     await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledWith({
-      models: [{ backend: 'ollama', modelId: 'example-a:7b' }], routes: [], storyChallenge: HTML_STORY_DIRECTOR, pages: ['  Last train through a blue city.  '],
+      models: [{ backend: 'ollama', modelId: 'example-a:7b', allowTools: false }], routes: [], storyChallenge: HTML_STORY_DIRECTOR, pages: ['  Last train through a blue city.  '],
     }, { silent: true }));
   });
 
@@ -473,7 +497,7 @@ describe('animated story presets', () => {
     fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
     fireEvent.click(screen.getByRole('button', { name: 'Run 1 model × 1 page' }));
     await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledWith({
-      models: [{ backend: 'ollama', modelId: 'example-a:7b' }], routes: [], storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS, pages: ['Night rain only.'],
+      models: [{ backend: 'ollama', modelId: 'example-a:7b', allowTools: false }], routes: [], storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS, pages: ['Night rain only.'],
     }, { silent: true }));
   });
 

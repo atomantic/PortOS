@@ -7,10 +7,11 @@ const store = new Map();
 vi.mock('./db.js', () => ({
   listRuns: vi.fn(async () => [...store.values()].filter((r) => !r.deleted)),
   getRun: vi.fn(async (id) => store.get(id) ?? null),
-  createRun: vi.fn(async ({ backend, modelId, route = null, pageCount, themes, planPrompts, prompts, storyChallenge }) => {
+  createRun: vi.fn(async (fields) => {
     const run = {
-      id: `run-${store.size + 1}`, backend, modelId, route, pageCount, themes, planPrompts, prompts, storyChallenge, status: 'queued',
-      progress: { done: 0, total: pageCount }, pages: [], detail: null, error: null, deleted: false,
+      id: `run-${store.size + 1}`, status: 'queued',
+      progress: { done: 0, total: fields.pageCount }, pages: [], detail: null, error: null, deleted: false,
+      ...fields,
     };
     store.set(run.id, run);
     return run;
@@ -328,16 +329,14 @@ describe('other targets', () => {
     const [[plan], [page]] = runPromptThroughProvider.mock.calls;
     const routeOptions = {
       provider: expect.objectContaining({ id: 'example-splash' }),
-      model: 'inkling2-mini', effort: 'xhigh', maxTokens: 128_000, toolFree: false, allowFallback: false,
+      model: 'inkling2-mini', effort: 'xhigh', maxTokens: 128_000, toolFree: true, allowFallback: false,
       absoluteTimeoutMs: 0, stallTimeoutMs: 12 * 60 * 60 * 1000,
     };
     expect(plan).toMatchObject({ ...routeOptions, prompt: queued.planPrompts[0] });
     expect(plan).not.toHaveProperty('captureClaudeOutputLimit');
-    expect(page).toMatchObject({ ...routeOptions });
+    expect(page).toMatchObject({ ...routeOptions, captureClaudeOutputLimit: true });
     expect(page.prompt).toContain(htmlPagePrompt(PAGES[0], PLAN));
-    expect(page.prompt).toContain('page.html');
-    expect(page).not.toHaveProperty('captureClaudeOutputLimit');
-    expect(page.provider.args).not.toContain('--tools');
+    expect(page.prompt).not.toContain('page.html');
     expect(writePageFile).toHaveBeenCalledTimes(recovered ? 1 : 0);
   });
 
@@ -406,7 +405,7 @@ describe('other targets', () => {
     expect(run.pages[0]).toMatchObject({ html: goodPage, plan: PLAN });
     expect(runPromptThroughProvider.mock.lastCall[0]).toMatchObject({
       provider: expect.objectContaining({ id: route.providerId, args: providers['opencode-mtplx'].args }),
-      model: route.model, toolFree: false, allowFallback: false,
+      model: route.model, toolFree: true, allowFallback: false,
     });
     expect(runPromptThroughProvider.mock.lastCall[0]).not.toHaveProperty('isolateMtplxOpenCode');
   });
@@ -509,6 +508,40 @@ describe('other targets', () => {
   it.each(['gone', 'disabled-provider'])('refuses an unavailable provider (%s) before queueing anything', async (providerId) => {
     await expect(startRuns({ routes: [{ providerId }], pages: PAGES })).rejects.toMatchObject({ status: 409, code: 'HTML_PAGES_PROVIDER_UNAVAILABLE' });
     expect(store.size).toBe(0);
+  });
+
+  it('stores a restricted CLI as chat-only and resumes it that way', async () => {
+    runPromptThroughProvider.mockImplementation(async ({ prompt }) => ({ text: isPlanRequest(prompt) ? PLAN : 'a written plan, not a document' }));
+    const [queued] = await startRuns({ routes: [{ providerId: 'example-cli', allowTools: false }], pages: [PAGES[0]] });
+    expect(queued).toMatchObject({ allowTools: false, toolAccess: 'restricted' });
+    expect((await settled(queued.id)).pages[0].html).toBe('');
+    expect(runPromptThroughProvider.mock.calls.at(-1)[0]).toMatchObject({ toolFree: true });
+    expect(runPromptThroughProvider.mock.calls.at(-1)[0].prompt).not.toContain('page.html');
+    runPromptThroughProvider.mockImplementation(async ({ prompt }) => ({ text: isPlanRequest(prompt) ? PLAN : goodPage }));
+    await resumeRun(queued.id);
+    expect((await settled(queued.id)).pages[0].html).toBe(goodPage);
+    expect(runPromptThroughProvider.mock.calls.at(-1)[0].toolFree).toBe(true);
+    expect((await readRun(queued.id)).allowTools).toBe(false);
+  });
+
+  it('defaults local models and gateways to restricted, known CLIs to full access, and keeps MTPLX OpenCode tool-free', async () => {
+    generate.mockResolvedValue({ text: goodPage });
+    runPromptThroughProvider.mockResolvedValue({ text: goodPage });
+    const [local] = await startRuns({ models: [{ backend: 'ollama', modelId: 'example-coder:7b' }], pages: [PAGES[0]] });
+    const [overridden] = await startRuns({ models: [{ backend: 'ollama', modelId: 'example-coder:7b', allowTools: true }], pages: [PAGES[0]] });
+    const [cli] = await startRuns({ routes: [{ providerId: 'example-cli' }], pages: [PAGES[0]] });
+    providers.openrouter = { name: 'OpenRouter', type: 'api' };
+    const [gateway] = await startRuns({ routes: [{ providerId: 'openrouter' }], pages: [PAGES[0]] });
+    const [forced] = await startRuns({
+      routes: [{ providerId: 'opencode-mtplx', model: providers['opencode-mtplx'].models[0], allowTools: true }],
+      pages: [PAGES[0]],
+    });
+    expect(local).toMatchObject({ allowTools: false, toolAccess: 'restricted' });
+    expect(overridden).toMatchObject({ allowTools: true, toolAccess: 'full' });
+    expect(cli).toMatchObject({ allowTools: true, toolAccess: 'full' });
+    expect(gateway).toMatchObject({ allowTools: false, toolAccess: 'restricted' });
+    expect(forced).toMatchObject({ allowTools: false, toolAccess: 'forced' });
+    delete providers.openrouter;
   });
 
   it('keeps a written HTML file when the CLI reply is only a plan that mentions the doctype', async () => {

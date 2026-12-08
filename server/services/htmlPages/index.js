@@ -26,6 +26,7 @@ import {
   HTML_BRIEF_MAX_CHARS, HTML_PAGE_DEFAULT_BRIEFS, HTML_PAGES_MAX, htmlPagePlanPrompt, htmlPagePrompt, htmlPagePromptParts, extractHtmlDocument, extractHtmlPagePlan, scoreHtmlPage, scoreHtmlPages,
 } from '../../lib/htmlPageBench.js';
 import { HTML_STORY_CHALLENGES, htmlStoryDirectedRenderPrompt, htmlStoryIsDirector, htmlStoryMusicChoice, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
+import { htmlPagesAllowToolsByDefault } from '../../lib/htmlPagesToolAccess.js';
 import { listRuntimeModels } from '../localModelAssessments.js';
 import { generate } from '../modelCapabilityTests.js';
 import { trackedRenderMap } from '../renderActivity.js';
@@ -154,9 +155,15 @@ async function requireRouteProvider({ providerId, providerName = providerId, mod
   return { provider, model: resolvedModel, capability };
 }
 
-async function resolveRoute({ providerId, model, effort }) {
-  const { provider, model: resolvedModel } = await requireRouteProvider({ providerId, model, effort });
-  return { providerId, providerName: provider.name || providerId, model: resolvedModel, effort: effort || null };
+async function resolveRoute({ providerId, model, effort, allowTools }) {
+  const { provider, model: resolvedModel, capability } = await requireRouteProvider({ providerId, model, effort });
+  const requested = typeof allowTools === 'boolean' ? allowTools : htmlPagesAllowToolsByDefault(provider);
+  const forced = capability.kind === 'opencode-mtplx';
+  return {
+    route: { providerId, providerName: provider.name || providerId, model: resolvedModel, effort: effort || null },
+    allowTools: forced ? false : requested,
+    toolAccess: forced ? 'forced' : (requested ? 'full' : 'restricted'),
+  };
 }
 
 /**
@@ -178,8 +185,13 @@ export async function startRuns({ models = [], routes = [], pages, storyChalleng
   const planPrompts = storyRequests ? (storyRequests.plan ? [storyRequests.plan] : null) : themes.map(htmlPagePlanPrompt);
   const runs = [];
   const targets = [
-    ...models.map((m) => ({ backend: m.backend, modelId: m.modelId, route: null })),
-    ...resolvedRoutes.map((route) => ({ backend: 'provider', modelId: route.model || route.providerName, route })),
+    ...models.map((m) => {
+      const allowTools = m.allowTools === true;
+      return { backend: m.backend, modelId: m.modelId, route: null, allowTools, toolAccess: allowTools ? 'full' : 'restricted' };
+    }),
+    ...resolvedRoutes.map(({ route, allowTools, toolAccess }) => ({
+      backend: 'provider', modelId: route.model || route.providerName, route, allowTools, toolAccess,
+    })),
   ];
   try {
     for (const target of targets) {
@@ -359,7 +371,7 @@ async function processRun(id) {
       temperature: PAGE_TEMPERATURE, timeoutMs: HTML_PAGE_STALL_MS, progressBound: true, signal: controller.signal,
     });
     if (run.route) {
-      await generatePages((prompt, options) => generateViaProvider(run.route, prompt, controller.signal, options));
+      await generatePages((prompt, options) => generateViaProvider(run.route, prompt, controller.signal, { ...options, allowTools: run.allowTools }));
     } else if (isMtplxCheckpoint(run.backend, run.modelId)) {
       const { runOnMtplxCheckpoint } = await import('../mtplxServerManager.js');
       await runOnMtplxCheckpoint(run.modelId, (served) => generatePages(local(served || run.modelId)), { signal: controller.signal });
@@ -415,7 +427,7 @@ async function reasoningOnlyTimeoutError({ provider, route, capability, message,
  * Agentic CLIs run in agent mode, in a private directory, and may write `page.html` or use subagents. The isolated MTPLX OpenCode recipe stays tool-free. API runs have no process. There is no wall-clock cap.
  * Resolves to the same `{ text, error, timings }` shape `generate` does. `text` is a recovered document when the agent wrote one, otherwise the reply.
  */
-async function generateViaProvider(route, prompt, signal, { captureOutputLimit = false, expectDocument = false } = {}) {
+async function generateViaProvider(route, prompt, signal, { captureOutputLimit = false, expectDocument = false, allowTools } = {}) {
   const [{ runPromptThroughProvider }, { stopRun }] = await Promise.all([
     import('../promptRunner.js'), import('../runner.js'),
   ]);
@@ -425,8 +437,10 @@ async function generateViaProvider(route, prompt, signal, { captureOutputLimit =
   const isolateMtplxOpenCode = capability.kind === 'opencode-mtplx'
     && Boolean(await restrictedOpenCodeExecutable(provider.command, PATHS.data));
   signal.throwIfAborted();
-  const agentCli = !isolateMtplxOpenCode && provider.type !== 'api';
-  const toolFree = isolateMtplxOpenCode;
+  // A missing choice uses the provider default. OpenCode on MTPLX cannot leave tool-free mode.
+  const requestedTools = isolateMtplxOpenCode ? false : (typeof allowTools === 'boolean' ? allowTools : htmlPagesAllowToolsByDefault(provider));
+  const agentCli = requestedTools && !isolateMtplxOpenCode && provider.type !== 'api';
+  const toolFree = !agentCli && provider.type !== 'api';
   const workspace = agentCli && expectDocument ? await createHtmlPagesWorkspace() : null;
   const outputPath = workspace ? `${workspace}/${HTML_PAGE_OUTPUT_NAME}` : null;
   const sentPrompt = outputPath ? htmlPagesCliDeliveryPrompt(prompt, outputPath) : prompt;
@@ -434,7 +448,7 @@ async function generateViaProvider(route, prompt, signal, { captureOutputLimit =
   const stop = () => { if (runId) stopRun(runId).catch(() => { /* best-effort cancel */ }); };
   signal.addEventListener('abort', stop, { once: true });
   const startedAtMs = Date.now();
-  const launchProvider = isolateMtplxOpenCode ? { ...provider, args: [] } : htmlPagesAgentProvider(provider);
+  const launchProvider = isolateMtplxOpenCode ? { ...provider, args: [] } : (agentCli ? htmlPagesAgentProvider(provider) : provider);
   try {
     const splashClaude = splashHarnessTarget(provider, model)?.kind === 'claude';
     const runOnce = (body) => runPromptThroughProvider({
