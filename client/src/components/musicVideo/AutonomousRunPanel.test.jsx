@@ -229,9 +229,12 @@ describe('AutonomousRunPanel', () => {
     await waitFor(() => expect(api.resumeAutonomousMusicVideo).toHaveBeenCalledWith('mv-1', {}, { silent: true }));
   });
 
-  it('offers nothing to resume for a run canceled before production', () => {
+  it('offers Resume, not Cancel, for a run canceled before production', async () => {
+    api.resumeAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-1', autonomousRun: baseRun() }, run: baseRun() });
     render(<Harness initial={baseRun({ status: 'canceled', stage: 'song' })} />);
-    expect(screen.queryByRole('button', { name: /resume/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /cancel/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /resume/i }));
+    await waitFor(() => expect(api.resumeAutonomousMusicVideo).toHaveBeenCalledWith('mv-1', {}, { silent: true }));
   });
 
   it('swaps the video model on Resume of a run parked in production, offering only image-capable models', async () => {

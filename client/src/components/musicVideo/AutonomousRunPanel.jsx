@@ -170,8 +170,8 @@ export default function AutonomousRunPanel({ project, auto, readiness, selectedS
   if (!run) return null;
   const rows = autonomousStageRows(run);
   const live = isAutonomousLive(run);
-  // A run canceled while waiting on production can resume: it adopts or restarts production.
-  const reopenable = run.status === 'canceled' && run.stage === 'produce';
+  // A canceled run can resume from the stage where it was canceled.
+  const reopenable = run.status === 'canceled';
   const canRetry = ['needs-human', 'failed', 'stopped'].includes(run.status) || run.interrupted || reopenable;
   const canAct = live || run.status === 'failed' || reopenable;
   const activeTools = run.brief?.tools || [];

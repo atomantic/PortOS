@@ -530,14 +530,17 @@ describe('POST /api/music-video/autonomous', () => {
     expect((await get(id)).brief).toMatchObject({ autoApprove: [], autoApproveAuthorizedAt: null, autoApproveAuthorizedBy: null });
   });
 
-  it('cancels a live run, and refuses to cancel or resume one that is finished or absent', async () => {
+  it('cancels a live run, allows resuming it, and refuses to cancel again or resume an absent run', async () => {
     const res = await begin({ prompt: 'p', checkpoints: ['lyrics'] });
     const id = res.body.project.id;
     await settle();
     expect((await get(id)).status).toBe('awaiting-approval');
     expect((await request(app).post(`/api/music-video/${id}/autonomous/cancel`)).body.run.status).toBe('canceled');
     expect((await request(app).post(`/api/music-video/${id}/autonomous/cancel`)).status).toBe(409);
-    expect((await request(app).post(`/api/music-video/${id}/autonomous/resume`)).status).toBe(409);
+    const resumed = await request(app).post(`/api/music-video/${id}/autonomous/resume`).send({});
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.run.status).toBe('running');
+    await settle();
 
     const plain = await projects.createProject({ name: 'Hand made' });
     expect((await request(app).post(`/api/music-video/${plain.id}/autonomous/resume`)).status).toBe(404);

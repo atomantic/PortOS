@@ -1618,6 +1618,59 @@ describe('local song source (#9473)', () => {
     expect(runOf()).toMatchObject({ status: 'stopped', stage: 'song' });
     expect(calls).not.toContain('analyze');
   });
+
+  it('resumes a run canceled at the local song stage with a fresh render, preserving brief, checkpoints, and reviewer pin (#22082)', async () => {
+    let release;
+    doubles.generateLocalSong
+      .mockImplementationOnce(async ({ onSubmitted }) => {
+        await onSubmitted('job-canceled');
+        await new Promise((resolve) => { release = resolve; });
+        throw new Error('The local song was canceled');
+      })
+      .mockImplementationOnce(async ({ jobId, onSubmitted }) => {
+        expect(jobId).toBeNull();
+        await onSubmitted('job-retried');
+        return { trackId: 'track-1', filename: 'song.wav', jobId: 'job-retried' };
+      });
+    await service.startAutonomousVideo({
+      prompt: 'p',
+      songSource: 'local',
+      checkpoints: ['song'],
+      llmStages: { review: { providerId: 'prov-1', model: 'm-1' } },
+    });
+    await vi.waitFor(() => expect(runOf()?.output.localSongJobId).toBe('job-canceled'));
+    await service.cancelAutonomousVideo('mv-auto');
+    expect(doubles.cancelLocalSong).toHaveBeenCalledWith('job-canceled');
+    release();
+    await service.__testing.settleBackground();
+    expect(runOf()).toMatchObject({ status: 'canceled', stage: 'song' });
+
+    const { run: resumed } = await service.resumeAutonomousVideo('mv-auto');
+    expect(resumed).toMatchObject({ status: 'running', stage: 'song' });
+    await settled('awaiting-approval');
+    expect(runOf()).toMatchObject({
+      status: 'awaiting-approval',
+      awaiting: 'song',
+      output: { trackId: 'track-1', localSongJobId: 'job-retried' },
+      brief: {
+        prompt: 'p',
+        checkpoints: ['song'],
+        llmStages: { review: { providerId: 'prov-1', model: 'm-1' } },
+      },
+    });
+    expect(calls.filter((c) => c === 'track')).toHaveLength(1);
+    expect(doubles.generateLocalSong).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['brief', 'lyrics', 'style', 'song', 'analyze', 'produce'])('allows resuming a canceled run at the %s stage (#22082)', async (stage) => {
+    await service.startAutonomousVideo({ prompt: 'p', checkpoints: ['lyrics'] });
+    await settled('awaiting-approval');
+    const project = store.get('mv-auto');
+    project.autonomousRun = { ...project.autonomousRun, status: 'canceled', awaiting: null, stage };
+    const { run } = await service.resumeAutonomousVideo('mv-auto');
+    expect(run.status).toBe('running');
+    await service.__testing.settleBackground();
+  });
 });
 
 describe('events and process pinning', () => {
