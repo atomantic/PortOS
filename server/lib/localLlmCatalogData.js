@@ -316,7 +316,7 @@ export const LOCAL_LLM_CATALOG = [
     category: 'lightweight',
     recommendedFor: ['lightweight', 'general', 'vision', 'reasoning'],
     params: 'E2B',
-    size: '3.4 GB',
+    size: '4.6 GB',
     family: 'gemma',
     description: "Google's ultra-compact edge multimodal Gemma 4 (2.3B active params) — on-device reasoning with thinking mode, tools, vision, and a 128K context window.",
     capabilities: ['chat', 'reasoning', 'tools', 'vision'],
@@ -461,7 +461,7 @@ export const LOCAL_LLM_CATALOG = [
     category: 'reasoning',
     recommendedFor: ['reasoning'],
     params: '20B',
-    size: '12 GB',
+    size: '14 GB',
     family: 'gpt-oss',
     description: 'Open-weights 20B model — the default local thinking model.',
     capabilities: ['chat', 'reasoning', 'tools'],
@@ -556,6 +556,28 @@ export const LOCAL_LLM_CATALOG = [
     ollama: 'hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M',
     ollamaAliases: ['hf.co/unsloth/Qwen3.8-27B-GGUF:Q4_K_M'],
     lmstudio: 'unsloth/Qwen3.8-27B-GGUF'
+  },
+  {
+    key: 'qwen4-35b-a3b',
+    name: 'Qwen4 35B-A3B',
+    category: 'general',
+    recommendedFor: ['general', 'coding', 'reasoning', 'vision', 'multilingual'],
+    params: '35B / 3B active',
+    size: '37 GB',
+    family: 'qwen',
+    description: "Alibaba's Apache-2.0 hybrid linear/sparse-attention MoE (3B active plus a 20B Engram table) with a 1M context, vision, tools, multilingual support, and adjustable thinking effort.",
+    note: 'Requires an up-to-date Ollama or LM Studio runtime with Qwen4 support. Start at a context size that leaves memory for other apps.',
+    repository: 'Qwen/Qwen4-35B-A3B',
+    capabilities: ['chat', 'code', 'reasoning', 'tools', 'vision', 'multilingual'],
+    context: 1048576,
+    ollama: 'qwen4:35b-a3b',
+    ollamaAliases: ['qwen4', 'qwen4:35b-a3b-q4_K_M', 'qwen4:35b-a3b-nvfp4'],
+    lmstudio: 'lmstudio-community/Qwen4-35B-A3B-GGUF',
+    lmstudioAliases: [
+      'unsloth/Qwen4-35B-A3B-GGUF',
+      'ggml-org/Qwen4-35B-A3B-GGUF',
+      'bartowski/Qwen4-35B-A3B-GGUF'
+    ]
   },
   {
     key: 'inkling-2-mini',
@@ -892,20 +914,24 @@ export const LOCAL_LLM_CATALOG = [
     lmstudioAliases: ['ornith-ai/Ornith-1.5-35B-A3B-GGUF']
   },
   {
-    key: 'flint-40b-a2b',
-    name: 'Flint 40B-A2B',
+    key: 'flint-1.1-40b-a2b',
+    name: 'Flint 1.1 40B-A2B',
     category: 'coding',
     recommendedFor: ['coding', 'reasoning'],
     params: '40B / 2.5B active',
-    size: '23 GB',
+    size: '24 GB',
     family: 'flint',
-    description: "Recursive's Apache-2.0 coding-agent MoE (39.8B total, ~2.5B active) with a 256K context — built for repository investigation, multi-turn tool use, and bug fixing on 32GB+ systems.",
+    description: "Recursive's Apache-2.0 coding-agent MoE (39.8B total, ~2.5B active) with a 256K context — post-trained upgrade over Flint 1.0 with higher tool-call reliability, coding benchmarks, and 4-bit fidelity.",
     capabilities: ['chat', 'code', 'reasoning', 'tools'],
     context: 262144,
-    ollama: 'flint:40b',
-    ollamaAliases: ['flint', 'flint:40b-a2b'],
-    lmstudio: 'lmstudio-community/flint-GGUF',
-    lmstudioAliases: ['unsloth/flint-GGUF', 'ggml-org/Flint-GGUF']
+    ollama: 'flint-1.1:40b-a2b',
+    ollamaAliases: ['flint-1.1', 'flint-1.1:40b-a2b-q4_K_M', 'flint-1.1:40b-a2b-nvfp4'],
+    lmstudio: 'lmstudio-community/flint-v1.1-GGUF',
+    lmstudioAliases: [
+      'unsloth/flint-v1.1-GGUF',
+      'ggml-org/Flint-v1.1-GGUF',
+      'bartowski/flint-v1.1-GGUF'
+    ]
   },
   {
     key: 'qwen3.6-35b-a3b',
@@ -1045,6 +1071,24 @@ export const LOCAL_LLM_CATALOG = [
     context: 262144,
     ollama: 'qwen3-vl:8b',
     lmstudio: 'lmstudio-community/Qwen3-VL-8B-Instruct-GGUF'
+  },
+  {
+    key: 'molmo3-8b',
+    name: 'Molmo 3 8B (vision)',
+    category: 'vision',
+    recommendedFor: ['vision'],
+    params: '8B',
+    size: '7.4 GB',
+    family: 'molmo',
+    description: "Ai2's fully open Apache-2.0 vision-language model (weights, data, and training code published) with strong multi-image, 3D spatial, and pointing/segmentation understanding.",
+    note: 'Ollama currently ships Molmo 3 as an Apple Silicon MLX build only.',
+    repository: 'allenai/Molmo3-8B',
+    capabilities: ['chat', 'vision'],
+    context: 16384,
+    format: 'mlx',
+    appleSiliconOnly: true,
+    ollama: 'molmo3:8b',
+    ollamaAliases: ['molmo3:8b-nvfp4']
   },
   {
     key: 'glm-4.6v-flash',
@@ -1226,6 +1270,12 @@ export const RETIRED_MODEL_MAPPINGS = [
   { ollama: 'phi4-reasoning:14b', lmstudio: 'lmstudio-community/Phi-4-reasoning-GGUF' },
   { ollama: 'nemotron-3-super', lmstudio: 'unsloth/NVIDIA-Nemotron-3-Super-120B-A12B-GGUF', lmstudioAliases: ['ggml-org/Nemotron-3-Super-120B-GGUF'] },
   // Older mid-size coding choices; keep Qwen2.5-Coder 7B for smaller hosts.
+  {
+    ollama: 'flint:40b',
+    ollamaAliases: ['flint', 'flint:40b-a2b'],
+    lmstudio: 'lmstudio-community/flint-GGUF',
+    lmstudioAliases: ['unsloth/flint-GGUF', 'ggml-org/Flint-GGUF']
+  },
   { ollama: 'qwen2.5-coder:14b', lmstudio: 'lmstudio-community/Qwen2.5-Coder-14B-Instruct-GGUF' },
   { benchmarkModel: 'qwen2.5-coder-instruct-32b', ollama: 'qwen2.5-coder:32b', lmstudio: 'lmstudio-community/Qwen2.5-Coder-32B-Instruct-GGUF' },
   { ollama: 'codestral', lmstudio: 'lmstudio-community/Codestral-22B-v0.1-GGUF' },

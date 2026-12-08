@@ -53,7 +53,7 @@ const VISION_RE = new RegExp([
   'qwen[\\d.]*-?vl',
   // Anchored so `embeddinggemma-300m` (contains `gemma-3`) isn't read as vision.
   '(?:^|[-_/:])gemma-?[34]',
-  'llava', 'bakllava', 'moondream', 'minicpm-?v', 'pixtral',
+  'llava', 'bakllava', 'moondream', 'minicpm-?v', 'pixtral', 'molmo',
   'smolvlm', 'internvl', 'cogvlm', 'glm-?4v', 'phi-?3\\.5?-vision',
   'phi-?4-multimodal', 'got-ocr', 'idefics', 'fuyu', 'paligemma',
   'kosmos', 'nanollava',
@@ -153,7 +153,7 @@ const EDITORIAL_FAMILY_RANK = [
 // Never recommended for editorial prose: embeddings, code, translation, vision-only, and media-generation specialists. Only vision-specialist markers belong here
 // (general image-reading models like Gemma 4 are fine editors).
 const NON_EDITORIAL_RE =
-  /(?:^|[-_/:])(?:embed|embedding|bge|nomic|mxbai|gte|e5)(?:[-_/:]|$)|text-embedding|embeddinggemma|minilm|paraphrase-multilingual|coder|code-|starcoder|codellama|codegemma|ripple-preview|translategemma|(?:^|[-_/:])vision(?:[-_/:]|$)|(?:^|[-_/:])vl(?:\d|[-_/:.]|$)|qwen[\d.]*-?vl|glm-?[\d.]+v(?:[-_/:.]|$)|(?:^|[-_/:])ocr(?:[-_/:.]|$)|llava|moondream|minicpm-v|whisper|(?:^|[-_/:])tts(?:[-_/:]|$)|stable-?diffusion|sdxl|flux/i;
+  /(?:^|[-_/:])(?:embed|embedding|bge|nomic|mxbai|gte|e5)(?:[-_/:]|$)|text-embedding|embeddinggemma|minilm|paraphrase-multilingual|coder|code-|starcoder|codellama|codegemma|ripple-preview|translategemma|(?:^|[-_/:])vision(?:[-_/:]|$)|(?:^|[-_/:])vl(?:\d|[-_/:.]|$)|qwen[\d.]*-?vl|glm-?[\d.]+v(?:[-_/:.]|$)|(?:^|[-_/:])ocr(?:[-_/:.]|$)|llava|moondream|minicpm-v|molmo|whisper|(?:^|[-_/:])tts(?:[-_/:]|$)|stable-?diffusion|sdxl|flux/i;
 
 /** Parse a parameter count in billions from a model's `params`/id (e.g. "35B"). */
 function parseParamsB(model) {
