@@ -483,6 +483,17 @@ async function buildResumePlan(run, edits, autoApproveAuthorized) {
   const retake = edits.retakeSong === true;
   if (retake && run.brief.songFrom) throw runError(409, 'SONG_REUSED', 'This run reuses an existing song, so it has no song to retake');
   if (retake) assertAtSongCheckpoint(run);
+  const swapTrackId = edits.trackId || null;
+  if (swapTrackId && (retake || edits.sunoSongId)) {
+    throw runError(409, 'CONFLICT', 'Cannot combine trackId with retakeSong or sunoSongId');
+  }
+  let swapTrack = null;
+  if (swapTrackId) {
+    assertAtSongCheckpoint(run);
+    swapTrack = await deps.getTrack(swapTrackId);
+    if (!swapTrack) throw runError(404, 'TRACK_NOT_FOUND', `Track ${swapTrackId} not found`);
+    if (!swapTrack.audioFilename) throw runError(400, 'TRACK_NO_AUDIO', 'That track has no audio yet');
+  }
   const adoptSong = Boolean(edits.sunoSongId && canAdoptSunoSong(run));
   // Retrying the adoption request must not spend a download. To approve the
   // adopted take, resume without an id, which selects the only saved take.
@@ -503,7 +514,7 @@ async function buildResumePlan(run, edits, autoApproveAuthorized) {
     throw runError(400, 'VALIDATION_ERROR', 'Resuming production can only raise a limit');
   }
   return {
-    added, tools, toolsPatch, modelsPatch, grant, retake, adoptSong, directionPatch, limitsPatch,
+    added, tools, toolsPatch, modelsPatch, grant, retake, swapTrack, adoptSong, directionPatch, limitsPatch,
     ...(reviewEdited ? { llmStages } : {}),
     continuation: { swapModels: modelsChanged, limits: edits.limits, stillsApproved, directionChanged,
       reviewer, reviewSpecified: reviewEdited || !!llmStages?.review },
@@ -511,14 +522,29 @@ async function buildResumePlan(run, edits, autoApproveAuthorized) {
 }
 
 function buildResumePatch(run, edits, plan) {
-  const { retake, adoptSong, directionPatch, toolsPatch, modelsPatch, limitsPatch, grant, continuation } = plan;
+  const { retake, swapTrack, adoptSong, directionPatch, toolsPatch, modelsPatch, limitsPatch, grant, continuation } = plan;
   const { stillsApproved, directionChanged } = continuation;
   // Recheck the checkpoint inside the serialized write after waiting for an old attempt.
   assertResumable(run);
   assertCanUseSunoSong(run, edits.sunoSongId, plan);
-  if (retake) assertAtSongCheckpoint(run);
-  const stage = retake ? 'song' : run.stage;
+  if (retake || swapTrack) assertAtSongCheckpoint(run);
+  const stage = retake ? 'song' : swapTrack ? 'analyze' : run.stage;
   const briefChanged = plan.llmStages !== undefined || edits.suno || edits.localMusic !== undefined || grant || modelsPatch || toolsPatch || limitsPatch || stillsApproved || directionChanged;
+  const swappedLyrics = swapTrack && typeof edits.lyrics !== 'string' && typeof swapTrack.lyrics === 'string' && swapTrack.lyrics.trim()
+    ? swapTrack.lyrics : null;
+  const stageUpdates = swapTrack
+    ? {
+      stage: 'analyze',
+      stages: {
+        ...(run.stages.song?.status === 'completed' ? {} : {
+          song: { ...run.stages.song, status: 'completed', finishedAt: new Date().toISOString(), error: null, step: null },
+        }),
+        analyze: { ...run.stages.analyze, status: 'pending', startedAt: null, finishedAt: null, error: null, step: null },
+      },
+    }
+    : (retake || adoptSong
+      ? { stage, ...stagePatch(run, stage, { status: 'pending', startedAt: null, finishedAt: null, error: null, step: adoptSong ? SONG_PICK_STEP : null }) }
+      : stagePatch(run, stage, { error: null }));
   return {
     status: adoptSong ? 'awaiting-approval' : 'running', awaiting: adoptSong ? 'song' : null,
     error: null, errorCode: null, processId: PROCESS_ID,
@@ -537,15 +563,14 @@ function buildResumePatch(run, edits, plan) {
       ...(grant || {}),
     } } : {}),
     output: {
-      ...(retake ? Object.fromEntries(SONG_OUTPUT_KEYS.map((key) => [key, null])) : {}),
+      ...(retake || swapTrack ? Object.fromEntries(SONG_OUTPUT_KEYS.map((key) => [key, null])) : {}),
+      ...(swapTrack ? { trackId: swapTrack.id, songSource: 'reused' } : {}),
       ...(adoptSong ? { sunoSongIds: [edits.sunoSongId], sunoSongPick: null, songTakeApproved: false } : {}),
-      ...(!retake && pickingSong(run) ? { songTakeApproved: true, ...(edits.sunoSongId ? { sunoSongPick: edits.sunoSongId } : {}) } : {}),
-      ...(typeof edits.lyrics === 'string' ? { lyrics: edits.lyrics } : {}),
+      ...(!retake && !swapTrack && pickingSong(run) ? { songTakeApproved: true, ...(edits.sunoSongId ? { sunoSongPick: edits.sunoSongId } : {}) } : {}),
+      ...(typeof edits.lyrics === 'string' ? { lyrics: edits.lyrics } : swappedLyrics ? { lyrics: swappedLyrics } : {}),
       ...(typeof edits.style === 'string' && edits.style.trim() ? { sunoStyle: edits.style.trim() } : {}),
     },
-    ...(retake || adoptSong
-      ? { stage, ...stagePatch(run, stage, { status: 'pending', startedAt: null, finishedAt: null, error: null, step: adoptSong ? SONG_PICK_STEP : null }) }
-      : stagePatch(run, stage, { error: null })),
+    ...stageUpdates,
   };
 }
 
@@ -617,6 +642,11 @@ export async function resumeAutonomousVideo(projectId, edits = {}, { autoApprove
     return patch;
   });
   if (retakenTrackId) await unlinkRunTrack(projectId, out.run.id, retakenTrackId);
+  if (plan.swapTrack) {
+    await deps.updateProject(projectId, { trackId: plan.swapTrack.id });
+    const latest = await getProject(projectId);
+    if (latest) out.project = presentProjectAutonomousRun(latest);
+  }
   if (plan.toolsPatch || plan.modelsPatch) await syncResumeProjectSettings(projectId, run, plan);
   // Adopting a take asks for download approval even on a brief without checkpoints.
   if (plan.adoptSong) return { project: out.project, run: presentAutonomousRun(out.run) };
