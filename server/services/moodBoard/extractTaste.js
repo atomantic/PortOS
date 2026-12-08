@@ -18,6 +18,13 @@ import { FFMPEG_FRAME_TIMEOUT_MS, findFfmpeg, runFfmpegProcess, safeUnder } from
 import { collectBoardStyleContext } from './styleContext.js';
 import { boardItemLocalImage } from './logic.js';
 import { assembleDesignDemo, isDesignDemoResponse } from './designDemo.js';
+import { trackedRenderMap } from '../renderActivity.js';
+
+const activeTasteExtractions = trackedRenderMap('mood-board-taste', {
+  noun: 'mood board taste extraction',
+  link: (_key, value) => (value?.boardId ? `/mood-boards/${encodeURIComponent(value.boardId)}` : '/mood-boards'),
+});
+let extractionSeq = 0;
 
 const MAX_SAMPLES = 8;
 const MAX_VISION_IMAGES = 6;
@@ -235,51 +242,58 @@ async function resolveTasteProvider(providerId) {
 }
 
 export async function extractBoardTaste({ board, providerId, model, effort, measure = measureBoardPalette } = {}) {
-  const measurement = await measure(board);
-  const screenshots = boardImageTargets(board, MAX_VISION_IMAGES).map((target) => target.filePath);
-  const context = collectBoardStyleContext(board);
-  if (!measurement.palette.length && !context.description && !context.items.length && !screenshots.length) {
-    throw new ServerError(
-      'Pin a local image, or add notes and analyses, before extracting taste.',
-      { status: 400, code: 'NOTHING_TO_EXTRACT' },
-    );
-  }
-  const provider = await resolveTasteProvider(providerId);
-  assertProvider(provider, {
-    message: `Extracting taste needs an API-based provider. Configure one under ${PROVIDERS_PAGE_BREADCRUMB}.`,
-    code: 'NO_API_PROVIDER',
-    status: 503,
-  });
-  const imageItemIds = (Array.isArray(board?.items) ? board.items : [])
-    .filter((item) => item?.type === 'image' && typeof item.id === 'string' && item.id)
-    .map((item) => item.id)
-    .slice(0, 500);
-  console.log(`🎨 Mood board ${String(board?.id || '').slice(0, 8)}: taste demo from ${screenshots.length} image(s), ${measurement.sampledItemCount} palette sample(s)`);
-  const result = await runPromptThroughProvider({
-    provider,
-    prompt: buildTastePrompt({ context, measurement, imageCount: screenshots.length }),
-    source: 'mood-board-extract-taste',
-    model: model || undefined,
-    effort: effort || undefined,
-    screenshots: screenshots.length ? screenshots : undefined,
-    responseSchema: isDesignDemoResponse,
-    toolFree: true,
-    maxTokens: 16_000,
-    outputReserveTokens: 16_000,
-    timeout: 180_000,
-  });
-  if (screenshots.length) assertVisionRunUsedImages(result, provider);
-  let parsed;
+  const boardId = typeof board?.id === 'string' && board.id ? board.id : null;
+  const slotKey = `${boardId || 'board'}:${++extractionSeq}`;
+  activeTasteExtractions.set(slotKey, { boardId });
   try {
-    parsed = parseLLMJSON(result.text || '');
-  } catch (error) {
-    throw new ServerError(`The model returned invalid taste: ${error.message}`, {
-      status: 502,
-      code: 'TASTE_BAD_JSON',
+    const measurement = await measure(board);
+    const screenshots = boardImageTargets(board, MAX_VISION_IMAGES).map((target) => target.filePath);
+    const context = collectBoardStyleContext(board);
+    if (!measurement.palette.length && !context.description && !context.items.length && !screenshots.length) {
+      throw new ServerError(
+        'Pin a local image, or add notes and analyses, before extracting taste.',
+        { status: 400, code: 'NOTHING_TO_EXTRACT' },
+      );
+    }
+    const provider = await resolveTasteProvider(providerId);
+    assertProvider(provider, {
+      message: `Extracting taste needs an API-based provider. Configure one under ${PROVIDERS_PAGE_BREADCRUMB}.`,
+      code: 'NO_API_PROVIDER',
+      status: 503,
     });
+    const imageItemIds = (Array.isArray(board?.items) ? board.items : [])
+      .filter((item) => item?.type === 'image' && typeof item.id === 'string' && item.id)
+      .map((item) => item.id)
+      .slice(0, 500);
+    console.log(`🎨 Mood board ${String(board?.id || '').slice(0, 8)}: taste demo from ${screenshots.length} image(s), ${measurement.sampledItemCount} palette sample(s)`);
+    const result = await runPromptThroughProvider({
+      provider,
+      prompt: buildTastePrompt({ context, measurement, imageCount: screenshots.length }),
+      source: 'mood-board-extract-taste',
+      model: model || undefined,
+      effort: effort || undefined,
+      screenshots: screenshots.length ? screenshots : undefined,
+      responseSchema: isDesignDemoResponse,
+      toolFree: true,
+      maxTokens: 16_000,
+      outputReserveTokens: 16_000,
+      timeout: 180_000,
+    });
+    if (screenshots.length) assertVisionRunUsedImages(result, provider);
+    let parsed;
+    try {
+      parsed = parseLLMJSON(result.text || '');
+    } catch (error) {
+      throw new ServerError(`The model returned invalid taste: ${error.message}`, {
+        status: 502,
+        code: 'TASTE_BAD_JSON',
+      });
+    }
+    return normalizeTaste(parsed, { ...measurement, imageItemIds }, {
+      providerId: result.provider?.id || provider.id || null,
+      model: result.model || null,
+    });
+  } finally {
+    activeTasteExtractions.delete(slotKey);
   }
-  return normalizeTaste(parsed, { ...measurement, imageItemIds }, {
-    providerId: result.provider?.id || provider.id || null,
-    model: result.model || null,
-  });
 }
