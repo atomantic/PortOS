@@ -237,7 +237,7 @@ const PANEL_SUBJECT_IDS = { character: 'castIds', place: 'environmentIds', objec
 function shotSubjects(project, scene, { panel = null, references } = {}) {
   const subjects = subjectsAfterShotOmissions(project?.concept, scene);
   if (!Array.isArray(subjects)) return subjects;
-  const refs = Array.isArray(references) ? references : musicVideoConditioningReferences(project, scene);
+  const refs = Array.isArray(references) ? references : musicVideoConditioningReferences(project, scene, null, null, { panel });
   const ids = new Set(refs.flatMap((ref) => musicVideoReferenceSubjectIds(project, ref)));
   if (scene?.setReference?.subjectId) ids.add(scene.setReference.subjectId);
   for (const id of scene?.shotSheet?.objectIds || []) {

@@ -519,29 +519,98 @@ export function resolvedFramePickIds(project, scene, castMedia = null, linked = 
   return currentLinkedPickIds(project, resolve ? saved.map((id) => resolve(id).id) : saved, castMedia, linked);
 }
 
-function baseConditioningReferences(project, scene, castMedia = null, limit = MUSIC_VIDEO_MAX_REFERENCE_CHOICES) {
+/**
+ * The protagonist's known names and subject/ingredient ids from the Cast & Sets
+ * direction, concept subjects, or character sheet label. Empty when a minimal
+ * project never named its protagonist.
+ */
+function protagonistIdentity(project, character) {
+  const directionLead = project?.castAndSets?.direction?.protagonist;
+  const subjects = project?.concept?.subjects || [];
+  const subject = subjects.find((s) => s?.id === 'cs-protagonist' || (s?.kind === 'character' && s?.role === 'protagonist')) || null;
+  const labelName = String(character?.label || '').split(/\s[—-]\s|[:(]/)[0].trim();
+  const names = [...new Set([
+    directionLead?.name,
+    subject?.name,
+    labelName && !/^protagonist$/i.test(labelName) ? labelName : null,
+  ].map((v) => (typeof v === 'string' ? v.trim() : '')).filter(Boolean))];
+  const ids = [...new Set([subject?.id, subject?.ingredientId].filter(Boolean))];
+  return { names, ids, ingredientId: subject?.ingredientId || null };
+}
+
+function matchesProtagonistValue(identity, value) {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  if (!trimmed) return false;
+  return [...identity.ids, ...identity.names].some((candidate) => (
+    candidate.length < 3 ? candidate === trimmed : candidate.toLowerCase() === trimmed.toLowerCase()
+  ));
+}
+
+function extractSubjectClause(text) {
+  if (typeof text !== 'string' || !text) return null;
+  const match = text.match(/(?:^|[\s\n])Subject:\s*(.+?)(?=\s+(?:Location|Wardrobe):|\n|$)/i);
+  return match ? match[1].trim() : null;
+}
+
+/**
+ * Whether a shot in an approved generated Cast & Sets check-in names or shows
+ * the protagonist. Explicit selectors (variant, shot sheet characters, panel
+ * cast, "No people in frame", or a `Subject:` line) decide first; otherwise the
+ * protagonist's name must appear in the shot's text (or the shot is a
+ * performance). Unnamed legacy fixtures without any protagonist identity keep
+ * the sheet unless a negative selector rules people out.
+ */
+function showsProtagonist(project, scene, { panel = null, character = null } = {}) {
+  const identity = protagonistIdentity(project, character);
+  const variant = sceneCastVariant(scene);
+  if (variant && identity.ingredientId && variant.ingredientId === identity.ingredientId) return true;
+  const sheet = scene?.shotSheet;
+  if (Array.isArray(sheet?.characters)) {
+    return sheet.characters.some((entry) => matchesProtagonistValue(identity, entry));
+  }
+  if (panel && Array.isArray(panel.castIds)) {
+    if (identity.ids.some((id) => panel.castIds.includes(id))) return true;
+    if (!panel.castIds.length || identity.ingredientId) return false;
+  }
+  const frameText = String(scene?.framePrompt || '');
+  if (/\bno people in frame\b/i.test(frameText)) return false;
+  const subjectClause = extractSubjectClause(frameText);
+  if (subjectClause) {
+    if (/^(?:none|nobody|no one|no people|empty)\b/i.test(subjectClause)) return false;
+    return identity.names.some((name) => namesIn(subjectClause, name)) || /\b(?:lead|protagonist)\b/i.test(subjectClause);
+  }
+  if (scene?.shotMode === 'performance') return true;
+  const freshDirection = scene?.direction?.stale === true ? null : scene?.direction;
+  const text = [scene?.description, scene?.framePrompt, scene?.prompt, scene?.visualIntent,
+    freshDirection?.frameClause, freshDirection?.motionClause, sheet?.action,
+    sheet?.view, /selfie/i.test(sheet?.view || '') ? sheet?.holder : null].filter(Boolean).join(' ');
+  if (identity.names.some((name) => namesIn(text, name))) return true;
+  return !identity.names.length && !identity.ids.length;
+}
+
+function baseConditioningReferences(project, scene, castMedia = null, limit = MUSIC_VIDEO_MAX_REFERENCE_CHOICES, panel = null) {
   const included = ref => !isLegacyCatalogReference(project, ref) && isIncludedShotReference(project, scene, ref);
   const research = musicVideoResearchReferences(scene).filter(included);
   // A roster cameo's photos (#14821) are the shot's identity references, ahead of any cast guide.
   const guides = [...musicVideoCameoReferences(project, scene), ...musicVideoCastGuideReferences(project, scene, castMedia)].filter(included);
-  const panel = musicVideoPanelArtReferences(scene).filter((ref) => !isLegacyCatalogReference(project, ref));
+  const panelRefs = musicVideoPanelArtReferences(scene).filter((ref) => !isLegacyCatalogReference(project, ref));
   // The director's own pick for this shot (the shot card's References row) wins over the automatic set.
   if (Array.isArray(scene?.frameReferenceIds)) {
     const linked = musicVideoLinkedCastReferences(project, castMedia);
-    const choices = [...research, ...guides, ...panel, ...musicVideoReferenceChoices(project), ...linked]
+    const choices = [...research, ...guides, ...panelRefs, ...musicVideoReferenceChoices(project), ...linked]
       .filter(included);
     // A pick of a character's replaced canonical image renders as the current one (catalogPickResolver).
     const ids = resolvedFramePickIds(project, scene, castMedia, linked);
     return ids.map((id) => choices.find((ref) => ref.id === id)).filter(Boolean)
       .slice(0, limit);
   }
-  const automatic = automaticConditioningReferences(project, scene, limit);
+  const automatic = automaticConditioningReferences(project, scene, limit, panel);
   // Researched photos of the shot's subject lead: they are what the shot must show accurately.
   const chosen = [...research, ...guides, ...automatic];
   const unique = chosen.filter((ref, i) => chosen.findIndex((r) => r.imageId === ref.imageId) === i);
-  if (!panel.length) return unique.slice(0, limit);
+  if (!panelRefs.length) return unique.slice(0, limit);
   // The storyboard panel keeps a slot; identities fill the rest.
-  return [...unique.filter((ref) => ref.imageId !== panel[0].imageId).slice(0, Math.max(0, limit - 1)), ...panel];
+  return [...unique.filter((ref) => ref.imageId !== panelRefs[0].imageId).slice(0, Math.max(0, limit - 1)), ...panelRefs];
 }
 
 /**
@@ -568,7 +637,7 @@ export function musicVideoPanelArtReferences(scene) {
 }
 
 /** Match only subjects the shot actually identifies; an unknown or missing selection never means everybody. */
-export function sceneCatalogSubjectIds(project, scene) {
+export function sceneCatalogSubjectIds(project, scene, panel = null) {
   const items = project?.castAndSets?.catalogCheckin?.items || [];
   const sheet = scene?.shotSheet;
   const text = [scene?.description, scene?.framePrompt, scene?.prompt, scene?.visualIntent,
@@ -594,6 +663,9 @@ export function sceneCatalogSubjectIds(project, scene) {
         return sheet.characters.some(name => [item.subjectId, item.ingredientId, ...names].some(value =>
           String(value || '').length < 3 ? value === name : String(value || '').toLowerCase() === name.toLowerCase()));
       }
+      if (Array.isArray(panel?.castIds)) {
+        return panel.castIds.some(id => id === item.ingredientId || id === item.subjectId);
+      }
       const cast = direction?.cast?.find(entry => entry.id === item.subjectId || names.includes(entry.name));
       return named || (cast && namesIn(text, cast.role, { role: true }));
     }
@@ -611,11 +683,11 @@ export function sceneCatalogSubjectIds(project, scene) {
   return matches.sort((a, b) => priority(a) - priority(b)).map(item => item.subjectId);
 }
 
-function automaticConditioningReferences(project, scene, limit = MUSIC_VIDEO_MAX_REFERENCE_CHOICES) {
+function automaticConditioningReferences(project, scene, limit = MUSIC_VIDEO_MAX_REFERENCE_CHOICES, panel = null) {
   if (project?.castAndSets?.source === 'catalog') {
     const choices = musicVideoReferenceChoices(project).filter((ref) => ref.condition && isIncludedShotReference(project, scene, ref));
     const subjects = new Map();
-    for (const subjectId of sceneCatalogSubjectIds(project, scene)) {
+    for (const subjectId of sceneCatalogSubjectIds(project, scene, panel)) {
       subjects.set(subjectId, choices.filter(ref => ref.catalogSubjectId === subjectId));
     }
     const selected = [];
@@ -654,6 +726,7 @@ function automaticConditioningReferences(project, scene, limit = MUSIC_VIDEO_MAX
   const authored = references.filter((ref) => ref?.condition && ref.imageId && !isOutsideMusicVideoReference(ref));
   const character = stage?.status === 'approved' && references.find((ref) => ref?.id === 'mvr-cs-character' && ref.imageId);
   if (character) {
+    const includeProtagonist = showsProtagonist(project, scene, { panel, character });
     const setId = Number.isInteger(scene?.sectionIndex)
       ? stage.direction?.songMap?.find((entry) => entry.section === scene.sectionIndex)?.setId : null;
     const plate = setId && references.find((ref) => ref?.id === `mvr-cs-set-${setId}` && ref.imageId);
@@ -670,19 +743,26 @@ function automaticConditioningReferences(project, scene, limit = MUSIC_VIDEO_MAX
     // set fills the spare slots rather than displacing a featured cast sheet.
     // The prop sheet joins the shots that show a prop, after the identities and the set.
     const props = showsProp(stage.direction, scene) && references.find((ref) => ref?.id === 'mvr-cs-props' && ref.imageId);
+    const fallbackAuthored = includeProtagonist
+      ? authored
+      : authored.filter((ref) => ref.id !== 'mvr-cs-character' && ref.id !== 'mvr-cs-expressions');
     // A close-up trades the set plate for each person's face sheet (head angles and moods),
     // after their full sheet; a prop and then the set fill what is left.
     if (isCloseFraming(scene)) {
       const faceOf = (id) => references.find((ref) => ref?.id === id && ref.imageId);
-      const people = [[character, faceOf('mvr-cs-expressions')], ...featured.map((person) => [
-        faceOf(`mvr-cs-cast-${person.id}`.slice(0, 64)), faceOf(`mvr-cs-face-${person.id}`.slice(0, 64)),
-      ])];
-      const close = [...people.flat().filter(Boolean), ...featuredAuthoredCharacters(references, scene), ...(props ? [props] : []), ...(plate ? [plate] : authored)];
+      const people = [
+        ...(includeProtagonist ? [[character, faceOf('mvr-cs-expressions')]] : []),
+        ...featured.map((person) => [
+          faceOf(`mvr-cs-cast-${person.id}`.slice(0, 64)), faceOf(`mvr-cs-face-${person.id}`.slice(0, 64)),
+        ]),
+      ];
+      const close = [...people.flat().filter(Boolean), ...featuredAuthoredCharacters(references, scene), ...(props ? [props] : []), ...(plate ? [plate] : fallbackAuthored)];
       return close.filter((ref, i) => close.findIndex((r) => r.imageId === ref.imageId) === i).slice(0, limit);
     }
+    const lead = includeProtagonist ? [character] : [];
     const chosen = plate
-      ? [character, plate, ...cast, ...featuredAuthoredCharacters(references, scene), ...(props ? [props] : [])]
-      : [character, ...cast, ...featuredAuthoredCharacters(references, scene), ...(props ? [props] : []), ...authored];
+      ? [...lead, plate, ...cast, ...featuredAuthoredCharacters(references, scene), ...(props ? [props] : [])]
+      : [...lead, ...cast, ...featuredAuthoredCharacters(references, scene), ...(props ? [props] : []), ...fallbackAuthored];
     return chosen.filter((ref, i) => chosen.findIndex((r) => r.imageId === ref.imageId) === i)
       .slice(0, limit);
   }
@@ -716,8 +796,8 @@ export function musicVideoStyleImages(project, identityImages, capacity) {
 }
 
 /** An explicitly selected greybox keeps a slot ahead of all other set plates. */
-export function musicVideoConditioningReferences(project, scene, castMedia = null, greybox = null, { limit = MUSIC_VIDEO_MAX_REFERENCE_CHOICES } = {}) {
-  const references = baseConditioningReferences(project, scene, castMedia, limit);
+export function musicVideoConditioningReferences(project, scene, castMedia = null, greybox = null, { limit = MUSIC_VIDEO_MAX_REFERENCE_CHOICES, panel = null } = {}) {
+  const references = baseConditioningReferences(project, scene, castMedia, limit, panel);
   // The chosen camera replaces the section's generic set plate, which shows the place from another side.
   const leading = isMusicVideoSetOmitted(scene) ? [] : musicVideoGreyboxReferences(greybox);
   const leadingIds = new Set(leading.map((r) => r.imageId));
@@ -725,9 +805,9 @@ export function musicVideoConditioningReferences(project, scene, castMedia = nul
     ? [...leading, ...references.filter((r) => !leadingIds.has(r.imageId) && !r.id?.startsWith('mvr-cs-set-') && !(r.catalogSubjectId && r.role === 'set'))]
     : references;
   const current = ordered.filter((ref) => !isLegacyCatalogReference(project, ref) && isActiveMusicVideoReference(project, ref) && isIncludedShotReference(project, scene, ref));
-  const panel = !Array.isArray(scene?.frameReferenceIds) && current.find((ref) => ref.panelArt);
+  const panelArtRef = !Array.isArray(scene?.frameReferenceIds) && current.find((ref) => ref.panelArt);
   const ids = musicVideoLimitReferenceFiles(current.map((ref) => ref.imageId), limit, {
-    panelImageId: panel?.imageId, protectedCount: leading.length,
+    panelImageId: panelArtRef?.imageId, protectedCount: leading.length,
   });
   const remaining = [...current];
   return ids.map((id) => remaining.splice(remaining.findIndex((ref) => ref.imageId === id), 1)[0]);

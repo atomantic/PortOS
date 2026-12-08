@@ -593,7 +593,10 @@ describe('shots rendered from an older character reference (#16473)', () => {
   const warningOf = (body, sceneId, assetId) => takeIn(body, sceneId, assetId).characterReferenceState || null;
   const review = (sceneId, takeId, body) => request(app).patch(`${base()}/scenes/${sceneId}/takes/${takeId}`).send(body);
 
-  // Shot A shows Ada; shot B's sheet lists nobody. Ada's sheet is sent to both, as the protagonist's always is.
+  // Shot A shows Ada; shot B's sheet lists nobody.
+  beforeEach(async () => {
+    await editScene(sceneA.sceneId, (scene) => ({ ...scene, framePrompt: 'Ada stands by the window' }));
+  });
   const twoShots = async () => {
     for (const name of ['a-frame.png', 'b-frame.png']) seedImage(name);
     seedVideoHistory([{ id: 'clip-a' }]);
