@@ -253,4 +253,241 @@ describe('<CodePanel>', () => {
     expect(screen.getByRole('button', { name: /Save as take/ })).toBeEnabled();
     expect(renderTrackCode).not.toHaveBeenCalled();
   });
+
+  it('debounces Strudel edits into update messages while playing and clears errors on recovery', async () => {
+    vi.useFakeTimers();
+    try {
+      window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: CODE }));
+      await mountReady();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Play$/ }));
+      await fromFrame({ type: 'state', state: 'playing' });
+      posted.mockClear();
+
+      // Unedited playing code does not send a redundant update.
+      await act(async () => { vi.advanceTimersByTime(500); });
+      expect(posted).not.toHaveBeenCalled();
+
+      const editor = screen.getByLabelText('Strudel code');
+      const broken = 'setcps(0.5)\nnote("c3 e3 g3").s(';
+      fireEvent.change(editor, { target: { value: 'setcps(0.5)\nnote("c3 e3 g3").' } });
+      await act(async () => { vi.advanceTimersByTime(300); });
+      expect(posted).not.toHaveBeenCalled();
+
+      fireEvent.change(editor, { target: { value: broken } });
+      await act(async () => { vi.advanceTimersByTime(399); });
+      expect(posted).not.toHaveBeenCalled();
+
+      await act(async () => { vi.advanceTimersByTime(1); });
+      expect(posted).toHaveBeenCalledTimes(1);
+      expect(posted).toHaveBeenLastCalledWith({ type: 'update', code: broken }, '*');
+
+      // Failed update keeps playback alive, shows error banner, and selects the error line.
+      await fromFrame({ type: 'error', message: 'SyntaxError: Unexpected token (2:20)' });
+      expect(screen.getByRole('alert')).toHaveTextContent('SyntaxError: Unexpected token (2:20)');
+      expect(screen.getByRole('button', { name: /^Re-run$/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Stop$/ })).toBeEnabled();
+      expect(editor.value.slice(editor.selectionStart, editor.selectionEnd)).toBe('note("c3 e3 g3").s(');
+
+      // Fixing the code posts an update and clears the error once the frame confirms playing.
+      const fixed = 'setcps(0.5)\nnote("c3 e3 g3").s("triangle")';
+      fireEvent.change(editor, { target: { value: fixed } });
+      await act(async () => { vi.advanceTimersByTime(400); });
+      expect(posted).toHaveBeenLastCalledWith({ type: 'update', code: fixed }, '*');
+
+      await fromFrame({ type: 'state', state: 'playing' });
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the error banner without moving selection when an error has no valid line number', async () => {
+    window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: CODE }));
+    await mountReady();
+    const editor = screen.getByLabelText('Strudel code');
+    editor.setSelectionRange(2, 5);
+
+    await fromFrame({ type: 'error', message: 'note(...).nope is not a function' });
+    expect(screen.getByRole('alert')).toHaveTextContent('note(...).nope is not a function');
+    expect(editor.selectionStart).toBe(2);
+    expect(editor.selectionEnd).toBe(5);
+
+    await fromFrame({ type: 'error', message: 'SyntaxError at line 99' });
+    expect(editor.selectionStart).toBe(2);
+    expect(editor.selectionEnd).toBe(5);
+  });
+
+  it('does not post update while stopped, while recording, or for Tone.js', async () => {
+    vi.useFakeTimers();
+    try {
+      window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: CODE }));
+      await mountReady();
+
+      // Edits while stopped do not start playback or post update.
+      fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: `${CODE}\n// stopped` } });
+      await act(async () => { vi.advanceTimersByTime(1000); });
+      expect(posted).not.toHaveBeenCalled();
+
+      // Edits while recording do not post update.
+      fireEvent.click(screen.getByRole('button', { name: /^Play$/ }));
+      await fromFrame({ type: 'state', state: 'playing' });
+      fireEvent.click(screen.getByRole('button', { name: /Save as take/ }));
+      await fromFrame({ type: 'state', state: 'recording' });
+      posted.mockClear();
+
+      fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: `${CODE}\n// during take` } });
+      await act(async () => { vi.advanceTimersByTime(1000); });
+      expect(posted).not.toHaveBeenCalled();
+
+      // Cancel recording so we can switch to Tone.js.
+      fireEvent.click(screen.getByRole('button', { name: /^Stop$/ }));
+      await fromFrame({ type: 'state', state: 'stopped' });
+
+      // Tone.js does not live-update while playing.
+      fireEvent.click(screen.getByRole('button', { name: 'Tone.js' }));
+      const toneFrame = screen.getByTitle(/Tone\.js .* player/);
+      const tonePosted = vi.spyOn(toneFrame.contentWindow, 'postMessage').mockImplementation(() => {});
+      await fromFrame({ type: 'ready' }, toneFrame.contentWindow);
+      fireEvent.change(screen.getByLabelText('Tone.js code'), { target: { value: 'Tone.getTransport().start();' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Play$/ }));
+      await fromFrame({ type: 'state', state: 'playing' }, toneFrame.contentWindow);
+      tonePosted.mockClear();
+
+      fireEvent.change(screen.getByLabelText('Tone.js code'), { target: { value: 'Tone.getTransport().bpm.value = 140;' } });
+      await act(async () => { vi.advanceTimersByTime(1000); });
+      expect(tonePosted).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('strudelFrame controller', () => {
+  const bootStrudelController = async ({ evaluateImpl }) => {
+    const real = await vi.importActual('./strudelFrame');
+    const doc = new DOMParser().parseFromString(real.buildStrudelFrameDoc(), 'text/html');
+    const scripts = [...doc.querySelectorAll('script:not([src])')];
+    const controllerCode = scripts[scripts.length - 1].textContent;
+
+    const statusEl = document.createElement('span');
+    statusEl.id = 'status';
+    const unlockEl = document.createElement('button');
+    unlockEl.id = 'unlock';
+    unlockEl.hidden = true;
+    const listeners = new Map();
+    const fakeDoc = {
+      getElementById: (id) => (id === 'status' ? statusEl : id === 'unlock' ? unlockEl : null),
+      addEventListener: () => {},
+    };
+    const postedMessages = [];
+    const fakeParent = { postMessage: (msg) => postedMessages.push(msg) };
+    const ctx = { state: 'running', sampleRate: 48000, resume: vi.fn(async () => {}) };
+    let onEvalError;
+    let onToggle;
+    const strudel = {
+      initStrudel: vi.fn((opts) => {
+        onEvalError = opts.onEvalError;
+        onToggle = opts.onToggle;
+        return Promise.resolve();
+      }),
+      getAudioContext: vi.fn(() => ctx),
+      evaluate: vi.fn(async (code) => evaluateImpl(code, { onEvalError, onToggle })),
+      hush: vi.fn(() => { onToggle?.(false); }),
+    };
+    const fakeWindow = {
+      strudel,
+      __portosCapture: {
+        post: (msg) => postedMessages.push({ source: real.CODE_FRAME_SOURCE, ...msg }),
+        start: vi.fn(() => ({ ctx, left: [], right: [], frames: 0, limit: 48000 })),
+        cancel: vi.fn(),
+        finish: vi.fn(),
+      },
+      addEventListener: (type, fn) => {
+        const list = listeners.get(type) || [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+    };
+
+    // Execute the frame controller in an isolated Function scope with our fakes.
+    new Function('window', 'document', 'parent', controllerCode)(fakeWindow, fakeDoc, fakeParent);
+    await Promise.resolve();
+
+    const send = async (data) => {
+      for (const fn of listeners.get('message') || []) fn({ source: fakeParent, data });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+
+    return { send, postedMessages, strudel, statusEl };
+  };
+
+  it('keeps playing on a broken update, recovers on a good edit, and still hushes first Play or Stop', async () => {
+    let shouldFail = true;
+    const { send, postedMessages, strudel, statusEl } = await bootStrudelController({
+      evaluateImpl: (_code, { onEvalError, onToggle }) => {
+        if (shouldFail) {
+          onEvalError(new SyntaxError('Unexpected token (2:1)'));
+          return;
+        }
+        onToggle(true);
+      },
+    });
+
+    // First Play fails -> hushes and stops.
+    await send({ type: 'play', code: 'broken(' });
+    expect(strudel.hush).toHaveBeenCalledTimes(1);
+    expect(postedMessages).toContainEqual(expect.objectContaining({ type: 'error', message: 'Unexpected token (2:1)' }));
+    expect(postedMessages.at(-1)).toMatchObject({ type: 'state', state: 'stopped' });
+
+    // Update while stopped is ignored.
+    strudel.evaluate.mockClear();
+    await send({ type: 'update', code: 'note("c3")' });
+    expect(strudel.evaluate).not.toHaveBeenCalled();
+
+    // First Play succeeds -> playing, audio context queried once.
+    shouldFail = false;
+    strudel.hush.mockClear();
+    strudel.getAudioContext.mockClear();
+    postedMessages.length = 0;
+    await send({ type: 'play', code: 'note("c3")' });
+    expect(strudel.getAudioContext).toHaveBeenCalledTimes(1);
+    expect(postedMessages.at(-1)).toMatchObject({ type: 'state', state: 'playing' });
+
+    // Broken update while playing -> posts error, does NOT hush, does NOT stop, does NOT touch AudioContext.
+    shouldFail = true;
+    postedMessages.length = 0;
+    await send({ type: 'update', code: 'note(' });
+    expect(strudel.hush).not.toHaveBeenCalled();
+    expect(strudel.getAudioContext).toHaveBeenCalledTimes(1);
+    expect(postedMessages).toEqual([expect.objectContaining({ type: 'error', message: 'Unexpected token (2:1)' })]);
+
+    // Fixed update while playing -> evaluates, clears status error, stays playing without restarting AudioContext.
+    shouldFail = false;
+    postedMessages.length = 0;
+    await send({ type: 'update', code: 'note("e3")' });
+    expect(strudel.hush).not.toHaveBeenCalled();
+    expect(strudel.getAudioContext).toHaveBeenCalledTimes(1);
+    expect(statusEl.textContent).toBe('Playing');
+    expect(postedMessages.at(-1)).toMatchObject({ type: 'state', state: 'playing' });
+
+    // Stop still hushes and stops.
+    await send({ type: 'stop' });
+    expect(strudel.hush).toHaveBeenCalledTimes(1);
+    expect(postedMessages.at(-1)).toMatchObject({ type: 'state', state: 'stopped' });
+  });
+
+  it('ignores update messages while a take is recording', async () => {
+    const { send, strudel } = await bootStrudelController({
+      evaluateImpl: (_code, { onToggle }) => { onToggle(true); },
+    });
+
+    await send({ type: 'record', code: 'note("c3")', seconds: 4, recordingId: 1 });
+    strudel.evaluate.mockClear();
+
+    await send({ type: 'update', code: 'note("g3")' });
+    expect(strudel.evaluate).not.toHaveBeenCalled();
+
+    await send({ type: 'stop' });
+  });
 });

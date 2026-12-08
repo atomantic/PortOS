@@ -15,7 +15,7 @@
  *
  * Protocol (postMessage; every message carries `source: CODE_FRAME_SOURCE`,
  * shared by both frame documents):
- *   panel → frame  { type: 'play', code } · { type: 'stop' }
+ *   panel → frame  { type: 'play', code } · { type: 'update', code } · { type: 'stop' }
  *                  { type: 'record', code, seconds, recordingId }
  *   frame → panel  { type: 'ready' }
  *                  { type: 'state', state: 'playing' | 'stopped' | 'recording' | 'blocked' }
@@ -124,7 +124,14 @@ const FRAME_CONTROLLER = `
   const statusEl = document.getElementById('status');
   const unlockEl = document.getElementById('unlock');
   const show = (text) => { statusEl.textContent = text; };
-  const messageOf = (err) => String((err && err.message) || err || 'Unknown error').slice(0, 600);
+  const messageOf = (err) => {
+    const text = String((err && err.message) || err || 'Unknown error');
+    const locLine = err && typeof err === 'object' ? (err.loc?.line ?? err.lineNumber) : null;
+    const withLine = Number.isInteger(locLine) && locLine > 0 && !/\\bline\\s*:?\\s*\\d+\\b|\\(\\d+:\\d+\\)|:\\d+:\\d+\\b/i.test(text)
+      ? text + ' (line ' + locLine + ')'
+      : text;
+    return withLine.slice(0, 600);
+  };
   let failed = false;
   const fail = (err) => {
     failed = true;
@@ -148,10 +155,15 @@ const FRAME_CONTROLLER = `
     return;
   }
 
+  let playing = false;
   let recording = null;
+  let evalSeq = 0;
   const ready = lib.initStrudel({
     onEvalError: fail,
-    onToggle: (started) => { if (!recording) setState(started ? 'playing' : 'stopped'); },
+    onToggle: (started) => {
+      playing = !recording && !!started;
+      if (!recording) setState(started ? 'playing' : 'stopped');
+    },
   });
 
   // Browsers only start audio after a gesture INSIDE this frame (the parent's
@@ -185,7 +197,11 @@ const FRAME_CONTROLLER = `
 
   const evaluate = async (code) => {
     failed = false;
-    await lib.evaluate(code, true);
+    try {
+      await lib.evaluate(code, true);
+    } catch (err) {
+      if (!failed) fail(err);
+    }
     return !failed;
   };
 
@@ -197,14 +213,36 @@ const FRAME_CONTROLLER = `
   };
 
   const play = (code) => whenAudible(async () => {
+    const wasPlaying = playing;
+    evalSeq += 1;
     stopRecording();
     show('Playing');
-    if (!(await evaluate(code))) { lib.hush(); setState('stopped'); }
+    if (await evaluate(code)) {
+      playing = true;
+      setState('playing');
+    } else if (!wasPlaying) {
+      playing = false;
+      lib.hush();
+      setState('stopped');
+    }
   });
+
+  const update = async (code) => {
+    if (!playing || recording) return;
+    if (!code.trim()) { fail('There is no code to run.'); return; }
+    const seq = ++evalSeq;
+    if (await evaluate(code)) {
+      if (seq !== evalSeq || !playing || recording) return;
+      show('Playing');
+      setState('playing');
+    }
+  };
 
   const stop = () => {
     pending = null;
     unlockEl.hidden = true;
+    evalSeq += 1;
+    playing = false;
     stopRecording();
     lib.hush();
     show('Stopped');
@@ -239,6 +277,8 @@ const FRAME_CONTROLLER = `
   };
 
   const record = (code, seconds, recordingId) => whenAudible(async () => {
+    evalSeq += 1;
+    playing = false;
     stopRecording();
     lib.hush();
     const ctx = lib.getAudioContext();
@@ -271,6 +311,7 @@ const FRAME_CONTROLLER = `
     const msg = event.data || {};
     if (msg.type === 'stop') { stop(); return; }
     const code = typeof msg.code === 'string' ? msg.code : '';
+    if (msg.type === 'update') { update(code).catch(fail); return; }
     if (!code.trim()) { fail('There is no code to run.'); return; }
     if (msg.type === 'play') play(code).catch(fail);
     else if (msg.type === 'record') record(code, Math.max(1, Math.min(600, Number(msg.seconds) || 30)), msg.recordingId).catch(fail);
