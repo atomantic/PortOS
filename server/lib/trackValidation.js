@@ -6,6 +6,7 @@ import { assertSafeMusicFilename } from './musicFilename.js';
 import { YOUTUBE_VIDEO_URL_RE, YOUTUBE_URL_INVALID_MESSAGE } from './youtubeUrl.js';
 import { SUNO_SONG_URL_RE, SUNO_URL_INVALID_MESSAGE } from './sunoSong.js';
 import { PAINTED_CANVAS_LIMITS } from './paintedCanvas.js';
+import { MUSIC_CODE_MAX } from './musicCodeLimits.js';
 
 const titleField = z.string().trim().min(1).max(tracks.TITLE_MAX);
 
@@ -134,9 +135,22 @@ export const waveformRenderSchema = z.object({
 // --- Code takes: the Music Designer's code engine runs LLM-written Strudel in
 // a sandboxed browser frame and records it there. The server stores the
 // recorded WAV and never runs the code.
+const optionalBoundedInt = (max) => z.preprocess(
+  (value) => (value === '' || value === undefined || value === null ? undefined : value),
+  z.coerce.number().int().min(0).max(max).optional(),
+);
+
+// Browser code takes. Strudel and Tone.js send only the WAV. Walzer also sends
+// the accepted module so the take can carry the same provenance shape as a
+// SuperCollider render. The server pins the walzerjs version itself.
 export const codeRenderSchema = z.object({
   prompt: z.string().trim().max(tracks.PROMPT_MAX).optional(),
   title: z.string().trim().max(200).optional(),
+  codeLanguage: z.string().trim().regex(/^[a-z0-9]{1,20}$/).optional(),
+  codeSource: z.string().max(MUSIC_CODE_MAX).optional(),
+  runtimeVersion: z.string().trim().max(40).optional(),
+  seed: optionalBoundedInt(2 ** 31),
+  tempoBpm: optionalBoundedInt(1000),
 });
 
 // Save a finished SuperCollider preview as the active take (#9414). The preview

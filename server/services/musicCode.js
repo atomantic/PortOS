@@ -17,10 +17,12 @@
  * press in the same request (AI Provider Usage Policy: no cold bootstrap).
  */
 
+import { createHash } from 'crypto';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativeLatitude.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { trimTo } from '../lib/textUtils.js';
-import { wavDurationMs } from '../lib/wavAudioFile.js';
+import { measureWavAudio, wavDurationMs } from '../lib/wavAudioFile.js';
+import { WALZER_VERSION } from '../lib/walzerSampleCatalog.js';
 import { readFile } from 'fs/promises';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import * as tracks from './tracks/index.js';
@@ -30,6 +32,36 @@ import { MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js';
 export { MUSIC_CODE_LANGUAGES, MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js';
 
 const CODE_ENGINE = 'code';
+const CODE_LANGUAGE_RE = /^[a-z0-9]{1,20}$/;
+
+/**
+ * Provenance for a browser-recorded code take. Absent unless the caller names
+ * a language and the accepted source. Walzer's runtime version is the pinned
+ * package, not whatever the browser sent.
+ */
+function codeTakeProvenance(raw, { durationSec, measured }) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const language = typeof raw.language === 'string' ? raw.language.trim() : '';
+  const source = typeof raw.source === 'string' ? raw.source : '';
+  if (!CODE_LANGUAGE_RE.test(language) || !source.trim() || source.length > MUSIC_CODE_MAX) return undefined;
+  const bounded = (value, max) => (Number.isInteger(value) && value >= 0 && value <= max ? value : null);
+  return {
+    language,
+    source,
+    sourceHash: createHash('sha256').update(source).digest('hex'),
+    seed: bounded(raw.seed, 2 ** 31),
+    runtimeVersion: language === 'walzer'
+      ? WALZER_VERSION
+      : String(raw.runtimeVersion || '').trim().slice(0, 40),
+    policyVersion: '1',
+    settings: {
+      durationSec,
+      sampleRate: measured?.sampleRate ?? null,
+      channels: measured?.channels ?? null,
+      tempoBpm: bounded(raw.tempoBpm, 1000),
+    },
+  };
+}
 
 const MAX_DESCRIPTION = 8000;
 const MAX_LYRICS = 20000;
@@ -185,7 +217,9 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
  * Land a browser-recorded WAV (a Buffer) in the shared music library and make
  * it the track's active take.
  */
-export async function saveCodeTakeToTrack({ trackId, wav, prompt, title }) {
+export async function saveCodeTakeToTrack({
+  trackId, wav, prompt, title, codeLanguage, codeSource, runtimeVersion, seed, tempoBpm,
+}) {
   const durationMs = wavDurationMs(wav);
   if (!durationMs) {
     throw new ServerError('The take must be a PCM WAV file', { status: 400, code: 'MUSIC_CODE_TAKE_NOT_WAV' });
@@ -194,8 +228,18 @@ export async function saveCodeTakeToTrack({ trackId, wav, prompt, title }) {
   if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
 
   const durationSec = Math.max(1, Math.round(durationMs / 1000));
+  const codeProvenance = codeTakeProvenance({
+    language: codeLanguage, source: codeSource, runtimeVersion, seed, tempoBpm,
+  }, { durationSec, measured: measureWavAudio(wav) });
   const { track: updated, filename } = await publishMusicTake({
-    trackId, wav, take: { prompt: prompt || track.prompt, engine: CODE_ENGINE, durationSec },
+    trackId,
+    wav,
+    take: {
+      prompt: prompt || track.prompt,
+      engine: CODE_ENGINE,
+      durationSec,
+      ...(codeProvenance ? { codeProvenance } : {}),
+    },
     patch: title ? { title } : {},
   });
   if (!updated) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });

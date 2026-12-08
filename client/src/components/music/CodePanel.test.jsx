@@ -65,6 +65,7 @@ const walzerHarness = vi.hoisted(() => {
     intensity: vi.fn(() => 0.7),
     setTrackLevel: vi.fn(),
     analyser: vi.fn(() => null),
+    record: vi.fn(async () => new ArrayBuffer(64)),
   };
   const validateWalzerScore = vi.fn((_compiled, source) => (
     String(source).includes('broken')
@@ -278,6 +279,8 @@ describe('<CodePanel>', () => {
     expect(form.get('track').type).toBe('audio/wav');
     expect(form.get('prompt')).toBe('neon synthwave drive');
     expect(form.get('title')).toBe('Night Drive');
+    expect(form.get('codeLanguage')).toBeNull();
+    expect(form.get('codeSource')).toBeNull();
   });
 
   it('keeps unsaved Designer code when a render gives its draft an ID', async () => {
@@ -805,5 +808,68 @@ describe('strudelFrame controller', () => {
     expect(screen.queryByRole('region', { name: 'Walzer preview' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: 'stack(s("sbd*4"), note("c3").s("sawtooth"))' } });
     expect(screen.getByRole('region', { name: 'Layer gain mixer' })).toBeTruthy();
+  });
+
+  it('saves an accepted Walzer song from the parent player and skips a broken edit', async () => {
+    const source = 'const kick = sound("bd"); export default song({ bpm: 120, bars: 4 }, { kick });';
+    getWalzerStatus.mockResolvedValue({
+      ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
+    });
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Walzer' }));
+    const save = screen.getByRole('button', { name: 'Save as take' });
+    expect(save).toBeDisabled();
+    expect(screen.getByText('Play the song before saving a take.')).toBeTruthy();
+    fireEvent.click(save);
+    expect(walzerHarness.session.record).not.toHaveBeenCalled();
+
+    const walzerIframe = await screen.findByTitle(/Walzer 0\.2\.0 compiler/);
+    const posted = vi.spyOn(walzerIframe.contentWindow, 'postMessage').mockImplementation(() => {});
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'ready' },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+    fireEvent.change(screen.getByLabelText(/Walzer code/i), { target: { value: source } });
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    const compile = posted.mock.calls.at(-1)[0];
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'compiled', requestId: compile.requestId, result: {} },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+    await screen.findByRole('region', { name: 'Walzer preview' });
+    fireEvent.change(screen.getByLabelText('Take length (sec)'), { target: { value: '4' } });
+    posted.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as take' }));
+    await waitFor(() => expect(renderTrackCode).toHaveBeenCalled());
+    expect(posted).not.toHaveBeenCalled();
+    expect(walzerHarness.session.record).toHaveBeenCalledWith(4, expect.any(Function));
+    const [, form] = renderTrackCode.mock.calls[0];
+    expect(form.get('track').type).toBe('audio/wav');
+    expect(form.get('codeLanguage')).toBe('walzer');
+    expect(form.get('codeSource')).toBe(source);
+    expect(form.get('runtimeVersion')).toBe('0.2.0');
+    expect(form.get('tempoBpm')).toBe('120');
+
+    renderTrackCode.mockClear();
+    walzerHarness.session.record.mockClear();
+    fireEvent.change(screen.getByLabelText(/Walzer code/i), { target: { value: 'broken' } });
+    await waitFor(() => expect(posted.mock.calls.some((call) => call[0]?.code === 'broken')).toBe(true));
+    const update = posted.mock.calls.findLast((call) => call[0]?.code === 'broken')[0];
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'compiled', requestId: update.requestId, result: {} },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+    expect(await screen.findByText(/broken edit is not recorded/)).toBeTruthy();
+    const blocked = screen.getByRole('button', { name: 'Save as take' });
+    expect(blocked).toBeDisabled();
+    fireEvent.click(blocked);
+    expect(walzerHarness.session.record).not.toHaveBeenCalled();
+    expect(renderTrackCode).not.toHaveBeenCalled();
   });
 });
