@@ -1,7 +1,7 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { htmlStoryRunLabel } from '../../../server/lib/htmlStoryBench.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { GalleryVertical, LayoutGrid, List, LoaderCircle, Play, Plus, RotateCcw, SquarePen, Trash2, X } from '../components/icons';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -21,7 +21,6 @@ import useProviderModels from '../hooks/useProviderModels';
 import toast from '../components/ui/Toast';
 import { deleteHtmlPageRun, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns } from '../services/apiHtmlPages.js';
 import { formatCount, formatDurationMs, timeAgo } from '../lib/formatters';
-import { supportsStrictToolFreeOneShot } from '../lib/providers/providerSelection';
 
 const RUN_EVENTS = ['html-page-run:changed'];
 const CATALOG_EVENTS = ['providers:changed'];
@@ -87,20 +86,17 @@ const installedProviders = (models) => {
 
 /** What a row would run, as a comparable key: two rows naming the same target are one run, which the server refuses. */
 const targetKey = (t) => (t.backend ? `m:${t.backend}:${t.modelId}` : `r:${t.providerId}:${t.model ?? ''}:${t.effort ?? ''}`);
+const isEnabledProvider = (provider) => provider?.enabled !== false;
 
 /**
  * One model to run: the shared provider > model > effort picker, with the installed local models as extra providers. Reports `{ backend, modelId }` for an installed model, `{ providerId, model, effort }` for a provider route, or null until something is picked.
  */
-function TargetRow({ rowKey, index, installed, restrictedProviderModels, duplicate, onChange, onRemove }) {
-  const filter = useCallback((provider) => supportsStrictToolFreeOneShot(provider)
-    || (provider.enabled !== false && restrictedProviderModels.get(provider.id)?.length > 0), [restrictedProviderModels]);
-  const modelFilter = useCallback((model, provider) => supportsStrictToolFreeOneShot(provider)
-    || restrictedProviderModels.get(provider.id)?.includes(model), [restrictedProviderModels]);
-  const { providers, loading, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel } = useProviderModels({ filter, modelFilter, withEffort: true, silent: true, preselectDefaults: true });
-  const routeAvailable = providers.some((provider) => provider.id === selectedProviderId && filter(provider)
-    && modelFilter(selectedModel || provider.defaultModel, provider));
+function TargetRow({ rowKey, index, installed, duplicate, onChange, onRemove }) {
+  const { providers, loading, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel } = useProviderModels({ filter: isEnabledProvider, withEffort: true, silent: true, preselectDefaults: true });
+  const routeAvailable = Boolean(selectedProviderId) && providers.some((provider) => provider.id === selectedProviderId);
   // An installed pick lives here; the hook only knows configured providers.
   const [local, setLocal] = useState(null);
+  const localRef = useRef(null);
   const [effort, setEffort] = useState('');
   const localEntry = local ? installed.find((p) => p.id === local.providerId) : null;
   const providerId = localEntry ? local.providerId : (routeAvailable ? selectedProviderId : '');
@@ -116,11 +112,25 @@ function TargetRow({ rowKey, index, installed, restrictedProviderModels, duplica
   const pickProvider = (id) => {
     setEffort('');
     const entry = installed.find((p) => p.id === id);
-    if (entry) { setLocal({ providerId: id, model: entry.models[0] || '' }); return; }
+    if (entry) {
+      const next = { providerId: id, model: entry.models[0] || '' };
+      localRef.current = next;
+      setLocal(next);
+      return;
+    }
+    localRef.current = null;
     setLocal(null);
     setSelectedProviderId(id);
   };
-  const pickModel = (value) => (localEntry ? setLocal((prev) => ({ ...prev, model: value })) : setSelectedModel(value));
+  const pickModel = (value) => {
+    if (localRef.current) {
+      const next = { ...localRef.current, model: value };
+      localRef.current = next;
+      setLocal(next);
+      return;
+    }
+    setSelectedModel(value);
+  };
 
   return (
     <div className="flex items-start gap-1 rounded-lg border border-port-border p-2">
@@ -137,7 +147,6 @@ function TargetRow({ rowKey, index, installed, restrictedProviderModels, duplica
           onEffortChange={setEffort}
           label={`Provider ${index + 1}`}
           modelLabel={`Model ${index + 1}`}
-          compose={false}
           dense
         />
         {duplicate && <p role="alert" className="mt-1 text-[11px] text-port-error">Already picked above.</p>}
@@ -153,7 +162,6 @@ function TargetRow({ rowKey, index, installed, restrictedProviderModels, duplica
  */
 function RunForm({ catalog, onStarted }) {
   const installed = useMemo(() => installedProviders(catalog.models), [catalog.models]);
-  const restrictedProviderModels = useMemo(() => new Map(Object.entries(catalog.restrictedProviderModels ?? {})), [catalog.restrictedProviderModels]);
   // Each row a stable key plus the target its picker last reported (null until something is picked).
   const [rows, setRows] = useState([{ key: 0, target: null }]);
   const [nextKey, setNextKey] = useState(1);
@@ -210,7 +218,7 @@ function RunForm({ catalog, onStarted }) {
       <div className="space-y-2">
         <h2 className="text-sm font-medium text-white">Models</h2>
         {rows.map((row, index) => (
-          <TargetRow key={row.key} rowKey={row.key} index={index} installed={installed} restrictedProviderModels={restrictedProviderModels} duplicate={duplicates.has(row.key)} onChange={setTarget} onRemove={removeRow} />
+          <TargetRow key={row.key} rowKey={row.key} index={index} installed={installed} duplicate={duplicates.has(row.key)} onChange={setTarget} onRemove={removeRow} />
         ))}
         {rows.length < MAX_TARGETS && (
           <button type="button" onClick={addRow} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded border border-dashed border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white sm:w-auto">

@@ -42,10 +42,13 @@ vi.mock('../hooks/useProviderModels', async () => {
       const providers = [
         { id: 'example-cli', name: 'Example CLI', type: 'cli', toolFreeOneShot: true },
         { id: 'example-api', name: 'Example API', type: 'api' },
+        { id: 'antigravity-cli', name: 'Antigravity CLI', type: 'cli' },
+        { id: 'antigravity-tui', name: 'Antigravity TUI', type: 'tui' },
         { id: 'opencode-mtplx', name: 'OpenCode MTPLX', type: 'cli' },
         { id: 'example-opencode', name: 'Other OpenCode', type: 'cli' },
         { id: 'example-tui', name: 'Example TUI', type: 'tui' },
         { id: 'example-sandbox', name: 'Example Sandbox', type: 'cli', authoringOneShot: true },
+        { id: 'disabled-api', name: 'Disabled API', type: 'api', enabled: false },
       ].filter(filter);
       return { providers, loading: false, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel };
     },
@@ -82,7 +85,6 @@ const CATALOG = {
     { backend: 'ollama', runtimeLabel: 'Ollama', modelId: 'example-b:7b', offline: false },
   ],
   listErrors: [{ id: 'lmstudio', label: 'LM Studio', error: 'not reachable', offline: true }],
-  restrictedProviderModels: { 'opencode-mtplx': ['example-model'] },
   defaultPages: ['Rain on Glass: droplets. Make it stunning.', 'Brass Orrery: clockwork. Make it stunning.', 'Ant Colony: nest. Make it stunning.', 'Geoboard: pegs', 'Parlour: a keyboard'],
   promptParts: { planBefore: 'Plan this page.\n\nBrief:\n', planAfter: '\n\nReply with only the plan.', before: 'Create one standalone HTML file.\n\n', planLabel: '\n\nBuild it from this plan:\n\n', after: '\n\nRules:\n- Everything inline.' },
   storyChallenges: HTML_STORY_CHALLENGES,
@@ -154,18 +156,21 @@ describe('HtmlPages', () => {
     expect(await screen.findAllByText('Queued')).toHaveLength(2);
   });
 
-  it('runs a provider, model and effort alongside an installed model, and blocks the same pick twice', async () => {
-    startHtmlPageRuns.mockImplementation(async (body) => body.routes.map((r, i) => run(`route-${i}`, r.model, { status: 'queued', backend: 'provider', route: { ...r, providerName: 'Example CLI' } })));
+  it('offers all enabled providers including CLI, TUI, and custom combinations, and blocks the same pick twice', async () => {
+    startHtmlPageRuns.mockImplementation(async (body) => body.routes.map((r, i) => run(`route-${i}`, r.model, { status: 'queued', backend: 'provider', route: { ...r, providerName: 'Antigravity TUI' } })));
     renderPage();
     await screen.findByText('Models');
     const picker = within(screen.getByLabelText('Provider 1'));
     expect(picker.getByRole('option', { name: 'Example API' })).toBeInTheDocument();
+    expect(picker.getByRole('option', { name: 'Antigravity CLI' })).toBeInTheDocument();
+    expect(picker.getByRole('option', { name: 'Antigravity TUI' })).toBeInTheDocument();
     expect(picker.getByRole('option', { name: 'OpenCode MTPLX' })).toBeInTheDocument();
-    expect(picker.queryByRole('option', { name: 'Other OpenCode' })).not.toBeInTheDocument();
-    expect(picker.queryByRole('option', { name: 'Example TUI' })).not.toBeInTheDocument();
-    expect(picker.queryByRole('option', { name: 'Example Sandbox' })).not.toBeInTheDocument();
-    expect(picker.queryByRole('option', { name: 'Custom combination…' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'example-cli' } });
+    expect(picker.getByRole('option', { name: 'Other OpenCode' })).toBeInTheDocument();
+    expect(picker.getByRole('option', { name: 'Example TUI' })).toBeInTheDocument();
+    expect(picker.getByRole('option', { name: 'Example Sandbox' })).toBeInTheDocument();
+    expect(picker.getByRole('option', { name: 'Custom combination…' })).toBeInTheDocument();
+    expect(picker.queryByRole('option', { name: 'Disabled API' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'antigravity-tui' } });
     fireEvent.click(screen.getByRole('button', { name: 'High effort for Provider 1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add a model' }));
     fireEvent.change(screen.getByLabelText('Provider 2'), { target: { value: 'installed:ollama' } });
@@ -179,22 +184,9 @@ describe('HtmlPages', () => {
     await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledTimes(1));
     expect(startHtmlPageRuns.mock.calls[0][0]).toMatchObject({
       models: [{ backend: 'ollama', modelId: 'example-a:7b' }],
-      routes: [{ providerId: 'example-cli', model: 'example-model', effort: 'high' }],
+      routes: [{ providerId: 'antigravity-tui', model: 'example-model', effort: 'high' }],
     });
-    expect(await screen.findByText(/Example CLI · high/)).toBeInTheDocument();
-  });
-
-  it('withdraws the selected OpenCode route when the refreshed catalog reports it incompatible', async () => {
-    renderPage();
-    const picker = await screen.findByLabelText('Provider 1');
-    fireEvent.change(picker, { target: { value: 'opencode-mtplx' } });
-    expect(screen.getByRole('button', { name: 'Run 1 model × 3 pages' })).toBeEnabled();
-    listHtmlPageModels.mockResolvedValue({ ...CATALOG, restrictedProviderModels: {} });
-    await act(async () => {
-      for (const fn of socketHandlers.get('providers:changed') || []) fn();
-    });
-    await waitFor(() => expect(within(picker).queryByRole('option', { name: 'OpenCode MTPLX' })).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Pick a model to run' })).toBeDisabled();
+    expect(await screen.findByText(/Antigravity TUI · high/)).toBeInTheDocument();
   });
 
   it('shows both full prompts each page sends, the plan request and the page prompt that carries the plan, built from the brief being typed', async () => {

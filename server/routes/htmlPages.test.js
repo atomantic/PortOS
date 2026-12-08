@@ -89,12 +89,12 @@ describe('POST /api/html-pages/runs', () => {
 });
 
 describe('reads and deletes', () => {
-  it.each([['session', true], ['peer', false]])('serves the model picker for %s with the correct probe permission', async (method, includeRestrictedProviders) => {
+  it('serves the model picker without reading a run', async () => {
     mocks.listSelectableModels.mockResolvedValue({ models: [] });
-    const res = await request(app).get('/api/html-pages/models').set('x-test-auth-method', method);
+    const res = await request(app).get('/api/html-pages/models');
     expect(res.status).toBe(200);
     expect(mocks.readRun).not.toHaveBeenCalled();
-    expect(mocks.listSelectableModels).toHaveBeenCalledWith({ includeRestrictedProviders });
+    expect(mocks.listSelectableModels).toHaveBeenCalledWith();
   });
 
   it('lists runs, reads one by id, and maps a missing run to 404', async () => {

@@ -2,14 +2,13 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { htmlPagesPageParamsSchema, htmlPagesRunSchema } from '../lib/htmlPagesValidation.js';
-import { requestHasHostControl } from '../services/authGate.js';
 import { listRuns, listSelectableModels, pageFile, readRun, removeRun, resumeRun, startRuns } from '../services/htmlPages/index.js';
 
 const router = Router();
 
 // Registered ahead of `/runs/:id` so the literal path is not read as a run id.
-router.get('/models', asyncHandler(async (req, res) => {
-  res.json(await listSelectableModels({ includeRestrictedProviders: requestHasHostControl(req) }));
+router.get('/models', asyncHandler(async (_req, res) => {
+  res.json(await listSelectableModels());
 }));
 
 router.get('/runs', asyncHandler(async (_req, res) => {
