@@ -15,6 +15,7 @@ import HtmlPreviewFrame from '../components/htmlPages/HtmlPreviewFrame';
 import HtmlPageGallery from '../components/htmlPages/HtmlPageGallery';
 import PageFileActions from '../components/htmlPages/PageFileActions';
 import PagePrompts from '../components/htmlPages/PagePrompts';
+import RunStatusChip, { isActiveRun as isActive } from '../components/htmlPages/RunStatusChip';
 import StoryChallengeFields from '../components/htmlPages/StoryChallengeFields';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import ProviderModelSelector from '../components/ProviderModelSelector';
@@ -31,30 +32,6 @@ const TABS = buildPageNavTabs(getPageNavTabs('html-pages'), { create: { icon: Sq
 const tabForPath = (pathname) => TABS.find((t) => t.id !== 'create' && (pathname === t.to || pathname.startsWith(`${t.to}/`)))?.id ?? 'create';
 // Mirrors HTML_PAGES_MAX_MODELS on the server: local models and provider routes together.
 const MAX_TARGETS = 8;
-
-const STATUS = {
-  queued: { label: 'Queued', cls: 'bg-port-border text-gray-300' },
-  generating: { label: 'Generating', cls: 'bg-port-accent/15 text-port-accent' },
-  complete: { label: 'Complete', cls: 'bg-port-success/15 text-port-success' },
-  failed: { label: 'Failed', cls: 'bg-port-error/15 text-port-error' },
-};
-const isActive = (run) => run.status === 'queued' || run.status === 'generating';
-
-// "Complete" is the generation finishing, which says nothing about whether the pages are usable, so a finished run is labelled by what its pages scored.
-const FINISHED_BY_VERDICT = {
-  partial: { label: 'Partial', cls: 'bg-port-warning/15 text-port-warning' },
-  failed: { label: 'No usable pages', cls: 'bg-port-error/15 text-port-error' },
-};
-
-function StatusChip({ run }) {
-  const meta = (run.status === 'complete' && FINISHED_BY_VERDICT[run.detail?.verdict]) || STATUS[run.status] || STATUS.failed;
-  return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] ${meta.cls}`}>
-      {isActive(run) && <LoaderCircle size={11} className="animate-spin" aria-hidden="true" />}
-      {meta.label}{run.status === 'generating' ? ` ${run.progress?.done ?? 0}/${run.progress?.total ?? run.pageCount}` : ''}
-    </span>
-  );
-}
 
 /** A short name for a page brief: its first clause, for column rows and frame titles. The full text is always kept on the run. */
 const briefLabel = (brief) => {
@@ -366,7 +343,7 @@ function RunCard({ run, selected, compareFull, onToggle, onDelete, onResume }) {
           <p className="text-[11px] text-gray-500">{runSource(run)} · {timeAgo(run.createdAt)}</p>
           {musicLine(run) && <p className="text-[11px] text-gray-400">{musicLine(run)}</p>}
         </div>
-        <StatusChip run={run} />
+        <RunStatusChip run={run} />
       </div>
       <p className="text-xs text-gray-400">
         {run.status === 'complete' && (run.detail?.summary || `${run.pages.length} pages`)}
@@ -438,7 +415,7 @@ function Comparison({ ids, onRemove, onClear, onPruneMissing }) {
                 <p className="text-[11px] text-gray-500">{runSource(run)}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <StatusChip run={run} />
+                <RunStatusChip run={run} />
                 <button type="button" onClick={() => onRemove(run.id)} aria-label={`Remove ${run.modelId} from the comparison`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-gray-500 hover:text-white"><X size={14} /></button>
               </div>
             </div>
