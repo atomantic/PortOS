@@ -49,6 +49,7 @@ import { isOutsideMusicVideoReference } from '../../../lib/musicVideo/musicVideo
 import { musicVideoBriefTools as briefTools, musicVideoGenerationAllowance } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { moodBoardItemCaption } from '../../../lib/moodBoardStyleContext.js';
+import { moodBoardTasteKit } from '../../../lib/styleSourcePrompt.js';
 import { CAST_SETS_DEFINITION_LIMITS, normalizeDefinitions } from './castAndSetsDefinitions.js';
 import { CAST_SETS_LIMITS, HEIGHT, SHORT, TEXT } from './castAndSetsDirectionLimits.js';
 import { fmtTime } from './castAndSetsTime.js';
@@ -408,6 +409,7 @@ export function buildCastAndSetsPrompt(project, { moodImages = [], board = null,
   // The board's pictured people are never design input (#10982).
   const boardStyle = withoutPeople(trimTo(board?.style?.prompt, 1500) || trimTo(concept.moodBoardStyle, 1500));
   const boardNegative = trimTo(board?.style?.negativePrompt, 600);
+  const boardTasteKit = moodBoardTasteKit(board?.taste);
   const moodLines = moodImages.map((img, i) => `${i}. ${[img.caption, img.analysis].filter(Boolean).join(' — ') || '(no caption or analysis)'}`);
   // The audio→MIDI transcription (songMidiDigest.js), when the director made one: what plays in each section.
   const sectionLines = sections.map((s) => {
@@ -450,6 +452,7 @@ export function buildCastAndSetsPrompt(project, { moodImages = [], board = null,
   const board_ = [
     boardStyle && `Mood board composed style: ${boardStyle}`,
     boardNegative && `Mood board avoid: ${boardNegative}`,
+    boardTasteKit && !boardStyle.includes('Board reference kit:') ? boardTasteKit : '',
     moodLines.length ? `Mood board images (index. caption — per-image analysis):\n${moodLines.join('\n')}` : 'No mood board images.',
   ].filter(Boolean).join('\n');
 

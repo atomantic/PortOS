@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCodeAnimationPrompt,
+  codeAnimationPromptAdditions,
   buildMusicVideoCodePrompt,
   buildMixedMediaDocumentPrompt,
   PACING_RULE,
@@ -104,6 +105,48 @@ describe('buildCodeAnimationPrompt', () => {
     });
     expect(withBoard).not.toContain('No style was specified');
     expect(withBoard).toContain('note: amber haze');
+  });
+
+  it('includes the saved mood board reference kit with bounded CSS/markup and exposes it as a prompt addition', () => {
+    const taste = {
+      feels: 'Amber phosphor CRT.',
+      rules: ['Use 2px solid borders.', 'Keep 80% dark ground.', 'Use 12px mono labels.'],
+      avoid: ['drop shadows'],
+      signature: 'Recessed bezel with blinking cursor.',
+      tokens: {
+        ground: '#101210',
+        surface: '#1a1e1a',
+        ink: '#f4c668',
+        inkSoft: '#9c7f44',
+        line: '#2f382f',
+        accent: '#ff9d2e',
+        font: 'ui-monospace, monospace',
+        radius: '2px',
+      },
+      demoHtml: '<!doctype html><html><head><style>:root{--canvas:#141416;}</style><style>.taste-root .shell{border:2px solid var(--taste-line);}</style></head><body><section class="application taste-root"><div class="shell"><span>READY</span></div></section></body></html>',
+    };
+    const withoutKit = buildCodeAnimationPrompt({
+      concept: 'A terminal boots up',
+      format,
+      moodBoard: { name: 'CRT', description: null, items: [], droppedItems: 0, taste: null },
+    });
+    expect(withoutKit).not.toContain('Board reference kit:');
+    expect(codeAnimationPromptAdditions({ moodBoard: { name: 'CRT', taste: null } })).toEqual([]);
+
+    const moodBoard = { name: 'CRT', description: null, items: [], droppedItems: 0, taste };
+    const withKit = buildCodeAnimationPrompt({ concept: 'A terminal boots up', format, moodBoard });
+    expect(withKit).toContain('Board reference kit:');
+    expect(withKit).toContain('Feels: Amber phosphor CRT.');
+    expect(withKit).toContain('ground #101210');
+    expect(withKit).toContain('.taste-root .shell{border:2px solid var(--taste-line);}');
+    expect(withKit).toContain('<div class="shell"><span>READY</span></div>');
+
+    const additions = codeAnimationPromptAdditions({ moodBoard });
+    expect(additions).toEqual([expect.objectContaining({
+      id: 'mood-board-taste-kit',
+      label: 'Board reference kit',
+      text: expect.stringContaining('.taste-root .shell'),
+    })]);
   });
 
   it('pins the host runtime contract at the resolved frame size', () => {

@@ -66,7 +66,7 @@ async function writePrompts(board, input) {
   // every pin alongside it anchors batches back onto the original subjects.
   const context = board.style?.prompt?.trim()
     ? { stylePrompt: board.style.prompt, styleNegative: board.style.negativePrompt || null }
-    : collectBoardStyleContext(board);
+    : collectBoardStyleContext(board.taste ? { ...board, taste: { ...board.taste, demoHtml: null } } : board);
   if (!context.items?.length && !context.stylePrompt && !context.description && !input.direction) {
     throw new ServerError('Analyze the reference images or add captions, a board description, or a direction first. Prompt writing receives text only.', { status: 400, code: 'MOOD_BOARD_CONTEXT_REQUIRED' });
   }

@@ -26,8 +26,11 @@ import { collectBoardStyleContext } from './moodBoard/styleContext.js';
 const RATIONALE_MAX = 1000;
 
 export function buildBoardStyleSynthesisPrompt({ context, styleNotes, influences, locked }) {
+  const board = context?.taste?.demoHtml
+    ? { ...context, taste: { ...context.taste, demoHtml: null } }
+    : context;
   const payload = JSON.stringify({
-    board: context,
+    board,
     currentStyleNotes: trimTo(styleNotes, STYLE_NOTES_MAX),
     currentGuidance: sanitizeInfluences(influences),
     locked: sanitizeLocked(locked),

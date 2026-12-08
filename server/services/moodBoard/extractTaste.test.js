@@ -86,6 +86,31 @@ describe('buildTastePrompt', () => {
     expect(prompt).toContain('Widget');
     expect(prompt).toContain('4 reference images');
   });
+
+  it('never feeds an existing taste kit back into a fresh extraction prompt', () => {
+    const prompt = buildTastePrompt({
+      context: {
+        name: 'Terminals',
+        description: 'Amber CRT',
+        items: [{ kind: 'text', note: 'phosphor glow' }],
+        taste: {
+          feels: 'OLD_KIT_FEELS_SENTINEL',
+          rules: ['OLD_KIT_RULE_1'],
+          avoid: ['OLD_KIT_AVOID'],
+          signature: 'OLD_KIT_SIGNATURE',
+          tokens: { ground: '#abcdef' },
+          demoHtml: '<section class="application taste-root">OLD_KIT_MARKUP</section>',
+        },
+      },
+      measurement: { palette: [{ hex: '#112211', share: 0.7 }], measured: true },
+    });
+    expect(prompt).toContain('phosphor glow');
+    expect(prompt).not.toContain('OLD_KIT_FEELS_SENTINEL');
+    expect(prompt).not.toContain('OLD_KIT_RULE_1');
+    expect(prompt).not.toContain('OLD_KIT_SIGNATURE');
+    expect(prompt).not.toContain('OLD_KIT_MARKUP');
+    expect(prompt).not.toContain('#abcdef');
+  });
 });
 
 describe('extractBoardTaste live activity tracking', () => {

@@ -98,6 +98,27 @@ describe('Cast & Sets direction', () => {
     expect(prompt).not.toContain('This is a REVISION');
   });
 
+  it('includes the mood board reference kit rule sheet and tokens only in Cast & Sets prompts', () => {
+    const prompt = buildCastAndSetsPrompt(project, {
+      board: {
+        style: { prompt: 'green flash' },
+        taste: {
+          feels: 'Amber phosphor CRT.',
+          rules: ['Use 2px borders.', 'Keep 80% dark ground.', 'Use 12px mono.'],
+          avoid: ['drop shadows'],
+          signature: 'Recessed bezel.',
+          tokens: { ground: '#101210', surface: '#1a1e1a', ink: '#f4c668', inkSoft: '#9c7f44', line: '#2f382f', accent: '#ff9d2e', font: 'ui-monospace, monospace', radius: '2px' },
+          demoHtml: '<html><head><style>:root{}</style><style>.taste-root .shell{color:red;}</style></head><body><section class="application taste-root"><div class="shell">READY</div></section></body></html>',
+        },
+      },
+    });
+    expect(prompt).toContain('Board reference kit:');
+    expect(prompt).toContain('Feels: Amber phosphor CRT.');
+    expect(prompt).toContain('ground #101210');
+    expect(prompt).not.toContain('.taste-root .shell');
+    expect(prompt).not.toContain('<div class="shell">');
+  });
+
   it('keeps explicitly requested unusual set details ahead of general plausibility', () => {
     const story = 'A car is parked at a boarded-up abandoned house.';
     const prompt = buildCastAndSetsPrompt({ ...project, concept: { ...project.concept, prompt: story } });

@@ -43,6 +43,7 @@ import {
 } from './jobStore.js';
 import {
   buildCodeAnimationPrompt,
+  codeAnimationPromptAdditions,
   extractAnimationHtml,
   resolveFrameSize,
   CODE_ANIMATION_ASPECT_RATIOS,
@@ -295,8 +296,10 @@ export async function buildCodeAnimationRequest(input, { delivery = 'copy' } = {
     base,
   };
   const prompt = buildCodeAnimationPrompt({ ...promptInput, delivery });
+  const promptAdditions = codeAnimationPromptAdditions({ moodBoard: board });
   return {
     prompt,
+    promptAdditions,
     // The copy form describes references as attachments; the CLI form embeds
     // their on-disk paths, which must not reach the client.
     copyPrompt: delivery === 'copy' ? prompt : buildCodeAnimationPrompt({ ...promptInput, delivery: 'copy' }),
@@ -587,6 +590,7 @@ export async function startCodeAnimationGeneration(input) {
     frame: built.frame,
     audioUrl: built.audioUrl,
     prompt: built.copyPrompt,
+    ...(built.promptAdditions?.length ? { promptAdditions: built.promptAdditions } : {}),
     attachments: built.attachments,
     moodBoardId: built.moodBoardId,
     ...(built.base ? { base: built.base } : {}),

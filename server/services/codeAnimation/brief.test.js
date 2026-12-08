@@ -38,6 +38,30 @@ describe('buildCodeAnimationBriefPrompt', () => {
     expect(prompt).toContain('"cast": "..."');
   });
 
+  it('includes mood board reference kit rule sheet and tokens only, omitting HTML markup', () => {
+    const prompt = buildCodeAnimationBriefPrompt({
+      moodBoard: {
+        name: 'CRT',
+        items: [],
+        taste: {
+          feels: 'Amber phosphor CRT.',
+          rules: ['Use 2px borders.', 'Keep 80% dark ground.', 'Use 12px mono.'],
+          avoid: ['drop shadows'],
+          signature: 'Recessed bezel.',
+          tokens: { ground: '#101210', surface: '#1a1e1a', ink: '#f4c668', inkSoft: '#9c7f44', line: '#2f382f', accent: '#ff9d2e', font: 'ui-monospace, monospace', radius: '2px' },
+          demoHtml: '<html><head><style>:root{}</style><style>.taste-root .shell{color:red;}</style></head><body><section class="application taste-root"><div class="shell">READY</div></section></body></html>',
+        },
+      },
+      seedIdea: 'a terminal wakes up',
+      format: FORMAT,
+    });
+    expect(prompt).toContain('Board reference kit:');
+    expect(prompt).toContain('Feels: Amber phosphor CRT.');
+    expect(prompt).toContain('ground #101210');
+    expect(prompt).not.toContain('.taste-root .shell');
+    expect(prompt).not.toContain('<div class="shell">');
+  });
+
   it('asks for a director\'s plan: a timed beat sheet and a rig-ready character bible', () => {
     const prompt = buildCodeAnimationBriefPrompt({ seedIdea: 'a robot realizes its world is generated', format: FORMAT });
     expect(prompt).toContain('HOW TO DIRECT IT');

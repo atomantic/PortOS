@@ -31,6 +31,38 @@ const ANALYZED_PROMPT_MAX = 8000;
 const CONTEXT_TOTAL_CHARS_MAX = 24000;
 
 const EXTERNAL_SOURCE = /^(?:https?:|frame:)/i;
+const TASTE_TOKEN_KEYS = ['ground', 'surface', 'ink', 'inkSoft', 'line', 'accent', 'font', 'radius'];
+
+function normalizeContextTaste(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const feels = trimTo(raw.feels, 300) || '';
+  const rules = Array.isArray(raw.rules) ? raw.rules.map((r) => trimTo(r, 160)).filter(Boolean).slice(0, 6) : [];
+  const avoid = Array.isArray(raw.avoid) ? raw.avoid.map((a) => trimTo(a, 160)).filter(Boolean).slice(0, 8) : [];
+  const signature = trimTo(raw.signature, 800) || '';
+  let tokens = null;
+  if (raw.tokens && typeof raw.tokens === 'object') {
+    const picked = {};
+    for (const key of TASTE_TOKEN_KEYS) {
+      const val = trimTo(raw.tokens[key], 180);
+      if (val) picked[key] = val;
+    }
+    if (Object.keys(picked).length) tokens = picked;
+  }
+  const demoHtml = typeof raw.demoHtml === 'string' && raw.demoHtml.trim() ? raw.demoHtml : null;
+  if (!feels && !rules.length && !avoid.length && !signature && !tokens && !demoHtml) return null;
+  return { feels, rules, avoid, signature, tokens, demoHtml };
+}
+
+function tasteTextChars(taste) {
+  if (!taste) return 0;
+  let total = taste.feels.length + taste.signature.length;
+  for (const r of taste.rules) total += r.length;
+  for (const a of taste.avoid) total += a.length;
+  if (taste.tokens) {
+    for (const v of Object.values(taste.tokens)) total += v.length + 12;
+  }
+  return total;
+}
 
 /**
  * The caption a model may read for a board item, or `''`. A pin imported from
@@ -84,9 +116,13 @@ export function collectBoardStyleContext(board) {
   // Over budget, keep an evenly spaced sample of the WHOLE board rather than the
   // first N — truncating in board order made the composite describe only the
   // earliest pins. Order is preserved so the curated sequence still reads through.
+  // Reserve the board's saved taste rule sheet + tokens from the shared budget
+  // (markup is bounded separately in `moodBoardTasteKit` and dropped first).
+  const taste = normalizeContextTaste(board?.taste);
+  const itemCharBudget = Math.max(0, CONTEXT_TOTAL_CHARS_MAX - tasteTextChars(taste));
   const entrySize = (e) => Object.values(e).reduce((sum, v) => sum + (typeof v === 'string' ? v.length : 0), 0);
   const avgSize = entries.length ? entries.reduce((sum, e) => sum + entrySize(e), 0) / entries.length : 0;
-  const budgetItems = Math.min(CONTEXT_ITEMS_MAX, avgSize ? Math.floor(CONTEXT_TOTAL_CHARS_MAX / avgSize) : CONTEXT_ITEMS_MAX);
+  const budgetItems = Math.min(CONTEXT_ITEMS_MAX, avgSize ? Math.floor(itemCharBudget / avgSize) : CONTEXT_ITEMS_MAX);
   const candidates = entries.length <= budgetItems
     ? entries
     : Array.from({ length: budgetItems }, (_, i) => entries[Math.floor(((i + 0.5) * entries.length) / budgetItems)]);
@@ -94,7 +130,7 @@ export function collectBoardStyleContext(board) {
   let totalChars = 0;
   for (const e of candidates) {
     const size = entrySize(e);
-    if (fragments.length >= CONTEXT_ITEMS_MAX || totalChars + size > CONTEXT_TOTAL_CHARS_MAX) break;
+    if (fragments.length >= CONTEXT_ITEMS_MAX || totalChars + size > itemCharBudget) break;
     totalChars += size;
     fragments.push(e);
   }
@@ -110,6 +146,7 @@ export function collectBoardStyleContext(board) {
     description: trimTo(board?.description, 2000) || null,
     stylePrompt,
     styleNegative,
+    taste,
     items: fragments,
     droppedItems: dropped,
   };
