@@ -1,5 +1,4 @@
 import { GitFork, Globe, LoaderCircle, PenLine, Sparkles } from '../icons';
-import ProviderModelSelector from '../ProviderModelSelector';
 import FilmStylePicker from './FilmStylePicker';
 import UniverseMoodBoardPicker from '../media/UniverseMoodBoardPicker';
 import { inputClass, labelClass, buttonSecondary } from './codeAnimationFields';
@@ -14,11 +13,7 @@ export default function BriefInputSection({
   onStyleGrammarChange,
   writer,
 }) {
-  const {
-    handleWriteBrief, canWriteBrief, briefSeeds, writingBrief, briefProviders, briefProviderId,
-    briefModel, briefModels, setBriefProviderId, setBriefEffort, setBriefModel, briefEffort,
-    briefProvidersLoading,
-  } = writer;
+  const { handleWriteBrief, canWriteBrief, briefSeeds, writingBrief } = writer;
 
   return (
     <>
@@ -103,20 +98,6 @@ export default function BriefInputSection({
             <button type="button" onClick={() => update({ base: null })} className="text-gray-400 hover:text-white">Stop extending</button>
           </div>
         )}
-        <ProviderModelSelector
-          providers={briefProviders}
-          selectedProviderId={briefProviderId}
-          selectedModel={briefModel}
-          availableModels={briefModels}
-          onProviderChange={(id) => { setBriefProviderId(id); setBriefEffort(''); }}
-          onModelChange={setBriefModel}
-          effort={briefEffort}
-          onEffortChange={setBriefEffort}
-          disabled={briefProvidersLoading || writingBrief}
-          alwaysShowModel
-          emptyModelOption="Provider default"
-          label="Brief writing provider"
-        />
         <div>
           <label htmlFor="ca-seed" className={labelClass}>
             Starting idea <span className="text-gray-600">(optional; what the brief writer starts from)</span>

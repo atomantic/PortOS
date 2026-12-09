@@ -1,7 +1,6 @@
 import { Suspense } from 'react';
 import { Copy, GitFork, LoaderCircle, Sparkles, Wand2, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
-import ProviderModelSelector from '../ProviderModelSelector';
 import CodeAnimationSoundtrack from './CodeAnimationSoundtrack';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { BOARD_FOLLOW_UNIVERSE } from '../media/UniverseMoodBoardPicker';
@@ -60,9 +59,8 @@ function PromptOutput({ draft, boards, built, promptStale, handleBuild, canBuild
 
 export default function GenerationOutputSection({ draft, options, boards, output }) {
   const {
-    handleBuild, canBuild, building, built, promptStale, providers, selectedProviderId,
-    selectedModel, availableModels, setSelectedProviderId, setEffort, setSelectedModel, effort,
-    providersLoading, starting, generating, handleGenerate, handleCancel, canceling, job,
+    handleBuild, canBuild, building, built, promptStale, selectedProviderId,
+    starting, generating, handleGenerate, handleCancel, canceling, job,
     jobResource, pastedHtml, setPastedHtml, handlePreviewPasted, preview, handleFork,
   } = output;
   const completedPreview = preview?.jobId && job?.id === preview.jobId && job.status === 'completed';
@@ -81,20 +79,6 @@ export default function GenerationOutputSection({ draft, options, boards, output
 
       <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4" aria-labelledby="ca-generate-heading">
         <h2 id="ca-generate-heading" className="text-sm font-semibold text-white">Generate &amp; preview</h2>
-        <ProviderModelSelector
-          providers={providers}
-          selectedProviderId={selectedProviderId}
-          selectedModel={selectedModel}
-          availableModels={availableModels}
-          onProviderChange={(id) => { setSelectedProviderId(id); setEffort(''); }}
-          onModelChange={setSelectedModel}
-          effort={effort}
-          onEffortChange={setEffort}
-          disabled={providersLoading || starting}
-          alwaysShowModel
-          emptyModelOption="Provider default"
-          label="Generation provider"
-        />
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={handleGenerate} disabled={!canBuild || !selectedProviderId || starting || generating} className={buttonPrimary}>
             {starting || generating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}

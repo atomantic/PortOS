@@ -28,7 +28,7 @@ import { harnessSettingsSchema, credentialBootstrapsSettingsSchema } from './pro
 import { backupConfigSchema } from './backupValidation.js';
 import { sharingSettingsPatchSchema } from './sharingValidation.js';
 import {
-  locationSettingsSchema, hideFirstRunCardSchema, networkSetupPreferenceSchema, settingsEmbeddingsSchema, memoryClassifierSettingsSchema,
+  locationSettingsSchema, hideFirstRunCardSchema, networkSetupPreferenceSchema, settingsEmbeddingsSchema, memoryClassifierSettingsSchema, defaultModelSettingsSchema,
   apiAccessSettingsSchema, instanceFeatureSettingsSchema, instanceFeatureGroupSettingsSchema,
 } from './instanceSettingsValidation.js';
 import { featurePrioritySettingsSchema } from './featurePriorityValidation.js';
@@ -68,6 +68,7 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['hideFirstRunCard', hideFirstRunCardSchema],
   ['embeddings', settingsEmbeddingsSchema.partial()],
   ['memoryClassifier', memoryClassifierSettingsSchema],
+  ['defaultModel', defaultModelSettingsSchema],
   ['localLlm', localLlmSettingsSchema],
   ['imessage', imessageConfigSchema.partial()],
   ['signal', signalConfigSchema.partial()],
@@ -181,7 +182,7 @@ const explicitSlicePartialSchemas = {
 // request partial — the write re-checks the MERGED slice against the whole schema, which is where such a rule can actually be judged.
 // Executable-policy parents, credentials and auth keep their dedicated routes and are deliberately absent.
 const PATCHABLE_VALIDATOR_SLICES = [
-  'apiAccess', 'agentContext', 'autofixer', 'backup', 'calendarSync', 'codeReview', 'creativeProviders', 'embeddings', 'federation', 'imessage',
+  'apiAccess', 'agentContext', 'autofixer', 'backup', 'calendarSync', 'codeReview', 'creativeProviders', 'defaultModel', 'embeddings', 'federation', 'imessage',
   'location', 'messages', 'mortalloom', 'signal', 'spotify', 'untrustedContent', 'youtube',
 ];
 const validatorFor = (path) => SETTINGS_SLICE_VALIDATORS.find(([candidate]) => candidate === path)[1];

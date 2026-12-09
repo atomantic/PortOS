@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { onTestFinished, describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
@@ -60,6 +60,16 @@ vi.mock('../services/apiSystem.js', async (importOriginal) => {
     patchSettingsSlice: vi.fn(),
   };
 });
+// The default model reads settings through the app-shell module.
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: vi.fn().mockResolvedValue({}),
+}));
+// Auto mode: the page runs on the active provider.
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: vi.fn().mockResolvedValue({ id: 'api-1', name: 'Example API' }),
+}));
 vi.mock('../services/apiHtmlPages.js', () => ({ listHtmlPageRuns: vi.fn(async () => []) }));
 vi.mock('../services/apiMusic.js', () => ({
   listMusicEngines: vi.fn().mockResolvedValue({ engines: [] }),
@@ -99,6 +109,7 @@ vi.mock('../hooks/useProviderModels', () => ({
 }));
 
 import CodeAnimation from './CodeAnimation';
+import { getSettings } from '../services/apiAppShell.js';
 import {
   buildCodeAnimationPrompt,
   generateCodeAnimationBrief,
@@ -433,6 +444,19 @@ describe('Code Animation page', () => {
     expect(buildCodeAnimationPrompt.mock.calls[0][0].referenceVideo).toEqual({ filename: 'take.mp4', label: 'take.mp4', note: 'cut rhythm' });
     await user.click(screen.getByRole('button', { name: 'Remove reference video' }));
     expect(screen.getByText('Reference images (0/8)')).toBeInTheDocument();
+  });
+
+  it('writes the brief on the fixed default model and shows it before any action', async () => {
+    const user = userEvent.setup();
+    getSettings.mockResolvedValue({ defaultModel: { mode: 'fixed', providerId: 'api-1', model: 'model-x', effort: 'high' } });
+    onTestFinished(() => getSettings.mockResolvedValue({}));
+    generateCodeAnimationBrief.mockResolvedValue({ brief: { title: 'Example' }, llm: { provider: 'api-1', model: 'model-x', runId: 'run-c' } });
+    await renderPage();
+    expect(await screen.findByRole('button', { name: /Default model: Example API · model-x · high/ })).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/starting idea/i), 'an example idea');
+    await user.click(screen.getByRole('button', { name: /write brief/i }));
+    await waitFor(() => expect(generateCodeAnimationBrief).toHaveBeenCalledTimes(1));
+    expect(generateCodeAnimationBrief.mock.calls[0][0]).toMatchObject({ providerId: 'api-1', model: 'model-x', effort: 'high' });
   });
 
   it('writes the brief from the universe and drops it into the form', async () => {

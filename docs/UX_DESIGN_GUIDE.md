@@ -54,6 +54,12 @@ identifier for shortened labels through an accessible detail or copy action.
 - Preserve autosave and explicit-save behavior. Show save progress or
   failure near the fields, keep drafts on view switches, surface validation
   on the affected tab and gate dependent runs on saved state.
+- **One default model.** Actions a person starts run on the global default
+  model (`DefaultModelWidget`, in the sidebar footer and phone menu). A
+  page shows that chip before its first model action instead of its own
+  picker. In Auto, each action uses its AI Assignment, then the active
+  provider. Override per action only for a capability the default lacks
+  (vision, tool use), or for a choice saved per project.
 - Show the provider, model, operation scope and relevant cost or download
   before model work. Navigation and reading results never start provider work.
   Keep batch scope and concurrency or spend gates visible.
