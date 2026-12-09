@@ -7,17 +7,14 @@ import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
 import EmptyState from '../components/EmptyState';
 import MediaImage from '../components/MediaImage';
-import ProviderModelSelector from '../components/ProviderModelSelector';
-import useProviderModels from '../hooks/useProviderModels';
+import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
+import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
 import ReferenceImagesEditor from '../components/threejsModels/ReferenceImagesEditor';
 import SubjectFamilySelect from '../components/threejsModels/SubjectFamilySelect';
 import useThreejsModelFamilies, { GENERAL_FAMILY_ID } from '../hooks/useThreejsModelFamilies';
 import { createThreejsModel, listThreejsModels } from '../services/apiThreejsModels.js';
 import toast from '../components/ui/Toast';
 import { timeAgo, nameFromImageFilename } from '../lib/formatters';
-
-const providerFilter = (provider) =>
-  provider.enabled !== false && ['api', 'cli', 'tui'].includes(provider.type);
 
 // Shared with the image-to-3D page — see lib/formatters. Aliased to keep the
 // existing call sites below unchanged.
@@ -46,20 +43,10 @@ export default function ThreejsModels() {
   const [prompt, setPrompt] = useState('');
   const { families, status: familiesStatus, retry: retryFamilies } = useThreejsModelFamilies();
   const [family, setFamily] = useState(GENERAL_FAMILY_ID);
-  const [effort, setEffort] = useState('');
   const [referenceImages, setReferenceImages] = useState([]);
   const [creating, setCreating] = useState(false);
-  const {
-    providers,
-    selectedProviderId,
-    selectedModel,
-    availableModels,
-    setSelectedProviderId,
-    setSelectedModel,
-    loading: providersLoading,
-    // This picker renders the effort control and sends the value, so Antigravity
-    // lists base models with effort picked separately.
-  } = useProviderModels({ filter: providerFilter, silent: true, withEffort: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   useEffect(() => {
     const currentFilename = selectedImage?.filename || '';
@@ -75,8 +62,8 @@ export default function ThreejsModels() {
   }, [imageFromRoute, selectedImage?.filename]);
 
   const canCreate = useMemo(
-    () => selectedImage?.filename && name.trim() && selectedProviderId && !creating,
-    [selectedImage, name, selectedProviderId, creating],
+    () => selectedImage?.filename && name.trim() && !creating,
+    [selectedImage, name, creating],
   );
 
   const handlePick = (item) => {
@@ -93,11 +80,11 @@ export default function ThreejsModels() {
       name: name.trim(),
       filename: selectedImage.filename,
       prompt: prompt.trim(),
-      providerId: selectedProviderId,
-      model: selectedModel || undefined,
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
       family,
       referenceImages,
-      effort: effort || undefined,
+      ...(selection.effort ? { effort: selection.effort } : {}),
     }, { silent: true }).catch((error) => {
       toast.error(error.message || 'Failed to start model generation');
       return null;
@@ -182,20 +169,7 @@ export default function ThreejsModels() {
             />
           </div>
           <ReferenceImagesEditor value={referenceImages} onChange={setReferenceImages} disabled={creating} primaryFilename={selectedImage?.filename || ''} />
-          <ProviderModelSelector
-            providers={providers}
-            selectedProviderId={selectedProviderId}
-            selectedModel={selectedModel}
-            availableModels={availableModels}
-            onProviderChange={(id) => { setSelectedProviderId(id); setEffort(''); }}
-            onModelChange={setSelectedModel}
-            effort={effort}
-            onEffortChange={setEffort}
-            disabled={providersLoading || creating}
-            alwaysShowModel
-            emptyModelOption="Provider default"
-            label="Generation provider"
-          />
+          <DefaultModelRunsOn />
           <p className="text-xs text-gray-500">
             API providers should use a vision-capable model. CLI/TUI agents inspect the gallery file with their native image tools.
           </p>

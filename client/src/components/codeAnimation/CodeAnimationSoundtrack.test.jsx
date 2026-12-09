@@ -17,15 +17,18 @@ vi.mock('../../services/apiTracks.js', () => ({
   renderTrackCode: vi.fn(),
 }));
 vi.mock('../../hooks/useMediaJobProgress', () => ({ default: vi.fn(() => progress.current) }));
-const providerHook = vi.hoisted(() => ({ setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn() }));
-vi.mock('../../hooks/useProviderModels', () => ({
-  default: () => ({
-    providers: [{ id: 'other', models: ['o'] }, { id: 'job-provider', models: ['m1', 'm2'] }],
-    selectedProviderId: 'job-provider', selectedModel: 'm2', availableModels: ['m1', 'm2'], loading: false,
-    ...providerHook,
-  }),
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
-vi.mock('../ProviderModelSelector', () => ({ default: () => <div data-testid="provider-picker" /> }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings,
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider,
+}));
 vi.mock('../music/strudelFrame', () => ({
   CODE_FRAME_SOURCE: 'portos-code-frame', STRUDEL_VERSION: '0', TONE_VERSION: '0',
   buildStrudelFrameDoc: () => '<!doctype html><title>stub</title>', buildToneFrameDoc: () => '<!doctype html><title>stub</title>',
@@ -46,6 +49,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   progress.current = { status: 'unknown', progress: 0 };
+  getSettings.mockResolvedValue({
+    defaultModel: { mode: 'fixed', providerId: 'job-provider', model: 'm2', effort: '' },
+  });
+  getActiveProvider.mockResolvedValue({ id: 'job-provider', name: 'Job Provider' });
   listMusicEngines.mockResolvedValue({ engines: ENGINES });
   generateCodeAnimationSoundtrack.mockResolvedValue({ mediaJobId: 'media-audio' });
 });
@@ -117,9 +124,8 @@ describe('CodeAnimationSoundtrack', () => {
     expect(screen.queryByLabelText('Music model')).toBeNull();
     // The animation's own words, editable before they are sent.
     expect(screen.getByLabelText(/Animation script/).value).toBe('Station boot\n\nPanels light up one by one\n\nOn-screen text:\nSYSTEM ONLINE');
-    // Opens on the provider that made the animation.
-    expect(providerHook.setSelectedProviderId).toHaveBeenCalledWith('job-provider');
-    expect(providerHook.setSelectedModel).toHaveBeenCalledWith('m2');
+    // Shows the global default-model chip instead of a local provider picker.
+    expect(await screen.findByRole('button', { name: /Default model: Job Provider · m2/ })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Describe the sound (optional)'), 'Whirrs and blips');
     await user.click(screen.getByRole('button', { name: /Write the code/ }));

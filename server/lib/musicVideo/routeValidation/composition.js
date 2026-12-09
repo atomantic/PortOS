@@ -9,7 +9,7 @@ import { vectorMarkNameSchema } from '../vectorMarkValidation.js';
 
 export const musicVideoMarkAuthorSchema = vectorMarkNameSchema.extend({
   description: z.string().max(MARK_DESCRIPTION_MAX).refine(value => value.trim().length > 0, 'Describe the mark'),
-  providerId: z.string().min(1).max(120), model: z.string().min(1).max(200),
+  providerId: z.string().max(120).optional(), model: z.string().max(200).optional(),
 });
 
 export const musicVideoMixedMediaGenerateSchema = musicVideoCodeGenerateSchema.extend({

@@ -41,16 +41,17 @@ vi.mock('../../services/apiSystem.js', () => ({
   patchSettingsSlice: vi.fn(),
 }));
 
-vi.mock('../../hooks/useProviderModels', () => ({
-  default: () => ({
-    providers: [{ id: 'anthropic', name: 'Anthropic', models: ['claude'], defaultModel: 'claude' }],
-    selectedProviderId: 'anthropic',
-    selectedModel: 'claude',
-    availableModels: ['claude'],
-    setSelectedProviderId: vi.fn(),
-    setSelectedModel: vi.fn(),
-    loading: false,
-  }),
+const { getShellSettings, getActiveProvider } = vi.hoisted(() => ({
+  getShellSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
+}));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: getShellSettings,
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider,
 }));
 
 const SCORE = {
@@ -80,6 +81,8 @@ describe('ChiptunePanel', () => {
     audio.stopCalls = 0;
     audio.setIntensityCalls = [];
     audio.getIntensity = null;
+    getShellSettings.mockResolvedValue({});
+    getActiveProvider.mockResolvedValue({ id: 'anthropic', name: 'Anthropic' });
     getSettings.mockResolvedValue({ music: {} });
     getApps.mockResolvedValue([GAME_APP]);
     patchSettingsSlice.mockResolvedValue({});
@@ -107,6 +110,32 @@ describe('ChiptunePanel', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /rendering/i })).toBeInTheDocument());
     expect(screen.getByRole('button', { name: /revise score/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /publish to app/i })).toBeDisabled();
+  });
+
+  it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
+    getShellSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'anthropic', model: 'claude', effort: 'high' },
+    });
+    generateTrackChiptune.mockResolvedValue({ track: TRACK });
+    const { unmount } = render(<ChiptunePanel track={TRACK} onTrackUpdate={vi.fn()} />);
+
+    expect(await screen.findByRole('button', { name: /Default model: Anthropic · claude · high/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /revise score/i }));
+    await waitFor(() => expect(generateTrackChiptune).toHaveBeenCalledWith(
+      'track-1',
+      expect.objectContaining({ providerId: 'anthropic', model: 'claude' }),
+      { silent: true },
+    ));
+    unmount();
+
+    generateTrackChiptune.mockClear();
+    getShellSettings.mockResolvedValue({});
+    render(<ChiptunePanel track={TRACK} onTrackUpdate={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /revise score/i }));
+    await waitFor(() => expect(generateTrackChiptune).toHaveBeenCalledTimes(1));
+    expect(generateTrackChiptune.mock.calls[0][1]).not.toHaveProperty('providerId');
+    expect(generateTrackChiptune.mock.calls[0][1]).not.toHaveProperty('model');
   });
 
   it('disables Render while a generate is in flight', async () => {

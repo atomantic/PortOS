@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { ArrowLeft, Box, Code2, Download, LoaderCircle, RefreshCw, Trash2 } from '../components/icons';
 import { Link, useParams } from '../lib/router/index.js';
 import ModelReferencePanel from '../components/threejsModels/ModelReferencePanel';
-import ProviderModelSelector from '../components/ProviderModelSelector';
+import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
 import ReferenceImagesEditor from '../components/threejsModels/ReferenceImagesEditor';
 import SubjectFamilySelect from '../components/threejsModels/SubjectFamilySelect';
 import ThreejsModelPreview from '../components/threejsModels/ThreejsModelPreview';
@@ -25,9 +25,8 @@ export default function ThreejsModelDetail() {
   }, [error]);
   const {
     families, familiesStatus, retryFamilies, family, setFamily, referenceImages, setReferenceImages,
-    confirmingDelete, setConfirmingDelete, seekToken, previewRef, providers, selectedProviderId,
-    selectedModel, availableModels, setSelectedProviderId, setSelectedModel, providersLoading,
-    effort, setEffort, starting, feedback, setFeedback, handleGenerate, handleShowFinding,
+    confirmingDelete, setConfirmingDelete, seekToken, previewRef,
+    starting, feedback, setFeedback, handleGenerate, handleShowFinding,
     handleCopySource, handleDelete,
   } = useThreejsModelActions({ id, record, setRecord, refetch });
 
@@ -145,22 +144,8 @@ export default function ThreejsModelDetail() {
         </div>
       </section>
 
-      <section className="grid gap-4 rounded-xl border border-port-border bg-port-card p-4 lg:grid-cols-[1fr_2fr_auto] lg:items-end">
-        <ProviderModelSelector
-          providers={providers}
-          selectedProviderId={selectedProviderId}
-          selectedModel={selectedModel}
-          availableModels={availableModels}
-          onProviderChange={setSelectedProviderId}
-          onModelChange={setSelectedModel}
-          effort={effort}
-          onEffortChange={setEffort}
-          disabled={providersLoading || generating}
-          alwaysShowModel
-          emptyModelOption="Provider default"
-          label={record.spec ? 'Refinement provider' : 'Generation provider'}
-          layout="stacked"
-        />
+      <section className="grid gap-4 rounded-xl border border-port-border bg-port-card p-4 lg:grid-cols-[auto_1fr_auto] lg:items-end">
+        <DefaultModelRunsOn />
         <div>
           <ReferenceImagesEditor value={referenceImages} onChange={setReferenceImages} disabled={generating} primaryFilename={record.sourceImage?.filename || ''} />
           <SubjectFamilySelect
@@ -192,7 +177,7 @@ export default function ThreejsModelDetail() {
         <button
           type="button"
           onClick={handleGenerate}
-          disabled={generating || !selectedProviderId}
+          disabled={generating}
           className="inline-flex items-center justify-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {generating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}

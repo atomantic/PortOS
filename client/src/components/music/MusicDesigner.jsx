@@ -38,13 +38,13 @@ import MusicGenPanel from './MusicGenPanel';
 import SunoMcpPanel from './SunoMcpPanel.jsx';
 import WaveformPanel from './WaveformPanel';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
-import ProviderModelSelector from '../ProviderModelSelector';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import ListLoadError from '../ui/ListLoadError';
 import TabPills from '../ui/TabPills';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
-import useProviderModels from '../../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { safeReadStorage, safeRemoveStorage, safeWriteStorage } from '../../lib/safeStorage.js';
 import { createTrack, getTrack, updateTrack } from '../../services/apiTracks.js';
 import { describeMusic, generateLyrics } from '../../services/apiMusic.js';
@@ -129,13 +129,8 @@ export default function MusicDesigner() {
   const [lyricsTemplate, setLyricsTemplate] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
-  const [effort, setEffort] = useState('');
   const [describing, setDescribing] = useState(false);
   const [writing, setWriting] = useState(false);
-  // Saved provider pin, parked until the provider list loads — the hook
-  // auto-selects a default when its list arrives, so applying immediately would
-  // race that load (same pattern as ChiptunePanel).
-  const [savedPin, setSavedPin] = useState(null);
 
   const stepFromUrl = STEP_IDS.includes(id) ? id : FIRST_STEP;
 
@@ -225,43 +220,18 @@ export default function MusicDesigner() {
     return () => { cancelled = true; };
   }, [requestedTrackId, reloadKey]);
 
-  const {
-    providers, selectedProviderId, selectedModel, availableModels,
-    setSelectedProviderId, setSelectedModel, loading: providersLoading,
-  } = useProviderModels({ silent: true, withEffort: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
-  // Load saved prefs once. Templates apply immediately; the provider pin waits
-  // for the provider list.
+  // Load saved meta-prompt overrides once.
   useEffect(() => {
     getSettings({ silent: true }).then((settings) => {
       if (!mountedRef.current) return;
       const saved = settings?.music?.designer || {};
       if (saved.describeTemplate) setDescribeTemplate(saved.describeTemplate);
       if (saved.lyricsTemplate) setLyricsTemplate(saved.lyricsTemplate);
-      if (saved.providerId) {
-        setSavedPin({ providerId: saved.providerId, model: saved.model || '', effort: saved.effort || '' });
-      } else if (saved.effort) {
-        setEffort(saved.effort);
-      }
     }).catch(() => {});
   }, []);
-
-  // Apply the saved pin once providers are loaded. A stale saved provider id
-  // degrades to the hook's own default selection; a stale saved MODEL is
-  // skipped too — the select doesn't render unmatched values, so applying it
-  // would send a model the provider no longer has while showing another.
-  useEffect(() => {
-    if (!savedPin || providersLoading || !providers.length) return;
-    const provider = providers.find((p) => p.id === savedPin.providerId);
-    if (provider) {
-      setSelectedProviderId(savedPin.providerId);
-      const models = (provider.models?.length ? provider.models : [provider.defaultModel])
-        .map((m) => (typeof m === 'string' ? m : m?.id)).filter(Boolean);
-      if (savedPin.model && models.includes(savedPin.model)) setSelectedModel(savedPin.model);
-      if (savedPin.effort) setEffort(savedPin.effort);
-    }
-    setSavedPin(null); // apply once
-  }, [savedPin, providersLoading, providers, setSelectedProviderId, setSelectedModel]);
 
   // The server merges into the stored `music.designer`, so saving one template
   // cannot drop the other or the Chiptune panel's prefs, even after a failed load.
@@ -363,9 +333,9 @@ export default function MusicDesigner() {
       concept,
       guidance: conceptGuidance || undefined,
       template: describeTemplate.trim() ? describeTemplate : undefined,
-      providerId: selectedProviderId || undefined,
-      model: selectedModel || undefined,
-      effort: effort || undefined,
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(selection.effort ? { effort: selection.effort } : {}),
     }, { silent: true }).catch((err) => {
       if (isCurrent()) toast.error(err?.message || 'Could not describe the music');
       return null;
@@ -376,7 +346,6 @@ export default function MusicDesigner() {
     saveDraft({ concept, prompt: res.description });
     setDescription(res.description);
     setDescribeSent(typeof res.sentPrompt === 'string' ? { sentPrompt: res.sentPrompt, additions: res.promptAdditions || [] } : null);
-    persistDesignerPrefs({ providerId: selectedProviderId || '', model: selectedModel || '', effort: effort || '' });
     if (advance) goTo('description');
   };
 
@@ -396,9 +365,9 @@ export default function MusicDesigner() {
       description,
       guidance: lyricsGuidance || undefined,
       template: lyricsTemplate.trim() ? lyricsTemplate : undefined,
-      providerId: selectedProviderId || undefined,
-      model: selectedModel || undefined,
-      effort: effort || undefined,
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(selection.effort ? { effort: selection.effort } : {}),
     }, { silent: true }).catch((err) => {
       if (isCurrent()) toast.error(err?.message || 'Could not write the lyrics');
       return null;
@@ -409,7 +378,6 @@ export default function MusicDesigner() {
     saveDraft({ lyrics: res.lyrics });
     setLyrics(res.lyrics);
     setLyricsSent(typeof res.sentPrompt === 'string' ? { sentPrompt: res.sentPrompt, additions: res.promptAdditions || [] } : null);
-    persistDesignerPrefs({ providerId: selectedProviderId || '', model: selectedModel || '', effort: effort || '' });
   };
 
   const openTrack = (track) => navigate(`/music/tracks/${encodeURIComponent(track.id)}`);
@@ -417,20 +385,7 @@ export default function MusicDesigner() {
   const busy = describing || writing;
   const draftReady = !draftLoading && !loadError;
 
-  const providerPicker = (
-    <ProviderModelSelector
-      providers={providers}
-      selectedProviderId={selectedProviderId}
-      selectedModel={selectedModel}
-      availableModels={availableModels}
-      onProviderChange={(pid) => { setSelectedProviderId(pid); setEffort(''); }}
-      onModelChange={setSelectedModel}
-      effort={effort}
-      onEffortChange={setEffort}
-      disabled={busy || providersLoading || !draftReady}
-      layout="stacked"
-    />
-  );
+  const providerPicker = <DefaultModelRunsOn />;
 
   // Unknown step → the first step, rather than an empty shell (mirrors the tab
   // fallback in pages/Music.jsx). Declared after the hooks so the hook order is
@@ -500,10 +455,7 @@ export default function MusicDesigner() {
             />
           </label>
 
-          <div className="rounded border border-port-border bg-port-bg/60 p-3">
-            <span className={LABEL_CLASS}>AI provider</span>
-            {providerPicker}
-          </div>
+          {providerPicker}
 
           <div className="rounded border border-port-border bg-port-bg/60">
             <button
@@ -655,10 +607,7 @@ export default function MusicDesigner() {
               className={FIELD_CLASS}
             />
           </label>
-          <div className="rounded border border-port-border bg-port-bg/60 p-3">
-            <span className={LABEL_CLASS}>AI provider</span>
-            {providerPicker}
-          </div>
+          {providerPicker}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -771,9 +720,9 @@ export default function MusicDesigner() {
               description={description}
               lyrics={lyrics}
               title={title}
-              providerId={selectedProviderId}
-              model={selectedModel}
-              effort={effort}
+              providerId={selection.providerId}
+              model={selection.model}
+              effort={selection.effort}
               providerPicker={providerPicker}
               onRendered={openTrack}
               {...(renderEngine === 'code' ? {

@@ -10,21 +10,12 @@ vi.mock('../services/apiThreejsModels.js', () => ({
   listThreejsModels: vi.fn(),
 }));
 
-vi.mock('../hooks/useProviderModels', () => ({
-  default: () => ({
-    providers: [{ id: 'vision-api', name: 'Vision API', type: 'api', enabled: true }],
-    selectedProviderId: 'vision-api',
-    selectedModel: 'vision-pro',
-    availableModels: ['vision-pro'],
-    setSelectedProviderId: vi.fn(),
-    setSelectedModel: vi.fn(),
-    loading: false,
-  }),
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
-
-vi.mock('../components/ProviderModelSelector', () => ({
-  default: () => <div>Vision API / vision-pro</div>,
-}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 
 vi.mock('../components/imageGen/GalleryImagePicker', () => ({
   default: ({ open, onSelect }) => open ? (
@@ -51,11 +42,15 @@ const FAMILY_OPTIONS = [
 describe('ThreejsModels', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'vision-api', model: 'vision-pro', effort: '' },
+    });
+    getActiveProvider.mockResolvedValue({ id: 'vision-api', name: 'Vision API' });
     listThreejsModels.mockResolvedValue([]);
     listThreejsModelFamilies.mockResolvedValue(FAMILY_OPTIONS);
   });
 
-  it('starts a model from a gallery deep link and navigates to its workspace', async () => {
+  it('starts a model from a gallery deep link with the fixed global default model and navigates to its workspace', async () => {
     createThreejsModel.mockResolvedValue({ id: 'threejs-example', status: 'generating' });
     render(
       <MemoryRouter initialEntries={['/3d/threejs?image=example-robot.png']}>
@@ -66,6 +61,7 @@ describe('ThreejsModels', () => {
       </MemoryRouter>,
     );
 
+    expect(await screen.findByRole('button', { name: /Default model: Vision API · vision-pro/ })).toBeInTheDocument();
     expect(screen.getByLabelText('Model name')).toHaveValue('Example Robot');
     fireEvent.change(screen.getByLabelText(/Modeling direction/), {
       target: { value: 'Keep the antenna articulated.' },
@@ -82,6 +78,30 @@ describe('ThreejsModels', () => {
       referenceImages: [],
     }, { silent: true }));
     expect(await screen.findByText('Model workspace opened')).toBeInTheDocument();
+  });
+
+  it('omits providerId and model in Auto mode', async () => {
+    getSettings.mockResolvedValue({});
+    createThreejsModel.mockResolvedValue({ id: 'threejs-example', status: 'generating' });
+    render(
+      <MemoryRouter initialEntries={['/3d/threejs?image=example-robot.png']}>
+        <Routes>
+          <Route path="/3d/threejs" element={<ThreejsModels />} />
+          <Route path="/3d/threejs/:id" element={<div>Model workspace opened</div>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Generate model' }));
+
+    await waitFor(() => expect(createThreejsModel).toHaveBeenCalledWith({
+      name: 'Example Robot',
+      filename: 'example-robot.png',
+      prompt: '',
+      family: 'general',
+      referenceImages: [],
+    }, { silent: true }));
   });
 
   it('sends the chosen subject family and shows what it narrows to', async () => {
@@ -196,6 +216,8 @@ describe('ThreejsModels', () => {
 describe('ThreejsModels failed list read', () => {
   it('shows a Retry instead of the empty copy, and recovers on Retry', async () => {
     vi.clearAllMocks();
+    getSettings.mockResolvedValue({});
+    getActiveProvider.mockResolvedValue({ id: 'vision-api', name: 'Vision API' });
     listThreejsModelFamilies.mockResolvedValue(FAMILY_OPTIONS);
     listThreejsModels.mockRejectedValueOnce(new Error('503 down')).mockResolvedValue([
       { id: 'threejs-example', name: 'Example Robot', status: 'ready', createdAt: '2026-01-01T00:00:00.000Z' },

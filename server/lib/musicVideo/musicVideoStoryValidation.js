@@ -30,7 +30,7 @@ export const storyProposalSchema = z.object({
 }).strict();
 export const storySummarySchema = z.object({ summary: text(20000), baseSummary: text(20000) }).strict();
 export const storyProposeSchema = z.object({
-  providerId: text(256).min(1), model: text(256).optional(), effort: text(32).optional(), executionOptions: executionOptionsSchema.optional(),
+  providerId: text(256).optional(), model: text(256).optional(), effort: text(32).optional(), executionOptions: executionOptionsSchema.optional(),
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: text(16000) }).strict()).min(1).max(40),
   draft: storyProposalSchema.optional(), preview: z.boolean().optional(),
 }).strict();
@@ -44,13 +44,13 @@ export const storyBeatsApplySchema = z.object({ boardId: text(120).min(1), board
 const guideText = text(12000).optional();
 export const artGuideProposalSchema = z.object({ cast: guideText, environments: guideText, visualLanguage: guideText }).strip();
 export const artGuideProposeSchema = z.object({
-  providerId: text(256).min(1), model: text(256).optional(), effort: text(32).optional(), executionOptions: executionOptionsSchema.optional(),
+  providerId: text(256).optional(), model: text(256).optional(), effort: text(32).optional(), executionOptions: executionOptionsSchema.optional(),
   instruction: text(4000).optional(), preview: z.boolean().optional(),
 }).strict();
 
 // AI on the shot sheet (services/musicVideo/shots/shotSheetProposals.js): a proposal for a batch of shots, never a save.
 export const shotSheetProposeSchema = z.object({
-  providerId: text(256).min(1), model: text(256).optional(), effort: text(32).optional(), executionOptions: executionOptionsSchema.optional(),
+  providerId: text(256).optional(), model: text(256).optional(), effort: text(32).optional(), executionOptions: executionOptionsSchema.optional(),
   direction: z.enum(['from-prompts', 'to-prompts', 'split', 'tighten']),
   sceneIds: z.array(text(64).min(1)).min(1).max(SHOT_SHEET_PROPOSE_BATCH),
   instruction: text(4000).optional(), preview: z.boolean().optional(),
@@ -66,7 +66,7 @@ export const shotSheetPromptProposalSchema = z.object({ sceneId: text(64).min(1)
 
 // AI edits to the previz (services/musicVideo/previzProposals.js): the director's request, and what may come back.
 export const previzProposeSchema = z.object({
-  providerId: text(256).min(1), model: text(256).optional(), effort: text(32).optional(), executionOptions: executionOptionsSchema.optional(),
+  providerId: text(256).optional(), model: text(256).optional(), effort: text(32).optional(), executionOptions: executionOptionsSchema.optional(),
   instruction: text(4000).refine((value) => !!value.trim(), 'Say what to change'), preview: z.boolean().optional(),
 }).strict();
 const previzSubjectRef = z.string().min(1).max(64);

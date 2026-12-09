@@ -44,7 +44,7 @@ export const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
   filename: galleryFilenameSchema,
   prompt: z.string().trim().max(2_000).default(''),
-  providerId: z.string().trim().min(1).max(128),
+  providerId: z.string().trim().max(128).optional().transform((s) => (s ? s : undefined)),
   model: z.string().trim().max(256).optional(),
   effort: effortSchema,
   family: familySchema,

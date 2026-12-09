@@ -8,12 +8,13 @@ const api = vi.hoisted(() => ({
   applyMusicVideoStory: vi.fn(), applyMusicVideoStoryBeats: vi.fn(), getMusicVideoStoryContext: vi.fn(),
   proposeMusicVideoStory: vi.fn(), saveMusicVideoStorySummary: vi.fn(),
 }));
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
+}));
 vi.mock('../../services/apiMusicVideo.js', () => api);
-vi.mock('../../hooks/useProviderModels.js', () => ({ default: () => ({ providers: [{ id: 'llm', toolFreeOneShot: false }], selectedProviderId: 'llm', selectedModel: 'model-a', availableModels: ['model-a'], setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn() }) }));
-vi.mock('../ProviderModelSelector.jsx', () => ({ default: ({ onEffortChange, onExecutionOptionsChange }) => <div>
-  <button type="button" onClick={() => onEffortChange('high')}>Choose high effort</button>
-  <button type="button" onClick={() => onExecutionOptionsChange({ serviceTier: 'fast' })}>Choose fast</button>
-</div> }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../media/SentPromptPanel.jsx', () => ({ default: () => <p>Prompt available</p> }));
 
 const original = { id: 'mv-test', storySummary: '', storyboardId: 'sb-test', concept: { prompt: 'Original', style: 'Blue', subjects: [] }, treatment: null };
@@ -25,6 +26,10 @@ function Fixture({ active = true }) {
 }
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
+  getSettings.mockReset();
+  getActiveProvider.mockReset();
+  getSettings.mockResolvedValue({ defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: 'high' } });
+  getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
   api.saveMusicVideoStorySummary.mockImplementation(async (_id, { summary }) => ({ project: { ...original, storySummary: summary } }));
   api.getMusicVideoStoryContext.mockResolvedValue(current);
   api.proposeMusicVideoStory.mockResolvedValue({ ...current, proposal: proposed, reply: 'Try a return home.', sentPrompt: 'Exact prompt', promptAdditions: [] });
@@ -96,13 +101,11 @@ describe('Story workbench', () => {
     expect(screen.queryByRole('button', { name: 'Save story notes' })).toBeNull();
   });
 
-  it('saves rough notes, passes the selected route, and selectively applies editable fields', async () => {
+  it('shows the chip, saves rough notes, passes the fixed default model, and selectively applies editable fields', async () => {
     render(<Fixture />);
-    expect(screen.getByText('This provider can use tools and requires host control.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose high effort' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Choose fast' }));
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
     await develop();
-    expect(api.proposeMusicVideoStory).toHaveBeenCalledWith('mv-test', expect.objectContaining({ providerId: 'llm', model: 'model-a', effort: 'high', executionOptions: { serviceTier: 'fast' } }), { silent: true });
+    expect(api.proposeMusicVideoStory).toHaveBeenCalledWith('mv-test', expect.objectContaining({ providerId: 'llm', model: 'model-a', effort: 'high' }), { silent: true });
     expect(api.applyMusicVideoStory).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Proposed Concept'), { target: { value: 'Edited arc' } });
     fireEvent.click(screen.getByLabelText('Concept'));
@@ -111,6 +114,17 @@ describe('Story workbench', () => {
     expect(screen.queryByLabelText('Proposed Concept')).toBeNull();
     expect(screen.getByLabelText('Proposed Visual style')).toHaveValue('Gold');
     expect(api.applyMusicVideoStoryBeats).not.toHaveBeenCalled();
+  });
+
+  it('omits providerId and model in Auto mode', async () => {
+    getSettings.mockResolvedValue({});
+    render(<Fixture />);
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    await develop();
+    expect(api.proposeMusicVideoStory).toHaveBeenCalledTimes(1);
+    const payload = api.proposeMusicVideoStory.mock.calls[0][1];
+    expect(payload).not.toHaveProperty('providerId');
+    expect(payload).not.toHaveProperty('model');
   });
 
   it('keeps a conflicted proposal for review, requires re-selection, and can discard it', async () => {
