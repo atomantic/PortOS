@@ -16,6 +16,10 @@ vi.mock('../services/apiGoals.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getGoals: vi.fn(async () => ({ goals: [] })),
 }));
+vi.mock('../hooks/useDefaultModel', () => ({
+  default: () => ({ mode: 'auto', providerId: '', model: '', effort: '', activeProvider: null, loading: false }),
+  defaultModelSelection: () => ({ providerId: '', model: '', effort: '' }),
+}));
 
 import { listAskConversations, getAskConversation, streamAskTurn, stopAskTurn, promoteAskConversation, promoteAskTurn } from '../services/apiAsk.js';
 import { getGoals } from '../services/apiGoals.js';

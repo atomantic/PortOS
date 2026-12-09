@@ -1,22 +1,34 @@
-import { it, expect, vi } from 'vitest';
+import { it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 import CatalogIngest from './CatalogIngest';
 import { createCatalogScrap, extractFromCatalogScrap, pruneCatalogScrap, commitCatalogScrapDraft, ingestCatalogBrain } from '../services/apiCatalog';
 import { listUniverseNames } from '../services/apiUniverseBuilder';
+import { getActiveProvider } from '../services/apiProviders.js';
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
-vi.mock('../hooks/useProviderModels', () => ({ default: () => ({ providers: [], selectedProviderId: 'example-provider', selectedModel: 'example-model', availableModels: [], loading: false }) }));
-vi.mock('../components/ProviderModelSelector', () => ({ default: ({ onEffortChange }) => <button type="button" onClick={() => onEffortChange('high')}>High effort</button> }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-provider', name: 'Example Provider' }),
+}));
 vi.mock('../services/apiCatalog', () => ({ createCatalogScrap: vi.fn(), extractFromCatalogScrap: vi.fn(), pruneCatalogScrap: vi.fn(), commitCatalogScrapDraft: vi.fn(), ingestCatalogBrain: vi.fn() }));
 vi.mock('../services/apiUniverseBuilder', () => ({ listUniverseNames: vi.fn().mockResolvedValue([]) }));
-it('prunes only on request, keeps the brainstorm, and saves edited selected suggestions', async () => {
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.clearAllMocks();
+  getActiveProvider.mockResolvedValue({ id: 'example-provider', name: 'Example Provider' });
+  listUniverseNames.mockResolvedValue([]);
+});
+
+it('prunes only on request with the fixed default model, keeps the brainstorm, and saves edited selected suggestions', async () => {
+  localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'example-provider', providerName: 'Example Provider', model: 'example-model', effort: 'high' }));
   createCatalogScrap.mockResolvedValue({ scrap: { id: 'example-scrap' } });
   pruneCatalogScrap.mockResolvedValue({ scrap: { id: 'example-scrap' }, draft: { ideas: [{ name: 'Moon story', summary: 'A missing moon.' }], scenes: [{ name: 'Argument', summary: 'Two travelers argue.' }] } });
   commitCatalogScrapDraft.mockResolvedValue({ ingredients: [] });
   render(<MemoryRouter initialEntries={['/catalog/ingest?mode=babble']}><CatalogIngest /></MemoryRouter>);
+  expect(await screen.findByRole('button', { name: /Default model: Example Provider · example-model · high/ })).toBeInTheDocument();
   expect(pruneCatalogScrap).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText(/Babble freely/), { target: { value: 'A missing moon and arguing travelers.' } });
-  fireEvent.click(screen.getByText('High effort'));
   fireEvent.click(screen.getByRole('button', { name: 'Prune into suggestions' }));
   await screen.findByDisplayValue('Moon story');
   expect(createCatalogScrap).toHaveBeenCalledWith(expect.objectContaining({ rawText: 'A missing moon and arguing travelers.' }), expect.anything());
@@ -26,6 +38,17 @@ it('prunes only on request, keeps the brainstorm, and saves edited selected sugg
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Argument' }));
   fireEvent.click(screen.getByRole('button', { name: /Commit/ }));
   await waitFor(() => expect(commitCatalogScrapDraft).toHaveBeenCalledWith('example-scrap', [expect.objectContaining({ name: 'The lost moon', type: 'idea' })], expect.anything()));
+});
+
+it('prunes with no provider in Auto mode', async () => {
+  createCatalogScrap.mockResolvedValue({ scrap: { id: 'auto-scrap' } });
+  pruneCatalogScrap.mockResolvedValue({ scrap: { id: 'auto-scrap' }, draft: { ideas: [{ name: 'Auto idea', summary: 'Summary.' }] } });
+  render(<MemoryRouter initialEntries={['/catalog/ingest?mode=babble']}><CatalogIngest /></MemoryRouter>);
+  expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/Babble freely/), { target: { value: 'Freeform note' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Prune into suggestions' }));
+  await screen.findByDisplayValue('Auto idea');
+  expect(pruneCatalogScrap).toHaveBeenCalledWith('auto-scrap', {}, expect.anything());
 });
 
 it('carries the Brain-selected provider and model into a creative inbox handoff', async () => {

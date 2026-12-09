@@ -25,13 +25,18 @@ vi.mock('../../../services/apiCodeAnimation.js', () => ({
   listFilmStyles: vi.fn(async () => [{ id: 'example-style', label: 'Example style', summary: 'A fixture style.', nativeMoves: [] }]),
   getFilmStyle: vi.fn(async () => ({ id: 'example-style', nativeMoves: [] })),
 }));
-const authorProvider = vi.hoisted(() => ({ type: 'api', toolFreeOneShot: true }));
-vi.mock('../../../hooks/useProviderModels.js', () => ({ default: () => ({
-  providers: [{ id: 'stub-provider', name: 'Stub Provider', models: ['fixture-model'], ...authorProvider }],
-  selectedProviderId: 'stub-provider', selectedModel: 'fixture-model', availableModels: ['fixture-model'],
-  selectedProvider: { providerId: 'stub-provider', model: 'fixture-model' },
-  setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn(),
-}) }));
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
+}));
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings,
+}));
+vi.mock('../../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider,
+}));
 vi.mock('../CompositionPreviewPlayer.jsx', () => ({ default: ({ documentVersion, seekRequest }) => <div>{documentVersion ? `Revision ${documentVersion.directory} at ${seekRequest.t}s` : 'Candidate preview'}</div> }));
 vi.mock('../../ui/Toast');
 
@@ -46,8 +51,12 @@ const withCandidate = { ...bare, composition: { mode: 'document', document: DOCU
 afterEach(() => { vi.useRealTimers(); });
 
 beforeEach(() => {
-  Object.assign(authorProvider, { type: 'api', toolFreeOneShot: true });
+  localStorage.clear();
   for (const fn of Object.values(api)) fn.mockReset();
+  getSettings.mockReset();
+  getActiveProvider.mockReset();
+  localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'stub-provider', providerName: 'Stub Provider', model: 'fixture-model', effort: '' }));
+  getActiveProvider.mockResolvedValue({ id: 'stub-provider', name: 'Stub Provider' });
   api.startMusicVideoCompositionTemplate.mockResolvedValue({ project: attached, document: DOCUMENT });
   api.detachMusicVideoCompositionDocument.mockResolvedValue({ project: bare });
 });
@@ -59,6 +68,7 @@ describe('DocumentCompositionPanel', () => {
     api.authorMusicVideoMark.mockResolvedValue({ project: bare });
     const onProject = vi.fn();
     render(<DocumentCompositionPanel project={{ ...bare, marks: [mark] }} onProject={onProject} onSave={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: /Default model: Stub Provider · fixture-model/ })).toBeInTheDocument();
     fireEvent.click(screen.getByText('Marks (1/24)'));
     expect(screen.getByAltText('Dot').getAttribute('src')).toBe('/api/example/preview');
     const description = '  A four-point compass  ';
@@ -71,21 +81,11 @@ describe('DocumentCompositionPanel', () => {
     expect(onProject).toHaveBeenCalledWith(bare);
   });
 
-  it('keeps an unsupported selected author visible but blocks generation until its CLI capability is verified', async () => {
-    Object.assign(authorProvider, { type: 'cli', toolFreeOneShot: false });
+  it('generates with the global default model when clicked', async () => {
     const props = { project: bare, onProject: vi.fn(), onSave: vi.fn() };
-    const view = render(<DocumentCompositionPanel {...props} />);
-    expect(screen.getByRole('option', { name: 'Stub Provider (not permitted here)' }).disabled).toBe(true);
-    expect(screen.queryByRole('option', { name: /Custom combination/ })).toBeNull();
+    render(<DocumentCompositionPanel {...props} />);
+    expect(await screen.findByRole('button', { name: /Default model: Stub Provider · fixture-model/ })).toBeInTheDocument();
     const generate = screen.getByRole('button', { name: 'Generate mixed-media composition' });
-    expect(generate.disabled).toBe(true);
-    fireEvent.click(generate);
-    expect(api.generateMusicVideoMixedMediaDocument).not.toHaveBeenCalled();
-    Object.assign(authorProvider, { type: 'tui', toolFreeOneShot: true });
-    view.rerender(<DocumentCompositionPanel {...props} />);
-    expect(generate.disabled).toBe(true);
-    authorProvider.type = 'cli';
-    view.rerender(<DocumentCompositionPanel {...props} />);
     expect(generate.disabled).toBe(false);
     api.generateMusicVideoMixedMediaDocument.mockResolvedValue({ project: bare });
     fireEvent.click(generate);
@@ -100,6 +100,7 @@ describe('DocumentCompositionPanel', () => {
     api.acceptMusicVideoMixedMediaDocument.mockResolvedValue({ project: { ...saved, composition: { ...saved.composition, document: generated } } });
     const onProject = vi.fn();
     const view = render(<DocumentCompositionPanel project={saved} onProject={onProject} onSave={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: /Default model: Stub Provider · fixture-model/ })).toBeInTheDocument();
     expect(screen.queryByLabelText('Design and composition media')).toBeNull(); // media mode is chosen in Setup only
     expect(screen.getByLabelText('Authoring renderer').value).toBe('three');
     fireEvent.click(screen.getByRole('button', { name: 'Generate authored 3D composition' }));

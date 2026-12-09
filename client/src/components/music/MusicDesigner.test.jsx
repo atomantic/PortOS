@@ -53,27 +53,17 @@ vi.mock('./WaveformPanel', () => ({
   ),
 }));
 
-// Stateful stub of useProviderModels: the pin-restore effect calls its setters,
-// so they have to actually move the returned selection for the restore path to
-// be observable.
-const hook = vi.hoisted(() => ({
-  providers: [{ id: 'provider-a', name: 'Provider A', models: ['model-a'], defaultModel: 'model-a' }],
-  selectedProviderId: 'provider-a',
-  selectedModel: 'model-a',
-  loading: false,
-  setSelectedProviderId: null,
-  setSelectedModel: null,
+const { getShellSettings, getActiveProvider } = vi.hoisted(() => ({
+  getShellSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
-vi.mock('../../hooks/useProviderModels', () => ({
-  default: () => ({
-    providers: hook.providers,
-    selectedProviderId: hook.selectedProviderId,
-    selectedModel: hook.selectedModel,
-    availableModels: hook.providers.find((p) => p.id === hook.selectedProviderId)?.models || [],
-    setSelectedProviderId: hook.setSelectedProviderId,
-    setSelectedModel: hook.setSelectedModel,
-    loading: hook.loading,
-  }),
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: getShellSettings,
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider,
 }));
 
 function LocationDisplay() {
@@ -96,12 +86,8 @@ describe('<MusicDesigner>', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     window.localStorage.clear();
-    hook.providers = [{ id: 'provider-a', name: 'Provider A', models: ['model-a'], defaultModel: 'model-a' }];
-    hook.selectedProviderId = 'provider-a';
-    hook.selectedModel = 'model-a';
-    hook.loading = false;
-    hook.setSelectedProviderId = vi.fn();
-    hook.setSelectedModel = vi.fn();
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'provider-a', providerName: 'Provider A', model: 'model-a', effort: '' }));
+    getActiveProvider.mockResolvedValue({ id: 'provider-a', name: 'Provider A' });
     getSettings.mockResolvedValue({ music: {} });
     createTrack.mockResolvedValue({ id: 'track-draft', title: 'Untitled music draft', concept: '', prompt: '', lyrics: '' });
     getTrack.mockResolvedValue({ id: 'track-draft', title: 'Untitled music draft', concept: '', prompt: '', lyrics: '' });
@@ -511,10 +497,11 @@ describe('<MusicDesigner>', () => {
       expect(generateLyrics).not.toHaveBeenCalled();
     });
 
-    it('sends the concept, guidance and picker selection, then advances with the result editable', async () => {
+    it('sends the concept, guidance and fixed global default model, then advances with the result editable', async () => {
       describeMusic.mockResolvedValue({ description: 'Lush pads over a broken beat.', llm: { provider: 'provider-a', model: 'model-a' } });
       renderAt('/music/generate/concept');
 
+      expect(await screen.findByRole('button', { name: /Default model: Provider A · model-a/ })).toBeInTheDocument();
       fireEvent.change(await findEnabledByLabelText(/what do you want to hear/i), { target: { value: 'a rainy downtempo loop' } });
       fireEvent.change(screen.getByLabelText(/extra guidance/i), { target: { value: 'under 100 BPM' } });
       fireEvent.click(screen.getByRole('button', { name: /describe it/i }));
@@ -526,7 +513,6 @@ describe('<MusicDesigner>', () => {
         template: undefined,
         providerId: 'provider-a',
         model: 'model-a',
-        effort: undefined,
       }, { silent: true });
 
       const box = screen.getByLabelText(/music description/i);
@@ -556,17 +542,19 @@ describe('<MusicDesigner>', () => {
       expect(screen.getByText('Last sent to the AI')).toBeInTheDocument();
     });
 
-    it('persists the provider pin after a successful describe', async () => {
+    it('omits providerId and model in Auto mode', async () => {
+      localStorage.removeItem('portos.defaultModel.browserPick');
       describeMusic.mockResolvedValue({ description: 'Lush pads.', llm: {} });
       renderAt('/music/generate/concept');
+      expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
       fireEvent.change(await findEnabledByLabelText(/what do you want to hear/i), { target: { value: 'x' } });
       fireEvent.click(screen.getByRole('button', { name: /describe it/i }));
 
-      await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith(
-        'music.designer',
-        { providerId: 'provider-a', model: 'model-a', effort: '' },
-        { silent: true },
-      ));
+      await waitFor(() => expect(describeMusic).toHaveBeenCalledWith({
+        concept: 'x',
+        guidance: undefined,
+        template: undefined,
+      }, { silent: true }));
     });
 
     it('keeps the user on the concept step when the call fails', async () => {
@@ -608,7 +596,6 @@ describe('<MusicDesigner>', () => {
         template: undefined,
         providerId: 'provider-a',
         model: 'model-a',
-        effort: undefined,
       }, { silent: true });
       expect(screen.getByTestId('location')).toHaveTextContent('/music/generate/lyrics');
     });
@@ -629,38 +616,6 @@ describe('<MusicDesigner>', () => {
       expect(panel).toHaveAttribute('data-prompt', 'Lush pads over a broken beat.');
       expect(panel).toHaveAttribute('data-lyrics', '');
       expect(generateLyrics).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('the saved provider pin', () => {
-    it('restores a pin that still matches a live provider', async () => {
-      hook.providers = [
-        { id: 'provider-a', name: 'Provider A', models: ['model-a'], defaultModel: 'model-a' },
-        { id: 'provider-b', name: 'Provider B', models: ['model-b'], defaultModel: 'model-b' },
-      ];
-      getSettings.mockResolvedValue({ music: { designer: { providerId: 'provider-b', model: 'model-b' } } });
-      renderAt('/music/generate/concept');
-
-      await waitFor(() => expect(hook.setSelectedProviderId).toHaveBeenCalledWith('provider-b'));
-      expect(hook.setSelectedModel).toHaveBeenCalledWith('model-b');
-    });
-
-    it('degrades to the hook default for a stale provider id', async () => {
-      getSettings.mockResolvedValue({ music: { designer: { providerId: 'provider-gone', model: 'model-gone' } } });
-      renderAt('/music/generate/concept');
-
-      await waitFor(() => expect(getSettings).toHaveBeenCalled());
-      await waitFor(() => expect(screen.getByLabelText(/what do you want to hear/i)).toBeInTheDocument());
-      expect(hook.setSelectedProviderId).not.toHaveBeenCalled();
-      expect(hook.setSelectedModel).not.toHaveBeenCalled();
-    });
-
-    it('skips a stale MODEL on a provider that still exists', async () => {
-      getSettings.mockResolvedValue({ music: { designer: { providerId: 'provider-a', model: 'model-removed' } } });
-      renderAt('/music/generate/concept');
-
-      await waitFor(() => expect(hook.setSelectedProviderId).toHaveBeenCalledWith('provider-a'));
-      expect(hook.setSelectedModel).not.toHaveBeenCalled();
     });
   });
 

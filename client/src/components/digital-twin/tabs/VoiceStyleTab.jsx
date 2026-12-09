@@ -8,8 +8,8 @@ import {
 } from '../../icons';
 import { compareSpokenWrittenStyle, updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
-import useProviderModels from '../../../hooks/useProviderModels';
-import ProviderModelSelector from '../../ProviderModelSelector';
+import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import { formatCount } from '../../../lib/formatters';
 
 const MIN_TRANSCRIPT = 100;
@@ -58,10 +58,8 @@ function ProfileCard({ title, profile, accent }) {
 }
 
 export default function VoiceStyleTab({ onRefresh }) {
-  const {
-    providers, selectedProviderId, selectedModel, availableModels,
-    setSelectedProviderId, setSelectedModel, loading: providersLoading
-  } = useProviderModels();
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   const [transcript, setTranscript] = useState('');
   const [written, setWritten] = useState('');
@@ -75,10 +73,6 @@ export default function VoiceStyleTab({ onRefresh }) {
       toast.error(`Spoken transcript must be at least ${MIN_TRANSCRIPT} characters`);
       return;
     }
-    if (!selectedProviderId || !selectedModel) {
-      toast.error('Select a provider and model');
-      return;
-    }
 
     setComparing(true);
     setResult(null);
@@ -86,8 +80,8 @@ export default function VoiceStyleTab({ onRefresh }) {
 
     const payload = {
       spokenTranscript: transcript.trim(),
-      providerId: selectedProviderId,
-      model: selectedModel
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
     };
     // Only send written samples when the user pasted some; otherwise the
     // server falls back to the twin's documents.
@@ -151,17 +145,7 @@ export default function VoiceStyleTab({ onRefresh }) {
         </div>
 
         <div className="space-y-4">
-          {!providersLoading && providers.length > 0 && (
-            <ProviderModelSelector
-              providers={providers}
-              selectedProviderId={selectedProviderId}
-              selectedModel={selectedModel}
-              availableModels={availableModels}
-              onProviderChange={setSelectedProviderId}
-              onModelChange={setSelectedModel}
-              disabled={comparing}
-            />
-          )}
+          <DefaultModelRunsOn />
 
           <div>
             <label htmlFor="voice-transcript" className="block text-sm font-medium text-gray-300 mb-1">
@@ -199,7 +183,7 @@ export default function VoiceStyleTab({ onRefresh }) {
           <div className="flex justify-end">
             <button
               onClick={handleCompare}
-              disabled={comparing || transcript.trim().length < MIN_TRANSCRIPT || !selectedProviderId || !selectedModel}
+              disabled={comparing || transcript.trim().length < MIN_TRANSCRIPT}
               className="flex items-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {comparing ? (

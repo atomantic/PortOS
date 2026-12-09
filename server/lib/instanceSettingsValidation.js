@@ -96,11 +96,9 @@ export const settingsEmbeddingsSchema = z.object({
   model: z.string().trim().max(100).optional().nullable(),
 }).strict();
 
-// The global default model (sidebar widget). `auto` forces nothing: each action
-// uses its AI Assignment, then the active provider. `fixed` runs every action a
-// person starts on this selection; its provider is also saved as the active
-// provider, and model/effort apply only while `providerId` still names the
-// active provider. Speed rides on the preset id (an execution selection).
+// Legacy v3.2.0 default-model slice. The client no longer reads it: the default
+// model is now a browser pick or the active provider's own defaults. Kept so
+// settings saved by v3.2.0 still validate and restore.
 export const defaultModelSettingsSchema = z.object({
   mode: z.enum(['auto', 'fixed']),
   providerId: presetProviderIdSchema.nullable().optional(),

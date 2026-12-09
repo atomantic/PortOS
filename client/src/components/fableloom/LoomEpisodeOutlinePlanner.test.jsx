@@ -5,11 +5,13 @@ import { findEnabledByRole } from '../../test/enabledBarrier.js';
 
 const toastMocks = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }));
 vi.mock('../ui/Toast', () => ({ default: toastMocks }));
-vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({ providers: [], loading: false }) }));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: vi.fn().mockResolvedValue({ id: 'writer', name: 'Writer' }),
+}));
 vi.mock('../../hooks/useFableLoomAiRun', () => ({
   default: () => ({ run: null, begin: () => '00000000-0000-4000-8000-000000000001', fail: vi.fn() }),
 }));
-vi.mock('../ProviderModelSelector', () => ({ default: ({ onProviderChange, onModelChange, onEffortChange }) => <button type="button" onClick={() => { onProviderChange('writer'); onModelChange('example-model'); onEffortChange('low'); }}>Select outline route</button> }));
 
 vi.mock('../../services/apiFableLoom.js', () => ({
   generateLoomEpisodeOutline: vi.fn(),
@@ -25,6 +27,7 @@ vi.mock('../../services/apiFableLoom.js', () => ({
 
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 import socket from '../../services/socket';
+import { getActiveProvider } from '../../services/apiProviders.js';
 import { generateLoomEpisodeOutline, updateLoomEpisode, validateLoomEpisodeOutline, startLoomEpisodeShotRun } from '../../services/apiFableLoom.js';
 import LoomEpisodeOutlinePlanner from './LoomEpisodeOutlinePlanner';
 
@@ -44,22 +47,33 @@ const loom = { id: 'loom-1', name: 'Example Loom', episodes: [] };
 const episode = { id: 'ep-1', number: 1, title: 'Pilot', synopsis: 'A signal arrives.', nodes: [], storyOutline: outline };
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
+  getActiveProvider.mockResolvedValue({ id: 'writer', name: 'Writer' });
 });
 
 describe('LoomEpisodeOutlinePlanner', () => {
-  it('shows the beat arc and only enables expansion after validation', async () => {
+  it('shows the beat arc, sends the fixed default model on expand, and sends no provider in Auto', async () => {
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'writer', providerName: 'Writer', model: 'example-model', effort: 'low' }));
     const user = userEvent.setup();
     const onExpand = vi.fn();
-    render(<LoomEpisodeOutlinePlanner open loom={loom} episode={episode} onLoomUpdate={vi.fn()} onExpand={onExpand} />);
+    const view = render(<LoomEpisodeOutlinePlanner open loom={loom} episode={episode} onLoomUpdate={vi.fn()} onExpand={onExpand} />);
 
     expect(screen.getByRole('heading', { name: 'Story beats → teleplay' })).toBeInTheDocument();
     expect(screen.getByText('Signal')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Writer · example-model · low/ })).toBeInTheDocument();
     const expand = screen.getByRole('button', { name: 'Expand validated outline to teleplay' });
     expect(expand).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Select outline route' }));
     await user.click(expand);
     expect(onExpand).toHaveBeenCalledWith({ providerId: 'writer', model: 'example-model', effort: 'low' });
+    view.unmount();
+
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    onExpand.mockClear();
+    render(<LoomEpisodeOutlinePlanner open loom={loom} episode={episode} onLoomUpdate={vi.fn()} onExpand={onExpand} />);
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Expand validated outline to teleplay' }));
+    expect(onExpand).toHaveBeenCalledWith({});
   });
 
   it('requires fresh validation when the same episode receives a draft outline', async () => {

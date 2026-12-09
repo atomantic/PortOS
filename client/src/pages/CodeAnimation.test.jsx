@@ -60,12 +60,7 @@ vi.mock('../services/apiSystem.js', async (importOriginal) => {
     patchSettingsSlice: vi.fn(),
   };
 });
-// The default model reads settings through the app-shell module.
-vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: vi.fn().mockResolvedValue({}),
-}));
-// Auto mode: the page runs on the active provider.
+// The system default: the page runs on the active provider.
 vi.mock('../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'api-1', name: 'Example API' }),
@@ -109,7 +104,7 @@ vi.mock('../hooks/useProviderModels', () => ({
 }));
 
 import CodeAnimation from './CodeAnimation';
-import { getSettings } from '../services/apiAppShell.js';
+import { getActiveProvider } from '../services/apiProviders.js';
 import {
   buildCodeAnimationPrompt,
   generateCodeAnimationBrief,
@@ -446,10 +441,10 @@ describe('Code Animation page', () => {
     expect(screen.getByText('Reference images (0/8)')).toBeInTheDocument();
   });
 
-  it('writes the brief on the fixed default model and shows it before any action', async () => {
+  it('writes the brief on the default model and shows it before any action', async () => {
     const user = userEvent.setup();
-    getSettings.mockResolvedValue({ defaultModel: { mode: 'fixed', providerId: 'api-1', model: 'model-x', effort: 'high' } });
-    onTestFinished(() => getSettings.mockResolvedValue({}));
+    getActiveProvider.mockResolvedValue({ id: 'api-1', name: 'Example API', defaultModel: 'model-x', effort: 'high' });
+    onTestFinished(() => getActiveProvider.mockResolvedValue({ id: 'api-1', name: 'Example API' }));
     generateCodeAnimationBrief.mockResolvedValue({ brief: { title: 'Example' }, llm: { provider: 'api-1', model: 'model-x', runId: 'run-c' } });
     await renderPage();
     expect(await screen.findByRole('button', { name: /Default model: Example API · model-x · high/ })).toBeInTheDocument();

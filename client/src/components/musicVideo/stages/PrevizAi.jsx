@@ -1,10 +1,10 @@
 import { previzButtonClass as buttonCls } from '../controlClasses.js';
 import { useState } from 'react';
 import { Sparkles } from '../../icons';
-import ProviderModelSelector from '../../ProviderModelSelector.jsx';
+import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import WorldMap, { fitWorldView } from '../../catalog/WorldMapView';
-import useProviderModels from '../../../hooks/useProviderModels.js';
+import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { proposeMusicVideoPrevizEdit } from '../../../services/apiMusicVideo.js';
 import { saveCatalogWorld } from '../../../services/apiCatalog.js';
 import { formatCount } from '../../../lib/formatters.js';
@@ -34,9 +34,8 @@ const cutLine = (patch, nameOf, numberOf) => {
  * applied (or not) on its own; nothing is saved until Apply.
  */
 export default function PrevizAi({ project, world, worldId, places, previz, disabled, onSavePreviz, onSaveCameras }) {
-  const llm = useProviderModels({ withEffort: true, silent: true });
-  const [effort, setEffort] = useState('');
-  const [executionOptions, setExecutionOptions] = useState({});
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -54,7 +53,9 @@ export default function PrevizAi({ project, world, worldId, places, previz, disa
     setBusy(true); setError('');
     if (!preview) setReview(null);
     const result = await proposeMusicVideoPrevizEdit(project.id, {
-      providerId: llm.selectedProviderId, model: llm.selectedModel || undefined, effort: effort || undefined, executionOptions,
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(selection.effort ? { effort: selection.effort } : {}),
       instruction: instruction.trim(), ...(preview ? { preview: true } : {}),
     }, { silent: true }).catch((err) => { setError(err?.message || 'The provider failed.'); return null; });
     setBusy(false);
@@ -103,17 +104,14 @@ export default function PrevizAi({ project, world, worldId, places, previz, disa
   const LABELS = { world: 'World map', timeline: 'Timeline', vehicles: 'Vehicles', cuts: 'Cuts', pawnColors: 'Pawn colors', cameraStyles: 'Camera styles' };
   return (
     <section aria-label="Edit the previz with AI" className="min-w-0 space-y-2 rounded border border-port-border p-2 text-xs">
-      <ProviderModelSelector providers={llm.providers} selectedProviderId={llm.selectedProviderId} selectedModel={llm.selectedModel}
-        availableModels={llm.availableModels} onProviderChange={(id) => { llm.setSelectedProviderId(id); setEffort(''); setExecutionOptions({}); }} onModelChange={llm.setSelectedModel}
-        effort={effort} onEffortChange={setEffort} executionOptions={executionOptions} onExecutionOptionsChange={setExecutionOptions}
-        loading={llm.loading} disabled={busy || disabled} />
+      <DefaultModelRunsOn />
       <textarea aria-label="What to change in the previz" rows={3} maxLength={4000} value={instruction} onChange={(event) => setInstruction(event.target.value)}
         placeholder="e.g. Put the station at the far east end of the main road, and in shot 1 have the friend walk on the lead's right while the lead turns the camera to them" className={inputCls} />
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={buttonCls} disabled={busy || disabled || !llm.selectedProviderId || !instruction.trim()} onClick={() => ask(false)}>
+        <button type="button" className={buttonCls} disabled={busy || disabled || !instruction.trim()} onClick={() => ask(false)}>
           <Sparkles size={12} aria-hidden="true" /> {busy ? 'Asking…' : 'Propose changes'}
         </button>
-        <button type="button" className={buttonCls} disabled={busy || !llm.selectedProviderId || !instruction.trim()} onClick={() => ask(true)}>Show full prompt</button>
+        <button type="button" className={buttonCls} disabled={busy || !instruction.trim()} onClick={() => ask(true)}>Show full prompt</button>
         <span className="text-port-text-muted">Nothing saves until you review it and press Apply.</span>
       </div>
       {error && <p role="alert" className="text-port-error">{error}</p>}

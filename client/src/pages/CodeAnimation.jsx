@@ -2,7 +2,7 @@ import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import AlbumTrackPicker from '../components/music/AlbumTrackPicker';
 import DefaultModelWidget from '../components/DefaultModelWidget';
-import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
+import useDefaultModel from '../hooks/useDefaultModel';
 import PageLayout from '../components/PageLayout';
 import { Suspense, useEffect, useState } from 'react';
 import { FileCode2, Film, Images } from '../components/icons';
@@ -33,9 +33,8 @@ function FastCodeAnimation() {
   const styleLists = useStyleSourceLists();
   const [trackPickerOpen, setTrackPickerOpen] = useState(false);
   const defaultModel = useDefaultModel();
-  // Code Animation has no AI Assignment, so Auto runs on the active provider.
-  const fixed = defaultModelSelection(defaultModel);
-  const selection = fixed.providerId ? fixed : { ...fixed, providerId: defaultModel.activeProviderId };
+  // Code Animation has no AI Assignment: it runs on exactly what the chip names.
+  const selection = { providerId: defaultModel.providerId, model: defaultModel.model, effort: defaultModel.effort };
   const { draft, update, updateFormat, onStyleGrammarChange, options, limits, assets, writer, output } =
     useCodeAnimationRunner({ jobId, draftId: routeParams.draftId, selection });
   const { playableTracks, handlePickTrack } = assets;

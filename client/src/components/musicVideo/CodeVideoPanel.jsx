@@ -3,8 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import { Film, RotateCcw } from '../icons';
 import toast from '../ui/Toast';
-import useProviderModels from '../../hooks/useProviderModels.js';
-import ProviderModelSelector from '../ProviderModelSelector.jsx';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import { shouldIgnoreGlobalKey } from '../../lib/a11yKeyboard.js';
 import useGeneratedPreview from '../../hooks/useGeneratedPreview.js';
 import { generateMusicVideoCode, getMusicVideoCodeDocument, regenerateMusicVideoCodeSection } from '../../services/apiMusicVideo.js';
@@ -27,10 +27,8 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
   const [looping, setLooping] = useState(false);
   const audioRef = useRef(null);
   const tRef = useRef(0);
-  const {
-    providers, selectedProviderId, selectedModel, availableModels, selectedProvider,
-    setSelectedProviderId, setSelectedModel,
-  } = useProviderModels({ allowDefault: true, silent: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   useEffect(() => {
     let active = true;
@@ -135,9 +133,6 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
     return () => cancelAnimationFrame(handle);
   }, [playing, looping, section, fps, preview.seek]);
 
-  const providerLabel = selectedProvider?.name || selectedProviderId || 'the active provider';
-  const modelLabel = selectedModel ? ` / ${selectedModel}` : '';
-
   // Compute readiness and generated sections (#10163)
   const generatedSectionIds = useMemo(
     () => new Set((project?.composition?.codeVideo?.sections || []).map((s) => s.id)),
@@ -150,7 +145,11 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
 
   const run = async (sectionId) => {
     setBusy(sectionId || 'all');
-    const body = { providerId: selectedProviderId || undefined, model: selectedModel || undefined };
+    const body = {
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(selection.effort ? { effort: selection.effort } : {}),
+    };
     const task = sectionId
       ? regenerateMusicVideoCodeSection(project.id, sectionId, body, { silent: true })
       : generateMusicVideoCode(project.id, body, { silent: true });
@@ -173,26 +172,8 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
   return (
     <section className="mt-3 space-y-2 rounded-lg border border-port-border bg-port-bg p-2" aria-label="Code-rendered preview">
       <div className="flex flex-wrap items-end gap-2">
-        {providers.length > 0 && (
-          <ProviderModelSelector
-            providers={providers}
-            selectedProviderId={selectedProviderId}
-            selectedModel={selectedModel}
-            availableModels={availableModels}
-            onProviderChange={setSelectedProviderId}
-            onModelChange={setSelectedModel}
-            label="Code video provider"
-            disabled={!!busy}
-            modelDisabled={availableModels.length === 0}
-            compact
-            alwaysShowModel
-            emptyProviderOption="Active provider (default)"
-            emptyModelOption="Default model"
-          />
-        )}
-        <p className="text-xs text-port-text-muted">
-          Generate code video uses {providerLabel}{modelLabel}. Nothing is sent until you click.
-        </p>
+        <DefaultModelRunsOn />
+        <p className="text-xs text-port-text-muted">Nothing is sent until you click.</p>
         {sections.length > 0 && (
           <div>
             <label htmlFor="mv-code-section" className="block text-xs text-port-text-muted mb-0.5">Section to regenerate</label>

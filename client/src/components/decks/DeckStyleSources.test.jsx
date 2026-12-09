@@ -15,11 +15,14 @@ vi.mock('../../services/apiMoodBoard.js', () => ({
   listMoodBoardNames: vi.fn(),
   synthesizeMoodBoardStyle: vi.fn(),
 }));
-vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({
-  providers: [{ id: 'p1', name: 'Example provider', type: 'api', enabled: true }],
-  selectedProviderId: 'p1', selectedModel: 'example-model', availableModels: ['example-model'],
-  setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn(), loading: false,
-}) }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: vi.fn().mockResolvedValue({}),
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: vi.fn().mockResolvedValue({ id: 'p1', name: 'Example provider' }),
+}));
 vi.mock('../ui/Toast');
 const deck = { id: 'd1', universeId: 'u1', styleNotes: 'Old style', influences: { embrace: ['ink'], avoid: [] } };
 

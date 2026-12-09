@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import { useState } from 'react';
@@ -12,11 +12,13 @@ vi.mock('../../services/apiFableLoom.js', () => ({
   updateLoom: vi.fn(),
   validateLoomSeriesOutlines: vi.fn(),
 }));
-vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({ providers: [], loading: false }) }));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: vi.fn().mockResolvedValue({ id: 'writer', name: 'Writer' }),
+}));
 vi.mock('../../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn() },
 }));
-vi.mock('../ProviderModelSelector', () => ({ default: () => <div>AI route picker</div> }));
 vi.mock('./LoomEditorialAutomation', () => ({
   default: () => <div>Editorial automation</div>,
 }));
@@ -29,6 +31,7 @@ import {
   reviewLoomTeleplay,
   validateLoomSeriesOutlines,
 } from '../../services/apiFableLoom.js';
+import { getActiveProvider } from '../../services/apiProviders.js';
 import LoomSeriesPlan from './LoomSeriesPlan';
 
 const loom = (fields = {}) => ({
@@ -44,6 +47,7 @@ const loom = (fields = {}) => ({
 });
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
 });
 
@@ -117,8 +121,9 @@ describe('LoomSeriesPlan', () => {
     expect(screen.getByText('1/1 playable challenges mapped to episodes')).toBeInTheDocument();
   });
 
-  it('keeps drafts across section changes and shows only the selected planning area', () => {
+  it('keeps drafts across section changes and shows only the selected planning area', async () => {
     renderPlan({ loom: loom(), onLoomUpdate: vi.fn() });
+    await act(async () => {});
     fireEvent.change(screen.getByRole('textbox', { name: /story arc/i }), { target: { value: 'Unsaved arc' } });
     fireEvent.click(screen.getByRole('tab', { name: 'Plot & challenges' }));
     expect(screen.queryByRole('textbox', { name: /story arc/i })).not.toBeInTheDocument();
@@ -176,7 +181,8 @@ describe('LoomSeriesPlan', () => {
     expect(onLoomUpdate).toHaveBeenCalledWith(updated);
   });
 
-  it('regenerates the whole saved scaffold through the selected AI route without touching episodes locally', async () => {
+  it('regenerates the whole saved scaffold with no provider in Auto and with the fixed default model when pinned', async () => {
+    getActiveProvider.mockResolvedValue({ id: 'writer', name: 'Writer' });
     const onLoomUpdate = vi.fn();
     const generated = loom({
       seriesPlan: {
@@ -186,10 +192,11 @@ describe('LoomSeriesPlan', () => {
       },
     });
     generateLoomSeriesPlan.mockResolvedValue({ loom: generated, runId: 'run-draft' });
-    renderPlan({ loom: loom(), onLoomUpdate });
+    const view = renderPlan({ loom: loom(), onLoomUpdate });
 
     fireEvent.click(screen.getByRole('tab', { name: 'AI editor' }));
     fireEvent.click(screen.getByText('Manual AI plan tools'));
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /regenerate full plan/i }));
     expect(generateLoomSeriesPlan).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /^regenerate$/i }));
@@ -197,7 +204,22 @@ describe('LoomSeriesPlan', () => {
     await waitFor(() => expect(generateLoomSeriesPlan).toHaveBeenCalledWith(
       'loom-1', { operationId: expect.any(String) }, { silent: true },
     ));
+    expect(generateLoomSeriesPlan.mock.calls[0][1]).not.toHaveProperty('providerId');
     expect(onLoomUpdate).toHaveBeenCalledWith(generated);
+    view.unmount();
+
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'writer', providerName: 'Writer', model: 'plan-model', effort: 'high' }));
+    renderPlan({ loom: loom(), onLoomUpdate });
+    fireEvent.click(screen.getByRole('tab', { name: 'AI editor' }));
+    fireEvent.click(screen.getByText('Manual AI plan tools'));
+    expect(await screen.findByRole('button', { name: /Default model: Writer · plan-model · high/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /regenerate full plan/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^regenerate$/i }));
+    await waitFor(() => expect(generateLoomSeriesPlan).toHaveBeenCalledTimes(2));
+    expect(generateLoomSeriesPlan.mock.calls[1][1]).toMatchObject({
+      providerId: 'writer', model: 'plan-model', effort: 'high',
+    });
+    localStorage.removeItem('portos.defaultModel.browserPick');
   });
 
   it('adopts a generated plan over typing performed while the provider call is in flight', async () => {
@@ -391,8 +413,9 @@ const renderCastPlan = (props, entry = '/?section=cast') => render(<RouterProvid
 const savedPlan = () => updateLoom.mock.calls.at(-1)[1].seriesPlan;
 
 describe('LoomSeriesPlan — cast evolution lens', () => {
-  it('deep-links straight to the cast section and offers the linked universe cast', () => {
+  it('deep-links straight to the cast section and offers the linked universe cast', async () => {
     renderCastPlan({ loom: castLoom() });
+    await act(async () => {});
 
     expect(screen.getByRole('heading', { name: 'Cast evolution' })).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Add cast member' })).toBeVisible();

@@ -1,19 +1,18 @@
 import LoomShotPlanner from './LoomShotPlanner';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, Save, Sparkles } from '../icons';
-import ProviderModelSelector from '../ProviderModelSelector';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import toast from '../ui/Toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import useFableLoomAiRun from '../../hooks/useFableLoomAiRun';
-import useProviderModels from '../../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import {
   generateLoomEpisodeOutline,
   reviewLoomEpisodeOutline,
   updateLoomEpisode,
   validateLoomEpisodeOutline,
 } from '../../services/apiFableLoom.js';
-import { effectiveModelFor, effortAwareModelOptions } from '../../lib/providers/providerModels';
 import LoomAiRunStatus from './LoomAiRunStatus';
 import OutlineBeat from './OutlineBeat';
 import OutlineValidationResult from './OutlineValidationResult';
@@ -39,7 +38,6 @@ const cloneOutline = (outline) => (outline ? {
 const draftValidation = { status: 'draft', issues: [] };
 
 export default function LoomEpisodeOutlinePlanner({
-  open,
   loom,
   episode,
   guidance = '',
@@ -57,18 +55,15 @@ export default function LoomEpisodeOutlinePlanner({
   const [review, setReview] = useState(null);
   const [shotPlanning, setShotPlanning] = useState(false);
   const [expandedKey, setExpandedKey] = useState(null);
-  const [route, setRoute] = useState({ providerId: '', model: '', effort: '' });
   const generateRun = useFableLoomAiRun();
   const reviewRun = useFableLoomAiRun();
-  const { providers, loading: providersLoading } = useProviderModels({
-    allowDefault: true, silent: true, withEffort: true, enabled: open,
-  });
-  const selectedProvider = providers.find((provider) => provider.id === route.providerId);
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const routeBody = useMemo(() => ({
-    ...(route.providerId ? { providerId: route.providerId } : {}),
-    ...(route.model ? { model: route.model } : {}),
-    ...(route.effort ? { effort: route.effort } : {}),
-  }), [route]);
+    ...(selection.providerId ? { providerId: selection.providerId } : {}),
+    ...(selection.model ? { model: selection.model } : {}),
+    ...(selection.effort ? { effort: selection.effort } : {}),
+  }), [selection.providerId, selection.model, selection.effort]);
 
   useEffect(() => {
     const previous = lastServerOutline.current;
@@ -103,7 +98,7 @@ export default function LoomEpisodeOutlinePlanner({
   const outlineStatus = validation?.stats
     ? (validation.stats.errorCount ? 'invalid' : 'valid')
     : outline?.validation?.status || 'draft';
-  const busy = shotPlanning || disabled || providersLoading || generateRun.run?.phase === 'running' || reviewRun.run?.phase === 'running';
+  const busy = shotPlanning || disabled || generateRun.run?.phase === 'running' || reviewRun.run?.phase === 'running';
   const hasScenes = episode.nodes.length > 0;
   const activeValidation = validation || outline?.validation;
   const activeValidationIssues = asArray(activeValidation?.issues);
@@ -196,25 +191,7 @@ export default function LoomEpisodeOutlinePlanner({
           Plan the complete episode as log-lines first. Review and validate the arc before expanding it into full scene text, choices, and media prompts.
         </p>
       </div>
-      <ProviderModelSelector
-        providers={providers}
-        selectedProviderId={route.providerId}
-        selectedModel={route.model}
-        availableModels={effortAwareModelOptions(selectedProvider, route.model)}
-        onProviderChange={(providerId) => setRoute({ providerId, model: '', effort: '' })}
-        onModelChange={(model) => setRoute((current) => ({ ...current, model }))}
-        effort={route.effort}
-        onEffortChange={(effort) => setRoute((current) => ({ ...current, effort }))}
-        label="Outline AI route"
-        layout="stacked"
-        disabled={actionsBusy}
-        modelDisabled={actionsBusy}
-        loading={providersLoading}
-        emptyProviderOption="Default (outline stage or active provider)"
-        emptyModelOption="Default model"
-        alwaysShowModel={!!route.providerId}
-      />
-      {selectedProvider ? <p className="text-xs text-port-text-muted">Uses {selectedProvider.name}{effectiveModelFor(selectedProvider, route.model) ? ` (${effectiveModelFor(selectedProvider, route.model)})` : ''}{route.effort ? ` at ${route.effort} effort` : ''} for outline and expansion actions.</p> : null}
+      <DefaultModelRunsOn />
 
       {!outline ? (
         <button

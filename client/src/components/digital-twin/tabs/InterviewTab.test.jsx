@@ -7,22 +7,31 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinEnrichProgress: vi.fn(),
   analyzeAssessment: vi.fn(),
 }));
-vi.mock('../../../hooks/useProviderModels', () => ({
-  default: () => ({
-    providers: [], selectedProviderId: '', selectedModel: '', availableModels: [],
-    setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn(), loading: false,
-  }),
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
+}));
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings,
+}));
+vi.mock('../../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider,
 }));
 vi.mock('../../ui/Toast');
 
-import { getDigitalTwinEnrichProgress, getDigitalTwinGaps } from '../../../services/apiDigitalTwin.js';
+import { analyzeAssessment, getDigitalTwinEnrichProgress, getDigitalTwinGaps } from '../../../services/apiDigitalTwin.js';
 import InterviewTab from './InterviewTab';
 
 const renderTab = () => render(<MemoryRouter><InterviewTab /></MemoryRouter>);
 
 describe('InterviewTab gaps load', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
   });
 
@@ -51,6 +60,8 @@ describe('InterviewTab gaps load', () => {
 describe('InterviewTab enrichment progress load', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
   });
 
@@ -66,5 +77,36 @@ describe('InterviewTab enrichment progress load', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('40%')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('InterviewTab default model routing', () => {
+  const ASSESSMENT = 'A'.repeat(60);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+    getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+    analyzeAssessment.mockResolvedValue({ analysisResult: { summary: 'Done' }, gaps: [] });
+  });
+
+  it('shows the chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
+    const { unmount } = renderTab();
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: ASSESSMENT } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+    await waitFor(() => expect(analyzeAssessment).toHaveBeenCalledWith(ASSESSMENT, 'llm', 'model-a', { silent: true }));
+    unmount();
+
+    analyzeAssessment.mockClear();
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    renderTab();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: ASSESSMENT } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+    await waitFor(() => expect(analyzeAssessment).toHaveBeenCalledWith(ASSESSMENT, undefined, undefined, { silent: true }));
   });
 });

@@ -329,17 +329,7 @@ describe('socket.js — initSocket', () => {
   it('invalidates Jev policy and memory status after an unreadable settings restore without forwarding content', () => {
     io.emitted.length = 0;
     settingsEvents.emit('settings:invalidated', { privateContent: 'Example settings' });
-    expect(io.emitted).toEqual([['memory:models:changed', {}], ['default-model:changed', {}], ['jev:policy', {}]]);
-  });
-
-  it('announces a changed default model once, without its content', () => {
-    io.emitted.length = 0;
-    const defaultModel = { mode: 'fixed', providerId: 'example-provider', model: 'example-model' };
-    settingsEvents.emit('settings:updated', { defaultModel });
-    settingsEvents.emit('settings:updated', { defaultModel });
-    expect(io.emitted.filter(([event]) => event === 'default-model:changed')).toEqual([['default-model:changed', {}]]);
-    settingsEvents.emit('settings:updated', {});
-    io.emitted.length = 0;
+    expect(io.emitted).toEqual([['memory:models:changed', {}], ['jev:policy', {}]]);
   });
 
   it('invalidates Eidoverse projection progress without world content', () => {

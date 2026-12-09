@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 vi.mock('../../services/apiCatalog', () => ({
   renderCatalogDesign: vi.fn(), spreadCatalogDesign: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn(), getCatalogIngredientDetails: vi.fn(),
 }));
 vi.mock('../../hooks/useModelInputPreview', () => ({ useModelInputPreview: () => ({ preview: { sentPrompt: 'example' }, error: null }) }));
-vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({ providers: [], selectedProviderId: 'example-api', availableModels: [], loading: false,
-  setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn() }) }));
-vi.mock('../ProviderModelSelector', () => ({ default: () => null }));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-api', name: 'Example API' }),
+}));
 vi.mock('../pipeline/MediaJobThumb', () => ({ default: ({ label, jobId, onStatus }) => <div>{label} rendering
   <button type="button" onClick={() => onStatus('failed', 'Runtime is down')}>fail {jobId}</button>
   <button type="button" onClick={() => onStatus('canceled')}>cancel {jobId}</button>
@@ -22,7 +23,8 @@ vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ open, allowUpload
 vi.mock('../storyboards/MoodBoardPinPicker', () => ({ default: ({ open, moodBoardId, onSelect, onClose }) => (open
   ? <button type="button" onClick={() => { onSelect({ filename: `${moodBoardId}-face.png` }); onClose(); }}>board pick</button> : null) }));
 import CatalogDesignPanel from './CatalogDesignPanel';
-import { getCatalogIngredientDetails, renderCatalogDesign, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { getCatalogIngredientDetails, renderCatalogDesign, spreadCatalogDesign, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { getActiveProvider } from '../../services/apiProviders.js';
 
 const take = (file, role, extra = {}) => ({ mediaKey: file, kind: 'reference', role, createdAt: '2026-10-30T00:00:00Z',
   library: { likeness: false, review: { status: 'unreviewed', feedback: `Line for ${file}` }, ...extra } });
@@ -39,11 +41,17 @@ const mount = (props = {}) => render(<MemoryRouter initialEntries={['/casting/ca
   <Where />
 </MemoryRouter>);
 
-beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); });
+beforeEach(() => {
+  localStorage.clear();
+  vi.clearAllMocks();
+  sessionStorage.clear();
+  getActiveProvider.mockResolvedValue({ id: 'example-api', name: 'Example API' });
+});
 
 describe('Casting design rounds', () => {
-  it('shows a round in take order and keeps the pick in the URL', () => {
+  it('shows a round in take order and keeps the pick in the URL', async () => {
     mount();
+    await act(async () => {});
     const lines = screen.getAllByText(/^Line for/).map((el) => el.textContent);
     expect(lines).toEqual(['Line for first.png', 'Line for second.png']);
     fireEvent.click(screen.getAllByRole('button', { name: 'Pick' })[1]);
@@ -143,6 +151,27 @@ describe('Casting design rounds', () => {
     expect(await screen.findByText('Queued 1 of 8 takes — queue is full')).toBeTruthy();
     expect(await screen.findByText('Take rendering')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Render 8 takes' })).toBeTruthy();
+  });
+
+  it('sends no provider in Auto and sends the fixed selection when writing face designs', async () => {
+    spreadCatalogDesign.mockResolvedValue({ lines: ['A', 'B', 'C', 'D'] });
+    const view = mount();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Idea'), { target: { value: 'Weather-worn navigator' } });
+    fireEvent.click(screen.getByRole('button', { name: /Write 4 different faces/ }));
+    await waitFor(() => expect(spreadCatalogDesign).toHaveBeenCalledTimes(1));
+    expect(spreadCatalogDesign.mock.calls[0][1]).not.toHaveProperty('providerId');
+    view.unmount();
+
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'example-api', providerName: 'Example API', model: 'face-writer', effort: 'high' }));
+    mount();
+    expect(await screen.findByRole('button', { name: /Default model: Example API · face-writer · high/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Idea'), { target: { value: 'Weather-worn navigator' } });
+    fireEvent.click(screen.getByRole('button', { name: /Write 4 different faces/ }));
+    await waitFor(() => expect(spreadCatalogDesign).toHaveBeenCalledTimes(2));
+    expect(spreadCatalogDesign.mock.calls[1][1]).toMatchObject({
+      providerId: 'example-api', model: 'face-writer', effort: 'high',
+    });
   });
 
   describe.each([

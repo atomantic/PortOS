@@ -8,18 +8,13 @@ const api = vi.hoisted(() => ({
   regenerateMusicVideoCodeSection: vi.fn(),
 }));
 
-vi.mock('../../services/apiMusicVideo.js', () => api);
-vi.mock('../../hooks/useProviderModels.js', () => ({
-  default: () => ({
-    providers: [{ id: 'stub-provider', name: 'Stub Provider', models: ['fixture-model'] }],
-    selectedProviderId: 'stub-provider',
-    selectedModel: 'fixture-model',
-    availableModels: ['fixture-model'],
-    selectedProvider: { id: 'stub-provider', name: 'Stub Provider' },
-    setSelectedProviderId: vi.fn(),
-    setSelectedModel: vi.fn(),
-  }),
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
+vi.mock('../../services/apiMusicVideo.js', () => api);
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../ui/Toast');
 vi.mock('../../services/socket', () => ({
   default: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), connected: true },
@@ -67,9 +62,14 @@ const projectNoStoryboard = {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   api.getMusicVideoCodeDocument.mockReset();
   api.generateMusicVideoCode.mockReset();
   api.regenerateMusicVideoCodeSection.mockReset();
+  getSettings.mockReset();
+  getActiveProvider.mockReset();
+  localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'stub-provider', providerName: 'Stub Provider', model: 'fixture-model', effort: '' }));
+  getActiveProvider.mockResolvedValue({ id: 'stub-provider', name: 'Stub Provider' });
   api.getMusicVideoCodeDocument.mockResolvedValue(DOC);
   api.generateMusicVideoCode.mockResolvedValue({ project });
   api.regenerateMusicVideoCodeSection.mockResolvedValue({ project });
@@ -92,9 +92,9 @@ function renderPanel(testProject = project, readiness = APPROVED) {
 }
 
 describe('CodeVideoPanel (#9076)', () => {
-  it('shows the provider before a click and does not generate on mount', async () => {
+  it('shows the default-model chip before a click, sends fixed selection when pinned, and does not generate on mount', async () => {
     renderPanel();
-    expect(await screen.findByText(/Stub Provider \/ fixture-model/)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Default model: Stub Provider · fixture-model/ })).toBeInTheDocument();
     const generate = await screen.findByRole('button', { name: 'Generate code video' });
     await waitFor(() => expect(generate).toBeEnabled());
     expect(api.generateMusicVideoCode).not.toHaveBeenCalled();
@@ -102,6 +102,20 @@ describe('CodeVideoPanel (#9076)', () => {
     await waitFor(() => expect(api.generateMusicVideoCode).toHaveBeenCalledWith(
       'mv-1',
       { providerId: 'stub-provider', model: 'fixture-model' },
+      { silent: true },
+    ));
+  });
+
+  it('omits providerId and model in Auto mode', async () => {
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    renderPanel();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
+    const generate = await screen.findByRole('button', { name: 'Generate code video' });
+    await waitFor(() => expect(generate).toBeEnabled());
+    fireEvent.click(generate);
+    await waitFor(() => expect(api.generateMusicVideoCode).toHaveBeenCalledWith(
+      'mv-1',
+      {},
       { silent: true },
     ));
   });

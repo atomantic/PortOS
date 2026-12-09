@@ -3,9 +3,12 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, useParams } from '../lib/router/index.js';
 import { getAskConversation, listAskConversations, streamAskTurn } from '../services/apiAsk.js';
-import { getProviders } from '../services/apiProviders.js';
 import Ask from './Ask.jsx';
 
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
+}));
 vi.mock('../services/apiAsk.js', () => ({
   listAskConversations: vi.fn(),
   getAskConversation: vi.fn(),
@@ -15,7 +18,8 @@ vi.mock('../services/apiAsk.js', () => ({
   streamAskTurn: vi.fn(),
   stopAskTurn: vi.fn(),
 }));
-vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getProviders: vi.fn() }));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../services/apiGoals.js', () => ({ getGoals: vi.fn(async () => ({ goals: [] })) }));
 
 const id = 'ask_123456789_abcdef01';
@@ -34,7 +38,10 @@ function showAsk(path = '/ask') {
 
 describe('Ask', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.resetAllMocks();
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    getActiveProvider.mockResolvedValue({ id: 'text-api', name: 'Text API' });
     listAskConversations.mockResolvedValue({ conversations: [] });
     streamAskTurn.mockResolvedValue();
   });
@@ -61,18 +68,16 @@ describe('Ask', () => {
     expect(await navigator.clipboard.readText()).toBe(answer);
   });
 
-  it('switches mode, filters conversation titles and sends selected scope with local date bounds', async () => {
-    getProviders.mockResolvedValue({ providers: [
-      { id: 'text-api', name: 'Text API', type: 'api', enabled: true, models: ['text-model'] },
-    ] });
+  it('switches mode, filters conversation titles, uses the global default model, and sends selected scope with local date bounds', async () => {
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'text-api', providerName: 'Text API', model: 'text-model', effort: '' }));
     listAskConversations.mockResolvedValue({ conversations: [
       { id, title: 'Garden notes', mode: 'ask' },
       { id: 'ask_234567890_abcdef01', title: 'Planning notes', mode: 'ask' },
     ] });
-    showAsk();
+    const { unmount } = showAsk();
     const user = userEvent.setup();
     await screen.findByText('Garden notes');
-    expect(getProviders).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: /Default model: Text API · text-model/ })).toBeInTheDocument();
     await user.type(screen.getByRole('searchbox', { name: 'Search conversations' }), 'GARDEN');
     expect(screen.getByText('Garden notes')).toBeInTheDocument();
     expect(screen.queryByText('Planning notes')).not.toBeInTheDocument();
@@ -81,10 +86,7 @@ describe('Ask', () => {
     const question = screen.getByRole('textbox', { name: 'Question' });
     expect(question).toHaveFocus();
     await user.type(question, 'Write a draft');
-    await user.click(screen.getByText('Scope & model'));
-    await screen.findByRole('option', { name: 'Text API' });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Provider' }), 'text-api');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'text-model');
+    await user.click(screen.getByText('Scope'));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Calendar window' }), 'custom');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Source limit' }), '24');
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
@@ -106,6 +108,17 @@ describe('Ask', () => {
       },
       maxSources: 24,
     }, expect.any(Object));
+    unmount();
+
+    streamAskTurn.mockClear();
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    showAsk();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Auto question');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(streamAskTurn).toHaveBeenCalledTimes(1);
+    expect(streamAskTurn.mock.calls[0][0]).not.toHaveProperty('providerId');
+    expect(streamAskTurn.mock.calls[0][0]).not.toHaveProperty('model');
   });
 
   it.each([

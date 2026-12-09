@@ -67,14 +67,7 @@ export function setupCosBridge(subscribers) {
   }
 
   let memoryModels;
-  // Starts as "no slice saved", so installs that never set one emit nothing.
-  let defaultModel = 'null';
   settingsEvents.on('settings:updated', (settings) => {
-    const nextDefaultModel = JSON.stringify(settings?.defaultModel ?? null);
-    if (nextDefaultModel !== defaultModel) {
-      defaultModel = nextDefaultModel;
-      emitToOperators('default-model:changed', {});
-    }
     const nextMemoryModels = JSON.stringify([
       settings?.memoryClassifier?.providerId, settings?.memoryClassifier?.model,
       settings?.embeddings?.provider, settings?.embeddings?.model,
@@ -90,9 +83,7 @@ export function setupCosBridge(subscribers) {
   // read failure instead of continuing to offer stale safety settings.
   settingsEvents.on('settings:invalidated', () => {
     memoryModels = undefined;
-    defaultModel = 'null';
     emitToOperators('memory:models:changed', {});
-    emitToOperators('default-model:changed', {});
     emitToOperators('jev:policy', {});
   });
 

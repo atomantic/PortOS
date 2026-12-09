@@ -57,9 +57,14 @@ identifier for shortened labels through an accessible detail or copy action.
 - **One default model.** Actions a person starts run on the global default
   model (`DefaultModelWidget`, in the sidebar footer and phone menu). A
   page shows that chip before its first model action instead of its own
-  picker. In Auto, each action uses its AI Assignment, then the active
-  provider. Override per action only for a capability the default lacks
-  (vision, tool use), or for a choice saved per project.
+  picker. The chip always names the provider, model and effort that will
+  run: a pick saved in this browser, else the system default (the active
+  provider and its default model and effort, which background agents
+  without an AI Assignment also use). "Set as system default" changes only
+  that provider default, never an AI Assignment. Without a browser pick, an
+  action with an AI Assignment keeps it. Override per action only for a
+  capability the default lacks (vision, tool use), or for a choice saved
+  per project.
 - Show the provider, model, operation scope and relevant cost or download
   before model work. Navigation and reading results never start provider work.
   Keep batch scope and concurrency or spend gates visible.

@@ -110,19 +110,20 @@ describe.skipIf(!chrome)('Goals responsive controls', () => {
   it.each(['list', 'tree'])('keeps %s controls usable at phone, tablet and desktop widths', async view => {
     const page = await browser.newPage();
     try {
-      await page.route('**/api/**', route => route.fulfill({ json: {
-        activeProvider: 'provider-1',
-        providers: [
-          { id: 'provider-1', name: 'Example Provider', enabled: true, type: 'api',
-            models: ['example-default', 'example-alternate'], defaultModel: 'example-default' },
-          { id: 'provider-2', name: 'Other Provider', enabled: true, type: 'api',
-            models: ['other-default', 'other-alternate'], defaultModel: 'other-default' },
-        ],
-      } }));
+      await page.route('**/api/**', route => {
+        const pathname = new URL(route.request().url()).pathname;
+        if (pathname === '/api/settings') {
+          return route.fulfill({ json: {} });
+        }
+        if (pathname === '/api/providers/active') {
+          return route.fulfill({ json: { id: 'provider-1', name: 'Example Provider', defaultModel: 'example-default' } });
+        }
+        return route.fulfill({ json: {} });
+      });
       await page.goto(`${origin}goals-test?${view}`);
-      const provider = page.getByRole('combobox', { name: 'AI Provider' });
-      const model = page.getByRole('combobox', { name: 'Model', exact: true });
-      await model.waitFor({ timeout: ASYNC_UTIL_TIMEOUT_MS });
+      const chip = page.getByRole('button', { name: /Default model: Example Provider · example-default/ });
+      const organize = page.getByRole('button', { name: 'Organize', exact: true });
+      await chip.waitFor({ timeout: ASYNC_UTIL_TIMEOUT_MS });
       // Measure only once the pinned face has loaded (the Organize label is 500 12px),
       // so a missing or late webfont fails here rather than skewing widths.
       expect(await page.evaluate(async () => {
@@ -132,20 +133,17 @@ describe.skipIf(!chrome)('Goals responsive controls', () => {
       })).toBe(true);
       for (const [width, height] of [[360, 800], [390, 844], [768, 1024], [1440, 900]]) {
         await page.setViewportSize({ width, height });
-        for (const control of [provider, model, page.getByRole('button', { name: 'Organize', exact: true })]) {
+        for (const control of [chip, organize]) {
           expect(await control.isVisible()).toBe(true);
           expect(await control.isEnabled()).toBe(true);
           const box = await control.boundingBox();
           expect(box.width).toBeGreaterThan(80);
-          expect(box.height).toBeGreaterThanOrEqual(36);
+          expect(box.height).toBeGreaterThanOrEqual(control === chip && width >= 1024 ? 24 : 36);
           expect(box.x).toBeGreaterThanOrEqual(0);
           expect(box.x + box.width).toBeLessThanOrEqual(width);
           expect(box.y + box.height).toBeLessThanOrEqual(height);
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        await provider.selectOption('provider-2');
-        await model.selectOption('other-alternate');
-        expect(await model.inputValue()).toBe('other-alternate');
       }
     } finally { await page.close(); }
   }, 60000);

@@ -857,11 +857,6 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Refresh machine-local recipe choices after an operator decision.',
     payloadSchema: { type: 'object', properties: { id: { type: 'string' }, decision: { type: 'string' } }, required: ['id', 'decision'], additionalProperties: false },
   },
-  'default-model:changed': {
-    direction: 'server-to-client',
-    summary: 'Invalidate the global default model after a settings change; reread it.',
-    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
-  },
   'memory:models:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate memory embedding and classifier availability after settings change.',

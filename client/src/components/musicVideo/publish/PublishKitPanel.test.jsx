@@ -10,8 +10,9 @@ import * as apiCore from '../../../services/apiCore.js';
 import { MockEventSource, lastEventSource } from '../../../test/mockEventSource.js';
 import useMusicVideoPublishKit from '../stages/useMusicVideoPublishKit.js';
 
-vi.mock('../../../hooks/useProviderModels.js', () => ({
-  default: () => ({ providers: [], selectedProviderId: '', selectedModel: '', availableModels: [], setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn() }),
+vi.mock('../../../hooks/useDefaultModel', () => ({
+  default: () => ({ mode: 'auto', providerId: '', model: '', effort: '', activeProvider: null, loading: false }),
+  defaultModelSelection: () => ({ providerId: '', model: '', effort: '' }),
 }));
 vi.mock('../../../lib/clipboard.js', () => ({ copyToClipboard: vi.fn() }));
 vi.mock('../../media/VideoUpscaleDrawer.jsx', () => ({

@@ -17,12 +17,12 @@ vi.mock('../../services/apiMusicVideo.js', () => ({
   applyMusicVideoTreatment: vi.fn(),
   syncMusicVideoTreatmentFromShotSheet: vi.fn(),
 }));
-vi.mock('../../hooks/useProviderModels.js', () => ({
-  default: () => ({
-    providers: [], selectedProviderId: '', selectedModel: '', availableModels: [],
-    setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn(),
-  }),
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../ui/Toast');
 
 import * as api from '../../services/apiMusicVideo.js';
@@ -83,7 +83,12 @@ function Harness({ initial = PROJECT }) {
   );
 }
 
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => {
+  localStorage.clear();
+  vi.clearAllMocks();
+  localStorage.removeItem('portos.defaultModel.browserPick');
+  getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+});
 
 describe('TreatmentPanel apply review', () => {
   it('keeps a hand-edited prompt by default and overwrites it only with the reviewed fingerprint', async () => {
@@ -154,6 +159,31 @@ describe('useMusicVideoTreatment across a project switch', () => {
 });
 
 describe('TreatmentPanel edits and compile', () => {
+  it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
+    api.compileMusicVideoTreatment.mockResolvedValue({ treatment: { ...TREATMENT, revision: 4 }, aiUsed: true });
+    const { unmount } = render(<Harness />);
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Recompile with AI/i }));
+    await waitFor(() => expect(api.compileMusicVideoTreatment).toHaveBeenCalledWith(
+      'mv-1',
+      { baseRevision: 3, useAi: true, providerId: 'llm', model: 'model-a' },
+      { silent: true },
+    ));
+    unmount();
+
+    api.compileMusicVideoTreatment.mockClear();
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    render(<Harness />);
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Recompile with AI/i }));
+    await waitFor(() => expect(api.compileMusicVideoTreatment).toHaveBeenCalledWith(
+      'mv-1',
+      { baseRevision: 3, useAi: true },
+      { silent: true },
+    ));
+  });
+
   it('compiles only on an explicit click, and not before the song is analyzed', async () => {
     api.compileMusicVideoTreatment.mockResolvedValue({ treatment: { ...TREATMENT, revision: 4 }, aiUsed: false, aiSkippedReason: 'not-requested' });
     const { unmount } = render(<Harness initial={{ ...PROJECT, audioAnalysis: null }} />);
@@ -259,22 +289,25 @@ it('shows union totals and explicit exceptions before Apply, and pins a director
 
 describe('TreatmentPanel brief and direction', () => {
   const noop = { save: vi.fn(), compile: vi.fn(), compiling: false };
-  it('shows the brief without a fold before any shots, and explains what direction needs instead of compiling 0 shots', () => {
+  it('shows the brief without a fold before any shots, and explains what direction needs instead of compiling 0 shots', async () => {
     const { container } = render(<TreatmentPanel project={{ ...PROJECT, scenes: [] }} treatment={noop} />);
+    await act(async () => {});
     expect(container.querySelector('details')).toBeNull();
     expect(screen.getByLabelText('Audience')).toBeTruthy();
     expect(screen.getByText('The planner reads this brief when it plans shots.')).toBeTruthy();
     expect(screen.getByText('Plan the shots to direct them one by one.')).toBeTruthy();
     expect(screen.queryByText('Draft without AI')).toBeNull();
   });
-  it('offers compile beside the brief once scenes exist', () => {
+  it('offers compile beside the brief once scenes exist', async () => {
     render(<TreatmentPanel project={PROJECT} treatment={noop} />);
+    await act(async () => {});
     expect(screen.getByText('Draft without AI')).toBeTruthy();
     expect(screen.getByLabelText('Audience')).toBeTruthy();
     expect(screen.queryByText('Plan the shots to direct them one by one.')).toBeNull();
   });
-  it('warns before a treatment edit that an approved storyboard will need re-approval (#10141)', () => {
+  it('warns before a treatment edit that an approved storyboard will need re-approval (#10141)', async () => {
     const { rerender } = render(<TreatmentPanel project={PROJECT} treatment={noop} storyboardApproved />);
+    await act(async () => {});
     expect(screen.getByRole('note')).toHaveTextContent('Editing the treatment will need re-approval of the storyboard');
     rerender(<TreatmentPanel project={PROJECT} treatment={noop} />);
     expect(screen.queryByRole('note')).toBeNull();

@@ -1,11 +1,3 @@
-import { useState } from 'react';
-import ProviderModelSelector from '../components/ProviderModelSelector.jsx';
-import ListLoadError from '../components/ui/ListLoadError';
-import useListResource from '../hooks/useListResource';
-import { getProviders } from '../services/apiProviders.js';
-import { resolveProviderModelOptions } from '../lib/providers/providerModels.js';
-import { modelOption } from '../components/providers/providerSelectorModel.js';
-
 const WINDOWS = [
   ['', 'Default'],
   ['all', 'All time'],
@@ -18,13 +10,6 @@ const WINDOWS = [
 const SOURCES = [6, 12, 24, 36];
 const DAY_MS = 86_400_000;
 const field = 'w-full min-w-0 min-h-[44px] rounded-md bg-port-bg border border-port-border px-2 text-sm';
-const scopeSelectionPolicy = {
-  model: (option) => {
-    const value = modelOption(option)?.value;
-    return typeof value === 'string' && value.length > 0 && value.length <= 200;
-  },
-};
-const fetchProviders = async () => (await getProviders({ silent: true })).providers;
 
 function customTimeWindow(startDate, endDate) {
   if (!startDate || !endDate || startDate > endDate) return null;
@@ -59,24 +44,16 @@ export function askScopePayload({ providerId, model, window, startDate, endDate,
 }
 
 export default function AskScope({ scope, setScope, disabled }) {
-  const [opened, setOpened] = useState(false);
-  const { items, state, error, retry } = useListResource(fetchProviders, { enabled: opened });
-  const providers = items.filter((provider) => provider.id.length <= 100 && ['api', 'cli'].includes(provider.type));
-  const provider = providers.find(({ id }) => id === scope.providerId);
-  const models = provider ? resolveProviderModelOptions(provider, scope.model).models : [];
   const chipLabels = [
-    scope.providerId && (provider?.name || scope.providerId),
-    scope.model,
     scope.window && `Calendar: ${WINDOWS.find(([value]) => value === scope.window)?.[1]}`,
     scope.maxSources && scope.maxSources !== '12' && `Up to ${scope.maxSources} sources`,
   ].filter(Boolean);
   const update = (patch) => setScope((prev) => ({ ...prev, ...patch }));
 
   return (
-    <details className="mb-2 rounded-md border border-port-border bg-port-bg/40"
-      onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
+    <details className="mb-2 rounded-md border border-port-border bg-port-bg/40">
       <summary className="min-h-[44px] cursor-pointer px-3 py-2 text-sm text-gray-300">
-        Scope &amp; model
+        Scope
         {chipLabels.length > 0 && (
           <span className="ml-2 inline-flex max-w-full flex-wrap gap-1 align-middle">
             {chipLabels.map((label, index) => (
@@ -86,21 +63,6 @@ export default function AskScope({ scope, setScope, disabled }) {
         )}
       </summary>
       <fieldset disabled={disabled} className="min-w-0 px-3 pb-3 space-y-2">
-        {state === 'error' && <ListLoadError what="providers" error={error} onRetry={retry} />}
-        <ProviderModelSelector
-          providers={providers}
-          selectedProviderId={scope.providerId || ''}
-          selectedModel={scope.model || ''}
-          availableModels={models}
-          onProviderChange={(providerId) => update({ providerId, model: '' })}
-          onModelChange={provider ? (model) => update({ model }) : undefined}
-          selectionPolicy={scopeSelectionPolicy}
-          loading={state === 'loading'}
-          emptyProviderOption="Server default"
-          emptyModelOption="Provider default"
-          compose={false}
-          showExecutionOptions={false}
-        />
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
           <label className="min-w-0 text-xs text-gray-400">Calendar window
             <select className={field} value={scope.window || ''} onChange={(event) => update({ window: event.target.value })}>

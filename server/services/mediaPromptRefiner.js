@@ -3,7 +3,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { extractNonPlaceholderJson } from '../lib/jsonExtract.js';
 import { clampToCharLimit, trimTo } from '../lib/textUtils.js';
 import { resolveEffectiveModel, runPromptThroughProvider } from './promptRunner.js';
-import { getProviderById } from './provider/providers.js';
+import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativeLatitude.js';
 import { promptAddition } from '../lib/modelInput.js';
 
@@ -129,7 +129,7 @@ export async function refineMediaPrompt({
   // bubble through the centralized error handler as 5xx. getProviderById
   // returns null for not-found, which is what 404 PROVIDER_NOT_FOUND is for —
   // don't swallow other rejections into that 404.
-  const provider = await getProviderById(providerId);
+  const provider = providerId ? await getProviderById(providerId) : await getActiveProvider();
   if (!provider) {
     throw new ServerError('Provider not found', { status: 404, code: 'PROVIDER_NOT_FOUND' });
   }

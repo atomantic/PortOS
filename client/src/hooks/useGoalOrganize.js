@@ -17,12 +17,15 @@ export function useGoalOrganize(onRefresh) {
   const busy = useRef(false);
   const organizeButtonRef = useRef(null);
 
-  const requestOrganize = async ({ providerId, model }) => {
+  const requestOrganize = async ({ providerId, model } = {}) => {
     if (busy.current) return;
-    if (!providerId) { toast.error('No API provider available'); return; }
     busy.current = true;
     setOrganizing(true);
-    const result = await organizeGoals({ providerId, model }, { silent: true }).catch(() => null);
+    const body = {
+      ...(providerId ? { providerId } : {}),
+      ...(model ? { model } : {}),
+    };
+    const result = await organizeGoals(body, { silent: true }).catch(() => null);
     busy.current = false;
     setOrganizing(false);
     if (result) setOrgSuggestion(result);

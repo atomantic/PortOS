@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import CodePanel from '../music/CodePanel';
-import ProviderModelSelector from '../ProviderModelSelector';
-import useProviderModels from '../../hooks/useProviderModels';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { ensureCodeAnimationSoundtrackTrack } from '../../services/apiCodeAnimation.js';
 import { formatCount } from '../../lib/formatters';
 
@@ -28,47 +28,13 @@ export function animationScript(job) {
  * becomes the animation's audio.
  */
 export default function CodeAnimationCodeScore({
-  job, trackId, description, filmSec, pin, onPinChange, onSaved,
+  job, trackId, description, filmSec, onSaved,
 }) {
   const [script, setScript] = useState(() => animationScript(job));
-  const [effort, setEffort] = useState(pin?.effort || '');
-  const [pinApplied, setPinApplied] = useState(false);
   useEffect(() => { setScript(animationScript(job)); }, [job?.id]);
-
-  const {
-    providers, selectedProviderId, selectedModel, availableModels,
-    setSelectedProviderId, setSelectedModel, loading,
-  } = useProviderModels({ silent: true, withEffort: true });
-
-  // Open on the last pick, else on the provider that wrote the animation.
-  useEffect(() => {
-    if (pinApplied || loading || !providers.length) return;
-    setPinApplied(true);
-    const wanted = pin?.providerId ? pin : { providerId: job?.providerId, model: job?.model };
-    const provider = providers.find((item) => item.id === wanted.providerId);
-    if (!provider) return;
-    setSelectedProviderId(provider.id);
-    const models = (provider.models?.length ? provider.models : [provider.defaultModel])
-      .map((model) => (typeof model === 'string' ? model : model?.id)).filter(Boolean);
-    if (wanted.model && models.includes(wanted.model)) setSelectedModel(wanted.model);
-  }, [pinApplied, loading, providers, pin, job?.providerId, job?.model, setSelectedProviderId, setSelectedModel]);
-
-  const remember = (patch) => onPinChange({ providerId: selectedProviderId || '', model: selectedModel || '', effort, ...patch });
-
-  const providerPicker = (
-    <ProviderModelSelector
-      providers={providers}
-      selectedProviderId={selectedProviderId}
-      selectedModel={selectedModel}
-      availableModels={availableModels}
-      onProviderChange={(providerId) => { setSelectedProviderId(providerId); setEffort(''); remember({ providerId, model: '', effort: '' }); }}
-      onModelChange={(model) => { setSelectedModel(model); remember({ model }); }}
-      effort={effort}
-      onEffortChange={(next) => { setEffort(next); remember({ effort: next }); }}
-      disabled={loading}
-      layout="stacked"
-    />
-  );
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
+  const providerPicker = <DefaultModelRunsOn />;
 
   return (
     <div className="space-y-3">
@@ -89,9 +55,9 @@ export default function CodeAnimationCodeScore({
         scene={script}
         fixedLengthSec={filmSec || null}
         title=""
-        providerId={selectedProviderId}
-        model={selectedModel}
-        effort={effort}
+        providerId={selection.providerId}
+        model={selection.model}
+        effort={selection.effort}
         providerPicker={providerPicker}
         onRendered={onSaved}
       />

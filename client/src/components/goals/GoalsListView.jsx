@@ -13,9 +13,8 @@ import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath } from './goalConstants
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import EmptyState from '../EmptyState';
-import useProviderModels from '../../hooks/useProviderModels';
-import ProviderModelSelector from '../ProviderModelSelector';
-import { enabledApiProviderFilter } from '../../lib/providers/providerTypes';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 
 // Arrow keys step row-to-row through the tree instead of nudging the drag 25px
 // at a time. The dragged goal's own row is skipped: it IS a drop target (every
@@ -231,10 +230,8 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
   const { isCreating, createGoal, quickAddGoal } = useGoalCreate(onRefresh);
   const { organizing, orgSuggestion, applyingOrg, requestOrganize, applySuggestion, dismiss, organizeButtonRef } = useGoalOrganize(onRefresh);
   const [draggedGoal, setDraggedGoal] = useState(null);
-  const {
-    providers, selectedProviderId, selectedModel, availableModels,
-    setSelectedProviderId, setSelectedModel, loading: providersLoading
-  } = useProviderModels({ filter: enabledApiProviderFilter });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   const navigate = useNavigate();
 
@@ -311,7 +308,10 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
     if (await quickAddGoal(quickAdd, DEFAULT_NEW_GOAL)) setQuickAdd('');
   };
 
-  const handleOrganize = () => requestOrganize({ providerId: selectedProviderId, model: selectedModel });
+  const handleOrganize = () => requestOrganize({
+    ...(selection.providerId ? { providerId: selection.providerId } : {}),
+    ...(selection.model ? { model: selection.model } : {}),
+  });
 
   const handleDragStart = useCallback((event) => {
     setDraggedGoal(event.active.data.current?.goal || null);
@@ -413,23 +413,11 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
           </div>
           {(data?.flat?.length ?? 0) >= 2 && (
             <div className="flex flex-wrap items-center gap-2 w-full min-w-0 sm:w-auto">
-              <div className="w-full min-w-0 sm:w-auto sm:flex-1">
-                <ProviderModelSelector
-                  providers={providers}
-                  selectedProviderId={selectedProviderId}
-                  selectedModel={selectedModel}
-                  availableModels={availableModels}
-                  onProviderChange={setSelectedProviderId}
-                  onModelChange={setSelectedModel}
-                  label="AI Provider"
-                  disabled={organizing || providersLoading}
-                  compact
-                />
-              </div>
+              <DefaultModelRunsOn />
               <button
                 ref={organizeButtonRef}
                 onClick={handleOrganize}
-                disabled={organizing || !selectedProviderId}
+                disabled={organizing}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 disabled:opacity-50 min-h-[40px] whitespace-nowrap"
                 title="AI analyzes your goals, suggests an apex north-star goal, and organizes everything into a hierarchy"
               >

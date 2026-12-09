@@ -2,25 +2,21 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { mockProviders, mockRefine, mockPreview } = vi.hoisted(() => ({
-  mockProviders: vi.fn(),
+const { mockGetActiveProvider, mockRefine, mockPreview } = vi.hoisted(() => ({
+  mockGetActiveProvider: vi.fn(),
   mockRefine: vi.fn(),
   mockPreview: vi.fn(),
 }));
 
-vi.mock('../../services/apiProviders.js', () => ({ getProviders: (...args) => mockProviders(...args) }));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: (...args) => mockGetActiveProvider(...args),
+}));
 vi.mock('../../services/apiMoodBoard.js', () => ({
   refineMoodBoardTaste: (...args) => mockRefine(...args),
   previewMoodBoardTasteRefine: (...args) => mockPreview(...args),
 }));
 vi.mock('../ui/Toast');
-vi.mock('../ProviderModelSelector', () => ({
-  default: ({ providers, selectedProviderId, onProviderChange }) => (
-    <select aria-label="Provider" value={selectedProviderId} onChange={(event) => onProviderChange(event.target.value)}>
-      {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.id}</option>)}
-    </select>
-  ),
-}));
 vi.mock('../imageGen/GalleryImagePicker', () => ({
   default: ({ open, onSelect }) => (open
     ? <button type="button" onClick={() => onSelect({ filename: 'ref.png', previewUrl: '/data/images/ref.png' })}>Use ref.png</button>
@@ -41,13 +37,10 @@ const board = {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   mockRefine.mockReset();
   mockPreview.mockReset();
-  mockProviders.mockResolvedValue({ activeProvider: 'example-api', providers: [
-    { id: 'example-api', enabled: true, type: 'api', defaultModel: 'm', models: ['m'] },
-    { id: 'example-claude-tui', enabled: true, type: 'tui', command: 'claude', defaultModel: 't', models: ['t'] },
-    { id: 'example-off', enabled: false, type: 'cli', command: 'claude', defaultModel: 'x', models: ['x'] },
-  ] });
+  mockGetActiveProvider.mockResolvedValue({ id: 'example-claude-tui', name: 'Claude TUI' });
   mockPreview.mockResolvedValue({
     sentPrompt: 'PortOS task\n\nKeep the bezel', promptAdditions: [{ id: 'refine-task', label: 'Refine task', text: 'PortOS task' }],
     imageDelivery: 'files', provider: { name: 'Claude TUI' }, images: [],
@@ -55,16 +48,14 @@ beforeEach(() => {
 });
 
 describe('MoodBoardDemoRefine', () => {
-  it('runs a TUI provider on the picked pins, reference image, and instructions', async () => {
+  it('sends the fixed default model on the picked pins, reference image, and instructions', async () => {
     const onBoardChange = vi.fn();
     const onDone = vi.fn();
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'example-claude-tui', providerName: 'Claude TUI', model: 't', effort: 'high' }));
     mockRefine.mockResolvedValue({ ...board, taste: { ...board.taste, demoHtml: '<p>new</p>' } });
     render(<MoodBoardDemoRefine board={board} onBoardChange={onBoardChange} onDone={onDone} />);
 
-    const select = await screen.findByRole('combobox', { name: 'Provider' });
-    await waitFor(() => expect(screen.getAllByRole('option').map((option) => option.value)).toEqual(['example-api', 'example-claude-tui']));
-    await userEvent.selectOptions(select, 'example-claude-tui');
-
+    expect(await screen.findByRole('button', { name: /Default model: Claude TUI · t · high/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Pin 3/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Pin 1: bezel' }));
     await userEvent.click(screen.getByRole('button', { name: 'Pick or upload' }));
@@ -80,14 +71,24 @@ describe('MoodBoardDemoRefine', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Refine demo' }));
     await waitFor(() => expect(onBoardChange).toHaveBeenCalled());
     expect(mockRefine).toHaveBeenCalledWith('mb-1', expect.objectContaining({
-      providerId: 'example-claude-tui', itemIds: ['p1'], instructions: 'Keep the bezel', referenceImage: 'ref.png',
+      providerId: 'example-claude-tui', model: 't', effort: 'high', itemIds: ['p1'], instructions: 'Keep the bezel', referenceImage: 'ref.png',
     }), { silent: true });
     expect(onDone).toHaveBeenCalled();
   });
 
+  it('sends no provider in Auto mode', async () => {
+    mockRefine.mockResolvedValue({ ...board, taste: { ...board.taste, demoHtml: '<p>new</p>' } });
+    render(<MoodBoardDemoRefine board={board} onBoardChange={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Instructions'), 'Warmer tones');
+    await userEvent.click(screen.getByRole('button', { name: 'Refine demo' }));
+    await waitFor(() => expect(mockRefine).toHaveBeenCalled());
+    expect(mockRefine.mock.calls[0][1]).not.toHaveProperty('providerId');
+  });
+
   it('keeps Refine off until there are instructions', async () => {
     render(<MoodBoardDemoRefine board={board} onBoardChange={vi.fn()} />);
-    await screen.findByRole('combobox', { name: 'Provider' });
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refine demo' })).toBeDisabled();
     expect(mockPreview).not.toHaveBeenCalled();
   });

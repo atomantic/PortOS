@@ -4,7 +4,8 @@ import { MemoryRouter } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getApps: vi.fn(),
-  getProviders: vi.fn().mockResolvedValue({ providers: [], activeProvider: null }),
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
   getAllowedCommands: vi.fn(),
   createRun: vi.fn(),
   stopRun: vi.fn(),
@@ -13,7 +14,8 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/apiApps.js', () => ({ getApps: api.getApps }));
-vi.mock('../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings: api.getSettings }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider: api.getActiveProvider }));
 vi.mock('../services/apiCommands.js', () => ({
   getAllowedCommands: api.getAllowedCommands,
   executeCommand: api.executeCommand,
@@ -32,8 +34,10 @@ import { RunnerPage } from './RunnerPage';
 
 describe('RunnerPage list resources (#12171)', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    api.getProviders.mockResolvedValue({ providers: [], activeProvider: null });
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    api.getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
   });
 
   it('shows error row with Retry when workspaces fail to load, and recovers on retry', async () => {
@@ -111,5 +115,33 @@ describe('RunnerPage list resources (#12171)', () => {
 
     expect(await screen.findByText('No allowed commands configured')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
+    api.getApps.mockResolvedValue([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
+    api.getAllowedCommands.mockResolvedValue([]);
+    api.createRun.mockResolvedValue({ runId: 'run-1' });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
+
+    const { unmount } = render(<MemoryRouter><RunnerPage /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Check status' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(api.createRun).toHaveBeenCalledWith(expect.objectContaining({
+      providerId: 'llm',
+      model: 'model-a',
+      prompt: 'Check status',
+    })));
+    unmount();
+
+    api.createRun.mockClear();
+    localStorage.removeItem('portos.defaultModel.browserPick');
+    render(<MemoryRouter><RunnerPage /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Auto check' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(api.createRun).toHaveBeenCalledTimes(1));
+    expect(api.createRun.mock.calls[0][0]).not.toHaveProperty('providerId');
+    expect(api.createRun.mock.calls[0][0]).not.toHaveProperty('model');
   });
 });

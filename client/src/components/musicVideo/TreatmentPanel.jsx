@@ -2,8 +2,8 @@ import { useState } from 'react';
 import LlmRouteNote from './LlmRouteNote.jsx';
 import { Sparkles, Wand2, AlertTriangle, Plus, Trash2, RefreshCw } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
-import useProviderModels from '../../hooks/useProviderModels.js';
-import ProviderModelSelector from '../ProviderModelSelector.jsx';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import { formatTimecode } from '../../lib/formatters.js';
 import MediumPlanSummary from './MediumPlanSummary.jsx';
 import TreatmentShotList from './TreatmentShotList.jsx';
@@ -91,9 +91,8 @@ export default function TreatmentPanel({ project, treatment: api, storyboardAppr
   };
   const notes = brief.referenceNotes || [];
   const urlValid = !noteUrl.trim() || /^https?:\/\/\S+$/i.test(noteUrl.trim());
-  const {
-    providers, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel,
-  } = useProviderModels({ allowDefault: true, silent: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const analyzed = !!project.audioAnalysis;
   const hasSheet = (project.scenes || []).some((scene) => scene?.shotSheet);
 
@@ -194,25 +193,13 @@ export default function TreatmentPanel({ project, treatment: api, storyboardAppr
       {part !== 'brief' && hasScenes && (
         <>
         <div className="flex flex-wrap items-center gap-2">
-          {providers.length > 0 && (
-            <ProviderModelSelector
-              providers={providers}
-              selectedProviderId={selectedProviderId}
-              selectedModel={selectedModel}
-              availableModels={availableModels}
-              onProviderChange={setSelectedProviderId}
-              onModelChange={setSelectedModel}
-              label="AI provider"
-              disabled={api.compiling}
-              modelDisabled={availableModels.length === 0}
-              compact
-              alwaysShowModel
-              emptyProviderOption="Active provider (default)"
-              emptyModelOption="Default model"
-            />
-          )}
+          <DefaultModelRunsOn />
           <button type="button" disabled={!analyzed || api.compiling}
-            onClick={() => api.compile({ useAi: true, providerId: selectedProviderId, model: selectedModel })}
+            onClick={() => api.compile({
+              useAi: true,
+              ...(selection.providerId ? { providerId: selection.providerId } : {}),
+              ...(selection.model ? { model: selection.model } : {}),
+            })}
             className="flex items-center gap-1 bg-port-accent text-white disabled:opacity-50 rounded px-2 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
             <Sparkles size={13} /> {api.compiling ? 'Compiling…' : (arc ? 'Recompile with AI' : 'Compile with AI')}
           </button>

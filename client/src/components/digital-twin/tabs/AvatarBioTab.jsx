@@ -16,8 +16,8 @@ import toast from '../../ui/Toast';
 import { formatCount } from '../../../lib/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 import BrailleSpinner from '../../BrailleSpinner';
-import useProviderModels from '../../../hooks/useProviderModels';
-import ProviderModelSelector from '../../ProviderModelSelector';
+import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import { copyToClipboard } from '../../../lib/clipboard';
 
 const LENGTHS = [
@@ -55,10 +55,8 @@ function CopyButton({ getText, label = 'Copy' }) {
 
 export default function AvatarBioTab() {
   const navigate = useNavigate();
-  const {
-    providers, selectedProviderId, selectedModel, availableModels,
-    setSelectedProviderId, setSelectedModel, loading: providersLoading
-  } = useProviderModels();
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   const [length, setLength] = useState('persona');
   const [bio, setBio] = useState(null);
@@ -104,15 +102,15 @@ export default function AvatarBioTab() {
   }, [length, loadBio]);
 
   const handlePolish = async () => {
-    if (!selectedProviderId || !selectedModel) {
-      toast.error('Select a provider and model');
-      return;
-    }
     const gen = genRef.current;
     setPolishing(true);
     setPolished(null);
-    const res = await polishAvatarBio(selectedProviderId, selectedModel, length, { silent: true })
-      .catch((err) => ({ error: err.message }));
+    const res = await polishAvatarBio(
+      selection.providerId || undefined,
+      selection.model || undefined,
+      length,
+      { silent: true },
+    ).catch((err) => ({ error: err.message }));
 
     if (!mountedRef.current || gen !== genRef.current) return; // length changed mid-refine — drop stale result
     if (res?.error && res.rawResponse) {
@@ -239,22 +237,12 @@ export default function AvatarBioTab() {
           nothing is invented.
         </p>
 
-        {!providersLoading && providers.length > 0 && (
-          <ProviderModelSelector
-            providers={providers}
-            selectedProviderId={selectedProviderId}
-            selectedModel={selectedModel}
-            availableModels={availableModels}
-            onProviderChange={setSelectedProviderId}
-            onModelChange={setSelectedModel}
-            disabled={polishing}
-          />
-        )}
+        <DefaultModelRunsOn />
 
         <div className="flex justify-end">
           <button
             onClick={handlePolish}
-            disabled={polishing || !selectedProviderId || !selectedModel}
+            disabled={polishing}
             className="flex items-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {polishing ? (
