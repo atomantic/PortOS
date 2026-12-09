@@ -532,6 +532,19 @@ html[data-port-theme] select {
     background var(--port-motion-fast) ease;
 }
 
+/* The music studio editor lays a transparent textarea over a highlighted copy
+   of its text (StudioEditor.jsx): the field keeps the caret and selection but
+   must not paint its own text or surface over the colors beneath. */
+html[data-port-theme] textarea.port-code-overlay,
+textarea.port-code-overlay {
+  background: transparent !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  font-family: var(--port-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace) !important;
+}
+
 html[data-port-theme] input::placeholder,
 html[data-port-theme] textarea::placeholder {
   color: rgb(var(--port-text-muted));

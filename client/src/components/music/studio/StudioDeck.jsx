@@ -1,0 +1,447 @@
+/**
+ * StudioDeck — the player of the music studio: transport, intensity, a
+ * ridgeline spectrum with an output meter, and one color-coded lane per
+ * track with its level fader. Shared by every code music engine.
+ *
+ * The deck is engine-agnostic. It reads a score preview
+ * (`{ bpm, bars, seconds, tracks, events }`), optional rendered lane
+ * waveforms (`peaks`, min/max pairs per track), and a `controls` object
+ * (`start, stop, pause, resume, seek, position, loops, analyser,
+ * setIntensity, intensity, setTrackLevel, trackPeaks`); every control is
+ * optional, and a missing one hides or disables its part. Lane colors come
+ * from `studioColor`, the same source the editor uses for sections.
+ *
+ * The three cards are direct children of a `display: contents` root so the
+ * host grid can place them around the editor (transport above it on a
+ * phone, the whole deck beside it on a wide screen).
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import useKeyCapture from '../../../hooks/useKeyCapture';
+import { noPointerFocusSurfaceProps } from '../../../lib/a11yKeyboard.js';
+import { formatTimecode } from '../../../lib/formatters';
+import { Loader2, Pause, Play, Square } from '../../icons';
+import { GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
+import {
+  WALZER_DEFAULT_INTENSITY as DEFAULT_INTENSITY,
+  clampWalzerIntensity as clampIntensity,
+  readWalzerPreview as readScorePreview,
+  walzerBarAt as barAt,
+  walzerSeekSeconds as seekSeconds,
+} from '../walzerLanes';
+import { decibelLevel, drawLane, drawRidgeline, fitCanvas, spectrumBands, spectrumPosition } from './studioCanvas';
+import { studioColor } from './studioCode';
+
+const CARD = 'min-w-0 rounded-lg border border-port-border bg-port-card p-3';
+const STAT_LABEL = 'text-[10px] uppercase tracking-wider text-gray-500';
+const SPECTRUM_BANDS = 56;
+const SPECTRUM_ROWS = 22;
+const SPECTRUM_STEP_MS = 60;
+const FREQ_MARKS = [[63, '63'], [250, '250'], [1000, '1K'], [4000, '4K']];
+const METER_FLOOR_DB = -48;
+
+const clockOf = (controls) => ({
+  position: controls?.position?.() ?? 0,
+  loops: controls?.loops?.() ?? 0,
+});
+
+const themeColor = (element, name, fallback) => {
+  const value = globalThis.getComputedStyle?.(element)?.getPropertyValue(name)?.trim();
+  return value ? `rgb(${value})` : fallback;
+};
+
+function Stat({ label, name, children }) {
+  return (
+    <div className="min-w-0">
+      <div className={STAT_LABEL}>{label}</div>
+      <div aria-label={name} className="truncate font-mono text-sm tabular-nums text-gray-200">{children}</div>
+    </div>
+  );
+}
+
+function LaneCanvas({ peaks, events, seconds, color }) {
+  const canvasRef = useRef(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const draw = () => {
+      const ctx = fitCanvas(canvas);
+      if (ctx) drawLane(ctx, { peaks, events, seconds, color });
+    };
+    draw();
+    if (typeof ResizeObserver !== 'function' || !canvas) return undefined;
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [peaks, events, seconds, color]);
+  return <canvas ref={canvasRef} className="block h-full w-full" />;
+}
+
+function Spectrum({ analyser, active }) {
+  const canvasRef = useRef(null);
+  const meterRef = useRef(null);
+  const dbRef = useRef(null);
+  const sampleRate = analyser?.context?.sampleRate || 44100;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!analyser || !active || !canvas || typeof analyser.getByteFrequencyData !== 'function') return undefined;
+    const decibels = typeof analyser.getFloatFrequencyData === 'function';
+    const bins = new (decibels ? Float32Array : Uint8Array)(analyser.frequencyBinCount || 0);
+    const wave = typeof analyser.getFloatTimeDomainData === 'function' ? new Float32Array(analyser.fftSize || 2048) : null;
+    const rows = [];
+    const line = themeColor(canvas, '--port-accent', '#a78bfa');
+    const fill = themeColor(canvas, '--port-card', '#111');
+    let frame = 0;
+    let last = 0;
+    let held = METER_FLOOR_DB;
+    let ceiling = 0.2;
+    const draw = (now) => {
+      frame = requestAnimationFrame(draw);
+      if (now - last < SPECTRUM_STEP_MS || !bins.length) return;
+      last = now;
+      if (decibels) analyser.getFloatFrequencyData(bins);
+      else analyser.getByteFrequencyData(bins);
+      const row = rows.length >= SPECTRUM_ROWS ? rows.pop() : new Float32Array(SPECTRUM_BANDS);
+      spectrumBands(bins, sampleRate, SPECTRUM_BANDS, row, decibels ? decibelLevel : undefined);
+      // Follow the song's own loudness so a quiet intro still draws a readable ridge.
+      let top = 0;
+      for (let i = 0; i < row.length; i += 1) top = Math.max(top, row[i]);
+      ceiling = Math.max(top, ceiling * 0.99, 0.2);
+      for (let i = 0; i < row.length; i += 1) row[i] = Math.min(1, row[i] / ceiling);
+      rows.unshift(row);
+      const ctx = fitCanvas(canvas);
+      if (ctx) drawRidgeline(ctx, rows, { line, fill });
+      if (wave && meterRef.current) {
+        analyser.getFloatTimeDomainData(wave);
+        let peak = 0;
+        for (let i = 0; i < wave.length; i += 1) peak = Math.max(peak, Math.abs(wave[i]));
+        const db = peak > 0 ? Math.max(METER_FLOOR_DB, 20 * Math.log10(peak)) : METER_FLOOR_DB;
+        held = Math.max(db, held - 1.5);
+        meterRef.current.style.height = `${Math.max(0, Math.min(100, (1 - held / METER_FLOOR_DB) * 100))}%`;
+        if (dbRef.current) dbRef.current.textContent = held <= METER_FLOOR_DB ? '-∞' : held.toFixed(1);
+      }
+    };
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [analyser, active, sampleRate]);
+
+  return (
+    <div className="flex items-stretch gap-3">
+      <div className="min-w-0 flex-1">
+        <canvas ref={canvasRef} role="img" aria-label="Live spectrum" className="block h-28 w-full @md:h-36" />
+        <div aria-hidden="true" className="relative mt-1 h-3 font-mono text-[10px] text-gray-500">
+          {FREQ_MARKS.map(([hz, label]) => (
+            <span key={hz} className="absolute -translate-x-1/2" style={{ left: `${spectrumPosition(hz, sampleRate) * 100}%` }}>{label}</span>
+          ))}
+        </div>
+      </div>
+      <div className="flex w-9 shrink-0 flex-col items-center gap-1">
+        <span className={STAT_LABEL}>Out</span>
+        <div className="relative w-2 flex-1 overflow-hidden rounded-full bg-port-border">
+          <span ref={meterRef} className="absolute inset-x-0 bottom-0 rounded-full bg-port-accent" style={{ height: '0%' }} />
+        </div>
+        <span ref={dbRef} aria-label="Output level in decibels" className="font-mono text-[10px] tabular-nums text-gray-400">-∞</span>
+      </div>
+    </div>
+  );
+}
+
+function seekRatio(event) {
+  const rect = event.currentTarget.getBoundingClientRect();
+  if (!rect.width) return 0;
+  return (event.clientX - rect.left) / rect.width;
+}
+
+export default function StudioDeck({
+  score = null,
+  peaks = null,
+  error = '',
+  playing = false,
+  paused = false,
+  busy = false,
+  canPlay = true,
+  controls,
+  engineInfo = '',
+}) {
+  const preview = useMemo(() => readScorePreview(score), [score]);
+  const laneEvents = useMemo(() => {
+    const events = Array.isArray(score?.events) ? score.events : [];
+    return preview.lanes.map((lane) => events.filter((event) => event?.track === lane.trackIndex));
+  }, [score, preview]);
+  const [clock, setClock] = useState(() => clockOf(controls));
+  const [intensity, setIntensity] = useState(() => clampIntensity(controls?.intensity?.()));
+  const [levels, setLevels] = useState({});
+  const controlsRef = useRef(controls);
+  controlsRef.current = controls;
+  const lanesRef = useRef(null);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    let frame = 0;
+    const tick = () => {
+      const next = clockOf(controlsRef.current);
+      setClock((prev) => (prev.position === next.position && prev.loops === next.loops ? prev : next));
+      // Live lane meters are written straight to the dots: no React work per frame.
+      const live = controlsRef.current?.trackPeaks?.();
+      if (live && lanesRef.current) {
+        lanesRef.current.querySelectorAll('[data-meter]').forEach((dot) => {
+          const level = live[Number(dot.dataset.meter)] || 0;
+          dot.style.transform = `scale(${1 + Math.min(1, Math.sqrt(level) * 1.4)})`;
+        });
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing]);
+
+  // A stopped player reports position 0: show it rather than the last frame seen.
+  useEffect(() => {
+    if (!playing && !paused) setClock(clockOf(controlsRef.current));
+  }, [playing, paused]);
+
+  const seekTo = (seconds) => {
+    setClock((prev) => ({ ...prev, position: seconds }));
+    controlsRef.current?.seek?.(seconds);
+  };
+  const seekFromEvent = (event) => seekTo(seekSeconds(preview, seekRatio(event)));
+
+  const bar = preview.readable ? barAt(preview, clock.position) : 0;
+  const beatsPerBar = preview.readable ? Math.max(1, Math.round((preview.barSeconds * preview.bpm) / 60)) : 4;
+  const beat = preview.readable
+    ? Math.min(beatsPerBar, Math.floor(((clock.position / preview.barSeconds) - bar) * beatsPerBar) + 1)
+    : 1;
+  const playhead = preview.readable && preview.seconds
+    ? `${Math.min(100, Math.max(0, (clock.position / preview.seconds) * 100))}%`
+    : '0%';
+
+  const seekOneBar = (step) => {
+    if (!preview.readable) return;
+    const next = Math.min(preview.barCount - 1, Math.max(0, bar + step));
+    seekTo(next * preview.barSeconds);
+  };
+
+  const onSeekKeyDown = (event) => {
+    if (event.key === 'Home') {
+      event.preventDefault();
+      seekTo(0);
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      seekOneBar(event.key === 'ArrowRight' ? 1 : -1);
+    }
+  };
+
+  const togglePlay = () => {
+    if (playing) controlsRef.current?.pause?.();
+    else if (paused) controlsRef.current?.resume?.();
+    else controlsRef.current?.start?.();
+  };
+
+  useKeyCapture({
+    enabled: true,
+    onKeyDown: (event) => {
+      if (event.key === ' ' || event.code === 'Space') {
+        if (!busy && canPlay) togglePlay();
+        return true;
+      }
+      if (!preview.readable) return false;
+      if (event.key === 'Home') {
+        seekTo(0);
+        return true;
+      }
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        seekOneBar(event.key === 'ArrowRight' ? 1 : -1);
+        return true;
+      }
+      return false;
+    },
+  });
+
+  const sliderProps = {
+    role: 'slider',
+    'aria-valuemin': 0,
+    'aria-valuemax': Math.max(0, preview.barCount - 1),
+    'aria-valuenow': bar,
+    tabIndex: 0,
+    onClick: seekFromEvent,
+    onKeyDown: onSeekKeyDown,
+  };
+  const hasLevels = typeof controls?.setTrackLevel === 'function';
+  const rulerStep = preview.barCount > 48 ? 8 : preview.barCount > 16 ? 4 : preview.barCount > 8 ? 2 : 1;
+  const analyser = typeof controls?.analyser === 'function' ? controls.analyser() : null;
+  const laneGrid = 'grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-2 @md:grid-cols-[13rem_minmax(0,1fr)]';
+
+  return (
+    <div role="region" aria-label="Song player" className="contents" {...noPointerFocusSurfaceProps}>
+      <section data-deck="transport" className={`${CARD} order-1 space-y-3 @4xl:order-none`}>
+        <div className="flex flex-wrap justify-between gap-x-4 gap-y-2">
+          <Stat label="BPM" name="Tempo">{preview.bpm ? Math.round(preview.bpm) : '—'}</Stat>
+          <Stat label="Bars" name="Bar count">{preview.readable ? preview.barCount : '—'}</Stat>
+          <Stat label="Length" name="Song length">{preview.seconds ? `${Math.floor(preview.seconds / 60)}:${String(Math.floor(preview.seconds % 60)).padStart(2, '0')}` : '—'}</Stat>
+          <Stat label="Loop" name="Loop count">{clock.loops}</Stat>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div aria-label="Elapsed time" className="font-mono text-3xl leading-none tabular-nums text-white">
+              {formatTimecode(clock.position)}
+            </div>
+            <div aria-label="Current bar" className="mt-1 font-mono text-xs tabular-nums text-gray-400">
+              Bar {preview.readable ? `${String(bar + 1).padStart(2, '0')}.${beat}` : '—'}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => controls?.stop?.()}
+              disabled={!playing && !paused && !busy}
+              className={GHOST_BTN}
+            >
+              <Square className="h-4 w-4" />
+              <span>Stop</span>
+            </button>
+            <button type="button" onClick={togglePlay} disabled={busy || !canPlay} className={`${PRIMARY_BTN} min-w-[6.5rem]`}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              <span>{busy ? 'Loading…' : playing ? 'Pause' : 'Play'}</span>
+            </button>
+          </div>
+        </div>
+        {preview.hasIntensity && (
+          <div className="flex items-center gap-3">
+            <label htmlFor="studio-intensity" className={`${STAT_LABEL} shrink-0`}>Intensity</label>
+            <div className="relative min-w-0 flex-1">
+              <input
+                id="studio-intensity"
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={Math.round(intensity * 100) / 100}
+                title="Double-click to reset"
+                onChange={(event) => {
+                  const next = clampIntensity(Number(event.target.value));
+                  setIntensity(next);
+                  controls?.setIntensity?.(next);
+                }}
+                onDoubleClick={() => {
+                  setIntensity(DEFAULT_INTENSITY);
+                  controls?.setIntensity?.(DEFAULT_INTENSITY);
+                }}
+                className="block w-full accent-port-accent"
+              />
+              <div aria-hidden="true" className="pointer-events-none relative mx-2 h-1.5">
+                {preview.lanes.map((lane, index) => (lane.intensity === null ? null : (
+                  <span
+                    key={lane.trackIndex}
+                    className="absolute top-0 h-1.5 w-0.5 rounded-full"
+                    style={{ left: `${lane.intensity * 100}%`, backgroundColor: studioColor(index) }}
+                  />
+                )))}
+              </div>
+            </div>
+            <span className="w-9 shrink-0 text-right font-mono text-xs tabular-nums text-gray-300">
+              {Math.round(intensity * 100)}%
+            </span>
+          </div>
+        )}
+        {error
+          ? <p role="alert" className="whitespace-pre-wrap break-words rounded border border-port-error/50 bg-port-error/10 px-2 py-1.5 font-mono text-xs text-port-error">{error}</p>
+          : (
+            <p className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
+              {score ? <span role="status" className="rounded border border-port-success/50 px-1.5 py-0.5 uppercase tracking-wider text-port-success">Song compiles</span> : <span />}
+              {engineInfo && <span>{engineInfo}</span>}
+            </p>
+          )}
+      </section>
+
+      <section data-deck="spectrum" className={`${CARD} @container order-4 @4xl:order-none`}>
+        <Spectrum analyser={analyser} active={playing} />
+      </section>
+      <section data-deck="lanes" className={`${CARD} @container order-3 @4xl:order-none`}>
+        {preview.readable ? (
+          <div ref={lanesRef} className="space-y-1">
+            <div className={laneGrid}>
+              <span aria-hidden="true" />
+              <div {...sliderProps} aria-label="Song ruler" className="relative h-5 cursor-pointer border-b border-port-border">
+                {Array.from({ length: Math.ceil(preview.barCount / rulerStep) }, (_, index) => index * rulerStep).map((at) => (
+                  <span
+                    key={at}
+                    aria-hidden="true"
+                    className="absolute top-0 border-l border-port-border pl-1 font-mono text-[10px] leading-4 text-gray-500"
+                    style={{ left: `${(at / preview.barCount) * 100}%` }}
+                  >
+                    {at + 1}
+                  </span>
+                ))}
+                <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-port-accent" style={{ left: playhead }} />
+              </div>
+            </div>
+            {preview.lanes.map((lane, index) => {
+              const color = studioColor(index);
+              const level = levels[lane.name] ?? 1;
+              const asleep = lane.intensity !== null && lane.intensity > intensity;
+              return (
+                <div key={lane.trackIndex} className={laneGrid} data-lane={lane.name}>
+                  <div className="min-w-0 @md:flex @md:items-center @md:gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5 @md:w-24 @md:shrink-0">
+                      <span
+                        data-meter={lane.trackIndex}
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: color }}
+                      />
+                      <span className="truncate font-mono text-xs text-gray-200" title={lane.name}>{lane.name}</span>
+                      {lane.intensity !== null && (
+                        <span className="shrink-0 font-mono text-[10px] text-gray-500" title="Plays from this intensity up">
+                          ≥{Math.round(lane.intensity * 100)}
+                        </span>
+                      )}
+                    </div>
+                    {hasLevels && (
+                      <div className="flex min-w-0 items-center gap-1.5 @md:flex-1">
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          value={level}
+                          aria-label={`${lane.name} level`}
+                          onChange={(event) => {
+                            const next = Math.min(1, Math.max(0, Number(event.target.value)));
+                            setLevels((prev) => ({ ...prev, [lane.name]: next }));
+                            controls.setTrackLevel(lane.name, next);
+                          }}
+                          className="h-5 min-w-0 flex-1"
+                          style={{ accentColor: color }}
+                        />
+                        <span className="hidden w-7 shrink-0 text-right font-mono text-[10px] tabular-nums text-gray-500 @md:inline">
+                          {Math.round(level * 100)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <div
+                    {...sliderProps}
+                    aria-label={`${lane.name} lane`}
+                    data-asleep={asleep ? 'true' : 'false'}
+                    className={`relative h-10 cursor-pointer overflow-hidden rounded bg-port-bg transition-opacity @md:h-8 ${asleep ? 'opacity-30' : ''}`}
+                  >
+                    <LaneCanvas
+                      peaks={peaks?.[lane.trackIndex] ?? null}
+                      events={laneEvents[index]}
+                      seconds={preview.seconds}
+                      color={color}
+                    />
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-port-accent" style={{ left: playhead }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-xs text-gray-500">Play the song to see its tracks.</p>
+        )}
+      </section>
+
+    </div>
+  );
+}
