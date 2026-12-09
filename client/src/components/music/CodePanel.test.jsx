@@ -831,6 +831,22 @@ describe('strudelFrame controller', () => {
     expect(writeMusicCode).not.toHaveBeenCalled();
   });
 
+  it('a demo link over a Strudel draft offers Undo that restores the Strudel code and language', async () => {
+    getWalzerStatus.mockResolvedValue({
+      ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
+    });
+    window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: CODE, language: 'strudel' }));
+    render(<Toaster />);
+    renderPanel({ initialLanguage: 'walzer', loadDemo: true });
+    await act(async () => {});
+    expect(screen.getByLabelText(/Walzer code/i)).toHaveValue(WALZER_DEMO_SONG);
+    fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Strudel' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
+    expect(JSON.parse(window.localStorage.getItem('portos.musicDesigner.strudelCode'))).toMatchObject({ code: CODE, language: 'strudel' });
+    await act(async () => { toast.dismiss(); });
+  });
+
   it('loads the demo song over existing Walzer code and Undo brings that code back', async () => {
     getWalzerStatus.mockResolvedValue({
       ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',

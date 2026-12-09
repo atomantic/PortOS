@@ -428,6 +428,16 @@ describe('<MusicDesigner>', () => {
     });
   });
 
+  it('opens a command demo link as a scratch session without resuming the active draft', async () => {
+    window.localStorage.setItem('portos.musicDesigner.activeDraft', 'track-old');
+    renderAt('/music/generate/render?engine=code&lang=walzer&demo=1');
+    const panel = await screen.findByTestId('code-panel');
+    expect(panel).toHaveAttribute('data-track', '');
+    expect(panel).toHaveAttribute('data-demo', 'true');
+    expect(getTrack).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('portos.musicDesigner.activeDraft')).toBe('track-old');
+  });
+
   it('hands a Walzer demo link to the code panel and drops demo once it is loaded', async () => {
     getTrack.mockResolvedValue({
       id: 'track-saved', title: 'Named Track', concept: 'x', prompt: '', lyrics: '',

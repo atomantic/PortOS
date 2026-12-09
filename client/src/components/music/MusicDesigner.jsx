@@ -94,6 +94,9 @@ export default function MusicDesigner() {
   const [searchParams, setSearchParams] = useSearchParams();
   const mountedRef = useMounted();
   const requestedTrackId = searchParams.get('trackId') || '';
+  // A demo link without a trackId is a scratch session: it never resumes (and
+  // so never overwrites) the active draft. Saving a take creates a new track.
+  const scratchDemo = !requestedTrackId && searchParams.get('demo') === '1';
   const renderEngine = ENGINE_IDS.includes(searchParams.get('engine')) ? searchParams.get('engine') : DEFAULT_ENGINE;
   const LlmEnginePanel = LLM_ENGINE_PANELS[renderEngine];
 
@@ -192,7 +195,7 @@ export default function MusicDesigner() {
       if (!requestedTrackId) replaceDraftId(track.id);
     };
 
-    const storedDraftId = requestedTrackId || safeReadStorage(ACTIVE_DRAFT_KEY);
+    const storedDraftId = requestedTrackId || (scratchDemo ? '' : safeReadStorage(ACTIVE_DRAFT_KEY));
     const loadDraft = async () => {
       if (cancelled) return;
       if (storedDraftId) {

@@ -128,14 +128,17 @@ const DEFAULT_LANGUAGE = 'strudel';
 // Only the most recent code (and the language it was written in) is kept —
 // one key, tagged with its draft track.
 // A requested language (a `?lang=` link) wins; the stored code is kept only
-// when it was written in that language.
+// when it was written in that language. `replaced` is the stored code a
+// requested language set aside, so a demo load can still offer it back.
 const readStoredCode = (draftId, requestedLanguage) => {
   const stored = safeReadJsonStorage(CODE_KEY);
   const matches = !!draftId && stored?.trackId === draftId;
   const storedLanguage = matches && LANGUAGES[stored.language] ? stored.language : DEFAULT_LANGUAGE;
   const storedCode = matches && typeof stored.code === 'string' ? stored.code : '';
-  if (LANGUAGES[requestedLanguage] && requestedLanguage !== storedLanguage) return { code: '', language: requestedLanguage };
-  return { code: storedCode, language: storedLanguage };
+  if (LANGUAGES[requestedLanguage] && requestedLanguage !== storedLanguage) {
+    return { code: '', language: requestedLanguage, replaced: { code: storedCode, language: storedLanguage } };
+  }
+  return { code: storedCode, language: storedLanguage, replaced: null };
 };
 
 export default function CodePanel({
@@ -299,7 +302,7 @@ export default function CodePanel({
   // Switching languages invalidates the code in the box (it's the wrong
   // dialect for the new frame), so clear it and remount the player fresh.
   const switchLanguage = (next) => {
-    if (next === language || busy) return;
+    if (next === languageRef.current || busy) return;
     cancelPendingUpdate();
     lastSentCodeRef.current = null;
     undoSnapshotRef.current = null;
@@ -314,17 +317,19 @@ export default function CodePanel({
     rememberCode('', next);
   };
 
-  // Put the shipped demo song in the editor. Code it replaces comes back from
-  // the toast's Undo, so loading the demo never silently loses work.
-  const loadWalzerDemo = (previous = code) => {
+  // Put the shipped demo song in the editor. Code it replaces (in any
+  // language) comes back, language and all, from the toast's Undo, so loading
+  // the demo never silently loses work.
+  const loadWalzerDemo = (previous = { code, language }) => {
+    if (language !== 'walzer') switchLanguage('walzer');
     undoSnapshotRef.current = null;
     setCode(WALZER_DEMO_SONG);
     rememberCode(WALZER_DEMO_SONG, 'walzer');
-    const kept = previous.trim() && previous !== WALZER_DEMO_SONG ? previous : null;
+    const kept = previous?.code?.trim() && previous.code !== WALZER_DEMO_SONG ? previous : null;
     showBoardUndoToast(`Loaded "${WALZER_DEMO_TITLE}". Press Play to hear it.`, kept && (async () => {
-      if (languageRef.current !== 'walzer') return false;
-      setCode(kept);
-      rememberCode(kept, 'walzer');
+      if (languageRef.current !== kept.language) switchLanguage(kept.language);
+      setCode(kept.code);
+      rememberCode(kept.code, kept.language);
       return true;
     }), !!kept);
   };
@@ -332,11 +337,7 @@ export default function CodePanel({
   // A demo link (`?lang=walzer&demo=1`) opens Walzer with the demo loaded.
   useEffect(() => {
     if (!loadDemo) return;
-    if (!busy) {
-      const sameLanguage = language === 'walzer';
-      if (!sameLanguage) switchLanguage('walzer');
-      loadWalzerDemo(sameLanguage ? code : '');
-    }
+    if (!busy) loadWalzerDemo(initialStored.replaced || { code, language });
     onDemoLoaded?.();
   }, [loadDemo]);
 
