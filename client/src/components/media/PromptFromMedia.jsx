@@ -1,5 +1,5 @@
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from '../../lib/router/index.js';
 import { ScanEye, ChevronDown, ChevronUp, Image as ImageIcon, Film, X, Copy } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
@@ -16,6 +16,7 @@ import { promptFromMedia, listMediaPromptExaminations, getMediaPromptExamination
 import {
   isVisionCapableCodexTuiProvider,
   isVisionCapableCliProvider,
+  pickDefaultLocalVisionProvider,
   visionLocalModelFilter,
 } from '../../lib/localModelHeuristics';
 import { copyToClipboard } from '../../lib/clipboard';
@@ -79,6 +80,7 @@ export default function PromptFromMedia({
   disabled = false,
   alwaysOpen = false,
   showHistory = !initialSource && !setPrompt,
+  preferLocal = false,
   onResult,
 }) {
   const navigate = useNavigate();
@@ -95,13 +97,19 @@ export default function PromptFromMedia({
   const [videoPickerOpen, setVideoPickerOpen] = useState(false);
   const [wantImage, setWantImage] = useState(kindDefault !== 'video');
   const [wantVideo, setWantVideo] = useState(kindDefault !== 'image');
-  const [effort, setEffort] = useState(() => safeReadStorage(LS_KEY_EFFORT) || '');
+  const [effort, setEffort] = useState(() => (preferLocal ? '' : safeReadStorage(LS_KEY_EFFORT) || ''));
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState(null);
-  const { idsByProvider: visionIds } = useVisionModelIds(isOpen);
+  const { idsByProvider: visionIds, defaultBackend } = useVisionModelIds(isOpen);
   const modelFilter = useCallback(
     (id, provider) => visionLocalModelFilter(id, provider, visionIds),
     [visionIds],
+  );
+  const preferInitialProvider = useMemo(
+    () => (preferLocal
+      ? (list, ctx) => pickDefaultLocalVisionProvider(list, { ...ctx, defaultBackend })
+      : undefined),
+    [preferLocal, defaultBackend],
   );
 
   const {
@@ -119,17 +127,18 @@ export default function PromptFromMedia({
     silent: true,
     withEffort: true,
     modelFilter,
+    preferInitialProvider,
   });
 
   useEffect(() => {
-    if (providersLoading || !providers.length) return;
+    if (preferLocal || providersLoading || !providers.length) return;
     const savedProvider = safeReadStorage(LS_KEY_PROVIDER);
     const savedModel = safeReadStorage(LS_KEY_MODEL);
     if (savedProvider && providers.some((p) => p.id === savedProvider)) {
       setSelectedProviderId(savedProvider);
       if (savedModel) setSelectedModel(savedModel);
     }
-  }, [providers, providersLoading, setSelectedProviderId, setSelectedModel]);
+  }, [preferLocal, providers, providersLoading, setSelectedProviderId, setSelectedModel]);
 
   const { data: history, error: historyError, updateData: setHistory } = useSocketResource(
     ({ signal }) => listMediaPromptExaminations(historyOffset, { silent: true, signal }),
@@ -165,11 +174,12 @@ export default function PromptFromMedia({
   const handleProviderChange = (id) => {
     setSelectedProviderId(id);
     setEffort('');
-    persistProvider(id);
+    if (!preferLocal) persistProvider(id);
   };
 
   const handleModelChange = (model) => {
     setSelectedModel(model);
+    if (preferLocal) return;
     if (selectedProviderId) safeWriteStorage(LS_KEY_PROVIDER, selectedProviderId);
     if (model) safeWriteStorage(LS_KEY_MODEL, model);
     else safeRemoveStorage(LS_KEY_MODEL);
@@ -177,6 +187,7 @@ export default function PromptFromMedia({
 
   const handleEffortChange = (val) => {
     setEffort(val);
+    if (preferLocal) return;
     if (val) safeWriteStorage(LS_KEY_EFFORT, val);
     else safeRemoveStorage(LS_KEY_EFFORT);
   };
@@ -472,7 +483,7 @@ function PromptResultField({ label, value, negative, onCopy, onApply, applyLabel
 // `kindDefault` / `onResult` pass through to PromptFromMedia; `children`
 // render above the analyzer in the scroll area — a host can slot in the
 // item's stored analysis (mood boards — #4188).
-export function PromptFromMediaModal({ item, open, onClose, kindDefault = 'both', onResult, children }) {
+export function PromptFromMediaModal({ item, open, onClose, kindDefault = 'both', preferLocal = false, onResult, children }) {
   if (!open || !item) return null;
   return (
     <Modal
@@ -505,6 +516,7 @@ export function PromptFromMediaModal({ item, open, onClose, kindDefault = 'both'
           initialSource={item}
           alwaysOpen
           showHistory={false}
+          preferLocal={preferLocal}
           onResult={onResult}
         />
       </div>

@@ -124,6 +124,59 @@ export const visionLocalModelFilter = (id, provider, visionIdsByProvider = null)
   return providerVision?.has(id) === true || isVisionModel(id);
 };
 
+const isDirectLocalApiProvider = (provider) =>
+  provider?.type === 'api' && (
+    Boolean(localBackendForProvider(provider))
+    || hasLocalRuntimeMarker(provider)
+    || (typeof provider.endpoint === 'string' && provider.endpoint.trim() !== '' && isLocalEndpoint(provider.endpoint))
+  );
+
+const isLocalVisionCandidate = (provider) =>
+  Boolean(provider)
+  && (isDirectLocalApiProvider(provider) || isLocalModelProvider(provider))
+  && isLocalInstanceProvider(provider);
+
+/**
+ * Pick the default local vision-capable provider for tools that prefer local
+ * image analysis (e.g. Mood Boards), falling back to `null` so the caller uses
+ * its normal default when no local provider has a vision-capable model.
+ *
+ * Precedence among eligible local vision providers:
+ *   1. The configured `activeProviderId` if it is itself a local vision provider.
+ *   2. The configured default local LLM backend (`ollama` / `lmstudio`) as a direct API provider.
+ *   3. Any other enabled direct local API provider (e.g. Splash, Ollama, LM Studio, llama.cpp, MTPLX).
+ *   4. Any enabled local-backed vision CLI/TUI provider (e.g. Claude Splash, Claude Ollama).
+ */
+export const pickDefaultLocalVisionProvider = (
+  providers,
+  { activeProviderId = '', pickInitialModel, defaultBackend = null } = {},
+) => {
+  if (!Array.isArray(providers) || !providers.length) return null;
+  const eligible = providers.filter((p) =>
+    !(p.executionSourceProviderId || p.executionSelectionRoot)
+    && isLocalVisionCandidate(p)
+    && Boolean(pickInitialModel ? pickInitialModel(p) : p.defaultModel),
+  );
+  if (!eligible.length) return null;
+
+  if (activeProviderId) {
+    const active = eligible.find((p) => p.id === activeProviderId);
+    if (active) return active;
+  }
+
+  if (defaultBackend) {
+    const byDefaultBackend = eligible.find(
+      (p) => isDirectLocalApiProvider(p) && (p.id === defaultBackend || localBackendForProvider(p) === defaultBackend),
+    );
+    if (byDefaultBackend) return byDefaultBackend;
+  }
+
+  const directApi = eligible.find(isDirectLocalApiProvider);
+  if (directApi) return directApi;
+
+  return eligible[0];
+};
+
 /**
  * Resolve capability badges for a selected model without over-sharing a local
  * runtime's answer: the status endpoint is keyed by backend, but only the

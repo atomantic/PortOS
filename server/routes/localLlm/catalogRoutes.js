@@ -10,7 +10,7 @@ import { isAppleSilicon } from '../../lib/platform.js'
 import { captureSystemCapabilities, isHardwareCompatible, withHardwareCompatibility } from '../../lib/systemCapabilities.js'
 import { searchHuggingFaceModels, enrichCatalogWithVariants, applyMeasuredFit } from '../../services/huggingFaceCatalog.js'
 import { getMeasuredFits } from '../../services/localModelAssessmentStore.js'
-import { listModels, listVisionModels, listVisionDisabledProviderIds, listToolUseModels, listContextPlans } from '../../services/localLlm.js'
+import { getBackend, listModels, listVisionModels, listVisionDisabledProviderIds, listToolUseModels, listContextPlans } from '../../services/localLlm.js'
 import { checkConversationalGemmaAccess } from '../../services/voice/conversationalGemmaAccess.js'
 import {
   cancelConversationalGemmaSetup,
@@ -49,7 +49,12 @@ router.get('/vision-models', asyncHandler(async (_req, res) => {
     listVisionModels(),
     listVisionDisabledProviderIds(),
   ])
-  res.json({ models, ...(disabledProviderIds.length ? { disabledProviderIds } : {}) })
+  const defaultBackend = getBackend()
+  res.json({
+    models,
+    ...(defaultBackend ? { defaultBackend } : {}),
+    ...(disabledProviderIds.length ? { disabledProviderIds } : {}),
+  })
 }))
 
 // GET /api/local-llm/context-plans — per installed Ollama model: KV-cache size at each

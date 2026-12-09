@@ -8,6 +8,7 @@ import useVisionModelIds from './useVisionModelIds.js';
 
 it('keeps local vision ids scoped to their provider and seeds empty local providers', async () => {
   getVisionModels.mockResolvedValue({
+    defaultBackend: 'lmstudio',
     models: [
       { backend: 'ollama', providerId: 'ollama', id: 'vision-model' },
       { backend: 'cli', providerId: 'codex', id: 'cli-model' },
@@ -17,6 +18,7 @@ it('keeps local vision ids scoped to their provider and seeds empty local provid
   const { result } = renderHook(() => useVisionModelIds());
 
   await waitFor(() => expect(result.current.loaded).toBe(true));
+  expect(result.current.defaultBackend).toBe('lmstudio');
   expect(result.current.idsByProvider).toEqual({
     ollama: new Set(['vision-model']),
     lmstudio: new Set(),

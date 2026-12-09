@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { IMAGE_GEN_MODE } from '../../lib/imageGenModes';
 
 const {
-  mockProviders, mockRender, mockCompose, mockExtractTaste, mockStart, mockGetJob, mockGetBoard, mockUpdateBoard, socketHandlers,
+  mockProviders, mockVisionModels, mockRender, mockCompose, mockExtractTaste, mockStart, mockGetJob, mockGetBoard, mockUpdateBoard, socketHandlers,
 } = vi.hoisted(() => ({
   mockProviders: vi.fn(),
+  mockVisionModels: vi.fn(),
   mockStart: vi.fn(),
   mockGetJob: vi.fn(),
   mockGetBoard: vi.fn(),
@@ -41,7 +42,7 @@ vi.mock('../ui/Toast');
 vi.mock('../ProviderModelSelector', () => ({ default: ({ selectedModel, onModelChange, availableModels }) => <select aria-label="Analysis model" value={selectedModel} onChange={event => onModelChange(event.target.value)}>{availableModels.map(model => <option key={model}>{model}</option>)}</select> }));
 vi.mock('../pipeline/MediaJobThumb', () => ({ default: () => <div>rendering</div> }));
 
-vi.mock('../../hooks/useVisionModelIds', () => ({ default: () => ({ idsByProvider: {} }) }));
+vi.mock('../../hooks/useVisionModelIds', () => ({ default: () => mockVisionModels() }));
 vi.mock('../../hooks/useImageRenderSettings', () => ({
   default: () => ({
     imageCfg: { mode: IMAGE_GEN_MODE.GROK, modelId: 'flux', inheritedBackend: true, width: 1024, height: 1536 },
@@ -71,6 +72,7 @@ const analyzedBoard = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockVisionModels.mockReturnValue({ idsByProvider: {}, defaultBackend: 'ollama', loaded: true });
   mockCompose.mockResolvedValue({
     ...analyzedBoard,
     style: { ...analyzedBoard.style, prompt: 'composed ink' },
@@ -114,5 +116,77 @@ describe('mood board default execution selection', () => {
     await waitFor(() => expect(mockCompose).toHaveBeenCalledWith('mb-1', { providerId: 'antigravity-cli', model: 'gemini-4-neon-medium' }, { silent: true }));
     await userEvent.click(screen.getByRole('button', { name: /Extract taste/i }));
     await waitFor(() => expect(mockExtractTaste).toHaveBeenCalledWith('mb-1', { providerId: 'antigravity-cli', model: 'gemini-4-neon-medium' }, { silent: true }));
+  });
+
+  it('defaults to the configured default local vision backend over a cloud activeProvider when analyzing images', async () => {
+    const unanalyzedBoard = {
+      id: 'mb-1',
+      items: [{ id: 'a', type: 'image', mediaKey: 'image:a.png' }],
+    };
+    mockVisionModels.mockReturnValue({
+      idsByProvider: {
+        ollama: new Set(['gemma4:26b']),
+        lmstudio: new Set(['qwen2.5-vl-7b']),
+      },
+      defaultBackend: 'lmstudio',
+      loaded: true,
+    });
+    mockProviders.mockResolvedValue({
+      activeProvider: 'antigravity-cli',
+      providers: [
+        { id: 'antigravity-cli', name: 'Antigravity CLI', enabled: true, type: 'cli', command: 'agy', defaultModel: 'gemini-4-neon-medium', models: ['gemini-4-neon-medium'] },
+        { id: 'ollama', name: 'Ollama', enabled: true, type: 'api', endpoint: 'http://localhost:11434/v1', defaultModel: 'gemma4:26b', models: ['gemma4:26b'] },
+        { id: 'lmstudio', name: 'LM Studio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'qwen2.5-vl-7b', models: ['qwen2.5-vl-7b'] },
+      ],
+    });
+    render(<MoodBoardStylePanel board={unanalyzedBoard} onBoardChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Analysis AI: LM Studio · qwen2\.5-vl-7b/i })).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: /Analyze 1 new/i }));
+    await waitFor(() => expect(mockStart).toHaveBeenCalledWith('mb-1', { providerId: 'lmstudio', model: 'qwen2.5-vl-7b' }, { silent: true }));
+  });
+
+  it('uses an enabled local Splash vision model when the default local backend has no vision models', async () => {
+    const unanalyzedBoard = {
+      id: 'mb-1',
+      items: [{ id: 'a', type: 'image', mediaKey: 'image:a.png' }],
+    };
+    mockVisionModels.mockReturnValue({
+      idsByProvider: { ollama: new Set(), lmstudio: new Set() },
+      defaultBackend: 'ollama',
+      loaded: true,
+    });
+    mockProviders.mockResolvedValue({
+      activeProvider: 'example-codex-tui',
+      providers: [
+        { id: 'example-codex-tui', name: 'Codex TUI', enabled: true, type: 'tui', command: '/bin/codex', defaultModel: 'gpt-5', models: ['gpt-5'] },
+        { id: 'lmstudio', name: 'LM Studio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'gptoss-20b', models: ['gptoss-20b'] },
+        { id: 'splash', name: 'Splash', enabled: true, type: 'api', endpoint: 'http://127.0.0.1:8001/v1', splashBacked: true, defaultModel: 'inkling2-mini', models: ['inkling2-mini'] },
+      ],
+    });
+    render(<MoodBoardStylePanel board={unanalyzedBoard} onBoardChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Analysis AI: Splash · inkling2-mini/i })).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: /Analyze 1 new/i }));
+    await waitFor(() => expect(mockStart).toHaveBeenCalledWith('mb-1', { providerId: 'splash', model: 'inkling2-mini' }, { silent: true }));
+  });
+
+  it('skips a local provider whose live runtime disabled vision', async () => {
+    const unanalyzedBoard = {
+      id: 'mb-1',
+      items: [{ id: 'a', type: 'image', mediaKey: 'image:a.png' }],
+    };
+    mockVisionModels.mockReturnValue({
+      idsByProvider: { ollama: new Set(['gemma4:26b']), lmstudio: new Set(), splash: false },
+      defaultBackend: 'ollama',
+      loaded: true,
+    });
+    mockProviders.mockResolvedValue({
+      activeProvider: 'splash',
+      providers: [
+        { id: 'splash', name: 'Splash', enabled: true, type: 'api', endpoint: 'http://127.0.0.1:8001/v1', splashBacked: true, defaultModel: 'inkling2-mini', models: ['inkling2-mini'] },
+        { id: 'ollama', name: 'Ollama', enabled: true, type: 'api', endpoint: 'http://localhost:11434/v1', defaultModel: 'gemma4:26b', models: ['gemma4:26b'] },
+      ],
+    });
+    render(<MoodBoardStylePanel board={unanalyzedBoard} onBoardChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Analysis AI: Ollama · gemma4:26b/i })).toBeTruthy());
   });
 });

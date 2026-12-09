@@ -116,6 +116,7 @@ vi.mock('../services/localModelAssessmentStore.js', () => ({
   getMeasuredFits: vi.fn(),
 }));
 vi.mock('../services/localLlm.js', () => ({
+  getBackend: vi.fn(() => 'ollama'),
   getStatus: vi.fn(),
   listModels: vi.fn(),
   listVisionModels: vi.fn(),

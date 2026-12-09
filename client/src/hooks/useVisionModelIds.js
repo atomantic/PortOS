@@ -16,7 +16,7 @@ import { LOCAL_LLM_PROVIDER_IDS, LOCAL_VISION_BACKENDS } from '../../../server/l
  * @returns {{idsByProvider: Record<string, Set<string>>|null, loaded: boolean}}
  */
 export default function useVisionModelIds(enabled = true) {
-  const [state, setState] = useState({ idsByProvider: null, loaded: false });
+  const [state, setState] = useState({ idsByProvider: null, defaultBackend: null, loaded: false });
 
   useEffect(() => {
     if (!enabled || state.loaded) return undefined;
@@ -38,9 +38,12 @@ export default function useVisionModelIds(enabled = true) {
         for (const providerId of res?.disabledProviderIds || []) {
           if (typeof providerId === 'string' && providerId) idsByProvider[providerId] = false;
         }
-        setState({ idsByProvider, loaded: true });
+        const defaultBackend = typeof res?.defaultBackend === 'string' && res.defaultBackend
+          ? res.defaultBackend
+          : null;
+        setState({ idsByProvider, defaultBackend, loaded: true });
       })
-      .catch(() => { if (!canceled) setState({ idsByProvider: null, loaded: true }); });
+      .catch(() => { if (!canceled) setState({ idsByProvider: null, defaultBackend: null, loaded: true }); });
     // A cancel leaves `loaded` false so reopening refetches.
     return () => { canceled = true; };
   }, [enabled, state.loaded]);

@@ -435,6 +435,7 @@ function MoodBoardEditor({ id }) {
           open
           onClose={() => setAnalyzeItemId(null)}
           kindDefault={analyzeItem.type === 'video' ? 'video' : 'image'}
+          preferLocal
           onResult={(result) => persistAnalysis(analyzeItem, result)}
         >
           {analyzeItem.analysis ? (

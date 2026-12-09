@@ -365,3 +365,34 @@ describe('useProviderModels — composite selection', () => {
     expect(result.current.selectedProvider).toEqual({ providerId: 'pi.tui@nvidia-nim-free', model: 'nvidia/other' });
   });
 });
+
+describe('useProviderModels — preferInitialProvider', () => {
+  it('prefers the provider returned by preferInitialProvider and re-evaluates when capability filters widen unless the user picked', async () => {
+    const CLOUD = { id: 'cloud-cli', name: 'Cloud CLI', type: 'cli', enabled: true, defaultModel: 'cloud-1', models: ['cloud-1'] };
+    const LOCAL = { id: 'ollama', name: 'Ollama', type: 'api', enabled: true, endpoint: 'http://localhost:11434/v1', defaultModel: 'gemma4:26b', models: ['gemma4:26b'] };
+    getProviders.mockResolvedValue({ activeProvider: 'cloud-cli', providers: [CLOUD, LOCAL] });
+
+    const { result, rerender } = renderHook(
+      ({ allowLocal }) => useProviderModels({
+        modelFilter: (_id, p) => (p.id === 'ollama' ? allowLocal : true),
+        preferInitialProvider: (list, { pickInitialModel }) =>
+          list.find((p) => p.id === 'ollama' && Boolean(pickInitialModel(p))) || null,
+      }),
+      { initialProps: { allowLocal: false } },
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.selectedProviderId).toBe('cloud-cli');
+    expect(result.current.selectedModel).toBe('cloud-1');
+
+    rerender({ allowLocal: true });
+    await waitFor(() => expect(result.current.selectedProviderId).toBe('ollama'));
+    expect(result.current.selectedModel).toBe('gemma4:26b');
+
+    // Explicit user pick is sticky and survives subsequent capability updates.
+    act(() => result.current.setSelectedProviderId('cloud-cli'));
+    expect(result.current.selectedProviderId).toBe('cloud-cli');
+    rerender({ allowLocal: true });
+    expect(result.current.selectedProviderId).toBe('cloud-cli');
+  });
+});
