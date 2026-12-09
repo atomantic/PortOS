@@ -7,7 +7,7 @@ import {
 import { renderTrackCode } from '../../services/apiTracks.js';
 import * as codePalette from './codePalette';
 import { WALZER_DEMO_SONG } from './walzerDemoSong';
-import { SONG_SYNTH_DEMO_SONG } from '../../../../server/lib/songSynth/songSynthDemo.js';
+import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMOS } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import toast, { Toaster } from '../ui/Toast';
 
 vi.mock('../../services/apiMusic.js', () => ({
@@ -882,6 +882,12 @@ describe('strudelFrame controller', () => {
     expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMO_SONG);
     expect(screen.getByTitle(/PortOS Synth .* compiler/)).toBeInTheDocument();
     expect(screen.getByText(/built-in sounds/)).toBeInTheDocument();
+    // Each shipped demo has its own button; the loaded one is off.
+    expect(screen.getByRole('button', { name: 'Demo: Neon Arcade' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Demo: Black Glass' }));
+    expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song);
+    expect(screen.getByRole('button', { name: 'Demo: Neon Arcade' })).toBeEnabled();
+    await act(async () => { toast.dismiss(); });
     expect(getWalzerStatus).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /Set up/ })).toBeNull();
   });
