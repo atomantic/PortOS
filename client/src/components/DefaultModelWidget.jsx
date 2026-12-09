@@ -1,6 +1,6 @@
 /**
  * The global default model widget: a chip naming the provider, model and
- * effort that actions a person starts run on (this browser's pick, else the
+ * effort the actions that read it run on (this browser's pick, else the
  * system default), and the dialog that changes it. Lives in the sidebar footer (the menu drawer on a phone, whose
  * top bar has no room); a page shows the same chip beside its model actions. See useDefaultModel.
  */

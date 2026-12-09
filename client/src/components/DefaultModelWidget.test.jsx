@@ -94,6 +94,20 @@ describe('DefaultModelWidget', () => {
     view.unmount();
   });
 
+  it('leaves the active provider alone when its new default is refused', async () => {
+    vi.mocked(updateProvider).mockRejectedValueOnce(new Error('Invalid provider data'));
+    const view = render(<DefaultModelWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: /system default/ }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'provider-b' } });
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'model-c' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Set as system default/ }));
+    await save();
+
+    expect(setActiveProvider).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    view.unmount();
+  });
+
   it('rereads when providers change elsewhere', async () => {
     const view = render(<DefaultModelWidget />);
     await screen.findByRole('button', { name: /Provider A/ });

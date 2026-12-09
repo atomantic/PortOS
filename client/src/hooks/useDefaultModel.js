@@ -1,5 +1,5 @@
 /**
- * The default model every action a person starts runs on: this browser's pick,
+ * The default model for actions that read it: this browser's pick,
  * else the system default (the active provider's own model and effort).
  *
  * The system default is also what Chief of Staff and other background agents
@@ -111,11 +111,13 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
     publish({ status: 'ready', ...resolveDefaultModel(state.system, next) });
     return;
   }
-  if (next.providerId !== state.system.providerId) await setActiveProvider(next.providerId);
   const updates = {};
   if (next.model && next.model !== text(stored?.defaultModel)) updates.defaultModel = next.model;
   if (next.effort && next.effort !== text(stored?.effort)) updates.effort = next.effort;
+  // Defaults first: a refused default must not leave the provider active on
+  // its old defaults while the dialog reports the save failed.
   if (Object.keys(updates).length > 0) await updateProvider(next.providerId, updates, { silent: true });
+  if (next.providerId !== state.system.providerId) await setActiveProvider(next.providerId);
   safeRemoveStorage(BROWSER_PICK_KEY);
   generation += 1;
   const systemDefault = { ...next, model: next.model || text(stored?.defaultModel), effort: next.effort || text(stored?.effort) };

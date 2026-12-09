@@ -42,7 +42,7 @@ export default function DefaultModelDialog({ snapshot, onClose }) {
   return (
     <Modal open onClose={onClose} ariaLabelledBy="default-model-title" size="lg" usePortal
       panelClassName="space-y-4 rounded-xl border border-port-border bg-port-card p-4">
-      <h2 id="default-model-title" className="text-lg font-semibold text-white">Model for everything you run</h2>
+      <h2 id="default-model-title" className="text-lg font-semibold text-white">Default model</h2>
       <ProviderModelSelector
         providers={providers}
         selectedProviderId={selectedProviderId}
