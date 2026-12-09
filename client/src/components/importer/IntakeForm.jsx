@@ -1,6 +1,6 @@
 import { FileInput, Loader2, AlertTriangle, Wand2 } from '../icons';
 import EntityCombobox from '../EntityCombobox';
-import ProviderModelSelector from '../ProviderModelSelector';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import ListLoadError from '../ui/ListLoadError';
 import { IMPORTER_CONTENT_TYPES } from '../../services/apiImporter';
 import { formatCount } from '../../lib/formatters';
@@ -13,7 +13,6 @@ export default function IntakeForm({
   universeListState = 'ready', universeListError = null, retryUniverses,
   seriesListState = 'ready', seriesListError = null, retrySeries,
   sourceCharLimit, analyzing, analyzeStages, onAnalyze, classifying, onClassify, classifyHint,
-  providers, llmProvider, llmModel, llmModels, onProviderChange, onModelChange,
 }) {
   const sourceLen = intake.source.length;
   const sourceOver = sourceLen > sourceCharLimit;
@@ -175,7 +174,7 @@ export default function IntakeForm({
 
       <details>
         <summary className="cursor-pointer text-sm font-medium">Import options</summary>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
+      <div className="mt-3 max-w-sm">
         <div>
           <label htmlFor="importer-target-issue-count" className="block text-sm font-medium mb-1">
             Target Issue Count (optional)
@@ -192,22 +191,6 @@ export default function IntakeForm({
           />
           <p className="text-xs text-port-text-muted mt-1">Leave blank to let the LLM split based on natural chapter/issue/act boundaries.</p>
         </div>
-        <div>
-          <p className="block text-sm font-medium mb-1">AI Provider &amp; Model (optional)</p>
-          <ProviderModelSelector
-            providers={providers}
-            selectedProviderId={llmProvider}
-            selectedModel={llmModel}
-            availableModels={llmModels}
-            onProviderChange={onProviderChange}
-            onModelChange={onModelChange}
-            compact
-            label="AI Provider"
-            emptyProviderOption="Default (stage provider)"
-            emptyModelOption="Default model"
-          />
-          <p className="text-xs text-port-text-muted mt-1">Model used to extract canon, arc, and the issue split. Defaults to each stage&apos;s configured provider.</p>
-        </div>
       </div>
 
       </details>
@@ -217,11 +200,7 @@ export default function IntakeForm({
       </div>
 
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-t border-port-border bg-port-card px-4 py-3">
-        <p className="min-w-0 flex-1 basis-32 text-xs text-port-text-muted break-words">
-          {llmProvider
-            ? <>{providers.find((provider) => provider.id === llmProvider)?.name || llmProvider} · {llmModel || 'Default model'}</>
-            : 'AI: configured stage providers'}
-        </p>
+        <DefaultModelRunsOn />
         <button
           type="button"
           onClick={onAnalyze}

@@ -5,7 +5,7 @@ import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useImporterProgress } from '../hooks/useImporterProgress';
-import useProviderModels from '../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
 import {
   analyzeImport,
   classifyImport,
@@ -82,17 +82,12 @@ export default function Importer() {
   // AI provider/model override for the extraction LLM calls (classify +
   // analyze). Empty string = "use the stage/active provider default" — sent
   // as `''` and coerced to undefined server-side (see importer*Schema).
-  // `allowDefault` keeps both selectors at `''` (no auto-select) so the
-  // "Default" option is the resting state; `silent` matches the prior
-  // console.warn-only failure behavior for this secondary control.
-  const {
-    providers,
-    selectedProviderId: llmProvider,
-    selectedModel: llmModel,
-    availableModels: llmModels,
-    setSelectedProviderId: setLlmProvider,
-    setSelectedModel: setLlmModel,
-  } = useProviderModels({ allowDefault: true, silent: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
+  const modelOverrides = {
+    ...(selection.providerId ? { providerOverride: selection.providerId } : {}),
+    ...(selection.model ? { modelOverride: selection.model } : {}),
+  };
 
   const [canonSelections, setCanonSelections] = useState({ characters: [], places: [], objects: [] });
   const [selectedCanon, setSelectedCanon] = useState({ characters: new Set(), places: new Set(), objects: new Set() });
@@ -125,8 +120,7 @@ export default function Importer() {
     if (!intake.source.trim()) return null;
     const result = await classifyImport({
       source: intake.source.slice(0, CLASSIFY_SOURCE_HEAD_CHARS),
-      providerOverride: llmProvider,
-      modelOverride: llmModel,
+      ...modelOverrides,
     }, { silent: true });
     if (!result) return null;
     if (result.contentType && IMPORTER_CONTENT_TYPES.includes(result.contentType)) {
@@ -152,8 +146,7 @@ export default function Importer() {
       seriesName: intake.seriesName.trim(),
       contentType: intake.contentType,
       source: intake.source,
-      providerOverride: llmProvider,
-      modelOverride: llmModel,
+      ...modelOverrides,
     };
     // Round to an integer — the server schema is z.number().int(), so a
     // pasted/typed decimal like 2.5 would otherwise 400 with a confusing error.
@@ -297,8 +290,7 @@ export default function Importer() {
       contentType: intake.contentType,
       source: intake.source,
       seriesName: preview.series?.name || intake.seriesName,
-      providerOverride: llmProvider,
-      modelOverride: llmModel,
+      ...modelOverrides,
     };
     // See resolveRetryArcSummary: a cleared summary is honored (send none, let
     // the server synthesize) instead of silently falling back to the logline.
@@ -351,12 +343,6 @@ export default function Importer() {
           classifying={classifying}
           onClassify={runClassify}
           classifyHint={classifyHint}
-          providers={providers}
-          llmProvider={llmProvider}
-          llmModel={llmModel}
-          llmModels={llmModels}
-          onProviderChange={setLlmProvider}
-          onModelChange={setLlmModel}
         />
       )}
 

@@ -5,13 +5,15 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation, useParams } from '../../lib/router/index.js';
 import { stubSequentialLayout, pressKey, pressKeyTimes, dndAnnouncement } from '../../test/dndKeyboardDrag';
 
-const { toastError, toastSuccess, organizeGoals, createGoal, applyGoalOrganization, updateGoal } = vi.hoisted(() => ({
+const { toastError, toastSuccess, organizeGoals, createGoal, applyGoalOrganization, updateGoal, getSettings, getActiveProvider } = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   organizeGoals: vi.fn(),
   createGoal: vi.fn(),
   applyGoalOrganization: vi.fn(),
   updateGoal: vi.fn(),
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
 
 vi.mock('../ui/Toast', () => ({
@@ -23,25 +25,14 @@ vi.mock('../../services/apiGoals.js', () => ({
   applyGoalOrganization,
   updateGoal,
 }));
-vi.mock('../../hooks/useProviderModels', async () => {
-  const { useState } = await import('react');
-  const providers = [
-    { id: 'provider-1', name: 'Example Provider', models: ['example-model', 'example-alternate'] },
-    { id: 'provider-2', name: 'Other Provider', models: ['other-default', 'other-alternate'] },
-  ];
-  return {
-    default: () => {
-      const [selectedProviderId, setSelectedProviderId] = useState('provider-1');
-      const [selectedModel, setSelectedModel] = useState('example-model');
-      return {
-        providers, selectedProviderId, selectedModel,
-        availableModels: providers.find(p => p.id === selectedProviderId)?.models || [],
-        setSelectedProviderId: id => { setSelectedProviderId(id); setSelectedModel(providers.find(p => p.id === id)?.models[0] || ''); },
-        setSelectedModel, loading: false,
-      };
-    },
-  };
-});
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings,
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider,
+}));
 
 // The real detail panel drags in the whole goal-editing surface (and its own API reads);
 // these tests are about WHICH goal the URL opens, so a stand-in that reports the goal it
@@ -105,8 +96,12 @@ function LocationProbe() {
 
 const currentPath = () => screen.getByTestId('pathname').textContent;
 
-const renderList = async (onRefresh = vi.fn(), { path = '/goals/list', data = DATA } = {}) => {
-  render(
+const renderList = async (onRefresh = vi.fn(), { path = '/goals/list', data = DATA, defaultModelSettings, activeProvider } = {}) => {
+  getSettings.mockResolvedValue(defaultModelSettings ?? {
+    defaultModel: { mode: 'fixed', providerId: 'provider-1', model: 'example-model', effort: '' },
+  });
+  getActiveProvider.mockResolvedValue(activeProvider ?? { id: 'provider-1', name: 'Example Provider' });
+  const result = render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/goals/list" element={<RoutedList onRefresh={onRefresh} data={data} />} />
@@ -116,7 +111,7 @@ const renderList = async (onRefresh = vi.fn(), { path = '/goals/list', data = DA
     </MemoryRouter>,
   );
   await act(async () => {});
-  return onRefresh;
+  return Object.assign(onRefresh, { unmount: result.unmount });
 };
 
 // A minimal suggestion that forces applyOrganizationSuggestion down the "create a new
@@ -466,25 +461,22 @@ describe('GoalDetailPanel lifecycle and state reset on goal switch (#8108)', () 
   });
 });
 
-// #9712: selecting the route must reach the request, without starting AI work
-// until Organize is clicked; a pending request still locks all three controls.
-it('organizes with the chosen provider and model only after submission', async () => {
+// Shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode.
+it('organizes with the global default model only after submission, and omits provider in Auto mode', async () => {
   const user = userEvent.setup();
   let finish;
   organizeGoals.mockReturnValue(new Promise(resolve => { finish = resolve; }));
-  await renderList();
-  const provider = screen.getByRole('combobox', { name: 'AI Provider' });
-  const model = screen.getByRole('combobox', { name: 'Model' });
-  await user.selectOptions(provider, 'provider-2');
-  await user.selectOptions(model, 'other-alternate');
+  const { unmount } = await renderList(vi.fn(), {
+    defaultModelSettings: { defaultModel: { mode: 'fixed', providerId: 'provider-2', model: 'other-alternate', effort: '' } },
+    activeProvider: { id: 'provider-2', name: 'Other Provider' },
+  });
+  expect(await screen.findByRole('button', { name: /Default model: Other Provider · other-alternate/ })).toBeInTheDocument();
   expect(organizeGoals).not.toHaveBeenCalled();
 
   await user.click(screen.getByRole('button', { name: 'Organize' }));
   expect(organizeGoals).toHaveBeenCalledWith(
     { providerId: 'provider-2', model: 'other-alternate' }, { silent: true },
   );
-  expect(provider).toBeDisabled();
-  expect(model).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Analyzing...' })).toBeDisabled();
   expect(screen.queryByRole('dialog', { name: 'Goal Organization' })).not.toBeInTheDocument();
   await act(async () => {
@@ -503,6 +495,14 @@ it('organizes with the chosen provider and model only after submission', async (
   expect(dialog).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Organize' })).toHaveFocus();
   expect(createGoal).not.toHaveBeenCalled();
+  unmount();
+
+  organizeGoals.mockReset();
+  organizeGoals.mockResolvedValue(NEW_APEX_SUGGESTION);
+  await renderList(vi.fn(), { defaultModelSettings: {} });
+  expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Organize' }));
+  expect(organizeGoals).toHaveBeenCalledWith({}, { silent: true });
 });
 
 describe('filtered-empty state', () => {

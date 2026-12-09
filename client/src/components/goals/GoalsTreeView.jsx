@@ -27,11 +27,10 @@ import {
 import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL } from './GoalDetailPanel';
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
-import useProviderModels from '../../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import { graphMotionSettings } from '../graph3d/GraphScene';
-import ProviderModelSelector from '../ProviderModelSelector';
-import { enabledApiProviderFilter } from '../../lib/providers/providerTypes';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 
 const EDGE_COLORS = {
   parent: '#3b82f6',
@@ -271,10 +270,8 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
   const [newGoal, setNewGoal] = useState({ ...DEFAULT_NEW_GOAL });
   const { isCreating, createGoal } = useGoalCreate(onRefresh);
   const { organizing, orgSuggestion, applyingOrg, requestOrganize, applySuggestion, dismiss, organizeButtonRef } = useGoalOrganize(onRefresh);
-  const {
-    providers, selectedProviderId, selectedModel, availableModels,
-    setSelectedProviderId, setSelectedModel, loading: providersLoading
-  } = useProviderModels({ filter: enabledApiProviderFilter });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   const dragStartRef = useRef(null);
   const addButtonRef = useRef(null);
@@ -376,7 +373,10 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
     }
   };
 
-  const handleOrganize = () => requestOrganize({ providerId: selectedProviderId, model: selectedModel });
+  const handleOrganize = () => requestOrganize({
+    ...(selection.providerId ? { providerId: selection.providerId } : {}),
+    ...(selection.model ? { model: selection.model } : {}),
+  });
 
   return (
     <div className="@container/goals h-full flex relative" onKeyDown={handleEscape}>
@@ -500,24 +500,11 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
             )}
             {(data?.flat?.length ?? 0) >= 2 && (
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 w-full sm:w-auto">
-                <div className="w-full min-w-0 sm:w-auto sm:flex-1">
-                  <ProviderModelSelector
-                    providers={providers}
-                    selectedProviderId={selectedProviderId}
-                    selectedModel={selectedModel}
-                    availableModels={availableModels}
-                    onProviderChange={setSelectedProviderId}
-                    onModelChange={setSelectedModel}
-                    label="AI Provider"
-                    loading={providersLoading}
-                    disabled={organizing}
-                    compact
-                  />
-                </div>
+                <DefaultModelRunsOn />
                 <button
                   ref={organizeButtonRef}
                   onClick={handleOrganize}
-                  disabled={organizing || !selectedProviderId}
+                  disabled={organizing}
                   className="flex items-center justify-center shrink-0 min-w-11 min-h-11 gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 disabled:opacity-50"
                   title="Use AI to organize goals into a hierarchy with an apex north-star goal"
                 >

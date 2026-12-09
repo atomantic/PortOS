@@ -15,9 +15,12 @@ const importerApi = vi.hoisted(() => ({
   IMPORTER_SOURCE_CHAR_LIMIT_FALLBACK: 100_000, CLASSIFY_SOURCE_HEAD_CHARS: 10_000,
 }));
 vi.mock('../services/apiImporter', () => importerApi);
-vi.mock('../hooks/useProviderModels', () => ({
-  default: () => ({ providers: [], selectedProviderId: '', selectedModel: '', availableModels: [], setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn() }),
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 vi.mock('../hooks/useImporterProgress', () => ({
   useImporterProgress: () => ({ stages: null, reset: vi.fn() }),
   stageStatusIcon: () => null,
@@ -29,6 +32,8 @@ import Importer from './Importer';
 describe('Importer list reads', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getSettings.mockResolvedValue({});
+    getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     api.listUniverseSummaries.mockRejectedValueOnce(new Error('universe offline')).mockResolvedValueOnce([]);
     api.listPipelineSeriesSummaries.mockRejectedValueOnce(new Error('series offline')).mockResolvedValueOnce([]);
     importerApi.getImporterConfig.mockResolvedValue({ sourceCharLimit: 100_000, arcRoles: [], arcShapeIds: null });
@@ -45,5 +50,38 @@ describe('Importer list reads', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(api.listUniverseSummaries).toHaveBeenCalledTimes(2);
     expect(api.listPipelineSeriesSummaries).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
+    api.listUniverseSummaries.mockReset().mockResolvedValue([]);
+    api.listPipelineSeriesSummaries.mockReset().mockResolvedValue([]);
+    importerApi.analyzeImport.mockResolvedValue(null);
+    getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: '' },
+    });
+
+    const { unmount } = render(<MemoryRouter><Importer /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Universe Name'), { target: { value: 'Test U' } });
+    fireEvent.change(screen.getByLabelText('Series Name'), { target: { value: 'Test S' } });
+    fireEvent.change(screen.getByLabelText('Source Text'), { target: { value: 'Once upon a time' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+    await waitFor(() => expect(importerApi.analyzeImport).toHaveBeenCalledWith(
+      expect.objectContaining({ providerOverride: 'llm', modelOverride: 'model-a' }),
+      { silent: true },
+    ));
+    unmount();
+
+    importerApi.analyzeImport.mockClear();
+    getSettings.mockResolvedValue({});
+    render(<MemoryRouter><Importer /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Universe Name'), { target: { value: 'Test U' } });
+    fireEvent.change(screen.getByLabelText('Series Name'), { target: { value: 'Test S' } });
+    fireEvent.change(screen.getByLabelText('Source Text'), { target: { value: 'Once upon a time' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+    await waitFor(() => expect(importerApi.analyzeImport).toHaveBeenCalledTimes(1));
+    expect(importerApi.analyzeImport.mock.calls[0][0]).not.toHaveProperty('providerOverride');
+    expect(importerApi.analyzeImport.mock.calls[0][0]).not.toHaveProperty('modelOverride');
   });
 });

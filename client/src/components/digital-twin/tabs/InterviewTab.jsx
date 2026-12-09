@@ -18,8 +18,8 @@ import {
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
-import useProviderModels from '../../../hooks/useProviderModels';
-import ProviderModelSelector from '../../ProviderModelSelector';
+import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import InterviewAnalysisCard from '../InterviewAnalysisCard';
 import { ENRICHMENT_CATEGORIES } from '../constants';
 import { formatCount } from '../../../lib/formatters';
@@ -29,10 +29,8 @@ const fetchGaps = () => getDigitalTwinGaps({ silent: true }).then((data) => data
 
 export default function InterviewTab({ onRefresh }) {
   const navigate = useNavigate();
-  const {
-    providers, selectedProviderId, selectedModel, availableModels,
-    setSelectedProviderId, setSelectedModel, loading: providersLoading
-  } = useProviderModels();
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   const [content, setContent] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
@@ -60,16 +58,16 @@ export default function InterviewTab({ onRefresh }) {
       toast.error('Assessment must be at least 50 characters');
       return;
     }
-    if (!selectedProviderId || !selectedModel) {
-      toast.error('Select a provider and model');
-      return;
-    }
 
     setAnalyzing(true);
     setAnalysisResult(null);
 
-    const result = await analyzeAssessment(content.trim(), selectedProviderId, selectedModel, { silent: true })
-      .catch((err) => ({ error: err.message }));
+    const result = await analyzeAssessment(
+      content.trim(),
+      selection.providerId || undefined,
+      selection.model || undefined,
+      { silent: true },
+    ).catch((err) => ({ error: err.message }));
 
     if (result.error) {
       toast.error(result.error);
@@ -110,18 +108,7 @@ export default function InterviewTab({ onRefresh }) {
         </div>
 
         <div className="space-y-4">
-          {/* Provider/Model Selector */}
-          {!providersLoading && providers.length > 0 && (
-            <ProviderModelSelector
-              providers={providers}
-              selectedProviderId={selectedProviderId}
-              selectedModel={selectedModel}
-              availableModels={availableModels}
-              onProviderChange={setSelectedProviderId}
-              onModelChange={setSelectedModel}
-              disabled={analyzing}
-            />
-          )}
+          <DefaultModelRunsOn />
 
           {/* Textarea */}
           <textarea
@@ -140,7 +127,7 @@ export default function InterviewTab({ onRefresh }) {
             </span>
             <button
               onClick={handleAnalyze}
-              disabled={analyzing || content.trim().length < 50 || !selectedProviderId}
+              disabled={analyzing || content.trim().length < 50}
               className="flex items-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {analyzing ? (

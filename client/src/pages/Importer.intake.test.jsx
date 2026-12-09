@@ -2,6 +2,12 @@ import { useState } from 'react';
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+
+vi.mock('../hooks/useDefaultModel', () => ({
+  default: () => ({ mode: 'auto', providerId: '', model: '', effort: '', activeProvider: null, loading: false }),
+  defaultModelSelection: () => ({ providerId: '', model: '', effort: '' }),
+}));
+
 import { IntakeForm } from './Importer';
 
 afterEach(cleanup);
@@ -15,8 +21,6 @@ function Intake({ onAnalyze, analyzing = false }) {
     universeItems={[]} seriesItems={[]}
     sourceCharLimit={20} analyzing={analyzing}
     onAnalyze={onAnalyze} onClassify={vi.fn()}
-    providers={[]} llmProvider="" llmModel="" llmModels={[]}
-    onProviderChange={vi.fn()} onModelChange={vi.fn()}
   />;
 }
 

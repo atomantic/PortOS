@@ -50,14 +50,16 @@ export function createRunFactory({
       throw new Error('Provider service not configured');
     }
 
-    const requestedProvider = pinnedProvider ?? await providerService.getProviderById(providerId);
+    const requestedProvider = pinnedProvider
+      ?? (providerId ? await providerService.getProviderById(providerId) : await providerService.getActiveProvider());
+    const resolvedProviderId = providerId || requestedProvider?.id;
     const optionRequest = resolveExecutionOptions(
       { source: 'provider', options: requestedProvider?.executionSelectionDefaults ?? requestedProvider?.executionOptions },
       { source: 'selection', options: requestedProvider?.executionSelectionOptions },
       { source: 'run', options: executionOptions },
     );
     const hasExecutionOptions = Object.keys(optionRequest.requested).length > 0;
-    let effectiveProviderId = providerId;
+    let effectiveProviderId = resolvedProviderId;
     let usedFallback = false;
     // Model hint to run on the fallback provider when we proactively swap
     // below. Stays null on the non-fallback path so the requested `model`
@@ -70,10 +72,10 @@ export function createRunFactory({
       requestCapabilities,
     });
 
-    if (!pinnedProvider && providerStatusService && !providerStatusService.isAvailable(providerId)) {
+    if (!pinnedProvider && resolvedProviderId && providerStatusService && !providerStatusService.isAvailable(resolvedProviderId)) {
       if (!allowFallback || hasExecutionOptions) {
-        const status = providerStatusService.getStatus(providerId) || {};
-        throw new Error(`Provider ${providerId} is unavailable (${status.reason || 'unknown'}) and fallback is disabled`);
+        const status = providerStatusService.getStatus(resolvedProviderId) || {};
+        throw new Error(`Provider ${resolvedProviderId} is unavailable (${status.reason || 'unknown'}) and fallback is disabled`);
       }
       const allProviders = await providerService.getAllProviders();
       const providersMap = {};

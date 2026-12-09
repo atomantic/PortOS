@@ -19,7 +19,7 @@ import { DIGITAL_TWIN_DIR, callProviderAI } from './digital-twin-helpers.js';
 import { loadMeta } from './digital-twin-meta.js';
 import { getTraits } from './digital-twin-analysis.js';
 import { getGoals } from '../identity/goals.js';
-import { getProviderById } from '../provider/providers.js';
+import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { estimateTokens, trimContextToBudget } from '../../lib/contextBudget.js';
 import { tryReadFile } from '../../lib/fileUtils.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
@@ -368,11 +368,12 @@ const LENGTH_GUIDANCE = {
  * AI provider. Explicit user action only. Returns { content, tokenEstimate } or
  * { error, rawResponse } so the caller can surface an unparseable/failed run.
  */
-export async function polishAvatarBio({ providerId, model, length = DEFAULT_AVATAR_BIO_LENGTH }) {
-  const provider = await getProviderById(providerId);
+export async function polishAvatarBio({ providerId, model, length = DEFAULT_AVATAR_BIO_LENGTH } = {}) {
+  const provider = providerId ? await getProviderById(providerId) : await getActiveProvider();
   if (!provider || !provider.enabled) {
     return { error: 'Provider not found or disabled' };
   }
+  const resolvedModel = model || provider.defaultModel;
 
   const { bio: draft, fallbackSourceContext } = await buildAvatarBioDraft({ length, includeFallback: true });
 
@@ -390,7 +391,7 @@ export async function polishAvatarBio({ providerId, model, length = DEFAULT_AVAT
     fallbackSourceContext,
   ].filter(Boolean).join('\n');
 
-  const { text, error } = await callProviderAI(provider, model, prompt);
+  const { text, error } = await callProviderAI(provider, resolvedModel, prompt);
   if (error) return { error };
 
   const content = (text || '').trim();

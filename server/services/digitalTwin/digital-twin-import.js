@@ -1,4 +1,4 @@
-import { getProviderById } from '../provider/providers.js';
+import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { extractJson } from '../../lib/jsonExtract.js';
@@ -516,14 +516,15 @@ export async function analyzeAssessment(content, providerId, model) {
     return { error: 'Analysis prompt template not found' };
   }
 
-  const provider = await getProviderById(providerId);
+  const provider = providerId ? await getProviderById(providerId) : await getActiveProvider();
   if (!provider || !provider.enabled) {
     return { error: 'Provider not found or disabled' };
   }
+  const resolvedModel = model || provider.defaultModel;
 
   // 3. Call AI for analysis
-  console.log(`🧪 [${now()}] Calling ${provider.id} (${model}), prompt=${analysisPrompt.length} chars`);
-  const aiResponse = await callProviderAI(provider, model, analysisPrompt);
+  console.log(`🧪 [${now()}] Calling ${provider.id} (${resolvedModel}), prompt=${analysisPrompt.length} chars`);
+  const aiResponse = await callProviderAI(provider, resolvedModel, analysisPrompt);
 
   if (aiResponse.error) {
     return { error: aiResponse.error };

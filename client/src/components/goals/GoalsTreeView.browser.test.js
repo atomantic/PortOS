@@ -36,16 +36,16 @@ describe.skipIf(!chrome)('Goals Tree touch targets', () => {
         resolveId(id) {
           if (id === '/goals-fixture.jsx') return '\0goals-fixture.jsx';
           if (id.endsWith('/lib/three/canvas.jsx')) return '\0canvas-stub';
-          if (id.endsWith('/useProviderModels')) return '\0provider-stub';
+          if (id.endsWith('/useDefaultModel')) return '\0default-model-stub';
         },
         load(id) {
           if (id === '\0canvas-stub') return `
             import React from 'react';
             export const ThreeCanvas = ({ style }) => React.createElement('div', { 'data-testid': 'canvas', style });
           `;
-          if (id === '\0provider-stub') return `
-            export default () => ({ providers: [], selectedProviderId: '', selectedModel: '',
-              availableModels: [], setSelectedProviderId: () => {}, setSelectedModel: () => {}, loading: false });
+          if (id === '\0default-model-stub') return `
+            export default () => ({ status: 'ready', mode: 'auto', activeProviderId: '', activeProviderName: '', providerId: '', model: '', effort: '' });
+            export const defaultModelSelection = () => ({ providerId: '', model: '', effort: '' });
           `;
           if (id !== '\0goals-fixture.jsx') return;
           return `
@@ -120,7 +120,7 @@ describe.skipIf(!chrome)('Goals Tree touch targets', () => {
       await page.getByRole('button', { name: 'Add', exact: true }).click();
       const form = await page.getByRole('textbox', { name: 'New goal title' }).boundingBox();
       expect(form.y).toBeGreaterThan(Math.max(...boxes.map(b => b.y + b.height)));
-      expect(await page.getByRole('button', { name: 'Organize', exact: true }).isDisabled()).toBe(true);
+      expect(await page.getByRole('button', { name: 'Organize', exact: true }).isEnabled()).toBe(true);
     } finally { await page.close(); }
   }, 60000);
 });
