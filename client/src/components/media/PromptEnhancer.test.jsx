@@ -2,14 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import PromptEnhancer from './PromptEnhancer';
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
-import { getSettings } from '../../services/apiAppShell.js';
 import { getActiveProvider } from '../../services/apiProviders.js';
 import toast from '../ui/Toast';
 
-vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: vi.fn().mockResolvedValue({}),
-}));
 vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'openai', name: 'OpenAI' }),
@@ -23,8 +18,8 @@ vi.mock('../ui/Toast');
 
 describe('PromptEnhancer', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
     getActiveProvider.mockResolvedValue({ id: 'openai', name: 'OpenAI' });
   });
 
@@ -67,15 +62,13 @@ describe('PromptEnhancer', () => {
   });
 
   it('shows the default model chip and sends the fixed selection', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'openai', model: 'gpt-4o', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'openai', providerName: 'OpenAI', model: 'gpt-4o', effort: 'high' }));
     vi.mocked(refineMediaPrompt).mockResolvedValue({ prompt: 'enhanced' });
 
     render(<PromptEnhancer kind="video" prompt="a cinematic scene" setPrompt={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: /toggle ai prompt enhancement options/i }));
-    expect(await screen.findByRole('button', { name: /Default model: OpenAI · gpt-4o · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: OpenAI · gpt-4o · high/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /enhance prompt/i }));
     await waitFor(() => {
@@ -155,6 +148,6 @@ describe('PromptEnhancer', () => {
     fireEvent.click(toggleBtn);
 
     expect(screen.getByText('AI Prompt Enhancer Settings')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
   });
 });

@@ -131,6 +131,15 @@ export function clearBrowserPick() {
   publish({ ...state, ...resolveDefaultModel(state.system, null) });
 }
 
+/**
+ * The selection an action with its own AI Assignment sends: this browser's
+ * pick, or an empty provider so the server uses the assignment, then the
+ * system default.
+ */
+export const defaultModelSelection = (snapshot) => (snapshot.source === 'browser'
+  ? { providerId: snapshot.providerId, model: snapshot.model, effort: snapshot.effort }
+  : { providerId: '', model: '', effort: '' });
+
 export default function useDefaultModel() {
   return useSyncExternalStore(subscribe, () => state, () => state);
 }

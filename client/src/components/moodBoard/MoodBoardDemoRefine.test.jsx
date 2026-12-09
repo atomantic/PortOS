@@ -2,17 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { mockGetSettings, mockGetActiveProvider, mockRefine, mockPreview } = vi.hoisted(() => ({
-  mockGetSettings: vi.fn(),
+const { mockGetActiveProvider, mockRefine, mockPreview } = vi.hoisted(() => ({
   mockGetActiveProvider: vi.fn(),
   mockRefine: vi.fn(),
   mockPreview: vi.fn(),
 }));
 
-vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: (...args) => mockGetSettings(...args),
-}));
 vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: (...args) => mockGetActiveProvider(...args),
@@ -42,9 +37,9 @@ const board = {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   mockRefine.mockReset();
   mockPreview.mockReset();
-  mockGetSettings.mockResolvedValue({});
   mockGetActiveProvider.mockResolvedValue({ id: 'example-claude-tui', name: 'Claude TUI' });
   mockPreview.mockResolvedValue({
     sentPrompt: 'PortOS task\n\nKeep the bezel', promptAdditions: [{ id: 'refine-task', label: 'Refine task', text: 'PortOS task' }],
@@ -56,13 +51,11 @@ describe('MoodBoardDemoRefine', () => {
   it('sends the fixed default model on the picked pins, reference image, and instructions', async () => {
     const onBoardChange = vi.fn();
     const onDone = vi.fn();
-    mockGetSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'example-claude-tui', model: 't', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'example-claude-tui', providerName: 'Claude TUI', model: 't', effort: 'high' }));
     mockRefine.mockResolvedValue({ ...board, taste: { ...board.taste, demoHtml: '<p>new</p>' } });
     render(<MoodBoardDemoRefine board={board} onBoardChange={onBoardChange} onDone={onDone} />);
 
-    expect(await screen.findByRole('button', { name: /Default model: Claude TUI · t · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: Claude TUI · t · high/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Pin 3/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Pin 1: bezel' }));
     await userEvent.click(screen.getByRole('button', { name: 'Pick or upload' }));
@@ -86,7 +79,7 @@ describe('MoodBoardDemoRefine', () => {
   it('sends no provider in Auto mode', async () => {
     mockRefine.mockResolvedValue({ ...board, taste: { ...board.taste, demoHtml: '<p>new</p>' } });
     render(<MoodBoardDemoRefine board={board} onBoardChange={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Instructions'), 'Warmer tones');
     await userEvent.click(screen.getByRole('button', { name: 'Refine demo' }));
     await waitFor(() => expect(mockRefine).toHaveBeenCalled());
@@ -95,7 +88,7 @@ describe('MoodBoardDemoRefine', () => {
 
   it('keeps Refine off until there are instructions', async () => {
     render(<MoodBoardDemoRefine board={board} onBoardChange={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refine demo' })).toBeDisabled();
     expect(mockPreview).not.toHaveBeenCalled();
   });

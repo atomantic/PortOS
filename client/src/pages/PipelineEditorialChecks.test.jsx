@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
-  getSettings: vi.fn(),
   getActiveProvider: vi.fn(),
   listPipelineSeries: vi.fn(),
   getEditorialChecks: vi.fn(),
@@ -12,10 +11,6 @@ const api = vi.hoisted(() => ({
   startEditorialChecksRun: vi.fn(),
 }));
 
-vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: (...args) => api.getSettings(...args),
-}));
 vi.mock('../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: (...args) => api.getActiveProvider(...args),
@@ -51,8 +46,8 @@ const renderPage = () => render(
 );
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
-  api.getSettings.mockResolvedValue({});
   api.getActiveProvider.mockResolvedValue({ id: 'api-1', name: 'Example API' });
   api.listPipelineSeries.mockResolvedValue([{ id: 'ser-1', title: 'Example Series' }]);
   api.getEditorialChecks.mockResolvedValue({
@@ -66,18 +61,16 @@ beforeEach(() => {
 describe('PipelineEditorialChecks default model', () => {
   it('shows the chip and sends no provider in Auto mode, and sends the fixed selection when pinned', async () => {
     const view = renderPage();
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
     const runBtn = await screen.findByRole('button', { name: /Run all enabled \(1\)/ });
     await waitFor(() => expect(runBtn).toBeEnabled());
     fireEvent.click(runBtn);
     await waitFor(() => expect(api.startEditorialChecksRun).toHaveBeenCalledWith('ser-1', {}, { silent: true }));
     view.unmount();
 
-    api.getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'api-1', model: 'editor-model', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'api-1', providerName: 'Example API', model: 'editor-model', effort: 'high' }));
     renderPage();
-    expect(await screen.findByRole('button', { name: /Default model: Example API · editor-model · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: Example API · editor-model · high/ })).toBeInTheDocument();
     const pinnedBtn = await screen.findByRole('button', { name: /Run all enabled \(1\)/ });
     await waitFor(() => expect(pinnedBtn).toBeEnabled());
     fireEvent.click(pinnedBtn);

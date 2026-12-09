@@ -19,7 +19,6 @@ const api = vi.hoisted(() => ({
   cancelPipelineManuscriptCompleteness: vi.fn(),
   getPipelineManuscriptCompletenessStatus: vi.fn(),
   pipelineManuscriptCompletenessSseUrl: vi.fn((id) => `/api/pipeline/series/${id}/manuscript/completeness/progress`),
-  getSettings: vi.fn(),
   getActiveProvider: vi.fn(),
 }));
 vi.mock('../services/apiPipeline.js', () => ({
@@ -38,10 +37,6 @@ vi.mock('../services/apiPipeline.js', () => ({
   cancelPipelineManuscriptCompleteness: api.cancelPipelineManuscriptCompleteness,
   getPipelineManuscriptCompletenessStatus: api.getPipelineManuscriptCompletenessStatus,
   pipelineManuscriptCompletenessSseUrl: api.pipelineManuscriptCompletenessSseUrl,
-}));
-vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: (...args) => api.getSettings(...args),
 }));
 vi.mock('../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -89,7 +84,6 @@ beforeEach(() => {
   });
   api.getPipelineManuscriptReview.mockResolvedValue({ schemaVersion: 1, comments: [comment] });
   api.getPipelineManuscriptCompletenessStatus.mockResolvedValue({ active: false });
-  api.getSettings.mockResolvedValue({});
   api.getActiveProvider.mockResolvedValue({ id: 'openai', name: 'OpenAI' });
 });
 
@@ -716,9 +710,7 @@ describe('PipelineManuscriptEditor', () => {
   });
 
   it('routes Generate fix through the fixed default model and sends no provider in Auto', async () => {
-    api.getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'anthropic', model: 'claude-haiku', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'anthropic', providerName: 'Anthropic', model: 'claude-haiku', effort: '' }));
     api.getActiveProvider.mockResolvedValue({ id: 'anthropic', name: 'Anthropic' });
     api.generatePipelineManuscriptFix.mockResolvedValue({
       fix: { find: 'She left.', replace: 'She left, but paused.' },
@@ -726,7 +718,7 @@ describe('PipelineManuscriptEditor', () => {
     });
     const view = renderEditor();
     await screen.findByText('My Series');
-    expect(await screen.findByRole('button', { name: /Default model: Anthropic · claude-haiku/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: Anthropic · claude-haiku/ })).toBeInTheDocument();
 
     revealFromIndex('The ending is abrupt');
     fireEvent.click(await screen.findByText('Generate fix'));
@@ -735,10 +727,10 @@ describe('PipelineManuscriptEditor', () => {
     ));
     view.unmount();
 
-    api.getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     renderEditor();
     await screen.findByText('My Series');
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
     revealFromIndex('The ending is abrupt');
     fireEvent.click(await screen.findByText('Generate fix'));
     await waitFor(() => expect(api.generatePipelineManuscriptFix).toHaveBeenCalledTimes(2));
@@ -746,16 +738,14 @@ describe('PipelineManuscriptEditor', () => {
   });
 
   it('re-runs the editorial review with the fixed default model and swaps in the returned comments', async () => {
-    api.getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'openai', model: 'gpt-5', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'openai', providerName: 'OpenAI', model: 'gpt-5', effort: '' }));
     const fresh = { ...comment, id: 'mrc-2', problem: 'New pacing note' };
     api.analyzePipelineManuscriptCompleteness.mockResolvedValue({
       review: { schemaVersion: 1, comments: [comment, fresh] },
     });
     renderEditor();
     await screen.findByText('My Series');
-    expect(await screen.findByRole('button', { name: /Default model: OpenAI · gpt-5/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: OpenAI · gpt-5/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Run editorial review'));
 
