@@ -725,7 +725,7 @@ describe('strudelFrame controller', () => {
     expect(strudel.evaluate).toHaveBeenLastCalledWith('s("bd*4")', true);
   });
 
-  it('switches to Walzer, offers Write without calling it, mounts an opaque-origin compile iframe, and explains missing sample cache', async () => {
+  it('switches to Walzer, offers Write without calling it, mounts an opaque-origin compile iframe, and holds Play until the sample cache is set up', async () => {
     getWalzerStatus.mockResolvedValue({
       ready: false,
       version: '0.2.0',
@@ -752,7 +752,7 @@ describe('strudelFrame controller', () => {
     const walzerIframe = await screen.findByTitle(/Walzer 0\.2\.0 compiler/);
     expect(walzerIframe.getAttribute('sandbox')).toBe('allow-scripts');
 
-    // Mark frame ready and enter code; clicking Play while cache is missing refuses with a clear message.
+    // Mark frame ready and enter code; Play stays off while the cache is missing, beside the setup action that fixes it.
     act(() => {
       window.dispatchEvent(new MessageEvent('message', {
         data: { source: 'portos-walzer-frame', type: 'ready' },
@@ -761,12 +761,12 @@ describe('strudelFrame controller', () => {
     });
     const editor = screen.getByLabelText(/Walzer code/i);
     fireEvent.change(editor, { target: { value: 'const kick = sound("bd*4"); export default song({ bpm: 120, bars: 1 }, { kick });' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/not installed/i);
+    expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Set up Walzer sounds' })).toBeEnabled();
   });
 
   it('shows the Walzer preview after a score is accepted and keeps Strudel on its gain mixer', async () => {
-    expect(screen.queryByRole('region', { name: 'Walzer preview' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Song player' })).toBeNull();
     getWalzerStatus.mockResolvedValue({
       ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
     });
@@ -792,9 +792,8 @@ describe('strudelFrame controller', () => {
       }));
     });
 
-    expect(await screen.findByRole('region', { name: 'Walzer preview' })).toBeTruthy();
-    expect(screen.getByText('kick')).toBeTruthy();
-    expect(screen.getByText('hats')).toBeTruthy();
+    expect(await screen.findByRole('slider', { name: 'kick lane' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'hats lane' })).toBeTruthy();
     expect(walzerHarness.session.play).toHaveBeenCalled();
     expect(screen.queryByRole('region', { name: 'Layer gain mixer' })).toBeNull();
 
@@ -808,12 +807,12 @@ describe('strudelFrame controller', () => {
       }));
     });
     expect(await screen.findByRole('alert')).toHaveTextContent(/not a song/);
-    expect(screen.getByText('kick')).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'kick lane' })).toBeTruthy();
     expect(walzerHarness.session.update).not.toHaveBeenCalled();
     expect(walzerHarness.session.stop).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Strudel' }));
-    expect(screen.queryByRole('region', { name: 'Walzer preview' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Song player' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: 'stack(s("sbd*4"), note("c3").s("sawtooth"))' } });
     expect(screen.getByRole('region', { name: 'Layer gain mixer' })).toBeTruthy();
   });
@@ -961,7 +960,7 @@ describe('strudelFrame controller', () => {
         source: walzerIframe.contentWindow,
       }));
     });
-    await screen.findByRole('region', { name: 'Walzer preview' });
+    await screen.findByRole('slider', { name: 'Song ruler' });
     fireEvent.change(screen.getByLabelText('Take length (sec)'), { target: { value: '4' } });
     posted.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Save as take' }));

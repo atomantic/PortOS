@@ -1,0 +1,161 @@
+/**
+ * StudioEditor — the code editor of the music studio: line numbers, syntax
+ * colors, and a colored stripe and name for every track or section, shared
+ * by all code music languages.
+ *
+ * A plain `<textarea>` does the editing (selection, undo, IME, touch
+ * keyboards, accessibility), laid transparently over a highlighted copy of
+ * the same text. The textarea never scrolls on its own: it is as tall and
+ * wide as the text, and the one outer box scrolls both layers together, so
+ * the two can never drift apart. No editor library is loaded.
+ *
+ * While a song plays, `meter()` returns the live level of each lane and the
+ * stripes of the sections that are sounding light up.
+ */
+
+import { useEffect, useMemo, useRef } from 'react';
+import { findStudioSections, studioLineSections, studioSectionColors, tokenizeStudioCode } from './studioCode';
+
+const TOKEN_CLASS = {
+  comment: 'italic text-gray-500',
+  string: 'text-port-success',
+  number: 'text-port-warning',
+  keyword: 'text-port-accent',
+  call: 'text-gray-100',
+  method: 'text-gray-300',
+  name: 'text-gray-300',
+  text: 'text-gray-400',
+};
+
+// Both layers must set type identically or the caret lands beside the glyphs.
+// The overlay's own colors live in index.css (`.port-code-overlay`), where they can outrank the theme's field rules.
+const TYPE_STYLE = {
+  fontFamily: 'var(--port-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)',
+  fontSize: '12px',
+  lineHeight: '20px',
+  letterSpacing: '0',
+  tabSize: 2,
+};
+const IDLE_STRIPE = 0.6;
+
+export default function StudioEditor({
+  id,
+  value,
+  onChange,
+  onKeyDown,
+  onBlur,
+  editorRef,
+  disabled = false,
+  maxLength,
+  placeholder = '',
+  laneNames = null,
+  meter = null,
+  playing = false,
+}) {
+  const gutterRef = useRef(null);
+  const lanes = useMemo(() => laneNames || [], [laneNames ? laneNames.join('\n') : '']);
+  const { lines, lineSections, colors } = useMemo(() => {
+    const sections = findStudioSections(value, lanes);
+    const tokens = tokenizeStudioCode(value).lines;
+    return {
+      lines: tokens,
+      lineSections: studioLineSections(sections, tokens.length),
+      colors: studioSectionColors(sections),
+    };
+  }, [value, lanes]);
+
+  // Stripes follow the live lane levels by direct style writes: no React work per frame.
+  useEffect(() => {
+    const gutter = gutterRef.current;
+    if (!gutter) return undefined;
+    const stripes = gutter.querySelectorAll('[data-lane]');
+    const reset = () => stripes.forEach((stripe) => { stripe.style.opacity = String(IDLE_STRIPE); });
+    if (!playing || typeof meter !== 'function') {
+      reset();
+      return undefined;
+    }
+    let frame = 0;
+    const tick = () => {
+      const levels = meter();
+      stripes.forEach((stripe) => {
+        const level = levels ? levels[Number(stripe.dataset.lane)] : null;
+        stripe.style.opacity = typeof level === 'number'
+          ? String(Math.min(1, 0.25 + Math.sqrt(Math.max(0, level)) * 1.5))
+          : String(IDLE_STRIPE);
+      });
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      reset();
+    };
+  }, [playing, meter, lineSections]);
+
+  // The field spans the gutter too (padded past it): were it to start beside the gutter, focusing it
+  // would scroll the box sideways by the gutter's width and hide the first columns of code.
+  const gutterWidth = `calc(${Math.max(2, String(lines.length).length)}ch + 1.125rem)`;
+
+  return (
+    <div
+      data-studio-editor
+      className={`max-h-[70vh] overflow-auto rounded border border-port-border bg-port-bg focus-within:border-port-accent ${disabled ? 'opacity-60' : ''}`}
+    >
+      <div className="relative flex min-h-[15rem] w-max min-w-full" style={TYPE_STYLE}>
+        <div
+          ref={gutterRef}
+          aria-hidden="true"
+          className="sticky left-0 z-10 shrink-0 select-none border-r border-port-border bg-port-bg py-2 text-right text-gray-600"
+          style={{ width: gutterWidth }}
+        >
+          {lines.map((_, index) => {
+            const section = lineSections[index];
+            const lane = section ? lanes.indexOf(section.name) : -1;
+            return (
+              <div key={index} className="flex h-5 items-stretch">
+                <span
+                  {...(lane !== -1 ? { 'data-lane': lane } : {})}
+                  data-section={section?.name}
+                  className="w-1.5 shrink-0"
+                  style={section ? { backgroundColor: section.color, opacity: IDLE_STRIPE } : undefined}
+                />
+                <span className="min-w-0 flex-1 px-1.5 tabular-nums">{index + 1}</span>
+              </div>
+            );
+          })}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div aria-hidden="true" data-studio-highlight className="min-h-full whitespace-pre px-2 py-2">
+            {lines.map((line, index) => (
+              <div key={index} className="h-5">
+                {line.map((token, at) => {
+                  const color = token.type === 'name' || token.type === 'call' ? colors.get(token.text) : null;
+                  return color
+                    ? <span key={at} style={{ color }} className="font-semibold">{token.text}</span>
+                    : <span key={at} className={TOKEN_CLASS[token.type]}>{token.text}</span>;
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+        <textarea
+          ref={editorRef}
+          id={id}
+          value={value}
+          onChange={onChange}
+          onKeyDown={onKeyDown}
+          onBlur={onBlur}
+          disabled={disabled}
+          maxLength={maxLength}
+          placeholder={placeholder}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          wrap="off"
+          className="port-code-overlay absolute inset-0 block h-full w-full resize-none overflow-hidden whitespace-pre border-0 py-2 pr-2 outline-none placeholder:text-gray-600"
+          style={{ ...TYPE_STYLE, paddingLeft: `calc(${gutterWidth} + 0.5rem)` }}
+        />
+      </div>
+    </div>
+  );
+}

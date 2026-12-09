@@ -37,7 +37,8 @@ import useMounted from '../../hooks/useMounted';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage.js';
 import { clamp, formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
-import WalzerPreview from './WalzerPreview';
+import StudioDeck from './studio/StudioDeck';
+import StudioEditor from './studio/StudioEditor';
 import WalzerStage, { SYNTH_STAGE_ENGINE } from './WalzerStage';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import { previewMusicCode, writeMusicCode } from '../../services/apiMusic.js';
@@ -91,6 +92,15 @@ const selectErrorLine = (textarea, message) => {
     textarea.focus();
   }
   textarea.setSelectionRange(start, end);
+  // The studio editor's field never scrolls itself; bring the line into its scrolling box.
+  const box = textarea.closest('[data-studio-editor]');
+  if (box && lines.length > 1) {
+    const lineHeight = textarea.scrollHeight / lines.length;
+    const top = (lineNumber - 1) * lineHeight;
+    if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - lineHeight * 2) {
+      box.scrollTop = Math.max(0, top - box.clientHeight / 3);
+    }
+  }
 };
 
 // Each browser language's frame document are static per version, so build each once.
@@ -487,6 +497,9 @@ export default function CodePanel({
   const hasCode = !!code.trim();
   const playing = frameState === 'playing';
   const lang = LANGUAGES[language];
+  const laneNames = LANGUAGES[language].scoreEngine && scorePlayback?.score?.tracks
+    ? scorePlayback.score.tracks.map((track) => track?.name ?? '')
+    : null;
   const serverRendered = !!lang.serverRendered;
   const isScoreEngine = !!lang.scoreEngine;
   const parsedLayers = useMemo(
@@ -641,23 +654,26 @@ export default function CodePanel({
         </p>
       )}
 
-      <label htmlFor="music-code-editor" className="block">
-        <span className={LABEL_CLASS}>{lang.label} code</span>
-        <textarea
-          ref={editorRef}
+      <div className="@container">
+      <div className="grid gap-3 @4xl:grid-cols-2 @4xl:items-start">
+      <div className={`order-2 min-w-0 space-y-3 @4xl:order-none ${isScoreEngine ? '@4xl:row-span-4' : ''}`}>
+      <div>
+        <label htmlFor="music-code-editor" className={LABEL_CLASS}>{lang.label} code</label>
+        <StudioEditor
+          editorRef={editorRef}
           id="music-code-editor"
           value={code}
           onChange={handleEditorChange}
           onKeyDown={handleEditorKeyDown}
           onBlur={() => rememberCode(code)}
           disabled={disabled || !!writing}
-          rows={12}
           maxLength={CODE_MAX}
-          spellCheck={false}
           placeholder={lang.placeholder}
-          className={`${FIELD_CLASS} font-mono text-xs leading-relaxed`}
+          laneNames={laneNames}
+          meter={isScoreEngine ? scorePlayback?.controls?.trackPeaks : null}
+          playing={isScoreEngine && !!scorePlayback?.playing}
         />
-      </label>
+      </div>
 
       {language === 'strudel' && parsedLayers && !parsedLayers.empty && (
         parsedLayers.ok ? (
@@ -705,6 +721,18 @@ export default function CodePanel({
         </p>
       )}
 
+      {isScoreEngine && (
+        <WalzerStage
+          key={language}
+          {...(lang.stageEngine ? { engine: lang.stageEngine } : {})}
+          code={code}
+          disabled={disabled}
+          onErrorLine={(message) => selectErrorLine(editorRef.current, message)}
+          onPlayback={setScorePlayback}
+        />
+      )}
+      </div>
+
       {serverRendered ? (
         <SuperColliderStage
           code={code}
@@ -718,24 +746,18 @@ export default function CodePanel({
         />
       ) : isScoreEngine ? (
         <>
-          <WalzerStage
-            key={language}
-            {...(lang.stageEngine ? { engine: lang.stageEngine } : {})}
-            code={code}
-            disabled={disabled}
-            onErrorLine={(message) => selectErrorLine(editorRef.current, message)}
-            onPlayback={setScorePlayback}
+          <StudioDeck
+            score={scorePlayback?.score ?? null}
+            peaks={scorePlayback?.peaks ?? null}
+            error={scorePlayback?.error ?? ''}
+            playing={!!scorePlayback?.playing}
+            paused={!!scorePlayback?.paused}
+            busy={!!scorePlayback?.busy}
+            canPlay={!!scorePlayback?.canPlay}
+            controls={scorePlayback?.controls}
+            engineInfo={scorePlayback?.info ?? ''}
           />
-          {scorePlayback?.score && (
-            <WalzerPreview
-              score={scorePlayback.score}
-              error={scorePlayback.error}
-              playing={scorePlayback.playing}
-              paused={scorePlayback.paused}
-              busy={scorePlayback.busy}
-              controls={scorePlayback.controls}
-            />
-          )}
+          <div className="order-5 min-w-0 space-y-2 @4xl:order-none">
           <div className="flex flex-wrap items-end gap-2">
             <button
               type="button"
@@ -772,9 +794,10 @@ export default function CodePanel({
               ? `Saving renders ${takeLength}s of the accepted song; it takes a few seconds.`
               : `Saving plays the accepted song for ${takeLength}s and records it from the player.`}
           </p>
+          </div>
         </>
       ) : (
-        <div className="space-y-2">
+        <div className="order-3 min-w-0 space-y-2 @4xl:order-none">
           <iframe
             key={language}
             ref={frameRef}
@@ -816,6 +839,8 @@ export default function CodePanel({
           </p>
         </div>
       )}
+      </div>
+      </div>
     </div>
   );
 }

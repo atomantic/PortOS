@@ -8,13 +8,17 @@
  * session. An `engine` names the frame, the validator, the session and (for
  * Walzer) the local sample cache that must be installed first:
  *
- *   { label, version, frameSource, loadFrameDoc(), loadPlayer() → { validate, createSession }, samples? }
+ *   { label, version, frameSource, loadFrameDoc(), loadPlayer() → { validate, createSession, renderPeaks? }, samples? }
+ *
+ * The stage draws no player of its own: it reports the accepted score, lane
+ * waveforms (`peaks`, when the engine can render them) and transport
+ * `controls` through `onPlayback`, and the studio deck shows them.
  *
  * Nothing here calls an AI provider or fetches samples from GitHub at preview time.
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, Play, Settings2, Square } from '../icons';
+import { Loader2, Settings2 } from '../icons';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
 import { GHOST_BTN, PRIMARY_BTN } from './designerStyles';
@@ -30,6 +34,8 @@ import { SYNTH_FRAME_SOURCE, SYNTH_VERSION, buildSynthFrameDoc } from './synthFr
 
 const LIVE_UPDATE_DELAY_MS = 400;
 const LOG_TAIL = 12;
+// Lane waveform resolution: about two buckets per device pixel of a wide lane.
+const LANE_PEAK_BUCKETS = 1600;
 
 const WALZER_STAGE_ENGINE = {
   label: 'Walzer',
@@ -52,7 +58,11 @@ export const SYNTH_STAGE_ENGINE = {
   loadFrameDoc: async () => buildSynthFrameDoc(),
   loadPlayer: async () => {
     const mod = await import('./synthPlayer');
-    return { validate: mod.validateSynthScore, createSession: mod.createSynthSession };
+    return {
+      validate: mod.validateSynthScore,
+      createSession: mod.createSynthSession,
+      renderPeaks: (validated) => mod.renderSynthPeaks(validated.engineScore, LANE_PEAK_BUCKETS),
+    };
   },
   samples: null,
 };
@@ -84,15 +94,20 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
   const [paused, setPaused] = useState(false);
   // Last score the validator accepted. A later compile error keeps this picture.
   const [accepted, setAccepted] = useState(null);
+  // Rendered lane waveforms of the accepted score; null until the engine delivers them.
+  const [peaks, setPeaks] = useState(null);
+  const peaksTokenRef = useRef(0);
 
   playingRef.current = playing;
   const onPlaybackRef = useRef(onPlayback);
   onPlaybackRef.current = onPlayback;
   const startRef = useRef(() => {});
+  const stopRef = useRef(() => {});
   const controlsRef = useRef(null);
   if (!controlsRef.current) {
     controlsRef.current = {
       start: () => startRef.current(),
+      stop: () => stopRef.current(),
       pause: async () => {
         try {
           await sessionRef.current?.pause();
@@ -122,6 +137,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
       intensity: () => sessionRef.current?.intensity() ?? 0.7,
       setTrackLevel: (name, level) => sessionRef.current?.setTrackLevel(name, level),
       analyser: () => sessionRef.current?.analyser() ?? null,
+      trackPeaks: () => sessionRef.current?.trackPeaks?.() ?? null,
       record: async (seconds, onProgress) => {
         if (!sessionRef.current?.record) throw new Error('Play the song before saving a take.');
         try {
@@ -185,6 +201,11 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
     onPlaybackRef.current?.({
       score: accepted?.score ?? null,
       source: accepted?.source ?? '',
+      peaks,
+      canPlay: !!status?.ready && frameReady && !disabled && !!code.trim(),
+      info: status?.ready
+        ? `${engine.label} ${engine.version} · ${engine.samples ? `${status.installedCount}/${status.totalCount} local samples` : 'built-in sounds'}`
+        : '',
       error: playError,
       playing,
       paused,
@@ -192,7 +213,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
       ready: !!status?.ready,
       controls: controlsRef.current,
     });
-  }, [accepted, playError, playing, paused, loadingPlay, status]);
+  }, [accepted, peaks, playError, playing, paused, loadingPlay, status, frameReady, disabled, !!code.trim()]);
 
   const ensurePlayerModule = async () => {
     if (!playerModuleRef.current) {
@@ -251,6 +272,15 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
         if (pendingRef.current && pendingRef.current.requestId !== pending.requestId) return;
         if (!mountedRef.current) return;
         setAccepted({ score: validated.score, source: pending.code });
+        if (mod.renderPeaks) {
+          const token = ++peaksTokenRef.current;
+          mod.renderPeaks(validated)
+            .then((next) => {
+              if (mountedRef.current && token === peaksTokenRef.current) setPeaks(next);
+            })
+            // The lanes fall back to note blocks; playback is unaffected.
+            .catch((err) => console.log(`🎛️ Lane waveforms unavailable: ${err?.message || err}`));
+        }
         setPlayError('');
         setLoadingPlay(false);
         if (pending.mode !== 'update') {
@@ -338,9 +368,9 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
   };
 
   startRef.current = handlePlay;
+  stopRef.current = handleStop;
 
   const settingUp = setupLog !== null;
-  const hasCode = !!code.trim();
   const ready = !!status?.ready;
 
   return (
@@ -386,53 +416,20 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
         </p>
       )}
 
-      {playError && !accepted && (
-        <p role="alert" className="whitespace-pre-wrap break-words rounded border border-port-error/50 bg-port-error/10 px-3 py-2 font-mono text-xs text-port-error">
-          {playError}
-        </p>
-      )}
-
       {frameDoc && (
         <iframe
           ref={frameRef}
           title={`${engine.label} ${engine.version} compiler`}
           // Opaque origin (no allow-same-origin), zero-network CSP: compiles song
           // modules into a plain JSON score without touching audio or network.
+          // It shows nothing, so it takes no room; it must stay rendered to run.
           sandbox="allow-scripts"
           srcDoc={frameDoc}
-          className="h-10 w-full rounded border border-port-border bg-port-bg"
+          tabIndex={-1}
+          aria-hidden="true"
+          className="pointer-events-none absolute h-0 w-0 border-0 opacity-0"
         />
       )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        {!accepted && (
-          <button
-            type="button"
-            onClick={handlePlay}
-            disabled={disabled || settingUp || !frameReady || !hasCode || loadingPlay}
-            className={GHOST_BTN}
-          >
-            {loadingPlay ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-            <span>{loadingPlay ? 'Loading…' : 'Play'}</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={handleStop}
-          disabled={!playing && !loadingPlay}
-          className={GHOST_BTN}
-        >
-          <Square className="h-4 w-4" />
-          <span>Stop</span>
-        </button>
-        {status?.ready && (
-          <span className="text-xs text-gray-500">
-            {engine.label} {engine.version} · {engine.samples
-              ? `${status.installedCount}/${status.totalCount} local samples cached`
-              : 'built-in sounds'}
-          </span>
-        )}
-      </div>
     </div>
   );
 }

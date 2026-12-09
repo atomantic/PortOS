@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
-import WalzerPreview from './WalzerPreview';
-import { readWalzerPreview } from './walzerLanes';
+import StudioDeck from './StudioDeck';
+import { readWalzerPreview } from '../walzerLanes';
+import { studioColor } from './studioCode';
 
 const TWO_PART = {
   bpm: 120,
@@ -20,6 +21,7 @@ const TWO_PART = {
 
 const controlsFor = (over = {}) => ({
   start: vi.fn(),
+  stop: vi.fn(),
   pause: vi.fn(),
   resume: vi.fn(),
   seek: vi.fn(),
@@ -56,13 +58,13 @@ describe('readWalzerPreview', () => {
   });
 });
 
-describe('<WalzerPreview>', () => {
+describe('<StudioDeck>', () => {
   afterEach(() => cleanup());
 
   const renderPreview = (props = {}) => {
     const controls = props.controls || controlsFor();
     const view = render(
-      <WalzerPreview score={TWO_PART} playing={false} paused={false} controls={controls} {...props} controls={controls} />,
+      <StudioDeck score={TWO_PART} playing={false} paused={false} controls={controls} {...props} controls={controls} />,
     );
     return { ...view, controls };
   };
@@ -87,18 +89,19 @@ describe('<WalzerPreview>', () => {
     loops = 2;
     await act(async () => { frames.shift()?.(); });
     expect(screen.getByLabelText('Elapsed time')).toHaveTextContent('0:01.25');
-    expect(screen.getByLabelText('Current bar')).toHaveTextContent('Bar 0');
-    expect(screen.getByLabelText('Loop count')).toHaveTextContent('Loop 2');
-    expect(screen.getByLabelText('Tempo')).toHaveTextContent('120 BPM');
-    expect(screen.getByLabelText('Bar count')).toHaveTextContent('4 bars');
+    expect(screen.getByLabelText('Current bar')).toHaveTextContent('Bar 01.3');
+    expect(screen.getByLabelText('Loop count')).toHaveTextContent('2');
+    expect(screen.getByLabelText('Tempo')).toHaveTextContent('120');
+    expect(screen.getByLabelText('Bar count')).toHaveTextContent('4');
+    expect(screen.getByLabelText('Song length')).toHaveTextContent('0:08');
 
-    view.rerender(<WalzerPreview score={TWO_PART} playing={false} paused controls={controls} />);
+    view.rerender(<StudioDeck score={TWO_PART} playing={false} paused controls={controls} />);
     const queued = frames.length;
     position = 9;
     loops = 5;
     await act(async () => { frames.slice(queued).forEach((cb) => cb()); });
     expect(screen.getByLabelText('Elapsed time')).toHaveTextContent('0:01.25');
-    expect(screen.getByLabelText('Loop count')).toHaveTextContent('Loop 2');
+    expect(screen.getByLabelText('Loop count')).toHaveTextContent('2');
     vi.unstubAllGlobals();
   });
 
@@ -115,7 +118,7 @@ describe('<WalzerPreview>', () => {
     expect(controls.seek).toHaveBeenLastCalledWith(4);
     fireEvent.keyDown(window, { key: 'Home', code: 'Home' });
     expect(controls.seek).toHaveBeenLastCalledWith(0);
-    expect(screen.getByLabelText('Current bar')).toHaveTextContent('Bar 0');
+    expect(screen.getByLabelText('Current bar')).toHaveTextContent('Bar 01.1');
 
     fireEvent.keyDown(window, { key: 'ArrowLeft', code: 'ArrowLeft' });
     expect(controls.seek).toHaveBeenLastCalledWith(0);
@@ -128,18 +131,42 @@ describe('<WalzerPreview>', () => {
     expect(controls.seek).toHaveBeenLastCalledWith(2);
   });
 
-  it('pauses on Space outside the editor and leaves a textarea alone', () => {
-    const { controls } = renderPreview({ playing: true });
+  it('plays, pauses, resumes and stops from the transport and from Space, and leaves a textarea alone', () => {
+    const { controls, rerender } = renderPreview({ score: null });
+    expect(screen.getByText('Play the song to see its tracks.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(controls.start).toHaveBeenCalledTimes(1);
+
+    rerender(<StudioDeck score={TWO_PART} playing controls={controls} />);
     fireEvent.keyDown(window, { key: ' ', code: 'Space' });
     expect(controls.pause).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(controls.stop).toHaveBeenCalledTimes(1);
+
+    rerender(<StudioDeck score={TWO_PART} paused controls={controls} />);
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' });
+    expect(controls.resume).toHaveBeenCalledTimes(1);
 
     const area = document.createElement('textarea');
     document.body.appendChild(area);
     fireEvent.keyDown(area, { key: ' ', code: 'Space' });
     fireEvent.keyDown(area, { key: 'ArrowRight', code: 'ArrowRight' });
-    expect(controls.pause).toHaveBeenCalledTimes(1);
+    expect(controls.resume).toHaveBeenCalledTimes(1);
     expect(controls.seek).not.toHaveBeenCalled();
     area.remove();
+
+    rerender(<StudioDeck score={TWO_PART} canPlay={false} controls={controls} />);
+    expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+    // An unready deck leaves Space to the app-wide handlers: the event is neither acted on nor cancelled.
+    expect(fireEvent.keyDown(window, { key: ' ', code: 'Space' })).toBe(true);
+    expect(controls.start).toHaveBeenCalledTimes(1);
+
+    rerender(<StudioDeck score={null} busy controls={controls} />);
+    expect(fireEvent.keyDown(window, { key: ' ', code: 'Space' })).toBe(true);
+    rerender(<StudioDeck score={null} controls={controls} />);
+    expect(fireEvent.keyDown(window, { key: ' ', code: 'Space' })).toBe(false);
+    expect(controls.start).toHaveBeenCalledTimes(2);
   });
 
   it('shows an intensity slider only for songs with a group and resets it on double-click', () => {
@@ -160,18 +187,23 @@ describe('<WalzerPreview>', () => {
       tracks: [{ name: 'kick' }, { name: 'snare' }],
       events: [],
     };
-    render(<WalzerPreview score={plain} controls={controlsFor()} />);
+    render(<StudioDeck score={plain} controls={controlsFor()} />);
     expect(screen.queryByLabelText('Intensity')).toBeNull();
     expect(screen.getAllByText('kick').length).toBeGreaterThan(0);
   });
 
-  it('gives each named part its own color and changes level without a source rewrite', () => {
+  it('gives each track its own color, marks its intensity threshold, and changes level without a source rewrite', () => {
     const { controls } = renderPreview();
-    const kick = screen.getByText('kick');
-    const lead = screen.getByText('lead');
-    expect(kick.style.color).not.toBe(lead.style.color);
-    const occupied = screen.getByRole('slider', { name: 'kick lane' }).querySelector('[data-occupied="true"]');
-    expect(occupied.style.backgroundColor).toBe(kick.style.color);
+    const dots = [...document.querySelectorAll('[data-meter]')];
+    expect(dots).toHaveLength(2);
+    expect(dots[0].style.backgroundColor).not.toBe(dots[1].style.backgroundColor);
+    expect(studioColor(0)).not.toBe(studioColor(1));
+    expect(screen.getByText('≥60')).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'lead lane' })).toHaveAttribute('data-asleep', 'false');
+
+    fireEvent.change(screen.getByLabelText('Intensity'), { target: { value: '0.5' } });
+    expect(screen.getByRole('slider', { name: 'lead lane' })).toHaveAttribute('data-asleep', 'true');
+    expect(screen.getByRole('slider', { name: 'kick lane' })).toHaveAttribute('data-asleep', 'false');
 
     fireEvent.change(screen.getByLabelText('lead level'), { target: { value: '0.4' } });
     expect(controls.setTrackLevel).toHaveBeenCalledWith('lead', 0.4);
@@ -185,22 +217,17 @@ describe('<WalzerPreview>', () => {
     expect(screen.queryByRole('status')).toBeNull();
 
     cleanup();
-    render(<WalzerPreview score={{ bpm: 'nope', tracks: [{ name: 'ghost' }] }} controls={controlsFor()} />);
-    expect(screen.getByRole('region', { name: 'Walzer preview' })).toBeTruthy();
+    render(<StudioDeck score={{ bpm: 'nope', tracks: [{ name: 'ghost' }] }} controls={controlsFor()} />);
+    expect(screen.getByRole('region', { name: 'Song player' })).toBeTruthy();
     expect(screen.queryByText('ghost')).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('Song compiles');
     expect(screen.getByLabelText('Current bar')).toHaveTextContent('Bar —');
   });
 
-  it('draws a spectrum only when the player exposes an analyser', () => {
-    const analyser = {
-      frequencyBinCount: 4,
-      getByteFrequencyData: (bins) => bins.fill(128),
-    };
-    renderPreview({ controls: controlsFor({ analyser: () => analyser }), playing: true });
+  it('names the engine and keeps a spectrum picture ready before anything plays', () => {
+    renderPreview({ engineInfo: 'Example Engine 1.0.0 · built-in sounds' });
+    expect(screen.getByText('Example Engine 1.0.0 · built-in sounds')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Live spectrum' })).toBeTruthy();
-    cleanup();
-    renderPreview();
-    expect(screen.queryByRole('img', { name: 'Live spectrum' })).toBeNull();
+    expect(screen.getByLabelText('Output level in decibels')).toHaveTextContent('-∞');
   });
 });
