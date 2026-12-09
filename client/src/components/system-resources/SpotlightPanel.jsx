@@ -40,7 +40,7 @@ export default function SpotlightPanel() {
           <h3 id="spotlight-panel-heading" className="flex items-center gap-2 font-semibold text-white">
             <FolderSearch size={16} className="text-port-accent" /> Spotlight indexing
           </h3>
-          <p className="mt-1 text-xs text-gray-500">Code checkouts and agent worktrees should be excluded so Spotlight doesn't churn through them.</p>
+          <p className="mt-1 text-xs text-gray-500">Code checkouts, agent worktrees and coding-agent session folders should be excluded so Spotlight doesn't churn through them.</p>
         </div>
         <button
           type="button"
@@ -59,10 +59,10 @@ export default function SpotlightPanel() {
         <div className="mt-4 space-y-3">
           {indexed.length > 0 ? (
             <Banner tone="warning" icon={AlertTriangle}>
-              Spotlight has indexed {formatCount(totalIndexed)} items in your code folders. On the Mac running PortOS, open System Settings → Spotlight → Search Privacy, click + and add:
+              Spotlight has indexed {formatCount(totalIndexed)} items in your code and agent folders. On the Mac running PortOS, open System Settings → Spotlight → Search Privacy, click + and add:
             </Banner>
           ) : unknown.length === 0 && (
-            <Banner tone="success" icon={CheckCircle2}>Spotlight isn't indexing your code folders.</Banner>
+            <Banner tone="success" icon={CheckCircle2}>Spotlight isn't indexing your code or agent folders.</Banner>
           )}
 
           {indexed.length > 0 && (
@@ -80,25 +80,12 @@ export default function SpotlightPanel() {
               >
                 <ExternalLink size={14} /> Open Spotlight settings
               </a>
-              <p className="text-xs text-gray-500">The settings link opens settings on the device you're browsing from, so it only helps when that is the Mac running PortOS. In the file picker, Cmd+Shift+G pastes a path.</p>
+              <p className="text-xs text-gray-500">The settings link opens settings on the device you're browsing from, so it only helps when that is the Mac running PortOS. In the file picker, Cmd+Shift+G pastes a path, including hidden folders like ~/.claude.</p>
             </div>
           )}
 
-          <ul className="divide-y divide-port-border/60 text-sm">
-            {result.dirs.map((dir) => (
-              <li key={dir.path} className="flex items-center gap-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <div className="text-gray-200">{dir.label}</div>
-                  <div className="truncate font-mono text-[11px] text-gray-500" title={dir.path}>{dir.path}</div>
-                </div>
-                {dir.indexedCount === null
-                  ? <Pill tone="note" size="xs" bordered={false}>couldn't check</Pill>
-                  : dir.indexedCount > 0
-                    ? <Pill tone="warning" size="xs" bordered={false}>{formatCount(dir.indexedCount)} indexed</Pill>
-                    : <Pill tone="success" size="xs" bordered={false}>excluded</Pill>}
-              </li>
-            ))}
-          </ul>
+          <FolderGroup title="Code" dirs={result.dirs.filter((dir) => dir.kind !== 'tool')} />
+          <FolderGroup title="Agent tools" dirs={result.dirs.filter((dir) => dir.kind === 'tool')} />
         </div>
       )}
     </section>
@@ -117,6 +104,30 @@ function CopyablePath({ path }) {
       >
         <Copy size={14} />
       </button>
+    </div>
+  );
+}
+
+function FolderGroup({ title, dirs }) {
+  if (!dirs.length) return null;
+  return (
+    <div>
+      <h4 className="text-xs font-medium uppercase tracking-wide text-gray-500">{title}</h4>
+      <ul className="divide-y divide-port-border/60 text-sm">
+        {dirs.map((dir) => (
+          <li key={dir.path} className="flex items-center gap-3 py-2">
+            <div className="min-w-0 flex-1">
+              <div className="text-gray-200">{dir.label}</div>
+              <div className="truncate font-mono text-[11px] text-gray-500" title={dir.path}>{dir.path}</div>
+            </div>
+            {dir.indexedCount === null
+              ? <Pill tone="note" size="xs" bordered={false}>couldn't check</Pill>
+              : dir.indexedCount > 0
+                ? <Pill tone="warning" size="xs" bordered={false}>{formatCount(dir.indexedCount)} indexed</Pill>
+                : <Pill tone="success" size="xs" bordered={false}>excluded</Pill>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -14,8 +14,11 @@ import { stopRun } from '../services/runner.js';
 import { getSystemResourceReport, getTrackedModelInventory, triageSystemResources } from '../services/systemResources.js';
 import { rectifyModelDuplicates } from '../services/modelDeduplication.js';
 import { getActiveApps } from '../services/apps.js';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { PATHS } from '../lib/paths.js';
-import { checkSpotlightIndexing } from '../lib/spotlightIndexing.js';
+import { checkSpotlightIndexing, harnessStateDirs } from '../lib/spotlightIndexing.js';
+import { PROVIDER_HARNESSES } from '../lib/provider/providerHarnesses.js';
 
 const router = Router();
 
@@ -45,6 +48,8 @@ router.post('/spotlight', asyncHandler(async (req, res) => {
     { path: PATHS.root, label: 'PortOS' },
     { path: PATHS.data, label: 'PortOS data' },
     ...apps.filter((app) => app.repoPath).map((app) => ({ path: app.repoPath, label: app.name || app.id })),
+    { path: join(homedir(), '.portos'), label: 'PortOS runtimes', kind: 'tool' },
+    ...harnessStateDirs(PROVIDER_HARNESSES),
   ];
   res.json(await checkSpotlightIndexing({ dirs }));
 }));

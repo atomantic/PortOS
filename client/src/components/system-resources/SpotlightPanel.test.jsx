@@ -17,13 +17,16 @@ describe('SpotlightPanel', () => {
         { path: '/Users/example/code/portos', label: 'PortOS', indexedCount: 1500 },
         { path: '/Users/example/code/app', label: 'Example App', indexedCount: 0 },
         { path: '/Users/example/code/site', label: 'Site', indexedCount: 500 },
+        { path: '/Users/example/.agent-tool', label: 'Example Agent', kind: 'tool', indexedCount: 250 },
         { path: '/Users/example/code/other', label: 'Other', indexedCount: null },
       ],
     });
     render(<SpotlightPanel />);
     expect(api.checkSpotlightIndexing).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText(/indexed 2,000 items/)).toBeTruthy();
+    expect(await screen.findByText(/indexed 2,250 items/)).toBeTruthy();
+    expect(screen.getByText('Agent tools')).toBeTruthy();
+    expect(screen.getByText('/Users/example/.agent-tool', { selector: 'code' })).toBeTruthy();
     expect(screen.getByText('/Users/example/code/portos', { selector: 'code' })).toBeTruthy();
     expect(screen.getByText('/Users/example/code/site', { selector: 'code' })).toBeTruthy();
     expect(screen.getByText(/also hides everything else inside it/)).toBeTruthy();
@@ -41,7 +44,7 @@ describe('SpotlightPanel', () => {
     });
     render(<SpotlightPanel />);
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText(/isn't indexing your code folders/)).toBeTruthy();
+    expect(await screen.findByText(/isn't indexing your code or agent folders/)).toBeTruthy();
     api.checkSpotlightIndexing.mockResolvedValueOnce({ supported: false });
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(await screen.findByText(/macOS only/)).toBeTruthy();
