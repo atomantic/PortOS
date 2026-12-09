@@ -40,7 +40,8 @@ const WALZER_STAGE_ENGINE = {
     const mod = await import('./walzerPlayer');
     return { validate: mod.validateWalzerScore, createSession: mod.createWalzerSession };
   },
-  samples: { getStatus: getWalzerStatus, setup: setupWalzer },
+  // Looked up at call time: a host's test may mock the music API without these two.
+  samples: { getStatus: (options) => getWalzerStatus(options), setup: (onFrame) => setupWalzer(onFrame) },
 };
 
 /** PortOS Synth: our own compiler and engine; every sound is built in, so there is no sample setup. */
