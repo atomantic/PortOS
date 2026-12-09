@@ -18,6 +18,7 @@ import QueuesPanel from '../components/system-resources/QueuesPanel.jsx';
 import MediaCapacityPanel from '../components/system-resources/MediaCapacityPanel.jsx';
 import BuildStampPanel from '../components/system-resources/BuildStampPanel.jsx';
 import SupervisorPanel from '../components/system-resources/SupervisorPanel.jsx';
+import SpotlightPanel from '../components/system-resources/SpotlightPanel.jsx';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
@@ -88,13 +89,16 @@ export default function SystemResourcesPage() {
         <h2 id="system-resources-panel-heading" className="sr-only">{activeTabLabel}</h2>
         {tab === 'overview' && <SystemHealthOverview />}
         {tab === 'storage' && (
-          <StoragePanel
-            report={report}
-            loading={reportLoading}
-            onRunReport={runReport}
-            onReport={setReport}
-            cleanup={cleanup}
-          />
+          <div className="space-y-4">
+            <StoragePanel
+              report={report}
+              loading={reportLoading}
+              onRunReport={runReport}
+              onReport={setReport}
+              cleanup={cleanup}
+            />
+            <SpotlightPanel />
+          </div>
         )}
         {tab === 'queues' && <QueuesPanel />}
       </div>

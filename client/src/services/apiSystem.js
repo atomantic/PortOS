@@ -51,6 +51,11 @@ export const runSystemResourceReport = (options = {}) => request('/system-resour
   method: 'POST',
   ...options,
 });
+// Runs one Spotlight index query per code/data folder (macOS), so only on an explicit tap.
+export const checkSpotlightIndexing = (options = {}) => request('/system-resources/spotlight', {
+  method: 'POST',
+  ...options,
+});
 // The tracked downloaded-model inventory, read from the manifest PortOS keeps at
 // install/uninstall time. A GET because it runs no scan — that is what makes it
 // safe to call on page load, unlike `runSystemResourceReport`.

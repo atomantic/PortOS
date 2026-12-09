@@ -1,8 +1,8 @@
 /**
- * System Resources — explicit storage report and AI-assisted cleanup triage.
+ * System Resources — explicit storage report, Spotlight indexing check and AI-assisted cleanup triage.
  *
- * Both routes are POSTs because a report performs bounded, potentially slow
- * disk scans. Nothing runs at boot or merely because a dashboard widget polls.
+ * The report and Spotlight check are POSTs because they perform bounded, potentially slow
+ * disk or index scans. Nothing runs at boot or merely because a dashboard widget polls.
  */
 
 import { duplicatePairsSchema, emptyBodySchema, systemResourceTriageSchema } from '../lib/systemResourcesValidation.js';
@@ -13,6 +13,9 @@ import { onClientDisconnect } from '../lib/sseDownload.js';
 import { stopRun } from '../services/runner.js';
 import { getSystemResourceReport, getTrackedModelInventory, triageSystemResources } from '../services/systemResources.js';
 import { rectifyModelDuplicates } from '../services/modelDeduplication.js';
+import { getActiveApps } from '../services/apps.js';
+import { PATHS } from '../lib/paths.js';
+import { checkSpotlightIndexing } from '../lib/spotlightIndexing.js';
 
 const router = Router();
 
@@ -32,6 +35,18 @@ router.get('/models/manifest', asyncHandler(async (_req, res) => {
 router.post('/report', asyncHandler(async (req, res) => {
   validateRequest(emptyBodySchema, req.body || {});
   res.json(await getSystemResourceReport({ force: true }));
+}));
+
+// POST for the same reason as /report: it runs one mdfind query per folder, on request only.
+router.post('/spotlight', asyncHandler(async (req, res) => {
+  validateRequest(emptyBodySchema, req.body || {});
+  const apps = await getActiveApps();
+  const dirs = [
+    { path: PATHS.root, label: 'PortOS' },
+    { path: PATHS.data, label: 'PortOS data' },
+    ...apps.filter((app) => app.repoPath).map((app) => ({ path: app.repoPath, label: app.name || app.id })),
+  ];
+  res.json(await checkSpotlightIndexing({ dirs }));
 }));
 
 router.post('/triage', asyncHandler(async (req, res) => {

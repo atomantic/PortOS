@@ -3,8 +3,11 @@
  * runtime directories.
  *
  * Spotlight and fseventsd would otherwise churn through thousands of files per agent run. The
- * .metadata_never_index marker covers a subtree, so it goes on machinery directories only and
- * user media stays searchable. This module uses only builtins.
+ * .metadata_never_index marker goes on machinery directories only, so user media stays searchable.
+ * Current macOS does not honor the marker on regular folders (marked worktrees measured fully
+ * indexed on macOS 27); it is kept for the volumes and versions that still read it, and the
+ * System Resources → Storage Spotlight check (server/lib/spotlightIndexing.js) reports what the
+ * index actually holds. This module uses only builtins.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
