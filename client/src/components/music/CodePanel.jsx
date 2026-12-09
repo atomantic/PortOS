@@ -493,7 +493,12 @@ export default function CodePanel({
     }
     const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
     if (!targetTrackId || !mountedRef.current) return;
-    const seconds = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
+    // An untouched length field shows the song's length rounded up; the take itself is the
+    // exact length, because rendering past the end would wrap into the opening bars.
+    const songLength = Number(playback.score.seconds);
+    const typedLength = clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
+    const seconds = fixedLengthSec
+      || (!lengthTypedRef.current && songLength > 0 ? clamp(songLength, TAKE_SEC.MIN, TAKE_SEC.MAX) : typedLength);
     setTakeSec(seconds);
     setRecordedSec(0);
     setSavePhase('recording');

@@ -939,6 +939,41 @@ describe('strudelFrame controller', () => {
     await act(async () => { toast.dismiss(); });
   });
 
+  it('saves an untouched score take at the exact song length, not the rounded one the field shows', async () => {
+    const whole = walzerHarness.score.seconds;
+    walzerHarness.score.seconds = 8.5;
+    getWalzerStatus.mockResolvedValue({
+      ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
+    });
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Walzer' }));
+    const walzerIframe = await screen.findByTitle(/Walzer 0\.2\.0 compiler/);
+    const posted = vi.spyOn(walzerIframe.contentWindow, 'postMessage').mockImplementation(() => {});
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'ready' },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+    fireEvent.change(screen.getByLabelText(/Walzer code/i), {
+      target: { value: 'const kick = sound("bd"); export default song({ bpm: 113, bars: 4 }, { kick });' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    const compile = posted.mock.calls.at(-1)[0];
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'compiled', requestId: compile.requestId, result: {} },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+    await screen.findByRole('slider', { name: 'Song ruler' });
+    await waitFor(() => expect(screen.getByLabelText('Take length (sec)')).toHaveValue(9));
+    walzerHarness.session.record.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as take' }));
+    await waitFor(() => expect(walzerHarness.session.record).toHaveBeenCalledWith(8.5, expect.any(Function)));
+    walzerHarness.score.seconds = whole;
+  });
+
   it('saves an accepted Walzer song from the parent player and skips a broken edit', async () => {
     const source = 'const kick = sound("bd"); export default song({ bpm: 120, bars: 4 }, { kick });';
     getWalzerStatus.mockResolvedValue({
