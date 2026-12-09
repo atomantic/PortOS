@@ -12,15 +12,15 @@ function runDetail(run) {
   return `finished ${timeAgo(run.finishedAt, 'just now')}`;
 }
 
-/** The benchmark runs the panel tracks. Runs live in HTML Pages, which holds the full result. */
+/** The benchmark runs the panel tracks. Finished films appear in the Code Animation gallery. */
 export default function BenchmarkRunStatus({ runs }) {
   if (!runs.length) return null;
   return (
     <div className="space-y-1.5" aria-live="polite">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-gray-300">Benchmark runs</h3>
-        <Link to="/html-pages/runs" className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline">
-          Open in HTML Pages <ExternalLink size={12} aria-hidden="true" />
+        <Link to="/code-animation/gallery" className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline">
+          Open gallery <ExternalLink size={12} aria-hidden="true" />
         </Link>
       </div>
       <ul className="space-y-1">

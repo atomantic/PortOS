@@ -89,7 +89,7 @@ describe('BenchmarkTaskPanel', () => {
     expect(within(row).getByText('Queued')).toBeTruthy();
     expect(screen.queryByText('other-model')).toBeNull();
     expect(screen.queryByText(/old-model/)).toBeNull();
-    expect(screen.getByRole('link', { name: /Open in HTML Pages/ }).getAttribute('href')).toBe('/html-pages/runs');
+    expect(screen.getByRole('link', { name: /Open gallery/ }).getAttribute('href')).toBe('/code-animation/gallery');
 
     api.getHtmlPageRun.mockResolvedValue({ ...queued, status: 'generating', startedAt: new Date().toISOString(), prompts: ['big'] });
     await emitRun({ id: 'run-1' });

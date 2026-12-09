@@ -72,11 +72,16 @@ vi.mock('../provider/providers.js', () => ({
   getSelectableProviders: vi.fn(async () => ({ providers: [] })),
 }));
 vi.mock('../promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
-vi.mock('../runner.js', () => ({ stopRun: vi.fn(async () => {}) }));
+vi.mock('../runner.js', () => ({
+  stopRun: vi.fn(async () => {}),
+  listRuns: vi.fn(async () => ({ runs: [], total: 0 })),
+  getRunOutput: vi.fn(async () => null),
+}));
 
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { generate } from '../modelCapabilityTests.js';
+import { getRunOutput, listRuns as listProviderRuns } from '../runner.js';
 import { listActiveRenders } from '../renderActivity.js';
 import { ensurePageFile, removeRunFiles, writePageFile } from './pageFiles.js';
 import { getMtplxServerStatus, isMtplxProvider, runOnMtplxCheckpoint } from '../mtplxServerManager.js';
@@ -764,6 +769,63 @@ describe('resumeRun', () => {
     });
     expect(generate.mock.calls.map(([args]) => args.prompt)).toEqual([queued.planPrompts[1], htmlPagePrompt(PAGES[1], PLAN)]);
     expect(run.pages.map((p) => p.html)).toEqual([goodPage, goodPage]);
+  });
+
+  describe('a page the store cut short', () => {
+    const route = { providerId: 'example-tui', providerName: 'Example TUI', model: 'example-default', effort: 'high' };
+    const cutPage = goodPage.slice(0, goodPage.indexOf('</html>'));
+    afterEach(() => {
+      listProviderRuns.mockReset().mockResolvedValue({ runs: [], total: 0 });
+      getRunOutput.mockReset().mockResolvedValue(null);
+    });
+    const storeCut = (page) => store.set('cut', {
+      id: 'cut', backend: 'provider', modelId: 'example-default', route, pageCount: 1, themes: PAGES.slice(0, 1), prompts: ['first prompt'],
+      status: 'complete', progress: { done: 1, total: 1 }, pages: [{ theme: PAGES[0], html: cutPage, passed: 5, total: 6, finishedAt: '2026-01-02T03:04:05.000Z', ...page }],
+      detail: null, error: null, deleted: false,
+    });
+
+    it('restores the whole page from the provider run that wrote it, without calling a model', async () => {
+      storeCut({});
+      listProviderRuns.mockResolvedValue({ runs: [
+        { id: 'other-model', providerId: 'example-tui', model: 'another-model', endTime: '2026-01-02T03:04:00.000Z' },
+        { id: 'too-early', providerId: 'example-tui', model: 'example-default', endTime: '2026-01-01T03:04:00.000Z' },
+        { id: 'writer', providerId: 'example-tui', model: 'example-default', endTime: '2026-01-02T03:03:58.000Z' },
+      ] });
+      getRunOutput.mockImplementation(async (id) => (id === 'writer' ? `Wrote the page.\n${goodPage}\n` : `\n${goodPage.replace('<body>', '<body>other')}`));
+      await expect(resumeRun('cut')).resolves.toMatchObject({ status: 'complete', detail: { verdict: 'passed' } });
+      expect(store.get('cut').pages[0]).toMatchObject({ html: goodPage, passed: 6, total: 6, error: null });
+      expect(getRunOutput.mock.calls.map(([id]) => id)).toEqual(['writer']);
+      expect(runPromptThroughProvider).not.toHaveBeenCalled();
+      expect(listActiveRenders().filter((r) => r.kind === 'html-pages')).toHaveLength(0);
+    });
+
+    it('reads only the run a newer page recorded, and regenerates when its output holds a different page', async () => {
+      storeCut({ agentRunId: 'recorded' });
+      getRunOutput.mockResolvedValue(goodPage.replace('<head>', '<head><meta name="x">'));
+      runPromptThroughProvider.mockResolvedValue({ text: goodPage });
+      await expect(resumeRun('cut')).resolves.toMatchObject({ status: 'queued' });
+      expect(listProviderRuns).not.toHaveBeenCalled();
+      expect(getRunOutput).toHaveBeenCalledWith('recorded');
+      expect((await settled('cut')).pages[0].html).toBe(goodPage);
+    });
+  });
+
+  it('records the provider run that wrote each page', async () => {
+    runPromptThroughProvider.mockImplementation(async ({ prompt, onRunCreated }) => {
+      onRunCreated?.('provider-run-1');
+      return { text: isPlanRequest(prompt) ? PLAN : goodPage };
+    });
+    const [queued] = await startRuns({ routes: [{ providerId: 'example-tui', model: 'example-default' }], pages: PAGES.slice(0, 1) });
+    expect((await settled(queued.id)).pages[0].agentRunId).toBe('provider-run-1');
+  });
+
+  it('refuses a document over the page limit instead of storing a cut copy', async () => {
+    const huge = goodPage.replace('</script>', `${'x'.repeat(8_000_001)}</script>`);
+    runPromptThroughProvider.mockImplementation(async ({ prompt }) => ({ text: isPlanRequest(prompt) ? PLAN : huge }));
+    const [queued] = await startRuns({ routes: [{ providerId: 'example-tui', model: 'example-default' }], pages: PAGES.slice(0, 1) });
+    const [page] = (await settled(queued.id)).pages;
+    expect(page.html).toBe('');
+    expect(page.error).toMatch(/^The document is 8\.0 MB, over the 8\.0 MB page limit\.$/);
   });
 
   it('refuses a run whose every page passed and a run that is still live', async () => {

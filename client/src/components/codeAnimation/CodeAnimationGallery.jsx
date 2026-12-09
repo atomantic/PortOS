@@ -17,6 +17,7 @@ import {
 import { formatCount, timeAgo } from '../../lib/formatters';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import BenchmarkFilmGallery from './BenchmarkFilmGallery';
 import toast from '../ui/Toast';
 
 const STATUS = {
@@ -100,7 +101,7 @@ function GalleryCard({ item, capturing, canceling, confirming, deleting, onCance
   );
 }
 
-/** Every saved Run generation, newest first, each opening its job route. */
+/** Benchmark films, then every saved Run generation, newest first, each opening its job route. */
 export default function CodeAnimationGallery() {
   const fetchPage = useCallback(async ({ cursor, signal }) => {
     const page = await listCodeAnimationJobPage({ cursor, signal });
@@ -186,6 +187,7 @@ export default function CodeAnimationGallery() {
           <Sparkles className="h-4 w-4" /> New animation
         </Link>
       </div>
+      <BenchmarkFilmGallery />
       {!gallery.loaded && !gallery.error && <p className="text-sm text-gray-500">Loading animations…</p>}
       {gallery.loaded && items.length === 0 && !gallery.error && (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-port-border p-10 text-center">

@@ -12,6 +12,8 @@ vi.mock('../../services/apiCodeAnimation.js', () => ({
   requestCodeAnimationPoster: vi.fn(),
   codeAnimationPosterUrl: (id) => `/posters/${id}.jpg`,
 }));
+vi.mock('../../services/apiHtmlPages.js', async (importOriginal) => ({ ...await importOriginal(), listHtmlPageRuns: vi.fn(), getHtmlPageRun: vi.fn() }));
+import { listHtmlPageRuns } from '../../services/apiHtmlPages.js';
 import { cancelCodeAnimationGeneration, deleteCodeAnimationJob, listCodeAnimationJobPage } from '../../services/apiCodeAnimation.js';
 import socket from '../../services/socket';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
@@ -31,9 +33,32 @@ beforeEach(() => {
     nextCursor: null, counts: { running: 1, completed: 1 },
   });
   deleteCodeAnimationJob.mockResolvedValue({ id: 'a', deleted: true });
+  // Pending by default: the benchmark section is covered by its own tests below.
+  listHtmlPageRuns.mockReturnValue(new Promise(() => {}));
 });
 
 describe('CodeAnimationGallery', () => {
+  it('shows benchmark films beside the animations, and only story-challenge runs', async () => {
+    const page = { theme: 'brief', bytes: 5000, passed: 6, total: 6, finishedAt: '2026-01-01T00:00:00.000Z' };
+    listHtmlPageRuns.mockResolvedValue([
+      { id: 'film', backend: 'provider', modelId: 'example-film-model', storyChallenge: 'story-baseline-v3', status: 'complete', pages: [page] },
+      { id: 'page', backend: 'provider', modelId: 'example-page-model', status: 'complete', pages: [page] },
+    ]);
+    render(<MemoryRouter><CodeAnimationGallery /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Benchmark films' })).toBeInTheDocument();
+    expect(screen.getAllByText('example-film-model').length).toBeGreaterThan(0);
+    expect(screen.queryByText('example-page-model')).toBeNull();
+    expect(await screen.findByText('Station boot')).toBeInTheDocument();
+  });
+
+  it('shows no benchmark section without benchmark films', async () => {
+    listHtmlPageRuns.mockResolvedValue([]);
+    render(<MemoryRouter><CodeAnimationGallery /></MemoryRouter>);
+    expect(await screen.findByText('Station boot')).toBeInTheDocument();
+    expect(listHtmlPageRuns).toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Benchmark films' })).toBeNull();
+  });
+
   it('shows unknown counts while loading and after failure, then real zeros after Retry', async () => {
     listCodeAnimationJobPage.mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ items: [], nextCursor: null, counts: { completed: 0, running: 0 } });
@@ -110,7 +135,7 @@ describe('CodeAnimationGallery', () => {
     await user.click(await screen.findByRole('button', { name: 'Load older animations' }));
     await screen.findByText('Older animation');
     listCodeAnimationJobPage.mockRejectedValueOnce(new Error('Reconnect read failed'));
-    await act(async () => { await useSocketSubscription.mock.calls.at(-1)[1].onResubscribe(); });
+    await act(async () => { await useSocketSubscription.mock.calls.findLast(([namespace]) => namespace === 'code-animation')[1].onResubscribe(); });
     expect(screen.getByRole('alert')).toHaveTextContent('Reconnect read failed');
     expect(screen.getByText('3 completed · 0 in progress')).toBeInTheDocument();
     expect(screen.getByText('Older animation')).toBeInTheDocument();

@@ -32,6 +32,7 @@ import { generate } from '../modelCapabilityTests.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { createRun, deleteRun as deleteStoredRun, getRun, listRuns as listStoredRuns, mutateRun } from './db.js';
 import { ensurePageFile, pageFileName, removeRunFiles, writePageFile } from './pageFiles.js';
+import { isCutPage, recoverCutPage } from './recoverPages.js';
 import { chooseHtmlDocument, createHtmlPagesWorkspace, htmlPagesCliDeliveryPrompt, HTML_PAGE_OUTPUT_NAME, readWorkspaceHtml, removeHtmlPagesWorkspace } from './cliDelivery.js';
 
 const ACTIVE = new Set(['queued', 'generating']);
@@ -50,11 +51,14 @@ const NO_DOCUMENT_ERROR = 'The model did not return a complete HTML document. A 
 const TRUNCATION_SHARE = 0.98;
 // Higher than the capability tests' 0.2: this brief asks for variety.
 const PAGE_TEMPERATURE = 0.8;
-// One page stored whole so the gallery can render it; this only bounds a runaway generation.
-const MAX_PAGE_HTML_CHARS = 120_000;
+// One page stored whole so the gallery can render it; this only bounds a runaway document. A 150-second film with its own
+// synthesized score runs to several hundred KB, and one that embeds finished audio runs to megabytes. A larger document is
+// refused with an error, never cut: a cut document cannot play.
+export const MAX_PAGE_HTML_CHARS = 8_000_000;
 // How long a queued run waits for another heavy local job before it reports the machine busy.
 const CLAIM_WAIT_MS = 10 * 60 * 1000;
 
+const formatMegabytes = (chars) => `${(chars / 1_000_000).toFixed(1)} MB`;
 const runtimeLabel = (id) => LOCAL_RUNTIMES[id]?.label || id;
 // Run-source tag for provider routes; classified operational in lib/creativeLatitude.js, so the prompt goes out exactly as the form showed it.
 const RUN_SOURCE = 'html-pages-bench';
@@ -229,7 +233,17 @@ export async function resumeRun(id) {
   let run;
   try {
     const saved = await getRun(id);
-    if (saved && !saved.deleted && isRetryable(saved) && saved.route) await requireRouteProvider(saved.route);
+    const recovered = saved && !saved.deleted ? await recoverCutPages(saved) : new Map();
+    if (recovered.size) {
+      run = await mutateRun(id, (current) => withRecoveredPages(current, recovered));
+      await writeRecoveredPageFiles(run, recovered);
+      if (!isRetryable(run)) {
+        liveRuns.delete(id);
+        console.log(`🧩 HTML pages: recovered ${recovered.size} cut page(s) of ${run.modelId} from saved run output; nothing left to retry`);
+        return summarize(run);
+      }
+    }
+    if (saved && !saved.deleted && isRetryable(run || saved) && saved.route) await requireRouteProvider(saved.route);
     run = await mutateRun(id, (current) => {
       if (!isRetryable(current)) return null;
       const firstMissing = current.pages.findIndex((page) => !page.html || page.passed !== page.total);
@@ -250,6 +264,39 @@ export async function resumeRun(id) {
   console.log(`🧩 HTML pages: resuming ${run.modelId} from page ${run.pages.length + 1} of ${run.pageCount}`);
   void drain();
   return summarize(run);
+}
+
+/** Index → complete document, for each cut page a saved provider run output still holds whole. */
+async function recoverCutPages(run) {
+  const recovered = new Map();
+  if (!(run.pages || []).some(isCutPage)) return recovered;
+  const { listRuns: listProviderRuns, getRunOutput } = await import('../runner.js');
+  for (const [index, page] of run.pages.entries()) {
+    const html = await recoverCutPage(run, page, { listRuns: listProviderRuns, getRunOutput, source: RUN_SOURCE, maxChars: MAX_PAGE_HTML_CHARS })
+      .catch((err) => { console.log(`🧩 HTML pages: could not read saved output for page ${index + 1} of ${run.id} (${err.message})`); return null; });
+    if (html) recovered.set(index, html);
+  }
+  return recovered;
+}
+
+/** The run with its recovered pages whole and rescored. Only a page still holding the text it was recovered from is replaced. */
+function withRecoveredPages(current, recovered) {
+  const pages = current.pages.map((page, index) => {
+    const html = recovered.get(index);
+    if (!html || !isCutPage(page) || !html.startsWith(page.html)) return page;
+    return { ...page, html, ...scoreHtmlPage(html), error: null };
+  });
+  // A run missing pages stays as it was, so the retry still generates the rest.
+  if (pages.length < current.pageCount) return { ...current, pages };
+  const detail = scoreHtmlPages(pages);
+  return { ...current, pages, detail, status: 'complete', error: detail.rendered === 0 ? (pages[0]?.error || current.error) : null };
+}
+
+async function writeRecoveredPageFiles(run, recovered) {
+  for (const index of recovered.keys()) {
+    const page = run.pages[index];
+    if (page?.html) await writePageFile(run.id, index, page.theme, page.html).catch((err) => console.log(`🧩 HTML pages: recovered page ${index + 1} of ${run.id} kept in the record only (file write failed: ${err.message})`));
+  }
 }
 
 /** Soft-delete a run. A run still generating is stopped first. */
@@ -338,11 +385,15 @@ async function processRun(id) {
         if (controller.signal.aborted) return;
         // Cut to the document, never repaired: a truncated page must read as truncated.
         const replyText = String(result?.text || '');
-        const html = extractHtmlDocument(replyText).slice(0, MAX_PAGE_HTML_CHARS);
+        const extracted = extractHtmlDocument(replyText);
+        const oversized = extracted.length > MAX_PAGE_HTML_CHARS;
+        const html = oversized ? '' : extracted;
         const limit = html ? null : result?.reasoningOutputLimit;
-        const missingHtmlError = limit
-          ? `Model returned no HTML. The first turn reached the ${limit.outputTokens}-token output limit, using ${limit.thinkingTokens} tokens on thinking and returning no answer text.`
-          : (replyText.trim() ? NO_DOCUMENT_ERROR : noHtmlError);
+        const missingHtmlError = oversized
+          ? `The document is ${formatMegabytes(extracted.length)}, over the ${formatMegabytes(MAX_PAGE_HTML_CHARS)} page limit.`
+          : limit
+            ? `Model returned no HTML. The first turn reached the ${limit.outputTokens}-token output limit, using ${limit.thinkingTokens} tokens on thinking and returning no answer text.`
+            : (replyText.trim() ? NO_DOCUMENT_ERROR : noHtmlError);
         const page = {
           theme,
           html,
@@ -361,6 +412,8 @@ async function processRun(id) {
           planError,
           planElapsedMs,
           prompt: result?.prompt || prompt,
+          // The provider run that wrote the page, whose saved output holds the whole reply.
+          ...(result?.agentRunId ? { agentRunId: result.agentRunId } : {}),
         };
         await mutateRun(id, (c) => ({ ...c, pages: [...c.pages, page], progress: { done: c.pages.length + 1, total: c.pageCount } }));
         // The record is what counts; a file that could not be written is written from it when first asked for.
@@ -490,14 +543,14 @@ async function generateViaProvider(route, prompt, signal, { captureOutputLimit =
     }
     // A CLI transcript can echo the prompt, whose rules mention `<!doctype html>`; drop it so only the reply is read.
     return {
-      text: chosen || replyOf(result), error: null, timings: null, prompt: usedPrompt,
+      text: chosen || replyOf(result), error: null, timings: null, prompt: usedPrompt, agentRunId: runId,
       ...(result?.reasoningOutputLimit ? { reasoningOutputLimit: result.reasoningOutputLimit } : {}),
     };
   } catch (err) {
     const message = err?.message || 'The provider run failed';
     const files = workspace ? await readWorkspaceHtml(workspace).catch(() => []) : [];
     const chosen = chooseHtmlDocument({ files });
-    if (chosen) return { text: chosen, error: null, timings: null, prompt: sentPrompt };
+    if (chosen) return { text: chosen, error: null, timings: null, prompt: sentPrompt, agentRunId: runId };
     return { text: '', error: await reasoningOnlyTimeoutError({ provider, route, capability, message, startedAtMs, aborted: signal.aborted }) ?? message, timings: null, prompt: sentPrompt };
   } finally {
     signal.removeEventListener('abort', stop);
