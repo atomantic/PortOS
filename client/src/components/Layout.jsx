@@ -1,5 +1,4 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import DefaultModelWidget from './DefaultModelWidget';
 import { Link, Outlet, useLocation, useNavigationType } from '../lib/router/index.js';
 import { Menu, Mic, Search } from './icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
@@ -149,10 +148,9 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
                 </button>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Logo size={22} className="shrink-0" />
-                  <span className="sr-only min-[440px]:not-sr-only font-bold text-sm text-port-accent truncate">PortOS</span>
+                  <span className="sr-only min-[390px]:not-sr-only font-bold text-sm text-port-accent truncate">PortOS</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-0.5">
-                  <DefaultModelWidget variant="icon" />
                   <button
                     type="button"
                     onClick={openCmdKSearch}

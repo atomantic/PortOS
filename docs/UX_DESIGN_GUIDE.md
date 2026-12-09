@@ -55,7 +55,7 @@ identifier for shortened labels through an accessible detail or copy action.
   failure near the fields, keep drafts on view switches, surface validation
   on the affected tab and gate dependent runs on saved state.
 - **One default model.** Actions a person starts run on the global default
-  model (`DefaultModelWidget`, in the sidebar footer and phone top bar). A
+  model (`DefaultModelWidget`, in the sidebar footer and phone menu). A
   page shows that chip before its first model action instead of its own
   picker. In Auto, each action uses its AI Assignment, then the active
   provider. Override per action only for a capability the default lacks

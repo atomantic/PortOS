@@ -1,8 +1,8 @@
 /**
  * The global default model widget: a chip showing the provider, model and
  * effort every person-started model action uses (or Auto), and the dialog that
- * changes it. Lives in the sidebar footer and the phone top bar; a page may
- * show the same chip beside its model actions. See useDefaultModel.
+ * changes it. Lives in the sidebar footer (the menu drawer on a phone, whose
+ * top bar has no room); a page shows the same chip beside its model actions. See useDefaultModel.
  */
 import { Suspense, useState } from 'react';
 import { Cpu } from './icons';
@@ -19,10 +19,7 @@ export const describeDefaultModel = (snapshot) => {
   return [snapshot.activeProviderName, snapshot.model || 'default model', snapshot.effort].filter(Boolean).join(' · ');
 };
 
-/**
- * `variant`: 'chip' (label beside the icon), 'icon' (icon only, for the phone
- * top bar and a collapsed sidebar).
- */
+/** `variant`: 'chip' (label beside the icon), 'icon' (icon only, for a collapsed sidebar). */
 export default function DefaultModelWidget({ variant = 'chip', className = '' }) {
   const snapshot = useDefaultModel();
   const [open, setOpen] = useState(false);
