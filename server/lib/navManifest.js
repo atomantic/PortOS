@@ -133,6 +133,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.rounds-guide', path: '/rounds/guide', label: 'Rounds Guide', section: 'Create' },
   { id: 'nav.create.music', path: '/music', label: 'Music', section: 'Create' },
   { id: 'nav.create.music-generate', path: '/music/generate', parentPath: '/music', label: 'Music Designer', section: 'Create', tabGroup: 'music', tabId: 'generate', tabLabel: 'Generate' },
+  { id: 'nav.create.music-walzer-demo', path: '/music/generate/render?engine=code&lang=walzer&demo=1', label: 'Walzer Demo Song', section: 'Create' },
   { id: 'nav.create.music-artists', path: '/music/artists', parentPath: '/music', label: 'Music Artists', section: 'Create', tabGroup: 'music', tabId: 'artists', tabLabel: 'Artists' },
   { id: 'nav.create.music-albums', path: '/music/albums', parentPath: '/music', label: 'Music Albums', section: 'Create', tabGroup: 'music', tabId: 'albums', tabLabel: 'Albums' },
   { id: 'nav.create.music-tracks', path: '/music/tracks', parentPath: '/music', label: 'Music Tracks', section: 'Create', tabGroup: 'music', tabId: 'tracks', tabLabel: 'Tracks' },

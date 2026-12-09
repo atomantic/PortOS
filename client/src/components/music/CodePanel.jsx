@@ -2,7 +2,7 @@
  * CodePanel — the Music Designer's "Code" engine.
  *
  * The chosen AI provider writes the track as code in the picked language
- * (Strudel or Tone.js). The code lands in an editable box, and Play runs it
+ * (Strudel, Tone.js, SuperCollider or Walzer). The code lands in an editable box, and Play runs it
  * in a sandboxed player frame (`strudelFrame.js`): an opaque-origin
  * `<iframe sandbox="allow-scripts">` whose CSP blocks all network access. LLM
  * code therefore never runs in the PortOS origin, and an error it throws is
@@ -15,13 +15,16 @@
  * and `fixedLengthSec` (the film's length) join the brief, and `resolveTrackId`
  * creates the soundtrack track on the first save.
  *
+ * Walzer also ships a demo song ("Demo song", or `initialLanguage="walzer"`
+ * with `loadDemo`) so the engine can be heard without an AI provider.
+ *
  * The LLM call fires only from the Write/Revise buttons (no cold-bootstrap LLM
  * calls). The latest code is remembered per viewer in localStorage, tagged
  * with the language it was written in, so a reload doesn't lose it.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Code2, Loader2, Play, Save, Square, Wand2 } from '../icons';
+import { Code2, Loader2, Music, Play, Save, Square, Wand2 } from '../icons';
 import toast from '../ui/Toast';
 import ModelInputPreview from '../media/ModelInputPreview';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
@@ -38,6 +41,8 @@ import {
   CODE_FRAME_SOURCE, STRUDEL_VERSION, TONE_VERSION, buildStrudelFrameDoc, buildToneFrameDoc,
 } from './strudelFrame';
 import { WALZER_VERSION } from './walzerFrame';
+import { WALZER_DEMO_SONG, WALZER_DEMO_TITLE } from './walzerDemoSong';
+import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
 import { CODE_PALETTE_NAMES, buildCodePalette } from './codePalette';
 import {
   DEFAULT_LAYER_GAIN, LAYER_GAIN_MAX, LAYER_GAIN_MIN, LAYER_GAIN_STEP,
@@ -122,19 +127,22 @@ const DEFAULT_LANGUAGE = 'strudel';
 
 // Only the most recent code (and the language it was written in) is kept —
 // one key, tagged with its draft track.
-const readStoredCode = (draftId) => {
+// A requested language (a `?lang=` link) wins; the stored code is kept only
+// when it was written in that language.
+const readStoredCode = (draftId, requestedLanguage) => {
   const stored = safeReadJsonStorage(CODE_KEY);
-  if (!draftId || stored?.trackId !== draftId) return { code: '', language: DEFAULT_LANGUAGE };
-  return {
-    code: typeof stored.code === 'string' ? stored.code : '',
-    language: LANGUAGES[stored.language] ? stored.language : DEFAULT_LANGUAGE,
-  };
+  const matches = !!draftId && stored?.trackId === draftId;
+  const storedLanguage = matches && LANGUAGES[stored.language] ? stored.language : DEFAULT_LANGUAGE;
+  const storedCode = matches && typeof stored.code === 'string' ? stored.code : '';
+  if (LANGUAGES[requestedLanguage] && requestedLanguage !== storedLanguage) return { code: '', language: requestedLanguage };
+  return { code: storedCode, language: storedLanguage };
 };
 
 export default function CodePanel({
   trackId, disabled = false, description = '', lyrics = '', title = '',
   providerId, model, effort, providerPicker, onRendered,
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
+  initialLanguage = null, loadDemo = false, onDemoLoaded = null,
 }) {
   const mountedRef = useMounted();
   const frameRef = useRef(null);
@@ -144,7 +152,7 @@ export default function CodePanel({
   const undoSnapshotRef = useRef(null);
   const draftGainsRef = useRef({});
   const draftId = draftKey || trackId;
-  const initialStored = useMemo(() => readStoredCode(draftId), [draftId]);
+  const initialStored = useMemo(() => readStoredCode(draftId, initialLanguage), [draftId]);
   const [code, setCode] = useState(initialStored.code);
   const [language, setLanguage] = useState(initialStored.language);
   const [draftGains, setDraftGains] = useState({});
@@ -305,6 +313,32 @@ export default function CodePanel({
     setFrameState('stopped');
     rememberCode('', next);
   };
+
+  // Put the shipped demo song in the editor. Code it replaces comes back from
+  // the toast's Undo, so loading the demo never silently loses work.
+  const loadWalzerDemo = (previous = code) => {
+    undoSnapshotRef.current = null;
+    setCode(WALZER_DEMO_SONG);
+    rememberCode(WALZER_DEMO_SONG, 'walzer');
+    const kept = previous.trim() && previous !== WALZER_DEMO_SONG ? previous : null;
+    showBoardUndoToast(`Loaded "${WALZER_DEMO_TITLE}". Press Play to hear it.`, kept && (async () => {
+      if (languageRef.current !== 'walzer') return false;
+      setCode(kept);
+      rememberCode(kept, 'walzer');
+      return true;
+    }), !!kept);
+  };
+
+  // A demo link (`?lang=walzer&demo=1`) opens Walzer with the demo loaded.
+  useEffect(() => {
+    if (!loadDemo) return;
+    if (!busy) {
+      const sameLanguage = language === 'walzer';
+      if (!sameLanguage) switchLanguage('walzer');
+      loadWalzerDemo(sameLanguage ? code : '');
+    }
+    onDemoLoaded?.();
+  }, [loadDemo]);
 
   const write = async (mode) => {
     if (!brief) { toast.error('Write the musical description first'); return; }
@@ -662,6 +696,15 @@ export default function CodePanel({
             />
           )}
           <div className="flex flex-wrap items-end gap-2">
+            <button
+              type="button"
+              onClick={() => loadWalzerDemo()}
+              disabled={disabled || busy || code === WALZER_DEMO_SONG}
+              className={code.trim() ? GHOST_BTN : PRIMARY_BTN}
+            >
+              <Music className="h-4 w-4" />
+              <span>Demo song</span>
+            </button>
             <button
               type="button"
               onClick={saveWalzer}

@@ -34,8 +34,16 @@ vi.mock('./MusicGenPanel', () => ({
 }));
 
 vi.mock('./CodePanel', () => ({
-  default: ({ trackId, description }) => (
-    <div data-testid="code-panel" data-track={trackId} data-description={description} />
+  default: ({ trackId, description, initialLanguage, loadDemo, onDemoLoaded }) => (
+    <div
+      data-testid="code-panel"
+      data-track={trackId}
+      data-description={description}
+      data-language={initialLanguage || ''}
+      data-demo={String(!!loadDemo)}
+    >
+      <button type="button" onClick={() => onDemoLoaded?.()}>demo loaded</button>
+    </div>
   ),
 }));
 
@@ -412,12 +420,26 @@ describe('<MusicDesigner>', () => {
       const panel = await screen.findByTestId('code-panel');
       expect(panel).toHaveAttribute('data-track', 'track-saved');
       expect(panel).toHaveAttribute('data-description', 'Neon synthwave.');
-      expect(screen.getByText(/writes the Strudel code/i)).toBeInTheDocument();
+      expect(screen.getByText(/writes the code \(Strudel, Tone\.js, SuperCollider or Walzer\)/i)).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('tab', { name: /audio model/i }));
       expect(await screen.findByTestId('gen-panel')).toBeInTheDocument();
       expect(screen.getByTestId('location')).not.toHaveTextContent('engine=');
     });
+  });
+
+  it('hands a Walzer demo link to the code panel and drops demo once it is loaded', async () => {
+    getTrack.mockResolvedValue({
+      id: 'track-saved', title: 'Named Track', concept: 'x', prompt: '', lyrics: '',
+    });
+    renderAt('/music/generate/render?trackId=track-saved&engine=code&lang=walzer&demo=1');
+    const panel = await screen.findByTestId('code-panel');
+    expect(panel).toHaveAttribute('data-language', 'walzer');
+    expect(panel).toHaveAttribute('data-demo', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'demo loaded' }));
+    await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('demo='));
+    expect(screen.getByTestId('location')).toHaveTextContent('lang=walzer');
+    expect(screen.getByTestId('code-panel')).toHaveAttribute('data-demo', 'false');
   });
 
   // Uniquely catches whitespace loss in blur saves, either LLM submission,
