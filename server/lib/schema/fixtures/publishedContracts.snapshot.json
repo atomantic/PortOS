@@ -201,6 +201,7 @@
            "calendarSync",
            "codeReview",
            "creativeProviders",
+           "defaultModel",
            "embeddings",
            "federation",
            "imessage",
@@ -4602,6 +4603,15 @@
      "id",
      "decision"
     ],
+    "additionalProperties": false
+   }
+  },
+  "default-model:changed": {
+   "direction": "server-to-client",
+   "summary": "Invalidate the global default model after a settings change; reread it.",
+   "payloadSchema": {
+    "type": "object",
+    "properties": {},
     "additionalProperties": false
    }
   },

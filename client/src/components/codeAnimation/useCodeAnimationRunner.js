@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
-import useProviderModels from '../../hooks/useProviderModels';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import { buildCodeAnimationPrompt, cancelCodeAnimationGeneration, generateCodeAnimationBrief, getCodeAnimationJob, getCodeAnimationOptions, startCodeAnimationGeneration } from '../../services/apiCodeAnimation.js';
@@ -14,7 +13,6 @@ import { validateImageFile } from '../../lib/fileUpload';
 import { DRAFT_KEY, KEEP_ON_BLANK, loadDraft, toBrief, toBriefIdeaInput, draftFromJob } from './codeAnimationDraft';
 
 const JOB_EVENTS = ['code-animation:changed'];
-const providerFilter = (provider) => provider.enabled !== false;
 
 const readAudioDuration = (file) => new Promise((resolve) => {
   const url = URL.createObjectURL(file);
@@ -155,7 +153,11 @@ function useBriefWriter({ draft, setDraft, selection }) {
   return { handleWriteBrief, canWriteBrief, briefSeeds, writingBrief };
 }
 
-export default function useCodeAnimationRunner({ jobId, draftId }) {
+/**
+ * `selection` is the global default model (`useDefaultModel`): one provider,
+ * model and effort for the brief writer, generation and the benchmark.
+ */
+export default function useCodeAnimationRunner({ jobId, draftId, selection }) {
   const navigate = useNavigate();
   const [options, setOptions] = useState(null);
   const draftKey = draftId ? `${DRAFT_KEY}.${draftId}` : DRAFT_KEY;
@@ -172,7 +174,6 @@ export default function useCodeAnimationRunner({ jobId, draftId }) {
   const [starting, setStarting] = useState(false);
   const [cancelingJobId, setCancelingJobId] = useState('');
   const [job, setJob] = useState(null);
-  const [effort, setEffort] = useState('');
   const [pastedHtml, setPastedHtml] = useState('');
   const [preview, setPreview] = useState(null);
   const mounted = useMounted();
@@ -180,15 +181,7 @@ export default function useCodeAnimationRunner({ jobId, draftId }) {
   currentJobIdRef.current = jobId;
   const hydratedJobIdRef = useRef('');
   const locallyStartedJobIdRef = useRef('');
-  const {
-    providers,
-    selectedProviderId,
-    selectedModel,
-    availableModels,
-    setSelectedProviderId,
-    setSelectedModel,
-    loading: providersLoading,
-  } = useProviderModels({ filter: providerFilter, silent: true, withEffort: true });
+  const { providerId: selectedProviderId, model: selectedModel, effort } = selection;
 
   const update = (patch) => setDraft((prev) => ({ ...prev, ...patch }));
   const onStyleGrammarChange = useCallback((styleGrammarId) => setDraft((prev) => ({ ...prev, styleGrammarId })), []);
@@ -207,7 +200,7 @@ export default function useCodeAnimationRunner({ jobId, draftId }) {
   const promptStale = !!built && built.briefKey !== briefKey;
   const limits = options?.limits;
   const assets = useReferenceAssets({ draft, setDraft, update, options, limits });
-  const writer = useBriefWriter({ draft, setDraft, selection: { providerId: selectedProviderId, model: selectedModel, effort } });
+  const writer = useBriefWriter({ draft, setDraft, selection });
   const generating = job?.id === jobId && job.status === 'running';
   const canceling = !!jobId && cancelingJobId === jobId;
   const canBuild = draft.concept.trim().length > 0 && !building && !assets.uploading;
@@ -254,9 +247,6 @@ export default function useCodeAnimationRunner({ jobId, draftId }) {
       hydratedJobIdRef.current = requested;
       const restoredDraft = draftFromJob(next);
       setDraft(restoredDraft);
-      setSelectedProviderId(next.input.providerId || '');
-      setSelectedModel(next.input.model || '');
-      setEffort(next.input.effort || '');
       setBuilt(next.prompt ? {
         prompt: next.prompt,
         promptAdditions: next.promptAdditions || [],
@@ -338,11 +328,6 @@ export default function useCodeAnimationRunner({ jobId, draftId }) {
 
   return {
     draft, update, updateFormat, onStyleGrammarChange, options, limits, assets, writer,
-    // One provider/model/effort choice drives both the brief writer and generation.
-    provider: {
-      providers, selectedProviderId, selectedModel, availableModels, setSelectedProviderId,
-      setSelectedModel, effort, setEffort, disabled: providersLoading || starting || writer.writingBrief,
-    },
     output: {
       handleBuild, canBuild, building, built, promptStale, selectedProviderId,
       starting, generating, handleGenerate, handleCancel, canceling, job,

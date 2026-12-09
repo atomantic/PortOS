@@ -149,7 +149,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
         </button>
       </div>
       <BenchmarkRunStatus runs={benchmarkRuns || []} />
-      {!providerId && <p className="text-xs text-gray-500">Choose the provider at the top. That model is the benchmark route.</p>}
+      {!providerId && <p className="text-xs text-gray-500">Choose a model in the default model widget. That model is the benchmark route.</p>}
     </section>
   );
 }

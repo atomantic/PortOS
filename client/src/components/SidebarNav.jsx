@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
+import DefaultModelWidget from './DefaultModelWidget';
 import { NavLink, useLocation } from '../lib/router/index.js';
 import {
   Brain, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Cpu, Crown, ExternalLink,
@@ -842,8 +843,12 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           {resolvedNavItems.map(renderNavItem)}
         </nav>
 
-        {/* Footer with version and notifications */}
-        <div className={`border-t border-port-border ${collapsed ? 'lg:flex lg:justify-center lg:p-2 px-3 py-2.5' : 'px-3 py-2.5'}`}>
+        {/* Footer: the default model, then version and notifications */}
+        <div className={`border-t border-port-border ${collapsed ? 'lg:flex lg:flex-col lg:items-center lg:p-2 px-3 py-2.5' : 'px-3 py-2.5'}`}>
+          <div className="mb-2">
+            {collapsed && <DefaultModelWidget variant="icon" className="hidden lg:inline-flex" />}
+            <DefaultModelWidget className={collapsed ? 'lg:hidden' : ''} />
+          </div>
           <div className={`flex flex-col items-center gap-2 min-w-0 ${collapsed ? 'lg:flex-col lg:justify-center lg:gap-1' : 'pointer-fine:lg:flex-row pointer-fine:lg:items-center pointer-fine:lg:justify-between pointer-fine:lg:gap-0'}`}>
             <span
               className={`text-xs text-gray-500 shrink-0 font-medium select-none ${collapsed ? 'lg:hidden' : ''}`}

@@ -1,7 +1,8 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import AlbumTrackPicker from '../components/music/AlbumTrackPicker';
-import PageModelBar from '../components/PageModelBar';
+import DefaultModelWidget from '../components/DefaultModelWidget';
+import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
 import PageLayout from '../components/PageLayout';
 import { Suspense, useEffect, useState } from 'react';
 import { FileCode2, Film, Images } from '../components/icons';
@@ -31,29 +32,24 @@ function FastCodeAnimation() {
   const jobId = routeParams.jobId || searchParams.get('job') || '';
   const styleLists = useStyleSourceLists();
   const [trackPickerOpen, setTrackPickerOpen] = useState(false);
-  const { draft, update, updateFormat, onStyleGrammarChange, options, limits, assets, writer, provider, output } =
-    useCodeAnimationRunner({ jobId, draftId: routeParams.draftId });
+  const defaultModel = useDefaultModel();
+  // Code Animation has no AI Assignment, so Auto runs on the active provider.
+  const fixed = defaultModelSelection(defaultModel);
+  const selection = fixed.providerId ? fixed : { ...fixed, providerId: defaultModel.activeProviderId };
+  const { draft, update, updateFormat, onStyleGrammarChange, options, limits, assets, writer, output } =
+    useCodeAnimationRunner({ jobId, draftId: routeParams.draftId, selection });
   const { playableTracks, handlePickTrack } = assets;
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
-      <PageModelBar
-        providers={provider.providers}
-        selectedProviderId={provider.selectedProviderId}
-        selectedModel={provider.selectedModel}
-        availableModels={provider.availableModels}
-        onProviderChange={(id) => { provider.setSelectedProviderId(id); provider.setEffort(''); }}
-        onModelChange={provider.setSelectedModel}
-        effort={provider.effort}
-        onEffortChange={provider.setEffort}
-        disabled={provider.disabled}
-        alwaysShowModel
-        emptyModelOption="Provider default"
-      />
+      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+        <span>Runs on</span>
+        <div className="min-w-0 max-w-full sm:max-w-md"><DefaultModelWidget /></div>
+      </div>
       {searchParams.has('gif') && <p className="rounded border border-port-border bg-port-card p-3 text-sm text-port-text">For a GIF, have the code provider design a silent loop of up to 8 seconds with a smooth join. Export frame-exact MP4, then choose Make a GIF below the result.</p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-4">
-          <BenchmarkTaskPanel providerId={provider.selectedProviderId} model={provider.selectedModel} effort={provider.effort} />
+          <BenchmarkTaskPanel providerId={selection.providerId} model={selection.model} effort={selection.effort} />
           <BriefInputSection
             draft={draft}
             update={update}

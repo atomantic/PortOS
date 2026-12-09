@@ -8,7 +8,6 @@ Root instructions also apply. Client routing (`client/src/lib/router/`) and icon
 - **Fix missing prerequisites in place.** Name the missing tool or setting beside the blocked action. Link to the exact setup or record and offer retry after external setup.
 - **Timestamps display in browser-local time** via the shared formatters in `lib/formatters.js`; never render an ISO/UTC string. ISO stays for transport and persistence; explicit schedule timezones and date-keyed reporting keep their semantics.
 - **Admin workspace design**: new or redesigned admin pages follow [the workspace design guide](../../docs/UX_DESIGN_GUIDE.md), incrementally; it does not authorize unrelated behavior changes or a global CSS rewrite.
-- **Model picker first**: a page whose model actions share one choice puts one `PageModelBar` under its tabs, before any action ([guide](../../docs/UX_DESIGN_GUIDE.md#3-actions-forms-and-results)).
 - Use inline confirmations and toasts in place of browser dialogs.
 - Pair form labels and input IDs.
 - **Narrow containers on desktop** follow the [narrow-container contract](../../docs/UX_DESIGN_GUIDE.md#narrow-monitors-and-embedded-containers): container queries, shrinkable grid/flex children, wrapping actions, long-string handling. Verify child rectangles as well as scroll dimensions; hiding overflow is not a fix.
