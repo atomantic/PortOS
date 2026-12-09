@@ -24,7 +24,7 @@ import { execFile } from '../../lib/childProcess.js';
 import { whichFirst } from '../../lib/processEnv.js';
 import { isToolCapable, isReasoningModel } from './llm.js';
 import { DEFAULT_VOICE_BACKEND } from './config.js';
-import { LOCAL_LLM_CATALOG } from '../../lib/localLlmCatalog.js';
+import { LOCAL_LLM_CATALOG, normalizeLmStudioGetTarget, lmStudioHfFallbackTarget } from '../../lib/localLlmCatalog.js';
 import { normalizeOpenAiBaseUrl } from '../../lib/localProviderRuntime.js';
 import * as ollamaManager from '../ollamaManager.js';
 
@@ -175,11 +175,17 @@ const lmStudioProvisioner = {
   install: async (target) => {
     const lms = await whichFirst('lms');
     if (!lms) return { ok: false, reason: "'lms' CLI not on PATH" };
-    const { stdout, stderr } = await pexec(lms, ['get', '-y', target], {
+    const runGet = (arg) => pexec(lms, ['get', '-y', arg], {
       maxBuffer: 64 * 1024 * 1024,
       timeout: 30 * 60 * 1000,
-    }).catch(err => ({ stdout: '', stderr: err?.message || String(err) }));
-    const reason = lastMeaningfulLine(stderr) || lastMeaningfulLine(stdout) || 'unknown';
+    }).catch(err => ({ stdout: err?.stdout || '', stderr: err?.stderr || err?.message || String(err), failed: true }));
+    const initialTarget = normalizeLmStudioGetTarget(target);
+    let result = await runGet(initialTarget);
+    if (result.failed) {
+      const hfFallback = lmStudioHfFallbackTarget(initialTarget, `${result.stderr}\n${result.stdout}`);
+      if (hfFallback) result = await runGet(hfFallback);
+    }
+    const reason = lastMeaningfulLine(result.stderr) || lastMeaningfulLine(result.stdout) || 'unknown';
     // `lms get` exit status is not a reliable success signal; the caller
     // re-lists and diffs against a pre-install snapshot instead.
     return { ok: true, reason };

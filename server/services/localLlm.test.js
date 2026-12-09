@@ -1908,4 +1908,26 @@ describe('syncLocalProviderModels', () => {
     expect(mocks.providers.refreshProviderModelsBatch).toHaveBeenLastCalledWith(['lmstudio', 'opencode-lmstudio']);
     expect(emit).toHaveBeenCalledWith('providers:changed');
   });
+
+  it('retries `lms get` with a full Hugging Face URL when bare owner/repo fails as an unknown Hub artifact', async () => {
+    const calls = [];
+    cp.execFile = (cmd, args, _opts, cb) => {
+      if (cmd !== 'lms') return cb(new Error('ENOENT'));
+      calls.push(args);
+      if (args[2] === 'lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0') {
+        const err = new Error('Command failed');
+        err.stderr = 'Error: Failed to resolve artifact "lmstudio-community/qwen4-35b-a3b-gguf": The artifact does not exist or you do not have permission to read it';
+        return cb(err, '', err.stderr);
+      }
+      return cb(null, '', '');
+    };
+    mocks.providers.getAllProviders.mockResolvedValue({ providers: [] });
+
+    const res = await svc.installModel('lmstudio', 'lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0');
+    expect(res).toEqual({ success: true, modelId: 'lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0' });
+    expect(calls.filter((args) => args[0] === 'get')).toEqual([
+      ['get', '-y', 'lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0'],
+      ['get', '-y', 'https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0'],
+    ]);
+  });
 });

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   catalogSizeBytes,
   BACKENDS, isBackend, LOCAL_LLM_CATALOG, LOCAL_LLM_CATEGORIES, getCatalog, searchCatalog,
-  mapModelToBackend, getOllamaImportSpec
+  mapModelToBackend, getOllamaImportSpec, normalizeLmStudioGetTarget, lmStudioHfFallbackTarget
 } from './localLlmCatalog.js';
 
 describe('localLlmCatalog', () => {
@@ -488,6 +488,30 @@ describe('localLlmCatalog', () => {
       });
       expect(getOllamaImportSpec('ORCAROUTER/QWEN3.8-27B-UNCENSORED-MLX:4BIT')).not.toBeNull();
       expect(getOllamaImportSpec('someone/untrusted-model:latest')).toBeNull();
+    });
+  });
+
+  describe('LM Studio `lms get` target resolution', () => {
+    it('normalizes hf.co/ shorthands to full Hugging Face URLs while preserving bare slugs and full URLs', () => {
+      expect(normalizeLmStudioGetTarget('hf.co/lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0'))
+        .toBe('https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0');
+      expect(normalizeLmStudioGetTarget('lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0'))
+        .toBe('lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0');
+      expect(normalizeLmStudioGetTarget('https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0'))
+        .toBe('https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0');
+    });
+
+    it('returns a Hugging Face URL fallback only when lms get rejects a bare repo as an unknown Hub artifact', () => {
+      const artifactError = 'Error: Failed to resolve artifact "lmstudio-community/qwen4-35b-a3b-gguf": The artifact does not exist or you do not have permission to read it';
+      expect(lmStudioHfFallbackTarget('lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0', artifactError))
+        .toBe('https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0');
+      expect(lmStudioHfFallbackTarget('lmstudio-community/Qwen4-35B-A3B-GGUF', artifactError))
+        .toBe('https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF');
+      expect(lmStudioHfFallbackTarget('https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0', artifactError))
+        .toBeNull();
+      expect(lmStudioHfFallbackTarget('lmstudio-community/Qwen4-35B-A3B-GGUF@Q8_0', 'ECONNREFUSED'))
+        .toBeNull();
+      expect(lmStudioHfFallbackTarget('not-a-repo', artifactError)).toBeNull();
     });
   });
 });
