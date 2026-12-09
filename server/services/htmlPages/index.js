@@ -75,7 +75,8 @@ async function mtplxCheckpointModels() {
 
 const queue = [];
 // Run id → { controller }, from queueing until the run settles. A run this process holds is live; one marked active without a slot was cut off by a restart.
-const liveRuns = trackedRenderMap('html-pages', { noun: 'HTML pages run', link: () => '/html-pages' });
+// `runId` is the provider run in flight; a TUI harness's Shell session shares that id.
+const liveRuns = trackedRenderMap('html-pages', { noun: 'HTML pages run', link: () => '/html-pages', shellSession: (_id, live) => live?.runId });
 let draining = false;
 const isCutOff = (run) => ACTIVE.has(run.status) && !liveRuns.has(run.id);
 
@@ -371,7 +372,10 @@ async function processRun(id) {
       temperature: PAGE_TEMPERATURE, timeoutMs: HTML_PAGE_STALL_MS, progressBound: true, signal: controller.signal,
     });
     if (run.route) {
-      await generatePages((prompt, options) => generateViaProvider(run.route, prompt, controller.signal, { ...options, allowTools: run.allowTools }));
+      await generatePages((prompt, options) => generateViaProvider(run.route, prompt, controller.signal, {
+        ...options, allowTools: run.allowTools,
+        onRunCreated: (runId) => { const live = liveRuns.get(id); if (live) live.runId = runId; },
+      }));
     } else if (isMtplxCheckpoint(run.backend, run.modelId)) {
       const { runOnMtplxCheckpoint } = await import('../mtplxServerManager.js');
       await runOnMtplxCheckpoint(run.modelId, (served) => generatePages(local(served || run.modelId)), { signal: controller.signal });
@@ -427,7 +431,7 @@ async function reasoningOnlyTimeoutError({ provider, route, capability, message,
  * Agentic CLIs run in agent mode, in a private directory, and may write `page.html` or use subagents. The isolated MTPLX OpenCode recipe stays tool-free. API runs have no process. There is no wall-clock cap.
  * Resolves to the same `{ text, error, timings }` shape `generate` does. `text` is a recovered document when the agent wrote one, otherwise the reply.
  */
-async function generateViaProvider(route, prompt, signal, { captureOutputLimit = false, expectDocument = false, allowTools } = {}) {
+async function generateViaProvider(route, prompt, signal, { captureOutputLimit = false, expectDocument = false, allowTools, onRunCreated } = {}) {
   const [{ runPromptThroughProvider }, { stopRun }] = await Promise.all([
     import('../promptRunner.js'), import('../runner.js'),
   ]);
@@ -469,7 +473,7 @@ async function generateViaProvider(route, prompt, signal, { captureOutputLimit =
         }
         signal.throwIfAborted();
       },
-      onRunCreated: (createdId) => { runId = createdId; if (signal.aborted) stop(); },
+      onRunCreated: (createdId) => { runId = createdId; onRunCreated?.(createdId); if (signal.aborted) stop(); },
     });
     let usedPrompt = sentPrompt;
     let result = await runOnce(usedPrompt);

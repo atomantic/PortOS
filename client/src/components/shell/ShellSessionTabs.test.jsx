@@ -110,3 +110,14 @@ describe('ShellSessionTabs labels', () => {
     expect(onSwitch).toHaveBeenCalledWith('s2');
   });
 });
+
+describe('ShellSessionTabs waiting for input', () => {
+  it('marks only the session that is waiting for input', () => {
+    renderTabs([
+      session({ sessionId: 's1', label: 'quiet-run', external: true }),
+      session({ sessionId: 's2', label: 'asking-run', external: true, awaitingInput: true }),
+    ]);
+    expect(screen.getByRole('button', { name: /^asking-run\b/ }).textContent).toContain('Needs input');
+    expect(screen.getByRole('button', { name: /^quiet-run\b/ }).textContent).not.toContain('Needs input');
+  });
+});

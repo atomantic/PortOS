@@ -1,7 +1,7 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { memo, useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { AudioLines, Bot, Brain, Cpu, ExternalLink, Film, Image as ImageIcon, Layers3, Package, X } from '../icons';
+import { AudioLines, Bot, Brain, Cpu, ExternalLink, Film, Image as ImageIcon, Layers3, Package, Terminal, X } from '../icons';
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import { getGpuTelemetry } from '../../services/apiSystem.js';
 import { formatBytes, formatCount } from '../../lib/formatters';
@@ -87,15 +87,35 @@ function JobRow({ job, onCancel, now }) {
   );
 }
 
-/** A non-cancellable lane (mind, agents, app operations, 3D) as one linked row. */
-function LaneRow({ to, icon: Icon, label, detail }) {
+/** The Shell session a row's harness runs in: a terminal link, or a "Needs input" pill while it waits at a dialog. */
+function ShellSessionLink({ shell, label }) {
+  const to = `/shell?session=${encodeURIComponent(shell.sessionId)}`;
+  if (shell.awaitingInput) {
+    return (
+      <Link to={to} title="Waiting for your answer: open its Shell session" aria-label={`${label} needs input: open its Shell session`} className="flex shrink-0 items-center gap-1 rounded-md bg-port-warning/15 px-2 py-1 pointer-coarse:min-h-11 text-[10px] font-semibold text-port-warning hover:bg-port-warning/25">
+        <Terminal size={12} aria-hidden="true" />Needs input
+      </Link>
+    );
+  }
   return (
-    <Link to={to} className="mt-1.5 flex items-center gap-2 rounded-lg border border-port-border bg-port-bg/60 px-2.5 py-2 text-xs text-gray-300 hover:border-port-accent/50">
-      <Icon size={14} className="text-port-accent" />
-      <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
-      {detail ? <span className="shrink-0 font-mono text-gray-500">{detail}</span> : null}
-      <ExternalLink size={13} className="shrink-0 text-gray-500" />
+    <Link to={to} title="Open its Shell session" aria-label={`Open the Shell session for ${label}`} className="flex shrink-0 items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-center text-gray-500 hover:text-port-accent">
+      <Terminal size={13} aria-hidden="true" />
     </Link>
+  );
+}
+
+/** A non-cancellable lane (mind, agents, app operations, 3D) as one linked row, with its Shell session when a harness drives it. */
+function LaneRow({ to, icon: Icon, label, detail, shell = null }) {
+  return (
+    <div className={`mt-1.5 flex items-center gap-2 rounded-lg border bg-port-bg/60 px-2.5 py-2 text-xs text-gray-300 hover:border-port-accent/50 ${shell?.awaitingInput ? 'border-port-warning/60' : 'border-port-border'}`}>
+      <Link to={to} className="flex min-w-0 flex-1 items-center gap-2">
+        <Icon size={14} className="shrink-0 text-port-accent" />
+        <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
+        {detail ? <span className="shrink-0 font-mono text-gray-500">{detail}</span> : null}
+        <ExternalLink size={13} className="shrink-0 text-gray-500" />
+      </Link>
+      {shell?.sessionId ? <ShellSessionLink shell={shell} label={label} /> : null}
+    </div>
   );
 }
 
@@ -145,8 +165,8 @@ function ActiveProcessingWidget() {
         {!idle ? <div className="mb-3 grid grid-cols-2 gap-1.5 text-center @xs:grid-cols-5"><Metric icon={Bot} value={activeAgents} label="agents" /><Metric icon={Layers3} value={runningJobs} label="rendering" /><Metric icon={Cpu} value={llm?.trusted === false ? '?' : formatCount(llm?.active || 0)} label="LLM" /><Metric icon={Brain} value={mind?.thinking ? 'yes' : 'no'} label="thinking" /><Metric icon={Cpu} value={gpu?.laneBusy ? 'busy' : 'ready'} label="GPU" /></div> : null}
         {idle ? <Link to="/system-resources/overview" className="flex items-center justify-between rounded-lg border border-port-border bg-port-bg px-3 py-3 text-xs text-gray-400 transition-colors hover:border-port-accent/50 hover:text-gray-200"><span>Nothing is running</span><span>GPU {gpu?.status === 'available' ? 'ready' : gpu?.status || 'unknown'} →</span></Link> : null}
         <div className="space-y-1.5">{jobs.map((job) => <JobRow key={job.id} job={job} onCancel={cancel} now={now} />)}</div>
-        {renders.map((render, index) => <LaneRow key={`render-${render.kind}-${index}`} to={render.to || '/system-resources/overview'} icon={Film} label={render.noun ? render.noun.charAt(0).toUpperCase() + render.noun.slice(1) : 'Render'} detail={elapsed(render.startedAt, now)} />)}
-        {(llm?.runs || []).map((run) => <LaneRow key={`llm-${run.runId}`} to={`/cos/runs?run=${encodeURIComponent(run.runId)}`} icon={Cpu} label={`${run.providerId || 'LLM'} · ${run.model || 'default model'} · ${run.source || 'run'}`} detail={elapsed(run.startedAt, now)} />)}
+        {renders.map((render, index) => <LaneRow key={`render-${render.kind}-${index}`} to={render.to || '/system-resources/overview'} icon={Film} label={render.noun ? render.noun.charAt(0).toUpperCase() + render.noun.slice(1) : 'Render'} detail={elapsed(render.startedAt, now)} shell={render.shell} />)}
+        {(llm?.runs || []).map((run) => <LaneRow key={`llm-${run.runId}`} to={`/cos/runs?run=${encodeURIComponent(run.runId)}`} icon={Cpu} label={`${run.providerId || 'LLM'} · ${run.model || 'default model'} · ${run.source || 'run'}`} detail={elapsed(run.startedAt, now)} shell={run.shell} />)}
         {llm?.active > (llm?.runs?.length || 0) ? <LaneRow to="/cos/runs" icon={Cpu} label="Additional LLM runs" detail={formatCount(llm.active - (llm?.runs?.length || 0))} /> : null}
         {(ollama?.models || []).map((model) => <LaneRow key={`ollama-${model.id}`} to="/models/llms" icon={Cpu} label={`Ollama loaded · ${model.name || model.id}`} detail={[model.size == null ? 'size unknown' : formatBytes(model.size), model.sizeVram == null ? 'processor unknown' : model.sizeVram === 0 ? 'CPU' : model.size != null && model.sizeVram >= model.size ? 'GPU' : 'GPU/CPU'].join(' · ')} />)}
         {ollama?.trusted === false ? <p className="mt-1.5 text-xs text-gray-500">Ollama residency unavailable</p> : null}
@@ -160,6 +180,7 @@ function ActiveProcessingWidget() {
             detail={[mind.thinking ? elapsed(mind.thinkingSince, now) : null, mind.queued ? `${mind.queued} queued` : null].filter(Boolean).join(' · ')}
           />
         ) : null}
+        {(data.agents?.sessions || []).map((agent) => <LaneRow key={`agent-${agent.agentId}`} to={`/cos/agents/${encodeURIComponent(agent.agentId)}`} icon={Bot} label={`Agent ${String(agent.agentId).slice(0, 8)}`} shell={agent.shell} />)}
         {activeAgents || data.agents?.queued ? (
           <LaneRow
             to="/cos/agents"

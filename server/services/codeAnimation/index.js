@@ -75,6 +75,8 @@ const canceledError = () => new ServerError('Generation canceled', { status: 409
 const activeJobs = admittedRenderMap('code-animation-fast', {
   noun: 'Code Animation generation',
   link: (id) => `/code-animation/${encodeURIComponent(id)}`,
+  // The newest provider run still in flight; a TUI harness's Shell session shares its id.
+  shellSession: (_id, active) => [...(active?.ownedRuns || [])].at(-1),
 });
 
 export function getCodeAnimationOptions() {

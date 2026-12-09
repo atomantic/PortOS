@@ -134,6 +134,31 @@ describe('ActiveProcessingWidget', () => {
     expect(await screen.findByRole('link', { name: /Music video render/ })).toHaveAttribute('href', '/music-video/mv-example');
   });
 
+  it('links a harness-driven row to its Shell session and flags one waiting for input', async () => {
+    mockGetSystemActivity.mockResolvedValue({
+      ...idle,
+      renders: [{ kind: 'html-pages', noun: 'HTML pages run', to: '/html-pages', startedAt: new Date().toISOString(), shell: { sessionId: 'run-tui', awaitingInput: true } }],
+      llm: { trusted: true, active: 1, runs: [{ runId: 'run-busy', providerId: 'claude-code', model: 'example', source: 'html-pages', startedAt: new Date().toISOString(), shell: { sessionId: 'run-busy', awaitingInput: false } }] },
+      activity: { idle: false, activeCount: 2, queuedCount: 0, blockers: [] },
+    });
+    renderWidget();
+    expect(await screen.findByRole('link', { name: 'HTML pages run needs input: open its Shell session' })).toHaveAttribute('href', '/shell?session=run-tui');
+    expect(screen.getByText('Needs input')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^HTML pages run\s*\d/ })).toHaveAttribute('href', '/html-pages');
+    expect(screen.getByRole('link', { name: 'Open the Shell session for claude-code · example · html-pages' })).toHaveAttribute('href', '/shell?session=run-busy');
+  });
+
+  it('gives each TUI agent a row linked to its Shell session', async () => {
+    mockGetSystemActivity.mockResolvedValue({
+      ...idle,
+      agents: { active: 1, queued: 0, sessions: [{ agentId: 'agent-example-1', shell: { sessionId: 'tui-1', awaitingInput: false } }] },
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    });
+    renderWidget();
+    expect(await screen.findByRole('link', { name: 'Open the Shell session for Agent agent-ex' })).toHaveAttribute('href', '/shell?session=tui-1');
+    expect(screen.getByRole('link', { name: /^Agent agent-ex/ })).toHaveAttribute('href', '/cos/agents/agent-example-1');
+  });
+
   it('shows LLM model/source, elapsed time, a run deep link and Ollama residency', async () => {
     mockGetSystemActivity.mockResolvedValue({
       ...idle,
