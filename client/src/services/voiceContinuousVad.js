@@ -4,7 +4,15 @@ import socket from './socket';
 import { resumeAudioContext, acquireAudioSession } from '../lib/audioContext.js';
 import { float32ToWav16k, MAX_VOICE_AUDIO_BYTES } from '../lib/audioRecorder.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
-import { cancelVoicePlayback, detectAudioRoute, isHeadsetAudioRoute, isInTtsEchoWindow, isTtsActive } from './voicePlayback.js';
+import {
+  cancelVoicePlayback,
+  detectAudioRoute,
+  getVoiceOutputLevel,
+  isHeadsetAudioRoute,
+  isInFallbackTtsEchoWindow,
+  isInTtsEchoWindow,
+  isTtsActive,
+} from './voicePlayback.js';
 import { resumeExistingVoiceAudioContext } from './voiceAudioContext.js';
 import { submitClientVoiceTurn } from './voiceTurn.js';
 
@@ -24,16 +32,17 @@ const VAD = {
   minSpeechMs: 250,      // ignore utterances shorter than this (noise blips)
   preRollMs: 250,        // audio kept before detected speech start
   onsetConfirmMs: 80,    // frames required above onRms before firing speech-start
-  bargeInOnsetConfirmMs: 220, // during TTS + echo tail, require longer
+  bargeInOnsetConfirmMs: 320, // during TTS + echo tail, require longer
                          // sustained signal before confirming barge-in — a
                          // brief leak from the bot's own voice shouldn't
                          // look like the user starting to speak.
   calibrationMs: 600,    // ambient-noise sampling window at startup
-  bargeInMul: 2.5,       // multiplier applied to onRms during TTS + echo
-                         // tail. Was 1.15 which let loud TTS re-trigger the
-                         // VAD; 2.5 still allows deliberate barge-in while
-                         // rejecting speaker-to-mic bleed. Lower this only
-                         // if users complain barge-in is unresponsive.
+  bargeInMul: 3.5,       // multiplier applied to onRms during open-air TTS +
+                         // echo tail to reject speaker-to-mic bleed.
+  minBargeInRms: 0.08,   // floor during open-air TTS so quiet-room calibration
+                         // (onRms=0.010) doesn't let speaker bleed cut off TTS.
+  bargeInOutputMul: 0.25, // scale barge-in threshold with live Web Audio output
+                         // level so louder TTS syllables raise the bar too.
   maxSpeechMs: 15000,    // runaway-speech watchdog: if silence never registers
                          // (noisy env, stuck state), force submit/discard.
   debug: false,          // window.__portosVadDebug = true to enable logging
@@ -205,16 +214,28 @@ const handleFrame = (frame, capture) => {
 
   if (VAD.debug && now - lastDebugLogAt > 250) {
     lastDebugLogAt = now;
-    console.log(`[vad] state=${vad.vadState} rms=${rms.toFixed(4)} on=${vad.onRms.toFixed(4)} off=${vad.offRms.toFixed(4)} tts=${isTtsActive()}`);
+    console.log(`[vad] state=${vad.vadState} rms=${rms.toFixed(4)} on=${vad.onRms.toFixed(4)} off=${vad.offRms.toFixed(4)} tts=${isTtsActive()} fallback=${isInFallbackTtsEchoWindow()}`);
   }
 
   if (vad.vadState === 'idle') {
+    const openAir = !isHeadsetAudioRoute();
+    // HTMLAudioElement fallback (iOS/iPadOS Safari) plays through AVFoundation
+    // outside WebRTC's echo canceller, so open-air speaker bleed is louder at
+    // the mic than human speech. Suppress automatic RMS barge-in during fallback
+    // playback + its echo tail so TTS never cuts itself off; headsets keep full
+    // barge-in, and users can still tap Interrupt manually.
+    if (openAir && isInFallbackTtsEchoWindow()) {
+      vad.onsetFrames = 0;
+      return;
+    }
     // Raise the bar while TTS plays AND during the echo tail so neither the
     // bot's live audio nor reverb through the mic trigger a false barge-in.
     // Skip the bump entirely on a confirmed headset — there's no acoustic
     // path from speaker to mic, so the user can interrupt at normal volume.
-    const inEcho = isInTtsEchoWindow() && !isHeadsetAudioRoute();
-    const effectiveOnRms = inEcho ? vad.onRms * VAD.bargeInMul : vad.onRms;
+    const inEcho = isInTtsEchoWindow() && openAir;
+    const effectiveOnRms = inEcho
+      ? Math.max(vad.onRms * VAD.bargeInMul, VAD.minBargeInRms, getVoiceOutputLevel() * VAD.bargeInOutputMul)
+      : vad.onRms;
     const effectiveConfirmMs = inEcho ? VAD.bargeInOnsetConfirmMs : VAD.onsetConfirmMs;
     if (rms > effectiveOnRms) {
       vad.onsetFrames += 1;

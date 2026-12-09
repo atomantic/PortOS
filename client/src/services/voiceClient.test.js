@@ -1157,6 +1157,7 @@ describe('iOS audio session and interrupted-context playback recovery', () => {
 
   beforeEach(() => {
     vi.stubGlobal('AudioContext', FakeAudioContext);
+    vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode);
     window.AudioContext = FakeAudioContext;
     previousAudioSession = Object.getOwnPropertyDescriptor(navigator, 'audioSession');
     Object.defineProperty(navigator, 'audioSession', {
@@ -1471,6 +1472,296 @@ describe('iOS audio session and interrupted-context playback recovery', () => {
     } finally {
       freshVoiceClient.interrupt();
       audio.decodeImpl = prevDecodeImpl;
+      globalThis.Audio = origAudio;
+      URL.createObjectURL = origCreateUrl;
+      URL.revokeObjectURL = origRevokeUrl;
+      vi.useRealTimers();
+    }
+  });
+
+  it('suppresses open-air RMS barge-in during HTMLAudioElement fallback and its echo tail, then resumes VAD', async () => {
+    vi.useFakeTimers();
+    const elListeners = new Map();
+    const fakeEl = {
+      playsInline: false,
+      preload: '',
+      muted: true,
+      volume: 0,
+      src: '',
+      currentTime: 0,
+      play: vi.fn(() => Promise.resolve()),
+      pause: vi.fn(),
+      addEventListener: vi.fn((ev, fn) => { elListeners.set(ev, fn); }),
+      removeEventListener: vi.fn((ev, fn) => { if (elListeners.get(ev) === fn) elListeners.delete(ev); }),
+    };
+    const origAudio = globalThis.Audio;
+    const origCreateUrl = URL.createObjectURL;
+    const origRevokeUrl = URL.revokeObjectURL;
+    const prevMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    let now = 1000;
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    globalThis.Audio = vi.fn(function FakeAudio() { return fakeEl; });
+    URL.createObjectURL = vi.fn(() => 'blob:ipad-barge-in-wav');
+    URL.revokeObjectURL = vi.fn();
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn(), getSettings: () => ({ deviceId: 'mic-1' }) }] }),
+        enumerateDevices: vi.fn().mockResolvedValue([{ kind: 'audioinput', deviceId: 'mic-1', groupId: 'g1', label: 'iPad Microphone' }]),
+      },
+    });
+
+    vi.resetModules();
+    const freshVoiceAudioContext = await import('./voiceAudioContext.js');
+    const freshVoiceClient = await import('./voiceClient.js');
+    const ctx = freshVoiceAudioContext.getVoiceAudioContext();
+    const resumeSpy = vi.spyOn(ctx, 'resume').mockImplementation(() => new Promise(() => {}));
+    const onSpeechStart = vi.fn();
+
+    try {
+      freshVoiceClient.prepareVoicePlayback();
+      await Promise.resolve();
+      fakeEl.play.mockClear();
+      fakeEl.pause.mockClear();
+
+      await freshVoiceClient.startContinuous({ onSpeechStart });
+      const frame = FakeAudioWorkletNode.last.port.onmessage;
+      // Finish 600 ms quiet calibration (onRms = 0.010).
+      now = 1700;
+      frame({ data: new Float32Array(128) });
+
+      // Start fallback HTMLAudioElement playback (ctx stays suspended).
+      ctx.state = 'suspended';
+      await freshVoiceClient.playWav(new ArrayBuffer(16));
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(fakeEl.play).toHaveBeenCalledTimes(1);
+
+      // Sustained loud speaker bleed (0.4 RMS for ~400 ms) must NOT self-interrupt fallback playback.
+      for (let i = 0; i < 160; i += 1) {
+        now += 3;
+        frame({ data: new Float32Array(128).fill(0.4) });
+      }
+      expect(onSpeechStart).not.toHaveBeenCalled();
+      expect(fakeEl.pause).not.toHaveBeenCalled();
+
+      // Finish fallback playback; echo tail (700 ms) must also suppress bleed.
+      elListeners.get('ended')?.();
+      await freshVoiceClient.whenPlaybackDrained();
+      for (let i = 0; i < 60; i += 1) {
+        now += 3;
+        frame({ data: new Float32Array(128).fill(0.4) });
+      }
+      expect(onSpeechStart).not.toHaveBeenCalled();
+
+      // Once the 700 ms fallback echo tail expires, normal speech triggers VAD.
+      now += 800;
+      for (let i = 0; i < 40; i += 1) {
+        now += 3;
+        frame({ data: new Float32Array(128).fill(0.05) });
+      }
+      expect(onSpeechStart).toHaveBeenCalledOnce();
+    } finally {
+      await freshVoiceClient.stopContinuous();
+      freshVoiceClient.interrupt();
+      ctx.state = 'running';
+      resumeSpy.mockRestore();
+      nowSpy.mockRestore();
+      globalThis.Audio = origAudio;
+      URL.createObjectURL = origCreateUrl;
+      URL.revokeObjectURL = origRevokeUrl;
+      if (prevMediaDevices) Object.defineProperty(navigator, 'mediaDevices', prevMediaDevices);
+      else delete navigator.mediaDevices;
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps barge-in active on a confirmed headset even during HTMLAudioElement fallback', async () => {
+    vi.useFakeTimers();
+    const elListeners = new Map();
+    const fakeEl = {
+      playsInline: false,
+      preload: '',
+      muted: true,
+      volume: 0,
+      src: '',
+      currentTime: 0,
+      play: vi.fn(() => Promise.resolve()),
+      pause: vi.fn(),
+      addEventListener: vi.fn((ev, fn) => { elListeners.set(ev, fn); }),
+      removeEventListener: vi.fn((ev, fn) => { if (elListeners.get(ev) === fn) elListeners.delete(ev); }),
+    };
+    const origAudio = globalThis.Audio;
+    const origCreateUrl = URL.createObjectURL;
+    const origRevokeUrl = URL.revokeObjectURL;
+    const prevMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    let now = 1000;
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    globalThis.Audio = vi.fn(function FakeAudio() { return fakeEl; });
+    URL.createObjectURL = vi.fn(() => 'blob:headset-fallback-wav');
+    URL.revokeObjectURL = vi.fn();
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn(), getSettings: () => ({ deviceId: 'airpods-mic' }) }] }),
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { kind: 'audioinput', deviceId: 'airpods-mic', groupId: 'airpods-group', label: 'AirPods Pro' },
+          { kind: 'audiooutput', deviceId: 'airpods-out', groupId: 'airpods-group', label: 'AirPods Pro' },
+        ]),
+      },
+    });
+
+    vi.resetModules();
+    const freshVoiceAudioContext = await import('./voiceAudioContext.js');
+    const freshVoiceClient = await import('./voiceClient.js');
+    const ctx = freshVoiceAudioContext.getVoiceAudioContext();
+    const resumeSpy = vi.spyOn(ctx, 'resume').mockImplementation(() => new Promise(() => {}));
+    const onSpeechStart = vi.fn();
+
+    try {
+      freshVoiceClient.prepareVoicePlayback();
+      await Promise.resolve();
+      fakeEl.play.mockClear();
+      fakeEl.pause.mockClear();
+
+      await freshVoiceClient.startContinuous({ onSpeechStart });
+      const frame = FakeAudioWorkletNode.last.port.onmessage;
+      now = 1700;
+      frame({ data: new Float32Array(128) });
+
+      ctx.state = 'suspended';
+      await freshVoiceClient.playWav(new ArrayBuffer(16));
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(fakeEl.play).toHaveBeenCalledTimes(1);
+
+      for (let i = 0; i < 40; i += 1) {
+        now += 3;
+        frame({ data: new Float32Array(128).fill(0.05) });
+      }
+      expect(onSpeechStart).toHaveBeenCalledOnce();
+      expect(fakeEl.pause).toHaveBeenCalled();
+    } finally {
+      await freshVoiceClient.stopContinuous();
+      freshVoiceClient.interrupt();
+      ctx.state = 'running';
+      resumeSpy.mockRestore();
+      nowSpy.mockRestore();
+      globalThis.Audio = origAudio;
+      URL.createObjectURL = origCreateUrl;
+      URL.revokeObjectURL = origRevokeUrl;
+      if (prevMediaDevices) Object.defineProperty(navigator, 'mediaDevices', prevMediaDevices);
+      else delete navigator.mediaDevices;
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects open-air speaker bleed during Web Audio TTS while still allowing deliberate barge-in', async () => {
+    const prevMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    let now = 1000;
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn(), getSettings: () => ({ deviceId: 'mic-1' }) }] }),
+        enumerateDevices: vi.fn().mockResolvedValue([{ kind: 'audioinput', deviceId: 'mic-1', groupId: 'g1', label: 'iPad Microphone' }]),
+      },
+    });
+
+    const ctx = voiceAudioContext.getVoiceAudioContext();
+    ctx.state = 'running';
+    const onSpeechStart = vi.fn();
+
+    try {
+      await voiceClient.startContinuous({ onSpeechStart });
+      const frame = FakeAudioWorkletNode.last.port.onmessage;
+      now = 1700;
+      frame({ data: new Float32Array(128) });
+
+      const beforeSources = audio.sources.length;
+      await voiceClient.playWav(new ArrayBuffer(16));
+      await vi.waitFor(() => expect(audio.sources.length).toBe(beforeSources + 1));
+
+      // Moderate speaker bleed (0.05 RMS — well above old 0.025 threshold, below 0.08 floor) must not barge in.
+      for (let i = 0; i < 160; i += 1) {
+        now += 3;
+        frame({ data: new Float32Array(128).fill(0.05) });
+      }
+      expect(onSpeechStart).not.toHaveBeenCalled();
+      expect(audio.sources[beforeSources].stop).not.toHaveBeenCalled();
+
+      // Deliberate loud speech (0.25 RMS for > 320 ms) still triggers barge-in.
+      for (let i = 0; i < 130; i += 1) {
+        now += 3;
+        frame({ data: new Float32Array(128).fill(0.25) });
+      }
+      expect(onSpeechStart).toHaveBeenCalledOnce();
+      expect(audio.sources[beforeSources].stop).toHaveBeenCalledOnce();
+    } finally {
+      await voiceClient.stopContinuous();
+      voiceClient.interrupt();
+      nowSpy.mockRestore();
+      if (prevMediaDevices) Object.defineProperty(navigator, 'mediaDevices', prevMediaDevices);
+      else delete navigator.mediaDevices;
+    }
+  });
+
+  it('does not let an interrupted fallback chunk cleanup kill a newer fallback chunk', async () => {
+    vi.useFakeTimers();
+    const elListeners = new Map();
+    const fakeEl = {
+      playsInline: false,
+      preload: '',
+      muted: true,
+      volume: 0,
+      src: '',
+      currentTime: 0,
+      play: vi.fn(() => Promise.resolve()),
+      pause: vi.fn(),
+      addEventListener: vi.fn((ev, fn) => { elListeners.set(ev, fn); }),
+      removeEventListener: vi.fn((ev, fn) => { if (elListeners.get(ev) === fn) elListeners.delete(ev); }),
+    };
+    const origAudio = globalThis.Audio;
+    const origCreateUrl = URL.createObjectURL;
+    const origRevokeUrl = URL.revokeObjectURL;
+    let urlSeq = 0;
+    globalThis.Audio = vi.fn(function FakeAudio() { return fakeEl; });
+    URL.createObjectURL = vi.fn(() => `blob:fallback-${++urlSeq}`);
+    URL.revokeObjectURL = vi.fn();
+
+    vi.resetModules();
+    const freshVoiceAudioContext = await import('./voiceAudioContext.js');
+    const freshVoiceClient = await import('./voiceClient.js');
+    const ctx = freshVoiceAudioContext.getVoiceAudioContext();
+    const resumeSpy = vi.spyOn(ctx, 'resume').mockImplementation(() => new Promise(() => {}));
+
+    try {
+      freshVoiceClient.prepareVoicePlayback();
+      await Promise.resolve();
+      fakeEl.play.mockClear();
+      fakeEl.pause.mockClear();
+
+      ctx.state = 'suspended';
+      await freshVoiceClient.playWav(new ArrayBuffer(16));
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(fakeEl.src).toBe('blob:fallback-1');
+
+      // Interrupt chunk 1 and immediately queue chunk 2 before chunk 1's async finally runs.
+      freshVoiceClient.interrupt();
+      fakeEl.pause.mockClear();
+      URL.revokeObjectURL.mockClear();
+
+      await freshVoiceClient.playWav(new ArrayBuffer(16));
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(fakeEl.src).toBe('blob:fallback-2');
+      expect(fakeEl.pause).not.toHaveBeenCalled();
+      expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:fallback-2');
+
+      elListeners.get('ended')?.();
+      await freshVoiceClient.whenPlaybackDrained();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fallback-2');
+    } finally {
+      freshVoiceClient.interrupt();
+      ctx.state = 'running';
+      resumeSpy.mockRestore();
       globalThis.Audio = origAudio;
       URL.createObjectURL = origCreateUrl;
       URL.revokeObjectURL = origRevokeUrl;
