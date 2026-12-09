@@ -212,15 +212,22 @@ async function stageRelease(staging, emit, signal) {
   const archive = join(splashRoot(), `${FILE}.tar.gz`);
   const idle = new AbortController();
   emit(`Downloading and verifying Splash ${SPLASH_VERSION}.`);
-  await streamResumableDownload({
-    url: ASSET_URL, destPath: archive, expectedSha256: ASSET_SHA256,
-    signal: AbortSignal.any([AbortSignal.timeout(20 * 60_000), idle.signal, ...(signal ? [signal] : [])]),
-    idleStallTimeoutMs: 60_000,
-    onIdleStall: () => idle.abort(new ServerError(
-      'The Splash release download stalled for one minute. Retry Install or Update to resume.',
-      { status: 504, code: 'SPLASH_DOWNLOAD_STALLED' },
-    )),
-  });
+  try {
+    await streamResumableDownload({
+      url: ASSET_URL, destPath: archive, expectedSha256: ASSET_SHA256,
+      signal: AbortSignal.any([AbortSignal.timeout(20 * 60_000), idle.signal, ...(signal ? [signal] : [])]),
+      idleStallTimeoutMs: 60_000,
+      onIdleStall: () => idle.abort(new ServerError(
+        'The Splash release download stalled for one minute. Retry Install or Update to resume.',
+        { status: 504, code: 'SPLASH_DOWNLOAD_STALLED' },
+      )),
+    });
+  } catch (err) {
+    // Node's stream pipeline can reject with a generic AbortError (ABORT_ERR)
+    // instead of propagating AbortSignal.reason (deterministically on Node 22).
+    if (idle.signal.aborted) throw idle.signal.reason;
+    throw err;
+  }
   await runInstallStep('/usr/bin/tar', ['-xzf', archive, '-C', staging], {
     cwd: staging, timeoutMs: 120_000, label: 'Splash could not extract the verified release.', signal,
   });

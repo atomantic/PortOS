@@ -247,6 +247,15 @@ it('resets the release idle timeout on progress and stops before extraction when
   }
 });
 
+it('reports SPLASH_DOWNLOAD_STALLED even when the download rejects with a generic ABORT_ERR', async () => {
+  mocks.download.mockImplementation(async ({ onIdleStall }) => {
+    onIdleStall();
+    throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
+  });
+  await expect(installSplashRuntime()).rejects.toMatchObject({ status: 504, code: 'SPLASH_DOWNLOAD_STALLED' });
+  expect(mocks.command).not.toHaveBeenCalled();
+});
+
 it('refuses to replace a listening process or delete a reserved-name PM2 process it did not launch', async () => {
   await installSplashRuntime();
   mocks.portUsed.mockResolvedValue(true);
