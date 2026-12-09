@@ -16,9 +16,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Wand2, Play, Square, Disc3, Gamepad2 } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
-import useProviderModels from '../../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import useMounted from '../../hooks/useMounted';
-import ProviderModelSelector from '../ProviderModelSelector';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import { buildChiptuneSchedule, createChiptunePlayer, scoreHasIntensityLayers } from '../../lib/chiptunePlayback.js';
 import { formatTimecode } from '../../lib/formatters';
 import { generateTrackChiptune, renderTrackChiptune, publishTrackChiptune } from '../../services/apiTracks.js';
@@ -49,19 +49,12 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
   const [publishSubdir, setPublishSubdir] = useState(DEFAULT_SUBDIR);
   const [publishSlug, setPublishSlug] = useState('');
   const [publishedFiles, setPublishedFiles] = useState(null);
-  // Saved provider/model pin, held until the provider list has loaded — the
-  // hook auto-selects a default when its list arrives, so applying the pin
-  // immediately would race that load and be nondeterministically overwritten.
-  const [savedPin, setSavedPin] = useState(null);
   // StrictMode-safe (re-armed on remount) — a plain `useRef(true)` + cleanup
   // would stay false after StrictMode's dev double-mount and wedge every
   // post-await state update.
   const mountedRef = useMounted();
-
-  const {
-    providers, selectedProviderId, selectedModel, availableModels,
-    setSelectedProviderId, setSelectedModel, loading: providersLoading,
-  } = useProviderModels({ silent: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   const score = track?.chiptuneScore || null;
   const hasIntensityLayers = useMemo(() => scoreHasIntensityLayers(score), [score]);
@@ -120,35 +113,15 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
     }
   }, [remix?.nonce, remix?.prompt]);
 
-  // Load saved prefs once. Publish prefs apply immediately; the provider pin
-  // is parked in `savedPin` and applied by the effect below only after the
-  // provider list has loaded.
+  // Load saved publish prefs once.
   useEffect(() => {
     getSettings({ silent: true }).then((settings) => {
       if (!mountedRef.current) return;
       const saved = settings?.music?.chiptune || {};
-      if (saved.providerId) setSavedPin({ providerId: saved.providerId, model: saved.model || '' });
       if (saved.publishAppId) setPublishAppId(saved.publishAppId);
       if (saved.publishSubdir) setPublishSubdir(saved.publishSubdir);
     }).catch(() => {});
   }, []);
-
-  // Apply the saved provider pin once providers are loaded. A stale saved
-  // provider id degrades to the hook's own default selection; a stale saved
-  // MODEL (removed/renamed since it was pinned) is skipped too — the select
-  // doesn't render unmatched values, so applying it would silently send a
-  // model the provider no longer has while displaying a different one.
-  useEffect(() => {
-    if (!savedPin || providersLoading || !providers.length) return;
-    const provider = providers.find((p) => p.id === savedPin.providerId);
-    if (provider) {
-      setSelectedProviderId(savedPin.providerId);
-      const models = (provider.models?.length ? provider.models : [provider.defaultModel])
-        .map((m) => (typeof m === 'string' ? m : m?.id)).filter(Boolean);
-      if (savedPin.model && models.includes(savedPin.model)) setSelectedModel(savedPin.model);
-    }
-    setSavedPin(null); // apply once
-  }, [savedPin, providersLoading, providers, setSelectedProviderId, setSelectedModel]);
 
   const summary = useMemo(() => {
     if (!score) return null;
@@ -207,12 +180,11 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
   const handleGenerate = async () => {
     if (!track?.id) { toast.error('Save the track first, then generate'); return; }
     if (!prompt.trim()) { toast.error('Describe the music first'); return; }
-    if (!selectedProviderId) { toast.error('Pick an AI provider first'); return; }
     setGenerating(true);
     const res = await generateTrackChiptune(track.id, {
       prompt: prompt.trim(),
-      providerId: selectedProviderId,
-      model: selectedModel || undefined,
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
       ...(fresh ? { fresh: true } : {}),
     }, { silent: true }).catch((err) => { toast.error(err.message || 'Generation failed'); return null; });
     if (!mountedRef.current) return;
@@ -220,7 +192,6 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
     if (res?.track) {
       onTrackUpdate?.(res.track);
       setFresh(false);
-      persistChiptunePrefs({ providerId: selectedProviderId, model: selectedModel || '' });
       toast.success(score ? 'Score revised' : 'Score composed');
     }
   };
@@ -302,7 +273,7 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
   // letting two fire concurrently races those writes, so gate all three on
   // any one being in flight rather than just their own flag.
   const busy = generating || rendering || publishing;
-  const canGenerate = !!track?.id && !!prompt.trim() && !!selectedProviderId && !busy;
+  const canGenerate = !!track?.id && !!prompt.trim() && !busy;
 
   return (
     <div className="space-y-2 border border-port-border rounded-lg p-3 bg-port-bg/40">
@@ -326,16 +297,7 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
         />
       </label>
 
-      <ProviderModelSelector
-        providers={providers}
-        selectedProviderId={selectedProviderId}
-        selectedModel={selectedModel}
-        availableModels={availableModels}
-        onProviderChange={setSelectedProviderId}
-        onModelChange={setSelectedModel}
-        label="AI provider"
-        layout="row"
-      />
+      <DefaultModelRunsOn />
 
       <div className="flex items-center gap-2 flex-wrap">
         <button

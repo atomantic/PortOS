@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import ProviderModelSelector from '../../ProviderModelSelector.jsx';
+import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
-import useProviderModels from '../../../hooks/useProviderModels.js';
+import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { proposeMusicVideoShotSheet } from '../../../services/apiMusicVideo.js';
 import { SHOT_SHEET_PROPOSE_BATCH, mergeShotSheetBackfill, normalizeShotSheet, shotSheetDrivesPrompt } from '../../../../../server/lib/musicVideo/musicVideoShotSheet.js';
 
@@ -64,9 +64,8 @@ function PromptReview({ item, scene, disabled, onEdit }) {
  * review, edit and select; nothing is saved until Apply, and Done is yours alone.
  */
 export default function ShotSheetAi({ project, rows, disabled, onApply, onApplyingChange }) {
-  const llm = useProviderModels({ withEffort: true, silent: true });
-  const [effort, setEffort] = useState('');
-  const [executionOptions, setExecutionOptions] = useState({});
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
@@ -90,7 +89,9 @@ export default function ShotSheetAi({ project, rows, disabled, onApply, onApplyi
   const targets = (direction) => ({ split: splitRows, 'from-prompts': backfillRows, tighten: tightenRows }[direction] || promptRows);
 
   const request = (direction, sceneIds, preview = false) => proposeMusicVideoShotSheet(project.id, {
-    providerId: llm.selectedProviderId, model: llm.selectedModel || undefined, effort: effort || undefined, executionOptions,
+    ...(selection.providerId ? { providerId: selection.providerId } : {}),
+    ...(selection.model ? { model: selection.model } : {}),
+    ...(selection.effort ? { effort: selection.effort } : {}),
     direction, sceneIds, ...(instruction.trim() ? { instruction: instruction.trim() } : {}), ...(preview ? { preview: true } : {}),
   }, { silent: true });
 
@@ -171,26 +172,22 @@ export default function ShotSheetAi({ project, rows, disabled, onApply, onApplyi
   };
 
   const selectedCount = review?.items.filter((item) => item.selected).length || 0;
-  const noProvider = !llm.selectedProviderId;
   return (
     <section aria-label="AI help" className="min-w-0 space-y-2 rounded border border-port-border p-2">
       <p className="text-xs text-port-text-muted">Works on the shots listed below. Nothing saves until you review it and press Apply, and AI never ticks Done.</p>
-      <ProviderModelSelector providers={llm.providers} selectedProviderId={llm.selectedProviderId} selectedModel={llm.selectedModel}
-        availableModels={llm.availableModels} onProviderChange={(id) => { llm.setSelectedProviderId(id); setEffort(''); setExecutionOptions({}); }} onModelChange={llm.setSelectedModel}
-        effort={effort} onEffortChange={setEffort} executionOptions={executionOptions} onExecutionOptionsChange={setExecutionOptions}
-        loading={llm.loading} disabled={busy || disabled} />
+      <DefaultModelRunsOn />
       <textarea aria-label="Note for the AI" rows={2} maxLength={4000} value={instruction} onChange={(event) => setInstruction(event.target.value)} placeholder="Optional note for the AI" className={input} />
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={button} disabled={busy || disabled || noProvider || !backfillRows.length} onClick={() => run('from-prompts')}>
+        <button type="button" className={button} disabled={busy || disabled || !backfillRows.length} onClick={() => run('from-prompts')}>
           Fill empty columns from prompts ({backfillRows.length} not done)
         </button>
-        <button type="button" className={button} disabled={busy || disabled || noProvider || !promptRows.length} onClick={() => run('to-prompts')}>
+        <button type="button" className={button} disabled={busy || disabled || !promptRows.length} onClick={() => run('to-prompts')}>
           Propose prompts from sheet ({promptRows.length} checked)
         </button>
-        <button type="button" className={button} disabled={busy || disabled || noProvider || !splitRows.length} onClick={() => run('split')}>
+        <button type="button" className={button} disabled={busy || disabled || !splitRows.length} onClick={() => run('split')}>
           Split frame prompts into details ({splitRows.length})
         </button>
-        <button type="button" className={button} disabled={busy || disabled || noProvider || !tightenRows.length} onClick={() => run('tighten')}>
+        <button type="button" className={button} disabled={busy || disabled || !tightenRows.length} onClick={() => run('tighten')}>
           Tighten prompts ({tightenRows.length})
         </button>
         <button type="button" className={button} disabled={busy || !backfillRows.length} onClick={() => preview('from-prompts')}>Preview fill prompt</button>

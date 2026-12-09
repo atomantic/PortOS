@@ -12,8 +12,9 @@ vi.mock('../../media/MediaJobsQueue.jsx', () => ({ default: () => null }));
 // Publish cards and platform rows fold when done; open everything so a test sees the whole page.
 const expandAll = () => { for (let b = screen.queryAllByRole('button', { expanded: false }); b.length; b = screen.queryAllByRole('button', { expanded: false })) b.forEach((x) => fireEvent.click(x)); };
 
-vi.mock('../../../hooks/useProviderModels.js', () => ({
-  default: () => ({ providers: [], selectedProviderId: '', selectedModel: '', availableModels: [], setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn() }),
+vi.mock('../../../hooks/useDefaultModel', () => ({
+  default: () => ({ mode: 'auto', providerId: '', model: '', effort: '', activeProvider: null, loading: false }),
+  defaultModelSelection: () => ({ providerId: '', model: '', effort: '' }),
 }));
 
 const publishing = (over = {}) => ({

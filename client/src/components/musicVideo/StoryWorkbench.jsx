@@ -1,8 +1,8 @@
 import { inputClass as input } from './controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
-import ProviderModelSelector from '../ProviderModelSelector.jsx';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import SentPromptPanel from '../media/SentPromptPanel.jsx';
-import useProviderModels from '../../hooks/useProviderModels.js';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { applyMusicVideoStory, applyMusicVideoStoryBeats, getMusicVideoStoryContext, proposeMusicVideoStory, saveMusicVideoStorySummary } from '../../services/apiMusicVideo.js';
 import { STORYBOARD_LIMITS, STORYBOARD_MUSICAL_ROLES, STORYBOARD_PANEL_FRAMINGS } from '../../../../server/lib/storyboardVocabulary.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from '../../../../server/lib/musicVideo/musicVideoSubjectLimits.js';
@@ -30,10 +30,9 @@ const currentBeatSummary = (proposed, beat) => {
   return details.length ? details.join(' · ') : beat.title || 'No current details';
 };
 
-export default function StoryWorkbench({ project, disabled, onProject, onBoardChanged, active = true }) {
-  const llm = useProviderModels({ withEffort: true, silent: true, enabled: active });
-  const [effort, setEffort] = useState('');
-  const [executionOptions, setExecutionOptions] = useState({});
+export default function StoryWorkbench({ project, disabled, onProject, onBoardChanged }) {
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const [summary, setSummary] = useState(project.storySummary || '');
   const [saved, setSaved] = useState(project.storySummary || '');
   const [latestSummary, setLatestSummary] = useState(null);
@@ -96,15 +95,21 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
     return pending;
   };
   const run = async (preview = false) => {
-    if (flight.current || disabled || !llm.selectedProviderId || (!summary.trim() && !instruction.trim())) return;
+    if (flight.current || disabled || (!summary.trim() && !instruction.trim())) return;
     flight.current = true; setBusy(true); setError(''); setNotice('');
     do {
       if (!(await save())) { flight.current = false; setBusy(false); return; }
     } while (summaryRef.current !== savedRef.current);
     const text = instruction.trim() ? instruction : 'Develop the story from my summary and the existing project.';
     const turns = [...messages, { role: 'user', content: text }];
-    const result = await proposeMusicVideoStory(project.id, { providerId: llm.selectedProviderId, model: llm.selectedModel || undefined,
-      effort: effort || undefined, executionOptions, messages: turns, ...(proposal ? { draft: proposal } : {}), preview }, { silent: true })
+    const result = await proposeMusicVideoStory(project.id, {
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(selection.effort ? { effort: selection.effort } : {}),
+      messages: turns,
+      ...(proposal ? { draft: proposal } : {}),
+      preview,
+    }, { silent: true })
       .catch((err) => { setError(err?.message || 'Could not develop the story.'); return null; });
     flight.current = false; setBusy(false);
     if (!result) return;
@@ -172,7 +177,7 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
   const tick = (key, label) => <input id={`mv-story-select-${key}`} type="checkbox" aria-label={label} checked={!!selected[key]} onChange={(e) => setSelected((old) => ({ ...old, [key]: e.target.checked }))} />;
   // Keep blur's saving indicator from moving the tapped button before click; run saves the notes itself.
   const keepNotesFocused = (event) => { if (document.activeElement?.id === 'mv-story-summary') event.preventDefault(); };
-  const canRun = !disabled && !busy && !!llm.selectedProviderId && !!(summary.trim() || instruction.trim());
+  const canRun = !disabled && !busy && !!(summary.trim() || instruction.trim());
   return <section aria-label="Develop the story" aria-busy={busy} className="space-y-3 rounded-lg border border-port-border bg-port-card p-3">
     <fieldset disabled={busy} className="min-w-0 space-y-3">
     <h3 className="text-sm font-semibold">Develop the story</h3>
@@ -186,11 +191,7 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
       <p className="whitespace-pre-wrap break-words"><strong>Current:</strong> {latestSummary}</p><p className="whitespace-pre-wrap break-words"><strong>Yours:</strong> {summary}</p>
       <div className="flex flex-wrap gap-2"><button type="button" className={button} onClick={() => { onProject({ storySummary: latestSummary }); summaryRef.current = latestSummary; savedRef.current = latestSummary; setSummary(latestSummary); setSaved(latestSummary); setLatestSummary(null); setError(''); }}>Use current</button>
         <button type="button" className={button} onClick={() => { savedRef.current = latestSummary; setSaved(latestSummary); setLatestSummary(null); setError(''); }}>Keep mine for review</button></div></div>}
-    <ProviderModelSelector providers={llm.providers} selectedProviderId={llm.selectedProviderId} selectedModel={llm.selectedModel}
-      availableModels={llm.availableModels} onProviderChange={(id) => { llm.setSelectedProviderId(id); setEffort(''); setExecutionOptions({}); }} onModelChange={llm.setSelectedModel}
-      effort={effort} onEffortChange={setEffort} executionOptions={executionOptions} onExecutionOptionsChange={setExecutionOptions}
-      loading={llm.loading} disabled={busy || disabled} />
-    {llm.providers.find((provider) => provider.id === llm.selectedProviderId)?.toolFreeOneShot === false && <p className="text-xs text-port-text-muted">This provider can use tools and requires host control.</p>}
+    <DefaultModelRunsOn />
     <div role="log" aria-label="Story conversation" className="max-h-64 space-y-1 overflow-y-auto break-words">
       {messages.map((message, i) => <p key={i} className="whitespace-pre-wrap text-sm"><strong>{message.role === 'user' ? 'You' : 'Creative assistant'}:</strong> {message.content}</p>)}
     </div>

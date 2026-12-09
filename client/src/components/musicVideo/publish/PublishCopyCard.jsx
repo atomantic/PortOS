@@ -1,8 +1,8 @@
 import usePendingFieldEdits from '../../../hooks/usePendingFieldEdits.js';
 import { useRef, useState } from 'react';
 import { Copy, Sparkles } from '../../icons';
-import useProviderModels from '../../../hooks/useProviderModels.js';
-import ProviderModelSelector from '../../ProviderModelSelector.jsx';
+import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import PublishCard from './PublishCard.jsx';
 import { formatCount, formatUsd } from '../../../lib/formatters.js';
@@ -125,17 +125,16 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
   const draftedAt = Date.parse(kit.copyDraftedAt || '');
   const editedSinceDraft = Number.isFinite(editedAt) && (!Number.isFinite(draftedAt) || editedAt > draftedAt);
   const includeRows = copyIncludeRows(project, kit);
-  const {
-    providers, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel,
-  } = useProviderModels({ allowDefault: true, silent: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const links = {
     ...(/^https?:\/\//.test(youtubeUrl.trim()) ? { youtube: youtubeUrl.trim() } : {}),
     ...(/^https?:\/\//.test(songUrl.trim()) ? { song: songUrl.trim() } : {}),
   };
   const showReplaceConfirmation = () => setConfirmReplace(true);
   const draft = (replaceEdited = false) => publishKit.draftCopy({
-    ...(selectedProviderId ? { providerId: selectedProviderId } : {}),
-    ...(selectedModel ? { model: selectedModel } : {}),
+    ...(selection.providerId ? { providerId: selection.providerId } : {}),
+    ...(selection.model ? { model: selection.model } : {}),
     notes, links,
     include: Object.fromEntries(includeRows.map(({ key, available }) => [key, available && fields.value(key)])),
     length,
@@ -196,12 +195,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
         ))}
       </fieldset>
       <div className="flex flex-wrap items-end gap-2">
-        {providers.length > 0 && (
-          <ProviderModelSelector providers={providers} selectedProviderId={selectedProviderId} selectedModel={selectedModel}
-            availableModels={availableModels} onProviderChange={setSelectedProviderId} onModelChange={setSelectedModel}
-            label="Writer" compact alwaysShowModel modelDisabled={availableModels.length === 0}
-            emptyProviderOption="Active provider (default)" emptyModelOption="Default model" disabled={publishKit.drafting} />
-        )}
+        <DefaultModelRunsOn />
         <button type="button" onClick={onDraft} disabled={publishKit.drafting || publishKit.saving || platformsUnknown || noPlatforms || confirmReplace}
           className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <Sparkles size={13} /> {publishKit.drafting ? 'Drafting…' : (kit.copy ? 'Redraft copy' : 'Draft copy')}

@@ -1,0 +1,67 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import SongScoreParts from './SongScoreParts.jsx';
+
+const { deriveRoundParts, getSettings, getActiveProvider } = vi.hoisted(() => ({
+  deriveRoundParts: vi.fn(),
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
+}));
+
+vi.mock('../../services/apiRounds.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  deriveRoundParts,
+}));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings,
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider,
+}));
+vi.mock('./ScoreSheet.jsx', () => ({ default: () => <div data-testid="score-sheet" /> }));
+vi.mock('../ui/Toast');
+
+const BASE_SCORE = '| C4q D4q E4q F4q |';
+
+describe('SongScoreParts', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getSettings.mockResolvedValue({});
+    getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+    deriveRoundParts.mockResolvedValue({
+      scoreParts: [{ role: 'bass', label: 'Bass', score: 'C3:h G2:h' }],
+    });
+  });
+
+  it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
+    getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: '' },
+    });
+    const onChange = vi.fn();
+    const { unmount } = render(
+      <SongScoreParts songId="song-1" baseScore={BASE_SCORE} scoreParts={[]} onChange={onChange} />,
+    );
+
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Derive with AI/i }));
+    await waitFor(() => expect(deriveRoundParts).toHaveBeenCalledWith(
+      'song-1',
+      { providerId: 'llm', model: 'model-a' },
+      { silent: true },
+    ));
+    unmount();
+
+    deriveRoundParts.mockClear();
+    getSettings.mockResolvedValue({});
+    render(<SongScoreParts songId="song-1" baseScore={BASE_SCORE} scoreParts={[]} onChange={onChange} />);
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Derive with AI/i }));
+    await waitFor(() => expect(deriveRoundParts).toHaveBeenCalledWith(
+      'song-1',
+      {},
+      { silent: true },
+    ));
+  });
+});

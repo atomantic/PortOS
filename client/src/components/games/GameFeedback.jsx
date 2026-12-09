@@ -1,32 +1,22 @@
 import { useState } from 'react';
 import { MessageSquareText, Send } from '../icons';
-import ProviderModelSelector from '../ProviderModelSelector.jsx';
-import useProviderModels from '../../hooks/useProviderModels.js';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { formatDateShort } from '../../lib/formatters.js';
 
 export default function GameFeedback({ history, submitting, onSubmit }) {
   const [prompt, setPrompt] = useState('');
-  const [effort, setEffort] = useState('');
-  const {
-    providers,
-    selectedProviderId,
-    selectedModel,
-    availableModels,
-    setSelectedProviderId,
-    setSelectedModel,
-    loading,
-    // This picker renders the effort control and sends the value, so Antigravity
-    // lists base models with the effort picked separately.
-  } = useProviderModels({ silent: true, withEffort: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const promptId = 'game-feedback-prompt';
 
   const submit = async (event) => {
     event.preventDefault();
-    if (!prompt.trim() || !selectedProviderId) return;
+    if (!prompt.trim()) return;
     const ok = await onSubmit({
-      providerId: selectedProviderId,
-      ...(selectedModel ? { model: selectedModel } : {}),
-      ...(effort ? { effort } : {}),
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(selection.effort ? { effort: selection.effort } : {}),
       prompt: prompt.trim(),
     });
     if (ok) setPrompt('');
@@ -43,18 +33,7 @@ export default function GameFeedback({ history, submitting, onSubmit }) {
       </p>
 
       <form onSubmit={submit} className="space-y-3">
-        <ProviderModelSelector
-          providers={providers}
-          selectedProviderId={selectedProviderId}
-          selectedModel={selectedModel}
-          availableModels={availableModels}
-          onProviderChange={(id) => { setSelectedProviderId(id); setEffort(''); }}
-          onModelChange={setSelectedModel}
-          effort={effort}
-          onEffortChange={setEffort}
-          disabled={loading || submitting}
-          layout="stacked"
-        />
+        <DefaultModelRunsOn />
         <div>
           <label htmlFor={promptId} className="mb-1 block text-xs text-gray-400">Review request</label>
           <textarea
@@ -70,7 +49,7 @@ export default function GameFeedback({ history, submitting, onSubmit }) {
         </div>
         <button
           type="submit"
-          disabled={submitting || loading || !selectedProviderId || !prompt.trim()}
+          disabled={submitting || !prompt.trim()}
           className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           <Send className="h-4 w-4" aria-hidden="true" />

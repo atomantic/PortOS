@@ -18,6 +18,7 @@ vi.mock('../promptRunner.js', () => ({
 
 vi.mock('../provider/providers.js', () => ({
   getProviderById: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
 
 vi.mock('./db.js', () => ({

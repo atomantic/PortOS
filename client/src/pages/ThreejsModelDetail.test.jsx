@@ -22,21 +22,12 @@ vi.mock('../services/apiThreejsModels.js', () => ({
   threejsModelSourceUrl: (id) => `/api/threejs-models/${id}/source`,
 }));
 
-vi.mock('../hooks/useProviderModels', () => ({
-  default: () => ({
-    providers: [{ id: 'vision-api', name: 'Vision API', type: 'api', enabled: true }],
-    selectedProviderId: 'vision-api',
-    selectedModel: '',
-    availableModels: [],
-    setSelectedProviderId: vi.fn(),
-    setSelectedModel: vi.fn(),
-    loading: false,
-  }),
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
-
-vi.mock('../components/ProviderModelSelector', () => ({
-  default: () => <div>Vision API</div>,
-}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getSettings }));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({ ...(await importOriginal()), getActiveProvider }));
 
 // The preview mounts a WebGL canvas, which cannot render in jsdom.
 vi.mock('../components/threejsModels/ThreejsModelPreview', () => ({
@@ -65,6 +56,8 @@ const FAMILY_OPTIONS = [
 
 const resetMocks = () => {
   vi.clearAllMocks();
+  getSettings.mockResolvedValue({});
+  getActiveProvider.mockResolvedValue({ id: 'vision-api', name: 'Vision API' });
   listThreejsModelFamilies.mockResolvedValue(FAMILY_OPTIONS);
 };
 
@@ -1034,5 +1027,37 @@ describe('ThreejsModelDetail clip inventory', () => {
 
     await waitFor(() => expect(screen.getByText('Rig readiness')).toBeInTheDocument());
     expect(screen.queryByText('Animation clips')).not.toBeInTheDocument();
+  });
+});
+
+describe('ThreejsModelDetail default model routing', () => {
+  beforeEach(resetMocks);
+
+  it('shows the chip, sends the fixed selection when pinned, and omits provider in Auto mode', async () => {
+    getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'vision-api', model: 'vision-pro', effort: '' },
+    });
+    getThreejsModel.mockResolvedValue(baseRecord);
+    generateThreejsModel.mockResolvedValue({ ...baseRecord, status: 'generating' });
+    const { unmount } = renderDetail();
+
+    expect(await screen.findByRole('button', { name: /Default model: Vision API · vision-pro/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Refine model/ }));
+    await waitFor(() => expect(generateThreejsModel).toHaveBeenCalledWith(
+      'threejs-example',
+      expect.objectContaining({ providerId: 'vision-api', model: 'vision-pro' }),
+      { silent: true },
+    ));
+    unmount();
+
+    generateThreejsModel.mockClear();
+    getSettings.mockResolvedValue({});
+    renderDetail();
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Refine model/ }));
+    await waitFor(() => expect(generateThreejsModel).toHaveBeenCalledTimes(1));
+    const payload = generateThreejsModel.mock.calls[0][1];
+    expect(payload).not.toHaveProperty('providerId');
+    expect(payload).not.toHaveProperty('model');
   });
 });

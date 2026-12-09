@@ -9,7 +9,7 @@ import {
   runPromptThroughProvider,
 } from '../promptRunner.js';
 import { getAppById } from '../apps.js';
-import { getProviderById } from '../provider/providers.js';
+import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { getRecord as getSpriteRecord } from '../sprites/records.js';
 import { getTrack } from '../tracks/index.js';
 import { GAME_HISTORY_LIMIT, getGame, mutateGame } from './records.js';
@@ -63,7 +63,7 @@ ${JSON.stringify(assetSummary, null, 2)}`;
 export async function requestGameFeedback(id, { providerId, model, effort, prompt }) {
   const game = await getGame(id);
   if (!game) throw new ServerError('Game not found', { status: 404, code: 'NOT_FOUND' });
-  const provider = await getProviderById(providerId);
+  const provider = providerId ? await getProviderById(providerId) : await getActiveProvider();
   if (!provider) {
     throw new ServerError('AI provider not found', { status: 404, code: 'PROVIDER_NOT_FOUND' });
   }

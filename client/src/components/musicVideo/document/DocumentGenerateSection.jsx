@@ -1,5 +1,4 @@
 import { compactButtonClass as buttonCls, inputXsClass as inputCls } from '../controlClasses.js';
-import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../../lib/providers/providerSelection.js';
 import { musicVideoDocumentRenderer } from '../../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 import { useEffect, useId, useState } from 'react';
 import { MUSIC_VIDEO_DIRECTOR_NOTE_MAX } from '../../../../../server/lib/musicVideo/musicVideoLimits.js';
@@ -7,8 +6,8 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import { useTimeTick } from '../../../hooks/useTimeTick.js';
 import { Film, RotateCcw } from '../../icons';
 import toast from '../../ui/Toast';
-import useProviderModels from '../../../hooks/useProviderModels.js';
-import ProviderModelSelector from '../../ProviderModelSelector.jsx';
+import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
+import { DefaultModelRunsOn, describeDefaultModel } from '../../DefaultModelWidget';
 import CompositionPreviewPlayer from '../CompositionPreviewPlayer.jsx';
 import VectorMarksPanel from '../VectorMarksPanel.jsx';
 import FilmStylePicker from '../../codeAnimation/FilmStylePicker.jsx';
@@ -83,9 +82,9 @@ function CandidateReview({ project, doc, audioUrl, busy, eventPending, candidate
   );
 }
 
-function generationSummary(busy, candidate, providerName, model) {
+function generationSummary(busy, candidate, modelLabel) {
   return busy === 'generate' || busy === 'regenerate'
-    ? <>Generating… <ElapsedSeconds /> · {providerName || 'provider'} / {model || 'model'}</>
+    ? <>Generating… <ElapsedSeconds /> · {modelLabel}</>
     : candidate
     ? `Ready to review`
     : 'Generate or regenerate section';
@@ -110,19 +109,20 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
   const [sectionNotes, setSectionNotes] = useState({});
   const [eventNote, setEventNote] = useState('');
   const [openVersion, setOpenVersion] = useState(null);
-  const {
-    providers, selectedProviderId, selectedModel, availableModels, selectedProvider,
-    setSelectedProviderId, setSelectedModel,
-  } = useProviderModels({ preselectDefaults: true, silent: true, filter: Boolean });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   // Cleared by omitting the key: the composition body is replaced whole.
   const setFilmStyle = (styleGrammarId) => {
     const { styleGrammarId: _previous, ...composition } = compositionDraft(project);
     return run('film-style', () => updateMusicVideoProject(project.id, { composition: styleGrammarId ? { ...composition, styleGrammarId } : composition }, { silent: true }).then((project) => ({ project })), 'Film style saved');
   };
-  const effectiveModel = selectedModel || selectedProvider?.defaultModel || '';
-  const authoringValid = supportsToolFreeOneShot(providers.find((entry) => entry.id === selectedProviderId)) && Boolean(selectedProviderId && effectiveModel);
-  const provider = { providerId: selectedProviderId, model: effectiveModel };
+  const provider = {
+    ...(selection.providerId ? { providerId: selection.providerId } : {}),
+    ...(selection.model ? { model: selection.model } : {}),
+    ...(selection.effort ? { effort: selection.effort } : {}),
+  };
+  const authoringValid = true;
   const selectedSectionValid = candidate?.sections?.some((section) => section.id === selectedSection) || false;
   const sectionNote = Object.hasOwn(sectionNotes, selectedSection) ? sectionNotes[selectedSection] : '';
   const setSectionNote = (value) => setSectionNotes((previous) => ({ ...previous, [selectedSection]: value }));
@@ -147,8 +147,8 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
   const draft = project.composition?.documentDraft;
   const notes = draft?.revisionNotes || doc?.revisionNotes || [];
   const historicalVersion = notes.some(({ directory }) => directory === openVersion?.directory) ? openVersion : null;
-  const generateSummary = generationSummary(busy, candidate, selectedProvider?.name, effectiveModel);
-  const authoringBlocked = Boolean(busy || eventPending || !authoringValid);
+  const generateSummary = generationSummary(busy, candidate, describeDefaultModel(defaultModel));
+  const authoringBlocked = Boolean(busy || eventPending);
   return (
     <>
       <StageSection id="mv-doc-generate" title="Generate & revise" summary={generateSummary} defaultOpen={!candidate}>
@@ -158,15 +158,9 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
           labelClass="block text-xs text-port-text-muted mb-0.5" inputClass={`${inputCls} w-full`}
           hint="optional medium rulebook every section follows; the approved palette and lyric readability win" noneLabel="None (treatment only)" />
         <p className="text-xs text-port-text-muted">Generate from the approved treatment, song timing and selected project assets. Missing media is reported before any provider call.</p>
-        {providers.length > 0 && <ProviderModelSelector
-          providers={providers} selectedProviderId={selectedProviderId} selectedModel={selectedModel}
-          availableModels={availableModels} onProviderChange={setSelectedProviderId} onModelChange={setSelectedModel}
-          selectionPolicy={toolFreeOneShotSelectionPolicy} label="Mixed-media code provider" disabled={!!busy} modelDisabled={availableModels.length === 0}
-          compact alwaysShowModel
-        />}
-        <p className="text-xs text-port-text-muted">Code authoring uses {selectedProvider?.name || selectedProviderId || 'no provider selected'} / {effectiveModel || 'no model selected'}. Nothing is sent until you click. API providers and server-verified tool-free CLIs can author; TUI sessions cannot.</p>
+        <DefaultModelRunsOn />
+        <p className="text-xs text-port-text-muted">Nothing is sent until you click. API providers and server-verified tool-free CLIs can author; TUI sessions cannot.</p>
         <VectorMarksPanel project={project} busy={busy} run={run} provider={provider} authoringValid={authoringValid} />
-        {!authoringValid && <p className="text-xs text-port-warning" role="status">Choose a compatible code authoring provider and model before generation.</p>}
         <div className="flex flex-wrap items-end gap-2">
           <DirectorNoteInput label="Document director note" value={documentNote} onChange={setDocumentNote} disabled={!!busy} />
           <button type="button" className={`${buttonCls} bg-port-accent text-white`} disabled={authoringBlocked} onClick={generate}>

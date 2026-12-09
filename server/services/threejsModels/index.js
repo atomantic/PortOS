@@ -18,7 +18,7 @@ import { buildThreejsPhysicalAuditFeedback, evaluateThreejsPhysicalAudit } from 
 import { evaluateThreejsRigReadiness } from '../../lib/threejs/threejsModelRig.js';
 import { GENERAL_FAMILY_ID } from '../../lib/threejs/threejsModelFamilies.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
-import { getProviderById } from '../provider/providers.js';
+import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { admittedRenderMap } from '../renderActivity.js';
 import { buildThreejsGenerationPrompt, REFERENCE_IMAGE_UNAVAILABLE } from './prompt.js';
 import { trimRuns, updateRun } from '../modelStore.js';
@@ -38,7 +38,7 @@ const isReferenceImageUnavailable = (value) => value?.error === REFERENCE_IMAGE_
 const isGenerationResponse = (value) => isReferenceImageUnavailable(value) || threejsSculptSpecSchema.safeParse(value).success;
 
 async function resolveProvider(providerId) {
-  const provider = await getProviderById(providerId);
+  const provider = providerId ? await getProviderById(providerId) : await getActiveProvider();
   if (!provider || provider.enabled === false) {
     throw new ServerError('Choose an enabled AI provider', { status: 400, code: 'PROVIDER_UNAVAILABLE' });
   }
