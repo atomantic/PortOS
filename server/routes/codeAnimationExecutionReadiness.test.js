@@ -69,7 +69,7 @@ describe.skipIf(!['darwin', 'linux'].includes(process.platform))('Blender execut
     const failed = await request(app).post('/execution/probe');
     expect(failed.status).toBe(200);
     expect(failed.body.probe).toMatchObject({ passed: true, tools: { blender: { passed: false, detail: expect.stringContaining('Blender render check failed') } } });
-    expect(failed.body.lanes.blender).toEqual({ ready: false, reason: 'Blender did not render the supported test scene in trusted-local mode. Blender exited with code 1.' });
+    expect(failed.body.lanes.blender).toEqual({ ready: false, checkable: true, reason: 'Blender did not render the supported test scene in trusted-local mode. Blender exited with code 1.' });
     expect(state.renderCalls).toBe(1);
     // Only a check whose test render passed may be re-run unasked after a restart.
     expect(state.settings.codeAnimationExecutionArmed).toBeNull();

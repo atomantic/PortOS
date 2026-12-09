@@ -1,7 +1,7 @@
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from '../../lib/router/index.js';
-import { ArrowUpCircle, ChevronRight, Package, RefreshCw } from '../icons';
+import { ArrowUpCircle, ChevronRight, Package, RefreshCw, ShieldCheck } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import BrailleSpinner from '../BrailleSpinner';
@@ -21,6 +21,7 @@ import {
 import { runHarnessAction } from '../../services/apiHarnesses.js';
 import { installYtDlp, updateYtDlp } from '../../services/apiVideoDownload.js';
 import { controlManagedInklingRuntime, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
+import { probeCodeAnimationExecution } from '../../services/apiCodeAnimation.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { usePortosRestartWatch } from '../../hooks/usePortosRestartWatch';
 import { appendSoftwareJobLine, mergeSoftwareJobLines } from '../../lib/softwareJobLines.js';
@@ -56,6 +57,7 @@ const ACTIONS = {
     silent, acknowledgeBusy, ...(signal ? { signal } : {}),
   }),
   'blender-install': (_action, opts) => installManagedBlender(opts),
+  'blender-check': (_action, opts) => runBlenderCheck(opts),
   'managed-local-runtime': ({ runtime, verb }, opts) => controlManagedInklingRuntime(runtime, verb, opts),
 };
 
@@ -109,7 +111,18 @@ function rowJobLines(row, live = []) {
   return mergeSoftwareJobLines(row.activeJobLines, live.filter((line) => line.jobId === row.activeJobId));
 }
 
-const safeUpdate = (row) => Boolean(row.action && !row.action.restarts && ['update', 'security'].includes(row.state));
+// Checks, unlike updates, finish in the request; their toast names what passed.
+const CHECKS = { 'blender-check': 'Blender passed the execution check' };
+
+const safeUpdate = (row) => Boolean(row.action && !row.action.restarts && !CHECKS[row.action.kind] && ['update', 'security'].includes(row.state));
+
+// The check answers with the execution state either way; a refused lane is the failure to show.
+async function runBlenderCheck({ signal }) {
+  const execution = await probeCodeAnimationExecution({ silent: true, ...(signal ? { signal } : {}) });
+  const lane = execution?.lanes?.blender;
+  if (!lane?.ready) throw new Error(lane?.reason || 'Blender did not pass the execution check.');
+  return execution;
+}
 
 async function restartManagedBrowser(opts) {
   const preflight = await getBrowserUpdatePreflight({ silent: true, ...(opts.signal ? { signal: opts.signal } : {}) });
@@ -152,6 +165,7 @@ function SoftwareRow({ row, pending, locked, progress, lines, busyPrompt, onActi
           {row.busy && <Pill tone="warning" size="xs">{row.busy}</Pill>}
         </div>
         {row.summary && <p className="text-xs text-gray-400 break-words">{row.summary}</p>}
+        {row.hint && <p className="text-xs text-gray-500 break-words">{row.hint}</p>}
         {row.usedBy && <p className="text-xs text-gray-500">Used by: {row.usedBy}</p>}
         {row.detail && <p className="whitespace-pre-line break-words text-xs text-gray-300">{row.detail}</p>}
         {lines.length > 0 && (
@@ -182,7 +196,7 @@ function SoftwareRow({ row, pending, locked, progress, lines, busyPrompt, onActi
             title={row.action.restarts ? 'PortOS restarts to finish this update.' : undefined}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-3 text-xs text-port-accent hover:bg-port-accent/20 disabled:opacity-50"
           >
-            {pending === row.id ? <BrailleSpinner /> : <ArrowUpCircle size={13} />}
+            {pending === row.id ? <BrailleSpinner /> : CHECKS[row.action.kind] ? <ShieldCheck size={13} /> : <ArrowUpCircle size={13} />}
             {row.action.label}
           </button>
         )}
@@ -369,10 +383,14 @@ export default function SoftwareTab() {
       }
     } else {
       if (job && jobRef.current === job) jobRef.current = null;
-      if (result && !row.action.restarts && !fromBatch) toast.success(`${row.name} updated`);
+      if (result && !row.action.restarts && !fromBatch) toast.success(CHECKS[row.action.kind] || `${row.name} updated`);
     }
     setPending(null);
-    refetch();
+    // The inventory is a paint cache that a check does not touch, so read the row afresh.
+    if (CHECKS[row.action.kind]) {
+      const fresh = await getSoftwareInventory({ fresh: true, silent: true }).catch(() => null);
+      if (fresh) updateData(fresh); else refetch();
+    } else refetch();
     return outcome;
   };
 

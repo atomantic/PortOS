@@ -37,7 +37,7 @@ const writeExecutable = async (content = 'synthetic runtime') => {
 };
 const renderer = { kind: 'blender', version: '4.2.0', engine: 'CYCLES' };
 const trustedLocal = { executable, executionMode: 'trusted-local' };
-const UNCHECKED = { ready: false, reason: expect.stringMatching(/^Run the execution check/) };
+const UNCHECKED = { ready: false, checkable: true, reason: expect.stringMatching(/^Run the execution check/) };
 
 // A fresh module graph stands in for a fresh server process: the check lives in
 // module memory, and the settings double is the only thing a restart keeps.

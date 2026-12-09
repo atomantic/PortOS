@@ -12,6 +12,7 @@ import {
 } from '../../services/apiSystem.js';
 import { controlManagedInklingRuntime, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
 import { updateYtDlp } from '../../services/apiVideoDownload.js';
+import { probeCodeAnimationExecution } from '../../services/apiCodeAnimation.js';
 
 const listeners = vi.hoisted(() => new Map());
 vi.mock('../../services/socket', () => ({ default: {
@@ -32,6 +33,7 @@ vi.mock('../../services/apiSystem.js', () => ({
   repairPm2BootPrivacy: vi.fn(),
   installManagedBlender: vi.fn(),
 }));
+vi.mock('../../services/apiCodeAnimation.js', () => ({ probeCodeAnimationExecution: vi.fn() }));
 vi.mock('../../services/apiHarnesses.js', () => ({ runHarnessAction: vi.fn() }));
 vi.mock('./HomebrewUpgrades', () => ({ default: ({ refreshNonce }) => { brewRefresh(refreshNonce); return null; } }));
 vi.mock('./SoftwareAutoMaintenancePanel', () => ({ default: () => null }));
@@ -223,6 +225,26 @@ describe('Settings › Software', () => {
     await act(async () => fire('software:changed', { reason: 'blender' }));
     expect(toast.success).toHaveBeenCalledWith('Blender updated');
     expect(screen.queryByText('Downloading Blender… 40%')).not.toBeInTheDocument();
+  });
+
+  it('runs the Blender execution check in place and shows the fresh result', async () => {
+    const unchecked = { id: 'blender', name: 'Blender', group: 'Media tools', state: 'attention', version: '5.2.5',
+      summary: 'Run the execution check.', hint: 'Blender 5.3 is out; PortOS is checked against 5.2.',
+      action: { kind: 'blender-check', label: 'Run check', restarts: false } };
+    getSoftwareInventory.mockResolvedValue({ ...inventory, components: [unchecked] });
+    probeCodeAnimationExecution
+      .mockResolvedValueOnce({ lanes: { blender: { ready: false, checkable: true, reason: 'Blender did not render the supported test scene.' } } })
+      .mockResolvedValueOnce({ lanes: { blender: { ready: true, reason: null } } });
+    renderTab();
+    expect(await screen.findByText('Blender 5.3 is out; PortOS is checked against 5.2.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Run check/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Blender did not render the supported test scene.'));
+    getSoftwareInventory.mockResolvedValue({ ...inventory, components: [{ ...unchecked, state: 'current', summary: 'Renders in contained mode.', action: null }] });
+    fireEvent.click(screen.getByRole('button', { name: /Run check/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Blender passed the execution check'));
+    expect(getSoftwareInventory).toHaveBeenCalledWith({ fresh: true, silent: true });
+    expect(await screen.findByText('Renders in contained mode.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Run check/ })).not.toBeInTheDocument();
   });
 
   it('updates every non-restarting row from one button and says which restarts it skips', async () => {

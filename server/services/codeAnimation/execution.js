@@ -107,12 +107,13 @@ function blenderLane(mechanism, blender) {
     return { ready: false, reason: 'Trusted-local worker process supervision requires macOS or Linux.' };
   }
   if (!blender.executable) return { ready: false, reason: `Blender: ${blender.problem}` };
+  // `checkable`: running the execution check is the fix, so a status surface can offer it in place.
   const evidence = lastProbe?.tools?.blender;
-  if (!lastProbe?.passed) return { ready: false, reason: 'Run the execution check; execution stays refused until it passes on this server process.' };
+  if (!lastProbe?.passed) return { ready: false, checkable: true, reason: 'Run the execution check; execution stays refused until it passes on this server process.' };
   if (!sameCheckedConfiguration(evidence, blender)) {
-    return { ready: false, reason: 'The Blender executable, engine or execution mode changed since the last check.' };
+    return { ready: false, checkable: true, reason: 'The Blender executable, engine or execution mode changed since the last check.' };
   }
-  if (!evidence.passed) return { ready: false, reason: `Blender did not render the supported test scene in ${blender.executionMode} mode. ${evidence.failure}` };
+  if (!evidence.passed) return { ready: false, checkable: true, reason: `Blender did not render the supported test scene in ${blender.executionMode} mode. ${evidence.failure}` };
   return { ready: true, reason: null };
 }
 
