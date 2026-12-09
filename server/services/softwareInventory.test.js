@@ -546,6 +546,19 @@ describe('component rows', () => {
       expect(row).toMatchObject({ state: 'attention', action: { kind: 'blender-install' } });
       expect(row.summary).toMatch(/older than the 4\.2 series/);
     });
+
+    it('offers the execution check in place when running it is the fix, and keeps a newer series as a hint', async () => {
+      const unchecked = configured('/x/blender-5.2.3-macos/Blender', false);
+      unchecked.lanes.blender.checkable = true;
+      const newer = { ...offer, newestSeries: '5.3' };
+      const row = await blenderRow(unchecked, { offer: newer, platform: 'darwin', read });
+      expect(row).toMatchObject({ state: 'attention', summary: 'check not run', action: { kind: 'blender-check', label: 'Run check' },
+        hint: 'Blender 5.3 is out; PortOS is checked against 5.2.' });
+      expect((await blenderRow(unchecked, { offer, platform: 'darwin', read, job: { version: '5.2.3' } })).action).toBeNull();
+      expect((await blenderRow(configured('/x/blender-5.2.3-macos/Blender', false), { offer, platform: 'darwin', read })).action).toBeNull();
+      expect(await blenderRow(configured('/x/blender-5.2.3-macos/Blender'), { offer: newer, platform: 'darwin', read }))
+        .toMatchObject({ state: 'current', summary: 'Renders in contained mode.', hint: expect.stringMatching(/5\.3 is out/) });
+    });
   });
 });
 

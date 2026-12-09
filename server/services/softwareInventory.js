@@ -74,7 +74,7 @@ const USED_BY = Object.freeze({
 const usedByFor = (id) => USED_BY[id] || (id?.startsWith('harness:') ? 'Agent runs' : id?.startsWith('conda:') ? '3D and rigging' : null);
 
 const entry = (fields) => ({
-  installed: null, version: null, latest: null, summary: null, action: null, busy: null, home: null, ...fields,
+  installed: null, version: null, latest: null, summary: null, hint: null, action: null, busy: null, home: null, ...fields,
   usedBy: fields.usedBy ?? usedByFor(fields.id),
 });
 
@@ -393,21 +393,23 @@ async function blenderRow(execution, { offer = null, job = null, lastJob = null,
     : unsupported ? 'attention'
       : behind ? 'update'
         : lane.ready ? 'current' : 'attention';
-  const newerSeries = offer?.newestSeries && offer.newestSeries !== offer.series && !versionBehind(offer.newestSeries, offer.series)
-    ? ` Blender ${offer.newestSeries} is out; PortOS is checked against ${offer.series}.` : '';
-  const summary = (!blender.executable
+  // A newer series PortOS has not been checked against is information, not a fault: a separate hint, never the state.
+  const hint = offer?.newestSeries && offer.newestSeries !== offer.series && !versionBehind(offer.newestSeries, offer.series)
+    ? `Blender ${offer.newestSeries} is out; PortOS is checked against ${offer.series}.` : null;
+  const summary = !blender.executable
     ? (found ? `Blender ${found.version} is installed at ${found.executable}, but Code Animation has no Blender selected.` : blender.problem)
     : unsupported ? `Blender ${version} is older than the 4.2 series Code Animation supports.`
-      : lane.ready ? `Renders in ${blender.executionMode} mode.` : lane.reason) + newerSeries;
+      : lane.ready ? `Renders in ${blender.executionMode} mode.` : lane.reason;
   const offerable = platform === 'darwin' && offer && !job && (!blender.executable || unsupported || behind);
+  const checkable = Boolean(blender.executable) && !unsupported && !job && lane.checkable === true;
   return entry({
     ...jobLines(job, lastJob),
     id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
-    installed: blender.executable || found ? true : null, version: version || found?.version || null, latest, state, summary,
+    installed: blender.executable || found ? true : null, version: version || found?.version || null, latest, state, summary, hint,
     busy: blenderBusyLabel(job),
     action: offerable
       ? { kind: 'blender-install', label: blender.executable ? `Update to ${offer.version}` : `Install Blender ${offer.version}`, restarts: false }
-      : null,
+      : checkable ? { kind: 'blender-check', label: 'Run check', restarts: false } : null,
   });
 }
 
