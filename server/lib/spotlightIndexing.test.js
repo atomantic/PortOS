@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { checkSpotlightIndexing, collapseNestedDirs, coveringFolder, SPOTLIGHT_SETTINGS_URL } from './spotlightIndexing.js';
+import { checkSpotlightIndexing, collapseNestedDirs, coveringFolder, HARNESS_STATE_DIRS, harnessStateDirs, SPOTLIGHT_SETTINGS_URL } from './spotlightIndexing.js';
+import { PROVIDER_HARNESS_IDS } from './provider/providerHarnesses.js';
 
 const HOME = '/Users/example';
 
@@ -28,16 +29,20 @@ describe('checkSpotlightIndexing', () => {
         { path: `${HOME}/code/org/portos/data`, label: 'PortOS data' },
         { path: `${HOME}/code/org/excluded`, label: 'Excluded' },
         { path: `${HOME}/code/other/broken`, label: 'Broken' },
+        { path: `${HOME}/.agent-tool`, label: 'Agent', kind: 'tool' },
       ],
     });
+    // The tool folder sits in home, but the shared parent is still computed over code folders only.
     expect(result).toMatchObject({ supported: true, settingsUrl: SPOTLIGHT_SETTINGS_URL, coverPath: `${HOME}/code` });
     expect(result.dirs).toEqual([
-      { path: `${HOME}/code/org/portos`, label: 'PortOS', indexedCount: 12345 },
-      { path: `${HOME}/code/org/excluded`, label: 'Excluded', indexedCount: 0 },
-      { path: `${HOME}/code/other/broken`, label: 'Broken', indexedCount: null },
+      { path: `${HOME}/code/org/portos`, label: 'PortOS', kind: 'code', indexedCount: 12345 },
+      { path: `${HOME}/code/org/excluded`, label: 'Excluded', kind: 'code', indexedCount: 0 },
+      { path: `${HOME}/code/other/broken`, label: 'Broken', kind: 'code', indexedCount: null },
+      { path: `${HOME}/.agent-tool`, label: 'Agent', kind: 'tool', indexedCount: 12345 },
     ]);
-    expect(run).toHaveBeenCalledWith('mdfind', ['-count', '-onlyin', `${HOME}/code/org/portos`, 'kMDItemContentType == "*"'], expect.any(Object));
-    expect(run).toHaveBeenCalledTimes(3);
+    // Name-only entries (dot-folders) and full-metadata entries each need their half of the OR.
+    expect(run).toHaveBeenCalledWith('mdfind', ['-count', '-onlyin', `${HOME}/code/org/portos`, 'kMDItemFSName == "*" || kMDItemContentType == "*"'], expect.any(Object));
+    expect(run).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -59,5 +64,16 @@ describe('coveringFolder', () => {
   // warning, never as the recommended fix.
   it('can land on a general folder like Documents, which is why it stays optional', () => {
     expect(coveringFolder([`${HOME}/Documents/work/portos`, `${HOME}/Documents/client/app`], HOME)).toBe(`${HOME}/Documents`);
+  });
+});
+
+describe('harnessStateDirs', () => {
+  it('knows the state folders of every harness PortOS can run', () => {
+    expect(Object.keys(HARNESS_STATE_DIRS).sort()).toEqual([...PROVIDER_HARNESS_IDS].sort());
+  });
+
+  it('expands each harness state folder under home with the harness label', () => {
+    expect(harnessStateDirs([{ id: 'claude', label: 'Claude Code' }, { id: 'direct', label: 'Direct API' }], HOME))
+      .toEqual([{ path: `${HOME}/.claude`, label: 'Claude Code', kind: 'tool' }]);
   });
 });

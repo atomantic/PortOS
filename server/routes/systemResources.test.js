@@ -21,7 +21,7 @@ vi.mock('../services/runner.js', () => ({
 }));
 
 vi.mock('../services/apps.js', () => ({ getActiveApps: vi.fn(async () => []) }));
-vi.mock('../lib/spotlightIndexing.js', () => ({ checkSpotlightIndexing: vi.fn(async () => ({ supported: false })) }));
+vi.mock('../lib/spotlightIndexing.js', async (importOriginal) => ({ ...(await importOriginal()), checkSpotlightIndexing: vi.fn(async () => ({ supported: false })) }));
 const apps = await import('../services/apps.js');
 const spotlight = await import('../lib/spotlightIndexing.js');
 
@@ -42,7 +42,7 @@ describe('system resources routes', () => {
     lifecycle.onDisconnect = null;
   });
 
-  it('checks Spotlight across the PortOS checkout, its data and every active app checkout', async () => {
+  it('checks Spotlight across the PortOS checkout, its data, every active app checkout and every harness state folder', async () => {
     apps.getActiveApps.mockResolvedValue([
       { id: 'a1', name: 'Example App', repoPath: '/example/code/example-app' },
       { id: 'a2', name: 'No Checkout' },
@@ -51,8 +51,9 @@ describe('system resources routes', () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ supported: false });
     const { dirs } = spotlight.checkSpotlightIndexing.mock.calls[0][0];
-    expect(dirs.map((d) => d.label)).toEqual(['PortOS', 'PortOS data', 'Example App']);
+    expect(dirs.slice(0, 4).map((d) => d.label)).toEqual(['PortOS', 'PortOS data', 'Example App', 'PortOS runtimes']);
     expect(dirs[2].path).toBe('/example/code/example-app');
+    expect(dirs.filter((d) => d.kind === 'tool').map((d) => d.label)).toEqual(expect.arrayContaining(['Claude Code', 'Codex', 'OpenCode']));
   });
 
   it('runs a fresh report only when explicitly requested', async () => {

@@ -1,5 +1,5 @@
 /**
- * `checkSpotlightIndexing({ dirs })` asks macOS Spotlight how many items it has indexed under each code or data folder, plus an optional shared parent one Search Privacy entry could cover.
+ * `checkSpotlightIndexing({ dirs })` asks macOS Spotlight how many items it has indexed under each code, data or harness folder, plus an optional shared parent for the code folders.
  *
  * The index itself is the only trustworthy read. The Search Privacy list lives in a root-only plist
  * (`/System/Volumes/Data/.Spotlight-V100/VolumeConfiguration.plist`) that PortOS cannot read, and the
@@ -8,20 +8,52 @@
  * do work are a Search Privacy entry, a `.noindex` folder suffix or a dot-prefixed name; only the first
  * keeps paths stable, so the check points the operator at System Settings rather than renaming.
  *
- * `mdfind -count` with `kMDItemContentType == "*"` counts indexed items; `kMDItemFSName == "*"` can
- * return 0 under indexed folders, so it is not used. A failed or timed-out query reports `null`
- * (unknown), never 0, so an mdfind failure cannot read as "excluded".
+ * Spotlight keeps two kinds of entries, and each single-attribute query misses one of them (measured
+ * on macOS 27): ordinary folders get full metadata, which `kMDItemContentType == "*"` counts while
+ * `kMDItemFSName == "*"` reads 0; dot-folders such as `~/.claude` are indexed by name only, with
+ * generated `dyn.*` types, which only the name query counts. The OR of the two counts both. A failed
+ * or timed-out query reports `null` (unknown), never 0, so an mdfind failure cannot read as
+ * "excluded".
  */
 
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { runCliBounded } from './runCliBounded.js';
 
 export const SPOTLIGHT_SETTINGS_URL = 'x-apple.systempreferences:com.apple.Spotlight-Settings.extension';
 
 const MDFIND_TIMEOUT_MS = 30_000;
-const INDEXED_ITEMS_QUERY = 'kMDItemContentType == "*"';
+const INDEXED_ITEMS_QUERY = 'kMDItemFSName == "*" || kMDItemContentType == "*"';
+
+/**
+ * Home-relative folders each coding harness writes its sessions, transcripts and caches to, keyed by
+ * harness id (`PROVIDER_HARNESSES`). Agent runs rewrite these constantly, so they belong out of the
+ * index as much as code checkouts do. A harness with no local state (the direct API) maps to [].
+ */
+export const HARNESS_STATE_DIRS = Object.freeze({
+  claude: ['.claude'],
+  opencode: ['.local/share/opencode', '.config/opencode', '.cache/opencode'],
+  kilo: ['.local/share/kilo', '.config/kilo', '.kilocode'],
+  openchamber: ['.local/share/openchamber', '.config/openchamber'],
+  codex: ['.codex'],
+  antigravity: ['.antigravity', '.gemini'],
+  cursor: ['.cursor'],
+  grok: ['.grok'],
+  kimi: ['.kimi'],
+  pi: ['.pi'],
+  hermes: ['.hermes'],
+  direct: [],
+});
+
+/** One `{ path, label, kind: 'tool' }` entry per state folder of each listed harness. */
+export function harnessStateDirs(harnesses, home = homedir()) {
+  return harnesses.flatMap((harness) => (HARNESS_STATE_DIRS[harness.id] || []).map((rel) => ({
+    path: join(home, rel),
+    label: harness.label || harness.id,
+    kind: 'tool',
+  })));
+}
 
 function isInside(parent, child) {
   const rel = relative(parent, child);
@@ -74,8 +106,8 @@ async function countIndexedItems(dir, run) {
 }
 
 /**
- * @param {{ dirs: Array<{ path: string, label: string }>, platform?: string, home?: string, run?: Function, exists?: Function }} options
- * @returns {Promise<{ supported: false } | { supported: true, checkedAt: string, settingsUrl: string, coverPath: string|null, dirs: Array<{ path: string, label: string, indexedCount: number|null }> }>}
+ * @param {{ dirs: Array<{ path: string, label: string, kind?: 'code'|'tool' }>, platform?: string, home?: string, run?: Function, exists?: Function }} options
+ * @returns {Promise<{ supported: false } | { supported: true, checkedAt: string, settingsUrl: string, coverPath: string|null, dirs: Array<{ path: string, label: string, kind: 'code'|'tool', indexedCount: number|null }> }>}
  */
 export async function checkSpotlightIndexing({ dirs, platform = process.platform, home = homedir(), run = runCliBounded, exists = existsSync }) {
   if (platform !== 'darwin') return { supported: false };
@@ -85,13 +117,14 @@ export async function checkSpotlightIndexing({ dirs, platform = process.platform
   // Sequential: each query walks a large slice of the index, and running them together only
   // competes with mds for the same disk.
   for (const entry of checked) {
-    results.push({ path: entry.path, label: entry.label, indexedCount: await countIndexedItems(entry.path, run) });
+    results.push({ path: entry.path, label: entry.label, kind: entry.kind || 'code', indexedCount: await countIndexedItems(entry.path, run) });
   }
   return {
     supported: true,
     checkedAt: new Date().toISOString(),
     settingsUrl: SPOTLIGHT_SETTINGS_URL,
-    coverPath: coveringFolder(checked.map((entry) => entry.path), home),
+    // Harness folders sit directly in home, so only code folders can share a parent below it.
+    coverPath: coveringFolder(checked.filter((entry) => entry.kind !== 'tool').map((entry) => entry.path), home),
     dirs: results,
   };
 }
