@@ -268,6 +268,9 @@ export async function listManagedBackendModels(backend, forceRefresh = false) {
  * Combined status for both backends plus the active marker.
  */
 export async function getStatus() {
+  // Adopt `~/.lmstudio/bin` onto PATH if LM Studio / `llmster` installed `lms`
+  // after PortOS started, so both the probe and later CLI spawns see it.
+  lmStudioManager.resolveLmsBinary?.()
   const [ollamaStatus, ollamaCli, lmStudioStatus, lmsCli, lmStudioModels, latestOllama, settings, measuredOllama, measuredLmStudio] = await Promise.all([
     ollamaManager.getStatus(true),
     commandExists('ollama', ['--version']),
@@ -742,6 +745,7 @@ async function performInstallModel(backend, modelId, onProgress, { force = false
   }
   // LM Studio: prefer the `lms` CLI (real, blocking download), fall back to the
   // REST hook.
+  lmStudioManager.resolveLmsBinary?.()
   if (await commandExists('lms', ['version'])) {
     // `lms get` streams substantial progress to stdout; the default 1MB
     // maxBuffer overflows and surfaces as a false install failure (see

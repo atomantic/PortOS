@@ -3,7 +3,7 @@
 import { LOCAL_RUNTIMES } from '../lib/localProviderRuntime.js';
 import { resolveMtplxBinary } from '../lib/mtplxRuntime.js';
 import { findCommandOnPath } from '../lib/processEnv.js';
-import { isAppInstalled as isLmStudioAppInstalled } from './lmStudioManager.js';
+import { isAppInstalled as isLmStudioAppInstalled, resolveLmsBinary } from './lmStudioManager.js';
 
 const detectors = {
   mtplx: ({ findCommand }) => findCommand('mtplx', resolveMtplxBinary),
@@ -24,7 +24,10 @@ export async function detectRuntimeInstallation(kind, {
     return await detectors[kind]({ findCommand, strict }) ? 'managed' : null;
   }
   const command = LOCAL_RUNTIMES[kind]?.command;
+  if (kind === 'lmstudio') {
+    if (findCommand(command, resolveLmsBinary)) return 'path';
+    return isAppInstalled() ? 'app' : null;
+  }
   if (command && findCommand(command)) return 'path';
-  if (kind === 'lmstudio' && isAppInstalled()) return 'app';
   return null;
 }

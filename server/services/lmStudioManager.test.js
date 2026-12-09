@@ -20,10 +20,13 @@ vi.mock('os', async (importOriginal) => {
 });
 
 const lmsBinary = { path: '/usr/local/bin/lms' };
-vi.mock('../lib/processEnv.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  findCommandOnPath: (cmd) => (cmd === 'lms' ? lmsBinary.path : null),
-}));
+vi.mock('../lib/processEnv.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    findCommandOnPath: (cmd, opts) => (cmd === 'lms' && !opts?.env ? lmsBinary.path : actual.findCommandOnPath(cmd, opts)),
+  };
+});
 
 let tempDir;
 let originalModelsDir;
@@ -40,7 +43,7 @@ beforeEach(() => {
   process.env.LM_STUDIO_URL = 'http://127.0.0.1:1';
   lmsSpawn.mockReset().mockResolvedValue({ success: true, code: 0, stdout: '', stderr: '' });
   lmsBinary.path = '/usr/local/bin/lms';
-  fakeHome.path = null;
+  fakeHome.path = tempDir;
   vi.resetModules();
 });
 
@@ -563,6 +566,27 @@ describe('isAppInstalled', () => {
     // branch, so only assert the no-bundle case.
     if (process.platform !== 'darwin' || !fs.existsSync('/Applications/LM Studio.app')) {
       expect(isAppInstalled()).toBe(false);
+    }
+  });
+});
+
+describe('resolveLmsBinary', () => {
+  it('falls back to ~/.lmstudio/bin/lms and adopts that directory onto PATH when lms is not on PATH', async () => {
+    lmsBinary.path = null;
+    const originalPath = process.env.PATH;
+    const homeBin = path.join(tempDir, '.lmstudio', 'bin');
+    const binaryName = process.platform === 'win32' ? 'lms.exe' : 'lms';
+    const binaryPath = path.join(homeBin, binaryName);
+    fs.mkdirSync(homeBin, { recursive: true });
+    fs.writeFileSync(binaryPath, '#!/bin/sh\n');
+    if (process.platform !== 'win32') fs.chmodSync(binaryPath, 0o755);
+
+    try {
+      const { resolveLmsBinary } = await import('./lmStudioManager.js');
+      expect(resolveLmsBinary()).toBe(binaryPath);
+      expect(String(process.env.PATH || '').split(path.delimiter)).toContain(homeBin);
+    } finally {
+      process.env.PATH = originalPath;
     }
   });
 });

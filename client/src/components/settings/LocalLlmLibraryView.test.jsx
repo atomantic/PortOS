@@ -64,6 +64,7 @@ vi.mock('../../services/socket', () => ({
 vi.mock('../ui/Toast');
 
 import {
+  controlLmStudioService,
   deleteLocalLlmModel,
   getLocalLlmStatus,
   getLocalLlmCatalog,
@@ -720,4 +721,17 @@ it('retries a failed catalog read and shows the empty copy only when the retry s
   fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText(/No catalog matches/)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('offers a Start LM Studio button in the catalog banner when lms CLI is installed and the server is stopped', async () => {
+  controlLmStudioService.mockResolvedValue({ success: true });
+  getLocalLlmStatus.mockResolvedValue({
+    backend: 'lmstudio',
+    ollama: { installed: false, available: false, modelCount: 0, models: [] },
+    lmstudio: { installed: true, available: false, hasCli: true, modelCount: 0, models: [] },
+  });
+  await renderLibrary();
+  expect(screen.getByText(/local server isn't running/i)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Start LM Studio/i }));
+  await waitFor(() => expect(controlLmStudioService).toHaveBeenCalledWith('start'));
 });

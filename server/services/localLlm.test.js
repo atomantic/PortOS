@@ -178,6 +178,7 @@ const mocks = vi.hoisted(() => ({
     downloadModel: vi.fn(async (id) => ({ success: true, modelId: id })),
     getStatus: vi.fn(async () => ({ available: true, baseUrl: 'y', loadedModels: 0 })),
     resetCache: vi.fn(),
+    resolveLmsBinary: vi.fn(() => null),
     isAppInstalled: vi.fn(() => false),
     getLastListError: vi.fn(() => null),
     resolveLocalModel: vi.fn(async () => null),
