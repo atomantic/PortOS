@@ -13,13 +13,27 @@ export async function resumeVoiceContext(c) {
   await c.resume?.();
 }
 
-/** The one context voice TTS plays through, created on first use. */
+/** The one context voice TTS plays through, created on first use (or recreated if closed). */
 export const getVoiceAudioContext = () => {
-  if (!voiceCtx) {
+  if (!voiceCtx || voiceCtx.state === 'closed') {
     const Ctor = window.AudioContext || window.webkitAudioContext;
     voiceCtx = new Ctor();
   }
   return voiceCtx;
+};
+
+// iOS Safari / WKWebView can leave an AudioContext locked until a buffer source
+// is started synchronously inside a user gesture alongside `resume()`.
+const primeWebKitAudioContext = (c) => {
+  if (!c || (c.state !== 'suspended' && c.state !== 'interrupted')) return;
+  if (typeof c.createBuffer !== 'function' || typeof c.createBufferSource !== 'function') return;
+  try {
+    const buffer = c.createBuffer(1, 1, 22050);
+    const src = c.createBufferSource();
+    src.buffer = buffer;
+    src.connect(c.destination);
+    src.start(0);
+  } catch { /* Best-effort WebKit gesture unlock. */ }
 };
 
 /**
@@ -29,7 +43,9 @@ export const getVoiceAudioContext = () => {
 export function resumeVoiceAudioContext() {
   if (typeof window === 'undefined' || (!window.AudioContext && !window.webkitAudioContext)) return;
   try {
+    const ctx = getVoiceAudioContext();
+    primeWebKitAudioContext(ctx);
     // Fire-and-forget so callers stay sync. Covers iOS's `'interrupted'`, not just `'suspended'`.
-    resumeVoiceContext(getVoiceAudioContext()).catch(() => {});
+    resumeVoiceContext(ctx).catch(() => {});
   } catch { /* Native audio unavailable. */ }
 }

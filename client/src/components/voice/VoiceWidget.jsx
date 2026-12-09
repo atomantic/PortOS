@@ -565,7 +565,10 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   const handleToggleMute = useCallback((explicit) => {
     const next = typeof explicit === 'boolean' ? explicit : !audioPrefs.muted;
     setVoiceMuted?.(next);
-    if (!next) playCue('click', { muted: false });
+    if (!next) {
+      prepareVoicePlayback();
+      playCue('click', { muted: false });
+    }
   }, [audioPrefs.muted, playCue]);
 
   const handleTtsRateChange = useCallback((nextRate) => {
@@ -644,6 +647,9 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   useEffect(() => {
     let live = true;
     const onEngage = async () => {
+      // Prime TTS playback synchronously inside the engage tap before any await
+      // so iOS Safari unlocks the AudioContext for hands-free replies.
+      prepareVoicePlayback();
       const seq = ++engageSeqRef.current;
       if (cancelInFlightRef.current) await cancelInFlightRef.current;
       if (!live || disposedRef.current || seq !== engageSeqRef.current) return;
@@ -801,7 +807,10 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   if (hidden) return null;
 
   const { icon: Icon, label, tone } = STAGE[stage] || STAGE.idle;
-  const claimSpeaker = () => { if (!isVoiceOutputTab) claimVoiceOutput(); };
+  const claimSpeaker = () => {
+    prepareVoicePlayback();
+    if (!isVoiceOutputTab) claimVoiceOutput();
+  };
   const toggleCollapsed = () => setCollapsed((c) => !c);
   const expandMobile = () => { pendingFocusRef.current = 'input'; setExpanded(true); };
   const minimizeMobile = () => { pendingFocusRef.current = 'fab'; setExpanded(false); };

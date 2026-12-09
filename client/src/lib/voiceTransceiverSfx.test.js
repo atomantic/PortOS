@@ -65,4 +65,35 @@ describe('voiceTransceiverSfx', () => {
       window.AudioContext = prev;
     }
   });
+
+  it('resumes an iOS interrupted SFX AudioContext when playing a cue', async () => {
+    vi.resetModules();
+    const resume = vi.fn(() => Promise.resolve());
+    const Ctor = vi.fn(function FakeCtx() {
+      this.state = 'interrupted';
+      this.currentTime = 0;
+      this.destination = {};
+      this.resume = resume;
+      this.createOscillator = () => ({
+        type: 'sine',
+        frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+        connect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+      });
+      this.createGain = () => ({
+        gain: { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+        connect: vi.fn(),
+      });
+    });
+    const prev = window.AudioContext;
+    window.AudioContext = Ctor;
+    try {
+      const { playRadioCue: playFresh } = await import('./voiceTransceiverSfx');
+      playFresh('click', { enabled: true, volume: 0.8, muted: false });
+      expect(resume).toHaveBeenCalledOnce();
+    } finally {
+      window.AudioContext = prev;
+    }
+  });
 });

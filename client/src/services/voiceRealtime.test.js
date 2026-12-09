@@ -407,6 +407,49 @@ describe('startRealtimeCall', () => {
     expect(contexts[0].close).toHaveBeenCalledTimes(1);
     expect(onState).toHaveBeenCalledWith({ active: false, error: 'Connection to PortOS was lost.' });
   });
+
+  it('claims play-and-record and primes AudioContexts before getUserMedia, releases on stop/error, and resumes interrupted output', async () => {
+    const previousAudioSession = Object.getOwnPropertyDescriptor(navigator, 'audioSession');
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      value: { type: 'auto' },
+    });
+    try {
+      let seenSessionDuringGUM;
+      let seenContextsDuringGUM;
+      navigator.mediaDevices.getUserMedia.mockImplementationOnce(async () => {
+        seenSessionDuringGUM = navigator.audioSession.type;
+        seenContextsDuringGUM = contexts.length;
+        return { getTracks: () => [track] };
+      });
+
+      const handle = await startRealtimeCall();
+      expect(seenSessionDuringGUM).toBe('play-and-record');
+      expect(seenContextsDuringGUM).toBe(2);
+      expect(contexts[0].resume).toHaveBeenCalled();
+      expect(contexts[1].resume).toHaveBeenCalled();
+      expect(navigator.audioSession.type).toBe('play-and-record');
+
+      // Mid-call iOS interruption on the output context triggers resume on incoming audio.
+      contexts[1].state = 'interrupted';
+      contexts[1].resume.mockClear();
+      socketListeners.get('voice:realtime:audio')({ pcm: new Int16Array(480).buffer, sampleRate: 24000, replyId: 'r1' });
+      expect(contexts[1].resume).toHaveBeenCalledOnce();
+
+      handle.stop();
+      expect(navigator.audioSession.type).toBe('auto');
+
+      // Rejected getUserMedia cleans up both contexts and releases the audio session.
+      navigator.mediaDevices.getUserMedia.mockRejectedValueOnce(new Error('Permission denied'));
+      await expect(startRealtimeCall()).rejects.toThrow('Permission denied');
+      expect(navigator.audioSession.type).toBe('auto');
+      expect(contexts[2].close).toHaveBeenCalledOnce();
+      expect(contexts[3].close).toHaveBeenCalledOnce();
+    } finally {
+      if (previousAudioSession) Object.defineProperty(navigator, 'audioSession', previousAudioSession);
+      else delete navigator.audioSession;
+    }
+  });
 });
 
 describe('realtime call ownership', () => {

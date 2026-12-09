@@ -3,7 +3,8 @@
 import socket from './socket';
 import { throwApiError } from './apiCore.js';
 import { subscribeVisibility } from '../hooks/useVisibilityEvent.js';
-import { getVoiceAudioContext, resumeVoiceContext } from './voiceAudioContext.js';
+import { acquireAudioSession } from '../lib/audioContext.js';
+import { getVoiceAudioContext, resumeVoiceAudioContext, resumeVoiceContext } from './voiceAudioContext.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
 import { beginClientVoiceTurn, beginUntaggedServerVoiceTurn, claimVoiceTurnEvent, getVoiceTurn } from './voiceTurn.js';
@@ -119,12 +120,44 @@ const playback = {
   decoding: new Set(),
   animation: null,
   source: null,
+  releaseSession: null,
   startedAt: 0,
   depth: 0,
   echoTailUntil: 0,
   stoppedTurn: null,
   decodeGeneration: 0,
   synthesisGeneration: 0,
+};
+
+// Bounded wait for `AudioContext.resume()` in `playDecodedVoice`. On iOS WebKit,
+// calling `resume()` outside a user gesture returns a promise that never settles;
+// capping the wait prevents a single blocked turn from deadlocking `playback.queue`.
+const RESUME_TIMEOUT_MS = 1500;
+const isNonRunningState = (state) => state === 'suspended' || state === 'interrupted' || state === 'closed';
+
+const claimPlaybackSession = () => {
+  if (!playback.releaseSession) playback.releaseSession = acquireAudioSession('playback');
+};
+
+const releasePlaybackSession = () => {
+  playback.releaseSession?.();
+  playback.releaseSession = null;
+};
+
+const ensureContextRunning = async (ctx) => {
+  if (!ctx || !isNonRunningState(ctx.state)) return true;
+  if (ctx.state === 'closed') return false;
+  let timer;
+  const timedOut = new Promise((resolve) => { timer = setTimeout(() => resolve(false), RESUME_TIMEOUT_MS); });
+  try {
+    const resumed = await Promise.race([
+      resumeVoiceContext(ctx).then(() => true, () => false),
+      timedOut,
+    ]);
+    return resumed && !isNonRunningState(ctx.state);
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 const ensureOutputGraph = (ctx) => {
@@ -166,7 +199,10 @@ const ensureCtx = () => {
 // before the asynchronous reply arrives. This never opens the microphone.
 export function prepareVoicePlayback() {
   if (!window.AudioContext && !window.webkitAudioContext) return;
-  try { ensureCtx(); } catch { /* Native audio unavailable; don't block the typed turn. */ }
+  try {
+    resumeVoiceAudioContext();
+    ensureOutputGraph(getVoiceAudioContext());
+  } catch { /* Native audio unavailable; don't block the typed turn. */ }
 }
 
 const stopPlayback = () => {
@@ -178,6 +214,7 @@ const stopPlayback = () => {
     try { playback.source.stop(); } catch { /* already stopped */ }
     playback.source = null;
   }
+  releasePlaybackSession();
   playback.queue = Promise.resolve();
   playback.depth = 0;
   playback.echoTailUntil = 0;
@@ -216,6 +253,10 @@ const waitForAvatar = (ready) => new Promise(resolve => {
 
 async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   if (generation !== playback.decodeGeneration) return;
+  // Hold the iOS `playback` audio session before resuming/starting so the
+  // hardware silent switch does not mute Web Audio TTS. When a mic capture is
+  // active, the arbiter keeps `play-and-record` automatically.
+  claimPlaybackSession();
   let animation;
   if (animate && outputVisualizer) {
     try { animation = outputVisualizer(bytes); } catch { /* Avatar never owns the voice transport. */ }
@@ -223,6 +264,19 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   playback.animation = animation;
   if (animation) await waitForAvatar(animation.ready);
   if (generation !== playback.decodeGeneration) return;
+  // Wait for iOS `'interrupted'`/`'suspended'` contexts to resume before calling
+  // `src.start()` — starting against a frozen clock produces silence and never
+  // fires `onended`, deadlocking the playback queue.
+  const running = await ensureContextRunning(ctx);
+  if (generation !== playback.decodeGeneration) return;
+  if (!running) {
+    console.warn(`[voice] skipping playback: audio context is ${ctx.state}`);
+    animation?.stop();
+    playback.animation = null;
+    playback.depth = Math.max(0, playback.depth - 1);
+    if (playback.depth === 0) releasePlaybackSession();
+    return;
+  }
   const src = ctx.createBufferSource();
   src.buffer = buffer;
   const sink = ensureOutputGraph(ctx) || ctx.destination;
@@ -238,10 +292,11 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   if (generation !== playback.decodeGeneration) return;
   playback.animation = null;
   playback.source = null;
-  playback.depth -= 1;
+  playback.depth = Math.max(0, playback.depth - 1);
   // Any speech that finished playing can still be heard by the mic as the room
   // decays, whichever turn or proactive line it belonged to.
   if (playback.depth === 0) {
+    releasePlaybackSession();
     playback.echoTailUntil = performance.now() + TTS_ECHO_TAIL_MS;
   }
 }

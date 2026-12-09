@@ -25,7 +25,7 @@ const getSfxContext = () => {
   const Ctor = window.AudioContext || window.webkitAudioContext;
   if (!Ctor) return null;
   if (!sfxCtx || sfxCtx.state === 'closed') sfxCtx = new Ctor();
-  if (sfxCtx.state === 'suspended') sfxCtx.resume?.().catch(() => {});
+  if (sfxCtx.state !== 'running') sfxCtx.resume?.().catch(() => {});
   return sfxCtx;
 };
 

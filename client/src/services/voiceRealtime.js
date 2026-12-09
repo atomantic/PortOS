@@ -13,6 +13,7 @@
  * heard so the voice's history matches it.
  */
 import socket from './socket';
+import { acquireAudioSession, resumeAudioContext } from '../lib/audioContext.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
 import { getVoiceOutputVisualizer, getVoiceVolume, isVoiceMuted, onVoiceAudioPrefs } from './voicePlayback.js';
 import { encodePcmToWav } from '../lib/audioRecorder.js';
@@ -118,22 +119,37 @@ export const pcm16ToFloat = (bytes) => {
  * @param {{ onState?: Function, onReply?: Function, onDelegate?: Function, onResult?: Function, onEvent?: Function }} handlers
  */
 export const startRealtimeCall = async (handlers = {}) => {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-  });
-  announce(1);
-  let announced = true;
-  const release = () => { if (announced) { announced = false; announce(-1); } };
+  // Claim `play-and-record` before `getUserMedia` (an output-only `playback`
+  // session refuses capture on iOS, and `auto` silences Web Audio when the
+  // hardware silent switch is on) and create/resume the AudioContexts
+  // synchronously while the tap gesture is still active on iOS WebKit.
+  const releaseSession = acquireAudioSession('play-and-record');
   const Ctor = window.AudioContext || window.webkitAudioContext;
   let micCtx;
   let outCtx;
+  let stream;
+  try {
+    micCtx = new Ctor({ sampleRate: MIC_RATE });
+    outCtx = new Ctor({ sampleRate: OUT_RATE });
+    resumeAudioContext(micCtx).catch(() => {});
+    resumeAudioContext(outCtx).catch(() => {});
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
+  } catch (err) {
+    micCtx?.close().catch(() => {});
+    outCtx?.close().catch(() => {});
+    releaseSession();
+    throw err;
+  }
+  announce(1);
+  let announced = true;
+  const release = () => { if (announced) { announced = false; announce(-1); } };
   let source;
   let node;
   let tap = null;
   const url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'application/javascript' }));
   try {
-    micCtx = new Ctor({ sampleRate: MIC_RATE });
-    outCtx = new Ctor({ sampleRate: OUT_RATE });
     await micCtx.audioWorklet.addModule(url);
     source = micCtx.createMediaStreamSource(stream);
     node = new AudioWorkletNode(micCtx, 'portos-realtime-mic');
@@ -151,6 +167,7 @@ export const startRealtimeCall = async (handlers = {}) => {
     stream.getTracks().forEach((t) => t.stop());
     micCtx?.close().catch(() => {});
     outCtx?.close().catch(() => {});
+    releaseSession();
     release();
     throw err;
   } finally {
@@ -327,6 +344,9 @@ export const startRealtimeCall = async (handlers = {}) => {
   let stopped = false;
   const onAudio = (payload) => {
     if (stopped || outCtx.state === 'closed' || !payload?.pcm) return;
+    if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') {
+      resumeAudioContext(outCtx).catch(() => {});
+    }
     const samples = pcm16ToFloat(payload.pcm);
     if (!samples.length) return;
     const id = typeof payload.replyId === 'string' ? payload.replyId : '';
@@ -357,6 +377,7 @@ export const startRealtimeCall = async (handlers = {}) => {
     stream.getTracks().forEach((t) => t.stop());
     micCtx.close().catch(() => {});
     outCtx.close().catch(() => {});
+    releaseSession();
   };
   const externalStop = () => {
     teardown({ emitStop: true });
@@ -397,7 +418,7 @@ export const startRealtimeCall = async (handlers = {}) => {
     disconnect: onDisconnect,
   };
   for (const [event, fn] of Object.entries(listeners)) socket.on(event, fn);
-  await Promise.all([micCtx.resume(), outCtx.resume()]).catch(() => {});
+  await Promise.all([resumeAudioContext(micCtx), resumeAudioContext(outCtx)]).catch(() => {});
   if (!stopped && socket.connected === false) onDisconnect();
   else if (!stopped) {
     markVoiceTiming('rt.start', { startsTurn: true });
