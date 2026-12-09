@@ -4,6 +4,7 @@ import socket from './socket';
 import { acquireAudioSession } from '../lib/audioContext.js';
 import { blobToWav16k, MAX_VOICE_AUDIO_BYTES, RECORDING_TOO_LONG_MESSAGE } from '../lib/audioRecorder.js';
 import { cancelVoicePlayback, detectAudioRoute, joinVoiceOutput } from './voicePlayback.js';
+import { resumeExistingVoiceAudioContext } from './voiceAudioContext.js';
 import { disposeContinuousCapture, startContinuous as startContinuousVad } from './voiceContinuousVad.js';
 import { disposeWebSpeechCapture, startWebSpeechCapture as startSpeechRecognition } from './voiceWebSpeech.js';
 import { invalidateVisionCapture } from './voiceVision.js';
@@ -137,6 +138,9 @@ export const startCapture = async () => {
     return null;
   }
   stream = nextStream;
+  // Opening the mic on iOS/iPadOS Safari can interrupt the existing TTS
+  // AudioContext; resume it now while the play-and-record session is live.
+  resumeExistingVoiceAudioContext();
   // Run after permission is granted — `enumerateDevices` only returns
   // device labels post-grant, and the headset heuristic relies on labels.
   detectAudioRoute(stream).catch(() => {});

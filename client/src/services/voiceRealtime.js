@@ -14,6 +14,7 @@
  */
 import socket from './socket';
 import { acquireAudioSession, resumeAudioContext } from '../lib/audioContext.js';
+import { primeWebKitAudioContext } from './voiceAudioContext.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
 import { getVoiceOutputVisualizer, getVoiceVolume, isVoiceMuted, onVoiceAudioPrefs } from './voicePlayback.js';
 import { encodePcmToWav } from '../lib/audioRecorder.js';
@@ -46,9 +47,11 @@ registerProcessor('portos-realtime-mic', RealtimeMic);
 class RealtimePlaybackTap extends AudioWorkletProcessor {
   process(inputs, outputs) {
     const ch = inputs[0] && inputs[0][0];
-    const out = outputs[0] && outputs[0][0];
+    const outChannels = outputs[0];
     if (ch && ch.length) {
-      if (out) out.set(ch);
+      if (outChannels) {
+        for (let i = 0; i < outChannels.length; i += 1) outChannels[i].set(ch);
+      }
       this.port.postMessage({ ch: ch.slice(0), frame: currentFrame });
     }
     return true;
@@ -131,6 +134,7 @@ export const startRealtimeCall = async (handlers = {}) => {
   try {
     micCtx = new Ctor({ sampleRate: MIC_RATE });
     outCtx = new Ctor({ sampleRate: OUT_RATE });
+    primeWebKitAudioContext(outCtx);
     resumeAudioContext(micCtx).catch(() => {});
     resumeAudioContext(outCtx).catch(() => {});
     stream = await navigator.mediaDevices.getUserMedia({
@@ -342,6 +346,12 @@ export const startRealtimeCall = async (handlers = {}) => {
   };
 
   let stopped = false;
+  const onOutStateChange = () => {
+    if (!stopped && outCtx.state === 'interrupted') {
+      resumeAudioContext(outCtx).catch(() => {});
+    }
+  };
+  outCtx.addEventListener?.('statechange', onOutStateChange);
   const onAudio = (payload) => {
     if (stopped || outCtx.state === 'closed' || !payload?.pcm) return;
     if (outCtx.state === 'suspended' || outCtx.state === 'interrupted') {
@@ -375,6 +385,7 @@ export const startRealtimeCall = async (handlers = {}) => {
     if (tap) { tap.port.onmessage = null; tap.disconnect(); }
     source.disconnect();
     stream.getTracks().forEach((t) => t.stop());
+    outCtx.removeEventListener?.('statechange', onOutStateChange);
     micCtx.close().catch(() => {});
     outCtx.close().catch(() => {});
     releaseSession();

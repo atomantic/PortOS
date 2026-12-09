@@ -1279,4 +1279,124 @@ describe('iOS audio session and interrupted-context playback recovery', () => {
       resumeSpy.mockRestore();
     }
   });
+
+  it('falls back to the unlocked HTMLAudioElement when Web Audio stays blocked on iPadOS Safari', async () => {
+    vi.useFakeTimers();
+    const listeners = new Map();
+    const fakeEl = {
+      playsInline: false,
+      preload: '',
+      muted: false,
+      volume: 1,
+      src: '',
+      currentTime: 0,
+      play: vi.fn(() => Promise.resolve()),
+      pause: vi.fn(),
+      load: vi.fn(),
+      removeAttribute: vi.fn((attr) => { if (attr === 'src') fakeEl.src = ''; }),
+      addEventListener: vi.fn((ev, fn) => { listeners.set(ev, fn); }),
+      removeEventListener: vi.fn((ev, fn) => { if (listeners.get(ev) === fn) listeners.delete(ev); }),
+    };
+    const AudioCtor = vi.fn(function FakeAudio() { return fakeEl; });
+    const origAudio = globalThis.Audio;
+    const origCreateUrl = URL.createObjectURL;
+    const origRevokeUrl = URL.revokeObjectURL;
+    globalThis.Audio = AudioCtor;
+    URL.createObjectURL = vi.fn(() => 'blob:ipad-fallback-wav');
+    URL.revokeObjectURL = vi.fn();
+
+    vi.resetModules();
+    const freshVoiceAudioContext = await import('./voiceAudioContext.js');
+    const freshVoiceClient = await import('./voiceClient.js');
+    const ctx = freshVoiceAudioContext.getVoiceAudioContext();
+    const resumeSpy = vi.spyOn(ctx, 'resume').mockImplementation(() => new Promise(() => {}));
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      // User tap unlocks the reusable HTMLAudioElement.
+      freshVoiceClient.prepareVoicePlayback();
+      await Promise.resolve();
+      expect(AudioCtor).toHaveBeenCalledTimes(1);
+      expect(fakeEl.playsInline).toBe(true);
+      expect(fakeEl.play).toHaveBeenCalledTimes(1);
+
+      // Web Audio stays suspended outside the gesture; playback must route to HTMLAudioElement.
+      ctx.state = 'suspended';
+      fakeEl.play.mockClear();
+      await freshVoiceClient.playWav(new ArrayBuffer(16));
+      await vi.advanceTimersByTimeAsync(1600);
+
+      expect(fakeEl.src).toBe('blob:ipad-fallback-wav');
+      expect(fakeEl.muted).toBe(false);
+      expect(fakeEl.play).toHaveBeenCalledTimes(1);
+      expect(navigator.audioSession.type).toBe('playback');
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      // Finishing the audio element drains cleanly and revokes the blob URL.
+      listeners.get('ended')?.();
+      await freshVoiceClient.whenPlaybackDrained();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:ipad-fallback-wav');
+      expect(navigator.audioSession.type).toBe('auto');
+
+      // Interrupting mid-fallback playback stops the element and drains immediately.
+      fakeEl.play.mockClear();
+      URL.revokeObjectURL.mockClear();
+      await freshVoiceClient.playWav(new ArrayBuffer(16));
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(fakeEl.play).toHaveBeenCalledTimes(1);
+      freshVoiceClient.interrupt();
+      await freshVoiceClient.whenPlaybackDrained();
+      expect(fakeEl.pause).toHaveBeenCalled();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:ipad-fallback-wav');
+      expect(navigator.audioSession.type).toBe('auto');
+    } finally {
+      freshVoiceClient.interrupt();
+      ctx.state = 'running';
+      resumeSpy.mockRestore();
+      warnSpy.mockRestore();
+      globalThis.Audio = origAudio;
+      URL.createObjectURL = origCreateUrl;
+      URL.revokeObjectURL = origRevokeUrl;
+      vi.useRealTimers();
+    }
+  });
+
+  it('resumes an interrupted voice AudioContext right after push-to-talk mic capture opens', async () => {
+    const ctx = voiceAudioContext.getVoiceAudioContext();
+    const resumeSpy = vi.spyOn(ctx, 'resume').mockImplementation(async () => {
+      ctx.state = 'running';
+    });
+    const track = { stop: vi.fn() };
+    const prevMediaDevices = navigator.mediaDevices;
+    const prevMediaRecorder = window.MediaRecorder;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(async () => {
+          // Simulate iOS/iPadOS Safari interrupting existing AudioContexts when mic opens.
+          ctx.state = 'interrupted';
+          return { getTracks: () => [track] };
+        }),
+      },
+    });
+    window.MediaRecorder = class FakeRecorder {
+      static isTypeSupported() { return true; }
+      constructor() { this._listeners = new Map(); }
+      addEventListener(ev, fn) { this._listeners.set(ev, fn); }
+      start() {}
+      stop() { this._listeners.get('stop')?.(); }
+    };
+
+    try {
+      await voiceClient.startCapture();
+      expect(resumeSpy).toHaveBeenCalled();
+      expect(ctx.state).toBe('running');
+      await voiceClient.stopCapture({ submit: false });
+    } finally {
+      ctx.state = 'running';
+      resumeSpy.mockRestore();
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: prevMediaDevices });
+      window.MediaRecorder = prevMediaRecorder;
+    }
+  });
 });

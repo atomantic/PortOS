@@ -450,6 +450,36 @@ describe('startRealtimeCall', () => {
       else delete navigator.audioSession;
     }
   });
+
+  it('primes a suspended output AudioContext for WebKit and recovers on statechange interruption', async () => {
+    const stateListeners = new Set();
+    const baseCtor = window.AudioContext;
+    window.AudioContext = vi.fn(function SuspendedAudioContext(opts) {
+      const ctx = new baseCtor(opts);
+      ctx.state = 'suspended';
+      ctx.addEventListener = vi.fn((ev, fn) => { if (ev === 'statechange') stateListeners.add(fn); });
+      ctx.removeEventListener = vi.fn((ev, fn) => { if (ev === 'statechange') stateListeners.delete(fn); });
+      return ctx;
+    });
+
+    const handle = await startRealtimeCall();
+    try {
+      const outCtx = contexts[1];
+      // Silent 1-sample buffer primed synchronously on suspended outCtx.
+      expect(outCtx.createBuffer).toHaveBeenCalledWith(1, 1, 22050);
+      expect(scheduledSources[0].start).toHaveBeenCalledWith(0);
+
+      // An iOS interruption statechange triggers automatic resume without waiting for audio.
+      outCtx.resume.mockClear();
+      outCtx.state = 'interrupted';
+      for (const fn of stateListeners) fn();
+      expect(outCtx.resume).toHaveBeenCalledOnce();
+    } finally {
+      handle.stop();
+      window.AudioContext = baseCtor;
+    }
+    expect(stateListeners.size).toBe(0);
+  });
 });
 
 describe('realtime call ownership', () => {

@@ -3,6 +3,7 @@
 import socket from './socket';
 import { acquireAudioSession } from '../lib/audioContext.js';
 import { cancelVoicePlayback, isInTtsEchoWindow, looksLikeTtsEcho } from './voicePlayback.js';
+import { resumeExistingVoiceAudioContext } from './voiceAudioContext.js';
 
 // ─── Web Speech API mode ─────────────────────────────────────────────────
 // Browser-native STT via SpeechRecognition. Transcription happens entirely
@@ -142,6 +143,7 @@ export const startWebSpeechCapture = ({ language, ...callbacks } = {}, getCaptur
   releaseWebSpeechSession?.();
   releaseWebSpeechSession = acquireAudioSession('play-and-record');
   recognition.start();
+  resumeExistingVoiceAudioContext();
 };
 
 export const stopWebSpeechCapture = () => {

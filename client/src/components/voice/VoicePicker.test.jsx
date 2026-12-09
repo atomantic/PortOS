@@ -8,12 +8,13 @@ vi.mock('../../services/apiPipeline', () => ({
 }));
 vi.mock('../../services/voiceClient', () => ({
   playWav: vi.fn(),
+  prepareVoicePlayback: vi.fn(),
 }));
 vi.mock('../ui/Toast');
 
 import VoicePicker, { __resetVoicePickerCache } from './VoicePicker';
 import { listPipelineTtsVoices, previewPipelineTtsVoice } from '../../services/apiPipeline';
-import { playWav } from '../../services/voiceClient';
+import { playWav, prepareVoicePlayback } from '../../services/voiceClient';
 
 const SAMPLE_VOICES = [
   { id: 'kokoro:af_bella', engine: 'kokoro', voice: 'af_bella', name: 'af_bella', gender: 'female', language: 'en-US', grade: 'A' },
@@ -127,9 +128,12 @@ describe('VoicePicker', () => {
     const button = screen.getByRole('button', { name: /audition kokoro:af_bella/i });
     await user.click(button);
     await waitFor(() => {
+      expect(prepareVoicePlayback).toHaveBeenCalled();
       expect(previewPipelineTtsVoice).toHaveBeenCalledWith('kokoro:af_bella', 'hello');
       expect(playWav).toHaveBeenCalledWith(buf);
     });
+    expect(prepareVoicePlayback.mock.invocationCallOrder[0])
+      .toBeLessThan(previewPipelineTtsVoice.mock.invocationCallOrder[0]);
   });
 
   it('disables the audition button when no voice is selected', async () => {

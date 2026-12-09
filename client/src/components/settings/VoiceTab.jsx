@@ -4,7 +4,7 @@ import { Save, Mic, Play, Zap, Globe } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import { getVoiceStatus, getVoiceConfig, updateVoiceConfig, testTts } from '../../services/apiVoice';
-import { playWav } from '../../services/voiceClient';
+import { playWav, prepareVoicePlayback } from '../../services/voiceClient';
 import { readVoiceHidden, writeVoiceHidden } from '../../services/voiceVisibility';
 import {
   SFX_EVENT,
@@ -217,6 +217,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
   };
 
   const handleTest = async () => {
+    prepareVoicePlayback();
     setTesting(true);
     try {
       const buf = await testTts('Voice mode is online. I am ready to help.');

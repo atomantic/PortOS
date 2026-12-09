@@ -33,8 +33,13 @@ let voiceMuted = safeReadStorage(MUTED_KEY) === '1';
 const audioPrefsListeners = new Set();
 
 const applyOutputGain = () => {
-  if (!outputGain?.gain) return;
-  outputGain.gain.value = voiceMuted ? 0 : voiceVolume;
+  if (outputGain?.gain) {
+    outputGain.gain.value = voiceMuted ? 0 : voiceVolume;
+  }
+  if (playback.audioElement) {
+    playback.audioElement.muted = voiceMuted;
+    playback.audioElement.volume = voiceMuted ? 0 : voiceVolume;
+  }
 };
 
 const notifyAudioPrefs = () => {
@@ -115,11 +120,20 @@ export const getVoiceOutputSpectrum = (bars = 12) => {
 // retires decode/queue work AND pending synthesis fetches; a new synthetic
 // reply retires only older fetches. `stoppedTurn` is the turn whose remaining
 // audio was cancelled without the user starting a new turn.
+// Minimal 46-byte 44.1 kHz 16-bit mono silent WAV used to unlock a reusable
+// HTMLAudioElement inside a user gesture on iOS/iPadOS Safari.
+const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAA';
+let fallbackAudio = null;
+let fallbackAudioUnlocked = false;
+
 const playback = {
   queue: Promise.resolve(),
   decoding: new Set(),
   animation: null,
   source: null,
+  audioElement: null,
+  audioUrl: null,
+  finishActive: null,
   releaseSession: null,
   startedAt: 0,
   depth: 0,
@@ -133,7 +147,107 @@ const playback = {
 // calling `resume()` outside a user gesture returns a promise that never settles;
 // capping the wait prevents a single blocked turn from deadlocking `playback.queue`.
 const RESUME_TIMEOUT_MS = 1500;
+const PLAYBACK_WATCHDOG_PAD_MS = 5000;
 const isNonRunningState = (state) => state === 'suspended' || state === 'interrupted' || state === 'closed';
+
+const unlockFallbackAudio = () => {
+  if (fallbackAudioUnlocked || playback.audioElement) return;
+  if (typeof Audio !== 'function') return;
+  try {
+    if (!fallbackAudio) {
+      fallbackAudio = new Audio();
+      fallbackAudio.playsInline = true;
+      fallbackAudio.preload = 'auto';
+    }
+    fallbackAudio.muted = true;
+    fallbackAudio.src = SILENT_WAV_DATA_URI;
+    const playPromise = fallbackAudio.play?.();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise.then(() => {
+        fallbackAudioUnlocked = true;
+        if (!playback.audioElement) {
+          try { fallbackAudio.pause?.(); } catch { /* best-effort */ }
+        }
+      }, () => {});
+    }
+  } catch { /* Best-effort HTMLAudioElement gesture unlock. */ }
+};
+
+const cleanupFallbackAudio = () => {
+  const el = playback.audioElement;
+  const url = playback.audioUrl;
+  playback.audioElement = null;
+  playback.audioUrl = null;
+  if (el) {
+    try { el.pause?.(); } catch { /* already paused */ }
+    try { el.removeAttribute?.('src'); el.load?.(); } catch { /* best-effort */ }
+  }
+  if (url && typeof URL?.revokeObjectURL === 'function') {
+    try { URL.revokeObjectURL(url); } catch { /* best-effort */ }
+  }
+};
+
+const FALLBACK_UNKNOWN_DURATION_WATCHDOG_MS = 30_000;
+
+// Fallback for iOS/iPadOS Safari when Web Audio stays suspended/interrupted
+// (for example after a mic session transition or outside a user gesture): an
+// unlocked HTMLAudioElement always routes through the media playback channel
+// and keeps playing asynchronously after the gesture ends.
+const playWithAudioElement = async (bytes, generation, animation, durationSeconds = 0) => {
+  if (!fallbackAudioUnlocked || !fallbackAudio || !bytes) return false;
+  if (typeof Blob !== 'function' || typeof URL?.createObjectURL !== 'function') return false;
+  const el = fallbackAudio;
+  if (typeof el.play !== 'function') return false;
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+  el.playsInline = true;
+  el.muted = voiceMuted;
+  el.volume = voiceMuted ? 0 : voiceVolume;
+  el.src = url;
+  playback.audioElement = el;
+  playback.audioUrl = url;
+
+  let finish;
+  const done = new Promise((resolve) => { finish = resolve; });
+  const onDone = () => finish();
+  el.addEventListener?.('ended', onDone, { once: true });
+  el.addEventListener?.('error', onDone, { once: true });
+  playback.finishActive = finish;
+
+  try {
+    const playResult = el.play();
+    if (playResult && typeof playResult.then === 'function') await playResult;
+  } catch {
+    el.removeEventListener?.('ended', onDone);
+    el.removeEventListener?.('error', onDone);
+    if (playback.finishActive === finish) playback.finishActive = null;
+    cleanupFallbackAudio();
+    return false;
+  }
+
+  if (generation !== playback.decodeGeneration) {
+    el.removeEventListener?.('ended', onDone);
+    el.removeEventListener?.('error', onDone);
+    if (playback.finishActive === finish) playback.finishActive = null;
+    cleanupFallbackAudio();
+    return true;
+  }
+
+  animation?.start(() => el.currentTime || 0);
+  const maxMs = durationSeconds > 0
+    ? Math.max(PLAYBACK_WATCHDOG_PAD_MS, Math.ceil(durationSeconds * 1000) + PLAYBACK_WATCHDOG_PAD_MS)
+    : FALLBACK_UNKNOWN_DURATION_WATCHDOG_MS;
+  const watchdog = setTimeout(onDone, maxMs);
+  try {
+    await done;
+  } finally {
+    clearTimeout(watchdog);
+    el.removeEventListener?.('ended', onDone);
+    el.removeEventListener?.('error', onDone);
+    if (playback.finishActive === finish) playback.finishActive = null;
+    cleanupFallbackAudio();
+  }
+  return true;
+};
 
 const claimPlaybackSession = () => {
   if (!playback.releaseSession) playback.releaseSession = acquireAudioSession('playback');
@@ -198,6 +312,7 @@ const ensureCtx = () => {
 // Call synchronously from the user's tap/submit so WebKit can start playback
 // before the asynchronous reply arrives. This never opens the microphone.
 export function prepareVoicePlayback() {
+  unlockFallbackAudio();
   if (!window.AudioContext && !window.webkitAudioContext) return;
   try {
     resumeVoiceAudioContext();
@@ -210,10 +325,14 @@ const stopPlayback = () => {
   playback.animation?.stop();
   playback.animation = null;
   playback.decoding.clear();
+  const finish = playback.finishActive;
+  playback.finishActive = null;
   if (playback.source) {
     try { playback.source.stop(); } catch { /* already stopped */ }
     playback.source = null;
   }
+  cleanupFallbackAudio();
+  finish?.();
   releasePlaybackSession();
   playback.queue = Promise.resolve();
   playback.depth = 0;
@@ -267,14 +386,23 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   // Wait for iOS `'interrupted'`/`'suspended'` contexts to resume before calling
   // `src.start()` — starting against a frozen clock produces silence and never
   // fires `onended`, deadlocking the playback queue.
-  const running = await ensureContextRunning(ctx);
+  const running = buffer ? await ensureContextRunning(ctx) : false;
   if (generation !== playback.decodeGeneration) return;
   if (!running) {
-    console.warn(`[voice] skipping playback: audio context is ${ctx.state}`);
+    const played = await playWithAudioElement(bytes, generation, animation, buffer?.duration || 0);
     animation?.stop();
+    if (generation !== playback.decodeGeneration) return;
     playback.animation = null;
     playback.depth = Math.max(0, playback.depth - 1);
-    if (playback.depth === 0) releasePlaybackSession();
+    if (!played) {
+      console.warn(`[voice] skipping playback: audio context is ${ctx.state}`);
+      if (playback.depth === 0) releasePlaybackSession();
+      return;
+    }
+    if (playback.depth === 0) {
+      releasePlaybackSession();
+      playback.echoTailUntil = performance.now() + TTS_ECHO_TAIL_MS;
+    }
     return;
   }
   const src = ctx.createBufferSource();
@@ -284,10 +412,23 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   playback.source = src;
   playback.startedAt = ctx.currentTime;
   animation?.start(() => ctx.currentTime - playback.startedAt);
-  await new Promise((resolve, reject) => {
-    src.onended = resolve;
-    try { src.start(); } catch (error) { reject(error); }
-  }).catch(error => console.warn('[voice] could not start playback:', error));
+  let watchdog;
+  let finish;
+  try {
+    await new Promise((resolve, reject) => {
+      finish = resolve;
+      playback.finishActive = resolve;
+      src.onended = resolve;
+      const maxMs = Math.max(PLAYBACK_WATCHDOG_PAD_MS, Math.ceil((buffer.duration || 0) * 1000) + PLAYBACK_WATCHDOG_PAD_MS);
+      watchdog = setTimeout(resolve, maxMs);
+      try { src.start(); } catch (error) { reject(error); }
+    });
+  } catch (error) {
+    console.warn('[voice] could not start playback:', error);
+  } finally {
+    clearTimeout(watchdog);
+    if (playback.finishActive === finish) playback.finishActive = null;
+  }
   animation?.stop();
   if (generation !== playback.decodeGeneration) return;
   playback.animation = null;
@@ -304,17 +445,26 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
 const enqueuePlay = (bytes, { animate = false } = {}) => {
   const generation = playback.decodeGeneration;
   const ctx = ensureCtx();
-  // decodeAudioData consumes its buffer; preserve the TTS bytes for Voice Call.
-  const decoded = ctx.decodeAudioData(bytes.slice(0)).then(buffer => {
-    if (generation !== playback.decodeGeneration) return;
-    playback.depth += 1;
-    playback.queue = playback.queue.then(() => playDecodedVoice(buffer, bytes, ctx, generation, animate));
-  });
+  // decodeAudioData consumes its buffer; preserve the TTS bytes for Voice Call
+  // and for the HTMLAudioElement fallback if Web Audio is blocked on iPadOS.
+  const decoded = ctx.decodeAudioData(bytes.slice(0)).then(
+    (buffer) => {
+      if (generation !== playback.decodeGeneration) return;
+      playback.depth += 1;
+      playback.queue = playback.queue.then(() => playDecodedVoice(buffer, bytes, ctx, generation, animate));
+    },
+    (error) => {
+      if (generation !== playback.decodeGeneration) return;
+      if (!fallbackAudioUnlocked) throw error;
+      playback.depth += 1;
+      playback.queue = playback.queue.then(() => playDecodedVoice(null, bytes, ctx, generation, animate));
+    },
+  );
   playback.decoding.add(decoded);
   return decoded.finally(() => playback.decoding.delete(decoded));
 };
 
-export const isTtsActive = () => playback.depth > 0 || playback.source !== null;
+export const isTtsActive = () => playback.depth > 0 || playback.source !== null || playback.audioElement !== null;
 export const isInTtsEchoWindow = () => isTtsActive() || performance.now() < playback.echoTailUntil;
 
 // Ring of recently-spoken TTS sentences (with cached trigrams). Echo
