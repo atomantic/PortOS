@@ -6,6 +6,8 @@ import {
 } from '../../services/apiMusic.js';
 import { renderTrackCode } from '../../services/apiTracks.js';
 import * as codePalette from './codePalette';
+import { WALZER_DEMO_SONG } from './walzerDemoSong';
+import toast, { Toaster } from '../ui/Toast';
 
 vi.mock('../../services/apiMusic.js', () => ({
   writeMusicCode: vi.fn(),
@@ -813,6 +815,53 @@ describe('strudelFrame controller', () => {
     expect(screen.queryByRole('region', { name: 'Walzer preview' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: 'stack(s("sbd*4"), note("c3").s("sawtooth"))' } });
     expect(screen.getByRole('region', { name: 'Layer gain mixer' })).toBeTruthy();
+  });
+
+  it('opens Walzer from a demo link with the shipped demo song loaded', async () => {
+    getWalzerStatus.mockResolvedValue({
+      ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
+    });
+    const onDemoLoaded = vi.fn();
+    renderPanel({ initialLanguage: 'walzer', loadDemo: true, onDemoLoaded });
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Walzer' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(/Walzer code/i)).toHaveValue(WALZER_DEMO_SONG);
+    expect(onDemoLoaded).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Demo song' })).toBeDisabled();
+    expect(writeMusicCode).not.toHaveBeenCalled();
+  });
+
+  it('a demo link over a Strudel draft offers Undo that restores the Strudel code and language', async () => {
+    getWalzerStatus.mockResolvedValue({
+      ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
+    });
+    window.localStorage.setItem('portos.musicDesigner.strudelCode', JSON.stringify({ trackId: 'track-1', code: CODE, language: 'strudel' }));
+    render(<Toaster />);
+    renderPanel({ initialLanguage: 'walzer', loadDemo: true });
+    await act(async () => {});
+    expect(screen.getByLabelText(/Walzer code/i)).toHaveValue(WALZER_DEMO_SONG);
+    fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Strudel' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
+    expect(JSON.parse(window.localStorage.getItem('portos.musicDesigner.strudelCode'))).toMatchObject({ code: CODE, language: 'strudel' });
+    await act(async () => { toast.dismiss(); });
+  });
+
+  it('loads the demo song over existing Walzer code and Undo brings that code back', async () => {
+    getWalzerStatus.mockResolvedValue({
+      ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
+    });
+    const mine = 'const kick = sound("bd*4"); export default song({ bpm: 120, bars: 1 }, { kick });';
+    render(<Toaster />);
+    renderPanel({ initialLanguage: 'walzer' });
+    await act(async () => {});
+    const editor = screen.getByLabelText(/Walzer code/i);
+    fireEvent.change(editor, { target: { value: mine } });
+    fireEvent.click(screen.getByRole('button', { name: 'Demo song' }));
+    expect(editor).toHaveValue(WALZER_DEMO_SONG);
+    fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
+    await waitFor(() => expect(editor).toHaveValue(mine));
+    await act(async () => { toast.dismiss(); });
   });
 
   it('saves an accepted Walzer song from the parent player and skips a broken edit', async () => {

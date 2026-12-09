@@ -10,8 +10,9 @@
  * own extra guidance, and the render step either hands it to an audio model
  * (`MusicGenPanel`), asks the AI to DRAW the waveform itself (`WaveformPanel`,
  * `?engine=drawn`) and plays that drawing back in the browser, or asks it to
- * write the piece as Strudel code (`CodePanel`, `?engine=code`) that a
- * sandboxed player frame runs and records. Every
+ * write the piece as code (`CodePanel`, `?engine=code`; Strudel, Tone.js,
+ * SuperCollider or Walzer, picked by `?lang=`) that a sandboxed player runs
+ * and records. `?lang=walzer&demo=1` opens Walzer with its shipped demo song. Every
  * step's output lands in an editable textarea — **the AI drafts, the human owns
  * the text** — and every step stays revisitable from the step bar.
  *
@@ -57,7 +58,7 @@ const STEPS = [
 ];
 const STEP_IDS = STEPS.map((s) => s.id);
 // How the render step turns the description into sound: an on-device/remote
-// audio model, a spectrogram the AI paints stroke by stroke, or Strudel code the AI
+// audio model, a spectrogram the AI paints stroke by stroke, or code the AI
 // writes. Rides in `?engine=` (absent = the audio model).
 const RENDER_ENGINES = [
   { id: 'model', label: 'Audio model', icon: AudioWaveform },
@@ -74,7 +75,7 @@ const PROMPT_HINTS = {
   model: 'Required. This editable description is the prompt sent to the selected audio engine.',
   suno: 'Suno receives this prompt and any custom lyrics you supplied. Generated versions stay in your Suno library.',
   drawn: 'Required. The AI paints the music from this editable description.',
-  code: 'Required. The AI writes the Strudel code from this editable description.',
+  code: 'The AI writes the code (Strudel, Tone.js, SuperCollider or Walzer) from this editable description. Walzer also has a demo song.',
 };
 const FIRST_STEP = STEP_IDS[0];
 const DRAFT_TITLE = 'Untitled music draft';
@@ -93,6 +94,9 @@ export default function MusicDesigner() {
   const [searchParams, setSearchParams] = useSearchParams();
   const mountedRef = useMounted();
   const requestedTrackId = searchParams.get('trackId') || '';
+  // A demo link without a trackId is a scratch session: it never resumes (and
+  // so never overwrites) the active draft. Saving a take creates a new track.
+  const scratchDemo = !requestedTrackId && searchParams.get('demo') === '1';
   const renderEngine = ENGINE_IDS.includes(searchParams.get('engine')) ? searchParams.get('engine') : DEFAULT_ENGINE;
   const LlmEnginePanel = LLM_ENGINE_PANELS[renderEngine];
 
@@ -191,7 +195,7 @@ export default function MusicDesigner() {
       if (!requestedTrackId) replaceDraftId(track.id);
     };
 
-    const storedDraftId = requestedTrackId || safeReadStorage(ACTIVE_DRAFT_KEY);
+    const storedDraftId = requestedTrackId || (scratchDemo ? '' : safeReadStorage(ACTIVE_DRAFT_KEY));
     const loadDraft = async () => {
       if (cancelled) return;
       if (storedDraftId) {
@@ -330,6 +334,15 @@ export default function MusicDesigner() {
       const next = new URLSearchParams(prev);
       if (engineId === DEFAULT_ENGINE || !ENGINE_IDS.includes(engineId)) next.delete('engine');
       else next.set('engine', engineId);
+      return next;
+    }, { replace: true });
+  };
+
+  // The demo link loads the song once; drop `demo` so a reload keeps edits.
+  const clearDemoParam = () => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('demo');
       return next;
     }, { replace: true });
   };
@@ -763,6 +776,11 @@ export default function MusicDesigner() {
               effort={effort}
               providerPicker={providerPicker}
               onRendered={openTrack}
+              {...(renderEngine === 'code' ? {
+                initialLanguage: searchParams.get('lang'),
+                loadDemo: searchParams.get('demo') === '1',
+                onDemoLoaded: clearDemoParam,
+              } : {})}
             />
           ) : (
             <MusicGenPanel

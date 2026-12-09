@@ -34,8 +34,16 @@ vi.mock('./MusicGenPanel', () => ({
 }));
 
 vi.mock('./CodePanel', () => ({
-  default: ({ trackId, description }) => (
-    <div data-testid="code-panel" data-track={trackId} data-description={description} />
+  default: ({ trackId, description, initialLanguage, loadDemo, onDemoLoaded }) => (
+    <div
+      data-testid="code-panel"
+      data-track={trackId}
+      data-description={description}
+      data-language={initialLanguage || ''}
+      data-demo={String(!!loadDemo)}
+    >
+      <button type="button" onClick={() => onDemoLoaded?.()}>demo loaded</button>
+    </div>
   ),
 }));
 
@@ -412,12 +420,36 @@ describe('<MusicDesigner>', () => {
       const panel = await screen.findByTestId('code-panel');
       expect(panel).toHaveAttribute('data-track', 'track-saved');
       expect(panel).toHaveAttribute('data-description', 'Neon synthwave.');
-      expect(screen.getByText(/writes the Strudel code/i)).toBeInTheDocument();
+      expect(screen.getByText(/writes the code \(Strudel, Tone\.js, SuperCollider or Walzer\)/i)).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('tab', { name: /audio model/i }));
       expect(await screen.findByTestId('gen-panel')).toBeInTheDocument();
       expect(screen.getByTestId('location')).not.toHaveTextContent('engine=');
     });
+  });
+
+  it('opens a command demo link as a scratch session without resuming the active draft', async () => {
+    window.localStorage.setItem('portos.musicDesigner.activeDraft', 'track-old');
+    renderAt('/music/generate/render?engine=code&lang=walzer&demo=1');
+    const panel = await screen.findByTestId('code-panel');
+    expect(panel).toHaveAttribute('data-track', '');
+    expect(panel).toHaveAttribute('data-demo', 'true');
+    expect(getTrack).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('portos.musicDesigner.activeDraft')).toBe('track-old');
+  });
+
+  it('hands a Walzer demo link to the code panel and drops demo once it is loaded', async () => {
+    getTrack.mockResolvedValue({
+      id: 'track-saved', title: 'Named Track', concept: 'x', prompt: '', lyrics: '',
+    });
+    renderAt('/music/generate/render?trackId=track-saved&engine=code&lang=walzer&demo=1');
+    const panel = await screen.findByTestId('code-panel');
+    expect(panel).toHaveAttribute('data-language', 'walzer');
+    expect(panel).toHaveAttribute('data-demo', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'demo loaded' }));
+    await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('demo='));
+    expect(screen.getByTestId('location')).toHaveTextContent('lang=walzer');
+    expect(screen.getByTestId('code-panel')).toHaveAttribute('data-demo', 'false');
   });
 
   // Uniquely catches whitespace loss in blur saves, either LLM submission,
@@ -654,7 +686,8 @@ describe('<MusicDesigner>', () => {
       expect(createTrack).not.toHaveBeenCalled();
       fireEvent.change(editor, { target: { value: 'x' } });
       await waitFor(() => expect(updateTrack).toHaveBeenCalledExactlyOnceWith('track-draft', { concept: 'x' }, { silent: true }));
-      expect(screen.getByTestId('location')).toHaveTextContent('trackId=track-draft');
+      // The URL gains the draft id after the save resolves, not with the call.
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('trackId=track-draft'));
     });
   });
 
