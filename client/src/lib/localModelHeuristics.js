@@ -85,9 +85,11 @@ export const withModelCapabilityOptionLabel = (
   const toolHint = localToolUseHint(id, provider, toolUseIdsByProvider);
   if (includeToolUse && toolHint) badges.push(toolHint.toolCapable ? '🔧 tool use' : '⚠ no known tool use');
   const isLocal = isLocalModelProvider(provider);
+  const providerVision = visionIdsByProvider?.[provider?.id];
   const visionCapable = (isVisionCapableCliProvider(provider) && !isLocal)
     || (isLocal
-      && (visionIdsByProvider?.[provider?.id]?.has(id) === true || isVisionModel(id)));
+      && providerVision !== false
+      && (providerVision?.has(id) === true || isVisionModel(id)));
   if (includeVision && visionCapable) badges.push('🖼 image analysis');
   return badges.length ? `${label} · ${badges.join(' · ')}` : label;
 };
@@ -117,7 +119,9 @@ export const filterGenerationModels = (models) =>
 export const visionLocalModelFilter = (id, provider, visionIdsByProvider = null) => {
   // Cloud/API providers are left intact (see the docblock).
   if (!isLocalModelProvider(provider)) return true;
-  return visionIdsByProvider?.[provider?.id]?.has(id) === true || isVisionModel(id);
+  const providerVision = visionIdsByProvider?.[provider?.id];
+  if (providerVision === false) return false;
+  return providerVision?.has(id) === true || isVisionModel(id);
 };
 
 /**

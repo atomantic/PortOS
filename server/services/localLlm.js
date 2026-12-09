@@ -41,6 +41,7 @@ import { commandExists } from '../lib/commandExists.js'
 import * as ollamaManager from './ollamaManager.js'
 import * as lmStudioManager from './lmStudioManager.js'
 import { localModelInventoryRow } from '../lib/modelInventory.js'
+import { isLocalSplashProvider, probeSplashEndpoint } from '../lib/splashProbe.js'
 import { recordModelInstall, recordModelUninstall } from './modelManifest.js'
 import { getProviderById, getAllProviders, updateProvider, refreshProviderModelsBatch } from './provider/providers.js'
 import { resolveModelFetcher } from '../lib/aiToolkit/internal/modelFetchers.js'
@@ -374,9 +375,10 @@ export async function listVisionModels() {
   // Cache-first for both backends (the model-list caches are busted on
   // install/delete, so they stay accurate) — the picker doesn't need a forced
   // round-trip on every dataset-page load.
-  const [ollama, lmstudio] = await Promise.all([
+  const [ollama, lmstudio, splashProbe] = await Promise.all([
     listVisionBackendModels('ollama'),
-    listVisionBackendModels('lmstudio')
+    listVisionBackendModels('lmstudio'),
+    probeSplashEndpoint().catch(() => null),
   ])
   // Probe every model: a family name cannot override reported text-only metadata.
   const ollamaVision = await Promise.all(ollama.map(async (m) => {
@@ -388,14 +390,30 @@ export async function listVisionModels() {
     .map((m) => ({ providerId: LOCAL_LLM_PROVIDER_ID_BY_BACKEND[backend], backend, id: m.id, name: m.name || m.id, vision: true }))
   const ollamaVisionEntries = tag('ollama', ollamaVision)
   const lmstudioVisionEntries = tag('lmstudio', lmstudio)
+  const splashVisionDisabled = splashProbe?.state === 'external' && splashProbe.vision === false
   return [
     ...ollamaVisionEntries,
     ...lmstudioVisionEntries,
     ...await listVisionCliModels({
       ollama: new Set(ollamaVisionEntries.map((m) => m.id)),
       lmstudio: new Set(lmstudioVisionEntries.map((m) => m.id)),
-    }),
+    }, { splashVisionDisabled }),
   ]
+}
+
+/**
+ * Local provider ids whose live runtime explicitly reported `vision: false`
+ * (currently Splash running without its vision projector). Used by vision
+ * pickers to override the model-name heuristic until the runtime is restarted
+ * with vision enabled.
+ */
+export async function listVisionDisabledProviderIds() {
+  const splashProbe = await probeSplashEndpoint().catch(() => null)
+  if (splashProbe?.state !== 'external' || splashProbe.vision !== false) return []
+  const { providers } = await getAllProviders().catch(() => ({ providers: [] }))
+  return (providers || [])
+    .filter((p) => p && p.enabled !== false && p.id && isLocalSplashProvider(p))
+    .map((p) => p.id)
 }
 
 /**
@@ -467,12 +485,13 @@ const isLoopbackBackendUrl = (url) => {
  * Each entry mirrors the local-backend shape with `backend: 'cli'`. Best-effort:
  * a load failure yields no CLI entries rather than breaking the whole picker.
  */
-async function listVisionCliModels(visionIdsByBackend = {}) {
+async function listVisionCliModels(visionIdsByBackend = {}, { splashVisionDisabled = false } = {}) {
   const { providers } = await getAllProviders().catch(() => ({ providers: [] }))
   const entries = []
   for (const p of providers || []) {
     if (p.enabled === false) continue
     if (!isVisionCapableCliProvider(p)) continue
+    if (splashVisionDisabled && isLocalSplashProvider(p)) continue
     const localBacked = hasLocalRuntimeMarker(p) || isOllamaBackedProvider(p)
     const backend = localBacked ? catalogBackendForProvider(p) : null
     const knownVision = backend && isLoopbackBackendUrl(providerDaemonUrl(backend, p))

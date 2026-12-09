@@ -93,6 +93,25 @@ describe('board analyze job', () => {
     expect(job.failures).toBe(1);
     expect(composeBoardPrompt).not.toHaveBeenCalled();
   });
+
+  it('aborts immediately and surfaces provider-level vision errors without looping over remaining pins', async () => {
+    const items = [
+      { id: 'a', type: 'image', mediaKey: 'image:a.png' },
+      { id: 'b', type: 'image', mediaKey: 'image:b.png' },
+    ];
+    backfill.mockResolvedValue({ id: 'mb-splash-off', items });
+    promptFromMedia.mockRejectedValue(Object.assign(
+      new Error('Splash is currently running without vision. Open Models → Runtimes → Splash, stop Splash, choose Prepare, then Start again to enable image analysis.'),
+      { code: 'SPLASH_VISION_DISABLED' },
+    ));
+
+    startAnalyzeJob('mb-splash-off', { providerId: 'claude-splash', model: 'inkling2-mini' });
+    const job = await waitTerminal('mb-splash-off');
+    expect(job.status).toBe('failed');
+    expect(job.error).toContain('Models → Runtimes → Splash');
+    expect(promptFromMedia).toHaveBeenCalledTimes(1);
+    expect(composeBoardPrompt).not.toHaveBeenCalled();
+  });
 });
 
 

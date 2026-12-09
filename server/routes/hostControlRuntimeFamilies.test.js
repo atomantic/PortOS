@@ -119,6 +119,7 @@ vi.mock('../services/localLlm.js', () => ({
   getStatus: vi.fn(),
   listModels: vi.fn(),
   listVisionModels: vi.fn(),
+  listVisionDisabledProviderIds: vi.fn(async () => []),
   listToolUseModels: vi.fn(),
   installModel: vi.fn(),
   previewInstallModel: vi.fn(),

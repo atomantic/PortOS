@@ -22,3 +22,20 @@ it('keeps local vision ids scoped to their provider and seeds empty local provid
     lmstudio: new Set(),
   });
 });
+
+it('marks providers whose live runtime disabled vision as false', async () => {
+  getVisionModels.mockResolvedValue({
+    models: [],
+    disabledProviderIds: ['splash', 'claude-splash'],
+  });
+
+  const { result } = renderHook(() => useVisionModelIds());
+
+  await waitFor(() => expect(result.current.loaded).toBe(true));
+  expect(result.current.idsByProvider).toEqual({
+    ollama: new Set(),
+    lmstudio: new Set(),
+    splash: false,
+    'claude-splash': false,
+  });
+});

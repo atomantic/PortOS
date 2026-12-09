@@ -2,7 +2,6 @@
 
 // Storage: regenerable machine-local cache, not app data. `data/cache` is
 // excluded from PortOS backups and these artifacts never federate.
-import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { constants } from 'fs';
 import { spawn } from '../lib/childProcess.js';
 import { artifactDownloadEnv } from '../lib/processEnv.js';
@@ -16,8 +15,9 @@ import { atomicWrite, dirSize } from '../lib/fileCore.js';
 import { PATHS } from '../lib/paths.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { assessDownloadPreflight, assertDownloadFits, streamResumableDownload } from '../lib/downloadPreflight.js';
-import { SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN, splashModelById } from '../lib/splashRuntime.js';
+import { SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../lib/splashRuntime.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
+export { probeSplashEndpoint } from '../lib/splashProbe.js';
 
 export const SPLASH_VERSION = '1.7.8';
 const FILE = `splash-${SPLASH_VERSION}-arm64-macos26`;
@@ -236,33 +236,4 @@ async function publishRelease(directory) {
   // A fresh release records its own prepared models; none carry over.
   await atomicWrite(preparedFile(SPLASH_VERSION), '{"models":[],"vision":true}\n');
   await atomicWrite(activeFile(), `${SPLASH_VERSION}\n`);
-}
-
-export async function probeSplashEndpoint(expectedModel = SPLASH_MODEL) {
-  if (!usesInstallSidecars()) return { state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
-  const probe = (path) => fetch(`${SPLASH_ORIGIN}${path}`, {
-    redirect: 'error',
-    signal: AbortSignal.timeout(1500),
-  }).catch(() => null);
-
-  // Do not infer readiness from a model listing alone: Splash exposes that
-  // route even when its engine is recovering.
-  const ready = await probe('/ready');
-  const readiness = await ready?.json().catch(() => null);
-  if (ready?.status === 503 && readiness?.status === 'unavailable') return { state: 'not-ready' };
-  if (ready?.ok && readiness?.status === 'ready') {
-    const listing = await probe('/v1/models');
-    const body = listing?.ok ? await listing.json().catch(() => null) : null;
-    if (listing && !listing.ok) await listing.body?.cancel().catch(() => null);
-    const models = Array.isArray(body?.data)
-      ? body.data.filter((item) => item?.owned_by === 'splash' && typeof item.id === 'string' && item.id)
-      : [];
-    const model = models.find((item) => item.id === expectedModel) ?? models[0];
-    if (model) {
-      const window = [model.max_model_len, model.context_length].find((value) => Number.isSafeInteger(value) && value > 0);
-      return { state: 'external', model: model.id, ...(window && { servedContextWindow: window }) };
-    }
-  }
-  if (ready) return { state: 'unrecognized' };
-  return { state: 'missing' };
 }

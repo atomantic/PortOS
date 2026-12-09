@@ -92,9 +92,15 @@ function bundleRow(status, action) {
     progress: status?.operation?.message,
     error: status?.lastError,
     detail: status?.reason || (status?.supported === false ? requirement
-      : occupied && !status?.managed ? 'PortOS doesn’t control this process. Free the preset port before starting the managed runtime.'
+      : occupied && !status?.managed
+        ? (id === 'splash' && status?.vision === false
+          ? 'PortOS doesn’t control this process, and it is serving without vision. Restart it with vision enabled or free the preset port before starting the managed runtime.'
+          : 'PortOS doesn’t control this process. Free the preset port before starting the managed runtime.')
         : state === 'missing' ? download
-          : updateAvailable && occupied ? 'Stop the managed runtime before updating it.' : null),
+          : updateAvailable && occupied ? 'Stop the managed runtime before updating it.'
+            : id === 'splash' && occupied && status?.vision === false
+              ? 'Running without vision. Stop Splash, choose Prepare, then Start again to enable image analysis.'
+              : null),
     onInstall: canChangeInstall && !status.installed ? action('install') : null,
     onRepair: canChangeInstall && status.repairRecommended && !updateAvailable ? action('repair') : null,
     onUpgrade: canChangeInstall && updateAvailable ? action('upgrade') : null,

@@ -1240,6 +1240,10 @@ describe('visionLocalModelFilter', () => {
     const claudeOllama = { id: 'claude-ollama', name: 'Claude Code · Ollama', type: 'cli', command: 'claude', ollamaBacked: true };
     expect(visionLocalModelFilter('inkling2-mini', splashApi)).toBe(true);
     expect(visionLocalModelFilter('qwen4-35b-a3b', claudeSplash)).toBe(true);
+    expect(visionLocalModelFilter('inkling2-mini', splashApi, { splash: false })).toBe(false);
+    expect(visionLocalModelFilter('inkling2-mini', claudeSplash, { 'claude-splash': false })).toBe(false);
+    expect(withModelCapabilityOptionLabel('inkling2-mini', 'inkling2-mini', claudeSplash, { visionIdsByProvider: { 'claude-splash': false } }))
+      .toBe('inkling2-mini · 🔧 tool use');
     expect(visionLocalModelFilter('flint-1.1', splashApi)).toBe(false);
     expect(visionLocalModelFilter('qwen3-coder:30b', claudeOllama)).toBe(false);
     expect(visionLocalModelFilter('llava:latest', claudeOllama)).toBe(true);

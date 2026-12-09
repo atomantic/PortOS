@@ -47,8 +47,17 @@ vi.mock('fs', async (importOriginal) => {
   };
 });
 
+vi.mock('../lib/splashProbe.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    probeSplashEndpoint: vi.fn(async () => ({ state: 'missing' })),
+  };
+});
+
 const providers = await import('./provider/providers.js');
 const promptRunner = await import('./promptRunner.js');
+const splashProbe = await import('../lib/splashProbe.js');
 const fileUtils = await import('../lib/fileUtils.js');
 const ffmpeg = await import('../lib/ffmpeg.js');
 const history = await import('./videoGen/history.js');
@@ -340,6 +349,61 @@ describe('promptFromMedia', () => {
       targets: ['image'],
       providerId: 'missing',
     })).rejects.toMatchObject({ code: 'PROVIDER_NOT_FOUND', status: 404 });
+  });
+
+  it('fails fast with actionable Splash remediation when local Splash is serving without vision', async () => {
+    providers.getProviderById.mockResolvedValue({
+      id: 'claude-splash',
+      name: 'Claude Code · Splash (local)',
+      type: 'cli',
+      command: 'claude',
+      splashBacked: true,
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' },
+      enabled: true,
+      defaultModel: 'inkling2-mini',
+    });
+    splashProbe.probeSplashEndpoint.mockResolvedValueOnce({ state: 'external', model: 'inkling2-mini', vision: false });
+
+    await expect(promptFromMedia({
+      sourceKind: 'image',
+      filename: 'still.png',
+      targets: ['image'],
+      providerId: 'claude-splash',
+      model: 'inkling2-mini',
+    })).rejects.toMatchObject({
+      code: 'SPLASH_VISION_DISABLED',
+      status: 400,
+      message: expect.stringContaining('Models → Runtimes → Splash'),
+    });
+    expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
+  });
+
+  it('maps Splash unsupported-image runtime errors to SPLASH_VISION_DISABLED', async () => {
+    providers.getProviderById.mockResolvedValue({
+      id: 'claude-splash',
+      name: 'Claude Code · Splash (local)',
+      type: 'cli',
+      command: 'claude',
+      splashBacked: true,
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' },
+      enabled: true,
+      defaultModel: 'inkling2-mini',
+    });
+    splashProbe.probeSplashEndpoint.mockResolvedValueOnce({ state: 'external', model: 'inkling2-mini', vision: true });
+    fileUtils.resolveGalleryImage.mockReturnValueOnce('/mock/images/still.png');
+    promptRunner.runPromptThroughProvider.mockRejectedValueOnce(new Error('The selected model does not support image inputs.'));
+
+    await expect(promptFromMedia({
+      sourceKind: 'image',
+      filename: 'still.png',
+      targets: ['image'],
+      providerId: 'claude-splash',
+      model: 'inkling2-mini',
+    })).rejects.toMatchObject({
+      code: 'SPLASH_VISION_DISABLED',
+      status: 400,
+      message: expect.stringContaining('Models → Runtimes → Splash'),
+    });
   });
 });
 

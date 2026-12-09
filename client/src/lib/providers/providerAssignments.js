@@ -84,7 +84,7 @@ export const assignmentModelOptions = (entry, providers, providerId, visionIdsBy
   if (entry?.modelFilter !== 'vision') return models;
   // Pre-baked `modelOptions` is an explicit caller-supplied full candidate set.
   const installed = baked ? null : visionIdsByProvider?.[providerId];
-  const candidates = installed ? mergeModelLists(models, [...installed]) : models;
+  const candidates = installed instanceof Set ? mergeModelLists(models, [...installed]) : models;
   return candidates.filter((id) => visionLocalModelFilter(id, provider, visionIdsByProvider));
 };
 

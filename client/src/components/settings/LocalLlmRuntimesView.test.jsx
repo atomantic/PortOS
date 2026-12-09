@@ -311,6 +311,17 @@ describe('runtime selection workflow', () => {
     await waitFor(() => expect(controlManagedInklingRuntime).toHaveBeenCalledWith('splash', 'install'));
   });
 
+  it('tells the operator how to enable vision when running Splash reports vision: false', async () => {
+    getManagedInklingRuntimeStatus.mockResolvedValue({
+      supported: true, state: 'running', installed: true, managed: true,
+      model: 'inkling2-mini', selectedModel: 'inkling2-mini', preparedModels: [], selectedModelPrepared: false,
+      requestedContextWindow: 1000000, vision: false,
+    });
+    await renderRuntimes('splash');
+    const detail = screen.getByRole('button', { name: 'Check Splash status' }).closest('[role="group"]');
+    expect(within(detail).getByText(/Running without vision\. Stop Splash, choose Prepare, then Start again to enable image analysis\./)).toBeVisible();
+  });
+
   it.each([['splash', 'Splash'], ['mkserve', 'mkserve']])('installs, updates and controls %s from the Runtimes page', async (id, label) => {
     const missing = { supported: true, state: 'missing', installed: false };
     let runtimeStatus = missing;
