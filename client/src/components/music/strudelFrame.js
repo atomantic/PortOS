@@ -23,6 +23,9 @@
  *                  { type: 'error', message }
  *                  { type: 'warning', message }
  *                  { type: 'progress', seconds }       while recording
+ *                  { type: 'meter', bins, lo, hi, time, sampleRate }  about 16 times a second while
+ *                                  there is sound: byte spectrum bins, the output's min and max
+ *                                  sample, and the audio clock, for the studio deck
  *                  { type: 'recorded', wav, durationSec, recordingId }  wav: a transferred ArrayBuffer
  *
  * Recording taps the frame's audio graph. Before either bundle loads, the
@@ -63,6 +66,9 @@ const buildFrameCsp = (bundleUrl) => [
 const FRAME_CSP = buildFrameCsp(STRUDEL_BUNDLE_URL);
 const TONE_FRAME_CSP = buildFrameCsp(TONE_BUNDLE_URL);
 
+/** How often a frame reports its spectrum and output level to the studio deck. */
+export const FRAME_METER_MS = 60;
+
 // Runs inside the frame BEFORE the bundle, so the destination tap is in place
 // before Strudel builds its audio graph. Kept as plain ES2020 source text.
 const FRAME_BOOTSTRAP = `
@@ -93,6 +99,27 @@ const FRAME_BOOTSTRAP = `
       capture.right.push(input.getChannelData(input.numberOfChannels > 1 ? 1 : 0).slice(0, n));
       capture.frames += n;
     };
+    // The studio deck draws from these: a spectrum and the output's swing, posted while there is sound.
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    origConnect.call(tap, analyser);
+    const bins = new Uint8Array(analyser.frequencyBinCount);
+    const wave = new Float32Array(analyser.fftSize);
+    let quiet = 0;
+    setInterval(() => {
+      if (ctx.state !== 'running') return;
+      analyser.getFloatTimeDomainData(wave);
+      let lo = 0;
+      let hi = 0;
+      for (let i = 0; i < wave.length; i += 1) {
+        if (wave[i] < lo) lo = wave[i];
+        else if (wave[i] > hi) hi = wave[i];
+      }
+      quiet = hi - lo < 0.0001 ? quiet + 1 : 0;
+      if (quiet > 30) return;
+      analyser.getByteFrequencyData(bins);
+      post({ type: 'meter', bins: bins.slice(), lo, hi, time: ctx.currentTime, sampleRate: ctx.sampleRate });
+    }, ${FRAME_METER_MS});
     taps.set(ctx, tap);
     return tap;
   };
