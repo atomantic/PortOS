@@ -4,11 +4,10 @@
  */
 
 import { safeReadStorage, safeWriteStorage } from './safeStorage';
+import { getVoiceAudioContext, resumeVoiceContext } from '../services/voiceAudioContext.js';
 
 const SFX_KEY = 'portos.voice.sfx';
 export const SFX_EVENT = 'portos:voice:sfx';
-
-let sfxCtx = null;
 
 export const readTransceiverSfx = () => safeReadStorage(SFX_KEY) !== '0';
 
@@ -22,11 +21,10 @@ export const isTransceiverSfxStorageEvent = (event) =>
 
 const getSfxContext = () => {
   if (typeof window === 'undefined') return null;
-  const Ctor = window.AudioContext || window.webkitAudioContext;
-  if (!Ctor) return null;
-  if (!sfxCtx || sfxCtx.state === 'closed') sfxCtx = new Ctor();
-  if (sfxCtx.state !== 'running') sfxCtx.resume?.().catch(() => {});
-  return sfxCtx;
+  if (!window.AudioContext && !window.webkitAudioContext) return null;
+  const ctx = getVoiceAudioContext();
+  if (ctx && ctx.state !== 'running') resumeVoiceContext(ctx).catch(() => {});
+  return ctx;
 };
 
 const CUES = {

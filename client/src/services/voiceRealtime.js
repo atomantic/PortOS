@@ -347,7 +347,7 @@ export const startRealtimeCall = async (handlers = {}) => {
 
   let stopped = false;
   const onOutStateChange = () => {
-    if (!stopped && outCtx.state === 'interrupted') {
+    if (!stopped && (outCtx.state === 'interrupted' || outCtx.state === 'suspended')) {
       resumeAudioContext(outCtx).catch(() => {});
     }
   };

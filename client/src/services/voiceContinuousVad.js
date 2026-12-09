@@ -346,6 +346,9 @@ export const startContinuous = async (callbacks, getCaptureOwnerGuard, refuseLon
     sink.gain.value = 0;
     attempt.workletNode.connect(sink).connect(attempt.context.destination);
     settleContinuousStart(attempt);
+    // Starting the capture AudioContext on iOS/iPadOS Safari can interrupt the
+    // playback AudioContext a second time; nudge it back to running.
+    resumeExistingVoiceAudioContext();
   } catch (err) {
     // A disposed or stopped attempt already released its resources. Its late
     // rejection must not stop a newer capture that has since started.

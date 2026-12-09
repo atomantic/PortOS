@@ -469,11 +469,15 @@ describe('startRealtimeCall', () => {
       expect(outCtx.createBuffer).toHaveBeenCalledWith(1, 1, 22050);
       expect(scheduledSources[0].start).toHaveBeenCalledWith(0);
 
-      // An iOS interruption statechange triggers automatic resume without waiting for audio.
+      // An iOS interruption or suspension statechange triggers automatic resume without waiting for audio.
       outCtx.resume.mockClear();
       outCtx.state = 'interrupted';
       for (const fn of stateListeners) fn();
-      expect(outCtx.resume).toHaveBeenCalledOnce();
+      expect(outCtx.resume).toHaveBeenCalledTimes(1);
+
+      outCtx.state = 'suspended';
+      for (const fn of stateListeners) fn();
+      expect(outCtx.resume).toHaveBeenCalledTimes(2);
     } finally {
       handle.stop();
       window.AudioContext = baseCtor;

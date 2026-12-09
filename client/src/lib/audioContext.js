@@ -36,7 +36,10 @@ const sessionHolders = [];
 const declareSession = (type) => {
   const session = globalThis.navigator?.audioSession;
   if (!session) return;
-  try { session.type = type; } catch { /* older/partial WebKit */ }
+  try {
+    if (session.type === type) return;
+    session.type = type;
+  } catch { /* older/partial WebKit */ }
 };
 
 const applyEffectiveSession = () => {

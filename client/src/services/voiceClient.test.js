@@ -1313,11 +1313,13 @@ describe('iOS audio session and interrupted-context playback recovery', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     try {
-      // User tap unlocks the reusable HTMLAudioElement.
+      // User tap unlocks the reusable HTMLAudioElement UNMUTED with a valid silent WAV.
       freshVoiceClient.prepareVoicePlayback();
       await Promise.resolve();
       expect(AudioCtor).toHaveBeenCalledTimes(1);
       expect(fakeEl.playsInline).toBe(true);
+      expect(fakeEl.muted).toBe(false);
+      expect(fakeEl.src).toBe(freshVoiceAudioContext.SILENT_WAV_DATA_URI);
       expect(fakeEl.play).toHaveBeenCalledTimes(1);
 
       // Web Audio stays suspended outside the gesture; playback must route to HTMLAudioElement.
@@ -1332,9 +1334,12 @@ describe('iOS audio session and interrupted-context playback recovery', () => {
       expect(navigator.audioSession.type).toBe('playback');
       expect(warnSpy).not.toHaveBeenCalled();
 
-      // Finishing the audio element drains cleanly and revokes the blob URL.
+      // Finishing the audio element drains cleanly without calling load()/removeAttribute('src')
+      // (resetting src via load() can re-arm WebKit autoplay gating).
       listeners.get('ended')?.();
       await freshVoiceClient.whenPlaybackDrained();
+      expect(fakeEl.removeAttribute).not.toHaveBeenCalled();
+      expect(fakeEl.load).not.toHaveBeenCalled();
       expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:ipad-fallback-wav');
       expect(navigator.audioSession.type).toBe('auto');
 
@@ -1397,6 +1402,79 @@ describe('iOS audio session and interrupted-context playback recovery', () => {
       resumeSpy.mockRestore();
       Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: prevMediaDevices });
       window.MediaRecorder = prevMediaRecorder;
+    }
+  });
+
+  it('ships a spec-valid silent WAV data URI for WebKit HTMLAudioElement unlock', () => {
+    const prefix = 'data:audio/wav;base64,';
+    expect(voiceAudioContext.SILENT_WAV_DATA_URI.startsWith(prefix)).toBe(true);
+    const bytes = Buffer.from(voiceAudioContext.SILENT_WAV_DATA_URI.slice(prefix.length), 'base64');
+    expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
+    expect(bytes.readUInt32LE(4)).toBe(bytes.length - 8);
+    expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
+    expect(bytes.toString('ascii', 36, 40)).toBe('data');
+    const dataSize = bytes.readUInt32LE(40);
+    expect(dataSize).toBeGreaterThan(0);
+    expect(dataSize).toBe(bytes.length - 44);
+    expect(bytes.subarray(44).every((b) => b === 0)).toBe(true);
+  });
+
+  it('hands off to the unlocked HTMLAudioElement when a running AudioContext clock stalls', async () => {
+    vi.useFakeTimers();
+    const elListeners = new Map();
+    const fakeEl = {
+      playsInline: false,
+      preload: '',
+      muted: true,
+      volume: 0,
+      src: '',
+      currentTime: 0,
+      play: vi.fn(() => Promise.resolve()),
+      pause: vi.fn(),
+      addEventListener: vi.fn((ev, fn) => { elListeners.set(ev, fn); }),
+      removeEventListener: vi.fn((ev, fn) => { if (elListeners.get(ev) === fn) elListeners.delete(ev); }),
+    };
+    const origAudio = globalThis.Audio;
+    const origCreateUrl = URL.createObjectURL;
+    const origRevokeUrl = URL.revokeObjectURL;
+    const prevDecodeImpl = audio.decodeImpl;
+    globalThis.Audio = vi.fn(function FakeAudio() { return fakeEl; });
+    URL.createObjectURL = vi.fn(() => 'blob:stalled-fallback-wav');
+    URL.revokeObjectURL = vi.fn();
+    audio.decodeImpl = () => Promise.resolve({ duration: 1.5 });
+
+    vi.resetModules();
+    const freshVoiceAudioContext = await import('./voiceAudioContext.js');
+    const freshVoiceClient = await import('./voiceClient.js');
+    const ctx = freshVoiceAudioContext.getVoiceAudioContext();
+    ctx.state = 'running';
+
+    try {
+      freshVoiceClient.prepareVoicePlayback();
+      await Promise.resolve();
+      fakeEl.play.mockClear();
+
+      const beforeSources = audio.sources.length;
+      await freshVoiceClient.playWav(new ArrayBuffer(16));
+      await vi.waitFor(() => expect(audio.sources.length).toBe(beforeSources + 1));
+
+      // `ctx.currentTime` stays frozen at 2 — after the 350 ms stall probe,
+      // Web Audio is stopped and playback hands off to HTMLAudioElement.
+      await vi.advanceTimersByTimeAsync(400);
+      expect(audio.sources[beforeSources].stop).toHaveBeenCalledOnce();
+      expect(fakeEl.src).toBe('blob:stalled-fallback-wav');
+      expect(fakeEl.play).toHaveBeenCalledOnce();
+
+      elListeners.get('ended')?.();
+      await freshVoiceClient.whenPlaybackDrained();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:stalled-fallback-wav');
+    } finally {
+      freshVoiceClient.interrupt();
+      audio.decodeImpl = prevDecodeImpl;
+      globalThis.Audio = origAudio;
+      URL.createObjectURL = origCreateUrl;
+      URL.revokeObjectURL = origRevokeUrl;
+      vi.useRealTimers();
     }
   });
 });

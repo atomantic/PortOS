@@ -114,6 +114,24 @@ describe('audio session arbiter', () => {
     stubNavigator({ set type(_v) { throw new TypeError('unsupported'); } });
     expect(() => acquire('playback')()).not.toThrow();
   });
+
+  it('skips redundant navigator.audioSession.type writes when the effective session is unchanged', () => {
+    let writes = 0;
+    let current = 'auto';
+    stubNavigator({
+      get type() { return current; },
+      set type(v) { writes += 1; current = v; },
+    });
+    const releaseMic = acquire('play-and-record');
+    expect(writes).toBe(1);
+    const releasePlayback = acquire('playback');
+    expect(writes).toBe(1);
+    releasePlayback();
+    expect(writes).toBe(1);
+    releaseMic();
+    expect(writes).toBe(2);
+    expect(current).toBe('auto');
+  });
 });
 
 describe('resumeAudioContext', () => {

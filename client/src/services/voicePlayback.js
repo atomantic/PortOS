@@ -4,7 +4,14 @@ import socket from './socket';
 import { throwApiError } from './apiCore.js';
 import { subscribeVisibility } from '../hooks/useVisibilityEvent.js';
 import { acquireAudioSession } from '../lib/audioContext.js';
-import { getVoiceAudioContext, resumeVoiceAudioContext, resumeVoiceContext } from './voiceAudioContext.js';
+import {
+  getVoiceAudioContext,
+  getVoiceAudioElement,
+  isVoiceAudioElementUnlocked,
+  resumeExistingVoiceAudioContext,
+  resumeVoiceAudioContext,
+  resumeVoiceContext,
+} from './voiceAudioContext.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
 import { beginClientVoiceTurn, beginUntaggedServerVoiceTurn, claimVoiceTurnEvent, getVoiceTurn } from './voiceTurn.js';
@@ -120,12 +127,6 @@ export const getVoiceOutputSpectrum = (bars = 12) => {
 // retires decode/queue work AND pending synthesis fetches; a new synthetic
 // reply retires only older fetches. `stoppedTurn` is the turn whose remaining
 // audio was cancelled without the user starting a new turn.
-// Minimal 46-byte 44.1 kHz 16-bit mono silent WAV used to unlock a reusable
-// HTMLAudioElement inside a user gesture on iOS/iPadOS Safari.
-const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAA';
-let fallbackAudio = null;
-let fallbackAudioUnlocked = false;
-
 const playback = {
   queue: Promise.resolve(),
   decoding: new Set(),
@@ -148,30 +149,8 @@ const playback = {
 // capping the wait prevents a single blocked turn from deadlocking `playback.queue`.
 const RESUME_TIMEOUT_MS = 1500;
 const PLAYBACK_WATCHDOG_PAD_MS = 5000;
+const STALL_CHECK_MS = 350;
 const isNonRunningState = (state) => state === 'suspended' || state === 'interrupted' || state === 'closed';
-
-const unlockFallbackAudio = () => {
-  if (fallbackAudioUnlocked || playback.audioElement) return;
-  if (typeof Audio !== 'function') return;
-  try {
-    if (!fallbackAudio) {
-      fallbackAudio = new Audio();
-      fallbackAudio.playsInline = true;
-      fallbackAudio.preload = 'auto';
-    }
-    fallbackAudio.muted = true;
-    fallbackAudio.src = SILENT_WAV_DATA_URI;
-    const playPromise = fallbackAudio.play?.();
-    if (playPromise && typeof playPromise.then === 'function') {
-      playPromise.then(() => {
-        fallbackAudioUnlocked = true;
-        if (!playback.audioElement) {
-          try { fallbackAudio.pause?.(); } catch { /* best-effort */ }
-        }
-      }, () => {});
-    }
-  } catch { /* Best-effort HTMLAudioElement gesture unlock. */ }
-};
 
 const cleanupFallbackAudio = () => {
   const el = playback.audioElement;
@@ -179,8 +158,9 @@ const cleanupFallbackAudio = () => {
   playback.audioElement = null;
   playback.audioUrl = null;
   if (el) {
+    // Pause without removing `src` / calling `load()`: resetting the element's
+    // resource in WebKit can re-arm autoplay gating or emit spurious errors.
     try { el.pause?.(); } catch { /* already paused */ }
-    try { el.removeAttribute?.('src'); el.load?.(); } catch { /* best-effort */ }
   }
   if (url && typeof URL?.revokeObjectURL === 'function') {
     try { URL.revokeObjectURL(url); } catch { /* best-effort */ }
@@ -189,14 +169,15 @@ const cleanupFallbackAudio = () => {
 
 const FALLBACK_UNKNOWN_DURATION_WATCHDOG_MS = 30_000;
 
-// Fallback for iOS/iPadOS Safari when Web Audio stays suspended/interrupted
-// (for example after a mic session transition or outside a user gesture): an
-// unlocked HTMLAudioElement always routes through the media playback channel
-// and keeps playing asynchronously after the gesture ends.
+// Media-element playback for iPadOS Safari (where AudioContext.destination can
+// go silent while getUserMedia / play-and-record is active) and as a fallback
+// when Web Audio stays suspended, interrupted, or clock-stalled: an unmuted
+// gesture-unlocked HTMLAudioElement routes through Apple's AVFoundation media
+// playback pipeline and keeps playing asynchronously after the gesture ends.
 const playWithAudioElement = async (bytes, generation, animation, durationSeconds = 0) => {
-  if (!fallbackAudioUnlocked || !fallbackAudio || !bytes) return false;
+  const el = getVoiceAudioElement();
+  if (!isVoiceAudioElementUnlocked() || !el || !bytes) return false;
   if (typeof Blob !== 'function' || typeof URL?.createObjectURL !== 'function') return false;
-  const el = fallbackAudio;
   if (typeof el.play !== 'function') return false;
   const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
   el.playsInline = true;
@@ -312,10 +293,9 @@ const ensureCtx = () => {
 // Call synchronously from the user's tap/submit so WebKit can start playback
 // before the asynchronous reply arrives. This never opens the microphone.
 export function prepareVoicePlayback() {
-  unlockFallbackAudio();
+  resumeVoiceAudioContext({ busy: Boolean(playback.audioElement) });
   if (!window.AudioContext && !window.webkitAudioContext) return;
   try {
-    resumeVoiceAudioContext();
     ensureOutputGraph(getVoiceAudioContext());
   } catch { /* Native audio unavailable; don't block the typed turn. */ }
 }
@@ -370,6 +350,20 @@ const waitForAvatar = (ready) => new Promise(resolve => {
   Promise.resolve(ready).finally(() => { clearTimeout(timer); resolve(); }).catch(() => {});
 });
 
+const finishPlaybackTurn = (generation, animation, { played = true } = {}) => {
+  animation?.stop();
+  if (generation !== playback.decodeGeneration) return;
+  playback.animation = null;
+  playback.source = null;
+  playback.depth = Math.max(0, playback.depth - 1);
+  // Any speech that finished playing can still be heard by the mic as the room
+  // decays, whichever turn or proactive line it belonged to.
+  if (playback.depth === 0) {
+    releasePlaybackSession();
+    if (played) playback.echoTailUntil = performance.now() + TTS_ECHO_TAIL_MS;
+  }
+};
+
 async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   if (generation !== playback.decodeGeneration) return;
   // Hold the iOS `playback` audio session before resuming/starting so the
@@ -383,6 +377,7 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   playback.animation = animation;
   if (animation) await waitForAvatar(animation.ready);
   if (generation !== playback.decodeGeneration) return;
+
   // Wait for iOS `'interrupted'`/`'suspended'` contexts to resume before calling
   // `src.start()` — starting against a frozen clock produces silence and never
   // fires `onended`, deadlocking the playback queue.
@@ -390,29 +385,30 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   if (generation !== playback.decodeGeneration) return;
   if (!running) {
     const played = await playWithAudioElement(bytes, generation, animation, buffer?.duration || 0);
-    animation?.stop();
-    if (generation !== playback.decodeGeneration) return;
-    playback.animation = null;
-    playback.depth = Math.max(0, playback.depth - 1);
-    if (!played) {
-      console.warn(`[voice] skipping playback: audio context is ${ctx.state}`);
-      if (playback.depth === 0) releasePlaybackSession();
-      return;
+    if (generation === playback.decodeGeneration) {
+      if (played) {
+        markVoiceTiming(`tts.play html-audio (ctx=${ctx.state} muted=${voiceMuted})`);
+      } else {
+        markVoiceTiming(`tts.skip ctx=${ctx.state} fallback=${isVoiceAudioElementUnlocked()}`);
+        console.warn(`[voice] skipping playback: audio context is ${ctx.state}`);
+      }
     }
-    if (playback.depth === 0) {
-      releasePlaybackSession();
-      playback.echoTailUntil = performance.now() + TTS_ECHO_TAIL_MS;
-    }
+    finishPlaybackTurn(generation, animation, { played });
     return;
   }
+
   const src = ctx.createBufferSource();
   src.buffer = buffer;
   const sink = ensureOutputGraph(ctx) || ctx.destination;
   src.connect(sink);
   playback.source = src;
-  playback.startedAt = ctx.currentTime;
+  const startTime = ctx.currentTime;
+  playback.startedAt = startTime;
+  markVoiceTiming(`tts.play webaudio (ctx=${ctx.state} muted=${voiceMuted} vol=${voiceVolume})`);
   animation?.start(() => ctx.currentTime - playback.startedAt);
   let watchdog;
+  let stallTimer;
+  let stalled = false;
   let finish;
   try {
     await new Promise((resolve, reject) => {
@@ -421,32 +417,47 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
       src.onended = resolve;
       const maxMs = Math.max(PLAYBACK_WATCHDOG_PAD_MS, Math.ceil((buffer.duration || 0) * 1000) + PLAYBACK_WATCHDOG_PAD_MS);
       watchdog = setTimeout(resolve, maxMs);
+      // Detect WebKit's zombie `'running'` state where `currentTime` stays frozen
+      // after a mic or background transition, and hand off to HTMLAudioElement.
+      if ((buffer.duration || 0) > 0.15 && isVoiceAudioElementUnlocked()) {
+        stallTimer = setTimeout(() => {
+          if (generation !== playback.decodeGeneration || playback.source !== src) return;
+          if (isNonRunningState(ctx.state) || ctx.currentTime <= startTime + 0.001) {
+            stalled = true;
+            src.onended = null;
+            try { src.stop(); } catch { /* already stopped */ }
+            playback.source = null;
+            resolve();
+          }
+        }, STALL_CHECK_MS);
+      }
       try { src.start(); } catch (error) { reject(error); }
     });
   } catch (error) {
     console.warn('[voice] could not start playback:', error);
   } finally {
     clearTimeout(watchdog);
+    clearTimeout(stallTimer);
     if (playback.finishActive === finish) playback.finishActive = null;
   }
-  animation?.stop();
-  if (generation !== playback.decodeGeneration) return;
-  playback.animation = null;
-  playback.source = null;
-  playback.depth = Math.max(0, playback.depth - 1);
-  // Any speech that finished playing can still be heard by the mic as the room
-  // decays, whichever turn or proactive line it belonged to.
-  if (playback.depth === 0) {
-    releasePlaybackSession();
-    playback.echoTailUntil = performance.now() + TTS_ECHO_TAIL_MS;
+
+  if (stalled && generation === playback.decodeGeneration) {
+    const played = await playWithAudioElement(bytes, generation, animation, buffer.duration || 0);
+    if (generation === playback.decodeGeneration) {
+      markVoiceTiming(played ? 'tts.play html-audio (after-stall)' : 'tts.skip stalled-fallback-failed');
+      if (!played) console.warn('[voice] stalled Web Audio fallback could not start');
+    }
+    finishPlaybackTurn(generation, animation, { played });
+    return;
   }
+  finishPlaybackTurn(generation, animation);
 }
 
 const enqueuePlay = (bytes, { animate = false } = {}) => {
   const generation = playback.decodeGeneration;
   const ctx = ensureCtx();
   // decodeAudioData consumes its buffer; preserve the TTS bytes for Voice Call
-  // and for the HTMLAudioElement fallback if Web Audio is blocked on iPadOS.
+  // and for the HTMLAudioElement fallback if Web Audio is blocked or stalled.
   const decoded = ctx.decodeAudioData(bytes.slice(0)).then(
     (buffer) => {
       if (generation !== playback.decodeGeneration) return;
@@ -455,7 +466,7 @@ const enqueuePlay = (bytes, { animate = false } = {}) => {
     },
     (error) => {
       if (generation !== playback.decodeGeneration) return;
-      if (!fallbackAudioUnlocked) throw error;
+      if (!isVoiceAudioElementUnlocked()) throw error;
       playback.depth += 1;
       playback.queue = playback.queue.then(() => playDecodedVoice(null, bytes, ctx, generation, animate));
     },
@@ -763,7 +774,12 @@ export const joinVoiceOutput = () => {
 // (test/SSR) contexts.
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('focus', claimVoiceOutput);
-  subscribeVisibility((state) => { if (state === 'visible') claimVoiceOutput(); });
+  subscribeVisibility((state) => {
+    if (state === 'visible') {
+      claimVoiceOutput();
+      resumeExistingVoiceAudioContext();
+    }
+  });
   // This module loads lazily (the first time voice is on), usually after the
   // socket connected, so the `connect` handler below has already been missed:
   // join now, or the focused tab stays unclaimed until its next focus event
