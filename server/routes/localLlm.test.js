@@ -55,6 +55,7 @@ vi.mock('../services/localLlm.js', () => ({
   listActiveInstalls: vi.fn(),
   listModels: vi.fn(async () => []),
   listVisionModels: vi.fn(async () => []),
+  listVisionDisabledProviderIds: vi.fn(async () => []),
   listToolUseModels: vi.fn(async () => []),
   listContextPlans: vi.fn(),
   installModel: vi.fn(),

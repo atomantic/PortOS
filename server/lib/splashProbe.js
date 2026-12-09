@@ -1,0 +1,53 @@
+/** Probes the local Splash HTTP server for readiness, served model, context window and vision support. */
+
+import { isLocalInstanceHost } from './localEndpoint.js';
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from './runtimeEnv.js';
+import { SPLASH_MODEL, SPLASH_ORIGIN } from './splashRuntime.js';
+
+export function isLocalSplashProvider(provider) {
+  if (provider?.splashBacked !== true) return false;
+  const raw = String(provider.envVars?.ANTHROPIC_BASE_URL || provider.endpoint || '').trim();
+  if (!raw) return true;
+  try { return isLocalInstanceHost(new URL(raw).hostname); } catch { return false; }
+}
+
+function modelVisionCapability(model) {
+  if (typeof model?.vision === 'boolean') return model.vision;
+  if (Array.isArray(model?.input_modalities)) return model.input_modalities.includes('image');
+  return undefined;
+}
+
+export async function probeSplashEndpoint(expectedModel = SPLASH_MODEL) {
+  if (!usesInstallSidecars()) return { state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
+  const probe = (path) => fetch(`${SPLASH_ORIGIN}${path}`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(1500),
+  }).catch(() => null);
+
+  // Do not infer readiness from a model listing alone: Splash exposes that
+  // route even when its engine is recovering.
+  const ready = await probe('/ready');
+  const readiness = await ready?.json().catch(() => null);
+  if (ready?.status === 503 && readiness?.status === 'unavailable') return { state: 'not-ready' };
+  if (ready?.ok && readiness?.status === 'ready') {
+    const listing = await probe('/v1/models');
+    const body = listing?.ok ? await listing.json().catch(() => null) : null;
+    if (listing && !listing.ok) await listing.body?.cancel().catch(() => null);
+    const models = Array.isArray(body?.data)
+      ? body.data.filter((item) => item?.owned_by === 'splash' && typeof item.id === 'string' && item.id)
+      : [];
+    const model = models.find((item) => item.id === expectedModel) ?? models[0];
+    if (model) {
+      const window = [model.max_model_len, model.context_length].find((value) => Number.isSafeInteger(value) && value > 0);
+      const vision = modelVisionCapability(model);
+      return {
+        state: 'external',
+        model: model.id,
+        ...(window && { servedContextWindow: window }),
+        ...(typeof vision === 'boolean' && { vision }),
+      };
+    }
+  }
+  if (ready) return { state: 'unrecognized' };
+  return { state: 'missing' };
+}

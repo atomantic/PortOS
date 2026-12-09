@@ -81,6 +81,15 @@ vi.mock('./modelManifest.js', () => ({
   recordModelUninstall: vi.fn(async () => false),
 }));
 
+const probeSplashEndpointMock = vi.hoisted(() => vi.fn(async () => ({ state: 'missing' })));
+vi.mock('../lib/splashProbe.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    probeSplashEndpoint: (...args) => probeSplashEndpointMock(...args),
+  };
+});
+
 // The macOS .app upgrade renames / removes / stats REAL absolute paths under
 // /Applications. Model only those in memory — everything else (the temp dir the
 // download actually writes to) keeps the real implementation — so no test can
@@ -1426,6 +1435,29 @@ describe('localLlm', () => {
         { providerId: 'claude-ollama', backend: 'cli', id: 'qwen3.6:35b', name: 'claude-ollama / qwen3.6:35b', vision: true },
         { providerId: 'claude-ollama', backend: 'cli', id: 'llava:latest', name: 'claude-ollama / llava:latest', vision: true },
       ]);
+    });
+
+    it('excludes local Splash providers from vision when live Splash reports vision: false', async () => {
+      probeSplashEndpointMock
+        .mockResolvedValueOnce({ state: 'external', model: 'inkling2-mini', vision: false })
+        .mockResolvedValueOnce({ state: 'external', model: 'inkling2-mini', vision: false });
+      const splashProviders = {
+        providers: [
+          { id: 'splash', type: 'api', splashBacked: true, endpoint: 'http://127.0.0.1:8001/v1', enabled: true, models: ['inkling2-mini'] },
+          { id: 'claude-splash', type: 'cli', command: 'claude', splashBacked: true, envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' }, enabled: true, models: ['inkling2-mini'] },
+          { id: 'remote-splash', type: 'cli', command: 'claude', splashBacked: true, envVars: { ANTHROPIC_BASE_URL: 'http://192.0.2.10:8001' }, enabled: true, models: ['inkling2-mini'] },
+        ],
+      };
+      mocks.providers.getAllProviders.mockResolvedValueOnce(splashProviders).mockResolvedValueOnce(splashProviders);
+
+      const models = await svc.listVisionModels();
+      expect(models.filter((m) => m.providerId === 'claude-splash')).toEqual([]);
+      expect(models.filter((m) => m.providerId === 'remote-splash')).toEqual([
+        { providerId: 'remote-splash', backend: 'cli', id: 'inkling2-mini', name: 'remote-splash / inkling2-mini', vision: true },
+      ]);
+
+      const disabled = await svc.listVisionDisabledProviderIds();
+      expect(disabled).toEqual(['splash', 'claude-splash']);
     });
   });
 

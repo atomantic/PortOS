@@ -10,7 +10,7 @@ import { isAppleSilicon } from '../../lib/platform.js'
 import { captureSystemCapabilities, isHardwareCompatible, withHardwareCompatibility } from '../../lib/systemCapabilities.js'
 import { searchHuggingFaceModels, enrichCatalogWithVariants, applyMeasuredFit } from '../../services/huggingFaceCatalog.js'
 import { getMeasuredFits } from '../../services/localModelAssessmentStore.js'
-import { listModels, listVisionModels, listToolUseModels, listContextPlans } from '../../services/localLlm.js'
+import { listModels, listVisionModels, listVisionDisabledProviderIds, listToolUseModels, listContextPlans } from '../../services/localLlm.js'
 import { checkConversationalGemmaAccess } from '../../services/voice/conversationalGemmaAccess.js'
 import {
   cancelConversationalGemmaSetup,
@@ -45,7 +45,11 @@ router.post('/conversational-gemma/cancel', asyncHandler(async (_req, res) => {
 // both backends, tagged with the provider id that serves them. Powers the
 // LoRA caption-model picker.
 router.get('/vision-models', asyncHandler(async (_req, res) => {
-  res.json({ models: await listVisionModels() })
+  const [models, disabledProviderIds] = await Promise.all([
+    listVisionModels(),
+    listVisionDisabledProviderIds(),
+  ])
+  res.json({ models, ...(disabledProviderIds.length ? { disabledProviderIds } : {}) })
 }))
 
 // GET /api/local-llm/context-plans — per installed Ollama model: KV-cache size at each

@@ -210,4 +210,16 @@ describe('Splash endpoint probing', () => {
     await expect(probeSplashEndpoint()).resolves.toEqual({ state: 'missing' });
     expect(fetchProbe).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    [{ vision: true, input_modalities: ['text', 'image'] }, true],
+    [{ vision: false, input_modalities: ['text'] }, false],
+    [{ input_modalities: ['text', 'image'] }, true],
+    [{ input_modalities: ['text'] }, false],
+  ])('reports Splash model vision capability from /v1/models (%j)', async (fields, vision) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(ready()).mockResolvedValueOnce(Response.json({
+      data: [{ id: SPLASH_MODEL, owned_by: 'splash', ...fields }],
+    })));
+    await expect(probeSplashEndpoint()).resolves.toEqual({ state: 'external', model: SPLASH_MODEL, vision });
+  });
 });

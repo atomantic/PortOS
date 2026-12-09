@@ -22,6 +22,12 @@ import { pruneFinishedJobs, retainFinishedJob } from './jobRetention.js';
 
 const jobs = new Map();
 const completions = new Map();
+const FATAL_PROVIDER_ERROR_CODES = new Set([
+  'SPLASH_VISION_DISABLED',
+  'NOT_VISION_CAPABLE',
+  'PROVIDER_NOT_FOUND',
+  'PROVIDER_DISABLED',
+]);
 
 // A generation prompt describes intended output, not what is visible in the
 // resulting image. Only a saved visual analysis can skip the vision step.
@@ -100,6 +106,7 @@ async function run(job, { providerId, model, effort, render }) {
       model,
       effort,
     }).catch((err) => {
+      if (FATAL_PROVIDER_ERROR_CODES.has(err?.code)) throw err;
       console.warn(`⚠️ mood-board ${boardId} item ${item.id} analysis failed: ${err.message}`);
       return null;
     });

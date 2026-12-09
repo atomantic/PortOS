@@ -1,4 +1,4 @@
-import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
+import { getNavPageForPath, PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
 /**
  * Reverse-engineer an image-gen and/or video-gen prompt from a still or clip.
@@ -25,6 +25,7 @@ import { extractJson } from '../lib/jsonExtract.js';
 import { PATHS, resolveGalleryImage } from '../lib/fileUtils.js';
 import { extractEvaluationFrames, safeUnder } from '../lib/ffmpeg.js';
 import { canShowImagesToolFree } from '../lib/imageReviewProviders.js';
+import { isLocalSplashProvider, probeSplashEndpoint } from '../lib/splashProbe.js';
 import {
   assertVisionRunUsedImages,
   resolveEffectiveModel,
@@ -162,6 +163,21 @@ export function parsePromptFromMediaJson(raw, targets) {
   };
 }
 
+const RUNTIMES_PAGE_BREADCRUMB = getNavPageForPath('/models/llms-runtimes')?.breadcrumb ?? 'the Runtimes page';
+const SPLASH_VISION_DISABLED_MESSAGE =
+  `Splash is currently running without vision. Open ${RUNTIMES_PAGE_BREADCRUMB} → Splash, stop Splash, choose Prepare, then Start again to enable image analysis.`;
+
+async function assertSplashVisionReady(provider) {
+  if (!isLocalSplashProvider(provider)) return;
+  const probe = await probeSplashEndpoint().catch(() => null);
+  if (probe?.state === 'external' && probe.vision === false) {
+    throw new ServerError(SPLASH_VISION_DISABLED_MESSAGE, {
+      status: 400,
+      code: 'SPLASH_VISION_DISABLED',
+    });
+  }
+}
+
 function assertVisionProvider(provider) {
   if (!provider) {
     throw new ServerError('Provider not found', { status: 404, code: 'PROVIDER_NOT_FOUND' });
@@ -289,7 +305,14 @@ async function runVision({ provider, kind, model, effort, prompt, screenshots })
     timeout,
     ...(cli ? { toolFree: true, allowFallback: false } : {}),
   }).catch((err) => {
-    throw new ServerError(err?.message || 'Vision prompt failed', {
+    const rawMsg = err?.message || 'Vision prompt failed';
+    if (provider?.splashBacked === true && /does not support image inputs/i.test(rawMsg)) {
+      throw new ServerError(SPLASH_VISION_DISABLED_MESSAGE, {
+        status: 400,
+        code: 'SPLASH_VISION_DISABLED',
+      });
+    }
+    throw new ServerError(rawMsg, {
       status: 502,
       code: 'PROMPT_FROM_MEDIA_FAILED',
     });
@@ -318,6 +341,7 @@ export async function promptFromMedia({
 
   const provider = await getProviderById(providerId);
   const kind = assertVisionProvider(provider);
+  await assertSplashVisionReady(provider);
   const selectedModel = resolveEffectiveModel(provider, model) || '';
   if (!selectedModel && provider.type === 'api') {
     throw new ServerError('Model is required', { status: 400, code: 'MODEL_REQUIRED' });

@@ -33,6 +33,11 @@ export default function useVisionModelIds(enabled = true) {
           if (m.id) idsByProvider[m.providerId].add(m.id);
         }
         for (const providerId of LOCAL_LLM_PROVIDER_IDS) idsByProvider[providerId] ||= new Set();
+        // A live local runtime explicitly reporting `vision: false` (e.g. Splash
+        // running without its vision projector) overrides the model-name regex.
+        for (const providerId of res?.disabledProviderIds || []) {
+          if (typeof providerId === 'string' && providerId) idsByProvider[providerId] = false;
+        }
         setState({ idsByProvider, loaded: true });
       })
       .catch(() => { if (!canceled) setState({ idsByProvider: null, loaded: true }); });
