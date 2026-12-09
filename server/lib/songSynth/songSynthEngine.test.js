@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { compileSongSynth } from './songSynthLanguage.js';
+import { createSongSynthEngine, encodeSongSynthWav, renderSongSynth } from './songSynthEngine.js';
+import { validateSongSynthScore } from './songSynthScore.js';
+
+const RATE = 22050;
+const scoreOf = (source) => {
+  const checked = validateSongSynthScore(compileSongSynth(source));
+  if (!checked.ok) throw new Error(checked.error);
+  return checked.score;
+};
+const peak = (samples, from = 0, to = samples.length) => {
+  let max = 0;
+  for (let i = from; i < to; i += 1) max = Math.max(max, Math.abs(samples[i]));
+  return max;
+};
+
+const SONG = `
+const kick = sound("kick*4").gain(0.9);
+const bass = note("c2*8").sound("sawtooth").lpf(600).gain(0.8).duck(0.7);
+const lead = note("<c4 e4>").sound("supersaw").room(0.4).delay(0.3).chorus(0.4).phaser(0.3).gain(0.5);
+export default song({ bpm: 120, bars: 2 }, { kick, bass, 0.5: { lead } });`;
+
+describe('song synth engine', () => {
+  it('renders bounded, finite, repeatable audio for every sound and effect', () => {
+    const all = scoreOf(`
+      const drums = sound("kick snare clap hat openhat rim tom crash ride cowbell shaker ~");
+      const waves = note("c3 e3 g3 b3 c4 e4 g4").sound("sine triangle sawtooth square pulse supersaw noise")
+        .lpf(2000).lpenv(2).hpf(80).drive(0.4).sub(0.5).noise(0.1).glide(0.05).vibrato(0.2).ftype("ladder");
+      const voice = note("c4 e4").sound("sawtooth").vowel("<a o>").fm(2);
+      const bell = note("c5*4").sound("sine").fm(4).fmh(3.5).fmdecay(0.3).bushpf(200).buslpf(sine.exp(400, 8000));
+      export default song({ bpm: 90, bars: 1 }, { drums, waves, voice, bell });`);
+    const first = renderSongSynth(all, { sampleRate: RATE });
+    const second = renderSongSynth(all, { sampleRate: RATE });
+    expect(first.left.every(Number.isFinite) && first.right.every(Number.isFinite)).toBe(true);
+    expect(peak(first.left)).toBeGreaterThan(0.05);
+    expect(peak(first.left)).toBeLessThanOrEqual(0.999);
+    expect(Array.from(first.left.subarray(0, 4000))).toEqual(Array.from(second.left.subarray(0, 4000)));
+  });
+
+  it('keeps a track silent until the intensity reaches its group, and obeys track levels', () => {
+    const score = scoreOf(SONG);
+    const solo = (configure) => {
+      const engine = createSongSynthEngine(score, RATE, { intensity: 0 });
+      configure(engine);
+      const taps = score.tracks.map(() => new Float32Array(RATE));
+      const out = [new Float32Array(RATE), new Float32Array(RATE)];
+      engine.process(out[0], out[1], RATE, taps);
+      engine.trackPeaks.fill(0);
+      engine.process(out[0], out[1], RATE);
+      return Array.from(engine.trackPeaks);
+    };
+    const quiet = solo(() => {});
+    expect(quiet[0]).toBeGreaterThan(0.1);
+    expect(quiet[2]).toBe(0);
+    const full = solo((engine) => engine.setIntensity(1));
+    expect(full[2]).toBeGreaterThan(0.01);
+    const muted = solo((engine) => engine.setTrackLevel('kick', 0));
+    expect(muted[0]).toBeLessThan(0.001);
+  });
+
+  it('loops, reports its place, and seeks into a held note', () => {
+    const score = scoreOf('const pad = note("c3").slow(2).sound("sawtooth").gain(0.5);\nexport default song({ bpm: 120, bars: 2 }, { pad });');
+    const engine = createSongSynthEngine(score, RATE);
+    const left = new Float32Array(RATE);
+    const right = new Float32Array(RATE);
+    engine.seek(2.5);
+    expect(engine.position()).toBeCloseTo(2.5, 2);
+    engine.process(left, right, RATE);
+    // The four-second note began before the seek point and still sounds.
+    expect(peak(left, 0, 2000)).toBeGreaterThan(0.02);
+    engine.process(left, right, RATE);
+    expect(engine.loops()).toBe(1);
+    expect(engine.position()).toBeCloseTo(0.5, 2);
+  });
+
+  it('swaps the song in place and keeps the bar position', () => {
+    const engine = createSongSynthEngine(scoreOf(SONG), RATE);
+    const buffer = [new Float32Array(RATE), new Float32Array(RATE)];
+    engine.process(buffer[0], buffer[1], RATE);
+    engine.setScore(scoreOf(SONG.replace('bpm: 120', 'bpm: 60')));
+    // One second at 120 BPM is half a bar; half a bar at 60 BPM is two seconds.
+    expect(engine.position()).toBeCloseTo(2, 2);
+    expect(engine.trackNames()).toEqual(['kick', 'bass', 'lead']);
+  });
+
+  it('pictures each track as min/max peaks and encodes a stereo WAV', () => {
+    const score = scoreOf(SONG);
+    const { left, right, peaks } = renderSongSynth(score, { sampleRate: RATE, seconds: 1, peakBuckets: 16 });
+    expect(peaks).toHaveLength(3);
+    expect(peaks[0]).toHaveLength(32);
+    expect(Math.min(...peaks[0])).toBeLessThan(-0.05);
+    const wav = new DataView(encodeSongSynthWav(left, right, RATE));
+    expect(wav.byteLength).toBe(44 + RATE * 4);
+    expect(String.fromCharCode(wav.getUint8(0), wav.getUint8(1), wav.getUint8(2), wav.getUint8(3))).toBe('RIFF');
+    expect(wav.getUint32(24, true)).toBe(RATE);
+    expect(wav.getUint16(22, true)).toBe(2);
+  });
+});

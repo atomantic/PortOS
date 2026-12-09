@@ -1,0 +1,275 @@
+/**
+ * Page-side playback session for the PortOS Synth music language.
+ *
+ * Lazy-imported when the user picks the language. The engine
+ * (`songSynthEngine.js`) runs in an AudioWorklet built from its own source
+ * text, so there is no WASM, no sample download and nothing fetched at play
+ * time. Saving a take renders the score offline in a worker instead of
+ * recording the speakers, so a 60-second take is ready in a few seconds.
+ *
+ * `createSynthSession()` has the same surface as the Walzer session, so the
+ * code player drives either engine the same way.
+ */
+
+import engineSource from '../../../../server/lib/songSynth/songSynthEngine.js?raw';
+import { encodeSongSynthWav, renderSongSynth } from '../../../../server/lib/songSynth/songSynthEngine.js';
+import { songSynthPreview, validateSongSynthScore } from '../../../../server/lib/songSynth/songSynthScore.js';
+import { moduleSourceAsScript } from './synthFrame';
+
+export const SYNTH_DEFAULT_INTENSITY = 1;
+const RENDER_SAMPLE_RATE = 48000;
+const STATUS_QUANTA = 8;
+
+/**
+ * Check a compile result from the sandbox frame. Returns `{ ok, score,
+ * engineScore }` (`score` is the lane picture, `engineScore` what plays) or
+ * `{ ok: false, error }`.
+ */
+export function validateSynthScore(result) {
+  const checked = validateSongSynthScore(result?.score);
+  if (!checked.ok) return checked;
+  return { ok: true, score: songSynthPreview(checked.score), engineScore: checked.score };
+}
+
+// The worklet module: the engine's own source plus a thin processor. A
+// processor must be a class; that is the AudioWorklet contract.
+const WORKLET_SOURCE = `${moduleSourceAsScript(engineSource)}
+class PortosSongSynthProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.engine = null;
+    this.quanta = 0;
+    this.port.onmessage = (event) => {
+      const msg = event.data || {};
+      if (msg.type === 'load') {
+        if (this.engine) this.engine.setScore(msg.score);
+        else this.engine = createSongSynthEngine(msg.score, sampleRate, { intensity: msg.intensity });
+        if (typeof msg.position === 'number') this.engine.seek(msg.position);
+        for (const [name, level] of msg.levels || []) this.engine.setTrackLevel(name, level);
+      } else if (!this.engine) return;
+      else if (msg.type === 'seek') this.engine.seek(msg.seconds);
+      else if (msg.type === 'intensity') this.engine.setIntensity(msg.value);
+      else if (msg.type === 'level') this.engine.setTrackLevel(msg.name, msg.level);
+    };
+  }
+  process(_inputs, outputs) {
+    const out = outputs[0];
+    if (!this.engine || !out || out.length < 2) return true;
+    this.engine.process(out[0], out[1], out[0].length);
+    this.quanta += 1;
+    if (this.quanta >= ${STATUS_QUANTA}) {
+      this.quanta = 0;
+      const peaks = this.engine.trackPeaks.slice();
+      this.engine.trackPeaks.fill(0);
+      this.port.postMessage({ position: this.engine.position(), loops: this.engine.loops(), at: currentTime, peaks });
+    }
+    return true;
+  }
+}
+registerProcessor('portos-song-synth', PortosSongSynthProcessor);
+`;
+
+let renderWorker = null;
+let renderSerial = 0;
+const renderJobs = new Map();
+
+const getRenderWorker = () => {
+  if (renderWorker || typeof Worker === 'undefined') return renderWorker;
+  renderWorker = new Worker(new URL('./synthRenderWorker.js', import.meta.url), { type: 'module' });
+  renderWorker.onmessage = (event) => {
+    const { id, progress, wav, peaks, error } = event.data || {};
+    const job = renderJobs.get(id);
+    if (!job) return;
+    if (typeof progress === 'number') { job.onProgress?.(progress); return; }
+    renderJobs.delete(id);
+    if (error) job.reject(new Error(error));
+    else job.resolve(wav || peaks);
+  };
+  renderWorker.onerror = (event) => {
+    for (const job of renderJobs.values()) job.reject(new Error(event?.message || 'The render worker failed'));
+    renderJobs.clear();
+    renderWorker = null;
+  };
+  return renderWorker;
+};
+
+const renderInWorker = (request, onProgress) => {
+  const worker = getRenderWorker();
+  if (!worker) return null;
+  return new Promise((resolve, reject) => {
+    renderSerial += 1;
+    renderJobs.set(renderSerial, { resolve, reject, onProgress });
+    worker.postMessage({ id: renderSerial, ...request });
+  });
+};
+
+/** A WAV (ArrayBuffer) of `seconds` of the score, rendered offline. */
+export async function renderSynthWav(engineScore, { seconds, intensity = SYNTH_DEFAULT_INTENSITY, levels = {}, onProgress } = {}) {
+  const request = { kind: 'wav', score: engineScore, seconds, sampleRate: RENDER_SAMPLE_RATE, intensity, levels };
+  const fromWorker = renderInWorker(request, onProgress);
+  if (fromWorker) return fromWorker;
+  const rendered = renderSongSynth(engineScore, { ...request, onProgress });
+  return encodeSongSynthWav(rendered.left, rendered.right, rendered.sampleRate);
+}
+
+/** Per-track waveform peaks over one loop: a Float32Array of min/max pairs per track. */
+export async function renderSynthPeaks(engineScore, buckets) {
+  const request = { kind: 'peaks', score: engineScore, sampleRate: 22050, buckets };
+  return renderInWorker(request) || renderSongSynth(engineScore, { sampleRate: 22050, peakBuckets: buckets }).peaks;
+}
+
+/**
+ * Create a disposable playback session. Call `play()` from a user gesture.
+ */
+export function createSynthSession({
+  AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext,
+  WorkletNodeCtor = globalThis.AudioWorkletNode,
+} = {}) {
+  let context = null;
+  let node = null;
+  let analyserNode = null;
+  let moduleReady = null;
+  let playing = false;
+  let paused = false;
+  let loaded = null;
+  let intensity = SYNTH_DEFAULT_INTENSITY;
+  let heldAt = 0;
+  let loopCount = 0;
+  // The engine's last report: where it was, and the audio clock then.
+  let reported = { position: 0, at: 0 };
+  let trackPeaks = null;
+  const levels = new Map();
+
+  const ensureNode = async () => {
+    if (!AudioContextCtor || !WorkletNodeCtor) throw new Error('This browser cannot run the PortOS Synth engine (no AudioWorklet).');
+    if (!context || context.state === 'closed') {
+      context = new AudioContextCtor({ latencyHint: 'interactive' });
+      node = null;
+      moduleReady = null;
+    }
+    const ctx = context;
+    if (!moduleReady) {
+      const url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'application/javascript' }));
+      moduleReady = ctx.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+    }
+    await moduleReady;
+    if (context !== ctx) throw new Error('Playback was stopped before it started.');
+    if (!node) {
+      node = new WorkletNodeCtor(ctx, 'portos-song-synth', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+      node.port.onmessage = (event) => {
+        const msg = event.data || {};
+        if (typeof msg.position !== 'number') return;
+        reported = { position: msg.position, at: msg.at };
+        loopCount = msg.loops;
+        trackPeaks = msg.peaks;
+      };
+      analyserNode = typeof ctx.createAnalyser === 'function' ? ctx.createAnalyser() : null;
+      if (analyserNode) {
+        analyserNode.fftSize = 2048;
+        node.connect(analyserNode);
+        analyserNode.connect(ctx.destination);
+      } else node.connect(ctx.destination);
+    }
+    return { ctx, active: node };
+  };
+
+  const position = () => {
+    if (!playing || !context || !loaded) return heldAt;
+    const seconds = loaded.engineScore.seconds;
+    const moved = reported.position + Math.max(0, context.currentTime - reported.at);
+    return ((moved % seconds) + seconds) % seconds;
+  };
+
+  const send = (message) => node?.port.postMessage(message);
+
+  const play = async (validated, from = heldAt) => {
+    loaded = validated;
+    const startAt = Number.isFinite(from) ? Math.max(0, from) : 0;
+    const { ctx, active } = await ensureNode();
+    active.port.postMessage({ type: 'load', score: validated.engineScore, position: startAt, intensity, levels: [...levels] });
+    reported = { position: startAt, at: ctx.currentTime };
+    heldAt = startAt;
+    if (ctx.state === 'suspended') await ctx.resume();
+    playing = true;
+    paused = false;
+  };
+
+  const update = async (validated) => {
+    if (!node || !playing) return null;
+    loaded = validated;
+    send({ type: 'load', score: validated.engineScore, intensity, levels: [...levels] });
+    return {};
+  };
+
+  const pause = async () => {
+    if (!context || !playing) return;
+    heldAt = position();
+    playing = false;
+    paused = true;
+    await context.suspend();
+  };
+
+  const resume = async () => {
+    if (!context || playing) return;
+    reported = { position: heldAt, at: context.currentTime };
+    await context.resume();
+    playing = true;
+    paused = false;
+  };
+
+  const seek = async (seconds) => {
+    const next = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+    heldAt = next;
+    if (context) reported = { position: next, at: context.currentTime };
+    send({ type: 'seek', seconds: next });
+  };
+
+  const stop = () => {
+    heldAt = position();
+    playing = false;
+    paused = false;
+    node = null;
+    analyserNode = null;
+    moduleReady = null;
+    trackPeaks = null;
+    if (context) {
+      const ctx = context;
+      context = null;
+      if (ctx.state !== 'closed') ctx.close().catch(() => {});
+    }
+  };
+
+  const record = async (seconds, onProgress) => {
+    if (!loaded) throw new Error('Play the song before saving a take.');
+    const secs = Number(seconds);
+    if (!Number.isFinite(secs) || secs <= 0) throw new Error('Choose a take length before saving.');
+    return renderSynthWav(loaded.engineScore, { seconds: secs, intensity, levels: Object.fromEntries(levels), onProgress });
+  };
+
+  return {
+    play,
+    update,
+    pause,
+    resume,
+    seek,
+    stop,
+    isPlaying: () => playing,
+    isPaused: () => paused,
+    position,
+    loops: () => loopCount,
+    setIntensity: (value) => {
+      intensity = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : SYNTH_DEFAULT_INTENSITY;
+      send({ type: 'intensity', value: intensity });
+    },
+    intensity: () => intensity,
+    setTrackLevel: (name, level) => {
+      if (typeof name !== 'string' || !name) return;
+      if (typeof level === 'number' && Number.isFinite(level)) levels.set(name, level);
+      else levels.delete(name);
+      send({ type: 'level', name, level: levels.get(name) });
+    },
+    analyser: () => analyserNode,
+    trackPeaks: () => trackPeaks,
+    record,
+  };
+}

@@ -1,0 +1,760 @@
+/**
+ * PortOS Synth song language: turns a song module (notation strings and chained part methods) into a plain JSON score.
+ *
+ * This file has no imports on purpose. The client inlines its source into a
+ * network-blocked sandbox frame, so authored song code never runs in the
+ * PortOS origin; only the JSON score leaves the frame. The engine
+ * (`songSynthEngine.js`) plays that score.
+ *
+ * The shape of the language (named parts, bar-long notation strings, chained
+ * sound methods, intensity groups in `song()`) follows Walzer
+ * (github.com/DominikScholz/walzer, MIT, Copyright (c) 2026 Dominik Scholz).
+ * The notation's symbols come from Tidal Cycles' mini-notation, and `x(3,8)`
+ * rhythms follow E. Bjorklund's algorithm. This is an independent
+ * implementation; none of their code is used.
+ */
+
+export const SONG_SYNTH_VERSION = '1.0.0';
+
+export const SONG_SYNTH_LIMITS = Object.freeze({
+  bars: 256,
+  seconds: 900,
+  tracks: 32,
+  layers: 64,
+  notes: 60000,
+  notation: 4000,
+  name: 60,
+});
+
+const fail = (message) => { throw new Error(message); };
+const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+const clampNumber = (value, min, max) => Math.min(max, Math.max(min, value));
+
+// ---------------------------------------------------------------------------
+// Seeded randomness: the same song always compiles to the same score.
+
+/** A 0..1 hash of two integers. */
+export const hashUnit = (a, b) => {
+  let h = (Math.imul(a | 0, 0x9e3779b1) ^ Math.imul((b | 0) + 0x7f4a7c15, 0x85ebca6b)) >>> 0;
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d) >>> 0;
+  h ^= h >>> 12; h = Math.imul(h, 0x297a2d39) >>> 0;
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+};
+
+// ---------------------------------------------------------------------------
+// Notation: one string is one round (a bar unless .fast()/.slow() says otherwise).
+
+const WORD_CHAR = /[A-Za-z0-9#.\-:+/]/;
+
+function parseNotation(source) {
+  const text = String(source);
+  if (text.length > SONG_SYNTH_LIMITS.notation) fail(`A notation string is longer than ${SONG_SYNTH_LIMITS.notation} characters.`);
+  let at = 0;
+  const peek = () => text[at];
+  const skipSpace = () => { while (at < text.length && /\s/.test(text[at])) at += 1; };
+  const bad = (what) => fail(`Notation "${text.length > 60 ? `${text.slice(0, 57)}…` : text}": ${what} at character ${at + 1}.`);
+
+  const readNumber = () => {
+    const start = at;
+    while (at < text.length && /[0-9.]/.test(text[at])) at += 1;
+    const value = Number(text.slice(start, at));
+    if (start === at || !Number.isFinite(value)) bad('expected a number');
+    return value;
+  };
+
+  const readStep = (closer) => {
+    let node;
+    const ch = peek();
+    if (ch === '[') { at += 1; node = readStack(']'); } else if (ch === '<') {
+      at += 1;
+      const inner = readStack('>');
+      const seqs = inner.type === 'par' ? inner.seqs : [inner];
+      const alts = seqs.map((seq) => ({ type: 'alt', steps: seq.steps.map((step) => step.node) }));
+      node = alts.length === 1 ? alts[0] : { type: 'par', seqs: alts.map((alt) => ({ type: 'seq', steps: [{ node: alt, weight: 1 }] })) };
+    } else if (ch === '~') { at += 1; node = { type: 'rest' }; } else if (ch === '_') { at += 1; return { hold: true }; } else if (ch !== undefined && WORD_CHAR.test(ch)) {
+      const start = at;
+      while (at < text.length && WORD_CHAR.test(text[at])) at += 1;
+      node = { type: 'atom', value: text.slice(start, at) };
+    } else bad(ch === undefined ? `missing "${closer}"` : `unexpected "${ch}"`);
+
+    let weight = 1;
+    let copies = 1;
+    for (;;) {
+      const mod = peek();
+      if (mod === '*') {
+        at += 1;
+        const times = readNumber();
+        if (!(times >= 1 && times <= 64 && Number.isInteger(times))) bad('"*" takes a whole number from 1 to 64');
+        node = { type: 'fast', node, times };
+      } else if (mod === '!') {
+        at += 1;
+        copies = /[0-9]/.test(peek() || '') ? readNumber() : 2;
+        if (!(copies >= 1 && copies <= 64 && Number.isInteger(copies))) bad('"!" takes a whole number from 1 to 64');
+      } else if (mod === '@') {
+        at += 1;
+        weight = readNumber();
+        if (!(weight > 0 && weight <= 64)) bad('"@" takes a length from 0 to 64');
+      } else if (mod === '?') {
+        at += 1;
+        node = { type: 'maybe', node, chance: /[0-9.]/.test(peek() || '') ? clampNumber(readNumber(), 0, 1) : 0.5 };
+      } else if (mod === '(') {
+        at += 1;
+        skipSpace();
+        const hits = readNumber(); skipSpace();
+        if (peek() !== ',') bad('a rhythm is written "(hits,steps)"');
+        at += 1; skipSpace();
+        const steps = readNumber(); skipSpace();
+        let rotate = 0;
+        if (peek() === ',') { at += 1; skipSpace(); rotate = readNumber(); skipSpace(); }
+        if (peek() !== ')') bad('missing ")"');
+        at += 1;
+        if (!(Number.isInteger(hits) && Number.isInteger(steps) && steps >= 1 && steps <= 64 && hits >= 0 && hits <= steps)) bad('a rhythm needs 0 to "steps" hits and at most 64 steps');
+        node = { type: 'euclid', node, hits, steps, rotate: Math.round(rotate) };
+      } else break;
+    }
+    return { node, weight, copies };
+  };
+
+  function readStack(closer) {
+    const seqs = [];
+    let steps = [];
+    for (;;) {
+      skipSpace();
+      const ch = peek();
+      if (ch === undefined) { if (closer) bad(`missing "${closer}"`); break; }
+      if (closer && ch === closer) { at += 1; break; }
+      if (ch === ',') { at += 1; seqs.push({ type: 'seq', steps }); steps = []; continue; }
+      if (ch === ']' || ch === '>') bad(`unexpected "${ch}"`);
+      const step = readStep(closer);
+      if (step.hold) {
+        if (!steps.length) bad('"_" needs a step before it');
+        steps[steps.length - 1].weight += 1;
+      } else for (let copy = 0; copy < step.copies; copy += 1) steps.push({ node: step.node, weight: step.weight });
+    }
+    seqs.push({ type: 'seq', steps });
+    return seqs.length === 1 ? seqs[0] : { type: 'par', seqs };
+  }
+
+  const tree = readStack(null);
+  return tree;
+}
+
+/** Bjorklund's evenly spread rhythm: `hits` onsets over `steps`. */
+function euclidSteps(hits, steps, rotate) {
+  const pattern = [];
+  for (let step = 0; step < steps; step += 1) pattern.push(((step * hits) % steps) < hits);
+  const shift = ((rotate % steps) + steps) % steps;
+  return pattern.map((_, index) => pattern[(index + shift) % steps]);
+}
+
+/** Events of one round: `{ start, length, value }` with times as fractions of the round. */
+function queryNotation(tree, round, seed) {
+  const out = [];
+  const emit = (node, start, length, iteration) => {
+    if (node.type === 'atom') out.push({ start, length, value: node.value });
+    else if (node.type === 'seq') {
+      let total = 0;
+      for (const step of node.steps) total += step.weight;
+      let acc = 0;
+      for (const step of node.steps) {
+        emit(step.node, start + (acc / total) * length, (step.weight / total) * length, iteration);
+        acc += step.weight;
+      }
+    } else if (node.type === 'par') for (const seq of node.seqs) emit(seq, start, length, iteration);
+    else if (node.type === 'alt') {
+      const count = node.steps.length;
+      if (count) emit(node.steps[iteration % count], start, length, Math.floor(iteration / count));
+    } else if (node.type === 'fast') {
+      for (let i = 0; i < node.times; i += 1) emit(node.node, start + (i * length) / node.times, length / node.times, iteration * node.times + i);
+    } else if (node.type === 'euclid') {
+      const pattern = euclidSteps(node.hits, node.steps, node.rotate);
+      pattern.forEach((on, i) => { if (on) emit(node.node, start + (i * length) / node.steps, length / node.steps, iteration); });
+    } else if (node.type === 'maybe') {
+      if (hashUnit(seed + round * 7919, Math.round(start * 100000)) >= node.chance) emit(node.node, start, length, iteration);
+    }
+  };
+  emit(tree, 0, 1, round);
+  out.sort((a, b) => a.start - b.start);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Pitch and harmony.
+
+const NOTE_OFFSETS = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+
+/** "c4" → 60 (middle C), "f#2", "bb3"; a bare letter sits in octave 3; a number is MIDI. */
+export function noteNumber(value) {
+  if (isNumber(value)) return value;
+  const text = String(value).trim();
+  const match = /^([a-gA-G])([#sb]*)(-?\d+)?$/.exec(text);
+  if (!match) {
+    const number = Number(text);
+    if (text !== '' && Number.isFinite(number)) return number;
+    fail(`"${text}" is not a note. Write notes as c3, f#2 or bb4.`);
+  }
+  let pitch = NOTE_OFFSETS[match[1].toLowerCase()];
+  for (const accidental of match[2]) pitch += accidental === 'b' ? -1 : 1;
+  const octave = match[3] === undefined ? 3 : Number(match[3]);
+  return (octave + 1) * 12 + pitch;
+}
+
+const CHORD_QUALITIES = {
+  '': [0, 4, 7], M: [0, 4, 7], maj: [0, 4, 7], m: [0, 3, 7], min: [0, 3, 7],
+  dim: [0, 3, 6], aug: [0, 4, 8], sus2: [0, 2, 7], sus4: [0, 5, 7], sus: [0, 5, 7],
+  5: [0, 7], 6: [0, 4, 7, 9], m6: [0, 3, 7, 9],
+  7: [0, 4, 7, 10], maj7: [0, 4, 7, 11], M7: [0, 4, 7, 11], m7: [0, 3, 7, 10], min7: [0, 3, 7, 10],
+  mM7: [0, 3, 7, 11], m7b5: [0, 3, 6, 10], dim7: [0, 3, 6, 9], '7sus4': [0, 5, 7, 10],
+  9: [0, 4, 7, 10, 14], maj9: [0, 4, 7, 11, 14], M9: [0, 4, 7, 11, 14], m9: [0, 3, 7, 10, 14],
+  add9: [0, 4, 7, 14], madd9: [0, 3, 7, 14], 69: [0, 4, 7, 9, 14],
+  11: [0, 7, 10, 14, 17], m11: [0, 3, 7, 10, 14, 17], 13: [0, 4, 10, 14, 21],
+};
+
+/** "Am7", "F#maj7", "C/E" → `{ root, tones, bass }` with root as a pitch class. */
+function parseChord(symbol) {
+  const text = String(symbol).trim();
+  const match = /^([A-G])([#b]?)([^/]*)(?:\/([A-G])([#b]?))?$/.exec(text);
+  if (!match) fail(`"${text}" is not a chord. Write chords as Am7, F#maj7 or C/E.`);
+  const pitchClass = (letter, accidental) => (NOTE_OFFSETS[letter.toLowerCase()] + (accidental === '#' ? 1 : accidental === 'b' ? -1 : 0) + 12) % 12;
+  const tones = CHORD_QUALITIES[match[3]];
+  if (!tones) fail(`"${text}": the chord type "${match[3]}" is not known. Try m, 7, maj7, m7, m9, sus4, dim, aug, add9.`);
+  return {
+    root: pitchClass(match[1], match[2]),
+    tones,
+    bass: match[4] ? pitchClass(match[4], match[5]) : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Signals: values that move over the song, in bars.
+
+function makeSignal(spec) {
+  const next = (patch) => makeSignal({ ...spec, ...patch });
+  const needNumber = (value, what) => (isNumber(value) ? value : fail(`${spec.shape}.${what}() takes numbers.`));
+  return Object.freeze({
+    __signal: spec,
+    /** Maps 0..1 onto `low`..`high`. */
+    range: (low, high) => next({ low: needNumber(low, 'range'), high: needNumber(high, 'range'), exp: false }),
+    /** Like range(), on a ratio scale: right for frequencies. */
+    exp: (low, high) => {
+      if (!(needNumber(low, 'exp') > 0 && needNumber(high, 'exp') > 0)) fail(`${spec.shape}.exp() takes two numbers above 0.`);
+      return next({ low, high, exp: true });
+    },
+    /** One sweep takes `bars` bars. */
+    slow: (bars) => next({ period: spec.period * (needNumber(bars, 'slow') > 0 ? bars : fail('slow() takes a number above 0.')) }),
+    fast: (times) => next({ period: spec.period / (needNumber(times, 'fast') > 0 ? times : fail('fast() takes a number above 0.')) }),
+    /** Starts the sweep `turns` of a cycle in (0..1). */
+    phase: (turns) => next({ phase: needNumber(turns, 'phase') }),
+    seed: (seed) => next({ seed: Math.round(needNumber(seed, 'seed')) }),
+  });
+}
+
+/** The value of a signal spec at `bars` from the start. Also used by the engine. */
+export function signalAt(spec, bars) {
+  const turns = bars / spec.period + (spec.phase || 0);
+  const frac = turns - Math.floor(turns);
+  let unit;
+  if (spec.shape === 'sine') unit = 0.5 - 0.5 * Math.cos(frac * 2 * Math.PI);
+  else if (spec.shape === 'saw') unit = frac;
+  else if (spec.shape === 'tri') unit = 1 - Math.abs(2 * frac - 1);
+  else if (spec.shape === 'square') unit = frac < 0.5 ? 0 : 1;
+  else unit = hashUnit(spec.seed || 0, Math.floor(turns * 64));
+  return spec.exp ? spec.low * (spec.high / spec.low) ** unit : spec.low + (spec.high - spec.low) * unit;
+}
+
+const baseSignal = (shape) => makeSignal({ shape, period: 1, low: 0, high: 1, exp: false, phase: 0, seed: 0 });
+
+// ---------------------------------------------------------------------------
+// Controls: every sound setting a part method can set.
+
+const VOWELS = ['a', 'e', 'i', 'o', 'u'];
+const FILTER_TYPES = ['svf', 'ladder'];
+
+export const SONG_SYNTH_WAVES = Object.freeze(['sine', 'triangle', 'sawtooth', 'square', 'pulse', 'supersaw', 'noise']);
+export const SONG_SYNTH_DRUMS = Object.freeze(['kick', 'snare', 'clap', 'hat', 'openhat', 'rim', 'tom', 'crash', 'ride', 'cowbell', 'shaker']);
+const SOUND_ALIASES = { bd: 'kick', sd: 'snare', cp: 'clap', hh: 'hat', oh: 'openhat', saw: 'sawtooth', tri: 'triangle', white: 'noise' };
+
+const soundName = (value) => {
+  const name = SOUND_ALIASES[String(value)] || String(value);
+  if (!SONG_SYNTH_WAVES.includes(name) && !SONG_SYNTH_DRUMS.includes(name)) {
+    fail(`"${value}" is not a sound. Synths: ${SONG_SYNTH_WAVES.join(', ')}. Drums: ${SONG_SYNTH_DRUMS.join(', ')}.`);
+  }
+  return name;
+};
+
+const numberControl = (min, max) => ({ min, max });
+const enumControl = (values) => ({ values });
+
+/** Per-note settings, read when each note starts. */
+export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
+  gain: numberControl(0, 4),
+  velocity: numberControl(0, 2),
+  pan: numberControl(0, 1),
+  attack: numberControl(0, 10),
+  decay: numberControl(0.001, 20),
+  sustain: numberControl(0, 1),
+  release: numberControl(0.001, 20),
+  lpf: numberControl(20, 20000),
+  lpq: numberControl(0, 30),
+  lpenv: numberControl(-8, 8),
+  lpattack: numberControl(0, 10),
+  lpdecay: numberControl(0.001, 20),
+  hpf: numberControl(10, 16000),
+  ftype: enumControl(FILTER_TYPES),
+  drive: numberControl(0, 1),
+  unison: numberControl(1, 9),
+  detune: numberControl(0, 2),
+  spread: numberControl(0, 1),
+  sub: numberControl(0, 1),
+  noise: numberControl(0, 1),
+  pw: numberControl(0.05, 0.95),
+  fm: numberControl(0, 30),
+  fmh: numberControl(0.1, 16),
+  fmdecay: numberControl(0.001, 20),
+  vowel: enumControl(VOWELS),
+  glide: numberControl(0, 2),
+  vibrato: numberControl(0, 2),
+  vibrate: numberControl(0.1, 20),
+  tune: numberControl(-36, 36),
+});
+
+/** Per-part settings that run for the whole song: a number or a signal. */
+export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
+  buslpf: numberControl(20, 20000),
+  bushpf: numberControl(10, 16000),
+  busq: numberControl(0, 20),
+  chorus: numberControl(0, 1),
+  phaser: numberControl(0, 1),
+  phaserrate: numberControl(0.01, 10),
+  delay: numberControl(0, 1),
+  delaytime: numberControl(0.001, 2),
+  delaysync: numberControl(1 / 64, 2),
+  delayfeedback: numberControl(0, 0.95),
+  room: numberControl(0, 1),
+  duck: numberControl(0, 1),
+  duckrelease: numberControl(0.01, 2),
+});
+
+const constrain = (name, spec, value) => {
+  if (spec.values) {
+    if (!spec.values.includes(String(value))) fail(`.${name}() takes one of: ${spec.values.join(', ')}.`);
+    return String(value);
+  }
+  const number = typeof value === 'string' ? Number(value) : value;
+  if (!isNumber(number)) fail(`.${name}() takes a number, got "${value}".`);
+  return clampNumber(number, spec.min, spec.max);
+};
+
+// A setting is a fixed value, a notation string read at each note's start, or a signal.
+const toSetting = (name, spec, value, { busOnly = false } = {}) => {
+  if (value && value.__signal) {
+    if (spec.values) fail(`.${name}() takes a name, not a signal.`);
+    return { kind: 'signal', signal: value.__signal };
+  }
+  if (typeof value === 'string' && !spec.values && !/^\s*-?[0-9.]+\s*$/.test(value)) {
+    if (busOnly) fail(`.${name}() takes a number or a signal such as sine.range(200, 4000).slow(8).`);
+    return { kind: 'notation', tree: parseNotation(value) };
+  }
+  if (typeof value === 'string' && spec.values && /[\s<[]/.test(value.trim())) {
+    return { kind: 'notation', tree: parseNotation(value) };
+  }
+  return { kind: 'fixed', value: constrain(name, spec, value) };
+};
+
+// ---------------------------------------------------------------------------
+// Parts.
+
+const parseWindows = (windows) => {
+  const pairs = typeof windows === 'string'
+    ? windows.split(/[\s,]+/).filter(Boolean).map((item) => {
+      const match = /^(-?[0-9.]+)-(-?[0-9.]+)$/.exec(item);
+      if (!match) fail(`.during("${windows}"): write bar windows as "0-4 8-12".`);
+      return [Number(match[1]), Number(match[2])];
+    })
+    : Array.isArray(windows) ? windows : fail('.during() takes "0-4 8-12" or a list of [start, end] pairs.');
+  return pairs.map((pair) => {
+    if (!Array.isArray(pair) || !isNumber(pair[0]) || !isNumber(pair[1]) || pair[1] <= pair[0]) fail('.during(): each window is [start, end] with end after start.');
+    return [pair[0], pair[1]];
+  });
+};
+
+const emptyLeaf = (mode, tree) => ({
+  mode, tree, speed: 1, shift: 0, swing: null, windows: null, struct: null, arp: null,
+  adds: [], legato: 1, humanize: 0, chance: 1, octave: null, voicing: null, rootOctave: null,
+  controls: {}, bus: {}, duckBy: null, sound: mode === 'sound' ? null : 'sawtooth',
+});
+
+function makePart(leaves) {
+  const each = (change) => makePart(leaves.map((leaf) => ({ ...leaf, ...change(leaf) })));
+  const part = {
+    __part: leaves,
+    /** Fits `times` rounds of the notation into a bar. */
+    fast: (times) => (isNumber(times) && times > 0 ? each((leaf) => ({ speed: leaf.speed * times })) : fail('.fast() takes a number above 0.')),
+    /** One round of the notation takes `bars` bars. */
+    slow: (bars) => (isNumber(bars) && bars > 0 ? each((leaf) => ({ speed: leaf.speed / bars })) : fail('.slow() takes a number above 0.')),
+    late: (bars) => (isNumber(bars) ? each((leaf) => ({ shift: leaf.shift + bars })) : fail('.late() takes a number of bars.')),
+    early: (bars) => (isNumber(bars) ? each((leaf) => ({ shift: leaf.shift - bars })) : fail('.early() takes a number of bars.')),
+    /** Delays notes in the second half of each of `slices` equal parts of the bar. */
+    swing: (amount, slices = 4) => (isNumber(amount) && isNumber(slices) && slices >= 1
+      ? each(() => ({ swing: [clampNumber(amount, 0, 0.9), Math.round(slices)] }))
+      : fail('.swing() takes an amount from 0 to 0.9.')),
+    /** Plays only in these bars: `.during("0-4 8-12")`, counted from 0, end excluded. */
+    during: (windows) => { const parsed = parseWindows(windows); return each(() => ({ windows: parsed })); },
+    /** Takes the rhythm from "x ~ x x": each x plays what the part holds then. */
+    struct: (rhythm) => { const tree = parseNotation(rhythm); return each(() => ({ struct: tree })); },
+    /** Plays held notes one after another: the numbers pick them from the bottom, wrapping an octave up. */
+    arp: (order) => { const tree = parseNotation(order); return each(() => ({ arp: tree })); },
+    /** Adds semitones: a number, or notation such as "<0 3 5>". */
+    add: (amount) => {
+      const setting = toSetting('add', numberControl(-48, 48), amount);
+      return each((leaf) => ({ adds: [...leaf.adds, setting] }));
+    },
+    transpose: (amount) => part.add(amount),
+    /** Scales each note's length: 1 fills its step, 0.5 is staccato, 2 overlaps the next. */
+    legato: (factor) => (isNumber(factor) && factor > 0 ? each(() => ({ legato: clampNumber(factor, 0.01, 16) })) : fail('.legato() takes a number above 0.')),
+    /** Lowers each note's velocity at random by up to `amount` (0 to 1). */
+    humanize: (amount) => (isNumber(amount) ? each(() => ({ humanize: clampNumber(amount, 0, 1) })) : fail('.humanize() takes a number from 0 to 1.')),
+    /** Keeps each note with this chance (0 to 1), decided by the song's seed. */
+    prob: (chance) => (isNumber(chance) ? each(() => ({ chance: clampNumber(chance, 0, 1) })) : fail('.prob() takes a number from 0 to 1.')),
+    /** The octave of a chord's root (default 3). */
+    octave: (octave) => (isNumber(octave) ? each(() => ({ octave: Math.round(octave) })) : fail('.octave() takes a whole number.')),
+    /** Keeps chords close to `anchor` so they move smoothly instead of jumping. */
+    voicing: (anchor = 'c4') => { const center = noteNumber(anchor); return each(() => ({ voicing: center, rootOctave: null })); },
+    /** Plays only each chord's bass note, in this octave. */
+    rootNotes: (octave = 2) => (isNumber(octave) ? each(() => ({ rootOctave: Math.round(octave), voicing: null })) : fail('.rootNotes() takes a whole number.')),
+    /** The synth or drum that plays the part. */
+    sound: (name) => {
+      if (typeof name === 'string' && /[\s<[]/.test(name.trim())) {
+        const tree = parseNotation(name);
+        return each(() => ({ sound: { tree } }));
+      }
+      const resolved = soundName(name);
+      return each(() => ({ sound: resolved }));
+    },
+    adsr: (attack, decay, sustain, release) => part.attack(attack).decay(decay).sustain(sustain).release(release),
+    /** Dips the part whenever the kick (or the track named `by`) plays. */
+    duck: (amount = 0.5, release = 0.18, by = 'kick') => {
+      if (typeof by !== 'string' || !by) fail('.duck(): the third value is a track name.');
+      const settings = {
+        duck: toSetting('duck', SONG_SYNTH_BUS_CONTROLS.duck, amount, { busOnly: true }),
+        duckrelease: toSetting('duckrelease', SONG_SYNTH_BUS_CONTROLS.duckrelease, release, { busOnly: true }),
+      };
+      return each((leaf) => ({ bus: { ...leaf.bus, ...settings }, duckBy: by }));
+    },
+  };
+  for (const [name, spec] of Object.entries(SONG_SYNTH_VOICE_CONTROLS)) {
+    part[name] = (value) => {
+      const setting = toSetting(name, spec, value);
+      return each((leaf) => ({ controls: { ...leaf.controls, [name]: setting } }));
+    };
+  }
+  for (const [name, spec] of Object.entries(SONG_SYNTH_BUS_CONTROLS)) {
+    if (part[name]) continue;
+    part[name] = (value) => {
+      const setting = toSetting(name, spec, value, { busOnly: true });
+      return each((leaf) => ({ bus: { ...leaf.bus, [name]: setting } }));
+    };
+  }
+  return Object.freeze(part);
+}
+
+const notationPart = (mode, notation, what) => {
+  if (typeof notation !== 'string' && !isNumber(notation)) fail(`${what}() takes a notation string.`);
+  return makePart([emptyLeaf(mode, parseNotation(String(notation)))]);
+};
+
+/** Pitches as note names (c4 is middle C) or MIDI numbers: `note("c3 e3 [g3 c4]")`. */
+export const note = (notation) => notationPart('note', notation, 'note');
+/** Drums and synths by name, one per step: `sound("kick ~ snare ~")`. */
+export const sound = (notation) => notationPart('sound', notation, 'sound');
+/** Chord symbols: `chord("<Dm7 G7 Cmaj7>")`. */
+export const chord = (notation) => notationPart('chord', notation, 'chord');
+/** Several parts as one track; each keeps its own sound. */
+export const stack = (...parts) => {
+  const leaves = [];
+  for (const part of parts.flat()) {
+    if (!part || !part.__part) fail('stack() takes parts made with note(), sound() or chord().');
+    leaves.push(...part.__part);
+  }
+  if (!leaves.length) fail('stack() needs at least one part.');
+  return makePart(leaves);
+};
+
+export const sine = baseSignal('sine');
+export const saw = baseSignal('saw');
+export const tri = baseSignal('tri');
+export const square = baseSignal('square');
+export const rand = baseSignal('rand');
+
+// ---------------------------------------------------------------------------
+// Expansion: a part's notes over the whole song.
+
+const settingAt = (setting, bars, seed) => {
+  if (setting.kind === 'fixed') return setting.value;
+  if (setting.kind === 'signal') return signalAt(setting.signal, bars);
+  const round = Math.floor(bars + 1e-9);
+  const within = bars - round;
+  const events = queryNotation(setting.tree, round, seed);
+  let found = null;
+  for (const event of events) {
+    if (event.start <= within + 1e-9 && within < event.start + event.length - 1e-9) found = event;
+  }
+  return found ? found.value : null;
+};
+
+const chordNotes = (symbol, leaf) => {
+  const { root, tones, bass } = parseChord(symbol);
+  if (leaf.rootOctave !== null) return [(leaf.rootOctave + 1) * 12 + (bass ?? root)];
+  const base = ((leaf.octave ?? 3) + 1) * 12 + root;
+  let notes = tones.map((tone) => base + tone);
+  if (leaf.voicing !== null) {
+    notes = notes.map((pitch) => {
+      let moved = pitch;
+      while (moved > leaf.voicing) moved -= 12;
+      while (moved <= leaf.voicing - 12) moved += 12;
+      return moved;
+    }).sort((a, b) => a - b);
+  }
+  if (bass !== null) {
+    const low = Math.min(...notes);
+    notes.unshift(low - ((((low - bass) % 12) + 12) % 12 || 12));
+  }
+  return notes;
+};
+
+/** One leaf's notes in bars: `{ start, length, sound, note, values }`. */
+function expandLeaf(leaf, song, layerSeed) {
+  const { bars, seed } = song;
+  const roundBars = 1 / leaf.speed;
+  const held = [];
+  for (let round = 0; round * roundBars < bars - 1e-9; round += 1) {
+    for (const event of queryNotation(leaf.tree, round, seed + layerSeed)) {
+      const start = (round + event.start) * roundBars;
+      if (start >= bars - 1e-9) continue;
+      held.push({ start: start + leaf.shift, length: event.length * roundBars, value: event.value });
+    }
+    if (held.length > SONG_SYNTH_LIMITS.notes) fail(`A part plays more than ${SONG_SYNTH_LIMITS.notes} notes.`);
+  }
+
+  // What sounds at a time: the note(s) the notation holds there.
+  const pitchesOf = (event) => {
+    if (leaf.mode === 'chord') return chordNotes(event.value, leaf);
+    if (leaf.mode === 'note') return [noteNumber(event.value)];
+    return [null];
+  };
+  let steps = held.map((event) => ({ start: event.start, length: event.length, value: event.value, pitches: pitchesOf(event) }));
+
+  const reshaped = (tree, pick) => {
+    const out = [];
+    for (let bar = 0; bar < bars; bar += 1) {
+      for (const hit of queryNotation(tree, bar, seed + layerSeed)) {
+        const start = bar + hit.start;
+        const source = steps.filter((step) => step.start <= start + 1e-9 && start < step.start + step.length - 1e-9);
+        for (const step of source) {
+          const picked = pick(step, hit);
+          if (picked) out.push({ start, length: hit.length, value: step.value, pitches: picked });
+        }
+      }
+    }
+    return out;
+  };
+  if (leaf.struct) steps = reshaped(leaf.struct, (step, hit) => (/^(x|1)$/i.test(hit.value) ? step.pitches : null));
+  if (leaf.arp) {
+    steps = reshaped(leaf.arp, (step, hit) => {
+      const index = Number(hit.value);
+      if (!Number.isInteger(index)) fail(`.arp("…"): "${hit.value}" is not a whole number.`);
+      const sorted = [...step.pitches].sort((a, b) => a - b);
+      const count = sorted.length;
+      const wrapped = ((index % count) + count) % count;
+      return [sorted[wrapped] + 12 * Math.floor(index / count)];
+    });
+  }
+
+  const notes = [];
+  let serial = 0;
+  for (const step of steps) {
+    let start = step.start;
+    if (leaf.swing) {
+      const slice = 1 / leaf.swing[1];
+      const within = (((start % slice) + slice) % slice) / slice;
+      if (within >= 0.5 - 1e-9) start += leaf.swing[0] * slice * 0.5 * ((1 - within) * 2);
+    }
+    if (song.loop) start = ((start % bars) + bars) % bars;
+    if (start < 0 || start >= bars - 1e-9) continue;
+    if (leaf.windows && !leaf.windows.some(([from, to]) => start >= from - 1e-9 && start < to - 1e-9)) continue;
+    for (const pitch of step.pitches) {
+      serial += 1;
+      if (leaf.chance < 1 && hashUnit(seed + layerSeed, serial * 31 + 7) >= leaf.chance) continue;
+      const values = {};
+      for (const [name, setting] of Object.entries(leaf.controls)) {
+        const raw = settingAt(setting, start, seed + layerSeed);
+        if (raw === null || raw === '~') continue;
+        values[name] = constrain(name, SONG_SYNTH_VOICE_CONTROLS[name], raw);
+      }
+      let soundId;
+      if (leaf.mode === 'sound') soundId = soundName(String(step.value).split(':')[0]);
+      else if (leaf.sound && leaf.sound.tree) {
+        const picked = settingAt({ kind: 'notation', tree: leaf.sound.tree }, start, seed + layerSeed);
+        if (picked === null) continue;
+        soundId = soundName(picked);
+      } else soundId = leaf.sound;
+      let midi = pitch;
+      if (midi !== null) {
+        for (const add of leaf.adds) {
+          const amount = settingAt(add, start, seed + layerSeed);
+          if (amount !== null) midi += Number(amount) || 0;
+        }
+        if (!isNumber(midi) || midi < 0 || midi > 135) fail(`A note (${midi}) is outside the playable range.`);
+      }
+      if (leaf.humanize > 0) {
+        values.velocity = (values.velocity ?? 1) * (1 - leaf.humanize * hashUnit(seed + layerSeed + 17, serial));
+      }
+      notes.push({ start, length: step.length * leaf.legato, sound: soundId, note: midi, values });
+    }
+  }
+  notes.sort((a, b) => a.start - b.start);
+  return notes;
+}
+
+// ---------------------------------------------------------------------------
+// song(): the module's default export.
+
+const round6 = (value) => Math.round(value * 1e6) / 1e6;
+
+const busSettings = (leaf, barSeconds) => {
+  const bus = {};
+  for (const [name, setting] of Object.entries(leaf.bus)) {
+    bus[name] = setting.kind === 'signal' ? { ...setting.signal } : setting.value;
+  }
+  if (isNumber(bus.delaysync)) {
+    bus.delaytime = clampNumber(bus.delaysync * barSeconds, 0.001, 2);
+  }
+  delete bus.delaysync;
+  if (leaf.duckBy && bus.duck !== undefined) bus.duckBy = leaf.duckBy;
+  return bus;
+};
+
+/**
+ * Builds the score. `options`: `{ title, bpm, bars, beats, loop, seed, master: { gain }, room: { size, damp } }`.
+ * `tracks`: `{ name: part }`; a numeric key groups tracks that join once the
+ * intensity reaches it: `{ kick, bass, 0.5: { lead } }`.
+ */
+export function song(options, tracks) {
+  if (!options || typeof options !== 'object') fail('song() takes the settings first: song({ bpm: 120, bars: 8 }, { kick, bass }).');
+  if (!tracks || typeof tracks !== 'object') fail('song() takes the tracks second: song({ bpm: 120, bars: 8 }, { kick, bass }).');
+  const bpm = options.bpm;
+  const bars = options.bars;
+  const beats = options.beats ?? 4;
+  if (!isNumber(bpm) || bpm < 30 || bpm > 300) fail('song(): bpm is a number from 30 to 300.');
+  if (!Number.isInteger(bars) || bars < 1 || bars > SONG_SYNTH_LIMITS.bars) fail(`song(): bars is a whole number from 1 to ${SONG_SYNTH_LIMITS.bars}.`);
+  if (!Number.isInteger(beats) || beats < 1 || beats > 16) fail('song(): beats (per bar) is a whole number from 1 to 16.');
+  const barSeconds = (60 / bpm) * beats;
+  const seconds = bars * barSeconds;
+  if (seconds > SONG_SYNTH_LIMITS.seconds) fail(`song(): the loop is ${Math.round(seconds)}s; the limit is ${SONG_SYNTH_LIMITS.seconds}s.`);
+  const seed = Number.isInteger(options.seed) ? options.seed : 1;
+  const loop = options.loop !== false;
+
+  const named = [];
+  const addTrack = (name, part, intensity) => {
+    if (!part || !part.__part) fail(`song(): track "${name}" is not a part. Make it with note(), sound(), chord() or stack().`);
+    const clean = String(name).trim().slice(0, SONG_SYNTH_LIMITS.name);
+    if (!clean) fail('song(): a track has no name.');
+    if (named.some((track) => track.name === clean)) fail(`song(): two tracks are named "${clean}".`);
+    named.push({ name: clean, part, intensity });
+  };
+  for (const [key, value] of Object.entries(tracks)) {
+    const threshold = Number(key);
+    if (key.trim() !== '' && Number.isFinite(threshold) && value && !value.__part && typeof value === 'object') {
+      if (threshold < 0 || threshold > 1) fail(`song(): the intensity group ${key} must be from 0 to 1.`);
+      for (const [name, part] of Object.entries(value)) addTrack(name, part, threshold);
+    } else addTrack(key, value, null);
+  }
+  if (!named.length) fail('song() needs at least one track.');
+  if (named.length > SONG_SYNTH_LIMITS.tracks) fail(`song(): ${named.length} tracks; the limit is ${SONG_SYNTH_LIMITS.tracks}.`);
+
+  let total = 0;
+  let layerCount = 0;
+  const scoreTracks = named.map((track, trackIndex) => ({
+    name: track.name,
+    ...(track.intensity === null ? {} : { intensity: track.intensity }),
+    layers: track.part.__part.map((leaf, layerIndex) => {
+      layerCount += 1;
+      if (layerCount > SONG_SYNTH_LIMITS.layers) fail(`song(): more than ${SONG_SYNTH_LIMITS.layers} parts in total.`);
+      const notes = expandLeaf(leaf, { bars, seed, loop }, trackIndex * 131 + layerIndex * 17).map((item) => ({
+        t: round6(item.start * barSeconds),
+        d: round6(Math.max(0.005, item.length * barSeconds)),
+        s: item.sound,
+        ...(item.note === null ? {} : { n: round6(item.note) }),
+        ...(Object.keys(item.values).length ? { p: item.values } : {}),
+      }));
+      total += notes.length;
+      if (total > SONG_SYNTH_LIMITS.notes) fail(`song(): more than ${SONG_SYNTH_LIMITS.notes} notes.`);
+      return { bus: busSettings(leaf, barSeconds), notes };
+    }),
+  }));
+
+  const master = options.master && typeof options.master === 'object' ? options.master : {};
+  const room = options.room && typeof options.room === 'object' ? options.room : {};
+  return {
+    format: 'portos-song-synth',
+    version: 1,
+    title: typeof options.title === 'string' ? options.title.slice(0, 200) : '',
+    bpm,
+    bars,
+    beats,
+    seconds: round6(seconds),
+    barSeconds: round6(barSeconds),
+    loop,
+    seed,
+    master: { gain: isNumber(master.gain) ? clampNumber(master.gain, 0, 4) : 1 },
+    room: {
+      size: isNumber(room.size) ? clampNumber(room.size, 0, 1) : 0.5,
+      damp: isNumber(room.damp) ? clampNumber(room.damp, 0, 1) : 0.5,
+    },
+    tracks: scoreTracks,
+  };
+}
+
+/** Everything a song module can use, by name. */
+export const SONG_SYNTH_API = Object.freeze({ note, sound, chord, stack, song, sine, saw, tri, square, rand });
+
+/** Module names a song may import from; the import line is optional. */
+const MODULE_NAME = /^(?:portos-synth|portos|synth|walzerjs)$/;
+
+/**
+ * Compiles a song module's source into a score. The module may open with
+ * `import { note, song } from "portos-synth"` and must end in
+ * `export default song(...)`. Throws an Error whose message starts with
+ * `Line N:` when the failing line is known.
+ */
+export function compileSongSynth(source) {
+  if (typeof source !== 'string' || !source.trim()) fail('There is no song code.');
+  let sawExport = false;
+  // Rewrites keep every line in place so error line numbers stay true.
+  const body = source
+    .replace(/^([ \t]*)import\s*\{[^}]*\}\s*from\s*["']([^"']+)["'];?/gm, (line, indent, name) => {
+      if (!MODULE_NAME.test(name)) fail(`A song can only import from "portos-synth", not "${name}".`);
+      return `${indent}${line.slice(indent.length).replace(/[^\n]/g, ' ')}`;
+    })
+    .replace(/^([ \t]*)export\s+default\s+/m, (_line, indent) => { sawExport = true; return `${indent}return `; });
+  if (!sawExport) fail('The song must end with: export default song({ bpm, bars }, { ...tracks })');
+  if (/^\s*(?:import|export)\s/m.test(body)) fail('A song has one import line and one "export default song(...)"; other imports and exports are not supported.');
+
+  const names = Object.keys(SONG_SYNTH_API);
+  let result;
+  try {
+    const run = new Function(...names, `"use strict";\n${body}`);
+    result = run(...names.map((name) => SONG_SYNTH_API[name]));
+  } catch (error) {
+    const message = String(error?.message || error || 'The song failed to compile');
+    const stack = String(error?.stack || '');
+    const match = /<anonymous>:(\d+):\d+/.exec(stack) || /Function:(\d+):\d+/.exec(stack);
+    // `new Function` adds two lines before the body, and "use strict" a third.
+    const line = match ? Number(match[1]) - 3 : null;
+    const total = source.split('\n').length;
+    throw new Error(line && line >= 1 && line <= total && !/^Line \d+:/.test(message) ? `Line ${line}: ${message}` : message);
+  }
+  if (!result || result.format !== 'portos-song-synth') fail('The song must end with: export default song({ bpm, bars }, { ...tracks })');
+  return result;
+}

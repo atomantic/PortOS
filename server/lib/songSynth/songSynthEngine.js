@@ -1,0 +1,824 @@
+/**
+ * PortOS Synth engine: plays a compiled song score (`songSynthLanguage.js`) as stereo audio, block by block, in plain JavaScript.
+ *
+ * No imports and no platform APIs: the same code runs in an AudioWorklet for
+ * live playback, in a worker for offline renders and lane pictures, and in
+ * Node for tests. Every sound is synthesized (oscillators, noise, filters,
+ * envelopes), so no sample files are fetched or shipped.
+ *
+ * Signal path: each note is a voice (oscillators → filter → envelope → drive
+ * → pan) summed into its part's bus (filters → phaser → chorus → sidechain
+ * duck → delay), parts sum into their track (level and intensity fades), and
+ * tracks plus one shared reverb sum into the master limiter.
+ *
+ * `score` must already be validated (`validateSongSynthScore`): the engine
+ * trusts its shapes and ranges.
+ */
+
+const BLOCK = 64;
+const CONTROL = 16;
+const TWO_PI = Math.PI * 2;
+const SYNTH_LEVEL = 0.3;
+const MAX_VOICES_PER_LAYER = 48;
+const HELD_NOTE_MIN_SECONDS = 0.3;
+
+const DRUM_SOUNDS = new Set(['kick', 'snare', 'clap', 'hat', 'openhat', 'rim', 'tom', 'crash', 'ride', 'cowbell', 'shaker']);
+const VOWEL_FORMANTS = {
+  a: [800, 1150, 2900], e: [400, 1700, 2600], i: [300, 2200, 3000], o: [450, 800, 2830], u: [325, 700, 2530],
+};
+const HAT_PARTIALS = [3100, 4370, 5730, 8200];
+
+const clamp = (value, min, max) => (value < min ? min : value > max ? max : value);
+const midiToHz = (note) => 440 * 2 ** ((note - 69) / 12);
+/** Per-sample factor that falls 60 dB in `seconds`. */
+const decayCoef = (seconds, sampleRate) => Math.exp(-6.9078 / (Math.max(0.0005, seconds) * sampleRate));
+
+/** Same value as the language's `signalAt`; duplicated so this file stays import-free. */
+function signalValue(spec, bars) {
+  const turns = bars / spec.period + (spec.phase || 0);
+  const frac = turns - Math.floor(turns);
+  let unit;
+  if (spec.shape === 'sine') unit = 0.5 - 0.5 * Math.cos(frac * TWO_PI);
+  else if (spec.shape === 'saw') unit = frac;
+  else if (spec.shape === 'tri') unit = 1 - Math.abs(2 * frac - 1);
+  else if (spec.shape === 'square') unit = frac < 0.5 ? 0 : 1;
+  else {
+    let h = (Math.imul(spec.seed | 0, 0x9e3779b1) ^ Math.imul((Math.floor(turns * 64) | 0) + 0x7f4a7c15, 0x85ebca6b)) >>> 0;
+    h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d) >>> 0;
+    h ^= h >>> 12; h = Math.imul(h, 0x297a2d39) >>> 0;
+    h ^= h >>> 15;
+    unit = (h >>> 0) / 4294967296;
+  }
+  return spec.exp ? spec.low * (spec.high / spec.low) ** unit : spec.low + (spec.high - spec.low) * unit;
+}
+
+const busValue = (setting, bars, fallback) => (
+  setting === undefined ? fallback : typeof setting === 'number' ? setting : signalValue(setting, bars)
+);
+
+// A state-variable filter (Simper's trapezoidal form): stable when swept fast.
+const makeSvf = () => ({ ic1: 0, ic2: 0, a1: 0, a2: 0, a3: 0, k: 1 });
+const tuneSvf = (svf, cutoff, q, sampleRate) => {
+  const g = Math.tan(Math.PI * clamp(cutoff, 16, sampleRate * 0.45) / sampleRate);
+  svf.k = 1 / Math.max(0.3, q);
+  svf.a1 = 1 / (1 + g * (g + svf.k));
+  svf.a2 = g * svf.a1;
+  svf.a3 = g * svf.a2;
+};
+// Returns the lowpass output; `svf.band` and `svf.high` hold the others.
+const runSvf = (svf, x) => {
+  const v3 = x - svf.ic2;
+  const v1 = svf.a1 * svf.ic1 + svf.a2 * v3;
+  const v2 = svf.ic2 + svf.a2 * svf.ic1 + svf.a3 * v3;
+  svf.ic1 = 2 * v1 - svf.ic1;
+  svf.ic2 = 2 * v2 - svf.ic2;
+  svf.band = v1;
+  svf.high = x - svf.k * v1 - v2;
+  return v2;
+};
+
+// Band-limited step correction for saw and pulse edges.
+const polyBlep = (t, dt) => {
+  if (t < dt) { const x = t / dt; return x + x - x * x - 1; }
+  if (t > 1 - dt) { const x = (t - 1) / dt; return x * x + x + x + 1; }
+  return 0;
+};
+
+// ---------------------------------------------------------------------------
+// Synth voices.
+
+function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
+  const p = note.p || {};
+  const sound = note.s;
+  const supersaw = sound === 'supersaw';
+  const wave = supersaw ? 'sawtooth' : sound;
+  const unison = Math.round(clamp(p.unison ?? (supersaw ? 7 : 1), 1, 9));
+  const detune = p.detune ?? (supersaw ? 0.22 : unison > 1 ? 0.12 : 0);
+  const spread = p.spread ?? (unison > 1 ? 0.7 : 0);
+  const pan = p.pan ?? 0.5;
+  const freq = midiToHz(note.n ?? 60);
+  const inc = new Float64Array(unison);
+  const phase = new Float64Array(unison);
+  const gainL = new Float32Array(unison);
+  const gainR = new Float32Array(unison);
+  // Fixed per-note pseudo-random start phases keep a render repeatable.
+  let seed = (Math.imul((note.t * 1000) | 0, 2654435761) ^ Math.imul(((note.n ?? 60) * 64) | 0, 40503)) >>> 0;
+  const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const norm = 1 / Math.sqrt(unison);
+  for (let u = 0; u < unison; u += 1) {
+    const offset = unison === 1 ? 0 : (u / (unison - 1)) * 2 - 1;
+    inc[u] = (freq * 2 ** ((offset * detune) / 12)) / sampleRate;
+    phase[u] = unison === 1 ? 0 : next();
+    const position = clamp(pan + offset * spread * 0.5, 0, 1);
+    gainL[u] = Math.cos(position * Math.PI * 0.5) * norm;
+    gainR[u] = Math.sin(position * Math.PI * 0.5) * norm;
+  }
+  const attack = p.attack ?? 0.003;
+  const sustain = p.sustain ?? 0.8;
+  const lpf = p.lpf ?? null;
+  const ladder = p.ftype === 'ladder';
+  const glideFrom = (p.glide ?? 0) > 0 && layer.lastFreq ? layer.lastFreq / freq : 1;
+  layer.lastFreq = freq;
+  const voice = {
+    kind: 'synth', wave, unison, inc, phase, gainL, gainR, delay, noteTime: note.t,
+    level: SYNTH_LEVEL * (p.gain ?? 1) * (p.velocity ?? 1),
+    stage: 0, env: 0, age: 0,
+    gate: Math.max(1, Math.round(note.d * sampleRate)),
+    attackInc: 1 / Math.max(1, attack * sampleRate),
+    decayMul: decayCoef(p.decay ?? 0.2, sampleRate),
+    sustain,
+    releaseMul: decayCoef(p.release ?? 0.08, sampleRate),
+    lpf, lpq: 0.707 + (p.lpq ?? 0) * 0.5,
+    lpenv: p.lpenv ?? 0, fenv: (p.lpattack ?? 0) > 0 ? 0 : 1, fenvRising: (p.lpattack ?? 0) > 0,
+    fenvInc: CONTROL / Math.max(1, (p.lpattack ?? 0) * sampleRate),
+    fenvMul: decayCoef(p.lpdecay ?? 0.2, sampleRate) ** CONTROL,
+    filters: lpf === null ? null : ladder ? [makeSvf(), makeSvf(), makeSvf(), makeSvf()] : [makeSvf(), makeSvf()],
+    ladder,
+    hpf: p.hpf ?? null, hpFilters: p.hpf ? [makeSvf(), makeSvf()] : null,
+    drive: p.drive ?? 0,
+    sub: p.sub ?? 0, subPhase: 0, subInc: (freq * 0.5) / sampleRate,
+    noise: p.noise ?? 0, rng: (seed | 1) >>> 0,
+    pw: p.pw ?? 0.5,
+    fm: p.fm ?? 0, fmPhase: 0, fmInc: (freq * (p.fmh ?? 2)) / sampleRate, fmEnv: 1,
+    fmMul: p.fmdecay ? decayCoef(p.fmdecay, sampleRate) : 1,
+    vowel: p.vowel ? VOWEL_FORMANTS[p.vowel] : null, vowelFilters: p.vowel ? [makeSvf(), makeSvf(), makeSvf()] : null,
+    panL: Math.cos(pan * Math.PI * 0.5), panR: Math.sin(pan * Math.PI * 0.5),
+    pitch: glideFrom, glide: glideFrom,
+    glideMul: glideFrom === 1 ? 1 : Math.exp(-CONTROL / (Math.max(0.005, p.glide) * 0.35 * sampleRate)),
+    vibrato: p.vibrato ?? 0, vibPhase: 0, vibInc: ((p.vibrate ?? 5.5) * CONTROL) / sampleRate,
+    control: 0, sampleRate,
+  };
+  if (voice.hpFilters) for (const svf of voice.hpFilters) tuneSvf(svf, voice.hpf, 0.707, sampleRate);
+  if (voice.vowelFilters) voice.vowelFilters.forEach((svf, index) => tuneSvf(svf, voice.vowel[index], 9, sampleRate));
+  if (skipSeconds > 0) {
+    // A held note joined part-way (after a seek): start in its sustain.
+    const skipped = skipSeconds * sampleRate;
+    voice.stage = 1;
+    voice.env = sustain + (1 - sustain) * voice.decayMul ** skipped;
+    voice.fenv = voice.fenvMul ** (skipped / CONTROL);
+    voice.fenvRising = false;
+    voice.age = Math.round(skipped);
+    voice.glide = 1;
+    voice.pitch = 1;
+    voice.fmEnv = voice.fmMul ** skipped;
+  }
+  return voice;
+}
+
+function renderSynthVoice(voice, left, right, frames) {
+  let index = 0;
+  if (voice.delay > 0) {
+    if (voice.delay >= frames) { voice.delay -= frames; return true; }
+    index = voice.delay;
+    voice.delay = 0;
+  }
+  const { wave, unison, inc, phase, gainL, gainR, sampleRate } = voice;
+  const filters = voice.filters;
+  for (; index < frames; index += 1) {
+    if (voice.control === 0) {
+      voice.control = CONTROL;
+      if (voice.glide !== 1) {
+        voice.glide = 1 + (voice.glide - 1) * voice.glideMul;
+        if (Math.abs(voice.glide - 1) < 1e-4) voice.glide = 1;
+      }
+      let pitch = voice.glide;
+      if (voice.vibrato > 0) {
+        voice.vibPhase += voice.vibInc;
+        const fade = Math.min(1, voice.age / (0.25 * sampleRate));
+        pitch *= 2 ** ((Math.sin(voice.vibPhase * TWO_PI) * voice.vibrato * fade) / 12);
+      }
+      voice.pitch = pitch;
+      if (filters) {
+        if (voice.fenvRising) {
+          voice.fenv += voice.fenvInc;
+          if (voice.fenv >= 1) { voice.fenv = 1; voice.fenvRising = false; }
+        } else voice.fenv *= voice.fenvMul;
+        const cutoff = voice.lpf * 2 ** (voice.lpenv * voice.fenv);
+        if (voice.ladder) {
+          tuneSvf(filters[0], cutoff, 0.6, sampleRate); tuneSvf(filters[1], cutoff, 0.6, sampleRate);
+          tuneSvf(filters[2], cutoff, voice.lpq, sampleRate); tuneSvf(filters[3], cutoff, voice.lpq, sampleRate);
+        } else {
+          tuneSvf(filters[0], cutoff, voice.lpq, sampleRate); tuneSvf(filters[1], cutoff, voice.lpq, sampleRate);
+        }
+      }
+    }
+    voice.control -= 1;
+
+    if (voice.stage === 0) {
+      voice.env += voice.attackInc;
+      if (voice.env >= 1) { voice.env = 1; voice.stage = 1; }
+    } else if (voice.stage === 1) voice.env = voice.sustain + (voice.env - voice.sustain) * voice.decayMul;
+    else {
+      voice.env *= voice.releaseMul;
+      if (voice.env < 1e-4) return false;
+    }
+    voice.age += 1;
+    if (voice.stage !== 2 && voice.age >= voice.gate) voice.stage = 2;
+
+    const pitch = voice.pitch;
+    let l = 0;
+    let r = 0;
+    for (let u = 0; u < unison; u += 1) {
+      const dt = inc[u] * pitch;
+      let t = phase[u] + dt;
+      if (t >= 1) t -= 1;
+      phase[u] = t;
+      let sample;
+      if (wave === 'sawtooth') sample = 2 * t - 1 - polyBlep(t, dt);
+      else if (wave === 'square' || wave === 'pulse') {
+        const width = voice.pw;
+        let shifted = t + 1 - width;
+        if (shifted >= 1) shifted -= 1;
+        sample = (t < width ? 1 : -1) + polyBlep(t, dt) - polyBlep(shifted, dt);
+      } else if (wave === 'triangle') sample = 1 - 4 * Math.abs(t - 0.5);
+      else if (wave === 'noise') {
+        voice.rng = (Math.imul(voice.rng, 1664525) + 1013904223) >>> 0;
+        sample = voice.rng / 2147483648 - 1;
+      } else if (voice.fm > 0) {
+        if (u === 0) {
+          voice.fmPhase += voice.fmInc * pitch;
+          if (voice.fmPhase >= 1) voice.fmPhase -= 1;
+          voice.fmEnv *= voice.fmMul;
+        }
+        sample = Math.sin(t * TWO_PI + voice.fm * voice.fmEnv * Math.sin(voice.fmPhase * TWO_PI));
+      } else sample = Math.sin(t * TWO_PI);
+      l += sample * gainL[u];
+      r += sample * gainR[u];
+    }
+    if (voice.sub > 0) {
+      voice.subPhase += voice.subInc * pitch;
+      if (voice.subPhase >= 1) voice.subPhase -= 1;
+      const sub = Math.sin(voice.subPhase * TWO_PI) * voice.sub;
+      l += sub * voice.panL; r += sub * voice.panR;
+    }
+    if (voice.noise > 0) {
+      voice.rng = (Math.imul(voice.rng, 1664525) + 1013904223) >>> 0;
+      const hiss = (voice.rng / 2147483648 - 1) * voice.noise;
+      l += hiss * voice.panL; r += hiss * voice.panR;
+    }
+    if (filters) {
+      l = runSvf(filters[0], l); r = runSvf(filters[1], r);
+      if (voice.ladder) { l = runSvf(filters[2], l); r = runSvf(filters[3], r); }
+    }
+    if (voice.hpFilters) {
+      runSvf(voice.hpFilters[0], l); l = voice.hpFilters[0].high;
+      runSvf(voice.hpFilters[1], r); r = voice.hpFilters[1].high;
+    }
+    if (voice.vowelFilters) {
+      const mid = (l + r) * 0.7;
+      let formed = 0;
+      for (let f = 0; f < 3; f += 1) { runSvf(voice.vowelFilters[f], mid); formed += voice.vowelFilters[f].band * (f === 0 ? 1 : f === 1 ? 0.7 : 0.35); }
+      l = formed * voice.panL * 0.6; r = formed * voice.panR * 0.6;
+    }
+    if (voice.drive > 0) {
+      const amount = 1 + voice.drive * 7;
+      const makeup = 1 / Math.tanh(amount * 0.6);
+      l = Math.tanh(l * amount) * makeup * 0.6; r = Math.tanh(r * amount) * makeup * 0.6;
+    }
+    const amp = voice.env * voice.env * voice.level;
+    left[index] += l * amp;
+    right[index] += r * amp;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Drum voices: every drum is built from sine sweeps and filtered noise.
+
+function makeDrumVoice(note, sampleRate, delay) {
+  const p = note.p || {};
+  const pan = p.pan ?? 0.5;
+  const tune = 2 ** ((p.tune ?? 0) / 12);
+  const defaults = {
+    kick: 0.45, snare: 0.22, clap: 0.28, hat: 0.05, openhat: 0.38, rim: 0.04, tom: 0.35, crash: 1.7, ride: 0.7, cowbell: 0.3, shaker: 0.07,
+  };
+  const voice = {
+    kind: 'drum', sound: note.s, delay, tune, sampleRate, noteTime: note.t,
+    level: (p.gain ?? 1) * (p.velocity ?? 1),
+    panL: Math.cos(pan * Math.PI * 0.5) * 1.414, panR: Math.sin(pan * Math.PI * 0.5) * 1.414,
+    age: 0, phase: 0, phase2: 0,
+    decay: p.decay ?? defaults[note.s],
+    rng: ((Math.imul((note.t * 1000) | 0, 2654435761) >>> 0) | 1) >>> 0,
+    filter: makeSvf(), filter2: makeSvf(), choke: 1,
+    partials: note.s === 'hat' || note.s === 'openhat' || note.s === 'crash' || note.s === 'ride' ? new Float64Array(HAT_PARTIALS.length) : null,
+  };
+  voice.ampMul = decayCoef(voice.decay, sampleRate);
+  voice.amp = 1;
+  const s = note.s;
+  if (s === 'snare') tuneSvf(voice.filter, 1400 * tune, 0.7, sampleRate);
+  else if (s === 'clap') tuneSvf(voice.filter, 1150 * tune, 2.2, sampleRate);
+  else if (s === 'hat' || s === 'openhat') tuneSvf(voice.filter, 7200 * tune, 0.9, sampleRate);
+  else if (s === 'crash') tuneSvf(voice.filter, 4200 * tune, 0.7, sampleRate);
+  else if (s === 'ride') tuneSvf(voice.filter, 6000 * tune, 1.4, sampleRate);
+  else if (s === 'cowbell') tuneSvf(voice.filter, 860 * tune, 3, sampleRate);
+  else if (s === 'shaker') tuneSvf(voice.filter, 6500 * tune, 1.5, sampleRate);
+  return voice;
+}
+
+function renderDrumVoice(voice, left, right, frames) {
+  let index = 0;
+  if (voice.delay > 0) {
+    if (voice.delay >= frames) { voice.delay -= frames; return true; }
+    index = voice.delay;
+    voice.delay = 0;
+  }
+  const { sound, sampleRate, tune } = voice;
+  const dt = 1 / sampleRate;
+  for (; index < frames; index += 1) {
+    const t = voice.age * dt;
+    voice.age += 1;
+    voice.amp *= voice.ampMul;
+    voice.rng = (Math.imul(voice.rng, 1664525) + 1013904223) >>> 0;
+    const noise = voice.rng / 2147483648 - 1;
+    let out = 0;
+    if (sound === 'kick') {
+      const freq = 47 * tune * (1 + 4.2 * Math.exp(-t / 0.019) + 0.9 * Math.exp(-t / 0.09));
+      voice.phase += freq * dt;
+      const body = Math.sin(voice.phase * TWO_PI) * voice.amp;
+      out = Math.tanh(body * 1.9) * 0.82 + noise * Math.exp(-t / 0.0016) * 0.22;
+    } else if (sound === 'snare') {
+      voice.phase += 186 * tune * (1 + 0.5 * Math.exp(-t / 0.012)) * dt;
+      voice.phase2 += 331 * tune * dt;
+      const tone = Math.sin(voice.phase * TWO_PI) * Math.exp(-t / 0.045) * 0.55 + Math.sin(voice.phase2 * TWO_PI) * Math.exp(-t / 0.028) * 0.25;
+      runSvf(voice.filter, noise);
+      out = tone + voice.filter.high * voice.amp * 0.6;
+    } else if (sound === 'clap') {
+      runSvf(voice.filter, noise);
+      const burst = t < 0.033 ? Math.exp(-((t % 0.011) / 0.0035)) : voice.amp;
+      if (t < 0.033) voice.amp = 1;
+      out = voice.filter.band * burst * 1.7;
+    } else if (sound === 'hat' || sound === 'openhat' || sound === 'crash' || sound === 'ride') {
+      let metal = 0;
+      for (let k = 0; k < HAT_PARTIALS.length; k += 1) {
+        voice.partials[k] += HAT_PARTIALS[k] * tune * (sound === 'ride' ? 0.72 : 1) * dt;
+        if (voice.partials[k] >= 1) voice.partials[k] -= 1;
+        metal += voice.partials[k] < 0.5 ? 1 : -1;
+      }
+      runSvf(voice.filter, noise * 0.75 + metal * (sound === 'crash' ? 0.1 : 0.16));
+      const rise = sound === 'crash' ? Math.min(1, t / 0.004) : 1;
+      out = voice.filter.high * voice.amp * rise * (sound === 'crash' ? 0.55 : sound === 'ride' ? 0.4 : 0.6);
+    } else if (sound === 'rim') {
+      voice.phase += 1720 * tune * dt;
+      voice.phase2 += 487 * tune * dt;
+      out = (Math.sin(voice.phase * TWO_PI) * 0.6 + Math.sin(voice.phase2 * TWO_PI) * 0.4) * voice.amp + noise * Math.exp(-t / 0.001) * 0.3;
+    } else if (sound === 'tom') {
+      voice.phase += 112 * tune * (1 + 0.7 * Math.exp(-t / 0.035)) * dt;
+      out = Math.tanh(Math.sin(voice.phase * TWO_PI) * voice.amp * 1.4) * 0.8 + noise * Math.exp(-t / 0.003) * 0.12;
+    } else if (sound === 'cowbell') {
+      voice.phase += 540 * tune * dt;
+      voice.phase2 += 800 * tune * dt;
+      if (voice.phase >= 1) voice.phase -= 1;
+      if (voice.phase2 >= 1) voice.phase2 -= 1;
+      runSvf(voice.filter, (voice.phase < 0.5 ? 1 : -1) + (voice.phase2 < 0.5 ? 1 : -1));
+      out = voice.filter.band * (0.6 * Math.exp(-t / 0.018) + 0.4 * voice.amp) * 0.5;
+    } else {
+      runSvf(voice.filter, noise);
+      out = voice.filter.band * Math.min(1, t / 0.008) * voice.amp * 0.9;
+    }
+    if (voice.choke < 1) { voice.amp *= voice.choke; }
+    out *= voice.level;
+    left[index] += out * voice.panL * 0.6;
+    right[index] += out * voice.panR * 0.6;
+    if (voice.amp < 1e-4 && t > 0.04) return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Part bus effects and the shared reverb.
+
+function makeLayer(spec, sampleRate) {
+  const bus = spec.bus || {};
+  const times = new Float64Array(spec.notes.length);
+  spec.notes.forEach((note, index) => { times[index] = note.t; });
+  const layer = {
+    notes: spec.notes, times, next: 0, voices: [], bus, lastFreq: 0,
+    left: new Float32Array(BLOCK), right: new Float32Array(BLOCK),
+    lp: bus.buslpf === undefined ? null : [makeSvf(), makeSvf()],
+    hp: bus.bushpf === undefined ? null : [makeSvf(), makeSvf()],
+    phaser: bus.phaser ? { stages: new Float32Array(16), lfo: 0, feedbackL: 0, feedbackR: 0 } : null,
+    chorus: bus.chorus ? { left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 } : null,
+    delay: bus.delay ? {
+      left: new Float32Array(Math.ceil(sampleRate * 2.1)), right: new Float32Array(Math.ceil(sampleRate * 2.1)),
+      write: 0, dampL: 0, dampR: 0, lowL: 0, lowR: 0,
+    } : null,
+    duckEnv: 0, duckAttack: 0, duckTrack: -1,
+  };
+  return layer;
+}
+
+function runBus(layer, frames, bars, sampleRate, duckOffset) {
+  const { left, right, bus } = layer;
+  if (layer.hp) {
+    const cutoff = busValue(bus.bushpf, bars, 20);
+    tuneSvf(layer.hp[0], cutoff, 0.707, sampleRate); tuneSvf(layer.hp[1], cutoff, 0.707, sampleRate);
+    for (let i = 0; i < frames; i += 1) {
+      runSvf(layer.hp[0], left[i]); left[i] = layer.hp[0].high;
+      runSvf(layer.hp[1], right[i]); right[i] = layer.hp[1].high;
+    }
+  }
+  if (layer.lp) {
+    const cutoff = busValue(bus.buslpf, bars, 20000);
+    const q = 0.707 + busValue(bus.busq, bars, 0) * 0.5;
+    tuneSvf(layer.lp[0], cutoff, q, sampleRate); tuneSvf(layer.lp[1], cutoff, q, sampleRate);
+    for (let i = 0; i < frames; i += 1) { left[i] = runSvf(layer.lp[0], left[i]); right[i] = runSvf(layer.lp[1], right[i]); }
+  }
+  if (layer.phaser) {
+    const state = layer.phaser;
+    const mix = busValue(bus.phaser, bars, 0);
+    state.lfo += (busValue(bus.phaserrate, bars, 0.35) * frames) / sampleRate;
+    const sweep = 0.5 - 0.5 * Math.cos(state.lfo * TWO_PI);
+    const coefFor = (freq) => { const w = Math.tan(Math.PI * freq / sampleRate); return (w - 1) / (w + 1); };
+    const coefL = coefFor(280 * 9 ** sweep);
+    const coefR = coefFor(280 * 9 ** (1 - sweep));
+    const stages = state.stages;
+    for (let i = 0; i < frames; i += 1) {
+      let l = left[i] + state.feedbackL * 0.55;
+      let r = right[i] + state.feedbackR * 0.55;
+      for (let s = 0; s < 4; s += 1) {
+        const outL = coefL * l + stages[s * 2]; stages[s * 2] = l - coefL * outL; l = outL;
+        const outR = coefR * r + stages[8 + s * 2]; stages[8 + s * 2] = r - coefR * outR; r = outR;
+      }
+      state.feedbackL = l; state.feedbackR = r;
+      left[i] += l * mix; right[i] += r * mix;
+    }
+  }
+  if (layer.chorus) {
+    const state = layer.chorus;
+    const mix = busValue(bus.chorus, bars, 0);
+    const base = 0.014 * sampleRate;
+    const depth = 0.0045 * sampleRate;
+    const step = 0.55 / sampleRate;
+    for (let i = 0; i < frames; i += 1) {
+      state.left[state.write] = left[i]; state.right[state.write] = right[i];
+      state.lfo += step;
+      const tapL = base + depth * Math.sin(state.lfo * TWO_PI);
+      const tapR = base + depth * Math.sin(state.lfo * TWO_PI + 2.1);
+      const readTap = (buffer, tap) => {
+        const at = state.write - tap + 4096;
+        const whole = Math.floor(at);
+        const frac = at - whole;
+        return buffer[whole & 4095] * (1 - frac) + buffer[(whole + 1) & 4095] * frac;
+      };
+      const wetL = readTap(state.left, tapL);
+      const wetR = readTap(state.right, tapR);
+      state.write = (state.write + 1) & 4095;
+      left[i] = left[i] * (1 - mix * 0.3) + wetL * mix * 0.8;
+      right[i] = right[i] * (1 - mix * 0.3) + wetR * mix * 0.8;
+    }
+  }
+  const duck = busValue(bus.duck, bars, 0);
+  if (duck > 0) {
+    const releaseMul = Math.exp(-1 / (busValue(bus.duckrelease, bars, 0.18) * 0.4 * sampleRate));
+    for (let i = 0; i < frames; i += 1) {
+      if (i === duckOffset) layer.duckAttack = Math.round(0.004 * sampleRate);
+      if (layer.duckAttack > 0) { layer.duckEnv += (1 - layer.duckEnv) * 0.03; layer.duckAttack -= 1; } else layer.duckEnv *= releaseMul;
+      const gain = 1 - duck * layer.duckEnv;
+      left[i] *= gain; right[i] *= gain;
+    }
+  }
+  if (layer.delay) {
+    const state = layer.delay;
+    const send = busValue(bus.delay, bars, 0);
+    const feedback = busValue(bus.delayfeedback, bars, 0.4);
+    const size = state.left.length;
+    const time = Math.min(size - 2, Math.max(1, Math.round(busValue(bus.delaytime, bars, 0.25) * sampleRate)));
+    for (let i = 0; i < frames; i += 1) {
+      let read = state.write - time;
+      if (read < 0) read += size;
+      let echoL = state.left[read];
+      let echoR = state.right[read];
+      // Echoes lose highs and lows each pass, like tape.
+      state.dampL += (echoL - state.dampL) * 0.45; state.dampR += (echoR - state.dampR) * 0.45;
+      state.lowL += (state.dampL - state.lowL) * 0.02; state.lowR += (state.dampR - state.lowR) * 0.02;
+      echoL = state.dampL - state.lowL; echoR = state.dampR - state.lowR;
+      const input = (left[i] + right[i]) * 0.5 * send;
+      state.left[state.write] = input + echoR * feedback;
+      state.right[state.write] = echoL * feedback;
+      state.write += 1;
+      if (state.write >= size) state.write = 0;
+      left[i] += echoL; right[i] += echoR;
+    }
+  }
+}
+
+const REVERB_LINES = [1087, 1283, 1447, 1663, 1871, 2053, 2311, 2539];
+
+function makeReverb(room, sampleRate) {
+  const scale = (sampleRate / 44100) * (0.7 + room.size * 0.7);
+  const seconds = 0.5 + room.size * 4.2;
+  const lines = REVERB_LINES.map((length) => {
+    const size = Math.max(8, Math.round(length * scale));
+    return { buffer: new Float32Array(size), at: 0, gain: 10 ** ((-3 * size) / (seconds * sampleRate)), damp: 0 };
+  });
+  return {
+    lines, damping: 0.15 + room.damp * 0.6,
+    pre: new Float32Array(Math.max(1, Math.round(0.018 * sampleRate))), preAt: 0,
+    inL: new Float32Array(BLOCK), inR: new Float32Array(BLOCK), reads: new Float32Array(REVERB_LINES.length),
+  };
+}
+
+function runReverb(reverb, outL, outR, frames) {
+  const { lines, reads, pre, damping } = reverb;
+  const count = lines.length;
+  for (let i = 0; i < frames; i += 1) {
+    const dry = (reverb.inL[i] + reverb.inR[i]) * 0.5;
+    const input = pre[reverb.preAt];
+    pre[reverb.preAt] = dry;
+    reverb.preAt += 1;
+    if (reverb.preAt >= pre.length) reverb.preAt = 0;
+    let sum = 0;
+    for (let k = 0; k < count; k += 1) {
+      const line = lines[k];
+      line.damp += (line.buffer[line.at] - line.damp) * (1 - damping);
+      reads[k] = line.damp;
+      sum += line.damp;
+    }
+    const mixed = sum * (2 / count);
+    let wetL = 0;
+    let wetR = 0;
+    for (let k = 0; k < count; k += 1) {
+      const line = lines[k];
+      line.buffer[line.at] = input + (reads[k] - mixed) * line.gain;
+      line.at += 1;
+      if (line.at >= line.buffer.length) line.at = 0;
+      if (k & 1) wetR += reads[k]; else wetL += reads[k];
+    }
+    outL[i] += wetL * 0.32;
+    outR[i] += wetR * 0.32;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The engine.
+
+const lowerBound = (times, value) => {
+  let low = 0;
+  let high = times.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (times[mid] < value) low = mid + 1; else high = mid;
+  }
+  return low;
+};
+
+/**
+ * Creates a player for one score.
+ *
+ * - `process(left, right, frames, taps?)` fills `frames` samples; `taps[i]`
+ *   (optional Float32Array per track) receives that track's mono signal
+ *   before its level and intensity fade, for lane pictures.
+ * - `seek(seconds)`, `position()` (seconds in the loop), `loops()`.
+ * - `setIntensity(0..1)`: tracks in an intensity group fade in at their threshold.
+ * - `setTrackLevel(name, level | undefined)`: 1 as written, 0 silent.
+ * - `setScore(score)`: swaps the song and keeps the place in the bar.
+ * - `trackPeaks`: per-track peak since the caller last zeroed it, after the fader.
+ */
+export function createSongSynthEngine(initialScore, sampleRate, { intensity: initialIntensity = 1 } = {}) {
+  let score;
+  let loopFrames;
+  let tracks;
+  let reverb;
+  let position = 0;
+  let loopCount = 0;
+  let intensity = clamp(initialIntensity, 0, 1);
+  const levels = new Map();
+  const mixL = new Float32Array(BLOCK);
+  const mixR = new Float32Array(BLOCK);
+  const trackL = new Float32Array(BLOCK);
+  const trackR = new Float32Array(BLOCK);
+  // Limiter: a short look-ahead so gain falls before a peak arrives.
+  const LOOKAHEAD = 96;
+  const aheadL = new Float32Array(LOOKAHEAD);
+  const aheadR = new Float32Array(LOOKAHEAD);
+  let aheadAt = 0;
+  let limiterEnv = 0;
+  let limiterGain = 1;
+  const limiterRelease = Math.exp(-1 / (0.12 * sampleRate));
+  const CEILING = 0.89;
+  const engine = { trackPeaks: new Float32Array(0) };
+
+  const targetGain = (track) => (levels.get(track.name) ?? 1) * (track.intensity === null || intensity >= track.intensity - 1e-9 ? 1 : 0);
+
+  const spawn = (layer, note, delay, skipSeconds) => {
+    if (layer.voices.length >= MAX_VOICES_PER_LAYER) layer.voices.shift();
+    if (DRUM_SOUNDS.has(note.s)) {
+      if (skipSeconds > 0) return;
+      if (note.s === 'hat') for (const voice of layer.voices) if (voice.kind === 'drum' && voice.sound === 'openhat') voice.choke = 0.994;
+      layer.voices.push(makeDrumVoice(note, sampleRate, delay));
+    } else layer.voices.push(makeSynthVoice(note, layer, sampleRate, delay, skipSeconds));
+  };
+
+  const load = (next) => {
+    score = next;
+    loopFrames = Math.max(BLOCK, Math.round(score.seconds * sampleRate));
+    const names = score.tracks.map((track) => track.name);
+    tracks = score.tracks.map((track) => ({
+      name: track.name,
+      intensity: typeof track.intensity === 'number' ? track.intensity : null,
+      gain: 0,
+      onset: -1,
+      layers: track.layers.map((layer) => {
+        const made = makeLayer(layer, sampleRate);
+        made.duckTrack = layer.bus?.duck !== undefined ? names.indexOf(layer.bus.duckBy || 'kick') : -1;
+        return made;
+      }),
+    }));
+    for (const track of tracks) track.gain = targetGain(track);
+    if (!reverb) reverb = makeReverb(score.room || { size: 0.5, damp: 0.5 }, sampleRate);
+    engine.trackPeaks = new Float32Array(tracks.length);
+  };
+
+  const locate = (frames) => {
+    position = ((Math.round(frames) % loopFrames) + loopFrames) % loopFrames;
+    const seconds = position / sampleRate;
+    for (const track of tracks) {
+      for (const layer of track.layers) {
+        layer.voices.length = 0;
+        layer.next = lowerBound(layer.times, seconds - 1e-9);
+        for (let i = 0; i < layer.next; i += 1) {
+          const note = layer.notes[i];
+          if (note.d >= HELD_NOTE_MIN_SECONDS && note.t + note.d > seconds + 0.02) spawn(layer, note, 0, seconds - note.t);
+        }
+      }
+    }
+  };
+
+  const renderBlock = (frames, taps, tapOffset) => {
+    const startSeconds = position / sampleRate;
+    const endSeconds = (position + frames) / sampleRate;
+    const bars = startSeconds / score.barSeconds;
+    // Pass 1: start the notes that begin in this block.
+    for (const track of tracks) {
+      track.onset = -1;
+      for (const layer of track.layers) {
+        while (layer.next < layer.times.length && layer.times[layer.next] < endSeconds - 1e-9) {
+          const note = layer.notes[layer.next];
+          const delay = clamp(Math.round((note.t - startSeconds) * sampleRate), 0, frames - 1);
+          spawn(layer, note, delay, 0);
+          if (track.onset < 0) track.onset = delay;
+          layer.next += 1;
+        }
+      }
+    }
+    mixL.fill(0, 0, frames); mixR.fill(0, 0, frames);
+    reverb.inL.fill(0, 0, frames); reverb.inR.fill(0, 0, frames);
+    // Pass 2: voices → part bus → track → mix.
+    for (let t = 0; t < tracks.length; t += 1) {
+      const track = tracks[t];
+      trackL.fill(0, 0, frames); trackR.fill(0, 0, frames);
+      const target = targetGain(track);
+      const from = track.gain;
+      // Level moves settle in ~30 ms; intensity fades take about half a second.
+      const rate = (levels.has(track.name) && Math.abs(target - from) < 1 ? 0.08 : 0.004) * (frames / BLOCK);
+      const to = Math.abs(target - from) < 1e-4 ? target : from + (target - from) * Math.min(1, rate);
+      track.gain = to;
+      for (const layer of track.layers) {
+        const { left, right, voices } = layer;
+        left.fill(0, 0, frames); right.fill(0, 0, frames);
+        let kept = 0;
+        for (let v = 0; v < voices.length; v += 1) {
+          const voice = voices[v];
+          const alive = voice.kind === 'drum' ? renderDrumVoice(voice, left, right, frames) : renderSynthVoice(voice, left, right, frames);
+          if (alive) { voices[kept] = voice; kept += 1; }
+        }
+        voices.length = kept;
+        runBus(layer, frames, bars, sampleRate, layer.duckTrack >= 0 ? tracks[layer.duckTrack].onset : -1);
+        const send = busValue(layer.bus.room, bars, 0) * to;
+        for (let i = 0; i < frames; i += 1) {
+          trackL[i] += left[i]; trackR[i] += right[i];
+          if (send > 0) { reverb.inL[i] += left[i] * send; reverb.inR[i] += right[i] * send; }
+        }
+      }
+      const tap = taps ? taps[t] : null;
+      let peak = engine.trackPeaks[t];
+      const slope = (to - from) / frames;
+      for (let i = 0; i < frames; i += 1) {
+        if (tap) tap[tapOffset + i] = (trackL[i] + trackR[i]) * 0.5;
+        const gain = from + slope * (i + 1);
+        const l = trackL[i] * gain;
+        const r = trackR[i] * gain;
+        mixL[i] += l; mixR[i] += r;
+        const size = l < 0 ? -l : l;
+        if (size > peak) peak = size;
+      }
+      engine.trackPeaks[t] = peak;
+    }
+    runReverb(reverb, mixL, mixR, frames);
+    const masterGain = score.master?.gain ?? 1;
+    for (let i = 0; i < frames; i += 1) {
+      const l = mixL[i] * masterGain;
+      const r = mixR[i] * masterGain;
+      const size = Math.max(l < 0 ? -l : l, r < 0 ? -r : r);
+      limiterEnv = size > limiterEnv ? size : limiterEnv * limiterRelease;
+      const wanted = limiterEnv > CEILING ? CEILING / limiterEnv : 1;
+      limiterGain += (wanted - limiterGain) * (wanted < limiterGain ? 0.2 : 0.002);
+      const outL = aheadL[aheadAt] * limiterGain;
+      const outR = aheadR[aheadAt] * limiterGain;
+      aheadL[aheadAt] = l; aheadR[aheadAt] = r;
+      aheadAt += 1;
+      if (aheadAt >= LOOKAHEAD) aheadAt = 0;
+      mixL[i] = clamp(outL, -0.999, 0.999);
+      mixR[i] = clamp(outR, -0.999, 0.999);
+    }
+    position += frames;
+    if (position >= loopFrames) {
+      position = 0;
+      loopCount += 1;
+      for (const track of tracks) for (const layer of track.layers) layer.next = 0;
+    }
+  };
+
+  engine.process = (left, right, frames, taps = null) => {
+    let done = 0;
+    while (done < frames) {
+      const count = Math.min(BLOCK, frames - done, loopFrames - position);
+      renderBlock(count, taps, done);
+      left.set(mixL.subarray(0, count), done);
+      right.set(mixR.subarray(0, count), done);
+      done += count;
+    }
+  };
+  engine.seek = (seconds) => locate(clamp(Number(seconds) || 0, 0, score.seconds) * sampleRate);
+  engine.position = () => position / sampleRate;
+  engine.loops = () => loopCount;
+  engine.setIntensity = (value) => { intensity = clamp(Number(value) || 0, 0, 1); };
+  engine.intensity = () => intensity;
+  engine.setTrackLevel = (name, level) => {
+    if (typeof level === 'number' && Number.isFinite(level)) levels.set(name, clamp(level, 0, 2));
+    else levels.delete(name);
+  };
+  engine.setScore = (next) => {
+    const barsIn = position / sampleRate / score.barSeconds;
+    load(next);
+    locate((barsIn % next.bars) * next.barSeconds * sampleRate);
+  };
+  engine.trackNames = () => tracks.map((track) => track.name);
+
+  load(initialScore);
+  locate(0);
+  return engine;
+}
+
+/**
+ * Renders a score offline. Returns `{ left, right, sampleRate, peaks }`;
+ * `peaks[track]` holds `peakBuckets` min/max pairs over one loop (the lane
+ * picture) when `peakBuckets` is set. `levels` maps track names to fader
+ * levels; `onProgress(seconds)` reports as the render advances.
+ */
+export function renderSongSynth(score, {
+  sampleRate = 44100, seconds = score.seconds, intensity = 1, peakBuckets = 0, levels = null, onProgress = null,
+} = {}) {
+  const engine = createSongSynthEngine(score, sampleRate, { intensity });
+  if (levels) for (const [name, level] of Object.entries(levels)) engine.setTrackLevel(name, level);
+  const frames = Math.max(1, Math.round(seconds * sampleRate));
+  const left = new Float32Array(frames);
+  const right = new Float32Array(frames);
+  const trackCount = score.tracks.length;
+  const chunk = 4096;
+  const taps = peakBuckets > 0 ? score.tracks.map(() => new Float32Array(chunk)) : null;
+  const peaks = peakBuckets > 0 ? score.tracks.map(() => new Float32Array(peakBuckets * 2)) : null;
+  const loopFrames = Math.round(score.seconds * sampleRate);
+  const blockL = new Float32Array(chunk);
+  const blockR = new Float32Array(chunk);
+  for (let done = 0; done < frames; done += chunk) {
+    const count = Math.min(chunk, frames - done);
+    engine.process(blockL, blockR, count, taps);
+    left.set(blockL.subarray(0, count), done);
+    right.set(blockR.subarray(0, count), done);
+    if (onProgress && (done / chunk) % 32 === 0) onProgress(done / sampleRate);
+    if (peaks) {
+      for (let t = 0; t < trackCount; t += 1) {
+        const tap = taps[t];
+        const lane = peaks[t];
+        for (let i = 0; i < count; i += 1) {
+          const bucket = Math.min(peakBuckets - 1, Math.floor((((done + i) % loopFrames) / loopFrames) * peakBuckets)) * 2;
+          const value = tap[i];
+          if (value < lane[bucket]) lane[bucket] = value;
+          if (value > lane[bucket + 1]) lane[bucket + 1] = value;
+        }
+      }
+    }
+  }
+  return { left, right, sampleRate, peaks };
+}
+
+/** 16-bit stereo PCM WAV bytes for two channels of floats. */
+export function encodeSongSynthWav(left, right, sampleRate) {
+  const frames = Math.min(left.length, right.length);
+  const buffer = new ArrayBuffer(44 + frames * 4);
+  const view = new DataView(buffer);
+  const text = (offset, value) => { for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i)); };
+  text(0, 'RIFF'); view.setUint32(4, 36 + frames * 4, true); text(8, 'WAVE'); text(12, 'fmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 2, true);
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 4, true);
+  view.setUint16(32, 4, true); view.setUint16(34, 16, true);
+  text(36, 'data'); view.setUint32(40, frames * 4, true);
+  for (let i = 0; i < frames; i += 1) {
+    const l = clamp(left[i], -1, 1);
+    const r = clamp(right[i], -1, 1);
+    view.setInt16(44 + i * 4, l < 0 ? l * 0x8000 : l * 0x7fff, true);
+    view.setInt16(46 + i * 4, r < 0 ? r * 0x8000 : r * 0x7fff, true);
+  }
+  return buffer;
+}

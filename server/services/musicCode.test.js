@@ -11,6 +11,8 @@ vi.mock('./musicTakePublication.js', () => ({ publishMusicTake }));
 vi.mock('./tracks/index.js', () => ({ getTrack }));
 
 import { WALZER_PERMISSIVE_SOUND_NAMES } from '../lib/walzerSampleCatalog.js';
+import { SONG_SYNTH_VERSION } from '../lib/songSynth/songSynthLanguage.js';
+import { SONG_SYNTH_REFERENCE } from '../lib/songSynth/songSynthReference.js';
 import { previewMusicCodePrompt, saveCodeTakeToTrack } from './musicCode.js';
 
 const stereoWav = (seconds, sampleRate = 8000) => {
@@ -89,6 +91,30 @@ describe('musicCode Walzer prompt', () => {
       expect(other.sentPrompt).not.toContain('"pulseKick"');
       expect(other.promptAdditions.find((addition) => addition.id === 'compile-error')).toBeUndefined();
     }
+  });
+});
+
+describe('musicCode PortOS Synth prompt', () => {
+  it('sends the whole language reference and a compile error only when one is sent', () => {
+    const { sentPrompt, promptAdditions } = previewMusicCodePrompt({
+      language: 'synth',
+      description: 'a slow build',
+      compileError: 'Line 3: "piano" is not a sound',
+    });
+    expect(sentPrompt).toContain(SONG_SYNTH_REFERENCE);
+    expect(sentPrompt).toContain('Return ONLY the module');
+    expect(sentPrompt).toContain('Line 3: "piano" is not a sound');
+    expect(promptAdditions.find((addition) => addition.id === 'compile-error')).toMatchObject({ text: 'Line 3: "piano" is not a sound' });
+    expect(promptAdditions.find((addition) => addition.id === 'code-rules')).toMatchObject({ label: 'PortOS Synth writing rules' });
+    const clean = previewMusicCodePrompt({ language: 'synth', description: 'a slow build' });
+    expect(clean.promptAdditions.find((addition) => addition.id === 'compile-error')).toBeUndefined();
+  });
+
+  it('pins the runtime version of a saved take', async () => {
+    const source = 'export default song({ bpm: 104, bars: 4 }, { kick });';
+    publishMusicTake.mockClear();
+    await saveCodeTakeToTrack({ trackId: 'track-1', wav: stereoWav(1), codeLanguage: 'synth', codeSource: source, runtimeVersion: '9.9.9' });
+    expect(publishMusicTake.mock.calls[0][0].take.codeProvenance).toMatchObject({ language: 'synth', runtimeVersion: SONG_SYNTH_VERSION });
   });
 });
 

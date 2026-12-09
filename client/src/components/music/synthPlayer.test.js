@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from 'vitest';
+import engineSource from '../../../../server/lib/songSynth/songSynthEngine.js?raw';
+import { compileSongSynth } from '../../../../server/lib/songSynth/songSynthLanguage.js';
+import { moduleSourceAsScript } from './synthFrame';
+import { createSynthSession, renderSynthPeaks, validateSynthScore } from './synthPlayer';
+
+const SOURCE = 'const kick = sound("kick*4").gain(0.9);\nconst lead = note("c4 e4");\nexport default song({ bpm: 120, bars: 1 }, { kick, 0.5: { lead } });';
+const compiled = () => ({ score: JSON.parse(JSON.stringify(compileSongSynth(SOURCE))) });
+
+const fakeAudio = () => {
+  const ports = [];
+  const context = {
+    state: 'suspended',
+    currentTime: 0,
+    destination: {},
+    audioWorklet: { addModule: vi.fn(async () => {}) },
+    createAnalyser: () => ({ connect: vi.fn(), fftSize: 0 }),
+    resume: vi.fn(async () => { context.state = 'running'; }),
+    suspend: vi.fn(async () => { context.state = 'suspended'; }),
+    close: vi.fn(async () => { context.state = 'closed'; }),
+  };
+  const AudioContextCtor = vi.fn(function AudioContextStub() { return context; });
+  const WorkletNodeCtor = vi.fn(function WorkletNodeStub() {
+    const port = { postMessage: vi.fn(), onmessage: null };
+    ports.push(port);
+    return { port, connect: vi.fn() };
+  });
+  return { context, ports, AudioContextCtor, WorkletNodeCtor };
+};
+
+describe('validateSynthScore', () => {
+  it('returns the lane picture and the engine score for a compiled song', () => {
+    const validated = validateSynthScore(compiled());
+    expect(validated.ok).toBe(true);
+    expect(validated.score).toMatchObject({ bpm: 120, bars: 1, seconds: 2, tracks: [{ name: 'kick' }, { name: 'lead', intensity: 0.5 }] });
+    expect(validated.engineScore.tracks[0].layers[0].notes).toHaveLength(4);
+  });
+
+  it('refuses a result that is not a synth score', () => {
+    expect(validateSynthScore({ score: { format: 'other' } })).toMatchObject({ ok: false });
+    expect(validateSynthScore(null)).toMatchObject({ ok: false });
+  });
+});
+
+describe('createSynthSession', () => {
+  it('loads the score into the worklet, follows its clock, and pauses with the context', async () => {
+    const audio = fakeAudio();
+    const session = createSynthSession(audio);
+    const validated = validateSynthScore(compiled());
+    session.setTrackLevel('kick', 0.5);
+    await session.play(validated, 0.5);
+    expect(audio.context.audioWorklet.addModule).toHaveBeenCalledTimes(1);
+    const [port] = audio.ports;
+    expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'load', position: 0.5, intensity: 1, levels: [['kick', 0.5]], score: validated.engineScore,
+    }));
+    expect(session.isPlaying()).toBe(true);
+
+    port.onmessage({ data: { position: 1, loops: 2, at: 10, peaks: new Float32Array([0.4, 0]) } });
+    audio.context.currentTime = 10.25;
+    expect(session.position()).toBeCloseTo(1.25);
+    expect(session.loops()).toBe(2);
+    expect(session.trackPeaks()[0]).toBeCloseTo(0.4);
+
+    session.setIntensity(0.3);
+    await session.seek(0.75);
+    expect(port.postMessage).toHaveBeenCalledWith({ type: 'intensity', value: 0.3 });
+    expect(port.postMessage).toHaveBeenCalledWith({ type: 'seek', seconds: 0.75 });
+
+    await session.pause();
+    expect(audio.context.suspend).toHaveBeenCalled();
+    expect(session.isPaused()).toBe(true);
+    expect(session.position()).toBeCloseTo(0.75);
+    await session.resume();
+    expect(session.isPlaying()).toBe(true);
+
+    session.stop();
+    expect(audio.context.close).toHaveBeenCalled();
+    expect(session.isPlaying()).toBe(false);
+  });
+
+  it('saves a take by rendering offline, without touching playback', async () => {
+    const session = createSynthSession(fakeAudio());
+    await expect(session.record(1)).rejects.toThrow(/Play the song/);
+    await session.play(validateSynthScore(compiled()));
+    const wav = await session.record(0.5);
+    expect(wav).toBeInstanceOf(ArrayBuffer);
+    expect(wav.byteLength).toBe(44 + 24000 * 4);
+    expect(session.isPlaying()).toBe(true);
+  });
+
+  it('explains a browser without AudioWorklet', async () => {
+    const session = createSynthSession({ AudioContextCtor: undefined, WorkletNodeCtor: undefined });
+    await expect(session.play(validateSynthScore(compiled()))).rejects.toThrow(/AudioWorklet/);
+  });
+});
+
+describe('synth worklet and lane peaks', () => {
+  it('the engine source runs as a classic script, as the worklet loads it', () => {
+    const script = moduleSourceAsScript(engineSource);
+    expect(script).not.toMatch(/^\s*(?:export|import)\s/m);
+    const createEngine = new Function(`${script}\nreturn createSongSynthEngine;`)();
+    const engine = createEngine(validateSynthScore(compiled()).engineScore, 22050);
+    const left = new Float32Array(2048);
+    engine.process(left, new Float32Array(2048), 2048);
+    expect(Math.max(...left)).toBeGreaterThan(0.05);
+  });
+
+  it('pictures one waveform lane per track', async () => {
+    const peaks = await renderSynthPeaks(validateSynthScore(compiled()).engineScore, 24);
+    expect(peaks).toHaveLength(2);
+    expect(peaks[0]).toHaveLength(48);
+  });
+});

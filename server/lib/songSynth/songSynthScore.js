@@ -1,0 +1,167 @@
+/**
+ * Validates a PortOS Synth score that crossed the sandbox boundary and rebuilds it as a clean, bounded object for the engine.
+ *
+ * The score is compiled inside a sandbox frame that runs authored code, so
+ * the page treats what comes back as untrusted: every field is type-checked,
+ * every number is bounded, unknown keys are dropped, and the result is a new
+ * object. `songSynthEngine.js` plays only scores that passed here.
+ */
+
+import {
+  SONG_SYNTH_BUS_CONTROLS, SONG_SYNTH_DRUMS, SONG_SYNTH_LIMITS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYNTH_WAVES,
+} from './songSynthLanguage.js';
+
+const SOUNDS = new Set([...SONG_SYNTH_WAVES, ...SONG_SYNTH_DRUMS]);
+const SIGNAL_SHAPES = new Set(['sine', 'saw', 'tri', 'square', 'rand']);
+const NOTE_SECONDS_MAX = 120;
+
+const finite = (value) => typeof value === 'number' && Number.isFinite(value);
+const within = (value, min, max) => finite(value) && value >= min && value <= max;
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+const reject = (error) => ({ ok: false, error });
+
+function cleanSignal(raw) {
+  if (!raw || typeof raw !== 'object' || !SIGNAL_SHAPES.has(raw.shape)) return null;
+  if (!within(raw.period, 1 / 1024, 4096) || !finite(raw.low) || !finite(raw.high)) return null;
+  const exp = raw.exp === true;
+  if (exp && !(raw.low > 0 && raw.high > 0)) return null;
+  return {
+    shape: raw.shape,
+    period: raw.period,
+    low: raw.low,
+    high: raw.high,
+    exp,
+    phase: finite(raw.phase) ? raw.phase : 0,
+    seed: Number.isInteger(raw.seed) ? raw.seed : 0,
+  };
+}
+
+function cleanControl(spec, value) {
+  if (spec.values) return spec.values.includes(value) ? value : undefined;
+  return finite(value) ? clamp(value, spec.min, spec.max) : undefined;
+}
+
+function cleanBus(raw) {
+  const bus = {};
+  if (!raw || typeof raw !== 'object') return bus;
+  for (const [name, spec] of Object.entries(SONG_SYNTH_BUS_CONTROLS)) {
+    if (name === 'delaysync' || raw[name] === undefined) continue;
+    if (finite(raw[name])) bus[name] = clamp(raw[name], spec.min, spec.max);
+    else {
+      const signal = cleanSignal(raw[name]);
+      if (!signal) return null;
+      // A swept value stays inside the control's range whatever the sweep says.
+      signal.low = clamp(signal.low, spec.min, spec.max);
+      signal.high = clamp(signal.high, spec.min, spec.max);
+      bus[name] = signal;
+    }
+  }
+  if (typeof raw.duckBy === 'string' && raw.duckBy && raw.duckBy.length <= SONG_SYNTH_LIMITS.name) bus.duckBy = raw.duckBy;
+  return bus;
+}
+
+/**
+ * Returns `{ ok: true, score }` with a rebuilt score, or `{ ok: false, error }`.
+ */
+export function validateSongSynthScore(raw) {
+  if (!raw || typeof raw !== 'object' || raw.format !== 'portos-song-synth' || raw.version !== 1) {
+    return reject('The song did not compile to a PortOS Synth score.');
+  }
+  if (!within(raw.bpm, 30, 300)) return reject('The score has no usable tempo.');
+  if (!Number.isInteger(raw.bars) || raw.bars < 1 || raw.bars > SONG_SYNTH_LIMITS.bars) return reject('The score has no usable bar count.');
+  if (!Number.isInteger(raw.beats) || raw.beats < 1 || raw.beats > 16) return reject('The score has no usable beat count.');
+  const barSeconds = (60 / raw.bpm) * raw.beats;
+  const seconds = raw.bars * barSeconds;
+  if (seconds > SONG_SYNTH_LIMITS.seconds) return reject(`The song is longer than ${SONG_SYNTH_LIMITS.seconds} seconds.`);
+  if (!Array.isArray(raw.tracks) || !raw.tracks.length || raw.tracks.length > SONG_SYNTH_LIMITS.tracks) return reject('The score has no usable tracks.');
+
+  let layerCount = 0;
+  let noteCount = 0;
+  const names = new Set();
+  const tracks = [];
+  for (const rawTrack of raw.tracks) {
+    const name = typeof rawTrack?.name === 'string' ? rawTrack.name.trim().slice(0, SONG_SYNTH_LIMITS.name) : '';
+    if (!name || names.has(name)) return reject('Every track needs its own name.');
+    names.add(name);
+    if (!Array.isArray(rawTrack.layers) || !rawTrack.layers.length) return reject(`Track "${name}" has no parts.`);
+    const layers = [];
+    for (const rawLayer of rawTrack.layers) {
+      layerCount += 1;
+      if (layerCount > SONG_SYNTH_LIMITS.layers) return reject(`The song has more than ${SONG_SYNTH_LIMITS.layers} parts.`);
+      const bus = cleanBus(rawLayer?.bus);
+      if (!bus) return reject(`Track "${name}" has an unusable effect setting.`);
+      if (!Array.isArray(rawLayer?.notes)) return reject(`Track "${name}" has no note list.`);
+      noteCount += rawLayer.notes.length;
+      if (noteCount > SONG_SYNTH_LIMITS.notes) return reject(`The song has more than ${SONG_SYNTH_LIMITS.notes} notes.`);
+      const notes = [];
+      for (const rawNote of rawLayer.notes) {
+        if (!rawNote || typeof rawNote !== 'object' || !SOUNDS.has(rawNote.s)) return reject(`Track "${name}" uses a sound that is not built in.`);
+        if (!within(rawNote.t, 0, seconds) || !within(rawNote.d, 0, NOTE_SECONDS_MAX)) return reject(`Track "${name}" has a note outside the song.`);
+        if (rawNote.t >= seconds) continue;
+        const note = { t: rawNote.t, d: Math.max(0.005, rawNote.d), s: rawNote.s };
+        if (rawNote.n !== undefined) {
+          if (!within(rawNote.n, 0, 135)) return reject(`Track "${name}" has a note outside the playable range.`);
+          note.n = rawNote.n;
+        }
+        if (rawNote.p && typeof rawNote.p === 'object') {
+          const values = {};
+          for (const [control, spec] of Object.entries(SONG_SYNTH_VOICE_CONTROLS)) {
+            if (rawNote.p[control] === undefined) continue;
+            const cleaned = cleanControl(spec, rawNote.p[control]);
+            if (cleaned === undefined) return reject(`Track "${name}" has an unusable "${control}" setting.`);
+            values[control] = cleaned;
+          }
+          if (Object.keys(values).length) note.p = values;
+        }
+        notes.push(note);
+      }
+      notes.sort((a, b) => a.t - b.t);
+      layers.push({ bus, notes });
+    }
+    tracks.push({ name, ...(within(rawTrack.intensity, 0, 1) ? { intensity: rawTrack.intensity } : {}), layers });
+  }
+
+  return {
+    ok: true,
+    score: {
+      format: 'portos-song-synth',
+      version: 1,
+      title: typeof raw.title === 'string' ? raw.title.slice(0, 200) : '',
+      bpm: raw.bpm,
+      bars: raw.bars,
+      beats: raw.beats,
+      seconds,
+      barSeconds,
+      loop: raw.loop !== false,
+      seed: Number.isInteger(raw.seed) ? raw.seed : 1,
+      master: { gain: within(raw.master?.gain, 0, 4) ? raw.master.gain : 1 },
+      room: {
+        size: within(raw.room?.size, 0, 1) ? raw.room.size : 0.5,
+        damp: within(raw.room?.damp, 0, 1) ? raw.room.damp : 0.5,
+      },
+      tracks,
+    },
+  };
+}
+
+/**
+ * The transport-and-lanes picture of a validated score: tempo, length, and
+ * each track's note onsets, in the shape the code player's lane view reads.
+ */
+export function songSynthPreview(score) {
+  const events = [];
+  score.tracks.forEach((track, index) => {
+    for (const layer of track.layers) for (const note of layer.notes) events.push({ t: note.t, d: note.d, track: index });
+  });
+  events.sort((a, b) => a.t - b.t);
+  return {
+    title: score.title,
+    bpm: score.bpm,
+    bars: score.bars,
+    seconds: score.seconds,
+    seed: score.seed,
+    tracks: score.tracks.map((track) => ({ name: track.name, ...(track.intensity === undefined ? {} : { intensity: track.intensity }) })),
+    events,
+  };
+}

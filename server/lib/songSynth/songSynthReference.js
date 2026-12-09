@@ -1,0 +1,69 @@
+/**
+ * The PortOS Synth language reference, as plain text: what a song module can call and what each call means.
+ *
+ * One source for both the AI writing contract (`server/services/musicCode.js`)
+ * and any in-app help. Keep it in step with `songSynthLanguage.js`; the
+ * reference test compiles every example line it quotes.
+ */
+
+import {
+  SONG_SYNTH_BUS_CONTROLS, SONG_SYNTH_DRUMS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYNTH_WAVES,
+} from './songSynthLanguage.js';
+
+export const SONG_SYNTH_EXAMPLE = `import { chord, note, saw, sine, song, sound, stack } from "portos-synth";
+
+const changes = "<Am7 Fmaj7 Dm9 E7sus4>";
+const kick = sound("kick*4").gain(0.9);
+const hats = stack(
+  sound("hat*8").gain("0.3 0.15"),
+  sound("~ clap ~ clap").gain(0.5).room(0.2),
+);
+const bass = chord(changes).rootNotes(1).struct("x*8").sound("sawtooth").sub(0.6)
+  .lpf(500).lpenv(2).lpdecay(0.12).gain(1.6).duck(0.7);
+const keys = chord(changes).voicing("c4").struct("x ~ ~ x ~ ~ x ~").sound("supersaw")
+  .gain(0.4).buslpf(saw.exp(500, 9000).slow(8)).chorus(0.4).room(0.3).duck(0.5);
+const lead = note("<[e5@3 d5 c5@2 a4@2] [g4@2 a4@2 ~@2 c5 d5]>").sound("sawtooth")
+  .unison(3).glide(0.06).lpf(4500).gain(0.5).delay(0.3).delaysync(3 / 16).during("4-8");
+
+export default song(
+  { title: "Eight bars", bpm: 118, bars: 8 },
+  { kick, hats, bass, keys, 0.5: { lead } },
+);`;
+
+const names = (controls) => Object.keys(controls).join(', ');
+
+export const SONG_SYNTH_REFERENCE = `A song is one JavaScript module. Each constant is a part; song() names the parts as tracks and is the default export.
+
+SONG
+- export default song({ title, bpm, bars }, { trackName: part, ... }). bpm 30-300, bars 1-256, four beats a bar (beats: 3 for a waltz). The song is one loop of that many bars. Optional: master: { gain }, room: { size, damp } (0-1) for the shared reverb.
+- A numeric key groups tracks that join once the listener raises the intensity to it: { kick, bass, 0.5: { lead } }. Tracks written directly always play.
+
+PARTS
+- note("c3 e3 [g3 c4]"): pitches (c4 is middle C; f#2, bb3) or MIDI numbers.
+- chord("<Am7 Fmaj7 Dm9 E7>"): chord symbols (m, 7, maj7, m7, m9, 9, sus4, sus2, dim, aug, add9, 6, m7b5, slash bass C/E). .voicing("c4") keeps chords near that note; .rootNotes(1) plays only the bass note in that octave; .octave(3) sets the root octave; .arp("0 1 2 3 2 1") plays the chord's notes one at a time (numbers past the top wrap an octave up).
+- sound("kick ~ snare ~"): drums by name, one per step.
+- stack(a, b, ...): several parts as one track; each keeps its own sound and effects.
+
+NOTATION (one string is one bar)
+- Steps are separated by spaces and share the bar equally. ~ is a rest. [a b] fits a group into one step. <a b c> plays one item per bar in turn. a*4 repeats inside the step. a!3 repeats as separate steps. a@3 makes a step three times as long. _ extends the step before it. a,b plays both together. x(3,8) spreads 3 hits over 8 steps. a? drops the step half of the time.
+
+SOUNDS
+- Synths (for note and chord parts, .sound("...")): ${SONG_SYNTH_WAVES.join(', ')}.
+- Drums (in sound("...")): ${SONG_SYNTH_DRUMS.join(', ')} (bd, sd, cp, hh, oh also work). There are no samples: use only these names.
+
+TIME METHODS
+- .fast(2) / .slow(4): rounds per bar / bars per round. .during("0-4 8-12"): the bars the part plays in (from 0, end excluded). .struct("x ~ x x"): take the rhythm from the string. .swing(0.15, 8), .late(bars), .early(bars), .legato(0.5) (note length), .add("<0 3 5>") (semitones), .prob(0.8), .humanize(0.2).
+
+PER-NOTE SOUND METHODS (a number, or a notation string read at each note such as .gain("1 0.5"), or a signal)
+- ${names(SONG_SYNTH_VOICE_CONTROLS)}, and .adsr(attack, decay, sustain, release).
+- gain is the level (a synth at 0.3-0.6 and a kick at 0.9 sit well). lpf/hpf are filter cutoffs in Hz, lpq the resonance, lpenv how many octaves the filter opens at each note and lpdecay how fast it closes. ftype("ladder") is a steeper filter. unison stacks detuned copies (detune in semitones, spread is stereo width). sub adds a sine an octave down. fm/fmh/fmdecay make bells and electric pianos on .sound("sine"). vowel("a") (a e i o u) is a talking filter. glide slides from the previous note (seconds). vibrato is depth in semitones. tune shifts drums in semitones. pan is 0 (left) to 1 (right).
+
+WHOLE-PART EFFECTS (a number, or a signal that keeps moving while notes hold)
+- ${names(SONG_SYNTH_BUS_CONTROLS)}, and .duck(amount, release, "kick").
+- buslpf/bushpf filter the whole part: sweep them for builds. chorus, phaser, delay and room are amounts from 0 to 1. delaysync is the echo time in bars (3 / 16 is a dotted eighth). duck dips the part on every hit of the named track (the kick by default): the pumping sidechain sound.
+
+SIGNALS
+- sine, saw, tri, square, rand move from 0 to 1 once per bar. .range(low, high), .exp(low, high) (for Hz), .slow(bars), .fast(times), .phase(0-1). Example: .buslpf(saw.exp(300, 8000).slow(8)) opens a filter over eight bars.
+
+EXAMPLE
+${SONG_SYNTH_EXAMPLE}`;

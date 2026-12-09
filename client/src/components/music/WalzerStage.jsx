@@ -1,11 +1,14 @@
 /**
- * WalzerStage — the Walzer half of the Music Designer's Code engine (#22108).
+ * WalzerStage — the compile-and-play stage for score languages in the Code
+ * player (#22108): Walzer by default, PortOS Synth through `SYNTH_STAGE_ENGINE`.
  *
- * Compiles user-authored Walzer song modules inside an opaque-origin
- * `<iframe sandbox="allow-scripts">` with a zero-network CSP (`walzerFrame.js`),
- * validates every compiled score against the pinned permissive sound allowlist
- * (`walzerScore.js`), and plays accepted scores on the parent page via the
- * pinned `walzerjs` WASM engine pointed at PortOS's local sample cache.
+ * Compiles user-authored song modules inside an opaque-origin
+ * `<iframe sandbox="allow-scripts">` with a zero-network CSP, validates every
+ * compiled score on the page, and plays accepted scores with the engine's
+ * session. An `engine` names the frame, the validator, the session and (for
+ * Walzer) the local sample cache that must be installed first:
+ *
+ *   { label, version, frameSource, loadFrameDoc(), loadPlayer() → { validate, createSession }, samples? }
  *
  * Nothing here calls an AI provider or fetches samples from GitHub at preview time.
  */
@@ -23,10 +26,39 @@ import {
   loadWalzerCompilerScript,
 } from './walzerFrame';
 
+import { SYNTH_FRAME_SOURCE, SYNTH_VERSION, buildSynthFrameDoc } from './synthFrame';
+
 const LIVE_UPDATE_DELAY_MS = 400;
 const LOG_TAIL = 12;
 
-export default function WalzerStage({ code, disabled = false, onErrorLine, onPlayback }) {
+const WALZER_STAGE_ENGINE = {
+  label: 'Walzer',
+  version: WALZER_VERSION,
+  frameSource: WALZER_FRAME_SOURCE,
+  loadFrameDoc: async () => buildWalzerFrameDoc(await loadWalzerCompilerScript()),
+  loadPlayer: async () => {
+    const mod = await import('./walzerPlayer');
+    return { validate: mod.validateWalzerScore, createSession: mod.createWalzerSession };
+  },
+  samples: { getStatus: getWalzerStatus, setup: setupWalzer },
+};
+
+/** PortOS Synth: our own compiler and engine; every sound is built in, so there is no sample setup. */
+export const SYNTH_STAGE_ENGINE = {
+  label: 'PortOS Synth',
+  version: SYNTH_VERSION,
+  frameSource: SYNTH_FRAME_SOURCE,
+  loadFrameDoc: async () => buildSynthFrameDoc(),
+  loadPlayer: async () => {
+    const mod = await import('./synthPlayer');
+    return { validate: mod.validateSynthScore, createSession: mod.createSynthSession };
+  },
+  samples: null,
+};
+
+const NO_SAMPLES_STATUS = { ready: true };
+
+export default function WalzerStage({ code, disabled = false, onErrorLine, onPlayback, engine = WALZER_STAGE_ENGINE }) {
   const mountedRef = useMounted();
   const frameRef = useRef(null);
   const sessionRef = useRef(null);
@@ -111,9 +143,13 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
   };
 
   const refreshStatus = async () => {
-    const next = await getWalzerStatus({ silent: true })
+    if (!engine.samples) {
+      setStatus(NO_SAMPLES_STATUS);
+      return;
+    }
+    const next = await engine.samples.getStatus({ silent: true })
       .catch((err) => {
-        if (mountedRef.current) setStatusError(err?.message || 'Could not read Walzer sample cache status');
+        if (mountedRef.current) setStatusError(err?.message || `Could not read ${engine.label} sample cache status`);
         return null;
       });
     if (!mountedRef.current || !next) return;
@@ -123,15 +159,15 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
 
   useEffect(() => {
     refreshStatus();
-    loadWalzerCompilerScript()
-      .then((script) => {
+    engine.loadFrameDoc()
+      .then((doc) => {
         if (!mountedRef.current) return;
         setCompilerError('');
-        setFrameDoc(buildWalzerFrameDoc(script));
+        setFrameDoc(doc);
       })
       .catch((err) => {
         if (!mountedRef.current) return;
-        setCompilerError(err?.message || 'Could not load the Walzer compiler');
+        setCompilerError(err?.message || `Could not load the ${engine.label} compiler`);
       });
   }, []);
 
@@ -159,7 +195,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
 
   const ensurePlayerModule = async () => {
     if (!playerModuleRef.current) {
-      playerModuleRef.current = await import('./walzerPlayer');
+      playerModuleRef.current = await engine.loadPlayer();
     }
     return playerModuleRef.current;
   };
@@ -169,7 +205,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
     const onMessage = async (event) => {
       if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
       const msg = event.data;
-      if (!msg || msg.source !== WALZER_FRAME_SOURCE) return;
+      if (!msg || msg.source !== engine.frameSource) return;
 
       if (msg.type === 'ready') {
         setFrameReady(true);
@@ -181,7 +217,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
       pendingRef.current = null;
 
       if (msg.type === 'error') {
-        const message = String(msg.message || 'Walzer compile failed');
+        const message = String(msg.message || `${engine.label} compile failed`);
         setPlayError(message);
         setLoadingPlay(false);
         onErrorLineRef.current?.(message);
@@ -193,7 +229,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
       try {
         const mod = await ensurePlayerModule();
         if (!mountedRef.current) return;
-        const validated = mod.validateWalzerScore(msg.result, pending.code);
+        const validated = mod.validate(msg.result, pending.code);
         if (!validated.ok) {
           setPlayError(validated.error);
           setLoadingPlay(false);
@@ -202,7 +238,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
         }
 
         if (!sessionRef.current) {
-          sessionRef.current = mod.createWalzerSession();
+          sessionRef.current = mod.createSession();
         }
 
         if (pending.mode === 'update' && playingRef.current) {
@@ -222,7 +258,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
         }
       } catch (err) {
         if (!mountedRef.current) return;
-        const message = String(err?.message || err || 'Could not play Walzer song');
+        const message = String(err?.message || err || `Could not play the ${engine.label} song`);
         setPlayError(message);
         setLoadingPlay(false);
         if (pending.mode === 'play') {
@@ -260,27 +296,27 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
     setSetupLog([]);
     setPlayError('');
     let failed = '';
-    await setupWalzer((frame) => {
+    await engine.samples.setup((frame) => {
       if (!mountedRef.current) return;
       if (frame.type === 'log') setSetupLog((log) => [...(log || []), frame.message].slice(-200));
       else if (frame.type === 'complete' && frame.status) setStatus(frame.status);
     }).catch((err) => {
-      failed = err?.message || 'Walzer setup failed';
+      failed = err?.message || `${engine.label} setup failed`;
     });
     if (!mountedRef.current) return;
     if (failed) toast.error(failed);
-    else toast.success('Walzer sound samples are ready');
+    else toast.success(`${engine.label} sound samples are ready`);
     setSetupLog(null);
     refreshStatus();
   };
 
   const handlePlay = () => {
     if (!code.trim()) {
-      setPlayError('There is no Walzer code to play.');
+      setPlayError(`There is no ${engine.label} code to play.`);
       return;
     }
     if (!status?.ready) {
-      setPlayError(status?.message || 'Walzer sounds are not installed yet. Run setup first.');
+      setPlayError(status?.message || `${engine.label} sounds are not installed yet. Run setup first.`);
       return;
     }
     if (!frameReady) return;
@@ -316,18 +352,18 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
       )}
 
       {!status && !statusError && (
-        <p className="text-xs text-gray-500">Checking Walzer sound cache…</p>
+        <p className="text-xs text-gray-500">Checking {engine.label} sound cache…</p>
       )}
 
       {status && !ready && (
         <div className="space-y-3 rounded border border-port-border bg-port-bg/60 p-3">
           <p className="text-sm text-gray-300">{status.message}</p>
           <p className="text-xs text-gray-500">
-            Walzer plays from a local cache of its pinned permissive sample set (CC0, Unlicense, MIT).
+            {engine.label} plays from a local cache of its pinned permissive sample set (CC0, Unlicense, MIT).
             Playback refuses to run until the cache is installed so previewing never fetches sounds from GitHub.
           </p>
           {settingUp && (
-            <pre aria-label="Walzer setup log" className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded bg-port-bg p-2 text-[11px] text-gray-400">
+            <pre aria-label={`${engine.label} setup log`} className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded bg-port-bg p-2 text-[11px] text-gray-400">
               {setupLog.slice(-LOG_TAIL).join('\n')}
             </pre>
           )}
@@ -338,7 +374,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
             className={PRIMARY_BTN}
           >
             {settingUp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Settings2 className="h-4 w-4" />}
-            <span>{settingUp ? 'Downloading Walzer sounds…' : 'Set up Walzer sounds'}</span>
+            <span>{settingUp ? `Downloading ${engine.label} sounds…` : `Set up ${engine.label} sounds`}</span>
           </button>
         </div>
       )}
@@ -358,7 +394,7 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
       {frameDoc && (
         <iframe
           ref={frameRef}
-          title={`Walzer ${WALZER_VERSION} compiler`}
+          title={`${engine.label} ${engine.version} compiler`}
           // Opaque origin (no allow-same-origin), zero-network CSP: compiles song
           // modules into a plain JSON score without touching audio or network.
           sandbox="allow-scripts"
@@ -390,7 +426,9 @@ export default function WalzerStage({ code, disabled = false, onErrorLine, onPla
         </button>
         {status?.ready && (
           <span className="text-xs text-gray-500">
-            Walzer {WALZER_VERSION} · {status.installedCount}/{status.totalCount} local samples cached
+            {engine.label} {engine.version} · {engine.samples
+              ? `${status.installedCount}/${status.totalCount} local samples cached`
+              : 'built-in sounds'}
           </span>
         )}
       </div>
