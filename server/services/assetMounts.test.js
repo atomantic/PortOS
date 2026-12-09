@@ -81,6 +81,9 @@ describe('the server-owned namespace terminators', () => {
     const preview = await request(app).get('/data/videos/example.mp4');
     expect(preview.status).toBe(200);
     expect(preview.headers['content-disposition']).toBeUndefined();
+    expect(preview.headers['content-type']).toContain('video/mp4');
+    expect(preview.headers['content-security-policy']).toBeUndefined(); // WebKit won't play sandboxed media
+    expect(preview.headers['x-content-type-options']).toBe('nosniff');
     const download = await request(app).get('/data/videos/example.mp4?download=1');
     expect(download.status).toBe(200);
     expect(download.headers['content-disposition']).toBe('attachment; filename=example.mp4');
@@ -91,6 +94,9 @@ describe('the server-owned namespace terminators', () => {
     expect(range.status).toBe(206);
     expect(range.headers['content-range']).toBe('bytes 0-3/10');
     expect(range.headers['content-disposition']).toContain('attachment;');
+    writeFileSync(join(tempRoot, 'videos', 'page.html'), '<script>1</script>');
+    const html = await request(app).get('/data/videos/page.html');
+    expect(html.headers['content-security-policy']).toContain('sandbox');
     const missing = await request(app).get('/data/videos/missing.mp4?download=1');
     expect(missing.status).toBe(404);
     expect(missing.body).toMatchObject({ code: 'NOT_FOUND' });
