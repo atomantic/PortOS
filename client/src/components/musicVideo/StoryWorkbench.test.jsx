@@ -25,10 +25,11 @@ function Fixture({ active = true }) {
   return <StoryWorkbench project={project} active={active} onProject={(patch) => setProject((previous) => ({ ...previous, ...patch }))} />;
 }
 beforeEach(() => {
+  localStorage.clear();
   for (const fn of Object.values(api)) fn.mockReset();
   getSettings.mockReset();
   getActiveProvider.mockReset();
-  getSettings.mockResolvedValue({ defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: 'high' } });
+  localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
   getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
   api.saveMusicVideoStorySummary.mockImplementation(async (_id, { summary }) => ({ project: { ...original, storySummary: summary } }));
   api.getMusicVideoStoryContext.mockResolvedValue(current);
@@ -117,9 +118,9 @@ describe('Story workbench', () => {
   });
 
   it('omits providerId and model in Auto mode', async () => {
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     render(<Fixture />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     await develop();
     expect(api.proposeMusicVideoStory).toHaveBeenCalledTimes(1);
     const payload = api.proposeMusicVideoStory.mock.calls[0][1];

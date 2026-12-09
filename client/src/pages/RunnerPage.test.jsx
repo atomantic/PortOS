@@ -34,8 +34,9 @@ import { RunnerPage } from './RunnerPage';
 
 describe('RunnerPage list resources (#12171)', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    api.getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     api.getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
   });
 
@@ -120,9 +121,7 @@ describe('RunnerPage list resources (#12171)', () => {
     api.getApps.mockResolvedValue([{ id: 'app-1', name: 'My App', repoPath: '/test' }]);
     api.getAllowedCommands.mockResolvedValue([]);
     api.createRun.mockResolvedValue({ runId: 'run-1' });
-    api.getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
 
     const { unmount } = render(<MemoryRouter><RunnerPage /></MemoryRouter>);
     expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
@@ -136,9 +135,9 @@ describe('RunnerPage list resources (#12171)', () => {
     unmount();
 
     api.createRun.mockClear();
-    api.getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     render(<MemoryRouter><RunnerPage /></MemoryRouter>);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('AI prompt'), { target: { value: 'Auto check' } });
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     await waitFor(() => expect(api.createRun).toHaveBeenCalledTimes(1));

@@ -86,9 +86,7 @@ describe('<MusicDesigner>', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     window.localStorage.clear();
-    getShellSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'provider-a', model: 'model-a', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'provider-a', providerName: 'Provider A', model: 'model-a', effort: '' }));
     getActiveProvider.mockResolvedValue({ id: 'provider-a', name: 'Provider A' });
     getSettings.mockResolvedValue({ music: {} });
     createTrack.mockResolvedValue({ id: 'track-draft', title: 'Untitled music draft', concept: '', prompt: '', lyrics: '' });
@@ -545,10 +543,10 @@ describe('<MusicDesigner>', () => {
     });
 
     it('omits providerId and model in Auto mode', async () => {
-      getShellSettings.mockResolvedValue({});
+      localStorage.removeItem('portos.defaultModel.browserPick');
       describeMusic.mockResolvedValue({ description: 'Lush pads.', llm: {} });
       renderAt('/music/generate/concept');
-      expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
       fireEvent.change(await findEnabledByLabelText(/what do you want to hear/i), { target: { value: 'x' } });
       fireEvent.click(screen.getByRole('button', { name: /describe it/i }));
 

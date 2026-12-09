@@ -51,12 +51,11 @@ const withCandidate = { ...bare, composition: { mode: 'document', document: DOCU
 afterEach(() => { vi.useRealTimers(); });
 
 beforeEach(() => {
+  localStorage.clear();
   for (const fn of Object.values(api)) fn.mockReset();
   getSettings.mockReset();
   getActiveProvider.mockReset();
-  getSettings.mockResolvedValue({
-    defaultModel: { mode: 'fixed', providerId: 'stub-provider', model: 'fixture-model', effort: '' },
-  });
+  localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'stub-provider', providerName: 'Stub Provider', model: 'fixture-model', effort: '' }));
   getActiveProvider.mockResolvedValue({ id: 'stub-provider', name: 'Stub Provider' });
   api.startMusicVideoCompositionTemplate.mockResolvedValue({ project: attached, document: DOCUMENT });
   api.detachMusicVideoCompositionDocument.mockResolvedValue({ project: bare });

@@ -26,17 +26,16 @@ const previz = { cuts: [{ id: 'c1', sceneId: 'a', holderSubjectId: 'ada' }, { id
 const world = { version: 1, seed: 1, sets: [], paths: [] };
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
-  getSettings.mockResolvedValue({});
+  localStorage.removeItem('portos.defaultModel.browserPick');
   getActiveProvider.mockResolvedValue({ id: 'example-api', name: 'Example API' });
 });
 
 describe('PrevizAi', () => {
   // Catches a proposal saving without review, an unticked part being applied, or cut edits replacing the untouched cuts.
   it('applies only the parts the director keeps and sends the fixed default model', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'example-api', model: 'previz-model', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'example-api', providerName: 'Example API', model: 'previz-model', effort: 'high' }));
     propose.mockResolvedValue({ sentPrompt: 'full', promptAdditions: [], summary: 'Moved things.', dropped: ['pawnColors: names someone not in the cast'],
       proposal: { world: { ...world, sets: [{ id: 's1', ingredientId: 'env', position: [0, 0], rotationDegrees: 0 }] }, cuts: [{ id: 'c1', turnToAim: true }], cameraStyles: { vhs: 'handheld' } } });
     const onSavePreviz = vi.fn();
@@ -60,7 +59,7 @@ describe('PrevizAi', () => {
   it('sends no provider in Auto mode', async () => {
     propose.mockResolvedValue({ sentPrompt: 'full', promptAdditions: [], summary: 'Ok', proposal: {} });
     render(<PrevizAi project={project} world={world} worldId="w1" places={{}} previz={previz} onSavePreviz={vi.fn()} onSaveCameras={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('What to change in the previz'), { target: { value: 'Turn to Ada' } });
     fireEvent.click(screen.getByRole('button', { name: /Propose changes/ }));
     await waitFor(() => expect(propose).toHaveBeenCalledTimes(1));

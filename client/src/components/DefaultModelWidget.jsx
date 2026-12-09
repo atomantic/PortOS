@@ -10,6 +10,8 @@ import { lazyWithReload } from '../lib/lazyWithReload';
 import useDefaultModel from '../hooks/useDefaultModel';
 import { describeDefaultModel } from './defaultModelLabel';
 
+export { describeDefaultModel };
+
 // The editor (provider catalog, model and effort pickers) loads on first open.
 const DefaultModelDialog = lazyWithReload(() => import('./DefaultModelDialog'));
 
@@ -18,7 +20,7 @@ export default function DefaultModelWidget({ variant = 'chip', className = '' })
   const snapshot = useDefaultModel();
   const [open, setOpen] = useState(false);
   const label = describeDefaultModel(snapshot);
-  const title = `Model: ${label} (${snapshot.source === 'browser' ? 'this browser' : 'system default'})`;
+  const title = `Default model: ${label} (${snapshot.source === 'browser' ? 'this browser' : 'system default'})`;
   return (
     <>
       <button

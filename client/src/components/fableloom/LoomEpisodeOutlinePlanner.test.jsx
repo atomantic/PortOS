@@ -61,7 +61,7 @@ describe('LoomEpisodeOutlinePlanner', () => {
 
     expect(screen.getByRole('heading', { name: 'Story beats → teleplay' })).toBeInTheDocument();
     expect(screen.getByText('Signal')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /Model: Writer · example-model · low/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Writer · example-model · low/ })).toBeInTheDocument();
     const expand = screen.getByRole('button', { name: 'Expand validated outline to teleplay' });
     expect(expand).toBeEnabled();
     await user.click(expand);
@@ -71,7 +71,7 @@ describe('LoomEpisodeOutlinePlanner', () => {
     localStorage.removeItem('portos.defaultModel.browserPick');
     onExpand.mockClear();
     render(<LoomEpisodeOutlinePlanner open loom={loom} episode={episode} onLoomUpdate={vi.fn()} onExpand={onExpand} />);
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Expand validated outline to teleplay' }));
     expect(onExpand).toHaveBeenCalledWith({});
   });

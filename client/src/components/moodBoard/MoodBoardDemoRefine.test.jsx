@@ -55,7 +55,7 @@ describe('MoodBoardDemoRefine', () => {
     mockRefine.mockResolvedValue({ ...board, taste: { ...board.taste, demoHtml: '<p>new</p>' } });
     render(<MoodBoardDemoRefine board={board} onBoardChange={onBoardChange} onDone={onDone} />);
 
-    expect(await screen.findByRole('button', { name: /Model: Claude TUI · t · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Claude TUI · t · high/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Pin 3/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Pin 1: bezel' }));
     await userEvent.click(screen.getByRole('button', { name: 'Pick or upload' }));
@@ -79,7 +79,7 @@ describe('MoodBoardDemoRefine', () => {
   it('sends no provider in Auto mode', async () => {
     mockRefine.mockResolvedValue({ ...board, taste: { ...board.taste, demoHtml: '<p>new</p>' } });
     render(<MoodBoardDemoRefine board={board} onBoardChange={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Instructions'), 'Warmer tones');
     await userEvent.click(screen.getByRole('button', { name: 'Refine demo' }));
     await waitFor(() => expect(mockRefine).toHaveBeenCalled());
@@ -88,7 +88,7 @@ describe('MoodBoardDemoRefine', () => {
 
   it('keeps Refine off until there are instructions', async () => {
     render(<MoodBoardDemoRefine board={board} onBoardChange={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refine demo' })).toBeDisabled();
     expect(mockPreview).not.toHaveBeenCalled();
   });

@@ -73,6 +73,7 @@ const pending = () => new Promise(() => {});
 
 describe('ChiptunePanel', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
     audio.playing = false;
     audio.position = 0;
@@ -81,7 +82,7 @@ describe('ChiptunePanel', () => {
     audio.stopCalls = 0;
     audio.setIntensityCalls = [];
     audio.getIntensity = null;
-    getShellSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'anthropic', name: 'Anthropic' });
     getSettings.mockResolvedValue({ music: {} });
     getApps.mockResolvedValue([GAME_APP]);
@@ -113,9 +114,7 @@ describe('ChiptunePanel', () => {
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    getShellSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'anthropic', model: 'claude', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'anthropic', providerName: 'Anthropic', model: 'claude', effort: 'high' }));
     generateTrackChiptune.mockResolvedValue({ track: TRACK });
     const { unmount } = render(<ChiptunePanel track={TRACK} onTrackUpdate={vi.fn()} />);
 
@@ -129,9 +128,9 @@ describe('ChiptunePanel', () => {
     unmount();
 
     generateTrackChiptune.mockClear();
-    getShellSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     render(<ChiptunePanel track={TRACK} onTrackUpdate={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /revise score/i }));
     await waitFor(() => expect(generateTrackChiptune).toHaveBeenCalledTimes(1));
     expect(generateTrackChiptune.mock.calls[0][1]).not.toHaveProperty('providerId');

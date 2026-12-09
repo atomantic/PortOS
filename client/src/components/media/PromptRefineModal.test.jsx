@@ -66,7 +66,7 @@ describe('PromptRefineModal video queue payload', () => {
 
   it('sends no provider in Auto mode and sends the fixed selection when pinned', async () => {
     const view = render(<PromptRefineModal item={videoRecord('spatial')} open onClose={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Feedback'), { target: { value: 'Add motion' } });
     fireEvent.click(screen.getByRole('button', { name: 'Refine Prompt' }));
     await waitFor(() => expect(refineMediaPrompt).toHaveBeenCalledTimes(1));
@@ -75,7 +75,7 @@ describe('PromptRefineModal video queue payload', () => {
 
     localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'example-provider', providerName: 'Example Provider', model: 'example-model', effort: 'high' }));
     render(<PromptRefineModal item={videoRecord('spatial')} open onClose={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Model: Example Provider · example-model · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example Provider · example-model · high/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Feedback'), { target: { value: 'Add motion' } });
     fireEvent.click(screen.getByRole('button', { name: 'Refine Prompt' }));
     await waitFor(() => expect(refineMediaPrompt).toHaveBeenCalledTimes(2));

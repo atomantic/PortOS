@@ -28,8 +28,9 @@ const renderTab = () => render(<MemoryRouter><InterviewTab /></MemoryRouter>);
 
 describe('InterviewTab gaps load', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
   });
@@ -59,7 +60,7 @@ describe('InterviewTab gaps load', () => {
 describe('InterviewTab enrichment progress load', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
   });
@@ -84,7 +85,7 @@ describe('InterviewTab default model routing', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
     getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
@@ -92,9 +93,7 @@ describe('InterviewTab default model routing', () => {
   });
 
   it('shows the chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
     const { unmount } = renderTab();
     expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: ASSESSMENT } });
@@ -103,9 +102,9 @@ describe('InterviewTab default model routing', () => {
     unmount();
 
     analyzeAssessment.mockClear();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     renderTab();
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: ASSESSMENT } });
     fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
     await waitFor(() => expect(analyzeAssessment).toHaveBeenCalledWith(ASSESSMENT, undefined, undefined, { silent: true }));

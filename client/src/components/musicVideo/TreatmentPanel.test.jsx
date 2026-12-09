@@ -84,8 +84,9 @@ function Harness({ initial = PROJECT }) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
-  getSettings.mockResolvedValue({});
+  localStorage.removeItem('portos.defaultModel.browserPick');
   getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
 });
 
@@ -159,9 +160,7 @@ describe('useMusicVideoTreatment across a project switch', () => {
 
 describe('TreatmentPanel edits and compile', () => {
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     api.compileMusicVideoTreatment.mockResolvedValue({ treatment: { ...TREATMENT, revision: 4 }, aiUsed: true });
     const { unmount } = render(<Harness />);
     expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a · high/ })).toBeInTheDocument();
@@ -174,9 +173,9 @@ describe('TreatmentPanel edits and compile', () => {
     unmount();
 
     api.compileMusicVideoTreatment.mockClear();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     render(<Harness />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Recompile with AI/i }));
     await waitFor(() => expect(api.compileMusicVideoTreatment).toHaveBeenCalledWith(
       'mv-1',

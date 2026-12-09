@@ -26,7 +26,7 @@ it('prunes only on request with the fixed default model, keeps the brainstorm, a
   pruneCatalogScrap.mockResolvedValue({ scrap: { id: 'example-scrap' }, draft: { ideas: [{ name: 'Moon story', summary: 'A missing moon.' }], scenes: [{ name: 'Argument', summary: 'Two travelers argue.' }] } });
   commitCatalogScrapDraft.mockResolvedValue({ ingredients: [] });
   render(<MemoryRouter initialEntries={['/catalog/ingest?mode=babble']}><CatalogIngest /></MemoryRouter>);
-  expect(await screen.findByRole('button', { name: /Model: Example Provider · example-model · high/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /Default model: Example Provider · example-model · high/ })).toBeInTheDocument();
   expect(pruneCatalogScrap).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText(/Babble freely/), { target: { value: 'A missing moon and arguing travelers.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Prune into suggestions' }));
@@ -44,7 +44,7 @@ it('prunes with no provider in Auto mode', async () => {
   createCatalogScrap.mockResolvedValue({ scrap: { id: 'auto-scrap' } });
   pruneCatalogScrap.mockResolvedValue({ scrap: { id: 'auto-scrap' }, draft: { ideas: [{ name: 'Auto idea', summary: 'Summary.' }] } });
   render(<MemoryRouter initialEntries={['/catalog/ingest?mode=babble']}><CatalogIngest /></MemoryRouter>);
-  expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/Babble freely/), { target: { value: 'Freeform note' } });
   fireEvent.click(screen.getByRole('button', { name: 'Prune into suggestions' }));
   await screen.findByDisplayValue('Auto idea');

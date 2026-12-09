@@ -72,7 +72,7 @@ describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
 
     renderPanel({ onAdopt });
     fireEvent.click(screen.getByRole('button', { name: /synthesize style/i }));
-    expect(await screen.findByRole('button', { name: /Model: Ollama · qwen/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Ollama · qwen/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^synthesize$/i }));
     await waitFor(() => expect(screen.getByText('Style guide preview')).toBeInTheDocument());
 
@@ -103,7 +103,7 @@ describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
     apiMocks.synthesizeMoodBoardStyle.mockResolvedValue(synthesis);
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: /synthesize style/i }));
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^synthesize$/i }));
     await waitFor(() => expect(apiMocks.synthesizeMoodBoardStyle).toHaveBeenCalledTimes(1));
     expect(apiMocks.synthesizeMoodBoardStyle.mock.calls[0][1]).not.toHaveProperty('providerId');
