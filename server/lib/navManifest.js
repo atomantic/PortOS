@@ -133,7 +133,14 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.rounds-guide', path: '/rounds/guide', label: 'Rounds Guide', section: 'Create' },
   { id: 'nav.create.music', path: '/music', label: 'Music', section: 'Create' },
   { id: 'nav.create.music-generate', path: '/music/generate', parentPath: '/music', label: 'Music Designer', section: 'Create', tabGroup: 'music', tabId: 'generate', tabLabel: 'Generate' },
-  { id: 'nav.create.music-walzer-demo', path: '/music/generate/render?engine=code&lang=walzer&demo=1', label: 'Walzer Demo Song', section: 'Create' },
+  // Code-written music: its own Music tab. The language rides in the `:id`
+  // slot (`/music/code/:language`), so each language is linkable from ⌘K.
+  { id: 'nav.create.music-code', path: '/music/code', parentPath: '/music', label: 'Music Code', section: 'Create', tabGroup: 'music', tabId: 'code', tabLabel: 'Code' },
+  { id: 'nav.create.music-code-strudel', path: '/music/code/strudel', label: 'Strudel Music Code', section: 'Create' },
+  { id: 'nav.create.music-code-tonejs', path: '/music/code/tonejs', label: 'Tone.js Music Code', section: 'Create' },
+  { id: 'nav.create.music-code-supercollider', path: '/music/code/supercollider', label: 'SuperCollider Music Code', section: 'Create' },
+  { id: 'nav.create.music-code-walzer', path: '/music/code/walzer', label: 'Walzer Music Code', section: 'Create' },
+  { id: 'nav.create.music-walzer-demo', path: '/music/code/walzer?demo=1', label: 'Walzer Demo Song', section: 'Create' },
   { id: 'nav.create.music-artists', path: '/music/artists', parentPath: '/music', label: 'Music Artists', section: 'Create', tabGroup: 'music', tabId: 'artists', tabLabel: 'Artists' },
   { id: 'nav.create.music-albums', path: '/music/albums', parentPath: '/music', label: 'Music Albums', section: 'Create', tabGroup: 'music', tabId: 'albums', tabLabel: 'Albums' },
   { id: 'nav.create.music-tracks', path: '/music/tracks', parentPath: '/music', label: 'Music Tracks', section: 'Create', tabGroup: 'music', tabId: 'tracks', tabLabel: 'Tracks' },

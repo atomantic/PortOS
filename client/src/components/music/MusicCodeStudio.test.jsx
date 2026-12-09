@@ -1,0 +1,100 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, useLocation } from '../../lib/router/index.js';
+import MusicCodeStudio, { STUDIO_STORAGE_KEY, codeSongTitle } from './MusicCodeStudio';
+import { createTrack } from '../../services/apiTracks.js';
+
+const panel = vi.hoisted(() => ({ props: null }));
+
+vi.mock('./CodePanel', () => ({
+  default: (props) => {
+    panel.props = props;
+    return (
+      <div data-testid="code-panel">
+        <span data-testid="language">{props.initialLanguage || 'none'}</span>
+        <span data-testid="demo">{String(props.loadDemo)}</span>
+        <span data-testid="description">{props.description}</span>
+      </div>
+    );
+  },
+}));
+vi.mock('../DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>runs on</span> }));
+vi.mock('../../hooks/useDefaultModel', () => ({
+  default: () => ({}),
+  defaultModelSelection: () => ({ providerId: 'provider-1', model: 'model-1', effort: 'medium' }),
+}));
+vi.mock('../../services/apiTracks.js', () => ({ createTrack: vi.fn() }));
+
+function LocationDisplay() {
+  const location = useLocation();
+  return <div data-testid="location">{`${location.pathname}${location.search}`}</div>;
+}
+
+const renderAt = (path) => render(
+  <MemoryRouter initialEntries={[path]}>
+    <Routes>
+      <Route path="/music/:tab" element={<><LocationDisplay /><MusicCodeStudio /></>} />
+      <Route path="/music/:tab/:id" element={<><LocationDisplay /><MusicCodeStudio /></>} />
+    </Routes>
+  </MemoryRouter>,
+);
+
+describe('<MusicCodeStudio>', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    panel.props = null;
+  });
+
+  it('passes the URL language and demo flag to the panel, on the default model', () => {
+    renderAt('/music/code/walzer?demo=1');
+    expect(screen.getByTestId('language')).toHaveTextContent('walzer');
+    expect(screen.getByTestId('demo')).toHaveTextContent('true');
+    expect(panel.props).toMatchObject({ providerId: 'provider-1', model: 'model-1', effort: 'medium' });
+    expect(panel.props.storageKey).toBe(STUDIO_STORAGE_KEY);
+    expect(STUDIO_STORAGE_KEY).not.toBe('portos.musicDesigner.strudelCode');
+  });
+
+  it('keeps a picked language and a loaded demo in the URL', async () => {
+    renderAt('/music/code/walzer?demo=1');
+    act(() => panel.props.onDemoLoaded());
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/code\/walzer$/));
+    act(() => panel.props.onLanguageChange('tonejs'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/code/tonejs'));
+    expect(screen.getByTestId('language')).toHaveTextContent('tonejs');
+  });
+
+  it('creates the track only when a take is saved, titled from the brief', async () => {
+    createTrack.mockResolvedValue({ id: 'track-1' });
+    renderAt('/music/code');
+    expect(createTrack).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Brief for the AI/), { target: { value: 'Night drive\nwith filtered chords' } });
+    expect(screen.getByTestId('description')).toHaveTextContent('Night drive');
+    let first;
+    let second;
+    await act(async () => {
+      first = await panel.props.resolveTrackId();
+      second = await panel.props.resolveTrackId();
+    });
+    expect([first, second]).toEqual(['track-1', 'track-1']);
+    expect(createTrack).toHaveBeenCalledTimes(1);
+    expect(createTrack).toHaveBeenCalledWith({ title: 'Night drive' }, { silent: true });
+  });
+
+  it('retries track creation after a failure', async () => {
+    createTrack.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ id: 'track-2' });
+    renderAt('/music/code');
+    let failure;
+    let id;
+    await act(async () => {
+      failure = await panel.props.resolveTrackId().catch((error) => error);
+      id = await panel.props.resolveTrackId();
+    });
+    expect(failure?.message).toBe('offline');
+    expect(id).toBe('track-2');
+  });
+
+  it('falls back to a plain title for an empty brief', () => {
+    expect(codeSongTitle('  \n ')).toBe('Code song');
+  });
+});

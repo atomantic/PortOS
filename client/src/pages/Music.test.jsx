@@ -10,6 +10,7 @@ vi.mock('../components/music/ArtistsManager', () => ({ default: () => <div data-
 vi.mock('../components/music/AlbumsManager', () => ({ default: () => <div data-testid="albums-manager" /> }));
 vi.mock('../components/music/TracksManager', () => ({ default: () => <div data-testid="tracks-manager" /> }));
 vi.mock('../components/music/MusicDesigner', () => ({ default: () => <div data-testid="music-designer" /> }));
+vi.mock('../components/music/MusicCodeStudio', () => ({ default: () => <div data-testid="music-code-studio" /> }));
 
 import Music, { TABS } from './Music.jsx';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
@@ -27,6 +28,7 @@ const renderAt = (path) => render(
     <Routes>
       <Route path="/music" element={<><LocationDisplay /><Music /></>} />
       <Route path="/music/:tab" element={<><LocationDisplay /><Music /></>} />
+      <Route path="/music/:tab/:id" element={<><LocationDisplay /><Music /></>} />
     </Routes>
   </MemoryRouter>,
 );
@@ -42,6 +44,12 @@ describe('<Music>', () => {
     expect(await screen.findByTestId('albums-manager')).toBeInTheDocument();
     expect(screen.queryByTestId('artists-manager')).toBeNull();
     expect(screen.queryByTestId('tracks-manager')).toBeNull();
+  });
+
+  it('opens code music as its own tab, with the language in the URL', async () => {
+    renderAt('/music/code/walzer');
+    expect(await screen.findByTestId('music-code-studio')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/music/code/walzer');
   });
 
   it('defaults bare /music to the stepped designer', async () => {
@@ -78,7 +86,7 @@ describe('<Music>', () => {
 describe('Music TABS ↔ nav manifest', () => {
   it('renders the music tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
-      'generate:Generate', 'artists:Artists', 'albums:Albums', 'tracks:Tracks',
+      'generate:Generate', 'code:Code', 'artists:Artists', 'albums:Albums', 'tracks:Tracks',
     ]);
   });
 });

@@ -1,0 +1,97 @@
+/**
+ * MusicCodeStudio — the Music page's Code tab (`/music/code/:language`).
+ *
+ * Code-written music as its own place: pick a language, write or load code,
+ * play it and save a take. The same `CodePanel` also serves the designer's
+ * Render step and Code Animation soundtracks; here it stands alone, so the
+ * brief is optional (only the AI "Write the code" action needs it) and the
+ * track is created on the first saved take, never on a visit.
+ *
+ * The language lives in the URL's `:id` slot so each one is linkable.
+ */
+
+import { useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from '../../lib/router/index.js';
+import CodePanel from './CodePanel';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { FIELD_CLASS, LABEL_CLASS } from './designerStyles';
+import { createTrack } from '../../services/apiTracks.js';
+
+const DRAFT_KEY = 'music-code-studio';
+// The tab's own record, so trying an idea here never replaces the code a
+// designer draft or a soundtrack keeps under CodePanel's default key.
+export const STUDIO_STORAGE_KEY = 'portos.musicCode.studio';
+const FALLBACK_TITLE = 'Code song';
+const TITLE_MAX = 60;
+const BRIEF_MAX = 4000;
+
+/** A take's track title: the brief's first line, or a plain fallback. */
+export const codeSongTitle = (brief) => {
+  const firstLine = String(brief || '').split('\n').map((line) => line.trim()).find(Boolean) || '';
+  return firstLine.slice(0, TITLE_MAX).trim() || FALLBACK_TITLE;
+};
+
+export default function MusicCodeStudio() {
+  const { id: language } = useParams();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [brief, setBrief] = useState('');
+  const [trackId, setTrackId] = useState(null);
+  const creationRef = useRef(null);
+  const selection = defaultModelSelection(useDefaultModel());
+
+  const ensureTrack = () => {
+    creationRef.current ??= createTrack({ title: codeSongTitle(brief) }, { silent: true })
+      .then((created) => {
+        if (!created?.id) throw new Error('The server did not return a track ID');
+        setTrackId(created.id);
+        return created.id;
+      })
+      .catch((error) => {
+        creationRef.current = null;
+        throw error;
+      });
+    return creationRef.current;
+  };
+
+  const clearDemoParam = () => setSearchParams((prev) => {
+    const next = new URLSearchParams(prev);
+    next.delete('demo');
+    return next;
+  }, { replace: true });
+
+  return (
+    <section className="mx-auto w-full max-w-5xl space-y-4">
+      <label htmlFor="music-code-brief" className="block">
+        <span className={LABEL_CLASS}>Brief for the AI (optional)</span>
+        <textarea
+          id="music-code-brief"
+          value={brief}
+          onChange={(event) => setBrief(event.target.value)}
+          rows={2}
+          maxLength={BRIEF_MAX}
+          placeholder="Driving synth electro at 118 BPM, filtered chords, a talk-box style lead…"
+          className={FIELD_CLASS}
+        />
+      </label>
+      <CodePanel
+        trackId={trackId}
+        draftKey={DRAFT_KEY}
+        storageKey={STUDIO_STORAGE_KEY}
+        resolveTrackId={ensureTrack}
+        description={brief}
+        title={brief.trim() ? codeSongTitle(brief) : ''}
+        providerId={selection.providerId}
+        model={selection.model}
+        effort={selection.effort}
+        providerPicker={<DefaultModelRunsOn />}
+        onRendered={(track) => navigate(`/music/tracks/${encodeURIComponent(track.id)}`)}
+        initialLanguage={language || null}
+        onLanguageChange={(next) => navigate(`/music/code/${next}`, { replace: true })}
+        loadDemo={searchParams.get('demo') === '1'}
+        onDemoLoaded={clearDemoParam}
+      />
+    </section>
+  );
+}

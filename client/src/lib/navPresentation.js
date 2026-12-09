@@ -225,6 +225,7 @@ export const NAV_PRESENTATION = {
   '/storyboards': { icon: LayoutPanelLeft },
   '/music': { icon: Mic },
   '/music/generate': { icon: Sparkles },
+  '/music/code': { icon: Braces },
   '/music/artists': { icon: Users },
   '/music/albums': { icon: Music },
   '/music/tracks': { icon: ListMusic },
