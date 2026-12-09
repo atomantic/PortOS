@@ -229,6 +229,10 @@ vi.mock('../hooks/useProviderModels', () => ({
     setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn(), loading: false,
   }),
 }));
+vi.mock('../hooks/useDefaultModel', () => ({
+  default: () => ({ mode: 'auto', providerId: '', model: '', effort: '', activeProvider: null, loading: false }),
+  defaultModelSelection: () => ({ providerId: '', model: '', effort: '' }),
+}));
 // MIDI loading/parsing is covered by useMidiNotes; this page checks the link.
 vi.mock('../components/songs/useMidiNotes.js', () => ({
   default: () => ({ status: 'idle', data: null, error: null, reload: vi.fn() }),
