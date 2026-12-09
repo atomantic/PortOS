@@ -5,6 +5,7 @@ import { resumeAudioContext, acquireAudioSession } from '../lib/audioContext.js'
 import { float32ToWav16k, MAX_VOICE_AUDIO_BYTES } from '../lib/audioRecorder.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
 import { cancelVoicePlayback, detectAudioRoute, isHeadsetAudioRoute, isInTtsEchoWindow, isTtsActive } from './voicePlayback.js';
+import { resumeExistingVoiceAudioContext } from './voiceAudioContext.js';
 import { submitClientVoiceTurn } from './voiceTurn.js';
 
 // ─── Continuous mode (hands-free VAD) ─────────────────────────────────────
@@ -313,6 +314,9 @@ export const startContinuous = async (callbacks, getCaptureOwnerGuard, refuseLon
     releaseContinuousResources(attempt)?.();
     return null;
   }
+  // Opening the mic on iOS/iPadOS Safari can interrupt the existing TTS
+  // AudioContext; resume it now while the play-and-record session is live.
+  resumeExistingVoiceAudioContext();
   detectAudioRoute(attempt.stream).catch(() => {});
 
   // Constructors and graph wiring can throw synchronously too. Roll back every

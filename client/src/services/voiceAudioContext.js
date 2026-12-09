@@ -18,13 +18,21 @@ export const getVoiceAudioContext = () => {
   if (!voiceCtx || voiceCtx.state === 'closed') {
     const Ctor = window.AudioContext || window.webkitAudioContext;
     voiceCtx = new Ctor();
+    // iOS/iPadOS Safari transitions existing AudioContexts to `'interrupted'`
+    // when getUserMedia opens the mic or audio routing changes; self-heal as
+    // soon as the interruption clears.
+    voiceCtx.addEventListener?.('statechange', () => {
+      if (voiceCtx?.state === 'interrupted') {
+        resumeVoiceContext(voiceCtx).catch(() => {});
+      }
+    });
   }
   return voiceCtx;
 };
 
 // iOS Safari / WKWebView can leave an AudioContext locked until a buffer source
 // is started synchronously inside a user gesture alongside `resume()`.
-const primeWebKitAudioContext = (c) => {
+export const primeWebKitAudioContext = (c) => {
   if (!c || (c.state !== 'suspended' && c.state !== 'interrupted')) return;
   if (typeof c.createBuffer !== 'function' || typeof c.createBufferSource !== 'function') return;
   try {
@@ -35,6 +43,16 @@ const primeWebKitAudioContext = (c) => {
     src.start(0);
   } catch { /* Best-effort WebKit gesture unlock. */ }
 };
+
+/**
+ * Resume the voice context if one has already been created and is not running.
+ * Used after `getUserMedia` / `SpeechRecognition` opens the mic on iOS/iPadOS
+ * Safari, which can interrupt an existing playback AudioContext.
+ */
+export function resumeExistingVoiceAudioContext() {
+  if (!voiceCtx || voiceCtx.state === 'running' || voiceCtx.state === 'closed') return;
+  resumeVoiceContext(voiceCtx).catch(() => {});
+}
 
 /**
  * Create and start resuming the voice context. Call synchronously from the user's gesture so WebKit lets playback start when the reply arrives later.

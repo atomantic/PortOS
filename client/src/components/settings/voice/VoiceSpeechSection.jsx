@@ -4,7 +4,7 @@ import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
 import { ttsRateDisabledReason } from '../../../lib/ttsEngineRate';
 import { listVoices, listVoiceEngines, testTts, fetchPiperVoice } from '../../../services/apiVoice';
-import { playWav, webSpeechSupported } from '../../../services/voiceClient';
+import { playWav, prepareVoicePlayback, webSpeechSupported } from '../../../services/voiceClient';
 import { formatVoiceLabel } from '../../../lib/voiceLabel';
 import { withUnlistedOption } from '../../../lib/withUnlistedOption';
 import FormField from '../../ui/FormField';
@@ -79,6 +79,7 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
 
   const handlePreviewVoice = async (voiceName) => {
     if (!voiceName || previewingVoice) return;
+    prepareVoicePlayback();
     setPreviewingVoice(voiceName);
     try {
       const buf = await testTts("Hi, I'm your voice. This is how I sound.", voiceName, currentEngine);

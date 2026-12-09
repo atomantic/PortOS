@@ -35,7 +35,7 @@ vi.mock('../../services/apiLocalLlm.js', () => ({
   startConversationalGemmaSetup: vi.fn(),
   cancelConversationalGemmaSetup: vi.fn(),
 }));
-vi.mock('../../services/voiceClient', () => ({ playWav: vi.fn(), webSpeechSupported: true }));
+vi.mock('../../services/voiceClient', () => ({ playWav: vi.fn(), prepareVoicePlayback: vi.fn(), webSpeechSupported: true }));
 vi.mock('../../services/browserLlm', () => ({ nanoAvailability: vi.fn().mockResolvedValue('available') }));
 vi.mock('../../services/voiceVisibility', () => ({
   readVoiceHidden: vi.fn(() => false),
