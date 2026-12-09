@@ -29,7 +29,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import {
-  ArrowLeft, Loader2, Sparkles, FileText, Star, ClipboardCheck, Layers, PencilLine, BookOpen, GitCompare, Volume2, X,
+  ArrowLeft, Loader2, FileText, Star, ClipboardCheck, Layers, PencilLine, BookOpen, GitCompare, Volume2, X,
 } from '../components/icons';
 import { formatManuscript } from '../lib/manuscriptFormat';
 import toast from '../components/ui/Toast';
@@ -39,12 +39,8 @@ import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { usePipelineProgress } from '../hooks/usePipelineProgress';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
-import { filterGenerationModels } from '../lib/localModelHeuristics';
-import { mergeModelLists } from '../lib/providers/providerModels';
-import { localBackendForProvider } from '../lib/providers/providerEndpoints';
-import { modelOptionLabel } from '../lib/providers/providerContextWindows';
-import ProviderModelSelector from '../components/ProviderModelSelector';
-import useLocalModels from '../hooks/useLocalModels';
+import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
+import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
 import useMounted from '../hooks/useMounted';
 import { locateAnchors } from '../lib/manuscriptAnchors';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
@@ -71,7 +67,6 @@ import {
   getPipelineManuscriptCompletenessStatus,
   pipelineManuscriptCompletenessSseUrl,
 } from '../services/apiPipeline.js';
-import { getProviders } from '../services/apiProviders.js';
 
 // Stable empty array so sections that gain no comments/spans don't get a fresh
 // `[]` identity every render.
@@ -140,9 +135,6 @@ function SeriesManuscriptEditor() {
   const [loading, setLoading] = useState(true);
   const [switching, setSwitching] = useState(false);
   const [pinning, setPinning] = useState(false);
-  const [providers, setProviders] = useState([]);
-  const [overrideProviderId, setOverrideProviderId] = useState('');
-  const [overrideModel, setOverrideModel] = useState('');
   const [saveState, setSaveState] = useState({});
   // 'live' (Grammarly editable + underlines) | 'review' (annotated read-then-edit).
   const [viewMode, setViewMode] = useState(initialViewMode);
@@ -261,14 +253,6 @@ function SeriesManuscriptEditor() {
     // format switch with a stale default-format refetch).
   }, [seriesId]);
 
-  useEffect(() => {
-    let canceled = false;
-    getProviders({ silent: true })
-      .then((data) => { if (!canceled) setProviders((data?.providers || []).filter((p) => p.enabled)); })
-      .catch(() => {});
-    return () => { canceled = true; };
-  }, []);
-
   // Deep-link from the Editorial Checks triage view: `?comment=<id>` opens that
   // finding's card. Wait until comments have loaded, match the id, reveal it in
   // review mode (where the card renders inline), then strip the param so a
@@ -286,40 +270,10 @@ function SeriesManuscriptEditor() {
     setSearchParams(next, { replace: true });
   }, [loading, comments, searchParams]);
 
-  const overrideProvider = providers.find((p) => p.id === overrideProviderId) || null;
-  const localModels = useLocalModels();
-  const overrideBackend = localBackendForProvider(overrideProvider);
-  const overrideModels = useMemo(
-    () => filterGenerationModels(
-      mergeModelLists(
-        overrideProvider?.models || [overrideProvider?.defaultModel],
-        overrideBackend ? localModels[overrideBackend] : [],
-      ),
-    ),
-    [overrideProvider, overrideBackend, localModels],
-  );
-  const editorialPick = overrideBackend ? localModels.recommendations?.[overrideBackend] : null;
-  const showEditorialPick = Boolean(
-    editorialPick?.id && overrideModels.includes(editorialPick.id) && overrideModel !== editorialPick.id,
-  );
-
-  useEffect(() => {
-    if (!overrideProviderId || overrideModels.length === 0) return;
-    if (overrideModel && overrideModels.includes(overrideModel)) return;
-    const pick = (editorialPick?.id && overrideModels.includes(editorialPick.id))
-      ? editorialPick.id
-      : overrideModels[0];
-    setOverrideModel(pick);
-  }, [overrideProviderId, overrideModels, editorialPick, overrideModel]);
-
-  const providerOverride = overrideProviderId || undefined;
-  const modelOverride = overrideModel || undefined;
-
-  const changeOverrideProvider = (id) => {
-    setOverrideProviderId(id);
-    const p = providers.find((pr) => pr.id === id);
-    setOverrideModel(p?.defaultModel || '');
-  };
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
+  const providerOverride = selection.providerId || undefined;
+  const modelOverride = selection.model || undefined;
 
   const [runEditorialReview, reviewing] = useAsyncAction(
     async (mode = 'merge') => {
@@ -1046,38 +1000,7 @@ function SeriesManuscriptEditor() {
         {/* Comments sidebar — provider override, review trigger, and the index. */}
         <aside className="border-t lg:border-t-0 lg:border-l border-port-border bg-port-card/40 lg:overflow-y-auto p-3 space-y-3">
           <div className="border border-port-border rounded-lg bg-port-bg/40 p-2.5 space-y-2">
-            <div className="flex items-end gap-2">
-              <div className="flex-1 min-w-0">
-                <ProviderModelSelector
-                  label="AI provider — Generate fix & Editorial review"
-                  providers={providers}
-                  selectedProviderId={overrideProviderId}
-                  onProviderChange={changeOverrideProvider}
-                  emptyProviderOption="System default"
-                />
-              </div>
-              {overrideProviderId && overrideModels.length > 0 ? (
-                <select
-                  id="ms-model-override"
-                  aria-label="Model"
-                  value={overrideModel}
-                  onChange={(e) => setOverrideModel(e.target.value)}
-                  className="flex-1 min-w-0 px-2 py-1.5 bg-port-bg border border-port-border rounded text-sm text-white"
-                >
-                  {overrideModels.map((m) => <option key={m} value={m}>{modelOptionLabel(m, localModels.ctxById, overrideProvider)}</option>)}
-                </select>
-              ) : null}
-            </div>
-            {showEditorialPick ? (
-              <button
-                type="button"
-                onClick={() => setOverrideModel(editorialPick.id)}
-                title={editorialPick.reason}
-                className="inline-flex items-center gap-1 text-[11px] text-port-accent hover:underline"
-              >
-                <Sparkles size={11} /> Recommended for editing: {editorialPick.id}
-              </button>
-            ) : null}
+            <DefaultModelRunsOn />
             <button
               type="button"
               onClick={onRunReview}

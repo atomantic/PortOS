@@ -1,21 +1,20 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MoodBoardStyleSynthesis from './MoodBoardStyleSynthesis';
 
 const apiMocks = vi.hoisted(() => ({
   synthesizeMoodBoardStyle: vi.fn(),
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
-vi.mock('../../services/apiMoodBoard.js', () => ({ ...apiMocks }));
-vi.mock('../../hooks/useProviderModels', () => ({
-  default: vi.fn(() => ({
-    providers: [{ id: 'ollama', name: 'Ollama', type: 'api', enabled: true }],
-    selectedProviderId: 'ollama',
-    selectedModel: 'qwen',
-    availableModels: ['qwen'],
-    setSelectedProviderId: vi.fn(),
-    setSelectedModel: vi.fn(),
-    loading: false,
-  })),
+vi.mock('../../services/apiMoodBoard.js', () => ({ synthesizeMoodBoardStyle: (...args) => apiMocks.synthesizeMoodBoardStyle(...args) }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: (...args) => apiMocks.getSettings(...args),
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: (...args) => apiMocks.getActiveProvider(...args),
 }));
 vi.mock('../ui/Toast');
 
@@ -57,7 +56,11 @@ const runSynthesis = async () => {
 };
 
 describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMocks.getSettings.mockResolvedValue({});
+    apiMocks.getActiveProvider.mockResolvedValue({ id: 'ollama', name: 'Ollama' });
+  });
 
   it('renders nothing without a linked board and disables the trigger until saved', () => {
     const { container } = render(<MoodBoardStyleSynthesis boardId="" universeId="u1" saved />);
@@ -67,12 +70,18 @@ describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
     expect(screen.getByRole('button', { name: /synthesize style/i })).toBeDisabled();
   });
 
-  it('synthesizes with the draft style context, previews the diff, and adopts through the caller', async () => {
+  it('synthesizes with the fixed default model, previews the diff, and adopts through the caller', async () => {
+    apiMocks.getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'ollama', model: 'qwen', effort: '' },
+    });
     apiMocks.synthesizeMoodBoardStyle.mockResolvedValue(synthesis);
     const onAdopt = vi.fn().mockResolvedValue(true);
 
     renderPanel({ onAdopt });
-    await runSynthesis();
+    fireEvent.click(screen.getByRole('button', { name: /synthesize style/i }));
+    expect(await screen.findByRole('button', { name: /Default model: Ollama · qwen/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^synthesize$/i }));
+    await waitFor(() => expect(screen.getByText('Style guide preview')).toBeInTheDocument());
 
     expect(apiMocks.synthesizeMoodBoardStyle).toHaveBeenCalledWith('mb-1', {
       styleNotes: 'Clean vector art',
@@ -97,6 +106,16 @@ describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
     });
   });
 
+  it('sends no provider in Auto mode', async () => {
+    apiMocks.synthesizeMoodBoardStyle.mockResolvedValue(synthesis);
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: /synthesize style/i }));
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^synthesize$/i }));
+    await waitFor(() => expect(apiMocks.synthesizeMoodBoardStyle).toHaveBeenCalledTimes(1));
+    expect(apiMocks.synthesizeMoodBoardStyle.mock.calls[0][1]).not.toHaveProperty('providerId');
+  });
+
   it('disables Adopt when the proposal matches the current guidance', async () => {
     apiMocks.synthesizeMoodBoardStyle.mockResolvedValue({
       ...synthesis,
@@ -117,6 +136,7 @@ describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
     // the proposal — adopting universe A's synthesis into B would silently
     // copy one universe's style into another.
     rerender(<MoodBoardStyleSynthesis {...baseProps} universeId="u2" />);
+    await act(async () => {});
     expect(screen.queryByRole('button', { name: /adopt style/i })).toBeNull();
     expect(screen.queryByText('Style guide preview')).toBeNull();
   });

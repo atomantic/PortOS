@@ -20,14 +20,14 @@ import EditorialCustomCheckForm from '../components/pipeline/editorial/Editorial
 import EditorialFindingsTriage from '../components/pipeline/editorial/EditorialFindingsTriage';
 import EditorialHealthPanel from '../components/pipeline/editorial/EditorialHealthPanel';
 import SeriesSeverityConfig from '../components/pipeline/editorial/SeriesSeverityConfig';
-import ProviderModelSelector from '../components/ProviderModelSelector';
+import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
 import ListLoadError from '../components/ui/ListLoadError';
 import { groupChecksByScope, groupFindingsByCheck, normCategory, canonEntitiesFromUniverse } from '../lib/editorialChecks';
 import useListResource from '../hooks/useListResource';
 import { usePipelineProgress } from '../hooks/usePipelineProgress';
-import useProviderModels from '../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
 import {
   listPipelineSeries,
   updatePipelineSeries,
@@ -110,19 +110,10 @@ export default function PipelineEditorialChecks() {
   const [runActive, setRunActive] = useState(false);
   const [runStarting, setRunStarting] = useState(false);
 
-  // Optional AI provider/model override for the editorial pass. `allowDefault`
-  // keeps both ids empty until the user explicitly picks one — an empty choice
-  // means "use the active/stage provider" (the route's providerId/model are
-  // optional). `silent` so a provider-list fetch failure doesn't toast over
-  // this secondary control.
-  const {
-    providers,
-    selectedProviderId,
-    selectedModel,
-    availableModels,
-    setSelectedProviderId,
-    setSelectedModel,
-  } = useProviderModels({ allowDefault: true, silent: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
+  const selectedProviderId = selection.providerId;
+  const selectedModel = selection.model;
 
   const checksById = useMemo(
     () => Object.fromEntries(checks.map((c) => [c.id, c])),
@@ -695,27 +686,7 @@ export default function PipelineEditorialChecks() {
       ) : null}
       <div className="flex-1 min-h-0 overflow-auto p-4">
         <div className="mx-auto max-w-6xl space-y-4">
-        {/* AI provider/model override for the editorial pass. Empty = use the
-            active/stage provider; disabled while a run is in flight or starting. */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-gray-500">AI pass:</span>
-          <div className="w-full sm:w-auto sm:min-w-[280px]">
-            <ProviderModelSelector
-              providers={providers}
-              selectedProviderId={selectedProviderId}
-              selectedModel={selectedModel}
-              availableModels={availableModels}
-              onProviderChange={setSelectedProviderId}
-              onModelChange={setSelectedModel}
-              compact
-              label="AI Provider"
-              disabled={runActive || runStarting}
-              emptyProviderOption="Default provider"
-              emptyModelOption="Default model"
-              alwaysShowModel
-            />
-          </div>
-        </div>
+        <DefaultModelRunsOn label="AI pass" />
         {runActive ? (
           <p className="flex items-center gap-2 text-xs text-port-accent">
             <Loader2 size={13} className="animate-spin" /> {runStageLabel || 'Running editorial checks…'}

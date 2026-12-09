@@ -38,11 +38,13 @@ vi.mock('../services/apiPipeline.js', () => ({
 vi.mock('../hooks/usePipelineProgress', () => ({
   usePipelineProgress: () => ({ latest: null, closed: true }),
 }));
-vi.mock('../hooks/useProviderModels', () => ({
-  default: () => ({
-    providers: [], selectedProviderId: '', selectedModel: '', availableModels: [],
-    setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn(),
-  }),
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: vi.fn().mockResolvedValue({}),
+}));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: vi.fn().mockResolvedValue({ id: 'p1', name: 'Example provider' }),
 }));
 
 // Keep the catalog cards + provider selector out of the way; the triage and health

@@ -10,8 +10,8 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useNavigate, useLocation } from '../lib/router/index.js';
 import { Sparkles, Loader2, CheckCircle2, AlertCircle, ArrowLeft, RotateCcw, Circle, Upload, Link2, FileText, Mic, Square } from '../components/icons';
 import { formatCount } from '../lib/formatters';
-import useProviderModels from '../hooks/useProviderModels';
-import ProviderModelSelector from '../components/ProviderModelSelector';
+import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';
@@ -90,8 +90,8 @@ export default function CatalogIngest() {
   const navigate = useNavigate();
   const location = useLocation();
   const babble = new URLSearchParams(location.search).get('mode') === 'babble';
-  const picker = useProviderModels({ withEffort: true, enabled: babble });
-  const [effort, setEffort] = useState('');
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const [phase, setPhase] = useState('paste'); // 'paste' | 'extracting' | 'review'
   const [title, setTitle] = useState('');
   const [rawText, setRawText] = useState('');
@@ -300,7 +300,11 @@ export default function CatalogIngest() {
     // scrap built from the prefilled text consumes them (not a later URL/file/voice).
     if (creativeNoteIdsRef.current.length) creativeNoteScrapIdRef.current = created.scrap.id;
     const result = await (babble
-      ? pruneCatalogScrap(created.scrap.id, { providerId: picker.selectedProviderId, model: picker.selectedModel, ...(effort ? { effort } : {}) }, { silent: true })
+      ? pruneCatalogScrap(created.scrap.id, {
+        ...(selection.providerId ? { providerId: selection.providerId } : {}),
+        ...(selection.model ? { model: selection.model } : {}),
+        ...(selection.effort ? { effort: selection.effort } : {}),
+      }, { silent: true })
       : extractFromCatalogScrap(created.scrap.id, brainRouteRef.current || {}, { silent: true }))
       .catch((err) => { toast.error(err?.message || 'Extraction failed'); return null; });
     setSubmitting(false);
@@ -773,7 +777,7 @@ export default function CatalogIngest() {
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <label htmlFor="ingest-text" className="block text-sm font-medium text-white">{babble ? 'Babble freely — no need to organize or judge yet' : 'Raw text'}</label>
-                    <button type="submit" disabled={submitting || !rawText.trim() || (babble && (picker.loading || !picker.selectedProviderId || !picker.selectedModel))}
+                    <button type="submit" disabled={submitting || !rawText.trim()}
                       className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium">
                       {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                       {submitting ? 'Working…' : babble ? 'Prune into suggestions' : 'Ingest'}
@@ -786,11 +790,7 @@ export default function CatalogIngest() {
                 </div>
                 {babble && <>
                   <p className="text-sm text-gray-400">One AI pass refines your brainstorm into distinct suggestions: story ideas, character journeys, alternate realities, scenes, dialogue, and concepts. Review and edit before saving. Your original text is preserved as a scrap.</p>
-                  <ProviderModelSelector providers={picker.providers} selectedProviderId={picker.selectedProviderId}
-                    selectedModel={picker.selectedModel} availableModels={picker.availableModels}
-                    onProviderChange={(id) => { picker.setSelectedProviderId(id); setEffort(''); }}
-                    onModelChange={(model) => { picker.setSelectedModel(model); setEffort(''); }}
-                    effort={effort} onEffortChange={setEffort} loading={picker.loading} />
+                  <DefaultModelRunsOn />
                 </>}
               </form>
             )}

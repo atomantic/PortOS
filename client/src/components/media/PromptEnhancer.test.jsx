@@ -2,21 +2,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import PromptEnhancer from './PromptEnhancer';
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
+import { getSettings } from '../../services/apiAppShell.js';
+import { getActiveProvider } from '../../services/apiProviders.js';
 import toast from '../ui/Toast';
 
-vi.mock('../../hooks/useProviderModels', () => ({
-  default: vi.fn(() => ({
-    providers: [
-      { id: 'openai', name: 'OpenAI', enabled: true, defaultModel: 'gpt-4o' },
-      { id: 'antigravity', name: 'Antigravity', enabled: true, defaultModel: 'gemini-2.5-flash' },
-    ],
-    selectedProviderId: 'openai',
-    selectedModel: 'gpt-4o',
-    availableModels: ['gpt-4o', 'gpt-4o-mini'],
-    setSelectedProviderId: vi.fn(),
-    setSelectedModel: vi.fn(),
-    loading: false,
-  })),
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: vi.fn().mockResolvedValue({}),
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: vi.fn().mockResolvedValue({ id: 'openai', name: 'OpenAI' }),
 }));
 
 vi.mock('../../services/apiMediaJobs.js', () => ({
@@ -28,9 +24,11 @@ vi.mock('../ui/Toast');
 describe('PromptEnhancer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getSettings.mockResolvedValue({});
+    getActiveProvider.mockResolvedValue({ id: 'openai', name: 'OpenAI' });
   });
 
-  it('renders enhance button and handles click to enhance prompt', async () => {
+  it('sends no provider in Auto mode and updates prompt', async () => {
     const setPrompt = vi.fn();
     const setNegativePrompt = vi.fn();
     vi.mocked(refineMediaPrompt).mockResolvedValue({
@@ -59,15 +57,34 @@ describe('PromptEnhancer', () => {
         kind: 'image',
         prompt: 'a simple cat',
         negativePrompt: '',
-        providerId: 'openai',
-        model: 'gpt-4o',
-        effort: undefined,
         renderConfig: {},
       });
     });
+    expect(refineMediaPrompt.mock.calls[0][0]).not.toHaveProperty('providerId');
 
     expect(setPrompt).toHaveBeenCalledWith('an enhanced detailed prompt');
     expect(setNegativePrompt).toHaveBeenCalledWith('low resolution');
+  });
+
+  it('shows the default model chip and sends the fixed selection', async () => {
+    getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'openai', model: 'gpt-4o', effort: 'high' },
+    });
+    vi.mocked(refineMediaPrompt).mockResolvedValue({ prompt: 'enhanced' });
+
+    render(<PromptEnhancer kind="video" prompt="a cinematic scene" setPrompt={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /toggle ai prompt enhancement options/i }));
+    expect(await screen.findByRole('button', { name: /Default model: OpenAI · gpt-4o · high/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /enhance prompt/i }));
+    await waitFor(() => {
+      expect(refineMediaPrompt).toHaveBeenCalledWith(expect.objectContaining({
+        providerId: 'openai',
+        model: 'gpt-4o',
+        effort: 'high',
+      }));
+    });
   });
 
   // Uniquely catches the AI's instructions and policy clause staying hidden
@@ -123,7 +140,7 @@ describe('PromptEnhancer', () => {
     expect(screen.getByText(/kept within 785 characters/i)).toBeInTheDocument();
   });
 
-  it('toggles settings panel to reveal provider, model and effort controls', () => {
+  it('toggles settings panel to reveal default model chip', async () => {
     render(
       <PromptEnhancer
         kind="video"
@@ -138,6 +155,6 @@ describe('PromptEnhancer', () => {
     fireEvent.click(toggleBtn);
 
     expect(screen.getByText('AI Prompt Enhancer Settings')).toBeInTheDocument();
-    expect(screen.getByText('Provider')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
   });
 });
