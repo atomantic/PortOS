@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Loader2, MessageSquareText, Sparkles } from '../icons';
-import ProviderModelSelector from '../ProviderModelSelector';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import { FormField } from '../ui/FormField.jsx';
 import toast from '../ui/Toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import useFableLoomAiRun from '../../hooks/useFableLoomAiRun';
-import useProviderModels from '../../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { feedbackLoomEpisode } from '../../services/apiFableLoom.js';
-import { effectiveModelFor, effortAwareModelOptions } from '../../lib/providers/providerModels';
 import { fieldClass, labelClass } from './fieldStyles';
 import LoomAiRunStatus from './LoomAiRunStatus';
 
@@ -18,7 +17,6 @@ import LoomAiRunStatus from './LoomAiRunStatus';
  * instruction without changing how readers play the story.
  */
 export default function LoomEpisodeFeedback({
-  open,
   loom,
   episode,
   onLoomUpdate,
@@ -27,20 +25,12 @@ export default function LoomEpisodeFeedback({
   onRunningChange,
 }) {
   const [feedback, setFeedback] = useState('');
-  const [route, setRoute] = useState({ providerId: '', model: '', effort: '' });
   const { run: aiRun, begin: beginAiRun, fail: failAiRun } = useFableLoomAiRun();
-  const { providers, loading: providersLoading } = useProviderModels({
-    allowDefault: true,
-    silent: true,
-    withEffort: true,
-    enabled: open,
-  });
-  const selectedProvider = providers.find((provider) => provider.id === route.providerId);
-  const selectedModel = effectiveModelFor(selectedProvider, route.model);
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   useEffect(() => {
     setFeedback('');
-    setRoute({ providerId: '', model: '', effort: '' });
   }, [episode.id]);
 
   const [runFeedback, submitting] = useAsyncAction(async () => {
@@ -49,9 +39,9 @@ export default function LoomEpisodeFeedback({
     const result = await feedbackLoomEpisode(loom.id, episode.id, {
       feedback: feedback.trim(),
       operationId,
-      ...(route.providerId ? { providerId: route.providerId } : {}),
-      ...(route.model ? { model: route.model } : {}),
-      ...(route.effort ? { effort: route.effort } : {}),
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(selection.effort ? { effort: selection.effort } : {}),
     }, { silent: true }).catch((error) => {
       failAiRun(error.message);
       throw error;
@@ -91,30 +81,7 @@ export default function LoomEpisodeFeedback({
           disabled={disabled || submitting}
         />
       </FormField>
-      <ProviderModelSelector
-        providers={providers}
-        selectedProviderId={route.providerId}
-        selectedModel={route.model}
-        availableModels={effortAwareModelOptions(selectedProvider, route.model)}
-        onProviderChange={(providerId) => setRoute({ providerId, model: '', effort: '' })}
-        onModelChange={(model) => setRoute((current) => ({ ...current, model }))}
-        effort={route.effort}
-        onEffortChange={(effort) => setRoute((current) => ({ ...current, effort }))}
-        label="AI route"
-        layout="stacked"
-        disabled={disabled || submitting || providersLoading}
-        modelDisabled={disabled || submitting || providersLoading}
-        loading={providersLoading}
-        emptyProviderOption="Default (feedback stage or active provider)"
-        emptyModelOption="Default model"
-        alwaysShowModel={!!route.providerId}
-      />
-      {selectedProvider && (
-        <p className="text-xs text-port-text-muted">
-          This edit will use {selectedProvider.name}
-          {selectedModel ? ` (${selectedModel})` : ''}.
-        </p>
-      )}
+      <DefaultModelRunsOn />
       <button
         type="button"
         onClick={runFeedback}

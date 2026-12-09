@@ -1,32 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const mocks = vi.hoisted(() => ({ generate: vi.fn(), restore: vi.fn(), events: new Map() }));
+const mocks = vi.hoisted(() => ({ generate: vi.fn(), restore: vi.fn(), getSettings: vi.fn(), getActiveProvider: vi.fn(), events: new Map() }));
 vi.mock('../../services/apiMoodBoard.js', () => ({
   generateMoodBoardImages: (...args) => mocks.generate(...args),
   getMoodBoardGeneration: (...args) => mocks.restore(...args),
 }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: (...args) => mocks.getSettings(...args),
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: (...args) => mocks.getActiveProvider(...args),
+}));
 vi.mock('../../services/socket', () => ({ default: {
   on: (name, fn) => mocks.events.set(name, fn), off: (name) => mocks.events.delete(name),
 } }));
-vi.mock('../../hooks/useProviderModels', () => ({ default: ({ filter }) => ({
-  providers: [
-    { id: 'writer', type: 'api', enabled: true },
-    { id: 'tool-free-cli', type: 'cli', toolFreeOneShot: true },
-    { id: 'authoring-cli', type: 'cli', authoringOneShot: true },
-    { id: 'unverified-cli', type: 'cli' },
-    { id: 'tui-session', type: 'tui' },
-  ].filter(filter), selectedProviderId: 'writer',
-  selectedModel: 'chosen-model', availableModels: ['chosen-model'], loading: false,
-  setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn(),
-}) }));
 vi.mock('../../hooks/useImageRenderSettings', () => ({ default: () => ({
   imageCfg: { mode: 'grok' }, backends: [{ id: 'grok', label: 'Grok' }, { id: 'codex', label: 'Codex' }],
 }) }));
-vi.mock('../ProviderModelSelector', () => ({ default: ({ selectedModel, providers, selectionPolicy }) => <div>
-  {selectedModel}
-  {providers.filter(selectionPolicy.provider).map((p) => <span key={p.id}>{p.id}</span>)}
-</div> }));
 vi.mock('../pipeline/MediaJobThumb', () => ({ default: ({ jobId }) => <div>Render {jobId}</div> }));
 import MoodBoardGeneratePanel from './MoodBoardGeneratePanel';
 
@@ -40,24 +33,26 @@ const open = async (props = {}) => {
 };
 beforeEach(() => {
   vi.clearAllMocks(); mocks.events.clear(); mocks.restore.mockResolvedValue(null);
+  mocks.getSettings.mockResolvedValue({});
+  mocks.getActiveProvider.mockResolvedValue({ id: 'writer', name: 'Writer API' });
   mocks.generate.mockImplementation(async (_id, input) => run({ requestId: input.requestId }));
 });
 
 describe('Generate more', () => {
-  it('submits chosen prompt LLM, inherited image settings and landscape default once, then follows scoped progress', async () => {
+  it('submits fixed default model, inherited image settings and landscape default once, then follows scoped progress', async () => {
+    mocks.getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'writer', model: 'chosen-model', effort: 'high' },
+    });
     let resolve;
     mocks.generate.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
     await open();
     const button = screen.getByRole('button', { name: 'Generate images' });
     await waitFor(() => expect(button).toBeEnabled());
     expect(screen.getByText(/text, not image pixels/)).toBeInTheDocument();
-    expect(screen.getByText('tool-free-cli')).toBeInTheDocument();
-    expect(screen.getByText('authoring-cli')).toBeInTheDocument();
-    expect(screen.queryByText('unverified-cli')).not.toBeInTheDocument();
-    expect(screen.queryByText('tui-session')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Writer API · chosen-model · high/ })).toBeInTheDocument();
     fireEvent.click(button); fireEvent.click(button);
     expect(mocks.generate).toHaveBeenCalledTimes(1);
-    expect(mocks.generate.mock.calls[0][1]).toMatchObject({ providerId: 'writer', model: 'chosen-model', count: 1, render: { width: 1024, height: 576 } });
+    expect(mocks.generate.mock.calls[0][1]).toMatchObject({ providerId: 'writer', model: 'chosen-model', effort: 'high', count: 1, render: { width: 1024, height: 576 } });
     expect(mocks.generate.mock.calls[0][1].render).not.toHaveProperty('mode');
     const requestId = mocks.generate.mock.calls[0][1].requestId;
     await act(async () => { mocks.events.get('mood-board:generate')(run({ requestId, revision: 3, status: 'queued', phase: null, items: [{ itemId: 'new', jobId: 'image-job' }] })); });
@@ -66,6 +61,16 @@ describe('Generate more', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1 of 1 images queued');
     await act(async () => mocks.events.get('mood-board:generate')(run({ boardId: 'other', revision: 99 })));
     expect(screen.getByRole('status')).toHaveTextContent('1 of 1 images queued');
+  });
+
+  it('sends no provider in Auto mode', async () => {
+    await open();
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'Generate images' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(mocks.generate).toHaveBeenCalledTimes(1));
+    expect(mocks.generate.mock.calls[0][1]).not.toHaveProperty('providerId');
   });
 
   it('retains an uncertain request for duplicate-safe retry and accepts ordinary resolution and renderer controls', async () => {

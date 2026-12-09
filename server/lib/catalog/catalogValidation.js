@@ -655,8 +655,8 @@ export const catalogExtractRequestSchema = z.object({
 
 // Babble is deliberately bounded to one provider call; never silently truncate it.
 export const catalogPruneRequestSchema = z.object({
-  providerId: z.string().trim().min(1).max(120),
-  model: z.string().trim().min(1).max(200),
+  providerId: z.string().trim().max(120).optional().transform((s) => (s ? s : undefined)),
+  model: z.string().trim().max(200).optional().transform((s) => (s ? s : undefined)),
   effort: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']).optional(),
 }).strict();
 
@@ -824,8 +824,8 @@ export const catalogDesignSpreadSchema = z.object({
   idea: designText(DESIGN_NOTE_MAX),
   count: z.number().int().min(2).max(DESIGN_MAX_TAKES),
   formId: designFormId,
-  providerId: z.string().min(1).max(200),
-  model: z.string().max(200).optional(),
+  providerId: z.string().trim().max(200).optional().transform((s) => (s ? s : undefined)),
+  model: z.string().trim().max(200).optional().transform((s) => (s ? s : undefined)),
   effort: z.enum(EFFORT_LEVELS).optional(),
 }).strict();
 export const catalogDesignRenderSchema = z.discriminatedUnion('mode', [

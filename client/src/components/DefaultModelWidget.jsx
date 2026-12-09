@@ -40,3 +40,13 @@ export default function DefaultModelWidget({ variant = 'chip', className = '' })
     </>
   );
 }
+
+/** Inline "Runs on [chip]" strip shown on a page before its first model action. */
+export function DefaultModelRunsOn({ label = 'Runs on', className = '' }) {
+  return (
+    <div className={`flex flex-wrap items-center gap-2 text-xs text-gray-500 ${className}`}>
+      <span>{label}</span>
+      <div className="min-w-0 max-w-full sm:max-w-md"><DefaultModelWidget /></div>
+    </div>
+  );
+}

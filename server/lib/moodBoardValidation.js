@@ -306,9 +306,9 @@ export const moodBoardItemRenderSchema = z.object({
 // from the prompt-writing LLM; omitted renderer fields inherit saved settings.
 export const moodBoardGenerateSchema = z.object({
   requestId: z.string().uuid(),
-  providerId: z.string().trim().min(1).max(256),
-  model: z.string().trim().min(1).max(256).optional(),
-  effort: z.string().trim().max(64).optional(),
+  providerId: z.string().trim().max(256).optional().transform((s) => (s ? s : undefined)),
+  model: z.string().trim().max(256).optional().transform((s) => (s ? s : undefined)),
+  effort: z.string().trim().max(64).optional().transform((s) => (s ? s : undefined)),
   direction: z.string().trim().max(2000).default(''),
   count: z.number().int().min(1).max(4).default(1),
   render: moodBoardItemRenderSchema.default({ width: 1024, height: 576 }),

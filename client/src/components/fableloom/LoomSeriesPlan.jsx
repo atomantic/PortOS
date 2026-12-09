@@ -13,11 +13,11 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField.jsx';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm.jsx';
-import ProviderModelSelector from '../ProviderModelSelector';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useFableLoomAiRun from '../../hooks/useFableLoomAiRun';
-import useProviderModels from '../../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import {
   feedbackLoomSeriesPlan,
@@ -28,7 +28,6 @@ import {
   validateLoomSeriesOutlines,
 } from '../../services/apiFableLoom.js';
 import { uuidv4 } from '../../lib/uuid.js';
-import { effectiveModelFor, effortAwareModelOptions } from '../../lib/providers/providerModels';
 import { fieldClass, labelClass } from './fieldStyles';
 import LoomAiRunStatus from './LoomAiRunStatus';
 import LoomEditorialAutomation from './LoomEditorialAutomation';
@@ -400,18 +399,17 @@ function EpisodeBeatReadiness({ loom }) {
 function SeriesAiEditor({ loom, dirty, onLoomUpdate }) {
   const [feedback, setFeedback] = useState('');
   const [analysis, setAnalysis] = useState(null);
-  const [route, setRoute] = useState({ providerId: '', model: '', effort: '' });
   const regenerateConfirm = useConfirmDelete();
   const reviewRun = useFableLoomAiRun();
   const teleplayReviewRun = useFableLoomAiRun();
   const generateRun = useFableLoomAiRun();
   const feedbackRun = useFableLoomAiRun();
-  const { providers, loading } = useProviderModels({ allowDefault: true, silent: true, withEffort: true });
-  const selectedProvider = providers.find((provider) => provider.id === route.providerId);
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const routeBody = {
-    ...(route.providerId ? { providerId: route.providerId } : {}),
-    ...(route.model ? { model: route.model } : {}),
-    ...(route.effort ? { effort: route.effort } : {}),
+    ...(selection.providerId ? { providerId: selection.providerId } : {}),
+    ...(selection.model ? { model: selection.model } : {}),
+    ...(selection.effort ? { effort: selection.effort } : {}),
   };
 
   const [runReview, reviewing] = useAsyncAction(async () => {
@@ -466,29 +464,7 @@ function SeriesAiEditor({ loom, dirty, onLoomUpdate }) {
           Draft, analyze, and edit the story arc, plot points, and side quests across the entire series.
         </p>
       </div>
-      <ProviderModelSelector
-        providers={providers}
-        selectedProviderId={route.providerId}
-        selectedModel={route.model}
-        availableModels={effortAwareModelOptions(selectedProvider, route.model)}
-        onProviderChange={(providerId) => setRoute({ providerId, model: '', effort: '' })}
-        onModelChange={(model) => setRoute((current) => ({ ...current, model }))}
-        effort={route.effort}
-        onEffortChange={(effort) => setRoute((current) => ({ ...current, effort }))}
-        label="AI route"
-        layout="stacked"
-        disabled={busy || loading}
-        modelDisabled={busy || loading}
-        loading={loading}
-        emptyProviderOption="Default (series-plan stage or active provider)"
-        emptyModelOption="Default model"
-        alwaysShowModel={!!route.providerId}
-      />
-      {selectedProvider ? (
-        <p className="text-xs text-port-text-muted">
-          These actions will use {selectedProvider.name}{effectiveModelFor(selectedProvider, route.model) ? ` (${effectiveModelFor(selectedProvider, route.model)})` : ''}.
-        </p>
-      ) : null}
+      <DefaultModelRunsOn />
       {hasPlan && regenerateConfirm.isConfirming('series-plan') ? (
         <ConfirmButtonPair
           prompt="Replace the saved plan?"

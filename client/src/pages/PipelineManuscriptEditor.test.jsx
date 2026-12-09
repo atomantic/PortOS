@@ -19,7 +19,8 @@ const api = vi.hoisted(() => ({
   cancelPipelineManuscriptCompleteness: vi.fn(),
   getPipelineManuscriptCompletenessStatus: vi.fn(),
   pipelineManuscriptCompletenessSseUrl: vi.fn((id) => `/api/pipeline/series/${id}/manuscript/completeness/progress`),
-  getProviders: vi.fn(),
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
 vi.mock('../services/apiPipeline.js', () => ({
   getPipelineSeries: api.getPipelineSeries,
@@ -38,7 +39,14 @@ vi.mock('../services/apiPipeline.js', () => ({
   getPipelineManuscriptCompletenessStatus: api.getPipelineManuscriptCompletenessStatus,
   pipelineManuscriptCompletenessSseUrl: api.pipelineManuscriptCompletenessSseUrl,
 }));
-vi.mock('../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: (...args) => api.getSettings(...args),
+}));
+vi.mock('../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: (...args) => api.getActiveProvider(...args),
+}));
 vi.mock('../services/apiLocalLlm', async (importOriginal) => ({
   ...await importOriginal(),
   getLocalLlmStatus: vi.fn().mockResolvedValue({ ollama: { models: [] }, lmstudio: { models: [] } }),
@@ -81,11 +89,8 @@ beforeEach(() => {
   });
   api.getPipelineManuscriptReview.mockResolvedValue({ schemaVersion: 1, comments: [comment] });
   api.getPipelineManuscriptCompletenessStatus.mockResolvedValue({ active: false });
-  api.getProviders.mockResolvedValue({ providers: [
-    { id: 'anthropic', name: 'Anthropic', enabled: true, defaultModel: 'claude-opus', models: ['claude-opus', 'claude-haiku'] },
-    { id: 'openai', name: 'OpenAI', enabled: true, defaultModel: 'gpt-5', models: ['gpt-5'] },
-    { id: 'off', name: 'Disabled', enabled: false, defaultModel: 'x', models: ['x'] },
-  ] });
+  api.getSettings.mockResolvedValue({});
+  api.getActiveProvider.mockResolvedValue({ id: 'openai', name: 'OpenAI' });
 });
 
 describe('PipelineManuscriptEditor — failed editorial-review read', () => {
@@ -710,35 +715,48 @@ describe('PipelineManuscriptEditor', () => {
     expect(await screen.findByRole('dialog', { name: 'Manuscript impact preview' })).toBeInTheDocument();
   });
 
-  it('routes Generate fix through the selected provider/model override', async () => {
+  it('routes Generate fix through the fixed default model and sends no provider in Auto', async () => {
+    api.getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'anthropic', model: 'claude-haiku', effort: '' },
+    });
+    api.getActiveProvider.mockResolvedValue({ id: 'anthropic', name: 'Anthropic' });
     api.generatePipelineManuscriptFix.mockResolvedValue({
       fix: { find: 'She left.', replace: 'She left, but paused.' },
       comment: { ...comment, fix: { find: 'She left.', replace: 'She left, but paused.' } },
     });
-    renderEditor();
+    const view = renderEditor();
     await screen.findByText('My Series');
-
-    const providerSelect = screen.getByLabelText(/AI provider/i);
-    expect(screen.queryByRole('option', { name: 'Disabled' })).not.toBeInTheDocument();
-    fireEvent.change(providerSelect, { target: { value: 'anthropic' } });
-    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'claude-haiku' } });
+    expect(await screen.findByRole('button', { name: /Default model: Anthropic · claude-haiku/ })).toBeInTheDocument();
 
     revealFromIndex('The ending is abrupt');
     fireEvent.click(await screen.findByText('Generate fix'));
     await waitFor(() => expect(api.generatePipelineManuscriptFix).toHaveBeenCalledWith(
       'ser-1', 'mrc-1', { providerOverride: 'anthropic', modelOverride: 'claude-haiku' }, { silent: true },
     ));
+    view.unmount();
+
+    api.getSettings.mockResolvedValue({});
+    renderEditor();
+    await screen.findByText('My Series');
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    revealFromIndex('The ending is abrupt');
+    fireEvent.click(await screen.findByText('Generate fix'));
+    await waitFor(() => expect(api.generatePipelineManuscriptFix).toHaveBeenCalledTimes(2));
+    expect(api.generatePipelineManuscriptFix.mock.calls[1][2]).toEqual({ providerOverride: undefined, modelOverride: undefined });
   });
 
-  it('re-runs the editorial review with the override and swaps in the returned comments', async () => {
+  it('re-runs the editorial review with the fixed default model and swaps in the returned comments', async () => {
+    api.getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'openai', model: 'gpt-5', effort: '' },
+    });
     const fresh = { ...comment, id: 'mrc-2', problem: 'New pacing note' };
     api.analyzePipelineManuscriptCompleteness.mockResolvedValue({
       review: { schemaVersion: 1, comments: [comment, fresh] },
     });
     renderEditor();
     await screen.findByText('My Series');
+    expect(await screen.findByRole('button', { name: /Default model: OpenAI · gpt-5/ })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/AI provider/i), { target: { value: 'openai' } });
     fireEvent.click(screen.getByText('Run editorial review'));
 
     expect(await screen.findByText('New pacing note')).toBeInTheDocument();
