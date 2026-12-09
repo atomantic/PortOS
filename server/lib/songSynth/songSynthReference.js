@@ -2,8 +2,8 @@
  * The PortOS Synth language reference, as plain text: what a song module can call and what each call means.
  *
  * One source for both the AI writing contract (`server/services/musicCode.js`)
- * and any in-app help. Keep it in step with `songSynthLanguage.js`; the
- * reference test compiles every example line it quotes.
+ * and any in-app help. Keep it in step with `songSynthLanguage.js`;
+ * `songSynthScore.test.js` compiles the example and checks every control is named.
  */
 
 import {

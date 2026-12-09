@@ -308,6 +308,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/{albums,artists,tracks,midiRuntime,superCollider,sunoMcp}*',
       'server/lib/music!(Video*)',
       'server/lib/{song,midi,chiptune,suno,distrokid,beatGrid,lyric,wav,album,artist,track}*',
+      'server/lib/songSynth/**',
       'server/services/music!(Video*)',
       'server/services/{albums,artists,tracks,audioGen,chiptune,sunoShareLink,superCollider,track}*',
       'server/services/{albums,artists,audioGen,tracks,sunoMcp}/**',

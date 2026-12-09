@@ -36,6 +36,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `fableLoom/` | Fable Loom graph, playback, validation, and production helpers. Orchestration lives in `server/services/fableLoom/`. |
 | `github/` | Pull-request actions shared by the GitHub inbox and notification automation. |
 | `musicVideo/` | Pure Music Video helpers and request schemas (`musicVideo*.js`): shot timing and prompts, cast and conditioning, effects, previz, validation. Orchestration stays in `server/services/musicVideo/`; Music Studio helpers (`musicDuration.js`, `musicDesignerValidation.js`) stay flat. `musicVideo/moduleSummaries.test.js` enforces its headers. |
+| `songSynth/` | PortOS Synth, the in-house code music engine: the song language compiler, score validation, the plain JavaScript synth engine, the demo song and the language reference. Import-free files are inlined by the client into a sandbox frame and an AudioWorklet (`client/src/components/music/synthFrame.js`, `synthPlayer.js`). |
 | `persistent/` | Persistent Mind capabilities, validation, policy, and runtime data projections. Orchestration lives in `server/services/persistent/`. |
 | `provider/` | Provider models, execution options, harness and gateway registries, and configuration projections. Orchestration lives in `server/services/provider/`. |
 | `threejs/` | Three.js model schemas, rigging, animation, and geometry audits. Orchestration lives in `server/services/threejsModels/`. |

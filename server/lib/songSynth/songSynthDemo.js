@@ -4,7 +4,7 @@
  * "Demo song" in the code player puts this module in the editor so the engine
  * can be heard without an AI provider. Original composition written for
  * PortOS; every sound in it is synthesized by `songSynthEngine.js`.
- * `songSynthDemo.test.js` compiles, validates and renders it.
+ * `songSynthScore.test.js` compiles and validates it.
  */
 
 export const SONG_SYNTH_DEMO_TITLE = 'Neon Arcade';

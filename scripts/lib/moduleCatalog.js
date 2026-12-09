@@ -44,6 +44,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/schema',
   'server/lib/schemaVersions',
   'server/lib/skills',
+  'server/lib/songSynth',
   'server/lib/threejs',
   'server/lib/voice',
   'client/src/lib',
