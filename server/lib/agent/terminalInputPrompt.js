@@ -4,8 +4,9 @@
  * Display only: the verdict tells Live activity and the Shell page that a
  * session wants a person, so they can open it. It never answers, declines or
  * times anything out. A prompt counts only when the last burst of output before
- * `quietMs` of silence ends with it, so a dialog that streams past, or one the
- * spawner answers on sight, never flags. Any later output clears it.
+ * `quietMs` of silence shows it and no clear-screen or erase-line repaint has
+ * wiped it since, so a dialog that streams past, or one the spawner answers on
+ * sight, never flags. Any later output clears it.
  */
 
 import { createStreamingAnsiStripper } from '../ansiStrip.js';
@@ -14,6 +15,19 @@ import { TUI_TOOL_PERMISSION_PROMPT_PATTERN } from '../tuiSignalGates.js';
 export const INPUT_PROMPT_QUIET_MS = 3000;
 // The current screen, roughly: a dialog and its option list fit well inside this.
 const SCREEN_TAIL_CHARS = 2000;
+
+// A sequence that wipes what was painted before it: erase display (`ESC[J`, `ESC[2J`…), erase
+// whole line (`ESC[2K`, how Ink-style TUIs clear the previous frame) or full reset (`ESC c`).
+// Text before the last one in a chunk is no longer on screen.
+const REPAINT_PATTERN = /\x1b\[[0-3]?J|\x1b\[2K|\x1bc/g;
+
+/** The index just past the last repaint sequence in a raw chunk, or -1. */
+function lastRepaintEnd(raw) {
+  let end = -1;
+  REPAINT_PATTERN.lastIndex = 0;
+  for (let match = REPAINT_PATTERN.exec(raw); match; match = REPAINT_PATTERN.exec(raw)) end = match.index + match[0].length;
+  return end;
+}
 
 // Text harness dialogs paint while they wait for a key. Stripped screens can lose the spaces
 // between cursor-positioned glyphs, hence `\s*`.
@@ -50,8 +64,12 @@ export function createInputPromptWatcher({ quietMs = INPUT_PROMPT_QUIET_MS, onCh
   };
   return {
     observe(chunk) {
-      const text = strip(String(chunk ?? ''));
-      if (!text) return;
+      const raw = String(chunk ?? '');
+      const repaint = lastRepaintEnd(raw);
+      // The stripper carries escape fragments across chunks, so the wiped part still passes through it.
+      if (repaint >= 0) { strip(raw.slice(0, repaint)); tail = ''; }
+      const text = strip(repaint >= 0 ? raw.slice(repaint) : raw);
+      if (!text && repaint < 0) return;
       tail = (tail + text).slice(-SCREEN_TAIL_CHARS);
       set(false);
       clearTimeout(timer);

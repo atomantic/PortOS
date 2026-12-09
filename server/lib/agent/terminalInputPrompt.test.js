@@ -50,6 +50,27 @@ describe('createInputPromptWatcher', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('drops a dialog that a repaint wiped before the screen went quiet', () => {
+    const onChange = vi.fn();
+    for (const wipe of ['\x1b[2J\x1b[H', '\x1b[2K\x1b[1A\x1b[2K\x1b[G']) {
+      const watcher = createInputPromptWatcher({ quietMs: 1000, onChange });
+      watcher.observe('Do you want to proceed?\n❯ 1. Yes\n  2. No');
+      vi.advanceTimersByTime(500);
+      watcher.observe(`${wipe}Running tests…`);
+      vi.advanceTimersByTime(1000);
+      expect(watcher.awaiting()).toBe(false);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('flags a dialog painted after a repaint in the same chunk', () => {
+    const watcher = createInputPromptWatcher({ quietMs: 1000 });
+    watcher.observe('Running tests…');
+    watcher.observe('\x1b[2K\x1b[1A\x1b[2KDo you want to proceed?\n❯ 1. Yes\n  2. No');
+    vi.advanceTimersByTime(1000);
+    expect(watcher.awaiting()).toBe(true);
+  });
+
   it('does not fire after dispose', () => {
     const onChange = vi.fn();
     const watcher = createInputPromptWatcher({ quietMs: 1000, onChange });
