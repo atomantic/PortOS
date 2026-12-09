@@ -83,12 +83,20 @@ async function persist(exec, board) {
   return board;
 }
 
+/**
+ * omitItemAnalysis drops each item's heavy `analysis` payload; an item whose
+ * analysis has a prompt (what analyzeJob counts as analyzed) keeps
+ * `analyzed: true` so the board index can show analysis coverage.
+ */
 export async function listBoards({ includeDeleted = false, omitItemAnalysis = false } = {}) {
   const projection = omitItemAnalysis
     ? `CASE WHEN jsonb_typeof(data->'items') = 'array' THEN
          jsonb_set(data, '{items}', COALESCE((
            SELECT jsonb_agg(
-             CASE WHEN jsonb_typeof(item) = 'object' THEN item - 'analysis' ELSE item END
+             CASE WHEN jsonb_typeof(item) = 'object' THEN (item - 'analysis') ||
+               CASE WHEN COALESCE(item #>> '{analysis,prompt}', '') ~ '\\S'
+                 THEN '{"analyzed": true}'::jsonb ELSE '{}'::jsonb END
+             ELSE item END
              ORDER BY position
            )
            FROM jsonb_array_elements(data->'items') WITH ORDINALITY AS entries(item, position)

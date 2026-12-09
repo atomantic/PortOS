@@ -113,7 +113,7 @@ describe.skipIf(!runDb)('mood board DB round-trip', () => {
     expect(analysis.prompt).toBe('Example analysis');
 
     const summary = (await db.listBoards({ omitItemAnalysis: true })).find(row => row.id === board.id);
-    expect(summary).toEqual({ ...full, items: [imageSummary, full.items[1]] });
+    expect(summary).toEqual({ ...full, items: [{ ...imageSummary, analyzed: true }, full.items[1]] });
     expect(await db.getBoard(board.id)).toEqual(full);
   });
 

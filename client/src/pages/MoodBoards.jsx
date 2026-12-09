@@ -10,7 +10,7 @@
 
 import { useState, useMemo } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
-import { Plus, Palette, Trash2, ImageIcon, FileText, Film } from '../components/icons';
+import { Plus, Palette, Trash2, ImageIcon, FileText, Film, ScanEye, Sparkles } from '../components/icons';
 import CombineMoodBoards from '../components/moodBoard/CombineMoodBoards';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -36,6 +36,53 @@ const itemCounts = (board) => {
   }
   return { images, videos, texts, total: items.length };
 };
+
+// Summary rows carry `analyzed: true` per item in place of the analysis body.
+const analysisCoverage = (board) => {
+  const media = (Array.isArray(board?.items) ? board.items : [])
+    .filter((it) => it?.type === 'image' || it?.type === 'video');
+  return { analyzed: media.filter((it) => it.analyzed || it.analysis?.prompt).length, media: media.length };
+};
+
+const hasTaste = (board) => Boolean(board?.taste && typeof board.taste === 'object');
+
+function StatusChip({ ok, icon: Icon, label, title }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] ${ok
+        ? 'border-port-success/40 text-port-success bg-port-success/10'
+        : 'border-port-border text-gray-500'}`}
+      title={title}
+    >
+      <Icon className="w-3 h-3" aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function BoardStatus({ board }) {
+  const { analyzed, media } = analysisCoverage(board);
+  const taste = hasTaste(board);
+  const allAnalyzed = media > 0 && analyzed === media;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" data-testid="mood-board-status">
+      {media > 0 ? (
+        <StatusChip
+          ok={allAnalyzed}
+          icon={ScanEye}
+          label={allAnalyzed ? 'All analyzed' : `${analyzed}/${media} analyzed`}
+          title={allAnalyzed ? 'Every image and video has been analyzed' : `${media - analyzed} image${media - analyzed === 1 ? '' : 's'} or video${media - analyzed === 1 ? '' : 's'} not yet analyzed`}
+        />
+      ) : null}
+      <StatusChip
+        ok={taste}
+        icon={Sparkles}
+        label={taste ? 'Design reference' : 'No design reference'}
+        title={taste ? 'Extract taste has created a design reference' : 'Run Extract taste to create a design reference'}
+      />
+    </div>
+  );
+}
 
 const MAX_THUMBNAILS = 4;
 
@@ -142,6 +189,8 @@ function MoodBoardCard({ board, onDelete, isConfirming, onConfirmDelete, onCance
             </p>
           ) : null}
         </div>
+
+        <BoardStatus board={board} />
 
         <div className="flex items-center justify-between pt-2 border-t border-port-border/40 text-xs text-gray-500">
           <div className="flex items-center gap-2.5">
