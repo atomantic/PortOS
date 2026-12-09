@@ -73,7 +73,21 @@ describe('harnessStateDirs', () => {
   });
 
   it('expands each harness state folder under home with the harness label', () => {
-    expect(harnessStateDirs([{ id: 'claude', label: 'Claude Code' }, { id: 'direct', label: 'Direct API' }], HOME))
+    expect(harnessStateDirs([{ id: 'claude', label: 'Claude Code' }, { id: 'direct', label: 'Direct API' }], { home: HOME, env: {} }))
       .toEqual([{ path: `${HOME}/.claude`, label: 'Claude Code', kind: 'tool' }]);
+  });
+
+  // A configured home with no default folder must still be checked, or the panel would show an
+  // all-clear for folders it never looked at.
+  it('checks the folders a harness was moved to by its env overrides', async () => {
+    const env = { CODEX_HOME: '/work/codex-home', CLAUDE_CONFIG_DIR: '/work/claude-home', XDG_DATA_HOME: '/work/data' };
+    const dirs = harnessStateDirs([{ id: 'codex', label: 'Codex' }, { id: 'claude', label: 'Claude Code' }, { id: 'opencode', label: 'OpenCode' }], { home: HOME, env });
+    expect(dirs.map((d) => d.path)).toEqual(expect.arrayContaining(['/work/codex-home', '/work/claude-home', '/work/data/opencode']));
+    const result = await checkSpotlightIndexing({
+      platform: 'darwin', home: HOME, dirs,
+      exists: (path) => path.startsWith('/work/'),
+      run: async () => ({ code: 0, stdout: '42\n', stderr: '' }),
+    });
+    expect(result.dirs.map((d) => [d.path, d.indexedCount])).toEqual([['/work/codex-home', 42], ['/work/claude-home', 42], ['/work/data/opencode', 42]]);
   });
 });

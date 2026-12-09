@@ -46,13 +46,33 @@ export const HARNESS_STATE_DIRS = Object.freeze({
   direct: [],
 });
 
-/** One `{ path, label, kind: 'tool' }` entry per state folder of each listed harness. */
-export function harnessStateDirs(harnesses, home = homedir()) {
-  return harnesses.flatMap((harness) => (HARNESS_STATE_DIRS[harness.id] || []).map((rel) => ({
-    path: join(home, rel),
-    label: harness.label || harness.id,
-    kind: 'tool',
-  })));
+/** Env vars a harness reads to move its whole state folder (the CLIs' own overrides). */
+export const HARNESS_HOME_ENV = Object.freeze({ claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' });
+
+// XDG base-directory overrides for the `.local/share`, `.config` and `.cache` defaults.
+const XDG_BASES = [['.local/share/', 'XDG_DATA_HOME'], ['.config/', 'XDG_CONFIG_HOME'], ['.cache/', 'XDG_CACHE_HOME']];
+
+function resolveStateDir(rel, home, env) {
+  for (const [prefix, name] of XDG_BASES) {
+    if (rel.startsWith(prefix) && env[name]) return join(env[name], rel.slice(prefix.length));
+  }
+  return join(home, rel);
+}
+
+/**
+ * One `{ path, label, kind: 'tool' }` entry per state folder of each listed harness, at the place the
+ * harness actually writes: an env override (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, XDG bases) is checked
+ * alongside the default, since a folder used before the override was set can still be indexed.
+ * Folders that don't exist are dropped later by the check.
+ */
+export function harnessStateDirs(harnesses, { home = homedir(), env = process.env } = {}) {
+  return harnesses.flatMap((harness) => {
+    const label = harness.label || harness.id;
+    const paths = (HARNESS_STATE_DIRS[harness.id] || []).map((rel) => resolveStateDir(rel, home, env));
+    const override = env[HARNESS_HOME_ENV[harness.id]];
+    if (override && !paths.includes(override)) paths.push(override);
+    return paths.map((path) => ({ path, label, kind: 'tool' }));
+  });
 }
 
 function isInside(parent, child) {
