@@ -130,12 +130,14 @@ const LANGUAGES = {
 const DEFAULT_LANGUAGE = 'strudel';
 
 // Only the most recent code (and the language it was written in) is kept —
-// one key, tagged with its draft track.
+// one record per storage key, tagged with its draft track. Hosts that are not
+// editing a track's draft (the Music Code tab) pass their own `storageKey` so
+// they never overwrite the designer's record.
 // A requested language (a `?lang=` link) wins; the stored code is kept only
 // when it was written in that language. `replaced` is the stored code a
 // requested language set aside, so a demo load can still offer it back.
-const readStoredCode = (draftId, requestedLanguage) => {
-  const stored = safeReadJsonStorage(CODE_KEY);
+const readStoredCode = (draftId, requestedLanguage, storageKey = CODE_KEY) => {
+  const stored = safeReadJsonStorage(storageKey);
   const matches = !!draftId && stored?.trackId === draftId;
   const storedLanguage = matches && LANGUAGES[stored.language] ? stored.language : DEFAULT_LANGUAGE;
   const storedCode = matches && typeof stored.code === 'string' ? stored.code : '';
@@ -150,6 +152,7 @@ export default function CodePanel({
   providerId, model, effort, providerPicker, onRendered,
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
   initialLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
+  storageKey = CODE_KEY,
 }) {
   const mountedRef = useMounted();
   const frameRef = useRef(null);
@@ -159,7 +162,7 @@ export default function CodePanel({
   const undoSnapshotRef = useRef(null);
   const draftGainsRef = useRef({});
   const draftId = draftKey || trackId;
-  const initialStored = useMemo(() => readStoredCode(draftId, initialLanguage), [draftId]);
+  const initialStored = useMemo(() => readStoredCode(draftId, initialLanguage, storageKey), [draftId]);
   const [code, setCode] = useState(initialStored.code);
   const [language, setLanguage] = useState(initialStored.language);
   const [draftGains, setDraftGains] = useState({});
@@ -277,7 +280,7 @@ export default function CodePanel({
 
   const rememberCode = (next, lang = language) => {
     const id = draftKey || saveContextRef.current.trackId;
-    if (id) safeWriteJsonStorage(CODE_KEY, { trackId: id, code: next, language: lang });
+    if (id) safeWriteJsonStorage(storageKey, { trackId: id, code: next, language: lang });
   };
 
   // Keep code authored before the Designer's track existed when that same

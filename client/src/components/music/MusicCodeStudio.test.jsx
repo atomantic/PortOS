@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from '../../lib/router/index.js';
-import MusicCodeStudio, { codeSongTitle } from './MusicCodeStudio';
+import MusicCodeStudio, { STUDIO_STORAGE_KEY, codeSongTitle } from './MusicCodeStudio';
 import { createTrack } from '../../services/apiTracks.js';
 
 const panel = vi.hoisted(() => ({ props: null }));
@@ -51,6 +51,8 @@ describe('<MusicCodeStudio>', () => {
     expect(screen.getByTestId('language')).toHaveTextContent('walzer');
     expect(screen.getByTestId('demo')).toHaveTextContent('true');
     expect(panel.props).toMatchObject({ providerId: 'provider-1', model: 'model-1', effort: 'medium' });
+    expect(panel.props.storageKey).toBe(STUDIO_STORAGE_KEY);
+    expect(STUDIO_STORAGE_KEY).not.toBe('portos.musicDesigner.strudelCode');
   });
 
   it('keeps a picked language and a loaded demo in the URL', async () => {

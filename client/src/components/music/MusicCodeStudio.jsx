@@ -19,6 +19,9 @@ import { FIELD_CLASS, LABEL_CLASS } from './designerStyles';
 import { createTrack } from '../../services/apiTracks.js';
 
 const DRAFT_KEY = 'music-code-studio';
+// The tab's own record, so trying an idea here never replaces the code a
+// designer draft or a soundtrack keeps under CodePanel's default key.
+export const STUDIO_STORAGE_KEY = 'portos.musicCode.studio';
 const FALLBACK_TITLE = 'Code song';
 const TITLE_MAX = 60;
 const BRIEF_MAX = 4000;
@@ -75,6 +78,7 @@ export default function MusicCodeStudio() {
       <CodePanel
         trackId={trackId}
         draftKey={DRAFT_KEY}
+        storageKey={STUDIO_STORAGE_KEY}
         resolveTrackId={ensureTrack}
         description={brief}
         title={brief.trim() ? codeSongTitle(brief) : ''}

@@ -836,6 +836,42 @@ describe('strudelFrame controller', () => {
     expect(screen.getByRole('button', { name: 'Walzer' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('a host with its own storage key leaves a track draft untouched, and each reopens its own code', async () => {
+    getWalzerStatus.mockResolvedValue({
+      ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
+    });
+    const legacyKey = 'portos.musicDesigner.strudelCode';
+    const studioKey = 'portos.musicCode.studio';
+    window.localStorage.setItem(legacyKey, JSON.stringify({ trackId: 'track-1', code: CODE, language: 'strudel' }));
+    const studio = { trackId: null, draftKey: 'music-code-studio', storageKey: studioKey };
+
+    render(<Toaster />);
+    const first = renderPanel(studio);
+    await act(async () => {});
+    expect(screen.getByLabelText('Strudel code')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Tone.js' }));
+    const mine = 'Tone.getTransport().start();';
+    const editor = screen.getByLabelText('Tone.js code');
+    fireEvent.change(editor, { target: { value: mine } });
+    fireEvent.blur(editor);
+    fireEvent.click(screen.getByRole('button', { name: 'Walzer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Demo song' }));
+    await act(async () => { toast.dismiss(); });
+    first.unmount();
+
+    expect(JSON.parse(window.localStorage.getItem(legacyKey))).toEqual({ trackId: 'track-1', code: CODE, language: 'strudel' });
+    expect(JSON.parse(window.localStorage.getItem(studioKey))).toMatchObject({ code: WALZER_DEMO_SONG, language: 'walzer' });
+
+    const designer = renderPanel();
+    await act(async () => {});
+    expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
+    designer.unmount();
+
+    renderPanel(studio);
+    await act(async () => {});
+    expect(screen.getByLabelText(/Walzer code/i)).toHaveValue(WALZER_DEMO_SONG);
+  });
+
   it('opens Walzer from a demo link with the shipped demo song loaded', async () => {
     getWalzerStatus.mockResolvedValue({
       ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
