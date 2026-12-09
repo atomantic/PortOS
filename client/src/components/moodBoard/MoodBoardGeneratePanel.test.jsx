@@ -1,14 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const mocks = vi.hoisted(() => ({ generate: vi.fn(), restore: vi.fn(), getSettings: vi.fn(), getActiveProvider: vi.fn(), events: new Map() }));
+const mocks = vi.hoisted(() => ({ generate: vi.fn(), restore: vi.fn(), getActiveProvider: vi.fn(), events: new Map() }));
 vi.mock('../../services/apiMoodBoard.js', () => ({
   generateMoodBoardImages: (...args) => mocks.generate(...args),
   getMoodBoardGeneration: (...args) => mocks.restore(...args),
-}));
-vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: (...args) => mocks.getSettings(...args),
 }));
 vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -32,24 +28,22 @@ const open = async (props = {}) => {
   return ui;
 };
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks(); mocks.events.clear(); mocks.restore.mockResolvedValue(null);
-  mocks.getSettings.mockResolvedValue({});
   mocks.getActiveProvider.mockResolvedValue({ id: 'writer', name: 'Writer API' });
   mocks.generate.mockImplementation(async (_id, input) => run({ requestId: input.requestId }));
 });
 
 describe('Generate more', () => {
   it('submits fixed default model, inherited image settings and landscape default once, then follows scoped progress', async () => {
-    mocks.getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'writer', model: 'chosen-model', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'writer', providerName: 'Writer API', model: 'chosen-model', effort: 'high' }));
     let resolve;
     mocks.generate.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
     await open();
     const button = screen.getByRole('button', { name: 'Generate images' });
     await waitFor(() => expect(button).toBeEnabled());
     expect(screen.getByText(/text, not image pixels/)).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /Default model: Writer API · chosen-model · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: Writer API · chosen-model · high/ })).toBeInTheDocument();
     fireEvent.click(button); fireEvent.click(button);
     expect(mocks.generate).toHaveBeenCalledTimes(1);
     expect(mocks.generate.mock.calls[0][1]).toMatchObject({ providerId: 'writer', model: 'chosen-model', effort: 'high', count: 1, render: { width: 1024, height: 576 } });
@@ -65,7 +59,7 @@ describe('Generate more', () => {
 
   it('sends no provider in Auto mode', async () => {
     await open();
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
     const button = screen.getByRole('button', { name: 'Generate images' });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);

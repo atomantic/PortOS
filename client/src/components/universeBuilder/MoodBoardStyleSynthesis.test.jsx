@@ -4,14 +4,9 @@ import MoodBoardStyleSynthesis from './MoodBoardStyleSynthesis';
 
 const apiMocks = vi.hoisted(() => ({
   synthesizeMoodBoardStyle: vi.fn(),
-  getSettings: vi.fn(),
   getActiveProvider: vi.fn(),
 }));
 vi.mock('../../services/apiMoodBoard.js', () => ({ synthesizeMoodBoardStyle: (...args) => apiMocks.synthesizeMoodBoardStyle(...args) }));
-vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: (...args) => apiMocks.getSettings(...args),
-}));
 vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: (...args) => apiMocks.getActiveProvider(...args),
@@ -57,8 +52,8 @@ const runSynthesis = async () => {
 
 describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    apiMocks.getSettings.mockResolvedValue({});
     apiMocks.getActiveProvider.mockResolvedValue({ id: 'ollama', name: 'Ollama' });
   });
 
@@ -71,15 +66,13 @@ describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
   });
 
   it('synthesizes with the fixed default model, previews the diff, and adopts through the caller', async () => {
-    apiMocks.getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'ollama', model: 'qwen', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'ollama', providerName: 'Ollama', model: 'qwen', effort: '' }));
     apiMocks.synthesizeMoodBoardStyle.mockResolvedValue(synthesis);
     const onAdopt = vi.fn().mockResolvedValue(true);
 
     renderPanel({ onAdopt });
     fireEvent.click(screen.getByRole('button', { name: /synthesize style/i }));
-    expect(await screen.findByRole('button', { name: /Default model: Ollama · qwen/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: Ollama · qwen/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^synthesize$/i }));
     await waitFor(() => expect(screen.getByText('Style guide preview')).toBeInTheDocument());
 
@@ -110,7 +103,7 @@ describe('MoodBoardStyleSynthesis (#4188 Phase 4)', () => {
     apiMocks.synthesizeMoodBoardStyle.mockResolvedValue(synthesis);
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: /synthesize style/i }));
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^synthesize$/i }));
     await waitFor(() => expect(apiMocks.synthesizeMoodBoardStyle).toHaveBeenCalledTimes(1));
     expect(apiMocks.synthesizeMoodBoardStyle.mock.calls[0][1]).not.toHaveProperty('providerId');

@@ -5,14 +5,9 @@ import { normalizeImage, normalizeVideo } from './normalize';
 
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
 import { generateVideo, generateImage } from '../../services/apiImageVideo.js';
-import { getSettings } from '../../services/apiAppShell.js';
 import { getActiveProvider } from '../../services/apiProviders.js';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';
 
-vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: vi.fn().mockResolvedValue({}),
-}));
 vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-provider', name: 'Example Provider' }),
@@ -36,8 +31,8 @@ const videoRecord = (tiling) => normalizeVideo({
 
 describe('PromptRefineModal video queue payload', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
     getActiveProvider.mockResolvedValue({ id: 'example-provider', name: 'Example Provider' });
     vi.mocked(refineMediaPrompt).mockResolvedValue({
       prompt: 'a paper boat drifting downstream',
@@ -71,18 +66,16 @@ describe('PromptRefineModal video queue payload', () => {
 
   it('sends no provider in Auto mode and sends the fixed selection when pinned', async () => {
     const view = render(<PromptRefineModal item={videoRecord('spatial')} open onClose={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Feedback'), { target: { value: 'Add motion' } });
     fireEvent.click(screen.getByRole('button', { name: 'Refine Prompt' }));
     await waitFor(() => expect(refineMediaPrompt).toHaveBeenCalledTimes(1));
     expect(refineMediaPrompt.mock.calls[0][0]).not.toHaveProperty('providerId');
     view.unmount();
 
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'example-provider', model: 'example-model', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'example-provider', providerName: 'Example Provider', model: 'example-model', effort: 'high' }));
     render(<PromptRefineModal item={videoRecord('spatial')} open onClose={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Default model: Example Provider · example-model · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: Example Provider · example-model · high/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Feedback'), { target: { value: 'Add motion' } });
     fireEvent.click(screen.getByRole('button', { name: 'Refine Prompt' }));
     await waitFor(() => expect(refineMediaPrompt).toHaveBeenCalledTimes(2));

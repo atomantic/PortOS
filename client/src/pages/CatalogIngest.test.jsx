@@ -4,13 +4,8 @@ import { MemoryRouter } from '../lib/router/index.js';
 import CatalogIngest from './CatalogIngest';
 import { createCatalogScrap, extractFromCatalogScrap, pruneCatalogScrap, commitCatalogScrapDraft, ingestCatalogBrain } from '../services/apiCatalog';
 import { listUniverseNames } from '../services/apiUniverseBuilder';
-import { getSettings } from '../services/apiAppShell.js';
 import { getActiveProvider } from '../services/apiProviders.js';
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
-vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: vi.fn().mockResolvedValue({}),
-}));
 vi.mock('../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-provider', name: 'Example Provider' }),
@@ -19,21 +14,19 @@ vi.mock('../services/apiCatalog', () => ({ createCatalogScrap: vi.fn(), extractF
 vi.mock('../services/apiUniverseBuilder', () => ({ listUniverseNames: vi.fn().mockResolvedValue([]) }));
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
-  getSettings.mockResolvedValue({});
   getActiveProvider.mockResolvedValue({ id: 'example-provider', name: 'Example Provider' });
   listUniverseNames.mockResolvedValue([]);
 });
 
 it('prunes only on request with the fixed default model, keeps the brainstorm, and saves edited selected suggestions', async () => {
-  getSettings.mockResolvedValue({
-    defaultModel: { mode: 'fixed', providerId: 'example-provider', model: 'example-model', effort: 'high' },
-  });
+  localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'example-provider', providerName: 'Example Provider', model: 'example-model', effort: 'high' }));
   createCatalogScrap.mockResolvedValue({ scrap: { id: 'example-scrap' } });
   pruneCatalogScrap.mockResolvedValue({ scrap: { id: 'example-scrap' }, draft: { ideas: [{ name: 'Moon story', summary: 'A missing moon.' }], scenes: [{ name: 'Argument', summary: 'Two travelers argue.' }] } });
   commitCatalogScrapDraft.mockResolvedValue({ ingredients: [] });
   render(<MemoryRouter initialEntries={['/catalog/ingest?mode=babble']}><CatalogIngest /></MemoryRouter>);
-  expect(await screen.findByRole('button', { name: /Default model: Example Provider · example-model · high/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /Model: Example Provider · example-model · high/ })).toBeInTheDocument();
   expect(pruneCatalogScrap).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText(/Babble freely/), { target: { value: 'A missing moon and arguing travelers.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Prune into suggestions' }));
@@ -51,7 +44,7 @@ it('prunes with no provider in Auto mode', async () => {
   createCatalogScrap.mockResolvedValue({ scrap: { id: 'auto-scrap' } });
   pruneCatalogScrap.mockResolvedValue({ scrap: { id: 'auto-scrap' }, draft: { ideas: [{ name: 'Auto idea', summary: 'Summary.' }] } });
   render(<MemoryRouter initialEntries={['/catalog/ingest?mode=babble']}><CatalogIngest /></MemoryRouter>);
-  expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/Babble freely/), { target: { value: 'Freeform note' } });
   fireEvent.click(screen.getByRole('button', { name: 'Prune into suggestions' }));
   await screen.findByDisplayValue('Auto idea');

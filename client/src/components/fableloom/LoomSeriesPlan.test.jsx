@@ -12,10 +12,6 @@ vi.mock('../../services/apiFableLoom.js', () => ({
   updateLoom: vi.fn(),
   validateLoomSeriesOutlines: vi.fn(),
 }));
-vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: vi.fn().mockResolvedValue({}),
-}));
 vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'writer', name: 'Writer' }),
@@ -35,7 +31,6 @@ import {
   reviewLoomTeleplay,
   validateLoomSeriesOutlines,
 } from '../../services/apiFableLoom.js';
-import { getSettings } from '../../services/apiAppShell.js';
 import { getActiveProvider } from '../../services/apiProviders.js';
 import LoomSeriesPlan from './LoomSeriesPlan';
 
@@ -52,6 +47,7 @@ const loom = (fields = {}) => ({
 });
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
 });
 
@@ -186,7 +182,6 @@ describe('LoomSeriesPlan', () => {
   });
 
   it('regenerates the whole saved scaffold with no provider in Auto and with the fixed default model when pinned', async () => {
-    getSettings.mockResolvedValue({});
     getActiveProvider.mockResolvedValue({ id: 'writer', name: 'Writer' });
     const onLoomUpdate = vi.fn();
     const generated = loom({
@@ -201,7 +196,7 @@ describe('LoomSeriesPlan', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'AI editor' }));
     fireEvent.click(screen.getByText('Manual AI plan tools'));
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /regenerate full plan/i }));
     expect(generateLoomSeriesPlan).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /^regenerate$/i }));
@@ -213,20 +208,18 @@ describe('LoomSeriesPlan', () => {
     expect(onLoomUpdate).toHaveBeenCalledWith(generated);
     view.unmount();
 
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'writer', model: 'plan-model', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'writer', providerName: 'Writer', model: 'plan-model', effort: 'high' }));
     renderPlan({ loom: loom(), onLoomUpdate });
     fireEvent.click(screen.getByRole('tab', { name: 'AI editor' }));
     fireEvent.click(screen.getByText('Manual AI plan tools'));
-    expect(await screen.findByRole('button', { name: /Default model: Writer · plan-model · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Model: Writer · plan-model · high/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /regenerate full plan/i }));
     fireEvent.click(screen.getByRole('button', { name: /^regenerate$/i }));
     await waitFor(() => expect(generateLoomSeriesPlan).toHaveBeenCalledTimes(2));
     expect(generateLoomSeriesPlan.mock.calls[1][1]).toMatchObject({
       providerId: 'writer', model: 'plan-model', effort: 'high',
     });
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
   });
 
   it('adopts a generated plan over typing performed while the provider call is in flight', async () => {
