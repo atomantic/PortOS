@@ -33,7 +33,7 @@ export default function ShellSessionTabs({ sessions, activeSessionId, onSwitch, 
         const isRun = s.external;
         const TabIcon = isRun ? Bot : TerminalIcon;
         const age = formatDurationMs(Date.now() - s.createdAt);
-        const title = `${isRun ? 'Live TUI run — ' : ''}${s.label || s.cwd || shortId(s.sessionId)} — ${age} old`;
+        const title = `${isRun ? 'Live TUI run — ' : ''}${s.label || s.cwd || shortId(s.sessionId)} — ${age} old${s.awaitingInput ? ' — waiting for input' : ''}`;
         const closeLabel = `${isRun ? 'Stop run' : 'Kill session'} ${label}`;
         return (
           <div
@@ -55,6 +55,9 @@ export default function ShellSessionTabs({ sessions, activeSessionId, onSwitch, 
             >
               <TabIcon size={12} className="shrink-0" aria-hidden="true" />
               <span className="truncate max-w-[9rem] sm:max-w-[18rem]">{label}</span>
+              {s.awaitingInput && (
+                <span className="shrink-0 rounded bg-port-warning/15 px-1 text-[10px] font-sans font-semibold text-port-warning">Needs input</span>
+              )}
               {isRun && (
                 <>
                   <span className="w-1.5 h-1.5 rounded-full bg-port-accent animate-pulse shrink-0" title="Live" aria-hidden="true" />

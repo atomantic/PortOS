@@ -5,6 +5,7 @@ const deps = vi.hoisted(() => ({
   capability: vi.fn(), utilization: vi.fn(), jobs: vi.fn(), running: vi.fn(), models: vi.fn(), loaded: vi.fn(), tasks: vi.fn(), status: vi.fn(), agents: vi.fn(),
   mind: vi.fn(), operations: vi.fn(), updating: vi.fn(), runCount: vi.fn(), backupRunning: vi.fn(),
   capacity: vi.fn(), modelCount: vi.fn(), mindRunning: vi.fn(), runnerAgents: vi.fn(), retiredTrainer: vi.fn(),
+  runSummaries: vi.fn(), shellSession: vi.fn(),
 }));
 vi.mock('../lib/heavyJobClaim.js', () => ({ findSurvivingTrainer: deps.retiredTrainer }));
 vi.mock('../lib/cudaCapability.js', () => ({ getCudaCapability: deps.capability, getCudaUtilization: deps.utilization }));
@@ -21,7 +22,8 @@ vi.mock('./cos/cosAgentLifecycle.js', () => ({ getAgents: deps.agents }));
 vi.mock('./cos/cosState.js', () => ({ readPersistentMindStateForSafetyCheck: deps.mind }));
 vi.mock('./appOperations.js', () => ({ listActiveAppOperations: deps.operations }));
 vi.mock('./updateChecker.js', () => ({ isUpdateInProgress: deps.updating }));
-vi.mock('./runner.js', () => ({ getActiveRunCount: deps.runCount, getActiveRunSummaries: async () => [] }));
+vi.mock('./runner.js', () => ({ getActiveRunCount: deps.runCount, getActiveRunSummaries: async () => (await deps.runSummaries()) ?? [] }));
+vi.mock('./shell.js', () => ({ getSessionActivity: deps.shellSession }));
 vi.mock('./backup.js', () => ({ isBackupInProgress: deps.backupRunning }));
 
 let getActiveProcessing;
@@ -380,6 +382,43 @@ describe('LLM run and backup snapshot activity', () => {
     const snapshot = await getActiveProcessing();
     expect(snapshot.llm).toMatchObject({ trusted: true, active: 0 });
     expect(snapshot.activity.idle).toBe(true);
+  });
+
+  it('links run and render rows to the Shell session their harness runs in', async () => {
+    deps.runCount.mockResolvedValue(1);
+    deps.backupRunning.mockReturnValue(false);
+    deps.retiredTrainer.mockResolvedValue(null);
+    deps.runSummaries.mockResolvedValue([{ runId: 'run-tui' }, { runId: 'run-api' }]);
+    deps.shellSession.mockImplementation((id) => (id === 'run-tui' ? { sessionId: id, awaitingInput: true } : null));
+    const { trackedRenderMap } = await import('./renderActivity.js');
+    const slots = trackedRenderMap('test-harness', { noun: 'test run', link: () => '/test', shellSession: (_key, value) => value.runId });
+    slots.set('job-1', { runId: 'run-tui' });
+    slots.set('job-2', { runId: null });
+    const snapshot = await getActiveProcessing();
+    expect(snapshot.llm.runs).toEqual([
+      { runId: 'run-tui', shell: { sessionId: 'run-tui', awaitingInput: true } },
+      { runId: 'run-api' },
+    ]);
+    const rows = snapshot.renders.filter((render) => render.kind === 'test-harness');
+    expect(rows).toEqual([
+      expect.objectContaining({ to: '/test', shell: { sessionId: 'run-tui', awaitingInput: true } }),
+      expect.not.objectContaining({ shell: expect.anything() }),
+    ]);
+    expect(rows[1]).not.toHaveProperty('shellSessionId');
+  });
+
+  it('lists running TUI agents with a live Shell session, by id only', async () => {
+    deps.runCount.mockResolvedValue(0);
+    deps.backupRunning.mockReturnValue(false);
+    deps.retiredTrainer.mockResolvedValue(null);
+    deps.agents.mockResolvedValue([
+      { id: 'agent-1', status: 'running', taskId: 't1', metadata: { tuiSessionId: 'tui-1', taskDescription: 'private' } },
+      { id: 'agent-2', status: 'running', taskId: 't2', metadata: { tuiSessionId: 'tui-gone' } },
+      { id: 'agent-3', status: 'completed', taskId: 't3', metadata: { tuiSessionId: 'tui-1' } },
+    ]);
+    deps.shellSession.mockImplementation((id) => (id === 'tui-1' ? { sessionId: id, awaitingInput: false } : null));
+    const snapshot = await getActiveProcessing();
+    expect(snapshot.agents.sessions).toEqual([{ agentId: 'agent-1', shell: { sessionId: 'tui-1', awaitingInput: false } }]);
   });
 
   // Milder than the others: a killed backup wastes a snapshot rather than

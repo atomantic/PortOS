@@ -26,6 +26,15 @@ import { isPersistentMindTurnRunning } from './persistent/persistentMindSupervis
 // same way for the same reason — see "Import scoping" in server/AGENTS.md.
 const importRunner = () => import('./runner.js');
 const importBackup = () => import('./backup.js');
+// Lazy and optional: shell.js loads node-pty. The session lookup only adds a link and a
+// waiting-for-input flag to rows; a failed load leaves rows unlinked, never changes the verdict.
+const importShell = () => import('./shell.js');
+
+/** The row with its live Shell session (`shell: { sessionId, awaitingInput }`) when it has one. */
+const withShell = (shell, row, sessionId) => {
+  const session = sessionId ? shell?.getSessionActivity?.(sessionId) : null;
+  return session ? { ...row, shell: session } : row;
+};
 
 // Detached trainers can survive a direct upgrade. Report verified process
 // activity without registering it as a queue job or exposing its identity.
@@ -150,10 +159,16 @@ function llmRunState(count) {
  * is a separate read, and with no claim set to subtract it over-reports rather
  * than under-reports, which is the safe direction for a gate.
  */
-function agentCounts(agents, cosStatus, pendingTaskIds) {
+function agentCounts(agents, cosStatus, pendingTaskIds, shell) {
   const runningAgents = agents === null ? null : agents.filter((agent) => agent.status === 'running');
   const heldByRunningAgent = runningAgentsByTaskId(agents);
+  // Ids and session state only: a TUI agent's live Shell session, so Live activity can open it.
+  const sessions = (runningAgents || []).flatMap((agent) => {
+    const row = withShell(shell, { agentId: agent.id }, agent.metadata?.tuiSessionId);
+    return row.shell ? [row] : [];
+  });
   return {
+    ...(sessions.length ? { sessions } : {}),
     // An unreadable pending-task list is its own untrusted reading: zero queued
     // tasks is the value that unlocks a restart, so it may not come from a
     // failed read any more than a zero agent count may.
@@ -199,18 +214,23 @@ export async function getSystemActivity({ includeOllama = false, includeUpdateOw
     getRetiredTrainerActivity(),
   ]);
   const cosStatus = agents === null ? await getStatus().catch(() => null) : null;
+  const shell = await importShell().catch(() => null);
   const slices = {
     jobs: jobs.map(sanitizeJob),
     // `null` survives to the verdict as a blocker; the widget's own
     // `extras?.imageTo3d || []` already reads it as an empty list.
     extras: { imageTo3d: models === null ? null : models.map((model) => ({ id: model.id, name: model.name || model.id })) },
-    agents: agentCounts(agents, cosStatus, pendingTaskIds),
+    agents: agentCounts(agents, cosStatus, pendingTaskIds, shell),
     mind: summarizeMind(mindState),
     // A prompt/stage run holds a provider connection or a CLI/TUI child
     // process — activity in exactly the sense the updater must not restart
     // through, and distinct from a CoS agent (its own slice above, spawned
     // through a different path entirely).
-    llm: { ...llmState, active: llmState.active + getDirectProviderCallCount(), directCallsTracked: true },
+    llm: {
+      ...llmState, active: llmState.active + getDirectProviderCallCount(), directCallsTracked: true,
+      // A TUI run's Shell session shares its run id.
+      ...(Array.isArray(llmState.runs) ? { runs: llmState.runs.map((run) => withShell(shell, run, run.runId)) } : {}),
+    },
     // An App Management update/standardize holds a checkout and restarts PM2
     // processes — activity in exactly the sense that matters to a caller
     // deciding whether it may restart the install.
@@ -220,7 +240,7 @@ export async function getSystemActivity({ includeOllama = false, includeUpdateOw
     update: { inProgress: isUpdateInProgress(), ...(includeUpdateOwnership ? { handoffTracking: true } : {}) },
     // Final renders, draft excerpts and shot renders run their own ffmpeg and
     // browsers outside the media queue; an in-process count, no I/O.
-    renders: [...listActiveRenders({ ignoreRender }), ...retiredTrainer],
+    renders: [...listActiveRenders({ ignoreRender }), ...retiredTrainer].map(({ shellSessionId, ...render }) => withShell(shell, render, shellSessionId)),
     // No trusted contract needed: an in-process flag with no I/O once loaded.
     backup: { inProgress: backupInProgress },
   };

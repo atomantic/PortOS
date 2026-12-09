@@ -1145,3 +1145,33 @@ describe('buildSafeEnv — Windows folding must not widen the POSIX prefixes', (
     }
   });
 });
+
+describe('waiting for input', () => {
+  it('flags a harness session that goes quiet at a dialog, and clears it on new output', async () => {
+    vi.useFakeTimers();
+    const { drainActivityNotesForTests } = await import('./systemActivityNotify.js');
+    drainActivityNotesForTests();
+    const pty = makeFakePty();
+    shell.registerExternalSession('run-1', pty, { label: 'html pages', kind: 'tui-run' });
+    expect(shell.getSessionActivity('run-1')).toEqual({ sessionId: 'run-1', awaitingInput: false });
+
+    pty.emitData('Write(page.html)\r\nDo you want to proceed?\r\n❯ 1. Yes\r\n  2. No');
+    vi.advanceTimersByTime(5000);
+    expect(shell.getSessionActivity('run-1')).toEqual({ sessionId: 'run-1', awaitingInput: true });
+    expect(shell.listAllSessions().find(s => s.sessionId === 'run-1').awaitingInput).toBe(true);
+    expect(drainActivityNotesForTests()).toContainEqual({ source: 'llm', phase: 'awaiting-input' });
+
+    pty.emitData('Writing page.html…');
+    expect(shell.getSessionActivity('run-1').awaitingInput).toBe(false);
+    shell.unregisterExternalSession('run-1');
+    expect(shell.getSessionActivity('run-1')).toBeNull();
+  });
+
+  it('never flags a person\'s own shell', () => {
+    vi.useFakeTimers();
+    const id = shell.createShellSession(makeSocket());
+    ptyInstances[0].emitData('Overwrite? [y/N] ');
+    vi.advanceTimersByTime(5000);
+    expect(shell.getSessionActivity(id).awaitingInput).toBe(false);
+  });
+});

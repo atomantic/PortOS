@@ -22,8 +22,10 @@ const kinds = new Map();
  * A Map of one kind's in-flight render slots that counts toward system activity
  * and notes each slot opening and closing. `noun` names one slot in blocker
  * lines ("music video render"); `link(key, value)` is the page that owns a slot.
+ * `shellSession(key, value)` names the Shell session a slot is driving right now
+ * (a harness run in a PTY), so Live activity can open that exact session.
  */
-export function trackedRenderMap(kind, { noun = 'render', link = () => null, admission = null } = {}) {
+export function trackedRenderMap(kind, { noun = 'render', link = () => null, shellSession = () => null, admission = null } = {}) {
   const map = new Map();
   const started = new Map();
   const permits = new Map();
@@ -52,17 +54,17 @@ export function trackedRenderMap(kind, { noun = 'render', link = () => null, adm
   };
   map.run = (key, fn) => { const permit = permits.get(key); return permit ? permit.run(fn) : fn(); };
   map.markUnsettled = key => permits.get(key)?.markUnsettled();
-  kinds.set(kind, { map, started, noun, link });
+  kinds.set(kind, { map, started, noun, link, shellSession });
   return map;
 }
 
-/** Every tracked render in flight: `{ kind, noun, to, startedAt }`. */
+/** Every tracked render in flight: `{ kind, noun, to, startedAt, shellSessionId }`. */
 export function listActiveRenders({ ignoreRender } = {}) {
   const renders = [];
-  for (const [kind, { map, started, noun, link }] of kinds) {
+  for (const [kind, { map, started, noun, link, shellSession }] of kinds) {
     for (const [key, value] of map) {
       if (ignoreRender?.kind === kind && ignoreRender.key === key) continue;
-      renders.push({ kind, noun, to: link(key, value) || null, startedAt: started.get(key) || null });
+      renders.push({ kind, noun, to: link(key, value) || null, startedAt: started.get(key) || null, shellSessionId: shellSession(key, value) || null });
     }
   }
   return renders;

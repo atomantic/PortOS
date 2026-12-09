@@ -13,6 +13,8 @@ import { prepareCliSpawn } from '../lib/bufferedSpawn.js';
 import { createReplayBuffer } from '../lib/terminalReplay.js';
 import { findCommandOnPath } from '../lib/processEnv.js';
 import { MAX_TOTAL_SESSIONS } from '../lib/shellLimits.js';
+import { createInputPromptWatcher } from '../lib/agent/terminalInputPrompt.js';
+import { noteSystemActivity } from './systemActivityNotify.js';
 
 // Store active shell sessions (persist across socket reconnects)
 const shellSessions = new Map();
@@ -170,7 +172,17 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
     onExit: options.onExit || null,
     // Out of the interactive cap count and Shell's auto-attach.
     ...(options.external ? { external: true } : {}),
-    replay
+    replay,
+    // Harness sessions (agents, one-shot TUI runs) report when they sit at a dialog only a person
+    // can answer, so Live activity and the Shell tabs can point at them. A person's own shell does not.
+    inputPrompt: (options.kind || 'shell') === 'shell' ? null : createInputPromptWatcher({
+      onChange: (awaiting) => {
+        if (!shellSessions.has(sessionId)) return;
+        console.log(`🐚 Session ${sessionId.slice(0, 8)} ${awaiting ? 'is waiting for input' : 'resumed'}`);
+        broadcastSessionList();
+        noteSystemActivity('llm', awaiting ? 'awaiting-input' : 'input-resumed');
+      },
+    }),
   });
 
   // Handle pty output
@@ -178,6 +190,7 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
     replay.push(data);
     const session = shellSessions.get(sessionId);
     session?.socket?.emit('shell:output', { sessionId, data });
+    session?.inputPrompt?.observe(data);
     if (session) runHook('onData', session, session.onData, data);
   });
 
@@ -192,6 +205,7 @@ function adoptPtySession(sessionId, ptyProcess, options = {}) {
     console.log(`🐚 Shell session ${sessionId.slice(0, 8)} exited (code: ${exitCode}${signal ? `, signal: ${signal}` : ''})`);
     const session = shellSessions.get(sessionId);
     shellSessions.delete(sessionId);
+    session?.inputPrompt?.dispose();
     session?.socket?.emit('shell:exit', { sessionId, code: exitCode });
     if (session) runHook('onExit', session, session.onExit, { exitCode, signal: signal ?? null });
     broadcastSessionList();
@@ -438,6 +452,7 @@ export function unregisterExternalSession(sessionId, { exitCode = 0 } = {}) {
   const session = shellSessions.get(sessionId);
   if (!session || !session.external) return false;
   shellSessions.delete(sessionId);
+  session.inputPrompt?.dispose();
   session.socket?.emit('shell:exit', { sessionId, code: exitCode });
   broadcastSessionList();
   return true;
@@ -535,6 +550,7 @@ export function listAllSessions(forSocket = null) {
       command: session.command,
       ...(session.executionOptions ? { executionOptions: session.executionOptions } : {}),
       external: !!session.external,
+      awaitingInput: session.inputPrompt?.awaiting() === true,
       attached: forSocket
         ? (!!session.socket && session.socket !== forSocket)
         : !!session.socket
@@ -545,6 +561,12 @@ export function listAllSessions(forSocket = null) {
 
 export function getSession(sessionId) {
   return shellSessions.get(sessionId) || null;
+}
+
+/** `{ sessionId, awaitingInput }` for a live session, or null: what Live activity needs to link and flag it. */
+export function getSessionActivity(sessionId) {
+  const session = typeof sessionId === 'string' ? shellSessions.get(sessionId) : null;
+  return session ? { sessionId, awaitingInput: session.inputPrompt?.awaiting() === true } : null;
 }
 
 export function getSessionProcess(sessionId) {
@@ -672,6 +694,7 @@ export function killSession(sessionId) {
     console.log(`🐚 Killing shell session ${sessionId}`);
     session.pty.kill();
     shellSessions.delete(sessionId);
+    session.inputPrompt?.dispose();
     runHook('onExit', session, session.onExit, { exitCode: null, killed: true });
     broadcastSessionList();
     return true;
