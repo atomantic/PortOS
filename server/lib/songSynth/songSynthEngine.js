@@ -7,8 +7,8 @@
  * envelopes), so no sample files are fetched or shipped.
  *
  * Signal path: each note is a voice (oscillators → filter → envelope → drive
- * → pan) summed into its part's bus (filters → phaser → chorus → sidechain
- * duck → delay), parts sum into their track (level and intensity fades), and
+ * → pan) summed into its part's bus (filters → phaser → chorus → tape wobble
+ * → saturation → sample-rate and bit crush → sidechain duck → delay), parts sum into their track (level and intensity fades), and
  * tracks plus one shared reverb sum into the master limiter.
  *
  * `score` must already be validated (`validateSongSynthScore`): the engine
@@ -137,7 +137,7 @@ function makeSynthVoice(note, layer, sampleRate, delay, skipSeconds) {
     hpf: p.hpf ?? null, hpFilters: p.hpf ? [makeSvf(), makeSvf()] : null,
     drive: p.drive ?? 0,
     sub: p.sub ?? 0, subPhase: 0, subInc: (freq * 0.5) / sampleRate,
-    noise: p.noise ?? 0, rng: (seed | 1) >>> 0,
+    noise: p.noise ?? 0, rng: (seed | 1) >>> 0, crackleOdds: Math.round((14 / sampleRate) * 4294967296),
     pw: p.pw ?? 0.5,
     fm: p.fm ?? 0, fmPhase: 0, fmInc: (freq * (p.fmh ?? 2)) / sampleRate, fmEnv: 1,
     fmMul: p.fmdecay ? decayCoef(p.fmdecay, sampleRate) : 1,
@@ -234,6 +234,12 @@ function renderSynthVoice(voice, left, right, frames) {
       else if (wave === 'noise') {
         voice.rng = (Math.imul(voice.rng, 1664525) + 1013904223) >>> 0;
         sample = voice.rng / 2147483648 - 1;
+      } else if (wave === 'crackle') {
+        // Record surface: a faint hiss with a sharp click a few times a second.
+        voice.rng = (Math.imul(voice.rng, 1664525) + 1013904223) >>> 0;
+        const hiss = voice.rng / 2147483648 - 1;
+        voice.rng = (Math.imul(voice.rng, 1664525) + 1013904223) >>> 0;
+        sample = hiss * 0.05 + (voice.rng < voice.crackleOdds ? hiss * 2.5 : 0);
       } else if (voice.fm > 0) {
         if (u === 0) {
           voice.fmPhase += voice.fmInc * pitch;
@@ -398,6 +404,8 @@ function makeLayer(spec, sampleRate) {
     hp: bus.bushpf === undefined ? null : [makeSvf(), makeSvf()],
     phaser: bus.phaser ? { stages: new Float32Array(16), lfo: 0, feedbackL: 0, feedbackR: 0 } : null,
     chorus: bus.chorus ? { left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 } : null,
+    wow: bus.wow ? { left: new Float32Array(4096), right: new Float32Array(4096), write: 0, lfo: 0 } : null,
+    coarse: bus.coarse === undefined ? null : { count: 0, holdL: 0, holdR: 0 },
     delay: bus.delay ? {
       left: new Float32Array(Math.ceil(sampleRate * 2.1)), right: new Float32Array(Math.ceil(sampleRate * 2.1)),
       write: 0, dampL: 0, dampR: 0, lowL: 0, lowR: 0,
@@ -466,6 +474,49 @@ function runBus(layer, frames, bars, sampleRate, duckOffset) {
       left[i] = left[i] * (1 - mix * 0.3) + wetL * mix * 0.8;
       right[i] = right[i] * (1 - mix * 0.3) + wetR * mix * 0.8;
     }
+  }
+  if (layer.wow) {
+    // Tape wobble: the whole part is read back through a delay that drifts slowly and flutters fast.
+    const state = layer.wow;
+    const amount = busValue(bus.wow, bars, 0);
+    const base = 0.012 * sampleRate;
+    const drift = 0.0035 * sampleRate * amount;
+    const flutter = 0.00035 * sampleRate * amount;
+    const step = 1 / sampleRate;
+    for (let i = 0; i < frames; i += 1) {
+      state.left[state.write] = left[i]; state.right[state.write] = right[i];
+      state.lfo += step;
+      const tap = base + drift * Math.sin(state.lfo * TWO_PI * 0.55) + flutter * Math.sin(state.lfo * TWO_PI * 6.3);
+      const at = state.write - tap + 4096;
+      const whole = Math.floor(at);
+      const frac = at - whole;
+      left[i] = state.left[whole & 4095] * (1 - frac) + state.left[(whole + 1) & 4095] * frac;
+      right[i] = state.right[whole & 4095] * (1 - frac) + state.right[(whole + 1) & 4095] * frac;
+      state.write = (state.write + 1) & 4095;
+    }
+  }
+  const saturate = busValue(bus.saturate, bars, 0);
+  if (saturate > 0) {
+    // Driven into a soft clipper, then turned back down so more grit is not simply more level.
+    const push = 1 + saturate * 9;
+    const trim = 1 / push ** 0.55;
+    for (let i = 0; i < frames; i += 1) { left[i] = Math.tanh(left[i] * push) * trim; right[i] = Math.tanh(right[i] * push) * trim; }
+  }
+  if (layer.coarse) {
+    // Sample-rate reduction: hold each sample for several frames (counted at 44.1 kHz so it sounds alike at any rate).
+    const state = layer.coarse;
+    const hold = Math.max(1, busValue(bus.coarse, bars, 1) * (sampleRate / 44100));
+    for (let i = 0; i < frames; i += 1) {
+      state.count += 1;
+      if (state.count >= hold) { state.count -= hold; state.holdL = left[i]; state.holdR = right[i]; }
+      left[i] = state.holdL; right[i] = state.holdR;
+    }
+  }
+  const crush = busValue(bus.crush, bars, 0);
+  if (crush > 0) {
+    // Bit-depth reduction: from 16 bits down to 3 as the amount rises.
+    const steps = 2 ** (16 - crush * 13) / 2;
+    for (let i = 0; i < frames; i += 1) { left[i] = Math.round(left[i] * steps) / steps; right[i] = Math.round(right[i] * steps) / steps; }
   }
   const duck = busValue(bus.duck, bars, 0);
   if (duck > 0) {
@@ -764,10 +815,11 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
  * Renders a score offline. Returns `{ left, right, sampleRate, peaks }`;
  * `peaks[track]` holds `peakBuckets` min/max pairs over one loop (the lane
  * picture) when `peakBuckets` is set. `levels` maps track names to fader
- * levels; `onProgress(seconds)` reports as the render advances.
+ * levels; `onProgress(seconds)` reports as the render advances; `fadeOut`
+ * fades the last so many seconds to silence.
  */
 export function renderSongSynth(score, {
-  sampleRate = 44100, seconds = score.seconds, intensity = 1, peakBuckets = 0, levels = null, onProgress = null,
+  sampleRate = 44100, seconds = score.seconds, intensity = 1, peakBuckets = 0, levels = null, onProgress = null, fadeOut = 0,
 } = {}) {
   const engine = createSongSynthEngine(score, sampleRate, { intensity });
   if (levels) for (const [name, level] of Object.entries(levels)) engine.setTrackLevel(name, level);
@@ -799,6 +851,13 @@ export function renderSongSynth(score, {
         }
       }
     }
+  }
+  // A take that stops mid-song fades out instead of cutting off.
+  const fadeFrames = Math.min(frames, Math.round(Math.max(0, fadeOut) * sampleRate));
+  for (let i = 0; i < fadeFrames; i += 1) {
+    const gain = 0.5 - 0.5 * Math.cos((Math.PI * (fadeFrames - i)) / fadeFrames);
+    left[frames - fadeFrames + i] *= gain;
+    right[frames - fadeFrames + i] *= gain;
   }
   return { left, right, sampleRate, peaks };
 }

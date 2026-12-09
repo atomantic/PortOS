@@ -7,11 +7,12 @@ import { CLIENT_TEST_EXCLUDE, CLIENT_TEST_INCLUDE } from '../scripts/lib/workspa
 
 import { applyRunnerSelection, vitestCaptureProjects, vitestCiPool, vitestRunnerSelection } from '../scripts/vitestCiPool.js';
 import { TEST_TIMEOUT_MS } from './src/test/timeouts.js';
+import { CLIENT_FS_ALLOW } from './vite.fsAllow.js';
 
 const RUN_TEMP_ROOT = bootstrapVitestTempRoot();
 
 const config = defineConfig({
-  server: { watch: VITEST_WATCH_OPTIONS },
+  server: { watch: VITEST_WATCH_OPTIONS, fs: { allow: CLIENT_FS_ALLOW } },
   // Anchor to the config, even when --root or the caller cwd differs.
   cacheDir: fileURLToPath(new URL('./.cache/vitest', import.meta.url)),
   plugins: [react()],

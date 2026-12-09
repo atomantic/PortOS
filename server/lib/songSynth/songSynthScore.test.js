@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileSongSynth } from './songSynthLanguage.js';
 import { songSynthPreview, validateSongSynthScore } from './songSynthScore.js';
-import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMO_TITLE } from './songSynthDemo.js';
+import { SONG_SYNTH_DEMOS } from './songSynthDemo.js';
 import { SONG_SYNTH_EXAMPLE, SONG_SYNTH_REFERENCE } from './songSynthReference.js';
 import { renderSongSynth } from './songSynthEngine.js';
 
@@ -57,12 +57,12 @@ describe('song synth score validation', () => {
 });
 
 describe('shipped song synth sources', () => {
-  it('the demo song compiles, validates and plays without clipping', () => {
-    const checked = validateSongSynthScore(JSON.parse(JSON.stringify(compileSongSynth(SONG_SYNTH_DEMO_SONG))));
+  it.each(SONG_SYNTH_DEMOS)('the demo song "$title" compiles, validates and plays without clipping', ({ title, song }) => {
+    const checked = validateSongSynthScore(JSON.parse(JSON.stringify(compileSongSynth(song))));
     expect(checked.ok).toBe(true);
-    expect(checked.score.title).toBe(SONG_SYNTH_DEMO_TITLE);
+    expect(checked.score.title).toBe(title);
     expect(checked.score.tracks.length).toBeGreaterThanOrEqual(8);
-    // Bars 8-10: the full groove.
+    // Bars 8-10: the groove is in.
     const { left } = renderSongSynth(checked.score, { sampleRate: 11025, seconds: checked.score.barSeconds * 10 });
     const from = Math.round(checked.score.barSeconds * 8 * 11025);
     let max = 0;
@@ -72,9 +72,24 @@ describe('shipped song synth sources', () => {
     expect(max).toBeLessThanOrEqual(0.999);
   });
 
+  it('every demo ends quieter than its loudest bar, so a full take does not stop dead', () => {
+    for (const { song } of SONG_SYNTH_DEMOS) {
+      const { score } = validateSongSynthScore(compileSongSynth(song));
+      const { left } = renderSongSynth(score, { sampleRate: 8000 });
+      const bar = Math.round(score.barSeconds * 8000);
+      const energy = (index) => {
+        let sum = 0;
+        for (let i = index * bar; i < Math.min(left.length, (index + 1) * bar); i += 1) sum += left[i] * left[i];
+        return sum;
+      };
+      const loudest = Math.max(...Array.from({ length: score.bars }, (_, index) => energy(index)));
+      expect(energy(score.bars - 1)).toBeLessThan(loudest * 0.2);
+    }
+  });
+
   it('the reference names every method and its example compiles', () => {
     expect(validateSongSynthScore(compileSongSynth(SONG_SYNTH_EXAMPLE)).ok).toBe(true);
-    for (const name of ['lpf', 'vowel', 'buslpf', 'delaysync', 'duck', 'during', 'voicing', 'arp', 'stack']) {
+    for (const name of ['lpf', 'vowel', 'buslpf', 'delaysync', 'duck', 'during', 'voicing', 'arp', 'stack', 'saturate', 'crush', 'coarse', 'wow', 'crackle']) {
       expect(SONG_SYNTH_REFERENCE).toContain(name);
     }
   });

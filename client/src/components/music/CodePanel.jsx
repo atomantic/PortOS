@@ -50,7 +50,7 @@ import {
 import { WALZER_VERSION } from './walzerFrame';
 import { WALZER_DEMO_SONG, WALZER_DEMO_TITLE } from './walzerDemoSong';
 import { SYNTH_VERSION } from './synthFrame';
-import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMO_TITLE } from '../../../../server/lib/songSynth/songSynthDemo.js';
+import { SONG_SYNTH_DEMOS } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
 import { CODE_PALETTE_NAMES, buildCodePalette } from './codePalette';
 import {
@@ -151,7 +151,9 @@ const LANGUAGES = {
     frameDoc: null,
     scoreEngine: true,
     stageEngine: SYNTH_STAGE_ENGINE,
-    demo: { title: SONG_SYNTH_DEMO_TITLE, song: SONG_SYNTH_DEMO_SONG },
+    demo: SONG_SYNTH_DEMOS[0],
+    // Further demos, each with its own button beside the first.
+    moreDemos: SONG_SYNTH_DEMOS.slice(1),
     placeholder: 'const kick = sound("kick*4");\nconst bass = note("c2 ~ g1 ~").sound("sawtooth").lpf(500).gain(0.8).duck(0.6);\nconst keys = chord("<Cm7 Abmaj7>").voicing().sound("supersaw").gain(0.3).room(0.3);\n\nexport default song(\n  { title: "Eight bars", bpm: 104, bars: 8 },\n  { kick, bass, keys },\n);',
   },
 };
@@ -199,6 +201,8 @@ export default function CodePanel({
   const [guidance, setGuidance] = useState('');
   // Raw field text, clamped only when used (same as the waveform panel).
   const [lengthInput, setLengthInput] = useState(String(TAKE_SEC.DEFAULT));
+  // Until the length field is typed in, a score song's take is as long as the song.
+  const lengthTypedRef = useRef(false);
   const [writing, setWriting] = useState(null); // 'fresh' | 'revise' | null
   const [frameReady, setFrameReady] = useState(false);
   const [frameState, setFrameState] = useState('stopped'); // 'stopped' | 'playing' | 'recording' | 'blocked'
@@ -384,8 +388,7 @@ export default function CodePanel({
   // Put the shipped demo song in the editor. Code it replaces (in any
   // language) comes back, language and all, from the toast's Undo, so loading
   // the demo never silently loses work.
-  const loadDemoSong = (target, previous = { code, language }) => {
-    const demo = LANGUAGES[target]?.demo;
+  const loadDemoSong = (target, previous = { code, language }, demo = LANGUAGES[target]?.demo) => {
     if (!demo) return;
     if (language !== target) switchLanguage(target);
     undoSnapshotRef.current = null;
@@ -490,7 +493,12 @@ export default function CodePanel({
     }
     const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
     if (!targetTrackId || !mountedRef.current) return;
-    const seconds = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
+    // An untouched length field shows the song's length rounded up; the take itself is the
+    // exact length, because rendering past the end would wrap into the opening bars.
+    const songLength = Number(playback.score.seconds);
+    const typedLength = clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
+    const seconds = fixedLengthSec
+      || (!lengthTypedRef.current && songLength > 0 ? clamp(songLength, TAKE_SEC.MIN, TAKE_SEC.MAX) : typedLength);
     setTakeSec(seconds);
     setRecordedSec(0);
     setSavePhase('recording');
@@ -582,6 +590,11 @@ export default function CodePanel({
       commitLayerGain(layerIndex, Number(event.currentTarget.value));
     }
   };
+  const songSeconds = LANGUAGES[language].scoreEngine ? scorePlayback?.score?.seconds : null;
+  useEffect(() => {
+    if (lengthTypedRef.current || !(songSeconds > 0)) return;
+    setLengthInput(String(clamp(Math.ceil(songSeconds), TAKE_SEC.MIN, TAKE_SEC.MAX)));
+  }, [songSeconds]);
   const takeLength = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
   takeLengthRef.current = takeLength;
   frameStateRef.current = frameState;
@@ -648,7 +661,10 @@ export default function CodePanel({
                   min={TAKE_SEC.MIN}
                   max={TAKE_SEC.MAX}
                   value={lengthInput}
-                  onChange={(event) => setLengthInput(event.target.value)}
+                  onChange={(event) => {
+                    lengthTypedRef.current = true;
+                    setLengthInput(event.target.value);
+                  }}
                   disabled={disabled || busy}
                   className={`${FIELD_CLASS} sm:w-28`}
                 />
@@ -787,15 +803,18 @@ export default function CodePanel({
           />
           <div className="order-5 min-w-0 space-y-2 @4xl:order-none">
           <div className="flex flex-wrap items-end gap-2">
-            <button
-              type="button"
-              onClick={() => loadDemoSong(language)}
-              disabled={disabled || busy || code === lang.demo.song}
-              className={code.trim() ? GHOST_BTN : PRIMARY_BTN}
-            >
-              <Music className="h-4 w-4" />
-              <span>Demo song</span>
-            </button>
+            {[lang.demo, ...(lang.moreDemos || [])].map((demo, index, demos) => (
+              <button
+                key={demo.title}
+                type="button"
+                onClick={() => loadDemoSong(language, undefined, demo)}
+                disabled={disabled || busy || code === demo.song}
+                className={code.trim() ? GHOST_BTN : index === 0 ? PRIMARY_BTN : GHOST_BTN}
+              >
+                <Music className="h-4 w-4" />
+                <span>{demos.length > 1 ? `Demo: ${demo.title}` : 'Demo song'}</span>
+              </button>
+            ))}
             <button
               type="button"
               onClick={saveScoreTake}

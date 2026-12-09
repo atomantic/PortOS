@@ -84,6 +84,44 @@ describe('song synth engine', () => {
     expect(engine.trackNames()).toEqual(['kick', 'bass', 'lead']);
   });
 
+  it('grit effects each change the sound, stay bounded, and crackle is sparse surface noise', () => {
+    const tone = (effect) => scoreOf(`
+      const line = note("c3*2").sound("sawtooth").lpf(1200).gain(0.5)${effect};
+      export default song({ bpm: 120, bars: 1 }, { line });`);
+    const clean = renderSongSynth(tone(''), { sampleRate: RATE }).left;
+    for (const effect of ['.saturate(0.8)', '.crush(0.8)', '.coarse(12)', '.wow(1)']) {
+      const dirty = renderSongSynth(tone(effect), { sampleRate: RATE }).left;
+      let difference = 0;
+      for (let i = 0; i < clean.length; i += 1) difference = Math.max(difference, Math.abs(dirty[i] - clean[i]));
+      expect(dirty.every(Number.isFinite), effect).toBe(true);
+      expect(difference, effect).toBeGreaterThan(0.02);
+      expect(peak(dirty), effect).toBeLessThanOrEqual(0.999);
+    }
+    // Eight levels a side at full crush: only a handful of distinct sample values remain before the limiter.
+    const crushed = scoreOf(`
+      const line = note("c3").sound("sine").gain(0.5).crush(1);
+      export default song({ bpm: 120, bars: 1, master: { gain: 0.5 } }, { line });`);
+    expect(new Set(renderSongSynth(crushed, { sampleRate: RATE, seconds: 0.5 }).left).size).toBeLessThan(40);
+
+    const dust = scoreOf(`
+      const surface = note("c4").sound("crackle").adsr(0.001, 0.1, 1, 0.1).gain(1);
+      export default song({ bpm: 60, bars: 1 }, { surface });`);
+    const noise = renderSongSynth(dust, { sampleRate: RATE, seconds: 3 }).left;
+    const floor = peak(noise) * 0.5;
+    const clicks = noise.reduce((count, value) => count + (Math.abs(value) > floor ? 1 : 0), 0);
+    expect(clicks).toBeGreaterThan(3);
+    expect(clicks).toBeLessThan(noise.length / 100);
+  });
+
+  it('fades a render out over its last seconds when asked', () => {
+    const score = scoreOf(SONG);
+    const plain = renderSongSynth(score, { sampleRate: RATE, seconds: 2 }).left;
+    const faded = renderSongSynth(score, { sampleRate: RATE, seconds: 2, fadeOut: 1 }).left;
+    expect(Array.from(faded.subarray(0, RATE - 1))).toEqual(Array.from(plain.subarray(0, RATE - 1)));
+    expect(Math.abs(faded[faded.length - 1])).toBeLessThan(1e-4);
+    expect(peak(faded, RATE * 1.9)).toBeLessThan(peak(plain, RATE * 1.9) * 0.2);
+  });
+
   it('pictures each track as min/max peaks and encodes a stereo WAV', () => {
     const score = scoreOf(SONG);
     const { left, right, peaks } = renderSongSynth(score, { sampleRate: RATE, seconds: 1, peakBuckets: 16 });

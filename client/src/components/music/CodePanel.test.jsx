@@ -7,7 +7,7 @@ import {
 import { renderTrackCode } from '../../services/apiTracks.js';
 import * as codePalette from './codePalette';
 import { WALZER_DEMO_SONG } from './walzerDemoSong';
-import { SONG_SYNTH_DEMO_SONG } from '../../../../server/lib/songSynth/songSynthDemo.js';
+import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMOS } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import toast, { Toaster } from '../ui/Toast';
 
 vi.mock('../../services/apiMusic.js', () => ({
@@ -882,6 +882,12 @@ describe('strudelFrame controller', () => {
     expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMO_SONG);
     expect(screen.getByTitle(/PortOS Synth .* compiler/)).toBeInTheDocument();
     expect(screen.getByText(/built-in sounds/)).toBeInTheDocument();
+    // Each shipped demo has its own button; the loaded one is off.
+    expect(screen.getByRole('button', { name: 'Demo: Neon Arcade' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Demo: Black Glass' }));
+    expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song);
+    expect(screen.getByRole('button', { name: 'Demo: Neon Arcade' })).toBeEnabled();
+    await act(async () => { toast.dismiss(); });
     expect(getWalzerStatus).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /Set up/ })).toBeNull();
   });
@@ -931,6 +937,41 @@ describe('strudelFrame controller', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
     await waitFor(() => expect(editor).toHaveValue(mine));
     await act(async () => { toast.dismiss(); });
+  });
+
+  it('saves an untouched score take at the exact song length, not the rounded one the field shows', async () => {
+    const whole = walzerHarness.score.seconds;
+    walzerHarness.score.seconds = 8.5;
+    getWalzerStatus.mockResolvedValue({
+      ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
+    });
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Walzer' }));
+    const walzerIframe = await screen.findByTitle(/Walzer 0\.2\.0 compiler/);
+    const posted = vi.spyOn(walzerIframe.contentWindow, 'postMessage').mockImplementation(() => {});
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'ready' },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+    fireEvent.change(screen.getByLabelText(/Walzer code/i), {
+      target: { value: 'const kick = sound("bd"); export default song({ bpm: 113, bars: 4 }, { kick });' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    const compile = posted.mock.calls.at(-1)[0];
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-walzer-frame', type: 'compiled', requestId: compile.requestId, result: {} },
+        source: walzerIframe.contentWindow,
+      }));
+    });
+    await screen.findByRole('slider', { name: 'Song ruler' });
+    await waitFor(() => expect(screen.getByLabelText('Take length (sec)')).toHaveValue(9));
+    walzerHarness.session.record.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as take' }));
+    await waitFor(() => expect(walzerHarness.session.record).toHaveBeenCalledWith(8.5, expect.any(Function)));
+    walzerHarness.score.seconds = whole;
   });
 
   it('saves an accepted Walzer song from the parent player and skips a broken edit', async () => {

@@ -3,7 +3,7 @@
  * take or drawing lane waveforms never blocks the page. No audio hardware is
  * involved: the same engine that plays live fills plain arrays here.
  *
- * Request  { id, kind: 'wav', score, seconds, sampleRate, intensity, levels }
+ * Request  { id, kind: 'wav', score, seconds, sampleRate, intensity, levels, fadeOut }
  *          { id, kind: 'peaks', score, sampleRate, buckets }
  * Reply    { id, progress }                       seconds rendered so far
  *          { id, wav }                            a transferred ArrayBuffer
@@ -14,7 +14,7 @@
 import { encodeSongSynthWav, renderSongSynth } from '../../../../server/lib/songSynth/songSynthEngine.js';
 
 self.onmessage = (event) => {
-  const { id, kind, score, seconds, sampleRate, intensity, levels, buckets } = event.data || {};
+  const { id, kind, score, seconds, sampleRate, intensity, levels, buckets, fadeOut } = event.data || {};
   try {
     if (kind === 'peaks') {
       const { peaks } = renderSongSynth(score, { sampleRate, peakBuckets: buckets });
@@ -22,7 +22,7 @@ self.onmessage = (event) => {
       return;
     }
     const rendered = renderSongSynth(score, {
-      sampleRate, seconds, intensity, levels, onProgress: (progress) => self.postMessage({ id, progress }),
+      sampleRate, seconds, intensity, levels, fadeOut, onProgress: (progress) => self.postMessage({ id, progress }),
     });
     const wav = encodeSongSynthWav(rendered.left, rendered.right, rendered.sampleRate);
     self.postMessage({ id, wav }, [wav]);

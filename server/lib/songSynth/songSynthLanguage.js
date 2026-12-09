@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.0.0';
+export const SONG_SYNTH_VERSION = '1.1.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   bars: 256,
@@ -271,7 +271,7 @@ const baseSignal = (shape) => makeSignal({ shape, period: 1, low: 0, high: 1, ex
 const VOWELS = ['a', 'e', 'i', 'o', 'u'];
 const FILTER_TYPES = ['svf', 'ladder'];
 
-export const SONG_SYNTH_WAVES = Object.freeze(['sine', 'triangle', 'sawtooth', 'square', 'pulse', 'supersaw', 'noise']);
+export const SONG_SYNTH_WAVES = Object.freeze(['sine', 'triangle', 'sawtooth', 'square', 'pulse', 'supersaw', 'noise', 'crackle']);
 export const SONG_SYNTH_DRUMS = Object.freeze(['kick', 'snare', 'clap', 'hat', 'openhat', 'rim', 'tom', 'crash', 'ride', 'cowbell', 'shaker']);
 const SOUND_ALIASES = { bd: 'kick', sd: 'snare', cp: 'clap', hh: 'hat', oh: 'openhat', saw: 'sawtooth', tri: 'triangle', white: 'noise' };
 
@@ -325,6 +325,10 @@ export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
   bushpf: numberControl(10, 16000),
   busq: numberControl(0, 20),
   chorus: numberControl(0, 1),
+  wow: numberControl(0, 1),
+  saturate: numberControl(0, 1),
+  coarse: numberControl(1, 64),
+  crush: numberControl(0, 1),
   phaser: numberControl(0, 1),
   phaserrate: numberControl(0.01, 10),
   delay: numberControl(0, 1),

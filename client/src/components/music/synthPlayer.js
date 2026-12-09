@@ -105,7 +105,12 @@ const renderInWorker = (request, onProgress) => {
 
 /** A WAV (ArrayBuffer) of `seconds` of the score, rendered offline. */
 export async function renderSynthWav(engineScore, { seconds, intensity = SYNTH_DEFAULT_INTENSITY, levels = {}, onProgress } = {}) {
-  const request = { kind: 'wav', score: engineScore, seconds, sampleRate: RENDER_SAMPLE_RATE, intensity, levels };
+  // A take cut off mid-song fades over its last seconds; one that ends where the song ends only needs its edge smoothed.
+  const loop = Number(engineScore?.seconds) || 0;
+  const overrun = loop > 0 ? seconds % loop : 0;
+  const endsWithSong = loop > 0 && Math.min(overrun, loop - overrun) < 0.05;
+  const fadeOut = endsWithSong ? 0.03 : Math.min(3, seconds / 4);
+  const request = { kind: 'wav', score: engineScore, seconds, sampleRate: RENDER_SAMPLE_RATE, intensity, levels, fadeOut };
   const fromWorker = renderInWorker(request, onProgress);
   if (fromWorker) return fromWorker;
   const rendered = renderSongSynth(engineScore, { ...request, onProgress });

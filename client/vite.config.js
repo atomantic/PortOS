@@ -9,6 +9,7 @@ import { bundleReport } from './vite.bundleReport.js';
 import { CHUNK_GROUPS } from './vite.chunkGroups.js';
 import { splitIcons } from './vite.splitIcons.js';
 import { walzerAssets } from './vite.walzerAssets.js';
+import { CLIENT_FS_ALLOW } from './vite.fsAllow.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER, devProxyForwardedOrigin } from '../lib/portosAuthCore.js';
 import {
   EIDOVERSE_HOST_PATH_PREFIX,
@@ -268,6 +269,7 @@ export default defineConfig(({ command, mode }) => {
       strictPort: true,
       open: false,
       allowedHosts: ['.ts.net', 'localhost'],
+      fs: { allow: CLIENT_FS_ALLOW },
       proxy: {
         // Anchor the API namespace so client routes such as `/api-reference`
         // stay on Vite. A plain `/api` context uses `startsWith` and would

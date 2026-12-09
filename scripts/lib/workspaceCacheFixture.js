@@ -83,7 +83,7 @@ function checkout(host, name, workspace, configName, dependencies) {
     }
   }
   if (workspace === 'client') {
-    for (const file of ['src/test/timeouts.js', 'vite.react.js']) copyFileSync(join(REPO, 'client', file), join(root, file));
+    for (const file of ['src/test/timeouts.js', 'vite.fsAllow.js', 'vite.react.js']) copyFileSync(join(REPO, 'client', file), join(root, file));
   }
   if (workspace === 'server' && configName === 'vitest.config.js') {
     put(join(root, 'lib/filmLook.browser.test.js'), "import { test, expect } from 'vitest'; test('synthetic capture project', () => expect(true).toBe(true));");
@@ -214,7 +214,7 @@ export async function checkDevCacheIsolation(expect, signal) {
         mkdirSync(cwd, { recursive: true });
         link(dependencies, join(root, 'node_modules'));
         put(join(root, 'package.json'), '{"type":"module"}');
-        for (const file of ['vite.config.js', 'vite.bundleReport.js', 'vite.chunkGroups.js', 'vite.react.js', 'vite.splitIcons.js', 'vite.walzerAssets.js']) {
+        for (const file of ['vite.config.js', 'vite.bundleReport.js', 'vite.chunkGroups.js', 'vite.fsAllow.js', 'vite.react.js', 'vite.splitIcons.js', 'vite.walzerAssets.js']) {
           copyFileSync(join(REPO, 'client', file), join(root, file));
         }
         put(join(parent, 'package.json'), '{"type":"module","version":"0.0.0"}');
