@@ -87,7 +87,11 @@ export const getAvatarBio = (length = 'persona', options = {}) =>
 export const polishAvatarBio = (providerId, model, length = 'persona', options = {}) =>
   request('/digital-twin/avatar-bio/polish', {
     method: 'POST',
-    body: JSON.stringify({ providerId, model, length }),
+    body: JSON.stringify({
+      ...(providerId ? { providerId } : {}),
+      ...(model ? { model } : {}),
+      length,
+    }),
     ...options
   });
 
@@ -317,7 +321,11 @@ export const evaluateAutobiographyStory = (storyId, providerId, options = {}) =>
 export const analyzeAssessment = (content, providerId, model, options = {}) =>
   request('/digital-twin/interview/analyze', {
     method: 'POST',
-    body: JSON.stringify({ content, providerId, model }),
+    body: JSON.stringify({
+      content,
+      ...(providerId ? { providerId } : {}),
+      ...(model ? { model } : {}),
+    }),
     ...options
   });
 

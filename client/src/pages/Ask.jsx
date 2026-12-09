@@ -20,6 +20,8 @@ import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
+import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
 import { modKey } from '../lib/platform';
 import AskScope, { askScopePayload, validAskScope } from './AskScope.jsx';
 import MarkdownOutput from '../components/cos/MarkdownOutput.jsx';
@@ -365,6 +367,8 @@ export default function Ask() {
   const scrollRef = useRef(null);
   const streaming = streamingTurn !== null;
   const scopeValid = validAskScope(scope);
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   // Goals load lazily and only need a flat list for the picker dropdown — no
   // need to refetch on every conversation change. A failure leaves the
@@ -574,7 +578,15 @@ export default function Ask() {
     let sseErrorMessage = null;
 
     await streamAskTurn(
-      { conversationId: persistedConvId, requestId, question: trimmed, mode, ...askScopePayload(scope) },
+      {
+        conversationId: persistedConvId,
+        requestId,
+        question: trimmed,
+        mode,
+        ...askScopePayload(scope),
+        ...(selection.providerId ? { providerId: selection.providerId } : {}),
+        ...(selection.model ? { model: selection.model } : {}),
+      },
       {
         signal: controller.signal,
         onEvent: ({ event, data }) => {
@@ -806,6 +818,9 @@ export default function Ask() {
         </div>
 
         <form onSubmit={handleSend} className="shrink-0 border-t border-port-border bg-port-card p-3 md:p-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <DefaultModelRunsOn />
+          </div>
           <AskScope scope={scope} setScope={setScope} disabled={streaming} />
           <div className="flex items-end gap-2">
             <textarea

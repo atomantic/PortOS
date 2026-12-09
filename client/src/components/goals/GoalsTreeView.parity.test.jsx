@@ -16,8 +16,9 @@ vi.mock('../../lib/three/controls.jsx', async () => {
   const { stubControlsModule } = await import('../../test/sceneParity/harness.js');
   return stubControlsModule({ useEffect, useState, useThree, Vector3 });
 });
-vi.mock('../../hooks/useProviderModels', () => ({
-  default: () => ({ providers: [], selectedProviderId: '', selectedModel: '', availableModels: [], setSelectedProviderId() {}, setSelectedModel() {}, loading: false }),
+vi.mock('../../hooks/useDefaultModel', () => ({
+  default: () => ({ mode: 'auto', providerId: '', model: '', effort: '', activeProvider: null, loading: false }),
+  defaultModelSelection: () => ({ providerId: '', model: '', effort: '' }),
 }));
 vi.mock('../ui/Toast', () => ({ default: Object.assign(() => {}, { error() {}, success() {} }) }));
 vi.mock('../../services/apiGoals.js', () => ({ createGoal: vi.fn(), organizeGoals: vi.fn() }));

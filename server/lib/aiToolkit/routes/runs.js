@@ -29,11 +29,8 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
       throw new ServerError('Invalid run data', { status: 400, code: 'VALIDATION_ERROR', context: { details: result.errors } });
     }
     const { providerId, model, prompt, workspacePath, workspaceName, timeout, screenshots, executionOptions } = result.data;
-    console.log(`🚀 POST /runs - provider: ${providerId}, model: ${model}, workspace: ${workspaceName}`);
+    console.log(`🚀 POST /runs - provider: ${providerId || 'auto'}, model: ${model || 'default'}, workspace: ${workspaceName}`);
 
-    if (!providerId) {
-      throw new ServerError('providerId is required', { status: 400 });
-    }
     if (!prompt) {
       throw new ServerError('prompt is required', { status: 400 });
     }

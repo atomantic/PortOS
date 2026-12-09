@@ -132,8 +132,8 @@ export const avatarBioQuerySchema = z.object({
 
 // LLM-polish input — explicit user-triggered provider call.
 export const avatarBioPolishInputSchema = z.object({
-  providerId: z.string().min(1),
-  model: z.string().min(1),
+  providerId: z.string().min(1).optional(),
+  model: z.string().min(1).optional(),
   length: avatarBioLengthEnum.optional().default('persona')
 });
 
@@ -170,8 +170,8 @@ export const writingAnalysisInputSchema = z.object({
 export const spokenWrittenStyleInputSchema = z.object({
   spokenTranscript: z.string().min(100).max(50000),
   writtenSamples: z.array(z.string().min(10).max(20000)).max(10).optional(),
-  providerId: z.string().min(1),
-  model: z.string().min(1)
+  providerId: z.string().min(1).optional(),
+  model: z.string().min(1).optional()
 });
 
 // Image identity-source input (M34 P5 — multi-modal capture). A base64 image
@@ -257,8 +257,8 @@ export const importDataInputSchema = z.object({
 // Analyze assessment input
 export const analyzeAssessmentInputSchema = z.object({
   content: z.string().min(50, 'Assessment must be at least 50 characters').max(100000),
-  providerId: z.string().min(1),
-  model: z.string().min(1)
+  providerId: z.string().min(1).optional(),
+  model: z.string().min(1).optional()
 });
 
 // --- Taste Questionnaire Schemas ---

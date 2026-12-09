@@ -14,7 +14,7 @@
  * twin-document content loader only.
  */
 
-import { getProviderById } from '../provider/providers.js';
+import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { trimContextToBudget } from '../../lib/contextBudget.js';
@@ -75,12 +75,12 @@ export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSampl
     return { error: 'Spoken-vs-written comparison prompt template not found' };
   }
 
-  const provider = await getProviderById(providerId);
+  const provider = providerId ? await getProviderById(providerId) : await getActiveProvider();
   if (!provider || !provider.enabled) {
     return { error: 'Provider not found or disabled' };
   }
 
-  const result = await callProviderAI(provider, model, prompt);
+  const result = await callProviderAI(provider, model || provider.defaultModel, prompt);
   if (result.error || !result.text) {
     return { error: result.error || 'Failed to analyze spoken-vs-written style' };
   }

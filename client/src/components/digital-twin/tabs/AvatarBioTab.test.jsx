@@ -6,17 +6,22 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getAvatarBio: vi.fn(),
   polishAvatarBio: vi.fn(),
 }));
-vi.mock('../../../hooks/useProviderModels', () => ({
-  default: () => ({
-    providers: [], selectedProviderId: null, selectedModel: null, availableModels: [],
-    setSelectedProviderId: vi.fn(), setSelectedModel: vi.fn(), loading: false,
-  }),
+const { getSettings, getActiveProvider } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
+  getActiveProvider: vi.fn(),
 }));
-vi.mock('../../ProviderModelSelector', () => ({ default: () => null }));
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings,
+}));
+vi.mock('../../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider,
+}));
 vi.mock('../../ui/Toast');
 
 import AvatarBioTab from './AvatarBioTab';
-import { getAvatarBio } from '../../../services/apiDigitalTwin.js';
+import { getAvatarBio, polishAvatarBio } from '../../../services/apiDigitalTwin.js';
 
 const BIO = {
   combined: 'Combined bio',
@@ -28,7 +33,10 @@ const renderTab = () => render(<MemoryRouter><AvatarBioTab /></MemoryRouter>);
 describe('AvatarBioTab draft load failure', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getSettings.mockResolvedValue({});
+    getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     getAvatarBio.mockResolvedValue(BIO);
+    polishAvatarBio.mockResolvedValue({ content: '## Who I Am\nMe', tokenEstimate: 10 });
   });
 
   it('shows a retryable error in place of the Draft when the bio read fails', async () => {
@@ -43,5 +51,25 @@ describe('AvatarBioTab draft load failure', () => {
     expect(await screen.findByText('Draft')).toBeInTheDocument();
     expect(screen.getByText('Identity text')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
+    getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: '' },
+    });
+    const { unmount } = renderTab();
+    expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Refine with AI/i }));
+    await screen.findByText('Refined bio');
+    expect(polishAvatarBio).toHaveBeenCalledWith('llm', 'model-a', 'persona', { silent: true });
+    unmount();
+
+    polishAvatarBio.mockClear();
+    getSettings.mockResolvedValue({});
+    renderTab();
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Refine with AI/i }));
+    await screen.findByText('Refined bio');
+    expect(polishAvatarBio).toHaveBeenCalledWith(undefined, undefined, 'persona', { silent: true });
   });
 });

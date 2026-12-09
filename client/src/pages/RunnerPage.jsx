@@ -6,13 +6,12 @@ import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import { getApps } from '../services/apiApps.js';
 import { getAllowedCommands, executeCommand, stopCommand } from '../services/apiCommands.js';
-import { getProviders } from '../services/apiProviders.js';
 import { createRun, stopRun } from '../services/apiRuns.js';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { processScreenshotUploads } from '../services/apiMedia';
-import { filterSelectableModels } from '../lib/providers/providerModels';
-import ProviderModelSelector from '../components/ProviderModelSelector';
+import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../components/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
 import useListResource from '../hooks/useListResource.js';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -28,11 +27,9 @@ export function RunnerPage() {
   const [running, setRunning] = useState(false);
   const [runId, setRunId] = useState(null);
   const [commandId, setCommandId] = useState(null);
-  const [providers, setProviders] = useState([]);
-  const [providersLoading, setProvidersLoading] = useState(true);
-  const [selectedProvider, setSelectedProvider] = useState('');
-  const [selectedModel, setSelectedModel] = useState('');
   const [timeoutMinutes, setTimeoutMinutes] = useState(30);
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const [screenshots, setScreenshots] = useState([]);
   const [continueContext, setContinueContext] = useState(null);
   const outputRef = useRef(null);
@@ -66,33 +63,10 @@ export function RunnerPage() {
     const continueFrom = location.state?.continueFrom;
     if (continueFrom) {
       setContinueContext(continueFrom);
-      // Set provider and model from previous run if available
-      if (continueFrom.providerId) {
-        setSelectedProvider(continueFrom.providerId);
-      }
-      if (continueFrom.model) {
-        setSelectedModel(continueFrom.model);
-      }
       // Clear location state to prevent re-triggering on refresh
       navigate(location.pathname, { replace: true, state: null });
     }
   }, [location.state, navigate]);
-
-  useEffect(() => {
-    getProviders({ silent: true })
-      .then((providersRes) => {
-        const allProviders = providersRes?.providers || [];
-        const enabledProviders = allProviders.filter(p => p.enabled);
-        setProviders(enabledProviders);
-        if (enabledProviders.length > 0) {
-          const active = enabledProviders.find(p => p.id === providersRes.activeProvider) || enabledProviders[0];
-          setSelectedProvider(prev => prev || active.id);
-          setSelectedModel(prev => prev || active.defaultModel || '');
-        }
-      })
-      .catch(() => {})
-      .finally(() => setProvidersLoading(false));
-  }, []);
 
   useEffect(() => {
     if (appsState !== 'ready') return;
@@ -166,7 +140,7 @@ export function RunnerPage() {
   }, [commandId]);
 
   const handleRunAI = async () => {
-    if (!prompt.trim() || !selectedProvider) return;
+    if (!prompt.trim()) return;
 
     // Build final prompt, merging with continuation context if present
     let finalPrompt = prompt.trim();
@@ -208,8 +182,8 @@ ${prompt.trim()}`;
     setRunning(true);
 
     const result = await createRun({
-      providerId: selectedProvider,
-      model: selectedModel || undefined,
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
       prompt: finalPrompt,
       workspacePath: workspacePath || undefined,
       // Take the name from the app that is actually selected, not from a
@@ -275,8 +249,6 @@ ${prompt.trim()}`;
   const removeScreenshot = (id) => {
     setScreenshots(prev => prev.filter(s => s.id !== id));
   };
-
-  const currentProvider = providers.find(p => p.id === selectedProvider);
 
   return (
     <PageLayout header={<PageHeader
@@ -394,24 +366,7 @@ ${prompt.trim()}`;
 
         {mode === 'ai' && (
           <>
-            {/* Provider + model. A composed route (Custom combination…) is not in
-                `providers`, so `currentProvider` is undefined for it and the
-                selector offers the composite's own service catalog instead. */}
-            <ProviderModelSelector
-              compact
-              label="AI provider"
-              providers={providers}
-              loading={providersLoading}
-              selectedProviderId={selectedProvider}
-              selectedModel={selectedModel}
-              availableModels={filterSelectableModels(currentProvider?.models)}
-              onProviderChange={(id) => {
-                setSelectedProvider(id);
-                const p = providers.find(p => p.id === id);
-                setSelectedModel(p?.defaultModel || '');
-              }}
-              onModelChange={setSelectedModel}
-            />
+            <DefaultModelRunsOn />
 
             {/* Timeout */}
             <div className="flex items-center gap-2">
@@ -487,7 +442,7 @@ ${prompt.trim()}`;
           ) : (
             <button
               onClick={handleRunAI}
-              disabled={!prompt.trim() || !selectedProvider}
+              disabled={!prompt.trim()}
               className="px-6 py-3 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors disabled:opacity-50"
             >
               Run
