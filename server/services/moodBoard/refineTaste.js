@@ -221,8 +221,8 @@ export async function refineBoardTaste({
       toolFree: !viaFiles,
       allowFallback: !viaFiles,
       ...(stagedDir ? { cwd: stagedDir } : {}),
-      maxTokens: 16_000,
-      outputReserveTokens: 16_000,
+      // Leave maxTokens/outputReserveTokens unset so reasoning models are not
+      // cut off mid-thought before emitting the updated reference-kit JSON.
       // Same bounds as extract: API runs stall-bounded, CLI/TUI agents may run until they finish.
       timeout: tasteRunTimeout,
       absoluteTimeoutMs: 0,

@@ -132,11 +132,18 @@ export function buildSchemaFailureError(result) {
   err.effectiveModel = result?.model ?? null;
   err.schemaFailure = true;
   err.finishReason = result?.finishReason;
+  if (result?.usedReasoningAsFallback === true) err.usedReasoningAsFallback = true;
   return err;
 }
 
 export async function attemptSchemaCorrection({ args, rawArgs, failed, failedModel, category, firstError, investigation, primaryKey, stopOnTerminalRequest }) {
   if (!isSchemaTypeCategory(category)) return null;
+  // A run cut off at the output token limit before emitting any visible content
+  // (reasoning exhausted the budget) hits the same wall on a generic JSON-only
+  // retry; skip straight to Tier 3 unless the caller supplied a custom repair.
+  if (firstError?.finishReason === 'length' && firstError?.usedReasoningAsFallback === true && typeof args.repair !== 'function') {
+    return null;
+  }
   const correctedPrompt = await buildSchemaCorrectedPrompt({
     prompt: rawArgs.prompt,
     responseSchema: args.responseSchema,
