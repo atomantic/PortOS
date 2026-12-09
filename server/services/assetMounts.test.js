@@ -85,7 +85,7 @@ describe('the server-owned namespace terminators', () => {
     expect(download.status).toBe(200);
     expect(download.headers['content-disposition']).toBe('attachment; filename=example.mp4');
     expect(download.headers['content-type']).toContain('video/mp4');
-    expect(download.headers['content-security-policy']).toContain('sandbox');
+    expect(download.headers['content-security-policy']).toBeUndefined(); // WebKit won't play sandboxed media
     expect(download.headers['x-content-type-options']).toBe('nosniff');
     const range = await request(app).get('/data/videos/example.mp4?download=1').set('Range', 'bytes=0-3');
     expect(range.status).toBe(206);

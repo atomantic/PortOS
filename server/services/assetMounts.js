@@ -34,6 +34,9 @@ const ASSET_STATIC_OPTS = {
     // A peer can supply asset bytes. Keep even a directly opened HTML/SVG file
     // from executing with the PortOS origin's host-control privileges.
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Audio/video are never rendered as documents (nosniff pins the type), and WebKit
+    // (iPad Safari) refuses to play media served with a `sandbox` CSP, so leave it off them.
+    if (/^(?:audio|video)\//.test(String(res.getHeader('Content-Type') ?? ''))) return;
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data: blob:; media-src 'self'; style-src 'unsafe-inline'");
   },
 };
