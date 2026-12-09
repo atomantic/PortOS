@@ -1,79 +1,105 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import DefaultModelWidget from './DefaultModelWidget';
-import { resolveDefaultModel } from '../hooks/useDefaultModel';
+import { BROWSER_PICK_KEY } from '../hooks/useDefaultModel';
 
 const handlers = new Map();
 vi.mock('../services/socket', () => ({ default: {
   on: (event, handler) => handlers.set(event, handler),
   off: (event) => handlers.delete(event),
 } }));
-const api = vi.hoisted(() => ({
-  settings: {},
-  active: { id: 'provider-a', name: 'Provider A' },
-}));
-vi.mock('../services/apiAppShell.js', () => ({ getSettings: vi.fn(async () => api.settings) }));
-vi.mock('../services/apiSystem.js', () => ({ patchSettingsSlice: vi.fn(async () => ({})) }));
+const api = vi.hoisted(() => ({ active: null }));
+const PROVIDERS = [
+  { id: 'provider-a', name: 'Provider A', defaultModel: 'model-a', effort: 'medium' },
+  { id: 'provider-b', name: 'Provider B', defaultModel: 'model-b' },
+];
 vi.mock('../services/apiProviders.js', () => ({
   getActiveProvider: vi.fn(async () => api.active),
   setActiveProvider: vi.fn(async (id) => ({ id })),
+  updateProvider: vi.fn(async (id, data) => ({ id, ...data })),
 }));
 vi.mock('../hooks/useProviderModels', async () => {
   const { useState } = await import('react');
   return {
     default: ({ preferInitialProvider }) => {
-      const providers = [{ id: 'provider-a', name: 'Provider A' }, { id: 'provider-b', name: 'Provider B' }];
-      const [selectedProviderId, setSelectedProviderId] = useState(() => preferInitialProvider(providers)?.id || '');
-      const [selectedModel, setSelectedModel] = useState('');
-      return { providers, selectedProviderId, setSelectedProviderId, selectedModel, setSelectedModel, availableModels: [], loading: false };
+      const [selectedProviderId, setId] = useState(() => preferInitialProvider(PROVIDERS)?.id || '');
+      const [selectedModel, setSelectedModel] = useState(() => PROVIDERS.find((p) => p.id === selectedProviderId)?.defaultModel || '');
+      const setSelectedProviderId = (id) => { setId(id); setSelectedModel(PROVIDERS.find((p) => p.id === id)?.defaultModel || ''); };
+      return { providers: PROVIDERS, selectedProviderId, setSelectedProviderId, selectedModel, setSelectedModel, availableModels: [], loading: false };
     },
   };
 });
 // The real selector's catalog and effort lookups are its own tests' concern.
 vi.mock('./ProviderModelSelector', () => ({
-  default: ({ providers, selectedProviderId, onProviderChange }) => (
-    <select aria-label="Provider" value={selectedProviderId} onChange={(event) => onProviderChange(event.target.value)}>
-      {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
-    </select>
+  default: ({ providers, selectedProviderId, selectedModel, onProviderChange, onModelChange }) => (
+    <>
+      <select aria-label="Provider" value={selectedProviderId} onChange={(event) => onProviderChange(event.target.value)}>
+        {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+      </select>
+      <input aria-label="Model" value={selectedModel} onChange={(event) => onModelChange(event.target.value)} />
+    </>
   ),
 }));
 
-import { patchSettingsSlice } from '../services/apiSystem.js';
-import { setActiveProvider } from '../services/apiProviders.js';
+import { setActiveProvider, updateProvider } from '../services/apiProviders.js';
+
+const save = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); }); };
 
 describe('DefaultModelWidget', () => {
   beforeEach(() => {
-    api.settings = {};
-    api.active = { id: 'provider-a', name: 'Provider A' };
-    vi.mocked(patchSettingsSlice).mockClear();
+    api.active = PROVIDERS[0];
+    localStorage.clear();
     vi.mocked(setActiveProvider).mockClear();
+    vi.mocked(updateProvider).mockClear();
   });
 
-  it('starts on Auto and saves a fixed choice as the active provider', async () => {
+  it('names the system default and opens the picker on it', async () => {
     const view = render(<DefaultModelWidget />);
-    const chip = await screen.findByRole('button', { name: /Default model: Auto/ });
-    fireEvent.click(chip);
-    fireEvent.click(await screen.findByRole('radio', { name: /Use this model for everything I run/ }));
-    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'provider-b' } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    fireEvent.click(await screen.findByRole('button', { name: /Model: Provider A · model-a · medium \(system default\)/ }));
+    expect(await screen.findByLabelText('Provider')).toHaveValue('provider-a');
+    expect(screen.getByLabelText('Model')).toHaveValue('model-a');
+    view.unmount();
+  });
+
+  it('keeps a pick to this browser without touching the system default', async () => {
+    const view = render(<DefaultModelWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: /system default/ }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'provider-b' } });
+    await save();
+
+    expect(setActiveProvider).not.toHaveBeenCalled();
+    expect(updateProvider).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({ providerId: 'provider-b', model: 'model-b' });
+    expect(screen.getByRole('button', { name: /Model: Provider B · model-b \(this browser\)/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /this browser/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use system default' }));
+    expect(localStorage.getItem(BROWSER_PICK_KEY)).toBeNull();
+    expect(screen.getByRole('button', { name: /Model: Provider A · model-a · medium \(system default\)/ })).toBeInTheDocument();
+    view.unmount();
+  });
+
+  it('sets the system default as the active provider and its changed default model only', async () => {
+    const view = render(<DefaultModelWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: /system default/ }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'provider-b' } });
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'model-c' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Set as system default/ }));
+    await save();
 
     expect(setActiveProvider).toHaveBeenCalledWith('provider-b');
-    expect(patchSettingsSlice).toHaveBeenCalledWith('defaultModel', { mode: 'fixed', providerId: 'provider-b', model: null, effort: null }, { silent: true });
-    expect(screen.getByRole('button', { name: /Default model: Provider B · default model/ })).toBeInTheDocument();
+    expect(updateProvider).toHaveBeenCalledWith('provider-b', { defaultModel: 'model-c' }, { silent: true });
+    expect(localStorage.getItem(BROWSER_PICK_KEY)).toBeNull();
+    expect(screen.getByRole('button', { name: /Model: Provider B · model-c \(system default\)/ })).toBeInTheDocument();
     view.unmount();
   });
 
-  it('rereads when another device changes the default', async () => {
+  it('rereads when providers change elsewhere', async () => {
     const view = render(<DefaultModelWidget />);
-    await screen.findByRole('button', { name: /Default model: Auto/ });
-    api.settings = { defaultModel: { mode: 'fixed', providerId: 'provider-a', model: 'model-1', effort: 'high' } };
-    await act(async () => { handlers.get('default-model:changed')(); });
-    await waitFor(() => expect(screen.getByRole('button', { name: /Default model: Provider A · model-1 · high/ })).toBeInTheDocument());
+    await screen.findByRole('button', { name: /Provider A/ });
+    api.active = { ...PROVIDERS[1], effort: 'high' };
+    await act(async () => { handlers.get('providers:changed')(); });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Model: Provider B · model-b · high/ })).toBeInTheDocument());
     view.unmount();
-  });
-
-  it('drops a saved model and effort once another provider is active', () => {
-    expect(resolveDefaultModel({ mode: 'fixed', providerId: 'provider-a', model: 'model-1', effort: 'high' }, 'provider-b', 'Provider B'))
-      .toEqual({ mode: 'fixed', activeProviderId: 'provider-b', activeProviderName: 'Provider B', providerId: 'provider-b', model: '', effort: '' });
   });
 });

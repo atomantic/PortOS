@@ -1,30 +1,24 @@
 /**
- * The global default model widget: a chip showing the provider, model and
- * effort every person-started model action uses (or Auto), and the dialog that
- * changes it. Lives in the sidebar footer (the menu drawer on a phone, whose
+ * The global default model widget: a chip naming the provider, model and
+ * effort that actions a person starts run on (this browser's pick, else the
+ * system default), and the dialog that changes it. Lives in the sidebar footer (the menu drawer on a phone, whose
  * top bar has no room); a page shows the same chip beside its model actions. See useDefaultModel.
  */
 import { Suspense, useState } from 'react';
 import { Cpu } from './icons';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import useDefaultModel from '../hooks/useDefaultModel';
-import { AUTO_HINT } from './defaultModelCopy';
+import { describeDefaultModel } from './defaultModelLabel';
 
 // The editor (provider catalog, model and effort pickers) loads on first open.
 const DefaultModelDialog = lazyWithReload(() => import('./DefaultModelDialog'));
-
-export const describeDefaultModel = (snapshot) => {
-  if (snapshot.status === 'loading') return 'Loading model…';
-  if (snapshot.mode !== 'fixed') return 'Auto';
-  return [snapshot.activeProviderName, snapshot.model || 'default model', snapshot.effort].filter(Boolean).join(' · ');
-};
 
 /** `variant`: 'chip' (label beside the icon), 'icon' (icon only, for a collapsed sidebar). */
 export default function DefaultModelWidget({ variant = 'chip', className = '' }) {
   const snapshot = useDefaultModel();
   const [open, setOpen] = useState(false);
   const label = describeDefaultModel(snapshot);
-  const title = `Default model: ${label}${snapshot.mode === 'fixed' ? '' : `. ${AUTO_HINT}`}`;
+  const title = `Model: ${label} (${snapshot.source === 'browser' ? 'this browser' : 'system default'})`;
   return (
     <>
       <button
@@ -39,7 +33,7 @@ export default function DefaultModelWidget({ variant = 'chip', className = '' })
       >
         <Cpu size={16} className="shrink-0 text-port-accent" aria-hidden="true" />
         {variant === 'icon'
-          ? snapshot.mode === 'fixed' && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-port-accent" aria-hidden="true" />
+          ? snapshot.source === 'browser' && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-port-accent" aria-hidden="true" />
           : <span className="truncate">{label}</span>}
       </button>
       {open && <Suspense fallback={null}><DefaultModelDialog snapshot={snapshot} onClose={() => setOpen(false)} /></Suspense>}
