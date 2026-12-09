@@ -745,12 +745,13 @@ describe('resumeRun', () => {
     expect(run.pages.map((p) => p.theme)).toEqual(PAGES);
   });
 
-  it('redoes a page that came back without HTML and every page after it', async () => {
-    cutOff([{ theme: PAGES[0], html: '', error: 'model server went away' }, { theme: PAGES[1], html: goodPage }]);
+  it('redoes only a page that came back without HTML, keeping a passing page after it in place', async () => {
+    cutOff([{ theme: PAGES[0], html: '', error: 'model server went away' }, { theme: PAGES[1], html: goodPage, passed: 6, total: 6 }]);
     generate.mockResolvedValue({ text: goodPage });
-    await resumeRun('cut');
+    await expect(resumeRun('cut')).resolves.toMatchObject({ status: 'queued', progress: { done: 1, total: 2 } });
     const run = await settled('cut');
-    expect(generate.mock.calls.map(([args]) => args.prompt)).toEqual(['first prompt', 'second prompt']);
+    expect(generate.mock.calls.map(([args]) => args.prompt)).toEqual(['first prompt']);
+    expect(run.pages.map((p) => p.theme)).toEqual(PAGES);
     expect(run.pages.every((p) => p.html === goodPage)).toBe(true);
   });
 
@@ -808,6 +809,30 @@ describe('resumeRun', () => {
       expect(getRunOutput).toHaveBeenCalledWith('recorded');
       expect((await settled('cut')).pages[0].html).toBe(goodPage);
     });
+  });
+
+  it('keeps a recovered later page while regenerating an earlier one that cannot be recovered', async () => {
+    const route = { providerId: 'example-tui', providerName: 'Example TUI', model: 'example-default', effort: 'high' };
+    const cutPage = goodPage.slice(0, goodPage.indexOf('</html>'));
+    store.set('cut', {
+      id: 'cut', backend: 'provider', modelId: 'example-default', route, pageCount: 2, themes: PAGES, prompts: ['first prompt', 'second prompt'],
+      status: 'complete', progress: { done: 2, total: 2 }, detail: null, error: null, deleted: false,
+      pages: [
+        { theme: PAGES[0], html: cutPage, passed: 5, total: 6, agentRunId: 'gone' },
+        { theme: PAGES[1], html: cutPage, passed: 5, total: 6, agentRunId: 'kept' },
+      ],
+    });
+    const recoveredPage = goodPage.replace('<body>', '<body><p>recovered</p>');
+    const freshPage = goodPage.replace('<body>', '<body><p>fresh</p>');
+    store.get('cut').pages[1].html = recoveredPage.slice(0, recoveredPage.indexOf('</html>'));
+    getRunOutput.mockImplementation(async (id) => (id === 'kept' ? recoveredPage : null));
+    runPromptThroughProvider.mockResolvedValue({ text: freshPage });
+    await expect(resumeRun('cut')).resolves.toMatchObject({ status: 'queued', progress: { done: 1, total: 2 } });
+    const run = await settled('cut');
+    expect(runPromptThroughProvider).toHaveBeenCalledTimes(1);
+    expect(runPromptThroughProvider.mock.calls[0][0].prompt).toContain('first prompt');
+    expect(run.pages.map((p) => p.html)).toEqual([freshPage, recoveredPage]);
+    getRunOutput.mockReset().mockResolvedValue(null);
   });
 
   it('records the provider run that wrote each page', async () => {

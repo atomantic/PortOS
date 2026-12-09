@@ -7,7 +7,7 @@
  *
  * Each page is two requests to the run's model: a planning request that expands the brief into a detailed plan, then the page request built from the brief and that plan. Both prompts and the plan are stored on the page so they can be copied and reused on another model.
  *
- * Runs are queued and executed one at a time under the machine-wide heavy-job claim, each page a separate request. Nothing here runs from boot or a read path: `startRuns` is the only way a model is reached, from an explicit request that named the models and page count. Queued and generating runs are tracked live work (Live activity, the idle verdict and the update preflight see them), so the updater waits for them and navigating away does not cancel them. A run a restart still cut off is reported as failed and never resumed on its own; `resumeRun` re-queues it from its first unfinished page when the person asks. Agentic CLIs are not held to a wall clock; a stall is only a long stretch with no output and no process activity.
+ * Runs are queued and executed one at a time under the machine-wide heavy-job claim, each page a separate request. Nothing here runs from boot or a read path: `startRuns` is the only way a model is reached, from an explicit request that named the models and page count. Queued and generating runs are tracked live work (Live activity, the idle verdict and the update preflight see them), so the updater waits for them and navigating away does not cancel them. A run a restart still cut off is reported as failed and never resumed on its own; `resumeRun` re-queues it for its unfinished pages when the person asks. Agentic CLIs are not held to a wall clock; a stall is only a long stretch with no output and no process activity.
  */
 
 import { isDeepStrictEqual } from 'node:util';
@@ -215,8 +215,10 @@ export async function startRuns({ models = [], routes = [], pages, storyChalleng
   return runs;
 }
 
+const pagePasses = (page) => Boolean(page?.html) && page.passed === page.total;
+
 /** A run worth retrying: failed or cut off (a queued/generating row nothing is working on, which resumeRun has already ruled out), or finished with a page that did not pass every check. */
-const isRetryable = (run) => run.status !== 'complete' || run.pages.some((page) => !page.html || page.passed !== page.total);
+const isRetryable = (run) => run.status !== 'complete' || run.pages.some((page) => !pagePasses(page));
 
 const enqueue = (id) => {
   liveRuns.set(id, { controller: new AbortController() });
@@ -224,7 +226,7 @@ const enqueue = (id) => {
 };
 
 /**
- * Re-queue a failed or cut-off run, or a finished one with a page that failed a check, on the same model with the prompts it recorded. It keeps the pages before the first one that did not pass every check and regenerates from there. Only an explicit request reaches here.
+ * Re-queue a failed or cut-off run, or a finished one with a page that failed a check, on the same model with the prompts it recorded. It first restores cut pages from saved provider output (`recoverPages.js`), keeps every page that passes every check in its place, and regenerates only the rest. Only an explicit request reaches here.
  */
 export async function resumeRun(id) {
   if (liveRuns.has(id)) throw new ServerError('That run is already queued or generating', { status: 409, code: 'HTML_PAGES_RUN_ACTIVE' });
@@ -246,10 +248,9 @@ export async function resumeRun(id) {
     if (saved && !saved.deleted && isRetryable(run || saved) && saved.route) await requireRouteProvider(saved.route);
     run = await mutateRun(id, (current) => {
       if (!isRetryable(current)) return null;
-      const firstMissing = current.pages.findIndex((page) => !page.html || page.passed !== page.total);
-      const pages = firstMissing < 0 ? current.pages : current.pages.slice(0, firstMissing);
+      // Every page keeps its place: a passing page (a recovered one too) is kept, and the run regenerates only the rest.
       return {
-        ...current, status: 'queued', pages, progress: { done: pages.length, total: current.pageCount }, detail: null, error: null, finishedAt: null,
+        ...current, status: 'queued', progress: { done: current.pages.filter(pagePasses).length, total: current.pageCount }, detail: null, error: null, finishedAt: null,
       };
     });
   } catch (err) {
@@ -261,7 +262,7 @@ export async function resumeRun(id) {
     throw new ServerError('Only a failed run, or one with a page that failed a check, can be retried', { status: 409, code: 'HTML_PAGES_RUN_NOT_RESUMABLE' });
   }
   queue.push(id);
-  console.log(`🧩 HTML pages: resuming ${run.modelId} from page ${run.pages.length + 1} of ${run.pageCount}`);
+  console.log(`🧩 HTML pages: resuming ${run.modelId}, ${run.pageCount - run.pages.filter(pagePasses).length} of ${run.pageCount} page(s) to generate`);
   void drain();
   return summarize(run);
 }
@@ -351,13 +352,13 @@ async function processRun(id) {
     if (controller.signal.aborted || claim.aborted) return;
     if (!claim.ok) throw new ServerError(claim.message, { status: 409, code: 'HEAVY_LOCAL_JOB_BUSY' });
     await mutateRun(id, (c) => ({ ...c, status: 'generating', startedAt: new Date().toISOString() }));
-    console.log(`🧩 HTML pages: ${run.modelId} on ${run.route?.providerName || runtimeLabel(run.backend)} — ${run.themes.length - run.pages.length} page(s)`);
+    console.log(`🧩 HTML pages: ${run.modelId} on ${run.route?.providerName || runtimeLabel(run.backend)} — ${run.themes.filter((_, index) => !pagePasses(run.pages[index])).length} page(s)`);
 
     const noHtmlError = 'Model returned no HTML';
     const generatePages = async (send) => {
       for (const [index, theme] of run.themes.entries()) {
-        // A resumed run keeps the pages it already finished.
-        if (index < run.pages.length) continue;
+        // A resumed run keeps every page that already passed, wherever it sits, and redoes the rest in place.
+        if (pagePasses(run.pages[index])) continue;
         if (controller.signal.aborted) return;
         // A run stored before the plan step recorded its page prompts up front and has no planning request.
         const planPrompt = run.planPrompts?.[index] ?? null;
@@ -415,7 +416,11 @@ async function processRun(id) {
           // The provider run that wrote the page, whose saved output holds the whole reply.
           ...(result?.agentRunId ? { agentRunId: result.agentRunId } : {}),
         };
-        await mutateRun(id, (c) => ({ ...c, pages: [...c.pages, page], progress: { done: c.pages.length + 1, total: c.pageCount } }));
+        await mutateRun(id, (c) => {
+          const pages = [...c.pages];
+          pages[index] = page;
+          return { ...c, pages, progress: { done: pages.filter((p, i) => i <= index || pagePasses(p)).length, total: c.pageCount } };
+        });
         // The record is what counts; a file that could not be written is written from it when first asked for.
         if (html) await writePageFile(id, index, theme, html).catch((err) => console.log(`🧩 HTML pages: page ${index + 1} of ${id} kept in the record only (file write failed: ${err.message})`));
       }
