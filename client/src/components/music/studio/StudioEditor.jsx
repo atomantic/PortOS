@@ -99,9 +99,9 @@ export default function StudioEditor({
   return (
     <div
       data-studio-editor
-      className={`max-h-[70vh] min-h-[15rem] overflow-auto rounded border border-port-border bg-port-bg ${disabled ? 'opacity-60' : ''}`}
+      className={`max-h-[70vh] overflow-auto rounded border border-port-border bg-port-bg focus-within:border-port-accent ${disabled ? 'opacity-60' : ''}`}
     >
-      <div className="relative flex w-max min-w-full" style={TYPE_STYLE}>
+      <div className="relative flex min-h-[15rem] w-max min-w-full" style={TYPE_STYLE}>
         <div
           ref={gutterRef}
           aria-hidden="true"
