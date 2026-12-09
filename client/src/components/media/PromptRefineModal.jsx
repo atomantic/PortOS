@@ -27,6 +27,11 @@ function queuePayload(item, refinement, imageCollectionName) {
 }
 
 export default function PromptRefineModal({ item, open, onClose, imageCollectionName = null }) {
+  if (!open || !item) return null;
+  return <PromptRefineModalBody item={item} open={open} onClose={onClose} imageCollectionName={imageCollectionName} />;
+}
+
+function PromptRefineModalBody({ item, open, onClose, imageCollectionName }) {
   const defaultModel = useDefaultModel();
   const selection = defaultModelSelection(defaultModel);
   const [feedback, setFeedback] = useState('');
@@ -46,8 +51,6 @@ export default function PromptRefineModal({ item, open, onClose, imageCollection
   }, [open, item?.key]);
 
   const hasResult = refinedPrompt !== '' || rationale !== '';
-
-  if (!open || !item) return null;
 
   const originalPrompt = item.prompt || '';
   const originalNegative = item.negativePrompt || '';
