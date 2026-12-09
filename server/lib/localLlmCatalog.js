@@ -219,3 +219,30 @@ export function mapModelToBackend(fromBackend, modelId, toBackend, installed) {
   }
   return { targetId: null, exact: false };
 }
+
+const BARE_HF_REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(?:@[^/\s]+)?$/;
+const LMS_ARTIFACT_NOT_FOUND_RE = /failed to resolve artifact|artifact does not exist/i;
+
+/**
+ * Normalize an `lms get` model argument: `hf.co/<repo>` becomes a full
+ * `https://huggingface.co/<repo>` URL (required by `lms get`). Bare
+ * `<owner>/<repo>[@<quant>]` slugs stay as-is on the first attempt so LM Studio
+ * Hub staff-pick names keep working, and fall back via `lmStudioHfFallbackTarget`
+ * when `lms get` rejects them as an unknown Hub artifact.
+ */
+export function normalizeLmStudioGetTarget(modelId) {
+  const trimmed = String(modelId || '').trim();
+  return /^hf\.co\//i.test(trimmed) ? `https://huggingface.co/${trimmed.slice('hf.co/'.length)}` : trimmed;
+}
+
+/**
+ * When `lms get` rejects a bare `<owner>/<repo>[@<quant>]` as an unknown Hub
+ * artifact, return the full Hugging Face URL to retry with (or `null` when
+ * retrying would not apply).
+ */
+export function lmStudioHfFallbackTarget(target, errorText) {
+  const normalized = normalizeLmStudioGetTarget(target);
+  if (!BARE_HF_REPO_RE.test(normalized)) return null;
+  if (!LMS_ARTIFACT_NOT_FOUND_RE.test(String(errorText || ''))) return null;
+  return `https://huggingface.co/${normalized}`;
+}

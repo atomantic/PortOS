@@ -29,7 +29,7 @@ import { readPortosEnvValue, upsertPortosEnvLine } from '../lib/portosEnv.js'
 import { ServerError } from '../lib/errorHandler.js'
 import { assessDownloadPreflight, diskInsufficientError, DOWNLOAD_VERDICTS } from '../lib/downloadPreflight.js'
 import { compareSemver } from '../lib/versionUtils.js'
-import { getCatalog, isBackend, getOllamaImportSpec, catalogSizeBytes } from '../lib/localLlmCatalog.js'
+import { getCatalog, isBackend, getOllamaImportSpec, catalogSizeBytes, normalizeLmStudioGetTarget, lmStudioHfFallbackTarget } from '../lib/localLlmCatalog.js'
 import { LOCAL_LLM_PROVIDER_ID_BY_BACKEND } from '../lib/localLlmCapabilityBackends.js'
 import { recommendEditorialModel, isVisionModel, isVisionCapableCliProvider, isToolUseModel } from '../lib/localModelHeuristics.js'
 import { captureSystemCapabilities, withHardwareCompatibility } from '../lib/systemCapabilities.js'
@@ -750,8 +750,17 @@ async function performInstallModel(backend, modelId, onProgress, { force = false
     // `lms get` streams substantial progress to stdout; the default 1MB
     // maxBuffer overflows and surfaces as a false install failure (see
     // voice/bootstrap.js which uses the same 64MB ceiling for `lms get`).
-    const r = await execFileAsync('lms', ['get', '-y', modelId], { timeout: LMS_INSTALL_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, signal })
-      .then(() => ({ ok: true })).catch((err) => ({ _err: err.stderr || err.message }))
+    const runLmsGet = (target) => execFileAsync('lms', ['get', '-y', target], { timeout: LMS_INSTALL_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, signal })
+      .then(() => ({ ok: true }))
+      .catch((err) => ({ _err: err.stderr || err.message, _detail: `${err.stderr || ''}\n${err.stdout || ''}\n${err.message || ''}` }))
+    const initialTarget = normalizeLmStudioGetTarget(modelId)
+    let r = await runLmsGet(initialTarget)
+    if (!signal?.aborted && r._err) {
+      // Newer `lms get` resolves bare `<owner>/<repo>` against LM Studio Hub
+      // artifacts first and requires a full Hugging Face URL for HF repos.
+      const hfFallback = lmStudioHfFallbackTarget(initialTarget, r._detail)
+      if (hfFallback) r = await runLmsGet(hfFallback)
+    }
     if (signal?.aborted) return installCanceled(modelId)
     if (r._err) return { success: false, error: r._err, modelId }
     lmStudioManager.resetCache()
