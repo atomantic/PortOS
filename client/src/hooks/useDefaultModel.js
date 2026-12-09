@@ -12,8 +12,10 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { getSettings, patchSettingsSlice } from '../services/apiSystem.js';
-import { getActiveProvider, setActiveProvider } from '../services/apiProviders.js';
+// The chip renders in the app shell, so reads use shell-safe modules; the
+// writers load with the save (apiSystem stays out of the initial bundle).
+import { getSettings } from '../services/apiAppShell.js';
+import { getActiveProvider } from '../services/apiProviders.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 
 const EMPTY = { status: 'loading', mode: 'auto', activeProviderId: '', activeProviderName: '', providerId: '', model: '', effort: '' };
@@ -83,6 +85,9 @@ function subscribe(listener) {
  */
 export async function saveDefaultModel(next, { providerName } = {}) {
   const mode = next.mode === 'fixed' ? 'fixed' : 'auto';
+  const [{ patchSettingsSlice }, { setActiveProvider }] = await Promise.all([
+    import('../services/apiSystem.js'), import('../services/apiProviders.js'),
+  ]);
   if (mode === 'fixed' && next.providerId && next.providerId !== state.activeProviderId) {
     await setActiveProvider(next.providerId);
   }

@@ -12,10 +12,8 @@ const api = vi.hoisted(() => ({
   settings: {},
   active: { id: 'provider-a', name: 'Provider A' },
 }));
-vi.mock('../services/apiSystem.js', () => ({
-  getSettings: vi.fn(async () => api.settings),
-  patchSettingsSlice: vi.fn(async () => ({})),
-}));
+vi.mock('../services/apiAppShell.js', () => ({ getSettings: vi.fn(async () => api.settings) }));
+vi.mock('../services/apiSystem.js', () => ({ patchSettingsSlice: vi.fn(async () => ({})) }));
 vi.mock('../services/apiProviders.js', () => ({
   getActiveProvider: vi.fn(async () => api.active),
   setActiveProvider: vi.fn(async (id) => ({ id })),
@@ -55,7 +53,7 @@ describe('DefaultModelWidget', () => {
     const view = render(<DefaultModelWidget />);
     const chip = await screen.findByRole('button', { name: /Default model: Auto/ });
     fireEvent.click(chip);
-    fireEvent.click(screen.getByRole('radio', { name: /Use this model for everything I run/ }));
+    fireEvent.click(await screen.findByRole('radio', { name: /Use this model for everything I run/ }));
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'provider-b' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
 

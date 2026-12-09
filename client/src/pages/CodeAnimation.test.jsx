@@ -60,6 +60,11 @@ vi.mock('../services/apiSystem.js', async (importOriginal) => {
     patchSettingsSlice: vi.fn(),
   };
 });
+// The default model reads settings through the app-shell module.
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: vi.fn().mockResolvedValue({}),
+}));
 // Auto mode: the page runs on the active provider.
 vi.mock('../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -104,7 +109,7 @@ vi.mock('../hooks/useProviderModels', () => ({
 }));
 
 import CodeAnimation from './CodeAnimation';
-import { getSettings } from '../services/apiSystem.js';
+import { getSettings } from '../services/apiAppShell.js';
 import {
   buildCodeAnimationPrompt,
   generateCodeAnimationBrief,
