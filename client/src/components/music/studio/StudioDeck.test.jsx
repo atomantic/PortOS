@@ -158,8 +158,15 @@ describe('<StudioDeck>', () => {
 
     rerender(<StudioDeck score={TWO_PART} canPlay={false} controls={controls} />);
     expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
-    fireEvent.keyDown(window, { key: ' ', code: 'Space' });
+    // An unready deck leaves Space to the app-wide handlers: the event is neither acted on nor cancelled.
+    expect(fireEvent.keyDown(window, { key: ' ', code: 'Space' })).toBe(true);
     expect(controls.start).toHaveBeenCalledTimes(1);
+
+    rerender(<StudioDeck score={null} busy controls={controls} />);
+    expect(fireEvent.keyDown(window, { key: ' ', code: 'Space' })).toBe(true);
+    rerender(<StudioDeck score={null} controls={controls} />);
+    expect(fireEvent.keyDown(window, { key: ' ', code: 'Space' })).toBe(false);
+    expect(controls.start).toHaveBeenCalledTimes(2);
   });
 
   it('shows an intensity slider only for songs with a group and resets it on double-click', () => {

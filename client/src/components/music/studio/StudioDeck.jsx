@@ -241,7 +241,10 @@ export default function StudioDeck({
     enabled: true,
     onKeyDown: (event) => {
       if (event.key === ' ' || event.code === 'Space') {
-        if (!busy && canPlay) togglePlay();
+        // Claim Space only when it does something here: an empty or unready deck must leave it
+        // to the app-wide handlers (push-to-talk).
+        if (busy || !(playing || paused || canPlay)) return false;
+        togglePlay();
         return true;
       }
       if (!preview.readable) return false;
