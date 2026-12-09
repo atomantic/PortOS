@@ -5,18 +5,17 @@ import { normalizeImage, normalizeVideo } from './normalize';
 
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
 import { generateVideo, generateImage } from '../../services/apiImageVideo.js';
+import { getSettings } from '../../services/apiAppShell.js';
+import { getActiveProvider } from '../../services/apiProviders.js';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';
 
-vi.mock('../../hooks/useProviderModels', () => ({
-  default: () => ({
-    providers: [{ id: 'example-provider', name: 'Example Provider', enabled: true, defaultModel: 'example-model' }],
-    selectedProviderId: 'example-provider',
-    selectedModel: 'example-model',
-    availableModels: ['example-model'],
-    setSelectedProviderId: vi.fn(),
-    setSelectedModel: vi.fn(),
-    loading: false,
-  }),
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: vi.fn().mockResolvedValue({}),
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: vi.fn().mockResolvedValue({ id: 'example-provider', name: 'Example Provider' }),
 }));
 
 vi.mock('../../services/apiImageVideo.js', () => ({
@@ -38,6 +37,8 @@ const videoRecord = (tiling) => normalizeVideo({
 describe('PromptRefineModal video queue payload', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getSettings.mockResolvedValue({});
+    getActiveProvider.mockResolvedValue({ id: 'example-provider', name: 'Example Provider' });
     vi.mocked(refineMediaPrompt).mockResolvedValue({
       prompt: 'a paper boat drifting downstream',
       negativePrompt: '',
@@ -66,6 +67,30 @@ describe('PromptRefineModal video queue payload', () => {
     await refineAndQueue(videoRecord('spatial'));
 
     expect(generateVideo).toHaveBeenCalledWith(expect.objectContaining({ tiling: 'spatial' }));
+  });
+
+  it('sends no provider in Auto mode and sends the fixed selection when pinned', async () => {
+    const view = render(<PromptRefineModal item={videoRecord('spatial')} open onClose={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Feedback'), { target: { value: 'Add motion' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refine Prompt' }));
+    await waitFor(() => expect(refineMediaPrompt).toHaveBeenCalledTimes(1));
+    expect(refineMediaPrompt.mock.calls[0][0]).not.toHaveProperty('providerId');
+    view.unmount();
+
+    getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'example-provider', model: 'example-model', effort: 'high' },
+    });
+    render(<PromptRefineModal item={videoRecord('spatial')} open onClose={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: /Default model: Example Provider · example-model · high/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Feedback'), { target: { value: 'Add motion' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refine Prompt' }));
+    await waitFor(() => expect(refineMediaPrompt).toHaveBeenCalledTimes(2));
+    expect(refineMediaPrompt.mock.calls[1][0]).toMatchObject({
+      providerId: 'example-provider',
+      model: 'example-model',
+      effort: 'high',
+    });
   });
 });
 

@@ -1,13 +1,11 @@
-import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles } from '../icons';
-import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../lib/providers/providerSelection';
-import ProviderModelSelector from '../ProviderModelSelector';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import ResolutionField from '../media/ResolutionField';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
 import SentPromptPanel from '../media/SentPromptPanel';
 import FormField from '../ui/FormField';
-import useProviderModels from '../../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import useMounted from '../../hooks/useMounted';
 import { RESOLUTIONS, MAX_IMAGE_PIXELS } from '../../lib/imageGenResolutions';
@@ -29,14 +27,14 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
   const [count, setCount] = useState(1);
   const [size, setSize] = useState({ width: 1024, height: 576 });
   const [mode, setMode] = useState('');
-  const [effort, setEffort] = useState('');
   const [job, setJob] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const pending = useRef(false);
   const request = useRef(null);
-  const providers = useProviderModels({ filter: supportsToolFreeOneShot, silent: true, withEffort: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const { backends, imageCfg } = useImageRenderSettings();
   const busy = submitting || job?.status === 'running';
 
@@ -85,9 +83,9 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
     // the original server run even if it has already finished enqueueing.
     const payload = request.current || {
       requestId: retry ? job.requestId : uuidv4(),
-      providerId: providers.selectedProviderId,
-      model: providers.selectedModel || undefined,
-      effort: effort || undefined,
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(selection.effort ? { effort: selection.effort } : {}),
       direction, count, render: { ...size, ...(mode ? { mode } : {}) }, retry,
     };
     request.current = payload;
@@ -106,7 +104,7 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
   };
 
   const invalidSize = size.width < 64 || size.height < 64 || size.width * size.height > MAX_IMAGE_PIXELS;
-  const ready = !disabled && !loading && !busy && !providers.loading && providers.selectedProviderId && backends.length > 0 && !invalidSize;
+  const ready = !disabled && !loading && !busy && backends.length > 0 && !invalidSize;
   const queued = job?.items.filter((it) => it.jobId).length || 0;
 
   return (
@@ -118,15 +116,7 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
       </button>}
       {open && <div className="min-w-0 space-y-3">
         <p className="text-xs text-gray-400">Create new images from this board’s saved analyses, prompts, captions and notes. The prompt writer receives text, not image pixels. Use Analyze in the Style tool for references that need visual descriptions. Existing references stay in place.</p>
-        <div>
-          <p className="text-xs text-gray-400 mb-1">Prompt-writing LLM</p>
-          <ProviderModelSelector providers={providers.providers}
-            selectedProviderId={providers.selectedProviderId} selectedModel={providers.selectedModel}
-            availableModels={providers.availableModels} onProviderChange={providers.setSelectedProviderId}
-            onModelChange={providers.setSelectedModel} effort={effort} onEffortChange={setEffort}
-            selectionPolicy={toolFreeOneShotSelectionPolicy} disabled={busy || providers.loading} layout="row" />
-          {!providers.loading && !providers.providers.length && <p className="text-xs text-port-warning">Enable an API or supported one-shot provider in {PROVIDERS_PAGE_BREADCRUMB}.</p>}
-        </div>
+        <DefaultModelRunsOn label="Prompt-writing LLM" />
         <FormField label="Direction (optional)">
           <textarea className={fieldClass} rows={2} maxLength={2000} value={direction} disabled={busy}
             placeholder="Explore new scenes with the same palette and atmosphere…" onChange={(e) => setDirection(e.target.value)} />

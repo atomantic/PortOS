@@ -39,12 +39,20 @@ describe('POST /api/catalog/scraps/:id/prune', () => {
   const path = `${base}/scraps/scrap-1/prune`;
   const options = { providerId: 'provider-1', model: 'model-1', effort: 'low' };
 
-  it('rejects missing model selection before looking up the scrap', async () => {
-    const res = await request(app).post(path).send({ providerId: 'provider-1' });
+  it('rejects invalid effort before looking up the scrap', async () => {
+    const res = await request(app).post(path).send({ effort: 'bogus' });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('VALIDATION_ERROR');
     expect(getScrap).not.toHaveBeenCalled();
     expect(pruneCatalogBabble).not.toHaveBeenCalled();
+  });
+
+  it('allows omitting provider and model in Auto mode', async () => {
+    getScrap.mockResolvedValue({ id: 'scrap-1', rawText: 'Example brainstorm' });
+    pruneCatalogBabble.mockResolvedValue({ ideas: [] });
+    const res = await request(app).post(path).send({});
+    expect(res.status).toBe(200);
+    expect(pruneCatalogBabble).toHaveBeenCalledWith({ rawText: 'Example brainstorm' });
   });
 
   it('returns 404 for a missing scrap without running pruning', async () => {

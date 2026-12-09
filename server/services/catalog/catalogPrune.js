@@ -1,5 +1,5 @@
 import { z } from '../../lib/schema/index.js';
-import { getProviderById } from '../provider/providers.js';
+import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { fenceBlock } from '../../lib/promptFencing.js';
@@ -22,7 +22,7 @@ export async function pruneCatalogBabble({ rawText, providerId, model, effort })
   if (typeof rawText !== 'string' || !rawText.trim() || rawText.length > 30000) {
     throw new ServerError('Babble must contain 1–30,000 characters. Split longer brainstorms before pruning.', { status: 400 });
   }
-  const provider = await getProviderById(providerId);
+  const provider = providerId ? await getProviderById(providerId) : await getActiveProvider();
   if (!provider?.enabled) throw new ServerError('Select an enabled AI provider before pruning.', { status: 400 });
   const result = await runPromptThroughProvider({
     provider, model, effort, allowFallback: false,

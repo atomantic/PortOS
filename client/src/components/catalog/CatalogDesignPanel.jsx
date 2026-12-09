@@ -8,11 +8,11 @@ import {
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
 import { getCatalogIngredientDetails, renderCatalogDesign, spreadCatalogDesign, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
-import useProviderModels from '../../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import useMounted from '../../hooks/useMounted';
 import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../../lib/safeStorage';
 import { isDesignMedia } from '../../lib/creativeLibraries';
-import ProviderModelSelector from '../ProviderModelSelector';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import ModelInputPreview from '../media/ModelInputPreview';
 import SentPromptPanel from '../media/SentPromptPanel';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
@@ -187,8 +187,8 @@ function AgeSelect({ id, forms, value, onChange, disabled, label = 'Age', includ
 function OpenRound({ ingredientId, forms, disabled, onRender }) {
   const id = useId();
   const mounted = useMounted();
-  const selection = useProviderModels({ withEffort: true });
-  const [effort, setEffort] = useState('');
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const [idea, setIdea] = useState('');
   const [formId, setFormId] = useState('');
   const [framing, setFraming] = useState(DEFAULT_DESIGN_FRAMING);
@@ -202,10 +202,15 @@ function OpenRound({ ingredientId, forms, disabled, onRender }) {
   const fetchPreview = useCallback((input, options) => renderCatalogDesign(ingredientId, input, { ...options, preview: true }), [ingredientId]);
   const preview = useModelInputPreview(fetchPreview, body, { enabled: !!idea.trim() || !!lines?.every((l) => l.trim()) });
   const write = async () => {
-    if (writing || !idea.trim() || !selection.selectedProviderId) return;
+    if (writing || !idea.trim()) return;
     setWriting(true); setError('');
-    const result = await spreadCatalogDesign(ingredientId, { idea: idea.trim(), count, providerId: selection.selectedProviderId,
-      ...(selection.selectedModel ? { model: selection.selectedModel } : {}), ...(effort ? { effort } : {}), ...(formId ? { formId } : {}) }, { silent: true })
+    const result = await spreadCatalogDesign(ingredientId, {
+      idea: idea.trim(), count,
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(selection.effort ? { effort: selection.effort } : {}),
+      ...(formId ? { formId } : {}),
+    }, { silent: true })
       .catch((err) => { if (mounted.current) setError(err.message || 'Could not write face designs'); return null; });
     if (!mounted.current) return;
     setWriting(false);
@@ -231,12 +236,9 @@ function OpenRound({ ingredientId, forms, disabled, onRender }) {
       </label>
     </div>
     {!lines && <div className="space-y-2">
-      <ProviderModelSelector providers={selection.providers} selectedProviderId={selection.selectedProviderId}
-        selectedModel={selection.selectedModel} availableModels={selection.availableModels}
-        onProviderChange={selection.setSelectedProviderId} onModelChange={selection.setSelectedModel}
-        effort={effort} onEffortChange={setEffort} loading={selection.loading} disabled={writing} />
+      <DefaultModelRunsOn />
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={write} disabled={disabled || writing || !idea.trim() || !selection.selectedProviderId} className={buttonClass}>
+        <button type="button" onClick={write} disabled={disabled || writing || !idea.trim()} className={buttonClass}>
           {writing ? 'Writing…' : `Write ${count} different faces`}</button>
         <button type="button" onClick={render} disabled={disabled || writing || !idea.trim() || !preview.preview} className={buttonClass}>
           Render {count} takes of my idea as written</button>

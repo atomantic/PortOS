@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { ListPlus, Sparkles, Wand2, X } from '../icons';
-import ProviderModelSelector from '../ProviderModelSelector';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import toast from '../ui/Toast';
-import ListLoadError from '../ui/ListLoadError';
 import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
-import useProviderModels from '../../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 
 import { generateVideo, generateImage } from '../../services/apiImageVideo.js';
 import { refineMediaPrompt } from '../../services/apiMediaJobs.js';
@@ -28,17 +27,8 @@ function queuePayload(item, refinement, imageCollectionName) {
 }
 
 export default function PromptRefineModal({ item, open, onClose, imageCollectionName = null }) {
-  const {
-    providers,
-    selectedProviderId,
-    selectedModel,
-    availableModels,
-    setSelectedProviderId,
-    setSelectedModel,
-    loading: providersLoading,
-    error: providersError,
-    retry: retryProviders,
-  } = useProviderModels();
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
   const [feedback, setFeedback] = useState('');
   const [refinedPrompt, setRefinedPrompt] = useState('');
   const [refinedNegative, setRefinedNegative] = useState('');
@@ -61,7 +51,7 @@ export default function PromptRefineModal({ item, open, onClose, imageCollection
 
   const originalPrompt = item.prompt || '';
   const originalNegative = item.negativePrompt || '';
-  const canRefine = feedback.trim() && selectedProviderId && !refining;
+  const canRefine = feedback.trim() && !refining;
   const canQueue = hasResult && refinedPrompt.trim() && !queueing;
 
   // refineMediaPrompt + generateImage go through services/apiCore#request(),
@@ -81,8 +71,9 @@ export default function PromptRefineModal({ item, open, onClose, imageCollection
         prompt: originalPrompt,
         negativePrompt: originalNegative,
         feedback: feedback.trim(),
-        providerId: selectedProviderId,
-        model: selectedModel || undefined,
+        ...(selection.providerId ? { providerId: selection.providerId } : {}),
+        ...(selection.model ? { model: selection.model } : {}),
+        ...(selection.effort ? { effort: selection.effort } : {}),
         renderConfig: getRenderConfigForItem(item),
       });
       setRefinedPrompt(result.prompt || '');
@@ -162,23 +153,7 @@ export default function PromptRefineModal({ item, open, onClose, imageCollection
             />
           </div>
 
-          <ProviderModelSelector
-            providers={providers}
-            selectedProviderId={selectedProviderId}
-            selectedModel={selectedModel}
-            availableModels={availableModels}
-            onProviderChange={setSelectedProviderId}
-            onModelChange={setSelectedModel}
-            label="LLM Provider"
-            disabled={providersLoading || refining}
-          />
-
-          {providersError && providers.length === 0 && !providersLoading && (
-            <ListLoadError what="AI providers" error={providersError} onRetry={retryProviders} />
-          )}
-          {!providersError && providers.length === 0 && !providersLoading && (
-            <p className="text-xs text-port-warning">No enabled providers are configured.</p>
-          )}
+          <DefaultModelRunsOn />
 
           <button
             type="button"

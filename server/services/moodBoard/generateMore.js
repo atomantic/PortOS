@@ -55,10 +55,10 @@ function update(job, patch) {
 }
 
 async function writePrompts(board, input) {
-  const [{ getProviderById }, { runPromptThroughProvider }, { parseLLMJSON }] = await Promise.all([
+  const [{ getActiveProvider, getProviderById }, { runPromptThroughProvider }, { parseLLMJSON }] = await Promise.all([
     import('../provider/providers.js'), import('../promptRunner.js'), import('../aiProvider.js'),
   ]);
-  const provider = await getProviderById(input.providerId);
+  const provider = input.providerId ? await getProviderById(input.providerId) : await getActiveProvider();
   if (!provider || provider.enabled === false || !isAuthoringOneShotProvider(provider)) {
     throw new ServerError('Choose an enabled API or supported one-shot LLM for prompt writing', { status: 400, code: 'MOOD_BOARD_LLM_UNAVAILABLE' });
   }

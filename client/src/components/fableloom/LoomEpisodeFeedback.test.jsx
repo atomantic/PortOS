@@ -5,37 +5,38 @@ import userEvent from '@testing-library/user-event';
 vi.mock('../../services/apiFableLoom.js', () => ({
   feedbackLoomEpisode: vi.fn(),
 }));
-vi.mock('../../services/apiProviders.js', () => ({
-  getProviders: vi.fn(),
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSettings: vi.fn().mockResolvedValue({}),
+}));
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getActiveProvider: vi.fn().mockResolvedValue({ id: 'codex', name: 'Codex' }),
 }));
 vi.mock('../../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn() },
 }));
 
-import { getProviders } from '../../services/apiProviders.js';
+import { getSettings } from '../../services/apiAppShell.js';
+import { getActiveProvider } from '../../services/apiProviders.js';
 import { feedbackLoomEpisode } from '../../services/apiFableLoom.js';
 import LoomEpisodeFeedback from './LoomEpisodeFeedback';
 
 const loom = { id: 'loom-1', name: 'Example Loom' };
 const episode = { id: 'ep-1', number: 1, title: 'Pilot' };
-const providers = [{
-  id: 'codex',
-  name: 'Codex',
-  type: 'cli',
-  command: 'codex',
-  enabled: true,
-  defaultModel: 'gpt-5',
-  models: ['gpt-5'],
-}];
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getProviders.mockResolvedValue({ activeProvider: 'codex', providers });
+  getSettings.mockResolvedValue({});
+  getActiveProvider.mockResolvedValue({ id: 'codex', name: 'Codex' });
   feedbackLoomEpisode.mockResolvedValue({ loom: { ...loom }, changedScenes: 1 });
 });
 
 describe('LoomEpisodeFeedback', () => {
-  it('submits conversational feedback with the selected provider, model, and effort', async () => {
+  it('submits conversational feedback with the fixed default model and shows the chip', async () => {
+    getSettings.mockResolvedValue({
+      defaultModel: { mode: 'fixed', providerId: 'codex', model: 'gpt-5', effort: 'high' },
+    });
     const user = userEvent.setup();
     const onLoomUpdate = vi.fn();
     const onFeedbackStarted = vi.fn();
@@ -49,10 +50,8 @@ describe('LoomEpisodeFeedback', () => {
       />,
     );
 
-    await user.type(await screen.findByLabelText('What should change?'), 'Make the opening urgent.');
-    await user.selectOptions(screen.getByLabelText('AI route'), 'codex');
-    await user.selectOptions(screen.getByLabelText('Model'), 'gpt-5');
-    await user.selectOptions(screen.getByLabelText('Thinking effort'), 'high');
+    expect(await screen.findByRole('button', { name: /Default model: Codex · gpt-5 · high/ })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('What should change?'), 'Make the opening urgent.');
     await user.click(screen.getByRole('button', { name: 'Apply AI feedback' }));
 
     await waitFor(() => expect(feedbackLoomEpisode).toHaveBeenCalledWith(
@@ -66,6 +65,16 @@ describe('LoomEpisodeFeedback', () => {
     ));
     expect(onFeedbackStarted).toHaveBeenCalledTimes(1);
     expect(onLoomUpdate).toHaveBeenCalledWith({ ...loom });
+  });
+
+  it('sends no provider in Auto mode', async () => {
+    const user = userEvent.setup();
+    render(<LoomEpisodeFeedback open loom={loom} episode={episode} onLoomUpdate={vi.fn()} />);
+    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('What should change?'), 'Tighten the ending.');
+    await user.click(screen.getByRole('button', { name: 'Apply AI feedback' }));
+    await waitFor(() => expect(feedbackLoomEpisode).toHaveBeenCalledTimes(1));
+    expect(feedbackLoomEpisode.mock.calls[0][2]).not.toHaveProperty('providerId');
   });
 
   it('keeps the AI action disabled until feedback text exists', async () => {

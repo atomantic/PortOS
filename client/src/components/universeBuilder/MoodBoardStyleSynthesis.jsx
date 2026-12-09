@@ -11,40 +11,26 @@
  * server-side on adopt.
  */
 
-import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useEffect, useState } from 'react';
 import { Loader2, Sparkles, Wand2, X } from '../icons';
 import { synthesizeMoodBoardStyle } from '../../services/apiMoodBoard.js';
 import useMounted from '../../hooks/useMounted';
-import useProviderModels from '../../hooks/useProviderModels';
-import ProviderModelSelector from '../ProviderModelSelector';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import Modal from '../ui/Modal';
 import toast from '../ui/Toast';
-import ListLoadError from '../ui/ListLoadError';
 import StyleDiffPreview from './StyleDiffPreview';
 
-const apiProviderFilter = (p) => p.enabled && p.type === 'api';
-
-// Inner body so the provider fetch (useProviderModels mounts it) is deferred
-// until the modal actually opens. The parent keys this by universe+board, so
-// switching targets remounts it and a stale proposal can never be adopted
-// into a different universe.
+// Inner body so state resets when the modal closes. The parent keys this by
+// universe+board, so switching targets remounts it and a stale proposal can
+// never be adopted into a different universe.
 function SynthesisBody({ targetLabel, boardId, styleNotes, influences, locked, onAdopt, onBusyChange, onClose }) {
   const [result, setResult] = useState(null);
   const [running, setRunning] = useState(false);
   const [adopting, setAdopting] = useState(false);
   const mountedRef = useMounted();
-  const {
-    providers,
-    selectedProviderId,
-    selectedModel,
-    availableModels,
-    setSelectedProviderId,
-    setSelectedModel,
-    loading: providersLoading,
-    error: providersError,
-    retry: retryProviders,
-  } = useProviderModels({ filter: apiProviderFilter, silent: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   const busy = running || adopting;
 
@@ -56,14 +42,14 @@ function SynthesisBody({ targetLabel, boardId, styleNotes, influences, locked, o
   }, [busy, onBusyChange]);
 
   const synthesize = async () => {
-    if (!selectedProviderId || busy) return;
+    if (busy) return;
     setRunning(true);
     const data = await synthesizeMoodBoardStyle(boardId, {
       styleNotes: styleNotes || '',
       influences: influences || {},
       locked: locked || {},
-      providerId: selectedProviderId,
-      model: selectedModel || undefined,
+      ...(selection.providerId ? { providerId: selection.providerId } : {}),
+      ...(selection.model ? { model: selection.model } : {}),
     }, { silent: true }).catch((error) => {
       if (mountedRef.current) toast.error(`Style synthesis failed: ${error.message}`);
       return null;
@@ -102,22 +88,7 @@ function SynthesisBody({ targetLabel, boardId, styleNotes, influences, locked, o
         </button>
       </div>
 
-      <ProviderModelSelector
-        providers={providers}
-        selectedProviderId={selectedProviderId}
-        selectedModel={selectedModel}
-        availableModels={availableModels}
-        onProviderChange={setSelectedProviderId}
-        onModelChange={setSelectedModel}
-        disabled={busy || providersLoading}
-        label="LLM for synthesis"
-        layout="stacked"
-      />
-      {providersError && providers.length === 0 && !providersLoading ? (
-        <ListLoadError what="AI providers" error={providersError} onRetry={retryProviders} />
-      ) : providers.length === 0 && !providersLoading ? (
-        <p className="text-xs text-port-warning">No API providers are enabled. Add one in {PROVIDERS_PAGE_BREADCRUMB}.</p>
-      ) : null}
+      <DefaultModelRunsOn />
 
       {result ? (
         <StyleDiffPreview
@@ -138,7 +109,7 @@ function SynthesisBody({ targetLabel, boardId, styleNotes, influences, locked, o
         <button
           type="button"
           onClick={synthesize}
-          disabled={busy || !selectedProviderId}
+          disabled={busy}
           className={`inline-flex min-h-[38px] items-center gap-2 rounded px-3 py-2 text-sm disabled:opacity-50 ${
             result ? 'border border-port-border text-gray-200 hover:bg-white/5' : 'bg-port-accent text-white'
           }`}

@@ -6,18 +6,16 @@
  */
 import { useId, useState } from 'react';
 import { ImageIcon, X } from '../icons';
-import ProviderModelSelector from '../ProviderModelSelector';
+import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
-import useProviderModels from '../../hooks/useProviderModels';
+import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import useModelInputPreview from '../../hooks/useModelInputPreview';
 import { moodBoardItemSrc } from '../../lib/moodBoardItemSrc';
 import { previewMoodBoardTasteRefine, refineMoodBoardTaste } from '../../services/apiMoodBoard.js';
 import { MOOD_BOARD_REFINE_INSTRUCTIONS_MAX, MOOD_BOARD_REFINE_MAX_PINS } from '../../../../server/lib/moodBoardRefineLimits.js';
-
-const isEnabledProvider = (provider) => provider?.enabled !== false;
 
 /** Image pins whose bytes live on this install: the only ones a model can be shown. */
 function refinablePins(board) {
@@ -49,17 +47,15 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
   const [itemIds, setItemIds] = useState([]);
   const [reference, setReference] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [effort, setEffort] = useState('');
   const [running, setRunning] = useState(false);
-  const {
-    providers, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel, loading,
-  } = useProviderModels({ filter: isEnabledProvider, withEffort: true, silent: true, preselectDefaults: true });
+  const defaultModel = useDefaultModel();
+  const selection = defaultModelSelection(defaultModel);
 
   const pins = refinablePins(board);
   const pickedIds = itemIds.filter((id) => pins.some((pin) => pin.id === id));
   const trimmed = instructions.trim();
   const request = {
-    providerId: selectedProviderId || undefined,
+    ...(selection.providerId ? { providerId: selection.providerId } : {}),
     itemIds: pickedIds,
     instructions: trimmed,
     referenceImage: reference?.filename || null,
@@ -85,8 +81,8 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
     setRunning(true);
     const updated = await refineMoodBoardTaste(board.id, {
       ...request,
-      model: selectedModel || undefined,
-      effort: effort || undefined,
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(selection.effort ? { effort: selection.effort } : {}),
     }, { silent: true }).catch((err) => {
       if (mountedRef.current) toast.error(err?.message || 'Could not refine the design demo');
       return null;
@@ -102,17 +98,7 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
 
   return (
     <div className="space-y-3 rounded-md border border-port-border bg-port-card p-3 text-xs">
-      <ProviderModelSelector
-        providers={providers}
-        selectedProviderId={selectedProviderId}
-        selectedModel={selectedModel}
-        availableModels={availableModels}
-        onProviderChange={setSelectedProviderId}
-        onModelChange={setSelectedModel}
-        effort={effort}
-        onEffortChange={setEffort}
-        disabled={running || loading}
-      />
+      <DefaultModelRunsOn />
 
       <fieldset className="space-y-1.5">
         <legend className="text-gray-300">
@@ -201,7 +187,7 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
         <button
           type="button"
           onClick={refine}
-          disabled={!trimmed || running || !selectedProviderId}
+          disabled={!trimmed || running}
           className="min-h-[36px] rounded bg-port-accent px-3 text-white hover:bg-port-accent/80 disabled:opacity-50"
         >
           {running ? 'Refining…' : 'Refine demo'}
