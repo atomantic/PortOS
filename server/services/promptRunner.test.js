@@ -2859,6 +2859,30 @@ describe('promptRunner — Tier 2 schema/type correction (issue #2350)', () => {
     expect(autoFixer.noteFallbackHandled).toHaveBeenCalledWith({ provider: 'Primary API', model: 'm1' });
   });
 
+  it('skips the generic Tier-2 retry when reasoning exhausted the output token limit (length + usedReasoningAsFallback)', async () => {
+    mockToolkitWithFallback();
+    const primary = apiProvider({ id: 'primary-api', name: 'Primary API', defaultModel: 'm1' });
+    const attemptedProviders = [];
+    runner.executeApiRun.mockImplementation(async ({ provider: p, onData, onComplete }) => {
+      attemptedProviders.push(p.id);
+      if (p.id === 'primary-api') {
+        onData({ text: 'still reasoning when cut off', isReasoning: true });
+        onComplete({ success: true, finishReason: 'length', usedReasoningAsFallback: true });
+      } else {
+        onData('{"ok":true}');
+        onComplete({ success: true, finishReason: 'stop' });
+      }
+    });
+
+    const out = await runPromptThroughProvider({ provider: primary, prompt: 'p', source: 'test', responseSchema: okShape });
+
+    expect(out.text).toBe('{"ok":true}');
+    expect(out.fixTier).toBe(3);
+    expect(out.fallbackProvider).toMatchObject({ id: 'fallback-api' });
+    // Primary ran once; Tier 2 declined the futile identical retry and escalated straight to Tier 3.
+    expect(attemptedProviders).toEqual(['primary-api', 'fallback-api']);
+  });
+
   it('escalates and throws when even the Tier-3 fallback returns an uncoercible response', async () => {
     mockToolkitWithFallback();
     runner.executeApiRun.mockImplementation(async ({ onData, onComplete }) => {

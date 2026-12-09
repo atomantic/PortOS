@@ -58,8 +58,13 @@ describe('extractBoardTaste run timeout', () => {
       }),
     });
 
-    const [{ source, timeout, absoluteTimeoutMs }] = runner.runPromptThroughProvider.mock.calls.at(-1);
-    expect({ source, absoluteTimeoutMs }).toEqual({ source: 'mood-board-extract-taste', absoluteTimeoutMs: 0 });
+    const [{ source, timeout, absoluteTimeoutMs, maxTokens, outputReserveTokens }] = runner.runPromptThroughProvider.mock.calls.at(-1);
+    expect({ source, absoluteTimeoutMs, maxTokens, outputReserveTokens }).toEqual({
+      source: 'mood-board-extract-taste',
+      absoluteTimeoutMs: 0,
+      maxTokens: undefined,
+      outputReserveTokens: undefined,
+    });
     expect(typeof timeout).toBe('function');
     expect(timeout({ type: 'cli', timeout: 300_000 })).toBe(0);
     expect(timeout({ type: 'tui', timeout: 300_000 })).toBe(0);

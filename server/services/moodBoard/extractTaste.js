@@ -313,8 +313,9 @@ export async function extractBoardTaste({ board, providerId, model, effort, meas
       screenshots: screenshots.length ? screenshots : undefined,
       responseSchema: isDesignDemoResponse,
       toolFree: true,
-      maxTokens: 16_000,
-      outputReserveTokens: 16_000,
+      // Leave maxTokens/outputReserveTokens unset so reasoning models (whose
+      // thinking tokens share num_predict/max_tokens) are not cut off
+      // mid-thought before emitting the reference-kit JSON.
       timeout: tasteRunTimeout,
       absoluteTimeoutMs: 0,
     });

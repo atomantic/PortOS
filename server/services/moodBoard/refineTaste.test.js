@@ -99,6 +99,8 @@ describe('refineBoardTaste', () => {
     expect(call.toolFree).toBe(true);
     expect(call.allowFallback).toBe(true);
     expect(call.cwd).toBeUndefined();
+    expect(call.maxTokens).toBeUndefined();
+    expect(call.outputReserveTokens).toBeUndefined();
     expect(call.source).toBe('mood-board-refine-taste');
     expect(call.prompt).toContain('Make the nav denser');
     expect(call.prompt).toContain('OLD');
