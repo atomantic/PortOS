@@ -32,7 +32,6 @@ import { inspectSglangQwenProject, sglangStartBlockedReason } from '../lib/sglan
 import { ensureSglangProjectDir } from './sglangQwenManager.js';
 import { sglangUnsupportedReason } from '../lib/sglangQwenRecipe.js';
 import { getCudaCapability } from '../lib/cudaCapability.js';
-import { findCommandOnPath } from '../lib/processEnv.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { installLlamaServer } from './llamaServerManager.js';
 import { installMtplx, startMtplxServer, MTPLX_UNSUPPORTED_REASON } from './mtplxServerManager.js';
@@ -43,6 +42,7 @@ import { syncRuntimeProviderModels } from './localRuntimeProviderSync.js';
 import { assertDownloadFits } from '../lib/downloadPreflight.js';
 import { controlOllamaServer, installBackend } from './localLlm.js';
 import { detectRuntimeInstallation } from './localRuntimeInstallation.js';
+import { resolveLmsBinary } from './lmStudioManager.js';
 import { provisionVllmQwenProject, readVllmQwenSetupState, startVllmQwenProject } from './vllmQwenManager.js';
 
 /** A short command that only asks a running daemon to do something. */
@@ -357,8 +357,8 @@ const SETUP_ROWS = Object.freeze({
       return result.success ? { success: true, note: result.note } : result;
     },
     async start({ emit }) {
-      // `lms` is the CLI shim installed by `lms bootstrap` from the app; without it there is no headless start.
-      if (!findCommandOnPath('lms')) {
+      // `lms` is the CLI shim installed by `lms bootstrap` / `llmster`; without it there is no headless start.
+      if (!resolveLmsBinary()) {
         return { success: false, error: 'LM Studio\'s `lms` CLI is not on PortOS\'s PATH. Open LM Studio once and run `lms bootstrap`, or start its local server from the app\'s Developer tab.' };
       }
       emit('Starting the LM Studio local server…');

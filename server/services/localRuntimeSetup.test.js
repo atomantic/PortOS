@@ -38,7 +38,10 @@ const localLlm = vi.hoisted(() => ({
   controlOllamaServer: vi.fn(async () => ({ success: true })),
 }));
 vi.mock('./localLlm.js', () => localLlm);
-const lmStudio = vi.hoisted(() => ({ isAppInstalled: vi.fn(() => false) }));
+const lmStudio = vi.hoisted(() => ({
+  isAppInstalled: vi.fn(() => false),
+  resolveLmsBinary: vi.fn(() => pathLookup.findCommandOnPath('lms')),
+}));
 vi.mock('./lmStudioManager.js', () => lmStudio);
 // MTPLX's model cache — this module reads it directly (the checklist's refusals
 // and its `pull-start` download button are phrased for THIS surface, so the

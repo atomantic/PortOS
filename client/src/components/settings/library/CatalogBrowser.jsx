@@ -2,7 +2,7 @@ import { memo, useState } from 'react';
 import { Download, Plus, ExternalLink, Play } from '../../icons';
 import FormField from '../../ui/FormField';
 import BrailleSpinner from '../../BrailleSpinner';
-import { controlOllamaService } from '../../../services/apiLocalLlm.js';
+import { controlLmStudioService, controlOllamaService } from '../../../services/apiLocalLlm.js';
 import { LOCAL_LLM_BACKENDS as BACKENDS, localLlmBackendLabel as labelFor } from '../../../lib/localLlmBackends.js';
 import CatalogSearchPanel from './CatalogSearchPanel';
 import CatalogModelCard from './CatalogModelCard';
@@ -82,7 +82,11 @@ export default memo(function CatalogBrowser({
         <div className="flex items-center gap-2 flex-wrap text-xs text-port-warning">
           <span>
             {selectedData.installed
-              ? `${labelFor(selected)} isn't running — ${selected === 'ollama' ? 'use the controls to start it or keep it running at login.' : 'launch the app and enable the local server.'}`
+              ? selected === 'ollama'
+                ? `${labelFor(selected)} isn't running — use the controls to start it or keep it running at login.`
+                : selectedData.hasCli
+                  ? `${labelFor(selected)}'s local server isn't running — start it here or enable it in the app.`
+                  : `${labelFor(selected)} isn't running — launch the app and enable the local server.`
               : `${labelFor(selected)} isn't installed yet.`}
           </span>
           {!selectedData.installed && selectedData.canAutoInstall && (
@@ -119,6 +123,20 @@ export default memo(function CatalogBrowser({
             >
               {actionInProgress === `ollama-service-${selectedOllamaStartupAction}-models` ? <BrailleSpinner /> : <Play size={12} />}
               {selectedOllamaStartupLabel}
+            </button>
+          )}
+          {selected === 'lmstudio' && selectedData.installed && selectedData.hasCli && (
+            <button
+              onClick={() => runAction(
+                'lmstudio-service-start-models',
+                () => controlLmStudioService('start'),
+                'LM Studio server is running',
+              )}
+              disabled={busy}
+              className={`${btnClass} bg-port-accent/20 hover:bg-port-accent/30 text-port-accent`}
+            >
+              {actionInProgress === 'lmstudio-service-start-models' ? <BrailleSpinner /> : <Play size={12} />}
+              Start LM Studio
             </button>
           )}
         </div>

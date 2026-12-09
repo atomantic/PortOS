@@ -17,7 +17,7 @@ import {
   dirIsMlx, selectPrimaryGguf, selectProjectorGguf, isShardedGguf, lmStudioPublisherRepo, quantFromGgufFilename
 } from '../lib/localLlmDisk.js'
 import { bufferedSpawn } from '../lib/bufferedSpawn.js'
-import { findCommandOnPath } from '../lib/processEnv.js'
+import { adoptPathDirs, findCommandOnPath } from '../lib/processEnv.js'
 
 const AVAILABILITY_CACHE_TTL_MS = 30_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
@@ -609,6 +609,21 @@ function isAppInstalled() {
 }
 
 /**
+ * Locate LM Studio's `lms` CLI: first on PATH, then in `~/.lmstudio/bin`
+ * (where `lms bootstrap` and headless `llmster` place the binary without
+ * updating an already-running PortOS daemon's PATH). Adopts that directory
+ * onto PATH once found so bare-name `lms` invocations work too.
+ */
+function resolveLmsBinary() {
+  const onPath = findCommandOnPath('lms')
+  if (onPath) return onPath
+  const homeBin = join(homedir(), '.lmstudio', 'bin')
+  const inHome = findCommandOnPath('lms', { env: { ...process.env, PATH: homeBin, Path: homeBin } })
+  if (inHome) adoptPathDirs([homeBin])
+  return inHome
+}
+
+/**
  * Run one `lms` subcommand, resolving to `{ success }` or `{ success: false, error }`.
  *
  * Every `lms` call shares the same three failure shapes — the CLI is not on
@@ -625,7 +640,7 @@ function isAppInstalled() {
  * @param {{ timeoutMs: number }} options
  */
 async function runLms(args, { timeoutMs }) {
-  const binary = findCommandOnPath('lms')
+  const binary = resolveLmsBinary()
   if (!binary) {
     return {
       success: false,
@@ -988,6 +1003,7 @@ export {
   getStatus,
   getBaseUrl,
   resetCache,
+  resolveLmsBinary,
   isAppInstalled,
   getLastListError,
   getModelsDir,

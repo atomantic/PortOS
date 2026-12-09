@@ -237,15 +237,15 @@ async function downloadPinned({ url, artifact, expectedBytes, expectedDigest, fe
 let singleton;
 async function production() {
   if (singleton) return singleton;
-  const [{ LOCAL_LLM_CATALOG }, { PATHS, readJSONFile, atomicWrite }, manager, { findCommandOnPath }, { bufferedSpawn }, os] = await Promise.all([
+  const [{ LOCAL_LLM_CATALOG }, { PATHS, readJSONFile, atomicWrite }, manager, { bufferedSpawn }, os] = await Promise.all([
     import('../../lib/localLlmCatalog.js'), import('../../lib/fileUtils.js'), import('../lmStudioManager.js'),
-    import('../../lib/processEnv.js'), import('../../lib/bufferedSpawn.js'), import('node:os'),
+    import('../../lib/bufferedSpawn.js'), import('node:os'),
   ]);
   const path = join(PATHS.data, 'peer-execution-catalog.json');
   singleton = _createPeerCatalogInstaller({ catalog: LOCAL_LLM_CATALOG,
     readReviews: () => readJSONFile(path, [], { strict: true, logError: false }), writeReviews: rows => atomicWrite(path, rows),
     inspectRuntime: async () => {
-      const binary = findCommandOnPath('lms');
+      const binary = manager.resolveLmsBinary();
       if (!binary) fail('PEER_EXECUTION_RUNTIME_UNKNOWN', 'Install and configure LM Studio locally first.');
       // Documented read-only inventory; never runtime get/select/update.
       const result = await bufferedSpawn(binary, ['runtime', 'ls'], { timeoutMs: 10000, shell: false });
