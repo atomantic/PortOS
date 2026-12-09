@@ -22,6 +22,10 @@ vi.mock('../../services/apiTracks.js', () => ({
   saveSuperColliderTake: vi.fn(),
 }));
 vi.mock('../../hooks/useSseProgress', () => ({ useSseProgress: vi.fn() }));
+// The deck's own behavior (decode, transport, seek) is covered in studio/AudioDeck.test.jsx.
+vi.mock('./studio/AudioDeck', () => ({
+  default: ({ url, label }) => <div role="group" aria-label={label} data-url={url} />,
+}));
 
 const CODE = 'Pbind(\\degree, Pseq([0, 2, 4], inf))';
 const READY = { state: 'ready', ready: true, message: 'ready', action: '' };

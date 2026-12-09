@@ -11,6 +11,11 @@
  * optional, and a missing one hides or disables its part. Lane colors come
  * from `studioColor`, the same source the editor uses for sections.
  *
+ * An engine with no score (a live-coded pattern, a rendered audio file)
+ * passes `timeline` instead: `{ seconds, lanes: [{ name, peaks, live? }] }`.
+ * The ruler then counts seconds, and a `live` lane is redrawn every frame
+ * from a peaks array its owner keeps writing into.
+ *
  * The three cards are direct children of a `display: contents` root so the
  * host grid can place them around the editor (transport above it on a
  * phone, the whole deck beside it on a wide screen).
@@ -40,6 +45,8 @@ const SPECTRUM_STEP_MS = 60;
 const FREQ_MARKS = [[63, '63'], [250, '250'], [1000, '1K'], [4000, '4K']];
 const METER_FLOOR_DB = -48;
 
+const minutesLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
 const clockOf = (controls) => ({
   position: controls?.position?.() ?? 0,
   loops: controls?.loops?.() ?? 0,
@@ -59,7 +66,7 @@ function Stat({ label, name, children }) {
   );
 }
 
-function LaneCanvas({ peaks, events, seconds, color }) {
+function LaneCanvas({ peaks, events, seconds, color, live = false }) {
   const canvasRef = useRef(null);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -68,11 +75,20 @@ function LaneCanvas({ peaks, events, seconds, color }) {
       if (ctx) drawLane(ctx, { peaks, events, seconds, color });
     };
     draw();
+    if (live) {
+      let frame = 0;
+      const tick = () => {
+        draw();
+        frame = requestAnimationFrame(tick);
+      };
+      frame = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(frame);
+    }
     if (typeof ResizeObserver !== 'function' || !canvas) return undefined;
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [peaks, events, seconds, color]);
+  }, [peaks, events, seconds, color, live]);
   return <canvas ref={canvasRef} className="block h-full w-full" />;
 }
 
@@ -146,6 +162,24 @@ function Spectrum({ analyser, active }) {
   );
 }
 
+/** A timeline read as a preview: each second is one ruler step and every lane is always awake. */
+function timelinePreview(timeline) {
+  const seconds = Number(timeline?.seconds);
+  const lanes = Array.isArray(timeline?.lanes) ? timeline.lanes : [];
+  if (!(seconds > 0)) return null;
+  return {
+    readable: true,
+    timed: true,
+    hasIntensity: false,
+    bpm: null,
+    bars: null,
+    barCount: Math.max(1, Math.ceil(seconds)),
+    seconds,
+    barSeconds: 1,
+    lanes: lanes.map((lane, trackIndex) => ({ name: String(lane?.name || `lane ${trackIndex + 1}`), trackIndex, intensity: null })),
+  };
+}
+
 function seekRatio(event) {
   const rect = event.currentTarget.getBoundingClientRect();
   if (!rect.width) return 0;
@@ -155,6 +189,7 @@ function seekRatio(event) {
 export default function StudioDeck({
   score = null,
   peaks = null,
+  timeline = null,
   error = '',
   playing = false,
   paused = false,
@@ -162,8 +197,13 @@ export default function StudioDeck({
   canPlay = true,
   controls,
   engineInfo = '',
+  playingLabel = 'Pause',
+  canStop = null,
 }) {
-  const preview = useMemo(() => readScorePreview(score), [score]);
+  const preview = useMemo(() => {
+    const read = readScorePreview(score);
+    return read.readable ? read : timelinePreview(timeline) || read;
+  }, [score, timeline]);
   const laneEvents = useMemo(() => {
     const events = Array.isArray(score?.events) ? score.events : [];
     return preview.lanes.map((lane) => events.filter((event) => event?.track === lane.trackIndex));
@@ -232,7 +272,8 @@ export default function StudioDeck({
   };
 
   const togglePlay = () => {
-    if (playing) controlsRef.current?.pause?.();
+    // An engine that cannot pause restarts instead: its button says so through `playingLabel`.
+    if (playing) (controlsRef.current?.pause ?? controlsRef.current?.start)?.();
     else if (paused) controlsRef.current?.resume?.();
     else controlsRef.current?.start?.();
   };
@@ -247,7 +288,7 @@ export default function StudioDeck({
         togglePlay();
         return true;
       }
-      if (!preview.readable) return false;
+      if (!preview.readable || !controlsRef.current?.seek) return false;
       if (event.key === 'Home') {
         seekTo(0);
         return true;
@@ -260,17 +301,21 @@ export default function StudioDeck({
     },
   });
 
-  const sliderProps = {
-    role: 'slider',
-    'aria-valuemin': 0,
-    'aria-valuemax': Math.max(0, preview.barCount - 1),
-    'aria-valuenow': bar,
-    tabIndex: 0,
-    onClick: seekFromEvent,
-    onKeyDown: onSeekKeyDown,
-  };
+  const seekable = typeof controls?.seek === 'function';
+  const sliderProps = seekable
+    ? {
+      role: 'slider',
+      'aria-valuemin': 0,
+      'aria-valuemax': Math.max(0, preview.barCount - 1),
+      'aria-valuenow': bar,
+      tabIndex: 0,
+      onClick: seekFromEvent,
+      onKeyDown: onSeekKeyDown,
+    }
+    : { role: 'img' };
+  const seekClass = seekable ? 'cursor-pointer' : '';
   const hasLevels = typeof controls?.setTrackLevel === 'function';
-  const rulerStep = preview.barCount > 48 ? 8 : preview.barCount > 16 ? 4 : preview.barCount > 8 ? 2 : 1;
+  const rulerStep = [1, 2, 4, 8, 15, 30, 60, 120].find((step) => preview.barCount / step <= 12) ?? 300;
   const analyser = typeof controls?.analyser === 'function' ? controls.analyser() : null;
   const laneGrid = 'grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-2 @md:grid-cols-[13rem_minmax(0,1fr)]';
 
@@ -279,8 +324,8 @@ export default function StudioDeck({
       <section data-deck="transport" className={`${CARD} order-1 space-y-3 @4xl:order-none`}>
         <div className="flex flex-wrap justify-between gap-x-4 gap-y-2">
           <Stat label="BPM" name="Tempo">{preview.bpm ? Math.round(preview.bpm) : '—'}</Stat>
-          <Stat label="Bars" name="Bar count">{preview.readable ? preview.barCount : '—'}</Stat>
-          <Stat label="Length" name="Song length">{preview.seconds ? `${Math.floor(preview.seconds / 60)}:${String(Math.floor(preview.seconds % 60)).padStart(2, '0')}` : '—'}</Stat>
+          <Stat label="Bars" name="Bar count">{preview.readable && !preview.timed ? preview.barCount : '—'}</Stat>
+          <Stat label="Length" name="Song length">{preview.seconds ? minutesLabel(preview.seconds) : '—'}</Stat>
           <Stat label="Loop" name="Loop count">{clock.loops}</Stat>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -289,22 +334,22 @@ export default function StudioDeck({
               {formatTimecode(clock.position)}
             </div>
             <div aria-label="Current bar" className="mt-1 font-mono text-xs tabular-nums text-gray-400">
-              Bar {preview.readable ? `${String(bar + 1).padStart(2, '0')}.${beat}` : '—'}
+              {preview.timed ? `of ${minutesLabel(preview.seconds)}` : `Bar ${preview.readable ? `${String(bar + 1).padStart(2, '0')}.${beat}` : '—'}`}
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => controls?.stop?.()}
-              disabled={!playing && !paused && !busy}
+              disabled={canStop === null ? !playing && !paused && !busy : !canStop}
               className={GHOST_BTN}
             >
               <Square className="h-4 w-4" />
               <span>Stop</span>
             </button>
             <button type="button" onClick={togglePlay} disabled={busy || !canPlay} className={`${PRIMARY_BTN} min-w-[6.5rem]`}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-              <span>{busy ? 'Loading…' : playing ? 'Pause' : 'Play'}</span>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : playing && controls?.pause ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              <span>{busy ? 'Loading…' : playing ? playingLabel : 'Play'}</span>
             </button>
           </div>
         </div>
@@ -364,7 +409,7 @@ export default function StudioDeck({
           <div ref={lanesRef} className="space-y-1">
             <div className={laneGrid}>
               <span aria-hidden="true" />
-              <div {...sliderProps} aria-label="Song ruler" className="relative h-5 cursor-pointer border-b border-port-border">
+              <div {...sliderProps} aria-label="Song ruler" className={`relative h-5 border-b border-port-border ${seekClass}`}>
                 {Array.from({ length: Math.ceil(preview.barCount / rulerStep) }, (_, index) => index * rulerStep).map((at) => (
                   <span
                     key={at}
@@ -372,7 +417,7 @@ export default function StudioDeck({
                     className="absolute top-0 border-l border-port-border pl-1 font-mono text-[10px] leading-4 text-gray-500"
                     style={{ left: `${(at / preview.barCount) * 100}%` }}
                   >
-                    {at + 1}
+                    {preview.timed ? at : at + 1}
                   </span>
                 ))}
                 <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-port-accent" style={{ left: playhead }} />
@@ -426,10 +471,11 @@ export default function StudioDeck({
                     {...sliderProps}
                     aria-label={`${lane.name} lane`}
                     data-asleep={asleep ? 'true' : 'false'}
-                    className={`relative h-10 cursor-pointer overflow-hidden rounded bg-port-bg transition-opacity @md:h-8 ${asleep ? 'opacity-30' : ''}`}
+                    className={`relative h-10 overflow-hidden rounded bg-port-bg transition-opacity @md:h-8 ${seekClass} ${asleep ? 'opacity-30' : ''}`}
                   >
                     <LaneCanvas
-                      peaks={peaks?.[lane.trackIndex] ?? null}
+                      peaks={(preview.timed ? timeline.lanes[index]?.peaks : peaks?.[lane.trackIndex]) ?? null}
+                      live={preview.timed && !!timeline.lanes[index]?.live}
                       events={laneEvents[index]}
                       seconds={preview.seconds}
                       color={color}

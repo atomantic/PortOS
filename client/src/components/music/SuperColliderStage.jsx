@@ -9,8 +9,8 @@
  *   readiness  → GET status on mount (read-only; never builds or renders)
  *   setup      → explicit "Set up" button streams the image build
  *   render     → "Render preview" queues a media-queue job; progress over SSE
- *   preview    → the validated WAV plays in a normal audio element; a preview
- *                never touches the track
+ *   preview    → the validated WAV plays in the studio deck (transport, spectrum,
+ *                waveform); a preview never touches the track
  *   save       → "Save as take" stores that exact preview, with its provenance
  *                (source, hash, seed, runtime version), as the active take
  *
@@ -23,6 +23,7 @@ import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
 import { useSseProgress } from '../../hooks/useSseProgress';
 import { GHOST_BTN, PRIMARY_BTN } from './designerStyles';
+import AudioDeck from './studio/AudioDeck';
 import {
   cancelSuperColliderRender,
   getSuperColliderStatus,
@@ -203,7 +204,7 @@ export default function SuperColliderStage({
       {stale && <p className="text-xs text-port-warning">The code changed after this preview. Render again to save it.</p>}
       {preview && (
         <div className="space-y-1">
-          <audio controls src={preview.audioUrl} aria-label="SuperCollider preview" className="w-full" />
+          <AudioDeck url={preview.audioUrl} label="SuperCollider preview" engineInfo="SuperCollider · rendered offline" />
           <p className="text-xs text-gray-500">
             Preview only, not saved. Seed {preview.seed}, {preview.settings?.durationSec}s at {preview.settings?.sampleRate} Hz.
             {' '}Saving keeps this exact render with its source, seed and runtime version.

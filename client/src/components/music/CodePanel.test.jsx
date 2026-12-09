@@ -812,7 +812,10 @@ describe('strudelFrame controller', () => {
     expect(walzerHarness.session.stop).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Strudel' }));
-    expect(screen.queryByRole('region', { name: 'Song player' })).toBeNull();
+    // The sandboxed players share the deck: one lane of the output, no score lanes.
+    expect(screen.getByRole('region', { name: 'Song player' })).toBeTruthy();
+    expect(screen.queryByRole('slider', { name: 'kick lane' })).toBeNull();
+    expect(screen.getByRole('img', { name: 'mix lane' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: 'stack(s("sbd*4"), note("c3").s("sawtooth"))' } });
     expect(screen.getByRole('region', { name: 'Layer gain mixer' })).toBeTruthy();
   });

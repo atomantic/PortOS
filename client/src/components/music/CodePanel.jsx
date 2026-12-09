@@ -29,7 +29,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Code2, Loader2, Music, Play, Save, Square, Wand2 } from '../icons';
+import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import toast from '../ui/Toast';
 import ModelInputPreview from '../media/ModelInputPreview';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
@@ -39,6 +39,7 @@ import { clamp, formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
 import StudioDeck from './studio/StudioDeck';
 import StudioEditor from './studio/StudioEditor';
+import { createFrameMeter } from './studio/frameMeter';
 import WalzerStage, { SYNTH_STAGE_ENGINE } from './WalzerStage';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import { previewMusicCode, writeMusicCode } from '../../services/apiMusic.js';
@@ -210,6 +211,22 @@ export default function CodePanel({
   const [recordedSec, setRecordedSec] = useState(0);
   const [takeSec, setTakeSec] = useState(TAKE_SEC.DEFAULT);
   const [scorePlayback, setScorePlayback] = useState(null);
+  // Spectrum, clock and waveform lane of the sandboxed player, fed by its meter reports.
+  const frameMeterRef = useRef(null);
+  if (!frameMeterRef.current) frameMeterRef.current = createFrameMeter();
+  const frameStateRef = useRef('stopped');
+  const takeLengthRef = useRef(TAKE_SEC.DEFAULT);
+  const frameActionsRef = useRef({});
+  const frameControlsRef = useRef(null);
+  if (!frameControlsRef.current) {
+    frameControlsRef.current = {
+      start: () => frameActionsRef.current.play?.(),
+      stop: () => frameActionsRef.current.stop?.(),
+      position: () => (frameStateRef.current === 'stopped' ? 0 : frameMeterRef.current.position()),
+      loops: () => frameMeterRef.current.loops(),
+      analyser: () => frameMeterRef.current.analyser,
+    };
+  }
   const saveContextRef = useRef({});
   const recordingIdRef = useRef(0);
   const pendingRecordingRef = useRef(null);
@@ -282,7 +299,11 @@ export default function CodePanel({
         } else {
           lastSentCodeRef.current = null;
         }
+        if (msg.state !== 'stopped' && frameStateRef.current === 'stopped') frameMeterRef.current.reset(takeLengthRef.current);
+        frameStateRef.current = msg.state;
         setFrameState(msg.state);
+      } else if (msg.type === 'meter') {
+        if (frameStateRef.current !== 'stopped') frameMeterRef.current.accept(msg);
       } else if (msg.type === 'progress') setRecordedSec(Number(msg.seconds) || 0);
       else if (msg.type === 'error') {
         pendingRecordingRef.current = null;
@@ -562,6 +583,13 @@ export default function CodePanel({
     }
   };
   const takeLength = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
+  takeLengthRef.current = takeLength;
+  frameStateRef.current = frameState;
+  frameActionsRef.current = { play, stop };
+  const frameTimeline = useMemo(
+    () => ({ seconds: takeLength, lanes: [{ name: 'mix', peaks: frameMeterRef.current.peaks, live: true }] }),
+    [takeLength],
+  );
   const canSaveTo = !!trackId || !!resolveTrackId;
   const sentPreview = useModelInputPreview(previewMusicCode, {
     description: description.trim(), lyrics: lyrics.trim(), scene, guidance, language,
@@ -809,15 +837,18 @@ export default function CodePanel({
             srcDoc={lang.frameDoc}
             className="h-10 w-full rounded border border-port-border bg-port-bg"
           />
+          <div className="grid gap-3">
+            <StudioDeck
+              timeline={frameTimeline}
+              playing={playing}
+              canPlay={frameReady && hasCode && !savePhase}
+              canStop={frameReady && savePhase !== 'uploading' && (playing || frameState === 'blocked' || savePhase === 'recording')}
+              playingLabel="Re-run"
+              controls={frameControlsRef.current}
+              engineInfo={`${lang.label} ${lang.version}`}
+            />
+          </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={play} disabled={!frameReady || !hasCode || !!savePhase} className={GHOST_BTN}>
-              <Play className="h-4 w-4" />
-              <span>{playing ? 'Re-run' : 'Play'}</span>
-            </button>
-            <button type="button" onClick={stop} disabled={!frameReady || savePhase === 'uploading' || !(playing || frameState === 'blocked' || savePhase === 'recording')} className={GHOST_BTN}>
-              <Square className="h-4 w-4" />
-              <span>Stop</span>
-            </button>
             <button type="button" onClick={save} disabled={disabled || busy || !frameReady || !hasCode || !canSaveTo || filmTooLong} className={PRIMARY_BTN}>
               {savePhase ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               <span>{savePhase === 'recording' ? 'Recording…' : savePhase === 'uploading' ? 'Saving…' : 'Save as take'}</span>
