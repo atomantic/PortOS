@@ -54,4 +54,10 @@ describe('coveringFolder', () => {
     expect(coveringFolder(['/opt/a', `${HOME}/code/b`], HOME)).toBeNull();
     expect(coveringFolder([`${HOME}/code/a`], HOME)).toBe(`${HOME}/code/a`);
   });
+
+  // Below home is not the same as "only code": the panel offers this as an optional shortcut with a
+  // warning, never as the recommended fix.
+  it('can land on a general folder like Documents, which is why it stays optional', () => {
+    expect(coveringFolder([`${HOME}/Documents/work/portos`, `${HOME}/Documents/client/app`], HOME)).toBe(`${HOME}/Documents`);
+  });
 });

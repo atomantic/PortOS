@@ -10,8 +10,8 @@ import { formatCount } from '../../lib/formatters';
  * Whether macOS Spotlight is indexing the code and data folders PortOS works in. Agent worktrees,
  * node_modules and model runtimes churn millions of files, and indexing them keeps mds busy. The
  * check only reads the index (server/lib/spotlightIndexing.js explains why it cannot read the
- * exclusion list); the fix is one Search Privacy entry the operator adds in System Settings, so the
- * panel warns and points there and never blocks anything.
+ * exclusion list); the fix is a Search Privacy entry the operator adds in System Settings on the PortOS
+ * host, so the panel warns and points there and never blocks anything.
  */
 export default function SpotlightPanel() {
   const [result, setResult] = useState(null);
@@ -27,7 +27,10 @@ export default function SpotlightPanel() {
 
   const indexed = result?.supported ? result.dirs.filter((dir) => dir.indexedCount > 0) : [];
   const unknown = result?.supported ? result.dirs.filter((dir) => dir.indexedCount === null) : [];
-  const fixPaths = result?.coverPath ? [result.coverPath] : indexed.map((dir) => dir.path);
+  // The exact indexed folders are the default fix. A shared parent is only an optional shortcut:
+  // being below home does not make it a code folder, so it may hold files the user wants found.
+  const fixPaths = indexed.map((dir) => dir.path);
+  const coverPath = result?.coverPath && indexed.length > 1 && !fixPaths.includes(result.coverPath) ? result.coverPath : null;
   const totalIndexed = indexed.reduce((sum, dir) => sum + dir.indexedCount, 0);
 
   return (
@@ -56,7 +59,7 @@ export default function SpotlightPanel() {
         <div className="mt-4 space-y-3">
           {indexed.length > 0 ? (
             <Banner tone="warning" icon={AlertTriangle}>
-              Spotlight has indexed {formatCount(totalIndexed)} items in your code folders. In System Settings → Spotlight → Search Privacy, click + and add:
+              Spotlight has indexed {formatCount(totalIndexed)} items in your code folders. On the Mac running PortOS, open System Settings → Spotlight → Search Privacy, click + and add:
             </Banner>
           ) : unknown.length === 0 && (
             <Banner tone="success" icon={CheckCircle2}>Spotlight isn't indexing your code folders.</Banner>
@@ -64,26 +67,20 @@ export default function SpotlightPanel() {
 
           {indexed.length > 0 && (
             <div className="space-y-2">
-              {fixPaths.map((path) => (
-                <div key={path} className="flex items-center gap-2">
-                  <code className="min-w-0 flex-1 break-all rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-gray-200">{path}</code>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(path, 'Path copied')}
-                    aria-label={`Copy ${path}`}
-                    className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg border border-port-border bg-port-bg text-gray-200 hover:border-port-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                  >
-                    <Copy size={14} />
-                  </button>
-                </div>
-              ))}
+              {fixPaths.map((path) => <CopyablePath key={path} path={path} />)}
+              {coverPath && (
+                <>
+                  <p className="text-xs text-gray-400">Or add one parent folder instead. It also hides everything else inside it from Spotlight, so use it only if that folder holds just code:</p>
+                  <CopyablePath path={coverPath} />
+                </>
+              )}
               <a
                 href={result.settingsUrl}
                 className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-port-accent/20 px-4 py-2 text-sm text-port-accent hover:bg-port-accent/30"
               >
                 <ExternalLink size={14} /> Open Spotlight settings
               </a>
-              <p className="text-xs text-gray-500">The settings link opens on the Mac running PortOS. In the file picker, Cmd+Shift+G pastes the path.</p>
+              <p className="text-xs text-gray-500">The settings link opens settings on the device you're browsing from, so it only helps when that is the Mac running PortOS. In the file picker, Cmd+Shift+G pastes a path.</p>
             </div>
           )}
 
@@ -105,5 +102,21 @@ export default function SpotlightPanel() {
         </div>
       )}
     </section>
+  );
+}
+
+function CopyablePath({ path }) {
+  return (
+    <div className="flex items-center gap-2">
+      <code className="min-w-0 flex-1 break-all rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-gray-200">{path}</code>
+      <button
+        type="button"
+        onClick={() => copyToClipboard(path, 'Path copied')}
+        aria-label={`Copy ${path}`}
+        className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg border border-port-border bg-port-bg text-gray-200 hover:border-port-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+      >
+        <Copy size={14} />
+      </button>
+    </div>
   );
 }

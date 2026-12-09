@@ -1,5 +1,5 @@
 /**
- * `checkSpotlightIndexing({ dirs })` asks macOS Spotlight how many items it has indexed under each code or data folder and names the one folder whose Search Privacy entry would cover them all.
+ * `checkSpotlightIndexing({ dirs })` asks macOS Spotlight how many items it has indexed under each code or data folder, plus an optional shared parent one Search Privacy entry could cover.
  *
  * The index itself is the only trustworthy read. The Search Privacy list lives in a root-only plist
  * (`/System/Volumes/Data/.Spotlight-V100/VolumeConfiguration.plist`) that PortOS cannot read, and the
@@ -44,9 +44,10 @@ export function collapseNestedDirs(dirs) {
 }
 
 /**
- * The deepest folder holding every path, when it sits strictly below the home folder. One Search
- * Privacy entry there covers them all; at or above home the entry would hide the user's own
- * documents, so none is suggested and each folder stands alone.
+ * The deepest folder holding every path, when it sits strictly below the home folder. It is only an
+ * optional shortcut: being below home does not make it a code folder (`~/Documents` can hold two
+ * checkouts), so the panel offers it beside the exact folders with a warning about what else it
+ * hides. At or above home nothing is offered.
  */
 export function coveringFolder(paths, home = homedir()) {
   if (!paths.length) return null;
