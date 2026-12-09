@@ -36,6 +36,22 @@ describe('MoodBoards index', () => {
       .toEqual(['Delete Amber', 'Delete birch', 'Delete Zebra']);
   });
 
+  it('shows analysis coverage and design-reference status on each card', async () => {
+    listMoodBoards.mockResolvedValue([
+      { id: 'a', name: 'Amber', taste: { palette: [] }, items: [
+        { id: '1', type: 'image', analyzed: true }, { id: '2', type: 'video', analyzed: true }, { id: '3', type: 'text', text: 'n' },
+      ] },
+      { id: 'b', name: 'Birch', items: [{ id: '4', type: 'image', analyzed: true }, { id: '5', type: 'image' }] },
+    ]);
+    await renderPage();
+    const [amber, birch] = screen.getAllByTestId('mood-board-status');
+    expect(amber).toHaveTextContent('All analyzed');
+    expect(amber).toHaveTextContent('Design reference');
+    expect(amber).not.toHaveTextContent('No design reference');
+    expect(birch).toHaveTextContent('1/2 analyzed');
+    expect(birch).toHaveTextContent('No design reference');
+  });
+
   it('offers a call to action with an accessible name when no boards exist', async () => {
     listMoodBoards.mockResolvedValue([]);
     await renderPage();
