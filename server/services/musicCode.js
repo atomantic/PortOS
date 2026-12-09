@@ -23,6 +23,8 @@ import { ServerError } from '../lib/errorHandler.js';
 import { trimTo } from '../lib/textUtils.js';
 import { measureWavAudio, wavDurationMs } from '../lib/wavAudioFile.js';
 import { WALZER_PERMISSIVE_SOUND_NAMES, WALZER_VERSION } from '../lib/walzerSampleCatalog.js';
+import { SONG_SYNTH_VERSION } from '../lib/songSynth/songSynthLanguage.js';
+import { SONG_SYNTH_REFERENCE } from '../lib/songSynth/songSynthReference.js';
 import { readFile } from 'fs/promises';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import * as tracks from './tracks/index.js';
@@ -33,11 +35,13 @@ export { MUSIC_CODE_LANGUAGES, MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js'
 
 const CODE_ENGINE = 'code';
 const CODE_LANGUAGE_RE = /^[a-z0-9]{1,20}$/;
+// Runtimes PortOS ships itself: the server names the version, not the browser.
+const PINNED_RUNTIME_VERSIONS = { walzer: WALZER_VERSION, synth: SONG_SYNTH_VERSION };
 
 /**
  * Provenance for a browser-recorded code take. Absent unless the caller names
- * a language and the accepted source. Walzer's runtime version is the pinned
- * package, not whatever the browser sent.
+ * a language and the accepted source. A runtime PortOS ships (Walzer, PortOS
+ * Synth) records its pinned version, not whatever the browser sent.
  */
 function codeTakeProvenance(raw, { durationSec, measured }) {
   if (!raw || typeof raw !== 'object') return undefined;
@@ -50,9 +54,8 @@ function codeTakeProvenance(raw, { durationSec, measured }) {
     source,
     sourceHash: createHash('sha256').update(source).digest('hex'),
     seed: bounded(raw.seed, 2 ** 31),
-    runtimeVersion: language === 'walzer'
-      ? WALZER_VERSION
-      : String(raw.runtimeVersion || '').trim().slice(0, 40),
+    runtimeVersion: PINNED_RUNTIME_VERSIONS[language]
+      ?? String(raw.runtimeVersion || '').trim().slice(0, 40),
     policyVersion: '1',
     settings: {
       durationSec,
@@ -149,14 +152,29 @@ Return ONLY the module: no prose and no markdown fence. The host strips a fence 
 Compose real music: a melody, a bassline that moves, harmony, and percussion that grooves unless the description asks otherwise. Stay in key and let the song change across its bars instead of repeating one bar.`;
 }
 
+/** The PortOS Synth writing contract: the whole language reference, since no model has seen this language. */
+function buildSynthPrompt(input) {
+  const error = trimTo(input.compileError, 2000);
+  return `You are a composer who writes a song as one JavaScript module in the PortOS Synth language. The host compiles that module and plays it with a built-in synthesizer. There is no audio model, no DAW and no samples.${briefSections(input)}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
+
+Return ONLY the module: no prose and no markdown fence. The host strips a fence if one is present anyway. Use only what this reference lists; it is the complete language, and anything else fails to compile.
+
+${SONG_SYNTH_REFERENCE}
+
+Compose real music: a melody, a bassline that moves, harmony, and percussion that grooves unless the description asks otherwise. Stay in key, give every part a name and a short comment, use .during() so parts enter and leave across the bars instead of repeating one bar, and keep gains low enough that the parts fit in one mix.`;
+}
+
 const PROMPT_BUILDERS = {
+  synth: buildSynthPrompt,
   strudel: buildStrudelPrompt,
   tonejs: buildTonejsPrompt,
   supercollider: buildSupercolliderPrompt,
   walzer: buildWalzerPrompt,
 };
 
-const LANGUAGE_LABELS = { strudel: 'Strudel', tonejs: 'Tone.js', supercollider: 'SuperCollider', walzer: 'Walzer' };
+const LANGUAGE_LABELS = { strudel: 'Strudel', tonejs: 'Tone.js', supercollider: 'SuperCollider', walzer: 'Walzer', synth: 'PortOS Synth' };
+// Languages whose compile error rides along on a revision.
+const COMPILE_ERROR_LANGUAGES = new Set(['walzer', 'synth']);
 
 const assertWritableLanguage = (language) => {
   if (!PROMPT_BUILDERS[language]) {
@@ -191,7 +209,7 @@ export function previewMusicCodePrompt(input = {}) {
     ['lyrics', 'Lyrics / theme', trimTo(input.lyrics, MAX_LYRICS)],
     ['guidance', 'Code guidance', trimTo(input.guidance, MAX_GUIDANCE)],
     ['current', 'Current code (revise)', trimTo(input.current, MUSIC_CODE_MAX)],
-    ...(language === 'walzer'
+    ...(COMPILE_ERROR_LANGUAGES.has(language)
       ? [['compile-error', 'Compile error', trimTo(input.compileError, 2000)]]
       : []),
   ].filter(([, , text]) => text).map(([id, label, text]) => ({ id, label, text }));

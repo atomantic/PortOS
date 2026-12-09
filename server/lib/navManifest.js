@@ -136,6 +136,8 @@ const RAW_NAV_COMMANDS = [
   // Code-written music: its own Music tab. The language rides in the `:id`
   // slot (`/music/code/:language`), so each language is linkable from ⌘K.
   { id: 'nav.create.music-code', path: '/music/code', parentPath: '/music', label: 'Music Code', section: 'Create', tabGroup: 'music', tabId: 'code', tabLabel: 'Code' },
+  { id: 'nav.create.music-code-synth', path: '/music/code/synth', label: 'PortOS Synth Music Code', section: 'Create' },
+  { id: 'nav.create.music-synth-demo', path: '/music/code/synth?demo=1', label: 'Synth Demo Song', section: 'Create' },
   { id: 'nav.create.music-code-strudel', path: '/music/code/strudel', label: 'Strudel Music Code', section: 'Create' },
   { id: 'nav.create.music-code-tonejs', path: '/music/code/tonejs', label: 'Tone.js Music Code', section: 'Create' },
   { id: 'nav.create.music-code-supercollider', path: '/music/code/supercollider', label: 'SuperCollider Music Code', section: 'Create' },

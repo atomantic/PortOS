@@ -7,6 +7,7 @@ import {
 import { renderTrackCode } from '../../services/apiTracks.js';
 import * as codePalette from './codePalette';
 import { WALZER_DEMO_SONG } from './walzerDemoSong';
+import { SONG_SYNTH_DEMO_SONG } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import toast, { Toaster } from '../ui/Toast';
 
 vi.mock('../../services/apiMusic.js', () => ({
@@ -870,6 +871,17 @@ describe('strudelFrame controller', () => {
     renderPanel(studio);
     await act(async () => {});
     expect(screen.getByLabelText(/Walzer code/i)).toHaveValue(WALZER_DEMO_SONG);
+  });
+
+  it('offers PortOS Synth with its own stage and demo song, with no sample setup', async () => {
+    renderPanel({ initialLanguage: 'synth', loadDemo: true });
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'PortOS Synth' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMO_SONG);
+    expect(screen.getByTitle(/PortOS Synth .* compiler/)).toBeInTheDocument();
+    expect(screen.getByText(/built-in sounds/)).toBeInTheDocument();
+    expect(getWalzerStatus).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Set up/ })).toBeNull();
   });
 
   it('opens Walzer from a demo link with the shipped demo song loaded', async () => {

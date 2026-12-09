@@ -88,6 +88,7 @@ export default function MusicCodeStudio() {
         providerPicker={<DefaultModelRunsOn />}
         onRendered={(track) => navigate(`/music/tracks/${encodeURIComponent(track.id)}`)}
         initialLanguage={language || null}
+        defaultLanguage="synth"
         onLanguageChange={(next) => navigate(`/music/code/${next}`, { replace: true })}
         loadDemo={searchParams.get('demo') === '1'}
         onDemoLoaded={clearDemoParam}

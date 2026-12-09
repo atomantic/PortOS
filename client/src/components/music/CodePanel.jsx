@@ -2,7 +2,7 @@
  * CodePanel — the Music Designer's "Code" engine.
  *
  * The chosen AI provider writes the track as code in the picked language
- * (Strudel, Tone.js, SuperCollider or Walzer). The code lands in an editable box, and Play runs it
+ * (Strudel, Tone.js, SuperCollider, Walzer or PortOS Synth). The code lands in an editable box, and Play runs it
  * in a sandboxed player frame (`strudelFrame.js`): an opaque-origin
  * `<iframe sandbox="allow-scripts">` whose CSP blocks all network access. LLM
  * code therefore never runs in the PortOS origin, and an error it throws is
@@ -15,8 +15,9 @@
  * and `fixedLengthSec` (the film's length) join the brief, and `resolveTrackId`
  * creates the soundtrack track on the first save.
  *
- * Walzer also ships a demo song ("Demo song", or `initialLanguage="walzer"`
- * with `loadDemo`) so the engine can be heard without an AI provider.
+ * The score languages (Walzer, PortOS Synth) each ship a demo song ("Demo
+ * song", or `initialLanguage` with `loadDemo`) so the engine can be heard
+ * without an AI provider.
  *
  * `initialLanguage` follows its host: a change switches the panel, and
  * `onLanguageChange` reports the buttons back so the host can keep the
@@ -37,7 +38,7 @@ import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage
 import { clamp, formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
 import WalzerPreview from './WalzerPreview';
-import WalzerStage from './WalzerStage';
+import WalzerStage, { SYNTH_STAGE_ENGINE } from './WalzerStage';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import { previewMusicCode, writeMusicCode } from '../../services/apiMusic.js';
 import { renderTrackCode } from '../../services/apiTracks.js';
@@ -46,6 +47,8 @@ import {
 } from './strudelFrame';
 import { WALZER_VERSION } from './walzerFrame';
 import { WALZER_DEMO_SONG, WALZER_DEMO_TITLE } from './walzerDemoSong';
+import { SYNTH_VERSION } from './synthFrame';
+import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMO_TITLE } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
 import { CODE_PALETTE_NAMES, buildCodePalette } from './codePalette';
 import {
@@ -123,8 +126,22 @@ const LANGUAGES = {
     docsUrl: 'https://dominikscholz.github.io/walzer/',
     version: WALZER_VERSION,
     frameDoc: null,
-    walzerEngine: true,
+    scoreEngine: true,
+    demo: { title: WALZER_DEMO_TITLE, song: WALZER_DEMO_SONG },
     placeholder: 'const kick = sound("bd*4");\nconst bass = note("c2 ~ g1 ~").sound("bass").gain(0.2).duck(0.4);\nconst keys = chord("<Cm7 Abmaj7>").voicing().sound("keys").gain(0.06);\n\nexport default song(\n  { title: "Eight bars", bpm: 104, bars: 4 },\n  { kick, bass, keys },\n);',
+  },
+  // Our own language and engine: compiled in the same kind of zero-network
+  // iframe and played by songSynthEngine.js in an AudioWorklet. Every sound is
+  // synthesized, so there is nothing to install.
+  synth: {
+    label: 'PortOS Synth',
+    docsUrl: null,
+    version: SYNTH_VERSION,
+    frameDoc: null,
+    scoreEngine: true,
+    stageEngine: SYNTH_STAGE_ENGINE,
+    demo: { title: SONG_SYNTH_DEMO_TITLE, song: SONG_SYNTH_DEMO_SONG },
+    placeholder: 'const kick = sound("kick*4");\nconst bass = note("c2 ~ g1 ~").sound("sawtooth").lpf(500).gain(0.8).duck(0.6);\nconst keys = chord("<Cm7 Abmaj7>").voicing().sound("supersaw").gain(0.3).room(0.3);\n\nexport default song(\n  { title: "Eight bars", bpm: 104, bars: 8 },\n  { kick, bass, keys },\n);',
   },
 };
 const DEFAULT_LANGUAGE = 'strudel';
@@ -136,10 +153,12 @@ const DEFAULT_LANGUAGE = 'strudel';
 // A requested language (a `?lang=` link) wins; the stored code is kept only
 // when it was written in that language. `replaced` is the stored code a
 // requested language set aside, so a demo load can still offer it back.
-const readStoredCode = (draftId, requestedLanguage, storageKey = CODE_KEY) => {
+// `fallbackLanguage` is what a host with nothing stored opens on.
+const readStoredCode = (draftId, requestedLanguage, fallbackLanguage, storageKey = CODE_KEY) => {
   const stored = safeReadJsonStorage(storageKey);
   const matches = !!draftId && stored?.trackId === draftId;
-  const storedLanguage = matches && LANGUAGES[stored.language] ? stored.language : DEFAULT_LANGUAGE;
+  const fallback = LANGUAGES[fallbackLanguage] ? fallbackLanguage : DEFAULT_LANGUAGE;
+  const storedLanguage = matches && LANGUAGES[stored.language] ? stored.language : fallback;
   const storedCode = matches && typeof stored.code === 'string' ? stored.code : '';
   if (LANGUAGES[requestedLanguage] && requestedLanguage !== storedLanguage) {
     return { code: '', language: requestedLanguage, replaced: { code: storedCode, language: storedLanguage } };
@@ -151,7 +170,7 @@ export default function CodePanel({
   trackId, disabled = false, description = '', lyrics = '', title = '',
   providerId, model, effort, providerPicker, onRendered,
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
-  initialLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
+  initialLanguage = null, defaultLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
   storageKey = CODE_KEY,
 }) {
   const mountedRef = useMounted();
@@ -162,7 +181,7 @@ export default function CodePanel({
   const undoSnapshotRef = useRef(null);
   const draftGainsRef = useRef({});
   const draftId = draftKey || trackId;
-  const initialStored = useMemo(() => readStoredCode(draftId, initialLanguage, storageKey), [draftId]);
+  const initialStored = useMemo(() => readStoredCode(draftId, initialLanguage, defaultLanguage, storageKey), [draftId]);
   const [code, setCode] = useState(initialStored.code);
   const [language, setLanguage] = useState(initialStored.language);
   const [draftGains, setDraftGains] = useState({});
@@ -180,7 +199,7 @@ export default function CodePanel({
   const [savePhase, setSavePhase] = useState(null);
   const [recordedSec, setRecordedSec] = useState(0);
   const [takeSec, setTakeSec] = useState(TAKE_SEC.DEFAULT);
-  const [walzerPlayback, setWalzerPlayback] = useState(null);
+  const [scorePlayback, setScorePlayback] = useState(null);
   const saveContextRef = useRef({});
   const recordingIdRef = useRef(0);
   const pendingRecordingRef = useRef(null);
@@ -334,13 +353,15 @@ export default function CodePanel({
   // Put the shipped demo song in the editor. Code it replaces (in any
   // language) comes back, language and all, from the toast's Undo, so loading
   // the demo never silently loses work.
-  const loadWalzerDemo = (previous = { code, language }) => {
-    if (language !== 'walzer') switchLanguage('walzer');
+  const loadDemoSong = (target, previous = { code, language }) => {
+    const demo = LANGUAGES[target]?.demo;
+    if (!demo) return;
+    if (language !== target) switchLanguage(target);
     undoSnapshotRef.current = null;
-    setCode(WALZER_DEMO_SONG);
-    rememberCode(WALZER_DEMO_SONG, 'walzer');
-    const kept = previous?.code?.trim() && previous.code !== WALZER_DEMO_SONG ? previous : null;
-    showBoardUndoToast(`Loaded "${WALZER_DEMO_TITLE}". Press Play to hear it.`, kept && (async () => {
+    setCode(demo.song);
+    rememberCode(demo.song, target);
+    const kept = previous?.code?.trim() && previous.code !== demo.song ? previous : null;
+    showBoardUndoToast(`Loaded "${demo.title}". Press Play to hear it.`, kept && (async () => {
       if (languageRef.current !== kept.language) switchLanguage(kept.language);
       setCode(kept.code);
       rememberCode(kept.code, kept.language);
@@ -348,10 +369,11 @@ export default function CodePanel({
     }), !!kept);
   };
 
-  // A demo link (`?lang=walzer&demo=1`) opens Walzer with the demo loaded.
+  // A demo link (`/music/code/synth?demo=1`) opens that language with its demo
+  // loaded; a link that names no score language gets the Walzer demo.
   useEffect(() => {
     if (!loadDemo) return;
-    if (!busy) loadWalzerDemo(initialStored.replaced || { code, language });
+    if (!busy) loadDemoSong(LANGUAGES[initialLanguage]?.demo ? initialLanguage : 'walzer', initialStored.replaced || { code, language });
     onDemoLoaded?.();
   }, [loadDemo]);
 
@@ -365,7 +387,7 @@ export default function CodePanel({
       ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
       guidance: guidance.trim() || undefined,
       ...(mode === 'revise' && code.trim() ? { current: code } : {}),
-      ...(mode === 'revise' && language === 'walzer' && walzerPlayback?.error ? { compileError: walzerPlayback.error } : {}),
+      ...(mode === 'revise' && LANGUAGES[language].scoreEngine && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
       language,
       providerId: providerId || undefined,
       model: model || undefined,
@@ -425,14 +447,14 @@ export default function CodePanel({
     post({ type: 'record', code, seconds, recordingId });
   };
 
-  // Walzer records the parent player, not the compile iframe. The source stored
+  // A score language saves from the page's player, not the compile iframe. The source stored
   // on the take is the last accepted module, so a broken edit is never saved.
-  const saveWalzer = async () => {
-    const playback = walzerPlayback;
+  const saveScoreTake = async () => {
+    const playback = scorePlayback;
     if (!playback?.score || playback.error || !playback.ready || !playback.source?.trim() || filmTooLong) {
       if (!playback?.score || !playback?.source?.trim()) toast.error('Play the song before saving a take.');
       else if (playback.error) toast.error('Fix the compile error before saving. The broken edit is not recorded.');
-      else if (!playback.ready) toast.error('Walzer sounds are not installed yet. Run setup first.');
+      else if (!playback.ready) toast.error(`${LANGUAGES[language].label} sounds are not installed yet. Run setup first.`);
       return;
     }
     const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
@@ -444,7 +466,7 @@ export default function CodePanel({
     const wav = await playback.controls.record(seconds, (sec) => {
       if (mountedRef.current) setRecordedSec(sec);
     }).catch((err) => {
-      toast.error(err?.message || 'Could not record the Walzer take');
+      toast.error(err?.message || `Could not record the ${LANGUAGES[language].label} take`);
       return null;
     });
     if (!mountedRef.current) return;
@@ -454,9 +476,9 @@ export default function CodePanel({
     }
     const score = playback.score;
     await uploadTake(targetTrackId, wav, seconds, {
-      codeLanguage: 'walzer',
+      codeLanguage: language,
       codeSource: playback.source,
-      runtimeVersion: WALZER_VERSION,
+      runtimeVersion: LANGUAGES[language].version,
       ...(Number.isInteger(score.seed) ? { seed: score.seed } : {}),
       ...(Number.isFinite(score.bpm) ? { tempoBpm: Math.round(score.bpm) } : {}),
     });
@@ -466,7 +488,7 @@ export default function CodePanel({
   const playing = frameState === 'playing';
   const lang = LANGUAGES[language];
   const serverRendered = !!lang.serverRendered;
-  const isWalzer = !!lang.walzerEngine;
+  const isScoreEngine = !!lang.scoreEngine;
   const parsedLayers = useMemo(
     () => (language === 'strudel' ? parseStrudelLayers(code) : null),
     [code, language],
@@ -531,7 +553,7 @@ export default function CodePanel({
   const sentPreview = useModelInputPreview(previewMusicCode, {
     description: description.trim(), lyrics: lyrics.trim(), scene, guidance, language,
     ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
-    ...(language === 'walzer' && code.trim() && walzerPlayback?.error ? { compileError: walzerPlayback.error } : {}),
+    ...(lang.scoreEngine && code.trim() && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
   }, { enabled: !!brief && !filmTooLong });
 
   return (
@@ -539,8 +561,10 @@ export default function CodePanel({
       <p className="text-sm text-gray-400">
         {serverRendered
           ? <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and PortOS renders it offline in a contained runtime. Edit the code freely, preview the render, then save it as a take.</>
-          : isWalzer
-            ? <>Write a <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> song module with named parts. PortOS compiles it in a network-blocked sandbox, validates every sound against the bundled permissive set, and plays it locally with the pinned WASM engine.</>
+          : isScoreEngine
+            ? lang.stageEngine
+              ? <>Write a {lang.label} song module with named parts. PortOS compiles it in a network-blocked sandbox and plays it with its own built-in synth engine: no samples, nothing to install.</>
+              : <>Write a <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> song module with named parts. PortOS compiles it in a network-blocked sandbox, validates every sound against the bundled permissive set, and plays it locally with the pinned WASM engine.</>
             : <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and your browser plays it in a sandboxed player. Edit the code freely, then save a recording of it as a take.{language === 'strudel' && <> Built-in sounds: oscillators, noises, <code>sbd</code>, and local hits <code>bd</code>, <code>sd</code>, <code>hh</code>, <code>oh</code>, <code>pluck</code> (<code>samples(...)</code>, URLs, and other sample names are blocked).</>}</>}
       </p>
 
@@ -692,29 +716,31 @@ export default function CodePanel({
           disabled={disabled || !!writing || filmTooLong}
           onRendered={onRendered}
         />
-      ) : isWalzer ? (
+      ) : isScoreEngine ? (
         <>
           <WalzerStage
+            key={language}
+            {...(lang.stageEngine ? { engine: lang.stageEngine } : {})}
             code={code}
             disabled={disabled}
             onErrorLine={(message) => selectErrorLine(editorRef.current, message)}
-            onPlayback={setWalzerPlayback}
+            onPlayback={setScorePlayback}
           />
-          {walzerPlayback?.score && (
+          {scorePlayback?.score && (
             <WalzerPreview
-              score={walzerPlayback.score}
-              error={walzerPlayback.error}
-              playing={walzerPlayback.playing}
-              paused={walzerPlayback.paused}
-              busy={walzerPlayback.busy}
-              controls={walzerPlayback.controls}
+              score={scorePlayback.score}
+              error={scorePlayback.error}
+              playing={scorePlayback.playing}
+              paused={scorePlayback.paused}
+              busy={scorePlayback.busy}
+              controls={scorePlayback.controls}
             />
           )}
           <div className="flex flex-wrap items-end gap-2">
             <button
               type="button"
-              onClick={() => loadWalzerDemo()}
-              disabled={disabled || busy || code === WALZER_DEMO_SONG}
+              onClick={() => loadDemoSong(language)}
+              disabled={disabled || busy || code === lang.demo.song}
               className={code.trim() ? GHOST_BTN : PRIMARY_BTN}
             >
               <Music className="h-4 w-4" />
@@ -722,8 +748,8 @@ export default function CodePanel({
             </button>
             <button
               type="button"
-              onClick={saveWalzer}
-              disabled={disabled || busy || filmTooLong || !canSaveTo || !walzerPlayback?.score || !walzerPlayback?.ready || !!walzerPlayback?.error}
+              onClick={saveScoreTake}
+              disabled={disabled || busy || filmTooLong || !canSaveTo || !scorePlayback?.score || !scorePlayback?.ready || !!scorePlayback?.error}
               className={PRIMARY_BTN}
             >
               {savePhase ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -735,14 +761,16 @@ export default function CodePanel({
               </span>
             )}
           </div>
-          {!walzerPlayback?.score && (
+          {!scorePlayback?.score && (
             <p className="text-xs text-gray-500">Play the song before saving a take.</p>
           )}
-          {walzerPlayback?.error && (
+          {scorePlayback?.error && (
             <p role="status" className="text-xs text-gray-500">Fix the compile error before saving. The broken edit is not recorded.</p>
           )}
           <p className="text-xs text-gray-500">
-            Saving plays the accepted song for {takeLength}s and records it from the player.
+            {lang.stageEngine
+              ? `Saving renders ${takeLength}s of the accepted song; it takes a few seconds.`
+              : `Saving plays the accepted song for ${takeLength}s and records it from the player.`}
           </p>
         </>
       ) : (

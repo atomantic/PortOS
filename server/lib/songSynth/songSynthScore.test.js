@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { compileSongSynth } from './songSynthLanguage.js';
+import { songSynthPreview, validateSongSynthScore } from './songSynthScore.js';
+import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMO_TITLE } from './songSynthDemo.js';
+import { SONG_SYNTH_EXAMPLE, SONG_SYNTH_REFERENCE } from './songSynthReference.js';
+import { renderSongSynth } from './songSynthEngine.js';
+
+const compiled = () => JSON.parse(JSON.stringify(compileSongSynth(`
+  const kick = sound("kick*4");
+  const lead = note("c4 e4").lpf(900).buslpf(sine.exp(200, 4000));
+  export default song({ title: "T", bpm: 120, bars: 2 }, { kick, 0.5: { lead } });`)));
+
+describe('song synth score validation', () => {
+  it('accepts a compiled score and rebuilds it without unknown keys', () => {
+    const raw = compiled();
+    raw.extra = 'x';
+    raw.tracks[0].layers[0].notes[0].evil = 'x';
+    raw.tracks[1].layers[0].bus.unknown = 1;
+    const checked = validateSongSynthScore(raw);
+    expect(checked.ok).toBe(true);
+    expect(checked.score.extra).toBeUndefined();
+    expect(checked.score.tracks[0].layers[0].notes[0]).toEqual({ t: 0, d: 0.5, s: 'kick' });
+    expect(checked.score.tracks[1].layers[0].bus.unknown).toBeUndefined();
+    expect(checked.score.tracks[1].intensity).toBe(0.5);
+    expect(checked.score.seconds).toBe(4);
+  });
+
+  it('clamps numbers into range instead of trusting the sandbox', () => {
+    const raw = compiled();
+    raw.tracks[1].layers[0].notes[0].p.lpf = 9e9;
+    raw.tracks[1].layers[0].bus.buslpf.high = 9e9;
+    const checked = validateSongSynthScore(raw);
+    expect(checked.score.tracks[1].layers[0].notes[0].p.lpf).toBe(20000);
+    expect(checked.score.tracks[1].layers[0].bus.buslpf.high).toBe(20000);
+  });
+
+  it.each([
+    ['a foreign object', () => ({ format: 'other' }), /did not compile/],
+    ['an unknown sound', (raw) => { raw.tracks[0].layers[0].notes[0].s = 'https://example.com/a.wav'; return raw; }, /not built in/],
+    ['a non-finite time', (raw) => { raw.tracks[0].layers[0].notes[0].t = 'NaN'; return raw; }, /outside the song/],
+    ['a bad signal', (raw) => { raw.tracks[1].layers[0].bus.buslpf = { shape: 'evil' }; return raw; }, /unusable effect/],
+    ['a bad control type', (raw) => { raw.tracks[1].layers[0].notes[0].p.lpf = {}; return raw; }, /unusable "lpf"/],
+    ['duplicate names', (raw) => { raw.tracks[1].name = 'kick'; return raw; }, /its own name/],
+    ['no tempo', (raw) => { raw.bpm = Infinity; return raw; }, /tempo/],
+  ])('rejects %s', (_label, mutate, pattern) => {
+    const checked = validateSongSynthScore(mutate(compiled()));
+    expect(checked.ok).toBe(false);
+    expect(checked.error).toMatch(pattern);
+  });
+
+  it('pictures a score as tracks and note onsets for the lane view', () => {
+    const preview = songSynthPreview(validateSongSynthScore(compiled()).score);
+    expect(preview).toMatchObject({ bpm: 120, bars: 2, seconds: 4, tracks: [{ name: 'kick' }, { name: 'lead', intensity: 0.5 }] });
+    expect(preview.events).toHaveLength(12);
+    expect(preview.events[0]).toEqual({ t: 0, d: 0.5, track: 0 });
+  });
+});
+
+describe('shipped song synth sources', () => {
+  it('the demo song compiles, validates and plays without clipping', () => {
+    const checked = validateSongSynthScore(JSON.parse(JSON.stringify(compileSongSynth(SONG_SYNTH_DEMO_SONG))));
+    expect(checked.ok).toBe(true);
+    expect(checked.score.title).toBe(SONG_SYNTH_DEMO_TITLE);
+    expect(checked.score.tracks.length).toBeGreaterThanOrEqual(8);
+    // Bars 8-10: the full groove.
+    const { left } = renderSongSynth(checked.score, { sampleRate: 11025, seconds: checked.score.barSeconds * 10 });
+    const from = Math.round(checked.score.barSeconds * 8 * 11025);
+    let max = 0;
+    for (let i = from; i < left.length; i += 1) max = Math.max(max, Math.abs(left[i]));
+    expect(left.every(Number.isFinite)).toBe(true);
+    expect(max).toBeGreaterThan(0.3);
+    expect(max).toBeLessThanOrEqual(0.999);
+  });
+
+  it('the reference names every method and its example compiles', () => {
+    expect(validateSongSynthScore(compileSongSynth(SONG_SYNTH_EXAMPLE)).ok).toBe(true);
+    for (const name of ['lpf', 'vowel', 'buslpf', 'delaysync', 'duck', 'during', 'voicing', 'arp', 'stack']) {
+      expect(SONG_SYNTH_REFERENCE).toContain(name);
+    }
+  });
+});
