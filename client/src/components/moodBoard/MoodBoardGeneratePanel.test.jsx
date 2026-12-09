@@ -43,7 +43,7 @@ describe('Generate more', () => {
     const button = screen.getByRole('button', { name: 'Generate images' });
     await waitFor(() => expect(button).toBeEnabled());
     expect(screen.getByText(/text, not image pixels/)).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /Model: Writer API · chosen-model · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Writer API · chosen-model · high/ })).toBeInTheDocument();
     fireEvent.click(button); fireEvent.click(button);
     expect(mocks.generate).toHaveBeenCalledTimes(1);
     expect(mocks.generate.mock.calls[0][1]).toMatchObject({ providerId: 'writer', model: 'chosen-model', effort: 'high', count: 1, render: { width: 1024, height: 576 } });
@@ -59,7 +59,7 @@ describe('Generate more', () => {
 
   it('sends no provider in Auto mode', async () => {
     await open();
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     const button = screen.getByRole('button', { name: 'Generate images' });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);

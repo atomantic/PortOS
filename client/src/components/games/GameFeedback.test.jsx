@@ -2,30 +2,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: vi.fn().mockResolvedValue({}),
-}));
 vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'codex', name: 'Codex' }),
 }));
 
-import { getSettings } from '../../services/apiAppShell.js';
 import { getActiveProvider } from '../../services/apiProviders.js';
 import GameFeedback from './GameFeedback.jsx';
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
-  getSettings.mockResolvedValue({});
+  localStorage.removeItem('portos.defaultModel.browserPick');
   getActiveProvider.mockResolvedValue({ id: 'codex', name: 'Codex' });
 });
 
 describe('GameFeedback', () => {
   it('submits the fixed default model and sends no provider in Auto', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'codex', model: 'gpt-5.6-terra', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'codex', providerName: 'Codex', model: 'gpt-5.6-terra', effort: 'high' }));
     const onSubmit = vi.fn(async () => true);
     const view = render(<GameFeedback history={[]} submitting={false} onSubmit={onSubmit} />);
 
@@ -41,10 +35,10 @@ describe('GameFeedback', () => {
     });
     view.unmount();
 
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     onSubmit.mockClear();
     render(<GameFeedback history={[]} submitting={false} onSubmit={onSubmit} />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Review request'), 'Check balance.');
     await userEvent.click(screen.getByRole('button', { name: 'Request feedback' }));
     expect(onSubmit).toHaveBeenCalledWith({ prompt: 'Check balance.' });

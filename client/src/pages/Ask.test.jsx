@@ -38,8 +38,9 @@ function showAsk(path = '/ask') {
 
 describe('Ask', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.resetAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'text-api', name: 'Text API' });
     listAskConversations.mockResolvedValue({ conversations: [] });
     streamAskTurn.mockResolvedValue();
@@ -68,9 +69,7 @@ describe('Ask', () => {
   });
 
   it('switches mode, filters conversation titles, uses the global default model, and sends selected scope with local date bounds', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'text-api', model: 'text-model', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'text-api', providerName: 'Text API', model: 'text-model', effort: '' }));
     listAskConversations.mockResolvedValue({ conversations: [
       { id, title: 'Garden notes', mode: 'ask' },
       { id: 'ask_234567890_abcdef01', title: 'Planning notes', mode: 'ask' },
@@ -112,9 +111,9 @@ describe('Ask', () => {
     unmount();
 
     streamAskTurn.mockClear();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     showAsk();
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Question' }), 'Auto question');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(streamAskTurn).toHaveBeenCalledTimes(1);

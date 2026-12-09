@@ -718,7 +718,7 @@ describe('PipelineManuscriptEditor', () => {
     });
     const view = renderEditor();
     await screen.findByText('My Series');
-    expect(await screen.findByRole('button', { name: /Model: Anthropic · claude-haiku/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Anthropic · claude-haiku/ })).toBeInTheDocument();
 
     revealFromIndex('The ending is abrupt');
     fireEvent.click(await screen.findByText('Generate fix'));
@@ -730,7 +730,7 @@ describe('PipelineManuscriptEditor', () => {
     localStorage.removeItem('portos.defaultModel.browserPick');
     renderEditor();
     await screen.findByText('My Series');
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     revealFromIndex('The ending is abrupt');
     fireEvent.click(await screen.findByText('Generate fix'));
     await waitFor(() => expect(api.generatePipelineManuscriptFix).toHaveBeenCalledTimes(2));
@@ -745,7 +745,7 @@ describe('PipelineManuscriptEditor', () => {
     });
     renderEditor();
     await screen.findByText('My Series');
-    expect(await screen.findByRole('button', { name: /Model: OpenAI · gpt-5/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: OpenAI · gpt-5/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Run editorial review'));
 

@@ -26,16 +26,15 @@ const TRANSCRIPT = 'This is a spoken transcript long enough to exceed the one hu
 
 describe('VoiceStyleTab', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', differences: [] });
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
     const { unmount } = render(<VoiceStyleTab />);
     expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
@@ -47,9 +46,9 @@ describe('VoiceStyleTab', () => {
     unmount();
 
     compareSpokenWrittenStyle.mockClear();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     render(<VoiceStyleTab />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
     await waitFor(() => expect(compareSpokenWrittenStyle).toHaveBeenCalledWith(

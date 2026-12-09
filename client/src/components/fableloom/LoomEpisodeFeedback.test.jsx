@@ -43,7 +43,7 @@ describe('LoomEpisodeFeedback', () => {
       />,
     );
 
-    expect(await screen.findByRole('button', { name: /Model: Codex · gpt-5 · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Codex · gpt-5 · high/ })).toBeInTheDocument();
     await user.type(screen.getByLabelText('What should change?'), 'Make the opening urgent.');
     await user.click(screen.getByRole('button', { name: 'Apply AI feedback' }));
 
@@ -63,7 +63,7 @@ describe('LoomEpisodeFeedback', () => {
   it('sends no provider in Auto mode', async () => {
     const user = userEvent.setup();
     render(<LoomEpisodeFeedback open loom={loom} episode={episode} onLoomUpdate={vi.fn()} />);
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     await user.type(screen.getByLabelText('What should change?'), 'Tighten the ending.');
     await user.click(screen.getByRole('button', { name: 'Apply AI feedback' }));
     await waitFor(() => expect(feedbackLoomEpisode).toHaveBeenCalledTimes(1));

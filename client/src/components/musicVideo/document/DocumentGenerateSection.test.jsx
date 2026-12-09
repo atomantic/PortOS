@@ -31,16 +31,15 @@ const PROJECT = { id: 'mv-1', composition: { mode: 'document' } };
 
 describe('DocumentGenerateSection', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     generateMusicVideoMixedMediaDocument.mockResolvedValue({ project: PROJECT });
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     const run = vi.fn(async (_name, fn) => fn());
     const { unmount } = render(
       <DocumentGenerateSection project={PROJECT} doc={null} busy={null} run={run} audioUrl={null} />,
@@ -56,9 +55,9 @@ describe('DocumentGenerateSection', () => {
     unmount();
 
     generateMusicVideoMixedMediaDocument.mockClear();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     render(<DocumentGenerateSection project={PROJECT} doc={null} busy={null} run={run} audioUrl={null} />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Generate mixed-media composition/i }));
     await waitFor(() => expect(generateMusicVideoMixedMediaDocument).toHaveBeenCalledWith(
       'mv-1',

@@ -156,7 +156,7 @@ describe('Casting design rounds', () => {
   it('sends no provider in Auto and sends the fixed selection when writing face designs', async () => {
     spreadCatalogDesign.mockResolvedValue({ lines: ['A', 'B', 'C', 'D'] });
     const view = mount();
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Idea'), { target: { value: 'Weather-worn navigator' } });
     fireEvent.click(screen.getByRole('button', { name: /Write 4 different faces/ }));
     await waitFor(() => expect(spreadCatalogDesign).toHaveBeenCalledTimes(1));
@@ -165,7 +165,7 @@ describe('Casting design rounds', () => {
 
     localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'example-api', providerName: 'Example API', model: 'face-writer', effort: 'high' }));
     mount();
-    expect(await screen.findByRole('button', { name: /Model: Example API · face-writer · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example API · face-writer · high/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Idea'), { target: { value: 'Weather-worn navigator' } });
     fireEvent.click(screen.getByRole('button', { name: /Write 4 different faces/ }));
     await waitFor(() => expect(spreadCatalogDesign).toHaveBeenCalledTimes(2));

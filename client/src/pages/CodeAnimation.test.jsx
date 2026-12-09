@@ -447,7 +447,7 @@ describe('Code Animation page', () => {
     onTestFinished(() => getActiveProvider.mockResolvedValue({ id: 'api-1', name: 'Example API' }));
     generateCodeAnimationBrief.mockResolvedValue({ brief: { title: 'Example' }, llm: { provider: 'api-1', model: 'model-x', runId: 'run-c' } });
     await renderPage();
-    expect(await screen.findByRole('button', { name: /Model: Example API · model-x · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example API · model-x · high/ })).toBeInTheDocument();
     await user.type(screen.getByLabelText(/starting idea/i), 'an example idea');
     await user.click(screen.getByRole('button', { name: /write brief/i }));
     await waitFor(() => expect(generateCodeAnimationBrief).toHaveBeenCalledTimes(1));

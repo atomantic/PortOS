@@ -41,10 +41,9 @@ const FAMILY_OPTIONS = [
 
 describe('ThreejsModels', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'vision-api', model: 'vision-pro', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'vision-api', providerName: 'Vision API', model: 'vision-pro', effort: '' }));
     getActiveProvider.mockResolvedValue({ id: 'vision-api', name: 'Vision API' });
     listThreejsModels.mockResolvedValue([]);
     listThreejsModelFamilies.mockResolvedValue(FAMILY_OPTIONS);
@@ -81,7 +80,7 @@ describe('ThreejsModels', () => {
   });
 
   it('omits providerId and model in Auto mode', async () => {
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     createThreejsModel.mockResolvedValue({ id: 'threejs-example', status: 'generating' });
     render(
       <MemoryRouter initialEntries={['/3d/threejs?image=example-robot.png']}>
@@ -92,7 +91,7 @@ describe('ThreejsModels', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Generate model' }));
 
     await waitFor(() => expect(createThreejsModel).toHaveBeenCalledWith({
@@ -216,7 +215,7 @@ describe('ThreejsModels', () => {
 describe('ThreejsModels failed list read', () => {
   it('shows a Retry instead of the empty copy, and recovers on Retry', async () => {
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'vision-api', name: 'Vision API' });
     listThreejsModelFamilies.mockResolvedValue(FAMILY_OPTIONS);
     listThreejsModels.mockRejectedValueOnce(new Error('503 down')).mockResolvedValue([

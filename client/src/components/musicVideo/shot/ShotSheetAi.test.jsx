@@ -2,14 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ShotSheetAi from './ShotSheetAi.jsx';
 import { proposeMusicVideoShotSheet } from '../../../services/apiMusicVideo.js';
-import { getSettings } from '../../../services/apiAppShell.js';
 import { getActiveProvider } from '../../../services/apiProviders.js';
 
 vi.mock('../../../services/apiMusicVideo.js', () => ({ proposeMusicVideoShotSheet: vi.fn() }));
-vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: vi.fn().mockResolvedValue({}),
-}));
 vi.mock('../../../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'p1', name: 'Provider One' }),
@@ -19,8 +14,9 @@ vi.mock('../../media/SentPromptPanel.jsx', () => ({ default: () => null }));
 const row = (sceneId, label, shotSheet, extra = {}) => ({ scene: { sceneId, label, shotSheet, framePrompt: 'Old frame', prompt: 'Old motion', ...extra }, sheet: shotSheet || {} });
 const projectOf = (rows) => ({ id: 'p', cameras: [{ id: 'vhs', name: 'VHS', kind: 'in-world' }], scenes: rows.map((entry) => entry.scene) });
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
-  getSettings.mockResolvedValue({});
+  localStorage.removeItem('portos.defaultModel.browserPick');
   getActiveProvider.mockResolvedValue({ id: 'p1', name: 'Provider One' });
 });
 
@@ -162,15 +158,13 @@ describe('ShotSheetAi', () => {
     proposeMusicVideoShotSheet.mockResolvedValue({ shots: [] });
     const rows = [row('a', 'Shot 1', {})];
     const view = render(<ShotSheetAi project={projectOf(rows)} disabled={false} onApply={vi.fn()} rows={rows} />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Fill empty columns/ }));
     await waitFor(() => expect(proposeMusicVideoShotSheet).toHaveBeenCalledTimes(1));
     expect(proposeMusicVideoShotSheet.mock.calls[0][1]).not.toHaveProperty('providerId');
     view.unmount();
 
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'p1', model: 'shot-model', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'p1', providerName: 'Provider One', model: 'shot-model', effort: 'high' }));
     render(<ShotSheetAi project={projectOf(rows)} disabled={false} onApply={vi.fn()} rows={rows} />);
     expect(await screen.findByRole('button', { name: /Default model: Provider One · shot-model · high/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Fill empty columns/ }));

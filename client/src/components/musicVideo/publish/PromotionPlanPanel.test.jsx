@@ -2,10 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
-vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: vi.fn().mockResolvedValue({}),
-}));
 vi.mock('../../../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'api-1', name: 'Example API' }),
@@ -15,7 +11,6 @@ vi.mock('../../../services/apiMusicVideo.js', () => ({
   planMusicVideoPromotion: vi.fn(),
 }));
 
-import { getSettings } from '../../../services/apiAppShell.js';
 import { getActiveProvider } from '../../../services/apiProviders.js';
 import { getMusicVideoPromotionPlan, planMusicVideoPromotion } from '../../../services/apiMusicVideo.js';
 import PromotionPlanPanel from './PromotionPlanPanel.jsx';
@@ -24,8 +19,9 @@ const renderPanel = () => render(<MemoryRouter><PromotionPlanPanel project={{ id
 
 describe('PromotionPlanPanel', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'api-1', name: 'Example API' });
   });
 
@@ -33,7 +29,7 @@ describe('PromotionPlanPanel', () => {
     getMusicVideoPromotionPlan.mockResolvedValue({ steps: [] });
     planMusicVideoPromotion.mockResolvedValue({ created: [{ id: 't1', title: 'Post the opening clip', dueAt: '2026-10-07T16:30:00.000Z' }] });
     const view = renderPanel();
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /Plan promotion/ })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Who to reach (optional)'), { target: { value: 'People into AI consciousness' } });
@@ -45,9 +41,7 @@ describe('PromotionPlanPanel', () => {
     expect(screen.getByRole('button', { name: /Plan again/ })).toBeTruthy();
     view.unmount();
 
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'api-1', model: 'promo-model', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'api-1', providerName: 'Example API', model: 'promo-model', effort: '' }));
     renderPanel();
     expect(await screen.findByRole('button', { name: /Default model: Example API · promo-model/ })).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Plan promotion/ })); });

@@ -196,7 +196,7 @@ describe('LoomSeriesPlan', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'AI editor' }));
     fireEvent.click(screen.getByText('Manual AI plan tools'));
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /regenerate full plan/i }));
     expect(generateLoomSeriesPlan).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /^regenerate$/i }));
@@ -212,7 +212,7 @@ describe('LoomSeriesPlan', () => {
     renderPlan({ loom: loom(), onLoomUpdate });
     fireEvent.click(screen.getByRole('tab', { name: 'AI editor' }));
     fireEvent.click(screen.getByText('Manual AI plan tools'));
-    expect(await screen.findByRole('button', { name: /Model: Writer · plan-model · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Writer · plan-model · high/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /regenerate full plan/i }));
     fireEvent.click(screen.getByRole('button', { name: /^regenerate$/i }));
     await waitFor(() => expect(generateLoomSeriesPlan).toHaveBeenCalledTimes(2));

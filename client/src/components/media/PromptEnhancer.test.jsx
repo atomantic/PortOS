@@ -68,7 +68,7 @@ describe('PromptEnhancer', () => {
     render(<PromptEnhancer kind="video" prompt="a cinematic scene" setPrompt={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: /toggle ai prompt enhancement options/i }));
-    expect(await screen.findByRole('button', { name: /Model: OpenAI · gpt-4o · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: OpenAI · gpt-4o · high/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /enhance prompt/i }));
     await waitFor(() => {
@@ -148,6 +148,6 @@ describe('PromptEnhancer', () => {
     fireEvent.click(toggleBtn);
 
     expect(screen.getByText('AI Prompt Enhancer Settings')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
   });
 });

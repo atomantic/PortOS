@@ -55,7 +55,7 @@ describe('DefaultModelWidget', () => {
 
   it('names the system default and opens the picker on it', async () => {
     const view = render(<DefaultModelWidget />);
-    fireEvent.click(await screen.findByRole('button', { name: /Model: Provider A · model-a · medium \(system default\)/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Default model: Provider A · model-a · medium \(system default\)/ }));
     expect(await screen.findByLabelText('Provider')).toHaveValue('provider-a');
     expect(screen.getByLabelText('Model')).toHaveValue('model-a');
     view.unmount();
@@ -70,12 +70,12 @@ describe('DefaultModelWidget', () => {
     expect(setActiveProvider).not.toHaveBeenCalled();
     expect(updateProvider).not.toHaveBeenCalled();
     expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({ providerId: 'provider-b', model: 'model-b' });
-    expect(screen.getByRole('button', { name: /Model: Provider B · model-b \(this browser\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Default model: Provider B · model-b \(this browser\)/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /this browser/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Use system default' }));
     expect(localStorage.getItem(BROWSER_PICK_KEY)).toBeNull();
-    expect(screen.getByRole('button', { name: /Model: Provider A · model-a · medium \(system default\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Default model: Provider A · model-a · medium \(system default\)/ })).toBeInTheDocument();
     view.unmount();
   });
 
@@ -90,7 +90,7 @@ describe('DefaultModelWidget', () => {
     expect(setActiveProvider).toHaveBeenCalledWith('provider-b');
     expect(updateProvider).toHaveBeenCalledWith('provider-b', { defaultModel: 'model-c' }, { silent: true });
     expect(localStorage.getItem(BROWSER_PICK_KEY)).toBeNull();
-    expect(screen.getByRole('button', { name: /Model: Provider B · model-c \(system default\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Default model: Provider B · model-c \(system default\)/ })).toBeInTheDocument();
     view.unmount();
   });
 
@@ -113,7 +113,7 @@ describe('DefaultModelWidget', () => {
     await screen.findByRole('button', { name: /Provider A/ });
     api.active = { ...PROVIDERS[1], effort: 'high' };
     await act(async () => { handlers.get('providers:changed')(); });
-    await waitFor(() => expect(screen.getByRole('button', { name: /Model: Provider B · model-b · high/ })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: /Default model: Provider B · model-b · high/ })).toBeInTheDocument());
     view.unmount();
   });
 });

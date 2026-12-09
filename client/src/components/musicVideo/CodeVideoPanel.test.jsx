@@ -62,14 +62,13 @@ const projectNoStoryboard = {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   api.getMusicVideoCodeDocument.mockReset();
   api.generateMusicVideoCode.mockReset();
   api.regenerateMusicVideoCodeSection.mockReset();
   getSettings.mockReset();
   getActiveProvider.mockReset();
-  getSettings.mockResolvedValue({
-    defaultModel: { mode: 'fixed', providerId: 'stub-provider', model: 'fixture-model', effort: '' },
-  });
+  localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'stub-provider', providerName: 'Stub Provider', model: 'fixture-model', effort: '' }));
   getActiveProvider.mockResolvedValue({ id: 'stub-provider', name: 'Stub Provider' });
   api.getMusicVideoCodeDocument.mockResolvedValue(DOC);
   api.generateMusicVideoCode.mockResolvedValue({ project });
@@ -108,9 +107,9 @@ describe('CodeVideoPanel (#9076)', () => {
   });
 
   it('omits providerId and model in Auto mode', async () => {
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     renderPanel();
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     const generate = await screen.findByRole('button', { name: 'Generate code video' });
     await waitFor(() => expect(generate).toBeEnabled());
     fireEvent.click(generate);

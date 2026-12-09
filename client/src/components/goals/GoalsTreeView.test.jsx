@@ -98,10 +98,9 @@ function RoutedTree({ data, onRefresh }) {
   return <GoalsTreeView data={data} onRefresh={onRefresh} selectedGoalId={goalId} />;
 }
 
-const renderTree = async (data = DATA, selectedGoalId, { defaultModelSettings, activeProvider } = {}) => {
-  getSettings.mockResolvedValue(defaultModelSettings ?? {
-    defaultModel: { mode: 'fixed', providerId: 'provider-1', model: 'example-model', effort: '' },
-  });
+const renderTree = async (data = DATA, selectedGoalId, { browserPick, activeProvider } = {}) => {
+  if (browserPick === null) localStorage.removeItem('portos.defaultModel.browserPick');
+  else localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify(browserPick ?? { providerId: 'provider-1', providerName: 'Example Provider', model: 'example-model', effort: '' }));
   getActiveProvider.mockResolvedValue(activeProvider ?? { id: 'provider-1', name: 'Example Provider' });
   const tree = <RoutedTree data={data} onRefresh={vi.fn()} />;
   const entry = selectedGoalId ? `/goals/tree/${selectedGoalId}` : '/goals/tree';
@@ -118,6 +117,7 @@ const renderTree = async (data = DATA, selectedGoalId, { defaultModelSettings, a
 };
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
 });
 
@@ -260,9 +260,7 @@ describe('handleOrganize error toasting', () => {
   // request helper must be told to stay quiet — otherwise a failed AI run stacks
   // two error toasts on top of each other.
   beforeEach(() => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'provider-1', model: 'example-model', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'provider-1', providerName: 'Example Provider', model: 'example-model', effort: '' }));
   });
   afterEach(() => {});
 
@@ -303,7 +301,7 @@ it('organizes with the global default model only after submission, and omits pro
   let finish;
   organizeGoals.mockReturnValue(new Promise(resolve => { finish = resolve; }));
   const { unmount } = await renderTree({ flat: DATA.flat.slice(0, 2) }, undefined, {
-    defaultModelSettings: { defaultModel: { mode: 'fixed', providerId: 'provider-2', model: 'other-alternate', effort: '' } },
+    browserPick: { providerId: 'provider-2', providerName: 'Other Provider', model: 'other-alternate', effort: '' },
     activeProvider: { id: 'provider-2', name: 'Other Provider' },
   });
   expect(await screen.findByRole('button', { name: /Default model: Other Provider · other-alternate/ })).toBeInTheDocument();
@@ -321,8 +319,8 @@ it('organizes with the global default model only after submission, and omits pro
 
   organizeGoals.mockReset();
   organizeGoals.mockResolvedValue({ apexGoal: { existingId: null, suggestedTitle: 'Example apex' }, organization: [], suggestedSubApex: [] });
-  await renderTree({ flat: DATA.flat.slice(0, 2) }, undefined, { defaultModelSettings: {} });
-  expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+  await renderTree({ flat: DATA.flat.slice(0, 2) }, undefined, { browserPick: null });
+  expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Organize' }));
   expect(organizeGoals).toHaveBeenCalledWith({}, { silent: true });
 });

@@ -32,8 +32,9 @@ const renderTab = () => render(<MemoryRouter><AvatarBioTab /></MemoryRouter>);
 
 describe('AvatarBioTab draft load failure', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     getAvatarBio.mockResolvedValue(BIO);
     polishAvatarBio.mockResolvedValue({ content: '## Who I Am\nMe', tokenEstimate: 10 });
@@ -54,9 +55,7 @@ describe('AvatarBioTab draft load failure', () => {
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
     const { unmount } = renderTab();
     expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Refine with AI/i }));
@@ -65,9 +64,9 @@ describe('AvatarBioTab draft load failure', () => {
     unmount();
 
     polishAvatarBio.mockClear();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     renderTab();
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Refine with AI/i }));
     await screen.findByText('Refined bio');
     expect(polishAvatarBio).toHaveBeenCalledWith(undefined, undefined, 'persona', { silent: true });

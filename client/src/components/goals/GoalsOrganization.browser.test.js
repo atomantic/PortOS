@@ -113,10 +113,10 @@ describe.skipIf(!chrome)('Goals responsive controls', () => {
       await page.route('**/api/**', route => {
         const pathname = new URL(route.request().url()).pathname;
         if (pathname === '/api/settings') {
-          return route.fulfill({ json: { defaultModel: { mode: 'fixed', providerId: 'provider-1', model: 'example-default', effort: '' } } });
+          return route.fulfill({ json: {} });
         }
         if (pathname === '/api/providers/active') {
-          return route.fulfill({ json: { id: 'provider-1', name: 'Example Provider' } });
+          return route.fulfill({ json: { id: 'provider-1', name: 'Example Provider', defaultModel: 'example-default' } });
         }
         return route.fulfill({ json: {} });
       });

@@ -27,15 +27,14 @@ const JOB = { id: 'ca-1', title: 'Demo Film', input: { concept: 'Shapes in motio
 
 describe('CodeAnimationCodeScore', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
   });
 
   it('shows the default-model chip, forwards fixed selection when pinned, and forwards empty selection in Auto mode', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     const { unmount } = render(
       <CodeAnimationCodeScore job={JOB} trackId="track-1" description="Synth pulse" filmSec={10} onSaved={vi.fn()} />,
     );
@@ -47,11 +46,11 @@ describe('CodeAnimationCodeScore', () => {
     expect(panel).toHaveAttribute('data-effort', 'high');
     unmount();
 
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     render(
       <CodeAnimationCodeScore job={JOB} trackId="track-1" description="Synth pulse" filmSec={10} onSaved={vi.fn()} />,
     );
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     const autoPanel = screen.getByTestId('code-panel');
     expect(autoPanel).toHaveAttribute('data-provider', '');
     expect(autoPanel).toHaveAttribute('data-model', '');

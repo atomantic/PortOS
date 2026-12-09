@@ -61,7 +61,7 @@ beforeEach(() => {
 describe('PipelineEditorialChecks default model', () => {
   it('shows the chip and sends no provider in Auto mode, and sends the fixed selection when pinned', async () => {
     const view = renderPage();
-    expect(await screen.findByRole('button', { name: /Model: .*\(system default\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     const runBtn = await screen.findByRole('button', { name: /Run all enabled \(1\)/ });
     await waitFor(() => expect(runBtn).toBeEnabled());
     fireEvent.click(runBtn);
@@ -70,7 +70,7 @@ describe('PipelineEditorialChecks default model', () => {
 
     localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'api-1', providerName: 'Example API', model: 'editor-model', effort: 'high' }));
     renderPage();
-    expect(await screen.findByRole('button', { name: /Model: Example API · editor-model · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Example API · editor-model · high/ })).toBeInTheDocument();
     const pinnedBtn = await screen.findByRole('button', { name: /Run all enabled \(1\)/ });
     await waitFor(() => expect(pinnedBtn).toBeEnabled());
     fireEvent.click(pinnedBtn);

@@ -96,10 +96,9 @@ function LocationProbe() {
 
 const currentPath = () => screen.getByTestId('pathname').textContent;
 
-const renderList = async (onRefresh = vi.fn(), { path = '/goals/list', data = DATA, defaultModelSettings, activeProvider } = {}) => {
-  getSettings.mockResolvedValue(defaultModelSettings ?? {
-    defaultModel: { mode: 'fixed', providerId: 'provider-1', model: 'example-model', effort: '' },
-  });
+const renderList = async (onRefresh = vi.fn(), { path = '/goals/list', data = DATA, browserPick, activeProvider } = {}) => {
+  if (browserPick === null) localStorage.removeItem('portos.defaultModel.browserPick');
+  else localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify(browserPick ?? { providerId: 'provider-1', providerName: 'Example Provider', model: 'example-model', effort: '' }));
   getActiveProvider.mockResolvedValue(activeProvider ?? { id: 'provider-1', name: 'Example Provider' });
   const result = render(
     <MemoryRouter initialEntries={[path]}>
@@ -128,6 +127,7 @@ const clickOrganize = async (user) => {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
 });
 
@@ -467,7 +467,7 @@ it('organizes with the global default model only after submission, and omits pro
   let finish;
   organizeGoals.mockReturnValue(new Promise(resolve => { finish = resolve; }));
   const { unmount } = await renderList(vi.fn(), {
-    defaultModelSettings: { defaultModel: { mode: 'fixed', providerId: 'provider-2', model: 'other-alternate', effort: '' } },
+    browserPick: { providerId: 'provider-2', providerName: 'Other Provider', model: 'other-alternate', effort: '' },
     activeProvider: { id: 'provider-2', name: 'Other Provider' },
   });
   expect(await screen.findByRole('button', { name: /Default model: Other Provider · other-alternate/ })).toBeInTheDocument();
@@ -499,8 +499,8 @@ it('organizes with the global default model only after submission, and omits pro
 
   organizeGoals.mockReset();
   organizeGoals.mockResolvedValue(NEW_APEX_SUGGESTION);
-  await renderList(vi.fn(), { defaultModelSettings: {} });
-  expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+  await renderList(vi.fn(), { browserPick: null });
+  expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Organize' }));
   expect(organizeGoals).toHaveBeenCalledWith({}, { silent: true });
 });

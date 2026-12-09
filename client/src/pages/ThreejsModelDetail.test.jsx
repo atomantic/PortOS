@@ -56,7 +56,7 @@ const FAMILY_OPTIONS = [
 
 const resetMocks = () => {
   vi.clearAllMocks();
-  getSettings.mockResolvedValue({});
+  localStorage.removeItem('portos.defaultModel.browserPick');
   getActiveProvider.mockResolvedValue({ id: 'vision-api', name: 'Vision API' });
   listThreejsModelFamilies.mockResolvedValue(FAMILY_OPTIONS);
 };
@@ -1034,9 +1034,7 @@ describe('ThreejsModelDetail default model routing', () => {
   beforeEach(resetMocks);
 
   it('shows the chip, sends the fixed selection when pinned, and omits provider in Auto mode', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'vision-api', model: 'vision-pro', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'vision-api', providerName: 'Vision API', model: 'vision-pro', effort: '' }));
     getThreejsModel.mockResolvedValue(baseRecord);
     generateThreejsModel.mockResolvedValue({ ...baseRecord, status: 'generating' });
     const { unmount } = renderDetail();
@@ -1051,9 +1049,9 @@ describe('ThreejsModelDetail default model routing', () => {
     unmount();
 
     generateThreejsModel.mockClear();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     renderDetail();
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Refine model/ }));
     await waitFor(() => expect(generateThreejsModel).toHaveBeenCalledTimes(1));
     const payload = generateThreejsModel.mock.calls[0][1];

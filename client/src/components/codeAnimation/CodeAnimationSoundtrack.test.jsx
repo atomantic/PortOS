@@ -49,9 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   progress.current = { status: 'unknown', progress: 0 };
-  getSettings.mockResolvedValue({
-    defaultModel: { mode: 'fixed', providerId: 'job-provider', model: 'm2', effort: '' },
-  });
+  localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'job-provider', providerName: 'Job Provider', model: 'm2', effort: '' }));
   getActiveProvider.mockResolvedValue({ id: 'job-provider', name: 'Job Provider' });
   listMusicEngines.mockResolvedValue({ engines: ENGINES });
   generateCodeAnimationSoundtrack.mockResolvedValue({ mediaJobId: 'media-audio' });

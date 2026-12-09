@@ -16,8 +16,9 @@ const project = (storySummary) => ({ id: 'example-project', scenes: [], lyricCue
 const review = () => ({ readiness: null, busy: false, proof: { active: false }, approve: vi.fn(), save: vi.fn(async () => true) });
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
-  getSettings.mockResolvedValue({});
+  localStorage.removeItem('portos.defaultModel.browserPick');
   getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
 });
 
@@ -28,9 +29,7 @@ describe('Drafting the art guides from the story', () => {
   });
 
   it('shows the chip, sends the fixed selection, fills only the guide the director uses, and saves only on Save planning edits', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: 'high' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: 'high' }));
     proposeMusicVideoArtGuides.mockResolvedValue({ proposal: { cast: 'June at 8, 17 and 40', environments: 'A lake house' },
       sentPrompt: 'Story in your own words:\nJune grows up', promptAdditions: [{ id: 'story', label: 'Story in your own words', text: 'June grows up' }] });
     const r = review();
@@ -54,7 +53,7 @@ describe('Drafting the art guides from the story', () => {
     proposeMusicVideoArtGuides.mockResolvedValue({ proposal: { cast: 'June' }, sentPrompt: 'p', promptAdditions: [] });
     render(<ProductionReviewPanel project={project('June grows up')} review={review()} onOpenArtifact={vi.fn()} stage="art" />);
     fireEvent.click(screen.getByRole('button', { name: 'Draft guides from my story' }));
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Draft guides' })); });
     expect(proposeMusicVideoArtGuides).toHaveBeenCalledWith('example-project', { preview: false }, { silent: true });
   });

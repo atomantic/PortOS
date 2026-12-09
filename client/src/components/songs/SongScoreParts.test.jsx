@@ -27,8 +27,9 @@ const BASE_SCORE = '| C4q D4q E4q F4q |';
 
 describe('SongScoreParts', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     deriveRoundParts.mockResolvedValue({
       scoreParts: [{ role: 'bass', label: 'Bass', score: 'C3:h G2:h' }],
@@ -36,9 +37,7 @@ describe('SongScoreParts', () => {
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
     const onChange = vi.fn();
     const { unmount } = render(
       <SongScoreParts songId="song-1" baseScore={BASE_SCORE} scoreParts={[]} onChange={onChange} />,
@@ -54,9 +53,9 @@ describe('SongScoreParts', () => {
     unmount();
 
     deriveRoundParts.mockClear();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     render(<SongScoreParts songId="song-1" baseScore={BASE_SCORE} scoreParts={[]} onChange={onChange} />);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Derive with AI/i }));
     await waitFor(() => expect(deriveRoundParts).toHaveBeenCalledWith(
       'song-1',

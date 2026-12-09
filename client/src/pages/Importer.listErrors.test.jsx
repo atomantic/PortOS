@@ -31,8 +31,9 @@ import Importer from './Importer';
 
 describe('Importer list reads', () => {
   beforeEach(() => {
+  localStorage.clear();
     vi.clearAllMocks();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
     api.listUniverseSummaries.mockRejectedValueOnce(new Error('universe offline')).mockResolvedValueOnce([]);
     api.listPipelineSeriesSummaries.mockRejectedValueOnce(new Error('series offline')).mockResolvedValueOnce([]);
@@ -56,9 +57,7 @@ describe('Importer list reads', () => {
     api.listUniverseSummaries.mockReset().mockResolvedValue([]);
     api.listPipelineSeriesSummaries.mockReset().mockResolvedValue([]);
     importerApi.analyzeImport.mockResolvedValue(null);
-    getSettings.mockResolvedValue({
-      defaultModel: { mode: 'fixed', providerId: 'llm', model: 'model-a', effort: '' },
-    });
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'llm', providerName: 'Example LLM', model: 'model-a', effort: '' }));
 
     const { unmount } = render(<MemoryRouter><Importer /></MemoryRouter>);
     expect(await screen.findByRole('button', { name: /Default model: Example LLM · model-a/ })).toBeInTheDocument();
@@ -73,9 +72,9 @@ describe('Importer list reads', () => {
     unmount();
 
     importerApi.analyzeImport.mockClear();
-    getSettings.mockResolvedValue({});
+    localStorage.removeItem('portos.defaultModel.browserPick');
     render(<MemoryRouter><Importer /></MemoryRouter>);
-    expect(await screen.findByRole('button', { name: /Default model: Auto/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: .*\(system default\)/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Universe Name'), { target: { value: 'Test U' } });
     fireEvent.change(screen.getByLabelText('Series Name'), { target: { value: 'Test S' } });
     fireEvent.change(screen.getByLabelText('Source Text'), { target: { value: 'Once upon a time' } });
