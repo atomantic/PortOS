@@ -676,7 +676,8 @@ describe('<MusicDesigner>', () => {
       expect(createTrack).not.toHaveBeenCalled();
       fireEvent.change(editor, { target: { value: 'x' } });
       await waitFor(() => expect(updateTrack).toHaveBeenCalledExactlyOnceWith('track-draft', { concept: 'x' }, { silent: true }));
-      expect(screen.getByTestId('location')).toHaveTextContent('trackId=track-draft');
+      // The URL gains the draft id after the save resolves, not with the call.
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('trackId=track-draft'));
     });
   });
 
