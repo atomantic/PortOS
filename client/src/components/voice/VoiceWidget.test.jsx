@@ -380,6 +380,19 @@ describe('VoiceWidget accessibility', () => {
       .toHaveAttribute('title', 'Click or press Space to send');
   });
 
+  it('prepares playback synchronously on post-mount engage event before starting capture', async () => {
+    const { prepareVoicePlayback, startContinuous } = voiceClientMock;
+    await renderWidget({ expand: false });
+    expect(prepareVoicePlayback).not.toHaveBeenCalled();
+
+    act(() => { window.dispatchEvent(new Event(ENGAGE_EVENT)); });
+
+    expect(prepareVoicePlayback).toHaveBeenCalledTimes(1);
+    expect(startContinuous).toHaveBeenCalledTimes(1);
+    expect(prepareVoicePlayback.mock.invocationCallOrder[0]).toBeLessThan(startContinuous.mock.invocationCallOrder[0]);
+    await settle();
+  });
+
   it('lets the floating handset claim voice output from another tab', async () => {
     voiceClientMock.onVoiceOutputPrimary.mockImplementationOnce((handler) => {
       handler(false);

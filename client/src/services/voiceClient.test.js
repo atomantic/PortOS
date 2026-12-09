@@ -85,6 +85,7 @@ vi.mock('../lib/audioRecorder.js', async (importOriginal) => {
 vi.mock('./socket', () => ({ default: socket }));
 
 let voiceClient;
+let voiceAudioContext;
 let recognition;
 class FakeSpeechRecognition {
   constructor() {
@@ -169,6 +170,7 @@ describe('voice playback cancellation', () => {
     window.AudioContext = FakeAudioContext;
     window.SpeechRecognition = FakeSpeechRecognition;
     voiceClient = await import('./voiceClient.js');
+    voiceAudioContext = await import('./voiceAudioContext.js');
   });
 
   beforeEach(() => {
@@ -1146,6 +1148,135 @@ describe('voiceClient output volume and mute controls', () => {
       unsub();
       voiceClient.setVoiceVolume(0.85);
       voiceClient.setVoiceMuted(false);
+    }
+  });
+});
+
+describe('iOS audio session and interrupted-context playback recovery', () => {
+  let previousAudioSession;
+
+  beforeEach(() => {
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    window.AudioContext = FakeAudioContext;
+    previousAudioSession = Object.getOwnPropertyDescriptor(navigator, 'audioSession');
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      value: { type: 'auto' },
+    });
+  });
+
+  afterEach(() => {
+    voiceClient.interrupt();
+    vi.unstubAllGlobals();
+    if (previousAudioSession) Object.defineProperty(navigator, 'audioSession', previousAudioSession);
+    else delete navigator.audioSession;
+  });
+
+  it('holds the iOS playback audio session across queued TTS chunks and releases it on drain or cancel', async () => {
+    const ctx = voiceAudioContext.getVoiceAudioContext();
+    ctx.state = 'running';
+    const before = audio.sources.length;
+
+    const first = voiceClient.playWav(new ArrayBuffer(16));
+    const second = voiceClient.playWav(new ArrayBuffer(16));
+    await Promise.all([first, second]);
+
+    await vi.waitFor(() => expect(audio.sources.length).toBe(before + 1));
+    expect(navigator.audioSession.type).toBe('playback');
+
+    // Finishing the first chunk while the second is queued keeps `playback` active.
+    audio.sources[before].onended();
+    await vi.waitFor(() => expect(audio.sources.length).toBe(before + 2));
+    expect(navigator.audioSession.type).toBe('playback');
+
+    // Draining the last chunk releases back to `auto`.
+    audio.sources[before + 1].onended();
+    await voiceClient.whenPlaybackDrained();
+    expect(navigator.audioSession.type).toBe('auto');
+
+    // Cancelling mid-playback also releases back to `auto`.
+    await voiceClient.playWav(new ArrayBuffer(16));
+    await vi.waitFor(() => expect(audio.sources.length).toBe(before + 3));
+    expect(navigator.audioSession.type).toBe('playback');
+    voiceClient.interrupt();
+    expect(navigator.audioSession.type).toBe('auto');
+  });
+
+  it('awaits resume on an iOS interrupted AudioContext before starting playback', async () => {
+    const ctx = voiceAudioContext.getVoiceAudioContext();
+    let resolveResume;
+    const resumeSpy = vi.spyOn(ctx, 'resume').mockImplementation(() => new Promise((resolve) => {
+      resolveResume = () => {
+        ctx.state = 'running';
+        resolve();
+      };
+    }));
+    ctx.state = 'interrupted';
+    const before = audio.sources.length;
+
+    try {
+      await voiceClient.playWav(new ArrayBuffer(16));
+      await vi.waitFor(() => expect(resumeSpy).toHaveBeenCalled());
+      // Must not start a BufferSource while the clock is still interrupted.
+      expect(audio.sources.length).toBe(before);
+      expect(navigator.audioSession.type).toBe('playback');
+
+      resolveResume();
+      await vi.waitFor(() => expect(audio.sources.length).toBe(before + 1));
+      expect(audio.sources[before].start).toHaveBeenCalledOnce();
+      audio.sources[before].onended();
+      await voiceClient.whenPlaybackDrained();
+      expect(navigator.audioSession.type).toBe('auto');
+    } finally {
+      ctx.state = 'running';
+      resumeSpy.mockRestore();
+    }
+  });
+
+  it('skips playback and drains cleanly without deadlocking when iOS blocks resume()', async () => {
+    vi.useFakeTimers();
+    const ctx = voiceAudioContext.getVoiceAudioContext();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // WebKit outside a user gesture returns a never-settling resume() promise.
+    const resumeSpy = vi.spyOn(ctx, 'resume').mockImplementation(() => new Promise(() => {}));
+    ctx.state = 'suspended';
+    const before = audio.sources.length;
+
+    try {
+      await voiceClient.playWav(new ArrayBuffer(16));
+      await vi.advanceTimersByTimeAsync(1600);
+      await voiceClient.whenPlaybackDrained();
+
+      expect(audio.sources.length).toBe(before);
+      expect(navigator.audioSession.type).toBe('auto');
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('audio context is suspended'));
+    } finally {
+      ctx.state = 'running';
+      resumeSpy.mockRestore();
+      warnSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('primes a suspended AudioContext with a silent buffer during prepareVoicePlayback()', async () => {
+    const ctx = voiceAudioContext.getVoiceAudioContext();
+    const silentBuffer = {};
+    ctx.createBuffer = vi.fn(() => silentBuffer);
+    const resumeSpy = vi.spyOn(ctx, 'resume').mockResolvedValue(undefined);
+    ctx.state = 'suspended';
+    const before = audio.sources.length;
+
+    try {
+      voiceClient.prepareVoicePlayback();
+      expect(ctx.createBuffer).toHaveBeenCalledWith(1, 1, 22050);
+      expect(audio.sources.length).toBe(before + 1);
+      expect(audio.sources[before].buffer).toBe(silentBuffer);
+      expect(audio.sources[before].start).toHaveBeenCalledWith(0);
+      expect(resumeSpy).toHaveBeenCalled();
+    } finally {
+      ctx.state = 'running';
+      delete ctx.createBuffer;
+      resumeSpy.mockRestore();
     }
   });
 });

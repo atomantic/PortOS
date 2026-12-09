@@ -414,6 +414,35 @@ describe('VoiceWidgetGate — a start requested before the chunk resolves', () =
     }
   });
 
+  it('resumes the voice playback context synchronously inside a pre-mount sidebar engage tap', async () => {
+    const { getVoiceAudioContext } = await import('../../services/voiceAudioContext');
+    const resume = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('AudioContext', function FakeAudioContext() {
+      this.state = 'interrupted';
+      this.resume = resume;
+    });
+    // Ensure a fresh context if a prior test cached one, then force `interrupted`.
+    const ctx = getVoiceAudioContext();
+    const prevState = ctx.state;
+    const prevResume = ctx.resume;
+    ctx.state = 'interrupted';
+    ctx.resume = resume;
+    try {
+      const chunk = await renderWhileLoading();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Engage voice agent controls' }));
+      // Synchronous, while the user's tap gesture is live on iOS WebKit.
+      expect(resume).toHaveBeenCalledOnce();
+
+      await chunk.release();
+      await waitFor(() => expect(mocks.startContinuous).toHaveBeenCalledOnce());
+    } finally {
+      ctx.state = prevState;
+      ctx.resume = prevResume;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('does not touch audio for a second press that withdraws the start or a non-hotkey key', async () => {
     const resume = vi.fn(() => Promise.resolve());
     vi.stubGlobal('AudioContext', function FakeAudioContext() { this.state = 'suspended'; this.resume = resume; });

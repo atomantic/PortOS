@@ -181,6 +181,9 @@ export default function VoiceWidgetGate({ children }) {
     if (Widget) return undefined;
     const onEngage = () => {
       pendingStartRef.current = true;
+      // The held start replays after the widget chunk loads, outside this tap,
+      // so prime TTS playback while the gesture is live (same as onKey below).
+      resumeVoiceAudioContext();
       requestWidget();
     };
     const onDisengage = () => { pendingStartRef.current = false; };
