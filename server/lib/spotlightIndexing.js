@@ -13,6 +13,7 @@
  * (unknown), never 0, so an mdfind failure cannot read as "excluded".
  */
 
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { runCliBounded } from './runCliBounded.js';
@@ -72,12 +73,13 @@ async function countIndexedItems(dir, run) {
 }
 
 /**
- * @param {{ dirs: Array<{ path: string, label: string }>, platform?: string, home?: string, run?: Function }} options
+ * @param {{ dirs: Array<{ path: string, label: string }>, platform?: string, home?: string, run?: Function, exists?: Function }} options
  * @returns {Promise<{ supported: false } | { supported: true, checkedAt: string, settingsUrl: string, coverPath: string|null, dirs: Array<{ path: string, label: string, indexedCount: number|null }> }>}
  */
-export async function checkSpotlightIndexing({ dirs, platform = process.platform, home = homedir(), run = runCliBounded }) {
+export async function checkSpotlightIndexing({ dirs, platform = process.platform, home = homedir(), run = runCliBounded, exists = existsSync }) {
   if (platform !== 'darwin') return { supported: false };
-  const checked = collapseNestedDirs(dirs);
+  // A missing folder would count 0 and read as "excluded", so it is left out instead.
+  const checked = collapseNestedDirs(dirs.filter((entry) => entry?.path && exists(entry.path)));
   const results = [];
   // Sequential: each query walks a large slice of the index, and running them together only
   // competes with mds for the same disk.

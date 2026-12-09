@@ -21,7 +21,9 @@ describe('checkSpotlightIndexing', () => {
       platform: 'darwin',
       home: HOME,
       run,
+      exists: (path) => !path.endsWith('/missing'),
       dirs: [
+        { path: `${HOME}/code/org/missing`, label: 'Missing' },
         { path: `${HOME}/code/org/portos`, label: 'PortOS' },
         { path: `${HOME}/code/org/portos/data`, label: 'PortOS data' },
         { path: `${HOME}/code/org/excluded`, label: 'Excluded' },
