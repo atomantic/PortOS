@@ -139,6 +139,7 @@ const playback = {
   startedAt: 0,
   depth: 0,
   echoTailUntil: 0,
+  fallbackEchoTailUntil: 0,
   stoppedTurn: null,
   decodeGeneration: 0,
   synthesisGeneration: 0,
@@ -152,7 +153,8 @@ const PLAYBACK_WATCHDOG_PAD_MS = 5000;
 const STALL_CHECK_MS = 350;
 const isNonRunningState = (state) => state === 'suspended' || state === 'interrupted' || state === 'closed';
 
-const cleanupFallbackAudio = () => {
+const cleanupFallbackAudio = (expectedUrl) => {
+  if (expectedUrl !== undefined && playback.audioUrl !== expectedUrl) return;
   const el = playback.audioElement;
   const url = playback.audioUrl;
   playback.audioElement = null;
@@ -201,7 +203,7 @@ const playWithAudioElement = async (bytes, generation, animation, durationSecond
     el.removeEventListener?.('ended', onDone);
     el.removeEventListener?.('error', onDone);
     if (playback.finishActive === finish) playback.finishActive = null;
-    cleanupFallbackAudio();
+    cleanupFallbackAudio(url);
     return false;
   }
 
@@ -209,7 +211,7 @@ const playWithAudioElement = async (bytes, generation, animation, durationSecond
     el.removeEventListener?.('ended', onDone);
     el.removeEventListener?.('error', onDone);
     if (playback.finishActive === finish) playback.finishActive = null;
-    cleanupFallbackAudio();
+    cleanupFallbackAudio(url);
     return true;
   }
 
@@ -225,7 +227,7 @@ const playWithAudioElement = async (bytes, generation, animation, durationSecond
     el.removeEventListener?.('ended', onDone);
     el.removeEventListener?.('error', onDone);
     if (playback.finishActive === finish) playback.finishActive = null;
-    cleanupFallbackAudio();
+    cleanupFallbackAudio(url);
   }
   return true;
 };
@@ -317,6 +319,7 @@ const stopPlayback = () => {
   playback.queue = Promise.resolve();
   playback.depth = 0;
   playback.echoTailUntil = 0;
+  playback.fallbackEchoTailUntil = 0;
   // Supersede any fast-path synthesized reply whose fetch is still in flight.
   playback.synthesisGeneration += 1;
 };
@@ -350,12 +353,17 @@ const waitForAvatar = (ready) => new Promise(resolve => {
   Promise.resolve(ready).finally(() => { clearTimeout(timer); resolve(); }).catch(() => {});
 });
 
-const finishPlaybackTurn = (generation, animation, { played = true } = {}) => {
+const finishPlaybackTurn = (generation, animation, { played = true, usedFallback = false } = {}) => {
   animation?.stop();
   if (generation !== playback.decodeGeneration) return;
   playback.animation = null;
   playback.source = null;
   playback.depth = Math.max(0, playback.depth - 1);
+  // Keep fallback echo suppression armed across back-to-back chunks as well as
+  // after the final chunk so a stall probe between chunks cannot re-open barge-in.
+  if (played && usedFallback) {
+    playback.fallbackEchoTailUntil = performance.now() + TTS_ECHO_TAIL_MS;
+  }
   // Any speech that finished playing can still be heard by the mic as the room
   // decays, whichever turn or proactive line it belonged to.
   if (playback.depth === 0) {
@@ -393,7 +401,7 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
         console.warn(`[voice] skipping playback: audio context is ${ctx.state}`);
       }
     }
-    finishPlaybackTurn(generation, animation, { played });
+    finishPlaybackTurn(generation, animation, { played, usedFallback: played });
     return;
   }
 
@@ -447,7 +455,7 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
       markVoiceTiming(played ? 'tts.play html-audio (after-stall)' : 'tts.skip stalled-fallback-failed');
       if (!played) console.warn('[voice] stalled Web Audio fallback could not start');
     }
-    finishPlaybackTurn(generation, animation, { played });
+    finishPlaybackTurn(generation, animation, { played, usedFallback: played });
     return;
   }
   finishPlaybackTurn(generation, animation);
@@ -462,13 +470,13 @@ const enqueuePlay = (bytes, { animate = false } = {}) => {
     (buffer) => {
       if (generation !== playback.decodeGeneration) return;
       playback.depth += 1;
-      playback.queue = playback.queue.then(() => playDecodedVoice(buffer, bytes, ctx, generation, animate));
+      playback.queue = playback.queue.catch(() => {}).then(() => playDecodedVoice(buffer, bytes, ctx, generation, animate));
     },
     (error) => {
       if (generation !== playback.decodeGeneration) return;
       if (!isVoiceAudioElementUnlocked()) throw error;
       playback.depth += 1;
-      playback.queue = playback.queue.then(() => playDecodedVoice(null, bytes, ctx, generation, animate));
+      playback.queue = playback.queue.catch(() => {}).then(() => playDecodedVoice(null, bytes, ctx, generation, animate));
     },
   );
   playback.decoding.add(decoded);
@@ -477,6 +485,7 @@ const enqueuePlay = (bytes, { animate = false } = {}) => {
 
 export const isTtsActive = () => playback.depth > 0 || playback.source !== null || playback.audioElement !== null;
 export const isInTtsEchoWindow = () => isTtsActive() || performance.now() < playback.echoTailUntil;
+export const isInFallbackTtsEchoWindow = () => playback.audioElement !== null || performance.now() < playback.fallbackEchoTailUntil;
 
 // Ring of recently-spoken TTS sentences (with cached trigrams). Echo
 // detection uses two stacked filters:
