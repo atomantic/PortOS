@@ -10,6 +10,7 @@ import { getMoodBoard, getMoodBoardAnalyze, startMoodBoardAnalyze, updateMoodBoa
 import {
   isVisionCapableCodexTuiProvider,
   isVisionCapableCliProvider,
+  pickDefaultLocalVisionProvider,
   visionLocalModelFilter,
 } from '../../lib/localModelHeuristics';
 import { moodBoardPosterSrc } from '../../lib/moodBoardItemSrc';
@@ -68,10 +69,14 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
   const [effort, setEffort] = useState('');
   const [rendererMode, setRendererMode] = useState('');
   const capturedKeyRef = useRef(null);
-  const { idsByProvider: visionIds } = useVisionModelIds(true);
+  const { idsByProvider: visionIds, defaultBackend } = useVisionModelIds(true);
   const modelFilter = useCallback(
     (id, provider) => visionLocalModelFilter(id, provider, visionIds),
     [visionIds],
+  );
+  const preferInitialProvider = useCallback(
+    (list, ctx) => pickDefaultLocalVisionProvider(list, { ...ctx, defaultBackend }),
+    [defaultBackend],
   );
   const {
     providers,
@@ -88,6 +93,7 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
     silent: true,
     withEffort: true,
     modelFilter,
+    preferInitialProvider,
   });
 
   const { imageCfg, backends } = useImageRenderSettings({ includeExternal: true });

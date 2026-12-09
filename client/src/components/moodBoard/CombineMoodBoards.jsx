@@ -8,6 +8,7 @@ import useVisionModelIds from '../../hooks/useVisionModelIds';
 import {
   isVisionCapableCodexTuiProvider,
   isVisionCapableCliProvider,
+  pickDefaultLocalVisionProvider,
   visionLocalModelFilter,
 } from '../../lib/localModelHeuristics';
 
@@ -23,10 +24,14 @@ export default function CombineMoodBoards({ boards, onClose, onCreated }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [effort, setEffort] = useState('');
-  const { idsByProvider: visionIds } = useVisionModelIds(true);
+  const { idsByProvider: visionIds, defaultBackend } = useVisionModelIds(true);
   const modelFilter = useCallback((id, provider) => visionLocalModelFilter(id, provider, visionIds), [visionIds]);
+  const preferInitialProvider = useCallback(
+    (list, ctx) => pickDefaultLocalVisionProvider(list, { ...ctx, defaultBackend }),
+    [defaultBackend],
+  );
   const { providers, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel, loading, error: providersError, retry: retryProviders } = useProviderModels({
-    filter: visionProviderFilter, silent: true, withEffort: true, modelFilter,
+    filter: visionProviderFilter, silent: true, withEffort: true, modelFilter, preferInitialProvider,
   });
   const missing = boards.filter(board => [firstId, secondId].includes(board.id) && !board.style?.prompt?.trim());
   const canSubmit = !busy && !loading && selectedProviderId && firstId && secondId && firstId !== secondId && name.trim();

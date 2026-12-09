@@ -98,7 +98,7 @@ function preferredInitialProvider(providers, activeProviderId, { allowDefault = 
  * and `selectedProvider` describe it exactly as they would a preset.
  * @returns {{ providers, activeProviderId, selectedProviderId, selectedModel, availableModels, selectedProvider, setSelectedProviderId, setSelectedModel, loading, resolveRef }}
  */
-export default function useProviderModels({ filter, allowDefault = false, preselectDefaults = false, silent = false, modelFilter, withEffort = false, enabled = true } = {}) {
+export default function useProviderModels({ filter, allowDefault = false, preselectDefaults = false, silent = false, modelFilter, preferInitialProvider, withEffort = false, enabled = true } = {}) {
   const [providers, setProviders] = useState([]);
   const [activeProviderId, setActiveProviderId] = useState('');
   const [selectedProviderId, setSelectedProviderId] = useState('');
@@ -107,11 +107,9 @@ export default function useProviderModels({ filter, allowDefault = false, presel
   const [error, setError] = useState(null);
   const loadGenerationRef = useRef(0);
   const hasSetInitialRef = useRef(false);
-  // Latched once the model is chosen deliberately — a picker change, or a
-  // caller restoring a saved pin. The auto re-pick below then stands down for
-  // good, so a deliberate CLEAR (`''`) is not silently refilled when the filter
-  // later widens; `selectedModel === ''` alone can't carry that distinction,
-  // since it is also what a filter that matched nothing produces.
+  // Latched once the user picks a provider or model deliberately so later
+  // capability updates never override an explicit choice.
+  const userPickedProviderRef = useRef(false);
   const userPickedModelRef = useRef(false);
 
   // Resolve the model to pin when a provider is (auto-)selected. With a
@@ -150,6 +148,8 @@ export default function useProviderModels({ filter, allowDefault = false, presel
   // the fetch, and the initial value covers the mount.
   const pickInitialModelRef = useRef(pickInitialModel);
   useEffect(() => { pickInitialModelRef.current = pickInitialModel; }, [pickInitialModel]);
+  const preferInitialProviderRef = useRef(preferInitialProvider);
+  useEffect(() => { preferInitialProviderRef.current = preferInitialProvider; }, [preferInitialProvider]);
 
   const load = useCallback(async () => {
     const loadGeneration = ++loadGenerationRef.current;
@@ -179,7 +179,10 @@ export default function useProviderModels({ filter, allowDefault = false, presel
     setProviders(filtered);
     if ((!allowDefault || preselectDefaults) && filtered.length > 0 && !hasSetInitialRef.current) {
       hasSetInitialRef.current = true;
-      const initial = preferredInitialProvider(filtered, data.activeProvider, { allowDefault });
+      const initial = preferInitialProviderRef.current?.(filtered, {
+        activeProviderId: data.activeProvider,
+        pickInitialModel: pickInitialModelRef.current,
+      }) || preferredInitialProvider(filtered, data.activeProvider, { allowDefault });
       if (initial) {
         setSelectedProviderId(initial.id);
         setSelectedModel(pickInitialModelRef.current(initial));
@@ -254,22 +257,44 @@ export default function useProviderModels({ filter, allowDefault = false, presel
   // filtered pickers (an unfiltered one pins `defaultModel`, which needs no
   // revision) and to a selection that is still the hook's own.
   useEffect(() => {
-    if (!modelFilter || allowDefault || userPickedModelRef.current) return;
-    if (!hasSetInitialRef.current || !currentProvider) return;
+    if (allowDefault || !hasSetInitialRef.current) return;
+    if (preferInitialProvider && !userPickedProviderRef.current && !userPickedModelRef.current && providers.length > 0) {
+      const nextProvider = preferInitialProvider(providers, { activeProviderId, pickInitialModel })
+        || preferredInitialProvider(providers, activeProviderId, { allowDefault });
+      if (nextProvider && nextProvider.id !== selectedProviderId) {
+        setSelectedProviderId(nextProvider.id);
+        setSelectedModel(pickInitialModel(nextProvider));
+        return;
+      }
+    }
+    if (!modelFilter || userPickedModelRef.current || !currentProvider) return;
     // A capability result may make the configured default eligible after an
     // initial fallback. Only explicit user picks are sticky.
     const next = pickInitialModel(currentProvider);
     if (next !== selectedModel) setSelectedModel(next);
-  }, [modelFilter, allowDefault, currentProvider, availableModels, selectedModel, pickInitialModel]);
+  }, [
+    modelFilter,
+    preferInitialProvider,
+    allowDefault,
+    providers,
+    activeProviderId,
+    selectedProviderId,
+    currentProvider,
+    availableModels,
+    selectedModel,
+    pickInitialModel,
+  ]);
 
   // A user pick latches: the re-pick above never overrides it, in either
   // direction (a chosen model, or a deliberate clear).
   const handleModelChange = useCallback((model) => {
+    userPickedProviderRef.current = true;
     userPickedModelRef.current = true;
     setSelectedModel(model);
   }, []);
 
   const handleProviderChange = useCallback((id) => {
+    userPickedProviderRef.current = true;
     setSelectedProviderId(id);
     // The model that follows a provider change is auto-picked, not user-picked,
     // so it stays eligible for the re-pick above if the filter widens later.

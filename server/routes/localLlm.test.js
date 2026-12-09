@@ -51,6 +51,7 @@ vi.mock('../lib/systemCapabilities.js', async (importOriginal) => {
 });
 
 vi.mock('../services/localLlm.js', () => ({
+  getBackend: vi.fn(() => 'ollama'),
   getStatus: vi.fn(),
   listActiveInstalls: vi.fn(),
   listModels: vi.fn(async () => []),
@@ -1019,6 +1020,7 @@ describe('local LLM capability routes', () => {
     const tools = await request(app).get('/api/local-llm/tool-use-models');
 
     expect(vision.body.models.map((m) => m.id)).toEqual(['qwen2.5-vl:7b']);
+    expect(vision.body.defaultBackend).toBe('ollama');
     expect(tools.body.models.map((m) => m.id)).toEqual(['phi4-mini:latest']);
   });
 });

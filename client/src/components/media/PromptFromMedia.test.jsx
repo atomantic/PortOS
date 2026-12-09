@@ -214,3 +214,18 @@ it('omits saved examinations in PromptFromMediaModal', () => {
   expect(screen.queryByText('Saved examinations')).toBeNull();
   expect(api.listMediaPromptExaminations).not.toHaveBeenCalled();
 });
+
+it('threads preferLocal into useProviderModels and ignores saved non-local storage overrides', async () => {
+  const { default: useProviderModels } = await import('../../hooks/useProviderModels');
+  window.localStorage.setItem('portos_prompt_from_media_provider', 'openai');
+  render(
+    <MemoryRouter>
+      <PromptFromMediaModal item={INITIAL} open preferLocal onClose={vi.fn()} />
+    </MemoryRouter>,
+  );
+  const lastCall = vi.mocked(useProviderModels).mock.calls.at(-1)?.[0];
+  expect(typeof lastCall?.preferInitialProvider).toBe('function');
+  const setSelectedProviderId = vi.mocked(useProviderModels).mock.results.at(-1)?.value?.setSelectedProviderId;
+  expect(setSelectedProviderId).not.toHaveBeenCalled();
+  window.localStorage.removeItem('portos_prompt_from_media_provider');
+});
