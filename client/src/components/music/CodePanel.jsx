@@ -18,6 +18,10 @@
  * Walzer also ships a demo song ("Demo song", or `initialLanguage="walzer"`
  * with `loadDemo`) so the engine can be heard without an AI provider.
  *
+ * `initialLanguage` follows its host: a change switches the panel, and
+ * `onLanguageChange` reports the buttons back so the host can keep the
+ * language in the URL (`MusicCodeStudio`).
+ *
  * The LLM call fires only from the Write/Revise buttons (no cold-bootstrap LLM
  * calls). The latest code is remembered per viewer in localStorage, tagged
  * with the language it was written in, so a reload doesn't lose it.
@@ -145,7 +149,7 @@ export default function CodePanel({
   trackId, disabled = false, description = '', lyrics = '', title = '',
   providerId, model, effort, providerPicker, onRendered,
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
-  initialLanguage = null, loadDemo = false, onDemoLoaded = null,
+  initialLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
 }) {
   const mountedRef = useMounted();
   const frameRef = useRef(null);
@@ -315,7 +319,14 @@ export default function CodePanel({
     setFrameReady(false);
     setFrameState('stopped');
     rememberCode('', next);
+    onLanguageChange?.(next);
   };
+
+  // A host that keeps the language in the URL (`/music/code/:language`) moves
+  // the panel when the address changes (a ⌘K link, Back).
+  useEffect(() => {
+    if (initialLanguage && LANGUAGES[initialLanguage]) switchLanguage(initialLanguage);
+  }, [initialLanguage]);
 
   // Put the shipped demo song in the editor. Code it replaces (in any
   // language) comes back, language and all, from the toast's Undo, so loading

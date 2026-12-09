@@ -1,18 +1,18 @@
 /**
  * Music studio — generate and organize music with local OSS tools.
  *
- * A hub for the music feature: manage **Artists** (reusable musical personas,
- * like Authors), **Albums** (ordered track collections with cover art), and
- * **Tracks** (singles or album members, with uploaded/attached audio). On-device
- * generation (Ace-Step and friends) wires into the Tracks editor next update.
+ * A hub for the music feature: the stepped **Generate** designer, **Code**
+ * (music written as code and played in the browser), **Artists** (reusable
+ * musical personas, like Authors), **Albums** (ordered track collections with
+ * cover art), and **Tracks** (singles or album members, with audio).
  *
  * Tabbed via URL param (`/music/:tab`) per the linkable-routes convention, so a
- * tab is deep-linkable and survives reload. `tab` defaults to `artists`.
+ * tab is deep-linkable and survives reload. `tab` defaults to `generate`.
  */
 
 import { Suspense } from 'react';
 import { useParams, useNavigate, Navigate } from '../lib/router/index.js';
-import { Mic, Disc3, AudioLines, Wand2 } from '../components/icons';
+import { Mic, Disc3, AudioLines, Braces, Wand2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import TabPills from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -24,6 +24,7 @@ const ArtistsManager = lazyWithReload(() => import('../components/music/ArtistsM
 const AlbumsManager = lazyWithReload(() => import('../components/music/AlbumsManager'));
 const TracksManager = lazyWithReload(() => import('../components/music/TracksManager'));
 const MusicDesigner = lazyWithReload(() => import('../components/music/MusicDesigner'));
+const MusicCodeStudio = lazyWithReload(() => import('../components/music/MusicCodeStudio'));
 
 // Icon per tab id. The manifest (`tabGroup: 'music'`) owns id/label/order —
 // this page owns only how each tab looks; the short page-local labels (vs the
@@ -32,6 +33,7 @@ const MusicDesigner = lazyWithReload(() => import('../components/music/MusicDesi
 // Throws at import time on drift.
 const TAB_PRESENTATION = {
   generate: { icon: Wand2 },
+  code: { icon: Braces },
   artists: { icon: Mic },
   albums: { icon: Disc3 },
   tracks: { icon: AudioLines },
@@ -59,12 +61,14 @@ export default function Music() {
         tabs={TABS}
         activeTab={active}
         onChange={(id) => navigate(`/music/${id}`)}
+        mobileCompact
         ariaLabel="Music sections"
       />
 
       <div className="flex-1 overflow-auto p-4">
         <Suspense fallback={<PageSkeleton header="none" label="Loading music section" cards={3} sidebar={false} />}>
           {active === 'generate' && <MusicDesigner />}
+          {active === 'code' && <MusicCodeStudio />}
           {active === 'artists' && <ArtistsManager />}
           {active === 'albums' && <AlbumsManager />}
           {active === 'tracks' && <TracksManager />}

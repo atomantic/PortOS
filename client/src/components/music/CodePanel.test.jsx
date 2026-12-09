@@ -817,6 +817,25 @@ describe('strudelFrame controller', () => {
     expect(screen.getByRole('region', { name: 'Layer gain mixer' })).toBeTruthy();
   });
 
+  it('follows the host language and reports a picked language back', async () => {
+    getWalzerStatus.mockResolvedValue({
+      ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
+    });
+    const onLanguageChange = vi.fn();
+    const props = {
+      trackId: 'track-1', description: 'neon synthwave drive', lyrics: '', title: 'Night Drive',
+      providerId: 'provider-a', model: 'model-a', effort: '', providerPicker: <div />, onLanguageChange,
+    };
+    const { rerender } = render(<CodePanel {...props} initialLanguage="strudel" />);
+    await act(async () => {});
+    expect(onLanguageChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Tone.js' }));
+    expect(onLanguageChange).toHaveBeenLastCalledWith('tonejs');
+    rerender(<CodePanel {...props} initialLanguage="walzer" />);
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Walzer' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('opens Walzer from a demo link with the shipped demo song loaded', async () => {
     getWalzerStatus.mockResolvedValue({
       ready: true, version: '0.2.0', installedCount: 174, totalCount: 174, missingCount: 0, message: 'ready',
