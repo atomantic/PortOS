@@ -54,6 +54,10 @@ identifier for shortened labels through an accessible detail or copy action.
 - Preserve autosave and explicit-save behavior. Show save progress or
   failure near the fields, keep drafts on view switches, surface validation
   on the affected tab and gate dependent runs on saved state.
+- **Pick the model first.** When a page's model actions share one choice,
+  put one `PageModelBar` (provider, model, effort in a horizontal strip) at
+  the top, under the tabs and before any action. Every action on the page
+  uses it; sections do not repeat their own picker.
 - Show the provider, model, operation scope and relevant cost or download
   before model work. Navigation and reading results never start provider work.
   Keep batch scope and concurrency or spend gates visible.

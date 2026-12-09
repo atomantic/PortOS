@@ -1,6 +1,7 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import AlbumTrackPicker from '../components/music/AlbumTrackPicker';
+import PageModelBar from '../components/PageModelBar';
 import PageLayout from '../components/PageLayout';
 import { Suspense, useEffect, useState } from 'react';
 import { FileCode2, Film, Images } from '../components/icons';
@@ -30,16 +31,29 @@ function FastCodeAnimation() {
   const jobId = routeParams.jobId || searchParams.get('job') || '';
   const styleLists = useStyleSourceLists();
   const [trackPickerOpen, setTrackPickerOpen] = useState(false);
-  const { draft, update, updateFormat, onStyleGrammarChange, options, limits, assets, writer, output } =
+  const { draft, update, updateFormat, onStyleGrammarChange, options, limits, assets, writer, provider, output } =
     useCodeAnimationRunner({ jobId, draftId: routeParams.draftId });
   const { playableTracks, handlePickTrack } = assets;
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
+      <PageModelBar
+        providers={provider.providers}
+        selectedProviderId={provider.selectedProviderId}
+        selectedModel={provider.selectedModel}
+        availableModels={provider.availableModels}
+        onProviderChange={(id) => { provider.setSelectedProviderId(id); provider.setEffort(''); }}
+        onModelChange={provider.setSelectedModel}
+        effort={provider.effort}
+        onEffortChange={provider.setEffort}
+        disabled={provider.disabled}
+        alwaysShowModel
+        emptyModelOption="Provider default"
+      />
       {searchParams.has('gif') && <p className="rounded border border-port-border bg-port-card p-3 text-sm text-port-text">For a GIF, have the code provider design a silent loop of up to 8 seconds with a smooth join. Export frame-exact MP4, then choose Make a GIF below the result.</p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-4">
-          <BenchmarkTaskPanel providerId={output.selectedProviderId} model={output.selectedModel} effort={output.effort} />
+          <BenchmarkTaskPanel providerId={provider.selectedProviderId} model={provider.selectedModel} effort={provider.effort} />
           <BriefInputSection
             draft={draft}
             update={update}
