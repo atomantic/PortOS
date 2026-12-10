@@ -9,6 +9,7 @@ import {
   voiceSynthesizeBodySchema,
   zodToOpenApiSchema,
 } from './apiContractSchemas.js';
+import { imageUpscaleBodySchema } from './imageGenValidation.js';
 import { writersRoomWorksQuerySchema, writersRoomWorksResponseSchema } from './pipelineValidation.js';
 import { reviewQueueQuerySchema } from './reviewValidation.js';
 import { TTS_ENGINE_IDS } from './voiceEngines.js';
@@ -65,6 +66,29 @@ const cancelOperation = (summary, description, conflict) => ({
 });
 
 export const API_OPERATION_CONTRACTS = Object.freeze({
+  '/api/image-gen/:filename/upscale-plan': {
+    get: {
+      summary: 'Plan a 2× gallery image upscale',
+      description: 'Read the local still’s measured dimensions, expected 2× dimensions and pinned Real-ESRGAN runtime readiness. Requires no runtime execution or installation.',
+      responses: {
+        200: { description: 'Upscale plan with dimensions and runtime readiness' },
+        400: { description: 'Invalid or oversized still', 'x-portos-error-codes': ['VALIDATION_ERROR', 'IMAGE_UPSCALE_SOURCE_INVALID', 'IMAGE_UPSCALE_SOURCE_TOO_LARGE'] },
+        404: { description: 'Image bytes are unavailable locally', 'x-portos-error-codes': ['IMAGE_UPSCALE_SOURCE_MISSING'] },
+      },
+    },
+  },
+  '/api/image-gen/:filename/upscale': {
+    post: {
+      summary: 'Queue a 2× gallery image upscale',
+      description: 'Recheck the local still and the pinned runtime, then queue a local GPU job that saves a separate gallery variant.',
+      requestBody: { ...jsonBody(imageUpscaleBodySchema), required: false },
+      responses: {
+        202: { description: 'Media queue job ID, position and status' },
+        400: { description: 'Invalid or oversized still, or runtime unavailable', 'x-portos-error-codes': ['VALIDATION_ERROR', 'IMAGE_UPSCALE_SOURCE_INVALID', 'IMAGE_UPSCALE_SOURCE_TOO_LARGE', 'REALESRGAN_NOT_READY'] },
+        404: { description: 'Image bytes are unavailable locally', 'x-portos-error-codes': ['IMAGE_UPSCALE_SOURCE_MISSING'] },
+      },
+    },
+  },
   '/api/media/collections/:id/primary/cancel': cancelOperation(
     'Cancel media collection consolidation',
     'The current file finishes verification and release before the batch stops. Pass the run ID from collection primary status to target a specific run.',

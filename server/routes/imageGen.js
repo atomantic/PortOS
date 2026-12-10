@@ -23,7 +23,7 @@ import { local, IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../services/imageGen/ind
 import setupRouter, { streamMossAction } from './imageGenSetup.js';
 import { usesMossSwift } from '../lib/imageRuntimeRemedies.js';
 import { downloadMossWeights, verifyMossWeights, repairMossWeights } from '../services/imageGen/mossWeights.js';
-import { attachSseClient as attachQueueSseClient, cancelJob, listJobs, laneConcurrencyFor } from '../services/mediaJobQueue/index.js';
+import { attachSseClient as attachQueueSseClient, cancelJob, enqueueJob, listJobs, laneConcurrencyFor } from '../services/mediaJobQueue/index.js';
 import { mediaJobExecutionLane } from '../lib/generationModes.js';
 import { getImageModels, requiredRepoSpecsForModel, imageModelDownloadTargets } from '../lib/mediaModels.js';
 import { imageModelCacheStatus, verifyPinnedTargets } from '../services/imageGen/modelCacheStatus.js';
@@ -33,6 +33,8 @@ import {
 import { startHfDownloadStream } from '../services/hfDownloadStream.js';
 import { registerArtifactRoutes } from '../lib/modelArtifactRoutes.js';
 import { PATHS, ensureDir, resolveGalleryImage, unlinkGuarded, copyFileGuarded } from '../lib/fileUtils.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
+import { planImageUpscale } from '../services/imageGen/upscale.js';
 import { applyImageClean, applyWatermarkRemoval, applyLightRegenVariant } from '../services/imageGen/variants.js';
 import { applyFilmLookBake, readFilmLookSource } from '../services/imageGen/filmLookBake.js';
 import { previewImagePrompt } from '../services/imageGen/promptPreview.js';
@@ -62,6 +64,7 @@ import {
   coerceFormFields,
   filmLookBakeSchema,
   generateSchema,
+  imageUpscaleBodySchema,
   promptPreviewSchema,
   regenAvailabilityQuerySchema,
   regenerateSchema,
@@ -444,6 +447,34 @@ router.get('/:filename/variants', asyncHandler(async (req, res) => {
   local.assertGalleryFilename(filename);
   const { listImageVariants } = await import('../services/mediaAssetIndex/gallery.js');
   res.json({ items: await listImageVariants(filename, local.listGallery) });
+}));
+
+router.get('/:filename/upscale-plan', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json({ plan: await planImageUpscale(req.params.filename) });
+}));
+
+router.post('/:filename/upscale', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(imageUpscaleBodySchema, req.body ?? {});
+  const { filename, source, target, runtime, method } = await planImageUpscale(req.params.filename);
+  if (!runtime.installed) {
+    throw new ServerError(runtime.reason || 'Install Real-ESRGAN before upscaling.', { status: 400, code: 'REALESRGAN_NOT_READY' });
+  }
+  const queued = await enqueueJob({
+    kind: 'image',
+    params: {
+      mode: method,
+      // An older queue worker falls back to local generation for unrecognized image modes.
+      modelId: null,
+      sourceFilename: filename,
+      source,
+      width: target.width,
+      height: target.height,
+      prompt: `Upscale 2× · ${filename}`,
+    },
+  });
+  res.status(202).json(queued);
 }));
 
 router.post('/:filename/visibility', asyncHandler(async (req, res) => {
