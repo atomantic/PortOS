@@ -151,9 +151,29 @@ describe('makeVideoGenLineHandler', () => {
     expect(job.promptEncodePhase).toBe('done');
   });
 
-  it('still surfaces the prompt-encode markers to the client as status frames', () => {
+  it('surfaces prompt-encode markers and readable rendering status through sampler progress', () => {
     handle('STAGE:encode-prompt');
+    expect(job.promptEncodePhase).toBe('active');
+    expect(sseFrames()).toContainEqual({ type: 'status', message: 'encode-prompt', phase: 'encode-prompt' });
     expect(eventsOfType('status')).toContainEqual({ generationId: 'job-12345678', message: 'encode-prompt', phase: 'encode-prompt' });
+
+    handle('STAGE:encode-prompt-done');
+    expect(job.promptEncodePhase).toBe('done');
+    expect(sseFrames()).toContainEqual({ type: 'status', message: 'Rendering video…', phase: 'encode-prompt-done' });
+    expect(eventsOfType('status')).toContainEqual({ generationId: 'job-12345678', message: 'Rendering video…', phase: 'encode-prompt-done' });
+
+    handle('53%|█████▎    | 4/8 [00:40<00:40, 10.0s/it]');
+    expect(sseFrames()).toContainEqual({
+      type: 'progress',
+      progress: 0.53,
+      message: '53%|█████▎    | 4/8 [00:40<00:40, 10.0s/it]',
+      phase: 'encode-prompt-done',
+    });
+    expect(eventsOfType('progress')).toContainEqual({
+      generationId: 'job-12345678',
+      progress: 0.53,
+      phase: 'encode-prompt-done',
+    });
   });
 
   it('repeats the job ETA on every progress frame, and omits it when absent (#3801)', () => {
