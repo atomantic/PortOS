@@ -99,6 +99,11 @@ const api = vi.hoisted(() => ({
   listUniverseNames: vi.fn(() => Promise.resolve([])),
   listMusicVideoProjectNames: vi.fn(() => Promise.resolve([])),
   getReviewQueue: vi.fn(() => new Promise(() => {})),
+  getGettingStarted: vi.fn(async () => ({ recipes: [{
+    id: 'example', title: 'Example feature', group: 'Core', state: 'not_set_up', suggest: true, route: '/settings/example',
+  }] })),
+  presentGettingStarted: vi.fn(),
+  decideSetupRecipe: vi.fn(async () => ({ decision: 'not_interested' })),
   getInstanceFeatures: vi.fn(() => Promise.resolve({ features: featureMock.features })),
 }));
 vi.mock('../services/apiNavNames.js', () => ({
@@ -111,6 +116,9 @@ vi.mock('../services/apiReview.js', () => ({ getReviewQueue: api.getReviewQueue 
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getInstanceFeatures: api.getInstanceFeatures,
+  getGettingStarted: api.getGettingStarted,
+  presentGettingStarted: api.presentGettingStarted,
+  decideSetupRecipe: api.decideSetupRecipe,
   getSelfInstance: vi.fn(() => Promise.resolve({ name: 'Test' })),
 }));
 
@@ -758,6 +766,62 @@ describe('Layout — persistent mobile touch targets', () => {
 });
 
 describe('Layout — nav footer', () => {
+  it('opens release notes and reuses the setup guide without consuming a welcome', async () => {
+    localStorage.setItem('portos-sidebar-collapsed', 'true');
+    await renderLayout();
+    expect(api.getGettingStarted).not.toHaveBeenCalled();
+    const version = screen.getByRole('button', { name: /PortOS vtest: What's new and setup/ });
+    fireEvent.click(version);
+
+    const guide = within(await screen.findByRole('dialog', { name: "What's new and setup" }));
+    expect(guide.getByRole('region', { name: 'Installed release notes' })).toBeInTheDocument();
+    expect(guide.getByRole('link', { name: 'Manage updates' })).toHaveAttribute('href', '/apps/portos-default/update');
+    expect(api.getGettingStarted).not.toHaveBeenCalled();
+
+    fireEvent.click(guide.getByRole('button', { name: '2. Set up features' }));
+    expect(await guide.findByRole('heading', { name: 'Example feature' })).toBeInTheDocument();
+    expect(api.presentGettingStarted).not.toHaveBeenCalled();
+    expect(api.decideSetupRecipe).not.toHaveBeenCalled();
+    fireEvent.click(guide.getByRole('button', { name: 'Not interested' }));
+    expect(await guide.findByRole('button', { name: 'Reopen Example feature' })).toBeInTheDocument();
+    expect(api.decideSetupRecipe).toHaveBeenCalledWith('example', 'not_interested', { silent: true });
+
+    fireEvent.click(guide.getByRole('link', { name: 'Manage updates' }));
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/apps/portos-default/update');
+    expect(screen.queryByRole('dialog', { name: "What's new and setup" })).not.toBeInTheDocument();
+  });
+
+  it('closes the release guide before the mobile sidebar and returns focus to the version', async () => {
+    desktopMedia.matches = false;
+    await renderLayout();
+    const menu = screen.getByRole('button', { name: 'Open navigation menu' });
+    fireEvent.click(menu);
+    const version = screen.getByRole('button', { name: /PortOS vtest:/ });
+    fireEvent.click(version);
+
+    const guide = within(await screen.findByRole('dialog', { name: "What's new and setup" }));
+    const close = guide.getByRole('button', { name: 'Close' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: 'Escape' });
+    expect(version).toHaveFocus();
+    expect(menu).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.keyDown(version, { key: 'Escape' });
+    expect(menu).toHaveFocus();
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('explains why setup is unavailable when the session lacks host control', async () => {
+    const message = 'Setup requires host control.';
+    api.getGettingStarted.mockRejectedValueOnce(Object.assign(new Error(message), { code: 'HOST_CONTROL_FORBIDDEN' }));
+    await renderLayout();
+    fireEvent.click(screen.getByRole('button', { name: /PortOS vtest:/ }));
+    const guide = within(await screen.findByRole('dialog', { name: "What's new and setup" }));
+    fireEvent.click(guide.getByRole('button', { name: '2. Set up features' }));
+
+    expect(await guide.findByRole('alert')).toHaveTextContent(message);
+    expect(api.decideSetupRecipe).not.toHaveBeenCalled();
+  });
+
   it('opens the command palette from the footer search button', async () => {
     await renderLayout();
     const dispatchSpy = vi.spyOn(document, 'dispatchEvent');

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigationType } from '../lib/router/index.js';
 import { Menu, Mic, Search } from './icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
@@ -7,6 +7,7 @@ import { useAgentFeedbackToast } from './useAgentFeedbackToast';
 import { useOnDemandTaskToast } from './useOnDemandTaskToast';
 import { useSharingNotifications } from './useSharingNotifications';
 import { useAIStatusNotifications } from './useAIStatusNotifications';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { openCmdKSearch } from '../hooks/useCmdKSearch.js';
 import ActionActivityBar from './ui/ActionActivityBar';
 import CmdKSearchGate from './CmdKSearchGate';
@@ -25,6 +26,8 @@ import ThemeSwitcherGate from './ThemeSwitcherGate';
 import UpdateBanners from './UpdateBanners';
 import VoiceWidgetGate from './voice/VoiceWidgetGate';
 
+const VersionSetupGuide = lazyWithReload(() => import('./onboarding/VersionSetupGuide.jsx'));
+
 const SIDEBAR_KEY = 'portos-sidebar-collapsed';
 
 export default function Layout({ documentTitle: documentTitleOverride }) {
@@ -37,6 +40,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
   const [routeAnnouncement, setRouteAnnouncement] = useState('');
   const [collapsed, setCollapsed] = useState(() => safeReadStorage(SIDEBAR_KEY) === 'true');
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [showVersionGuide, setShowVersionGuide] = useState(false);
   const [desktopNav, setDesktopNav] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const menuButtonRef = useRef(null);
   const mobileNavActive = mobileOpen && !desktopNav;
@@ -52,6 +56,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
   }, []);
   const closeMobileNav = useCallback(() => setMobileOpen(false), []);
   useEffect(closeMobileNav, [location.pathname, closeMobileNav]);
+  useEffect(() => setShowVersionGuide(false), [location.key]);
   useEffect(() => {
     // Wait until main is no longer inert and the sidebar trap has restored focus.
     if (mobileNavActive) return;
@@ -123,6 +128,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
               mobileOpen={mobileOpen}
               closeMobileNav={closeMobileNav}
               desktopNav={desktopNav}
+              onOpenVersionGuide={() => setShowVersionGuide(true)}
             />
 
             {/* Main area — print drops the sidebar offset so printed pages aren't shifted right */}
@@ -186,6 +192,9 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
                 <Outlet />
               </PasswordRiskWarning>
             </div>
+            {showVersionGuide && <Suspense fallback={<span className="sr-only" role="status">Opening release guide…</span>}>
+              <VersionSetupGuide onClose={() => setShowVersionGuide(false)} />
+            </Suspense>}
             {/* Cmd+K search overlay — thin hotkey gate loads CmdKSearch on first trigger */}
             <ActionActivityBar />
             <CmdKSearchGate />
