@@ -37,6 +37,11 @@ export const xSavedUpdateSchema = z.object({
   state: z.enum(X_SAVED_STATES).optional(),
   note: z.string().max(2_000).optional(),
 }).strict().refine((value) => value.state !== undefined || value.note !== undefined, 'state or note is required');
+export const xSavedExternalVideoSchema = z.object({
+  provider: z.literal('youtube'),
+  url: z.string().regex(/^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/),
+}).strict();
+
 export const xSavedActionSchema = z.object({
   action: z.enum(X_SAVED_ACTIONS),
   note: z.string().max(500).optional(),

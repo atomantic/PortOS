@@ -10,6 +10,7 @@ import SharingDownloadButton from './SharingDownloadButton';
 import PinToMoodBoardMenu from './PinToMoodBoardMenu';
 import MediaDeleteConfirm from './MediaDeleteConfirm';
 import FooterAction from './FooterAction.jsx';
+import LightboxImageUpscale from './LightboxImageUpscale.jsx';
 import LightboxRegenControls from './LightboxRegenControls.jsx';
 import { mediaRecordRef } from './mediaDetail';
 import { runBusyAction } from './lightboxBusy.js';
@@ -147,7 +148,7 @@ function QuickEditAction({ item, onClose, quickEditParams, onQuickEditQueued, qu
 export default function LightboxFooter({
   item, isVideo, usages, onClose, onScrollToVerification,
   onRefine, onPromptFrom, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onFilmLook,
-  onClean, onRemoveWatermark, onRegenerate, regenAvailable, regenBounds,
+  imageUpscale, onClean, onRemoveWatermark, onRegenerate, regenAvailable, regenBounds,
   onPosterChange, getPlayhead, onTrimClip, videoRef, onDelete, onToggleHidden,
   quickEditParams, onQuickEditQueued, quickEditReferenceChoices,
 }) {
@@ -212,6 +213,9 @@ export default function LightboxFooter({
         >
           <Aperture className="w-3.5 h-3.5" /> Film look
         </FooterAction>
+      )}
+      {isImage && imageUpscale && item.filename && item.fileSizeBytes > 0 && (
+        <LightboxImageUpscale key={item.filename} filename={item.filename} />
       )}
       {isImage && (onClean || onRemoveWatermark) && (
         <CleanActions item={item} onClose={onClose} onClean={onClean} onRemoveWatermark={onRemoveWatermark} />

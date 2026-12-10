@@ -158,7 +158,9 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, enqueueJob
         }).catch(e => console.error(`❌ media-job [${job.id.slice(0, 8)}] film finishing handler failed: ${e.message}`)));
         return;
       }
-      if (job.kind === 'image' && result?.filename) {
+      // A gallery upscale already verifies its measured output. Generation
+      // verification can invoke a model and reroll based on a render prompt.
+      if (job.kind === 'image' && job.params?.mode !== 'realesrgan' && result?.filename) {
         trackTerminalOperation(permit.run(async () => {
           await verifyCompletedImage(job, result, enqueueJob);
           await terminate('completed', (j) => { recordRefs(j); j.result = result; }, remoteInputsDisposable === true);

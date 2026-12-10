@@ -17,6 +17,7 @@ import { query } from '../lib/db.js';
 import { toPgJson } from '../lib/pgJson.js';
 import { fetchPublicText } from '../lib/safeUrlFetch.js';
 import { buildSyndicationUrl, parseXPostUrl } from '../lib/xPostMedia.js';
+import { xSavedExternalVideoSchema } from '../lib/xValidation.js';
 import {
   DEFAULT_X_SAVED_WATCH,
   X_SAVED_ACTIONS,
@@ -460,9 +461,14 @@ const reconcileListedRows = (rows) => Promise.all(rows.map(async (row) => {
 
 const ACTION_RUNNERS = {
   'download-video': async ({ row, accountId }) => {
-    if (row.signals?.readable && !row.signals.hasVideo) throw new ServerError('This post has no video', { status: 400, code: 'NO_VIDEO' });
+    let url = row.source_url;
+    if (row.signals?.readable && !row.signals.hasVideo) {
+      const external = xSavedExternalVideoSchema.safeParse(row.signals.externalVideo);
+      if (!external.success) throw new ServerError('This post has no video', { status: 400, code: 'NO_VIDEO' });
+      url = external.data.url;
+    }
     const { startVideoDownload } = await import('./videoDownload.js');
-    const { jobId } = await startVideoDownload(row.source_url, {
+    const { jobId } = await startVideoDownload(url, {
       onSettled: (outcome, videoId) => settleDownloadAction(accountId, row.remote_id, videoId, outcome),
     });
     return { videoId: jobId };

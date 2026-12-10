@@ -61,6 +61,29 @@ describe('XSavedPanel', () => {
     expect(await screen.findByText(/started\. It shows Done once the video is in the library/)).toBeInTheDocument();
   });
 
+  it('shows the YouTube provider and suggestion reason for a saved player card, with quoted cards shown in context', async () => {
+    const externalVideo = { provider: 'youtube', url: 'https://www.youtube.com/watch?v=Ab1_cD2-eF3' };
+    const cardPost = {
+      ...videoPost,
+      signals: { readable: true, hasVideo: false, externalVideo },
+      suggestions: [{ action: 'download-video', reason: 'The post has a YouTube video card.' }],
+    };
+    const quotePost = {
+      ...videoPost,
+      remoteId: '43',
+      signals: { readable: true, hasVideo: false, quotedPost: { url: 'https://x.com/i/status/42', externalVideo } },
+      suggestions: [{ action: 'just-liked', reason: 'The YouTube video card belongs to the quoted post.' }],
+    };
+    api.getXSaved.mockResolvedValue({ watch, posts: [cardPost, quotePost] });
+    renderPanel();
+
+    expect(await screen.findByText('YouTube video card')).toBeInTheDocument();
+    expect(screen.getByText('Suggested: The post has a YouTube video card.')).toBeInTheDocument();
+    expect(screen.getByText('Quoted YouTube card')).toBeInTheDocument();
+    expect(screen.getByText('Suggested: The YouTube video card belongs to the quoted post.')).toBeInTheDocument();
+    expect(screen.queryByText('Video')).not.toBeInTheDocument();
+  });
+
   it('adds a post to an existing mood board through the picker', async () => {
     const user = userEvent.setup();
     api.runXSavedAction.mockResolvedValue({ post: videoPost, result: { status: 'done' } });

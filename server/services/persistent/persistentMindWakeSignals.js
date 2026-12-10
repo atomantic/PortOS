@@ -21,6 +21,7 @@ function xSavedItem(post) {
   const signals = post.signals || {};
   const detected = [
     signals.hasVideo ? 'video' : '',
+    signals.externalVideo?.provider === 'youtube' ? 'YouTube video card' : '',
     signals.imageCount ? `${signals.imageCount} image${signals.imageCount === 1 ? '' : 's'}` : '',
     ...(signals.repos || []).map((repo) => `repo ${repo.slug}`),
     signals.software && !(signals.repos || []).length ? 'software' : '',

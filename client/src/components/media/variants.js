@@ -46,6 +46,10 @@ export function computeImageVariantGroup(item, items) {
   const group = [];
   if (original) group.push({ label: 'Original', item: original });
   for (const c of cleaned) {
+    if (c.upscaledFrom) {
+      group.push({ label: 'Upscaled 2×', item: c });
+      continue;
+    }
     // SynthID-defeat regens (issue #912) reuse `cleanedFrom` for grouping but
     // are a different operation than the lossless/denoise clean — label them
     // distinctly so the toggle reads "Regenerated" instead of "Cleaned".

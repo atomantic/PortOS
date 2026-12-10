@@ -5,10 +5,66 @@ import {
 
 const actions = (json) => suggestXSavedActions(deriveXSavedSignals(json)).map((s) => s.action);
 
+const youtubeCard = (playerUrl) => ({
+  binding_values: { player_url: { string_value: playerUrl } },
+});
+
 describe('saved X post triage signals', () => {
   it('suggests downloading and studying a video post', () => {
     expect(actions({ text: 'new short', video: { variants: [] }, mediaDetails: [{ type: 'video' }] }))
       .toEqual(['download-video', 'study-video-style']);
+  });
+
+  it('suggests downloading and studying a YouTube player card without marking it as native video', () => {
+    const signals = deriveXSavedSignals({
+      text: 'the short film',
+      card: youtubeCard('https://www.youtube-nocookie.com/embed/Ab1_cD2-eF3?autoplay=1&v=Zyxwvut9876'),
+    });
+    expect(signals).toMatchObject({
+      hasVideo: false,
+      imageCount: 0,
+      links: [],
+      externalVideo: { provider: 'youtube', url: 'https://www.youtube.com/watch?v=Ab1_cD2-eF3' },
+    });
+    expect(suggestXSavedActions(signals)).toEqual([
+      { action: 'download-video', reason: 'The post has a YouTube video card.' },
+      { action: 'study-video-style', reason: 'The YouTube video can be studied for its look and music.' },
+    ]);
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'http://www.youtube.com/embed/Ab1_cD2-eF3',
+    'https://www.youtube.com.example/embed/Ab1_cD2-eF3',
+    'https://example.com@www.youtube.com/embed/Ab1_cD2-eF3',
+    'https://www.youtube.com:444/embed/Ab1_cD2-eF3',
+    'https://www.youtube.com/redirect?q=https://www.youtube.com/embed/Ab1_cD2-eF3',
+    'https://www.youtube.com/watch?v=Ab1_cD2-eF3',
+    'https://www.youtube.com/embed/videoseries?list=abc123',
+    'https://www.youtube.com/embed/live_stream?channel=abc123',
+    'https://www.youtube.com/embed/short',
+    'https://www.youtube.com/embed/Ab1_cD2-eF3extra',
+    'https://www.youtube.com/embed/Ab1_cD2-eF3/extra',
+    'https://www.youtube.com/embed/Ab1_cD2%2DeF3',
+    { url: 'https://www.youtube.com/embed/Ab1_cD2-eF3' },
+  ])('ignores unsupported player URL %j', (playerUrl) => {
+    const signals = deriveXSavedSignals({ card: youtubeCard(playerUrl) });
+    expect(signals.externalVideo).toBeUndefined();
+    expect(suggestXSavedActions(signals).map(({ action }) => action)).toEqual(['just-liked']);
+  });
+
+  it('keeps a YouTube player card on a quoted post contextual', () => {
+    const signals = deriveXSavedSignals({
+      id_str: '42',
+      quoted_tweet: { id_str: '43', card: youtubeCard('https://www.youtube.com/embed/Ab1_cD2-eF3') },
+    });
+    expect(signals.externalVideo).toBeUndefined();
+    expect(signals.quotedPost.externalVideo).toEqual({
+      provider: 'youtube', url: 'https://www.youtube.com/watch?v=Ab1_cD2-eF3',
+    });
+    expect(suggestXSavedActions(signals)).toEqual([
+      { action: 'just-liked', reason: 'The YouTube video card belongs to the quoted post.' },
+    ]);
   });
 
   it('suggests a mood board for photos and software research for a linked repository', () => {
