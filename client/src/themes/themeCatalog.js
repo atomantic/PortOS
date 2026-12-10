@@ -132,6 +132,30 @@ export const THEME_METADATA = {
     effects: ['scanlines', 'grid-floor'],
     swatches: ['#eaecf6', '#ffffff', '#0e7c8c', '#b5178f'],
   },
+  'wizardry': {
+    id: 'wizardry',
+    label: 'Wizardry',
+    shortLabel: 'Wizardry',
+    family: 'wizardry',
+    mode: 'night',
+    accent: '#d6a444',
+    colorScheme: 'dark',
+    density: 'comfortable',
+    effects: ['aurora', 'vignette', 'grain'],
+    swatches: ['#100d0b', '#241d18', '#d6a444', '#b07ef0'],
+  },
+  'wizardry-day': {
+    id: 'wizardry-day',
+    label: 'Wizardry Parchment',
+    shortLabel: 'Wizardry',
+    family: 'wizardry',
+    mode: 'day',
+    accent: '#86500e',
+    colorScheme: 'light',
+    density: 'comfortable',
+    effects: ['vignette', 'grain'],
+    swatches: ['#e5d9c2', '#f7f1e2', '#86500e', '#6a2e92'],
+  },
 };
 
 export const THEME_IDS = Object.keys(THEME_METADATA);

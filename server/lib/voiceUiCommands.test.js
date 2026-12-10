@@ -123,6 +123,13 @@ describe('resolveThemeUtterance', () => {
     expect(resolveThemeUtterance('set theme to lumen glass day')).toEqual({
       spec: { themeId: 'lumen-glass-day', family: 'glass', mode: 'day' },
     });
+    expect(resolveThemeUtterance('switch to wizardry')).toEqual({
+      spec: { themeId: 'wizardry', family: 'wizardry', mode: 'night' },
+    });
+    expect(resolveThemeUtterance('use fantasy theme')).toEqual({ spec: { family: 'wizardry' } });
+    expect(resolveThemeUtterance('switch to wizardry parchment')).toEqual({
+      spec: { themeId: 'wizardry-day', family: 'wizardry', mode: 'day' },
+    });
   });
 
   it('does not false-positive on normal conversation', () => {
