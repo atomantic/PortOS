@@ -7,7 +7,7 @@ vi.mock('../services/settings.js', () => ({
 }))
 
 import { getSettings } from '../services/settings.js'
-import { getLocalParts, getUtcOffsetMs, nextLocalTime, todayInTimezone, anchorLocalMidnightUtc, localDayWindowUtc, localDayRangeUtc, resolveEventInstant, HHMM_RE, HHMM_STRICT_RE, parseHHMM, isWithinTimeWindow } from './timezone.js'
+import { formatDateTimeWithZone, getLocalParts, getUtcOffsetMs, nextLocalTime, todayInTimezone, anchorLocalMidnightUtc, localDayWindowUtc, localDayRangeUtc, resolveEventInstant, HHMM_RE, HHMM_STRICT_RE, parseHHMM, isWithinTimeWindow } from './timezone.js'
 import { getTimezoneUpdatedAt } from '../services/userTimezone.js'
 
 describe('timezone', () => {
@@ -349,5 +349,11 @@ describe('timezone', () => {
       getSettings.mockResolvedValue({ timezoneUpdatedAt: 0 })
       expect(await getTimezoneUpdatedAt()).toBeNull()
     })
+  })
+})
+
+describe('formatDateTimeWithZone', () => {
+  it('names the date, wall-clock time and zone in the given timezone', () => {
+    expect(formatDateTimeWithZone(Date.UTC(2026, 11, 10, 3, 9), 'America/Los_Angeles')).toBe('Wed, Dec 9, 2026, 7:09 PM PST')
   })
 })

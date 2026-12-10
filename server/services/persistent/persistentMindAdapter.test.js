@@ -32,6 +32,7 @@ const mock = vi.hoisted(() => ({
   })),
 }));
 
+vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'America/Los_Angeles') }));
 vi.mock('../cos/cosState.js', () => ({
   loadState: vi.fn(async () => mock.root),
   saveState: vi.fn(async () => {}),
@@ -169,6 +170,7 @@ it('uses bounded maintenance context on opted-in wakes instead of raw action sni
   const result = await createPersistentMindTurnAdapter().run({ ...profile, turnId: 'maintenance', wake: { kind: 'self' }, context: { text: 'Identity' } });
   const text = mock.runPrompt.mock.calls[0][0].prompt;
   expect(mock.readMaintenance).toHaveBeenCalledWith({ visibility: { readiness: 'ready', workspaces: [] } });
+  expect(text).toMatch(/# Current wake\nCurrent local time: .+ P[SD]T \(America\/Los_Angeles\)\. Write any time you mention in this local time/);
   expect(text).toContain('Read the development maintenance evidence first');
   expect(text).toContain('always include a brief user-visible thinkingSummary');
   expect(text).toContain('# Observed operating priorities');
