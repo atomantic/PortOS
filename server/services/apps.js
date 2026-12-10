@@ -10,7 +10,7 @@ import {
 import { foldAppAuditOverrides } from '../lib/auditScheduleCompatibility.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
-import { NON_PM2_TYPES, usesPm2 } from './appProcessTypes.js';
+import { canUseAppLifecycle, NON_PM2_TYPES, usesPm2 } from './appProcessTypes.js';
 import { SELF_IMPROVEMENT_TASK_TYPES } from './taskScheduleRegistry.js';
 import { sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
 import { isPlainObject, ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
@@ -349,6 +349,9 @@ async function createAppUnlocked(appData) {
     ? appData.pm2ProcessNames
     : (!usesPm2(type) && Array.isArray(appData.pm2ProcessNames) ? [] : defaultProcessNames(appData.name));
 
+  if (appData.lifecycle && !canUseAppLifecycle({ id, pm2ProcessNames })) {
+    throw new ServerError('This built-in runtime requires its original update and recovery controls', { status: 422, code: 'APP_LIFECYCLE_UNSUPPORTED' });
+  }
   // Store without id (key is id) and without uiUrl (derived from uiPort)
   const app = {
     name: appData.name,
@@ -362,6 +365,7 @@ async function createAppUnlocked(appData) {
     ...(appData.tlsPort != null ? { tlsPort: appData.tlsPort } : {}),
     buildCommand: appData.buildCommand || undefined,
     updateCommand: appData.updateCommand || undefined,
+    ...(appData.lifecycle ? { lifecycle: appData.lifecycle } : {}),
     startCommands: appData.startCommands || ['npm run dev'],
     pm2ProcessNames,
     nativeLaunch: appData.nativeLaunch || null,
@@ -474,6 +478,9 @@ async function updateAppUnlocked(id, updates) {
     createdAt: existing.createdAt, // Preserve creation date
     updatedAt: new Date().toISOString()
   };
+  if (app.lifecycle && (!canUseAppLifecycle({ ...existing, id }) || !canUseAppLifecycle({ ...app, id }))) {
+    throw new ServerError('This built-in runtime requires its original update and recovery controls', { status: 422, code: 'APP_LIFECYCLE_UNSUPPORTED' });
+  }
   // Cleared process names go back to the default: Start, Stop and status must name the same process.
   if (cleanUpdates.pm2ProcessNames?.length === 0 && usesPm2(app.type)) app.pm2ProcessNames = defaultProcessNames(app.name);
 

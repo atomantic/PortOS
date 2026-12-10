@@ -110,6 +110,32 @@ afterEach(() => {
 });
 
 describe('EditAppDrawer tabbed layout', () => {
+  it('stores the owner’s app commands without keeping the PM2 controls visible', async () => {
+    renderDrawer({ app: { ...APP, apiPort: 9000, startCommands: ['npm run dev'] } });
+    await openTab('Commands');
+    fireEvent.change(screen.getByLabelText('Runtime control'), { target: { value: 'commands' } });
+    expect(screen.queryByLabelText(/PM2 Process Names/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Start command')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Start command'), { target: { value: 'npm start' } });
+    fireEvent.change(screen.getByLabelText('Stop command'), { target: { value: 'npm stop' } });
+    fireEvent.change(screen.getByLabelText('Restart command'), { target: { value: 'npm restart' } });
+    fireEvent.change(screen.getByLabelText('Launch URL (optional)'), { target: { value: 'https://app.example.com/' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(updateApp).toHaveBeenCalled());
+    expect(updateApp.mock.calls[0][1].lifecycle).toEqual({
+      start: 'npm start', stop: 'npm stop', restart: 'npm restart', statusPort: 9000, launchUrl: 'https://app.example.com/',
+    });
+  });
+
+  it('loads only the explicitly saved native Start command', async () => {
+    renderDrawer({ app: { ...APP, startCommands: ['npm run dev'], lifecycle: {
+      start: 'docker compose up -d', stop: 'docker compose stop', restart: 'docker compose restart', statusPort: 9000,
+    } } });
+    await openTab('Commands');
+    expect(screen.getByLabelText('Runtime control')).toHaveValue('commands');
+    expect(screen.getByLabelText('Start command')).toHaveValue('docker compose up -d');
+  });
+
   it('opens on the General tab with the name field visible', async () => {
     renderDrawer();
     expect(await screen.findByLabelText('Name')).toBeInTheDocument();

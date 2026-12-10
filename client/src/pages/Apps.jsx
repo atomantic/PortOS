@@ -273,7 +273,7 @@ export default function Apps() {
         ) : (
           <div className="space-y-4">
             {displayedApps.map(app => {
-              const isNonPm2 = NON_PM2_TYPES.has(app.type);
+              const isNonPm2 = !app.lifecycle && NON_PM2_TYPES.has(app.type);
               const isPortOS = app.id === PORTOS_APP_ID;
               const launchUrls = getLaunchUrls(app);
               const primaryLaunchUrl = launchUrls.https || launchUrls.http;
@@ -319,7 +319,7 @@ export default function Apps() {
                         </div>
                         <AppQualityLink appId={app.id} quality={qualityByApp?.get(app.id)} qualityPending={qualityLoading} />
                         <div className="text-xs text-gray-500 flex flex-wrap gap-x-2 mt-1">
-                          {isNonPm2 ? (
+                          {app.lifecycle || isNonPm2 ? (
                             <span className="break-all">{app.repoPath}</span>
                           ) : (
                             (app.pm2ProcessNames || []).map((procName, i) => {
@@ -402,7 +402,7 @@ export default function Apps() {
                       )}
 
                       {/* Launch buttons grouped together */}
-                      {(app.nativeLaunch || (app.overallStatus === 'online' && (primaryLaunchUrl || launchUrls.dev))) && (
+                      {((!app.lifecycle && app.nativeLaunch) || (app.overallStatus === 'online' && (primaryLaunchUrl || launchUrls.dev))) && (
                         <div className="inline-flex rounded-lg overflow-hidden border border-port-border divide-x divide-port-border">
                           {app.overallStatus === 'online' && primaryLaunchUrl && (
                             <button
@@ -424,7 +424,7 @@ export default function Apps() {
                               <span className="text-xs">Dev UI</span>
                             </button>
                           )}
-                          {app.nativeLaunch && (
+                          {!app.lifecycle && app.nativeLaunch && (
                             <button
                               onClick={() => handleNativeLaunch(app)}
                               disabled={nativeLaunchLoading[app.id]}

@@ -14,6 +14,8 @@ import { execGh } from './github/github.js';
 import { forgeMissingScopesOf } from '../lib/forgeAccessErrors.js';
 import { forgeScopeMissingError } from './forgeScopeRefresh.js';
 import { inspectPinnedSubmoduleDrift } from './gitPinnedSubmodules.js';
+import { usesAppLifecycle } from './appProcessTypes.js';
+import { readAppLifecycleStatus } from './appRuntime/lifecycleStatus.js';
 
 const GH_TIMEOUT_MS = 60_000;
 
@@ -383,6 +385,7 @@ function publicTarget(repository, role) {
 // Same rule the update itself applies. Lazy so this module's many importers
 // do not pull in the PM2 service.
 async function updateWouldRestart(app) {
+  if (app && usesAppLifecycle(app)) return await readAppLifecycleStatus(app) === 'online';
   if (!app?.pm2ProcessNames?.length) return false;
   const { getProcessesToRestartOnUpdate } = await import('./pm2.js');
   return (await getProcessesToRestartOnUpdate(app.pm2ProcessNames, app.pm2Home)).length > 0;

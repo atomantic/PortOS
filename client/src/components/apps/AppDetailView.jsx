@@ -344,7 +344,9 @@ function AppDetail() {
       case 'launch-video':
         return <LaunchVideoPanel app={app} />;
       case 'processes':
-        return <ProcessesTab appId={app.id} pm2ProcessNames={app.pm2ProcessNames} />;
+        return app.lifecycle
+          ? <p className="text-sm text-port-text-muted">View process logs in this app’s own service manager.</p>
+          : <ProcessesTab appId={app.id} pm2ProcessNames={app.pm2ProcessNames} />;
       case 'quality':
         return <QualityTab app={app} onRefresh={refetch} />;
       case 'references':
@@ -380,7 +382,7 @@ function AppDetail() {
                 >
                   {app.name}
                 </h1>
-                {NON_PM2_TYPES.has(app.type) ? (
+                {!app.lifecycle && NON_PM2_TYPES.has(app.type) ? (
                   <span className="px-1.5 py-0.5 bg-port-accent/20 text-port-accent text-xs rounded">
                     {getAppTypeLabel(app.type)}
                   </span>
@@ -401,7 +403,7 @@ function AppDetail() {
           </div>
           <div className="flex flex-wrap items-center gap-1 lg:max-w-[60%]">
             {/* Start/Stop/Restart - only for PM2 apps */}
-            {!NON_PM2_TYPES.has(app.type) && (
+            {(app.lifecycle || !NON_PM2_TYPES.has(app.type)) && (
             <div className="inline-flex rounded-lg overflow-hidden border border-port-border pointer-coarse:overflow-visible pointer-coarse:border-0 pointer-coarse:gap-2">
               {app.overallStatus === 'online' ? (
                 <>
@@ -504,7 +506,7 @@ function AppDetail() {
                 </div>
               );
             })()}
-            {app.nativeLaunch && (
+            {!app.lifecycle && app.nativeLaunch && (
               <button
                 onClick={handleNativeLaunch}
                 disabled={nativeLaunchLoading}

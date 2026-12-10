@@ -62,10 +62,6 @@ vi.mock('../../services/streamingDetect.js', () => ({
   parseEcosystemFromPath: vi.fn(),
   writeEcosystemPortEdits: vi.fn().mockResolvedValue({ file: 'ecosystem.config.cjs', changed: true, applied: [], unapplied: [] }),
 }));
-vi.mock('../../services/appProcessTypes.js', () => ({
-  usesPm2: vi.fn((type) => !new Set(['ios-native', 'macos-native', 'xcode', 'swift']).has(type)),
-  NON_PM2_TYPES: new Set(['ios-native', 'macos-native', 'xcode', 'swift'])
-}));
 
 vi.mock('../../services/appIconDetect.js', () => ({
   detectAppIcon: vi.fn(),

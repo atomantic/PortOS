@@ -19,6 +19,7 @@ vi.mock('../services/updatePreflight.js', () => ({
 vi.mock('../services/appUpdater.js', () => ({ updateApp: vi.fn() }));
 vi.mock('../services/history.js', () => ({ logAction: vi.fn() }));
 vi.mock('../services/apps.js', () => ({
+  getAllApps: vi.fn(async () => []),
   getAppById: vi.fn(),
   notifyAppsChanged: vi.fn(),
   updateApp: vi.fn(async () => ({})),
@@ -172,6 +173,14 @@ describe('app socket handlers', () => {
     ]));
     expect(observer.events('app:operations:active').some(({ payload }) => payload.operations.length > 0)).toBe(true);
     expect(peer.emitted).toEqual([]);
+  });
+
+  it('refuses repo-level standardization for an app using its own lifecycle', async () => {
+    appsService.getAllApps.mockResolvedValueOnce([{ repoPath: '/repos/external', lifecycle: { statusPort: 3000 } }]);
+    const client = connect(bus);
+    await client.fire('standardize:start', { repoPath: '/repos/external' });
+    expect(client.last('standardize:complete').payload).toMatchObject({ success: false, error: expect.stringContaining('own lifecycle') });
+    expect(pm2Standardizer.runStandardizeFlow).not.toHaveBeenCalled();
   });
 
   it('waits for Create App standardization and refuses another once update maintenance starts', async () => {

@@ -10,6 +10,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 
 | Directory | Owns |
 | --- | --- |
+| `appRuntime/` | Host-local lifecycle commands and status checks for independent managed apps. |
 | `meatspace/` | MeatSpace health, alcohol/nicotine/substance logs, calendar, daily log and the POST cognitive-training services (`meatspace*.js`). |
 | `eidoverse/` | Eidoverse hosting, runtime, world state and projection, guest travel, controllers, and foundation contributions. |
 | `digitalTwin/` | Digital Twin and Soul context, documents, personas, analysis, testing, and federation. |

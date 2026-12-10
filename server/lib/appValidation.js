@@ -5,6 +5,7 @@
  */
 
 import { z } from './schema/index.js';
+import { validateAppLifecycleCommand } from './commandSecurity.js';
 import { APP_FEATURE_IDS } from './instanceFeatureRegistry.js';
 import { emptyToUndefined, providerRefSchema, presetProviderIdSchema, partialWithoutDefaults } from './zodCompat.js';
 import { LAYERED_INTELLIGENCE_SOURCE_KEYS } from './layeredIntelligenceSourceKeys.js';
@@ -182,6 +183,22 @@ const nativeLaunchSchema = z.object({
   processName: z.string().regex(/^[a-zA-Z0-9._-]+$/).max(120)
 });
 
+const lifecycleCommand = z.string().trim().min(1).max(500).refine(
+  value => validateAppLifecycleCommand(value).valid,
+  'Use one supported command with no shell operators'
+);
+
+export const appLifecycleSchema = z.object({
+  start: lifecycleCommand,
+  stop: lifecycleCommand,
+  restart: lifecycleCommand,
+  statusPort: z.number().int().min(1).max(65535),
+  launchUrl: z.string().trim().max(2048).url().refine(value => {
+    const url = URL.canParse(value) ? new URL(value) : null;
+    return url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
+  }, 'Enter an HTTP(S) URL without credentials').optional(),
+});
+
 export const appSchema = z.object({
   name: z.string().min(1).max(100),
   repoPath: z.string().min(1),
@@ -199,6 +216,7 @@ export const appSchema = z.object({
   // update.sh/update.ps1; other apps must opt in instead of inheriting that
   // lifecycle from their package.json. Empty clears it.
   updateCommand: z.string().trim().max(500).optional(),
+  lifecycle: appLifecycleSchema.nullable().optional(),
   uiUrl: z.string().url().optional(),
   startCommands: z.array(z.string()).optional(),
   pm2ProcessNames: z.array(z.string()).optional(),

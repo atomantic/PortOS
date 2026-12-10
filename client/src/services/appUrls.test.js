@@ -7,6 +7,11 @@ import { PORTOS_APP_ID } from './apiCore';
 // window, #2991) must therefore surface NO launch URL — never a link to
 // `undefined` — while a port-bearing app still does.
 describe('getLaunchUrls — portless vs port-bearing (#2991)', () => {
+  it('uses the configured deployment URL rather than a PortOS host or proxy', () => {
+    expect(getLaunchUrls({ lifecycle: { launchUrl: 'https://app.example.com/existing' }, uiPort: 7000, devUiPort: 7001 }))
+      .toEqual({ https: 'https://app.example.com/existing', http: null, dev: null });
+  });
+
   it('returns all-null for a portless desktop app', () => {
     const urls = getLaunchUrls({ id: 'the-game', type: 'desktop', uiPort: null, apiPort: null, devUiPort: null, tlsPort: null });
     expect(urls).toEqual({ https: null, http: null, dev: null });

@@ -26,7 +26,8 @@ import * as pm2Service from '../../services/pm2.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { refreshQuerySchema } from '../../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
-import { usesPm2 } from '../../services/appProcessTypes.js';
+import { readAppLifecycleStatus } from '../../services/appRuntime/lifecycleCommands.js';
+import { canUseAppLifecycle, usesAppLifecycle, usesAppPm2 } from '../../services/appProcessTypes.js';
 import { detectAppIcon } from '../../services/appIconDetect.js';
 import { hasDeployScript } from '../../services/appDeployer.js';
 import { checkScripts } from '../../services/xcodeScripts.js';
@@ -106,7 +107,9 @@ router.get('/', asyncHandler(async (req, res) => {
     return;
   }
 
-  const apps = await Promise.all(pm2Apps.map(withGitRepoFlag));
+  const peer = ['peer', 'basic'].includes(req.portosAuthContext?.method);
+  const visible = peer ? pm2Apps.map(({ lifecycle: _hostOnly, ...app }) => app) : pm2Apps;
+  const apps = await Promise.all(visible.map(withGitRepoFlag));
   // The bare list is the frozen peer-probe contract. Local UI opts into
   // assessment prose explicitly so it never rides automatic federation probes.
   res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps) : apps);
@@ -142,7 +145,10 @@ router.get('/:id', loadApp, asyncHandler(async (req, res) => {
   let overallStatus = 'n/a';
 
   let degraded = false;
-  if (usesPm2(app.type)) {
+  if (usesAppLifecycle(app)) {
+    overallStatus = await readAppLifecycleStatus(app);
+    degraded = overallStatus === 'unknown';
+  } else if (usesAppPm2(app)) {
     // getAppStatusStrict returns `null` when the PM2 read failed (vs a real
     // status object). A failed read is genuinely unknown, not "not running" —
     // mark `degraded` so the detail UI can offer refresh-to-retry rather than a
@@ -170,7 +176,7 @@ router.get('/:id', loadApp, asyncHandler(async (req, res) => {
   }
 
   // Auto-derive uiPort/apiPort/devUiPort from processes when not explicitly set
-  const { uiPort, apiPort, devUiPort } = deriveAppPorts(app, app.processes || []);
+  const { uiPort, apiPort, devUiPort } = deriveAppPorts(app, usesAppLifecycle(app) ? [] : app.processes || []);
 
   // Read version from app's package.json if available, and flag whether the
   // repo declares git submodules — the detail view only shows its Submodules
@@ -229,14 +235,18 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
   // ecosystem.config.cjs, so there's nothing to rewrite for it.
   const PORT_KEYS = ['apiPort', 'uiPort', 'devUiPort'];
   const hasPortUpdate = PORT_KEYS.some(key => key in data);
-  const existing = hasPortUpdate ? await appsService.getAppById(req.params.id) : null;
+  const existing = hasPortUpdate || data.lifecycle ? await appsService.getAppById(req.params.id) : null;
+
+  if (data.lifecycle && existing && (!canUseAppLifecycle(existing) || !canUseAppLifecycle({ ...existing, ...data }))) {
+    throw new ServerError('This built-in runtime requires its original update and recovery controls', { status: 422, code: 'APP_LIFECYCLE_UNSUPPORTED' });
+  }
 
   // Port fields in apps.json are *derived* from ecosystem.config.cjs (the source
   // of truth PM2 reads). Persist the change to the canonical config FIRST,
   // before the derived registry: an unreadable/unwritable config then surfaces
   // as a failed request instead of a 200 that leaves apps.json and PM2
   // disagreeing (the write throws and bubbles to the error middleware).
-  if (existing && usesPm2(existing.type) && await pathExists(existing.repoPath)) {
+  if (existing && usesAppPm2(existing) && !data.lifecycle && await pathExists(existing.repoPath)) {
     const { persistFailed, uiPortOverride, portCollision } = await applyEcosystemPortEdits(existing, data);
 
     // Pin the stored uiPort to the derived value for served-by-API apps. This

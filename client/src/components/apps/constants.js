@@ -41,7 +41,7 @@ export const isDesktopType = (type) => DESKTOP_TYPES.has(type);
  * @returns {string|null} PM2 process name to tail, or null.
  */
 export function resolveLaunchPanelProcess(app, result) {
-  if (!isDesktopType(app?.type)) return null;
+  if (app?.lifecycle || !isDesktopType(app?.type)) return null;
   const processName = app?.pm2ProcessNames?.[0];
   if (!processName || !result) return null;
   return result?.results?.[processName]?.success === false ? null : processName;

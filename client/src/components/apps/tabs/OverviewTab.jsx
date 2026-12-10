@@ -260,7 +260,7 @@ export default function OverviewTab({ app, onRefresh }) {
         </div>
       )}
 
-      {app.nativeLaunch && (
+      {!app.lifecycle && app.nativeLaunch && (
         <div>
           <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Native Launch</div>
           <div className="flex flex-wrap items-center gap-2 bg-port-card border border-port-border rounded-lg p-3">
@@ -395,7 +395,7 @@ export default function OverviewTab({ app, onRefresh }) {
             it is never regenerated from an LLM analysis (the server refuses too).
             `isStandardizable` also keeps the button off non-Node repos, whose
             ecosystem config the Node-shaped prompt has no business writing. */}
-        {isStandardizable(app.type) && app.id !== apiPORTOS_APP_ID && (
+        {!app.lifecycle && isStandardizable(app.type) && app.id !== apiPORTOS_APP_ID && (
           <button
             onClick={handleStandardize}
             disabled={isOperating}

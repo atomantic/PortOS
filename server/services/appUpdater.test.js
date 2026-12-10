@@ -27,6 +27,9 @@ const mock = vi.hoisted(() => ({
   logs: vi.fn(),
   runningNames: vi.fn(),
   syncFork: vi.fn(),
+  nativeStatus: vi.fn(),
+  nativeCommand: vi.fn(),
+  nativeOperate: vi.fn(),
   time: 0,
 }));
 
@@ -56,6 +59,12 @@ vi.mock('../lib/bufferedSpawn.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, bufferedSpawnOrThrow: mock.spawn };
 });
+vi.mock('./appRuntime/lifecycleCommands.js', async importOriginal => ({
+  ...await importOriginal(),
+  readAppLifecycleStatus: mock.nativeStatus,
+  runAppLifecycleCommand: mock.nativeCommand,
+  operateAppLifecycle: mock.nativeOperate,
+}));
 vi.mock('./portosSelfUpdate.js', () => ({ startPortosSelfUpdate: mock.startPortosSelfUpdate }));
 vi.mock('../lib/detachedSpawn.js', () => ({
   isDetachedRunning: mock.dashboardRunning,
@@ -120,6 +129,29 @@ describe('managed app updates', () => {
       .filter(Boolean)
       .map((controlDir) => rm(controlDir, { recursive: true, force: true })));
     await rm(repo, { recursive: true, force: true });
+  });
+
+  it.each(['online', 'stopped'])('runs only the configured update command and preserves the previous %s state', async status => {
+    await writeFile(join(repo, 'package.json'), JSON.stringify({ scripts: { 'portos:update': 'unwanted-update' } }));
+    await writeFile(join(repo, 'update.sh'), '#!/bin/sh');
+    mock.nativeStatus.mockResolvedValue(status);
+    const app = { name: 'Example app', repoPath: repo, lifecycle: { statusPort: 9000 }, pm2ProcessNames: ['old'], updateCommand: 'npm run prepare-app' };
+    const result = await updateApp(app, vi.fn());
+    expect(result.success).toBe(true);
+    expect(mock.nativeCommand).toHaveBeenCalledExactlyOnceWith(app, 'update', 'npm run prepare-app');
+    expect(mock.spawn).not.toHaveBeenCalled();
+    expect(mock.runningNames).not.toHaveBeenCalled();
+    if (status === 'online') expect(mock.nativeOperate).toHaveBeenCalledExactlyOnceWith(app, 'restart');
+    else expect(mock.nativeOperate).not.toHaveBeenCalled();
+  });
+
+  it('does not update an app when its supervisor status is unknown', async () => {
+    mock.nativeStatus.mockResolvedValue('unknown');
+    const result = await updateApp({ repoPath: repo, lifecycle: { statusPort: 9000 } }, vi.fn());
+    expect(result.success).toBe(false);
+    expect(mock.updateDefaultBranch).not.toHaveBeenCalled();
+    expect(mock.nativeCommand).not.toHaveBeenCalled();
+    expect(mock.nativeOperate).not.toHaveBeenCalled();
   });
 
   it('uses the Bun portos:update script without inheriting PortOS install or build steps', async () => {

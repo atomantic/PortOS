@@ -58,6 +58,17 @@ async function expectRefused(before, data) {
 }
 
 describe('app port updates with real configuration and registry files', () => {
+  it('registers app-native commands and launch metadata without editing the checkout', async () => {
+    const content = "module.exports = { apps: [{ name: 'example-server', env: { PORT: 7000 } }] };\n";
+    await fixture(content);
+    const lifecycle = { statusPort: 7000, start: 'npm start', stop: 'npm stop', restart: 'npm restart',
+      launchUrl: 'https://example.com/' };
+    expect((await update({ apiPort: 7100, lifecycle })).status).toBe(200);
+    expect((await update({ apiPort: 7200 })).status).toBe(200);
+    expect(await readFile(configPath, 'utf8')).toBe(content);
+    expect(await getAppById('example')).toMatchObject({ lifecycle, apiPort: 7200 });
+  });
+
   // Catches value-wide rewrites of a sibling, lexical matches in strings and
   // metadata, and the 7_000 -> 7 parse/truncate bug through the actual route.
   it('changes only selected runtime spans, including numeric separators', async () => {
