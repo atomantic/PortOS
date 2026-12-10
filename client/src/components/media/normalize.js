@@ -85,6 +85,8 @@ export function normalizeImage(i) {
     // hook (`autoCleaned: true`, in-place replace). Surfaced in the lightbox
     // so the user can tell at a glance which version they're looking at.
     cleanedFrom: i.cleanedFrom || null,
+    upscaledFrom: i.upscaledFrom || null,
+    upscaleMethod: i.upscaleMethod || null,
     cleanLevel: i.cleanLevel || null,
     autoCleaned: i.autoCleaned === true,
     c2paStripped: typeof i.c2paStripped === 'boolean' ? i.c2paStripped : null,

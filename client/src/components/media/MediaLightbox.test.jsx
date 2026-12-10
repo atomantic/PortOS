@@ -3,6 +3,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import MediaLightbox from './MediaLightbox';
 
+const upscaleApi = vi.hoisted(() => ({ plan: vi.fn(), queue: vi.fn() }));
+vi.mock('../../services/apiImageVideo.js', async original => ({
+  ...await original(),
+  getImageUpscalePlan: upscaleApi.plan,
+  queueImageUpscale: upscaleApi.queue,
+}));
+
 const usageIndex = vi.hoisted(() => ({ value: {} }));
 vi.mock('../../hooks/useMediaUsages', () => ({ useMediaUsages: () => usageIndex.value, refreshMediaUsages: () => Promise.resolve() }));
 
@@ -52,6 +59,58 @@ it('requests an attachment from the lightbox download link', () => {
   render(<MediaLightbox item={imageItem} onClose={() => {}} />);
   expect(screen.getByRole('link', { name: 'Download' }))
     .toHaveAttribute('href', '/data/images/frame.png?download=1');
+});
+
+describe('MediaLightbox image upscale', () => {
+  const localImage = { ...imageItem, fileSizeBytes: 100 };
+
+  beforeEach(() => {
+    upscaleApi.plan.mockReset();
+    upscaleApi.queue.mockReset();
+  });
+
+  it('offers upscaling only for an eligible local still on the gallery surface', () => {
+    const { rerender } = render(<MediaLightbox item={localImage} onClose={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Upscale 2×' })).not.toBeInTheDocument();
+    rerender(<MediaLightbox item={imageItem} imageUpscale onClose={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Upscale 2×' })).not.toBeInTheDocument();
+    rerender(<MediaLightbox item={localImage} imageUpscale onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Upscale 2×' })).toBeInTheDocument();
+    expect(upscaleApi.plan).not.toHaveBeenCalled();
+  });
+
+  it('shows the planned dimensions and waits for an explicit queue action', async () => {
+    upscaleApi.plan.mockResolvedValue({ plan: {
+      source: { width: 31, height: 23 }, target: { width: 62, height: 46 },
+      runtime: { supported: true, installed: true },
+    } });
+    upscaleApi.queue.mockResolvedValue({ jobId: 'job-1', status: 'queued' });
+    render(<MediaLightbox item={localImage} imageUpscale onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upscale 2×' }));
+    expect(await screen.findByText('31 × 23 → 62 × 46')).toBeInTheDocument();
+    expect(upscaleApi.plan).toHaveBeenCalledWith('frame.png', expect.objectContaining({ silent: true }));
+    expect(upscaleApi.queue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Queue 2× upscale' }));
+    expect(await screen.findByText(/Upscale queued/)).toBeInTheDocument();
+    expect(upscaleApi.queue).toHaveBeenCalledExactlyOnceWith('frame.png', { silent: true });
+  });
+
+  it('shows setup and recheck controls while the runtime is unavailable', async () => {
+    upscaleApi.plan.mockResolvedValue({ plan: {
+      source: { width: 31, height: 23 }, target: { width: 62, height: 46 },
+      runtime: { supported: true, installed: false, installTarget: {}, reason: 'Install the pinned runtime.' },
+    } });
+    render(<MediaLightbox item={localImage} imageUpscale onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Upscale 2×' }));
+    expect(await screen.findByText('Install the pinned runtime.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Install Real-ESRGAN' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Queue 2× upscale' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(upscaleApi.plan).toHaveBeenCalledTimes(2));
+    await screen.findByText('Install the pinned runtime.');
+    expect(upscaleApi.queue).not.toHaveBeenCalled();
+  });
 });
 
 describe('MediaLightbox used in', () => {

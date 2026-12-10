@@ -1,5 +1,68 @@
 {
  "api": {
+  "/api/image-gen/:filename/upscale-plan": {
+   "get": {
+    "summary": "Plan a 2× gallery image upscale",
+    "description": "Read the local still’s measured dimensions, expected 2× dimensions and pinned Real-ESRGAN runtime readiness. Requires no runtime execution or installation.",
+    "responses": {
+     "200": {
+      "description": "Upscale plan with dimensions and runtime readiness"
+     },
+     "400": {
+      "description": "Invalid or oversized still",
+      "x-portos-error-codes": [
+       "VALIDATION_ERROR",
+       "IMAGE_UPSCALE_SOURCE_INVALID",
+       "IMAGE_UPSCALE_SOURCE_TOO_LARGE"
+      ]
+     },
+     "404": {
+      "description": "Image bytes are unavailable locally",
+      "x-portos-error-codes": [
+       "IMAGE_UPSCALE_SOURCE_MISSING"
+      ]
+     }
+    }
+   }
+  },
+  "/api/image-gen/:filename/upscale": {
+   "post": {
+    "summary": "Queue a 2× gallery image upscale",
+    "description": "Recheck the local still and the pinned runtime, then queue a local GPU job that saves a separate gallery variant.",
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+       }
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "Media queue job ID, position and status"
+     },
+     "400": {
+      "description": "Invalid or oversized still, or runtime unavailable",
+      "x-portos-error-codes": [
+       "VALIDATION_ERROR",
+       "IMAGE_UPSCALE_SOURCE_INVALID",
+       "IMAGE_UPSCALE_SOURCE_TOO_LARGE",
+       "REALESRGAN_NOT_READY"
+      ]
+     },
+     "404": {
+      "description": "Image bytes are unavailable locally",
+      "x-portos-error-codes": [
+       "IMAGE_UPSCALE_SOURCE_MISSING"
+      ]
+     }
+    }
+   }
+  },
   "/api/media/collections/:id/primary/cancel": {
    "post": {
     "summary": "Cancel media collection consolidation",

@@ -95,6 +95,7 @@ export default function MediaLightbox({
   onSendTo3d,
   onContinue,
   onClean,
+  imageUpscale = false,
   onRegenerate,
   onRemoveWatermark,
   regenAvailable = false,
@@ -399,6 +400,7 @@ export default function MediaLightbox({
             onSendTo3d={onSendTo3d}
             onContinue={onContinue}
             onClean={onClean}
+            imageUpscale={imageUpscale}
             onRegenerate={onRegenerate}
             onRemoveWatermark={onRemoveWatermark}
             regenAvailable={regenAvailable}
@@ -439,7 +441,7 @@ export default function MediaLightbox({
 function SettingsPane({
   item, meta, isVideo,
   onClose, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onClean, onRegenerate, onRemoveWatermark, regenAvailable, regenBounds,
-  copy, onRefine, onPromptFrom,
+  copy, onRefine, onPromptFrom, imageUpscale,
   annotation, onAnnotationChange, onPromptChange, onPosterChange, getPlayhead, onTrimClip, onDelete, onToggleHidden, videoRef,
   variantGroup, onSelectVariant, onFilmLook, pageActions, rating,
   quickEditParams, onQuickEditQueued, quickEditReferenceChoices, onVerificationChange,
@@ -508,7 +510,7 @@ function SettingsPane({
         item={item} isVideo={isVideo} usages={usages} onClose={onClose} onScrollToVerification={scrollToVerification}
         onRefine={onRefine} onPromptFrom={onPromptFrom} onRemix={onRemix} onSendToImage={onSendToImage}
         onSendToVideo={onSendToVideo} onSendTo3d={onSendTo3d} onContinue={onContinue} onFilmLook={onFilmLook}
-        onClean={onClean} onRemoveWatermark={onRemoveWatermark} onRegenerate={onRegenerate}
+        imageUpscale={imageUpscale} onClean={onClean} onRemoveWatermark={onRemoveWatermark} onRegenerate={onRegenerate}
         regenAvailable={regenAvailable} regenBounds={regenBounds}
         onPosterChange={onPosterChange} getPlayhead={getPlayhead} onTrimClip={onTrimClip} videoRef={videoRef}
         onDelete={onDelete} onToggleHidden={onToggleHidden}

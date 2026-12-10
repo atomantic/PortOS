@@ -18,6 +18,7 @@ export default function ImageGenOverlays({ preview, galleryPicker, settings, run
         onSendToImage={preview.onSendToImage}
         onSendToVideo={preview.onSendToVideo}
         onSendTo3d={preview.onSendTo3d}
+        imageUpscale
         onClean={preview.onClean}
         onRegenerate={preview.onRegenerate}
         onRemoveWatermark={preview.onRemoveWatermark}

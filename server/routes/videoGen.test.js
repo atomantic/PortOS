@@ -89,6 +89,7 @@ describe('videoGen routes', () => {
       const r = await request(app).post('/api/video-gen/').send({ prompt: 'a fox' });
       expect(r.status).toBe(200);
       expect(r.body.mode).toBe('grok');
+      expect(r.body).not.toHaveProperty('canvas');
       expect(mediaJobQueue.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
         kind: 'video',
         params: expect.objectContaining({ mode: 'grok', videoMode: 'text', grokPath: '/opt/grok' }),
@@ -510,6 +511,7 @@ describe('videoGen routes', () => {
       // path is `/mock/images/passwd` (under PATHS.images). The route does
       // NOT 400 — it just consumes whatever's safely under the images root.
       expect(r.status).toBe(200);
+      expect(r.body).not.toHaveProperty('canvas');
       expect(mediaJobQueue.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
         kind: 'video',
         params: expect.objectContaining({
