@@ -116,6 +116,7 @@ function QuotedPostContext({ quoted, quotesPost }) {
         <span className="flex flex-wrap items-center gap-2">
           <span>Quoting {quoted.authorHandle ? `@${quoted.authorHandle}` : 'post'}</span>
           {quoted.hasVideo && <span className={chipClass}><Video size={12} />Quoted video</span>}
+          {quoted.externalVideo?.provider === 'youtube' && <span className={chipClass}><Video size={12} />Quoted YouTube card</span>}
           {quoted.imageCount > 0 && <span className={chipClass}><Image size={12} />Quoted {quoted.imageCount} image{quoted.imageCount === 1 ? '' : 's'}</span>}
           {repos.map((repo) => <span key={repo.slug} className={chipClass}><Code size={12} />Quoted {repo.slug}</span>)}
           {quoted.software && !repos.length && <span className={chipClass}><Code size={12} />Quoted software</span>}
@@ -153,6 +154,7 @@ function SavedPostCard({ post, busy, refreshing, boards, onAction, onState, onRe
       <div className="mt-2 flex flex-wrap gap-2">
         {signals.readable === false && <span className={chipClass}>Could not inspect this post</span>}
         {signals.hasVideo && <span className={chipClass}><Video size={12} />Video</span>}
+        {signals.externalVideo?.provider === 'youtube' && <span className={chipClass}><Video size={12} />YouTube video card</span>}
         {signals.imageCount > 0 && <span className={chipClass}><Image size={12} />{signals.imageCount} image{signals.imageCount === 1 ? '' : 's'}</span>}
         {(signals.repos || []).map((repo) => <span key={repo.slug} className={chipClass}><Code size={12} />{repo.slug}</span>)}
         {signals.software && !(signals.repos || []).length && <span className={chipClass}><Code size={12} />Software</span>}
