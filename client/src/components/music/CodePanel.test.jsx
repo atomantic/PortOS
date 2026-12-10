@@ -6,7 +6,7 @@ import {
 } from '../../services/apiMusic.js';
 import { renderTrackCode, listCodeSongs, getTrack } from '../../services/apiTracks.js';
 import * as codePalette from './codePalette';
-import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMOS } from '../../../../server/lib/songSynth/songSynthDemo.js';
+import { SONG_SYNTH_DEMO_SONG, SONG_SYNTH_DEMOS, SONG_SYNTH_TEMPLATE } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import toast, { Toaster } from '../ui/Toast';
 
 vi.mock('../../services/apiMusic.js', () => ({
@@ -919,7 +919,7 @@ describe('strudelFrame controller', () => {
     await act(async () => { toast.dismiss(); });
   });
 
-  it('the studio layout picks the language from a menu and loads songs from the library', async () => {
+  it('the studio layout picks the language from a menu and loads songs from the track search', async () => {
     const onSongLoaded = vi.fn();
     render(<Toaster />);
     renderPanel({ layout: 'studio', defaultLanguage: 'synth', briefField: <input aria-label="Ask the AI" />, onSongLoaded });
@@ -929,15 +929,16 @@ describe('strudelFrame controller', () => {
     expect(screen.getByLabelText('Ask the AI')).toBeTruthy();
     expect(screen.getByLabelText('Code language')).toHaveValue('synth');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Library' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Black Glass/ }));
+    fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Black Glass/ }));
     expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song);
     expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Black Glass', trackId: null });
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Search tracks' })).toHaveAttribute('placeholder', 'Black Glass');
 
     // Undo restores the earlier code and tells the host which song that was.
-    fireEvent.click(screen.getByRole('button', { name: 'Library' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Neon Arcade/ }));
+    fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Neon Arcade/ }));
     expect(onSongLoaded).toHaveBeenLastCalledWith({ title: 'Neon Arcade', trackId: null });
     fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
     await waitFor(() => expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song));
@@ -945,6 +946,13 @@ describe('strudelFrame controller', () => {
 
     fireEvent.change(screen.getByLabelText('Code language'), { target: { value: 'tonejs' } });
     expect(screen.getByLabelText(/Tone\.js code/i)).toBeTruthy();
+
+    // New track opens the starter template in PortOS Synth, on no saved track.
+    fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
+    fireEvent.click(await screen.findByRole('option', { name: /New track/ }));
+    expect(screen.getByLabelText('Code language')).toHaveValue('synth');
+    expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_TEMPLATE);
+    expect(onSongLoaded).toHaveBeenLastCalledWith({ title: '', trackId: null });
     await act(async () => { toast.dismiss(); });
   });
 
@@ -954,8 +962,8 @@ describe('strudelFrame controller', () => {
     getTrack.mockResolvedValueOnce({ id: 'track-7', title: 'Old waltz', renders: [{ id: 'render-7', codeProvenance: { language: 'walzer', source } }] });
     const onSongLoaded = vi.fn();
     renderPanel({ layout: 'studio', defaultLanguage: 'strudel', onSongLoaded });
-    fireEvent.click(screen.getByRole('button', { name: 'Library' }));
-    const row = await screen.findByRole('button', { name: /Old waltz/ });
+    fireEvent.focus(screen.getByRole('combobox', { name: 'Search tracks' }));
+    const row = await screen.findByRole('option', { name: /Old waltz/ });
     expect(row).toHaveTextContent('Walzer (opens in PortOS Synth)');
     fireEvent.click(row);
     await waitFor(() => expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Old waltz', trackId: 'track-7' }));

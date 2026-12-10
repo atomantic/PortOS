@@ -192,6 +192,38 @@ export default song(
 `;
 
 /** Every demo that ships with the language, in the order the player offers them. */
+/**
+ * The starting point for a new track: eight bars with one part of each kind,
+ * short enough to read at a glance and meant to be rewritten.
+ */
+export const SONG_SYNTH_TEMPLATE = `// A new track: eight bars to build on. Change anything, then press Play.
+import { chord, note, song, sound } from "portos-synth";
+
+const changes = "<Am7 Fmaj7 Cmaj7 G>"; // one chord per bar
+
+// Drums.
+const kick = sound("kick*4").gain(0.9);
+const hats = sound("hat*8").gain("0.3 0.15");
+const clap = sound("~ clap ~ clap").gain(0.5).room(0.2);
+
+// Bass: eighth notes on each chord's root, dipping under the kick.
+const bass = chord(changes).rootNotes(1).struct("x*8").sound("sawtooth")
+  .lpf(600).lpenv(2).lpdecay(0.12).gain(1.4).duck(0.6);
+
+// Chords: held, soft and wide.
+const keys = chord(changes).voicing("c4").sound("supersaw")
+  .lpf(2400).attack(0.05).release(0.4).gain(0.35).chorus(0.4).room(0.3);
+
+// Melody: joins when the intensity slider passes 50%.
+const lead = note("<[e5 ~ d5 c5] [a4 ~ c5 ~] [g4 ~ e5 d5] [b4 ~ ~ ~]>").sound("triangle")
+  .gain(0.5).delay(0.3).delaysync(3 / 16).room(0.3);
+
+export default song(
+  { title: "New track", bpm: 110, bars: 8 },
+  { kick, hats, clap, bass, keys, 0.5: { lead } },
+);
+`;
+
 /** The demos in menu order. `loops` marks a seamless loop: it has no ending of its own, so a take of it fades. */
 export const SONG_SYNTH_DEMOS = Object.freeze([
   Object.freeze({ id: 'neon-arcade', title: SONG_SYNTH_DEMO_TITLE, song: SONG_SYNTH_DEMO_SONG }),

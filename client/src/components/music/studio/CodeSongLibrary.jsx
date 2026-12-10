@@ -1,16 +1,20 @@
 /**
- * CodeSongLibrary — the code studio's song picker: search the shipped demos
- * and every song saved as a code take, and open one in the editor.
+ * CodeSongLibrary — the code studio's track search: one field that finds the
+ * shipped demos and every song saved as a code take as you type, opens the
+ * one you pick in the editor, and starts a new track from a template.
  *
  * Saved songs come from the server a page at a time (`/tracks/code-songs`),
  * searched there so the query covers the whole library, not the loaded page.
  * Rows carry no code; picking one fetches that track and reads the take's
  * recorded source. Demos are bundled, so they filter in the browser.
+ *
+ * The field is a combobox: the list opens on focus, arrow keys move through
+ * it, Enter opens the highlighted row, Escape closes it. "New track" is
+ * always the first row.
  */
 
 import { useEffect, useRef, useState } from 'react';
-import Modal from '../../ui/Modal';
-import { Loader2, Music, Search, X } from '../../icons';
+import { Loader2, Music, Plus, Search } from '../../icons';
 import useCancelableDebounce from '../../../hooks/useCancelableDebounce';
 import { getTrack, listCodeSongs } from '../../../services/apiTracks.js';
 import { formatDate, formatDurationSec } from '../../../lib/formatters';
@@ -18,7 +22,7 @@ import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 
 const PAGE = 30;
 const SEARCH_DELAY_MS = 250;
-const ROW_CLASS = 'flex w-full min-w-0 items-center gap-3 rounded border border-port-border px-3 py-2 text-left hover:border-port-accent disabled:opacity-50 min-h-[44px]';
+const ROW_CLASS = 'flex w-full min-w-0 items-center gap-3 rounded border border-transparent px-3 py-2 text-left hover:border-port-accent aria-selected:border-port-accent aria-selected:bg-port-bg disabled:opacity-50 min-h-[44px]';
 
 const matches = (words, ...fields) => {
   const haystack = fields.join(' ').toLowerCase();
@@ -28,8 +32,12 @@ const matches = (words, ...fields) => {
 /**
  * `demos`: `[{ id, title, language, song }]`. `languages`: `{ [id]: label }`,
  * the languages the editor can open. `onPick({ title, language, code, trackId? })`.
+ * `onNew()` starts a new track. `current` is the open track's title, shown in the empty field.
  */
-export default function CodeSongLibrary({ open, onClose, demos = [], languages = {}, onPick }) {
+export default function CodeSongLibrary({ demos = [], languages = {}, onPick, onNew, current = '', disabled = false }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const rootRef = useRef(null);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   // null until the first page of this search arrives; `failed` keeps a load error apart from an empty library.
@@ -57,14 +65,26 @@ export default function CodeSongLibrary({ open, onClose, demos = [], languages =
 
   const type = (value) => {
     setQuery(value);
+    setOpen(true);
+    // Typing aims at the first match; an empty field aims at New track.
+    setActive(value.trim() ? 1 : 0);
     schedule(() => setSearch(value.trim()), SEARCH_DELAY_MS);
   };
   const close = () => {
     cancel();
     setQuery('');
     setSearch('');
-    onClose?.();
+    setActive(0);
+    setOpen(false);
   };
+
+  // A press anywhere outside the field and its list closes the list.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPress = (event) => { if (!rootRef.current?.contains(event.target)) close(); };
+    document.addEventListener('pointerdown', onPress);
+    return () => document.removeEventListener('pointerdown', onPress);
+  }, [open]);
 
   const loadMore = async () => {
     const request = requestRef.current;
@@ -91,86 +111,142 @@ export default function CodeSongLibrary({ open, onClose, demos = [], languages =
   const shownDemos = demos.filter((demo) => matches(words, demo.title, languages[demo.language] || demo.language, 'demo'));
   const saved = page.items || [];
 
+  // One flat list for the keyboard: New track, then saved songs, then demos.
+  const options = [
+    { key: 'new', run: () => { onNew?.(); close(); } },
+    ...saved.map((row) => ({ key: `saved-${row.trackId}`, row, disabled: !languages[row.language] || opening !== null, run: () => openSaved(row) })),
+    ...shownDemos.map((demo) => ({ key: `demo-${demo.id}`, demo, run: () => { onPick?.({ title: demo.title, language: demo.language, code: demo.song }); close(); } })),
+  ];
+  const at = Math.min(active, options.length - 1);
+  const step = (by) => {
+    for (let next = at + by; next >= 0 && next < options.length; next += by) {
+      if (!options[next].disabled) { setActive(next); return; }
+    }
+  };
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      if (!open) return;
+      event.preventDefault();
+      close();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) setOpen(true);
+      else step(event.key === 'ArrowDown' ? 1 : -1);
+    } else if (event.key === 'Enter' && open && !event.repeat) {
+      event.preventDefault();
+      if (!options[at].disabled) options[at].run();
+    }
+  };
+  const optionProps = (index) => ({
+    id: `track-search-option-${index}`,
+    role: 'option',
+    'aria-selected': index === at,
+    type: 'button',
+    className: ROW_CLASS,
+    // Keep focus in the field so the list does not close before the click lands.
+    onMouseDown: (event) => event.preventDefault(),
+    onMouseEnter: () => setActive(index),
+  });
+
   return (
-    <Modal open={open} onClose={close} size="lg" align="top" ariaLabel="Song library" initialFocusRef={inputRef} panelClassName="rounded-lg border border-port-border bg-port-card">
-      <div className="space-y-3 p-3">
-        <div className="flex items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" aria-hidden="true" />
-            <input
-              ref={inputRef}
-              type="search"
-              aria-label="Search songs"
-              value={query}
-              onChange={(event) => type(event.target.value)}
-              placeholder="Search songs…"
-              className={`${FIELD_CLASS} pl-9`}
-            />
-          </div>
-          <button type="button" onClick={close} aria-label="Close library" className={GHOST_BTN}>
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <ul aria-label="Songs" className="space-y-1.5">
-          {saved.map((row) => {
-            const openable = !!languages[row.language];
-            return (
-              <li key={row.trackId}>
-                <button
-                  type="button"
-                  className={ROW_CLASS}
-                  disabled={!openable || opening !== null}
-                  title={openable ? undefined : `${row.language} songs can no longer be opened here`}
-                  onClick={() => openSaved(row)}
-                >
-                  {opening === row.trackId
-                    ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-gray-400" aria-hidden="true" />
-                    : <Music className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm text-white">{row.title || 'Untitled'}</span>
-                    <span className="block truncate text-xs tabular-nums text-gray-500">
-                      {[languages[row.language] || row.language, row.tempoBpm ? `${row.tempoBpm} BPM` : '', row.durationSec ? formatDurationSec(row.durationSec) : '', row.savedAt ? formatDate(row.savedAt) : ''].filter(Boolean).join(' · ')}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-          {shownDemos.map((demo) => (
-            <li key={`demo-${demo.id}`}>
-              <button
-                type="button"
-                className={ROW_CLASS}
-                onClick={() => { onPick?.({ title: demo.title, language: demo.language, code: demo.song }); close(); }}
-              >
-                <Music className="h-4 w-4 shrink-0 text-port-accent" aria-hidden="true" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-white">{demo.title}</span>
-                  <span className="block truncate text-xs text-gray-500">Demo · {languages[demo.language] || demo.language}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-
-        {page.items === null && (
-          <p role="status" className="flex items-center gap-2 text-xs text-gray-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading your songs…</p>
-        )}
-        {page.failed && <p role="alert" className="text-xs text-port-error">Your saved songs could not be loaded.</p>}
-        {page.items !== null && !page.failed && !saved.length && !shownDemos.length && (
-          <p className="text-xs text-gray-500">No songs match.</p>
-        )}
-        {page.items !== null && !page.failed && !saved.length && !search && shownDemos.length > 0 && (
-          <p className="text-xs text-gray-500">Songs you save as a take appear here.</p>
-        )}
-        {saved.length < page.total && (
-          <button type="button" onClick={loadMore} disabled={loadingMore} className={GHOST_BTN}>
-            {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>Show more ({page.total - saved.length})</span>
-          </button>
-        )}
+    // The list hangs from the host's toolbar row (its nearest positioned ancestor), not from the
+    // field, so on a phone it spans the row instead of running off the screen's edge.
+    <div ref={rootRef} className="min-w-0 flex-1">
+      <div className="relative">
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" aria-hidden="true" />
+      <input
+        ref={inputRef}
+        type="search"
+        role="combobox"
+        aria-label="Search tracks"
+        aria-expanded={open}
+        aria-controls="track-search-list"
+        aria-autocomplete="list"
+        aria-activedescendant={open ? `track-search-option-${at}` : undefined}
+        autoComplete="off"
+        value={query}
+        disabled={disabled}
+        onChange={(event) => type(event.target.value)}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+        placeholder={current || 'Search tracks…'}
+        title={current ? `Open: ${current}` : undefined}
+        className={`${FIELD_CLASS} min-h-[40px] pl-9`}
+      />
       </div>
-    </Modal>
+      {open && (
+        <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-[60vh] max-w-[28rem] space-y-2 overflow-auto rounded-lg border border-port-border bg-port-card p-2 shadow-xl">
+          <div id="track-search-list" role="listbox" aria-label="Tracks" className="space-y-1">
+            {options.map((option, index) => {
+              if (option.key === 'new') {
+                return (
+                  <div key={option.key} role="presentation">
+                    <button {...optionProps(index)} onClick={option.run}>
+                      <Plus className="h-4 w-4 shrink-0 text-port-accent" aria-hidden="true" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm text-white">New track</span>
+                        <span className="block truncate text-xs text-gray-500">Start from a PortOS Synth template</span>
+                      </span>
+                    </button>
+                  </div>
+                );
+              }
+              if (option.row) {
+                const { row } = option;
+                return (
+                  <div key={option.key} role="presentation">
+                    <button
+                      {...optionProps(index)}
+                      disabled={option.disabled}
+                      title={languages[row.language] ? undefined : `${row.language} songs can no longer be opened here`}
+                      onClick={option.run}
+                    >
+                      {opening === row.trackId
+                        ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-gray-400" aria-hidden="true" />
+                        : <Music className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm text-white">{row.title || 'Untitled'}</span>
+                        <span className="block truncate text-xs tabular-nums text-gray-500">
+                          {[languages[row.language] || row.language, row.tempoBpm ? `${row.tempoBpm} BPM` : '', row.durationSec ? formatDurationSec(row.durationSec) : '', row.savedAt ? formatDate(row.savedAt) : ''].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                );
+              }
+              const { demo } = option;
+              return (
+                <div key={option.key} role="presentation">
+                  <button {...optionProps(index)} onClick={option.run}>
+                    <Music className="h-4 w-4 shrink-0 text-port-accent" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-white">{demo.title}</span>
+                      <span className="block truncate text-xs text-gray-500">Demo · {languages[demo.language] || demo.language}</span>
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {page.items === null && (
+            <p role="status" className="flex items-center gap-2 px-1 text-xs text-gray-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading your songs…</p>
+          )}
+          {page.failed && <p role="alert" className="px-1 text-xs text-port-error">Your saved songs could not be loaded.</p>}
+          {page.items !== null && !page.failed && !saved.length && !shownDemos.length && (
+            <p className="px-1 text-xs text-gray-500">No songs match.</p>
+          )}
+          {page.items !== null && !page.failed && !saved.length && !search && shownDemos.length > 0 && (
+            <p className="px-1 text-xs text-gray-500">Songs you save as a take appear here.</p>
+          )}
+          {saved.length < page.total && (
+            <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={loadMore} disabled={loadingMore} className={GHOST_BTN}>
+              {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>Show more ({page.total - saved.length})</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

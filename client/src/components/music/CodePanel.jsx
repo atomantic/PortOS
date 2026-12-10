@@ -29,7 +29,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Code2, Library, Loader2, Music, Save, Wand2 } from '../icons';
+import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import CodeSongLibrary from './studio/CodeSongLibrary';
 import toast from '../ui/Toast';
 import ModelInputPreview from '../media/ModelInputPreview';
@@ -50,7 +50,7 @@ import {
   CODE_FRAME_SOURCE, STRUDEL_VERSION, TONE_VERSION, buildStrudelFrameDoc, buildToneFrameDoc,
 } from './strudelFrame';
 import { SYNTH_VERSION } from './synthFrame';
-import { SONG_SYNTH_DEMOS } from '../../../../server/lib/songSynth/songSynthDemo.js';
+import { SONG_SYNTH_DEMOS, SONG_SYNTH_TEMPLATE } from '../../../../server/lib/songSynth/songSynthDemo.js';
 import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
 import { CODE_PALETTE_NAMES, buildCodePalette } from './codePalette';
 import {
@@ -194,7 +194,7 @@ export default function CodePanel({
   // 'studio' is the full-width Code tab: the AI row sits above the code, the song
   // library replaces the demo buttons and the explanatory copy is dropped.
   const studio = layout === 'studio';
-  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [loadedTitle, setLoadedTitle] = useState('');
   const loadedSongRef = useRef(null);
   // Bumped when the code changes by something other than typing (blur, an AI
   // edit, a loaded song), so the score stage recompiles and the lanes follow.
@@ -414,7 +414,7 @@ export default function CodePanel({
     rememberCode(demo.song, target);
     refreshScore();
     const kept = previous?.code?.trim() && previous.code !== demo.song ? previous : null;
-    showBoardUndoToast(`Loaded "${demo.title}". Press Play to hear it.`, kept && (async () => {
+    showBoardUndoToast(demo.toast || `Loaded "${demo.title}". Press Play to hear it.`, kept && (async () => {
       if (languageRef.current !== kept.language) switchLanguage(kept.language);
       setCode(kept.code);
       rememberCode(kept.code, kept.language);
@@ -426,7 +426,7 @@ export default function CodePanel({
 
   // A song picked in the library, a demo or a saved take, loads the same way. The
   // parent learns which saved track it came from, so the next take joins that track.
-  const loadLibrarySong = (song) => {
+  const loadLibrarySong = (song, toast = '') => {
     const target = currentLanguage(song.language);
     if (!LANGUAGES[target]) return;
     createdTrackRef.current = null;
@@ -434,13 +434,16 @@ export default function CodePanel({
     // Undo puts the earlier code back, so it also puts back which song that code was.
     const earlier = loadedSongRef.current;
     const loaded = { title: song.title, trackId: song.trackId || null };
-    loadedSongRef.current = loaded;
-    loadDemoSong(target, undefined, { title: song.title, song: song.code }, () => {
-      loadedSongRef.current = earlier;
-      onSongLoaded?.(earlier);
-    });
-    onSongLoaded?.(loaded);
+    const remember = (which) => {
+      loadedSongRef.current = which;
+      setLoadedTitle(which?.title || '');
+      onSongLoaded?.(which);
+    };
+    loadDemoSong(target, undefined, { title: song.title, song: song.code, toast }, () => remember(earlier));
+    remember(loaded);
   };
+  // A new track is the starter template, untitled and on no saved track, so its first take makes one.
+  const startNewTrack = () => loadLibrarySong({ title: '', language: 'synth', code: SONG_SYNTH_TEMPLATE }, 'Started a new track. Press Play to hear it.');
 
   // A demo link (`/music/code/synth?demo=1`) opens that language with its demo
   // loaded; a link that names no language with a demo gets the PortOS Synth one.
@@ -665,7 +668,7 @@ export default function CodePanel({
   }, { enabled: !!brief && !filmTooLong });
 
   const languagePicker = studio ? (
-        <div className="flex items-center gap-2">
+        <div className="relative flex items-center gap-2">
           <select
             aria-label="Code language"
             value={language}
@@ -675,10 +678,14 @@ export default function CodePanel({
           >
             {Object.entries(LANGUAGES).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
           </select>
-          <button type="button" onClick={() => setLibraryOpen(true)} disabled={disabled || busy} className={GHOST_BTN}>
-            <Library className="h-4 w-4" />
-            <span>Library</span>
-          </button>
+          <CodeSongLibrary
+            demos={LIBRARY_DEMOS}
+            languages={LANGUAGE_LABELS}
+            onPick={loadLibrarySong}
+            onNew={startNewTrack}
+            current={loadedTitle}
+            disabled={disabled || busy}
+          />
         </div>
       ) : (
         <div role="group" aria-label="Code language" className="flex gap-2">
@@ -785,15 +792,6 @@ export default function CodePanel({
       </p>}
 
       {!studio && languagePicker}
-      {studio && (
-        <CodeSongLibrary
-          open={libraryOpen}
-          onClose={() => setLibraryOpen(false)}
-          demos={LIBRARY_DEMOS}
-          languages={LANGUAGE_LABELS}
-          onPick={loadLibrarySong}
-        />
-      )}
 
       {!studio && aiBlock}
 

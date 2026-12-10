@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileSongSynth } from './songSynthLanguage.js';
 import { songSynthPreview, validateSongSynthScore } from './songSynthScore.js';
-import { SONG_SYNTH_DEMOS } from './songSynthDemo.js';
+import { SONG_SYNTH_DEMOS, SONG_SYNTH_TEMPLATE } from './songSynthDemo.js';
 import { SONG_SYNTH_EXAMPLE, SONG_SYNTH_REFERENCE } from './songSynthReference.js';
 import { renderSongSynth } from './songSynthEngine.js';
 
@@ -94,6 +94,16 @@ describe('shipped song synth sources', () => {
       const loudest = Math.max(...Array.from({ length: score.bars }, (_, index) => energy(index)));
       expect(energy(score.bars - 1)).toBeLessThan(loudest * 0.2);
     }
+  });
+
+  it('the new-track template compiles, validates and makes sound on every track', () => {
+    const checked = validateSongSynthScore(JSON.parse(JSON.stringify(compileSongSynth(SONG_SYNTH_TEMPLATE))));
+    expect(checked.ok).toBe(true);
+    expect(checked.score.tracks.map((track) => track.name)).toEqual(['kick', 'hats', 'clap', 'bass', 'keys', 'lead']);
+    expect(checked.score.tracks.every((track) => track.layers.some((layer) => layer.notes.length > 0))).toBe(true);
+    const { left } = renderSongSynth(checked.score, { sampleRate: 11025, seconds: checked.score.barSeconds * 2 });
+    expect(left.every(Number.isFinite)).toBe(true);
+    expect(Math.max(...left.map(Math.abs))).toBeGreaterThan(0.2);
   });
 
   it('plays the song written for Walzer as written: every track sounds and the master stage is read', () => {
