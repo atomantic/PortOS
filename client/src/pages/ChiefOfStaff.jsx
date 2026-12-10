@@ -192,7 +192,7 @@ export default function ChiefOfStaff() {
             </> : activeTab !== 'config' && <CosStatusPlaceholder failed={statusReadFailed} onRetry={fetchData} />}
           </div>
         )}
-        <div className="flex flex-1 min-h-0 min-w-0 flex-col overflow-y-auto overflow-x-hidden p-3 lg:p-4">
+        <div className={`flex flex-1 min-h-0 min-w-0 flex-col overflow-y-auto overflow-x-hidden p-3 lg:p-4 ${activeTab === 'mind' ? '@container/cos' : ''}`}>
         {/* Stats Bar - hidden for SVG/canvas modes (now integrated into CoS sidebar);
             ascii/terminal mode keeps it because TerminalCoSPanel doesn't host the cards. */}
         <div className={`grid shrink-0 grid-cols-3 gap-1.5 sm:grid-cols-5 sm:gap-2 lg:gap-3 mb-3 sm:mb-4 lg:mb-6 ${avatarStyle !== 'ascii' || dashboard ? 'hidden' : ''}`}>
@@ -204,7 +204,7 @@ export default function ChiefOfStaff() {
           id={`tabpanel-${activeTab}`}
           aria-labelledby={visibleActiveTab ? `tab-${activeTab}` : undefined}
           aria-label={visibleActiveTab ? undefined : TABS.find(({ id }) => id === activeTab)?.label}
-          className={activeTab === 'mind' ? 'flex min-h-0 flex-col xl:flex-1' : undefined}
+          className={activeTab === 'mind' ? 'flex min-h-0 flex-col cos-wide:flex-1' : undefined}
         >
           {activeTab === 'dashboard' && (
             <Suspense fallback={<TabLoadFallback label="dashboard" />}>

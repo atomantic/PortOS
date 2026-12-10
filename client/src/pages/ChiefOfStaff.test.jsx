@@ -292,7 +292,7 @@ describe('ChiefOfStaff mind tab layout', () => {
     const content = container.querySelector('.overflow-y-auto.overflow-x-hidden');
     expect(content.className).toContain('flex-col');
     const panel = document.getElementById('tabpanel-mind');
-    expect(panel.className).toContain('xl:flex-1');
+    expect(panel.className).toContain('cos-wide:flex-1');
     expect(panel.className).toContain('min-h-0');
   });
 });

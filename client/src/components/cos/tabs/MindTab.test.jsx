@@ -304,6 +304,27 @@ describe('MindTab', () => {
     });
   });
 
+  it('offers one named icon with a tooltip per available action', async () => {
+    api.getPersistentMind.mockResolvedValue(response({
+      state: { enabled: true, started: true, status: 'paused', pauseReason: null },
+    }));
+    renderTab();
+    await screen.findByText('Mind paused');
+    const actions = within(screen.getByRole('group', { name: 'Persistent mind lifecycle' }));
+    const labels = ['Wake now', 'Resume', 'Stop', 'Settings', 'Tools & permissions', 'Reload'];
+    expect(actions.getAllByRole('button')).toHaveLength(labels.length);
+    await findEnabledByRole('button', { name: 'Reload' });
+    const drawings = labels.map((name) => {
+      const button = actions.getByRole('button', { name });
+      expect(button.closest('[title]')).toHaveAttribute('title', name);
+      expect(button.textContent).toBe('');
+      const icon = button.querySelector('svg');
+      expect(icon).toHaveAttribute('aria-hidden', 'true');
+      return icon.innerHTML;
+    });
+    expect(new Set(drawings).size).toBe(labels.length);
+  });
+
   it('offers an immediate wake and displays failures', async () => {
     api.wakePersistentMind.mockRejectedValue(new Error('Wake unavailable'));
     renderTab();
@@ -339,8 +360,8 @@ describe('MindTab', () => {
     const chat = screen.getByTestId('mind-chat');
     // Desktop fills the leftover column height; narrower viewports keep the
     // dvh-relative box, and neither is capped by the old 54rem ceiling.
-    expect(chat.className).toContain('xl:h-full');
-    expect(chat.className).toContain('xl:min-h-0');
+    expect(chat.className).toContain('cos-wide:flex-1');
+    expect(chat.className).toContain('cos-wide:min-h-0');
     expect(chat.className).toContain('h-[68dvh]');
     expect(chat.className).not.toMatch(/max-h-\[54rem\]/);
 
