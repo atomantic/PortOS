@@ -1,53 +1,54 @@
-# Release v3.2.0 - Waltz in Motion
+# Release v4.0.0 - Synth and Cinema
 
-Released: 2026-12-09
+Released: 2026-12-10
+
+## ⚠️ Before you update
+
+- **Walzer is retired.** The Walzer editor, player, and sample downloads are gone. Your saved songs and takes stay on their tracks, and Walzer drafts and old links open in PortOS Synth. Songs that used Walzer samples may need built-in sounds in their place. Downloaded samples stay on disk until you remove them in Data Manager → Retired feature data.
+- To keep using Walzer, fork PortOS, stay on v3.2.0, and use **Update from Fork As-Is**.
 
 ## Highlights
 
-- **Music Designer** adds Walzer for writing adaptive songs, previewing each part, and saving a performance as a take.
-- **Code Animation** gets its own home under Create, with a live run list for the 150-second Last Resort story benchmark.
-- **Mood Boards** turn selected references into a reusable design kit and an interactive demo you can refine.
+- **Music → Code** is a full-screen studio with a searchable song library, a shared playback deck, and PortOS Synth for writing and playing songs with built-in sounds.
+- **HTML Pages and Code Animation** open films in a shareable player with cassette controls for the picture and soundtrack.
+- **Comms → X** can watch your likes and bookmarks and queue new saves so you can decide what to download, study, or keep.
 
 ## Added
 
-### Music Designer
-
-- Choose Walzer in the Code engine, load the bundled Music box waltz from the editor or command palette, and install the Walzer sounds when prompted.
-- Write and revise Walzer songs with the provider selected in Music Designer.
-- Play, pause, and seek through a Walzer preview with a live spectrum and one lane per part, then save the performance as an audio take.
-
-### Code Animation and AI
-
-- Set the default provider, model, and effort from the global AI model control, or use Auto to follow each action's assignment and active provider.
-- Open Code Animation's Run, Gallery, and Production pages directly under Create, with existing bookmarks redirected to Run.
-- Run The Last Resort from its fixed brief or seeded variations, choose the music approach, and follow benchmark progress live.
-
-### Mood Boards and supervision
-
-- Extract a reusable design reference kit and a working HTML demo from a mood board, and pass the kit into creative runs.
-- Refine a saved demo with a selected provider, board pins, an optional reference image, and an exact prompt preview.
-- See pin analysis coverage and design reference status on mood board cards.
-- Reclaim the unbound original owner of an imported Eidoverse world from the ownership notice.
-- Set how long stalled agent sessions wait before receiving a nudge.
+- Browse saved code takes and bundled demos in the Music Code library, and save a new take to the song's existing track.
+- Write and play PortOS Synth songs with built-in instruments, drums, and effects, or load demos that illustrate what the engine can do.
+- Use the studio deck for PortOS Synth, Strudel, Tone.js, and SuperCollider, with playback controls, meters, and timelines suited to each engine.
+- Drag a PortOS Synth track region or its edges to move or resize it in whole bars and write the change back to the song.
+- Open generated pages and benchmark films at their own links, and inspect or download the source from the player.
+- Pick a 30-, 60-, 90-, or 150-second Last Resort benchmark in Code Animation, with 30 seconds selected by default.
+- Watch X saves per account and triage new posts manually, in a Chief of Staff task, or through a running Persistent Mind.
+- Open the matching Shell session from Live activity and see when a harness needs input.
+- Check PortOS, managed repositories, and agent-tool folders for Spotlight indexing in System Resources → Storage on macOS.
+- Run the Blender execution check directly from the Software page.
 
 ## Changed
 
-- Code Animation uses the global default model for briefs, generation, and benchmarks and shows the selection on the Run page.
-- HTML Pages offers all enabled providers and runtimes and lets each run choose restricted or full tool access, preserving that choice when resumed.
-- HTML Pages replaces the selectable Relay Nine story benchmark with The Last Resort and keeps the original labels on saved runs.
+- Set an AI provider, model, and effort for this browser or make the selection the system default, with the current choice shown in the model chip.
+- Use the shared model selection across more creation and writing tools, Digital Twin, Ask, Runner, Goals, and importers.
+- Match Music Code editor colors to track lanes and refresh the lanes when you leave the editor or load a song.
+- Default saved PortOS Synth takes to the song's length and fade takes that end early.
+- Find benchmark films in the Code Animation gallery and retry individual failed pages from their gallery cards.
+- Run hosted-provider benchmarks alongside local ones.
 
 ## Fixed
 
-- Restore browser voice replies on iPhone and iPad, including recovery after microphone interruptions.
-- Play rendered music and video tracks inline in Safari on iPad.
-- Explain why a Walzer edit cannot be saved when it fails to compile.
-- Show lengthy mood board taste extraction in Live Activity and let it finish without the former total runtime and output caps.
-- Prefer the default local vision model for mood board image analysis and include eligible Antigravity providers.
-- Detect which Splash runtimes can analyze images, guide users through enabling vision, and report stalled runtime downloads.
-- Keep long HTML Pages agent runs working and save only valid HTML documents.
-- Read Grok quota from its usage command and fall back to the terminal view when needed.
-- Keep shell update prompts from interrupting agent startup and let local review resume with its saved progress.
+- Keep long HTML pages intact and recover previously cut pages with Retry when the original output is available.
+- Let plain references to the word “fetch” pass the HTML Pages external-resource check.
+- Play and pause film picture and sound together using the cassette player, with silent playback and a status message if the soundtrack fails.
+- Combine Grok clips for longer video commissions, up to 60 seconds.
+- Find the LM Studio command automatically, start LM Studio from the Models catalog, and retry compatible Hugging Face downloads that LM Studio rejects by shorthand.
+- Skip retired Antigravity default model IDs and update obsolete tier selections when the replacement is available.
+- Write Persistent Mind note times in the configured local time zone.
+
+## Removed
+
+- Retired the Walzer code music engine and its sample downloads. Saved songs open in PortOS Synth, where sample-based sounds may need to be replaced.
 
 ## Full Changelog
 
-[Full diff from v3.1.0 to v3.2.0](https://github.com/atomantic/PortOS/compare/v3.1.0...v3.2.0)
+[Compare v3.2.0 to v4.0.0](https://github.com/atomantic/PortOS/compare/v3.2.0...v4.0.0)
