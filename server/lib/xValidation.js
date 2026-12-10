@@ -50,3 +50,9 @@ export const xSavedActionSchema = z.object({
   boardId: z.string().regex(/^mb-[A-Za-z0-9-]{1,80}$/).optional(),
   boardName: z.string().trim().min(1).max(120).optional(),
 }).strict();
+// A style study's structured result. The render id must also resolve in Video Gen history (checked by the service).
+export const xSavedStudyIdSchema = z.string().uuid('must be a style study id');
+export const xSavedStudyResultSchema = z.object({
+  prompt: z.string().trim().min(1).max(2_000),
+  videoHistoryId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/, 'must be a Video Gen history id'),
+}).strict();

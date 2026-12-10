@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  deriveXSavedSignals, isXSavedWatchDue, normalizeXSavedWatch, repoFromUrl, suggestXSavedActions,
+  deriveXSavedSignals, isXSavedWatchDue, normalizeXSavedWatch, repoFromUrl, settleXSavedStudyEntry, suggestXSavedActions,
 } from './xSavedPosts.js';
 
 const actions = (json) => suggestXSavedActions(deriveXSavedSignals(json)).map((s) => s.action);
@@ -392,5 +392,38 @@ describe('saved X post watch settings', () => {
     expect(isXSavedWatchDue(watch, '2026-01-01T00:50:00Z', now)).toBe(false);
     expect(isXSavedWatchDue(watch, '2026-01-01T00:40:00Z', now)).toBe(true);
     expect(isXSavedWatchDue({ ...watch, enabled: false }, null, now)).toBe(false);
+  });
+});
+
+describe('saved X style study settlement', () => {
+  const now = '2026-01-01T01:00:00.000Z';
+  const pending = { action: 'study-video-style', status: 'pending', ref: { taskId: 'task-1', studyId: 'study-1' } };
+  const reported = { ...pending, study: { prompt: 'Grainy handheld night footage, fast cuts on the beat', videoHistoryId: 'render-1' } };
+  const settle = (entry, task, renderExists = false) => settleXSavedStudyEntry(entry, task, { renderExists, now });
+
+  it('stays pending while the task runs, and finishes only with a reported, existing render', () => {
+    expect(settle(pending, { status: 'in_progress' })).toBe(pending);
+    expect(settle(reported, { status: 'completed' }, true)).toEqual({ ...reported, status: 'done', settledAt: now });
+    expect(settle(reported, { status: 'completed' }, false)).toMatchObject({ status: 'failed', error: expect.stringContaining('no longer in Video Gen history') });
+    expect(settle(pending, { status: 'completed' }, true)).toMatchObject({ status: 'failed', error: expect.stringContaining('without reporting') });
+  });
+
+  it('exposes a blocked reason, recovers when the task is retried, and fails a vanished task', () => {
+    const blocked = settle(pending, { status: 'blocked', metadata: { blockedReason: 'No default video model is configured' } });
+    expect(blocked).toMatchObject({ status: 'blocked', error: 'No default video model is configured' });
+    expect(blocked.settledAt).toBeUndefined();
+    expect(settle(pending, { status: 'blocked', metadata: {} })).toMatchObject({ error: 'The study task is blocked.' });
+    const retried = settle(blocked, { status: 'pending' });
+    expect(retried).toMatchObject({ status: 'pending' });
+    expect(retried).not.toHaveProperty('error');
+    expect(settle(pending, null)).toMatchObject({ status: 'failed', error: 'The study task no longer exists.', settledAt: now });
+  });
+
+  it('never rewrites a settled or legacy entry, or one whose task status it does not know', () => {
+    const done = { ...reported, status: 'done', settledAt: now };
+    expect(settle(done, null)).toBe(done);
+    const legacy = { action: 'study-video-style', status: 'done', ref: { taskId: 'task-0' } };
+    expect(settle(legacy, { status: 'blocked' })).toBe(legacy);
+    expect(settle(pending, { status: 'mystery' })).toBe(pending);
   });
 });
