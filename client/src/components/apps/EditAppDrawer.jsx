@@ -76,6 +76,12 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     tlsPort: String(app.tlsPort || ''),
     buildCommand: app.buildCommand || '',
     updateCommand: app.updateCommand || '',
+    lifecycleEnabled: Boolean(app.lifecycle),
+    lifecycleStart: app.lifecycle?.start ?? app.startCommands?.[0] ?? '',
+    lifecycleStop: app.lifecycle?.stop ?? '',
+    lifecycleRestart: app.lifecycle?.restart ?? '',
+    lifecyclePort: String(app.lifecycle?.statusPort || app.apiPort || app.uiPort || ''),
+    lifecycleUrl: app.lifecycle?.launchUrl || '',
     startCommands: (app.startCommands || []).join('\n'),
     pm2ProcessNames: (app.pm2ProcessNames || []).join(', '),
     nativeLaunchEnabled: !!app.nativeLaunch,
@@ -291,7 +297,16 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
       }
     }
 
-    if (formData.nativeLaunchEnabled) {
+    if (formData.lifecycleEnabled && (
+      ![formData.lifecycleStart, formData.lifecycleStop, formData.lifecycleRestart].every(value => value.trim())
+      || !/^\d+$/.test(formData.lifecyclePort) || Number(formData.lifecyclePort) < 1 || Number(formData.lifecyclePort) > 65535
+    )) {
+      setActiveTab('commands');
+      setError('Set start, stop, and restart commands and a status port from 1 to 65535.');
+      return;
+    }
+
+    if (!formData.lifecycleEnabled && formData.nativeLaunchEnabled) {
       const nativeFields = [
         ['nativeLaunchLabel', 'Native button label'],
         ['nativeLaunchProcessName', 'Native PM2 process name'],
@@ -332,6 +347,13 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
       // Sent blank, not omitted: the server merges the patch, so an absent key keeps the old value.
       buildCommand: formData.buildCommand.trim(),
       updateCommand: formData.updateCommand.trim(),
+      ...(formData.lifecycleEnabled ? { lifecycle: {
+        start: formData.lifecycleStart.trim(),
+        stop: formData.lifecycleStop.trim(),
+        restart: formData.lifecycleRestart.trim(),
+        statusPort: Number(formData.lifecyclePort),
+        ...(formData.lifecycleUrl.trim() ? { launchUrl: formData.lifecycleUrl.trim() } : {})
+      } } : app.lifecycle ? { lifecycle: null } : {}),
       startCommands: formData.startCommands.split('\n').filter(Boolean),
       pm2ProcessNames: formData.pm2ProcessNames.split(',').map(s => s.trim()).filter(Boolean),
       nativeLaunch: formData.nativeLaunchEnabled ? {
@@ -512,7 +534,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                 </div>
               </div>
               <p className="text-xs text-gray-500">
-                Saving a changed port rewrites the matching value in this app's <code className="text-gray-400">ecosystem.config.cjs</code> (the source of truth PM2 reads). Restart the app for the new port to take effect.
+                {formData.lifecycleEnabled ? 'These are launch destinations only. Change the listening port in the app’s own settings.' : <>Saving a changed port rewrites the matching value in this app's <code className="text-gray-400">ecosystem.config.cjs</code> (the source of truth PM2 reads). Restart the app for the new port to take effect.</>}
               </p>
 
               {app.id !== PORTOS_APP_ID && (
@@ -520,6 +542,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                   <div className="flex items-center gap-2 flex-wrap">
                     <Lock size={14} className="text-port-accent" />
                     <label htmlFor="edit-app-tls-port" className="text-sm text-gray-300">TLS Port (HTTPS)</label>
+                    {!formData.lifecycleEnabled && <>
                     <button
                       type="button"
                       onClick={() => handleUpgradeTls(false)}
@@ -538,6 +561,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                         Overwrite existing
                       </button>
                     )}
+                    </>}
                   </div>
                   <div className="flex gap-2 items-center">
                     <input
@@ -584,6 +608,44 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
 
           {activeTab === 'commands' && (
             <div className="space-y-4">
+              {app.id !== PORTOS_APP_ID && !app.pm2ProcessNames?.includes('eidoverse-worlds') && (
+                <div className="space-y-3 rounded-lg border border-port-border p-3">
+                  <label htmlFor="edit-app-lifecycle-mode" className="block text-sm text-port-text">Runtime control</label>
+                  <select
+                    id="edit-app-lifecycle-mode"
+                    value={formData.lifecycleEnabled ? 'commands' : 'default'}
+                    onChange={event => setFormData({ ...formData, lifecycleEnabled: event.target.value === 'commands' })}
+                    className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-port-text"
+                  >
+                    <option value="default">Default for this app</option>
+                    <option value="commands">Use the app’s own commands</option>
+                  </select>
+                  {formData.lifecycleEnabled && <>
+                    <p className="text-xs text-port-text-muted">Use existing package scripts, Docker Compose, or a named user service. Commands run from the checkout and must finish after handing off to the app’s supervisor. PortOS doesn’t edit the app or install a wrapper.</p>
+                    {[
+                      ['lifecycleStart', 'Start command', 'npm start', 'text'],
+                      ['lifecycleStop', 'Stop command', 'npm stop', 'text'],
+                      ['lifecycleRestart', 'Restart command', 'npm restart', 'text'],
+                      ['lifecyclePort', 'Local status port', '3000', 'number'],
+                      ['lifecycleUrl', 'Launch URL (optional)', 'https://app.example.com/', 'url']
+                    ].map(([key, label, placeholder, type]) => (
+                      <div key={key}>
+                        <label htmlFor={`edit-app-${key}`} className="mb-1 block text-sm text-port-text-muted">{label}</label>
+                        <input
+                          id={`edit-app-${key}`}
+                          value={formData[key]}
+                          type={type}
+                          placeholder={placeholder}
+                          onChange={event => setFormData({ ...formData, [key]: event.target.value })}
+                          className="w-full rounded border border-port-border bg-port-bg px-3 py-2 font-mono text-sm text-port-text"
+                        />
+                      </div>
+                    ))}
+                    <p className="text-xs text-port-text-muted">The local port confirms a listener without calling an application endpoint. Launch opens the app’s normal URL directly.</p>
+                  </>}
+                </div>
+              )}
+              {!formData.lifecycleEnabled && (
               <div>
                 <label htmlFor="edit-app-start-commands" className="block text-sm text-gray-400 mb-1">Start Commands (one per line)</label>
                 <textarea
@@ -595,6 +657,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                 />
               </div>
 
+              )}
               <div>
                 <label htmlFor="edit-app-update-command" className="block text-sm text-gray-400 mb-1">Update Command</label>
                 <input
@@ -606,7 +669,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                   placeholder="npm run update"
                 />
                 <p className="text-xs text-gray-500 mt-1">
-                  Optional. Updates otherwise only switch to origin’s default branch and restart. Node apps can instead define a <code>portos:update</code> package script.
+                  Optional. Updates pull the repository, run this when set, and restart only if the app was running.{!formData.lifecycleEnabled && <> Node apps can instead define a <code>portos:update</code> package script.</>}
                 </p>
               </div>
 
@@ -622,6 +685,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                 />
               </div>
 
+              {!formData.lifecycleEnabled && <>
               <div>
                 <label htmlFor="edit-app-pm2-names" className="block text-sm text-gray-400 mb-1">PM2 Process Names (comma-separated)</label>
                 <input
@@ -689,6 +753,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                 )}
               </div>
 
+              </>}
               <div>
                 <label htmlFor="edit-app-editor-command" className="block text-sm text-gray-400 mb-1">Editor Command</label>
                 <input

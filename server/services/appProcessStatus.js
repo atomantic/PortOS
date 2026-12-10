@@ -1,16 +1,17 @@
 import { managedRuntimeAppNames } from '../lib/managedRuntimeApps.js';
 import { getAllApps } from './apps.js';
-import { isDesktopType, usesPm2 } from './appProcessTypes.js';
+import { isDesktopType, usesAppLifecycle, usesAppPm2 } from './appProcessTypes.js';
+import { readAppLifecycleStatus } from './appRuntime/lifecycleCommands.js';
 import { listProcessesStrict } from './pm2.js';
 
 export async function getDesktopProcessNames() {
   const apps = await getAllApps();
   const names = new Set();
   for (const app of apps) {
-    if (isDesktopType(app.type)) {
+    if (usesAppPm2(app) && isDesktopType(app.type)) {
       for (const name of app.pm2ProcessNames || []) names.add(name);
     }
-    if (app.nativeLaunch?.processName) names.add(app.nativeLaunch.processName);
+    if (!usesAppLifecycle(app) && app.nativeLaunch?.processName) names.add(app.nativeLaunch.processName);
   }
   return names;
 }
@@ -28,8 +29,8 @@ export const PORTOS_MANAGED_DAEMONS = new Set([
 ]);
 
 const findAppForProcess = (apps, processName) => apps.find(candidate =>
-  candidate.pm2ProcessNames?.includes(processName)
-  || candidate.nativeLaunch?.processName === processName
+  (usesAppPm2(candidate) && candidate.pm2ProcessNames?.includes(processName))
+  || (!usesAppLifecycle(candidate) && candidate.nativeLaunch?.processName === processName)
 );
 
 export async function resolvePm2HomeForProcess(processName) {
@@ -64,7 +65,7 @@ export async function getAppStatuses() {
 
   const homeGroups = new Map();
   for (const app of apps) {
-    if (!usesPm2(app.type)) continue;
+    if (!usesAppPm2(app)) continue;
     const home = app.pm2Home || null;
     if (!homeGroups.has(home)) homeGroups.set(home, true);
   }
@@ -81,9 +82,13 @@ export async function getAppStatuses() {
     }
   }
 
-  return apps.map(app => {
-    const managed = usesPm2(app.type);
+  return Promise.all(apps.map(async app => {
+    const managed = usesAppPm2(app);
     const base = { id: app.id, name: app.name, type: app.type, repoPath: app.repoPath };
+    if (usesAppLifecycle(app)) {
+      const overallStatus = await readAppLifecycleStatus(app);
+      return { ...base, overallStatus, managed: true, degraded: overallStatus === 'unknown' };
+    }
     if (!managed) {
       return { ...base, overallStatus: 'n/a', managed: false };
     }
@@ -101,7 +106,7 @@ export async function getAppStatuses() {
       else overallStatus = 'not_started';
     }
     return { ...base, overallStatus, managed: true };
-  });
+  }));
 }
 
 export async function getAppStatusSummary() {

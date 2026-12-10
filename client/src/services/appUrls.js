@@ -21,6 +21,11 @@ export function getLaunchUrls(app) {
   if (!app) return { https: null, http: null, dev: null };
   // The sequencer port is loopback-only; its UI is the gated same-origin page.
   if (isEidoverseApp(app)) return { https: null, http: `${window.location.origin}${EIDOVERSE_SOLO_PATH}`, dev: null };
+  if (app.lifecycle?.launchUrl) {
+    return app.lifecycle.launchUrl.startsWith('https:')
+      ? { https: app.lifecycle.launchUrl, http: null, dev: null }
+      : { https: null, http: app.lifecycle.launchUrl, dev: null };
+  }
   if (app.uiUrl) return { https: null, http: app.uiUrl, dev: null };
   const hostname = window.location.hostname;
   // Non-TLS launch URLs always use http:// regardless of how PortOS itself is served —

@@ -12,6 +12,7 @@ import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { PATHS, atomicWrite } from '../../lib/fileUtils.js';
 import * as appsService from '../../services/apps.js';
+import { usesAppLifecycle } from '../../services/appProcessTypes.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
 import { addTask } from '../../services/cos/cosTaskStore.js';
 import { isRunning } from '../../services/cos/cos.js';
@@ -36,6 +37,9 @@ router.post('/:id/upgrade-tls', loadApp, asyncHandler(async (req, res) => {
     throw new ServerError('PortOS itself already uses the helper — nothing to upgrade', {
       status: 400, code: 'ALREADY_UPGRADED'
     });
+  }
+  if (usesAppLifecycle(app)) {
+    throw new ServerError('Configure TLS in the app’s own deployment; no helper was written', { status: 400, code: 'APP_LIFECYCLE_EXTERNAL_TLS' });
   }
   if (!app.repoPath || !await pathExists(app.repoPath)) {
     throw new ServerError('App repository path not found', { status: 400, code: 'PATH_NOT_FOUND' });

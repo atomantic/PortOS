@@ -50,6 +50,24 @@ Scaffold a new project from template:
 - Register in PortOS
 - Start with PM2
 
+## Keep an app's own runtime
+
+After registering an existing app, open **Edit App → Commands → Runtime control** and choose **Use the app’s own commands**. The choice is stored in that PortOS instance. It does not generate an ecosystem file, change app ports, copy a TLS helper, or make the app depend on PortOS. Do not use PM2 standardization for this path.
+
+Enter the foreground management commands your app already uses, not a long-running server command. The command should return after delegating to its own supervisor. Examples:
+
+| Existing supervisor | Start | Stop | Restart |
+|---|---|---|---|
+| Package scripts backed by the app's own supervisor | `npm start` | `npm stop` | `npm restart` |
+| Docker Compose | `docker compose up -d web` | `docker compose stop web` | `docker compose restart web` |
+| systemd user service | `systemctl --user start example.service` | `systemctl --user stop example.service` | `systemctl --user restart example.service` |
+
+Point **Local status port** at the app's existing listener on IPv4 loopback. PortOS checks only for a TCP connection. This is not an HTTP health check or proof of process identity; choose a port belonging only to the app. For a macOS user service, the same adapter can call a named `launchctl` service. This mode needs a listener, so it is not a replacement for portless desktop app controls.
+
+**Launch URL** can be set to the app's existing HTTP(S) address. Launch opens it directly, without the PortOS URL as a referrer. The app keeps its existing TLS, authentication, deployment, and standalone startup instructions. Logs stay with its own supervisor.
+
+Use an optional **Update Command** for the app's normal dependency, build, or image workflow. PortOS pulls first, runs only this explicit command, and returns the app to running only if it was running before the update. An app that was stopped is not started. The update command should not start a stopped app on its own. Use an existing package script or service configuration for app-specific variables; PortOS does not pass its server secrets, application port, or PM2 namespace to these commands.
+
 ## Update a managed app
 
 **Update app** fetches the configured `portos.runtimeBranch` or origin's default branch. PortOS attempts a fast-forward first, then a rebase with autostash. Commit work to create a recovery point and preserve untracked files separately before updating. Submodule updates follow the revisions pinned by the parent repository. Branch, pull, or autostash conflicts stop the update before its lifecycle commands and restart. Review the reported conflict and any CoS resolution task before retrying.

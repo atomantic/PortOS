@@ -110,6 +110,21 @@ afterEach(() => {
 });
 
 describe('EditAppDrawer tabbed layout', () => {
+  it('stores the owner’s app commands without keeping the PM2 controls visible', async () => {
+    renderDrawer({ app: { ...APP, apiPort: 9000, startCommands: ['npm start'] } });
+    await openTab('Commands');
+    fireEvent.change(screen.getByLabelText('Runtime control'), { target: { value: 'commands' } });
+    expect(screen.queryByLabelText(/PM2 Process Names/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Stop command'), { target: { value: 'npm stop' } });
+    fireEvent.change(screen.getByLabelText('Restart command'), { target: { value: 'npm restart' } });
+    fireEvent.change(screen.getByLabelText('Launch URL (optional)'), { target: { value: 'https://app.example.com/' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(updateApp).toHaveBeenCalled());
+    expect(updateApp.mock.calls[0][1].lifecycle).toEqual({
+      start: 'npm start', stop: 'npm stop', restart: 'npm restart', statusPort: 9000, launchUrl: 'https://app.example.com/',
+    });
+  });
+
   it('opens on the General tab with the name field visible', async () => {
     renderDrawer();
     expect(await screen.findByLabelText('Name')).toBeInTheDocument();

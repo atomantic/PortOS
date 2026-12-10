@@ -23,11 +23,14 @@ import * as appBuilder from '../../services/appBuilder.js';
 import { logAction } from '../../services/history.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { parseEcosystemFromPath } from '../../services/streamingDetect.js';
-import { usesPm2, isDesktopType } from '../../services/appProcessTypes.js';
+import { usesAppLifecycle, usesAppPm2, isDesktopType } from '../../services/appProcessTypes.js';
 import { detectAppIcon, isUsableSvg, resolveContainedIcon } from '../../services/appIconDetect.js';
 import { loadApp, pathExists, deriveUiPort } from './shared.js';
 import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
 import { launchEidoverseProcess, restartEidoverseProcess } from '../../services/eidoverse/eidoverseLaunch.js';
+import { operateAppLifecycle, runAppLifecycleCommand } from '../../services/appRuntime/lifecycleCommands.js';
+import { claimRepoOperation, endRepoOperation } from '../../services/appOperations.js';
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { appLogsQuerySchema, pm2ProcessNameSchema } from '../../lib/sharedSchemas.js';
 
 // PM2 failures are caught into per-process `{ success: false, error }` results so
@@ -45,6 +48,23 @@ function assertProcessResultsSucceeded(action, results) {
 }
 
 const router = Router();
+
+async function withConfiguredOperation(app, action, callback) {
+  const claim = claimRepoOperation(app.repoPath, action);
+  if (!claim.ok) throw new ServerError(claim.message, { status: 409, code: 'APP_LIFECYCLE_BUSY' });
+  try {
+    return await maintenance.run('app-operation', claim.resource, callback);
+  } finally {
+    endRepoOperation(claim.resource, claim.operation);
+  }
+}
+
+async function handleConfiguredLifecycle(app, action, res) {
+  const result = await withConfiguredOperation(app, action, () => operateAppLifecycle(app, action));
+  await logAction(action, app.id, app.name, { lifecycle: 'commands' }, true);
+  notifyAppsChanged(action, app.id);
+  return res.json({ success: true, results: { [app.name]: result } });
+}
 
 // Delay before restarting PortOS itself so the JSON response reaches the client
 const SELF_RESTART_RESPONSE_DELAY_MS = 500;
@@ -77,7 +97,7 @@ async function launchDesktopProcess(app, processName, command) {
 router.post('/:id/native-launch', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
   const target = app.nativeLaunch;
-  if (!target) {
+  if (usesAppLifecycle(app) || !target) {
     throw new ServerError('No native launch target is configured', { status: 400, code: 'NATIVE_LAUNCH_NOT_CONFIGURED' });
   }
   if (!await pathExists(app.repoPath)) {
@@ -111,7 +131,9 @@ router.post('/:id/native-launch', loadApp, asyncHandler(async (req, res) => {
 router.post('/:id/start', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
 
-  if (!usesPm2(app.type)) {
+  if (usesAppLifecycle(app)) return handleConfiguredLifecycle(app, 'start', res);
+
+  if (!usesAppPm2(app)) {
     throw new ServerError(`${app.type} apps cannot be started via PM2`, { status: 400, code: 'NOT_PM2_APP' });
   }
 
@@ -183,7 +205,9 @@ router.post('/:id/start', loadApp, asyncHandler(async (req, res) => {
 router.post('/:id/stop', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
 
-  if (!usesPm2(app.type)) {
+  if (usesAppLifecycle(app)) return handleConfiguredLifecycle(app, 'stop', res);
+
+  if (!usesAppPm2(app)) {
     throw new ServerError(`${app.type} apps cannot be stopped via PM2`, { status: 400, code: 'NOT_PM2_APP' });
   }
 
@@ -207,7 +231,9 @@ router.post('/:id/stop', loadApp, asyncHandler(async (req, res) => {
 router.post('/:id/restart', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
 
-  if (!usesPm2(app.type)) {
+  if (usesAppLifecycle(app)) return handleConfiguredLifecycle(app, 'restart', res);
+
+  if (!usesAppPm2(app)) {
     throw new ServerError(`${app.type} apps cannot be restarted via PM2`, { status: 400, code: 'NOT_PM2_APP' });
   }
 
@@ -257,6 +283,12 @@ router.post('/:id/build', loadApp, asyncHandler(async (req, res) => {
     throw new ServerError('App repo path does not exist', { status: 400, code: 'PATH_NOT_FOUND' });
   }
 
+  if (usesAppLifecycle(app)) {
+    await withConfiguredOperation(app, 'build', () => runAppLifecycleCommand(app, 'build', app.buildCommand));
+    await logAction('build', app.id, app.name, { lifecycle: 'commands' }, true);
+    return res.json({ success: true, output: 'App build command completed' });
+  }
+
   const result = await appBuilder.buildApp(app);
 
   if (result.failure === 'validation') {
@@ -282,6 +314,10 @@ router.post('/:id/build', loadApp, asyncHandler(async (req, res) => {
 router.get('/:id/logs', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
   const { lines, process: requestedProcess } = validateRequest(appLogsQuerySchema, req.query);
+  if (usesAppLifecycle(app)) {
+    throw new ServerError('View logs in the app’s native service manager', { status: 400, code: 'APP_LIFECYCLE_NATIVE_LOGS' });
+  }
+
   const processName = requestedProcess ?? app.pm2ProcessNames?.[0];
 
   if (processName === undefined) {
@@ -301,7 +337,7 @@ router.get('/:id/logs', loadApp, asyncHandler(async (req, res) => {
 router.post('/:id/refresh-config', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
 
-  if (!usesPm2(app.type)) {
+  if (!usesAppPm2(app)) {
     return res.json({ success: true, updated: false, app, processes: [] });
   }
 

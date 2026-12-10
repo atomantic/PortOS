@@ -53,9 +53,8 @@ vi.mock('../../services/history.js', () => ({
 vi.mock('../../services/streamingDetect.js', () => ({
   parseEcosystemFromPath: vi.fn(),
 }));
-vi.mock('../../services/appProcessTypes.js', () => ({
-  usesPm2: vi.fn((type) => !new Set(['ios-native', 'macos-native', 'xcode', 'swift']).has(type)),
-  isDesktopType: vi.fn((type) => type === 'desktop')
+vi.mock('../../services/appRuntime/lifecycleCommands.js', async importOriginal => ({
+  ...await importOriginal(), operateAppLifecycle: vi.fn(),
 }));
 
 vi.mock('../../services/appUpdater.js', () => ({
@@ -71,6 +70,8 @@ vi.mock('../../services/appIconDetect.js', () => ({
 
 import * as appsService from '../../services/apps.js';
 import * as pm2Service from '../../services/pm2.js';
+import { claimRepoOperation, endRepoOperation } from '../../services/appOperations.js';
+import { operateAppLifecycle } from '../../services/appRuntime/lifecycleCommands.js';
 import * as history from '../../services/history.js';
 import { parseEcosystemFromPath } from '../../services/streamingDetect.js';
 
@@ -81,7 +82,36 @@ describe('Apps Lifecycle Routes', () => {
     app = express();
     app.use(express.json());
     app.use('/api/apps', lifecycleRoutes);
+    app.use(errorMiddleware);
     vi.clearAllMocks();
+  });
+
+  it.each(['start', 'stop', 'restart'])('uses native commands for %s without passing control to PM2', async action => {
+    const external = { id: 'app-001', name: 'Example app', type: 'express', repoPath: REAL_DIR,
+      pm2ProcessNames: ['old-app'], lifecycle: { statusPort: 3000 } };
+    appsService.getAppById.mockResolvedValue(external);
+    operateAppLifecycle.mockResolvedValue({ success: true });
+    const response = await request(app).post(`/api/apps/app-001/${action}`);
+    expect(response.status).toBe(200);
+    expect(operateAppLifecycle).toHaveBeenCalledExactlyOnceWith(external, action);
+    expect(pm2Service.startWithCommand).not.toHaveBeenCalled();
+    expect(pm2Service.relaunchFromEcosystem).not.toHaveBeenCalled();
+    expect(pm2Service.stopApp).not.toHaveBeenCalled();
+    expect(pm2Service.restartFromEcosystem).not.toHaveBeenCalled();
+  });
+
+  it('does not stop an app while an update owns its checkout', async () => {
+    const appRecord = { id: 'app-001', name: 'Example app', repoPath: REAL_DIR, lifecycle: { statusPort: 3000 } };
+    appsService.getAppById.mockResolvedValue(appRecord);
+    const claim = claimRepoOperation(REAL_DIR, 'update');
+    try {
+      expect(claim.ok).toBe(true);
+      const response = await request(app).post('/api/apps/app-001/stop');
+      expect(response.status).toBe(409);
+      expect(operateAppLifecycle).not.toHaveBeenCalled();
+    } finally {
+      endRepoOperation(claim.resource, claim.operation);
+    }
   });
 
   describe('native launch target', () => {

@@ -15,7 +15,8 @@
  * a single shared implementation without importing a service from a route.
  */
 
-import { usesPm2 } from './appProcessTypes.js';
+import { readAppLifecycleStatus } from './appRuntime/lifecycleCommands.js';
+import { usesAppLifecycle, usesAppPm2 } from './appProcessTypes.js';
 import { parseEcosystemFromPath } from './streamingDetect.js';
 import { listProcessesStrict } from './pm2.js';
 import { hasDeployScript } from './appDeployer.js';
@@ -83,7 +84,7 @@ export async function enrichAppsWithPm2Status(apps) {
   // queried at most once.
   const pm2Homes = new Set();
   for (const app of apps) {
-    if (usesPm2(app.type)) pm2Homes.add(app.pm2Home || null);
+    if (usesAppPm2(app)) pm2Homes.add(app.pm2Home || null);
   }
 
   const pm2Maps = new Map();
@@ -99,8 +100,15 @@ export async function enrichAppsWithPm2Status(apps) {
   }
 
   return Promise.all(apps.map(async (app) => {
+    if (usesAppLifecycle(app)) {
+      const overallStatus = await readAppLifecycleStatus(app);
+      return {
+        ...app, ...deriveAppPorts(app, []), pm2Status: {}, overallStatus,
+        degraded: overallStatus === 'unknown', hasDeployScript: hasDeployScript(app), xcodeScripts: checkScripts(app),
+      };
+    }
     // Non-PM2 apps skip PM2 enrichment entirely.
-    if (!usesPm2(app.type)) {
+    if (!usesAppPm2(app)) {
       return { ...app, pm2Status: {}, overallStatus: 'n/a', hasDeployScript: hasDeployScript(app), xcodeScripts: checkScripts(app) };
     }
 

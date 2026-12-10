@@ -359,6 +359,25 @@ export function validateCommand(command) {
   return check;
 }
 
+// The managed-app lifecycle is independent of the generic command runner.
+const APP_SUPERVISORS = new Set(['launchctl', 'systemctl']);
+export function validateAppLifecycleCommand(command) {
+  if (typeof command !== 'string' || /[\u0000\r\n]/.test(command)) {
+    return { valid: false, error: 'Enter one command with its arguments' };
+  }
+  if (!APP_SUPERVISORS.has(parseCommandArgs(command.trim())[0])) return validateCommand(command);
+  const check = validateAgainst(command, APP_SUPERVISORS, [...APP_SUPERVISORS]);
+  if (!check.valid) return check;
+  const [first, second, third, ...rest] = check.args;
+  const scoped = check.baseCommand === 'systemctl'
+    ? first === '--user' && ['start', 'stop', 'restart'].includes(second) && /^[\w][\w.-]*\.service$/.test(third ?? '') && rest.length === 0
+    : first === 'kickstart'
+      ? (second === '-k' && /^gui\/\d+\/[\w.-]+$/.test(third ?? '') && rest.length === 0)
+        || (third === undefined && /^gui\/\d+\/[\w.-]+$/.test(second ?? ''))
+      : ['start', 'stop'].includes(first) && /^[\w.][\w.-]*$/.test(second ?? '') && third === undefined;
+  return scoped ? check : { valid: false, error: 'Target one named user service' };
+}
+
 /**
  * Validate a command for the UNATTENDED lane — a scheduled job executing a
  * string that lives in persistent, attacker-reachable config with no human in

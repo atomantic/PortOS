@@ -8,7 +8,7 @@ import { extractJson } from '../lib/jsonExtract.js';
 import { runPromptThroughProvider } from './promptRunner.js';
 import { getReservedPorts, getAllApps } from './apps.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
-import { usesPm2 } from './appProcessTypes.js';
+import { usesAppLifecycle, usesPm2 } from './appProcessTypes.js';
 import { isStandardizable } from './streamingDetect.js';
 import { getListeningPorts } from '../lib/platform.js';
 import { isBrowserUnsafePort } from '../lib/browserUnsafePorts.js';
@@ -57,6 +57,9 @@ const isOffLimitsPort = (port, taken) => taken.has(port) || isBrowserUnsafePort(
 export function standardizeRefusalFor(app) {
   if (app?.id === PORTOS_APP_ID) {
     return 'PortOS manages its own ecosystem.config.cjs — that file is the canonical PORTS source and is not regenerated from an LLM analysis';
+  }
+  if (app && usesAppLifecycle(app)) {
+    return 'This app uses its own lifecycle. No ecosystem config will be generated.';
   }
   if (!usesPm2(app?.type)) {
     return `${app?.type} apps are not run under PM2, so there is no ecosystem config to standardize`;

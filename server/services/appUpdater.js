@@ -5,12 +5,13 @@ import { tmpdir } from 'os';
 import * as gitService from './git/sync.js';
 import * as pm2Service from './pm2.js';
 import { bufferedSpawnOrThrow, prepareCliSpawn } from '../lib/bufferedSpawn.js';
-import { parseCommandArgs, validateCommand } from '../lib/commandSecurity.js';
+import { parseCommandArgs, validateAppLifecycleCommand, validateCommand } from '../lib/commandSecurity.js';
 import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoverse/eidoversePort.js';
 import { isDetachedRunning, spawnDetached } from '../lib/detachedSpawn.js';
 import { PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
-import { isDesktopType } from './appProcessTypes.js';
+import { isDesktopType, usesAppLifecycle } from './appProcessTypes.js';
+import { operateAppLifecycle, readAppLifecycleStatus, runAppLifecycleCommand } from './appRuntime/lifecycleCommands.js';
 import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { syncManagedAppFork } from './managedAppRepositories.js';
 import { assertEidoverseWorldUpdateReady } from './eidoverse/eidoverseWorldUpgradePreflight.js';
@@ -297,11 +298,20 @@ async function _doUpdate(app, emit, {
     : packageManager;
 
   const pkgPath = join(dir, 'package.json');
-  let pkg = existsSync(pkgPath) ? JSON.parse(await readFile(pkgPath, 'utf-8')) : null;
+  const commandManaged = usesAppLifecycle(app);
+  let pkg = !commandManaged && existsSync(pkgPath) ? JSON.parse(await readFile(pkgPath, 'utf-8')) : null;
   const configuredUpdate = typeof app.updateCommand === 'string' ? app.updateCommand.trim() : '';
+  if (commandManaged && configuredUpdate) {
+    const command = validateAppLifecycleCommand(configuredUpdate);
+    if (!command.valid) {
+      const message = `Invalid update command: ${command.error}. No files were updated.`;
+      emit('app-update', 'error', message);
+      return { success: false, steps: [{ step: 'app-update', success: false, message }] };
+    }
+  }
   const standardScript = process.platform === 'win32' ? 'update.ps1' : 'update.sh';
   const standardScriptPath = join(dir, standardScript);
-  let usesStandardScript = !configuredUpdate && !pkg?.scripts?.['portos:update'] && existsSync(standardScriptPath);
+  let usesStandardScript = !commandManaged && !configuredUpdate && !pkg?.scripts?.['portos:update'] && existsSync(standardScriptPath);
   // PortOS running THIS checkout's own standard update script is the one case
   // whose update routine deletes the process awaiting it — and the only shape
   // updateExecutor knows how to launch, since it resolves update.sh from
@@ -315,8 +325,14 @@ async function _doUpdate(app, emit, {
   // processes must not read as "the app was not running". The detached
   // The detached self-updater brings the ecosystem back up and does the
   // dashboard handoff. Do not ask the outer app updater to restart it too.
-  const declaredNames = detachSelfUpdate ? [] : (app.pm2ProcessNames || []);
-  let processNames = await pm2Service.getProcessesToRestartOnUpdate(declaredNames, app.pm2Home);
+  const declaredNames = detachSelfUpdate || commandManaged ? [] : (app.pm2ProcessNames || []);
+  let processNames = commandManaged ? [] : await pm2Service.getProcessesToRestartOnUpdate(declaredNames, app.pm2Home);
+  const previousLifecycleStatus = commandManaged ? await readAppLifecycleStatus(app) : null;
+  if (previousLifecycleStatus === 'unknown') {
+    const message = 'Could not read the app’s local status. No files were updated.';
+    emit('restart', 'error', message);
+    return { success: false, steps: [{ step: 'restart', success: false, message }] };
+  }
   const isEidoverse = declaredNames.includes(EIDOVERSE_PROCESS_NAME);
   let managedRecovery;
   if (isEidoverse) {
@@ -448,11 +464,15 @@ async function _doUpdate(app, emit, {
   }
 
   // Read declared update routines from the newly pulled checkout.
-  pkg = existsSync(pkgPath) ? JSON.parse(await readFile(pkgPath, 'utf-8')) : null;
-  const packageUpdate = pkg?.scripts?.['portos:update'];
-  usesStandardScript = !configuredUpdate && !packageUpdate && existsSync(standardScriptPath);
+  pkg = !commandManaged && existsSync(pkgPath) ? JSON.parse(await readFile(pkgPath, 'utf-8')) : null;
+  const packageUpdate = commandManaged ? null : pkg?.scripts?.['portos:update'];
+  usesStandardScript = !commandManaged && !configuredUpdate && !packageUpdate && existsSync(standardScriptPath);
   const hasUpdateRoutine = configuredUpdate || packageUpdate || usesStandardScript;
-  if (hasUpdateRoutine) {
+  if (commandManaged && configuredUpdate) {
+    emit('app-update', 'running', 'Running the configured app update command...');
+    await runAppLifecycleCommand(app, 'update', configuredUpdate);
+    emit('app-update', 'done', 'App update routine complete');
+  } else if (hasUpdateRoutine) {
     // A configured runtime may be an absolute Bun path, which is trusted app
     // configuration but not a commandSecurity allowlist token. Only free-form
     // registry commands go through that parser; the package-script form is a
@@ -501,6 +521,32 @@ async function _doUpdate(app, emit, {
     const message = 'Verified backup, save conversion, and replay with existing owner permissions.';
     emit('eidoverse-world-check', 'done', message);
     steps.push({ step: 'eidoverse-world-check', success: true, message });
+  }
+
+  if (commandManaged) {
+    if (previousLifecycleStatus === 'online') {
+      emit('restart', 'running', 'Restarting with the app’s configured lifecycle...');
+      try {
+        const current = await readAppLifecycleStatus(app);
+        await operateAppLifecycle(app, current === 'stopped' ? 'start' : 'restart');
+      } catch (error) {
+        emit('restart', 'error', error.message);
+        steps.push({ step: 'restart', success: false, message: error.message });
+        return { success: false, steps };
+      }
+      emit('restart', 'done', 'App is accepting connections');
+      steps.push({ step: 'restart', success: true });
+    } else {
+      if (configuredUpdate && await readAppLifecycleStatus(app) !== 'stopped') {
+        const message = 'The update command did not leave the app confirmed stopped. Check its native supervisor.';
+        emit('restart', 'error', message);
+        steps.push({ step: 'restart', success: false, message });
+        return { success: false, steps };
+      }
+      const message = 'App was stopped before the update and was not restarted';
+      emit('restart', 'skipped', message);
+      steps.push({ step: 'restart', success: true, skipped: true, message });
+    }
   }
 
   if (declaredNames.length > 0 && processNames.length === 0) {

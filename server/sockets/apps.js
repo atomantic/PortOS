@@ -2,7 +2,8 @@ import { emitToOperatorsOn, PEER_SOCKET_ROOM } from '../services/socketIo.js';
 import * as pm2Standardizer from '../services/pm2Standardizer.js';
 import * as appsService from '../services/apps.js';
 import { runAppUpdate } from '../services/appUpdateRunner.js';
-import { activeOperationsPayload, claimAppOperation, claimRepoOperation, endAppOperation, endRepoOperation, recordOperationStep, runAppOperation } from '../services/appOperations.js';
+import { activeOperationsPayload, appOperationResource, claimAppOperation, claimRepoOperation, endAppOperation, endRepoOperation, recordOperationStep, runAppOperation } from '../services/appOperations.js';
+import { usesAppLifecycle } from '../services/appProcessTypes.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { eidoverseSessionFromHandshake } from '../lib/eidoverse/eidoverseHandshakeSession.js';
 import {
@@ -46,6 +47,13 @@ export const registerAppHandlers = (socket, io) => {
       const data = validateSocketData(standardizeStartSchema, rawData, socket, 'standardize:start');
       if (!data) return;
       const { repoPath, providerId, overwriteEcosystem = false } = data;
+      const resource = appOperationResource(repoPath);
+      const registered = await appsService.getAllApps({ includeArchived: true });
+      const ownLifecycle = registered.some(app => app.repoPath && usesAppLifecycle(app) && appOperationResource(app.repoPath) === resource);
+      if (ownLifecycle) {
+        socket.emit('standardize:complete', { success: false, error: 'This app uses its own lifecycle. No ecosystem config will be generated.' });
+        return;
+      }
       const claim = claimRepoOperation(repoPath, 'standardize');
       if (!claim.ok) {
         console.log(`🚫 Standardization blocked for ${repoPath}: ${claim.message}`);

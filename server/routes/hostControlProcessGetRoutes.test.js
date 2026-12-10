@@ -102,10 +102,6 @@ vi.mock('../services/homebrewUpgrades.js', () => ({ getHomebrewStatus: effects.g
 vi.mock('../services/appBuilder.js', () => ({}));
 vi.mock('../services/history.js', () => ({ logAction: vi.fn() }));
 vi.mock('../services/streamingDetect.js', () => ({ parseEcosystemFromPath: vi.fn() }));
-vi.mock('../services/appProcessTypes.js', () => ({
-  usesPm2: vi.fn(() => true),
-  isDesktopType: vi.fn(() => false),
-}));
 vi.mock('../services/appIconDetect.js', () => ({
   detectAppIcon: vi.fn(),
   isUsableSvg: vi.fn(),
