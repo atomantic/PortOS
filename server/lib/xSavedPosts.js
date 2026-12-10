@@ -51,9 +51,12 @@ const SOFTWARE_HOSTS = Object.freeze([
   'arxiv.org', 'replicate.com', 'ollama.com', 'civitai.com',
 ]);
 const SOFTWARE_TEXT = /\b(open[- ]source|repo(?:sitory)?|github|npm i(?:nstall)?|pip install|brew install|cli\b|sdk\b|api\b|mcp\b|plugin|library|framework|released?|launch(?:ed|ing)?|model weights|comfyui|workflow)\b/i;
-// Progressive release verbs ("we're releasing", "is rolling out") near a model,
-// with a bounded gap so prose never has to be scanned unboundedly.
-const MODEL_RELEASE_TEXT = /\b(?:releasing|rolling out|introducing)\b[^.!?\n]{0,60}\b(?:(?:image|video|text-to-image|text-to-video|open|new)\s+){0,3}models?\b/i;
+// A progressive release verb ("we're releasing", "is rolling out") followed, within
+// one sentence, by a kind of model ("new video model", "image generation model").
+// Requiring the model kind keeps "introducing my role model" or a fashion model
+// out; every gap is bounded so prose is never scanned unboundedly.
+const MODEL_KIND = String.raw`(?:ai|image|video|audio|speech|voice|music|language|vision|multimodal|diffusion|foundation|reasoning|coding|embedding|world|3d|open[- ]weights?|text-to-(?:image|video|speech|audio)|image-to-video)`;
+const MODEL_RELEASE_TEXT = new RegExp(String.raw`\b(?:releasing|rolling out|introducing|shipping|open[- ]sourcing)\b[^.!?\n]{0,60}?\b${MODEL_KIND}(?:[- ](?:generation|editing))?\s+models?\b`, 'i');
 const NOT_REPO_OWNERS = new Set(['features', 'topics', 'orgs', 'marketplace', 'sponsors', 'about', 'pricing', 'login', 'settings', 'explore', 'trending', 'collections', 'search']);
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 

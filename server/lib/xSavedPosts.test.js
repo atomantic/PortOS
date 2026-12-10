@@ -55,6 +55,17 @@ describe('saved X post triage signals', () => {
     expect(deriveXSavedSignals({ text: 'Sunset over the harbor tonight', entities: { urls: [] } }).software).toBe(false);
   });
 
+  it('requires a kind of model after the release verb, within the same sentence', () => {
+    const software = (text) => deriveXSavedSignals({ text, entities: { urls: [] } }).software;
+    expect(software('Introducing Example 2, our fastest video generation model yet')).toBe(true);
+    expect(software('Shipping an open-weights coding model this week')).toBe(true);
+    expect(software('Shipping a model train set to my nephew for the holidays')).toBe(false);
+    expect(software('Introducing my role model, the best teacher I ever had')).toBe(false);
+    expect(software('Rolling out the red carpet for the newest model on the runway')).toBe(false);
+    expect(software('Introducing our spring menu. The image model on the poster is a friend')).toBe(false);
+    expect(software('BREAKING: the best new model is here and it is wild')).toBe(false);
+  });
+
   it('falls back to just liked, and reports an unreadable post instead of guessing', () => {
     expect(actions({ text: 'what a sunset', entities: { urls: [] } })).toEqual(['just-liked']);
     expect(deriveXSavedSignals(null)).toEqual({ readable: false });
