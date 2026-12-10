@@ -2940,6 +2940,36 @@ describe('orphaned remote branches', () => {
   });
 
   describe('reconcile wiring', () => {
+    it('holds no-PR claims closed as not planned without deleting them and rechecks reopened issues', async () => {
+      const closed = 'claim/issue-41';
+      const reopened = 'claim/issue-42';
+      const hasPr = 'claim/issue-43';
+      const unknown = 'claim/issue-44';
+      git.getBranches.mockResolvedValue([closed, reopened, hasPr, unknown].map(name => ({
+        name, isDefault: false, current: false, tracking: `origin/${name}`, merged: false,
+      })));
+      wt.listWorktrees.mockResolvedValue([]);
+      git.hasBranchMergeEvidence.mockResolvedValue(false);
+      mockRemote(lsRemote([closed, reopened, hasPr, unknown].map(branch => [branch, RETIRE_HEAD])));
+      execGh.mockImplementation(async args => args[0] === 'api'
+        ? JSON.stringify({ data: { repository: {
+          nameWithOwner: 'atomantic/PortOS',
+          i41: { number: 41, state: 'CLOSED', stateReason: 'NOT_PLANNED' },
+          i42: { number: 42, state: 'OPEN', stateReason: 'REOPENED' },
+          i44: null,
+        } } })
+        : JSON.stringify([{ number: 8, headRefName: hasPr, headRefOid: RETIRE_HEAD, mergeable: 'MERGEABLE' }]));
+      const result = await reconcile('/repo', { checkNotPlannedClaims: true });
+      expect(result.skipped).toEqual([expect.objectContaining({ branch: closed, issue: 41, reason: 'claim-closed-not-planned' })]);
+      expect(result.inFlight.map(row => row.branch)).toEqual(expect.arrayContaining([reopened, hasPr, unknown]));
+      expect(result.inFlight.map(row => row.branch)).not.toContain(closed);
+      const queries = execGh.mock.calls.filter(([args]) => args[0] === 'api');
+      expect(queries).toHaveLength(1);
+      expect(queries[0][0].join(' ')).not.toContain('i43:');
+      expect(wt.deleteCompletedLocalBranch).not.toHaveBeenCalled();
+      expect(wt.forceRemoveWorktreeDir).not.toHaveBeenCalled();
+    });
+
     it('reports the merged orphan a local cleanup left behind, without deleting it', async () => {
       // The composition this sweep exists for: cleanupMerged deletes the merged
       // LOCAL branch and leaves `origin/<branch>` behind, which the sweep — running

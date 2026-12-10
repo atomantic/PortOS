@@ -101,6 +101,43 @@ export { readBranchUnshipped };
 // Bound the gh query (single-user repos never realistically truncate at 200).
 const PR_LIST_LIMIT = 200;
 
+/** A no-PR claim closed as not planned should not consume another coordinator.
+ * GitHub's typed state is evidence to stand down, never authority to delete.
+ */
+async function holdNotPlannedClaims(branches, origin, forgeExec) {
+  if (!forgeExec || !githubRepoSpec(origin)) return { inFlight: branches, held: [] };
+  const candidates = branches.flatMap(branch => {
+    const match = /^claim\/issue-([1-9]\d{0,9})$/.exec(branch.branch);
+    const issue = Number(match?.[1]);
+    return !branch.openPr && Number.isSafeInteger(issue) && issue <= 2147483647 ? [{ branch, issue }] : [];
+  });
+  if (!candidates.length) return { inFlight: branches, held: [] };
+
+  const held = [];
+  const [owner, name] = origin.fullName.split('/');
+  const { cwd, env } = forgeExec;
+  // Batch only the exact local no-PR claims; don't page the repo's issue history.
+  for (let offset = 0; offset < candidates.length; offset += 50) {
+    const batch = candidates.slice(offset, offset + 50);
+    const fields = batch.map(({ issue }) => `i${issue}:issue(number:${issue}){number state stateReason}`).join(' ');
+    const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner ${fields}}}`;
+    const raw = await execGh(['api', 'graphql', '--hostname', githubApiHost(origin.host),
+      '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`],
+    undefined, { cwd, env }).catch(() => null);
+    const repo = safeJSONParse(raw, null)?.data?.repository;
+    if (typeof repo?.nameWithOwner !== 'string' || repo.nameWithOwner.toLowerCase() !== origin.fullName.toLowerCase()) continue;
+    for (const { branch, issue } of batch) {
+      const row = repo[`i${issue}`];
+      if (row?.number === issue && row.state === 'CLOSED' && row.stateReason === 'NOT_PLANNED') {
+        held.push({ branch: branch.branch, issue, head: branch.tip, reason: 'claim-closed-not-planned',
+          nextAction: 'Issue closed as not planned. Local work was kept; no agent will reopen or publish it.' });
+      }
+    }
+  }
+  const heldNames = new Set(held.map(row => row.branch));
+  return { held, inFlight: branches.filter(branch => !heldNames.has(branch.branch)) };
+}
+
 /**
  * Resolve the open PRs for a repo, keyed by head branch name.
  *
@@ -597,7 +634,7 @@ export async function reconcile(repoPath, options) {
   }
 }
 
-async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSuperseded = false, reapRemotes = false, activeAgentIds = new Set(), claimOwners = undefined, forgeAccount = null, pendingMergeBranches = undefined, appId = null } = {}) {
+async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSuperseded = false, reapRemotes = false, activeAgentIds = new Set(), claimOwners = undefined, forgeAccount = null, pendingMergeBranches = undefined, appId = null, checkNotPlannedClaims = false } = {}) {
   if (claimOwners === undefined) claimOwners = { agents: await readClaimOwnershipAgents(), readAgents: readClaimOwnershipAgents };
   // Worktree cleanup is the first reconcile step, before any forge probe. It
   // only removes a tree after proving both that it is completely clean and
@@ -684,7 +721,10 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
   // `isMerged` (its work landed under other names), so nothing reaps it and it
   // stays in-flight forever — re-analyzed at full cost on every recheck. Drop it
   // out of the actionable set on a cached verdict that still verifies (#3842).
-  const { actionable: inFlight, superseded } = await applySupersededLedger(repoPath, allInFlight, defaultBranch);
+  const { actionable, superseded } = await applySupersededLedger(repoPath, allInFlight, defaultBranch);
+  const { inFlight, held: notPlannedClaims } = checkNotPlannedClaims && !prStateUnavailable
+    ? await holdNotPlannedClaims(actionable, origin, forgeExec)
+    : { inFlight: actionable, held: [] };
   // A cached superseded verdict avoids repeated analysis but does not prove
   // the branch merged. Retain it by default; an explicit caller opt-in uses the
   // clean-checkout retirement path and the same owner/holder gates as merged work.
@@ -734,7 +774,7 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
     // Retained MERGED claims may need their completed owner's cleanup policy
     // reviewed. They are not WIP, so do not hide them from that second stage.
     merged: merged.filter(branch => skipped.some(row => row.branch === branch.branch)),
-    skipped: [...skipped, ...supersededReap.skipped, ...detachedReap.skipped],
+    skipped: [...skipped, ...notPlannedClaims, ...supersededReap.skipped, ...detachedReap.skipped],
     // Detached trees at merged commits that were NOT removed, managed or not.
     detachedWorktrees: detachedReap.held,
     worktreeInventory: await gatherRecoveryWorktrees(repoPath, detachedReap.cleaned.length === 0 ? postCleanupWorktrees : null),

@@ -591,6 +591,7 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
   const result = await reconcile(app.repoPath, {
     appId: app.id,
     cleanup: actions.cleanupMerged !== false,
+    checkNotPlannedClaims: true,
     // A fresh SUPERSEDED verdict is terminal: nothing else retires the branch,
     // so holding it only re-reports it. Backup-first, behind the same owner gates.
     reapSuperseded: actions.cleanupMerged !== false && metadata.reapSuperseded !== false,
