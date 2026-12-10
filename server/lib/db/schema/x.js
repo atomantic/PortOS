@@ -50,4 +50,31 @@ export const xDdl = [
     updated_at TIMESTAMPTZ DEFAULT NOW()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_x_drafts_account_state ON x_drafts (account_id, state, created_at DESC)`,
+  // Saved-post watch: the owner's own likes and bookmarks, read from the signed-in
+  // managed browser. Machine-local: each install watches its own browser profile,
+  // so federating the triage state would replay downloads and tasks on a peer.
+  `ALTER TABLE x_accounts ADD COLUMN IF NOT EXISTS saved_watch JSONB NOT NULL DEFAULT '{}'::jsonb`,
+  `ALTER TABLE x_accounts ADD COLUMN IF NOT EXISTS saved_checked_at TIMESTAMPTZ`,
+  `ALTER TABLE x_accounts ADD COLUMN IF NOT EXISTS saved_check_error TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE x_accounts ADD COLUMN IF NOT EXISTS saved_baseline_at TIMESTAMPTZ`,
+  `CREATE TABLE IF NOT EXISTS x_saved_posts (
+    account_id UUID NOT NULL REFERENCES x_accounts (id) ON DELETE CASCADE,
+    remote_id TEXT NOT NULL,
+    sources TEXT[] NOT NULL DEFAULT '{}',
+    source_url TEXT NOT NULL DEFAULT '',
+    author_handle TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    remote_created_at TIMESTAMPTZ,
+    signals JSONB NOT NULL DEFAULT '{}'::jsonb,
+    suggestions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    state TEXT NOT NULL DEFAULT 'new' CHECK (state IN ('baseline','new','triaging','done')),
+    note TEXT NOT NULL DEFAULT '',
+    decided_by TEXT NOT NULL DEFAULT '',
+    actions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    triage_task_id TEXT,
+    first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    PRIMARY KEY (account_id, remote_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_x_saved_posts_account_state ON x_saved_posts (account_id, state, first_seen_at DESC)`,
 ];

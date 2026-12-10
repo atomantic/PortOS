@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
-import { AtSign, BarChart3, Check, ExternalLink, FilePen, Plus, RefreshCw, ShieldAlert, X as XIcon } from '../components/icons';
+import { AtSign, BarChart3, Bookmark, Check, ExternalLink, FilePen, Plus, RefreshCw, ShieldAlert, X as XIcon } from '../components/icons';
 import {
   getXAccounts,
   getXPosts,
@@ -17,6 +17,7 @@ import {
   openXDraft,
 } from '../services/apiX.js';
 import Drawer from '../components/Drawer';
+import XSavedPanel from '../components/x/XSavedPanel';
 import PageHeader from '../components/PageHeader';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
@@ -31,6 +32,7 @@ const TABS = [
   { id: 'health', label: 'Reach & health', icon: BarChart3 },
   { id: 'posts', label: 'Posts', icon: AtSign },
   { id: 'drafts', label: 'Drafts', icon: FilePen },
+  { id: 'saved', label: 'Likes & bookmarks', icon: Bookmark },
   { id: 'accounts', label: 'Accounts & safety', icon: ShieldAlert },
 ];
 const emptyAccount = { label: '', username: '', enabled: true, notes: '' };
@@ -465,5 +467,5 @@ export default function XPage() {
 
   const notFound = Boolean(accountId && !selected && !accountsReadError);
   if (loading) return <PageSkeleton header="bar" label="Loading X" tabs={TABS.length} cards={3} />;
-  return <div className="flex h-full min-h-0 flex-col"><PageHeader icon={AtSign} title="X" subtitle="Account health, reach diagnostics, and review-gated drafts" actions={accounts.length === 0 && !accountsReadError ? null : accountSwitcher} /><TabPills tabs={TABS} activeTab={activeTab} onChange={(nextTab) => selected ? navigate(accountPath(selected.id, nextTab)) : navigate('/x')} ariaLabel="X sections" /><section className="flex-1 overflow-auto p-4">{error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}{notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}{notFound && <div className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This X account was not found. <button type="button" className="underline" onClick={() => navigate('/x')}>Return to accounts.</button></div>}{activeTab === 'health' && selected && renderHealth()}{activeTab === 'posts' && selected && renderPosts()}{activeTab === 'drafts' && selected && renderDrafts()}{activeTab === 'accounts' && renderAccounts()}{accountDrawer}</section></div>;
+  return <div className="flex h-full min-h-0 flex-col"><PageHeader icon={AtSign} title="X" subtitle="Account health, reach diagnostics, review-gated drafts, and acting on your likes and bookmarks" actions={accounts.length === 0 && !accountsReadError ? null : accountSwitcher} /><TabPills tabs={TABS} activeTab={activeTab} onChange={(nextTab) => selected ? navigate(accountPath(selected.id, nextTab)) : navigate('/x')} ariaLabel="X sections" /><section className="flex-1 overflow-auto p-4">{error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}{notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}{notFound && <div className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This X account was not found. <button type="button" className="underline" onClick={() => navigate('/x')}>Return to accounts.</button></div>}{activeTab === 'health' && selected && renderHealth()}{activeTab === 'posts' && selected && renderPosts()}{activeTab === 'drafts' && selected && renderDrafts()}{activeTab === 'saved' && selected && <XSavedPanel key={selected.id} account={selected} />}{activeTab === 'accounts' && renderAccounts()}{accountDrawer}</section></div>;
 }

@@ -1,0 +1,46 @@
+# Act on X likes and bookmarks
+
+Comms → X → **Likes & bookmarks** watches what you like and bookmark on X and runs each new post through a checklist, so PortOS can pick up what you saved without you copying links around.
+
+## How it reads X
+
+PortOS reads `x.com/<you>/likes` and `x.com/i/bookmarks` in its own managed browser (Dev Tools → Browser). Sign in to X there as the account you added on the X page. X shows likes only to their owner, so a browser signed in as someone else sees none. No X API key or paid tier is needed, and PortOS never posts, likes, replies or follows. If the browser is signed out, the check reports "Sign in to X in the PortOS browser".
+
+The watch is off until you turn on **Watch automatically**. Pick likes, bookmarks or both, and how often to check (15 minutes to daily). **Check now** runs a check at any time. The first check records what you had already saved as **Saved before watching**, so turning the watch on does not act on years of old likes. Paste any post URL into **Add post** to run it through the checklist by hand.
+
+## The checklist
+
+Each new post is inspected through X's public post endpoint for a video, images, links and code repositories. That gives a suggested checklist:
+
+| Action | What it does |
+| --- | --- |
+| Download the video | Saves the video with the Video Downloader (yt-dlp). |
+| Study the style and test an original video | Queues a CoS agent that analyzes the look and music, distills a reusable prompt, and renders an original test clip with your default video model for you to review. |
+| Add to a mood board | Imports the post's images or video into an existing mood board, or a new one. |
+| Research the software for PortOS | Queues a CoS agent that researches the linked software against PortOS and files ready-to-work GitHub issues, unassigned and with no in-progress label. |
+| Just liked, no action | Closes the post. |
+
+The suggestion is only a starting point. **Triage** decides who chooses the actions:
+
+- **A CoS agent triages each new batch** (default). Each check that finds new posts queues one CoS task. It reads the posts through the API, chooses actions per post, and marks each one done with its reason. If it finishes without deciding a post, the post stays under **Needs a decision** and is not queued again.
+- **Wake the Persistent Mind to triage.** A running Mind is woken. With the task grant, it uses the `x-saved.list`, `x-saved.act` and `x-saved.close` tools. A Mind that is off or paused is never started by this.
+- **I triage them here.** Nothing runs until you press an action.
+
+Each agent that handles a post also files a GitHub issue on PortOS (after searching for an existing one) when it finds a missing feature, API or kind of data storage, or a redundancy or inconsistency in PortOS. Issues stay generic, unassigned and unlabeled as in progress.
+
+Every action and its result (with links to the downloaded video, the mood board or the CoS task) is listed under the post. You can run or re-run any action yourself.
+
+## API
+
+All routes are under `/api/x/accounts/:id/saved` and need host control for writes.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `?state=new\|triaging\|done\|baseline&remoteId=` | Watch settings and posts |
+| PUT | `/watch` | `{ enabled, sources, intervalMinutes, triage }` |
+| POST | `/check` | Check now |
+| POST | `/` | `{ url }` add a post |
+| PATCH | `/:remoteId` | `{ state, note }` |
+| POST | `/:remoteId/actions` | `{ action, note, boardId \| boardName }` |
+
+Post text and links are other people's content. Agent prompts carry only ids and fence the text as untrusted data. Saved posts are stored per install and are not synced to peers, so two machines never repeat the same downloads or tasks.

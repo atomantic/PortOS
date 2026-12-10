@@ -17,6 +17,7 @@ import { startSignalScheduler } from '../signalScheduler.js';
 import { startSpotifyScheduler } from '../spotifyScheduler.js';
 import { startYoutubeScheduler } from '../youtubeScheduler.js';
 import { startYoutubeCommentWatcher } from '../youtubeCommentWatcher.js';
+import { startXSavedWatchScheduler } from '../xSavedScheduler.js';
 import { startActivityDigestScheduler } from '../activityDigestScheduler.js';
 import { startTwinEnrichmentScheduler } from '../twinEnrichmentScheduler.js';
 import { startOrphanShellGc } from '../importerOrphanGc.js';
@@ -140,6 +141,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // Settings → YouTube (#2153).
   startYoutubeScheduler().catch(err => logBootstrapFailure('❌ YouTube sync scheduler init failed', err));
   startYoutubeCommentWatcher().catch(err => logBootstrapFailure('❌ YouTube comment watcher init failed', err));
+  // Comms → X → Likes & bookmarks: off per account until the owner enables it.
+  startXSavedWatchScheduler();
   // Periodically GC orphan zero-issue/zero-canon importer shells left by an
   // abandoned analyze (issue #727).
   startOrphanShellGc();

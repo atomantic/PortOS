@@ -1,5 +1,5 @@
 /**
- * X account diagnostics, public post metrics, review-gated drafts, and manual browser handoffs.
+ * X account diagnostics, public post metrics, review-gated drafts, manual browser handoffs, and the saved-post (likes and bookmarks) watch.
  */
 
 import { request } from './apiCore.js';
@@ -17,3 +17,11 @@ export const updateXDraft = (id, data, options = {}) => request(`/x/drafts/${id}
 export const deleteXDraft = (id, options = {}) => request(`/x/drafts/${id}`, { method: 'DELETE', ...options });
 export const reviewXDraft = (id, data, options = {}) => request(`/x/drafts/${id}/review`, { method: 'POST', body: JSON.stringify(data), ...options });
 export const openXDraft = (id, options = {}) => request(`/x/drafts/${id}/open`, { method: 'POST', ...options });
+
+const savedPath = (accountId) => `/x/accounts/${accountId}/saved`;
+export const getXSaved = (accountId, { state } = {}, options = {}) => request(`${savedPath(accountId)}${state ? `?state=${encodeURIComponent(state)}` : ''}`, options);
+export const updateXSavedWatch = (accountId, data, options = {}) => request(`${savedPath(accountId)}/watch`, { method: 'PUT', body: JSON.stringify(data), ...options });
+export const checkXSaved = (accountId, options = {}) => request(`${savedPath(accountId)}/check`, { method: 'POST', ...options });
+export const addXSaved = (accountId, url, options = {}) => request(savedPath(accountId), { method: 'POST', body: JSON.stringify({ url }), ...options });
+export const updateXSavedPost = (accountId, remoteId, data, options = {}) => request(`${savedPath(accountId)}/${remoteId}`, { method: 'PATCH', body: JSON.stringify(data), ...options });
+export const runXSavedAction = (accountId, remoteId, data, options = {}) => request(`${savedPath(accountId)}/${remoteId}/actions`, { method: 'POST', body: JSON.stringify(data), ...options });

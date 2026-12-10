@@ -1,0 +1,103 @@
+/**
+ * Postgres-backed proof of the saved-post (likes and bookmarks) watch: the first
+ * check records a baseline, later checks queue one triage task for new posts, and
+ * actions record their outcome on the post.
+ *
+ * `*.db.test.js` → runs ONLY via `npm run test:db` against `portos_test`.
+ * The browser read, public post fetch and CoS queue are mocked; fixtures use
+ * placeholder handles and a per-run account id.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { checkHealth, ensureSchema, query } from '../lib/db.js';
+import { requireDbOrSkip } from '../lib/dbTestGate.js';
+
+const browser = vi.hoisted(() => ({ executeXBrowserRead: vi.fn() }));
+vi.mock('../integrations/x/index.js', () => browser);
+const net = vi.hoisted(() => ({ fetchPublicText: vi.fn() }));
+vi.mock('../lib/safeUrlFetch.js', async (importOriginal) => ({ ...await importOriginal(), fetchPublicText: net.fetchPublicText }));
+const cos = vi.hoisted(() => ({ addTask: vi.fn(), getTaskById: vi.fn() }));
+vi.mock('./cos/cosTaskStore.js', () => cos);
+const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn() }));
+vi.mock('./videoDownload.js', () => downloads);
+
+const xSaved = await import('./xSaved.js');
+
+let dbReady = false;
+let skipReason = '';
+{
+  const health = await checkHealth().catch((e) => ({ connected: false, error: e?.message }));
+  if (!health.connected) skipReason = `Postgres not reachable (${health.error || 'no connection'})`;
+  else {
+    await ensureSchema().catch(() => {});
+    dbReady = true;
+  }
+}
+const runDb = requireDbOrSkip('services/xSaved.db.test', dbReady, skipReason);
+
+const accountId = randomUUID();
+const handle = `ex${Date.now().toString(36)}`.slice(0, 15);
+const post = (remoteId) => ({ remoteId, authorHandle: 'example_author', body: 'placeholder', remoteCreatedAt: null, sourceUrl: '' });
+const videoPost = { text: 'a short film', video: { variants: [] }, user: { screen_name: 'example_author' }, entities: { urls: [] } };
+
+afterAll(async () => {
+  if (dbReady) await query('DELETE FROM x_accounts WHERE id = $1', [accountId]).catch(() => {});
+});
+
+describe.skipIf(!runDb)('saved X post watch', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    net.fetchPublicText.mockResolvedValue(JSON.stringify(videoPost));
+    cos.addTask.mockResolvedValue({ id: 'task-x-saved-1' });
+    cos.getTaskById.mockResolvedValue({ id: 'task-x-saved-1', status: 'pending' });
+  });
+
+  it('records a baseline first, then queues one triage task for newly saved posts', async () => {
+    await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', $2)`, [accountId, handle]);
+    await xSaved.updateSavedWatch(accountId, { enabled: true, sources: ['like'], triage: 'agent' });
+
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [post('100'), post('101')] });
+    const first = await xSaved.checkSavedPosts(accountId);
+    expect(first).toMatchObject({ added: 2, baseline: true });
+    expect(cos.addTask).not.toHaveBeenCalled();
+    expect((await xSaved.listSavedPosts(accountId, { state: 'baseline' })).map((p) => p.remoteId).sort()).toEqual(['100', '101']);
+
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [post('102'), post('100')] });
+    const second = await xSaved.checkSavedPosts(accountId);
+    expect(second).toMatchObject({ added: 1, baseline: false, triage: { mode: 'agent', queued: 1, taskId: 'task-x-saved-1' } });
+    expect(cos.addTask).toHaveBeenCalledTimes(1);
+    expect(cos.addTask.mock.calls[0][0]).toMatchObject({ noCodeOutput: true, metadata: { xSaved: { accountId, action: 'triage', remoteIds: ['102'] } } });
+    const [triaging] = await xSaved.listSavedPosts(accountId, { state: 'triaging' });
+    expect(triaging).toMatchObject({ remoteId: '102', triageTaskId: 'task-x-saved-1', signals: { readable: true, hasVideo: true } });
+    expect(triaging.suggestions.map((s) => s.action)).toEqual(['download-video', 'study-video-style']);
+  });
+
+  it('releases posts a finished triage task left undecided without re-queuing them', async () => {
+    cos.getTaskById.mockResolvedValue({ id: 'task-x-saved-1', status: 'completed' });
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+    await xSaved.checkSavedPosts(accountId);
+    expect(cos.addTask).not.toHaveBeenCalled();
+    const [released] = await xSaved.listSavedPosts(accountId, { remoteId: '102' });
+    expect(released).toMatchObject({ state: 'new', triageTaskId: 'task-x-saved-1' });
+  });
+
+  it('records action outcomes and closes a post marked just liked', async () => {
+    downloads.startVideoDownload.mockResolvedValue({ jobId: 'job-1' });
+    const { result } = await xSaved.runSavedPostAction(accountId, '102', { action: 'download-video' }, { actor: 'agent' });
+    expect(result).toMatchObject({ action: 'download-video', status: 'done', ref: { videoId: 'job-1' }, actor: 'agent' });
+    expect(downloads.startVideoDownload).toHaveBeenCalledWith('https://x.com/example_author/status/102');
+
+    downloads.startVideoDownload.mockRejectedValue(new Error('yt-dlp not found on PATH'));
+    await expect(xSaved.runSavedPostAction(accountId, '102', { action: 'download-video' })).rejects.toThrow('yt-dlp');
+
+    const { post: closed } = await xSaved.runSavedPostAction(accountId, '102', { action: 'just-liked', note: 'Liked for the joke' });
+    expect(closed).toMatchObject({ state: 'done', note: 'Liked for the joke', decidedBy: 'operator' });
+    expect(closed.actions.map((a) => a.status)).toEqual(['done', 'failed', 'done']);
+  });
+
+  it('adds a post by URL and puts a baseline post back in the queue', async () => {
+    const added = await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/101?s=46');
+    expect(added).toMatchObject({ remoteId: '101', state: 'new', triageTaskId: null });
+    expect(added.sources).toEqual(['like', 'manual']);
+  });
+});

@@ -43,7 +43,7 @@ const UNAUDITED_SYSTEM = [
   // External mirrors (re-fetchable from the source service)
   'stacker_news_accounts', 'stacker_news_credentials', 'stacker_news_territories',
   'stacker_news_items', 'stacker_news_media', 'stacker_news_analyses', 'stacker_news_actions',
-  'stacker_news_action_events', 'x_accounts', 'x_posts', 'x_drafts', 'github_notifications', 'github_notification_rules',
+  'stacker_news_action_events', 'x_accounts', 'x_posts', 'x_drafts', 'x_saved_posts', 'github_notifications', 'github_notification_rules',
 ];
 const UNAUDITED_TABLES = new Set([...UNAUDITED_PRIVACY, ...UNAUDITED_SYSTEM]);
 

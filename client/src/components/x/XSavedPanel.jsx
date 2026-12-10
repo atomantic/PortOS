@@ -1,0 +1,267 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
+import { Bookmark, Code, ExternalLink, Heart, Image, Plus, RefreshCw, Video } from '../icons';
+import { addXSaved, checkXSaved, getXSaved, runXSavedAction, updateXSavedPost, updateXSavedWatch } from '../../services/apiX.js';
+import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
+import TabPills from '../ui/TabPills';
+import CollapsibleText from '../ui/CollapsibleText';
+import BrailleSpinner from '../BrailleSpinner';
+import { formatDateTime } from '../../lib/formatters';
+import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS } from '../../lib/xSavedPosts.js';
+
+const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
+const buttonClass = 'rounded bg-port-accent px-3 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50';
+const secondaryButton = 'rounded border border-port-border px-3 py-2 text-sm text-gray-200 hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-50';
+const chipClass = 'inline-flex items-center gap-1 rounded border border-port-border px-2 py-0.5 text-xs text-gray-300';
+
+const FILTERS = [
+  { id: 'pending', label: 'Needs a decision' },
+  { id: 'done', label: 'Done' },
+  { id: 'baseline', label: 'Saved before watching' },
+  { id: 'all', label: 'All' },
+];
+const TRIAGE_OPTIONS = [
+  { value: 'agent', label: 'A CoS agent triages each new batch' },
+  { value: 'mind', label: 'Wake the Persistent Mind to triage' },
+  { value: 'manual', label: 'I triage them here' },
+];
+const STATE_LABELS = { new: 'Needs a decision', triaging: 'Agent triaging', done: 'Done', baseline: 'Saved before watching' };
+const intervalLabel = (minutes) => (minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${minutes / 60} h` : 'Daily');
+const matchesFilter = (post, filter) => filter === 'all'
+  || (filter === 'pending' ? post.state === 'new' || post.state === 'triaging' : post.state === filter);
+
+function ActionResult({ entry }) {
+  const ref = entry.ref || {};
+  const link = ref.boardId ? { to: `/mood-boards/${ref.boardId}`, label: 'Open mood board' }
+    : ref.videoId ? { to: '/devtools/video-download', label: 'Open video downloads' }
+      : ref.taskId ? { to: '/cos/tasks', label: 'Open CoS task' } : null;
+  return (
+    <li className="flex flex-wrap items-center gap-2 text-xs">
+      <span className={entry.status === 'failed' ? 'text-port-error' : 'text-port-success'}>{entry.status === 'failed' ? 'Failed' : 'Done'}</span>
+      <span className="text-gray-300">{X_SAVED_ACTION_LABELS[entry.action] || entry.action}</span>
+      <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
+      {link && <Link className="text-port-accent hover:underline" to={link.to}>{link.label}</Link>}
+      {entry.note && <span className="w-full text-gray-500">{entry.note}</span>}
+      {entry.error && <span className="w-full wrap-anywhere text-port-error">{entry.error}</span>}
+    </li>
+  );
+}
+
+function MoodBoardPicker({ boards, busy, onPick, onCancel }) {
+  const [boardId, setBoardId] = useState('');
+  const [boardName, setBoardName] = useState('');
+  const selectId = useId();
+  const nameId = useId();
+  const submit = (event) => {
+    event.preventDefault();
+    if (boardId) onPick({ boardId });
+    else if (boardName.trim()) onPick({ boardName: boardName.trim() });
+  };
+  return (
+    <form className="mt-2 grid gap-2 rounded border border-port-border p-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={submit}>
+      <label htmlFor={selectId} className="sr-only">Existing mood board</label>
+      <select id={selectId} className={fieldClass} value={boardId} onChange={(event) => setBoardId(event.target.value)}>
+        <option value="">New mood board…</option>
+        {boards.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
+      </select>
+      <label htmlFor={nameId} className="sr-only">New mood board name</label>
+      <input id={nameId} className={fieldClass} placeholder="New board name" disabled={Boolean(boardId)} value={boardName} maxLength={120} onChange={(event) => setBoardName(event.target.value)} />
+      <div className="flex gap-2">
+        <button className={buttonClass} disabled={busy || (!boardId && !boardName.trim())}>Add</button>
+        <button type="button" className={secondaryButton} onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function SavedPostCard({ post, busy, boards, onAction, onState }) {
+  const [pickingBoard, setPickingBoard] = useState(false);
+  const signals = post.signals || {};
+  const suggested = new Map((post.suggestions || []).map((entry) => [entry.action, entry.reason]));
+  const run = (action, extra = {}) => onAction(post, { action, ...extra });
+  return (
+    <article className="rounded border border-port-border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-gray-200">{post.authorHandle ? `@${post.authorHandle}` : 'Unknown author'}</span>
+          {post.sources.includes('like') && <Heart size={13} aria-label="Liked" />}
+          {post.sources.includes('bookmark') && <Bookmark size={13} aria-label="Bookmarked" />}
+          <span>{STATE_LABELS[post.state] || post.state}</span>
+          <span>saved {formatDateTime(post.firstSeenAt, '')}</span>
+        </span>
+        <a className="inline-flex items-center gap-1 text-port-accent hover:underline" href={post.sourceUrl} target="_blank" rel="noreferrer">Open on X<ExternalLink size={12} /></a>
+      </div>
+      {post.body ? <CollapsibleText className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-gray-200" text={post.body} lines={3} /> : <p className="mt-2 text-sm text-gray-500">(no text captured)</p>}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {signals.readable === false && <span className={chipClass}>Could not inspect this post</span>}
+        {signals.hasVideo && <span className={chipClass}><Video size={12} />Video</span>}
+        {signals.imageCount > 0 && <span className={chipClass}><Image size={12} />{signals.imageCount} image{signals.imageCount === 1 ? '' : 's'}</span>}
+        {(signals.repos || []).map((repo) => <span key={repo.slug} className={chipClass}><Code size={12} />{repo.slug}</span>)}
+        {signals.software && !(signals.repos || []).length && <span className={chipClass}><Code size={12} />Software</span>}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {X_SAVED_ACTIONS.map((action) => (
+          <button
+            key={action}
+            type="button"
+            title={suggested.get(action) || undefined}
+            className={suggested.has(action) ? buttonClass : secondaryButton}
+            disabled={busy}
+            onClick={() => (action === 'add-to-mood-board' ? setPickingBoard(true) : run(action))}
+          >
+            {X_SAVED_ACTION_LABELS[action]}
+          </button>
+        ))}
+        {post.state !== 'done'
+          ? <button type="button" className={secondaryButton} disabled={busy} onClick={() => onState(post, 'done')}>Mark done</button>
+          : <button type="button" className={secondaryButton} disabled={busy} onClick={() => onState(post, 'new')}>Reopen</button>}
+      </div>
+      {suggested.size > 0 && <p className="mt-2 text-xs text-gray-500">Suggested: {[...suggested.values()].join(' ')}</p>}
+      {pickingBoard && <MoodBoardPicker boards={boards} busy={busy} onCancel={() => setPickingBoard(false)} onPick={(extra) => { setPickingBoard(false); run('add-to-mood-board', extra); }} />}
+      {post.note && <p className="mt-2 wrap-anywhere text-xs text-gray-400">{post.note}{post.decidedBy ? ` (${post.decidedBy})` : ''}</p>}
+      {post.actions.length > 0 && <ul className="mt-2 space-y-1 border-t border-port-border pt-2">{post.actions.map((entry, index) => <ActionResult key={`${entry.at}-${index}`} entry={entry} />)}</ul>}
+    </article>
+  );
+}
+
+/**
+ * Likes & bookmarks tab of the X page: the watch settings, a manual add, and
+ * the triage inbox where every post's checklist can be run or re-run.
+ */
+export default function XSavedPanel({ account }) {
+  const accountId = account.id;
+  const [watch, setWatch] = useState(null);
+  const [posts, setPosts] = useState([]);
+  const [read, setRead] = useState({ status: 'loading', error: '' });
+  const [filter, setFilter] = useState('pending');
+  const [busy, setBusy] = useState('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [url, setUrl] = useState('');
+  const [boards, setBoards] = useState([]);
+  const loadRef = useRef(0);
+  const urlId = useId();
+  const intervalId = useId();
+  const triageId = useId();
+  const filterId = useId();
+
+  const load = useCallback(async (refresh = false) => {
+    const requestId = ++loadRef.current;
+    if (!refresh) setRead({ status: 'loading', error: '' });
+    try {
+      const result = await getXSaved(accountId, {}, { silent: true });
+      if (loadRef.current !== requestId) return;
+      setWatch(result.watch);
+      setPosts(result.posts || []);
+      setRead({ status: 'ready', error: '' });
+    } catch (err) {
+      if (loadRef.current !== requestId) return;
+      setRead((previous) => (refresh && previous.status === 'ready' ? previous : { status: 'error', error: err.message || 'Could not load saved posts.' }));
+    }
+  }, [accountId]);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    listMoodBoardNames({ silent: true }).then((result) => setBoards(Array.isArray(result) ? result : []), () => setBoards([]));
+  }, []);
+  useSocketEvent('x:changed', (payload) => {
+    if (payload?.accountId == null || payload.accountId === accountId) void load(true);
+  }, { reconcile: () => void load(true) });
+
+  const act = (key, promise, onSuccess) => {
+    setBusy(key);
+    setError('');
+    setNotice('');
+    promise.then(onSuccess, (err) => { setError(err.message); void load(true); }).finally(() => setBusy(''));
+  };
+  const replacePost = (next) => setPosts((previous) => previous.map((post) => (post.remoteId === next.remoteId ? next : post)));
+
+  const saveWatch = (updates) => act('watch', updateXSavedWatch(accountId, updates, { silent: true }), (result) => setWatch(result));
+  const toggleSource = (source) => {
+    const sources = watch.sources.includes(source) ? watch.sources.filter((value) => value !== source) : [...watch.sources, source];
+    if (sources.length) saveWatch({ sources });
+  };
+  const checkNow = () => act('check', checkXSaved(accountId, { silent: true }), (result) => {
+    setNotice(result.baseline
+      ? `Recorded ${result.added} post(s) already saved. New likes and bookmarks from now on go through the checklist.`
+      : `${result.added} new saved post(s).${result.triage?.queued ? ' A CoS agent is triaging them.' : ''}`);
+    void load(true);
+  });
+  const addPost = (event) => {
+    event.preventDefault();
+    if (!url.trim()) return;
+    act('add', addXSaved(accountId, url.trim(), { silent: true }), (post) => {
+      setUrl('');
+      setFilter('pending');
+      setPosts((previous) => [post, ...previous.filter((candidate) => candidate.remoteId !== post.remoteId)]);
+    });
+  };
+  const runAction = (post, input) => act(`post-${post.remoteId}`, runXSavedAction(accountId, post.remoteId, input, { silent: true }), ({ post: next }) => {
+    replacePost(next);
+    setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: done.`);
+  });
+  const setState = (post, state) => act(`post-${post.remoteId}`, updateXSavedPost(accountId, post.remoteId, { state }, { silent: true }), replacePost);
+
+  if (read.status === 'loading') return <div className="text-sm text-gray-400"><BrailleSpinner text="Loading saved posts…" /></div>;
+  if (read.status === 'error') return <div role="alert" className="rounded border border-port-error p-3 text-sm text-port-error">{read.error} <button type="button" className={secondaryButton} onClick={() => load()}>Retry</button></div>;
+
+  const visible = posts.filter((post) => matchesFilter(post, filter));
+  const pendingCount = posts.filter((post) => matchesFilter(post, 'pending')).length;
+  return (
+    <div className="space-y-4">
+      <section className="rounded border border-port-border bg-port-card p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-white">Act on what @{account.username} likes and bookmarks</h2>
+            <p className="mt-1 text-sm text-gray-400">PortOS reads your likes and bookmarks in its own browser, which must be signed in to X as @{account.username}. Each new post goes through the checklist. Nothing is posted to X.</p>
+          </div>
+          <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={checkNow}><RefreshCw size={15} className="mr-1 inline" />{busy === 'check' ? 'Checking…' : 'Check now'}</button>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="flex items-center gap-2 text-sm text-gray-200">
+            <input type="checkbox" checked={watch.enabled} disabled={Boolean(busy)} onChange={(event) => saveWatch({ enabled: event.target.checked })} />
+            Watch automatically
+          </label>
+          <div className="flex flex-wrap items-center gap-3 text-sm text-gray-200">
+            {[['like', 'Likes', Heart], ['bookmark', 'Bookmarks', Bookmark]].map(([source, label, Icon]) => (
+              <label key={source} className="flex items-center gap-1">
+                <input type="checkbox" checked={watch.sources.includes(source)} disabled={Boolean(busy) || (watch.sources.length === 1 && watch.sources.includes(source))} onChange={() => toggleSource(source)} />
+                <Icon size={14} />{label}
+              </label>
+            ))}
+          </div>
+          <div>
+            <label htmlFor={intervalId} className="text-xs text-gray-500">Check every</label>
+            <select id={intervalId} className={fieldClass} value={watch.intervalMinutes} disabled={Boolean(busy)} onChange={(event) => saveWatch({ intervalMinutes: Number(event.target.value) })}>
+              {X_SAVED_INTERVALS.map((minutes) => <option key={minutes} value={minutes}>{intervalLabel(minutes)}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor={triageId} className="text-xs text-gray-500">Triage</label>
+            <select id={triageId} className={fieldClass} value={watch.triage} disabled={Boolean(busy)} onChange={(event) => saveWatch({ triage: event.target.value })}>
+              {TRIAGE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-gray-500">
+          {watch.checkedAt ? `Last checked ${formatDateTime(watch.checkedAt, '')}.` : 'Not checked yet. The first check records what is already saved without acting on it.'}
+          {watch.lastError ? ` Last error: ${watch.lastError}` : ''}
+        </p>
+        <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={addPost}>
+          <label htmlFor={urlId} className="sr-only">X post URL</label>
+          <input id={urlId} className={fieldClass} placeholder="Paste an X post URL to run it through the checklist" value={url} maxLength={2000} onChange={(event) => setUrl(event.target.value)} />
+          <button className={secondaryButton} disabled={Boolean(busy) || !url.trim()}><Plus size={15} className="mr-1 inline" />Add post</button>
+        </form>
+        {error && <p role="alert" className="mt-3 text-sm text-port-error">{error}</p>}
+        {notice && <p role="status" className="mt-3 text-sm text-port-success">{notice}</p>}
+      </section>
+      <section className="rounded border border-port-border bg-port-card p-4">
+        <TabPills tabs={FILTERS.map((entry) => (entry.id === 'pending' ? { ...entry, label: `${entry.label} (${pendingCount})` } : entry))} activeTab={filter} onChange={setFilter} mobileCompact mobileSelectId={filterId} ariaLabel="Saved post filter" />
+        {!visible.length
+          ? <p className="mt-4 text-sm text-gray-500">{filter === 'pending' ? 'Nothing waiting. New likes and bookmarks show up here.' : 'No posts here.'}</p>
+          : <div className="mt-4 space-y-3">{visible.map((post) => <SavedPostCard key={post.remoteId} post={post} boards={boards} busy={Boolean(busy)} onAction={runAction} onState={setState} />)}</div>}
+      </section>
+    </div>
+  );
+}

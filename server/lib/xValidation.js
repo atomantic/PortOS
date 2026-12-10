@@ -1,6 +1,7 @@
-/** Zod schemas for X accounts, local drafts, reviews, and browser handoff destinations. */
+/** Zod schemas for X accounts, local drafts, reviews, browser handoffs, and the saved-post (likes and bookmarks) watch. */
 
 import { z } from './schema/index.js';
+import { X_SAVED_ACTIONS, X_SAVED_INTERVALS, X_SAVED_SOURCES, X_SAVED_STATES, X_SAVED_TRIAGE_MODES } from './xSavedPosts.js';
 
 export const xIdSchema = z.string().uuid();
 const username = z.preprocess((value) => typeof value === 'string' ? value.trim().replace(/^@/, '') : value, z.string().regex(/^[A-Za-z0-9_]{1,15}$/, 'must be an X username'));
@@ -18,3 +19,27 @@ export const xDraftUpdateSchema = z.object({
 export const xDraftCreateSchema = xDraftUpdateSchema.extend({ accountId: xIdSchema });
 export const xReviewSchema = z.object({ state: z.enum(['pending_review', 'approved', 'rejected']), reviewNote: z.string().max(2_000).optional() }).strict();
 export const xHandoffSchema = z.object({ kind: z.enum(['profile', 'latest', 'people', 'settings']) }).strict();
+
+// Saved-post watch (likes and bookmarks) and its triage actions.
+export const xSavedRemoteIdSchema = z.string().regex(/^\d{1,25}$/, 'must be an X post id');
+export const xSavedWatchSchema = z.object({
+  enabled: z.boolean().optional(),
+  sources: z.array(z.enum(X_SAVED_SOURCES)).min(1).max(X_SAVED_SOURCES.length).optional(),
+  intervalMinutes: z.number().int().refine((value) => X_SAVED_INTERVALS.includes(value), 'must be a supported interval').optional(),
+  triage: z.enum(X_SAVED_TRIAGE_MODES).optional(),
+}).strict();
+export const xSavedListQuerySchema = z.object({
+  state: z.enum(X_SAVED_STATES).optional(),
+  remoteId: xSavedRemoteIdSchema.optional(),
+}).strict();
+export const xSavedAddSchema = z.object({ url: z.string().trim().min(1).max(2_000) }).strict();
+export const xSavedUpdateSchema = z.object({
+  state: z.enum(X_SAVED_STATES).optional(),
+  note: z.string().max(2_000).optional(),
+}).strict().refine((value) => value.state !== undefined || value.note !== undefined, 'state or note is required');
+export const xSavedActionSchema = z.object({
+  action: z.enum(X_SAVED_ACTIONS),
+  note: z.string().max(500).optional(),
+  boardId: z.string().regex(/^mb-[A-Za-z0-9-]{1,80}$/).optional(),
+  boardName: z.string().trim().min(1).max(120).optional(),
+}).strict();
