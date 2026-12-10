@@ -810,6 +810,18 @@ describe('Layout — nav footer', () => {
     expect(menu).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('explains why setup is unavailable when the session lacks host control', async () => {
+    const message = 'Setup requires host control.';
+    api.getGettingStarted.mockRejectedValueOnce(Object.assign(new Error(message), { code: 'HOST_CONTROL_FORBIDDEN' }));
+    await renderLayout();
+    fireEvent.click(screen.getByRole('button', { name: /PortOS vtest:/ }));
+    const guide = within(await screen.findByRole('dialog', { name: "What's new and setup" }));
+    fireEvent.click(guide.getByRole('button', { name: '2. Set up features' }));
+
+    expect(await guide.findByRole('alert')).toHaveTextContent(message);
+    expect(api.decideSetupRecipe).not.toHaveBeenCalled();
+  });
+
   it('opens the command palette from the footer search button', async () => {
     await renderLayout();
     const dispatchSpy = vi.spyOn(document, 'dispatchEvent');

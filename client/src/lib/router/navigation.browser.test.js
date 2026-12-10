@@ -217,7 +217,14 @@ async function loadFixture(page, origin, { showLayout, showScroll, showRealPages
     if (url.pathname.startsWith('/api/')) {
       const endpoint = url.pathname.slice(4);
       if (showVersionGuide && endpoint === '/capabilities/getting-started') return route.fulfill({ json: {
-        recipes: [{ id: 'example', title: 'Example feature', group: 'Core', state: 'not_set_up', suggest: true }],
+        recipes: [{ id: 'local-coding', title: 'Local coding', group: 'Core', state: 'not_set_up', decision: 'interested', suggest: true }],
+        local: {
+          recommendation: {
+            id: 'example', model: { label: 'Example model', downloadSize: '1 GB' },
+            runtime: { bundlesModel: true }, harnessOptions: [{ id: 'api', label: 'Direct API' }], recommendedHarness: 'api',
+          },
+          runtime: { kind: 'splash', label: 'Splash', setup: { action: 'install-start', actionLabel: 'Install example model' } },
+        },
       } });
       if (showVersionGuide && endpoint === '/auth/password-risk') return route.fulfill({ json: { enabled: true } });
       return route.fulfill({ json: showRealPages && Object.hasOwn(realPageResponses, endpoint) ? realPageResponses[endpoint] : {} });
@@ -326,7 +333,10 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       expect(panel.y).toBeGreaterThanOrEqual(0);
       expect(panel.y + panel.height).toBeLessThanOrEqual(800);
       await dialog.getByRole('button', { name: '2. Set up features' }).click();
-      await dialog.getByRole('heading', { name: 'Example feature' }).waitFor();
+      await dialog.getByRole('button', { name: 'Install example model' }).click();
+      const confirmation = page.getByRole('dialog', { name: 'Confirm setup change' });
+      await confirmation.getByRole('button', { name: 'Cancel' }).click();
+      await confirmation.waitFor({ state: 'hidden' });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       expect(await version.evaluate(button => button === document.activeElement)).toBe(true);

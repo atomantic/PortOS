@@ -15,7 +15,7 @@ export default function VersionSetupGuide({ onClose }) {
   const [setup, setSetup] = useState(false);
 
   return (
-    <Modal open onClose={onClose} ariaLabelledBy={titleId} size="xl" zIndexClassName="z-[80]"
+    <Modal open onClose={onClose} ariaLabelledBy={titleId} size="xl"
       panelClassName="port-opaque-surface bg-port-card border border-port-border rounded-xl p-4 space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -33,7 +33,7 @@ export default function VersionSetupGuide({ onClose }) {
       </div>
       {setup ? (
         <Suspense fallback={<p role="status">Opening setup…</p>}>
-          <GettingStarted />
+          <GettingStarted showAccessError />
         </Suspense>
       ) : (
         <section aria-label="Installed release notes" className="rounded-lg border border-port-border bg-port-bg p-3">
