@@ -70,7 +70,7 @@ describe('ImageGenFormEditor submit guard', () => {
   });
 
   it('allows a ready render and can queue more while generating', () => {
-    renderEditor({ generation: { generating: true } });
+    renderEditor({ generation: { generating: true, canCancel: true } });
     expect(screen.getByRole('button', { name: 'Queue' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Cancel current' })).toBeInTheDocument();
   });
