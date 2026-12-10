@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bot, Check, ChevronRight, Clock, Loader } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
+import ToggleSwitch from '../ToggleSwitch';
 import { getSoftwareAutoMaintenanceStatus, patchSettingsSlice } from '../../services/apiSystem.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatDateTime, timeAgo } from '../../lib/formatters';
@@ -36,7 +37,7 @@ const CATEGORIES = [
     key: 'updateYtDlp',
     homebrew: false,
     label: 'Update yt-dlp',
-    hint: 'Updates yt-dlp automatically when a newer release is available and updatable.',
+    hint: 'Use for standalone installs or to keep just yt-dlp current. Safe Homebrew upgrades already cover eligible Homebrew installs.',
   },
   {
     key: 'updateHarnesses',
@@ -133,17 +134,13 @@ export default function SoftwareAutoMaintenancePanel() {
               Runs selected non-restarting software updates automatically only when PortOS is idle.
               Never restarts PortOS (Node.js / pm2) and never calls an AI provider.
             </p>
-            <label htmlFor="software-auto-maintenance-enabled" className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-gray-200">
-              <input
-                id="software-auto-maintenance-enabled"
-                type="checkbox"
-                checked={draft.enabled}
-                disabled={saving}
-                onChange={(e) => save({ enabled: e.target.checked })}
-                className="h-4 w-4 accent-port-accent"
-              />
-              {draft.enabled ? 'Enabled' : 'Disabled'}
-            </label>
+            <ToggleSwitch
+              ariaLabel="Automatic maintenance"
+              size="sm"
+              enabled={draft.enabled}
+              disabled={saving}
+              onChange={() => save({ enabled: !draft.enabled })}
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs text-gray-300">
