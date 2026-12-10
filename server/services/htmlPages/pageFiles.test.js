@@ -49,6 +49,15 @@ describe('page files', () => {
     expect(await ensurePageFile(run, 5)).toBeNull();
   });
 
+  it('gives a film file a standalone Play control before its closing body tag, and leaves other pages as written', async () => {
+    const film = '<!doctype html><html><body><canvas></canvas><script>window.renderAt=()=>{};window.renderAudio=async()=>new ArrayBuffer(0);</script></body></html>';
+    const saved = await readFile(await writePageFile(RUN, 0, 'Film', film), 'utf8');
+    expect(saved.startsWith('<!doctype html><html><body><canvas></canvas><script>window.renderAt')).toBe(true);
+    expect(saved).toMatch(/Standalone player[\s\S]*<\/script>\n<\/body><\/html>$/);
+    expect(saved.replace(/<script>\/\* Standalone player[\s\S]*?<\/script>\n/, '')).toBe(film);
+    expect(await readFile(await writePageFile(RUN, 1, 'Page', '<html>a page</html>'), 'utf8')).toBe('<html>a page</html>');
+  });
+
   it('removes a run folder, and removing one that never existed is fine', async () => {
     await writePageFile(RUN, 0, 'x', '<html></html>');
     await removeRunFiles(RUN);
