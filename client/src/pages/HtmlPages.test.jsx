@@ -356,7 +356,9 @@ describe('HtmlPages', () => {
     expect(within(player).getByRole('region', { name: 'Cassette player: Example Film' })).toBeInTheDocument();
     expect(within(player).getByText('1m 5s')).toBeInTheDocument();
     expect(within(player).getByText('1,200')).toBeInTheDocument();
-    expect(within(player).getByText('0:00')).toBeInTheDocument();
+    expect(within(player).getByLabelText('0:00 of 2:30')).toBeInTheDocument();
+    expect(within(player).getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    expect(within(player).getByRole('button', { name: 'Restart' })).toBeInTheDocument();
     expect(within(player).getByText('the page prompt')).toBeInTheDocument();
     expect(within(player).getByTitle('Example Film (example-a:7b — page 1)')).toHaveAttribute('allow', expect.stringContaining('autoplay'));
     fireEvent.click(within(player).getByRole('button', { name: 'Copy link' }));

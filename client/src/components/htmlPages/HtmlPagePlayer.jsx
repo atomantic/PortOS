@@ -24,7 +24,7 @@ export const pageTitle = (html) => {
 /**
  * Drives one sandboxed page through its player bridge: Play presses the page's own control, the clock
  * starts when the page's sound or media really starts, Stop reloads the frame (the only stop every page
- * honours), and Replay reloads and plays again.
+ * honours), and Restart reloads and plays again.
  */
 function usePagePlayer(duration) {
   const frameRef = useRef(null);
@@ -85,23 +85,14 @@ function usePagePlayer(duration) {
   }, [send]);
   const reset = () => { clearHint(); setPlaying(false); setElapsed(0); setStatus(null); setFrameKey((key) => key + 1); };
   const stop = useCallback(reset, []);
-  const replay = useCallback(() => { reset(); playOnLoad.current = true; }, []);
+  const restart = useCallback(() => { reset(); playOnLoad.current = true; }, []);
   const onFrameLoad = useCallback(() => {
     if (!playOnLoad.current) return;
     playOnLoad.current = false;
     play();
   }, [play]);
 
-  return { frameRef, frameKey, playing, elapsed, status, play, stop, replay, onFrameLoad };
-}
-
-function Fact({ label, children }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-port-border/60 py-1.5 text-xs last:border-b-0">
-      <dt className="shrink-0 text-gray-500">{label}</dt>
-      <dd className="min-w-0 break-words text-right text-gray-200">{children}</dd>
-    </div>
-  );
+  return { frameRef, frameKey, playing, elapsed, status, play, stop, restart, onFrameLoad };
 }
 
 function PlayerBody({ run, page, index, link }) {
@@ -115,15 +106,37 @@ function PlayerBody({ run, page, index, link }) {
   const provider = run.route ? [run.route.providerName, run.route.effort].filter(Boolean).join(' · ') : run.backend;
   const totalMs = Number.isFinite(page.elapsedMs) ? page.elapsedMs + (page.planElapsedMs ?? 0) : null;
   const failed = (page.checks || []).filter((check) => !check.ok).map((check) => check.label);
+  const tools = htmlPagesToolLabel(run);
+  // Every fact about the run is printed on the cassette.
   const details = [
-    duration && { label: 'LEN', value: `${duration}s` },
-    music?.length && { label: 'MUSIC', value: music.map((m) => m.label).join(' + ') },
-    { label: 'CHECKS', value: `${page.passed}/${page.total}` },
+    challenge && { label: 'Task', value: challenge.runLabel },
+    tools && { label: 'Tools', value: tools },
+    { label: 'Exec', value: totalMs == null ? '—' : formatDurationMs(totalMs) },
+    Number.isFinite(page.planElapsedMs) && { label: 'Plan', value: formatDurationMs(page.planElapsedMs) },
+    { label: 'Tokens', value: formatCount(page.completionTokens) },
+    Number.isFinite(page.tokensPerSecond) && { label: 'tok/s', value: formatCount(page.tokensPerSecond, { maximumFractionDigits: 1 }) },
+    { label: 'Size', value: `${formatCount(page.bytes)} chars` },
+    { label: 'Checks', value: `${page.passed}/${page.total}${failed.length ? ` · ${failed.join(', ')}` : ''}` },
+    music?.length && { label: 'Music', value: music.map((m) => m.label).join(' + ') },
+    { label: 'Done', value: formatDateTime(page.finishedAt || run.finishedAt, '—') },
   ].filter(Boolean);
 
   return (
-    <div className="grid min-h-0 flex-1 gap-4 p-3 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <div className="min-w-0">
+    <div className="grid min-h-0 flex-1 gap-4 p-3 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="min-w-0 space-y-2">
+        <div className="overflow-hidden rounded-xl border border-port-border bg-black">
+          <iframe
+            key={player.frameKey}
+            ref={player.frameRef}
+            title={`${title} (${label})`}
+            sandbox="allow-scripts"
+            allow="autoplay; fullscreen"
+            referrerPolicy="no-referrer"
+            srcDoc={srcDoc}
+            onLoad={player.onFrameLoad}
+            className="block aspect-video w-full border-0 bg-black"
+          />
+        </div>
         <CassettePlayer
           title={title}
           subtitle={`${run.modelId} · ${provider}`}
@@ -134,38 +147,10 @@ function PlayerBody({ run, page, index, link }) {
           details={details}
           onPlay={player.play}
           onStop={player.stop}
-          onReplay={player.replay}
-        >
-          <div className="overflow-hidden rounded-xl border border-port-border bg-black">
-            <iframe
-              key={player.frameKey}
-              ref={player.frameRef}
-              title={`${title} (${label})`}
-              sandbox="allow-scripts"
-              allow="autoplay; fullscreen"
-              referrerPolicy="no-referrer"
-              srcDoc={srcDoc}
-              onLoad={player.onFrameLoad}
-              className="block aspect-video w-full border-0 bg-black"
-            />
-          </div>
-        </CassettePlayer>
+          onRestart={player.restart}
+        />
       </div>
       <aside className="min-w-0 space-y-3" aria-label="About this page">
-        <dl className="rounded-lg border border-port-border bg-port-bg px-3 py-1">
-          <Fact label="Model"><span className="font-mono">{run.modelId}</span></Fact>
-          <Fact label="Runs on">{provider}</Fact>
-          {htmlPagesToolLabel(run) && <Fact label="Tools">{htmlPagesToolLabel(run)}</Fact>}
-          {challenge && <Fact label="Task">{challenge.runLabel}</Fact>}
-          <Fact label="Execution time">{totalMs == null ? '—' : formatDurationMs(totalMs)}</Fact>
-          {Number.isFinite(page.planElapsedMs) && <Fact label="Planning">{formatDurationMs(page.planElapsedMs)}</Fact>}
-          <Fact label="Tokens">{formatCount(page.completionTokens)}</Fact>
-          <Fact label="tok/s">{formatCount(page.tokensPerSecond, { maximumFractionDigits: 1 })}</Fact>
-          <Fact label="Size">{formatCount(page.bytes)} chars</Fact>
-          <Fact label="Checks">{page.passed}/{page.total}{failed.length ? ` · ${failed.join(', ')}` : ''}</Fact>
-          {music?.length > 0 && <Fact label="Music">{music.map((m) => m.label).join(' + ')}</Fact>}
-          <Fact label="Finished">{formatDateTime(page.finishedAt || run.finishedAt, '—')}</Fact>
-        </dl>
         <div className="flex flex-wrap items-center gap-2">
           <PageFileActions runId={run.id} index={index} label={label} />
           <button
@@ -185,7 +170,7 @@ function PlayerBody({ run, page, index, link }) {
 
 /**
  * The standard player for one generated page, opened from its deep link: the page in a sandboxed frame
- * driven by a cassette transport, with the model, its timing and checks, and the prompt and plan beside it.
+ * over a cassette transport that carries the model, its timing and checks, with the prompt and plan beside it.
  * `link` is this player's own path, for Copy link.
  */
 export default function HtmlPagePlayer({ runId, index, link, onClose }) {
