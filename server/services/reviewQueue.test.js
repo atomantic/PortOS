@@ -1790,6 +1790,18 @@ describe('reviewQueue.promoteAskQueueItem', () => {
 });
 
 describe('reviewQueue.resolveQueueItem', () => {
+  it('marks only the chosen Mind research render notification reviewed', async () => {
+    const row = (kind, id) => ({
+      id, type: 'mind_research_ready', metadata: { renderId: `${kind}:asset` },
+      link: '/media/collections/research', title: 'Research render ready',
+    });
+    const image = row('image', 'one'), video = row('video', 'two');
+    notifications.getNotifications.mockResolvedValue([image, video]);
+    await expect(resolveQueueItem('media:image:asset', 'complete')).resolves.toMatchObject({ resolved: true });
+    const [[matches]] = notifications.completeNotificationActions.mock.calls;
+    expect([image, video].filter(matches)).toEqual([image]);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
   });

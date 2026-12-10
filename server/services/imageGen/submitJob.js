@@ -81,7 +81,7 @@ export async function enqueueLoggedImage(job, { source = null } = {}) {
 // `data` is already validated. Uploaded temp paths are returned for callers that own cleanup;
 // the HTTP route cleans every upload after dispatch settles. A caller with no uploads
 // gets an empty list.
-export async function executeImageGenerate({ correlationId, ...data }, files = {}, { source = null } = {}) {
+export async function executeImageGenerate({ correlationId, ...data }, files = {}, { source = null, mindResearch = false } = {}) {
   if (data.catalogIngredientId) await assertCatalogIdentityWritable(data.catalogIngredientId);
   const { data: params, mode, settings, uploadedTempPaths, stagedRefPaths = [] } = await prepareGenerateParams({
     data,
@@ -89,6 +89,7 @@ export async function executeImageGenerate({ correlationId, ...data }, files = {
     referenceImageFields: REFERENCE_IMAGE_FIELDS,
   });
 
+  if (mindResearch) params.mindResearch = true;
   let dispatched;
   try {
     dispatched = await dispatchPreparedImage({ data, params, mode, settings, source, correlationId });
@@ -295,7 +296,11 @@ async function completeSynchronousImage(params, result) {
     const { fileIntoMusicVideoCollection } = await import('../musicVideoCollectionHook.js');
     await fileIntoMusicVideoCollection(params.musicVideoProjectId, [{ kind: 'image', ref: result.filename }]);
   }
-  if (params.collectionName && result?.filename) {
+  if (params.mindResearch && result?.filename) {
+    const { fileMindResearchRender } = await import('../requestedCollectionHook.js');
+    await fileMindResearchRender({ kind: 'image', ref: result.filename })
+      .catch((err) => console.error(`❌ Mind research completion failed: ${err?.message || err}`));
+  } else if (params.collectionName && result?.filename) {
     const { fileIntoRequestedCollection } = await import('../requestedCollectionHook.js');
     await fileIntoRequestedCollection(params.collectionName, { kind: 'image', ref: result.filename })
       .catch((err) => console.error(`❌ requested-collection filing failed for "${params.collectionName}": ${err?.message || err}`));

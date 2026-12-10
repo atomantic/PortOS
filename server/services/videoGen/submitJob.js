@@ -316,7 +316,7 @@ async function preparePerformanceSubmission({ body, prepared, backend, inputs })
  * guards, selective-revision check, the remote wire request, prompt additions,
  * then the queue write that takes over the acquired inputs.
  */
-const createEnqueue = ({ body, prepared, performance, backend, inputs, continuity }) => async (params) => {
+const createEnqueue = ({ body, prepared, performance, backend, inputs, continuity, mindResearch }) => async (params) => {
   let composedAdditions = [];
   if (body.musicVideo) {
     const { applyMusicVideoSubmissionGuards } = await import('../musicVideo/submissionGuards.js');
@@ -358,6 +358,7 @@ const createEnqueue = ({ body, prepared, performance, backend, inputs, continuit
   const additions = [...(body.promptAdditions || []), ...composedAdditions];
   if (additions.length) params.promptAdditions = additions;
   if (body.schedule && (body.schedule.startAt || body.schedule.stopBy)) params.schedule = body.schedule;
+  if (mindResearch) params.mindResearch = true;
   const job = await enqueueJob({ kind: 'video', params });
   inputs.transfer();
   return job;
@@ -539,7 +540,7 @@ const submitLocalLane = async ({ body, prepared, localPerformanceParams, enqueue
   return { jobId, generationId: jobId, filename: `${jobId}.mp4`, model: prepared.effectiveModelId, mode: 'local', status, position };
 };
 
-const submitValidatedVideoGenJob = async (body, uploads, inputs) => {
+const submitValidatedVideoGenJob = async (body, uploads, inputs, mindResearch) => {
   const fableLoomRenderSettings = await loadFableLoomRenderSettings(body);
   if (body.musicVideo) {
     const { applyProjectRenderPool } = await import('../musicVideo/renderPool.js');
@@ -547,11 +548,11 @@ const submitValidatedVideoGenJob = async (body, uploads, inputs) => {
   }
   // The render pool's note (a shot rendering without song audio) rides on the response.
   const notice = body._notice;
-  const result = await submitPreparedVideoGenJob(body, uploads, inputs, fableLoomRenderSettings);
+  const result = await submitPreparedVideoGenJob(body, uploads, inputs, fableLoomRenderSettings, mindResearch);
   return notice ? { ...result, notice } : result;
 };
 
-const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderSettings) => {
+const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderSettings, mindResearch) => {
   const continuity = body.continuityShot || body.musicVideo?.sceneId
     ? await (await import('../continuityAudit/videoInputs.js')).prepareContinuityVideo(body, uploads) : { body, chips: [] };
   let prepared;
@@ -562,7 +563,7 @@ const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderS
 
   const { performance, localPerformanceParams, performanceParams } = await preparePerformanceSubmission({ body, prepared, backend, inputs });
   assertVideoDecoderSupported(body, prepared.effectiveModel, localPerformanceParams?.mode ?? prepared.mode, backend);
-  const enqueue = createEnqueue({ body, prepared, performance, backend, inputs, continuity });
+  const enqueue = createEnqueue({ body, prepared, performance, backend, inputs, continuity, mindResearch });
   if (backend === 'remote') return submitRemoteLane({ body, prepared, enqueue });
   const hosted = HOSTED_VIDEO_SUBMISSIONS[backend];
   if (hosted) return submitHostedLane({ body, prepared, backend, hosted, performanceParams, enqueue, continuity });
@@ -574,11 +575,11 @@ const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderS
  *   FableLoom dimensions, prompts, and visual conditioning when present
  * @param {object} uploads - multipart uploads keyed by field name
  */
-export async function submitVideoGenJob(body, uploads) {
+export async function submitVideoGenJob(body, uploads, { mindResearch = false } = {}) {
   const submit = async () => {
     const inputs = createSubmissionInputs();
     try {
-      return await submitValidatedVideoGenJob(body, uploads, inputs);
+      return await submitValidatedVideoGenJob(body, uploads, inputs, mindResearch);
     } catch (err) {
       // The one submission-level unwind path. Preparation may already have
       // released the multipart files; that helper is idempotent.

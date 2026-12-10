@@ -42,7 +42,7 @@ export {
   findOrCreateAvatarCollection, findOrCreateCatalogTypeCollection, findOrCreateCollectionByName,
   findOrCreateCommissionCollection, findOrCreateCompositionsCollection, findOrCreateDeckCollection,
   findOrCreateExternalCollection, findOrCreateFableLoomCollection, findOrCreateMoodBoardCollection,
-  findOrCreateMusicVideoCollection, findOrCreateSeriesCollection, findOrCreateSpriteCollection,
+  findOrCreateMusicVideoCollection, findOrCreateResearchCollection, findOrCreateSeriesCollection, findOrCreateSpriteCollection,
   findOrCreateStoryboardCollection, findOrCreateTimelineCollection, findOrCreateUniverseCollection,
   linkedCollectionId, moodBoardCollectionId, musicVideoCollectionId, musicVideoCollectionNameFor,
   renameCollectionForSeries, renameCollectionForUniverse, seriesCollectionNameFor,

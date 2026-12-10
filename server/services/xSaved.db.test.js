@@ -348,7 +348,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     ]);
     expect(done).toEqual({ status: 'queued', mediaJobId: 'image-test', kind: 'image', link: '/media/history' });
     expect(reuse).toEqual({ ...done, status: 'already-queued' });
-    expect(render.executeImageGenerate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'local', prompt: image.prompt }));
+    expect(render.executeImageGenerate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'local', prompt: image.prompt }), {}, { mindResearch: true });
     expect(render.submitVideoGenJob).not.toHaveBeenCalled();
     expect(cos.addTask).not.toHaveBeenCalled();
 
@@ -360,7 +360,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     await expect(xSaved.queueSavedPostRender(accountId, '951', video)).resolves.toMatchObject({ mediaJobId: 'video-test', kind: 'video' });
     expect(render.submitVideoGenJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       backend: 'local', mode: 'text', fps: 24, numFrames: 97, prompt: video.prompt,
-    }), {});
+    }), {}, { mindResearch: true });
   });
 
 });

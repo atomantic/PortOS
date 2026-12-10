@@ -95,7 +95,7 @@ const mediaTerminalHooks = [
   [tag('musicVideo'), () => import('./musicVideoCoverArtImageHook.js'), m => m.initMusicVideoCoverArtImageHook()],
   [musicProject, () => import('./musicVideoCollectionHook.js'), m => m.initMusicVideoCollectionHook()],
   [musicProject, () => import('./musicVideoRenderSpendHook.js'), m => m.initMusicVideoRenderSpendHook()],
-  [tag('collectionName'), () => import('./requestedCollectionHook.js'), m => m.initRequestedCollectionHook()],
+  [job => job.params?.collectionName || job.params?.mindResearch === true, () => import('./requestedCollectionHook.js'), m => m.initRequestedCollectionHook()],
   [tag('creativeDirectorMusicBed'), () => import('./creativeDirectorMusicBedHook.js'), m => m.initCreativeDirectorMusicBedHook()],
   [tag('musicStudio'), () => import('./musicStudioHook.js'), m => m.initMusicStudioHook()],
   [tag('spriteRef'), () => import('./spriteReferenceImageHook.js'), m => m.initSpriteReferenceImageHook()],

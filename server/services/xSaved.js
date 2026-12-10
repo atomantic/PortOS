@@ -519,22 +519,21 @@ export async function queueSavedPostRender(accountId, remoteId, { kind, prompt }
     if (row.state !== 'new') {
       throw new ServerError('Only a post still awaiting Mind triage can queue a draft', { status: 409, code: 'X_SAVED_POST_NOT_PENDING' });
     }
-    const collectionName = 'Saved X drafts';
     let queued;
     if (kind === 'image') {
       const [{ executeImageGenerate }, { generateSchema }] = await Promise.all([
         import('./imageGen/submitJob.js'), import('../lib/imageGenValidation.js'),
       ]);
-      const data = generateSchema.parse({ mode: 'local', prompt, width: 768, height: 768, collectionName });
-      const { body } = await executeImageGenerate(data);
+      const data = generateSchema.parse({ mode: 'local', prompt, width: 768, height: 768 });
+      const { body } = await executeImageGenerate(data, {}, { mindResearch: true });
       queued = body;
     } else {
       const [{ submitVideoGenJob }, { generateBodySchema }] = await Promise.all([
         import('./videoGen/submitJob.js'), import('../lib/videoGenValidation.js'),
       ]);
       const data = generateBodySchema.parse({ backend: 'local', mode: 'text', prompt, width: 768, height: 512,
-        fps: 24, numFrames: 97, collectionName });
-      queued = await submitVideoGenJob(data, {});
+        fps: 24, numFrames: 97 });
+      queued = await submitVideoGenJob(data, {}, { mindResearch: true });
     }
     if (!queued?.jobId) throw new ServerError('Media Gen did not return a queue receipt', { status: 502, code: 'X_SAVED_RENDER_NOT_QUEUED' });
     const ref = { mediaJobId: queued.jobId, kind };

@@ -22,6 +22,7 @@ import {
   getUnreadCount,
   getCountsByType,
   addNotification,
+  addNotificationOnce,
   replaceByMetadata,
   removeNotification,
   removeByMetadata,
@@ -83,6 +84,24 @@ describe('notifications', () => {
     invalidateCache()
     readJSONFile.mockResolvedValue(JSON.parse(JSON.stringify(baseNotifications)))
   })
+
+  it('deduplicates a finished render and never reopens its reviewed action', async () => {
+    const notification = {
+      type: NOTIFICATION_TYPES.MIND_RESEARCH_READY, title: 'Research video ready',
+      link: '/media/collections/research?preview=video%3Aasset',
+      metadata: { renderId: 'video:asset' },
+    };
+    const publish = () => addNotificationOnce('renderId', 'video:asset', notification);
+    const [first, duplicate] = await Promise.all([publish(), publish()]);
+    expect(first).toEqual(duplicate);
+    expect(atomicWrite).toHaveBeenCalledTimes(1);
+    const action = adaptNotification(first);
+    expect(action).toMatchObject({ id: 'media:video:asset', drillTo: notification.link, required: true,
+      operations: [{ id: 'complete', label: 'Mark reviewed' }] });
+    await completeNotificationActions(n => n.id === first.id);
+    expect(adaptNotification(await publish())).toBeNull();
+    expect(atomicWrite).toHaveBeenCalledTimes(2);
+  });
 
   it('publishes a standing alert replacement only after the atomic write', async () => {
     let started, finish
