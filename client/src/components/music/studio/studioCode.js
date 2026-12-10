@@ -118,9 +118,10 @@ const SECTION_END = /^(?:export\s+default\b|return\b|\)\s*;?\s*$)/;
 
 /**
  * Find the named sections of `code`, in source order:
- * `[{ name, startLine, endLine, color }]` with 0-based inclusive lines.
- * `laneNames`, when given, pins the colors of matching sections to their
- * lane's position so a compiled song and its code agree.
+ * `[{ name, startLine, endLine, lane, color }]` with 0-based inclusive lines.
+ * `laneNames`, when given, keeps only the sections that are lanes and gives
+ * each its lane's color, so a compiled song and its code agree. Without it
+ * every section gets a color in source order and `lane` is -1.
  */
 export function findStudioSections(code, laneNames = null) {
   const source = String(code ?? '');
@@ -158,13 +159,15 @@ export function findStudioSections(code, laneNames = null) {
   close(rawLines.length);
 
   const lanes = Array.isArray(laneNames) ? laneNames : [];
-  let spare = lanes.length;
-  return sections.map((section) => {
-    const lane = lanes.indexOf(section.name);
-    const index = lane === -1 ? spare : lane;
-    if (lane === -1) spare += 1;
-    return { ...section, color: studioColor(index) };
-  });
+  // With a compiled song the lanes are the truth: only its tracks are colored, so a helper
+  // declared beside them never borrows a color that reads as one more lane.
+  if (lanes.length) {
+    return sections
+      .map((section) => ({ ...section, lane: lanes.indexOf(section.name) }))
+      .filter((section) => section.lane !== -1)
+      .map((section) => ({ ...section, color: studioColor(section.lane) }));
+  }
+  return sections.map((section, index) => ({ ...section, lane: -1, color: studioColor(index) }));
 }
 
 /** Map of section name to color, first declaration wins. */

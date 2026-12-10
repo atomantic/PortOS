@@ -106,7 +106,6 @@ function Spectrum({ analyser, active }) {
     const wave = typeof analyser.getFloatTimeDomainData === 'function' ? new Float32Array(analyser.fftSize || 2048) : null;
     const rows = [];
     const line = themeColor(canvas, '--port-accent', '#a78bfa');
-    const fill = themeColor(canvas, '--port-card', '#111');
     let frame = 0;
     let last = 0;
     let held = METER_FLOOR_DB;
@@ -126,7 +125,7 @@ function Spectrum({ analyser, active }) {
       for (let i = 0; i < row.length; i += 1) row[i] = Math.min(1, row[i] / ceiling);
       rows.unshift(row);
       const ctx = fitCanvas(canvas);
-      if (ctx) drawRidgeline(ctx, rows, { line, fill });
+      if (ctx) drawRidgeline(ctx, rows, { line });
       if (wave && meterRef.current) {
         analyser.getFloatTimeDomainData(wave);
         let peak = 0;
