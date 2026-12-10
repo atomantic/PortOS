@@ -30,6 +30,11 @@ export const videoDownloadSchema = z.object({
   url: z.string().url().max(2048)
 });
 
+// POST /api/devtools/video-download/downloads/:id/analysis — resolves the asset
+// strictly by downloader ID and accepts no caller-supplied path or URL.
+export const videoDownloadIdParamSchema = z.string().trim().min(1).max(200);
+export const videoDownloadAnalysisBodySchema = z.object({}).strict();
+
 export const imageVisibilityBodySchema = z.object({ hidden: z.boolean().default(false) });
 
 export const modelDownloadParamsSchema = z.object({ modelId: z.string().min(1).max(256) });

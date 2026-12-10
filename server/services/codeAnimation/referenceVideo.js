@@ -5,27 +5,11 @@
  * is handed over as numbers and the look as stills. Derived files are cached by
  * the source file's identity, so re-previewing a prompt never re-runs ffmpeg.
  */
-import { createHash } from 'crypto';
-import { readFile, stat, writeFile } from 'fs/promises';
-import { join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { ensureDir } from '../../lib/fileCore.js';
-import { FFMPEG_FRAME_TIMEOUT_MS, findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
-import { detectVideoSceneCuts } from '../../lib/videoSceneCuts.js';
-import { PATHS } from '../../lib/paths.js';
+import { findFfmpeg } from '../../lib/ffmpeg.js';
 import { resolveGalleryVideo } from '../../lib/pathSafety.js';
 import { trimTo } from '../../lib/textUtils.js';
-
-const thumbUrl = (name) => `/data/video-thumbnails/${encodeURIComponent(name)}`;
-
-async function extractKeyframe(ffmpeg, videoPath, atSec, outputPath) {
-  const result = await runFfmpegProcess({
-    bin: ffmpeg,
-    args: ['-hide_banner', '-loglevel', 'error', '-ss', atSec.toFixed(2), '-i', videoPath, '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '3', '-y', outputPath],
-    timeoutMs: FFMPEG_FRAME_TIMEOUT_MS,
-  });
-  if (!result.ok) throw new Error(`Reference keyframe failed: ${result.reason}`);
-}
+import { inspectVideoVisuals, videoThumbnailUrl } from '../videoInspection.js';
 
 /**
  * Resolve and sample a brief's reference video.
@@ -36,35 +20,26 @@ export async function resolveReferenceVideo(ref) {
   if (!path) throw new ServerError(`Reference video not found: ${ref.filename}`, { status: 400, code: 'REFERENCE_NOT_FOUND' });
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new ServerError('ffmpeg is required to study a reference video', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
-  const info = await stat(path);
-  const key = createHash('sha256').update(`${path}\0${info.size}\0${info.mtimeMs}`).digest('hex').slice(0, 16);
-  const names = { sheet: `refvideo-${key}-sheet.png`, early: `refvideo-${key}-k1.jpg`, late: `refvideo-${key}-k2.jpg`, meta: `refvideo-${key}.json` };
-  const at = (name) => join(PATHS.videoThumbnails, name);
-  await ensureDir(PATHS.videoThumbnails);
-  let meta = await readFile(at(names.meta), 'utf8').then(JSON.parse).catch(() => null);
-  if (!meta) {
-    const durationSec = await probeVideoDuration(path);
-    if (!durationSec) throw new ServerError('Could not read the reference video', { status: 400, code: 'REFERENCE_UNREADABLE' });
-    const { encodeReferenceContactSheet } = await import('../htmlComposition/encode.js');
-    // ~48 tiles across the whole clip, never finer than every half second.
-    const { times } = await encodeReferenceContactSheet(path, at(names.sheet), { everySec: Math.max(0.5, durationSec / 48) });
-    await extractKeyframe(ffmpeg, path, durationSec * 0.3, at(names.early));
-    await extractKeyframe(ffmpeg, path, durationSec * 0.7, at(names.late));
-    meta = { durationSec, cuts: await detectVideoSceneCuts(path, { bin: ffmpeg }), sheetEverySec: times.length > 1 ? times[1] - times[0] : durationSec };
-    // An unmeasured rhythm is not cached, so the next request measures again.
-    if (meta.cuts) await writeFile(at(names.meta), JSON.stringify(meta));
-  }
+  const { meta, sheetName, keyframeNames, at } = await inspectVideoVisuals(path, {
+    cachePrefix: 'refvideo',
+    keyframeFractions: [0.3, 0.7],
+    ffmpeg,
+    unreadableStatus: 400,
+    unreadableCode: 'REFERENCE_UNREADABLE',
+    unreadableMessage: 'Could not read the reference video',
+  });
+  const [earlyName, lateName] = keyframeNames;
   const label = trimTo(ref.label, 120) || ref.filename;
-  const image = (name, what) => ({ label: `${label} — ${what}`, origin: 'reference-video', note: '', path: at(name), url: thumbUrl(name) });
+  const image = (name, what) => ({ label: `${label} — ${what}`, origin: 'reference-video', note: '', path: at(name), url: videoThumbnailUrl(name) });
   return {
     label,
     note: ref.note || '',
     durationSec: meta.durationSec,
     cuts: meta.cuts,
     images: [
-      image(names.sheet, `contact sheet, one tile every ${meta.sheetEverySec.toFixed(1)}s, read left to right`),
-      image(names.early, `frame at ${(meta.durationSec * 0.3).toFixed(1)}s`),
-      image(names.late, `frame at ${(meta.durationSec * 0.7).toFixed(1)}s`),
+      image(sheetName, `contact sheet, one tile every ${meta.sheetEverySec.toFixed(1)}s, read left to right`),
+      image(earlyName, `frame at ${(meta.durationSec * 0.3).toFixed(1)}s`),
+      image(lateName, `frame at ${(meta.durationSec * 0.7).toFixed(1)}s`),
     ],
   };
 }

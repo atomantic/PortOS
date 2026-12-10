@@ -21,6 +21,7 @@ import {
   gitCleanupMergedBodySchema, gitRemoteBranchesBodySchema, gitStageBodySchema
 } from './gitValidation.js';
 import { cancelOperationSchema, logsQuerySchema, pm2ProcessNameSchema } from './sharedSchemas.js';
+import { videoDownloadAnalysisBodySchema, videoDownloadIdParamSchema } from './mediaGenerationValidation.js';
 
 const jsonBody = (schema, options) => ({
   required: true,
@@ -274,6 +275,28 @@ export const API_OPERATION_CONTRACTS = Object.freeze({
       description: 'Discover available TTS engines and the configured default voice per engine.',
       responses: { 200: { description: 'Engine list and defaults', content: { 'application/json': { schema: { type: 'object' } } } } },
       'x-portos-tool': { name: 'voice.list-engines', version: 1, policy: { privacy: 'internal', sideEffect: 'read', async: false } },
+    },
+  },
+  '/api/devtools/video-download/downloads/:id/analysis': {
+    post: {
+      summary: 'Analyze a downloaded video locally',
+      description: 'Inspect a downloaded video by downloader ID on demand without invoking a model, altering the download, or publishing media. Returns video geometry, authenticated artifact handles for timestamped stills, scene-cut candidates, and offline audio evidence with distinct measurement states.',
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: zodToOpenApiSchema(videoDownloadIdParamSchema), description: 'Downloaded video ID from the video downloader library' },
+      ],
+      requestBody: { ...jsonBody(videoDownloadAnalysisBodySchema), required: false },
+      responses: {
+        200: { description: 'Local inspection metadata, authenticated artifact handles, scene-cut status, and audio evidence' },
+        400: { description: 'Invalid download ID or caller-supplied path/body fields', 'x-portos-error-codes': ['VALIDATION_ERROR'] },
+        403: { description: 'Operator authority required', 'x-portos-error-codes': ['HOST_CONTROL_FORBIDDEN'] },
+        404: { description: 'Downloaded video ID not found or file missing on this machine', 'x-portos-error-codes': ['NOT_FOUND', 'VIDEO_FILE_MISSING'] },
+        422: { description: 'Downloaded video file is unreadable or corrupt', 'x-portos-error-codes': ['VIDEO_UNREADABLE'] },
+        503: { description: 'ffmpeg is required to analyze a downloaded video', 'x-portos-error-codes': ['FFMPEG_UNAVAILABLE'] },
+      },
+      'x-portos-tool': {
+        name: 'devtools.video-download.analyze', version: 1,
+        policy: { privacy: 'personal', sideEffect: 'local-compute', async: false },
+      },
     },
   },
   '/api/cos/tools': {
