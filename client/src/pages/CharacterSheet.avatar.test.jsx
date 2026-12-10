@@ -78,8 +78,17 @@ describe('Character avatar generation', () => {
     let respond;
     generateAvatar.mockReturnValue(new Promise((resolve) => { respond = resolve; }));
     await startRender();
+    await emit('image-gen:started', { generationId: 'other-job', totalSteps: 9 });
+    await emit('image-gen:progress', { generationId: 'other-job', step: 4, totalSteps: 9, progress: 0.45 });
+    await emit('image-gen:started', { generationId: 'job-1', totalSteps: 20 });
+    await emit('image-gen:progress', { generationId: 'job-1', step: 2, totalSteps: 20, progress: 0.1 });
+    expect(screen.queryByText('4/9')).not.toBeInTheDocument();
+    expect(screen.queryByText('2/20')).not.toBeInTheDocument();
+    await emit('image-gen:failed', { generationId: 'other-job', error: 'Other render failure' });
     await emit('image-gen:completed', { generationId: 'job-1', path: JOB.path });
+    await emit('image-gen:completed', { generationId: 'third-job', path: '/data/images/third.png' });
     await act(async () => { respond(JOB); });
+    expect(toast.error).not.toHaveBeenCalled();
 
     expect(avatar()).toHaveAttribute('src', JOB.path);
     expect(button()).toBeEnabled();

@@ -129,9 +129,11 @@ async function getPostRow(accountId, remoteId) {
   return rows[0] || null;
 }
 
+const savedPostNotFound = () => new ServerError('Saved X post not found', { status: 404, code: 'NOT_FOUND' });
+
 async function requirePostRow(accountId, remoteId) {
   const row = await getPostRow(accountId, remoteId);
-  if (!row) throw new ServerError('Saved X post not found', { status: 404, code: 'NOT_FOUND' });
+  if (!row) throw savedPostNotFound();
   return row;
 }
 
@@ -142,8 +144,13 @@ async function readSyndication(remoteId) {
 }
 
 /** Fetch the post's public details and store its signals and suggested checklist. */
-async function enrichPost(accountId, remoteId) {
+async function enrichPost(accountId, remoteId, { refresh = false } = {}) {
   const json = await readSyndication(remoteId);
+  if (refresh && (json?.id_str !== remoteId || typeof json.text !== 'string')) {
+    throw new ServerError('Could not refresh the saved post preview. Check whether the post is still public on X and try again.', {
+      status: 502, code: 'X_SAVED_REFRESH_FAILED',
+    });
+  }
   const signals = deriveXSavedSignals(json);
   const suggestions = suggestXSavedActions(signals);
   const handle = typeof json?.user?.screen_name === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(json.user.screen_name)
@@ -151,15 +158,28 @@ async function enrichPost(accountId, remoteId) {
   const body = typeof json?.text === 'string' ? json.text.replace(/\0/g, '').slice(0, 10_000) : null;
   const createdAt = typeof json?.created_at === 'string' && Number.isFinite(Date.parse(json.created_at))
     ? new Date(json.created_at).toISOString() : null;
-  await query(
+  // Keep a successful preview if a concurrent check or manual add cannot read the post.
+  const { rows } = await query(
     `UPDATE x_saved_posts SET signals = $3, suggestions = $4,
        author_handle = COALESCE(NULLIF(author_handle, ''), $5, ''),
        body = CASE WHEN body = '' THEN COALESCE($6, '') ELSE body END,
        remote_created_at = COALESCE(remote_created_at, $7),
        updated_at = NOW()
-     WHERE account_id = $1 AND remote_id = $2`,
-    [accountId, remoteId, toPgJson(signals), toPgJson(suggestions), handle, body, createdAt],
+     WHERE account_id = $1 AND remote_id = $2
+       AND ($8::boolean OR signals->>'readable' IS DISTINCT FROM 'true')
+     RETURNING *`,
+    [accountId, remoteId, toPgJson(signals), toPgJson(suggestions), handle, body, createdAt, signals.readable],
   );
+  return rows[0];
+}
+
+/** Refresh the public preview of an existing post without changing its review or sources. */
+export async function refreshSavedPost(accountId, remoteId) {
+  await requirePostRow(accountId, remoteId);
+  const row = await enrichPost(accountId, remoteId, { refresh: true });
+  if (!row) throw savedPostNotFound();
+  notify(accountId);
+  return postView(row);
 }
 
 const canonicalUrl = (handle, remoteId) => `https://x.com/${handle || 'i'}/status/${remoteId}`;

@@ -5,9 +5,16 @@ import { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } from '../lib
 // Mock the history store so listDownloads/deleteDownload can be exercised
 // without touching disk, and mock the owner-aware delete so deleteDownload's
 // delegation is observable.
-const { historyStore, deleteMediaAnywhere } = vi.hoisted(() => ({
+const { historyStore, deleteMediaAnywhere, inspectDownloadedVideo } = vi.hoisted(() => ({
   historyStore: { items: [] },
   deleteMediaAnywhere: vi.fn(async () => ({ ok: true, status: 'deleted' })),
+  inspectDownloadedVideo: vi.fn(async () => ({
+    media: { width: 1280, height: 720, frameRate: 24, durationSec: 12 },
+    contactSheet: { url: '/data/video-thumbnails/download-analysis-abc-sheet.png', contentType: 'image/png', columns: 6, rows: 4, intervalSec: 0.5, timestampsSec: [0, 0.5] },
+    stills: [{ kind: 'contact-sheet', url: '/data/video-thumbnails/download-analysis-abc-sheet.png', contentType: 'image/png', timestampsSec: [0, 0.5] }],
+    cuts: { status: 'none', threshold: 0.3, count: 0, timestampsSec: [] },
+    audio: { status: 'silent', hasAudioStream: false, durationSec: null, bpm: null, tempoSource: null, tempoConfidence: null, gridDecision: null, gridReason: null, beats: [], downbeats: [], sections: [], energy: null },
+  })),
 }));
 vi.mock('fs/promises', async (importOriginal) => ({ ...await importOriginal(), access: vi.fn(async () => {}) }));
 vi.mock('./videoGen/history.js', () => ({
@@ -31,6 +38,7 @@ vi.mock('./ytdlpVideoImport.js', async importOriginal => ({
 }));
 vi.mock('./externalMediaCollection.js', () => ({ fileExternalMedia: vi.fn(async () => {}) }));
 vi.mock('./mediaRemoteDelete.js', () => ({ deleteMediaAnywhere }));
+vi.mock('./videoInspection.js', () => ({ inspectDownloadedVideo }));
 vi.mock('./videoGen/events.js', () => ({ videoGenEvents: { emit: vi.fn() } }));
 
 import { access, mkdir, readFile, readdir, writeFile } from 'fs/promises';
@@ -42,6 +50,7 @@ import {
   assertSupportedVideoUrl,
   listDownloads,
   deleteDownload,
+  analyzeDownload,
   buildDownloadHistoryEntry,
   cancelVideoDownload,
   downloadVideoIntoLibrary,
@@ -164,6 +173,40 @@ describe('listDownloads / deleteDownload', () => {
 
   it('404s for an unknown id', async () => {
     await expect(deleteDownload('nope')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('analyzeDownload', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    historyStore.items = [
+      { id: 'gen-1', filename: 'abc.mp4' },
+      { id: 'dl-1', filename: 'downloaded-dl-1.mp4', source: 'download', title: 'Clip', sourceUrl: 'https://x.com/u/status/1' },
+      { id: 'dl-bad', filename: '../outside.mp4', source: 'download', title: 'Traversal' },
+    ];
+  });
+
+  it('resolves a download ID from history and returns inspection evidence without absolute paths', async () => {
+    const res = await analyzeDownload('dl-1');
+    expect(inspectDownloadedVideo).toHaveBeenCalledWith(join(PATHS.videos, 'downloaded-dl-1.mp4'));
+    expect(res.downloadId).toBe('dl-1');
+    expect(res.title).toBe('Clip');
+    expect(res.sourceUrl).toBe('https://x.com/u/status/1');
+    expect(res).not.toHaveProperty('filePath');
+    expect(JSON.stringify(res)).not.toContain(PATHS.videos);
+  });
+
+  it('404s for missing or non-download IDs', async () => {
+    await expect(analyzeDownload('missing')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    await expect(analyzeDownload('gen-1')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(inspectDownloadedVideo).not.toHaveBeenCalled();
+  });
+
+  it('404s with VIDEO_FILE_MISSING for unsafe filenames or missing files on disk', async () => {
+    await expect(analyzeDownload('dl-bad')).rejects.toMatchObject({ status: 404, code: 'VIDEO_FILE_MISSING' });
+    access.mockRejectedValueOnce(new Error('ENOENT'));
+    await expect(analyzeDownload('dl-1')).rejects.toMatchObject({ status: 404, code: 'VIDEO_FILE_MISSING' });
+    expect(inspectDownloadedVideo).not.toHaveBeenCalled();
   });
 });
 

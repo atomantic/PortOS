@@ -37,6 +37,8 @@ export const generateSchema = z.object({
     try { return JSON.parse(value); } catch { return value; }
   }, continuityShotSchema.optional()),
   promptAdditions: promptAdditionsSchema,
+  // Observation key echoed by the synchronous external adapter on start.
+  correlationId: z.string().uuid().optional(),
   quickEdit: z.boolean().optional(),
   verifyImage: z.boolean().optional(),
   reviewedPromptDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),

@@ -119,6 +119,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       browser.executeXBrowserRead.mockResolvedValue({ posts: many });
       cos.addTask.mockResolvedValueOnce({ id: 'task-batch-1' }).mockResolvedValueOnce({ id: 'task-batch-2' });
       expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 39, triage: { queued: 30, taskId: 'task-batch-1' } });
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(25);
 
       // Same list again: nothing new, but the 9 still pending are queued.
       expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, triage: { queued: 9, taskId: 'task-batch-2' } });
@@ -182,6 +183,66 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     const { post: closed } = await xSaved.runSavedPostAction(accountId, '102', { action: 'just-liked', note: 'Liked for the joke' });
     expect(closed).toMatchObject({ state: 'done', note: 'Liked for the joke', decidedBy: 'operator' });
     expect(closed.actions.map((a) => a.status)).toEqual(['pending', 'failed', 'done']);
+  });
+
+  it('refreshes a legacy quote while preserving completed review history and a concurrent edit', async () => {
+    const remoteId = '450';
+    await query(
+      `INSERT INTO x_saved_posts (account_id, remote_id, sources, source_url, body, signals, suggestions,
+         state, note, decided_by, actions, triage_task_id)
+       VALUES ($1, $2, ARRAY['like', 'bookmark'], 'https://x.com/i/status/450', 'Worth keeping',
+         '{"readable":true,"quotesPost":true}', '[{"action":"just-liked","reason":"No media or software link was found."}]',
+         'done', 'Reviewed', 'agent', '[{"action":"just-liked","status":"done"}]', 'task-legacy')`,
+      [accountId, remoteId],
+    );
+    const [before] = await xSaved.listSavedPosts(accountId, { remoteId });
+    const syndication = Promise.withResolvers();
+    net.fetchPublicText.mockReturnValueOnce(syndication.promise);
+    const refresh = xSaved.refreshSavedPost(accountId, remoteId);
+    await vi.waitFor(() => expect(net.fetchPublicText).toHaveBeenCalledTimes(1));
+    await xSaved.updateSavedPost(accountId, remoteId, { note: 'Updated during refresh' });
+    syndication.resolve(JSON.stringify({
+      id_str: remoteId,
+      text: 'Worth keeping',
+      quoted_tweet: {
+        id_str: '451',
+        text: 'Example tool',
+        entities: { urls: [{ expanded_url: 'https://github.com/example-org/example-tool' }] },
+      },
+    }));
+    const refreshed = await refresh;
+    expect(refreshed).toMatchObject({
+      state: 'done',
+      decidedBy: 'agent',
+      triageTaskId: 'task-legacy',
+      note: 'Updated during refresh',
+      sourceUrl: before.sourceUrl,
+      sources: before.sources,
+      actions: before.actions,
+      signals: { readable: true, quotesPost: true, quotedPost: { statusId: '451', url: 'https://x.com/i/status/451' } },
+      suggestions: [{ action: 'research-software', reason: 'The quoted post links example-org/example-tool.' }],
+    });
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0]).toEqual(refreshed);
+
+    net.fetchPublicText.mockRejectedValueOnce(new Error('network interrupted')).mockResolvedValueOnce('{}');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(xSaved.refreshSavedPost(accountId, remoteId)).rejects.toMatchObject({
+        status: 502, code: 'X_SAVED_REFRESH_FAILED', message: expect.stringContaining('try again'),
+      });
+    }
+    await expect(xSaved.refreshSavedPost(randomUUID(), remoteId)).rejects.toMatchObject({ status: 404 });
+    await expect(xSaved.refreshSavedPost(accountId, '999')).rejects.toMatchObject({ status: 404 });
+    expect(net.fetchPublicText).toHaveBeenCalledTimes(3);
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0]).toEqual(refreshed);
+
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [post(remoteId)] });
+    net.fetchPublicText.mockClear();
+    await expect(xSaved.checkSavedPosts(accountId)).resolves.toMatchObject({ added: 0, triage: { queued: 0 } });
+    expect(net.fetchPublicText).not.toHaveBeenCalled();
+    expect(cos.addTask).not.toHaveBeenCalled();
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0]).toMatchObject({
+      state: 'done', triageTaskId: 'task-legacy', signals: refreshed.signals,
+    });
   });
 
   it('adds a post by URL and puts a baseline post back in the queue', async () => {

@@ -5,7 +5,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getXSaved: vi.fn(), updateXSavedWatch: vi.fn(), checkXSaved: vi.fn(), addXSaved: vi.fn(),
-  updateXSavedPost: vi.fn(), runXSavedAction: vi.fn(),
+  updateXSavedPost: vi.fn(), refreshXSavedPost: vi.fn(), runXSavedAction: vi.fn(),
 }));
 vi.mock('../../services/apiX.js', () => api);
 vi.mock('../../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'mb-1', name: 'Neon nights' }]) }));
@@ -79,6 +79,33 @@ describe('XSavedPanel', () => {
     await user.click(await screen.findByLabelText('Watch automatically'));
     expect(api.updateXSavedWatch).toHaveBeenCalledWith(account.id, { enabled: true }, { silent: true });
     await waitFor(() => expect(screen.getByLabelText('Watch automatically')).toBeChecked());
+  });
+
+  it('keeps a completed legacy preview on refresh failure, then updates the same card on retry', async () => {
+    const user = userEvent.setup();
+    const legacy = { ...videoPost, state: 'done', signals: { readable: true, quotesPost: true }, note: 'Reviewed already' };
+    const refresh = Promise.withResolvers();
+    api.getXSaved.mockResolvedValue({ watch, posts: [legacy] });
+    api.refreshXSavedPost.mockRejectedValueOnce(new Error('Check whether the post is still public on X and try again.'))
+      .mockReturnValueOnce(refresh.promise);
+
+    renderPanel();
+    await user.click(await screen.findByRole('tab', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh preview' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('try again');
+    expect(screen.getByText('a short film')).toBeInTheDocument();
+    expect(screen.getByText('Reviewed already')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Refresh preview' }));
+    expect(screen.getByRole('button', { name: 'Refreshing preview…' })).toBeDisabled();
+    refresh.resolve({
+      ...legacy,
+      signals: { readable: true, quotesPost: true, quotedPost: { url: 'https://x.com/i/status/9001', text: 'Updated quote' } },
+    });
+    expect(await screen.findByText('Updated quote')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /refresh.*preview/i })).not.toBeInTheDocument();
+    expect(api.refreshXSavedPost).toHaveBeenCalledWith(account.id, '42', { silent: true });
   });
 
   it('renders embedded reply-parent context, id-only parents, and older rows without parent metadata', async () => {
