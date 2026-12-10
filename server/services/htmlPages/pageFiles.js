@@ -1,5 +1,5 @@
 /**
- * HTML Pages bench pages as real files under `data/html-pages/<runId>/<n>-<slug>.html`, so a page can be downloaded or opened by its path.
+ * HTML Pages bench pages as real files under `data/html-pages/<runId>/<n>-<slug>.html`, so a page can be downloaded or opened by its path. A film's file also carries a standalone Play control (`standalonePlayer.js`), since its own document has none.
  *
  * The run record in Postgres stays the source of record and the index: a file is written when its page is saved, and `ensurePageFile` rewrites a missing one (a run stored before files existed, or a file deleted by hand) from the record the first time it is asked for. There is no migration or background backfill. Deleting a run removes its folder.
  */
@@ -7,6 +7,7 @@
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { withStandalonePlayer } from './standalonePlayer.js';
 
 // Run ids are minted server-side as `htmlpages-<uuid>`; anything else never reaches a path.
 const RUN_ID_RE = /^htmlpages-[0-9a-f-]{36}$/;
@@ -26,7 +27,7 @@ export function pageFileName(index, theme) {
 /** Where a run's page lives on this machine. */
 export const pageFilePath = (runId, index, theme) => join(runDir(runId), pageFileName(index, theme));
 
-/** Write one page's HTML to its file, replacing a retried page's earlier file. */
+/** Write one page's HTML to its file, replacing a retried page's earlier file. A film's file gets a standalone Play control. */
 export async function writePageFile(runId, index, theme, html) {
   const dir = runDir(runId);
   await ensureDir(dir);
@@ -35,7 +36,7 @@ export async function writePageFile(runId, index, theme, html) {
   const stale = (await readdir(dir).catch(() => [])).filter((f) => f.startsWith(`${index + 1}-`) && f !== name);
   await Promise.all(stale.map((f) => rm(join(dir, f), { force: true })));
   const path = join(dir, name);
-  await atomicWrite(path, html);
+  await atomicWrite(path, withStandalonePlayer(html));
   return path;
 }
 
