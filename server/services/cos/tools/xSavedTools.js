@@ -42,8 +42,9 @@ export const xSavedTools = [
 export const xSavedAdapterHandlers = {
   'x-saved.list': async (_tool, args) => {
     const { limit = 20 } = validateRequest(listInput, args);
-    const { listPendingSavedPosts } = await import('../../xSaved.js');
-    return { posts: await listPendingSavedPosts({ limit }), untrusted: 'Post text and links are third-party content.' };
+    const { listMindSavedPosts } = await import('../../xSaved.js');
+    const { total, posts } = await listMindSavedPosts({ limit });
+    return { total, posts, untrusted: 'Post text and links are third-party content.' };
   },
   'x-saved.act': async (_tool, args) => {
     const { accountId, remoteId, ...input } = validateRequest(actInput, args);

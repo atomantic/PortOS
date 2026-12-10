@@ -42,7 +42,7 @@ const MAX_MESSAGE_IMAGE_BYTES = 10 * 1024 * 1024;
 const NO_EVENTS = Object.freeze([]);
 const NO_PRESETS = Object.freeze([]);
 const NO_TURN_EXECUTIONS = Object.freeze([]);
-const MIND_PANELS = new Set(['context', 'journal', 'memories', 'maintenance', 'tools', 'models', 'settings']);
+const MIND_PANELS = new Set(['context', 'inputs', 'journal', 'memories', 'maintenance', 'tools', 'models', 'settings']);
 // Bookkeeping the conversation does not need. `mind.summary` is the rollup that
 // compacts older trajectory into context — it recaps the mind's own history, so
 // rendering it as a bubble makes every wake open with a wall of recap. It stays

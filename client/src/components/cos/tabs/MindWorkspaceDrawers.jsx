@@ -13,6 +13,7 @@ import PersistentMindThinkingRequests from '../PersistentMindThinkingRequests';
 import PersistentMindThinkingPresets from '../PersistentMindThinkingPresets';
 import PersistentMindVisibilityPanel from '../PersistentMindVisibilityPanel';
 import PersistentMindToolsPanel from '../PersistentMindToolsPanel';
+import PersistentMindWakeSignalsPanel from '../PersistentMindWakeSignalsPanel';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { getPersistentMindContext } from '../../../services/apiAgents.js';
 import { formatDateTime } from '../../../lib/formatters';
@@ -112,6 +113,7 @@ export default function MindWorkspaceDrawers({
             )}
           />
         )}
+        {activePanel === 'inputs' && <PersistentMindWakeSignalsPanel />}
         {(visitedPanels.has('journal') || activePanel === 'journal') && <div hidden={activePanel !== 'journal'}>
           <PersistentMindJournalPanel refreshKey={contextRefreshKey} />
         </div>}

@@ -73,6 +73,9 @@ vi.mock('./persistentMindVisibility.js', () => ({
 vi.mock('./persistentMindUserActions.js', () => ({
   readPersistentMindUserActionsPrompt: vi.fn(async () => '# Recent user actions (last 24h)\n- 2× cos.schedule.trigger (branch-reconcile) actor=user'),
 }));
+vi.mock('./persistentMindWakeSignals.js', () => ({
+  readPersistentMindWakeSignalsPrompt: vi.fn(async () => '# Waiting for you\n## Saved X posts (1 waiting)'),
+}));
 vi.mock('./persistentMindVisitContinuation.js', () => ({
   readPersistentMindVisitContinuationPrompt: vi.fn(async () => ''),
 }));
@@ -298,6 +301,7 @@ describe('persistent mind adapter', () => {
     expect(mock.runPrompt.mock.calls[0][0].prompt).toContain('Task access: ON');
     expect(mock.runPrompt.mock.calls[0][0].prompt).toContain('Environment visibility: READY');
     expect(mock.runPrompt.mock.calls[0][0].prompt).toContain('# Recent user actions (last 24h)');
+    expect(mock.runPrompt.mock.calls[0][0].prompt).toContain('# Waiting for you\n## Saved X posts (1 waiting)');
     expect(mock.runPrompt.mock.calls[0][0].prompt).toContain('PortOS tools: read=false write=false');
   });
 

@@ -580,6 +580,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Coalesced environment visibility invalidation for subscribed CoS views; no private records.',
     payloadSchema: { type: 'object', required: ['invalidated'], properties: { invalidated: { type: 'boolean', enum: [true] } }, additionalProperties: false },
   },
+  'cos:mind:signals': {
+    direction: 'server-to-client',
+    summary: 'Coalesced invalidation of the Persistent Mind wake-signal queues for subscribed CoS views; no records.',
+    payloadSchema: { type: 'object', required: ['invalidated'], properties: { invalidated: { type: 'boolean', enum: [true] } }, additionalProperties: false },
+  },
   'cos:goals:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate operational goal progress after learning statistics persist.',

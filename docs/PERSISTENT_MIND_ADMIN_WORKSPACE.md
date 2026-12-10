@@ -17,6 +17,12 @@ The owner should be able to explain a wake without reading its whole prompt.
   observed runtime state, context budget, exact input, and memory provenance.
   **Tools** is the separate permission boundary. **Journal** is history, not
   configuration.
+- **Wake inputs** shows what each wake receives. Queued wake signals (such as
+  saved X posts whose triage the Mind owns) list what is waiting, oldest
+  first, and update live; each can be switched off or capped per wake, which
+  only stops it reaching the prompt. Below them is every other input a wake
+  carries, with whether it is on and which control changes it. Signal
+  providers live in `server/services/persistent/persistentMindWakeSignals.js`.
 - To evaluate a maintainer: select and save the app scope while the role is
   off, review permissions in Tools, and choose **Rehearse maintenance**.
   This checks the saved scope through the existing watchdog without

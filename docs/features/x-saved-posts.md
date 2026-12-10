@@ -20,11 +20,13 @@ Each new post is inspected through X's public post endpoint for a video, images,
 | Research the software for PortOS | Queues a CoS agent that researches the linked software against PortOS and files ready-to-work GitHub issues, unassigned and with no in-progress label. |
 | Just liked, no action | Closes the post. |
 
-The suggestion is only a starting point. **Triage** decides who chooses the actions:
+The suggestion is only a starting point. **Who handles new saves** decides who chooses the actions:
 
-- **A CoS agent triages each new batch** (default). Each check that finds new posts queues one CoS task. It reads the posts through the API, chooses actions per post, and marks each one done with its reason. If it finishes without deciding a post, the post stays under **Needs a decision** and is not queued again.
-- **Wake the Persistent Mind to triage.** A running Mind is woken. With the task grant, it uses the `x-saved.list`, `x-saved.act` and `x-saved.close` tools. A Mind that is off or paused is never started by this.
-- **I triage them here.** Nothing runs until you press an action.
+- **The Persistent Mind, on its wakes** (default). New posts join the Mind's queue of wake signals (**Mind → Wake inputs**). Every wake carries the oldest waiting posts as ids and detected facts, never the post text, until each one is closed. A post that is both liked and bookmarked is one item. A running Mind is also woken when a check finds new posts; a Mind that is off or paused is never started by this. To act, the Mind needs the **Read PortOS** and **Create tasks** grants; it uses the `x-saved.list`, `x-saved.act` and `x-saved.close` tools.
+- **A one-off CoS agent task per batch.** Each check that finds new posts queues one CoS task. It reads the posts through the API, chooses actions per post, and marks each one done with its reason. If it finishes without deciding a post, the post stays under **Needs a decision** and is not queued again.
+- **Only me, here.** Nothing runs until you press an action.
+
+A check that starts while another check of the same account is running joins it instead of reading the pages again.
 
 Each agent that handles a post also files a GitHub issue on PortOS (after searching for an existing one) when it finds a missing feature, API or kind of data storage, or a redundancy or inconsistency in PortOS. Issues stay generic, unassigned and unlabeled as in progress.
 

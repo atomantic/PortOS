@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { AlertTriangle, Brain, Cpu, Database, Eraser, ListChecks, Settings2, Wrench } from '../../icons';
+import { AlertTriangle, Brain, Cpu, Database, Eraser, Inbox, ListChecks, Settings2, Wrench } from '../../icons';
 import { formatDateTime, timeUntil } from '../../../lib/formatters';
 import { mindTurnHeadline } from '../../../lib/mindTurnProgress.js';
 
 export const MAX_MESSAGE_IMAGES = 8;
 export const MIND_PANEL_TABS = [
   { id: 'context', label: 'Context', icon: Brain },
+  { id: 'inputs', label: 'Wake inputs', icon: Inbox },
   { id: 'journal', label: 'Journal', icon: ListChecks },
   { id: 'memories', label: 'Memories', icon: Database },
   { id: 'maintenance', label: 'Cleanup', icon: Eraser },

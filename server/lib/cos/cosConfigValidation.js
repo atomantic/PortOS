@@ -16,6 +16,7 @@ import { persistentMindProfileSchema } from '../persistent/persistentMindProfile
 import { persistentMindThinkingPresetsSchema } from '../persistent/persistentMindThinkingPresets.js';
 import { persistentMindPromptSchema } from '../persistent/persistentMindPrompt.js';
 import { persistentMindPlaybookSchema } from '../persistent/persistentMindPlaybook.js';
+import { persistentMindWakeSignalsSchema } from '../persistent/persistentMindWakeSignals.js';
 import { OUTWARD_SAFETY_KINDS } from './cosSafetyKinds.js';
 
 export const cosPauseSchema = z.object({
@@ -67,6 +68,8 @@ export const cosConfigSchema = z.object({
   persistentMindThinkingPresets: persistentMindThinkingPresetsSchema.optional(),
   persistentMindPrompt: persistentMindPromptSchema.optional(),
   persistentMindPlaybook: persistentMindPlaybookSchema.optional(),
+  // Which queued signals (e.g. saved X posts) reach the mind on each wake.
+  persistentMindWakeSignals: persistentMindWakeSignalsSchema.optional(),
   // Separate opt-in action grant: an enabled reasoning profile does not imply
   // authority to create and execute agent tasks.
   persistentMindCapabilities: persistentMindCapabilitiesSchema.optional(),

@@ -72,6 +72,13 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(triaging.suggestions.map((s) => s.action)).toEqual(['download-video', 'study-video-style']);
   });
 
+  it('joins an overlapping check instead of reading the pages again', async () => {
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [post('100')] });
+    const [a, b] = await Promise.all([xSaved.checkSavedPosts(accountId), xSaved.checkSavedPosts(accountId, { trigger: 'schedule' })]);
+    expect(b).toBe(a);
+    expect(browser.executeXBrowserRead).toHaveBeenCalledTimes(1);
+  });
+
   it('baselines each source on its own first successful read', async () => {
     const other = randomUUID();
     await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example two', $2)`, [other, `${handle}b`.slice(0, 15)]);
@@ -120,6 +127,16 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(cos.addTask).not.toHaveBeenCalled();
     const [released] = await xSaved.listSavedPosts(accountId, { remoteId: '102' });
     expect(released).toMatchObject({ state: 'new', triageTaskId: 'task-x-saved-1' });
+  });
+
+  it("queues undecided posts for the Persistent Mind only while it owns the account's triage", async () => {
+    const mine = (result) => result.posts.filter((p) => p.accountId === accountId).map((p) => p.remoteId);
+    expect(mine(await xSaved.listMindSavedPosts({ limit: 30 }))).toEqual([]);
+    await xSaved.updateSavedWatch(accountId, { triage: 'mind' });
+    const queue = await xSaved.listMindSavedPosts({ limit: 30 });
+    expect(mine(queue)).toEqual(['102']);
+    expect(queue.total).toBeGreaterThanOrEqual(1);
+    await xSaved.updateSavedWatch(accountId, { triage: 'agent' });
   });
 
   it('records action outcomes and closes a post marked just liked', async () => {
