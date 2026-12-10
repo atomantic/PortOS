@@ -80,6 +80,47 @@ describe('song language parts', () => {
   });
 });
 
+describe('songs written for Walzer', () => {
+  it('loosens timing and level with nudge, accent and postgain, the same way on every compile', () => {
+    const tight = compile('const a = sound("hat*4");', '{ bpm: 120, bars: 1 }');
+    const source = 'const feel = (p, t, v, o) => p.nudge(rand.seed(o).range(0, t)).accent(rand.seed(o + 0.53).range(1 - v, 1));\nconst a = feel(sound("hat*4"), 0.02, 0.4, 3).postgain(0.5);';
+    const loose = compile(source, '{ bpm: 120, bars: 1 }');
+    const moved = starts(loose).map((time, index) => time - starts(tight)[index]);
+    expect(moved.every((shift) => shift >= 0 && shift <= 0.02 + 1e-9)).toBe(true);
+    expect(new Set(moved.map((shift) => shift.toFixed(5))).size).toBeGreaterThan(1);
+    expect(notesOf(loose).every((note) => note.p.velocity >= 0.3 - 1e-9 && note.p.velocity <= 0.5 + 1e-9)).toBe(true);
+    expect(compile(source)).toEqual(compile(source));
+  });
+
+  it('plays named instruments and drum names as built-in sounds with their preset settings', () => {
+    const score = compile('const a = stack(note("c4").sound("grand").decay(3), sound("kick808 ht:2 rimclick -"), note("c3").sound("tubularBells").speed(2));', '{ bpm: 120, bars: 1 }');
+    const [piano, drums, bells] = score.tracks[0].layers.map((layer) => layer.notes);
+    expect(piano[0]).toMatchObject({ s: 'sine', p: { fm: 2.2, decay: 3, sustain: 0 } });
+    expect(drums.map((note) => [note.s, note.p?.tune])).toEqual([['kick', -4], ['tom', 5], ['rim', undefined]]);
+    expect(bells[0]).toMatchObject({ s: 'sine', n: 60 });
+  });
+
+  it('maps effect names it shares with other engines onto its own effects', () => {
+    const score = compile('const a = note("c3").shape(0.3).transient(0.5).cut(2).bus(3).vib("5:0.2").phaser(0.5, 0.7).delay(0.3, 0.25, 0.5).gate(0.5).roomdim(900).roompredelay(0.02);', '{ bpm: 120, bars: 1 }');
+    const { bus, notes } = score.tracks[0].layers[0];
+    expect(bus).toMatchObject({ saturate: 0.3, transient: 0.5, cut: 2, phaser: 0.7, phaserrate: 0.5, delay: 0.3, delaytime: 0.25, delayfeedback: 0.5 });
+    expect(notes[0].p).toMatchObject({ vibrate: 5, vibrato: 0.2 });
+    expect(notes[0].d).toBeCloseTo(1);
+  });
+
+  it('applies each to every track, reads the master stage, part intensity and the reverb shape parts ask for', () => {
+    const score = compileSongSynth(`
+      const hall = (x) => x.roomsize(4).roomlp(2000).room(0.4);
+      const kick = sound("kick*4");
+      const lead = note("c4").intensity(0.6);
+      export default song({ bpm: 100, bars: 1, each: hall, master: { gain: 0.9, ceiling: -1, compressor: { threshold: -12, ratio: 4 } } }, { kick, lead });`);
+    expect(score.tracks.map((track) => [track.name, track.intensity, track.layers[0].bus.room])).toEqual([['kick', undefined, 0.4], ['lead', 0.6, 0.4]]);
+    expect(score.master).toEqual({ gain: 0.9, ceiling: -1, compressor: { threshold: -12, ratio: 4, attack: 0.01, release: 0.15, knee: 6, makeup: 0 } });
+    expect(score.room).toEqual({ size: 0.5, damp: 0.75 });
+    expect(() => compile('const a = note("c3");', '{ bpm: 120, bars: 1, each: 3 }')).toThrow(/each is a function/);
+  });
+});
+
 describe('song language errors', () => {
   it('names the line of a failing call and of bad notation', () => {
     expect(() => compileSongSynth('const a = note("c3");\nconst b = a.revreb(1);\nexport default song({ bpm: 120, bars: 1 }, { a });'))
@@ -88,7 +129,7 @@ describe('song language errors', () => {
   });
 
   it('refuses unknown sounds, other imports, and a module without a song', () => {
-    expect(() => compile('const a = sound("piano");')).toThrow(/"piano" is not a sound/);
+    expect(() => compile('const a = sound("banjo");')).toThrow(/"banjo" is not a sound/);
     expect(() => compileSongSynth('import fs from "fs";\nexport default 1;')).toThrow(/other imports and exports are not supported|can only import/);
     expect(() => compileSongSynth('import { note } from "left-pad";\nexport default 1;')).toThrow(/can only import from "portos-synth"/);
     expect(() => compileSongSynth('const a = 1;')).toThrow(/must end with: export default song/);

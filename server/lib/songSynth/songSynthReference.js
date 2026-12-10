@@ -7,7 +7,7 @@
  */
 
 import {
-  SONG_SYNTH_BUS_CONTROLS, SONG_SYNTH_DRUMS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYNTH_WAVES,
+  SONG_SYNTH_BUS_CONTROLS, SONG_SYNTH_DRUMS, SONG_SYNTH_PRESETS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYNTH_WAVES,
 } from './songSynthLanguage.js';
 
 export const SONG_SYNTH_EXAMPLE = `import { chord, note, saw, sine, song, sound, stack } from "portos-synth";
@@ -35,8 +35,8 @@ const names = (controls) => Object.keys(controls).join(', ');
 export const SONG_SYNTH_REFERENCE = `A song is one JavaScript module. Each constant is a part; song() names the parts as tracks and is the default export.
 
 SONG
-- export default song({ title, bpm, bars }, { trackName: part, ... }). bpm 30-300, bars 1-256, four beats a bar (beats: 3 for a waltz). The song is one loop of that many bars. Optional: master: { gain }, room: { size, damp } (0-1) for the shared reverb.
-- A numeric key groups tracks that join once the listener raises the intensity to it: { kick, bass, 0.5: { lead } }. Tracks written directly always play.
+- export default song({ title, bpm, bars }, { trackName: part, ... }). bpm 30-300, bars 1-256, four beats a bar (beats: 3 for a waltz). The song is one loop of that many bars. Optional: master: { gain, ceiling (dBFS, the limiter's top), compressor: { threshold (dB), ratio, attack, release (seconds), knee, makeup } }, room: { size, damp } (0-1) for the shared reverb, seed (a whole number: every random choice follows it), each: (part) => part.room(0.2) to pass every track through one treatment.
+- A numeric key groups tracks that join once the listener raises the intensity to it: { kick, bass, 0.5: { lead } }. Tracks written directly always play. .intensity(0.5) on a part does the same for one track.
 
 PARTS
 - note("c3 e3 [g3 c4]"): pitches (c4 is middle C; f#2, bb3) or MIDI numbers.
@@ -49,10 +49,11 @@ NOTATION (one string is one bar)
 
 SOUNDS
 - Synths (for note and chord parts, .sound("...")): ${SONG_SYNTH_WAVES.join(', ')}.
-- Drums (in sound("...")): ${SONG_SYNTH_DRUMS.join(', ')} (bd, sd, cp, hh, oh also work). There are no samples: use only these names.
+- Drums (in sound("...")): ${SONG_SYNTH_DRUMS.join(', ')} (bd, sd, cp, hh, oh also work).
+- Instruments (shaped presets of the above, for either): ${Object.keys(SONG_SYNTH_PRESETS).join(', ')}. There are no samples: use only these names.
 
 TIME METHODS
-- .fast(2) / .slow(4): rounds per bar / bars per round. .during("0-4 8-12"): the bars the part plays in (from 0, end excluded). .struct("x ~ x x"): take the rhythm from the string. .swing(0.15, 8), .late(bars), .early(bars), .legato(0.5) (note length), .add("<0 3 5>") (semitones), .prob(0.8), .humanize(0.2).
+- .fast(2) / .slow(4): rounds per bar / bars per round. .during("0-4 8-12"): the bars the part plays in (from 0, end excluded). .struct("x ~ x x"): take the rhythm from the string. .swing(0.15, 8), .late(bars), .early(bars), .legato(0.5) (note length), .add("<0 3 5>") (semitones), .prob(0.8), .humanize(0.2). .nudge(seconds) moves each note (a signal such as rand.seed(3).range(0, 0.012) loosens the timing); .accent(amount) and .postgain(amount) multiply each note's level; .speed(2) plays an octave up; .gate(0.5) is .legato(0.5).
 
 PER-NOTE SOUND METHODS (a number, or a notation string read at each note such as .gain("1 0.5"), or a signal)
 - ${names(SONG_SYNTH_VOICE_CONTROLS)}, and .adsr(attack, decay, sustain, release).
@@ -61,10 +62,11 @@ PER-NOTE SOUND METHODS (a number, or a notation string read at each note such as
 WHOLE-PART EFFECTS (a number, or a signal that keeps moving while notes hold)
 - ${names(SONG_SYNTH_BUS_CONTROLS)}, and .duck(amount, release, "kick").
 - buslpf/bushpf filter the whole part: sweep them for builds. chorus, phaser, delay and room are amounts from 0 to 1. delaysync is the echo time in bars (3 / 16 is a dotted eighth). duck dips the part on every hit of the named track (the kick by default): the pumping sidechain sound.
+- transient (-1 to 1) sharpens or softens each hit's attack. cut(1) puts the part in a cut group: a new note in the group silences the ones still ringing (closed hat over open hat). .vib(rate, depth), .phaser(rate, depth), .delay(amount, seconds, feedback) set several values at once. .shape(), .distort() and .triode() are saturate. .roomsize(seconds) and .roomlp(Hz) shape the shared reverb.
 - Grit for the whole part: saturate (0 to 1) drives it into a soft clipper, crush (0 to 1) lowers the bit depth, coarse (1 to 64) lowers the sample rate, and wow (0 to 1) makes the pitch drift and flutter like worn tape. The "crackle" sound is record surface noise: hold one long note of it under a slow beat.
 
 SIGNALS
-- sine, saw, tri, square, rand move from 0 to 1 once per bar. .range(low, high), .exp(low, high) (for Hz), .slow(bars), .fast(times), .phase(0-1). Example: .buslpf(saw.exp(300, 8000).slow(8)) opens a filter over eight bars.
+- sine, saw, tri, square, rand move from 0 to 1 once per bar. .range(low, high), .exp(low, high) (for Hz), .slow(bars), .fast(times), .phase(0-1), .seed(n) (another random stream). Example: .buslpf(saw.exp(300, 8000).slow(8)) opens a filter over eight bars.
 
 EXAMPLE
 ${SONG_SYNTH_EXAMPLE}`;
