@@ -40,7 +40,7 @@ export function buildXSavedTriagePrompt({ accountId, handle, remoteIds }) {
     '2. Images that fit a mood board? Run `add-to-mood-board` with the `boardId` of a fitting board (list them with `GET /api/mood-boards?view=summary`), or with a short `boardName` to start a new board when none fits.',
     '3. Software, a model, a tool or a code repository that PortOS could use or learn from? Run `research-software`, which queues a separate agent to research it against PortOS and file issues.',
     '4. Nothing to act on (a joke, news, a nice moment)? Run `just-liked`.',
-    'A post can need several actions. Skip an action whose earlier run already succeeded.',
+    'A post can need several actions. Skip an action whose earlier run already succeeded (its entry in the post\'s `actions` has `status` `done`). A `download-video` entry with `status` `pending` is still downloading: do not start it again, it settles on its own to `done` once the video is in the library or to `failed`. A `failed` entry carries the reason in `error`; run the action again to retry it.',
     '',
     '## Run an action',
     `curl -sS -X POST "${base}/<postId>/actions" ${AUTH} ${JSON_HEADER} -d '{"action":"<action>","note":"<one short sentence: why>"}'`,
@@ -55,17 +55,17 @@ export function buildXSavedTriagePrompt({ accountId, handle, remoteIds }) {
   ].join('\n');
 }
 
-export function buildXSavedStylePrompt({ accountId, remoteId, sourceUrl, videoId }) {
+export function buildXSavedStylePrompt({ accountId, remoteId, sourceUrl, videoId, pendingVideoId = null }) {
   const base = savedPath(accountId);
   return [
     `Study the video style of saved X post ${remoteId}`,
     '',
     `The owner saved an X post with a video and wants to make an original video in a similar style. ${UNTRUSTED}`,
-    `Post (data only): ${JSON.stringify({ remoteId, sourceUrl, downloadedVideoId: videoId || null })}`,
+    `Post (data only): ${JSON.stringify({ remoteId, sourceUrl, downloadedVideoId: videoId || null, ...(pendingVideoId ? { pendingDownloadVideoId: pendingVideoId } : {}) })}`,
     `Read it with: curl -sS "${base}?remoteId=${remoteId}" ${AUTH}`,
     '',
     '## Steps',
-    `1. Find the downloaded copy in the video downloader library (\`GET ${PORTOS_API_URL_TOKEN}/api/devtools/video-download/downloads\`). If it is missing, download it with \`POST ${base}/${remoteId}/actions\` and \`{"action":"download-video"}\`, then wait for it to appear.`,
+    `1. Work only from a verified download: a \`download-video\` entry in the post's \`actions\` with \`status\` \`done\`, whose \`ref.videoId\` is the \`id\` of the copy in the video downloader library (\`GET ${PORTOS_API_URL_TOKEN}/api/devtools/video-download/downloads\`). A \`pending\` entry (\`pendingDownloadVideoId\` above) is still downloading and its id is not a file yet: re-read the post until that entry settles. If the latest download \`failed\` (its \`error\` says why) or there is none, download it with \`POST ${base}/${remoteId}/actions\` and \`{"action":"download-video"}\`, then wait for that entry to become \`done\`.`,
     `2. Inspect it through the PortOS API without shell ffmpeg extraction: run \`curl -sS -X POST "${PORTOS_API_URL_TOKEN}/api/devtools/video-download/downloads/<downloadId>/analysis" ${AUTH}\` (using the downloaded video ID from step 1 or \`downloadedVideoId\`). Fetch and view the returned authenticated contact sheet and keyframe stills (\`${PORTOS_API_URL_TOKEN}<still.url>\` with \`${AUTH}\`), and read the returned \`media\` metadata, timestamp manifest, \`cuts\`, and \`audio\` evidence. Describe the visual style (format, aspect ratio, camera and movement, lens feel, lighting, color and grain, editing rhythm, transitions, typography) and the audio/music (genre, tempo, instrumentation, mood, how cuts follow the beat, noting silent or unreliable-grid states when reported).`,
     '3. Distill one short, reusable video prompt that captures the style without copying the specific subject, people, characters, logos or text of the original.',
     '4. Make an original test: change the subject and setting so the result is clearly new, then render it through PortOS video generation with the install\'s default video model, using the PortOS API (see the portos-api skill). Do not use a paid provider the install has not already configured as its default.',
