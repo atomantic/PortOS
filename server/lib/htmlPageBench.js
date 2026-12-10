@@ -102,7 +102,8 @@ export function scoreHtmlPage(html) {
   const hasContent = doc.trim().length > 0;
   const external = /(?:src|href)\s*=\s*["']?(?:https?:)?\/\//i.test(doc)
     || /@import\s+(?:url\()?["']?(?:https?:)?\/\//i.test(doc)
-    || /\b(?:fetch|XMLHttpRequest)\b|\bimport\s*\(/.test(doc.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''));
+    // A call, not the word: page text such as a sea state's "fetch" is not a network request.
+    || /\bfetch\s*\(|\bXMLHttpRequest\b|\bimport\s*\(/.test(doc.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''));
   const checks = [
     { id: 'document', label: 'Complete HTML document', ok: /<html[\s>]/i.test(doc) && /<\/html>\s*$/i.test(doc) },
     { id: 'size', label: 'More than a stub', ok: hasContent && doc.length >= HTML_MIN_BYTES },
