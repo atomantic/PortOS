@@ -432,9 +432,9 @@ Previously recorded wake reason (context, not a new request): ${wake?.reason || 
 
 // The trajectory stores UTC instants; without the user's own clock the mind
 // copies them into its notes as "21:09Z". Naming the local time and zone here
-// keeps every time it writes for the user in that zone.
+// keeps the times it writes for the user in that zone.
 export const persistentMindLocalTimeLine = (now, timezone) => (
-  `Current local time: ${formatDateTimeWithZone(now, timezone)} (${timezone}). Write any time you mention in this local time with its zone abbreviation, never UTC.`
+  `Current local time: ${formatDateTimeWithZone(now, timezone)} (${timezone}). In user-facing prose, write times in this timezone with its abbreviation.`
 );
 
 export function buildPersistentMindTurnPrompt({ context, wake, localTimeLine = '', taskCapabilityPrompt, maintenancePrompt = '', issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({ enabled: false }), toolCapabilityPrompt = '# PortOS semantic tools\nSemantic tool access is OFF.', visibilityPrompt = '# Persistent Mind environment visibility\nWorkspace and runtime visibility is unknown.', userActionsPrompt = '', visitContinuationPrompt = '', callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: false }) }) {
