@@ -404,6 +404,15 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     });
     return skipped('security-preflight', { reason: delivered ? 'patch-feedback-delivered' : detail });
   }
+  if (securityPreflight.withheld) {
+    const { scanKey, targetPullRequest: withheldPR, note } = securityPreflight.withheld;
+    await recordPreflightOutcome({
+      requestId: preflightCardId ? preflightCardId.replace(/^preflight-/, '') : `review-withheld-${app.id}-${scanKey}`,
+      taskType, appId: app.id, appName: app.name, targetPullRequest: withheldPR,
+      outcome: 'withheld', reason: securityPreflight.reason, note,
+    });
+    return skipped('security-preflight', { reason: securityPreflight.reason, detail: note });
+  }
   if (securityPreflight.skipped) return skipped('security-preflight', { reason: securityPreflight.reason || null });
   if (!skipPreconditions && shouldSkipForPrecondition(metadata, app, taskType)) return skipped('precondition');
 

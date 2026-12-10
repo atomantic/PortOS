@@ -423,6 +423,18 @@ describe('PullRequestsTab', () => {
     expect(await screen.findByRole('link', { name: /Untrusted:Review: Queued/ })).toBeInTheDocument();
   });
 
+  it('shows an inconclusive security receipt without claiming that a review was posted', async () => {
+    getAppPullRequests.mockResolvedValue(okPayload([{ ...PULL_REQUEST,
+      reviewAction: { taskId: 'preflight-17', status: 'withheld', error: 'No review was posted.' },
+    }]));
+    await renderTab();
+    expect(await screen.findByRole('link', { name: 'View screening record' }))
+      .toHaveAttribute('href', '/cos/tasks?task=preflight-17&source=internal');
+    expect(screen.getByText('Review withheld: screening inconclusive')).toBeInTheDocument();
+    expect(screen.getByText('No review was posted.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Abuse Guard setup' })).not.toBeInTheDocument();
+  });
+
   it('restores the feedback record after reloading the PR list', async () => {
     getAppPullRequests.mockResolvedValue(okPayload([{ ...PULL_REQUEST,
       reviewAction: { taskId: 'preflight-17', status: 'feedback', error: 'Posted a comment review.' },

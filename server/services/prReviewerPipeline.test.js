@@ -867,6 +867,28 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(metadata.pipeline.securityScan.usedLargeInputFallback).toBe(true);
   });
 
+  it('finishes with a withheld receipt rather than handing a valid inconclusive scan to eligibility', async () => {
+    listed(externalPr(12, HEAD_12));
+    const reports = [{
+      ...report(12, HEAD_12, false),
+      layers: { deterministic: 'passed', classifier: 'blocked', verdict: 'validated' },
+      minBenignScore: 0.89871025,
+      securityFindings: [{ severity: 'blocking', category: 'prompt-classifier-confidence' }],
+    }];
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(scanResult({
+      passed: false, code: 'security-scan-findings', reports, reviewedPrs: reports,
+    }));
+    const metadata = preflightMetadata();
+    const result = await runPrReviewerSecurityPreflight('pr-reviewer', APP, metadata, null, schedule());
+    expect(result).toMatchObject({
+      skipped: true, reason: 'security-guard-low-confidence',
+      withheld: { scanKey: 'scan-key-1', targetPullRequest: 12, note: expect.stringContaining('No review was posted') },
+    });
+    expect(metadata.issueWatcher).toBeUndefined();
+    expect(metadata.pipeline.currentStage).not.toBe(1);
+    expect(guardMock.writePublicReviewInputSnapshot).toHaveBeenCalledWith({ scanKey: 'scan-key-1', pullRequests: [] });
+  });
+
   it('writes a synthetic stage-0 result that hands only safe PRs to the gate and applies the next stage as a real hand-off would', async () => {
     listed(externalPr(12, HEAD_12), externalPr(13, HEAD_13));
     const reports = [report(12, HEAD_12, true), report(13, HEAD_13, false)];
