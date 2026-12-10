@@ -1,57 +1,57 @@
 /**
  * Persist reusable text-first voice directions in the Creative Catalog.
  *
- * Storage: `file-primary`, backed up locally and never federated. No audio
- * artifacts or relational links: casting and audition explicitly take copies.
+ * Storage: `db-primary` — machine-local `catalog_voice_designs` rows, included
+ * in database backups and never federated. Casting and audition take copies.
  */
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
-import { PATHS } from '../../lib/fileUtils.js';
-import { createCollectionStore } from '../../lib/collectionStore.js';
+import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { VOICE_DESIGN_ID } from '../../lib/catalog/voiceDesign.js';
+import { toPgJson } from '../../lib/pgJson.js';
 
-export const voiceDesignStore = createCollectionStore({
-  dir: join(PATHS.data, 'catalog-voice-designs'), type: 'catalog-voice-designs',
-  schemaVersion: 1, idPattern: VOICE_DESIGN_ID,
-  sanitizeRecord: row => typeof row?.id === 'string' && VOICE_DESIGN_ID.test(row.id)
-    && typeof row.label === 'string' && typeof row.description === 'string' && typeof row.brief === 'string' ? row : null,
-});
 const PAGE = 30;
-const order = (a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id);
 
 export async function listVoiceDesigns({ q, offset }) {
-  const { records, failedIds } = await voiceDesignStore.loadAllResult();
-  const query = q.toLowerCase();
-  const matching = records.filter(row => [row.label, row.description].some(value => value.toLowerCase().includes(query))).sort(order);
+  const { rows: [{ items, total }] } = await query(`
+    WITH matching AS (
+      SELECT id, label, data FROM catalog_voice_designs
+      WHERE strpos(lower(label), lower($1)) > 0
+        OR strpos(lower(data->>'description'), lower($1)) > 0
+    )
+    SELECT
+      ARRAY(SELECT data FROM matching ORDER BY lower(label), id LIMIT $2 OFFSET $3) AS items,
+      (SELECT count(*)::int FROM matching) AS total
+  `, [q, PAGE, offset]);
   const end = offset + PAGE;
-  return { items: matching.slice(offset, end), nextCursor: end < matching.length ? String(end) : null, total: matching.length, meta: { unavailable: failedIds.length } };
+  return { items, nextCursor: end < total ? String(end) : null, total };
+}
+
+function requireRecord(rows) {
+  if (!rows.length) throw new ServerError('Voice design not found.', { status: 404 });
+  return rows[0].data;
 }
 
 export async function getVoiceDesign(id) {
-  const item = await voiceDesignStore.loadOne(id);
-  if (!item) throw new ServerError('Voice design not found.', { status: 404 });
-  return item;
+  const { rows } = await query('SELECT data FROM catalog_voice_designs WHERE id = $1', [id]);
+  return requireRecord(rows);
 }
 
 export async function createVoiceDesign(input) {
   const id = randomUUID();
   const now = new Date().toISOString();
-  await voiceDesignStore.saveTypeIndex({});
   const item = { ...input, id, createdAt: now, updatedAt: now };
-  await voiceDesignStore.saveOne(id, item);
-  return item;
+  const { rows } = await query('INSERT INTO catalog_voice_designs (id, data) VALUES ($1, $2) RETURNING data',
+    [id, toPgJson(item)]);
+  return rows[0].data;
 }
 
-export function updateVoiceDesign(id, input) {
-  return voiceDesignStore.queueRecordWrite(id, async () => {
-    const previous = await getVoiceDesign(id);
-    const item = { ...previous, ...input, updatedAt: new Date().toISOString() };
-    await voiceDesignStore.saveOneNow(id, item);
-    return item;
-  });
+export async function updateVoiceDesign(id, input) {
+  const patch = { ...input, updatedAt: new Date().toISOString() };
+  const { rows } = await query('UPDATE catalog_voice_designs SET data = data || $2::jsonb WHERE id = $1 RETURNING data',
+    [id, toPgJson(patch)]);
+  return requireRecord(rows);
 }
 
-export function deleteVoiceDesign(id) {
-  return voiceDesignStore.deleteOne(id);
+export async function deleteVoiceDesign(id) {
+  await query('DELETE FROM catalog_voice_designs WHERE id = $1', [id]);
 }

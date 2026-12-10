@@ -31,6 +31,12 @@ export const catalogCommitReceiptsDdl = [
 export const catalogDdl = [
     ...catalogCommitReceiptsDdl,
     ...catalogPendingAppliesDdl,
+    `CREATE TABLE IF NOT EXISTS catalog_voice_designs (
+      id UUID PRIMARY KEY,
+      data JSONB NOT NULL,
+      label TEXT GENERATED ALWAYS AS (data->>'label') STORED NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_catalog_voice_designs_label ON catalog_voice_designs (lower(label), id)`,
     `CREATE TABLE IF NOT EXISTS catalog_scraps (
       id TEXT PRIMARY KEY,
       title TEXT,

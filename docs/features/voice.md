@@ -44,7 +44,7 @@ Open **Create → Catalog → Voices** to keep an instance-local library of name
 
 In a cast member’s **Voice → Voice canon**, **Choose from voice library** copies the direction into the character as an unapproved candidate. That copy follows the character’s normal save and sync behavior. It does not change the assigned speaking voice, and later library edits do not change the character. To hear it, open **Audition in Voice Studio** and explicitly generate a preview. Voice Studio saves previews and their controls separately.
 
-The local, file-primary library lives in `data/catalog-voice-designs/`, outside catalog federation. It is included with ordinary instance file backups. There is no shipped seed.
+The library is stored in the instance’s PostgreSQL database and travels with its database backups. It stays outside catalog federation.
 
 ## Character Voice Studio
 

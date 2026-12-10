@@ -204,7 +204,6 @@ export const CATEGORIES = {
   'python': { label: 'Python Runtime', description: 'Managed virtualenv for local ML tooling — rebuilt on the next Python-backed run (re-downloads several GB of wheels)', archivable: false, deletable: true, purgeScope: 'category' },
   // A pasted or URL-fetched book is the user's only copy — the shelf is not a
   // cache of anything re-fetchable, so it is neither archivable nor deletable.
-  'catalog-voice-designs': { label: 'Catalog Voice Designs', description: 'Personal voice directions saved in Creative Catalog; not regenerable', archivable: false, deletable: false },
   'rapid-reader-library': { label: 'Rapid Reader Shelf', description: 'Saved books for Rapid Reader — pasted and URL-imported prose kept on this machine, not regenerable', archivable: false, deletable: false },
   'repos': { label: 'Cloned Repos', description: 'Git repositories cloned by agents. Managed app checkouts (Eidoverse Worlds and its video repo) are kept on purge',archivable: false, deletable: true, purgeScope: 'category' },
   // Not deletable: user todos, pending CoS action requests and private security

@@ -15,7 +15,7 @@ const EVENTS = [];
 export default function CatalogVoices() {
   const { designId } = useParams();
   const navigate = useNavigate();
-  const [revision, setRevision] = useState(0);
+  const [listChange, setListChange] = useState(null);
   const isNew = designId === 'new';
   const item = useSocketResource(({ signal }) => getVoiceDesign(designId, { silent: true, signal }),
     { events: EVENTS, enabled: Boolean(designId && !isNew), resourceKey: designId });
@@ -27,7 +27,7 @@ export default function CatalogVoices() {
     <div className="@container min-h-0 flex-1 overflow-auto p-4">
       <div className="mx-auto grid max-w-6xl gap-4 @[760px]:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)] items-start">
         <aside className={`min-w-0 rounded-lg border border-port-border p-3 ${designId ? 'order-2 @[760px]:order-0' : ''}`}>
-          <VoiceDesignList key={revision} renderRow={row => <Link to={`${base}/${encodeURIComponent(row.id)}`}
+          <VoiceDesignList change={listChange} renderRow={row => <Link to={`${base}/${encodeURIComponent(row.id)}`}
             aria-current={row.id === designId ? 'page' : undefined}
             className={`block rounded border p-3 break-words ${row.id === designId ? 'border-port-accent' : 'border-port-border hover:border-port-accent'}`}>
             <strong className="block text-sm">{row.label}</strong>
@@ -37,8 +37,8 @@ export default function CatalogVoices() {
         {isNew || selected ? <VoiceDesignEditor key={designId} item={selected} onSaved={saved => {
           if (saved.id === designId) item.updateData(saved);
           else navigate(`${base}/${encodeURIComponent(saved.id)}`, { replace: true });
-          setRevision(value => value + 1);
-        }} onDeleted={() => { navigate(base, { replace: true }); setRevision(value => value + 1); }} />
+          setListChange({ saved });
+        }} onDeleted={() => { setListChange({ removedId: designId }); navigate(base, { replace: true }); }} />
           : designId ? (item.error
             ? <div role="alert" className="space-y-2"><p>Could not open this voice design. It may have been removed.</p>
                 <button type="button" onClick={item.refetch} className={voiceDesignButton}>Retry</button></div>

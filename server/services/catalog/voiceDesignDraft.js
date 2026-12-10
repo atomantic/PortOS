@@ -12,5 +12,5 @@ export async function draftVoiceDesign({ brief, description, feedback, providerI
     providerId, model, effort, fieldLimits: { description: VOICE_DESIGN_DESCRIPTION_MAX },
   });
   if (!result.draft.description.trim()) throw new ServerError('Provider returned an empty voice direction.', { status: 502 });
-  return { ...result, draft: { description: result.draft.description.trim() } };
+  return result;
 }

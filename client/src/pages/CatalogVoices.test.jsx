@@ -41,3 +41,23 @@ it('uses a selected preset, lets me edit the generated description, then saves a
     label: saved.label, brief: saved.brief, description: saved.description,
   }, { silent: true });
 });
+
+it('keeps the search filter and applies the saved response to its visible list row', async () => {
+  const item = { id: 'lantern', label: 'Lantern', brief: '', description: 'Warm low alto.' };
+  const saved = { ...item, description: 'Warm alto with clear consonants.' };
+  api.getVoiceDesign.mockResolvedValue(item);
+  api.listVoiceDesigns.mockResolvedValue({ items: [item], total: 1, nextCursor: null });
+  api.saveVoiceDesign.mockResolvedValue(saved);
+  render(<MemoryRouter initialEntries={['/catalog/voices/lantern']}><Routes>
+    <Route path="/catalog/voices/:designId" element={<CatalogVoices />} />
+  </Routes></MemoryRouter>);
+  fireEvent.change(screen.getByLabelText('Search voices'), { target: { value: 'warm' } });
+  await waitFor(() => expect(api.listVoiceDesigns).toHaveBeenLastCalledWith(
+    expect.objectContaining({ q: 'warm' }), expect.any(Object),
+  ));
+  api.listVoiceDesigns.mockImplementationOnce(() => new Promise(() => {}));
+  fireEvent.change(await screen.findByLabelText('Voice direction'), { target: { value: saved.description } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save voice design' }));
+  expect(await screen.findByText(saved.description, { selector: 'span' })).toBeVisible();
+  expect(screen.getByLabelText('Search voices')).toHaveValue('warm');
+});
