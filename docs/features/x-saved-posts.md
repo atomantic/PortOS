@@ -32,6 +32,8 @@ Each agent that handles a post also files a GitHub issue on PortOS (after search
 
 Every action and its result (with links to the downloaded video, the mood board or the CoS task) is listed under the post. You can run or re-run any action yourself.
 
+A style study stays **Pending** until its CoS task settles, and one post runs one study at a time. The study agent records its reusable prompt and the Video Gen history id of its test render on the post. When its task completes with that result, the study shows **Done** with the prompt (copyable) and an **Open test render** link to that exact clip in Media History. A study whose task is blocked shows **Blocked** with the reason, and returns to **Pending** if the task is retried. A study that finishes without a result, or whose render or task no longer exists, shows **Failed** with the reason. Each attempt keeps its own entry. Every check also settles studies whose task changed while the server was not listening.
+
 ## API
 
 All routes are under `/api/x/accounts/:id/saved` and need host control for writes.
@@ -44,5 +46,6 @@ All routes are under `/api/x/accounts/:id/saved` and need host control for write
 | POST | `/` | `{ url }` add a post |
 | PATCH | `/:remoteId` | `{ state, note }` |
 | POST | `/:remoteId/actions` | `{ action, note, boardId \| boardName }` |
+| POST | `/:remoteId/style-studies/:studyId/result` | `{ prompt, videoHistoryId }` from the style-study agent; the render must exist in Video Gen history |
 
 Post text and links are other people's content. Agent prompts carry only ids and fence the text as untrusted data. Saved posts are stored per install and are not synced to peers, so two machines never repeat the same downloads or tasks.

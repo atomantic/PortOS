@@ -8,6 +8,7 @@ import TabPills from '../ui/TabPills';
 import CollapsibleText from '../ui/CollapsibleText';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatDateTime } from '../../lib/formatters';
+import { copyToClipboard } from '../../lib/clipboard.js';
 import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS } from '../../lib/xSavedPosts.js';
 
 const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
@@ -32,19 +33,36 @@ const intervalLabel = (minutes) => (minutes < 60 ? `${minutes} min` : minutes < 
 const matchesFilter = (post, filter) => filter === 'all'
   || (filter === 'pending' ? post.state === 'new' || post.state === 'triaging' : post.state === filter);
 
+const STATUS_LABELS = {
+  done: { label: 'Done', className: 'text-port-success' },
+  failed: { label: 'Failed', className: 'text-port-error' },
+  pending: { label: 'Pending', className: 'text-port-warning' },
+  blocked: { label: 'Blocked', className: 'text-port-warning' },
+};
+
 function ActionResult({ entry }) {
   const ref = entry.ref || {};
+  const study = entry.status === 'done' ? entry.study : null;
   const link = ref.boardId ? { to: `/mood-boards/${ref.boardId}`, label: 'Open mood board' }
     : ref.videoId ? { to: '/devtools/video-download', label: 'Open video downloads' }
       : ref.taskId ? { to: '/cos/tasks', label: 'Open CoS task' } : null;
+  // Older entries carry no pending state: anything not failed was recorded as done.
+  const status = STATUS_LABELS[entry.status] || STATUS_LABELS.done;
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
-      <span className={entry.status === 'failed' ? 'text-port-error' : 'text-port-success'}>{entry.status === 'failed' ? 'Failed' : 'Done'}</span>
+      <span className={status.className}>{status.label}</span>
       <span className="text-gray-300">{X_SAVED_ACTION_LABELS[entry.action] || entry.action}</span>
       <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
+      {study && <Link className="text-port-accent hover:underline" to={`/media/history?preview=${encodeURIComponent(`video:${study.videoHistoryId}`)}`}>Open test render</Link>}
       {link && <Link className="text-port-accent hover:underline" to={link.to}>{link.label}</Link>}
       {entry.note && <span className="w-full text-gray-500">{entry.note}</span>}
-      {entry.error && <span role="status" className="w-full wrap-anywhere text-port-error">{entry.error}</span>}
+      {study && (
+        <span className="flex w-full items-start gap-2">
+          <span className="wrap-anywhere text-gray-300">Prompt: {study.prompt}</span>
+          <button type="button" className="shrink-0 text-port-accent hover:underline" onClick={() => copyToClipboard(study.prompt, 'Prompt copied')}>Copy prompt</button>
+        </span>
+      )}
+      {entry.error && <span role="status" className={`w-full wrap-anywhere ${entry.status === 'blocked' ? 'text-port-warning' : 'text-port-error'}`}>{entry.error}</span>}
     </li>
   );
 }

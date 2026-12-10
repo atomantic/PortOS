@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
@@ -10,6 +10,8 @@ const api = vi.hoisted(() => ({
 vi.mock('../../services/apiX.js', () => api);
 vi.mock('../../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'mb-1', name: 'Neon nights' }]) }));
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn() }));
+const clipboard = vi.hoisted(() => ({ copyToClipboard: vi.fn() }));
+vi.mock('../../lib/clipboard.js', () => clipboard);
 vi.mock('../../services/socket', () => ({ default: socket }));
 
 const { default: XSavedPanel } = await import('./XSavedPanel.jsx');
@@ -235,4 +237,30 @@ describe('XSavedPanel', () => {
     expect(screen.getByText('Quotes another post (details not captured)')).toBeInTheDocument();
     expect(screen.queryByText('Should not render')).not.toBeInTheDocument();
   });
+
+  it('shows each style study attempt with its own state, and a finished one with its prompt and exact render', async () => {
+    const user = userEvent.setup();
+    const at = '2026-01-01T00:01:00Z';
+    const studyAction = (status, extra) => ({ action: 'study-video-style', status, actor: 'agent', at, ...extra });
+    const actions = [
+      studyAction('done', { ref: { taskId: 'task-legacy' } }),
+      studyAction('done', { ref: { taskId: 'task-1', studyId: 'study-1' }, study: { prompt: 'Grainy handheld night footage', videoHistoryId: 'render-1' } }),
+      studyAction('blocked', { ref: { taskId: 'task-2', studyId: 'study-2' }, error: 'No default video model is configured' }),
+      studyAction('failed', { ref: { taskId: 'task-3', studyId: 'study-3' }, error: 'The study finished without reporting its reusable prompt and render.' }),
+      studyAction('pending', { ref: { taskId: 'task-4', studyId: 'study-4' } }),
+    ];
+    api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions }] });
+    renderPanel();
+    const items = within(await screen.findByRole('article')).getAllByRole('listitem');
+    expect(items.map((item) => item.firstChild.textContent)).toEqual(['Done', 'Done', 'Blocked', 'Failed', 'Pending']);
+    // Only the attempt that reported a render links to it; a legacy entry keeps its task link.
+    expect(within(items[0]).queryByRole('link', { name: 'Open test render' })).toBeNull();
+    expect(within(items[1]).getByRole('link', { name: 'Open test render' })).toHaveAttribute('href', '/media/history?preview=video%3Arender-1');
+    expect(within(items[1]).getByText('Prompt: Grainy handheld night footage')).toBeInTheDocument();
+    await user.click(within(items[1]).getByRole('button', { name: 'Copy prompt' }));
+    expect(clipboard.copyToClipboard).toHaveBeenCalledWith('Grainy handheld night footage', 'Prompt copied');
+    expect(within(items[2]).getByText('No default video model is configured')).toBeInTheDocument();
+    for (const item of items.slice(2)) expect(within(item).queryByRole('link', { name: 'Open test render' })).toBeNull();
+  });
 });
+

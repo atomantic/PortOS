@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildXSavedResearchPrompt, buildXSavedTriagePrompt } from './xSavedPrompts.js';
+import { buildXSavedResearchPrompt, buildXSavedStylePrompt, buildXSavedTriagePrompt } from './xSavedPrompts.js';
 
 describe('xSavedPrompts', () => {
   it('tells the triage agent to treat replyParent and quotedPost as untrusted context while keeping actions scoped to the saved post', () => {
@@ -43,4 +43,19 @@ describe('xSavedPrompts', () => {
     expect(withoutQuote).toContain('"repositories":["example-org/direct-repo"]');
     expect(withoutQuote).not.toContain('"quotedPost"');
   });
+
+  it('tells the style study where to record its prompt and render for this attempt', () => {
+    const prompt = buildXSavedStylePrompt({
+      accountId: '00000000-0000-4000-8000-000000000001',
+      remoteId: '30003',
+      sourceUrl: 'https://x.com/example_user/status/30003',
+      videoId: null,
+      studyId: '00000000-0000-4000-8000-0000000000aa',
+    });
+    expect(prompt).toContain('/api/x/accounts/00000000-0000-4000-8000-000000000001/saved/30003/style-studies/00000000-0000-4000-8000-0000000000aa/result');
+    expect(prompt).toContain('"videoHistoryId":"<Video Gen history id of the render>"');
+    // The curl payload is single-quoted in the shell, so the template itself must not contain one.
+    expect(prompt.match(/-d '([^']*)'/)?.[1]).toContain('"prompt"');
+  });
 });
+

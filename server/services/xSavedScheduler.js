@@ -7,7 +7,8 @@
  */
 import { schedule } from './eventScheduler.js';
 import { emitToOperators } from './socketIo.js';
-import { checkDueSavedWatches, onXSavedChanged } from './xSaved.js';
+import { cosEvents } from './cos/cosEvents.js';
+import { checkDueSavedWatches, onXSavedChanged, settleXSavedTaskChange } from './xSaved.js';
 
 const EVENT_ID = 'x-saved-watch';
 const TICK_MS = 5 * 60_000;
@@ -17,6 +18,12 @@ export function startXSavedWatchScheduler() {
   if (started) return;
   started = true;
   onXSavedChanged((accountId) => emitToOperators('x:changed', { accountId }));
+  // A style study settles from its CoS task; each check also reconciles any change this missed.
+  cosEvents.on('tasks:changed', (change) => {
+    settleXSavedTaskChange(change)?.catch((error) => {
+      console.error(`❌ X saved style study settlement failed: ${error?.message || error}`);
+    });
+  });
   schedule({
     id: EVENT_ID,
     type: 'interval',

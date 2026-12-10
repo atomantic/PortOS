@@ -40,7 +40,7 @@ export function buildXSavedTriagePrompt({ accountId, handle, remoteIds }) {
     '2. Images that fit a mood board? Run `add-to-mood-board` with the `boardId` of a fitting board (list them with `GET /api/mood-boards?view=summary`), or with a short `boardName` to start a new board when none fits.',
     '3. Software, a model, a tool or a code repository that PortOS could use or learn from? Run `research-software`, which queues a separate agent to research it against PortOS and file issues.',
     '4. Nothing to act on (a joke, news, a nice moment)? Run `just-liked`.',
-    'A post can need several actions. Skip an action whose earlier run already succeeded.',
+    'A post can need several actions. Skip an action whose earlier run already succeeded. A `pending` style study is still running: do not start another for that post.',
     '',
     '## Run an action',
     `curl -sS -X POST "${base}/<postId>/actions" ${AUTH} ${JSON_HEADER} -d '{"action":"<action>","note":"<one short sentence: why>"}'`,
@@ -55,7 +55,7 @@ export function buildXSavedTriagePrompt({ accountId, handle, remoteIds }) {
   ].join('\n');
 }
 
-export function buildXSavedStylePrompt({ accountId, remoteId, sourceUrl, videoId }) {
+export function buildXSavedStylePrompt({ accountId, remoteId, sourceUrl, videoId, studyId }) {
   const base = savedPath(accountId);
   return [
     `Study the video style of saved X post ${remoteId}`,
@@ -69,7 +69,8 @@ export function buildXSavedStylePrompt({ accountId, remoteId, sourceUrl, videoId
     '2. Watch it properly: extract frames across the whole clip with ffmpeg and look at them, and listen to or analyze the audio track. Describe the visual style (format, aspect ratio, camera and movement, lens feel, lighting, color and grain, editing rhythm, transitions, typography) and the music (genre, tempo, instrumentation, mood, how cuts follow the beat).',
     '3. Distill one short, reusable video prompt that captures the style without copying the specific subject, people, characters, logos or text of the original.',
     '4. Make an original test: change the subject and setting so the result is clearly new, then render it through PortOS video generation with the install\'s default video model, using the PortOS API (see the portos-api skill). Do not use a paid provider the install has not already configured as its default.',
-    '5. Write a short report with the style notes, the distilled prompt, the variation you rendered and where the result is in PortOS so the owner can review it.',
+    `5. Record the result on the saved post so the owner can open it from there: \`curl -sS -X POST "${base}/${remoteId}/style-studies/${studyId}/result" ${AUTH} ${JSON_HEADER} -d '{"prompt":"<the distilled prompt>","videoHistoryId":"<Video Gen history id of the render>"}'\`. The history id is the \`id\` of the render's entry in \`GET ${PORTOS_API_URL_TOKEN}/api/video-gen/history\`. The study only counts as finished with this result; if you could not render, skip this step and say why in your report.`,
+    '6. Write a short report with the style notes, the distilled prompt, the variation you rendered and where the result is in PortOS so the owner can review it.',
     'Only make the test video. Do not publish or post it anywhere.',
     '',
     ...IMPROVE_PORTOS,

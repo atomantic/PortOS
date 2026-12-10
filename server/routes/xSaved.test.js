@@ -6,7 +6,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 vi.mock('../services/x.js', () => ({}));
 const xSaved = vi.hoisted(() => ({
   getSavedWatch: vi.fn(), listSavedPosts: vi.fn(), updateSavedWatch: vi.fn(), checkSavedPosts: vi.fn(),
-  addSavedPost: vi.fn(), updateSavedPost: vi.fn(), runSavedPostAction: vi.fn(),
+  addSavedPost: vi.fn(), updateSavedPost: vi.fn(), runSavedPostAction: vi.fn(), reportStyleStudyResult: vi.fn(),
 }));
 vi.mock('../services/xSaved.js', () => xSaved);
 
@@ -111,4 +111,21 @@ describe('saved X post routes', () => {
     expect(xSaved.updateSavedPost).toHaveBeenCalledWith(ACCOUNT, '9', { state: 'done', note: 'kept' }, { actor: 'operator' });
     expect((await request(app).patch(`${base}/9`).send({})).status).toBe(400);
   });
+
+  it('records a style study result only with a valid study id and a bounded prompt and render id', async () => {
+    const studyId = '00000000-0000-4000-8000-0000000000aa';
+    const url = `${base}/123/style-studies/${studyId}/result`;
+    xSaved.reportStyleStudyResult.mockResolvedValue({ post: {}, result: { status: 'pending' } });
+    const body = { prompt: 'Grainy handheld night footage', videoHistoryId: '00000000-0000-4000-8000-0000000000bb' };
+    expect((await request(app).post(url).send(body)).status).toBe(200);
+    expect(xSaved.reportStyleStudyResult).toHaveBeenCalledWith(ACCOUNT, '123', studyId, body);
+
+    expect((await request(app).post(`${base}/123/style-studies/not-a-uuid/result`).send(body)).status).toBe(400);
+    expect((await request(app).post(url).send({ ...body, prompt: '' })).status).toBe(400);
+    expect((await request(app).post(url).send({ ...body, prompt: 'x'.repeat(2_001) })).status).toBe(400);
+    expect((await request(app).post(url).send({ ...body, videoHistoryId: '../etc/passwd' })).status).toBe(400);
+    expect((await request(app).post(url).send({ ...body, status: 'done' })).status).toBe(400);
+    expect(xSaved.reportStyleStudyResult).toHaveBeenCalledTimes(1);
+  });
 });
+

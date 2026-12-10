@@ -20,6 +20,8 @@ const cos = vi.hoisted(() => ({ addTask: vi.fn(), getTaskById: vi.fn() }));
 vi.mock('./cos/cosTaskStore.js', () => cos);
 const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn() }));
 vi.mock('./videoDownload.js', () => downloads);
+const videoHistory = vi.hoisted(() => ({ getHistoryItem: vi.fn() }));
+vi.mock('./videoGen/history.js', () => videoHistory);
 
 const mind = vi.hoisted(() => ({
   getPersistentMindState: vi.fn(async () => ({ enabled: true, started: true, status: 'idle' })),
@@ -268,4 +270,62 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(cos.addTask.mock.calls[0][0].description).toContain('"repositories":[]');
     expect(cos.addTask.mock.calls[0][0].description).toContain('"quotedPost":{"statusId":"501","url":"https://x.com/i/status/501","repositories":["example-org/example-cli"],"software":true}');
   });
+
+  it('keeps a style study pending until its task settles, then shows its prompt and exact render', async () => {
+    const remoteId = '700';
+    const renderId = '00000000-0000-4000-8000-0000000000cc';
+    const study = { prompt: 'Grainy handheld night footage, cuts on the beat', videoHistoryId: renderId };
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    // An entry written before studies settled reads as before and is never rewritten.
+    const legacy = { action: 'study-video-style', status: 'done', actor: 'agent', at: '2026-01-01T00:00:00.000Z', note: '', ref: { taskId: 'task-legacy', duplicate: false } };
+    await query('UPDATE x_saved_posts SET actions = $3 WHERE account_id = $1 AND remote_id = $2', [accountId, remoteId, JSON.stringify([legacy])]);
+
+    cos.addTask.mockResolvedValueOnce({ id: 'task-study-1' });
+    const { result: queued } = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' }, { actor: 'agent' });
+    const studyId = queued.ref.studyId;
+    expect(queued).toMatchObject({ status: 'pending', ref: { taskId: 'task-study-1', studyId: expect.any(String) } });
+    expect(cos.addTask.mock.calls[0][0].metadata).toEqual({ xSaved: { accountId, action: 'study-video-style', remoteIds: [remoteId], studyId } });
+    expect(cos.addTask.mock.calls[0][0].description).toContain(`/style-studies/${studyId}/result`);
+    await expect(xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' })).rejects.toMatchObject({ status: 409 });
+
+    videoHistory.getHistoryItem.mockResolvedValue(null);
+    await expect(xSaved.reportStyleStudyResult(accountId, remoteId, studyId, study)).rejects.toMatchObject({ status: 422 });
+    await expect(xSaved.reportStyleStudyResult(accountId, remoteId, randomUUID(), study)).rejects.toMatchObject({ status: 404 });
+    videoHistory.getHistoryItem.mockResolvedValue({ id: renderId });
+    const { result: reported } = await xSaved.reportStyleStudyResult(accountId, remoteId, studyId, study);
+    expect(reported).toMatchObject({ status: 'pending', study });
+
+    const task = (id, status, attempt, extra = {}) => ({ id, status, metadata: { xSaved: { accountId, action: 'study-video-style', remoteIds: [remoteId], studyId: attempt }, ...extra } });
+    // A change carrying another attempt's id cannot settle this one.
+    await xSaved.settleXSavedTaskChange({ action: 'updated', task: task('task-study-1', 'completed', randomUUID()) });
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions[1].status).toBe('pending');
+    await xSaved.settleXSavedTaskChange({ action: 'updated', task: task('task-study-1', 'completed', studyId) });
+    const [settled] = await xSaved.listSavedPosts(accountId, { remoteId });
+    expect(settled.actions[0]).toEqual(legacy);
+    expect(settled.actions[1]).toMatchObject({ status: 'done', study, settledAt: expect.any(String) });
+    // Replays are harmless, including a later blocked change and a re-report of the same result.
+    await xSaved.settleXSavedTaskChange({ action: 'updated', task: task('task-study-1', 'blocked', studyId) });
+    await xSaved.reportStyleStudyResult(accountId, remoteId, studyId, study);
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual(settled.actions);
+    await expect(xSaved.reportStyleStudyResult(accountId, remoteId, studyId, { ...study, prompt: 'Something else' })).rejects.toMatchObject({ status: 409 });
+
+    // A second attempt is its own task: blocked shows its reason, and finishing without a result fails it.
+    cos.addTask.mockResolvedValueOnce({ id: 'task-study-2' });
+    const { result: second } = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' });
+    await xSaved.settleXSavedTaskChange({ action: 'updated', task: task('task-study-2', 'blocked', second.ref.studyId, { blockedReason: 'No default video model is configured' }) });
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions[2]).toMatchObject({ status: 'blocked', error: 'No default video model is configured' });
+    await xSaved.settleXSavedTaskChange({ action: 'updated', task: task('task-study-2', 'completed', second.ref.studyId) });
+    const [afterSecond] = await xSaved.listSavedPosts(accountId, { remoteId });
+    expect(afterSecond.actions[2]).toMatchObject({ status: 'failed', error: expect.stringContaining('without reporting') });
+    expect(afterSecond.actions[1]).toEqual(settled.actions[1]);
+
+    // A study whose task vanished while nothing listened settles on the next check.
+    cos.addTask.mockResolvedValueOnce({ id: 'task-study-3' });
+    await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' });
+    cos.getTaskById.mockImplementation(async (id) => (id === 'task-study-3' ? null : { id, status: 'pending' }));
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+    await xSaved.checkSavedPosts(accountId);
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions[3]).toMatchObject({ status: 'failed', error: 'The study task no longer exists.' });
+  });
 });
+
