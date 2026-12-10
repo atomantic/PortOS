@@ -69,7 +69,7 @@ describe('<MusicCodeStudio>', () => {
     createTrack.mockResolvedValue({ id: 'track-1' });
     renderAt('/music/code');
     expect(createTrack).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Ask the AI'), { target: { value: 'Night drive\nwith filtered chords' } });
+    fireEvent.change(screen.getByLabelText('Ask for a change to this track'), { target: { value: 'Night drive\nwith filtered chords' } });
     expect(screen.getByTestId('description')).toHaveTextContent('Night drive');
     let first;
     let second;

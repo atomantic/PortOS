@@ -78,12 +78,12 @@ export default function MusicCodeStudio() {
         briefField={(
           <AutoSizeTextarea
             id="music-code-brief"
-            aria-label="Ask the AI"
+            aria-label="Ask for a change to this track"
             value={brief}
             onChange={(event) => setBrief(event.target.value)}
             rows={1}
             maxLength={BRIEF_MAX}
-            placeholder="Ask the AI for a song or a change…"
+            placeholder="Ask for a change to this track…"
             className={FIELD_CLASS}
           />
         )}
