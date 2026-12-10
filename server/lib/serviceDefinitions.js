@@ -203,8 +203,8 @@ export const SERVICE_DEFINITIONS = Object.freeze([
     harnessOnly: 'kimi',
     piProvider: 'kimi-coding',
   }),
-  // The three hosted gateways, in the order `PROVIDER_GATEWAYS` has always
-  // listed them — registry order breaks a tie on a record carrying two markers.
+  // Hosted gateways, in the order `PROVIDER_GATEWAYS` lists them (registry
+  // order breaks a tie on a record carrying two markers).
   definition({
     id: 'orcarouter',
     label: 'OrcaRouter',
@@ -238,6 +238,17 @@ export const SERVICE_DEFINITIONS = Object.freeze([
     catalog: { strategy: 'probe' },
     gateway: Object.freeze({ apiKeyEnv: 'NVIDIA_API_KEY' }),
     piProvider: 'nvidia',
+  }),
+  // Nodecode Cyber v1 (https://nodecode.ai/docs/cyber) - OpenAI-compatible API.
+  definition({
+    id: 'nodecode',
+    label: 'Nodecode',
+    family: 'api-key',
+    transports: { openai: { defaultBaseUrl: 'https://api.nodecode.ai/v1' } },
+    credential: { envVars: ['NODECODE_API_KEY'], keyUrl: 'https://nodecode.ai/account/keys' },
+    plans: PAID,
+    catalog: { strategy: 'probe' },
+    gateway: Object.freeze({ apiKeyEnv: 'NODECODE_API_KEY' }),
   }),
   definition({
     id: 'opencode-zen',

@@ -249,6 +249,22 @@ describe('buildOpencodeEnvVars', () => {
     expect(provider.effort).toBe('medium');
   });
 
+  it('builds OpenCode env vars for a Nodecode gateway wrapper', () => {
+    const env = buildOpencodeEnvVars({
+      command: 'opencode',
+      gatewayBacked: 'nodecode',
+      models: ['nodecode-cyber-v1'],
+      defaultModel: 'nodecode-cyber-v1',
+      apiKey: 'sk-nc-test',
+    }, 'nodecode-cyber-v1');
+    const cfg = JSON.parse(env.OPENCODE_CONFIG_CONTENT);
+    expect(env.NODECODE_API_KEY).toBe('sk-nc-test');
+    expect(cfg.provider.nodecode.options.baseURL).toBe('https://api.nodecode.ai/v1');
+    expect(cfg.provider.nodecode.options.apiKey).toBe('sk-nc-test');
+    expect(cfg.provider.nodecode.models['nodecode-cyber-v1']).toBeDefined();
+    expect(cfg.small_model).toBe('nodecode/nodecode-cyber-v1');
+  });
+
   it('leaves an effort the run model accepts exactly as stored', () => {
     const cfg = JSON.parse(buildOpencodeEnvVars({
       command: 'opencode',

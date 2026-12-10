@@ -205,6 +205,7 @@ describe('generationControlsFor', () => {
     // Same posture for every gateway: upstream models own their reasoning switch.
     ['OpenCode OpenRouter', { id: 'opencode-openrouter', type: 'tui', command: 'opencode', gatewayBacked: 'openrouter' }, { temperature: true, topP: true, thinking: false }],
     ['OpenCode NVIDIA NIM', { id: 'opencode-nvidia-nim', type: 'tui', command: 'opencode', gatewayBacked: 'nvidia-nim' }, { temperature: true, topP: true, thinking: false }],
+    ['OpenCode Nodecode', { id: 'opencode-nodecode', type: 'tui', command: 'opencode', gatewayBacked: 'nodecode' }, { temperature: true, topP: true, thinking: false }],
     ['cloud API provider', { id: 'anthropic', type: 'api', endpoint: 'https://api.anthropic.com/v1' }, null],
     ['vendor CLI', { id: 'claude-code', type: 'cli', command: 'claude' }, null],
   ])('%s', (_label, provider, expected) => {
@@ -1035,10 +1036,11 @@ describe('supportsModelRefresh', () => {
       'claude-sglang', 'claude-sglang-tui', 'claude-splash', 'codex', 'codex-lmstudio',
       'codex-ollama', 'codex-tui',
       'cursor-cli',
-      'cursor-tui', 'grok', 'llama-server', 'lmstudio', 'mkserve', 'mtplx', 'nvidia-nim', 'ollama',
+      'cursor-tui', 'grok', 'llama-server', 'lmstudio', 'mkserve', 'mtplx', 'nodecode', 'nvidia-nim', 'ollama',
       'opencode-llama-tui',
       'opencode-lmstudio', 'opencode-lmstudio-tui',
       'opencode-mkserve', 'opencode-mkserve-tui', 'opencode-mtplx', 'opencode-mtplx-tui',
+      'opencode-nodecode', 'opencode-nodecode-tui',
       'opencode-nvidia-nim', 'opencode-nvidia-nim-tui',
       'opencode-ollama',
       'opencode-ollama-tui', 'opencode-openrouter', 'opencode-openrouter-tui',
