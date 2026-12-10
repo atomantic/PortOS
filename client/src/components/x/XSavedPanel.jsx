@@ -27,6 +27,7 @@ const TRIAGE_OPTIONS = [
   { value: 'manual', label: 'Only me, here' },
 ];
 const STATE_LABELS = { new: 'Needs a decision', triaging: 'Agent triaging', done: 'Done', baseline: 'Saved before watching' };
+const CANONICAL_PARENT_URL = /^https:\/\/x\.com\/i\/status\/\d{1,25}$/;
 const intervalLabel = (minutes) => (minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${minutes / 60} h` : 'Daily');
 const matchesFilter = (post, filter) => filter === 'all'
   || (filter === 'pending' ? post.state === 'new' || post.state === 'triaging' : post.state === filter);
@@ -75,6 +76,26 @@ function MoodBoardPicker({ boards, busy, onPick, onCancel }) {
   );
 }
 
+function ReplyParentContext({ parent }) {
+  if (!parent || typeof parent !== 'object' || typeof parent.url !== 'string' || !CANONICAL_PARENT_URL.test(parent.url)) {
+    return null;
+  }
+  const hasText = typeof parent.text === 'string' && parent.text.trim().length > 0;
+  return (
+    <div className="mt-2 rounded border border-port-border bg-port-bg/60 p-2 text-xs text-gray-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-gray-400">
+        <span className="flex flex-wrap items-center gap-2">
+          <span>Replying to {parent.authorHandle ? `@${parent.authorHandle}` : 'parent post'}</span>
+          {parent.hasVideo && <span className={chipClass}><Video size={12} />Parent video</span>}
+          {parent.imageCount > 0 && <span className={chipClass}><Image size={12} />Parent {parent.imageCount} image{parent.imageCount === 1 ? '' : 's'}</span>}
+        </span>
+        <a className="inline-flex items-center gap-1 text-port-accent hover:underline" href={parent.url} target="_blank" rel="noreferrer">View parent on X<ExternalLink size={12} /></a>
+      </div>
+      {hasText && <CollapsibleText className="mt-1 whitespace-pre-wrap wrap-anywhere text-xs text-gray-300" text={parent.text} lines={2} />}
+    </div>
+  );
+}
+
 function SavedPostCard({ post, busy, boards, onAction, onState }) {
   const [pickingBoard, setPickingBoard] = useState(false);
   const signals = post.signals || {};
@@ -93,6 +114,7 @@ function SavedPostCard({ post, busy, boards, onAction, onState }) {
         <a className="inline-flex items-center gap-1 text-port-accent hover:underline" href={post.sourceUrl} target="_blank" rel="noreferrer">Open on X<ExternalLink size={12} /></a>
       </div>
       {post.body ? <CollapsibleText className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-gray-200" text={post.body} lines={3} /> : <p className="mt-2 text-sm text-gray-500">(no text captured)</p>}
+      <ReplyParentContext parent={signals.replyParent} />
       <div className="mt-2 flex flex-wrap gap-2">
         {signals.readable === false && <span className={chipClass}>Could not inspect this post</span>}
         {signals.hasVideo && <span className={chipClass}><Video size={12} />Video</span>}

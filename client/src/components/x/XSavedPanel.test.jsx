@@ -64,4 +64,66 @@ describe('XSavedPanel', () => {
     expect(api.updateXSavedWatch).toHaveBeenCalledWith(account.id, { enabled: true }, { silent: true });
     await waitFor(() => expect(screen.getByLabelText('Watch automatically')).toBeChecked());
   });
+
+  it('renders embedded reply-parent context, id-only parents, and older rows without parent metadata', async () => {
+    const replyWithVideoParent = {
+      ...videoPost,
+      remoteId: '50',
+      body: 'Wait until the ending',
+      signals: {
+        readable: true,
+        hasVideo: false,
+        imageCount: 0,
+        repos: [],
+        software: false,
+        replyParent: {
+          statusId: '9001',
+          url: 'https://x.com/i/status/9001',
+          authorHandle: 'parent_creator',
+          text: 'Original demo video thread',
+          hasVideo: true,
+          imageCount: 0,
+        },
+      },
+      suggestions: [{ action: 'just-liked', reason: 'No media or software link was found.' }],
+    };
+    const idOnlyReply = {
+      ...videoPost,
+      remoteId: '51',
+      body: 'Exactly this',
+      signals: {
+        readable: true,
+        hasVideo: false,
+        imageCount: 0,
+        repos: [],
+        software: false,
+        replyParent: {
+          statusId: '9002',
+          url: 'https://x.com/i/status/9002',
+        },
+      },
+      suggestions: [{ action: 'just-liked', reason: 'No media or software link was found.' }],
+    };
+    const olderRowWithoutParent = {
+      ...videoPost,
+      remoteId: '52',
+      body: 'Standalone older row',
+      signals: { readable: true, hasVideo: false, imageCount: 0, repos: [], software: false },
+      suggestions: [{ action: 'just-liked', reason: 'No media or software link was found.' }],
+    };
+    api.getXSaved.mockResolvedValue({ watch, posts: [replyWithVideoParent, idOnlyReply, olderRowWithoutParent] });
+    renderPanel();
+
+    expect(await screen.findByText('Original demo video thread')).toBeInTheDocument();
+    expect(screen.getByText('Replying to @parent_creator')).toBeInTheDocument();
+    expect(screen.getByText('Parent video')).toBeInTheDocument();
+    expect(screen.queryByText('Video')).not.toBeInTheDocument();
+
+    expect(screen.getByText('Replying to parent post')).toBeInTheDocument();
+    const parentLinks = screen.getAllByRole('link', { name: /View parent on X/ });
+    expect(parentLinks).toHaveLength(2);
+    expect(parentLinks[0]).toHaveAttribute('href', 'https://x.com/i/status/9001');
+    expect(parentLinks[1]).toHaveAttribute('href', 'https://x.com/i/status/9002');
+    expect(screen.getByText('Standalone older row')).toBeInTheDocument();
+  });
 });

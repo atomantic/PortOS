@@ -31,10 +31,37 @@ describe('saved X post routes', () => {
 
   it('lists posts with the watch, filtered by a validated state', async () => {
     xSaved.getSavedWatch.mockResolvedValue({ enabled: true });
-    xSaved.listSavedPosts.mockResolvedValue([{ remoteId: '1' }]);
+    const posts = [
+      {
+        remoteId: '1',
+        signals: {
+          readable: true,
+          hasVideo: false,
+          imageCount: 0,
+          links: [],
+          repos: [],
+          software: false,
+          replyParent: {
+            statusId: '100',
+            url: 'https://x.com/i/status/100',
+            authorHandle: 'parent_author',
+            text: 'Parent clip excerpt',
+            hasVideo: true,
+            imageCount: 0,
+          },
+        },
+        suggestions: [{ action: 'just-liked', reason: 'No media or software link was found.' }],
+      },
+      {
+        remoteId: '2',
+        signals: { readable: true, hasVideo: true, imageCount: 0, links: [], repos: [], software: false },
+        suggestions: [{ action: 'download-video', reason: 'The post has a video.' }],
+      },
+    ];
+    xSaved.listSavedPosts.mockResolvedValue(posts);
     const ok = await request(app).get(`${base}?state=new`);
     expect(ok.status).toBe(200);
-    expect(ok.body).toEqual({ watch: { enabled: true }, posts: [{ remoteId: '1' }] });
+    expect(ok.body).toEqual({ watch: { enabled: true }, posts });
     expect(xSaved.listSavedPosts).toHaveBeenCalledWith(ACCOUNT, { state: 'new' });
     expect((await request(app).get(`${base}?state=bogus`)).status).toBe(400);
     expect((await request(app).get('/api/x/accounts/not-a-uuid/saved')).status).toBe(400);

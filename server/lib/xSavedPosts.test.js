@@ -35,6 +35,97 @@ describe('saved X post triage signals', () => {
     expect(repoFromUrl('https://user:pw@github.com/a/b')).toBeNull();
     expect(repoFromUrl('https://gitlab.com/group/project.git')).toEqual({ forge: 'gitlab', slug: 'group/project' });
   });
+
+  it('derives immediate reply-parent context with video without changing the saved reply video eligibility', () => {
+    const longText = `Demo clip\0 ${'a'.repeat(450)}`;
+    const json = {
+      id_str: '20001',
+      text: 'This is wild!',
+      in_reply_to_status_id_str: '10001',
+      in_reply_to_screen_name: 'ParentCreator',
+      parent: {
+        id_str: '10001',
+        user: { screen_name: 'ParentCreator' },
+        text: longText,
+        video: { variants: [] },
+        mediaDetails: [{ type: 'video' }],
+      },
+      entities: { urls: [] },
+    };
+    const signals = deriveXSavedSignals(json);
+    expect(signals.hasVideo).toBe(false);
+    expect(signals.imageCount).toBe(0);
+    expect(signals.replyParent).toMatchObject({
+      statusId: '10001',
+      url: 'https://x.com/i/status/10001',
+      authorHandle: 'parentcreator',
+      hasVideo: true,
+      imageCount: 0,
+    });
+    expect(signals.replyParent.text.length).toBeLessThanOrEqual(400);
+    expect(signals.replyParent.text.endsWith('…')).toBe(true);
+    expect(signals.replyParent.text).not.toContain('\0');
+    expect(actions(json)).toEqual(['just-liked']);
+  });
+
+  it('retains a link-only parent summary when only the parent id is available or embedded parent mismatches', () => {
+    const idOnly = deriveXSavedSignals({
+      id_str: '20002',
+      text: 'Agreed',
+      in_reply_to_status_id_str: '10002',
+      in_reply_to_screen_name: 'ExampleParent',
+    });
+    expect(idOnly.replyParent).toEqual({
+      statusId: '10002',
+      url: 'https://x.com/i/status/10002',
+      authorHandle: 'exampleparent',
+    });
+
+    const mismatched = deriveXSavedSignals({
+      id_str: '20003',
+      text: 'Agreed',
+      in_reply_to_status_id_str: '10003',
+      parent: { id_str: '99999', text: 'Unrelated post', video: { variants: [] } },
+    });
+    expect(mismatched.replyParent).toEqual({
+      statusId: '10003',
+      url: 'https://x.com/i/status/10003',
+    });
+  });
+
+  it('ignores invalid parent metadata and omits parent context on standalone posts', () => {
+    expect(deriveXSavedSignals({ id_str: '20004', text: 'standalone' }).replyParent).toBeUndefined();
+    expect(deriveXSavedSignals({
+      id_str: '20005',
+      text: 'bad id',
+      in_reply_to_status_id_str: 'https://evil.example/status/1',
+      parent: { id_str: '10005', text: 'should not attach' },
+    }).replyParent).toBeUndefined();
+    expect(deriveXSavedSignals({
+      id_str: '20006',
+      text: 'non-string id',
+      in_reply_to_status_id_str: 10006,
+    }).replyParent).toBeUndefined();
+    expect(deriveXSavedSignals({
+      id_str: '20007',
+      text: 'self-reply',
+      in_reply_to_status_id_str: '20007',
+    }).replyParent).toBeUndefined();
+    expect(deriveXSavedSignals({
+      id_str: '20008',
+      text: 'bad embedded id',
+      parent: { id_str: '../admin', text: 'invalid' },
+    }).replyParent).toBeUndefined();
+    expect(deriveXSavedSignals({
+      id_str: '20009',
+      text: 'bad handle, valid id',
+      in_reply_to_status_id_str: '10009',
+      in_reply_to_screen_name: 'not a valid handle!',
+    }).replyParent).toEqual({
+      statusId: '10009',
+      url: 'https://x.com/i/status/10009',
+    });
+  });
 });
 
 describe('saved X post watch settings', () => {
