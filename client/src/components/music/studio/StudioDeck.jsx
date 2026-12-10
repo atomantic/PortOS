@@ -28,12 +28,12 @@ import { formatTimecode } from '../../../lib/formatters';
 import { Loader2, Pause, Play, Square } from '../../icons';
 import { GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 import {
-  WALZER_DEFAULT_INTENSITY as DEFAULT_INTENSITY,
-  clampWalzerIntensity as clampIntensity,
-  readWalzerPreview as readScorePreview,
-  walzerBarAt as barAt,
-  walzerSeekSeconds as seekSeconds,
-} from '../walzerLanes';
+  SCORE_DEFAULT_INTENSITY as DEFAULT_INTENSITY,
+  clampScoreIntensity as clampIntensity,
+  readScorePreview,
+  scoreBarAt as barAt,
+  scoreSeekSeconds as seekSeconds,
+} from './scoreLanes';
 import { decibelLevel, drawLane, drawRidgeline, fitCanvas, spectrumBands, spectrumPosition } from './studioCanvas';
 import { studioColor } from './studioCode';
 

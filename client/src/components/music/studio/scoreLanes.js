@@ -1,5 +1,5 @@
 /**
- * Lane picture for a validated Walzer score (#22109).
+ * Lane picture for a validated song score.
  *
  * Occupancy comes from the score's own events (which bars each named track
  * sounds in), not from a second render. Tracks keep source order. A track
@@ -7,8 +7,8 @@
  * Intensity groups are the tracks that carry a numeric entry threshold.
  */
 
-/** Matches the pinned player's default intensity (walzerjs 0.2.0). */
-export const WALZER_DEFAULT_INTENSITY = 0.7;
+/** The player's default intensity. */
+export const SCORE_DEFAULT_INTENSITY = 0.7;
 
 const finite = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
@@ -16,13 +16,13 @@ const finite = (value) => (typeof value === 'number' && Number.isFinite(value) ?
  * One hue per lane, shared by its name and the bars it occupies.
  * The step is coprime with 360 so neighboring parts stay distinct.
  */
-export function walzerLaneColor(index) {
+export function scoreLaneColor(index) {
   const hue = (Math.max(0, index) * 47) % 360;
   return `hsl(${hue} 62% 52%)`;
 }
 
-export function clampWalzerIntensity(value) {
-  return finite(value) === null ? WALZER_DEFAULT_INTENSITY : Math.min(1, Math.max(0, value));
+export function clampScoreIntensity(value) {
+  return finite(value) === null ? SCORE_DEFAULT_INTENSITY : Math.min(1, Math.max(0, value));
 }
 
 /**
@@ -30,7 +30,7 @@ export function clampWalzerIntensity(value) {
  * Returns `readable: false` when tempo or length cannot be trusted; lanes
  * stay empty in that case.
  */
-export function readWalzerPreview(score) {
+export function readScorePreview(score) {
   const empty = {
     readable: false,
     lanes: [],
@@ -78,7 +78,7 @@ export function readWalzerPreview(score) {
       trackIndex,
       intensity: finite(track.intensity),
       occupied,
-      color: walzerLaneColor(lanes.length),
+      color: scoreLaneColor(lanes.length),
     });
   });
 
@@ -95,14 +95,14 @@ export function readWalzerPreview(score) {
 }
 
 /** Bar index at `position` seconds, clamped inside the loop. */
-export function walzerBarAt(preview, position) {
+export function scoreBarAt(preview, position) {
   if (!preview?.readable || !preview.barSeconds) return 0;
   const bar = Math.floor((finite(position) ?? 0) / preview.barSeconds);
   return Math.min(preview.barCount - 1, Math.max(0, bar));
 }
 
 /** Seek target for a pointer event on a lane or the ruler, in loop seconds. */
-export function walzerSeekSeconds(preview, ratio) {
+export function scoreSeekSeconds(preview, ratio) {
   if (!preview?.readable || !preview.seconds) return 0;
   const fraction = Math.min(1, Math.max(0, finite(ratio) ?? 0));
   return Math.min(preview.seconds * fraction, Math.max(0, preview.seconds - 0.001));

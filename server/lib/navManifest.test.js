@@ -421,7 +421,7 @@ describe('resolveNavCommand — fuzzy matching', () => {
     expect(resolveNavCommand('chief of staff tasks')?.path).toBe('/cos/tasks');
     // A declared alias spelled the same way keeps precedence.
     expect(resolveNavCommand('create music video')?.path).toBe('/music-video?new=project');
-    expect(resolveNavCommand('waltzer')?.path).toBe('/music/code/walzer?demo=1');
+    expect(resolveNavCommand('synth demo')?.path).toBe('/music/code/synth?demo=1');
     expect(resolveNavCommand('music code')?.path).toBe('/music/code');
     expect(resolveNavCommand('strudel')?.path).toBe('/music/code/strudel');
   });

@@ -48,9 +48,9 @@ describe('<Music>', () => {
   });
 
   it('opens code music as its own tab, with the language in the URL', async () => {
-    renderAt('/music/code/walzer');
+    renderAt('/music/code/synth');
     expect(await screen.findByTestId('music-code-studio')).toBeInTheDocument();
-    expect(screen.getByTestId('location')).toHaveTextContent('/music/code/walzer');
+    expect(screen.getByTestId('location')).toHaveTextContent('/music/code/synth');
     // The code studio fills the page: tabs stay, the title bar goes.
     expect(screen.queryByRole('heading', { name: 'Music' })).toBeNull();
     expect(screen.getByRole('tab', { name: /Code/ })).toBeTruthy();

@@ -7,8 +7,7 @@
  * time. Saving a take renders the score offline in a worker instead of
  * recording the speakers, so a 60-second take is ready in a few seconds.
  *
- * `createSynthSession()` has the same surface as the Walzer session, so the
- * code player drives either engine the same way.
+ * `createSynthSession()` is the session the score stage drives.
  */
 
 import engineSource from '../../../../server/lib/songSynth/songSynthEngine.js?raw';
