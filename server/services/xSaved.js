@@ -497,6 +497,32 @@ const reconcileListedRows = (rows) => Promise.all(rows.map(async (row) => {
   return current ? { ...row, actions: current.actions, updated_at: current.updated_at } : row;
 }));
 
+const investigationActions = new Set(['study-video-style', 'research-software']);
+
+function automaticInvestigationSkip(row, action, actor) {
+  if (actor === 'operator' || !investigationActions.has(action)) return null;
+  // A running style study already occupies the slot. Blocked or failed attempts
+  // can still be retried, and a successful legacy receipt counts as queued.
+  const existing = (row.actions || []).findLast(entry =>
+    investigationActions.has(entry.action) && ['pending', 'done'].includes(entry.status) && entry.ref?.taskId);
+  if (existing) return {
+    reason: 'investigation-already-queued',
+    existingAction: existing.action,
+    ref: { taskId: existing.ref.taskId },
+    note: 'This post already has an investigation. Use its result instead of queueing another.',
+  };
+
+  const signals = row.signals || {};
+  if (action === 'research-software' && signals.readable && (signals.hasVideo || signals.externalVideo?.provider === 'youtube')
+      && ![signals, signals.quotedPost, signals.replyParent].some(item => item?.software || item?.repos?.length)) {
+    return {
+      reason: 'no-software-evidence',
+      note: 'This video has no detected software subject. Choose a style study only if useful.',
+    };
+  }
+  return null;
+}
+
 const ACTION_RUNNERS = {
   'download-video': async ({ row, accountId }) => {
     let url = row.source_url;
@@ -569,12 +595,15 @@ export async function runSavedPostAction(accountId, remoteId, input, { actor = '
   }
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
     const row = await reconcilePendingDownloads(await requirePostRow(accountId, remoteId));
+    const entry = { action: input.action, actor, at: new Date().toISOString(), note: (input.note || '').slice(0, 500) };
+    const skip = automaticInvestigationSkip(row, input.action, actor);
+    if (skip) return { post: postView(row), result: { ...entry, status: 'skipped', ...skip } };
+
     // One running study per post: a second agent run would spend a render on the
     // same question. A blocked study does not hold the post, so it can be retried.
     if (input.action === 'study-video-style' && (row.actions || []).some((entry) => entry.action === 'study-video-style' && entry.status === 'pending')) {
       throw new ServerError('A style study for this post is still running', { status: 409, code: 'STUDY_IN_PROGRESS' });
     }
-    const entry = { action: input.action, actor, at: new Date().toISOString(), note: (input.note || '').slice(0, 500) };
     let failure = null;
     try {
       entry.ref = await ACTION_RUNNERS[input.action]({ row, accountId, input });

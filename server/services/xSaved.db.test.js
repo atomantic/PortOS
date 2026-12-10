@@ -298,6 +298,64 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(downloads.startVideoDownload).toHaveBeenCalledTimes(2);
   });
 
+  it('skips agent software research on a video-only post without spending its investigation slot', async () => {
+    const remoteId = '503';
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    const app = express();
+    app.use(express.json());
+    app.use('/api/x', xRoutes);
+    app.use(errorMiddleware);
+    const actions = `/api/x/accounts/${accountId}/saved/${remoteId}/actions`;
+    const research = await request(app).post(actions).set('Authorization', 'Bearer example-agent').send({ action: 'research-software' });
+    expect(research.status).toBe(200);
+    expect(research.body.result).toMatchObject({ status: 'skipped', reason: 'no-software-evidence' });
+    expect(cos.addTask).not.toHaveBeenCalled();
+
+    const style = await request(app).post(actions).set('Authorization', 'Bearer example-agent').send({ action: 'study-video-style' });
+    expect(style.status).toBe(200);
+    expect(style.body.result).toMatchObject({ status: 'pending', ref: { taskId: 'task-x-saved-1' } });
+    expect(style.body.post.actions).toHaveLength(1);
+  });
+
+  it('shares a pending investigation across overlapping agents and allows an explicit second action', async () => {
+    const remoteId = '504';
+    net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({ ...videoPost, text: 'A film made with a new open-source tool' }));
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    const [style, research] = await Promise.all([
+      xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' }, { actor: 'agent' }),
+      xSaved.runSavedPostAction(accountId, remoteId, { action: 'research-software' }, { actor: 'agent' }),
+    ]);
+    expect(style.result.status).toBe('pending');
+    expect(research.result).toMatchObject({
+      status: 'skipped', reason: 'investigation-already-queued',
+      existingAction: 'study-video-style', ref: { taskId: 'task-x-saved-1' },
+    });
+    expect(cos.addTask).toHaveBeenCalledTimes(1);
+    await xSaved.updateSavedPost(accountId, remoteId, { state: 'done', note: 'Study selected' }, { actor: 'agent' });
+    const retry = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' }, { actor: 'agent' });
+    expect(retry.result.status).toBe('skipped');
+    expect(cos.addTask).toHaveBeenCalledTimes(1);
+
+    cos.addTask.mockResolvedValueOnce({ id: 'manual-followup' });
+    const manual = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'research-software' });
+    expect(manual.result).toMatchObject({ status: 'done', ref: { taskId: 'manual-followup' } });
+    expect(cos.addTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts automatic software research with concrete evidence and reuses its receipt for style', async () => {
+    const remoteId = '505';
+    net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({ ...videoPost, text: 'A demo of a new open-source tool' }));
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    const research = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'research-software' }, { actor: 'agent' });
+    expect(research.result).toMatchObject({ status: 'done', ref: { taskId: 'task-x-saved-1' } });
+    const style = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' }, { actor: 'agent' });
+    expect(style.result).toMatchObject({
+      status: 'skipped', reason: 'investigation-already-queued',
+      existingAction: 'research-software', ref: { taskId: 'task-x-saved-1' },
+    });
+    expect(cos.addTask).toHaveBeenCalledTimes(1);
+  });
+
   it('adds a post by URL and puts a baseline post back in the queue', async () => {
     const added = await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/101?s=46');
     expect(added).toMatchObject({ remoteId: '101', state: 'new', triageTaskId: null });
@@ -499,8 +557,12 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     const legacy = { action: 'study-video-style', status: 'done', actor: 'agent', at: '2026-01-01T00:00:00.000Z', note: '', ref: { taskId: 'task-legacy', duplicate: false } };
     await query('UPDATE x_saved_posts SET actions = $3 WHERE account_id = $1 AND remote_id = $2', [accountId, remoteId, JSON.stringify([legacy])]);
 
+    const { result: automatic } = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' }, { actor: 'agent' });
+    expect(automatic).toMatchObject({ status: 'skipped', ref: { taskId: 'task-legacy' } });
+    expect(cos.addTask).not.toHaveBeenCalled();
+
     cos.addTask.mockResolvedValueOnce({ id: 'task-study-1' });
-    const { result: queued } = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' }, { actor: 'agent' });
+    const { result: queued } = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' });
     const studyId = queued.ref.studyId;
     expect(queued).toMatchObject({ status: 'pending', ref: { taskId: 'task-study-1', studyId: expect.any(String) } });
     expect(cos.addTask.mock.calls[0][0].metadata).toEqual({ xSaved: { accountId, action: 'study-video-style', remoteIds: [remoteId], studyId } });
