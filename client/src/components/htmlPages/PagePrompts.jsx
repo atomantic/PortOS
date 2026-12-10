@@ -28,11 +28,11 @@ function PromptBlock({ label, text, note, copyLabel }) {
 /**
  * What one page was asked and what its model planned, each copyable so it can be reused on another model: the planning request, the plan it returned, and the page prompt that carried that plan. Pages stored before the plan step show only their page prompt, recorded on the run.
  */
-export default function PagePrompts({ run, page, index, label }) {
+export default function PagePrompts({ run, page, index, label, open = false }) {
   const prompt = Object.hasOwn(page, 'prompt') ? page.prompt : run.prompts?.[index] ?? null;
   if (!prompt && !page.planPrompt) return null;
   return (
-    <details className="rounded-lg border border-port-border bg-port-bg px-3 text-xs text-gray-400">
+    <details open={open} className="rounded-lg border border-port-border bg-port-bg px-3 text-xs text-gray-400">
       <summary className="cursor-pointer text-gray-300">Prompt and plan</summary>
       <div className="space-y-2 pb-2">
         {page.planPrompt && <PromptBlock label="Plan request" text={page.planPrompt} copyLabel={label} />}

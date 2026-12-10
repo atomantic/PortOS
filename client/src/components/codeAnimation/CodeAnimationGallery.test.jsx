@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('../../hooks/useSocketSubscription', () => ({ useSocketSubscription: vi.fn() }));
@@ -13,7 +13,7 @@ vi.mock('../../services/apiCodeAnimation.js', () => ({
   codeAnimationPosterUrl: (id) => `/posters/${id}.jpg`,
 }));
 vi.mock('../../services/apiHtmlPages.js', async (importOriginal) => ({ ...await importOriginal(), listHtmlPageRuns: vi.fn(), getHtmlPageRun: vi.fn() }));
-import { listHtmlPageRuns } from '../../services/apiHtmlPages.js';
+import { getHtmlPageRun, listHtmlPageRuns } from '../../services/apiHtmlPages.js';
 import { cancelCodeAnimationGeneration, deleteCodeAnimationJob, listCodeAnimationJobPage } from '../../services/apiCodeAnimation.js';
 import socket from '../../services/socket';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
@@ -48,6 +48,22 @@ describe('CodeAnimationGallery', () => {
     expect(await screen.findByRole('heading', { name: 'Benchmark films' })).toBeInTheDocument();
     expect(screen.getAllByText('example-film-model').length).toBeGreaterThan(0);
     expect(screen.queryByText('example-page-model')).toBeNull();
+    expect(await screen.findByText('Station boot')).toBeInTheDocument();
+  });
+
+  it('opens a benchmark film in the player from its own link', async () => {
+    listHtmlPageRuns.mockResolvedValue([]);
+    getHtmlPageRun.mockResolvedValue({
+      id: 'film', backend: 'provider', modelId: 'example-film-model', storyChallenge: 'story-baseline-v3', status: 'complete',
+      pages: [{ theme: 'brief', html: '<!doctype html><html><head><title>Example Film</title></head></html>', bytes: 70, passed: 6, total: 6, checks: [] }],
+    });
+    render(
+      <MemoryRouter initialEntries={['/code-animation/gallery/films/film/1']}>
+        <Routes><Route path="/code-animation/gallery/films/:runId/:page" element={<CodeAnimationGallery />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('dialog', { name: 'Example Film' })).toBeInTheDocument();
+    expect(getHtmlPageRun).toHaveBeenCalledWith('film', { silent: true });
     expect(await screen.findByText('Station boot')).toBeInTheDocument();
   });
 

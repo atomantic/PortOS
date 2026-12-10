@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { previewDocument } from './htmlPreviewDoc.js';
+import { PLAYER_BRIDGE_SOURCE, previewDocument } from './htmlPreviewDoc.js';
 
 const policy = (doc) => /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(doc)?.[1] ?? '';
 
@@ -38,5 +38,56 @@ describe('previewDocument', () => {
       expect(csp.split('; ')).toContain(`${directive} 'none'`);
     }
     expect(csp).not.toMatch(/connect-src|https?:/);
+  });
+
+  it('adds the player bridge after the policy only when asked, leaving the page untouched', () => {
+    const page = '<!doctype html><html><head><title>x</title></head><body><button>Play</button></body></html>';
+    expect(previewDocument(page)).not.toContain(PLAYER_BRIDGE_SOURCE);
+    const out = previewDocument(page, { player: true });
+    expect(out.indexOf('Content-Security-Policy')).toBeLessThan(out.indexOf(PLAYER_BRIDGE_SOURCE));
+    expect(out.indexOf(PLAYER_BRIDGE_SOURCE)).toBeLessThan(out.indexOf('<title>'));
+    expect(out.replace(/<meta http-equiv="Content-Security-Policy"[^>]*><script>[\s\S]*?<\/script>/, '')).toBe(page);
+  });
+  it('reports started only when playback actually begins, not when a start is refused', async () => {
+    const script = /<script>([\s\S]*?)<\/script>/.exec(previewDocument('<p></p>', { player: true }))[1];
+    const sent = [];
+    const listeners = {};
+    const parent = { postMessage: (d) => sent.push(d.type) };
+    function Offline() {}
+    function Source() {}
+    Source.prototype.start = function start() { return 'started-original'; };
+    function Media() {}
+    Media.prototype.play = function play() { return this.result; };
+    const button = { getAttribute: () => 'Play', textContent: 'Play', closest: () => button };
+    const context = (state) => {
+      const handlers = [];
+      return { state, addEventListener: (_, fn) => handlers.push(fn), removeEventListener: () => {}, run() { this.state = 'running'; handlers.forEach((fn) => fn()); } };
+    };
+    new Function('window', 'HTMLMediaElement', 'OfflineAudioContext', 'addEventListener', 'parent', 'document', script)(
+      { AudioScheduledSourceNode: Source, OfflineAudioContext: Offline }, Media, Offline,
+      (type, fn) => { listeners[type] = fn; }, parent, {},
+    );
+    const press = () => listeners.click({ target: button });
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+
+    press();
+    const refused = Object.assign(new Media(), { result: Promise.reject(new Error('NotAllowedError')) });
+    const kept = refused.play();
+    await expect(kept).rejects.toThrow('NotAllowedError');
+    await settle();
+    expect(sent).toEqual(['pressed']);
+
+    const offline = Object.assign(new Source(), { context: Object.assign(new Offline(), { state: 'running' }) });
+    expect(offline.start()).toBe('started-original');
+    const suspended = context('suspended');
+    Object.assign(new Source(), { context: suspended }).start();
+    expect(sent).toEqual(['pressed']);
+    suspended.run();
+    expect(sent).toEqual(['pressed', 'started']);
+
+    press();
+    Object.assign(new Media(), { result: Promise.resolve() }).play();
+    await settle();
+    expect(sent).toEqual(['pressed', 'started', 'pressed', 'started']);
   });
 });
