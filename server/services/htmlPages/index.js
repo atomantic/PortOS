@@ -7,14 +7,14 @@
  *
  * Each page is two requests to the run's model: a planning request that expands the brief into a detailed plan, then the page request built from the brief and that plan. Both prompts and the plan are stored on the page so they can be copied and reused on another model.
  *
- * Runs are queued and executed one at a time under the machine-wide heavy-job claim, each page a separate request. Nothing here runs from boot or a read path: `startRuns` is the only way a model is reached, from an explicit request that named the models and page count. Queued and generating runs are tracked live work (Live activity, the idle verdict and the update preflight see them), so the updater waits for them and navigating away does not cancel them. A run a restart still cut off is reported as failed and never resumed on its own; `resumeRun` re-queues it for its unfinished pages when the person asks. Agentic CLIs are not held to a wall clock; a stall is only a long stretch with no output and no process activity.
+ * Runs on a local model (a local runtime, or a provider route backed by one) are queued and executed one at a time under the machine-wide heavy-job claim; runs on a hosted provider start at once and run alongside them and each other, each page a separate request. Nothing here runs from boot or a read path: `startRuns` is the only way a model is reached, from an explicit request that named the models and page count. Queued and generating runs are tracked live work (Live activity, the idle verdict and the update preflight see them), so the updater waits for them and navigating away does not cancel them. A run a restart still cut off is reported as failed and never resumed on its own; `resumeRun` re-queues it for its unfinished pages when the person asks. Agentic CLIs are not held to a wall clock; a stall is only a long stretch with no output and no process activity.
  */
 
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/paths.js';
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
-import { ASSESSABLE_RUNTIMES, LOCAL_RUNTIMES, localEndpointPort } from '../../lib/localProviderRuntime.js';
+import { ASSESSABLE_RUNTIMES, LOCAL_RUNTIMES, isLocalInstanceEndpoint, localEndpointPort, localRuntimeKind } from '../../lib/localProviderRuntime.js';
 import { awaitMtplxRequest, mtplxRequestLogPath } from '../../lib/mtplxRequestLog.js';
 import { isEmbeddingModel } from '../../lib/localModelHeuristics.js';
 import { htmlPagesProviderCapability } from '../../lib/provider/htmlPagesProvider.js';
@@ -77,6 +77,7 @@ async function mtplxCheckpointModels() {
     .map((repo) => ({ backend: 'mtplx', runtimeLabel: runtimeLabel('mtplx'), modelId: repo, offline: false, switchesCheckpoint: true }));
 }
 
+// Runs that need the local accelerator, served one at a time. Hosted-provider runs skip it and start at once.
 const queue = [];
 // Run id → { controller }, from queueing until the run settles. A run this process holds is live; one marked active without a slot was cut off by a restart.
 // `runId` is the provider run in flight; a TUI harness's Shell session shares that id.
@@ -146,6 +147,9 @@ export const readRun = async (id) => {
   return isCutOff(run) ? markInterrupted(id) : run;
 };
 
+/** Whether a provider route runs on this machine's accelerator: a known local runtime, or any provider whose endpoint is on this machine. */
+const routeUsesAccelerator = (provider) => Boolean(localRuntimeKind(provider)) || isLocalInstanceEndpoint(provider?.endpoint);
+
 /** Check the current configuration each time a route is admitted or dispatched. */
 async function requireRouteProvider({ providerId, providerName = providerId, model, effort }) {
   const { getProviderById } = await import('../provider/providers.js');
@@ -166,6 +170,7 @@ async function resolveRoute({ providerId, model, effort, allowTools }) {
   const forced = capability.kind === 'opencode-mtplx';
   return {
     route: { providerId, providerName: provider.name || providerId, model: resolvedModel, effort: effort || null },
+    local: routeUsesAccelerator(provider),
     allowTools: forced ? false : requested,
     toolAccess: forced ? 'forced' : (requested ? 'full' : 'restricted'),
   };
@@ -192,24 +197,21 @@ export async function startRuns({ models = [], routes = [], pages, storyChalleng
   const targets = [
     ...models.map((m) => {
       const allowTools = m.allowTools === true;
-      return { backend: m.backend, modelId: m.modelId, route: null, allowTools, toolAccess: allowTools ? 'full' : 'restricted' };
+      return { local: true, target: { backend: m.backend, modelId: m.modelId, route: null, allowTools, toolAccess: allowTools ? 'full' : 'restricted' } };
     }),
-    ...resolvedRoutes.map(({ route, allowTools, toolAccess }) => ({
-      backend: 'provider', modelId: route.model || route.providerName, route, allowTools, toolAccess,
+    ...resolvedRoutes.map(({ route, local, allowTools, toolAccess }) => ({
+      local, target: { backend: 'provider', modelId: route.model || route.providerName, route, allowTools, toolAccess },
     })),
   ];
-  try {
-    for (const target of targets) {
-      const run = await createRun({
-        ...target, pageCount: themes.length, themes, planPrompts,
-        ...(storyRequests ? { storyChallenge, prompts: [storyRequests.render] } : {}),
-      });
-      enqueue(run.id);
-      runs.push(run);
-    }
-  } finally {
-    // A later createRun can reject after earlier runs are already in queue and liveRuns. Drain those or they stay stuck (409 on resume, Live activity never clears).
-    if (runs.length) void drain();
+  // Each run is dispatched as soon as it is stored, so one that a later createRun failure leaves behind still runs and clears Live activity.
+  for (const { local, target } of targets) {
+    const run = await createRun({
+      ...target, pageCount: themes.length, themes, planPrompts,
+      ...(storyRequests ? { storyChallenge, prompts: [storyRequests.render] } : {}),
+    });
+    liveRuns.set(run.id, { controller: new AbortController() });
+    dispatch(run.id, local);
+    runs.push(run);
   }
   console.log(`🧩 HTML pages: queued ${runs.length} run${runs.length === 1 ? '' : 's'} of ${themes.length} page${themes.length === 1 ? '' : 's'}`);
   return runs;
@@ -220,10 +222,19 @@ const pagePasses = (page) => Boolean(page?.html) && page.passed === page.total;
 /** A run worth retrying: failed or cut off (a queued/generating row nothing is working on, which resumeRun has already ruled out), or finished with a page that did not pass every check. */
 const isRetryable = (run) => run.status !== 'complete' || run.pages.some((page) => !pagePasses(page));
 
-const enqueue = (id) => {
-  liveRuns.set(id, { controller: new AbortController() });
-  queue.push(id);
-};
+/** Start a live run: a local-model run joins the serial accelerator queue, a hosted-provider run starts now. */
+function dispatch(id, local) {
+  if (local) {
+    queue.push(id);
+    void drain();
+    return;
+  }
+  void settle(id, processRun(id, { usesAccelerator: false }));
+}
+
+const settle = (id, work) => work
+  .catch((err) => console.log(`🧩 HTML pages: run ${id} stopped: ${err.message}`))
+  .finally(() => liveRuns.delete(id));
 
 /**
  * Re-queue a failed or cut-off run, or a finished one with a page that failed a check, on the same model with the prompts it recorded. It first restores cut pages from saved provider output (`recoverPages.js`), keeps every page that passes every check in its place, and regenerates only the rest. Only an explicit request reaches here.
@@ -233,6 +244,7 @@ export async function resumeRun(id) {
   // Held before the write so a concurrent read cannot see the re-queued row as cut off.
   liveRuns.set(id, { controller: new AbortController() });
   let run;
+  let local = true;
   try {
     const saved = await getRun(id);
     const recovered = saved && !saved.deleted ? await recoverCutPages(saved) : new Map();
@@ -245,7 +257,9 @@ export async function resumeRun(id) {
         return summarize(run);
       }
     }
-    if (saved && !saved.deleted && isRetryable(run || saved) && saved.route) await requireRouteProvider(saved.route);
+    if (saved && !saved.deleted && isRetryable(run || saved) && saved.route) {
+      local = routeUsesAccelerator((await requireRouteProvider(saved.route)).provider);
+    }
     run = await mutateRun(id, (current) => {
       if (!isRetryable(current)) return null;
       // Every page keeps its place: a passing page (a recovered one too) is kept, and the run regenerates only the rest.
@@ -261,9 +275,8 @@ export async function resumeRun(id) {
     liveRuns.delete(id);
     throw new ServerError('Only a failed run, or one with a page that failed a check, can be retried', { status: 409, code: 'HTML_PAGES_RUN_NOT_RESUMABLE' });
   }
-  queue.push(id);
   console.log(`🧩 HTML pages: resuming ${run.modelId}, ${run.pageCount - run.pages.filter(pagePasses).length} of ${run.pageCount} page(s) to generate`);
-  void drain();
+  dispatch(id, local);
   return summarize(run);
 }
 
@@ -327,16 +340,14 @@ async function drain() {
   try {
     while (queue.length) {
       const id = queue.shift();
-      await processRun(id)
-        .catch((err) => console.log(`🧩 HTML pages: run ${id} stopped: ${err.message}`))
-        .finally(() => liveRuns.delete(id));
+      await settle(id, processRun(id, { usesAccelerator: true }));
     }
   } finally {
     draining = false;
   }
 }
 
-async function processRun(id) {
+async function processRun(id, { usesAccelerator }) {
   const run = await getRun(id);
   if (!run || run.deleted || run.status !== 'queued') return;
   const { controller } = liveRuns.get(id);
@@ -346,11 +357,14 @@ async function processRun(id) {
     // again as soon as the wait returns, so a deleted run does not hold the
     // machine lock or the serial queue for the rest of the claim budget.
     if (controller.signal.aborted) return;
-    claim = await claimHeavyLocalJob({
-      kind: 'html pages bench', id: `${run.backend}/${run.modelId}`, timeoutMs: CLAIM_WAIT_MS, signal: controller.signal,
-    });
-    if (controller.signal.aborted || claim.aborted) return;
-    if (!claim.ok) throw new ServerError(claim.message, { status: 409, code: 'HEAVY_LOCAL_JOB_BUSY' });
+    // Only a local model uses the accelerator; a hosted provider neither waits for it nor holds it.
+    if (usesAccelerator) {
+      claim = await claimHeavyLocalJob({
+        kind: 'html pages bench', id: `${run.backend}/${run.modelId}`, timeoutMs: CLAIM_WAIT_MS, signal: controller.signal,
+      });
+      if (controller.signal.aborted || claim.aborted) return;
+      if (!claim.ok) throw new ServerError(claim.message, { status: 409, code: 'HEAVY_LOCAL_JOB_BUSY' });
+    }
     await mutateRun(id, (c) => ({ ...c, status: 'generating', startedAt: new Date().toISOString() }));
     console.log(`🧩 HTML pages: ${run.modelId} on ${run.route?.providerName || runtimeLabel(run.backend)} — ${run.themes.filter((_, index) => !pagePasses(run.pages[index])).length} page(s)`);
 
