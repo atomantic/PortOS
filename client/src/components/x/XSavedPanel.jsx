@@ -43,7 +43,7 @@ function ActionResult({ entry }) {
       <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
       {link && <Link className="text-port-accent hover:underline" to={link.to}>{link.label}</Link>}
       {entry.note && <span className="w-full text-gray-500">{entry.note}</span>}
-      {entry.error && <span className="w-full wrap-anywhere text-port-error">{entry.error}</span>}
+      {entry.error && <span role="status" className="w-full wrap-anywhere text-port-error">{entry.error}</span>}
     </li>
   );
 }
