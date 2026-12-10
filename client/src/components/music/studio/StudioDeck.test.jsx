@@ -230,4 +230,38 @@ describe('<StudioDeck>', () => {
     expect(screen.getByRole('img', { name: 'Live spectrum' })).toBeTruthy();
     expect(screen.getByLabelText('Output level in decibels')).toHaveTextContent('-∞');
   });
+  it('drags a lane region to move it and an edge to resize it, in whole bars, and leaves a plain click to seek', () => {
+    const score = { ...TWO_PART, tracks: [{ name: 'kick', windows: [[0, 2]] }, { name: 'lead', intensity: 0.6, windows: [[2, 4]] }] };
+    const onEditWindows = vi.fn();
+    const controls = controlsFor();
+    render(<StudioDeck score={score} controls={controls} onEditWindows={onEditWindows} canEditWindows={(name) => name === 'kick'} />);
+    const regions = document.querySelector('[data-regions="kick"]');
+    regions.getBoundingClientRect = rect;
+    const region = regions.querySelector('[data-region="0"]');
+    expect(region.style.width).toBe('50%');
+    // The lead's code has no certain place for an edit: its region shows but has no handles.
+    expect(document.querySelector('[data-regions="lead"] [data-edge]')).toBeNull();
+
+    // 200px is four bars: 60px right is one bar after snapping.
+    fireEvent.pointerDown(region, { clientX: 20, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(region, { clientX: 80, pointerId: 1 });
+    expect(region.style.left).toBe('25%');
+    fireEvent.pointerUp(region, { clientX: 80, pointerId: 1 });
+    expect(onEditWindows).toHaveBeenLastCalledWith('kick', [[1, 3]]);
+
+    fireEvent.pointerDown(region.querySelector('[data-edge="end"]'), { clientX: 100, button: 0, pointerId: 2 });
+    fireEvent.pointerMove(region, { clientX: 200, pointerId: 2 });
+    fireEvent.pointerUp(region, { clientX: 200, pointerId: 2 });
+    expect(onEditWindows).toHaveBeenLastCalledWith('kick', [[0, 4]]);
+    const lane = screen.getByRole('slider', { name: 'kick lane' });
+    lane.getBoundingClientRect = rect;
+    fireEvent.click(region, { clientX: 200 });
+    expect(controls.seek).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(region, { clientX: 20, button: 0, pointerId: 3 });
+    fireEvent.pointerUp(region, { clientX: 21, pointerId: 3 });
+    expect(onEditWindows).toHaveBeenCalledTimes(2);
+    fireEvent.click(region, { clientX: 100 });
+    expect(controls.seek).toHaveBeenCalledWith(4);
+  });
 });

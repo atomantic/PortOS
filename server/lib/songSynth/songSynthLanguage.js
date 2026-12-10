@@ -822,9 +822,16 @@ export function song(options, tracks) {
 
   let total = 0;
   let layerCount = 0;
+  // The bars a whole track plays in, when every part of it shares them: what a lane editor can move.
+  const trackWindows = (leaves) => {
+    const key = (leaf) => (leaf.windows ? JSON.stringify(leaf.windows) : '');
+    if (leaves.some((leaf) => key(leaf) !== key(leaves[0]))) return null;
+    return leaves[0].windows ? leaves[0].windows.map(([from, to]) => [from, to]) : [[0, bars]];
+  };
   const scoreTracks = named.map((track, trackIndex) => ({
     name: track.name,
     ...(track.intensity === null ? {} : { intensity: track.intensity }),
+    ...(trackWindows(track.part.__part) ? { windows: trackWindows(track.part.__part) } : {}),
     layers: track.part.__part.map((leaf, layerIndex) => {
       layerCount += 1;
       if (layerCount > SONG_SYNTH_LIMITS.layers) fail(`song(): more than ${SONG_SYNTH_LIMITS.layers} parts in total.`);
