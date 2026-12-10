@@ -441,8 +441,9 @@ export async function runSavedPostAction(accountId, remoteId, input, { actor = '
   }
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
     const row = await requirePostRow(accountId, remoteId);
-    // One study at a time per post: a second agent run would spend a render on the same question.
-    if (input.action === 'study-video-style' && (row.actions || []).some(isOpenXSavedStudy)) {
+    // One running study per post: a second agent run would spend a render on the
+    // same question. A blocked study does not hold the post, so it can be retried.
+    if (input.action === 'study-video-style' && (row.actions || []).some((entry) => entry.action === 'study-video-style' && entry.status === 'pending')) {
       throw new ServerError('A style study for this post is still running', { status: 409, code: 'STUDY_IN_PROGRESS' });
     }
     const entry = { action: input.action, actor, at: new Date().toISOString(), note: (input.note || '').slice(0, 500) };
