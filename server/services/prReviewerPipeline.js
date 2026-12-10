@@ -261,6 +261,8 @@ async function queueSweepContinuation(appId) {
     .catch((err) => emitLog('warn', `Could not queue next pr-reviewer sweep PR: ${err.message}`, { appId, analysisType: 'pr-reviewer' }));
 }
 
+// Old standalone rejections were made under a different intake rule.
+const STANDALONE_REVIEW_POLICY = 1;
 const eligibilityRejections = (state) => Array.isArray(state.eligibilityRejections) ? state.eligibilityRejections : [];
 
 // The targeted waiver applies only to its own run. Compare the underlying
@@ -283,7 +285,8 @@ async function filterEligibilityRejections(app, target, contentMatches) {
     // Missing forge evidence is neither a match nor proof the PR changed.
     const facts = rejectionFacts(pr.eligibilityFacts);
     if (!pr.headRefOid || !facts.issueLookupComplete) return;
-    if (!isDeepStrictEqual(facts, rejectionFacts(rejection.facts))) {
+    if (!isDeepStrictEqual(facts, rejectionFacts(rejection.facts))
+      || (!facts.openLinkedIssueNumbers.length && rejection.standalonePolicy !== STANDALONE_REVIEW_POLICY)) {
       stale.set(rejection.number, rejection);
       return;
     }
@@ -397,12 +400,8 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
       emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason} (#${targetPullRequest})`, { appId: app.id, analysisType: taskType });
       return { skipped: true, reason };
     }
-    // A maintainer pressed "Review this PR" on this row. The linked-open-issue
-    // prerequisite exists to bound UNATTENDED spend on unsolicited PRs; an
-    // explicit per-PR request is the maintainer choosing to spend that review,
-    // so the fact set records the waiver. The Eligibility Gate still judges the
-    // change itself, and Stage 1 still screens it. Stamped BEFORE the
-    // fingerprint so a targeted run never shares a scan key with a sweep.
+    // The maintainer explicitly targeted this PR. Preserve the existing
+    // server-stamped assignment waiver, bound to the screened input.
     target = {
       ...target,
       prs: scoped.map((pr) => ({ ...pr, eligibilityFacts: { ...normalizeEligibilityFacts(pr.eligibilityFacts), maintainerTargeted: true } })),
@@ -649,7 +648,8 @@ function eligibilityFactsAllow(facts) {
   // whenever the linked-issue check below passes, so in practice this rejects
   // a set persisted before intent screening existed, or one that never came
   // from the preflight at all.
-  return Boolean(facts.intentFingerprint) && linkedIssueAssignmentsAllowReview(facts);
+  return linkedIssueAssignmentsAllowReview(facts)
+    && (!facts.openLinkedIssueNumbers.length || Boolean(facts.intentFingerprint));
 }
 
 function validateEligibilityDecision(raw, expected) {
@@ -739,6 +739,7 @@ async function processEligibilityTaskOutput({ appId, success, payload, summary, 
           headSha: item.headSha,
           contentFingerprint: item.contentFingerprint,
           facts: rejectionFacts(item.eligibilityFacts),
+          ...(!item.eligibilityFacts.openLinkedIssueNumbers.length ? { standalonePolicy: STANDALONE_REVIEW_POLICY } : {}),
         })),
       ],
     }));

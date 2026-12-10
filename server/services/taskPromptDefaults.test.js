@@ -1186,8 +1186,8 @@ describe('taskPromptDefaults integrity snapshot', () => {
     const current = DEFAULT_TASK_PROMPTS['pr-reviewer-eligibility'];
     expect(current).toMatch(/good-faith attempt at THAT requirement/);
     expect(current).toMatch(/implements something else, solves a different problem/);
-    // No requirement in hand means nothing to match against.
-    expect(current).toMatch(/`linkedIssues` is empty has no requirement to\s+match at all/);
+    expect(current).toContain('An empty open-issue list is allowed after a complete lookup');
+    expect(current).toContain('a plausible, focused, useful contribution worth reviewing');
   });
 
   it('review triage resolves accepted defects and permits reasoned rule reassessment', () => {

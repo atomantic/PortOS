@@ -178,20 +178,19 @@ describe('pr-reviewer eligibility output', () => {
     });
     expect(rejected.taskMetadata.prReviewerEligibility.eligibleNumbers).toEqual([]);
 
-    // Without the stamp, the same fact set (no linked issue) is still ineligible
-    // whatever the model says.
+    // A standalone contribution no longer needs the targeted stamp.
     const sweep = eligibilityTask();
     sweep.metadata.issueWatcher.pullRequests[0].eligibilityFacts = { ...targetedFacts, maintainerTargeted: false };
     const swept = await processTaskOutput({ appId: 'app-example', success: true, payload: decisionPayload(), task: sweep });
-    expect(swept.taskMetadata.prReviewerEligibility.eligibleNumbers).toEqual([]);
+    expect(swept.taskMetadata.prReviewerEligibility.eligibleNumbers).toEqual([12]);
   });
 
   it.each([
     [true, true, true, [12]],
     [true, false, true, []],
-    [false, true, true, []],
+    [false, true, true, [12]],
     [true, true, false, []],
-  ])('requires operator-listed author, resolved issues and positive review (%s, %s, %s)', async (operatorListedAuthor, issueLookupComplete, eligible, numbers) => {
+  ])('requires complete lookup and positive review for standalone PRs (%s, %s, %s)', async (operatorListedAuthor, issueLookupComplete, eligible, numbers) => {
     const task = eligibilityTask();
     task.metadata.issueWatcher.pullRequests[0].eligibilityFacts = { operatorListedAuthor, issueLookupComplete };
     const payload = decisionPayload({ eligible, decisions: [{ number: 12, headSha: HEAD_SHA, eligible, reason: 'A focused change' }] });
@@ -254,7 +253,7 @@ describe('pr-reviewer eligibility output', () => {
 
   it.each([
     ['unassigned', [101], [101], [12]],
-    ['closed', [], [], []],
+    ['all closed', [], [], [12]],
     ['another open issue is assigned elsewhere', [101, 102], [101], []],
   ])('gates a model-positive review when linked work is %s', async (_state, openLinkedIssueNumbers, unassignedIssueNumbers, admitted) => {
     const task = eligibilityTask();
@@ -762,6 +761,29 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(securityMock.eligibilityRejectionContentMatches)
       .toHaveBeenCalledWith(app, expect.any(Object), expect.objectContaining({ number: 12 }), CONTENT_FINGERPRINT);
     expect(securityMock.runPrReviewerSecurityScan).not.toHaveBeenCalled();
+  });
+
+  it('retries only an old standalone rejection after the issue policy changes', async () => {
+    const app = appWithRejection();
+    const task = eligibilityTask();
+    const facts = {
+      linkedIssueNumbers: [101], openLinkedIssueNumbers: [], issueLookupComplete: true,
+    };
+    task.metadata.issueWatcher.repoFullName = 'example/app';
+    task.metadata.issueWatcher.pullRequests[0].eligibilityFacts = facts;
+    const pr = { ...externalPr(12, HEAD_12), eligibilityFacts: facts };
+    listed(pr);
+    const payload = decisionPayload({ eligible: false });
+    payload.decisions[0].eligible = false;
+    await processTaskOutput({ appId: app.id, success: true, payload, task });
+
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', app, preflightMetadata()))
+      .resolves.toEqual({ skipped: true, reason: 'unchanged-eligibility-rejections' });
+    delete app.issueWatcherState.eligibilityRejections[0].standalonePolicy;
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(scanResult());
+    await runPrReviewerSecurityPreflight('pr-reviewer', app, preflightMetadata());
+    expect(app.issueWatcherState.eligibilityRejections).toEqual([]);
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledOnce();
   });
 
   it.each(['head', 'description', 'issue facts', 'now unassigned', 'closed'])('expires a rejection when the PR changes (%s)', async (change) => {

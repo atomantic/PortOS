@@ -522,6 +522,19 @@ it('rechecks the live repo-scoped author policy before action, including revocat
   expect(await eligibilityFactsStillCurrent(ctx, pr, target, APP.id)).toBe(false);
 });
 
+it('rechecks closed references before acting on a standalone PR', async () => {
+  const ctx = { cwd: APP.repoPath, host: 'github.com', repoFullName: 'example/repo' };
+  const pr = { author: { login: 'contributor-a' } };
+  const target = {
+    authorLogin: 'contributor-a',
+    eligibilityFacts: { linkedIssueNumbers: [101], openLinkedIssueNumbers: [], issueLookupComplete: true },
+  };
+  for (const [state, allowed] of [['closed', true], ['open', false], [undefined, false]]) {
+    execGhMock.mockResolvedValueOnce(JSON.stringify({ number: 101, state, assignees: [] }));
+    expect(await eligibilityFactsStillCurrent(ctx, pr, target, APP.id)).toBe(allowed);
+  }
+});
+
 it('never skips missing CI on an allowlisted external PR, even after two observations', async () => {
   execGhMock.mockResolvedValue('{}');
   const outcome = await advanceApprovedPullRequest({
@@ -777,11 +790,7 @@ describe('processTaskOutput', () => {
     expect(mergePrMock).not.toHaveBeenCalled();
   });
 
-  // The gate waived the linked-issue prerequisite for a maintainer-targeted
-  // run; the pre-action recheck must honor the same waiver, or a "Review this
-  // PR" request on a PR with no linked issue is reviewed by the model and then
-  // silently never posted.
-  it('still acts on a maintainer-targeted PR that has no linked issue', async () => {
+  it.each([false, true])('acts on a reviewed standalone PR (maintainer targeted: %s)', async (maintainerTargeted) => {
     installDefaultGhMock();
     mergePrMock.mockResolvedValue({ success: true });
     const targetedMetadata = {
@@ -791,7 +800,7 @@ describe('processTaskOutput', () => {
           ...eligibilityMetadata.issueWatcher.pullRequests[0],
           eligibilityFacts: {
             linkedIssueNumbers: [], openLinkedIssueNumbers: [], openerAssignedIssueNumbers: [],
-            issueLookupComplete: true, maintainerTargeted: true,
+            issueLookupComplete: true, maintainerTargeted,
           },
         }],
       },
