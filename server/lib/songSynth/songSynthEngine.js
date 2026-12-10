@@ -411,6 +411,8 @@ function makeLayer(spec, sampleRate) {
       write: 0, dampL: 0, dampR: 0, lowL: 0, lowR: 0,
     } : null,
     duckEnv: 0, duckAttack: 0, duckTrack: -1,
+    cut: Math.round(typeof bus.cut === 'number' ? bus.cut : 0),
+    transient: bus.transient === undefined ? null : { fast: 0, slow: 0 },
   };
   return layer;
 }
@@ -493,6 +495,22 @@ function runBus(layer, frames, bars, sampleRate, duckOffset) {
       left[i] = state.left[whole & 4095] * (1 - frac) + state.left[(whole + 1) & 4095] * frac;
       right[i] = state.right[whole & 4095] * (1 - frac) + state.right[(whole + 1) & 4095] * frac;
       state.write = (state.write + 1) & 4095;
+    }
+  }
+  if (layer.transient) {
+    // Transient shaper: a fast and a slow level follower; where the fast one leads, a hit is starting.
+    const state = layer.transient;
+    const amount = busValue(bus.transient, bars, 0);
+    const fastUp = 1 - Math.exp(-1 / (0.0008 * sampleRate));
+    const slowUp = 1 - Math.exp(-1 / (0.02 * sampleRate));
+    const down = 1 - Math.exp(-1 / (0.06 * sampleRate));
+    for (let i = 0; i < frames; i += 1) {
+      const size = Math.max(left[i] < 0 ? -left[i] : left[i], right[i] < 0 ? -right[i] : right[i]);
+      state.fast += (size - state.fast) * (size > state.fast ? fastUp : down);
+      state.slow += (size - state.slow) * (size > state.slow ? slowUp : down);
+      const lead = clamp((state.fast - state.slow) / (state.slow + 0.02), 0, 2);
+      const gain = clamp(1 + amount * lead, 0.25, 3);
+      left[i] *= gain; right[i] *= gain;
     }
   }
   const saturate = busValue(bus.saturate, bars, 0);
@@ -646,12 +664,30 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
   let limiterEnv = 0;
   let limiterGain = 1;
   const limiterRelease = Math.exp(-1 / (0.12 * sampleRate));
-  const CEILING = 0.89;
+  const DEFAULT_CEILING = 0.89;
+  let ceiling = DEFAULT_CEILING;
+  let compressor = null;
+  let compEnv = 0;
   const engine = { trackPeaks: new Float32Array(0) };
 
   const targetGain = (track) => (levels.get(track.name) ?? 1) * (track.intensity === null || intensity >= track.intensity - 1e-9 ? 1 : 0);
 
+  // A cut group is monophonic across every part that names it: a new note silences the ones still ringing.
+  const chokeGroup = (group, time) => {
+    for (const track of tracks) {
+      for (const layer of track.layers) {
+        if (layer.cut !== group) continue;
+        for (const voice of layer.voices) {
+          if (voice.noteTime >= time - 1e-6) continue;
+          if (voice.kind === 'drum') voice.choke = 0.99;
+          else voice.gate = Math.min(voice.gate, voice.age);
+        }
+      }
+    }
+  };
+
   const spawn = (layer, note, delay, skipSeconds) => {
+    if (layer.cut > 0 && skipSeconds === 0) chokeGroup(layer.cut, note.t);
     if (layer.voices.length >= MAX_VOICES_PER_LAYER) layer.voices.shift();
     if (DRUM_SOUNDS.has(note.s)) {
       if (skipSeconds > 0) return;
@@ -676,6 +712,12 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
       }),
     }));
     for (const track of tracks) track.gain = targetGain(track);
+    ceiling = typeof score.master?.ceiling === 'number' ? Math.min(0.999, 10 ** (score.master.ceiling / 20)) : DEFAULT_CEILING;
+    const comp = score.master?.compressor;
+    compressor = comp ? {
+      threshold: comp.threshold, slope: 1 - 1 / comp.ratio, knee: comp.knee, makeup: 10 ** (comp.makeup / 20),
+      attack: 1 - Math.exp(-1 / (comp.attack * sampleRate)), release: 1 - Math.exp(-1 / (comp.release * sampleRate)),
+    } : null;
     if (!reverb) reverb = makeReverb(score.room || { size: 0.5, damp: 0.5 }, sampleRate);
     engine.trackPeaks = new Float32Array(tracks.length);
   };
@@ -758,11 +800,21 @@ export function createSongSynthEngine(initialScore, sampleRate, { intensity: ini
     runReverb(reverb, mixL, mixR, frames);
     const masterGain = score.master?.gain ?? 1;
     for (let i = 0; i < frames; i += 1) {
-      const l = mixL[i] * masterGain;
-      const r = mixR[i] * masterGain;
+      let l = mixL[i] * masterGain;
+      let r = mixR[i] * masterGain;
+      if (compressor) {
+        // Stereo-linked, soft-knee: the level over the threshold is turned down by the ratio.
+        const level = Math.max(l < 0 ? -l : l, r < 0 ? -r : r);
+        compEnv += (level - compEnv) * (level > compEnv ? compressor.attack : compressor.release);
+        const over = 20 * Math.log10(compEnv + 1e-9) - compressor.threshold;
+        const { knee } = compressor;
+        const excess = over <= -knee / 2 ? 0 : over >= knee / 2 ? over : (over + knee / 2) ** 2 / (2 * knee);
+        const gain = 10 ** ((-excess * compressor.slope) / 20) * compressor.makeup;
+        l *= gain; r *= gain;
+      }
       const size = Math.max(l < 0 ? -l : l, r < 0 ? -r : r);
       limiterEnv = size > limiterEnv ? size : limiterEnv * limiterRelease;
-      const wanted = limiterEnv > CEILING ? CEILING / limiterEnv : 1;
+      const wanted = limiterEnv > ceiling ? ceiling / limiterEnv : 1;
       limiterGain += (wanted - limiterGain) * (wanted < limiterGain ? 0.2 : 0.002);
       const outL = aheadL[aheadAt] * limiterGain;
       const outR = aheadR[aheadAt] * limiterGain;

@@ -61,6 +61,22 @@ function cleanBus(raw) {
   return bus;
 }
 
+const COMPRESSOR_RANGES = {
+  threshold: [-60, 0, -18], ratio: [1, 20, 2], attack: [0.0005, 0.5, 0.01], release: [0.005, 2, 0.15], knee: [0, 24, 6], makeup: [-12, 24, 0],
+};
+
+function cleanMaster(raw) {
+  const master = { gain: within(raw?.gain, 0, 4) ? raw.gain : 1 };
+  if (within(raw?.ceiling, -24, 0)) master.ceiling = raw.ceiling;
+  if (raw?.compressor && typeof raw.compressor === 'object') {
+    master.compressor = {};
+    for (const [name, [min, max, fallback]] of Object.entries(COMPRESSOR_RANGES)) {
+      master.compressor[name] = finite(raw.compressor[name]) ? clamp(raw.compressor[name], min, max) : fallback;
+    }
+  }
+  return master;
+}
+
 /**
  * Returns `{ ok: true, score }` with a rebuilt score, or `{ ok: false, error }`.
  */
@@ -135,7 +151,7 @@ export function validateSongSynthScore(raw) {
       barSeconds,
       loop: raw.loop !== false,
       seed: Number.isInteger(raw.seed) ? raw.seed : 1,
-      master: { gain: within(raw.master?.gain, 0, 4) ? raw.master.gain : 1 },
+      master: cleanMaster(raw.master),
       room: {
         size: within(raw.room?.size, 0, 1) ? raw.room.size : 0.5,
         damp: within(raw.room?.damp, 0, 1) ? raw.room.damp : 0.5,

@@ -72,8 +72,8 @@ describe('shipped song synth sources', () => {
     expect(max).toBeLessThanOrEqual(0.999);
   });
 
-  it('every demo ends quieter than its loudest bar, so a full take does not stop dead', () => {
-    for (const { song } of SONG_SYNTH_DEMOS) {
+  it('every demo with an ending ends quieter than its loudest bar, so a full take does not stop dead', () => {
+    for (const { song } of SONG_SYNTH_DEMOS.filter((demo) => !demo.loops)) {
       const { score } = validateSongSynthScore(compileSongSynth(song));
       const { left } = renderSongSynth(score, { sampleRate: 8000 });
       const bar = Math.round(score.barSeconds * 8000);
@@ -85,6 +85,19 @@ describe('shipped song synth sources', () => {
       const loudest = Math.max(...Array.from({ length: score.bars }, (_, index) => energy(index)));
       expect(energy(score.bars - 1)).toBeLessThan(loudest * 0.2);
     }
+  });
+
+  it('plays the song written for Walzer as written: every track sounds and the master stage is read', () => {
+    const { song } = SONG_SYNTH_DEMOS.find((demo) => demo.id === 'kanal-fable');
+    expect(song).toContain('from "walzerjs"');
+    const { score } = validateSongSynthScore(JSON.parse(JSON.stringify(compileSongSynth(song))));
+    expect(score.tracks.map((track) => [track.name, track.intensity])).toEqual([
+      ['sub', undefined], ['pad', undefined], ['seq', 0.25], ['drip', 0.25],
+      ['kick', 0.4], ['snare', 0.4], ['hats', 0.4], ['toms', 0.4], ['bell', 0.55], ['lead', 0.55],
+    ]);
+    expect(score.tracks.every((track) => track.layers.some((layer) => layer.notes.length > 0))).toBe(true);
+    expect(score.master).toMatchObject({ gain: 1.1, ceiling: -1, compressor: { threshold: -14, ratio: 2.4 } });
+    expect(score.tracks[2].layers[0].notes).toHaveLength(16 * 24);
   });
 
   it('the reference names every method and its example compiles', () => {

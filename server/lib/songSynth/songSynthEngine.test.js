@@ -134,4 +134,26 @@ describe('song synth engine', () => {
     expect(wav.getUint32(24, true)).toBe(RATE);
     expect(wav.getUint16(22, true)).toBe(2);
   });
+  it('a master compressor and ceiling hold the mix down, a cut group silences ringing notes, and transient shaping changes a hit', () => {
+    const render = (options, body = 'const a = note("[c3,e3,g3,c4]").sound("sawtooth").gain(2);') => renderSongSynth(
+      scoreOf(`${body}\nexport default song({ bpm: 120, bars: 1, loop: false${options} }, { a });`),
+      { sampleRate: RATE },
+    ).left;
+    const open = render('');
+    const squeezed = render(', master: { compressor: { threshold: -30, ratio: 10 } }');
+    const capped = render(', master: { ceiling: -12 }');
+    const at = Math.round(RATE * 0.5);
+    expect(peak(squeezed, at, at * 2)).toBeLessThan(peak(open, at, at * 2) * 0.7);
+    expect(peak(capped, at, at * 2)).toBeLessThanOrEqual(10 ** (-12 / 20) + 0.02);
+
+    const ringing = 'const a = sound("crash ~ ~ ~ ~ ~ ~ ~");';
+    const cut = 'const a = stack(sound("crash ~ ~ ~ ~ ~ ~ ~").cut(1), sound("~ rim ~ ~ ~ ~ ~ ~").gain(0.01).cut(1));';
+    const late = [Math.round(RATE * 0.9), Math.round(RATE * 1.2)];
+    expect(peak(render('', cut), ...late)).toBeLessThan(peak(render('', ringing), ...late) * 0.2);
+
+    const plain = render('', 'const a = sound("snare*2");');
+    const sharp = render('', 'const a = sound("snare*2").transient(1);');
+    expect(sharp.every(Number.isFinite)).toBe(true);
+    expect(peak(sharp, 0, 2000)).toBeGreaterThan(peak(plain, 0, 2000) * 1.1);
+  });
 });

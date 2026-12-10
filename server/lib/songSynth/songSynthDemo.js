@@ -2,10 +2,13 @@
  * The demo songs that ship with the PortOS Synth music language, each as the source of a song module.
  *
  * "Demo song" in the code player puts this module in the editor so the engine
- * can be heard without an AI provider. Original composition written for
- * PortOS; every sound in it is synthesized by `songSynthEngine.js`.
+ * can be heard without an AI provider. The first two are original
+ * compositions written for PortOS; the third is a credited song from another
+ * engine (`songSynthParityDemo.js`). Every sound is synthesized by `songSynthEngine.js`.
  * `songSynthScore.test.js` compiles and validates it.
  */
+
+import { SONG_SYNTH_PARITY_DEMO_SONG, SONG_SYNTH_PARITY_DEMO_TITLE } from './songSynthParityDemo.js';
 
 export const SONG_SYNTH_DEMO_TITLE = 'Neon Arcade';
 
@@ -189,7 +192,9 @@ export default song(
 `;
 
 /** Every demo that ships with the language, in the order the player offers them. */
+/** The demos in menu order. `loops` marks a seamless loop: it has no ending of its own, so a take of it fades. */
 export const SONG_SYNTH_DEMOS = Object.freeze([
   Object.freeze({ id: 'neon-arcade', title: SONG_SYNTH_DEMO_TITLE, song: SONG_SYNTH_DEMO_SONG }),
   Object.freeze({ id: 'black-glass', title: SONG_SYNTH_DARK_DEMO_TITLE, song: SONG_SYNTH_DARK_DEMO_SONG }),
+  Object.freeze({ id: 'kanal-fable', title: SONG_SYNTH_PARITY_DEMO_TITLE, song: SONG_SYNTH_PARITY_DEMO_SONG, loops: true }),
 ]);
