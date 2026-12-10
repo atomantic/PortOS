@@ -41,7 +41,7 @@ export const DEFAULT_X_SAVED_WATCH = Object.freeze({
 
 const MAX_LINKS = 10;
 const MAX_REPOS = 5;
-const MAX_PARENT_EXCERPT = 400;
+const MAX_CONTEXT_EXCERPT = 400;
 const STATUS_ID = /^\d{1,25}$/;
 const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
 const REPO_HOSTS = Object.freeze({ 'github.com': 'github', 'gitlab.com': 'gitlab' });
@@ -107,8 +107,15 @@ const cleanExcerpt = (raw) => {
   if (typeof raw !== 'string') return '';
   const cleaned = raw.replace(/\0/g, '').trim();
   if (!cleaned) return '';
-  return cleaned.length > MAX_PARENT_EXCERPT ? `${cleaned.slice(0, MAX_PARENT_EXCERPT - 1).trimEnd()}…` : cleaned;
+  return cleaned.length > MAX_CONTEXT_EXCERPT ? `${cleaned.slice(0, MAX_CONTEXT_EXCERPT - 1).trimEnd()}…` : cleaned;
 };
+
+const postRepos = (links) => [...new Map(links.map((link) => repoFromUrl(link.url)).filter(Boolean)
+  .map((repo) => [`${repo.forge}:${repo.slug.toLowerCase()}`, repo])).values()].slice(0, MAX_REPOS);
+
+const isSoftwarePost = (text, links, repos) => repos.length > 0
+  || links.some((link) => isSoftwareHost(link.host))
+  || SOFTWARE_TEXT.test(text);
 
 const mediaSignals = (post) => {
   const photos = Array.isArray(post?.photos) ? post.photos.length : 0;
@@ -153,6 +160,34 @@ const deriveReplyParent = (json) => {
   };
 };
 
+const deriveQuotedPost = (json) => {
+  const embedded = json.quoted_tweet && typeof json.quoted_tweet === 'object' ? json.quoted_tweet : null;
+  if (!embedded) return null;
+  const statusId = numericStatusId(embedded.id_str);
+  if (!statusId || statusId === numericStatusId(json.id_str)) return null;
+
+  const url = `https://x.com/i/status/${statusId}`;
+  const authorHandle = validHandle(embedded.user?.screen_name);
+  const { hasVideo, imageCount } = mediaSignals(embedded);
+  const rawText = typeof embedded.text === 'string' ? embedded.text : '';
+  const text = cleanExcerpt(rawText);
+  const links = postLinks(embedded);
+  const repos = postRepos(links);
+  const software = isSoftwarePost(rawText, links, repos);
+
+  return {
+    statusId,
+    url,
+    ...(authorHandle ? { authorHandle } : {}),
+    ...(text ? { text } : {}),
+    hasVideo,
+    imageCount,
+    links,
+    repos,
+    software,
+  };
+};
+
 /**
  * Read one post's syndication JSON into bounded signals. A missing or
  * unreadable payload returns `{ readable: false }` so the caller can show that
@@ -162,11 +197,11 @@ export function deriveXSavedSignals(json) {
   if (!json || typeof json !== 'object') return { readable: false };
   const { hasVideo, imageCount } = mediaSignals(json);
   const links = postLinks(json);
-  const repos = [...new Map(links.map((link) => repoFromUrl(link.url)).filter(Boolean)
-    .map((repo) => [`${repo.forge}:${repo.slug.toLowerCase()}`, repo])).values()].slice(0, MAX_REPOS);
+  const repos = postRepos(links);
   const text = typeof json.text === 'string' ? json.text : '';
-  const software = repos.length > 0 || links.some((link) => isSoftwareHost(link.host)) || SOFTWARE_TEXT.test(text);
+  const software = isSoftwarePost(text, links, repos);
   const replyParent = deriveReplyParent(json);
+  const quotedPost = deriveQuotedPost(json);
   return {
     readable: true,
     hasVideo,
@@ -176,8 +211,41 @@ export function deriveXSavedSignals(json) {
     software,
     quotesPost: Boolean(json.quoted_tweet),
     ...(replyParent ? { replyParent } : {}),
+    ...(quotedPost ? { quotedPost } : {}),
   };
 }
+
+const softwareSuggestionReason = (signals) => {
+  const ownRepos = Array.isArray(signals.repos) ? signals.repos : [];
+  const quoted = signals.quotedPost && typeof signals.quotedPost === 'object' ? signals.quotedPost : null;
+  const quotedRepos = Array.isArray(quoted?.repos) ? quoted.repos : [];
+  const ownSoftware = Boolean(signals.software);
+  const quotedSoftware = Boolean(quoted?.software);
+
+  if (ownSoftware && quotedSoftware) {
+    if (ownRepos.length && quotedRepos.length) {
+      const ownSlugs = new Set(ownRepos.map((repo) => repo.slug.toLowerCase()));
+      const extraQuoted = quotedRepos.filter((repo) => !ownSlugs.has(repo.slug.toLowerCase()));
+      if (extraQuoted.length) {
+        return `The post links ${ownRepos.map((repo) => repo.slug).join(', ')}; the quoted post links ${extraQuoted.map((repo) => repo.slug).join(', ')}.`;
+      }
+      return `The post links ${ownRepos.map((repo) => repo.slug).join(', ')}.`;
+    }
+    if (ownRepos.length) return `The post links ${ownRepos.map((repo) => repo.slug).join(', ')}.`;
+    if (quotedRepos.length) {
+      return `The post looks like it is about software or models; the quoted post links ${quotedRepos.map((repo) => repo.slug).join(', ')}.`;
+    }
+    return 'The post looks like it is about software or models.';
+  }
+  if (ownSoftware) {
+    return ownRepos.length
+      ? `The post links ${ownRepos.map((repo) => repo.slug).join(', ')}.`
+      : 'The post looks like it is about software or models.';
+  }
+  return quotedRepos.length
+    ? `The quoted post links ${quotedRepos.map((repo) => repo.slug).join(', ')}.`
+    : 'The quoted post looks like it is about software or models.';
+};
 
 /** The ordered checklist a reviewer starts from, each with the observed reason. */
 export function suggestXSavedActions(signals) {
@@ -190,12 +258,10 @@ export function suggestXSavedActions(signals) {
   if (signals.imageCount > 0) {
     suggestions.push({ action: 'add-to-mood-board', reason: `The post has ${signals.imageCount} image${signals.imageCount === 1 ? '' : 's'}.` });
   }
-  if (signals.software) {
+  if (signals.software || signals.quotedPost?.software) {
     suggestions.push({
       action: 'research-software',
-      reason: signals.repos.length
-        ? `The post links ${signals.repos.map((repo) => repo.slug).join(', ')}.`
-        : 'The post looks like it is about software or models.',
+      reason: softwareSuggestionReason(signals),
     });
   }
   if (!suggestions.length) suggestions.push({ action: 'just-liked', reason: 'No media or software link was found.' });

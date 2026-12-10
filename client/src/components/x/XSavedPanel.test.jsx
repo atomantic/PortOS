@@ -126,4 +126,113 @@ describe('XSavedPanel', () => {
     expect(parentLinks[1]).toHaveAttribute('href', 'https://x.com/i/status/9002');
     expect(screen.getByText('Standalone older row')).toBeInTheDocument();
   });
+
+  it('renders quoted-post software and media context, older boolean-only rows, and ignores invalid quote URLs', async () => {
+    const reactionToSoftwareDemo = {
+      ...videoPost,
+      remoteId: '60',
+      body: 'Need this in my workflow',
+      signals: {
+        readable: true,
+        hasVideo: false,
+        imageCount: 0,
+        repos: [],
+        software: false,
+        quotesPost: true,
+        quotedPost: {
+          statusId: '8001',
+          url: 'https://x.com/i/status/8001',
+          authorHandle: 'tool_builder',
+          text: 'Open-source CLI tool demo',
+          hasVideo: true,
+          imageCount: 0,
+          links: [],
+          repos: [],
+          software: true,
+        },
+      },
+      suggestions: [{ action: 'research-software', reason: 'The quoted post looks like it is about software or models.' }],
+    };
+    const quoteWithRepo = {
+      ...videoPost,
+      remoteId: '61',
+      body: 'Saving this repo',
+      signals: {
+        readable: true,
+        hasVideo: false,
+        imageCount: 0,
+        repos: [],
+        software: false,
+        quotesPost: true,
+        quotedPost: {
+          statusId: '8002',
+          url: 'https://x.com/i/status/8002',
+          authorHandle: 'repo_author',
+          text: 'Source code is live',
+          hasVideo: false,
+          imageCount: 1,
+          links: [{ url: 'https://github.com/example-org/example-tool', host: 'github.com' }],
+          repos: [{ forge: 'github', slug: 'example-org/example-tool' }],
+          software: true,
+        },
+      },
+      suggestions: [{ action: 'research-software', reason: 'The quoted post links example-org/example-tool.' }],
+    };
+    const legacyQuoteBooleanOnly = {
+      ...videoPost,
+      remoteId: '62',
+      body: 'Legacy quote reaction',
+      signals: {
+        readable: true,
+        hasVideo: false,
+        imageCount: 0,
+        repos: [],
+        software: false,
+        quotesPost: true,
+      },
+      suggestions: [{ action: 'just-liked', reason: 'No media or software link was found.' }],
+    };
+    const invalidQuoteUrl = {
+      ...videoPost,
+      remoteId: '63',
+      body: 'Bad quote metadata',
+      signals: {
+        readable: true,
+        hasVideo: false,
+        imageCount: 0,
+        repos: [],
+        software: false,
+        quotesPost: false,
+        quotedPost: {
+          statusId: 'bad',
+          url: 'https://evil.example/status/8004',
+          text: 'Should not render',
+        },
+      },
+      suggestions: [{ action: 'just-liked', reason: 'No media or software link was found.' }],
+    };
+    api.getXSaved.mockResolvedValue({
+      watch,
+      posts: [reactionToSoftwareDemo, quoteWithRepo, legacyQuoteBooleanOnly, invalidQuoteUrl],
+    });
+    renderPanel();
+
+    expect(await screen.findByText('Open-source CLI tool demo')).toBeInTheDocument();
+    expect(screen.getByText('Quoting @tool_builder')).toBeInTheDocument();
+    expect(screen.getByText('Quoted video')).toBeInTheDocument();
+    expect(screen.getByText('Quoted software')).toBeInTheDocument();
+    expect(screen.queryByText('Video')).not.toBeInTheDocument();
+
+    expect(screen.getByText('Quoting @repo_author')).toBeInTheDocument();
+    expect(screen.getByText('Quoted example-org/example-tool')).toBeInTheDocument();
+    expect(screen.getByText('Quoted 1 image')).toBeInTheDocument();
+
+    const quoteLinks = screen.getAllByRole('link', { name: /View quoted post on X/ });
+    expect(quoteLinks).toHaveLength(2);
+    expect(quoteLinks[0]).toHaveAttribute('href', 'https://x.com/i/status/8001');
+    expect(quoteLinks[1]).toHaveAttribute('href', 'https://x.com/i/status/8002');
+
+    expect(screen.getByText('Quotes another post (details not captured)')).toBeInTheDocument();
+    expect(screen.queryByText('Should not render')).not.toBeInTheDocument();
+  });
 });
