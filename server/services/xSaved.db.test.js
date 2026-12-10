@@ -93,6 +93,26 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     }
   });
 
+  it('drains a batch larger than the cap over later checks with no new saves', async () => {
+    const other = randomUUID();
+    await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example three', $2)`, [other, `${handle}c`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'agent' });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      const many = Array.from({ length: 39 }, (_, i) => post(String(1000 + i)));
+      browser.executeXBrowserRead.mockResolvedValue({ posts: many });
+      cos.addTask.mockResolvedValueOnce({ id: 'task-batch-1' }).mockResolvedValueOnce({ id: 'task-batch-2' });
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 39, triage: { queued: 30, taskId: 'task-batch-1' } });
+
+      // Same list again: nothing new, but the 9 still pending are queued.
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, triage: { queued: 9, taskId: 'task-batch-2' } });
+      expect(await xSaved.listSavedPosts(other, { state: 'new' })).toEqual([]);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
   it('releases posts a finished triage task left undecided without re-queuing them', async () => {
     cos.getTaskById.mockResolvedValue({ id: 'task-x-saved-1', status: 'completed' });
     browser.executeXBrowserRead.mockResolvedValue({ posts: [] });

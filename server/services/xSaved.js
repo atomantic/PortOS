@@ -223,10 +223,18 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
     'UPDATE x_accounts SET saved_checked_at = NOW(), saved_check_error = $2, saved_baselines = $3 WHERE id = $1',
     [accountId, errors.join(' · ').slice(0, 500), toPgJson(baselines)],
   );
-  for (const remoteId of added.slice(0, MAX_ENRICH_PER_CHECK)) await enrichPost(accountId, remoteId);
+  // Inspect posts not yet inspected (a large batch spreads over later checks).
+  const { rows: uninspected } = await query(
+    `SELECT remote_id FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND signals = '{}'::jsonb
+     ORDER BY first_seen_at ASC LIMIT $2`,
+    [accountId, MAX_ENRICH_PER_CHECK],
+  );
+  for (const { remote_id: remoteId } of uninspected) await enrichPost(accountId, remoteId);
   await releaseFinishedTriage(accountId);
   await prune(accountId);
-  const triage = added.length ? await dispatchTriage(accountId, account, watch) : { mode: watch.triage, queued: 0 };
+  // Every check drains pending work, so a batch above the cap continues on the
+  // next quiet check; only the Mind wake waits for freshly saved posts.
+  const triage = await dispatchTriage(accountId, account, watch, { fresh: added.length > 0 });
   console.log(`🐦 X saved check @${account.username} (${trigger}): ${added.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
   notify(accountId);
   if (!succeeded) throw new ServerError(errors[0] || 'Could not read X in the PortOS browser', { status: 502, code: 'X_SAVED_READ_FAILED' });
@@ -272,7 +280,7 @@ export async function updateSavedPost(accountId, remoteId, { state, note }, { ac
  * the owner (`manual`). Posts a finished triage task left undecided are not
  * re-queued automatically; they stay `new` for a person or the Mind.
  */
-async function dispatchTriage(accountId, account, watch) {
+async function dispatchTriage(accountId, account, watch, { fresh = true } = {}) {
   const { rows } = await query(
     `SELECT remote_id FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND triage_task_id IS NULL
      ORDER BY first_seen_at ASC LIMIT $2`,
@@ -281,7 +289,8 @@ async function dispatchTriage(accountId, account, watch) {
   const remoteIds = rows.map((row) => row.remote_id);
   if (!remoteIds.length || watch.triage === 'manual') return { mode: watch.triage, queued: 0 };
   if (watch.triage === 'mind') {
-    const woke = await wakeMindIfRunning();
+    // A Mind wake is a billable turn: only new saves earn one, not every tick.
+    const woke = fresh ? await wakeMindIfRunning() : false;
     return { mode: 'mind', queued: 0, woke };
   }
   const [{ addTask }, { PORTOS_APP_ID }] = await Promise.all([import('./cos/cosTaskStore.js'), import('../lib/appIdentity.js')]);
