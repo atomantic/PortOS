@@ -28,6 +28,7 @@ export const xSavedWatchSchema = z.object({
   intervalMinutes: z.number().int().refine((value) => X_SAVED_INTERVALS.includes(value), 'must be a supported interval').optional(),
   triage: z.enum(X_SAVED_TRIAGE_MODES).optional(),
   allowMindRenders: z.boolean().optional(),
+  ignoreOwnReplyLikes: z.boolean().optional(),
 }).strict();
 export const xSavedListQuerySchema = z.object({
   state: z.enum(X_SAVED_STATES).optional(),

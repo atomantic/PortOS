@@ -228,6 +228,7 @@ export default function XSavedPanel({ account }) {
   const intervalId = useId();
   const triageId = useId();
   const filterId = useId();
+  const replyFilterHelpId = useId();
 
   const load = useCallback(async (refresh = false) => {
     const requestId = ++loadRef.current;
@@ -260,7 +261,10 @@ export default function XSavedPanel({ account }) {
   };
   const replacePost = (next) => setPosts((previous) => previous.map((post) => (post.remoteId === next.remoteId ? next : post)));
 
-  const saveWatch = (updates) => act('watch', updateXSavedWatch(accountId, updates, { silent: true }), (result) => setWatch(result));
+  const saveWatch = (updates) => act('watch', updateXSavedWatch(accountId, updates, { silent: true }), (result) => {
+    setWatch(result);
+    if (updates.ignoreOwnReplyLikes !== undefined) void load(true);
+  });
   const toggleSource = (source) => {
     const sources = watch.sources.includes(source) ? watch.sources.filter((value) => value !== source) : [...watch.sources, source];
     if (sources.length) saveWatch({ sources });
@@ -321,6 +325,14 @@ export default function XSavedPanel({ account }) {
               </label>
             ))}
           </div>
+          <label className="flex items-start gap-2 text-sm text-gray-200 sm:col-span-2">
+            <input type="checkbox" className="mt-1" aria-label="Ignore likes on replies to your posts" aria-describedby={replyFilterHelpId} checked={watch.ignoreOwnReplyLikes !== false}
+              disabled={Boolean(busy)} onChange={event => saveWatch({ ignoreOwnReplyLikes: event.target.checked })} />
+            <span>
+              Ignore likes on replies to your posts
+              <span id={replyFilterHelpId} className="block text-xs text-gray-400">Bookmarks and links you add manually still go through the checklist.</span>
+            </span>
+          </label>
           <div>
             <label htmlFor={intervalId} className="text-xs text-gray-500">Check every</label>
             <select id={intervalId} className={fieldClass} value={watch.intervalMinutes} disabled={Boolean(busy)} onChange={(event) => saveWatch({ intervalMinutes: Number(event.target.value) })}>

@@ -110,15 +110,26 @@ export async function updateSavedWatch(accountId, updates) {
   return watchView(rows[0]);
 }
 
+// These predicates share aliases across list and triage queries. Keep stored
+// likes reversible; a bookmark or manual save always overrides the filter.
+const ACCOUNT_SAVED_POSTS = 'FROM x_saved_posts p JOIN x_accounts a ON a.id = p.account_id';
+const FILTER_LIKE_ONLY = `a.saved_watch->'ignoreOwnReplyLikes' IS DISTINCT FROM 'false'::jsonb
+  AND p.sources = ARRAY['like']::text[]`;
+const OWN_REPLY = `(lower(p.signals#>>'{replyParent,authorHandle}') = lower(a.username)) IS TRUE`;
+// An uninspected like must not reach a worker before the parent is known.
+// After one inspection, missing/unreadable reply metadata is not a reason to hide it.
+const SAVED_POST_READY = `NOT (${FILTER_LIKE_ONLY} AND (${OWN_REPLY} OR p.signals = '{}'::jsonb))`;
+
 export async function listSavedPosts(accountId, { state, remoteId, limit = 200 } = {}) {
   await requireAccountRow(accountId);
   const params = [accountId];
-  const filters = ['account_id = $1'];
-  if (state) { params.push(state); filters.push(`state = $${params.length}`); }
-  if (remoteId) { params.push(remoteId); filters.push(`remote_id = $${params.length}`); }
+  const filters = ['p.account_id = $1'];
+  if (state) { params.push(state); filters.push(`p.state = $${params.length}`); }
+  if (remoteId) { params.push(remoteId); filters.push(`p.remote_id = $${params.length}`); }
+  else filters.push(`(p.state <> 'new' OR ${SAVED_POST_READY})`);
   params.push(limit);
   const { rows } = await query(
-    `SELECT * FROM x_saved_posts WHERE ${filters.join(' AND ')} ORDER BY first_seen_at DESC, remote_id DESC LIMIT $${params.length}`,
+    `SELECT p.* ${ACCOUNT_SAVED_POSTS} WHERE ${filters.join(' AND ')} ORDER BY p.first_seen_at DESC, p.remote_id DESC LIMIT $${params.length}`,
     params,
   );
   return (await reconcileListedRows(rows)).map(postView);
@@ -227,6 +238,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   const baselines = { ...(account.saved_baselines || {}) };
   const added = [];
   const recorded = [];
+  const promoted = [];
   const errors = [];
   for (const source of watch.sources) {
     const result = await executeXBrowserRead('saved', { kind: source, username: account.username })
@@ -235,6 +247,14 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
     // Each source baselines on its own first successful read, so a source that
     // failed earlier or was enabled later never floods triage with old saves.
     const baseline = !baselines[source];
+    if (source === 'bookmark' && !baseline && watch.ignoreOwnReplyLikes && result.posts.length) {
+      const { rows } = await query(
+        `SELECT p.remote_id ${ACCOUNT_SAVED_POSTS} WHERE p.account_id = $1 AND p.state = 'new'
+           AND p.remote_id = ANY($2::text[]) AND NOT (${SAVED_POST_READY})`,
+        [accountId, result.posts.map(post => post.remoteId)],
+      );
+      promoted.push(...rows.map(post => post.remote_id));
+    }
     for (const post of result.posts) {
       if (await upsertSaved(accountId, post, source, baseline ? 'baseline' : 'new')) (baseline ? recorded : added).push(post.remoteId);
     }
@@ -247,8 +267,8 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   );
   // Inspect posts not yet inspected (a large batch spreads over later checks).
   const { rows: uninspected } = await query(
-    `SELECT remote_id FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND signals = '{}'::jsonb
-     ORDER BY first_seen_at ASC LIMIT $2`,
+    `SELECT remote_id, sources FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND signals = '{}'::jsonb
+     ORDER BY first_seen_at ASC, remote_id ASC LIMIT $2`,
     [accountId, MAX_ENRICH_PER_CHECK],
   );
   for (const { remote_id: remoteId } of uninspected) await enrichPost(accountId, remoteId);
@@ -256,11 +276,21 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   await prune(accountId);
   // Every check drains pending work, so a batch above the cap continues on the
   // next quiet check; only the Mind wake waits for freshly saved posts.
-  const triage = await dispatchTriage(accountId, account, watch, { fresh: added.length > 0 });
-  console.log(`🐦 X saved check @${account.username} (${trigger}): ${added.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
+  const newlyInspectedLikes = watch.ignoreOwnReplyLikes
+    ? uninspected.filter(post => post.sources?.length === 1 && post.sources[0] === 'like').map(post => post.remote_id)
+    : [];
+  const candidates = [...new Set([...added, ...promoted, ...newlyInspectedLikes])];
+  const { rows: fresh } = candidates.length ? await query(
+    `SELECT p.remote_id ${ACCOUNT_SAVED_POSTS}
+       WHERE p.account_id = $1 AND p.remote_id = ANY($2::text[]) AND p.state = 'new'
+         AND p.triage_task_id IS NULL AND ${SAVED_POST_READY}`,
+    [accountId, candidates],
+  ) : { rows: [] };
+  const triage = await dispatchTriage(accountId, account, watch, { fresh: fresh.length > 0 });
+  console.log(`🐦 X saved check @${account.username} (${trigger}): ${fresh.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
   notify(accountId);
   if (!succeeded) throw new ServerError(errors[0] || 'Could not read X in the PortOS browser', { status: 502, code: 'X_SAVED_READ_FAILED' });
-  return { added: added.length, baseline: recorded.length, errors, triage };
+  return { added: fresh.length, baseline: recorded.length, errors, triage };
 }
 
 /** Add one post by URL as if it had just been saved, so any post can be put through the checklist. */
@@ -304,8 +334,9 @@ export async function updateSavedPost(accountId, remoteId, { state, note }, { ac
  */
 async function dispatchTriage(accountId, account, watch, { fresh = true } = {}) {
   const { rows } = await query(
-    `SELECT remote_id FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND triage_task_id IS NULL
-     ORDER BY first_seen_at ASC LIMIT $2`,
+    `SELECT p.remote_id ${ACCOUNT_SAVED_POSTS}
+     WHERE p.account_id = $1 AND p.state = 'new' AND p.triage_task_id IS NULL AND ${SAVED_POST_READY}
+     ORDER BY p.first_seen_at ASC LIMIT $2`,
     [accountId, MAX_TRIAGE_BATCH],
   );
   const remoteIds = rows.map((row) => row.remote_id);
@@ -568,8 +599,9 @@ export async function checkDueSavedWatches(now = Date.now()) {
 // The Persistent Mind's queue: undecided posts of accounts whose triage it
 // owns. A post is one row per account however many lists it is on, so a post
 // both liked and bookmarked is one item.
-const MIND_QUEUE = `FROM x_saved_posts p JOIN x_accounts a ON a.id = p.account_id
-  WHERE p.state = 'new' AND COALESCE(a.saved_watch->>'triage', '${DEFAULT_X_SAVED_WATCH.triage}') = 'mind'`;
+const MIND_QUEUE = `${ACCOUNT_SAVED_POSTS}
+  WHERE p.state = 'new' AND COALESCE(a.saved_watch->>'triage', '${DEFAULT_X_SAVED_WATCH.triage}') = 'mind'
+    AND ${SAVED_POST_READY}`;
 
 /** Oldest-first posts waiting for the Persistent Mind, with the queue's full size. */
 export async function listMindSavedPosts({ limit = 20 } = {}) {
