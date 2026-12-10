@@ -24,6 +24,8 @@ vi.mock('../../services/apiMusic.js', () => ({
 vi.mock('../../services/apiTracks.js', () => ({
   renderTrackCode: vi.fn(),
   saveSuperColliderTake: vi.fn(),
+  listCodeSongs: vi.fn(async () => ({ items: [], total: 0 })),
+  getTrack: vi.fn(),
 }));
 
 // The real frame documents load Strudel/Tone.js from a CDN; the tests stub
@@ -282,8 +284,9 @@ describe('<CodePanel>', () => {
     expect(form.get('track').type).toBe('audio/wav');
     expect(form.get('prompt')).toBe('neon synthwave drive');
     expect(form.get('title')).toBe('Night Drive');
-    expect(form.get('codeLanguage')).toBeNull();
-    expect(form.get('codeSource')).toBeNull();
+    // The take records what was playing, so the song can be reopened from the library.
+    expect(form.get('codeLanguage')).toBe('strudel');
+    expect(form.get('codeSource')).toBe(CODE);
   });
 
   it('keeps unsaved Designer code when a render gives its draft an ID', async () => {
@@ -936,6 +939,26 @@ describe('strudelFrame controller', () => {
     expect(editor).toHaveValue(WALZER_DEMO_SONG);
     fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
     await waitFor(() => expect(editor).toHaveValue(mine));
+    await act(async () => { toast.dismiss(); });
+  });
+
+  it('the studio layout picks the language from a menu and loads songs from the library', async () => {
+    const onSongLoaded = vi.fn();
+    renderPanel({ layout: 'studio', defaultLanguage: 'synth', briefField: <input aria-label="Ask the AI" />, onSongLoaded });
+    // No explanatory copy and no demo buttons: the library holds the demos.
+    expect(screen.queryByText(/network-blocked sandbox/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Demo/ })).toBeNull();
+    expect(screen.getByLabelText('Ask the AI')).toBeTruthy();
+    expect(screen.getByLabelText('Code language')).toHaveValue('synth');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Library' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Black Glass/ }));
+    expect(screen.getByLabelText(/PortOS Synth code/i)).toHaveValue(SONG_SYNTH_DEMOS[1].song);
+    expect(onSongLoaded).toHaveBeenCalledWith({ title: 'Black Glass', trackId: null });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Code language'), { target: { value: 'tonejs' } });
+    expect(screen.getByLabelText(/Tone\.js code/i)).toBeTruthy();
     await act(async () => { toast.dismiss(); });
   });
 

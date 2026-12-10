@@ -29,7 +29,8 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
+import { Code2, Library, Loader2, Music, Save, Wand2 } from '../icons';
+import CodeSongLibrary from './studio/CodeSongLibrary';
 import toast from '../ui/Toast';
 import ModelInputPreview from '../media/ModelInputPreview';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
@@ -158,6 +159,11 @@ const LANGUAGES = {
   },
 };
 const DEFAULT_LANGUAGE = 'strudel';
+const LANGUAGE_LABELS = Object.fromEntries(Object.entries(LANGUAGES).map(([id, { label }]) => [id, label]));
+// Every shipped demo, for the song library.
+const LIBRARY_DEMOS = Object.entries(LANGUAGES).flatMap(([language, { demo, moreDemos = [] }]) => (
+  demo ? [demo, ...moreDemos].map((entry) => ({ id: `${language}-${entry.title}`, title: entry.title, language, song: entry.song })) : []
+));
 
 // Only the most recent code (and the language it was written in) is kept —
 // one record per storage key, tagged with its draft track. Hosts that are not
@@ -184,8 +190,12 @@ export default function CodePanel({
   providerId, model, effort, providerPicker, onRendered,
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
   initialLanguage = null, defaultLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
-  storageKey = CODE_KEY,
+  storageKey = CODE_KEY, layout = 'panel', briefField = null, onSongLoaded = null,
 }) {
+  // 'studio' is the full-width Code tab: the AI row sits above the code, the song
+  // library replaces the demo buttons and the explanatory copy is dropped.
+  const studio = layout === 'studio';
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const mountedRef = useMounted();
   const frameRef = useRef(null);
   const editorRef = useRef(null);
@@ -324,7 +334,11 @@ export default function CodePanel({
           setSavePhase(null);
           return;
         }
-        uploadTake(pending.trackId, msg.wav, Number(msg.durationSec) || 0);
+        uploadTake(pending.trackId, msg.wav, Number(msg.durationSec) || 0, {
+          codeLanguage: pending.language,
+          codeSource: pending.code,
+          runtimeVersion: LANGUAGES[pending.language]?.version,
+        });
       }
     };
     window.addEventListener('message', onMessage);
@@ -399,8 +413,19 @@ export default function CodePanel({
       if (languageRef.current !== kept.language) switchLanguage(kept.language);
       setCode(kept.code);
       rememberCode(kept.code, kept.language);
+      onSongLoaded?.(null);
       return true;
     }), !!kept);
+  };
+
+  // A song picked in the library, a demo or a saved take, loads the same way. The
+  // parent learns which saved track it came from, so the next take joins that track.
+  const loadLibrarySong = (song) => {
+    if (!LANGUAGES[song.language]) return;
+    createdTrackRef.current = null;
+    lengthTypedRef.current = false;
+    loadDemoSong(song.language, undefined, { title: song.title, song: song.code });
+    onSongLoaded?.({ title: song.title, trackId: song.trackId || null });
   };
 
   // A demo link (`/music/code/synth?demo=1`) opens that language with its demo
@@ -472,7 +497,8 @@ export default function CodePanel({
     if (!targetTrackId || !mountedRef.current || pendingRecordingRef.current
       || targetTrackId !== saveContextRef.current.trackId) return;
     const recordingId = ++recordingIdRef.current;
-    pendingRecordingRef.current = { recordingId, trackId: targetTrackId };
+    // The code and language ride along so the take records what was playing.
+    pendingRecordingRef.current = { recordingId, trackId: targetTrackId, code, language };
     const seconds = fixedLengthSec || clamp(Number(lengthInput) || TAKE_SEC.DEFAULT, TAKE_SEC.MIN, TAKE_SEC.MAX);
     setTakeSec(seconds);
     setFrameError('');
@@ -610,34 +636,39 @@ export default function CodePanel({
     ...(lang.scoreEngine && code.trim() && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
   }, { enabled: !!brief && !filmTooLong });
 
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-gray-400">
-        {serverRendered
-          ? <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and PortOS renders it offline in a contained runtime. Edit the code freely, preview the render, then save it as a take.</>
-          : isScoreEngine
-            ? lang.stageEngine
-              ? <>Write a {lang.label} song module with named parts. PortOS compiles it in a network-blocked sandbox and plays it with its own built-in synth engine: no samples, nothing to install.</>
-              : <>Write a <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> song module with named parts. PortOS compiles it in a network-blocked sandbox, validates every sound against the bundled permissive set, and plays it locally with the pinned WASM engine.</>
-            : <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and your browser plays it in a sandboxed player. Edit the code freely, then save a recording of it as a take.{language === 'strudel' && <> Built-in sounds: oscillators, noises, <code>sbd</code>, and local hits <code>bd</code>, <code>sd</code>, <code>hh</code>, <code>oh</code>, <code>pluck</code> (<code>samples(...)</code>, URLs, and other sample names are blocked).</>}</>}
-      </p>
-
-      <div role="group" aria-label="Code language" className="flex gap-2">
-        {Object.entries(LANGUAGES).map(([id, { label }]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={language === id}
-            onClick={() => switchLanguage(id)}
+  const languagePicker = studio ? (
+        <div className="flex items-center gap-2">
+          <select
+            aria-label="Code language"
+            value={language}
+            onChange={(event) => switchLanguage(event.target.value)}
             disabled={disabled || busy}
-            className={language === id ? PRIMARY_BTN : GHOST_BTN}
+            className="min-h-[40px] min-w-0 rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white"
           >
-            <span>{label}</span>
+            {Object.entries(LANGUAGES).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+          <button type="button" onClick={() => setLibraryOpen(true)} disabled={disabled || busy} className={GHOST_BTN}>
+            <Library className="h-4 w-4" />
+            <span>Library</span>
           </button>
-        ))}
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+        </div>
+      ) : (
+        <div role="group" aria-label="Code language" className="flex gap-2">
+          {Object.entries(LANGUAGES).map(([id, { label }]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={language === id}
+              onClick={() => switchLanguage(id)}
+              disabled={disabled || busy}
+              className={language === id ? PRIMARY_BTN : GHOST_BTN}
+            >
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      );
+  const guidanceField = (
             <label htmlFor="music-code-guidance" className="block">
               <span className={LABEL_CLASS}>Code guidance (optional)</span>
               <input
@@ -650,6 +681,9 @@ export default function CodePanel({
                 className={FIELD_CLASS}
               />
             </label>
+  );
+  const lengthField = (
+    <>
             {fixedLengthSec ? (
               <p className="self-end pb-2 text-xs text-gray-500">{fixedLengthSec}s, the film&apos;s length</p>
             ) : (
@@ -670,13 +704,9 @@ export default function CodePanel({
                 />
               </label>
             )}
-          </div>
-
-          <div className="rounded border border-port-border bg-port-bg/60 p-3">
-            <span className={LABEL_CLASS}>AI provider</span>
-            {providerPicker}
-          </div>
-
+    </>
+  );
+  const writeButtons = (
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => write('fresh')} disabled={disabled || busy || !brief || filmTooLong} className={hasCode ? GHOST_BTN : PRIMARY_BTN}>
               {writing === 'fresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Code2 className="h-4 w-4" />}
@@ -689,8 +719,57 @@ export default function CodePanel({
               </button>
             )}
           </div>
+  );
+  const sentInput = <ModelInputPreview preview={sentPreview} prompt={description.trim()} />;
+  // The studio keeps the AI in one compact block above the code; the panel spreads it over the top.
+  const aiBlock = studio ? (
+    <div className="space-y-2">
+      {briefField}
+      <div className="flex flex-wrap items-center gap-2">
+        {writeButtons}
+        <div className="min-w-0">{providerPicker}</div>
+      </div>
+      {sentInput}
+    </div>
+  ) : (
+    <>
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+        {guidanceField}
+        {lengthField}
+      </div>
+      <div className="rounded border border-port-border bg-port-bg/60 p-3">
+        <span className={LABEL_CLASS}>AI provider</span>
+        {providerPicker}
+      </div>
+      {writeButtons}
+      {sentInput}
+    </>
+  );
 
-          <ModelInputPreview preview={sentPreview} prompt={description.trim()} />
+  return (
+    <div className={studio ? 'space-y-2' : 'space-y-4'}>
+      {!studio && <p className="text-sm text-gray-400">
+        {serverRendered
+          ? <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and PortOS renders it offline in a contained runtime. Edit the code freely, preview the render, then save it as a take.</>
+          : isScoreEngine
+            ? lang.stageEngine
+              ? <>Write a {lang.label} song module with named parts. PortOS compiles it in a network-blocked sandbox and plays it with its own built-in synth engine: no samples, nothing to install.</>
+              : <>Write a <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> song module with named parts. PortOS compiles it in a network-blocked sandbox, validates every sound against the bundled permissive set, and plays it locally with the pinned WASM engine.</>
+            : <>No audio model: the AI writes the piece as <a href={lang.docsUrl} target="_blank" rel="noreferrer" className="text-port-accent hover:underline">{lang.label}</a> code, and your browser plays it in a sandboxed player. Edit the code freely, then save a recording of it as a take.{language === 'strudel' && <> Built-in sounds: oscillators, noises, <code>sbd</code>, and local hits <code>bd</code>, <code>sd</code>, <code>hh</code>, <code>oh</code>, <code>pluck</code> (<code>samples(...)</code>, URLs, and other sample names are blocked).</>}</>}
+      </p>}
+
+      {!studio && languagePicker}
+      {studio && (
+        <CodeSongLibrary
+          open={libraryOpen}
+          onClose={() => setLibraryOpen(false)}
+          demos={LIBRARY_DEMOS}
+          languages={LANGUAGE_LABELS}
+          onPick={loadLibrarySong}
+        />
+      )}
+
+      {!studio && aiBlock}
 
       {filmTooLong && (
         <p role="alert" className="text-xs text-port-warning">
@@ -701,8 +780,10 @@ export default function CodePanel({
       <div className="@container">
       <div className="grid gap-3 @4xl:grid-cols-2 @4xl:items-start">
       <div className={`order-2 min-w-0 space-y-3 @4xl:order-none ${isScoreEngine ? '@4xl:row-span-4' : ''}`}>
+      {studio && languagePicker}
+      {studio && aiBlock}
       <div>
-        <label htmlFor="music-code-editor" className={LABEL_CLASS}>{lang.label} code</label>
+        <label htmlFor="music-code-editor" className={studio ? 'sr-only' : LABEL_CLASS}>{lang.label} code</label>
         <StudioEditor
           editorRef={editorRef}
           id="music-code-editor"
@@ -713,6 +794,7 @@ export default function CodePanel({
           disabled={disabled || !!writing}
           maxLength={CODE_MAX}
           placeholder={lang.placeholder}
+          tall={studio}
           laneNames={laneNames}
           meter={isScoreEngine ? scorePlayback?.controls?.trackPeaks : null}
           playing={isScoreEngine && !!scorePlayback?.playing}
@@ -778,6 +860,8 @@ export default function CodePanel({
       </div>
 
       {serverRendered ? (
+        <div className="min-w-0 space-y-3">
+        {studio && <div className="max-w-40">{lengthField}</div>}
         <SuperColliderStage
           code={code}
           durationSec={takeLength}
@@ -788,6 +872,7 @@ export default function CodePanel({
           disabled={disabled || !!writing || filmTooLong}
           onRendered={onRendered}
         />
+        </div>
       ) : isScoreEngine ? (
         <>
           <StudioDeck
@@ -803,7 +888,8 @@ export default function CodePanel({
           />
           <div className="order-5 min-w-0 space-y-2 @4xl:order-none">
           <div className="flex flex-wrap items-end gap-2">
-            {[lang.demo, ...(lang.moreDemos || [])].map((demo, index, demos) => (
+            {studio && <div className="w-28">{lengthField}</div>}
+            {!studio && [lang.demo, ...(lang.moreDemos || [])].map((demo, index, demos) => (
               <button
                 key={demo.title}
                 type="button"
@@ -836,11 +922,13 @@ export default function CodePanel({
           {scorePlayback?.error && (
             <p role="status" className="text-xs text-gray-500">Fix the compile error before saving. The broken edit is not recorded.</p>
           )}
-          <p className="text-xs text-gray-500">
-            {lang.stageEngine
-              ? `Saving renders ${takeLength}s of the accepted song; it takes a few seconds.`
-              : `Saving plays the accepted song for ${takeLength}s and records it from the player.`}
-          </p>
+          {!studio && (
+            <p className="text-xs text-gray-500">
+              {lang.stageEngine
+                ? `Saving renders ${takeLength}s of the accepted song; it takes a few seconds.`
+                : `Saving plays the accepted song for ${takeLength}s and records it from the player.`}
+            </p>
+          )}
           </div>
         </>
       ) : (
@@ -867,7 +955,8 @@ export default function CodePanel({
               engineInfo={`${lang.label} ${lang.version}`}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-end gap-2">
+            {studio && <div className="w-28">{lengthField}</div>}
             <button type="button" onClick={save} disabled={disabled || busy || !frameReady || !hasCode || !canSaveTo || filmTooLong} className={PRIMARY_BTN}>
               {savePhase ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               <span>{savePhase === 'recording' ? 'Recording…' : savePhase === 'uploading' ? 'Saving…' : 'Save as take'}</span>
@@ -884,9 +973,11 @@ export default function CodePanel({
           {language === 'strudel' && paletteWarning && (
             <p role="status" className="text-xs text-port-warning">{paletteWarning}</p>
           )}
-          <p className="text-xs text-gray-500">
-            Saving plays the code in real time while it records, so a {takeLength}s take takes that long.
-          </p>
+          {!studio && (
+            <p className="text-xs text-gray-500">
+              Saving plays the code in real time while it records, so a {takeLength}s take takes that long.
+            </p>
+          )}
         </div>
       )}
       </div>

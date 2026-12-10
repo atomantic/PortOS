@@ -140,9 +140,10 @@ const optionalBoundedInt = (max) => z.preprocess(
   z.coerce.number().int().min(0).max(max).optional(),
 );
 
-// Browser code takes. Strudel and Tone.js send only the WAV. Walzer also sends
-// the accepted module so the take can carry the same provenance shape as a
-// SuperCollider render. The server pins the walzerjs version itself.
+// Browser code takes: the recorded WAV plus the language and the code that was
+// playing, so the take carries the same provenance shape as a SuperCollider
+// render and the song can be found and reopened from the code library. The
+// server pins the version of a runtime PortOS ships itself.
 export const codeRenderSchema = z.object({
   prompt: z.string().trim().max(tracks.PROMPT_MAX).optional(),
   title: z.string().trim().max(200).optional(),
@@ -160,4 +161,12 @@ export const superColliderTakeSchema = z.object({
   jobId: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/),
   prompt: z.string().trim().max(tracks.PROMPT_MAX).optional(),
   title: z.string().trim().max(200).optional(),
+});
+
+// GET /api/tracks/code-songs: the code library's search and page.
+export const codeSongsQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  language: z.string().trim().regex(/^[a-z0-9]{1,20}$/).optional(),
+  limit: z.string().optional(),
+  offset: z.string().optional(),
 });
