@@ -504,6 +504,23 @@ describe('render-backend pin — video (#3135)', () => {
       getSettings.mockResolvedValue({ imageGen: { grok: { enabled: true, grokPath: '/bin/grok' } } });
     });
 
+    it('chains a 30s video commission into two 15s Grok clips', async () => {
+      getProject.mockResolvedValue({
+        id: 'cd-1',
+        aspectRatio: '16:9',
+        quality: 'standard',
+        targetDurationSeconds: 30,
+        renderBackend: { video: { mode: 'grok' } },
+        directive: { constraints: { targetAbility: 'video', generation: { videoMode: 'grok', durationMode: 'manual', targetDurationSeconds: 30 } } },
+      });
+      // The planner may ask for one shorter beat. A video commission still
+      // locks the job to the 30s target, which Grok cannot deliver as one clip.
+      await run('media_enqueueVideoJob', { prompt: 'p', durationSeconds: 15 }, { projectId: 'cd-1' });
+      expect(enqueued().params.duration).toBe(15);
+      expect(enqueued().params.chainDurations).toEqual([15, 15]);
+      expect(enqueued().params.mode).toBe('grok');
+    });
+
     it('translates the step durationSeconds, rounding up to a deliverable clip', async () => {
       getProject.mockResolvedValue(projectWithPin({ video: { mode: 'grok' } }));
       await run('media_enqueueVideoJob', { prompt: 'p', durationSeconds: 8 }, { projectId: 'cd-1' });
