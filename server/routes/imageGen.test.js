@@ -1076,6 +1076,27 @@ describe('Image Gen Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.path).toBe('/data/images/test.png');
       expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'a fantasy landscape' }));
+      expect(imageGen.generateImage.mock.calls[0][0]).not.toHaveProperty('correlationId');
+    });
+
+    it('forwards an optional observation UUID to external dispatch without changing the response', async () => {
+      const correlationId = '22222222-2222-4222-8222-222222222222';
+      const result = { generationId: 'server-generated', filename: 'render.png', path: '/data/images/render.png' };
+      imageGen.generateImage.mockResolvedValue(result);
+
+      const response = await request(app).post('/api/image-gen/generate')
+        .send({ mode: 'external', prompt: 'a fantasy landscape', correlationId, jobId: correlationId });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual(result);
+      expect(imageGen.generateImage).toHaveBeenCalledWith(expect.objectContaining({ correlationId }));
+      expect(imageGen.generateImage.mock.calls[0][0]).not.toHaveProperty('jobId');
+    });
+
+    it('rejects malformed observation UUIDs before dispatch', async () => {
+      const response = await request(app).post('/api/image-gen/generate')
+        .send({ mode: 'external', prompt: 'a fantasy landscape', correlationId: 'not-a-uuid' });
+      expect(response.status).toBe(400);
+      expect(imageGen.generateImage).not.toHaveBeenCalled();
     });
 
     it.each([true, false])('starts external image verification only when requested (%s)', async verifyImage => {

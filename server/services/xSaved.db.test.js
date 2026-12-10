@@ -11,6 +11,12 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { checkHealth, ensureSchema, query } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import express from '../lib/http/index.js';
+import { request } from '../lib/testHelper.js';
+import xRoutes from '../routes/x.js';
+
+vi.mock('./x.js', () => ({}));
 
 const browser = vi.hoisted(() => ({ executeXBrowserRead: vi.fn() }));
 vi.mock('../integrations/x/index.js', () => browser);
@@ -121,6 +127,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       browser.executeXBrowserRead.mockResolvedValue({ posts: many });
       cos.addTask.mockResolvedValueOnce({ id: 'task-batch-1' }).mockResolvedValueOnce({ id: 'task-batch-2' });
       expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 39, triage: { queued: 30, taskId: 'task-batch-1' } });
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(25);
 
       // Same list again: nothing new, but the 9 still pending are queued.
       expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, triage: { queued: 9, taskId: 'task-batch-2' } });
@@ -184,6 +191,107 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     const { post: closed } = await xSaved.runSavedPostAction(accountId, '102', { action: 'just-liked', note: 'Liked for the joke' });
     expect(closed).toMatchObject({ state: 'done', note: 'Liked for the joke', decidedBy: 'operator' });
     expect(closed.actions.map((a) => a.status)).toEqual(['done', 'failed', 'done']);
+  });
+
+  it('refreshes a legacy quote while preserving completed review history and a concurrent edit', async () => {
+    const remoteId = '450';
+    await query(
+      `INSERT INTO x_saved_posts (account_id, remote_id, sources, source_url, body, signals, suggestions,
+         state, note, decided_by, actions, triage_task_id)
+       VALUES ($1, $2, ARRAY['like', 'bookmark'], 'https://x.com/i/status/450', 'Worth keeping',
+         '{"readable":true,"quotesPost":true}', '[{"action":"just-liked","reason":"No media or software link was found."}]',
+         'done', 'Reviewed', 'agent', '[{"action":"just-liked","status":"done"}]', 'task-legacy')`,
+      [accountId, remoteId],
+    );
+    const [before] = await xSaved.listSavedPosts(accountId, { remoteId });
+    const syndication = Promise.withResolvers();
+    net.fetchPublicText.mockReturnValueOnce(syndication.promise);
+    const refresh = xSaved.refreshSavedPost(accountId, remoteId);
+    await vi.waitFor(() => expect(net.fetchPublicText).toHaveBeenCalledTimes(1));
+    await xSaved.updateSavedPost(accountId, remoteId, { note: 'Updated during refresh' });
+    syndication.resolve(JSON.stringify({
+      id_str: remoteId,
+      text: 'Worth keeping',
+      quoted_tweet: {
+        id_str: '451',
+        text: 'Example tool',
+        entities: { urls: [{ expanded_url: 'https://github.com/example-org/example-tool' }] },
+      },
+    }));
+    const refreshed = await refresh;
+    expect(refreshed).toMatchObject({
+      state: 'done',
+      decidedBy: 'agent',
+      triageTaskId: 'task-legacy',
+      note: 'Updated during refresh',
+      sourceUrl: before.sourceUrl,
+      sources: before.sources,
+      actions: before.actions,
+      signals: { readable: true, quotesPost: true, quotedPost: { statusId: '451', url: 'https://x.com/i/status/451' } },
+      suggestions: [{ action: 'research-software', reason: 'The quoted post links example-org/example-tool.' }],
+    });
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0]).toEqual(refreshed);
+
+    net.fetchPublicText.mockRejectedValueOnce(new Error('network interrupted')).mockResolvedValueOnce('{}');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(xSaved.refreshSavedPost(accountId, remoteId)).rejects.toMatchObject({
+        status: 502, code: 'X_SAVED_REFRESH_FAILED', message: expect.stringContaining('try again'),
+      });
+    }
+    await expect(xSaved.refreshSavedPost(randomUUID(), remoteId)).rejects.toMatchObject({ status: 404 });
+    await expect(xSaved.refreshSavedPost(accountId, '999')).rejects.toMatchObject({ status: 404 });
+    expect(net.fetchPublicText).toHaveBeenCalledTimes(3);
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0]).toEqual(refreshed);
+
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [post(remoteId)] });
+    net.fetchPublicText.mockClear();
+    await expect(xSaved.checkSavedPosts(accountId)).resolves.toMatchObject({ added: 0, triage: { queued: 0 } });
+    expect(net.fetchPublicText).not.toHaveBeenCalled();
+    expect(cos.addTask).not.toHaveBeenCalled();
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0]).toMatchObject({
+      state: 'done', triageTaskId: 'task-legacy', signals: refreshed.signals,
+    });
+  });
+
+  it('runs saved-post video actions through the API with a canonical card URL and native-media priority', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/x', xRoutes);
+    app.use(errorMiddleware);
+    const base = `/api/x/accounts/${accountId}/saved`;
+    const card = {
+      binding_values: { player_url: { string_value: 'https://www.youtube.com/embed/Ab1_cD2-eF3?autoplay=1' } },
+    };
+    net.fetchPublicText
+      .mockResolvedValueOnce(JSON.stringify({ id_str: '601', card }))
+      .mockResolvedValueOnce(JSON.stringify({ id_str: '602', card, video: { variants: [] } }))
+      .mockResolvedValueOnce(JSON.stringify({ id_str: '603', quoted_tweet: { id_str: '601', card } }));
+    downloads.startVideoDownload.mockResolvedValue({ jobId: 'job-youtube' });
+
+    const external = await request(app).post(base).send({ url: 'https://x.com/example_author/status/601' });
+    expect(external.status).toBe(201);
+    expect(external.body.signals).toMatchObject({
+      hasVideo: false, externalVideo: { provider: 'youtube', url: 'https://www.youtube.com/watch?v=Ab1_cD2-eF3' },
+    });
+    const download = await request(app).post(`${base}/601/actions`).send({ action: 'download-video' });
+    expect(download.status).toBe(200);
+    expect(download.body.result.ref).toEqual({ videoId: 'job-youtube' });
+    expect(downloads.startVideoDownload).toHaveBeenNthCalledWith(1, 'https://www.youtube.com/watch?v=Ab1_cD2-eF3');
+
+    expect((await request(app).post(`${base}/601/actions`).send({ action: 'study-video-style' })).status).toBe(200);
+    expect(cos.addTask.mock.calls[0][0].description).toContain('"downloadedVideoId":"job-youtube"');
+
+    const native = await request(app).post(base).send({ url: 'https://x.com/example_author/status/602' });
+    expect(native.status).toBe(201);
+    expect(native.body.suggestions[0]).toEqual({ action: 'download-video', reason: 'The post has a video.' });
+    expect((await request(app).post(`${base}/602/actions`).send({ action: 'download-video' })).status).toBe(200);
+    expect(downloads.startVideoDownload).toHaveBeenNthCalledWith(2, 'https://x.com/example_author/status/602');
+
+    const quote = await request(app).post(base).send({ url: 'https://x.com/example_author/status/603' });
+    expect(quote.status).toBe(201);
+    expect(quote.body.signals.quotedPost.externalVideo).toEqual(external.body.signals.externalVideo);
+    expect((await request(app).post(`${base}/603/actions`).send({ action: 'download-video' })).status).toBe(400);
+    expect(downloads.startVideoDownload).toHaveBeenCalledTimes(2);
   });
 
   it('adds a post by URL and puts a baseline post back in the queue', async () => {

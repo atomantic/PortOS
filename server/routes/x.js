@@ -2,6 +2,7 @@ import { emitToOperatorsOn } from '../services/socketIo.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import {
   xAccountSchema, xAccountUpdateSchema, xDraftCreateSchema, xDraftUpdateSchema,
   xHandoffSchema, xIdSchema, xReviewSchema,
@@ -76,8 +77,8 @@ router.get('/accounts/:id/posts', asyncHandler(async (req, res) => {
 }));
 
 // Saved posts (the owner's likes and bookmarks). The check drives the signed-in
-// managed browser and the actions download media or queue CoS work, so both are
-// host-control writes like sync; nothing here posts to X. The service emits
+// managed browser, refresh reads public previews, and actions download media or
+// queue CoS work. All are host-control writes. The service emits
 // `x:changed` itself, so scheduled checks reach open pages too.
 const requireSaved = (req) => {
   requireId(req.params.id, 'account ID');
@@ -117,6 +118,13 @@ router.patch('/accounts/:id/saved/:remoteId', asyncHandler(async (req, res) => {
     actor: req.body?.state === 'done' && req.get('authorization') ? 'agent' : 'operator',
   });
   res.json(post);
+}));
+
+router.post('/accounts/:id/saved/:remoteId/refresh', asyncHandler(async (req, res) => {
+  requireSaved(req);
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(emptyQuerySchema, req.body ?? {});
+  res.json(await xSaved.refreshSavedPost(req.params.id, req.params.remoteId));
 }));
 
 router.post('/accounts/:id/saved/:remoteId/actions', asyncHandler(async (req, res) => {

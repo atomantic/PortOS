@@ -6,7 +6,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 vi.mock('../services/x.js', () => ({}));
 const xSaved = vi.hoisted(() => ({
   getSavedWatch: vi.fn(), listSavedPosts: vi.fn(), updateSavedWatch: vi.fn(), checkSavedPosts: vi.fn(),
-  addSavedPost: vi.fn(), updateSavedPost: vi.fn(), runSavedPostAction: vi.fn(), reportStyleStudyResult: vi.fn(),
+  addSavedPost: vi.fn(), updateSavedPost: vi.fn(), refreshSavedPost: vi.fn(), runSavedPostAction: vi.fn(), reportStyleStudyResult: vi.fn(),
 }));
 vi.mock('../services/xSaved.js', () => xSaved);
 
@@ -92,6 +92,19 @@ describe('saved X post routes', () => {
     expect((await request(app).put(`${base}/watch`).send({ intervalMinutes: 7 })).status).toBe(400);
     expect((await request(app).put(`${base}/watch`).send({ triage: 'auto-post' })).status).toBe(400);
     expect(xSaved.updateSavedWatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes one validated saved post without accepting a URL or options', async () => {
+    const path = `${base}/123/refresh`;
+    const refreshed = { state: 'done', remoteId: '123', signals: { readable: true } };
+    xSaved.refreshSavedPost.mockResolvedValue(refreshed);
+    const response = await request(app).post(path);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(refreshed);
+    expect((await request(app).post(`${path}?url=elsewhere`)).status).toBe(400);
+    expect((await request(app).post(path).send({ url: 'https://example.com/' })).status).toBe(400);
+    expect((await request(app).post(`${base}/abc/refresh`)).status).toBe(400);
+    expect(xSaved.refreshSavedPost).toHaveBeenCalledExactlyOnceWith(ACCOUNT, '123');
   });
 
   it('runs an action with its validated input and records who asked', async () => {

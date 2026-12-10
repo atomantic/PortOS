@@ -220,9 +220,10 @@ vi.mock('../services/apiImageVideo', () => ({
   getFlux2Status: vi.fn(async () => state.flux2Status),
 }));
 
-vi.mock('../components/imageGen/useImageGenProgress', () => ({
-  useImageGenProgress: () => ({ progress: null, begin: vi.fn(), end: vi.fn(), resume: vi.fn() }),
-}));
+vi.mock('../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
 vi.mock('../hooks/useModelDownloadStatus', () => ({
   useModelDownloadStatus: () => ({
     getStatus: () => ({ cached: true }), start: vi.fn(), cancel: vi.fn(), repair: vi.fn(), refresh: vi.fn(),

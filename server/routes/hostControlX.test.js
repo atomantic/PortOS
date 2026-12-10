@@ -31,6 +31,9 @@ vi.mock('../integrations/x/index.js', () => ({
   executeXBrowserRead,
 }));
 
+const fetchPublicText = vi.hoisted(() => vi.fn());
+vi.mock('../lib/safeUrlFetch.js', async (importOriginal) => ({ ...await importOriginal(), fetchPublicText }));
+
 const storage = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock('../lib/db.js', () => ({
   query: storage.query,
@@ -74,7 +77,11 @@ beforeEach(() => {
   auth.enabled = false;
   draft = seedDraft();
 
+  fetchPublicText.mockResolvedValue(JSON.stringify({ id_str: '123', text: 'Example public post' }));
   storage.query.mockImplementation(async (sql, params = []) => {
+    if (sql.includes('FROM x_saved_posts') || sql.includes('UPDATE x_saved_posts SET signals')) {
+      return { rows: [{ account_id: account.id, remote_id: '123', state: 'done' }], rowCount: 1 };
+    }
     if (/SELECT \* FROM x_accounts WHERE id=\$1/.test(sql)) {
       return { rows: [account], rowCount: 1 };
     }
@@ -183,6 +190,14 @@ describe('X (Twitter) review, browser handoff and sync authority', () => {
       ['post', `/api/x/accounts/${account.id}/open`, { kind: 'profile' }, openXHandoff, 200],
       ['post', `/api/x/accounts/${account.id}/sync`, {}, synced, 200],
     ] });
+  });
+
+  it('requires host authority to fetch the saved preview and preserves delegated sessions', async () => {
+    const refresh = `/api/x/accounts/${account.id}/saved/123/refresh`;
+    await expectRemoteRefusal(mounts, ['post', refresh, undefined, fetchPublicText]);
+    await expectAuthorizedWorkflows({
+      auth, mounts, workflows: [['post', refresh, undefined, fetchPublicText, 200]],
+    });
   });
 
   it('keeps remote reads open', async () => {

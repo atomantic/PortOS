@@ -5,10 +5,66 @@ import {
 
 const actions = (json) => suggestXSavedActions(deriveXSavedSignals(json)).map((s) => s.action);
 
+const youtubeCard = (playerUrl) => ({
+  binding_values: { player_url: { string_value: playerUrl } },
+});
+
 describe('saved X post triage signals', () => {
   it('suggests downloading and studying a video post', () => {
     expect(actions({ text: 'new short', video: { variants: [] }, mediaDetails: [{ type: 'video' }] }))
       .toEqual(['download-video', 'study-video-style']);
+  });
+
+  it('suggests downloading and studying a YouTube player card without marking it as native video', () => {
+    const signals = deriveXSavedSignals({
+      text: 'the short film',
+      card: youtubeCard('https://www.youtube-nocookie.com/embed/Ab1_cD2-eF3?autoplay=1&v=Zyxwvut9876'),
+    });
+    expect(signals).toMatchObject({
+      hasVideo: false,
+      imageCount: 0,
+      links: [],
+      externalVideo: { provider: 'youtube', url: 'https://www.youtube.com/watch?v=Ab1_cD2-eF3' },
+    });
+    expect(suggestXSavedActions(signals)).toEqual([
+      { action: 'download-video', reason: 'The post has a YouTube video card.' },
+      { action: 'study-video-style', reason: 'The YouTube video can be studied for its look and music.' },
+    ]);
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'http://www.youtube.com/embed/Ab1_cD2-eF3',
+    'https://www.youtube.com.example/embed/Ab1_cD2-eF3',
+    'https://example.com@www.youtube.com/embed/Ab1_cD2-eF3',
+    'https://www.youtube.com:444/embed/Ab1_cD2-eF3',
+    'https://www.youtube.com/redirect?q=https://www.youtube.com/embed/Ab1_cD2-eF3',
+    'https://www.youtube.com/watch?v=Ab1_cD2-eF3',
+    'https://www.youtube.com/embed/videoseries?list=abc123',
+    'https://www.youtube.com/embed/live_stream?channel=abc123',
+    'https://www.youtube.com/embed/short',
+    'https://www.youtube.com/embed/Ab1_cD2-eF3extra',
+    'https://www.youtube.com/embed/Ab1_cD2-eF3/extra',
+    'https://www.youtube.com/embed/Ab1_cD2%2DeF3',
+    { url: 'https://www.youtube.com/embed/Ab1_cD2-eF3' },
+  ])('ignores unsupported player URL %j', (playerUrl) => {
+    const signals = deriveXSavedSignals({ card: youtubeCard(playerUrl) });
+    expect(signals.externalVideo).toBeUndefined();
+    expect(suggestXSavedActions(signals).map(({ action }) => action)).toEqual(['just-liked']);
+  });
+
+  it('keeps a YouTube player card on a quoted post contextual', () => {
+    const signals = deriveXSavedSignals({
+      id_str: '42',
+      quoted_tweet: { id_str: '43', card: youtubeCard('https://www.youtube.com/embed/Ab1_cD2-eF3') },
+    });
+    expect(signals.externalVideo).toBeUndefined();
+    expect(signals.quotedPost.externalVideo).toEqual({
+      provider: 'youtube', url: 'https://www.youtube.com/watch?v=Ab1_cD2-eF3',
+    });
+    expect(suggestXSavedActions(signals)).toEqual([
+      { action: 'just-liked', reason: 'The YouTube video card belongs to the quoted post.' },
+    ]);
   });
 
   it('suggests a mood board for photos and software research for a linked repository', () => {
@@ -21,6 +77,49 @@ describe('saved X post triage signals', () => {
     expect(signals).toMatchObject({ imageCount: 2, repos: [{ forge: 'github', slug: 'example-org/example-tool' }], software: true });
     expect(signals.links.map((l) => l.host)).toEqual(['github.com']);
     expect(actions(json)).toEqual(['add-to-mood-board', 'research-software']);
+  });
+
+  it('suggests software research for an own release of a model described in prose without a link', () => {
+    const json = { text: "We're releasing a new image model today, weights and details soon.", entities: { urls: [] } };
+    expect(deriveXSavedSignals(json)).toMatchObject({ software: true, links: [], repos: [] });
+    expect(actions(json)).toEqual(['research-software']);
+  });
+
+  it('attributes a quoted model release to the quoted post and keeps the own post out of it', () => {
+    const json = {
+      text: 'Need this',
+      quoted_tweet: {
+        id_str: '50001',
+        user: { screen_name: 'ModelMaker' },
+        text: 'The team is rolling out a new video model for short clips.',
+        entities: { urls: [] },
+      },
+      entities: { urls: [] },
+    };
+    const signals = deriveXSavedSignals(json);
+    expect(signals.software).toBe(false);
+    expect(signals.quotedPost).toMatchObject({ statusId: '50001', software: true });
+    expect(suggestXSavedActions(signals)).toEqual([
+      { action: 'research-software', reason: 'The quoted post looks like it is about software or models.' },
+    ]);
+  });
+
+  it('does not treat headline promotion, image captions or unrelated model mentions as a release', () => {
+    expect(deriveXSavedSignals({ text: 'Fashion model walks the runway at the Paris show', entities: { urls: [] } }).software).toBe(false);
+    expect(deriveXSavedSignals({ text: "A model's output: a red fox in fresh snow", entities: { urls: [] } }).software).toBe(false);
+    expect(deriveXSavedSignals({ text: 'Had lunch with the model and the team, great day', entities: { urls: [] } }).software).toBe(false);
+    expect(deriveXSavedSignals({ text: 'Sunset over the harbor tonight', entities: { urls: [] } }).software).toBe(false);
+  });
+
+  it('requires a kind of model after the release verb, within the same sentence', () => {
+    const software = (text) => deriveXSavedSignals({ text, entities: { urls: [] } }).software;
+    expect(software('Introducing Example 2, our fastest video generation model yet')).toBe(true);
+    expect(software('Shipping an open-weights coding model this week')).toBe(true);
+    expect(software('Shipping a model train set to my nephew for the holidays')).toBe(false);
+    expect(software('Introducing my role model, the best teacher I ever had')).toBe(false);
+    expect(software('Rolling out the red carpet for the newest model on the runway')).toBe(false);
+    expect(software('Introducing our spring menu. The image model on the poster is a friend')).toBe(false);
+    expect(software('BREAKING: the best new model is here and it is wild')).toBe(false);
   });
 
   it('falls back to just liked, and reports an unreadable post instead of guessing', () => {

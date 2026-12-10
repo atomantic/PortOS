@@ -15,6 +15,7 @@ import {
   modeLabel,
 } from '../../lib/imageGenBackends';
 import { clampImageEdge } from '../../lib/imageGenResolutions';
+import { uuidv4 } from '../../lib/uuid.js';
 import { useImageGenForm } from './useImageGenForm';
 import { useImageGenGallery } from './useImageGenGallery';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -147,6 +148,8 @@ export function useImageGenPageRuntime() {
   // The remedy kind whose installer is open (see RuntimeRemedyModals), or null.
   const [runtimeInstallKind, setRuntimeInstallKind] = useState(null);
   const [generating, setGenerating] = useState(false);
+  // The displayed queued run can be cancelled while its acknowledgement is pending.
+  const [canCancel, setCanCancel] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMeta, setErrorMeta] = useState(null);
   const [localProgress, setLocalProgress] = useState(null);
@@ -154,6 +157,16 @@ export function useImageGenPageRuntime() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [regenInfo, setRegenInfo] = useState(null);
+  const submittedRef = useRef(false);
+  const updateStreamProgress = useCallback(({ progress, step, totalSteps, currentImage, phase }) => {
+    setLocalProgress(prev => ({
+      progress: progress ?? prev?.progress ?? 0,
+      step: step ?? prev?.step,
+      totalSteps: totalSteps ?? prev?.totalSteps,
+      currentImage: currentImage ?? prev?.currentImage,
+      phase: phase ?? prev?.phase,
+    }));
+  }, []);
   // One run owner for the displayed render: Cancel targets exactly its job, and
   // unmount detaches the stream without cancelling accepted durable work.
   const { start: startRun, cancel: cancelRun } = useMediaJobSse('image', {
@@ -202,25 +215,34 @@ export function useImageGenPageRuntime() {
     // Adopt the job still running server-side after a reload. `ifIdle` yields to
     // a render this tab already owns; the owner creates no stream (or
     // presentation) when the page unmounts before the read resolves.
+    const finishResume = () => {
+      setCanCancel(false);
+      setGenerating(false);
+      setLocalProgress(null);
+      endGenerate();
+    };
     startRun(
       () => getActiveImageJob().then(({ activeJob }) => activeJob),
       {
         onAcknowledged: (activeJob) => {
           actions.restoreActiveJob(activeJob);
+          // External progress snapshots have IDs but no queue cancellation target.
+          setCanCancel(activeJob.mode !== IMAGE_GEN_MODE.EXTERNAL);
           setGenerating(true);
           setStatusMsg('Resuming…');
           resumeGenerate(activeJob);
         },
         onStatus: (message) => setStatusMsg(message.message),
-        onProgress: (message) => setLocalProgress({ progress: message.progress }),
-        onComplete: () => setGenerating(false),
-        onError: () => setGenerating(false),
-        onCanceled: () => setGenerating(false),
-        onConnectionError: () => setGenerating(false),
+        onProgress: updateStreamProgress,
+        onPreview: updateStreamProgress,
+        onComplete: finishResume,
+        onError: finishResume,
+        onCanceled: finishResume,
+        onConnectionError: finishResume,
       },
-      { ifIdle: true, jobIdOf: (activeJob) => activeJob?.generationId },
+      { ifIdle: true, jobIdOf: (activeJob) => submittedRef.current ? null : activeJob?.generationId },
     ).catch(() => {});
-  }, [actions.restoreActiveJob, startRun, resumeGenerate]);
+  }, [actions.restoreActiveJob, startRun, resumeGenerate, endGenerate, updateStreamProgress]);
 
   const regenAvailable = !!regenInfo?.available;
   const refreshRegenAvailability = useCallback(() => {
@@ -365,6 +387,7 @@ export function useImageGenPageRuntime() {
   };
 
   const startLocalGeneration = () => {
+    setCanCancel(true);
     setLocalProgress({ progress: 0 });
     let submitted;
     return startRun(async () => {
@@ -374,9 +397,10 @@ export function useImageGenPageRuntime() {
       onStage: (message) => setStage({ name: message.stage, detail: message.detail }),
       onStatus: (message) => setStatusMsg(message.message),
       onProgress: (message) => {
-        setLocalProgress({ progress: message.progress, phase: message.phase });
+        updateStreamProgress(message);
         setStatusMsg(message.message);
       },
+      onPreview: updateStreamProgress,
       onComplete: (message) => {
         const { payload } = submitted;
         const localOnlyMeta = isCloudMode ? {} : {
@@ -400,7 +424,7 @@ export function useImageGenPageRuntime() {
         if (message.repo) generationError.repo = message.repo;
         return generationError;
       },
-    }));
+    })).finally(() => setCanCancel(false));
   };
 
   const queueAdditional = async (count = 1) => {
@@ -438,7 +462,7 @@ export function useImageGenPageRuntime() {
     setErrorMeta(null);
     setResult(null);
     setStage(null);
-    beginGenerate();
+    submittedRef.current = true;
 
     try {
       if (derived.isAsyncMode) {
@@ -447,7 +471,10 @@ export function useImageGenPageRuntime() {
         await extras;
       } else {
         const composed = derived.composedPrompt;
+        const correlationId = uuidv4();
+        beginGenerate(correlationId);
         const payload = {
+          correlationId,
           prompt: composed.prompt,
           negativePrompt: composed.negativePrompt || undefined,
           width,
@@ -491,17 +518,18 @@ export function useImageGenPageRuntime() {
   };
 
   const handleCancel = async () => {
-    // Cancel exactly the render this page owns. Only a render with no owned job
-    // (a synchronous external-service call) falls back to the legacy
-    // "most recent job" cancel.
+    if (!canCancel) return;
     try {
-      const owned = await cancelRun();
-      if (!owned) await cancelImageGen();
+      const cancelled = await cancelRun();
+      if (!cancelled) return;
     } catch (err) {
       if (!err?.toasted) toast.error(err?.message || 'Cancel failed');
       return;
     }
+    setCanCancel(false);
     setGenerating(false);
+    setLocalProgress(null);
+    endGenerate();
     setStatusMsg('Cancelled');
   };
 
@@ -558,6 +586,7 @@ export function useImageGenPageRuntime() {
     generation: {
       handleGenerate,
       handleCancel,
+      canCancel,
       generating,
       statusMsg,
       errorMeta,

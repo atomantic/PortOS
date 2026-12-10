@@ -42,6 +42,8 @@ export const DEFAULT_X_SAVED_WATCH = Object.freeze({
 const MAX_LINKS = 10;
 const MAX_REPOS = 5;
 const MAX_CONTEXT_EXCERPT = 400;
+const YOUTUBE_NON_VIDEO_PLAYERS = new Set(['videoseries', 'live_stream']);
+const YOUTUBE_PLAYER_URL = /^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/([A-Za-z0-9_-]{11})(?:[?#][^\s]*)?$/;
 const STATUS_ID = /^\d{1,25}$/;
 const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
 const REPO_HOSTS = Object.freeze({ 'github.com': 'github', 'gitlab.com': 'gitlab' });
@@ -51,6 +53,12 @@ const SOFTWARE_HOSTS = Object.freeze([
   'arxiv.org', 'replicate.com', 'ollama.com', 'civitai.com',
 ]);
 const SOFTWARE_TEXT = /\b(open[- ]source|repo(?:sitory)?|github|npm i(?:nstall)?|pip install|brew install|cli\b|sdk\b|api\b|mcp\b|plugin|library|framework|released?|launch(?:ed|ing)?|model weights|comfyui|workflow)\b/i;
+// A progressive release verb ("we're releasing", "is rolling out") followed, within
+// one sentence, by a kind of model ("new video model", "image generation model").
+// Requiring the model kind keeps "introducing my role model" or a fashion model
+// out; every gap is bounded so prose is never scanned unboundedly.
+const MODEL_KIND = String.raw`(?:ai|image|video|audio|speech|voice|music|language|vision|multimodal|diffusion|foundation|reasoning|coding|embedding|world|3d|open[- ]weights?|text-to-(?:image|video|speech|audio)|image-to-video)`;
+const MODEL_RELEASE_TEXT = new RegExp(String.raw`\b(?:releasing|rolling out|introducing|shipping|open[- ]sourcing)\b[^.!?\n]{0,60}?\b${MODEL_KIND}(?:[- ](?:generation|editing))?\s+models?\b`, 'i');
 const NOT_REPO_OWNERS = new Set(['features', 'topics', 'orgs', 'marketplace', 'sponsors', 'about', 'pricing', 'login', 'settings', 'explore', 'trending', 'collections', 'search']);
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 
@@ -115,7 +123,8 @@ const postRepos = (links) => [...new Map(links.map((link) => repoFromUrl(link.ur
 
 const isSoftwarePost = (text, links, repos) => repos.length > 0
   || links.some((link) => isSoftwareHost(link.host))
-  || SOFTWARE_TEXT.test(text);
+  || SOFTWARE_TEXT.test(text)
+  || MODEL_RELEASE_TEXT.test(text);
 
 const mediaSignals = (post) => {
   const photos = Array.isArray(post?.photos) ? post.photos.length : 0;
@@ -123,6 +132,15 @@ const mediaSignals = (post) => {
   const hasVideo = Boolean(post?.video) || mediaDetails.some((media) => media?.type === 'video' || media?.type === 'animated_gif');
   const imageCount = photos || mediaDetails.filter((media) => media?.type === 'photo').length;
   return { hasVideo, imageCount };
+};
+
+const externalVideoFromCard = (post) => {
+  const playerUrl = post?.card?.binding_values?.player_url?.string_value;
+  if (typeof playerUrl !== 'string') return null;
+  const videoId = YOUTUBE_PLAYER_URL.exec(playerUrl)?.[1];
+  if (!videoId || YOUTUBE_NON_VIDEO_PLAYERS.has(videoId)) return null;
+  // The downloader gets only the validated ID on a fixed watch URL. Player options never leave the card.
+  return { provider: 'youtube', url: `https://www.youtube.com/watch?v=${videoId}` };
 };
 
 const deriveReplyParent = (json) => {
@@ -171,6 +189,7 @@ const deriveQuotedPost = (json) => {
   const { hasVideo, imageCount } = mediaSignals(embedded);
   const rawText = typeof embedded.text === 'string' ? embedded.text : '';
   const text = cleanExcerpt(rawText);
+  const externalVideo = externalVideoFromCard(embedded);
   const links = postLinks(embedded);
   const repos = postRepos(links);
   const software = isSoftwarePost(rawText, links, repos);
@@ -182,6 +201,7 @@ const deriveQuotedPost = (json) => {
     ...(text ? { text } : {}),
     hasVideo,
     imageCount,
+    ...(externalVideo ? { externalVideo } : {}),
     links,
     repos,
     software,
@@ -196,6 +216,7 @@ const deriveQuotedPost = (json) => {
 export function deriveXSavedSignals(json) {
   if (!json || typeof json !== 'object') return { readable: false };
   const { hasVideo, imageCount } = mediaSignals(json);
+  const externalVideo = externalVideoFromCard(json);
   const links = postLinks(json);
   const repos = postRepos(links);
   const text = typeof json.text === 'string' ? json.text : '';
@@ -206,6 +227,7 @@ export function deriveXSavedSignals(json) {
     readable: true,
     hasVideo,
     imageCount,
+    ...(externalVideo ? { externalVideo } : {}),
     links,
     repos,
     software,
@@ -254,6 +276,9 @@ export function suggestXSavedActions(signals) {
   if (signals.hasVideo) {
     suggestions.push({ action: 'download-video', reason: 'The post has a video.' });
     suggestions.push({ action: 'study-video-style', reason: 'A video can be studied for its look and music.' });
+  } else if (signals.externalVideo?.provider === 'youtube') {
+    suggestions.push({ action: 'download-video', reason: 'The post has a YouTube video card.' });
+    suggestions.push({ action: 'study-video-style', reason: 'The YouTube video can be studied for its look and music.' });
   }
   if (signals.imageCount > 0) {
     suggestions.push({ action: 'add-to-mood-board', reason: `The post has ${signals.imageCount} image${signals.imageCount === 1 ? '' : 's'}.` });
@@ -264,7 +289,12 @@ export function suggestXSavedActions(signals) {
       reason: softwareSuggestionReason(signals),
     });
   }
-  if (!suggestions.length) suggestions.push({ action: 'just-liked', reason: 'No media or software link was found.' });
+  if (!suggestions.length) {
+    const reason = signals.quotedPost?.externalVideo?.provider === 'youtube'
+      ? 'The YouTube video card belongs to the quoted post.'
+      : 'No media or software link was found.';
+    suggestions.push({ action: 'just-liked', reason });
+  }
   return suggestions;
 }
 

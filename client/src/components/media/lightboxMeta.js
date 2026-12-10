@@ -8,6 +8,10 @@ import { formatDateTime, formatDurationMs, formatBytes } from '../../lib/formatt
 import { isLowResVideo } from '../../lib/videoResolution.js';
 
 export function describeCleanedLineage(item) {
+  if (item.upscaledFrom) {
+    const method = item.upscaleMethod === 'realesrgan' ? ' with Real-ESRGAN' : '';
+    return `Upscaled 2×${method} from ${item.upscaledFrom}`;
+  }
   if (item.autoCleaned) {
     return `Auto-cleaned (${item.cleanLevel || 'aggressive'})${item.c2paStripped ? ' · C2PA stripped' : ''}`;
   }

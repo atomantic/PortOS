@@ -101,7 +101,7 @@ describe('GET /api/api-docs/openapi.json', () => {
     expect(res.body.type).toBe('portos_tool_resource');
     expect(res.body.source.version).toBe('3.0.3');
     expect(res.body.tools.map((tool) => tool.name)).toEqual([
-      'voice.synthesize', 'voice.list-voices', 'voice.list-engines',
+      'voice.synthesize', 'voice.list-voices', 'voice.list-engines', 'devtools.video-download.analyze',
     ]);
     expect(res.body.errors.some((error) => error.code === 'VALIDATION_ERROR')).toBe(true);
   });

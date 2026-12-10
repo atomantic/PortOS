@@ -1,5 +1,24 @@
 # Video generation and post-processing
 
+## Local text-to-video canvas
+
+For a direct, single-chunk local text-to-video render, `POST /api/video-gen` and
+`GET /api/media-jobs/:id` include a `canvas` object:
+
+```json
+{
+  "requested": { "width": 512, "height": 288 },
+  "effective": { "width": 512, "height": 256 },
+  "adjustmentReason": "resolution-grid"
+}
+```
+
+Omitted dimensions use the model's defaults. The selected model's resolution
+step takes precedence over the 64-pixel fallback. Each dimension rounds down to
+that grid. `adjustmentReason` is omitted when the two canvases match. The job's
+`params.width` and `params.height` retain the submitted values. Older jobs and
+hosted, peer, conditioned, and chained renders may omit `canvas`.
+
 ## Local model downloads
 
 Video Gen model downloads continue on the server when you leave the page. Reopen Video Gen to follow an active download or cancel it. A pinned pack is available once its listed files match the sizes published for that revision. A partial pack shows the missing-file count. **Resume download** fetches the remaining files, and **Repair model** replaces damaged files as well. Local renders require the pinned pack before they enter the queue.

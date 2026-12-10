@@ -1,6 +1,7 @@
 /** Provider dispatch, idle watchdog, and durable video execution receipts. */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { videoCanvasSchema } from '../../lib/mediaModels/videoCanvas.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { VIDEO_GEN_MODE, CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
@@ -140,6 +141,7 @@ const MEDIA_JOB_RUNTIME = Object.freeze({
     verb: 'Generating',
     watchdogMs: flatWatchdog(WATCHDOG_IMAGE_MS),
     modules: {
+      realesrgan: () => loadMediaRuntimeModule('imageUpscale'),
       [IMAGE_GEN_MODE.CODEX]: () => loadMediaRuntimeModule('imageCodex'),
       [IMAGE_GEN_MODE.GROK]: () => loadMediaRuntimeModule('imageGrok'),
       [IMAGE_GEN_MODE.AGY]: () => loadMediaRuntimeModule('imageAgy'),
@@ -195,7 +197,7 @@ async function resolveLiveParams(job, safeParams) {
   // re-resolution log line for a render that never touches local Python.
   if (isRemoteMediaJob(job)) return;
   const usesLocalPython = (job.kind === 'video' && !CLOUD_VIDEO_GEN_MODES.includes(job.params?.mode))
-    || (job.kind === 'image' && !CLOUD_IMAGE_GEN_MODES.includes(job.params?.mode));
+    || (job.kind === 'image' && job.params?.mode !== 'realesrgan' && !CLOUD_IMAGE_GEN_MODES.includes(job.params?.mode));
   if (!usesLocalPython) return;
   const live = await getSettings().catch(() => null);
   const livePythonPath = live?.imageGen?.local?.pythonPath || null;
@@ -338,6 +340,14 @@ function buildDispatchParams(job) {
   // check. The retained job's original parameters stay unchanged.
   if (job.videoCohort && (safeParams.modelId === undefined || safeParams.modelId === '')) {
     safeParams.modelId = job.videoCohort.modelId;
+  }
+  if (job.kind === 'video' && safeParams.localVideoCanvas !== undefined) {
+    const canvas = videoCanvasSchema.safeParse(safeParams.localVideoCanvas);
+    delete safeParams.localVideoCanvas;
+    if (canvas.success && !isRemoteMediaJob(job) && jobLane(job) === 'gpu') {
+      // Apply the admitted dimensions only to the dispatch copy.
+      Object.assign(safeParams, canvas.data.effective, { localVideoCanvas: canvas.data });
+    }
   }
   for (const key of ['uploadedTempPath', 'audioFilePath']) {
     const value = safeParams[key];

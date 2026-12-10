@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Bookmark, Code, ExternalLink, Heart, Image, Plus, RefreshCw, Video } from '../icons';
-import { addXSaved, checkXSaved, getXSaved, runXSavedAction, updateXSavedPost, updateXSavedWatch } from '../../services/apiX.js';
+import { addXSaved, checkXSaved, getXSaved, refreshXSavedPost, runXSavedAction, updateXSavedPost, updateXSavedWatch } from '../../services/apiX.js';
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import TabPills from '../ui/TabPills';
@@ -29,6 +29,7 @@ const TRIAGE_OPTIONS = [
 ];
 const STATE_LABELS = { new: 'Needs a decision', triaging: 'Agent triaging', done: 'Done', baseline: 'Saved before watching' };
 const CANONICAL_STATUS_URL = /^https:\/\/x\.com\/i\/status\/\d{1,25}$/;
+const hasContextLink = (post) => typeof post?.url === 'string' && CANONICAL_STATUS_URL.test(post.url);
 const intervalLabel = (minutes) => (minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${minutes / 60} h` : 'Daily');
 const matchesFilter = (post, filter) => filter === 'all'
   || (filter === 'pending' ? post.state === 'new' || post.state === 'triaging' : post.state === filter);
@@ -95,7 +96,7 @@ function MoodBoardPicker({ boards, busy, onPick, onCancel }) {
 }
 
 function ReplyParentContext({ parent }) {
-  if (!parent || typeof parent !== 'object' || typeof parent.url !== 'string' || !CANONICAL_STATUS_URL.test(parent.url)) {
+  if (!hasContextLink(parent)) {
     return null;
   }
   const hasText = typeof parent.text === 'string' && parent.text.trim().length > 0;
@@ -115,8 +116,7 @@ function ReplyParentContext({ parent }) {
 }
 
 function QuotedPostContext({ quoted, quotesPost }) {
-  const validQuoted = quoted && typeof quoted === 'object' && typeof quoted.url === 'string' && CANONICAL_STATUS_URL.test(quoted.url);
-  if (!validQuoted) {
+  if (!hasContextLink(quoted)) {
     if (quotesPost === true) {
       return (
         <div className="mt-2 rounded border border-port-border bg-port-bg/60 p-2 text-xs text-gray-400">
@@ -134,6 +134,7 @@ function QuotedPostContext({ quoted, quotesPost }) {
         <span className="flex flex-wrap items-center gap-2">
           <span>Quoting {quoted.authorHandle ? `@${quoted.authorHandle}` : 'post'}</span>
           {quoted.hasVideo && <span className={chipClass}><Video size={12} />Quoted video</span>}
+          {quoted.externalVideo?.provider === 'youtube' && <span className={chipClass}><Video size={12} />Quoted YouTube card</span>}
           {quoted.imageCount > 0 && <span className={chipClass}><Image size={12} />Quoted {quoted.imageCount} image{quoted.imageCount === 1 ? '' : 's'}</span>}
           {repos.map((repo) => <span key={repo.slug} className={chipClass}><Code size={12} />Quoted {repo.slug}</span>)}
           {quoted.software && !repos.length && <span className={chipClass}><Code size={12} />Quoted software</span>}
@@ -145,9 +146,12 @@ function QuotedPostContext({ quoted, quotesPost }) {
   );
 }
 
-function SavedPostCard({ post, busy, boards, onAction, onState }) {
+function SavedPostCard({ post, busy, refreshing, boards, onAction, onState, onRefresh }) {
   const [pickingBoard, setPickingBoard] = useState(false);
   const signals = post.signals || {};
+  const canRefresh = signals.readable !== true
+    || (signals.quotesPost === true && !hasContextLink(signals.quotedPost))
+    || (signals.replyParent && typeof signals.replyParent.hasVideo !== 'boolean');
   const suggested = new Map((post.suggestions || []).map((entry) => [entry.action, entry.reason]));
   const run = (action, extra = {}) => onAction(post, { action, ...extra });
   return (
@@ -168,11 +172,17 @@ function SavedPostCard({ post, busy, boards, onAction, onState }) {
       <div className="mt-2 flex flex-wrap gap-2">
         {signals.readable === false && <span className={chipClass}>Could not inspect this post</span>}
         {signals.hasVideo && <span className={chipClass}><Video size={12} />Video</span>}
+        {signals.externalVideo?.provider === 'youtube' && <span className={chipClass}><Video size={12} />YouTube video card</span>}
         {signals.imageCount > 0 && <span className={chipClass}><Image size={12} />{signals.imageCount} image{signals.imageCount === 1 ? '' : 's'}</span>}
         {(signals.repos || []).map((repo) => <span key={repo.slug} className={chipClass}><Code size={12} />{repo.slug}</span>)}
         {signals.software && !(signals.repos || []).length && <span className={chipClass}><Code size={12} />Software</span>}
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
+        {canRefresh && (
+          <button type="button" className={secondaryButton} disabled={busy} onClick={() => onRefresh(post)}>
+            <RefreshCw size={15} className="mr-1 inline" />{refreshing ? 'Refreshing preview…' : 'Refresh preview'}
+          </button>
+        )}
         {X_SAVED_ACTIONS.map((action) => (
           <button
             key={action}
@@ -276,6 +286,10 @@ export default function XSavedPanel({ account }) {
     replacePost(next);
     setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: done.`);
   });
+  const refreshPost = (post) => act(`refresh-${post.remoteId}`, refreshXSavedPost(accountId, post.remoteId, { silent: true }), (next) => {
+    replacePost(next);
+    setNotice('Saved post preview refreshed.');
+  });
   const setState = (post, state) => act(`post-${post.remoteId}`, updateXSavedPost(accountId, post.remoteId, { state }, { silent: true }), replacePost);
 
   if (read.status === 'loading') return <div className="text-sm text-gray-400"><BrailleSpinner text="Loading saved posts…" /></div>;
@@ -336,7 +350,18 @@ export default function XSavedPanel({ account }) {
         <TabPills tabs={FILTERS.map((entry) => (entry.id === 'pending' ? { ...entry, label: `${entry.label} (${pendingCount})` } : entry))} activeTab={filter} onChange={setFilter} mobileCompact mobileSelectId={filterId} ariaLabel="Saved post filter" />
         {!visible.length
           ? <p className="mt-4 text-sm text-gray-500">{filter === 'pending' ? 'Nothing waiting. New likes and bookmarks show up here.' : 'No posts here.'}</p>
-          : <div className="mt-4 space-y-3">{visible.map((post) => <SavedPostCard key={post.remoteId} post={post} boards={boards} busy={Boolean(busy)} onAction={runAction} onState={setState} />)}</div>}
+          : <div className="mt-4 space-y-3">{visible.map((post) => (
+            <SavedPostCard
+              key={post.remoteId}
+              post={post}
+              boards={boards}
+              busy={Boolean(busy)}
+              refreshing={busy === `refresh-${post.remoteId}`}
+              onAction={runAction}
+              onState={setState}
+              onRefresh={refreshPost}
+            />
+          ))}</div>}
       </section>
     </div>
   );

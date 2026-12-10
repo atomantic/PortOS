@@ -1,4 +1,5 @@
 import { retryPromptParts } from './retryPrompt.js';
+import { videoCanvasSchema } from '../../lib/mediaModels/videoCanvas.js';
 import { sanitizeContinuation } from '../../lib/videoContinuationProvenance.js';
 import { effectiveJobPrompt } from '../../lib/federatedMediaWire.js';
 import { videoHoldSchema } from './videoHolds.js';
@@ -112,6 +113,9 @@ export function sanitizeJob(job) {
   // requires an explicit `modelId` for a peer render) carries it on the wire
   // request. This branch is now the ONLY source of a routed job's model id.
   const routed = isRemoteMediaJob(job);
+  const executionLane = jobLane(job);
+  const canvas = !routed && job.kind === 'video' && executionLane === 'gpu'
+    ? videoCanvasSchema.safeParse(job.params?.localVideoCanvas) : null;
   const hold = !routed && job.status === 'queued' ? videoHoldSchema.safeParse(job.hold) : null;
   const remoteModelId = job.params?.remoteMedia?.request?.modelId;
   if (safeParams && !routed && job.params?.reviewedReferenceRequest) {
@@ -147,7 +151,7 @@ export function sanitizeJob(job) {
     // never re-derive a stale backend list of its own. `renderer` above stays
     // exactly what it was (routed vs not); this is the finer local-GPU vs
     // cloud-provider split it cannot express.
-    executionLane: jobLane(job),
+    executionLane,
     owner: job.owner,
     status: job.status,
     // This flag describes an in-flight request. Archived terminal jobs can
@@ -172,6 +176,7 @@ export function sanitizeJob(job) {
     result: safeResult,
     ...(videoExecution.success ? { videoExecution: videoExecution.data } : {}),
     ...(videoExecutions.success ? { videoExecutions: videoExecutions.data } : {}),
+    ...(canvas?.success ? { canvas: canvas.data } : {}),
     params: safeParams,
   };
 }

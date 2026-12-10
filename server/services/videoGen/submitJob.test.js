@@ -80,6 +80,7 @@ const localPrepared = (overrides = {}) => ({
   cleanupStaged: vi.fn(async () => {}),
   pythonPath: '/example/python',
   effectiveModelId: 'local-model',
+  effectiveModel: { id: 'local-model', runtime: 'mlx_video' },
   effectiveNumFrames: 121,
   mode: 'text',
   sourceImagePath: null,
@@ -252,6 +253,11 @@ describe('submitVideoGenJob', () => {
       filename: `${queued.jobId}.mp4`,
       model: 'local-model',
       mode: 'local',
+      canvas: {
+        requested: { width: 1280, height: 720 },
+        effective: { width: 1280, height: 704 },
+        adjustmentReason: 'resolution-grid',
+      },
     });
     expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
       kind: 'video',
@@ -272,7 +278,7 @@ describe('submitVideoGenJob', () => {
 
   it('persists prepared chunk beats byte-for-byte into queued params', async () => {
     const chunkPrompts = [' \topening beat\n ', null, 'closing beat  '];
-    mocks.prepareVideoGenParams.mockResolvedValue(localPrepared({ effectiveChunkPrompts: chunkPrompts }));
+    mocks.prepareVideoGenParams.mockResolvedValue(localPrepared({ effectiveChunks: chunkPrompts.length, effectiveChunkPrompts: chunkPrompts }));
 
     await submitVideoGenJob({ prompt: 'Example shot', width: 1280, height: 720 }, {});
     expect(mocks.enqueueJob.mock.calls[0][0].params.chunkPrompts).toEqual(chunkPrompts);

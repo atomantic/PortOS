@@ -23,6 +23,8 @@ const MAX_LORAS = 8;
 export const MAX_REFERENCE_IMAGES = IMAGE_REFERENCE_REQUEST_LIMIT;
 export const REFERENCE_IMAGE_FIELDS = Array.from({ length: MAX_REFERENCE_IMAGES }, (_, i) => `referenceImage${i + 1}`);
 
+export const imageUpscaleBodySchema = z.strictObject({});
+
 export const updatePromptSchema = z.object({ prompt: z.string().max(MAX_PROMPT_LENGTH) });
 const galleryImageFilenameSchema = (label) => z.string().max(256)
   .regex(/^[^/\\]+\.(png|jpg|jpeg|webp)$/i, `${label} must be a basename ending in png/jpg/jpeg/webp`);
@@ -37,6 +39,8 @@ export const generateSchema = z.object({
     try { return JSON.parse(value); } catch { return value; }
   }, continuityShotSchema.optional()),
   promptAdditions: promptAdditionsSchema,
+  // Observation key echoed by the synchronous external adapter on start.
+  correlationId: z.string().uuid().optional(),
   quickEdit: z.boolean().optional(),
   verifyImage: z.boolean().optional(),
   reviewedPromptDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),

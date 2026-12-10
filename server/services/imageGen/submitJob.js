@@ -81,7 +81,7 @@ export async function enqueueLoggedImage(job, { source = null } = {}) {
 // `data` is already validated. Uploaded temp paths are returned for callers that own cleanup;
 // the HTTP route cleans every upload after dispatch settles. A caller with no uploads
 // gets an empty list.
-export async function executeImageGenerate(data, files = {}, { source = null } = {}) {
+export async function executeImageGenerate({ correlationId, ...data }, files = {}, { source = null } = {}) {
   if (data.catalogIngredientId) await assertCatalogIdentityWritable(data.catalogIngredientId);
   const { data: params, mode, settings, uploadedTempPaths, stagedRefPaths = [] } = await prepareGenerateParams({
     data,
@@ -91,7 +91,7 @@ export async function executeImageGenerate(data, files = {}, { source = null } =
 
   let dispatched;
   try {
-    dispatched = await dispatchPreparedImage({ data, params, mode, settings, source });
+    dispatched = await dispatchPreparedImage({ data, params, mode, settings, source, correlationId });
   } catch (error) {
     await Promise.allSettled([...stagedRefPaths, ...uploadedTempPaths].map(path => unlinkGuarded(path)));
     throw error;
@@ -100,7 +100,7 @@ export async function executeImageGenerate(data, files = {}, { source = null } =
   return { body, uploadedTempPaths, params };
 }
 
-async function dispatchPreparedImage({ data, params, mode, settings, source }) {
+async function dispatchPreparedImage({ data, params, mode, settings, source, correlationId }) {
   await prepareFableLoomImageParams({ params, mode, settings });
 
   if (data.quickEdit && (!data.reviewedReferenceDigest || data.reviewedPromptDigest !== await quickEditCompositionDigest({ params, mode, settings }))) {
@@ -283,7 +283,8 @@ async function dispatchPreparedImage({ data, params, mode, settings, source }) {
     const { assertCatalogRenderParams } = await import('../musicVideo/clipCastReferences.js');
     await assertCatalogRenderParams(params);
   }
-  return { result: await imageGen.generateImage(params) };
+  const renderParams = mode === IMAGE_GEN_MODE.EXTERNAL && correlationId ? { ...params, correlationId } : params;
+  return { result: await imageGen.generateImage(renderParams) };
 }
 
 // A successful render may reference its staged inputs in metadata. Keep them
