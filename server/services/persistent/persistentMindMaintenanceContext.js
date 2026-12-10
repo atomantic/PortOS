@@ -79,7 +79,7 @@ async function scheduledFailureProjection(appIds) {
   })), partial: failures.length > 8 };
 }
 
-async function automationProjection(now, appIds, useLegacyFailureList) {
+async function automationProjection(now, appIds, useLegacyFailureList, responsibility) {
   const { getScheduledEvents, getHistory } = await import('../eventScheduler.js');
   const scheduled = getScheduledEvents().filter(event => event.active && event.id.startsWith('job:'));
   const history = getHistory({ limit: 100 });
@@ -90,7 +90,12 @@ async function automationProjection(now, appIds, useLegacyFailureList) {
   const runs = [...latest.values()].filter(event => event.runAt >= now - WINDOW_MS);
   // Existing profiles keep their evidence until the operator chooses the new
   // responsibility list. An explicit empty list turns off named failure input.
-  const scheduledFailures = useLegacyFailureList ? await settled(() => scheduledFailureProjection(appIds)) : null;
+  const scheduledFailures = useLegacyFailureList ? await settled(() => scheduledFailureProjection(appIds))
+    : responsibility?.status === 'available' ? {
+      state: 'available', total: responsibility.rows.filter(row => row.disposition === 'investigate' && row.recovery !== 'completed').length,
+      partial: responsibility.partial,
+      evidenceKey: createHash('sha256').update(JSON.stringify(responsibility.rows.map(({ appName: _name, ...row }) => row))).digest('hex'),
+    } : responsibility ? unavailable() : null;
   return { state: 'available', armed: scheduled.length, recentJobs: runs.length, ...(scheduledFailures && { scheduledFailures }),
     failedLatest: runs.filter(event => event.success === false).length, partial: history.length === 100 || scheduledFailures?.partial === true };
 }
@@ -115,13 +120,18 @@ async function readHealth(root) {
 }
 
 /** Every call rechecks current grants; refreshing uses the same serialized admission as the hourly scan. */
-export async function readPersistentMindMaintenanceContext({ visibility, refresh = true, now = Date.now() } = {}) {
+export async function readPersistentMindMaintenanceContext({ visibility, scheduledFailureEvidence, refresh = true, now = Date.now() } = {}) {
   const root = await loadState();
   const role = normalizePersistentMindMaintainer(root.config?.persistentMindMaintainer);
   const caps = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
   if (!role.enabled || !caps.readPortos) return { enabled: role.enabled, granted: false };
   const appIds = role.appIds.filter(id => !caps.allowedAppIds || caps.allowedAppIds.includes(id));
   if (!appIds.length) return { enabled: true, granted: false };
+  // The wake adapter can supply its already-read snapshot. Direct tool reads
+  // use the same source so an unchanged schedule has the same fingerprint.
+  const failureEvidence = scheduledFailureEvidence === undefined && root.config?.persistentMindPlaybook?.responsibilities?.length
+    ? await (await import('./persistentMindResponsibilities.js')).readMindResponsibilities(root.config)
+    : scheduledFailureEvidence;
   const watchdog = await settled(async () => {
     const service = await import('../developmentWatchdog.js');
     // The watchdog owns TTL and policy invalidation, avoiding a second cache gate.
@@ -129,7 +139,7 @@ export async function readPersistentMindMaintenanceContext({ visibility, refresh
     return watchdogProjection(receipt, appIds, now);
   });
   const [operator, actions, automations, taskHealth, reports] = await Promise.all([
-    settled(() => operatorActions(now)), settled(() => canonicalActions(now)), settled(() => automationProjection(now, appIds, !Array.isArray(root.config?.persistentMindPlaybook?.responsibilities))),
+    settled(() => operatorActions(now)), settled(() => canonicalActions(now)), settled(() => automationProjection(now, appIds, !Array.isArray(root.config?.persistentMindPlaybook?.responsibilities), failureEvidence)),
     settled(async () => {
       const { countBlockedTasks } = await import('../cos/cosTaskViews.js');
       return { blockedTasks: await countBlockedTasks() };
@@ -203,6 +213,8 @@ export function summarizePersistentMindMaintenanceWake(snapshot, toolResults = [
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const checks = [
     automations?.state === 'available' ? `${plural(automations.armed, 'armed CoS job')}, ${plural(automations.failedLatest, 'failed timer run')} across ${plural(automations.recentJobs, 'recently observed job')}` : 'automation status unverified',
+    ...(automations?.scheduledFailures ? [known(automations.scheduledFailures.total)
+      ? plural(automations.scheduledFailures.total, 'recorded schedule failure scope') : 'named schedule failures unverified'] : []),
     capacity && known(capacity.active) ? plural(capacity.active, 'active agent') : 'agent count unverified',
     known(health.blockedTasks) ? plural(health.blockedTasks, 'blocked task') : 'blocked tasks unverified',
     count(actions.sources?.updates, 'software update items'),

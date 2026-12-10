@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const mock = vi.hoisted(() => ({ root: null, scan: vi.fn(), actions: vi.fn(), queue: vi.fn(), save: vi.fn(), visibility: vi.fn(), reports: vi.fn(), scheduled: vi.fn(), history: vi.fn(), schedule: vi.fn() }));
+const mock = vi.hoisted(() => ({ root: null, scan: vi.fn(), actions: vi.fn(), queue: vi.fn(), save: vi.fn(), visibility: vi.fn(), reports: vi.fn(), scheduled: vi.fn(), history: vi.fn(), schedule: vi.fn(), responsibility: vi.fn() }));
 vi.mock('../cos/cosState.js', () => ({ loadState: async () => mock.root, saveState: (...args) => mock.save(...args), withStateLock: fn => fn() }));
 vi.mock('../developmentWatchdog.js', () => ({ runDevelopmentWatchdog: (...args) => mock.scan(...args), readDevelopmentWatchdogSnapshot: (...args) => mock.scan(...args) }));
 vi.mock('../userActions.js', () => ({ listUserActions: (...args) => mock.actions(...args) }));
@@ -9,6 +9,7 @@ vi.mock('./persistentMindVisibility.js', () => ({ readPersistentMindVisibility: 
 vi.mock('./persistentMindProfile.js', () => ({ resolvePersistentMindProfile: async () => ({ ok: true, provider: { id: 'example' } }) }));
 vi.mock('./persistentMindProcessAudit.js', () => ({ readProcessAuditSummary: (...args) => mock.reports(...args) }));
 vi.mock('../cos/cosTaskViews.js', () => ({ countBlockedTasks: async () => 2 }));
+vi.mock('./persistentMindResponsibilities.js', async importOriginal => ({ ...(await importOriginal()), readMindResponsibilities: (...args) => mock.responsibility(...args) }));
 vi.mock('../taskScheduleStore.js', () => ({ loadSchedule: () => mock.schedule() }));
 vi.mock('../eventScheduler.js', () => ({ getScheduledEvents: () => mock.scheduled(), getHistory: () => mock.history() }));
 const { summarizePersistentMindMaintenanceWake: summarize, readPersistentMindMaintenanceContext: read, buildPersistentMindMaintenancePrompt: prompt } = await import('./persistentMindMaintenanceContext.js');
@@ -112,7 +113,7 @@ it('reports observed checks, not a synthetic all-clear, even when the model did 
   const input = { ...visibility, scheduler: { capacity: { active: 2, limit: 3 } } };
   const result = await read({ visibility: input, now });
   expect(result.sources.automations).toMatchObject({ armed: 1, recentJobs: 1, failedLatest: 1 });
-  expect(summarize(result)).toContain('1 armed CoS job, 1 failed timer run across 1 recently observed job; 2 active agents; 2 blocked tasks');
+  expect(summarize(result)).toContain('1 armed CoS job, 1 failed timer run across 1 recently observed job; 0 recorded schedule failure scopes; 2 active agents; 2 blocked tasks');
   expect(summarize(result)).toContain('software update items unverified');
   expect(summarize(result)).toContain('Latest watchdog: 0 dispatched. No Mind tools run.');
   expect(summarize(result)).not.toContain('private-scheduler-error');
@@ -140,4 +141,19 @@ it('shows a first failed reconciliation and a parked schedule only in the grante
     ],
   });
   expect(prompt(result)).not.toMatch(/private-checkout|private-error/);
+});
+
+it('gives the direct maintenance read the same selected evidence as the wake', async () => {
+  mock.root.config.persistentMindPlaybook = { responsibilities: ['scheduled-failures'] };
+  const evidence = { status: 'available', partial: false, rows: [{ disposition: 'investigate', recovery: 'in_progress' }] };
+  mock.responsibility.mockResolvedValue(evidence);
+  const wake = await read({ visibility, now, scheduledFailureEvidence: evidence });
+  expect(mock.responsibility).not.toHaveBeenCalled();
+  const direct = await read({ visibility, now });
+  expect(mock.responsibility).toHaveBeenCalledOnce();
+  expect(direct.sources.automations.scheduledFailures).toMatchObject({ state: 'available', total: 1, partial: false });
+  expect(direct.fingerprint).toBe(wake.fingerprint);
+  expect(direct.changed).toBe(false);
+  mock.responsibility.mockResolvedValue({ ...evidence, rows: [{ ...evidence.rows[0], taskType: 'pr-reviewer' }] });
+  expect((await read({ visibility, now })).changed).toBe(true);
 });

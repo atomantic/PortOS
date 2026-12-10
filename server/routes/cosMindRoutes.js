@@ -32,7 +32,7 @@ import { publicPersistentMindTurnExecutions } from '../lib/persistent/persistent
 import { validateRequest } from '../lib/validateRequest.js';
 import { readPersistentMindEvents, readPersistentMindHistory, runEventLogEvents } from '../services/agent/agentRunEventLog.js';
 import { openSseStream } from '../lib/sseDownload.js';
-import { loadState } from '../services/cos/cosState.js';
+import { getConfig, loadState } from '../services/cos/cosState.js';
 import {
   appendPersistentMindAnnotation,
   createPersistentMindMemory,
@@ -272,9 +272,9 @@ router.get('/mind/signals', asyncHandler(async (_req, res) => {
 }));
 
 router.get('/mind/responsibilities/rehearsal', asyncHandler(async (_req, res) => {
-  const root = await loadState();
+  const config = await getConfig();
   const { readScheduledFailureRehearsal } = await import('../services/persistent/persistentMindResponsibilities.js');
-  res.json(await readScheduledFailureRehearsal(root.config));
+  res.json(await readScheduledFailureRehearsal(config));
 }));
 
 router.get('/mind/journal', asyncHandler(async (req, res) => {

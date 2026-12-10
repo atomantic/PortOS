@@ -304,6 +304,17 @@ export async function getActiveApps() {
   return getAllApps({ includeArchived: false });
 }
 
+/** Preview schedule configuration without seeding or rewriting the registry. */
+export async function readActiveAppScheduleSnapshot() {
+  const data = await readJSONFile(APPS_FILE, { apps: {} }, { strict: true });
+  return Object.entries(data.apps || {}).flatMap(([id, app]) => {
+    if (!isPlainObject(app) || app.archived) return [];
+    const schedule = { taskTypeOverrides: app.taskTypeOverrides };
+    foldAppAuditOverrides(schedule);
+    return [{ id, name: app.name, taskTypeOverrides: schedule.taskTypeOverrides }];
+  });
+}
+
 /**
  * Get app by ID (injects id from key)
  */

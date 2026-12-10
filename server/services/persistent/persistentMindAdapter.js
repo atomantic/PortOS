@@ -703,11 +703,16 @@ export function createPersistentMindTurnAdapter() {
         catalog: issueCatalog,
       });
       const visibilityPrompt = buildPersistentMindVisibilityPrompt(visibility);
+      const responsibilities = root.config?.persistentMindPlaybook?.responsibilities?.length
+        ? await import('./persistentMindResponsibilities.js')
+        : null;
+      const scheduledFailureEvidence = await responsibilities?.readMindResponsibilities(root.config);
+      const responsibilitiesPrompt = responsibilities?.formatMindResponsibilitiesPrompt(scheduledFailureEvidence) || '';
       let maintenancePrompt = '';
       let maintenanceWakeSummary;
       if (root.config?.persistentMindMaintainer?.enabled) {
         const maintenance = await import('./persistentMindMaintenanceContext.js');
-        const evidence = await maintenance.readPersistentMindMaintenanceContext({ visibility });
+        const evidence = await maintenance.readPersistentMindMaintenanceContext({ visibility, scheduledFailureEvidence });
         maintenancePrompt = maintenance.buildPersistentMindMaintenancePrompt(evidence);
         if (wake?.kind === 'self') {
           const priorities = await import('./persistentMindOperatorPriorities.js');
@@ -717,9 +722,6 @@ export function createPersistentMindTurnAdapter() {
           maintenanceWakeSummary = (results) => [maintenance.summarizePersistentMindMaintenanceWake(evidence, results), shadow].filter(Boolean).join(' ');
         }
       }
-      const responsibilitiesPrompt = root.config?.persistentMindPlaybook?.responsibilities?.length
-        ? await (await import('./persistentMindResponsibilities.js')).buildMindResponsibilitiesPrompt(root.config)
-        : '';
       // Only the very first build of the turn ages the lease and traces —
       // every later rebuild (after a tool round) reuses the same turnId with
       // isUserTurn omitted so a multi-round turn can't age its own tools out

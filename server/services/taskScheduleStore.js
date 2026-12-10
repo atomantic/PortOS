@@ -227,8 +227,8 @@ function normalizeRetirementRecords(schedule) {
  * `queueScheduleWrite`, otherwise two stale snapshots can still overwrite each
  * other even when the final atomic writes are individually serialized.
  */
-async function readSchedule() {
-  await ensureDataDir();
+async function readSchedule({ ensureDirectory = true } = {}) {
+  if (ensureDirectory) await ensureDataDir();
 
   const loaded = await readJSONFile(SCHEDULE_FILE, null, { strict: true });
   if (!loaded) {
@@ -345,6 +345,11 @@ async function readSchedule() {
   }
 
   return { schedule, needsSave };
+}
+
+/** Normalize an observation without creating directories or saving compatibility repairs. */
+export async function readScheduleSnapshot() {
+  return (await readSchedule({ ensureDirectory: false })).schedule;
 }
 
 /**

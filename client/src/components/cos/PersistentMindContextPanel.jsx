@@ -31,10 +31,10 @@ const playbookDraft = (data) => ({
 
 const recoveryLabel = {
   pending: 'Recovery queued', in_progress: 'Recovery running', challenged: 'Recovery needs review',
-  blocked: 'Recovery blocked', unverified: 'Could not check recovery', 'not-observed': 'No matching recovery observed',
+  blocked: 'Recovery blocked', completed: 'Diagnosis completed', unverified: 'Could not check recovery', 'not-observed': 'No matching recovery observed',
 };
 
-function MindResponsibilities({ catalog, selected, saving, onChange }) {
+function MindResponsibilities({ catalog, selected, saving, onChange, inheritsDefaults }) {
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   async function rehearse() {
@@ -53,6 +53,7 @@ function MindResponsibilities({ catalog, selected, saving, onChange }) {
       <h3 className="text-sm font-semibold">Responsibilities</h3>
       <p className="text-xs text-port-text-muted">Choose what to include in wakes, then save the playbook. Tool grants and schedules are separate.</p>
     </div>
+    {inheritsDefaults && <p className="text-xs text-port-text-muted">Existing maintenance inputs stay in place until you save a responsibility selection.</p>}
     {catalog.map(entry => {
       const enabled = selected.includes(entry.id);
       return <div key={entry.id} className="rounded border border-port-border p-3">
@@ -86,6 +87,7 @@ function MindResponsibilities({ catalog, selected, saving, onChange }) {
               : row.disposition === 'fix-pending' ? 'A fix is recorded; wait for the instance to update.'
               : ['pending', 'in_progress'].includes(row.recovery) ? 'Follow the existing recovery.'
               : ['blocked', 'challenged'].includes(row.recovery) ? 'Review the recovery blocker; don’t start another investigation.'
+              : row.recovery === 'completed' ? 'Review the existing diagnosis; do not start another investigation.'
               : row.recovery === 'unverified' ? 'Verify ownership before proposing any action.'
               : 'Check recent outcomes and propose a next step.'}</p>
           </li>)}
@@ -224,6 +226,7 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
 
       {data?.responsibilitiesCatalog?.length > 0 && <MindResponsibilities
         catalog={data.responsibilitiesCatalog} selected={playbook.responsibilities || []} saving={savingPlaybook}
+        inheritsDefaults={!Array.isArray(playbook.responsibilities)}
         onChange={responsibilities => setPlaybookEdit({ ...playbook, responsibilities })} />}
 
       <GuidedSteps label="Next steps for Mind" steps={[

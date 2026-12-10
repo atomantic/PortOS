@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildMindResponsibilitiesPrompt, readScheduledFailureRehearsal } from './persistentMindResponsibilities.js';
+import { formatMindResponsibilitiesPrompt, readMindResponsibilities, readScheduledFailureRehearsal } from './persistentMindResponsibilities.js';
 
 const selected = { persistentMindPlaybook: { mode: 'instance-operator', responsibilities: ['scheduled-failures'] },
   persistentMindCapabilities: { readPortos: true, allowedAppIds: ['portos-default'] },
@@ -36,7 +36,7 @@ describe('scheduled failure responsibility', () => {
       { taskType: 'branch-reconcile', appId: 'portos-default', appName: 'PortOS', disposition: 'investigate', category: 'task-blocked', consecutiveFailures: 5, parked: true, recovery: 'in_progress' },
       { taskType: 'pr-reviewer', appId: 'portos-default', appName: 'PortOS', disposition: 'investigate', category: 'auth-error', consecutiveFailures: 1, parked: false, recovery: 'not-observed' },
     ] });
-    const context = await buildMindResponsibilitiesPrompt(selected, reads);
+    const context = formatMindResponsibilitiesPrompt(await readMindResponsibilities(selected, reads));
     expect(context).toContain('branch-reconcile');
     expect(context).toContain('do not duplicate it');
     expect(context).not.toMatch(/other-private-app|private-checkout|private task body/);
@@ -44,7 +44,7 @@ describe('scheduled failure responsibility', () => {
 
   it('does not touch the ledger for a disabled wake input or a missing read grant', async () => {
     const reads = deps();
-    expect(await buildMindResponsibilitiesPrompt({ ...selected, persistentMindPlaybook: { mode: 'instance-operator' } }, reads)).toBe('');
+    expect(await readMindResponsibilities({ ...selected, persistentMindPlaybook: { mode: 'instance-operator' } }, reads)).toBeNull();
     expect(await readScheduledFailureRehearsal({ ...selected, persistentMindCapabilities: {} }, reads))
       .toEqual({ status: 'not-granted', rows: [] });
     expect(reads.readSchedule).not.toHaveBeenCalled();
@@ -68,4 +68,14 @@ it('stands down when disabled or when an existing fix is awaiting rollout', asyn
   expect((await readScheduledFailureRehearsal(selected, reads)).rows.map(row => row.disposition))
     .toEqual(['fix-pending', 'stand-down']);
   expect(reads.readTasks).not.toHaveBeenCalled();
+});
+
+it('keeps a completed diagnosis bound to the same park instead of calling it unowned', async () => {
+  const reads = deps();
+  const tasks = await reads.readTasks();
+  tasks[0].status = 'completed';
+  reads.readTasks.mockResolvedValue(tasks);
+  const result = await readScheduledFailureRehearsal(selected, reads);
+  expect(result.rows[0].recovery).toBe('completed');
+  expect(formatMindResponsibilitiesPrompt(result)).toContain('completed diagnosis without a recorded fix');
 });
