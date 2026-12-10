@@ -56,6 +56,12 @@ export const checkSpotlightIndexing = (options = {}) => request('/system-resourc
   method: 'POST',
   ...options,
 });
+export const checkTimeMachineExclusions = (options = {}) => request('/system-resources/time-machine/check', {
+  method: 'POST', ...options,
+});
+export const addTimeMachineExclusions = (ids, options = {}) => request('/system-resources/time-machine/exclusions', {
+  method: 'POST', body: JSON.stringify({ ids }), ...options,
+});
 // The tracked downloaded-model inventory, read from the manifest PortOS keeps at
 // install/uninstall time. A GET because it runs no scan — that is what makes it
 // safe to call on page load, unlike `runSystemResourceReport`.
