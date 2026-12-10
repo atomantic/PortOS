@@ -11,21 +11,21 @@ import { codeAnimationTask, presentCodeAnimationTask } from './tasks.js';
 
 describe('code animation tasks', () => {
   it('offers The Last Resort fixed brief and variations as music-tool tasks', () => {
-    const fixed = codeAnimationTask('story-baseline-v4');
-    const variations = codeAnimationTask('story-last-resort-variations-v3');
+    const fixed = codeAnimationTask('story-baseline-v5');
+    const variations = codeAnimationTask('story-last-resort-variations-v4');
     expect(CODE_ANIMATION_BENCHMARK_DURATIONS).toEqual(HTML_STORY_LAST_RESORT_DURATIONS);
     expect(presentCodeAnimationTask(fixed)).toMatchObject({ storyChallenge: HTML_STORY_BASELINE, durationSec: 30, durations: [30, 60, 90, 150] });
-    expect(presentCodeAnimationTask(variations, 60)).toMatchObject({ storyChallenge: 'story-last-resort-variations-v3-60s', durationSec: 60 });
+    expect(presentCodeAnimationTask(variations, 60)).toMatchObject({ storyChallenge: 'story-last-resort-variations-v4-60s', durationSec: 60 });
     expect(presentCodeAnimationTask(variations)).toMatchObject({ storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS });
     expect(presentCodeAnimationTask(fixed)).toMatchObject({
-      id: 'story-baseline-v4',
+      id: 'story-baseline-v5',
       assetMode: 'music',
       allowsAssets: false,
       tools: ['music_create', 'music_analyze', 'music_import_suno'],
       acceptsSeed: false,
     });
     expect(presentCodeAnimationTask(variations)).toMatchObject({
-      id: 'story-last-resort-variations-v3',
+      id: 'story-last-resort-variations-v4',
       assetMode: 'music',
       acceptsSeed: true,
       allowsAssets: false,
@@ -40,26 +40,29 @@ describe('code animation tasks', () => {
   });
 
   it('keeps a fixed benchmark from storing a seed and requires a model to start', () => {
-    expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v4' })).toEqual({ taskId: 'story-baseline-v4' });
-    expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v4', seed: 'rewrite it' })).toBeNull();
-    expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v3' })).toEqual({ taskId: 'story-baseline-v4', durationSec: 150 });
-    expect(normalizeCodeAnimationBenchmarkParams({ durationSec: 90 })).toEqual({ taskId: 'story-baseline-v4', durationSec: 90 });
+    expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v5' })).toEqual({ taskId: 'story-baseline-v5' });
+    expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v5', seed: 'rewrite it' })).toBeNull();
+    expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v3' })).toEqual({ taskId: 'story-baseline-v5', durationSec: 150 });
+    expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v4' })).toEqual({ taskId: 'story-baseline-v5' });
+    expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-last-resort-variations-v3', durationSec: 60, seed: 'Dawn.' }))
+      .toEqual({ taskId: 'story-last-resort-variations-v4', durationSec: 60, seed: 'Dawn.' });
+    expect(normalizeCodeAnimationBenchmarkParams({ durationSec: 90 })).toEqual({ taskId: 'story-baseline-v5', durationSec: 90 });
     expect(normalizeCodeAnimationBenchmarkParams({ durationSec: 45 })).toBeNull();
     expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-last-resort-variations-v2', seed: 'A quieter factory.' }))
-      .toEqual({ taskId: 'story-last-resort-variations-v3', durationSec: 150, seed: 'A quieter factory.' });
+      .toEqual({ taskId: 'story-last-resort-variations-v4', durationSec: 150, seed: 'A quieter factory.' });
     expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v2' })).toBeNull();
     expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'nope' })).toBeNull();
-    expect(CODE_ANIMATION_BENCHMARK_TASK_IDS).toEqual(['story-baseline-v4', 'story-last-resort-variations-v3']);
-    expect(codeAnimationBenchmarkParamsSchema.safeParse({ taskId: 'story-last-resort-variations-v3', seed: 'A quieter factory.' }).success).toBe(true);
+    expect(CODE_ANIMATION_BENCHMARK_TASK_IDS).toEqual(['story-baseline-v5', 'story-last-resort-variations-v4']);
+    expect(codeAnimationBenchmarkParamsSchema.safeParse({ taskId: 'story-last-resort-variations-v4', seed: 'A quieter factory.' }).success).toBe(true);
     expect(codeAnimationBenchmarkParamsSchema.safeParse({ taskId: 'story-last-resort-variations', seed: 'A quieter factory.' }).success).toBe(false);
     const started = codeAnimationTaskStartSchema.safeParse({
-      taskId: 'story-baseline-v4',
+      taskId: 'story-baseline-v5',
       routes: [{ providerId: 'codex', model: 'gpt-5.6-terra' }],
     });
     expect(started.success).toBe(true);
-    expect(codeAnimationTaskStartSchema.safeParse({ taskId: 'story-baseline-v4' }).success).toBe(false);
+    expect(codeAnimationTaskStartSchema.safeParse({ taskId: 'story-baseline-v5' }).success).toBe(false);
     expect(codeAnimationTaskStartSchema.safeParse({
-      taskId: 'story-baseline-v4',
+      taskId: 'story-baseline-v5',
       routes: [{ providerId: 'codex' }],
       seed: 'no',
     }).success).toBe(false);

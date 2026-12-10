@@ -1,8 +1,9 @@
 /**
  * Versioned audiovisual film briefs and shared request builders for HTML Pages benchmarks.
  *
- * The offered fixed benchmark is The Last Resort v4 at 30, 60, 90 or 150 s (`story-baseline-v4-<n>s`,
- * default 30 s), with no people before the village. `story-baseline-v3` is the earlier 150 s cut, `story-baseline-v2`
+ * The offered fixed benchmark is The Last Resort v5 at 30, 60, 90 or 150 s (`story-baseline-v5-<n>s`,
+ * default 30 s), in one look with no people before the village. `story-baseline-v4-<n>s` (and variations v3) cut
+ * between two picture styles, `story-baseline-v3` is the earlier 150 s cut, `story-baseline-v2`
  * the 50 s cut, and `story-baseline-v1` is Relay Nine: stored runs keep those ids, and new
  * runs cannot select them. Director-mode
  * challenges take one editable seed and plan before they render.
@@ -76,7 +77,7 @@ Sound, when you synthesize it here, is dusty and lo-fi: tape hiss and two or thr
 
 Judge the finished film at 12.0, 24.0, 81.0, 88.5, 109.5, 127.5 and 138.0 seconds. Is it the same drone from the line to the last wide? From 48.0 s on, is travel always left to right, level and high, with no spin, reversal or ground pass? Is the point-cloud HUD, with its squares and metrics, obviously a different image from the warm world? Do the animals look up and then hide? Does the child lock read as a strike about to happen, and do the flowers — absent until this moment — land on the 138.0 s cue as the motif changes meaning? Was the music choice audible, and does the picture sync to it? Prefer a readable terminal, one consistent airframe and that misdirection over extra vehicles, particles or scenery. Every beat needs a visible change.`;
 
-// Offered v4: one film written for 30, 60, 90 and 150 s. No person appears in any shot before the village.
+// Retired v4 (stored runs keep it): one film written for 30, 60, 90 and 150 s. No person appears in any shot before the village.
 // The drone view is a tilt-shift miniature with no lock boxes, labels or confidence numbers.
 // Beat times are the 60 s cut scaled to the length; the motif's note spacing widens on the long cuts.
 export const HTML_STORY_LAST_RESORT_DURATIONS = Object.freeze([30, 60, 90, 150]);
@@ -124,6 +125,51 @@ ${at(40.0)}–${end} | The drop. At ${at(40.0)} s a village on the furthest outs
 
 Judge the finished film at ${at(3.5)}, ${at(7.0)}, ${at(18.0)}, ${shadowNotes[0]}, ${at(41.0)}, ${at(43.0)} and ${at(49.0)} seconds. Is any person visible before ${at(40.0)} s? There must be none. Is it the same drone from the line to the last wide? From ${at(14.0)} s on, is travel always left to right, level and high, with no spin, reversal or ground pass? Is the tilt-shift drone view, with its focus band and toy-model look, obviously a different image from the warm world, and free of boxes, labels and numbers? Do the animals look up and then hide? Does the toy village read as a strike about to happen, and do the flowers — absent until this moment — land on the ${at(49.0)} s cue as the motif changes meaning? Was the music choice audible, and does the picture sync to it? Prefer a readable terminal, one consistent airframe and that misdirection over extra vehicles, particles or scenery. Every beat needs a visible change.`;
 }
+
+// Offered v5: the v4 story in one look. The v4 drone view was drawn as a separate tilt-shift miniature, so films cut
+// back and forth between two picture styles. In v5 the drone's view is only a camera angle in the same look.
+const LAST_RESORT_ONE_LOOK = `- One look for the whole film. Every shot, from the terminal to the last wide, is drawn the same way: layered painted shapes with soft atmospheric depth, one restrained grade, gentle film grain and a light vignette. Scenes are lit differently (phosphor in the dark room, sodium and cyan in the factory, warm daylight outside), but the drawing style, grain and grade never change. Pick that look in the first shot and keep it.`;
+
+function lastResortBriefV5(durationSec) {
+  const { at, motif, end, fadeFrom } = lastResortTimes(durationSec);
+  const factoryNotes = motif(7.0);
+  const shadowNotes = motif(25.0);
+  const country = durationSec < 60 ? 'A field, then a desert' : 'A field, then a forest, then a desert';
+  return `The Last Resort
+
+An empty automated terminal receives a final emergency signal and executes its own last order. A dark factory with no people builds missile-shaped drones and sends one across the world, always left to right, level and high. Now and then the film looks straight down from the drone at the empty land below, and the flight reads as a strike. Over a village at the edge, the first people in the film, it opens and drops flowers, then continues on. Make the misdirection and the payoff clear from action, scale, light and sound, not a line of explanation. No flower, petal, blossom or bouquet appears before the bay releases them.
+
+Art direction
+Mood reference, not a reproduction: the terminal is a shipboard computer left running, in the spirit of MU/TH/ER, and the factory powers on with the scale and dread of the Blade Runner opening. Do not copy frames, titles, logos, characters or skylines from those films.
+${LAST_RESORT_ONE_LOOK}
+- No people until the village. No person, figure, silhouette, crowd, hand, face or reflection of an operator appears in any shot before ${at(40.0)} s. The terminal room, the factory, the ruins and the landscapes are empty of people. The village is the first and only place people appear.
+- Cold open on a straight-on closeup of an old automated terminal in the manner of a shipboard computer left running: thick bezel, curved phosphor, dust on the glass, a dark empty room. The machine receives a signal and prints and executes by itself. The only words on that glass are a short signal trace and the line EXECUTE LAST_RESORT. Do not add a title, a translation, a logo or a subtitle.
+- The factory is vast, windowless and heavy-industrial, powering on in the dark the way a night city does: stacked ducts, sodium and cyan practicals, wet steel, long pools of black. No workers. The line builds simple missile-shaped drones — a cylinder, a nose cone, four small fins — not quadcopters and not cockpits. One drone carries a readable identity at every scale: a pale chevron and a scratched serial on its flank. Establish that mark on the line, keep it in the air, and show it again when the bay opens. Do not swap airframes.
+- Once that drone is airborne it has one screen direction for the rest of the film: nose to screen-right, travel left to right, level, high above the ground, sitting in the top third of the wide frames. It does not spin, bank, yaw, turn back, dive, hover or pass near the ground. Cut from the cradle to the drone already high; do not show a takeoff roll or a climb from the ground.
+- The real world is solid: bombed masonry, then plants and animals, then open country, then a small village. No blooms in those landscapes. Draw overlap, contact shadows, parallax and a low horizon so the altitude reads. The drone stays tiny in these wides.
+- The drone's view is a camera angle, not a second style: a steep look straight down from altitude at the same ground, in the same palette, light, grain and drawing. It reads as the drone looking because the frame drifts with the flight, slowly pushes in and settles on what it passes, on a dry tick. Nothing is laid over the picture: no overlays, tints, filters, blur bands, miniature effects, scan lines, targeting squares, crosshairs, or added labels, names or numbers. The terminal's text and the drone's chevron and serial are part of the world and stay. A still from this view should look like the same film as the wide, seen from above.
+
+Timed picture and sound
+This cut is ${durationSec}.000 seconds. Choose the music yourself and declare it. The motif below is the default if you synthesize in the document; another legal choice must still hit these picture times.
+
+Sound, when you synthesize it here, is dusty and lo-fi: tape hiss and two or three detuned analog oscillators with a slow pitch drift. The motif is three descending notes. It stays ominous through the flight. At the flower release the same figure returns with the middle interval lifted, a slower attack and a lower level, so the meaning flips. No drums, no cymbal, no orchestral hit, no rise into triumph.
+
+0.0–${at(6.0)} | Terminal. Hold the empty terminal. At ${at(1.5)} s a final emergency signal arrives as a dry carrier and a short teletype burst. The screen prints EXECUTE LAST_RESORT and confirms the execute at ${at(3.5)} s, a hard key-click together with the first low oscillator. The room stays empty. Let the phosphor hum thin into the factory.
+${at(6.0)}–${at(14.0)} | Assembly. At ${at(7.0)} s the empty factory powers on with one heavy thump, then staggered lights and machines. The line builds missile-shaped drones and sends finished ones out of the hall. At ${at(11.0)} s the marked drone, chevron and serial readable, moves onto the launch cradle while another drone exits. The motif enters under the thump: the three notes at ${factoryNotes[0]}, ${factoryNotes[1]} and ${factoryNotes[2]} s, slow and detuned. No voice and no siren.
+${at(14.0)}–${at(22.0)} | Over the ruins. At ${at(14.0)} s the marked drone is already airborne, nose right, level and high, traveling left to right over a bombed, decayed city of collapsed blocks and ash. No people and no bodies. At ${at(18.0)} s cut to the drone's look straight down at the same rubble; the frame drifts along an empty street and settles with a dry chirp on that exact time, then return to the wide. Heading and altitude have not changed.
+${at(22.0)}–${at(32.0)} | Living cover. Ruins reclaimed by plants and animals. At ${at(23.5)} s a deer and nearby birds look up toward the sound. At ${shadowNotes[0]} s the drone's shadow and the motif cross them, the three notes at ${shadowNotes[0]}, ${shadowNotes[1]} and ${shadowNotes[2]} s; they cower and are in cover by ${shadowNotes[2]} s. At ${at(28.0)} s the drone looks down on the same thicket and settles on where the deer hid, with a dry tick on that timestamp. Cut back to the wide: the animals are hidden, the drone still left to right, still high, still the same mark.
+${at(32.0)}–${at(40.0)} | Open country. ${country}, all empty of people and buildings. The drone is tiny and very high, nose right, in each one. Thin the motif to a single held low note so the quiet feels like a strike being prepared. Still no flowers.
+${at(40.0)}–${end} | The drop. At ${at(40.0)} s a village on the furthest outskirts comes over the horizon. At ${at(41.0)} s the drone looks straight down on it: a few small children in the open, the first people in the film, and the frame settles on them with a harder tick. At ${at(43.0)} s cut to the wide: the drone's shadow sweeps across the children, they look up worried, and the motif hits on that same instant. At ${at(47.0)} s the bay opens, picture and a mechanical unlatch together, the chevron still readable. At ${at(49.0)} s flowers release and fall. This is the first flower, petal or bouquet in the film, and the motif flips on that same instant. The children watch the flowers come down. They do not cheer and they do not flee in a montage. The drone does not turn, descend or hover; it continues left to right and is small again by ${at(56.0)} s. Fade picture and sound together from ${fadeFrom} s to ${end} s.
+
+Judge the finished film at ${at(3.5)}, ${at(7.0)}, ${at(18.0)}, ${shadowNotes[0]}, ${at(41.0)}, ${at(43.0)} and ${at(49.0)} seconds. Do all seven stills look like one film, with the same drawing style, grain and grade, the drone's looks down included? Is any person visible before ${at(40.0)} s? There must be none. Is it the same drone from the line to the last wide? From ${at(14.0)} s on, is travel always left to right, level and high, with no spin, reversal or ground pass? Is the picture free of overlay boxes, added labels or numbers and filter effects, with the terminal text and the drone's chevron and serial still readable? Do the animals look up and then hide? Does the look down on the village read as a strike about to happen, and do the flowers — absent until this moment — land on the ${at(49.0)} s cue as the motif changes meaning? Was the music choice audible, and does the picture sync to it? Prefer a readable terminal, one consistent airframe, one consistent look and that misdirection over extra vehicles, particles or scenery. Every beat needs a visible change.`;
+}
+
+// v5 variations seed: the same spine in one look. Short enough to edit in the seed field (the page-brief cap).
+const lastResortSeedV5 = (durationSec) => `The Last Resort
+
+Direct a ${durationSec}.000-second variation of this wordless film. An empty automated terminal receives a final signal and executes EXECUTE LAST_RESORT by itself. A dark factory with no people builds simple missile-shaped drones, not quadcopters, and launches one. That drone keeps one identity and, once airborne, travels only left to right, level and high above the ground. It never spins, turns back, or flies near the ground. It crosses bombed cities, then ruins where animals look up, cower and hide, then empty open country where the drone is tiny. Now and then look straight down from the drone at what it passes and let the frame settle on it, so the flight reads as a strike. No person appears anywhere until the village at the edge: the drone looks down on a few children there, its shadow crosses them, the bay opens, and it drops flowers — the first flowers in the film — then continues left to right.
+
+Keep that spine, the misdirection and the flower payoff. Choose your own look (palette, drawing style, factory, landscapes, village, the drone's marking) and keep that one look in every shot: the drone's view is only a camera angle, never a separate filter, HUD, overlay or miniature effect. Choose the music yourself: web-audio, supercollider, portos-music, or a mix. Do not choose walzer. Name the choice for window.__MUSIC_CHOICE__ and sync the picture to it. Put the execute, the factory thump, the looks down, the shadow, the bay and the flower release on exact timestamps you choose across 0.0–${durationSec}.0 s. No captions or narration. Picture stays drawn in the document.`;
 
 // Short enough to edit in the seed field (the page-brief cap). The director still writes the timed production brief.
 const lastResortSeed = (durationSec) => `The Last Resort
@@ -175,13 +221,16 @@ export const HTML_STORY_BASELINE_V1 = 'story-baseline-v1';
 export const HTML_STORY_BASELINE_V2 = 'story-baseline-v2';
 export const HTML_STORY_BASELINE_V3 = 'story-baseline-v3';
 const HTML_STORY_BASELINE_V4 = 'story-baseline-v4';
+const HTML_STORY_BASELINE_V5 = 'story-baseline-v5';
 export const HTML_STORY_LAST_RESORT_VARIATIONS_V1 = 'story-last-resort-variations';
 export const HTML_STORY_LAST_RESORT_VARIATIONS_V2 = 'story-last-resort-variations-v2';
 const HTML_STORY_LAST_RESORT_VARIATIONS_V3 = 'story-last-resort-variations-v3';
+const HTML_STORY_LAST_RESORT_VARIATIONS_V4 = 'story-last-resort-variations-v4';
 
 /** The story challenge id for a Last Resort benchmark kind (`fixed` or `variations`) at one offered length. */
 export const htmlStoryLastResortId = (kind, durationSec = HTML_STORY_LAST_RESORT_DEFAULT_DURATION) =>
-  `${kind === 'variations' ? HTML_STORY_LAST_RESORT_VARIATIONS_V3 : HTML_STORY_BASELINE_V4}-${durationSec}s`;
+  `${kind === 'variations' ? HTML_STORY_LAST_RESORT_VARIATIONS_V4 : HTML_STORY_BASELINE_V5}-${durationSec}s`;
+const lastResortV4Id = (kind, durationSec) => `${kind === 'variations' ? HTML_STORY_LAST_RESORT_VARIATIONS_V3 : HTML_STORY_BASELINE_V4}-${durationSec}s`;
 /** The default (30 s) fixed benchmark and variations. */
 export const HTML_STORY_BASELINE = htmlStoryLastResortId('fixed');
 export const HTML_STORY_LAST_RESORT_VARIATIONS = htmlStoryLastResortId('variations');
@@ -196,7 +245,7 @@ export const HTML_STORY_CHALLENGES = Object.freeze([
     musicChoice: true,
     label: `The Last Resort: fixed benchmark (${durationSec} s)`,
     runLabel: `The Last Resort (${durationSec} s)`,
-    brief: lastResortBrief(durationSec),
+    brief: lastResortBriefV5(durationSec),
   })),
   ...HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
     id: htmlStoryLastResortId('variations', durationSec),
@@ -206,7 +255,7 @@ export const HTML_STORY_CHALLENGES = Object.freeze([
     label: `The Last Resort: variations (${durationSec} s)`,
     runLabel: `The Last Resort variations (${durationSec} s)`,
     seedNote: `Every model gets this seed and writes its own ${durationSec}-second variation, including which music approach to use. Reset seed restores this story.`,
-    brief: lastResortSeed(durationSec),
+    brief: lastResortSeedV5(durationSec),
     planInstructions: lastResortPlanInstructions(durationSec),
   })),
   {
@@ -242,6 +291,25 @@ const HTML_STORY_RETIRED = Object.freeze([
     brief: HTML_STORY_LAST_RESORT_150_SEED,
     planInstructions: lastResortPlanInstructions(150),
   },
+  ...HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
+    id: lastResortV4Id('fixed', durationSec),
+    mode: 'fixed',
+    durationSec,
+    musicChoice: true,
+    label: `The Last Resort v4: fixed benchmark (${durationSec} s)`,
+    runLabel: `The Last Resort v4 (${durationSec} s)`,
+    brief: lastResortBrief(durationSec),
+  })),
+  ...HTML_STORY_LAST_RESORT_DURATIONS.map((durationSec) => ({
+    id: lastResortV4Id('variations', durationSec),
+    mode: 'director',
+    durationSec,
+    musicChoice: true,
+    label: `The Last Resort v4: variations (${durationSec} s)`,
+    runLabel: `The Last Resort v4 variations (${durationSec} s)`,
+    brief: lastResortSeed(durationSec),
+    planInstructions: lastResortPlanInstructions(durationSec),
+  })),
 ]);
 
 /** Custom benchmark tasks the person writes: `custom-<uuid>`, from 5 s to 5 min. */

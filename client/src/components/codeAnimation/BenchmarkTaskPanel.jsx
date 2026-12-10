@@ -40,8 +40,8 @@ const readBenchmarkRuns = (queuedIds, shown) => async ({ reconcile, events, sign
 // The library lists story challenges; the panel runs Code Animation tasks. A built-in Last Resort challenge is its task at
 // one length, and a custom task is its own Code Animation task. Other built-in challenges are HTML Pages only.
 const LIBRARY_TASKS = [
-  { taskId: 'story-baseline-v4', pattern: /^story-baseline-v4-(\d+)s$/ },
-  { taskId: 'story-last-resort-variations-v3', pattern: /^story-last-resort-variations-v3-(\d+)s$/ },
+  { taskId: 'story-baseline-v5', pattern: /^story-baseline-v5-(\d+)s$/ },
+  { taskId: 'story-last-resort-variations-v4', pattern: /^story-last-resort-variations-v4-(\d+)s$/ },
 ];
 const fromLibrary = (challenge) => {
   if (challenge.custom) return { taskId: challenge.id, durationSec: challenge.durationSec };
@@ -62,7 +62,7 @@ const toLibraryId = (taskId, durationSec) => {
  */
 export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   const [catalog, setCatalog] = useState(null);
-  const [taskId, setTaskId] = useState('story-baseline-v4');
+  const [taskId, setTaskId] = useState('story-baseline-v5');
   const [durationSec, setDurationSec] = useState(30);
   const [runPolicy, setRunPolicy] = useState('');
   // Seed edits are kept per task, so switching tasks never sends one task's seed under another.
@@ -110,7 +110,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   };
   const taskRemoved = (id) => {
     setLibrary((prev) => prev.filter((c) => c.id !== id));
-    if (taskId === id) setTaskId('story-baseline-v4');
+    if (taskId === id) setTaskId('story-baseline-v5');
     refreshTasks();
   };
 
@@ -173,7 +173,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
         <div>
           <label htmlFor="ca-benchmark-task" className={labelClass}>Task</label>
           <select id="ca-benchmark-task" className={inputClass} value={task?.id || taskId} onChange={(event) => setTaskId(event.target.value)}>
-            {(catalog?.tasks || [{ id: 'story-baseline-v4', label: 'The Last Resort: fixed benchmark' }]).map((item) => (
+            {(catalog?.tasks || [{ id: 'story-baseline-v5', label: 'The Last Resort: fixed benchmark' }]).map((item) => (
               <option key={item.id} value={item.id}>{item.label}</option>
             ))}
           </select>

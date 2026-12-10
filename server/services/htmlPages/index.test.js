@@ -898,12 +898,15 @@ describe('resumeRun', () => {
 describe('animated story challenges', () => {
   it('offers The Last Resort, keeps Relay Nine labeled, and fits the variation seed in the brief cap', () => {
     expect(HTML_STORY_CHALLENGES.map((c) => c.id)).toEqual([
-      ...[30, 60, 90, 150].map((d) => `story-baseline-v4-${d}s`),
-      ...[30, 60, 90, 150].map((d) => `story-last-resort-variations-v3-${d}s`),
+      ...[30, 60, 90, 150].map((d) => `story-baseline-v5-${d}s`),
+      ...[30, 60, 90, 150].map((d) => `story-last-resort-variations-v4-${d}s`),
       HTML_STORY_DIRECTOR,
     ]);
-    expect(HTML_STORY_BASELINE).toBe('story-baseline-v4-30s');
-    expect(HTML_STORY_LAST_RESORT_VARIATIONS).toBe('story-last-resort-variations-v3-30s');
+    expect(HTML_STORY_BASELINE).toBe('story-baseline-v5-30s');
+    expect(HTML_STORY_LAST_RESORT_VARIATIONS).toBe('story-last-resort-variations-v4-30s');
+    expect(htmlStoryRunLabel('story-baseline-v4-60s')).toBe('The Last Resort v4 (60 s)');
+    expect(htmlStoryChallenge('story-baseline-v4-60s').brief).toContain('tilt-shift miniature');
+    expect(htmlStoryRunLabel('story-last-resort-variations-v3-90s')).toBe('The Last Resort v4 variations (90 s)');
     expect(htmlStoryRunLabel(HTML_STORY_BASELINE_V1)).toBe('Story baseline v1');
     expect(htmlStoryRunLabel(HTML_STORY_BASELINE_V2)).toBe('The Last Resort (50 s)');
     expect(htmlStoryRunLabel(HTML_STORY_BASELINE_V3)).toBe('The Last Resort v3 (150 s)');
@@ -930,15 +933,16 @@ describe('animated story challenges', () => {
     const [one, two] = await Promise.all([settled(first.id), settled(second.id)]);
     expect(requests.render).toContain('The Last Resort');
     expect(requests.render).toContain('EXECUTE LAST_RESORT');
-    expect(requests.render).toContain('tilt-shift miniature');
+    expect(requests.render).toContain('One look for the whole film');
+    expect(requests.render).toContain("drone's chevron and serial are part of the world");
     expect(requests.render).toContain('No people until the village');
-    expect(requests.render).not.toMatch(/HUMAN CHILD|DEER 0\.91|point-cloud/);
+    expect(requests.render).not.toMatch(/HUMAN CHILD|DEER 0\.91|point-cloud|tilt-shift|toy/);
     expect(requests.render).not.toContain('Last Light at Relay Nine');
     expect(requests.render).toContain('window.renderAudio()');
     expect(requests.render).toContain('1,440,000 sample frames');
     expect(requests.render).toContain('[0, 30]');
     expect(requests.render).toContain('flowers release and fall');
-    const long = htmlStoryRequests('story-baseline-v4-150s').render;
+    const long = htmlStoryRequests('story-baseline-v5-150s').render;
     expect(long).toContain('7,200,000 sample frames');
     expect(long).toContain('before 100.0 s');
     expect(htmlStoryRequests(HTML_STORY_BASELINE_V3).render).toContain('7,200,000 sample frames');

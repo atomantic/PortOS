@@ -47,7 +47,7 @@ export const CODE_ANIMATION_AGENT_TOOLS = [
     parameters: {
       type: 'object',
       properties: {
-        taskId: { type: 'string', description: 'story-baseline-v4 (fixed) or story-last-resort-variations-v3.' },
+        taskId: { type: 'string', description: 'story-baseline-v5 (fixed) or story-last-resort-variations-v4.' },
         durationSec: { type: 'integer', enum: [30, 60, 90, 150], description: 'Film length. Defaults to 30.' },
         models: { type: 'array', description: 'Local runtime targets: { backend, modelId }.' },
         routes: { type: 'array', description: 'Provider routes: { providerId, model, effort }.' },
