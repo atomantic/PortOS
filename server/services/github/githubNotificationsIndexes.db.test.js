@@ -30,16 +30,80 @@ async function planWithoutSeqScan(sql, params) {
   });
 }
 
+const indexTail = (def) => def.slice(def.indexOf(' USING '));
+const planNodes = (node) => [node, ...(node.Plans ?? []).flatMap(planNodes)];
+
 describe.skipIf(!runDb)('github notification partial indexes (#17278)', () => {
   afterAll(async () => { await close(); });
 
   it('resolve-task lookup uses the partial handoff index', async () => {
-    const plan = await planWithoutSeqScan(
-      `SELECT account_id, thread_id FROM github_notifications
-       WHERE state = 'open' AND evidence->'handoff'->>'lane' = 'notification-resolve' AND evidence->'handoff'->>'taskId' = $1`,
-      ['task-1'],
-    );
-    expect(plan).toContain('idx_github_notifications_resolve_task');
+    const targetTaskId = 'task-resolve-target';
+    const lookupSql = `SELECT account_id, thread_id FROM github_notifications
+      WHERE state = 'open' AND evidence->'handoff'->>'lane' = 'notification-resolve' AND evidence->'handoff'->>'taskId' = $1`;
+
+    const { nodes, aliases, rows } = await withTransaction(async (client) => {
+      // Shadow the shared table in pg_temp with the shipped indexes and a controlled
+      // row distribution so planner stats are deterministic and cannot leak.
+      await client.query('SET LOCAL search_path = pg_temp, public');
+      await client.query('CREATE TEMP TABLE github_notifications (LIKE public.github_notifications INCLUDING ALL) ON COMMIT DROP');
+
+      // Representative open notifications without a resolve handoff (would otherwise
+      // make idx_github_notifications_open_updated compete with the handoff index).
+      await client.query(
+        `INSERT INTO github_notifications (account_id, thread_id, repo_full_name, gh_updated_at, state, evidence)
+         SELECT 'acct-' || ((g % 3) + 1), 'open-' || g, 'octocat/repo-' || (g % 5),
+                TIMESTAMPTZ '2026-10-01T00:00:00Z' + g * INTERVAL '1 minute', 'open', '{}'::jsonb
+         FROM generate_series(1, 600) g`,
+      );
+      // Non-matching handoffs: another lane with the same taskId, a closed row with
+      // the same taskId, and open resolve-lane rows for other taskIds.
+      await client.query(
+        `INSERT INTO github_notifications (account_id, thread_id, repo_full_name, gh_updated_at, state, evidence)
+         VALUES
+           ('acct-1', 'other-lane', 'octocat/repo-1', TIMESTAMPTZ '2026-10-02T00:00:00Z', 'open',
+            jsonb_build_object('handoff', jsonb_build_object('lane', 'pr-reviewer', 'taskId', $1::text))),
+           ('acct-1', 'done-match', 'octocat/repo-1', TIMESTAMPTZ '2026-10-02T00:01:00Z', 'done',
+            jsonb_build_object('handoff', jsonb_build_object('lane', 'notification-resolve', 'taskId', $1::text))),
+           ('acct-1', 'other-task-1', 'octocat/repo-1', TIMESTAMPTZ '2026-10-02T00:02:00Z', 'open',
+            jsonb_build_object('handoff', jsonb_build_object('lane', 'notification-resolve', 'taskId', 'task-other-1'))),
+           ('acct-2', 'other-task-2', 'octocat/repo-2', TIMESTAMPTZ '2026-10-02T00:03:00Z', 'open',
+            jsonb_build_object('handoff', jsonb_build_object('lane', 'notification-resolve', 'taskId', 'task-other-2'))),
+           ('acct-1', 'match-1', 'octocat/repo-1', TIMESTAMPTZ '2026-10-02T00:04:00Z', 'open',
+            jsonb_build_object('handoff', jsonb_build_object('lane', 'notification-resolve', 'taskId', $1::text))),
+           ('acct-2', 'match-2', 'octocat/repo-2', TIMESTAMPTZ '2026-10-02T00:05:00Z', 'open',
+            jsonb_build_object('handoff', jsonb_build_object('lane', 'notification-resolve', 'taskId', $1::text)))`,
+        [targetTaskId],
+      );
+      await client.query('ANALYZE github_notifications');
+
+      const { rows: [{ 'QUERY PLAN': [{ Plan }] }] } = await client.query(`EXPLAIN (FORMAT JSON) ${lookupSql}`, [targetTaskId]);
+      const { rows: matchedRows } = await client.query(`${lookupSql} ORDER BY account_id, thread_id`, [targetTaskId]);
+
+      const { rows: shipped } = await client.query(
+        `SELECT indexname, indexdef FROM pg_indexes
+         WHERE schemaname = 'public' AND tablename = 'github_notifications'`,
+      );
+      const { rows: copies } = await client.query(
+        `SELECT indexname, indexdef FROM pg_indexes
+         WHERE schemaname = (SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema())
+           AND tablename = 'github_notifications'`,
+      );
+      const indexAliases = Object.fromEntries(shipped.flatMap((s) => {
+        const copy = copies.find((c) => indexTail(c.indexdef) === indexTail(s.indexdef));
+        return copy ? [[copy.indexname, s.indexname]] : [];
+      }));
+
+      return { nodes: planNodes(Plan), aliases: indexAliases, rows: matchedRows };
+    });
+
+    const usedIndexes = nodes.map((n) => aliases[n['Index Name']] || n['Index Name']).filter(Boolean);
+    expect(usedIndexes).toContain('idx_github_notifications_resolve_task');
+    expect(usedIndexes).not.toContain('idx_github_notifications_open_updated');
+    expect(nodes.map((n) => n['Node Type'])).not.toContain('Seq Scan');
+    expect(rows).toEqual([
+      { account_id: 'acct-1', thread_id: 'match-1' },
+      { account_id: 'acct-2', thread_id: 'match-2' },
+    ]);
   });
 
   it('automation activity listing uses the partial events index', async () => {
