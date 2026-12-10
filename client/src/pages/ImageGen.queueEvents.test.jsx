@@ -1,21 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { loadImageGenPage, renderImageGenPage, resetImageGenMockState, state } from '../test/imageGenPageMocks.jsx';
+import socket from '../services/socket';
 
-const handlers = new Map();
-vi.mock('../services/socket', () => ({
-  default: {
-    on: (event, handler) => {
-      if (!handlers.has(event)) handlers.set(event, new Set());
-      handlers.get(event).add(handler);
-    },
-    off: (event, handler) => handlers.get(event)?.delete(handler),
-    emit: vi.fn(),
-  },
-}));
-const emit = async (event) => act(async () => {
-  for (const handler of handlers.get(event) || []) handler({});
-});
+const emit = (event) => act(async () => { socket.emit(event, {}); });
 await loadImageGenPage();
 
 describe('Image Gen queue events', () => {

@@ -37,6 +37,23 @@ beforeEach(() => {
 });
 
 describe('external image generation lifecycle', () => {
+  it.each([undefined, '22222222-2222-4222-8222-222222222222'])('echoes the observation UUID only in the start event (%s)', async correlationId => {
+    fetchWithTimeout.mockImplementation(async url => response(url.endsWith('/txt2img')
+      ? { images: ['aGVsbG8='] }
+      : { sd_model_checkpoint: 'example-model' }));
+
+    const result = await generateImage({ sdapiUrl: 'http://example.test', prompt: 'a test image', correlationId });
+    expect(result.generationId).not.toBe(correlationId);
+    expect(result).not.toHaveProperty('correlationId');
+    expect(imageGenEvents.emit).toHaveBeenCalledWith('started', {
+      generationId: result.generationId,
+      totalSteps: 25,
+      ...(correlationId && { correlationId }),
+    });
+    const [, init] = fetchWithTimeout.mock.calls.find(([url]) => url.endsWith('/txt2img'));
+    expect(JSON.parse(init.body)).not.toHaveProperty('correlationId');
+  });
+
   it('keeps the prompt and private endpoint out of logs without changing the render request', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const prompt = 'Example private portrait for alice@example.com';
