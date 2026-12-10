@@ -2556,6 +2556,26 @@ describe('resolveEffectiveModel — embedding-model skip', () => {
     const p = { id: 'ollama', type: 'api', defaultModel: 'qwen3.6:35b', models: ['nomic-embed-text:latest', 'qwen3.6:35b'] };
     expect(resolveEffectiveModel(p, 'nomic-embed-text:latest')).toBe('qwen3.6:35b');
   });
+
+  it('skips a retired defaultModel missing from an enumerated non-local catalog and falls back to an offered tier or model', () => {
+    const agy = {
+      id: 'antigravity-cli',
+      type: 'cli',
+      command: 'agy',
+      defaultModel: 'gemini-3.1-pro-high',
+      mediumModel: 'gemini-4-neon-medium',
+      models: ['antigravity-configured-default', 'gemini-4-neon-medium', 'gemini-4-neon-high'],
+    };
+    expect(resolveEffectiveModel(agy, null)).toBe('gemini-4-neon-medium');
+    expect(resolveEffectiveModel({ ...agy, mediumModel: 'gemini-3.1-pro-low' }, null)).toBe('antigravity-configured-default');
+    // A base-id Antigravity default whose suffixed tier is in the catalog stays intact.
+    expect(resolveEffectiveModel({ ...agy, defaultModel: 'gemini-4-neon' }, null)).toBe('gemini-4-neon');
+    // An explicit caller override is still honored rather than silently substituted.
+    expect(resolveEffectiveModel(agy, 'custom-override')).toBe('custom-override');
+    // Local daemons pass through because their cached models list can trail what is loaded.
+    const local = { id: 'ollama', type: 'api', defaultModel: 'fresh-local:latest', models: ['other:latest'] };
+    expect(resolveEffectiveModel(local, null)).toBe('fresh-local:latest');
+  });
 });
 
 describe('resolveProviderAndModel', () => {

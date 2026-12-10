@@ -29,6 +29,7 @@ import { buildCliArgs, prepareCliPrompt } from './cliProviderArgs.js';
 import { killProcessTree, guardChildStdin } from './bufferedSpawn.js';
 import { buildCliChildEnv } from './cliChildEnv.js';
 import { modelPinIsOffered } from './localProviderRuntime.js';
+import { providerCatalogListsModel } from './modelPinReconcile.js';
 import { filterCallerModeEligible } from './callerModePolicy.js';
 import { buildCodeReviewSpawnConfig, buildVendorSpawnConfig, supportsPublicReviewProvider, toolFreeOneShotArgs } from './provider/providerVendors.js';
 import { isPublicReviewNoToolProfile } from './agent/agentExecutionProfiles.js';
@@ -86,13 +87,22 @@ export function pickCliProvider(providers, config = {}) {
   if (!provider) return { error: 'No automatic CLI provider is configured' };
 
   // Honor the requested model only when the provider actually offers it;
-  // otherwise fall back to the provider's own default so a stale stored model
-  // (e.g. left over from a different provider) can't pin a nonexistent id.
-  // `modelPinIsOffered` owns that rule — including the two pass-throughs a bare
-  // `includes` gets wrong: a provider that enumerates NO models has nothing to
-  // validate against, and a locally-backed one carries only a cached snapshot
-  // while the daemon on this machine is the authority.
-  const resolvedModel = model && modelPinIsOffered(provider, model) ? model : (provider.defaultModel || null);
+  // otherwise fall back to the provider's own default — or, if that default
+  // itself was retired from an enumerated catalog, the first still-offered tier
+  // or listed model so a stale stored default can't pin a nonexistent id.
+  // `modelPinIsOffered` / `providerCatalogListsModel` own that rule — including
+  // the two pass-throughs a bare `includes` gets wrong: a provider that
+  // enumerates NO models has nothing to validate against, and a locally-backed
+  // one carries only a cached snapshot while the daemon on this machine is the
+  // authority.
+  const fallbackModel = (provider.defaultModel && providerCatalogListsModel(provider, provider.defaultModel))
+    ? provider.defaultModel
+    : (['mediumModel', 'heavyModel', 'lightModel']
+      .map((key) => provider[key])
+      .find((candidate) => candidate && providerCatalogListsModel(provider, candidate))
+      || (Array.isArray(provider.models) ? provider.models.find((m) => typeof m === 'string' && m) : null)
+      || null);
+  const resolvedModel = model && modelPinIsOffered(provider, model) ? model : fallbackModel;
 
   return { provider, model: resolvedModel };
 }

@@ -138,6 +138,17 @@ describe('pickCliProvider', () => {
     const { model } = pickCliProvider([bare], { providerId: 'bare-cli', model: 'anything-goes' });
     expect(model).toBe('anything-goes');
   });
+
+  it('skips a retired provider defaultModel missing from an enumerated catalog', () => {
+    const agy = cli('antigravity-cli', {
+      command: 'agy',
+      defaultModel: 'gemini-3.1-pro-high',
+      mediumModel: 'gemini-4-neon-medium',
+      models: ['antigravity-configured-default', 'gemini-4-neon-medium', 'gemini-4-neon-high'],
+    });
+    expect(pickCliProvider([agy], { providerId: 'antigravity-cli' }).model).toBe('gemini-4-neon-medium');
+    expect(pickCliProvider([{ ...agy, mediumModel: null }], { providerId: 'antigravity-cli' }).model).toBe('antigravity-configured-default');
+  });
 });
 
 describe('runCliProviderPrompt', () => {
