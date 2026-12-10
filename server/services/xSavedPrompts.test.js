@@ -69,4 +69,19 @@ describe('xSavedPrompts', () => {
     const ready = buildXSavedStylePrompt({ accountId, remoteId: '20001', sourceUrl: 'https://x.com/example_user/status/20001', videoId: 'job-done' });
     expect(ready).toContain('"downloadedVideoId":"job-done"}');
   });
+
+  it('tells the style study where to record its prompt and render for this attempt', () => {
+    const prompt = buildXSavedStylePrompt({
+      accountId: '00000000-0000-4000-8000-000000000001',
+      remoteId: '30003',
+      sourceUrl: 'https://x.com/example_user/status/30003',
+      videoId: null,
+      studyId: '00000000-0000-4000-8000-0000000000aa',
+    });
+    expect(prompt).toContain('/api/x/accounts/00000000-0000-4000-8000-000000000001/saved/30003/style-studies/00000000-0000-4000-8000-0000000000aa/result');
+    expect(prompt).toContain('"videoHistoryId":"<Video Gen history id of the render>"');
+    // The curl payload is single-quoted in the shell, so the template itself must not contain one.
+    expect(prompt.match(/-d '([^']*)'/)?.[1]).toContain('"prompt"');
+  });
 });
+

@@ -8,6 +8,7 @@ import TabPills from '../ui/TabPills';
 import CollapsibleText from '../ui/CollapsibleText';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatDateTime } from '../../lib/formatters';
+import { copyToClipboard } from '../../lib/clipboard.js';
 import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS } from '../../lib/xSavedPosts.js';
 
 const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
@@ -34,9 +35,11 @@ const matchesFilter = (post, filter) => filter === 'all'
   || (filter === 'pending' ? post.state === 'new' || post.state === 'triaging' : post.state === filter);
 
 // Mirrors the server's action entry status: a download stays `pending` until
-// its video is in the library, and only `done` means it is there.
+// its video is in the library, a style study until its CoS task settles, and
+// only `done` means the result is there.
 const ENTRY_STATUS = {
   pending: { label: 'In progress', className: 'text-port-warning' },
+  blocked: { label: 'Blocked', className: 'text-port-warning' },
   failed: { label: 'Failed', className: 'text-port-error' },
   done: { label: 'Done', className: 'text-port-success' },
 };
@@ -44,6 +47,7 @@ const ENTRY_STATUS = {
 function ActionResult({ entry, busy, onRetry }) {
   const ref = entry.ref || {};
   const status = ENTRY_STATUS[entry.status] || { label: String(entry.status || 'Unknown'), className: 'text-gray-400' };
+  const study = entry.status === 'done' ? entry.study : null;
   const link = ref.boardId ? { to: `/mood-boards/${ref.boardId}`, label: 'Open mood board' }
     : ref.videoId && entry.status !== 'failed' ? { to: '/devtools/video-download', label: 'Open video downloads' }
       : ref.taskId ? { to: '/cos/tasks', label: 'Open CoS task' } : null;
@@ -52,10 +56,17 @@ function ActionResult({ entry, busy, onRetry }) {
       <span className={status.className}>{status.label}</span>
       <span className="text-gray-300">{X_SAVED_ACTION_LABELS[entry.action] || entry.action}</span>
       <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
+      {study && <Link className="text-port-accent hover:underline" to={`/media/history?preview=${encodeURIComponent(`video:${study.videoHistoryId}`)}`}>Open test render</Link>}
       {link && <Link className="text-port-accent hover:underline" to={link.to}>{link.label}</Link>}
       {onRetry && <button type="button" className="rounded border border-port-border px-2 py-1 text-xs text-gray-200 hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-50" disabled={busy} onClick={onRetry}>Retry</button>}
       {entry.note && <span className="w-full text-gray-500">{entry.note}</span>}
-      {entry.error && <span role="status" className="w-full wrap-anywhere text-port-error">{entry.error}</span>}
+      {study && (
+        <span className="flex w-full items-start gap-2">
+          <span className="wrap-anywhere text-gray-300">Prompt: {study.prompt}</span>
+          <button type="button" className="shrink-0 text-port-accent hover:underline" onClick={() => copyToClipboard(study.prompt, 'Prompt copied')}>Copy prompt</button>
+        </span>
+      )}
+      {entry.error && <span role="status" className={`w-full wrap-anywhere ${entry.status === 'blocked' ? 'text-port-warning' : 'text-port-error'}`}>{entry.error}</span>}
     </li>
   );
 }

@@ -320,3 +320,38 @@ export function isXSavedWatchDue(watch, checkedAt, now = Date.now()) {
   const last = checkedAt ? new Date(checkedAt).getTime() : NaN;
   return !Number.isFinite(last) || now - last >= watch.intervalMinutes * 60_000;
 }
+
+// A style study is queued as `pending` and settles from its CoS task; `blocked`
+// can still recover when the task is retried. `done` and `failed` are final, so
+// replaying a settled task's change never rewrites an earlier attempt.
+const X_SAVED_OPEN_STUDY_STATUSES = Object.freeze(['pending', 'blocked']);
+export const isOpenXSavedStudy = (entry) => entry?.action === 'study-video-style' && X_SAVED_OPEN_STUDY_STATUSES.includes(entry.status);
+
+const MAX_STUDY_ERROR = 300;
+const studyBlockedReason = (task) => {
+  const reason = [task.metadata?.blockedReason, task.metadata?.blocker].find((value) => typeof value === 'string' && value.trim());
+  return reason ? reason.trim().slice(0, MAX_STUDY_ERROR) : 'The study task is blocked.';
+};
+
+/**
+ * The style-study action entry after its CoS task's latest state. `task` is the
+ * task record or `null` when it no longer exists; `renderExists` says whether the
+ * reported Video Gen history id still resolves. A completed task finishes the
+ * study only with a reported prompt and an existing render, so a missing or
+ * stale result never shows as done with a broken clip link. Returns the same
+ * entry when nothing changes, including for final entries and unknown statuses.
+ */
+export function settleXSavedStudyEntry(entry, task, { renderExists = false, now = new Date().toISOString() } = {}) {
+  if (!isOpenXSavedStudy(entry)) return entry;
+  let next;
+  if (!task) next = { status: 'failed', error: 'The study task no longer exists.' };
+  else if (task.status === 'pending' || task.status === 'in_progress') next = { status: 'pending' };
+  else if (task.status === 'blocked') next = { status: 'blocked', error: studyBlockedReason(task) };
+  else if (task.status === 'completed') {
+    if (entry.study && renderExists) next = { status: 'done' };
+    else next = { status: 'failed', error: entry.study ? 'The reported render is no longer in Video Gen history.' : 'The study finished without reporting its reusable prompt and render.' };
+  } else return entry;
+  if (next.status === entry.status && (next.error || '') === (entry.error || '')) return entry;
+  const { error: _previousError, ...rest } = entry;
+  return { ...rest, ...next, ...(X_SAVED_OPEN_STUDY_STATUSES.includes(next.status) ? {} : { settledAt: now }) };
+}

@@ -6,7 +6,8 @@ import { emptyQuerySchema } from '../lib/queryValidation.js';
 import {
   xAccountSchema, xAccountUpdateSchema, xDraftCreateSchema, xDraftUpdateSchema,
   xHandoffSchema, xIdSchema, xReviewSchema,
-  xSavedActionSchema, xSavedAddSchema, xSavedListQuerySchema, xSavedRemoteIdSchema, xSavedUpdateSchema, xSavedWatchSchema,
+  xSavedActionSchema, xSavedAddSchema, xSavedListQuerySchema, xSavedRemoteIdSchema, xSavedStudyIdSchema, xSavedStudyResultSchema,
+  xSavedUpdateSchema, xSavedWatchSchema,
 } from '../lib/xValidation.js';
 import * as x from '../services/x.js';
 import * as xSaved from '../services/xSaved.js';
@@ -132,6 +133,16 @@ router.post('/accounts/:id/saved/:remoteId/actions', asyncHandler(async (req, re
   const result = await xSaved.runSavedPostAction(req.params.id, req.params.remoteId, input, {
     actor: req.get('authorization') ? 'agent' : 'operator',
   });
+  res.json(result);
+}));
+
+// The style-study agent reports its reusable prompt and test render here; the
+// study finishes when its CoS task completes.
+router.post('/accounts/:id/saved/:remoteId/style-studies/:studyId/result', asyncHandler(async (req, res) => {
+  requireSaved(req);
+  if (!xSavedStudyIdSchema.safeParse(req.params.studyId).success) throw new ServerError('Invalid style study ID', { status: 400 });
+  const result = await xSaved.reportStyleStudyResult(req.params.id, req.params.remoteId, req.params.studyId,
+    validateRequest(xSavedStudyResultSchema, req.body));
   res.json(result);
 }));
 
