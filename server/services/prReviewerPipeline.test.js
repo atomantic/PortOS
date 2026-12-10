@@ -624,8 +624,9 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(taskScheduleMock.triggerOnDemandTask).toHaveBeenCalledExactlyOnceWith('pr-reviewer', APP.id, { origin: 'refill' });
 
     taskScheduleMock.triggerOnDemandTask.mockClear();
-    issueWatcherMock.processTaskOutput.mockResolvedValueOnce({ action: 'processed', reviewed: 0, merged: 0, handedBack: 0, dropped: [{ number: 12, reason: 'failed' }] });
-    await processTaskOutput({ appId: APP.id, success: true, payload: { issueComments: [], pullRequests: [] }, task: actionsTask });
+    issueWatcherMock.processTaskOutput.mockResolvedValueOnce({ action: 'processed', reviewed: 0, merged: 0, rebased: 0, handedBack: 0, dropped: [{ number: 12, reason: 'it changed' }] });
+    await expect(processTaskOutput({ appId: APP.id, success: true, payload: { issueComments: [], pullRequests: [] }, task: actionsTask }))
+      .resolves.toMatchObject({ reviewWithheld: 'PR #12: it changed' });
     expect(taskScheduleMock.triggerOnDemandTask).not.toHaveBeenCalled();
   });
 

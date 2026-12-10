@@ -56,9 +56,10 @@ export function deriveAgentResultState(agent) {
   const interruption = metadata.executionInterruption || result.executionInterruption;
   const validationFailed = result.validationPassed === false;
   const publicationIncomplete = ['running', 'blocked'].includes(publicationValidation?.status);
-  const incomplete = hasIncompleteEvidence({ cleanupPending, interruption, scanner, assessment, validationFailed, publicationIncomplete });
+  const reviewWithheld = typeof result.reviewWithheld === 'string' ? result.reviewWithheld : null;
+  const incomplete = Boolean(reviewWithheld) || hasIncompleteEvidence({ cleanupPending, interruption, scanner, assessment, validationFailed, publicationIncomplete });
   return {
-    hasResult: true, handoff, outcome, executionSuccess, assessment,
+    hasResult: true, handoff, outcome, executionSuccess, assessment, reviewWithheld,
     cleanup, cleanupTracked, cleanupComplete, cleanupPending,
     merged: cleanup?.committedIntegrationVerified === true, assignedPrMerged,
     deliveryHeld, deliveryComplete, interruption, scanner, validationFailed,
@@ -102,6 +103,7 @@ function ResultVerdict({ state, agent }) {
   return (
     <span className="flex items-center gap-2">
       {handoff ? <><RotateCcw size={14} aria-hidden="true" /> {agentHandoffReason(agent)}</>
+        : state.reviewWithheld && executionSuccess ? <><AlertCircle size={14} aria-hidden="true" /> No review posted</>
         : deliveryHeld && executionSuccess ? <><AlertCircle size={14} aria-hidden="true" /> {outcome.status === 'blocked' ? 'Task blocked' : 'Task incomplete'}</>
           : executionSuccess ? <><CheckCircle size={14} aria-hidden="true" /> {incomplete || !deliveryComplete ? 'Execution completed' : outcome?.status === 'no-action-needed' ? 'No action needed' : 'Completed successfully'}</>
             : <><AlertCircle size={14} aria-hidden="true" /> {agent?.result?.error || 'Failed'}</>}
@@ -112,6 +114,7 @@ function ResultVerdict({ state, agent }) {
 function CleanupEvidence({ state }) {
   const { handoff, cleanupTracked, assignedPrMerged, merged, cleanupPending, cleanupComplete, deliveryComplete, outcome } = state;
   if (handoff) return null;
+  if (state.reviewWithheld) return <div>{state.reviewWithheld}</div>;
   return <>
     {cleanupTracked && (assignedPrMerged && (!merged || cleanupPending) ? <>
       <div>Assigned pull request merged.</div>

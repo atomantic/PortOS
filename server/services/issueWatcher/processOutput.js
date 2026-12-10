@@ -196,7 +196,10 @@ async function verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFre
   }
   const assessment = await assessCurrentPullRequest(ctx, pr, diff);
   if (!assessment.ok) {
-    return { number, pr, reason: formatAssessmentFailureReason(assessment), notify: true };
+    return {
+      number, pr, reason: formatAssessmentFailureReason(assessment), notify: true,
+      retryFresh: assessment.code === 'security-action-forge-state-changed'
+    };
   }
   return { ok: true, decision, target, pr, diff, assessment };
 }
@@ -254,7 +257,12 @@ async function answerIssueComments(ctx, expectedComments, commentDecisions) {
  * Verify, review and (when approved) land one PR decision, recording its approval disposition.
  */
 async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts, toolFreeReview }) {
-  const verified = await verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFreeReview);
+  let verified = await verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFreeReview);
+  if (verified.retryFresh) {
+    // A check or base can settle during local screening. Re-read and screen
+    // once on the new state, still requiring the original screened head and diff.
+    verified = await verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFreeReview);
+  }
   if (!verified.ok) {
     drops.record(verified.number, verified.reason);
     if (verified.notify) {

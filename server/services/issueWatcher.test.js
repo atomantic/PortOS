@@ -707,6 +707,39 @@ describe('processTaskOutput', () => {
     }
   });
 
+  it.each(['reordered', 'settled', 'unstable', 'new-head'])('handles %s final evidence without reusing a stale decision', async change => {
+    const a = { name: 'CI Gate', conclusion: 'SUCCESS' };
+    const b = { name: 'lint', conclusion: 'SUCCESS' };
+    const initial = pullRequest({ statusCheckRollup: [a, b] });
+    installDefaultGhMock({ pr: initial });
+    mergePrMock.mockResolvedValue({ success: true });
+    const fallback = execGhMock.getMockImplementation();
+    let reads = 0;
+    execGhMock.mockImplementation(async args => {
+      if (!(args[0] === 'pr' && args[1] === 'view')) return fallback(args);
+      reads += 1;
+      if (reads === 1) return JSON.stringify(initial);
+      if (change === 'new-head') return JSON.stringify({ ...initial, headRefOid: 'd'.repeat(40) });
+      if (change === 'reordered') return JSON.stringify({ ...initial, statusCheckRollup: [{ conclusion: b.conclusion, name: b.name }, a] });
+      if (change === 'settled') return JSON.stringify({ ...initial, baseRefOid: 'c'.repeat(40) });
+      return JSON.stringify({ ...initial, baseRefOid: (reads % 2 ? 'b' : 'c').repeat(40) });
+    });
+    const payload = { issueComments: [], pullRequests: [{
+      number: 7, headSha: initial.headRefOid, verdict: 'approve', summary: 'No actionable findings.',
+      findings: [], rebaseRequired: false, ciPolicy: 'required',
+    }] };
+    const result = await processTaskOutput({ appId: APP.id, success: true, payload, task: { metadata }, toolFreeReview: true });
+    if (['reordered', 'settled'].includes(change)) {
+      expect(result).toMatchObject({ reviewed: 1, merged: 1, dropped: [] });
+      expect(runModelAbuseScanMock).toHaveBeenCalledTimes(change === 'settled' ? 2 : 1);
+    } else {
+      expect(result.reviewed).toBe(0);
+      expect(result.dropped[0]).toMatchObject({ number: 7, reason: expect.stringMatching(change === 'new-head' ? /content or identity/ : /base revision/) });
+      expect(runModelAbuseScanMock).toHaveBeenCalledTimes(change === 'unstable' ? 2 : 1);
+      expect(mergePrMock).not.toHaveBeenCalled();
+    }
+  });
+
   it('surfaces the server-authored failure cause when the security-model assessment fails', async () => {
     installDefaultGhMock();
     runModelAbuseScanMock.mockResolvedValue({

@@ -304,3 +304,15 @@ it('shows verified eventual delivery instead of the earlier pre-merge contention
   expect(screen.getByText('Task incomplete')).toBeInTheDocument();
   expect(screen.queryByText('Completed successfully')).not.toBeInTheDocument();
 });
+
+it('shows no review was posted rather than green delivery for a withheld forge action', () => {
+  render(<AgentResultLine agent={{ result: {
+    success: true, executionSuccess: true, validationPassed: true,
+    reviewWithheld: 'PR #22183: CI checks changed',
+    taskOutcome: { status: 'completed', reason: 'The task delivery criteria passed.' }
+  } }} />);
+  expect(screen.getByText('No review posted')).toBeInTheDocument();
+  expect(screen.getByText('PR #22183: CI checks changed')).toBeInTheDocument();
+  expect(screen.queryByText('Completed successfully')).not.toBeInTheDocument();
+  expect(screen.queryByText('The task delivery criteria passed.')).not.toBeInTheDocument();
+});

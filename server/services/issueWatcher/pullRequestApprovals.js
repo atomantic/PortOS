@@ -361,6 +361,9 @@ export function createDropLog() {
 }
 
 export function formatAssessmentFailureReason(assessment) {
+  if (assessment?.code === 'security-action-forge-state-changed') {
+    return `the forge evidence did not stabilize (${assessment.message})`;
+  }
   // `code`/`cause`/`message` on `assessPullRequestForAction` failures are
   // server-authored, never model prose, so surfacing them is safe and tells
   // operators whether the assessment timed out, exceeded context, or withheld.

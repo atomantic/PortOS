@@ -838,6 +838,11 @@ export async function processTaskOutput(args = {}, deps) {
       && (outcome.reviewed > 0 || outcome.merged > 0 || outcome.handedBack > 0)) {
       await queueSweepContinuation(args.appId);
     }
+    if (outcome?.action === 'processed' && outcome.reviewed === 0 && outcome.merged === 0
+      && outcome.rebased === 0 && outcome.handedBack === 0 && outcome.dropped?.length) {
+      const { number, reason } = outcome.dropped[0];
+      return { ...outcome, reviewWithheld: `PR #${number}: ${reason}` };
+    }
     return outcome;
   }
   return invalidEligibility('unsupported-pr-review-stage');

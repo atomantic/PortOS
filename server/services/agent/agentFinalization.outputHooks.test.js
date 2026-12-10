@@ -135,6 +135,18 @@ describe('recovery output-hook dispatch (#3182)', () => {
     expect(hook).toHaveBeenCalledWith(expect.objectContaining({ summary, payload }));
   });
 
+  it('persists a withheld PR decision without queuing another agent', async () => {
+    const task = { ...TASK, metadata: { ...TASK.metadata, analysisType: 'pr-reviewer' } };
+    hook.mockResolvedValue({ action: 'processed', reviewWithheld: 'PR #7: CI checks changed' });
+    tryReadFile.mockResolvedValueOnce(JSON.stringify({ summary: 'Review decision', payload: { pullRequests: [] } }));
+    await finalizeAgent({ agentId: persistedAgent.id, task, success: true, exitCode: 0, duration: 100, outputBuffer: '' });
+    expect(completeAgent).toHaveBeenCalledWith(persistedAgent.id, expect.objectContaining({
+      reviewWithheld: 'PR #7: CI checks changed',
+    }));
+    expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({ status: 'completed' }), 'internal');
+    expect(addTask).not.toHaveBeenCalled();
+  });
+
   it('awaits the scheduled outcome ledger and finishes even when that write fails', async () => {
     const { recordTaskTypeSuccess, recordTaskTypeFailure } = await import('../taskSchedule.js');
     const ledgerEntered = Promise.withResolvers();
