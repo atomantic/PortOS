@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const mock = vi.hoisted(() => ({ root: null, scan: vi.fn(), actions: vi.fn(), queue: vi.fn(), save: vi.fn(), visibility: vi.fn(), reports: vi.fn(), scheduled: vi.fn(), history: vi.fn() }));
+const mock = vi.hoisted(() => ({ root: null, scan: vi.fn(), actions: vi.fn(), queue: vi.fn(), save: vi.fn(), visibility: vi.fn(), reports: vi.fn(), scheduled: vi.fn(), history: vi.fn(), schedule: vi.fn() }));
 vi.mock('../cos/cosState.js', () => ({ loadState: async () => mock.root, saveState: (...args) => mock.save(...args), withStateLock: fn => fn() }));
 vi.mock('../developmentWatchdog.js', () => ({ runDevelopmentWatchdog: (...args) => mock.scan(...args), readDevelopmentWatchdogSnapshot: (...args) => mock.scan(...args) }));
 vi.mock('../userActions.js', () => ({ listUserActions: (...args) => mock.actions(...args) }));
@@ -9,6 +9,7 @@ vi.mock('./persistentMindVisibility.js', () => ({ readPersistentMindVisibility: 
 vi.mock('./persistentMindProfile.js', () => ({ resolvePersistentMindProfile: async () => ({ ok: true, provider: { id: 'example' } }) }));
 vi.mock('./persistentMindProcessAudit.js', () => ({ readProcessAuditSummary: (...args) => mock.reports(...args) }));
 vi.mock('../cos/cosTaskViews.js', () => ({ countBlockedTasks: async () => 2 }));
+vi.mock('../taskScheduleStore.js', () => ({ loadSchedule: () => mock.schedule() }));
 vi.mock('../eventScheduler.js', () => ({ getScheduledEvents: () => mock.scheduled(), getHistory: () => mock.history() }));
 const { summarizePersistentMindMaintenanceWake: summarize, readPersistentMindMaintenanceContext: read, buildPersistentMindMaintenancePrompt: prompt } = await import('./persistentMindMaintenanceContext.js');
 const now = Date.parse('2026-01-02T00:00:00Z');
@@ -17,6 +18,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mock.scheduled.mockReturnValue([]);
   mock.history.mockReturnValue([]);
+  mock.schedule.mockResolvedValue({ tasks: {}, executions: {} });
   mock.visibility.mockResolvedValue(visibility);
   mock.reports.mockResolvedValue({ sources: [{ appId: 'example', state: 'available', pending: 1, partial: true, metrics: { recovery: 2, lineageKnown: 1, cost: null } }], partial: true, providerCalls: 0 });
   mock.root = { config: { persistentMindMaintainer: { enabled: true, appIds: ['example'] }, persistentMindCapabilities: { readPortos: true, allowedAppIds: ['example'] } } };
@@ -117,4 +119,25 @@ it('reports observed checks, not a synthetic all-clear, even when the model did 
   expect(summarize({ ...result, changed: false }, [{ state: 'failed' }])).toContain('No new evidence');
   expect(summarize(result, [{ state: 'failed' }])).toContain('Mind tools: 0/1 completed.');
   expect(summarize({ enabled: true, granted: false })).toContain('checks not run');
+});
+
+it('shows a first failed reconciliation and a parked schedule only in the granted scope', async () => {
+  mock.schedule.mockResolvedValue({
+    tasks: { 'branch-reconcile': {}, 'pr-reviewer': {} },
+    executions: {
+      'task:branch-reconcile': { perApp: {
+        example: { branchReconcileOutcome: { status: 'incomplete', reason: 'agent-failed', remaining: [{ path: '/private-checkout' }] } },
+        other: { consecutiveFailures: 8, failureParkedAt: 'recorded' },
+      } },
+      'task:pr-reviewer': { perApp: { example: { consecutiveFailures: 6, failureParkedAt: 'recorded', lastError: 'private-error' } } },
+    },
+  });
+  const result = await read({ visibility, now });
+  expect(result.sources.automations.scheduledFailures).toEqual({
+    state: 'available', total: 2, partial: false, rows: [
+      { taskType: 'pr-reviewer', appId: 'example', consecutiveFailures: 6, parked: true, reconcileFailed: false },
+      { taskType: 'branch-reconcile', appId: 'example', consecutiveFailures: 0, parked: false, reconcileFailed: true },
+    ],
+  });
+  expect(prompt(result)).not.toMatch(/private-checkout|private-error/);
 });

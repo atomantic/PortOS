@@ -156,11 +156,15 @@ it('lets the user pick an operator role without activating Mind or granting acce
   render(<MemoryRouter><PersistentMindContextPanel context={{ data, refetch }} view="role"
     onOpenTools={onOpenTools} onOpenProfile={onOpenProfile} /></MemoryRouter>);
   fireEvent.click(screen.getByRole('radio', { name: 'Run this PortOS instance' }));
+  expect(screen.getByLabelText('Extra playbook notes')).toHaveValue('');
+  fireEvent.click(screen.getByRole('radio', { name: 'Use my own instructions' }));
+  expect(screen.getByLabelText('Extra playbook notes')).toHaveValue('Keep my existing instructions.');
+  fireEvent.click(screen.getByRole('radio', { name: 'Run this PortOS instance' }));
   expect(updateCosConfig).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Save playbook' }));
   await waitFor(() => expect(refetch).toHaveBeenCalled());
   expect(updateCosConfig).toHaveBeenCalledExactlyOnceWith({
-    persistentMindPlaybook: { schemaVersion: 1, mode: 'instance-operator', customInstructions: 'Keep my existing instructions.' },
+    persistentMindPlaybook: { schemaVersion: 1, mode: 'instance-operator', customInstructions: '' },
   }, { silent: true });
   fireEvent.click(screen.getByRole('button', { name: 'Open AI profile' }));
   fireEvent.click(screen.getByRole('button', { name: 'Review tools' }));

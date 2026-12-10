@@ -147,9 +147,14 @@ export function normalizePersistentMindPlaybook(raw) {
   const defaults = createDefaultPersistentMindPlaybook();
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const mode = PERSISTENT_MIND_PLAYBOOK_MODES.includes(source.mode) ? source.mode : defaults.mode;
+  const roleNotes = Object.fromEntries(PERSISTENT_MIND_PLAYBOOK_MODES.flatMap(role => {
+    const note = boundedText(source.roleNotes?.[role], '', PERSISTENT_MIND_PLAYBOOK_LIMITS.customInstructionsChars);
+    return role !== mode && note ? [[role, note]] : [];
+  }));
   return {
     schemaVersion: PERSISTENT_MIND_PLAYBOOK_SCHEMA_VERSION,
     mode,
+    ...(Object.keys(roleNotes).length ? { roleNotes } : {}),
     customInstructions: boundedText(
       source.customInstructions,
       defaults.customInstructions,
@@ -161,7 +166,14 @@ export function normalizePersistentMindPlaybook(raw) {
 export function mergePersistentMindPlaybook(previous, update) {
   const prior = normalizePersistentMindPlaybook(previous);
   const patch = update && typeof update === 'object' && !Array.isArray(update) ? update : {};
-  return normalizePersistentMindPlaybook({ ...prior, ...patch });
+  const mode = patch.mode ?? prior.mode;
+  const roleNotes = { ...prior.roleNotes };
+  if (mode !== prior.mode) roleNotes[prior.mode] = prior.customInstructions;
+  const customInstructions = patch.customInstructions
+    ?? (mode === prior.mode ? prior.customInstructions : roleNotes[mode] ?? '');
+  // Keep inactive notes out of the prompt while retaining the document the
+  // operator wrote. Legacy flat notes belong to the previously selected role.
+  return normalizePersistentMindPlaybook({ mode, customInstructions, roleNotes });
 }
 
 /**

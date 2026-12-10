@@ -40,6 +40,7 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
   const { data, loading, error, refetch, updateData } = context;
   const [promptEdit, setPromptEdit] = useState(null);
   const [playbookEdit, setPlaybookEdit] = useState(null);
+  const [unsavedRoleNotes, setUnsavedRoleNotes] = useState({});
   const [savingPlaybook, setSavingPlaybook] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
@@ -67,6 +68,7 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
         }
         await refetch();
         setPlaybookEdit((current) => current === playbookEdit ? null : current);
+        setUnsavedRoleNotes({});
       })
       .catch((nextError) => setSaveError(nextError?.message || 'Could not save the playbook'))
       .finally(() => setSavingPlaybook(false));
@@ -120,7 +122,12 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
           {roleOptions.map(entry => (
             <label key={entry.id} className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 ${playbook.mode === entry.id ? 'border-port-accent bg-port-accent/10' : 'border-port-border bg-port-bg'}`}>
               <input type="radio" name={roleGroup} value={entry.id} checked={playbook.mode === entry.id}
-                onChange={() => setPlaybookEdit({ ...playbook, mode: entry.id })} className="mt-1 accent-port-accent" />
+                onChange={() => {
+                  setUnsavedRoleNotes(current => ({ ...current, [playbook.mode]: playbook.customInstructions }));
+                  const saved = data?.playbook;
+                  const notes = entry.id === saved?.mode ? saved.customInstructions : saved?.roleNotes?.[entry.id];
+                  setPlaybookEdit({ ...playbook, mode: entry.id, customInstructions: unsavedRoleNotes[entry.id] ?? notes ?? '' });
+                }} className="mt-1 accent-port-accent" />
               <span className="text-sm font-medium text-port-text">
                 {roleLabels[entry.id] || entry.label}
                 {entry.summary && <span className="mt-1 block text-xs font-normal text-port-text-muted">{entry.summary}</span>}
@@ -133,9 +140,10 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
         </p>}
         <details className="mt-3 rounded-lg border border-port-border p-3" open={playbook.customInstructions ? true : undefined}>
           <summary className="cursor-pointer text-sm text-port-text">Advanced: extra playbook notes</summary>
+          <p className="mt-2 text-xs text-port-text-muted">Notes apply only to the selected role. Leave blank to use that role’s built-in instructions.</p>
           <label className="mt-2 block text-xs font-medium text-port-text">
             Extra playbook notes
-            <textarea rows={4} maxLength={6000} value={playbook.customInstructions}
+            <textarea rows={4} maxLength={6000} disabled={savingPlaybook} value={playbook.customInstructions}
               onChange={(event) => setPlaybookEdit({ ...playbook, customInstructions: event.target.value })}
               className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
           </label>

@@ -27,6 +27,17 @@ describe('persistentMindPlaybook', () => {
     expect(mergePersistentMindPlaybook({ mode: 'default' }, { mode: 'continuous-play' }).mode).toBe('continuous-play');
   });
 
+  it('keeps extra notes bound to their role when switching and reloading', () => {
+    const legacy = { mode: 'continuous-play', customInstructions: 'Visit the orchard.' };
+    const operator = mergePersistentMindPlaybook(legacy, { mode: 'instance-operator', customInstructions: 'Check the scheduler.' });
+    expect(operator.roleNotes).toEqual({ 'continuous-play': 'Visit the orchard.' });
+    expect(playbookInstructionBlock(operator)).toContain('Check the scheduler.');
+    expect(playbookInstructionBlock(operator)).not.toContain('Visit the orchard.');
+    const restored = mergePersistentMindPlaybook(JSON.parse(JSON.stringify(operator)), { mode: 'continuous-play' });
+    expect(restored.customInstructions).toBe('Visit the orchard.');
+    expect(restored.roleNotes).toEqual({ 'instance-operator': 'Check the scheduler.' });
+  });
+
   it('keeps maintenance and briefing presets separate from Eidoverse play', () => {
     const maintenance = composePersistentMindInstructions('Use a concise voice.', { mode: 'development-maintainer' }, 'explore');
     expect(maintenance).toMatch(/Use a concise voice[\s\S]*Development maintainer/);

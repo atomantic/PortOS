@@ -20,7 +20,11 @@ export function deriveOperatorPriorities(maintenance, eidoverse) {
     const blocked = count(health?.blockedTasks);
     const updates = actions?.sources?.updates;
     const updateCount = count(updates?.total) || count(updates?.lowerBound);
-    if (fails) add(rows, 'automations', `${fails} failed latest timer outcomes in the sample`);
+    const scheduled = count(automations?.scheduledFailures?.total);
+    if (fails || scheduled) add(rows, 'automations', [
+      ...(fails ? [`${fails} failed latest timer outcomes in the sample`] : []),
+      ...(scheduled ? [`${scheduled} scheduled task scopes have unresolved failures`] : []),
+    ].join('; '));
     if (blocked) add(rows, 'agents', `${blocked} observed blocked CoS tasks`);
     if (updateCount) add(rows, 'software', `${updateCount} observed software update items; review current status before proposing changes`);
   }
