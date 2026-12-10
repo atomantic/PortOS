@@ -51,6 +51,7 @@ export default function StudioEditor({
   laneNames = null,
   meter = null,
   playing = false,
+  tall = false,
 }) {
   const gutterRef = useRef(null);
   const lanes = useMemo(() => laneNames || [], [laneNames ? laneNames.join('\n') : '']);
@@ -99,7 +100,7 @@ export default function StudioEditor({
   return (
     <div
       data-studio-editor
-      className={`max-h-[70vh] overflow-auto rounded border border-port-border bg-port-bg focus-within:border-port-accent ${disabled ? 'opacity-60' : ''}`}
+      className={`${tall ? 'max-h-[70vh] @4xl:max-h-[calc(100dvh-15rem)]' : 'max-h-[70vh]'} overflow-auto rounded border border-port-border bg-port-bg focus-within:border-port-accent ${disabled ? 'opacity-60' : ''}`}
     >
       <div className="relative flex min-h-[15rem] w-max min-w-full" style={TYPE_STYLE}>
         <div

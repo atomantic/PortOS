@@ -153,3 +153,15 @@ export const saveSuperColliderTake = (id, body, requestOptions = {}) => request(
 
 // Caps come from the server leaf so client inputs and the server sanitizer can't drift.
 export { TITLE_MAX as TRACK_TITLE_MAX, LYRICS_MAX as TRACK_LYRICS_MAX, PROMPT_MAX as TRACK_PROMPT_MAX } from '../../../server/lib/trackLimits.js';
+
+// Songs saved as code takes, newest first, for the code studio's library.
+// `{ q, language, limit, offset }` → { items: [{ trackId, renderId, title, language, tempoBpm, durationSec, savedAt }], total, limit, offset }.
+// Rows carry no source: open one with `getTrack(trackId)` and read the take's `codeProvenance.source`.
+export const listCodeSongs = (query = {}, options = {}) => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
+  }
+  const suffix = params.toString();
+  return request(`/tracks/code-songs${suffix ? `?${suffix}` : ''}`, options);
+};

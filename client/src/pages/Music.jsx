@@ -52,7 +52,8 @@ export default function Music() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader icon={Mic} title="Music" />
+      {/* The Code tab is a full-screen studio: no title bar, no padding around it. */}
+      {active !== 'code' && <PageHeader icon={Mic} title="Music" />}
 
       {/* Selection lives in the URL (`/music/:tab`) — TabPills drives onChange
           callbacks rather than links, so we navigate() to keep the route canonical
@@ -65,7 +66,7 @@ export default function Music() {
         ariaLabel="Music sections"
       />
 
-      <div className="flex-1 overflow-auto p-4">
+      <div className={`flex-1 overflow-auto ${active === 'code' ? '' : 'p-4'}`}>
         <Suspense fallback={<PageSkeleton header="none" label="Loading music section" cards={3} sidebar={false} />}>
           {active === 'generate' && <MusicDesigner />}
           {active === 'code' && <MusicCodeStudio />}

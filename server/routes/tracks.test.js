@@ -165,6 +165,25 @@ describe('tracks routes', () => {
     expect(tracks.getTrack).not.toHaveBeenCalled();
   });
 
+  it('GET /code-songs lists and searches songs saved as code takes (not read as an id)', async () => {
+    const provenance = (language) => ({ language, source: 'code', settings: { tempoBpm: 100 } });
+    tracks.listTracks.mockResolvedValueOnce([
+      { id: 't1', title: 'Night Drive', renders: [{ id: 'r1', createdAt: '2026-01-02T00:00:00Z', durationSec: 12, codeProvenance: provenance('synth') }] },
+      { id: 't2', title: 'Plain upload', renders: [{ id: 'r2', createdAt: '2026-01-03T00:00:00Z' }] },
+    ]);
+    const all = await request(app).get('/api/tracks/code-songs');
+    expect(all.status).toBe(200);
+    expect(all.body).toMatchObject({ total: 1, items: [{ trackId: 't1', renderId: 'r1', title: 'Night Drive', language: 'synth', tempoBpm: 100, durationSec: 12 }] });
+    expect(all.body.items[0].source).toBeUndefined();
+
+    tracks.listTracks.mockResolvedValueOnce([
+      { id: 't1', title: 'Night Drive', renders: [{ id: 'r1', createdAt: '2026-01-02T00:00:00Z', codeProvenance: provenance('synth') }] },
+    ]);
+    const none = await request(app).get('/api/tracks/code-songs?q=rain');
+    expect(none.body).toMatchObject({ total: 0, items: [] });
+    expect((await request(app).get('/api/tracks/code-songs?language=NOT%20VALID')).status).toBe(400);
+  });
+
   it('GET /library paginates library files with the shared envelope', async () => {
     const files = Array.from({ length: 505 }, (_, index) => ({ filename: `music-${index}.mp3` }));
     musicLibrary.listMusicLibrary.mockResolvedValueOnce(files);

@@ -14,6 +14,7 @@ vi.mock('./CodePanel', () => ({
         <span data-testid="language">{props.initialLanguage || 'none'}</span>
         <span data-testid="demo">{String(props.loadDemo)}</span>
         <span data-testid="description">{props.description}</span>
+        {props.briefField}
       </div>
     );
   },
@@ -68,7 +69,7 @@ describe('<MusicCodeStudio>', () => {
     createTrack.mockResolvedValue({ id: 'track-1' });
     renderAt('/music/code');
     expect(createTrack).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(/Brief for the AI/), { target: { value: 'Night drive\nwith filtered chords' } });
+    fireEvent.change(screen.getByLabelText('Ask the AI'), { target: { value: 'Night drive\nwith filtered chords' } });
     expect(screen.getByTestId('description')).toHaveTextContent('Night drive');
     let first;
     let second;
@@ -79,6 +80,22 @@ describe('<MusicCodeStudio>', () => {
     expect([first, second]).toEqual(['track-1', 'track-1']);
     expect(createTrack).toHaveBeenCalledTimes(1);
     expect(createTrack).toHaveBeenCalledWith({ title: 'Night drive' }, { silent: true });
+  });
+
+  it('saves a library song to the track it came from, and a demo to a new track under its name', async () => {
+    createTrack.mockResolvedValue({ id: 'track-new' });
+    renderAt('/music/code');
+    expect(panel.props.layout).toBe('studio');
+    act(() => panel.props.onSongLoaded({ title: 'Saved song', trackId: 'track-9' }));
+    expect(panel.props.trackId).toBe('track-9');
+    // An existing track keeps its own title.
+    expect(panel.props.title).toBe('');
+
+    act(() => panel.props.onSongLoaded({ title: 'Shipped demo', trackId: null }));
+    expect(panel.props.trackId).toBeNull();
+    expect(panel.props.title).toBe('Shipped demo');
+    await act(async () => { await panel.props.resolveTrackId(); });
+    expect(createTrack).toHaveBeenCalledWith({ title: 'Shipped demo' }, { silent: true });
   });
 
   it('retries track creation after a failure', async () => {

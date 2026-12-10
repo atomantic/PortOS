@@ -15,7 +15,8 @@ import { useNavigate, useParams, useSearchParams } from '../../lib/router/index.
 import CodePanel from './CodePanel';
 import { DefaultModelRunsOn } from '../DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
-import { FIELD_CLASS, LABEL_CLASS } from './designerStyles';
+import { FIELD_CLASS } from './designerStyles';
+import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import { createTrack } from '../../services/apiTracks.js';
 
 const DRAFT_KEY = 'music-code-studio';
@@ -38,11 +39,12 @@ export default function MusicCodeStudio() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [brief, setBrief] = useState('');
   const [trackId, setTrackId] = useState(null);
+  const [songTitle, setSongTitle] = useState('');
   const creationRef = useRef(null);
   const selection = defaultModelSelection(useDefaultModel());
 
   const ensureTrack = () => {
-    creationRef.current ??= createTrack({ title: codeSongTitle(brief) }, { silent: true })
+    creationRef.current ??= createTrack({ title: newTrackTitle }, { silent: true })
       .then((created) => {
         if (!created?.id) throw new Error('The server did not return a track ID');
         setTrackId(created.id);
@@ -61,27 +63,36 @@ export default function MusicCodeStudio() {
     return next;
   }, { replace: true });
 
+  // A song opened from the library that already lives on a track: its next take joins that track.
+  const onSongLoaded = (song) => {
+    creationRef.current = null;
+    setTrackId(song?.trackId || null);
+    setSongTitle(song?.title || '');
+  };
+  const newTrackTitle = songTitle || codeSongTitle(brief);
+
   return (
-    <section className="mx-auto w-full max-w-5xl space-y-4">
-      <label htmlFor="music-code-brief" className="block">
-        <span className={LABEL_CLASS}>Brief for the AI (optional)</span>
-        <textarea
-          id="music-code-brief"
-          value={brief}
-          onChange={(event) => setBrief(event.target.value)}
-          rows={2}
-          maxLength={BRIEF_MAX}
-          placeholder="Driving synth electro at 118 BPM, filtered chords, a talk-box style lead…"
-          className={FIELD_CLASS}
-        />
-      </label>
+    <section className="w-full p-2">
       <CodePanel
+        layout="studio"
+        briefField={(
+          <AutoSizeTextarea
+            id="music-code-brief"
+            aria-label="Ask the AI"
+            value={brief}
+            onChange={(event) => setBrief(event.target.value)}
+            rows={1}
+            maxLength={BRIEF_MAX}
+            placeholder="Ask the AI for a song or a change…"
+            className={FIELD_CLASS}
+          />
+        )}
         trackId={trackId}
         draftKey={DRAFT_KEY}
         storageKey={STUDIO_STORAGE_KEY}
         resolveTrackId={ensureTrack}
         description={brief}
-        title={brief.trim() ? codeSongTitle(brief) : ''}
+        title={trackId ? '' : (songTitle || (brief.trim() ? codeSongTitle(brief) : ''))}
         providerId={selection.providerId}
         model={selection.model}
         effort={selection.effort}
@@ -92,6 +103,7 @@ export default function MusicCodeStudio() {
         onLanguageChange={(next) => navigate(`/music/code/${next}`, { replace: true })}
         loadDemo={searchParams.get('demo') === '1'}
         onDemoLoaded={clearDemoParam}
+        onSongLoaded={onSongLoaded}
       />
     </section>
   );

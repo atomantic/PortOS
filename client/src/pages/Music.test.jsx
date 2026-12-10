@@ -42,6 +42,7 @@ describe('<Music>', () => {
   it('renders the matching manager for a known tab', async () => {
     renderAt('/music/albums');
     expect(await screen.findByTestId('albums-manager')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Music' })).toBeTruthy();
     expect(screen.queryByTestId('artists-manager')).toBeNull();
     expect(screen.queryByTestId('tracks-manager')).toBeNull();
   });
@@ -50,6 +51,9 @@ describe('<Music>', () => {
     renderAt('/music/code/walzer');
     expect(await screen.findByTestId('music-code-studio')).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/music/code/walzer');
+    // The code studio fills the page: tabs stay, the title bar goes.
+    expect(screen.queryByRole('heading', { name: 'Music' })).toBeNull();
+    expect(screen.getByRole('tab', { name: /Code/ })).toBeTruthy();
   });
 
   it('defaults bare /music to the stepped designer', async () => {

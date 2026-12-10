@@ -20,6 +20,7 @@
  *   POST   /api/tracks/:id/waveform/draw   → { sketch, llm, track } (LLM-drawn sketch, stored on the track)
  *   POST   /api/tracks/:id/waveform/render → { track, filename, durationSec } (drawn-waveform take)
  *   POST   /api/tracks/:id/supercollider/take → { track, filename, durationSec } (a finished SuperCollider preview saved as the take, with provenance)
+ *   GET    /api/tracks/code-songs     → { items, total, limit, offset } (songs saved as code takes; ?q= &language=)
  *   POST   /api/tracks/:id/code/render → { track, filename, durationSec } (multipart 'track' WAV recorded from code)
  *
  * Tracks store only a pointer (`audioFilename`) into the shared music library
@@ -51,11 +52,13 @@ import {
   waveformDrawSchema,
   waveformRenderSchema,
   codeRenderSchema,
+  codeSongsQuerySchema,
   superColliderTakeSchema,
 } from '../lib/trackValidation.js';
 import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { listCodeSongs } from '../services/tracks/codeSongs.js';
 import { readFile, unlink } from 'fs/promises';
 import { join } from 'path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -129,6 +132,14 @@ router.get('/library', asyncHandler(async (req, res) => {
   const libraryTracks = await listMusicLibrary();
   if (!isPaginationRequested(page)) return res.json({ tracks: libraryTracks });
   res.json(paginateArray(libraryTracks, page, { maxLimit: 500 }));
+}));
+
+// Songs saved as code takes, for the code studio's library picker. Rows carry no
+// source; the picker loads the one track it opens. Routed before /:id.
+router.get('/code-songs', asyncHandler(async (req, res) => {
+  const query = validateRequest(codeSongsQuerySchema, req.query);
+  const rows = listCodeSongs(await tracks.listTracks(), query);
+  res.json(paginateArray(rows, query, { defaultLimit: 50, maxLimit: 200 }));
 }));
 
 // YouTube audio import (#1945): download + extract a track's audio via yt-dlp,
