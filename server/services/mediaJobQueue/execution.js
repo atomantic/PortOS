@@ -140,6 +140,7 @@ const MEDIA_JOB_RUNTIME = Object.freeze({
     verb: 'Generating',
     watchdogMs: flatWatchdog(WATCHDOG_IMAGE_MS),
     modules: {
+      realesrgan: () => loadMediaRuntimeModule('imageUpscale'),
       [IMAGE_GEN_MODE.CODEX]: () => loadMediaRuntimeModule('imageCodex'),
       [IMAGE_GEN_MODE.GROK]: () => loadMediaRuntimeModule('imageGrok'),
       [IMAGE_GEN_MODE.AGY]: () => loadMediaRuntimeModule('imageAgy'),
@@ -195,7 +196,7 @@ async function resolveLiveParams(job, safeParams) {
   // re-resolution log line for a render that never touches local Python.
   if (isRemoteMediaJob(job)) return;
   const usesLocalPython = (job.kind === 'video' && !CLOUD_VIDEO_GEN_MODES.includes(job.params?.mode))
-    || (job.kind === 'image' && !CLOUD_IMAGE_GEN_MODES.includes(job.params?.mode));
+    || (job.kind === 'image' && job.params?.mode !== 'realesrgan' && !CLOUD_IMAGE_GEN_MODES.includes(job.params?.mode));
   if (!usesLocalPython) return;
   const live = await getSettings().catch(() => null);
   const livePythonPath = live?.imageGen?.local?.pythonPath || null;

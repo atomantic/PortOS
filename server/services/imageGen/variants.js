@@ -30,6 +30,7 @@ export function prepareVariantBaseMeta(filename, sourceMeta) {
     regenerated: _regenerated, regenMethod: _regenMethod, regenStrength: _regenStrength,
     regenSteps: _regenSteps, regenModelId: _regenModelId, regenPixelDeltaPct: _regenPixelDeltaPct, regenPsnr: _regenPsnr,
     watermarkRemoved: _watermarkRemoved, watermarkRegion: _watermarkRegion,
+    upscaledFrom: _upscaledFrom, upscaleMethod: _upscaleMethod, upscaleRuntime: _upscaleRuntime, upscaleModel: _upscaleModel,
     ...baseMeta
   } = sourceMeta;
   return { groupRoot, baseMeta };
@@ -72,6 +73,7 @@ export async function autoFileCleanedToSourceCollections(sourceFilename, cleaned
  * @param {number}   [opts.height]         - pixel height from transform result
  * @param {number}   [opts.sizeBefore]     - source byte size (optional, for response)
  * @param {number}   [opts.sizeAfter]      - variant byte size (optional, for response)
+ * @param {Function} [opts.beforeWrite]  - synchronous cancellation check at the write boundary
  * @param {string}   opts.logLine          - single console.log message
  * @returns {Promise<object>} gallery-compatible record for res.json
  */
@@ -84,6 +86,7 @@ export async function persistVariant({
   height,
   sizeBefore,
   sizeAfter,
+  beforeWrite,
   logLine,
 }) {
   const outPath = join(PATHS.images, outFilename);
@@ -100,6 +103,7 @@ export async function persistVariant({
   const untimedVariantMeta = await withLocalImageOrigin(omitDerivedRenderFields(variantMeta));
 
   return withBackupAssetPublication(() => publishImageFiles([outPath, sidecarPath], async () => {
+    beforeWrite?.();
     await atomicWrite(outPath, data);
     await atomicWrite(sidecarPath, untimedVariantMeta);
 

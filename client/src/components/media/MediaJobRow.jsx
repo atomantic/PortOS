@@ -239,7 +239,8 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
   // editor, rather than showing a form whose edits are silently discarded.
   // The editors exist for image and video jobs only; the other kinds (audio,
   // stitch, composition, ...) have no knob grid, so they keep the plain Retry.
-  const canEdit = canRetry && job.renderer !== 'remote' && (job.kind === 'image' || job.kind === 'video');
+  const isImageUpscale = job.kind === 'image' && job.params?.mode === 'realesrgan';
+  const canEdit = canRetry && !isImageUpscale && job.renderer !== 'remote' && (job.kind === 'image' || job.kind === 'video');
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const badge = modelLabel(job.params, job.renderer);
   return (

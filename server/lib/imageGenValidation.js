@@ -23,6 +23,8 @@ const MAX_LORAS = 8;
 export const MAX_REFERENCE_IMAGES = IMAGE_REFERENCE_REQUEST_LIMIT;
 export const REFERENCE_IMAGE_FIELDS = Array.from({ length: MAX_REFERENCE_IMAGES }, (_, i) => `referenceImage${i + 1}`);
 
+export const imageUpscaleBodySchema = z.strictObject({});
+
 export const updatePromptSchema = z.object({ prompt: z.string().max(MAX_PROMPT_LENGTH) });
 const galleryImageFilenameSchema = (label) => z.string().max(256)
   .regex(/^[^/\\]+\.(png|jpg|jpeg|webp)$/i, `${label} must be a basename ending in png/jpg/jpeg/webp`);

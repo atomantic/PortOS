@@ -24,6 +24,12 @@ export const getImageGenStatus = (mode, modelId, options = {}) => {
   const query = params.toString();
   return request(`/image-gen/status${query ? `?${query}` : ''}`, options);
 };
+export const getImageUpscalePlan = (filename, options = {}) => request(
+  `/image-gen/${encodeURIComponent(filename)}/upscale-plan`, options,
+);
+export const queueImageUpscale = (filename, options = {}) => request(
+  `/image-gen/${encodeURIComponent(filename)}/upscale`, { method: 'POST', ...options },
+);
 export const generateImage = (data, options = {}) => request('/image-gen/generate', {
   method: 'POST',
   body: JSON.stringify(data),

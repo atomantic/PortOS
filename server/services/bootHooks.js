@@ -45,6 +45,7 @@ const mediaRuntimeLoaders = {
   videoGemini: () => import('./videoGen/geminiWeb.js'),
   videoHiggsfield: () => import('./videoGen/higgsfield.js'),
   videoGoogle: () => import('./videoGen/google.js'),
+  imageUpscale: () => import('./imageGen/upscale.js'),
   imageLocal: () => import('./imageGen/local.js'),
   imageCodex: () => import('./imageGen/codex.js'),
   imageGrok: () => import('./imageGen/grok.js'),
