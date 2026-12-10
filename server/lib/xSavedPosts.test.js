@@ -376,9 +376,9 @@ describe('saved X post triage signals', () => {
 
 describe('saved X post watch settings', () => {
   it('fills defaults and drops unsupported values', () => {
-    expect(normalizeXSavedWatch(undefined)).toEqual({ enabled: false, sources: ['like', 'bookmark'], intervalMinutes: 30, triage: 'mind', ignoreOwnReplyLikes: true });
+    expect(normalizeXSavedWatch(undefined)).toEqual({ enabled: false, sources: ['like', 'bookmark'], intervalMinutes: 30, triage: 'mind', allowMindRenders: false, ignoreOwnReplyLikes: true });
     expect(normalizeXSavedWatch({ enabled: true, sources: ['bookmark', 'other'], intervalMinutes: 7, triage: 'mind' }))
-      .toEqual({ enabled: true, sources: ['bookmark'], intervalMinutes: 30, triage: 'mind', ignoreOwnReplyLikes: true });
+      .toEqual({ enabled: true, sources: ['bookmark'], intervalMinutes: 30, triage: 'mind', allowMindRenders: false, ignoreOwnReplyLikes: true });
   });
 
   it('preserves the explicit reply-like opt-out', () => {

@@ -98,6 +98,14 @@ it('queues the local lane with the resolved model and records only a job pointer
   expect(generateImage).not.toHaveBeenCalled();
 });
 
+it('persists Mind provenance on the queued image', async () => {
+  prepare('local');
+  await executeImageGenerate({}, {}, { mindResearch: true });
+  expect(enqueueJob).toHaveBeenCalledExactlyOnceWith({
+    kind: 'image', params: expect.objectContaining({ mindResearch: true }),
+  });
+});
+
 it('queues cloud work with the effective model and its provenance', async () => {
   prepare('codex', { cloudModel: 'chosen-model', cloudModelIsShippedDefault: true }, {
     settings: { imageGen: { codex: { enabled: true, model: 'configured-model', effort: 'medium' } } },

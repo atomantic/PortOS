@@ -276,6 +276,15 @@ describe('submitVideoGenJob', () => {
     }
   });
 
+  it('persists Mind provenance only from the internal submission option', async () => {
+    mocks.prepareVideoGenParams.mockResolvedValue(localPrepared());
+
+    await submitVideoGenJob({ prompt: 'Manual render', mindResearch: true }, {});
+    expect(mocks.enqueueJob.mock.calls[0][0].params).not.toHaveProperty('mindResearch');
+    await submitVideoGenJob({ prompt: 'Mind render' }, {}, { mindResearch: true });
+    expect(mocks.enqueueJob.mock.calls[1][0].params).toMatchObject({ mindResearch: true });
+  });
+
   it('persists prepared chunk beats byte-for-byte into queued params', async () => {
     const chunkPrompts = [' \topening beat\n ', null, 'closing beat  '];
     mocks.prepareVideoGenParams.mockResolvedValue(localPrepared({ effectiveChunks: chunkPrompts.length, effectiveChunkPrompts: chunkPrompts }));

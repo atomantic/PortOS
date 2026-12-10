@@ -97,6 +97,18 @@ describe('XSavedPanel', () => {
     expect(api.runXSavedAction).toHaveBeenCalledWith(account.id, '42', { action: 'add-to-mood-board', boardId: 'mb-1' }, { silent: true });
   });
 
+  it('offers local renders only for Mind triage and leaves them off until selected', async () => {
+    const user = userEvent.setup();
+    api.getXSaved.mockResolvedValue({ watch: { ...watch, triage: 'mind' }, posts: [] });
+    api.updateXSavedWatch.mockResolvedValue({ ...watch, triage: 'mind', allowMindRenders: true });
+    renderPanel();
+    const renders = await screen.findByRole('checkbox', { name: /Let Mind queue local draft renders/i });
+    expect(renders).not.toBeChecked();
+    await user.click(renders);
+    expect(api.updateXSavedWatch).toHaveBeenCalledExactlyOnceWith(account.id, { allowMindRenders: true }, { silent: true });
+    await waitFor(() => expect(renders).toBeChecked());
+  });
+
   it('defaults to ignoring likes on replies to the watched account and persists switching it off', async () => {
     const user = userEvent.setup();
     const updated = { ...watch, ignoreOwnReplyLikes: false };

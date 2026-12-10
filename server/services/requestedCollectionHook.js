@@ -16,7 +16,7 @@
 import { mediaJobEvents } from './mediaJobQueue/index.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
-import { findOrCreateAvatarCollection, findOrCreateCollectionByName, addItem, ERR_DUPLICATE } from './mediaCollections.js';
+import { findOrCreateAvatarCollection, findOrCreateCollectionByName, findOrCreateResearchCollection, addItem, ERR_DUPLICATE } from './mediaCollections.js';
 import { emitToOperators } from './socketIo.js';
 
 const serialize = createKeyCachedQueue();
@@ -25,11 +25,13 @@ let completedHandler = null;
 
 const requestedTarget = (job) => {
   if (job?.kind !== 'image' && job?.kind !== 'video') return null;
-  const name = job.params?.collectionName;
+  const research = job.params?.mindResearch === true;
+  const name = research ? 'Research' : job.params?.collectionName;
   if (typeof name !== 'string' || !name.trim()) return null;
-  const ref = job.kind === 'image' ? job.result?.filename : (job.result?.generationId || job.id);
+  const ref = job.kind === 'image' ? job.result?.filename
+    : (job.result?.generationId || (!research || job.result?.filename ? job.id : null));
   if (typeof ref !== 'string' || !ref) return null;
-  return { name: name.trim(), item: { kind: job.kind, ref } };
+  return { name: name.trim(), item: { kind: job.kind, ref }, research };
 };
 
 /** File one asset into the named collection, creating it if needed. Idempotent. */
@@ -38,19 +40,49 @@ export const fileIntoRequestedCollection = (name, item) => serialize(name.trim()
   // an unrelated same-named collection, including when the UI is closed.
   const isAvatar = item.kind === 'image' && name.trim().toLowerCase() === 'avatars';
   const collection = await (isAvatar ? findOrCreateAvatarCollection() : findOrCreateCollectionByName({ name }));
-  await addItem(collection.id, item).catch((err) => {
-    if (err?.code !== ERR_DUPLICATE) throw err;
-  });
+  await addCollectionItemOnce(collection.id, item);
   if (isAvatar) emitToOperators('voice:avatar:library:changed');
   return collection.id;
 });
+
+async function addCollectionItemOnce(collectionId, item) {
+  await addItem(collectionId, item).catch((err) => {
+    if (err?.code !== ERR_DUPLICATE) throw err;
+  });
+}
+
+/** Shared completion path for durable media assets produced by trusted Mind actions. */
+export async function fileMindResearchRender(item) {
+  const collectionId = await findOrCreateResearchCollection()
+    .then(async ({ id }) => {
+      await addCollectionItemOnce(id, item);
+      return id;
+    })
+    .catch((err) => {
+      console.error(`❌ Research collection filing failed: ${err?.message || err}`);
+      return null;
+    });
+  const { addNotificationOnce, NOTIFICATION_TYPES, PRIORITY_LEVELS } = await import('./notifications.js');
+  const label = item.kind === 'image' && /\.gif$/i.test(item.ref) ? 'GIF' : item.kind;
+  const renderId = `${item.kind}:${item.ref}`;
+  await addNotificationOnce('renderId', renderId, {
+    type: NOTIFICATION_TYPES.MIND_RESEARCH_READY,
+    title: `Mind's research ${label} is ready`,
+    description: collectionId ? 'Saved in Research. Open the draft to review it.' : 'The render finished, but could not be filed in Research. Open it in Media History.',
+    priority: PRIORITY_LEVELS.MEDIUM,
+    link: `${collectionId ? `/media/collections/${encodeURIComponent(collectionId)}` : '/media/history'}?preview=${encodeURIComponent(renderId)}`,
+    metadata: { renderId, collectionId },
+  });
+}
 
 export function initRequestedCollectionHook() {
   if (completedHandler) return;
   completedHandler = (job) => {
     const target = requestedTarget(job);
     if (!target) return;
-    const handled = withBackupAssetPublication(() => fileIntoRequestedCollection(target.name, target.item))
+    const handled = withBackupAssetPublication(() => target.research
+      ? fileMindResearchRender(target.item)
+      : fileIntoRequestedCollection(target.name, target.item))
       .catch((err) => console.error(`❌ requested-collection hook failed for "${target.name}": ${err?.message || err}`));
     inFlight.add(handled);
     handled.finally(() => inFlight.delete(handled));

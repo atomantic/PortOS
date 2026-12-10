@@ -50,11 +50,12 @@ function ActionResult({ entry, busy, onRetry }) {
   const study = entry.status === 'done' ? entry.study : null;
   const link = ref.boardId ? { to: `/mood-boards/${ref.boardId}`, label: 'Open mood board' }
     : ref.videoId && entry.status !== 'failed' ? { to: '/devtools/video-download', label: 'Open video downloads' }
-      : ref.taskId ? { to: '/cos/tasks', label: 'Open CoS task' } : null;
+      : ref.mediaJobId ? { to: '/media/history', label: 'Open Media History' }
+        : ref.taskId ? { to: '/cos/tasks', label: 'Open CoS task' } : null;
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
-      <span className={status.className}>{status.label}</span>
-      <span className="text-gray-300">{X_SAVED_ACTION_LABELS[entry.action] || entry.action}</span>
+      <span className={status.className}>{ref.mediaJobId && entry.status === 'done' ? 'Queued' : status.label}</span>
+      <span className="text-gray-300">{X_SAVED_ACTION_LABELS[entry.action] || (ref.mediaJobId ? `Local ${ref.kind} draft` : entry.action)}</span>
       <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
       {study && <Link className="text-port-accent hover:underline" to={`/media/history?preview=${encodeURIComponent(`video:${study.videoHistoryId}`)}`}>Open test render</Link>}
       {link && <Link className="text-port-accent hover:underline" to={link.to}>{link.label}</Link>}
@@ -356,6 +357,15 @@ export default function XSavedPanel({ account }) {
             </select>
             {watch.triage === 'mind' && <Link to="/cos/mind?panel=inputs" className="mt-1 block text-xs text-port-accent hover:underline">See the Mind's queue</Link>}
           </div>
+          {watch.triage === 'mind' && (
+            <label className="flex items-start gap-2 text-sm text-gray-200 sm:col-span-2">
+              <input type="checkbox" className="mt-1" checked={watch.allowMindRenders === true} disabled={Boolean(busy)}
+                onChange={event => saveWatch({ allowMindRenders: event.target.checked })} />
+              <span>Let Mind queue local draft renders
+                <span className="block text-xs text-gray-400">One original image or short video per post. No paid providers and nothing is published.</span>
+              </span>
+            </label>
+          )}
         </div>
         <p className="mt-3 text-xs text-gray-500">
           {watch.checkedAt ? `Last checked ${formatDateTime(watch.checkedAt, '')}.` : 'Not checked yet. The first check records what is already saved without acting on it.'}

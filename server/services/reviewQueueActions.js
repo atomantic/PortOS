@@ -140,6 +140,9 @@ const SOURCE_ACTIONS = Object.freeze({
   autopilot: Object.freeze({
     complete: (id) => resolveSourceOwnedHold('autopilot', id),
   }),
+  media: Object.freeze({
+    complete: async (id) => (await resolveNotificationHold('media', id)).length ? { resolved: true } : null,
+  }),
   review: Object.freeze({
     complete: (id) => reviewService.resolveStoredItem(id),
     dismiss: (id) => reviewService.dismissItem(id),
@@ -207,6 +210,7 @@ const TRIAGE_ACTION_KINDS_BY_SOURCE = Object.freeze({
   plan: 'plan.question',
   autopilot: 'autopilot.resume',
   content: 'content.review',
+  media: 'media.research-ready',
 });
 
 async function clearQueueTriageMarkersForItem(queueItemId) {

@@ -8983,6 +8983,42 @@
    }
   ],
   [
+   "x-saved.render",
+   {
+    "type": "object",
+    "properties": {
+     "accountId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+     },
+     "remoteId": {
+      "type": "string",
+      "pattern": "^\\d{1,25}$"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "image",
+       "video"
+      ]
+     },
+     "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 3000
+     }
+    },
+    "required": [
+     "accountId",
+     "remoteId",
+     "kind",
+     "prompt"
+    ],
+    "additionalProperties": false
+   }
+  ],
+  [
    "x-saved.close",
    {
     "type": "object",

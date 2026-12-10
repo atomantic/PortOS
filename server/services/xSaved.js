@@ -724,11 +724,54 @@ const MIND_QUEUE = `${ACCOUNT_SAVED_POSTS}
 /** Oldest-first posts waiting for the Persistent Mind, with the queue's full size. */
 export async function listMindSavedPosts({ limit = 20 } = {}) {
   const [{ rows }, count] = await Promise.all([
-    query(`SELECT p.*, a.username ${MIND_QUEUE} ORDER BY p.first_seen_at ASC LIMIT $1`, [limit]),
+    query(`SELECT p.*, a.username, a.saved_watch->'allowMindRenders' = 'true'::jsonb AS allow_mind_renders ${MIND_QUEUE} ORDER BY p.first_seen_at ASC LIMIT $1`, [limit]),
     query(`SELECT COUNT(*)::int AS count ${MIND_QUEUE}`),
   ]);
   return {
     total: count.rows[0]?.count ?? 0,
-    posts: (await reconcileListedRows(rows)).map((row) => ({ ...postView(row), body: row.body.slice(0, 600), account: row.username })),
+    posts: (await reconcileListedRows(rows)).map((row) => ({ ...postView(row), body: row.body.slice(0, 600), account: row.username, allowMindRenders: row.allow_mind_renders === true })),
   };
+}
+
+
+/** Queue one local draft per post; use the same Power/GPU queue and validation as Media Gen. */
+export async function queueSavedPostRender(accountId, remoteId, { kind, prompt }) {
+  return withLock(postLocks, `${accountId}:${remoteId}`, async () => {
+    const account = await requireAccountRow(accountId);
+    const watch = normalizeXSavedWatch(account.saved_watch);
+    if (watch.triage !== 'mind' || !watch.allowMindRenders) {
+      throw new ServerError('Local draft renders are off for this X account. Record a note instead.', { status: 403, code: 'X_SAVED_RENDER_DISABLED' });
+    }
+    const row = await requirePostRow(accountId, remoteId);
+    const existing = (row.actions || []).find(entry => entry.ref?.mediaJobId);
+    if (existing) return { status: 'already-queued', ...existing.ref, link: '/media/history' };
+    if (row.state !== 'new') {
+      throw new ServerError('Only a post still awaiting Mind triage can queue a draft', { status: 409, code: 'X_SAVED_POST_NOT_PENDING' });
+    }
+    let queued;
+    if (kind === 'image') {
+      const [{ executeImageGenerate }, { generateSchema }] = await Promise.all([
+        import('./imageGen/submitJob.js'), import('../lib/imageGenValidation.js'),
+      ]);
+      const data = generateSchema.parse({ mode: 'local', prompt, width: 768, height: 768 });
+      const { body } = await executeImageGenerate(data, {}, { mindResearch: true });
+      queued = body;
+    } else {
+      const [{ submitVideoGenJob }, { generateBodySchema }] = await Promise.all([
+        import('./videoGen/submitJob.js'), import('../lib/videoGenValidation.js'),
+      ]);
+      const data = generateBodySchema.parse({ backend: 'local', mode: 'text', prompt, width: 768, height: 512,
+        fps: 24, numFrames: 97 });
+      queued = await submitVideoGenJob(data, {}, { mindResearch: true });
+    }
+    if (!queued?.jobId) throw new ServerError('Media Gen did not return a queue receipt', { status: 502, code: 'X_SAVED_RENDER_NOT_QUEUED' });
+    const ref = { mediaJobId: queued.jobId, kind };
+    const entry = { action: `render-${kind}`, status: 'done', actor: 'mind', at: new Date().toISOString(), ref };
+    await query(
+      'UPDATE x_saved_posts SET actions = $3, updated_at = NOW() WHERE account_id = $1 AND remote_id = $2',
+      [accountId, remoteId, toPgJson([...(row.actions || []), entry].slice(-MAX_ACTIONS_PER_POST))],
+    );
+    notify(accountId);
+    return { status: 'queued', ...ref, link: '/media/history' };
+  });
 }

@@ -123,6 +123,8 @@ describe('boot hook registration (#17499, #18217)', () => {
 
     const hooks = requireMediaJobTerminalHooks();
     expect(hooks).toHaveLength(29);
+    expect(hooks.filter(([matches]) => matches({ kind: 'video', params: { mindResearch: true } }))).toHaveLength(1);
+    expect(hooks.filter(([matches]) => matches({ kind: 'image', params: { mindResearch: true, collectionName: 'Research' } }))).toHaveLength(1);
     expect(hooks.filter(([matches]) => matches({ kind: 'video', params: { continuityAudit: {} } }))).toHaveLength(1);
     expect(hooks.filter(([matches]) => matches({ kind: 'image', params: { continuityAudit: {} } }))).toHaveLength(0);
     expect(hooks.filter(([matches]) => matches({ params: { blenderModelReference: { modelId: 'm1' } } }))).toHaveLength(1);

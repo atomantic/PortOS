@@ -157,10 +157,19 @@ export async function replaceByMetadata(field, value, notification, matchesLegac
     && (n.metadata?.[field] === value || matchesLegacy(n)));
 }
 
-async function writeNotification(notification, replaces = () => false) {
+/** Record one result per stable source identity without reopening a completed alert. */
+export function addNotificationOnce(field, value, notification) {
+  if (!value) throw new Error('A notification identity is required');
+  return writeNotification(notification, undefined, n => n.type === notification.type && n.metadata?.[field] === value);
+}
+
+async function writeNotification(notification, replaces = () => false, matchesExisting = () => false) {
   return withLock(async () => {
     const { adaptNotification } = await loadActionAdapter();
     const data = await loadNotifications();
+
+    const existing = data.notifications.find(matchesExisting);
+    if (existing) return existing;
 
     const newNotification = {
       id: uuidv4(),

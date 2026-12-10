@@ -22,6 +22,7 @@ export const NOTIFICATION_CATALOG = {
   SHARE_BLOCKED: { key: 'share_blocked', label: 'Blocked Shares' },
   YOUTUBE_COMMENT: { key: 'youtube_comment', label: 'YouTube Comments' },
   GITHUB_AUDIT: { key: 'github_audit', label: 'GitHub Audit Reports' },
+  MIND_RESEARCH_READY: { key: 'mind_research_ready', label: 'Mind Research Renders' },
   MEDIA_DELETE_FAILED: { key: 'media_delete_failed', label: 'Media Delete Outcomes' }
 };
 
@@ -91,6 +92,15 @@ export const NOTIFICATION_ACTION_POLICY = Object.freeze({
     compoundReference: true,
     required: true,
     operations: [{ id: 'complete', label: 'Mark resolved', available: true }],
+  },
+  [NOTIFICATION_TYPES.MIND_RESEARCH_READY]: {
+    label: 'Mind research render',
+    category: 'mind-research-ready',
+    actionSource: 'media',
+    actionKind: 'media.research-ready',
+    required: true,
+    referenceFields: ['renderId'],
+    operations: [{ id: 'complete', label: 'Mark reviewed', available: true }],
   },
   [NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION]: {
     label: 'Music video needs attention',
