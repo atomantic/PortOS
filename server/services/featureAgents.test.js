@@ -18,18 +18,19 @@ vi.mock('./cos/cosAgentLifecycle.js', async (importActual) => ({
   getAgents: vi.fn()
 }));
 vi.mock('./agent/agentManagement.js', () => ({ killAgent: vi.fn() }));
-vi.mock('./worktreeManager.js', () => ({ removePersistentWorktree: vi.fn() }));
+vi.mock('./worktreeManager.js', () => ({ createPersistentWorktree: vi.fn(), removePersistentWorktree: vi.fn() }));
 vi.mock('./apps.js', () => ({ getAppById: vi.fn() }));
 
 const { getAgentRecord, getAgents } = await import('./cos/cosAgentLifecycle.js');
 import { addTask, deleteTask } from './cos/cosTaskStore.js';
 import { killAgent } from './agent/agentManagement.js';
-import { removePersistentWorktree } from './worktreeManager.js';
+import { createPersistentWorktree, removePersistentWorktree } from './worktreeManager.js';
 import { getAppById } from './apps.js';
 import { cosEvents } from './cos/cosEvents.js';
+import { admitFeatureAgentTasks } from './cos/cosDequeueAdmission.js';
 
 const {
-  deleteFeatureAgent, generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgent, getFeatureAgentOutput,
+  activateFeatureAgent, createFeatureAgent, deleteFeatureAgent, generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgent, getFeatureAgentOutput,
   getFeatureAgentRuns, queueFeatureAgentTask, resumeFeatureAgent, stopFeatureAgent, updateFeatureAgent, withFeatureAgentDispatch
 } = await import('./featureAgents.js');
 
@@ -111,6 +112,76 @@ describe('Feature Agent lifecycle', () => {
     deleteTask.mockResolvedValue({ success: true });
     removePersistentWorktree.mockResolvedValue(undefined);
     getAppById.mockResolvedValue({ repoPath: join(tempRoot, 'example-repo') });
+  });
+
+  it('starts a new scheduled agent and wakes normal admission after saving it', async () => {
+    const wake = vi.fn(() => getDueFeatureAgents());
+    cosEvents.once('cos:dequeue-requested', wake);
+    try {
+      const created = await createFeatureAgent({
+        appId: agent.appId, name: 'New Feature', autonomyLevel: 'assistant', startOnCreate: true,
+        schedule: { mode: 'interval', intervalMs: 3600000 }
+      });
+      expect(created.status).toBe('active');
+      expect(created).not.toHaveProperty('startOnCreate');
+      expect(createPersistentWorktree).toHaveBeenCalledExactlyOnceWith(
+        created.id, join(tempRoot, 'example-repo'), created.git.branchName, 'main'
+      );
+      expect(wake).toHaveBeenCalledTimes(1);
+      expect(await wake.mock.results[0].value).toContainEqual(created);
+      expect(addTask).not.toHaveBeenCalled();
+    } finally {
+      cosEvents.off('cos:dequeue-requested', wake);
+    }
+  });
+
+  it('admits the first run exactly once through CoS after capacity is available', async () => {
+    seedAgent({ ...agent, status: 'paused' });
+    const created = await createFeatureAgent({
+      appId: agent.appId, name: 'New Feature', autonomyLevel: 'assistant', startOnCreate: true
+    });
+    const emitSpawn = vi.fn();
+    const trackSpawn = vi.fn();
+    const admission = {
+      spawnedCount: () => 0, hasPendingUserTasks: false, cosAutonomyMode: 'execute', autonomousSlotCeiling: 1
+    };
+    const hooks = { canSpawn: () => true, emitSpawn, trackSpawn };
+    addTask.mockImplementation(async task => task);
+    await admitFeatureAgentTasks({ ...admission, autonomousSlotCeiling: 0 }, hooks);
+    await admitFeatureAgentTasks({ ...admission, cosAutonomyMode: 'observe' }, hooks);
+    expect(emitSpawn).not.toHaveBeenCalled();
+    await admitFeatureAgentTasks(admission, hooks);
+    await admitFeatureAgentTasks(admission, hooks);
+    expect(emitSpawn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      metadata: expect.objectContaining({ featureAgentId: created.id })
+    }));
+    expect(await getFeatureAgent(created.id)).toMatchObject({ currentAgentId: emitSpawn.mock.calls[0][0].id });
+  });
+
+  it('wakes admission when Start activates an existing draft', async () => {
+    seedAgent({ ...agent, status: 'draft' });
+    const wake = vi.fn();
+    cosEvents.once('cos:dequeue-requested', wake);
+    try {
+      await expect(activateFeatureAgent(agent.id)).resolves.toMatchObject({ status: 'active' });
+      expect(wake).toHaveBeenCalledOnce();
+    } finally {
+      cosEvents.off('cos:dequeue-requested', wake);
+    }
+  });
+
+  it.each([['standby', true], ['assistant', false]])('preserves draft for %s with startOnCreate=%s', async (autonomyLevel, startOnCreate) => {
+    const created = await createFeatureAgent({ name: 'Draft Feature', appId: agent.appId, autonomyLevel, startOnCreate });
+    expect(created.status).toBe('draft');
+    expect(createPersistentWorktree).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft and returns an actionable start error if the app lacks a local checkout', async () => {
+    getAppById.mockResolvedValue(null);
+    const created = await createFeatureAgent({ name: 'New Feature', appId: agent.appId, startOnCreate: true });
+    expect(created.status).toBe('draft');
+    expect(created.startError).toMatch(/Configure its repository/);
+    expect(await getFeatureAgent(created.id)).not.toHaveProperty('startError');
   });
 
   it.each(['draft', 'active', 'error'])('resumes only paused agents, preserving %s', async (status) => {

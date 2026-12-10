@@ -63,8 +63,8 @@ export async function getFeatureAgent(id) {
 /**
  * Create a new feature agent
  */
-export async function createFeatureAgent(input) {
-  return withLock(async () => {
+export async function createFeatureAgent({ startOnCreate, ...input }) {
+  const created = await withLock(async () => {
     const data = await readData();
     const id = `fa-${uuidv4().slice(0, 8)}`;
     const now = new Date().toISOString();
@@ -89,6 +89,13 @@ export async function createFeatureAgent(input) {
     cosEvents.emit(`${EVT}:status`, { id, status: 'draft', name: agent.name });
     return agent;
   });
+  if (!startOnCreate || created.autonomyLevel === 'standby') return created;
+
+  // Keep the saved draft if preparing the worktree fails, so Start can retry
+  // on the same agent rather than a second Create producing a duplicate.
+  return activateFeatureAgent(created.id).catch(err => ({
+    ...created, startError: err.message
+  }));
 }
 
 /**
@@ -163,21 +170,24 @@ export async function deleteFeatureAgent(id) {
 /**
  * Activate a feature agent (creates worktree on first activation)
  */
-export async function activateFeatureAgent(id) {
+export async function activateFeatureAgent(id, { wake = true } = {}) {
   return withLock(async () => {
     const data = await readData();
     const idx = data.agents.findIndex(a => a.id === id);
     if (idx === -1) return null;
 
     const agent = data.agents[idx];
-    if (agent.status === 'active') return agent;
+    if (agent.status === 'active') {
+      if (wake) requestFeatureAgentDequeue(agent);
+      return agent;
+    }
 
     // Create persistent worktree on first activation
     const worktreeDir = join(FA_DIR, id, 'worktree');
     if (!existsSync(worktreeDir)) {
       const app = await getAppById(agent.appId).catch(() => null);
       if (!app?.repoPath) {
-        throw new Error(`App ${agent.appId} not found or missing repoPath`);
+        throw new ServerError('The selected app has no local repository. Configure its repository in Apps, then try Start again.', { status: 409, code: 'FEATURE_AGENT_REPOSITORY_REQUIRED' });
       }
 
       const { createPersistentWorktree } = await import('./worktreeManager.js');
@@ -192,8 +202,17 @@ export async function activateFeatureAgent(id) {
 
     console.log(`🤖 Feature agent activated: ${agent.name} (${id})`);
     cosEvents.emit(`${EVT}:status`, { id, status: 'active', name: agent.name });
+    if (wake) requestFeatureAgentDequeue(agent);
     return agent;
   });
+}
+
+// Wake the same admission path used by scheduled runs. Unlike Trigger, this
+// still honors autonomy, cadence, pending user work and available slots.
+function requestFeatureAgentDequeue(agent) {
+  if (agent.autonomyLevel !== 'standby' && !agent.currentAgentId) {
+    cosEvents.emit('cos:dequeue-requested');
+  }
 }
 
 /**
@@ -232,6 +251,7 @@ export async function resumeFeatureAgent(id) {
 
     console.log(`🤖 Feature agent resumed: ${data.agents[idx].name} (${id})`);
     cosEvents.emit(`${EVT}:status`, { id, status: 'active', name: data.agents[idx].name });
+    requestFeatureAgentDequeue(data.agents[idx]);
     return data.agents[idx];
   });
 }
@@ -268,7 +288,7 @@ export async function triggerFeatureAgent(id) {
   // and paused agents therefore become active first, then all states use the
   // same immediate-dispatch path below.
   if (agent.status === 'draft' || agent.status === 'paused') {
-    agent = await activateFeatureAgent(id);
+    agent = await activateFeatureAgent(id, { wake: false });
     if (!agent) return null;
   }
 
