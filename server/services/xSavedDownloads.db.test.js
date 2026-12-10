@@ -114,6 +114,14 @@ describe.skipIf(!runDb)('saved X post video downloads', () => {
     expect(entry).toMatchObject({ status: 'done', ref: { videoId }, settledAt: expect.any(String) });
     expect(library.items.map((item) => item.id)).toEqual([videoId]);
 
+    // One study runs per post at a time: the first one blocked waiting on the
+    // download, which frees the post for a new attempt now the file exists.
+    const firstStudy = (await xSaved.listSavedPosts(accountId, { remoteId: '700' }))[0].actions
+      .find((action) => action.action === 'study-video-style').ref;
+    await xSaved.settleXSavedTaskChange({ action: 'updated', task: {
+      id: firstStudy.taskId, status: 'blocked',
+      metadata: { blockedReason: 'Waiting for the download', xSaved: { accountId, action: 'study-video-style', remoteIds: ['700'], studyId: firstStudy.studyId } },
+    } });
     await xSaved.runSavedPostAction(accountId, '700', { action: 'study-video-style' });
     expect(cos.addTask.mock.calls[1][0].description).toContain(`"downloadedVideoId":"${videoId}"}`);
   });
