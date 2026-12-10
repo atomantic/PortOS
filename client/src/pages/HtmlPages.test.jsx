@@ -494,15 +494,17 @@ describe('animated story presets', () => {
     startHtmlPageRuns.mockResolvedValue([]);
     renderPage();
     const challenge = await screen.findByLabelText('Challenge');
-    expect(within(challenge).getByRole('option', { name: 'The Last Resort: fixed benchmark' })).toBeInTheDocument();
-    expect(within(challenge).getByRole('option', { name: 'The Last Resort: variations' })).toBeInTheDocument();
+    for (const seconds of [30, 60, 90, 150]) {
+      expect(within(challenge).getByRole('option', { name: `The Last Resort: fixed benchmark (${seconds} s)` })).toBeInTheDocument();
+      expect(within(challenge).getByRole('option', { name: `The Last Resort: variations (${seconds} s)` })).toBeInTheDocument();
+    }
     expect(within(challenge).getByRole('option', { name: 'Animated story: model directs' })).toBeInTheDocument();
     expect(within(challenge).queryByRole('option', { name: 'Animated story: fixed benchmark' })).not.toBeInTheDocument();
     fireEvent.change(challenge, { target: { value: HTML_STORY_BASELINE } });
     expect(screen.getByRole('heading', { name: 'The Last Resort' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Page 1')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Show the full prompt'));
-    expect(screen.getByText(/window.renderAudio/)).toHaveTextContent('7,200,000 sample frames');
+    expect(screen.getByText(/window.renderAudio/)).toHaveTextContent('1,440,000 sample frames');
     expect(screen.getByText(/__MUSIC_CHOICE__/)).toBeInTheDocument();
     expect(screen.getByText(/EXECUTE LAST_RESORT/)).toBeInTheDocument();
     expect(startHtmlPageRuns).not.toHaveBeenCalled();
@@ -564,7 +566,7 @@ describe('animated story presets', () => {
     expect(await screen.findByText(/Story baseline v1/)).toBeInTheDocument();
     expect(screen.getByText(/The Last Resort \(50 s\)/)).toBeInTheDocument();
     expect(screen.getByText('Music: In-document Web Audio')).toBeInTheDocument();
-    expect(screen.getByText(/ollama · The Last Resort ·/)).toBeInTheDocument();
+    expect(screen.getByText(/ollama · The Last Resort \(30 s\) ·/)).toBeInTheDocument();
     expect(screen.getByText(/The Last Resort variations/)).toBeInTheDocument();
   });
 });

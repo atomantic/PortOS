@@ -1,14 +1,16 @@
 /**
- * Selectable Code Animation tasks. The Last Resort benchmark is the 150-second fixed brief and its variations.
+ * Selectable Code Animation tasks. The Last Resort benchmark is a fixed brief and its variations, each written for 30, 60, 90 or 150 s.
  *
  * Those tasks may use music tools. Picture stays procedural code. Creative mode may also use catalog, image, and video tools.
  */
 
 import {
-  HTML_STORY_BASELINE,
-  HTML_STORY_LAST_RESORT_VARIATIONS,
+  HTML_STORY_LAST_RESORT_DEFAULT_DURATION,
+  HTML_STORY_LAST_RESORT_DURATIONS,
   htmlStoryChallenge,
+  htmlStoryLastResortId,
 } from '../htmlStoryBench.js';
+import { CODE_ANIMATION_FIXED_BENCHMARK_ID, CODE_ANIMATION_VARIATIONS_ID } from './benchmarkParams.js';
 
 export const CODE_ANIMATION_ASSET_PURE = 'pure-code';
 export const CODE_ANIMATION_ASSET_MUSIC = 'music';
@@ -41,30 +43,37 @@ export const CODE_ANIMATION_ASSET_MODES = Object.freeze([
 
 export const CODE_ANIMATION_TASKS = Object.freeze([
   Object.freeze({
-    id: HTML_STORY_BASELINE,
+    id: CODE_ANIMATION_FIXED_BENCHMARK_ID,
+    kind: 'fixed',
     label: 'The Last Resort: fixed benchmark',
     assetMode: CODE_ANIMATION_ASSET_MUSIC,
-    storyChallenge: HTML_STORY_BASELINE,
     acceptsSeed: false,
-    summary: 'Sends the locked 150-second Last Resort brief to each selected model. The model chooses the music. Picture stays in the document. Music tools are allowed.',
+    summary: 'Sends the locked Last Resort brief for the chosen length to each selected model. The model chooses the music. Picture stays in the document. Music tools are allowed.',
   }),
   Object.freeze({
-    id: HTML_STORY_LAST_RESORT_VARIATIONS,
+    id: CODE_ANIMATION_VARIATIONS_ID,
+    kind: 'variations',
     label: 'The Last Resort: variations',
     assetMode: CODE_ANIMATION_ASSET_MUSIC,
-    storyChallenge: HTML_STORY_LAST_RESORT_VARIATIONS,
     acceptsSeed: true,
-    summary: 'Each model writes a 150-second variation, including which music approach to use, then renders that brief. Picture stays in the document. Music tools are allowed.',
+    summary: 'Each model writes a variation at the chosen length, including which music approach to use, then renders that brief. Picture stays in the document. Music tools are allowed.',
   }),
 ]);
+
+/** The story challenge a task runs at one length. Unlisted lengths fall back to the 30 s default. */
+export function codeAnimationTaskChallenge(task, durationSec) {
+  const length = HTML_STORY_LAST_RESORT_DURATIONS.includes(durationSec) ? durationSec : HTML_STORY_LAST_RESORT_DEFAULT_DURATION;
+  return htmlStoryLastResortId(task.kind, length);
+}
 
 export const codeAnimationTask = (id) => CODE_ANIMATION_TASKS.find((task) => task.id === id) || null;
 
 export const codeAnimationAssetMode = (id) => CODE_ANIMATION_ASSET_MODES.find((mode) => mode.id === id) || null;
 
 /** Public task row: no full brief. The story catalog still owns that text. */
-export function presentCodeAnimationTask(task) {
-  const challenge = htmlStoryChallenge(task.storyChallenge);
+export function presentCodeAnimationTask(task, durationSec = HTML_STORY_LAST_RESORT_DEFAULT_DURATION) {
+  const storyChallenge = codeAnimationTaskChallenge(task, durationSec);
+  const challenge = htmlStoryChallenge(storyChallenge);
   const mode = codeAnimationAssetMode(task.assetMode);
   return {
     id: task.id,
@@ -74,7 +83,10 @@ export function presentCodeAnimationTask(task) {
     allowsAssets: mode?.allowsAssets === true,
     tools: mode?.tools || null,
     acceptsSeed: task.acceptsSeed,
-    storyChallenge: task.storyChallenge,
+    durations: HTML_STORY_LAST_RESORT_DURATIONS,
+    defaultDurationSec: HTML_STORY_LAST_RESORT_DEFAULT_DURATION,
+    durationSec: challenge?.durationSec ?? HTML_STORY_LAST_RESORT_DEFAULT_DURATION,
+    storyChallenge,
     mode: challenge?.mode || 'fixed',
   };
 }

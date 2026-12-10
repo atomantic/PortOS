@@ -10,6 +10,7 @@ import BenchmarkRunStatus from './BenchmarkRunStatus';
 import { buttonPrimary, buttonSecondary, inputClass, labelClass } from './codeAnimationFields';
 
 const RUN_EVENTS = ['html-page-run:changed'];
+const FALLBACK_DURATIONS = [30, 60, 90, 150];
 
 // The row needs no generated HTML, plans or prompts.
 const summarizeRun = ({ id, status, modelId, route, storyChallenge, pageCount, progress, detail, error, createdAt, startedAt, finishedAt }) => (
@@ -40,7 +41,8 @@ const readBenchmarkRuns = (queuedIds, shown) => async ({ reconcile, events, sign
  */
 export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   const [catalog, setCatalog] = useState(null);
-  const [taskId, setTaskId] = useState('story-baseline-v3');
+  const [taskId, setTaskId] = useState('story-baseline-v4');
+  const [durationSec, setDurationSec] = useState(30);
   const [runPolicy, setRunPolicy] = useState('');
   const [seed, setSeed] = useState('');
   const [starting, setStarting] = useState(false);
@@ -67,6 +69,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
 
   const task = catalog?.tasks?.find((item) => item.id === taskId) || catalog?.tasks?.[0];
   const storedPolicy = catalog?.providerPolicy || 'local-free';
+  const durations = task?.durations || FALLBACK_DURATIONS;
 
   const savePolicy = async (policy) => {
     setSavingPolicy(true);
@@ -88,6 +91,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
     setStarting(true);
     const body = {
       taskId: task?.id || taskId,
+      durationSec,
       routes: [{ providerId, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }],
       ...(runPolicy ? { providerPolicy: runPolicy } : {}),
       ...(task?.acceptsSeed && seed.trim() ? { seed: seed.trim() } : {}),
@@ -110,15 +114,21 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
         <Clapperboard className="h-4 w-4 text-port-accent" /> Benchmark task
       </h2>
       <p className="text-xs text-gray-400">
-        The Last Resort benchmark is a 150-second film. The model chooses the music. Picture stays drawn in the document. Music tools follow the provider policy. Catalog, image, and video tools stay off for this benchmark.
+        The Last Resort benchmark is written for 30, 60, 90 or 150 seconds. Every model in a comparison gets the same length. The model chooses the music. Picture stays drawn in the document. Music tools follow the provider policy. Catalog, image, and video tools stay off for this benchmark.
       </p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <div>
           <label htmlFor="ca-benchmark-task" className={labelClass}>Task</label>
           <select id="ca-benchmark-task" className={inputClass} value={task?.id || taskId} onChange={(event) => setTaskId(event.target.value)}>
-            {(catalog?.tasks || [{ id: 'story-baseline-v3', label: 'The Last Resort: fixed benchmark' }]).map((item) => (
+            {(catalog?.tasks || [{ id: 'story-baseline-v4', label: 'The Last Resort: fixed benchmark' }]).map((item) => (
               <option key={item.id} value={item.id}>{item.label}</option>
             ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="ca-benchmark-length" className={labelClass}>Length</label>
+          <select id="ca-benchmark-length" className={inputClass} value={durationSec} onChange={(event) => setDurationSec(Number(event.target.value))}>
+            {durations.map((seconds) => <option key={seconds} value={seconds}>{seconds} seconds</option>)}
           </select>
         </div>
         <div>

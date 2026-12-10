@@ -40,14 +40,15 @@ export const CODE_ANIMATION_AGENT_TOOLS = [
   },
   {
     name: 'code_animation_start_task',
-    description: 'Queue The Last Resort benchmark (fixed 150 s brief or variations) for one or more models. The fixed task takes no seed. Those tasks may use music tools only; picture stays procedural. providerPolicy overrides the install default for this run only.',
+    description: 'Queue The Last Resort benchmark (fixed brief or variations, at 30, 60, 90 or 150 s) for one or more models. The fixed task takes no seed. Those tasks may use music tools only; picture stays procedural. providerPolicy overrides the install default for this run only.',
     costClass: COST_LLM,
     longRunning: true,
     schema: codeAnimationTaskStartSchema,
     parameters: {
       type: 'object',
       properties: {
-        taskId: { type: 'string', description: 'story-baseline-v3 (150 s fixed) or story-last-resort-variations-v2.' },
+        taskId: { type: 'string', description: 'story-baseline-v4 (fixed) or story-last-resort-variations-v3.' },
+        durationSec: { type: 'integer', enum: [30, 60, 90, 150], description: 'Film length. Defaults to 30.' },
         models: { type: 'array', description: 'Local runtime targets: { backend, modelId }.' },
         routes: { type: 'array', description: 'Provider routes: { providerId, model, effort }.' },
         seed: { type: 'string', description: 'Optional variation seed. Refused for the fixed benchmark.' },

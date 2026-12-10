@@ -43,8 +43,8 @@ const renderPanel = (props) => render(<MemoryRouter><BenchmarkTaskPanel {...prop
 const catalog = {
   providerPolicy: 'local-free',
   tasks: [
-    { id: 'story-baseline-v3', label: 'The Last Resort: fixed benchmark', summary: 'Locked brief.', acceptsSeed: false, assetMode: 'music', storyChallenge: 'last-resort' },
-    { id: 'story-last-resort-variations-v2', label: 'The Last Resort: variations', summary: 'Each model writes a variation.', acceptsSeed: true, assetMode: 'music', storyChallenge: 'last-resort-variations' },
+    { id: 'story-baseline-v4', label: 'The Last Resort: fixed benchmark', summary: 'Locked brief.', acceptsSeed: false, assetMode: 'music', storyChallenge: 'last-resort' },
+    { id: 'story-last-resort-variations-v3', label: 'The Last Resort: variations', summary: 'Each model writes a variation.', acceptsSeed: true, assetMode: 'music', storyChallenge: 'last-resort-variations' },
   ],
 };
 
@@ -56,15 +56,18 @@ describe('BenchmarkTaskPanel', () => {
     const user = userEvent.setup();
     renderPanel({ providerId: 'codex', model: 'gpt-5.6-terra', effort: 'high' });
     expect(await screen.findByRole('heading', { name: 'Benchmark task' })).toBeTruthy();
-    expect(screen.getByText(/150-second film/i)).toBeTruthy();
+    expect(screen.getByText(/30, 60, 90 or 150 seconds/i)).toBeTruthy();
     expect(screen.queryByLabelText(/Variation seed/)).toBeNull();
-    await user.selectOptions(screen.getByLabelText('Task'), 'story-last-resort-variations-v2');
+    await user.selectOptions(screen.getByLabelText('Task'), 'story-last-resort-variations-v3');
     expect(screen.getByLabelText(/Variation seed/)).toBeTruthy();
-    await user.selectOptions(screen.getByLabelText('Task'), 'story-baseline-v3');
+    await user.selectOptions(screen.getByLabelText('Task'), 'story-baseline-v4');
+    expect(screen.getByLabelText('Length')).toHaveProperty('value', '30');
+    await user.selectOptions(screen.getByLabelText('Length'), '90');
     await user.selectOptions(screen.getByLabelText('This run'), 'allow-paid');
     await user.click(screen.getByRole('button', { name: 'Run benchmark' }));
     expect(api.startCodeAnimationTask).toHaveBeenCalledWith({
-      taskId: 'story-baseline-v3',
+      taskId: 'story-baseline-v4',
+      durationSec: 90,
       routes: [{ providerId: 'codex', model: 'gpt-5.6-terra', effort: 'high' }],
       providerPolicy: 'allow-paid',
     }, { silent: true });

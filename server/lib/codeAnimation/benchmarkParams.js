@@ -8,11 +8,24 @@
 import { z } from '../schema/index.js';
 
 export const CODE_ANIMATION_BENCHMARK_TASK_IDS = Object.freeze([
-  'story-baseline-v3',
-  'story-last-resort-variations-v2',
+  'story-baseline-v4',
+  'story-last-resort-variations-v3',
 ]);
-export const CODE_ANIMATION_FIXED_BENCHMARK_ID = 'story-baseline-v3';
-export const CODE_ANIMATION_VARIATIONS_ID = 'story-last-resort-variations-v2';
+export const CODE_ANIMATION_FIXED_BENCHMARK_ID = 'story-baseline-v4';
+export const CODE_ANIMATION_VARIATIONS_ID = 'story-last-resort-variations-v3';
+// Film lengths each task is written for. Mirrors HTML_STORY_LAST_RESORT_DURATIONS (tests keep them equal).
+export const CODE_ANIMATION_BENCHMARK_DURATIONS = Object.freeze([30, 60, 90, 150]);
+export const CODE_ANIMATION_BENCHMARK_DEFAULT_DURATION = 30;
+
+// Schedules saved with the 150 s v3 task ids keep running, at 150 s, on the current story.
+const SUPERSEDED_TASK_IDS = Object.freeze({
+  'story-baseline-v3': CODE_ANIMATION_FIXED_BENCHMARK_ID,
+  'story-last-resort-variations-v2': CODE_ANIMATION_VARIATIONS_ID,
+});
+const upgradeSupersededTask = (raw) => {
+  const current = raw && typeof raw === 'object' ? SUPERSEDED_TASK_IDS[raw.taskId] : undefined;
+  return current ? { ...raw, taskId: current, durationSec: raw.durationSec ?? 150 } : raw;
+};
 
 export const CREATIVE_PROVIDER_LOCAL_FREE = 'local-free';
 export const CREATIVE_PROVIDER_PAID = 'paid';
@@ -34,8 +47,9 @@ const benchmarkRouteSchema = z.object({
 }).strict();
 
 /** What a schedule may store. A fixed benchmark cannot carry a seed. */
-export const codeAnimationBenchmarkParamsSchema = z.object({
+export const codeAnimationBenchmarkParamsSchema = z.preprocess(upgradeSupersededTask, z.object({
   taskId: z.enum(CODE_ANIMATION_BENCHMARK_TASK_IDS).default(CODE_ANIMATION_FIXED_BENCHMARK_ID),
+  durationSec: z.coerce.number().int().refine((value) => CODE_ANIMATION_BENCHMARK_DURATIONS.includes(value), 'choose 30, 60, 90 or 150 seconds').optional(),
   providerPolicy: z.enum(CREATIVE_PROVIDER_POLICIES).optional(),
   seed: z.string().trim().min(1).max(2000).optional(),
   models: z.array(benchmarkModelSchema).max(8).optional(),
@@ -44,7 +58,7 @@ export const codeAnimationBenchmarkParamsSchema = z.object({
   if (body.seed && !ACCEPTS_SEED.has(body.taskId)) {
     ctx.addIssue({ code: 'custom', message: 'The fixed benchmark does not take a seed', path: ['seed'] });
   }
-});
+}));
 
 /** A start request: the schedule bag plus at least one model or provider route. */
 export const codeAnimationTaskStartSchema = codeAnimationBenchmarkParamsSchema.refine(
