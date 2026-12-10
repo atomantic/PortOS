@@ -95,6 +95,19 @@ describe('XSavedPanel', () => {
     expect(api.runXSavedAction).toHaveBeenCalledWith(account.id, '42', { action: 'add-to-mood-board', boardId: 'mb-1' }, { silent: true });
   });
 
+  it('defaults to ignoring likes on replies to the watched account and persists switching it off', async () => {
+    const user = userEvent.setup();
+    const updated = { ...watch, ignoreOwnReplyLikes: false };
+    api.updateXSavedWatch.mockResolvedValue(updated);
+    api.getXSaved.mockResolvedValueOnce({ watch, posts: [] }).mockResolvedValue({ watch: updated, posts: [] });
+    renderPanel();
+    const related = await screen.findByRole('checkbox', { name: 'Ignore likes on replies to your posts' });
+    expect(related).toBeChecked();
+    await user.click(related);
+    expect(api.updateXSavedWatch).toHaveBeenCalledExactlyOnceWith(account.id, { ignoreOwnReplyLikes: false }, { silent: true });
+    await waitFor(() => expect(related).not.toBeChecked());
+  });
+
   it('saves watch settings as they change', async () => {
     const user = userEvent.setup();
     api.updateXSavedWatch.mockResolvedValue({ ...watch, enabled: true });

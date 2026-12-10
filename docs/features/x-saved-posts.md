@@ -8,6 +8,8 @@ PortOS reads `x.com/<you>/likes` and `x.com/i/bookmarks` in its own managed brow
 
 The watch is off until you turn on **Watch automatically**. Pick likes, bookmarks or both, and how often to check (15 minutes to daily). **Check now** runs a check at any time. The first successful read of each source (likes, bookmarks) records what you had already saved there as **Saved before watching**, so turning the watch on, or adding a source later, does not act on years of old saves. Every read first confirms the PortOS browser is signed in as this account and stops with a hint if it is not, so another account's bookmarks never land here. Paste any post URL into **Add post** to run it through the checklist by hand.
 
+**Ignore likes on replies to your posts** is on by default per X account. A like alone does not queue a reply whose parent belongs to that account. Bookmark the reply or add its URL manually to include it. Turning the filter off restores eligible likes on the next check. Existing tasks and completed history stay intact. Replies whose parent author could not be verified are kept.
+
 ## The checklist
 
 Each new post is inspected through X's public post endpoint for a video, images, links and code repositories. That gives a suggested checklist:
