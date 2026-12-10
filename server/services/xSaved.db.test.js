@@ -58,18 +58,39 @@ describe.skipIf(!runDb)('saved X post watch', () => {
 
     browser.executeXBrowserRead.mockResolvedValue({ posts: [post('100'), post('101')] });
     const first = await xSaved.checkSavedPosts(accountId);
-    expect(first).toMatchObject({ added: 2, baseline: true });
+    expect(first).toMatchObject({ added: 0, baseline: 2 });
     expect(cos.addTask).not.toHaveBeenCalled();
     expect((await xSaved.listSavedPosts(accountId, { state: 'baseline' })).map((p) => p.remoteId).sort()).toEqual(['100', '101']);
 
     browser.executeXBrowserRead.mockResolvedValue({ posts: [post('102'), post('100')] });
     const second = await xSaved.checkSavedPosts(accountId);
-    expect(second).toMatchObject({ added: 1, baseline: false, triage: { mode: 'agent', queued: 1, taskId: 'task-x-saved-1' } });
+    expect(second).toMatchObject({ added: 1, baseline: 0, triage: { mode: 'agent', queued: 1, taskId: 'task-x-saved-1' } });
     expect(cos.addTask).toHaveBeenCalledTimes(1);
     expect(cos.addTask.mock.calls[0][0]).toMatchObject({ noCodeOutput: true, metadata: { xSaved: { accountId, action: 'triage', remoteIds: ['102'] } } });
     const [triaging] = await xSaved.listSavedPosts(accountId, { state: 'triaging' });
     expect(triaging).toMatchObject({ remoteId: '102', triageTaskId: 'task-x-saved-1', signals: { readable: true, hasVideo: true } });
     expect(triaging.suggestions.map((s) => s.action)).toEqual(['download-video', 'study-video-style']);
+  });
+
+  it('baselines each source on its own first successful read', async () => {
+    const other = randomUUID();
+    await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example two', $2)`, [other, `${handle}b`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like', 'bookmark'], triage: 'agent' });
+      browser.executeXBrowserRead.mockImplementation(async (_name, { kind }) => {
+        if (kind === 'bookmark') throw new Error('Sign in to X in the PortOS browser');
+        return { posts: [post('200')] };
+      });
+      await expect(xSaved.checkSavedPosts(other)).resolves.toMatchObject({ added: 0, baseline: 1 });
+
+      // Bookmarks recover with historical saves: recorded, not triaged.
+      browser.executeXBrowserRead.mockImplementation(async (_name, { kind }) => ({ posts: kind === 'bookmark' ? [post('300'), post('301')] : [post('200')] }));
+      await expect(xSaved.checkSavedPosts(other)).resolves.toMatchObject({ added: 0, baseline: 2 });
+      expect(cos.addTask).not.toHaveBeenCalled();
+      expect((await xSaved.listSavedPosts(other, { state: 'baseline' })).map((p) => p.remoteId).sort()).toEqual(['200', '300', '301']);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
   });
 
   it('releases posts a finished triage task left undecided without re-queuing them', async () => {

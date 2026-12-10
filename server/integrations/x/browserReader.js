@@ -92,6 +92,15 @@ export const SAVED_EXPRESSION = `(() => new Promise(async (resolve) => {
     || Boolean(document.querySelector('input[autocomplete="current-password"], [data-testid="loginButton"]'));
   for (let i = 0; i < 24 && !document.querySelector('article') && !loginRequired(); i++) await sleep(250);
   if (loginRequired()) { resolve({ loginRequired: true, posts: [], url: location.href }); return; }
+  // The signed-in account, from X's own navigation: bookmarks live at one URL
+  // for every account, so the caller must match this to the requested handle.
+  const activeHandle = () => {
+    const profile = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href') || '';
+    const fromProfile = profile.match(/^\\/([A-Za-z0-9_]{1,15})$/)?.[1];
+    if (fromProfile) return fromProfile;
+    const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')?.innerText || '';
+    return switcher.match(/@([A-Za-z0-9_]{1,15})/)?.[1] || '';
+  };
   const seen = new Map();
   for (let i = 0; i < 6; i++) {
     for (const post of postRows()) if (!seen.has(post.remoteId)) seen.set(post.remoteId, post);
@@ -100,7 +109,7 @@ export const SAVED_EXPRESSION = `(() => new Promise(async (resolve) => {
     await sleep(600);
   }
   window.scrollTo(0, 0);
-  resolve({ loginRequired: false, posts: [...seen.values()], url: location.href });
+  resolve({ loginRequired: false, activeHandle: activeHandle(), posts: [...seen.values()], url: location.href });
 }))()`;
 
 export const PEOPLE_EXPRESSION = `(() => ({
@@ -206,6 +215,14 @@ export async function readSaved({ kind, username }) {
       }
       throw error;
     });
+  // Fail closed unless the browser is provably signed in as this account:
+  // another account's private saves must never land under this one.
+  const active = normalizedHandle(result.activeHandle);
+  if (!active || active !== username.trim().toLowerCase()) {
+    throw Object.assign(new Error(active
+      ? `The PortOS browser is signed in to X as a different account. Switch it to @${username.trim()} and check again`
+      : `Could not confirm the PortOS browser is signed in to X as @${username.trim()}`), { code: 'X_ACCOUNT_MISMATCH' });
+  }
   return { posts: normalizePosts(result.posts).slice(0, MAX_SAVED_POSTS) };
 }
 

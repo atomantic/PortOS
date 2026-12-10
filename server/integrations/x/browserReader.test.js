@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const navigateToUrlPinned = vi.fn();
 vi.mock('../../services/browserService.js', () => ({ navigateToUrlPinned }));
 
-const { readLatest, readPeople, readProfile } = await import('./browserReader.js');
+const { readLatest, readPeople, readProfile, readSaved } = await import('./browserReader.js');
 
 const page = (url, evalResult) => ({ id: 'page-1', url, evalResult });
 
@@ -76,5 +76,20 @@ describe('X browser read transport', () => {
 
     navigateToUrlPinned.mockResolvedValueOnce(page('https://x.com/other', { profile: {} }));
     await expect(readProfile('example_user')).rejects.toThrow('different page than the one requested');
+  });
+
+  it('reads saved posts only when the browser is signed in as the requested account', async () => {
+    const saved = { remoteId: '55', authorHandle: 'someone', body: 'saved', sourceUrl: 'https://x.com/someone/status/55' };
+    navigateToUrlPinned.mockResolvedValue(page('https://x.com/i/bookmarks', { loginRequired: false, activeHandle: 'Example_User', posts: [saved] }));
+    await expect(readSaved({ kind: 'bookmark', username: 'example_user' })).resolves.toMatchObject({ posts: [{ remoteId: '55' }] });
+
+    navigateToUrlPinned.mockResolvedValue(page('https://x.com/i/bookmarks', { loginRequired: false, activeHandle: 'other_account', posts: [saved] }));
+    await expect(readSaved({ kind: 'bookmark', username: 'example_user' })).rejects.toMatchObject({ code: 'X_ACCOUNT_MISMATCH' });
+
+    navigateToUrlPinned.mockResolvedValue(page('https://x.com/example_user/likes', { loginRequired: false, activeHandle: '', posts: [saved] }));
+    await expect(readSaved({ kind: 'like', username: 'example_user' })).rejects.toMatchObject({ code: 'X_ACCOUNT_MISMATCH' });
+
+    navigateToUrlPinned.mockResolvedValue(page('https://x.com/i/flow/login', { loginRequired: false, posts: [] }));
+    await expect(readSaved({ kind: 'bookmark', username: 'example_user' })).rejects.toMatchObject({ code: 'X_LOGIN_REQUIRED' });
   });
 });

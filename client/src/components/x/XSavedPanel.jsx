@@ -183,9 +183,11 @@ export default function XSavedPanel({ account }) {
     if (sources.length) saveWatch({ sources });
   };
   const checkNow = () => act('check', checkXSaved(accountId, { silent: true }), (result) => {
-    setNotice(result.baseline
-      ? `Recorded ${result.added} post(s) already saved. New likes and bookmarks from now on go through the checklist.`
-      : `${result.added} new saved post(s).${result.triage?.queued ? ' A CoS agent is triaging them.' : ''}`);
+    setNotice([
+      `${result.added} new saved post(s).`,
+      result.triage?.queued ? 'A CoS agent is triaging them.' : '',
+      result.baseline ? `Recorded ${result.baseline} post(s) you had already saved; new saves from now on go through the checklist.` : '',
+    ].filter(Boolean).join(' '));
     void load(true);
   });
   const addPost = (event) => {

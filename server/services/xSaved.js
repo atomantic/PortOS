@@ -79,7 +79,7 @@ const watchView = (row) => ({
   ...normalizeXSavedWatch(row.saved_watch),
   checkedAt: row.saved_checked_at || null,
   lastError: row.saved_check_error || '',
-  baselineAt: row.saved_baseline_at || null,
+  baselines: row.saved_baselines || {},
 });
 
 async function getAccountRow(accountId) {
@@ -202,34 +202,35 @@ export function checkSavedPosts(accountId, { trigger = 'manual' } = {}) {
 async function checkSavedPostsUnlocked(accountId, trigger) {
   const account = await requireAccountRow(accountId);
   const watch = normalizeXSavedWatch(account.saved_watch);
-  const baseline = !account.saved_baseline_at;
+  const baselines = { ...(account.saved_baselines || {}) };
   const added = [];
+  const recorded = [];
   const errors = [];
   for (const source of watch.sources) {
     const result = await executeXBrowserRead('saved', { kind: source, username: account.username })
       .catch((error) => { errors.push(error?.message || String(error)); return null; });
     if (!result) continue;
+    // Each source baselines on its own first successful read, so a source that
+    // failed earlier or was enabled later never floods triage with old saves.
+    const baseline = !baselines[source];
     for (const post of result.posts) {
-      if (await upsertSaved(accountId, post, source, baseline ? 'baseline' : 'new')) added.push(post.remoteId);
+      if (await upsertSaved(accountId, post, source, baseline ? 'baseline' : 'new')) (baseline ? recorded : added).push(post.remoteId);
     }
+    if (baseline) baselines[source] = new Date().toISOString();
   }
   const succeeded = errors.length < watch.sources.length;
   await query(
-    `UPDATE x_accounts SET saved_checked_at = NOW(), saved_check_error = $2,
-       saved_baseline_at = CASE WHEN $3 THEN COALESCE(saved_baseline_at, NOW()) ELSE saved_baseline_at END
-     WHERE id = $1`,
-    [accountId, errors.join(' · ').slice(0, 500), succeeded],
+    'UPDATE x_accounts SET saved_checked_at = NOW(), saved_check_error = $2, saved_baselines = $3 WHERE id = $1',
+    [accountId, errors.join(' · ').slice(0, 500), toPgJson(baselines)],
   );
-  if (!baseline) {
-    for (const remoteId of added.slice(0, MAX_ENRICH_PER_CHECK)) await enrichPost(accountId, remoteId);
-  }
+  for (const remoteId of added.slice(0, MAX_ENRICH_PER_CHECK)) await enrichPost(accountId, remoteId);
   await releaseFinishedTriage(accountId);
   await prune(accountId);
-  const triage = baseline ? { mode: 'baseline' } : await dispatchTriage(accountId, account, watch);
-  console.log(`🐦 X saved check @${account.username} (${trigger}): ${added.length} new${baseline ? ' (baseline)' : ''}${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
+  const triage = added.length ? await dispatchTriage(accountId, account, watch) : { mode: watch.triage, queued: 0 };
+  console.log(`🐦 X saved check @${account.username} (${trigger}): ${added.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
   notify(accountId);
   if (!succeeded) throw new ServerError(errors[0] || 'Could not read X in the PortOS browser', { status: 502, code: 'X_SAVED_READ_FAILED' });
-  return { added: added.length, baseline, errors, triage };
+  return { added: added.length, baseline: recorded.length, errors, triage };
 }
 
 /** Add one post by URL as if it had just been saved, so any post can be put through the checklist. */

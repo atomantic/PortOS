@@ -56,7 +56,9 @@ export const xDdl = [
   `ALTER TABLE x_accounts ADD COLUMN IF NOT EXISTS saved_watch JSONB NOT NULL DEFAULT '{}'::jsonb`,
   `ALTER TABLE x_accounts ADD COLUMN IF NOT EXISTS saved_checked_at TIMESTAMPTZ`,
   `ALTER TABLE x_accounts ADD COLUMN IF NOT EXISTS saved_check_error TEXT NOT NULL DEFAULT ''`,
-  `ALTER TABLE x_accounts ADD COLUMN IF NOT EXISTS saved_baseline_at TIMESTAMPTZ`,
+  // Per source ({ like, bookmark } → ISO time of its first successful read):
+  // a source's existing saves are recorded as baseline, never triaged.
+  `ALTER TABLE x_accounts ADD COLUMN IF NOT EXISTS saved_baselines JSONB NOT NULL DEFAULT '{}'::jsonb`,
   `CREATE TABLE IF NOT EXISTS x_saved_posts (
     account_id UUID NOT NULL REFERENCES x_accounts (id) ON DELETE CASCADE,
     remote_id TEXT NOT NULL,
