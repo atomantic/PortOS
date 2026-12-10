@@ -87,7 +87,7 @@ import { ensurePageFile, removeRunFiles, writePageFile } from './pageFiles.js';
 import { getMtplxServerStatus, isMtplxProvider, runOnMtplxCheckpoint } from '../mtplxServerManager.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { getProviderById } from '../provider/providers.js';
-import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_BASELINE_V2, HTML_STORY_CHALLENGES, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, htmlStoryChallenge, htmlStoryMusicChoice, htmlStoryRequests, htmlStoryDirectedRenderPrompt, htmlStoryRunLabel } from '../../lib/htmlStoryBench.js';
+import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_BASELINE_V2, HTML_STORY_BASELINE_V3, HTML_STORY_CHALLENGES, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, htmlStoryChallenge, htmlStoryMusicChoice, htmlStoryRequests, htmlStoryDirectedRenderPrompt, htmlStoryRunLabel } from '../../lib/htmlStoryBench.js';
 import { HTML_BRIEF_MAX_CHARS, htmlPagePromptParts, htmlPagePrompt } from '../../lib/htmlPageBench.js';
 import { createRun, mutateRun } from './db.js';
 import { listRuns, listSelectableModels, pageFile, readRun, removeRun, resumeRun, startRuns } from './index.js';
@@ -867,11 +867,21 @@ describe('resumeRun', () => {
 
 describe('animated story challenges', () => {
   it('offers The Last Resort, keeps Relay Nine labeled, and fits the variation seed in the brief cap', () => {
-    expect(HTML_STORY_CHALLENGES.map((c) => c.id)).toEqual([HTML_STORY_BASELINE, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_DIRECTOR]);
+    expect(HTML_STORY_CHALLENGES.map((c) => c.id)).toEqual([
+      ...[30, 60, 90, 150].map((d) => `story-baseline-v4-${d}s`),
+      ...[30, 60, 90, 150].map((d) => `story-last-resort-variations-v3-${d}s`),
+      HTML_STORY_DIRECTOR,
+    ]);
+    expect(HTML_STORY_BASELINE).toBe('story-baseline-v4-30s');
+    expect(HTML_STORY_LAST_RESORT_VARIATIONS).toBe('story-last-resort-variations-v3-30s');
     expect(htmlStoryRunLabel(HTML_STORY_BASELINE_V1)).toBe('Story baseline v1');
     expect(htmlStoryRunLabel(HTML_STORY_BASELINE_V2)).toBe('The Last Resort (50 s)');
-    expect(htmlStoryRunLabel(HTML_STORY_BASELINE)).toBe('The Last Resort');
-    expect(htmlStoryRunLabel(HTML_STORY_LAST_RESORT_VARIATIONS)).toBe('The Last Resort variations');
+    expect(htmlStoryRunLabel(HTML_STORY_BASELINE_V3)).toBe('The Last Resort v3 (150 s)');
+    expect(htmlStoryRunLabel(HTML_STORY_BASELINE)).toBe('The Last Resort (30 s)');
+    expect(htmlStoryRunLabel(HTML_STORY_LAST_RESORT_VARIATIONS)).toBe('The Last Resort variations (30 s)');
+    for (const challenge of HTML_STORY_CHALLENGES.filter((c) => c.mode === 'director')) {
+      expect(challenge.brief.length).toBeLessThanOrEqual(HTML_BRIEF_MAX_CHARS);
+    }
     expect(htmlStoryRunLabel(HTML_STORY_DIRECTOR)).toBe('Story director v1');
     expect(htmlStoryChallenge(HTML_STORY_BASELINE_V1).brief).toContain('Last Light at Relay Nine');
     const seed = HTML_STORY_CHALLENGES.find((c) => c.id === HTML_STORY_LAST_RESORT_VARIATIONS).brief;
@@ -890,12 +900,19 @@ describe('animated story challenges', () => {
     const [one, two] = await Promise.all([settled(first.id), settled(second.id)]);
     expect(requests.render).toContain('The Last Resort');
     expect(requests.render).toContain('EXECUTE LAST_RESORT');
-    expect(requests.render).toContain('DEER 0.91');
-    expect(requests.render).toContain('HUMAN CHILD 0.94');
+    expect(requests.render).toContain('tilt-shift miniature');
+    expect(requests.render).toContain('No people until the village');
+    expect(requests.render).not.toMatch(/HUMAN CHILD|DEER 0\.91|point-cloud/);
     expect(requests.render).not.toContain('Last Light at Relay Nine');
     expect(requests.render).toContain('window.renderAudio()');
-    expect(requests.render).toContain('7,200,000 sample frames');
-    expect(requests.render).toContain('[0, 150]');
+    expect(requests.render).toContain('1,440,000 sample frames');
+    expect(requests.render).toContain('[0, 30]');
+    expect(requests.render).toContain('flowers release and fall');
+    const long = htmlStoryRequests('story-baseline-v4-150s').render;
+    expect(long).toContain('7,200,000 sample frames');
+    expect(long).toContain('before 100.0 s');
+    expect(htmlStoryRequests(HTML_STORY_BASELINE_V3).render).toContain('7,200,000 sample frames');
+    expect(htmlStoryRequests(HTML_STORY_BASELINE_V3).render).toContain('[0, 150]');
     expect(requests.render).toContain('__MUSIC_CHOICE__');
     expect(requests.render).toContain('walzer');
     expect(htmlStoryRequests(HTML_STORY_BASELINE_V2).render).toContain('2,400,000 sample frames');

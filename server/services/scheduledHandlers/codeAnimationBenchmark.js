@@ -43,6 +43,7 @@ export async function run({ params, job } = {}) {
     const { startCodeAnimationTask } = await import('../codeAnimation/tasks.js');
     const started = await startCodeAnimationTask({
       taskId: spec.taskId,
+      ...(spec.durationSec ? { durationSec: spec.durationSec } : {}),
       models,
       routes,
       ...(spec.seed ? { seed: spec.seed } : {}),

@@ -1,5 +1,5 @@
 /**
- * Starts a named Code Animation task. The Last Resort benchmark queues the HTML Pages story run so the locked brief is not retyped.
+ * Starts a named Code Animation task. The Last Resort benchmark queues the HTML Pages story run at the chosen length so the locked brief is not retyped.
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
@@ -8,6 +8,7 @@ import {
   CODE_ANIMATION_TASKS,
   codeAnimationAssetMode,
   codeAnimationTask,
+  codeAnimationTaskChallenge,
   presentCodeAnimationTask,
 } from '../../lib/codeAnimation/tasks.js';
 import { CREATIVE_PROVIDER_POLICIES, CREATIVE_PROVIDER_POLICY_DEFAULT } from '../../lib/codeAnimation/benchmarkParams.js';
@@ -35,7 +36,7 @@ export async function describeCodeAnimationTasks() {
  * Queue the benchmark for the selected local models and provider routes.
  * Provider policy is checked before any model is called. The benchmark may use music tools; picture stays in the document.
  */
-export async function startCodeAnimationTask({ taskId, models = [], routes = [], seed, providerPolicy }, deps = {}) {
+export async function startCodeAnimationTask({ taskId, durationSec, models = [], routes = [], seed, providerPolicy }, deps = {}) {
   const task = codeAnimationTask(taskId);
   if (!task) throw fail(400, 'UNKNOWN_TASK', `Unknown code animation task: ${taskId}`);
   const mode = codeAnimationAssetMode(task.assetMode);
@@ -60,15 +61,16 @@ export async function startCodeAnimationTask({ taskId, models = [], routes = [],
     await enforceCodeAnimationProvider({ kind: 'llm', provider }, policy);
   }
 
+  const storyChallenge = codeAnimationTaskChallenge(task, durationSec);
   const runs = await startRuns({
     models,
     routes,
-    storyChallenge: task.storyChallenge,
+    storyChallenge,
     ...(task.acceptsSeed && seed ? { pages: [seed] } : {}),
   });
   console.log(`🎞️ Code animation task ${task.id} queued ${runs.length} run${runs.length === 1 ? '' : 's'} (${mode.id}, ${policy})`);
   return {
-    task: presentCodeAnimationTask(task),
+    task: presentCodeAnimationTask(task, durationSec),
     assetMode: mode.id,
     allowsAssets: false,
     tools: mode.tools,
