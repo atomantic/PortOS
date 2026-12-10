@@ -32,6 +32,14 @@ export const RETIRED_FEATURES = Object.freeze([
       'beeper_accounts', 'tribe_identities',
     ]),
   }),
+  Object.freeze({
+    id: 'walzer',
+    label: 'Walzer music engine',
+    retiredIn: 'v4.0.0',
+    description: 'Sound samples downloaded for the Walzer code music language. Songs saved from it stay on their tracks and open in PortOS Synth.',
+    dataDirs: Object.freeze(['cache/walzer-samples']),
+    tables: Object.freeze([]),
+  }),
 ]);
 
 export const RETIRED_FEATURE_IDS = Object.freeze(RETIRED_FEATURES.map(({ id }) => id));

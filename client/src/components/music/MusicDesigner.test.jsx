@@ -406,7 +406,7 @@ describe('<MusicDesigner>', () => {
       const panel = await screen.findByTestId('code-panel');
       expect(panel).toHaveAttribute('data-track', 'track-saved');
       expect(panel).toHaveAttribute('data-description', 'Neon synthwave.');
-      expect(screen.getByText(/writes the code \(Strudel, Tone\.js, SuperCollider or Walzer\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/writes the code \(Strudel, Tone\.js, SuperCollider or PortOS Synth\)/i)).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('tab', { name: /audio model/i }));
       expect(await screen.findByTestId('gen-panel')).toBeInTheDocument();
@@ -416,7 +416,7 @@ describe('<MusicDesigner>', () => {
 
   it('opens a command demo link as a scratch session without resuming the active draft', async () => {
     window.localStorage.setItem('portos.musicDesigner.activeDraft', 'track-old');
-    renderAt('/music/generate/render?engine=code&lang=walzer&demo=1');
+    renderAt('/music/generate/render?engine=code&lang=synth&demo=1');
     const panel = await screen.findByTestId('code-panel');
     expect(panel).toHaveAttribute('data-track', '');
     expect(panel).toHaveAttribute('data-demo', 'true');
@@ -424,17 +424,17 @@ describe('<MusicDesigner>', () => {
     expect(window.localStorage.getItem('portos.musicDesigner.activeDraft')).toBe('track-old');
   });
 
-  it('hands a Walzer demo link to the code panel and drops demo once it is loaded', async () => {
+  it('hands a demo link to the code panel and drops demo once it is loaded', async () => {
     getTrack.mockResolvedValue({
       id: 'track-saved', title: 'Named Track', concept: 'x', prompt: '', lyrics: '',
     });
-    renderAt('/music/generate/render?trackId=track-saved&engine=code&lang=walzer&demo=1');
+    renderAt('/music/generate/render?trackId=track-saved&engine=code&lang=synth&demo=1');
     const panel = await screen.findByTestId('code-panel');
-    expect(panel).toHaveAttribute('data-language', 'walzer');
+    expect(panel).toHaveAttribute('data-language', 'synth');
     expect(panel).toHaveAttribute('data-demo', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'demo loaded' }));
     await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('demo='));
-    expect(screen.getByTestId('location')).toHaveTextContent('lang=walzer');
+    expect(screen.getByTestId('location')).toHaveTextContent('lang=synth');
     expect(screen.getByTestId('code-panel')).toHaveAttribute('data-demo', 'false');
   });
 

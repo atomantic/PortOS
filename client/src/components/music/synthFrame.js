@@ -9,8 +9,7 @@
  * back the plain JSON score; it never makes sound. The page validates that
  * score (`songSynthScore.js`) and owns playback (`synthPlayer.js`).
  *
- * Protocol (postMessage; every message carries `source: SYNTH_FRAME_SOURCE`),
- * the same one the Walzer frame speaks:
+ * Protocol (postMessage; every message carries `source: SYNTH_FRAME_SOURCE`):
  *   panel → frame  { type: 'compile', code, requestId }
  *   frame → panel  { type: 'ready' }
  *                  { type: 'compiled', requestId, result }

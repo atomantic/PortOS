@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { RotateCcw } from '../icons';
+import { useNavigate } from '../../lib/router/index.js';
 import HtmlPreviewFrame from './HtmlPreviewFrame';
 import PageFileActions from './PageFileActions';
 import PagePrompts from './PagePrompts';
@@ -18,13 +20,16 @@ export const galleryEntries = (runs) => (runs || [])
   .filter(({ page }) => page.bytes > 0 || page.error)
   .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
+const RUN_ACTIVE = new Set(['queued', 'generating']);
 const modelKey = (run) => `${run.backend}:${run.route?.providerId ?? ''}:${run.modelId}`;
 const sourceLabel = (run) => [
   run.route ? [run.route.providerName, run.route.effort].filter(Boolean).join(' · ') : run.backend,
   htmlPagesToolLabel(run),
 ].filter(Boolean).join(' · ');
 
-function GalleryCard({ entry, loadRun, inComparison, compareFull, onCompare }) {
+function GalleryCard({ entry, loadRun, inComparison, compareFull, onCompare, pagePath, onRetry }) {
+  const navigate = useNavigate();
+  const [retrying, setRetrying] = useState(false);
   const { run, page, index, at } = entry;
   const ref = useRef(null);
   const [visible, setVisible] = useState(false);
@@ -54,7 +59,7 @@ function GalleryCard({ entry, loadRun, inComparison, compareFull, onCompare }) {
   return (
     <li ref={ref} className="flex min-w-0 flex-col gap-2 rounded-xl border border-port-border bg-port-card p-3">
       {full?.page.html
-        ? <HtmlPreviewFrame html={full.page.html} title={title} />
+        ? <HtmlPreviewFrame html={full.page.html} title={title} onExpand={pagePath ? () => navigate(pagePath(run.id, index)) : undefined} />
         : (
           <div className="flex aspect-[16/10] items-center justify-center rounded-lg border border-dashed border-port-border bg-port-bg text-xs text-gray-500">
             {failed ? 'Could not load this page' : (full || !hasHtml ? 'No HTML came back for this page' : 'Loading…')}
@@ -73,6 +78,17 @@ function GalleryCard({ entry, loadRun, inComparison, compareFull, onCompare }) {
       {full && <PagePrompts run={full.run} page={full.page} index={index} label={title} />}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
         <span className={`text-[11px] ${page.passed === page.total ? 'text-port-success' : 'text-port-warning'}`}>{page.passed}/{page.total} checks</span>
+        {onRetry && page.passed !== page.total && !RUN_ACTIVE.has(run.status) && (
+          <button
+            type="button"
+            disabled={retrying}
+            onClick={async () => { setRetrying(true); await onRetry(run.id); setRetrying(false); }}
+            title="Restore a cut page from its saved log, or regenerate the pages that failed"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-40"
+          >
+            <RotateCcw size={13} aria-hidden="true" /> {retrying ? 'Retrying…' : 'Retry'}
+          </button>
+        )}
         {hasHtml && <PageFileActions runId={run.id} index={index} label={title} />}
         <button type="button" onClick={() => onCompare(run.id)} disabled={!inComparison && compareFull} aria-pressed={inComparison} aria-label={`${inComparison ? 'In comparison' : 'Compare'}: the ${run.modelId} run`} className={`min-h-[44px] rounded border px-3 text-xs ${inComparison ? 'border-port-accent bg-port-accent/10 text-white' : 'border-port-border text-gray-300 hover:border-port-accent'} disabled:opacity-40`}>
           {inComparison ? 'In comparison' : 'Compare run'}
@@ -85,7 +101,7 @@ function GalleryCard({ entry, loadRun, inComparison, compareFull, onCompare }) {
 /**
  * Every page the bench has stored, newest first, with the model, when it finished, how long it took, its tok/s and its token count, and the prompt and plan behind it to copy. Filter by model; open a page full size from its frame, download it or copy its file path, or add its run to the comparison.
  */
-export default function HtmlPageGallery({ runs, compareIds, compareFull, onCompare }) {
+export default function HtmlPageGallery({ runs, compareIds, compareFull, onCompare, pagePath, onRetry }) {
   const [model, setModel] = useState('');
   const [shown, setShown] = useState(PAGE_SIZE);
   // One full-run read per run version, shared by that run's cards; a resumed run gets a new updatedAt and reloads.
@@ -123,7 +139,7 @@ export default function HtmlPageGallery({ runs, compareIds, compareFull, onCompa
       </div>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {filtered.slice(0, shown).map((entry) => (
-          <GalleryCard key={`${entry.run.id}:${entry.index}`} entry={entry} loadRun={loadRun} inComparison={compareIds.includes(entry.run.id)} compareFull={compareFull} onCompare={onCompare} />
+          <GalleryCard key={`${entry.run.id}:${entry.index}`} entry={entry} loadRun={loadRun} inComparison={compareIds.includes(entry.run.id)} compareFull={compareFull} onCompare={onCompare} pagePath={pagePath} onRetry={onRetry} />
         ))}
       </ul>
       {filtered.length > shown && (

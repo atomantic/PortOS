@@ -3,7 +3,7 @@ import { htmlStoryMusicChoice, htmlStoryRunLabel } from '../../../server/lib/htm
 import { htmlPagesAllowToolsByDefault, htmlPagesToolAccessForced, htmlPagesToolLabel } from '../../../server/lib/htmlPagesToolAccess.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useLocation, useNavigate, useSearchParams } from '../lib/router/index.js';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { GalleryVertical, LayoutGrid, List, LoaderCircle, Play, Plus, RotateCcw, SquarePen, Trash2, X } from '../components/icons';
 import { useSocketResource } from '../hooks/useSocketResource';
 import PageHeader from '../components/PageHeader';
@@ -13,6 +13,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import EmptyState from '../components/EmptyState';
 import HtmlPreviewFrame from '../components/htmlPages/HtmlPreviewFrame';
 import HtmlPageGallery from '../components/htmlPages/HtmlPageGallery';
+import HtmlPagePlayer from '../components/htmlPages/HtmlPagePlayer';
 import PageFileActions from '../components/htmlPages/PageFileActions';
 import PagePrompts from '../components/htmlPages/PagePrompts';
 import RunStatusChip, { isActiveRun as isActive } from '../components/htmlPages/RunStatusChip';
@@ -29,6 +30,7 @@ const CATALOG_EVENTS = ['providers:changed'];
 const MAX_COMPARE = 4;
 // Three routed tabs: the run form, the stored runs as cards, and one gallery of every page. `?view=gallery`, the gallery's old deep link, lands on the Gallery tab.
 const TABS = buildPageNavTabs(getPageNavTabs('html-pages'), { create: { icon: SquarePen }, runs: { icon: List }, gallery: { icon: LayoutGrid } }, 'HTML Pages');
+const galleryPath = '/html-pages/gallery';
 const tabForPath = (pathname) => TABS.find((t) => t.id !== 'create' && (pathname === t.to || pathname.startsWith(`${t.to}/`)))?.id ?? 'create';
 // Mirrors HTML_PAGES_MAX_MODELS on the server: local models and provider routes together.
 const MAX_TARGETS = 8;
@@ -472,6 +474,9 @@ export default function HtmlPages() {
   const [searchParams, setSearchParams] = useSearchParams();
   const compareIds = useMemo(() => (searchParams.get('compare') || '').split(',').filter(Boolean).slice(0, MAX_COMPARE), [searchParams]);
   const tab = tabForPath(pathname);
+  // A page's player is its own deep link: /html-pages/gallery/<run>/<page number>.
+  const { runId: playerRunId, page: playerPage } = useParams();
+  const playerIndex = Number.parseInt(playerPage, 10) - 1;
   const legacyGallery = tab === 'create' && searchParams.get('view') === 'gallery';
 
   const { data: runs, loading, error, refetch, updateData } = useSocketResource(
@@ -497,7 +502,9 @@ export default function HtmlPages() {
   // Keeps the pages the run already finished and asks only for the rest, with the prompts it recorded.
   const resume = async (id) => {
     const queued = await resumeHtmlPageRun(id, { silent: true }).catch((err) => { toast.error(err?.message || 'Could not resume that run'); return null; });
-    if (queued) updateData((prev) => (prev || []).map((r) => (r.id === id ? queued : r)));
+    if (!queued) return;
+    updateData((prev) => (prev || []).map((r) => (r.id === id ? queued : r)));
+    if (queued.status === 'complete') toast.success('Restored from the saved run log');
   };
 
   const started = (created) => {
@@ -540,7 +547,7 @@ export default function HtmlPages() {
               <EmptyState icon={GalleryVertical} title="No runs yet" message="Pick a model on the Create tab and run the pages." />
             )}
             {!error && runs && runs.length > 0 && tab === 'gallery' && (
-              <HtmlPageGallery runs={runs} compareIds={compareIds} compareFull={compareFull} onCompare={toggle} />
+              <HtmlPageGallery runs={runs} compareIds={compareIds} compareFull={compareFull} onCompare={toggle} pagePath={(runId, index) => `${galleryPath}/${encodeURIComponent(runId)}/${index + 1}${search}`} onRetry={resume} />
             )}
             {!error && runs && runs.length > 0 && tab === 'runs' && (
               <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -552,6 +559,9 @@ export default function HtmlPages() {
           </section>
         )}
       </div>
+      {playerRunId && playerIndex >= 0 && (
+        <HtmlPagePlayer runId={playerRunId} index={playerIndex} link={`${galleryPath}/${encodeURIComponent(playerRunId)}/${playerIndex + 1}`} onClose={() => navigate(`${galleryPath}${search}`)} />
+      )}
     </PageLayout>
   );
 }

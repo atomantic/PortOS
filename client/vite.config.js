@@ -8,7 +8,6 @@ import { resolveBundleNodeEnv } from '../lib/viteBuildEnv.js';
 import { bundleReport } from './vite.bundleReport.js';
 import { CHUNK_GROUPS } from './vite.chunkGroups.js';
 import { splitIcons } from './vite.splitIcons.js';
-import { walzerAssets } from './vite.walzerAssets.js';
 import { CLIENT_FS_ALLOW } from './vite.fsAllow.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER, devProxyForwardedOrigin } from '../lib/portosAuthCore.js';
 import {
@@ -251,7 +250,6 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       react(),
       splitIcons(),
-      walzerAssets(CONFIG_DIR),
       guardInitialApiBundle(),
       command === 'build' && ANALYZE_BUNDLE && bundleReport(),
     ].filter(Boolean),
