@@ -13,6 +13,9 @@
 
 import { normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
 import { PERSISTENT_MIND_WAKE_SIGNAL_IDS, normalizePersistentMindWakeSignals } from '../../lib/persistent/persistentMindWakeSignals.js';
+import { limitWindowExpired, normalizeResetAt } from '../../lib/quotaReset.js';
+import { isLimitStale } from '../../lib/quotaWindows.js';
+import { PROVIDER_FAMILIES } from '../../lib/provider/providerFamilies.js';
 
 const listLine = (values) => values.filter(Boolean).join(', ');
 
@@ -111,7 +114,40 @@ ${sections.join('\n\n')}`;
 
 /** One wake's queued-signals section: reads every signal and renders the enabled ones. */
 export async function readPersistentMindWakeSignalsPrompt(root) {
-  return buildPersistentMindWakeSignalsPrompt(await readPersistentMindWakeSignals(root));
+  const [signals, usage] = await Promise.all([
+    readPersistentMindWakeSignals(root),
+    readPersistentMindQuotaPrompt(root).catch(() => '# Provider usage observations\nThe local usage snapshot is unavailable. Do not infer permission from it.'),
+  ]);
+  return [buildPersistentMindWakeSignalsPrompt(signals), usage].filter(Boolean).join('\n\n');
+}
+
+// Only this instance's existing observations. Never invoke a provider or include
+// peer readings, external prose, ids, billing details, or any execution grant.
+async function readPersistentMindQuotaPrompt(root) {
+  if (root?.config?.persistentMindWakeSignals?.includeProviderUsage !== true) return '';
+  const { grokVideoRule } = normalizePersistentMindWakeSignals(root.config.persistentMindWakeSignals);
+  const { readLocalQuotaCards } = await import('../provider/providerQuotaShare.js');
+  const { quotas } = await readLocalQuotaCards();
+  const now = Date.now();
+  const lines = quotas.flatMap((card) => {
+    const family = PROVIDER_FAMILIES.find((entry) => entry.id === card.family);
+    const observed = Date.parse(card.fetchedAt);
+    if (!family || card.supported === false || !Number.isFinite(observed) || observed > now) return [];
+    return card.limits.filter((limit) => Number.isFinite(limit.percentRemaining) && !limitWindowExpired(limit, { now }))
+      .slice(0, 4).map((limit) => {
+        const { epochMs } = normalizeResetAt(limit, { now });
+        const reset = epochMs === null ? null : new Date(epochMs).toISOString();
+        const age = isLimitStale(limit, now - observed) ? '; stale' : '';
+        return `- ${card.family === 'grok' ? 'Grok Build' : family.label}: ${limit.percentRemaining}% remaining; observed ${new Date(observed).toISOString()}${age}; resets ${reset || 'at an unknown time'}`;
+      });
+  });
+  return [
+    '# Provider usage observations',
+    'Read-only, last known values from this instance, for planning only. They may have changed and are not permission to spend. Grok Build observations do not verify the matching Grok Imagine video allowance; do not use them to authorize video.',
+    `Grok video planning threshold: more than ${grokVideoRule.normalAbove}% remaining${grokVideoRule.withinHours
+      ? `, or at least ${grokVideoRule.nearResetAtLeast}% with the reset within ${grokVideoRule.withinHours} hours` : ''}. This is not an execution grant.`,
+    ...(lines.length ? lines : ['No saved subscription readings are available.']),
+  ].join('\n');
 }
 
 /**

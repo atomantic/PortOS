@@ -54,6 +54,8 @@ For endpoint overrides and readiness checks, see
 
 On macOS, setup also adds fixed-path Time Machine exclusions for regenerable caches, agent worktrees, cloned repos, training runs, model weights, runtimes, dependencies, and scratch directories. Creative media, deployed LoRAs, personal records, and checkout recovery archives stay eligible for backup. This uses `sudo tmutil addexclusion -p` (macOS also requires Full Disk Access for the invoking terminal); if sudo is declined or unavailable, setup warns and continues, retrying on the next setup (or `node scripts/setup-timemachine.js`). Set `PORTOS_SKIP_TIMEMACHINE_EXCLUDE=1` to opt out. Existing user exclusions are never removed; an already-excluded creative directory must be restored to backup by the operator.
 
+For a quick check on a running Mac, open **Dev Tools → System Resources → Storage → Time Machine exclusions**. The panel checks existing caches and dependencies. Select the folders to exclude, then confirm. These exclusions follow the folder rather than its path and do not require sudo; check again if an app recreates the folder. Whole harness homes, transcripts, configuration, and worktrees are not offered here. If macOS refuses the change, use [Time Machine → Options](https://support.apple.com/guide/mac-help/-mh15622/mac) on the host Mac.
+
 ## Network setup
 
 The network sequence is:

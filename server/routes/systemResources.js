@@ -5,7 +5,7 @@
  * disk or index scans. Nothing runs at boot or merely because a dashboard widget polls.
  */
 
-import { duplicatePairsSchema, emptyBodySchema, systemResourceTriageSchema } from '../lib/systemResourcesValidation.js';
+import { duplicatePairsSchema, emptyBodySchema, systemResourceTriageSchema, timeMachineExclusionsSchema } from '../lib/systemResourcesValidation.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -18,6 +18,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PATHS } from '../lib/paths.js';
 import { checkSpotlightIndexing, harnessStateDirs } from '../lib/spotlightIndexing.js';
+import { addTimeMachineExclusions, checkTimeMachineExclusions } from '../lib/backup/timeMachineQuickExclusions.js';
 import { PROVIDER_HARNESSES } from '../lib/provider/providerHarnesses.js';
 
 const router = Router();
@@ -52,6 +53,16 @@ router.post('/spotlight', asyncHandler(async (req, res) => {
     ...harnessStateDirs(PROVIDER_HARNESSES),
   ];
   res.json(await checkSpotlightIndexing({ dirs }));
+}));
+
+router.post('/time-machine/check', asyncHandler(async (req, res) => {
+  validateRequest(emptyBodySchema, req.body || {});
+  res.json(await checkTimeMachineExclusions({ installRoot: PATHS.installRoot }));
+}));
+
+router.post('/time-machine/exclusions', asyncHandler(async (req, res) => {
+  const { ids } = validateRequest(timeMachineExclusionsSchema, req.body);
+  res.json(await addTimeMachineExclusions(ids, { installRoot: PATHS.installRoot }));
 }));
 
 router.post('/triage', asyncHandler(async (req, res) => {

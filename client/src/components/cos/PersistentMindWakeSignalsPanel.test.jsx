@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
-const api = vi.hoisted(() => ({ getPersistentMindSignals: vi.fn(), updateCosConfig: vi.fn() }));
+const api = vi.hoisted(() => ({ getPersistentMindSignals: vi.fn(), updateCosConfig: vi.fn(), previewMindGrokVideoRule: vi.fn() }));
 vi.mock('../../services/apiAgents.js', () => api);
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: true }));
 vi.mock('../../services/socket', () => ({ default: socket }));
@@ -43,6 +43,35 @@ describe('PersistentMindWakeSignalsPanel', () => {
     api.getPersistentMindSignals.mockResolvedValue(response({ missingCapabilities: ['createTasks'] }));
     renderPanel();
     expect(await screen.findByRole('link', { name: 'Create tasks' })).toHaveAttribute('href', '/cos/mind?panel=tools');
+  });
+
+  it('opts in to sending usage observations without changing queued signals', async () => {
+    const user = userEvent.setup();
+    api.getPersistentMindSignals.mockResolvedValueOnce(response())
+      .mockResolvedValue({ ...response(), includeProviderUsage: true });
+    renderPanel();
+    const toggle = await screen.findByRole('switch', { name: 'Include provider usage on wake' });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(api.updateCosConfig).toHaveBeenCalledWith({
+      persistentMindWakeSignals: { includeProviderUsage: true },
+    }, { silent: true });
+    await waitFor(() => expect(toggle).toBeChecked());
+  });
+
+  it('checks a saved Grok rule without granting or scheduling a render', async () => {
+    const user = userEvent.setup();
+    const rule = { normalAbove: 50, nearResetAtLeast: 5, withinHours: 24 };
+    api.getPersistentMindSignals.mockResolvedValue({ ...response(), grokVideoRule: rule });
+    api.previewMindGrokVideoRule.mockResolvedValue({
+      decision: 'matches', remaining: 5, resetsAt: '2026-12-11T06:00:00Z',
+    });
+    renderPanel();
+    expect(await screen.findByLabelText('More than (%)')).toHaveValue(50);
+    await user.click(screen.getByRole('button', { name: 'Check saved rule' }));
+    expect(await screen.findByText(/Matches the rule: 5% remaining/)).toBeInTheDocument();
+    expect(api.previewMindGrokVideoRule).toHaveBeenCalledOnce();
+    expect(api.updateCosConfig).not.toHaveBeenCalled();
   });
 
   it('saves a signal switch through the CoS config and reloads', async () => {

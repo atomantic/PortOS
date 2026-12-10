@@ -95,6 +95,7 @@ import {
   journalCorrectionSchema,
   journalParamsSchema,
   cleanupSchema,
+  grokVideoRulePreviewSchema,
   watchdogRunSchema,
 } from '../lib/persistent/persistentMindValidation.js';
 
@@ -259,7 +260,7 @@ router.get('/mind/context', asyncHandler(async (_req, res) => {
 // settings save through the CoS config (`persistentMindWakeSignals`).
 router.get('/mind/signals', asyncHandler(async (_req, res) => {
   const root = await loadState();
-  const [{ readPersistentMindWakeSignals, describePersistentMindWakeInputs }, { PERSISTENT_MIND_WAKE_SIGNAL_LIMITS }] = await Promise.all([
+  const [{ readPersistentMindWakeSignals, describePersistentMindWakeInputs }, { PERSISTENT_MIND_WAKE_SIGNAL_LIMITS, normalizePersistentMindWakeSignals }] = await Promise.all([
     import('../services/persistent/persistentMindWakeSignals.js'),
     import('../lib/persistent/persistentMindWakeSignals.js'),
   ]);
@@ -268,7 +269,16 @@ router.get('/mind/signals', asyncHandler(async (_req, res) => {
     signals: signals.map(({ items, ...signal }) => ({ ...signal, items: items.map(({ promptLine: _promptLine, ...item }) => item) })),
     inputs: describePersistentMindWakeInputs(root),
     limits: PERSISTENT_MIND_WAKE_SIGNAL_LIMITS,
+    includeProviderUsage: root.config?.persistentMindWakeSignals?.includeProviderUsage === true,
+    grokVideoRule: normalizePersistentMindWakeSignals(root.config?.persistentMindWakeSignals).grokVideoRule,
   });
+}));
+
+// Explicit zero-render check; this never runs on a wake or starts inference.
+router.post('/mind/grok-video-rule/preview', asyncHandler(async (req, res) => {
+  validateRequest(grokVideoRulePreviewSchema, req.body ?? {});
+  const { previewGrokVideoRule } = await import('../services/persistent/persistentMindGrokVideoRule.js');
+  res.json(await previewGrokVideoRule());
 }));
 
 router.get('/mind/responsibilities/rehearsal', asyncHandler(async (_req, res) => {

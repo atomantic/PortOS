@@ -45,7 +45,8 @@ describe('Image Gen live progress ownership', () => {
     expect(progress()).not.toBeInTheDocument();
 
     await emit('started', { generationId: renderId, correlationId, totalSteps: 20 });
-    expect(screen.getByText(/step 0\/20/)).toBeInTheDocument();
+    expect(progress()).not.toBeInTheDocument();
+    expect(screen.queryByText(/step 0\/20/)).not.toBeInTheDocument();
     await emit('progress', { generationId: renderId, progress: 0.25, step: 5, currentImage: frame });
     await emit('started', { generationId: otherId, totalSteps: 10 });
     await emit('progress', { generationId: otherId, progress: 0.9, currentImage: 'b3RoZXI=' });
@@ -73,9 +74,12 @@ describe('Image Gen live progress ownership', () => {
     expect(preview()).not.toBeInTheDocument();
     const [{ correlationId }] = state.generateImage.mock.calls[0];
     await emit('started', { generationId: renderId, correlationId, totalSteps: 20 });
-    expect(screen.getByText(/step 0\/20/)).toBeInTheDocument();
+    expect(progress()).not.toBeInTheDocument();
+    expect(screen.queryByText(/step 0\/20/)).not.toBeInTheDocument();
     await emit('progress', { generationId: renderId, progress: 0.25, currentImage: frame });
     expect(preview()).toBeInTheDocument();
+    expect(progress()).toHaveAttribute('aria-valuenow', '25');
+    expect(screen.queryByText(/step 0\/20/)).not.toBeInTheDocument();
     await emit('failed', { generationId: renderId, error: 'External render failed' });
     expect(preview()).not.toBeInTheDocument();
     await act(async () => { reject(new Error('External render failed')); });
