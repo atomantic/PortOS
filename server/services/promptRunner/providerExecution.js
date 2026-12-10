@@ -11,6 +11,7 @@ import { localOutputReserveTokens } from '../../lib/contextBudget.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withLocalConcurrencyGate } from '../../lib/localLlmConcurrency.js';
 import { isGenerationModel, isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
+import { providerCatalogListsModel } from '../../lib/modelPinReconcile.js';
 import { createRun, executeApiRun, executeCliRun, extractBakedModel, hasModelFlag, stopRun, patchRunMetadata, finalizeRunRecord } from '../runner.js';
 import { assertRequestFitsContext, buildRequestCapabilities, refusalCapabilities, resolveLocalOutputBudget } from './localBudget.js';
 
@@ -32,8 +33,8 @@ export const providerHonorsModelOverride = (provider) => (
 
 /**
  * Resolve the model id that will ACTUALLY execute, for logging + run-record persistence.
- *   - Provider honors the override: callerModel || provider.defaultModel || provider.models[0]
- *   - CLI with a baked --model/-m in args: extractBakedModel(args) || defaultModel || models[0]
+ *   - Provider honors the override: callerModel || usable(provider.defaultModel) || offered tier || models[0]
+ *   - CLI with a baked --model/-m in args: extractBakedModel(args) || usable(defaultModel) || offered tier || models[0]
  * Returns null when nothing resolves, so logs read "(default)".
  *
  * @param {object} provider
@@ -42,17 +43,27 @@ export const providerHonorsModelOverride = (provider) => (
  */
 export function resolveEffectiveModel(provider, callerModel) {
   if (providerHonorsModelOverride(provider)) {
-    // Stale config can leave an embedding-only id in callerModel/defaultModel; skip those so it
-    // can't route a generation run to e.g. nomic-embed-text.
-    return firstNonEmbedding(callerModel, provider?.defaultModel)
-      || firstGenerationModel(provider) || null;
+    // Stale config can leave an embedding-only id in callerModel/defaultModel or a retired
+    // model in defaultModel after the provider's catalog moves on; skip those rather than
+    // routing a default run straight into a guaranteed vendor rejection.
+    return firstNonEmbedding(callerModel)
+      || resolveProviderDefaultModel(provider) || null;
   }
   // Non-honoring CLI/TUI path: args-baked model id wins over defaultModel.
   const baked = (provider?.type === PROVIDER_TYPES.CLI || provider?.type === PROVIDER_TYPES.TUI) && hasModelFlag(provider?.args)
     ? extractBakedModel(provider.args)
     : null;
-  return firstNonEmbedding(baked, provider?.defaultModel)
-    || firstGenerationModel(provider) || null;
+  return firstNonEmbedding(baked)
+    || resolveProviderDefaultModel(provider) || null;
+}
+
+const DEFAULT_FALLBACK_TIER_KEYS = ['mediumModel', 'heavyModel', 'lightModel'];
+
+function resolveProviderDefaultModel(provider) {
+  const usable = (m) => Boolean(m && isGenerationModel(m) && providerCatalogListsModel(provider, m));
+  if (usable(provider?.defaultModel)) return provider.defaultModel;
+  const tier = DEFAULT_FALLBACK_TIER_KEYS.map((key) => provider?.[key]).find(usable);
+  return tier || firstGenerationModel(provider) || null;
 }
 
 /**
