@@ -5,6 +5,8 @@ import VoiceStudio from './VoiceStudio';
 import useContainerWidth from '../hooks/useContainerWidth';
 vi.mock('../hooks/useContainerWidth', () => ({ default: vi.fn(() => [{ current: null }, 390]) }));
 import * as api from '../services/apiVoice';
+import { getVoiceDesign } from '../services/apiVoiceDesigns';
+vi.mock('../services/apiVoiceDesigns', () => ({ getVoiceDesign: vi.fn() }));
 import { getUniverse } from '../services/apiUniverseBuilder';
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('../services/apiVoice', () => ({
@@ -33,6 +35,14 @@ beforeEach(() => {
   getUniverse.mockResolvedValue({ characters: [{ id: 'c1', name: 'Example Character', speechAccent: 'Warm alto' }] });
 });
 describe('Voice Studio', () => {
+  it('loads a saved direction into the audition without generating audio or assigning it', async () => {
+    getVoiceDesign.mockResolvedValue({ id: 'lantern', label: 'Lantern', description: 'Soft, reedy alto.' });
+    open('/voices/new?design=lantern');
+    expect(await screen.findByLabelText('Voice name')).toHaveValue('Lantern');
+    expect(screen.getByLabelText('Timbre & character direction')).toHaveValue('Soft, reedy alto.');
+    expect(api.designStudioVoice).not.toHaveBeenCalled();
+    expect(api.assignStudioVoice).not.toHaveBeenCalled();
+  });
   it('opens a bookmarked audition and assigns only after an explicit action to the linked character', async () => {
     api.assignStudioVoice.mockResolvedValue({ profile: { ...profile, id: 'bound-1', library: false, binding: { universeId: 'u1', characterId: 'c1' } } });
     api.listStudioVoices.mockResolvedValue({ items: [], total: 0, nextCursor: null });

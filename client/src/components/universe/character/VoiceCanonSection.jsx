@@ -4,6 +4,7 @@ import { BIBLE_LIMITS as L } from '../../../lib/bibleLimits';
 import useFieldDraft from '../../../hooks/useFieldDraft';
 import { REL_INPUT_CLASS, REL_SELECT_CLASS } from './editorClasses';
 import BoxedSection from './BoxedSection';
+import VoiceDesignPicker from '../../catalog/VoiceDesignPicker';
 import DraftNumber from '../../ui/DraftNumber';
 
 const VOICE_SOURCE_POLICIES = Object.freeze(['designed', 'consented-performance', 'licensed']);
@@ -44,6 +45,7 @@ function VoiceCanonPronunciationRow({ row, idx, onChange, onRemove, disabled }) 
 
 export default function VoiceCanonSection({ entry, onPatch, disabled }) {
   const canon = entry.voiceCanon || {};
+  const [pickingDesign, setPickingDesign] = useState(false);
   const [newPronunciation, setNewPronunciation] = useState({ term: '', pronunciation: '' });
   const commit = (patch) => {
     const approvalPatch = Object.hasOwn(patch, 'approved') ? {} : { approved: false };
@@ -97,6 +99,14 @@ export default function VoiceCanonSection({ entry, onPatch, disabled }) {
         <BadgeCheck size={12} className={approved ? 'text-port-success' : 'text-gray-500'} />
         {approved ? 'Approved revision' : 'Candidate revision'}
       </label>
+      <button type="button" onClick={() => setPickingDesign(true)} disabled={disabled}
+        className="min-h-11 rounded border border-port-border px-3 text-sm hover:border-port-accent disabled:opacity-40">Choose from voice library</button>
+      {pickingDesign && <VoiceDesignPicker open onClose={() => setPickingDesign(false)} onSelect={item => {
+        if (disabled) return;
+        description.reset();
+        commit({ description: item.description, sourcePolicy: 'designed' });
+        setPickingDesign(false);
+      }} />}
       <textarea
         value={description.value} onChange={description.onChange} onBlur={description.onBlur}
         placeholder="Voice description: timbre, texture, breath, and register"

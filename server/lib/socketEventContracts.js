@@ -367,6 +367,10 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       },
     },
   },
+  'voice-designs:changed': {
+    direction: 'server-to-client', summary: 'A Creative Catalog voice design changed; refetch the authenticated library.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  },
   'voice-studio:changed': {
     direction: 'server-to-client', summary: 'Voice library or runtime setup changed; refetch authenticated state.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },

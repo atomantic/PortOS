@@ -669,6 +669,14 @@ CREATE TABLE IF NOT EXISTS catalog_pending_applies (
       PRIMARY KEY (kind, id)
     );
 
+CREATE TABLE IF NOT EXISTS catalog_voice_designs (
+      id UUID PRIMARY KEY,
+      data JSONB NOT NULL,
+      label TEXT GENERATED ALWAYS AS (data->>'label') STORED NOT NULL
+    );
+
+CREATE INDEX IF NOT EXISTS idx_catalog_voice_designs_label ON catalog_voice_designs (lower(label), id);
+
 CREATE TABLE IF NOT EXISTS catalog_scraps (
       id TEXT PRIMARY KEY,
       title TEXT,
@@ -2801,6 +2809,10 @@ CREATE TRIGGER trg_catalog_scraps_audit AFTER UPDATE OR DELETE ON catalog_scraps
 DROP TRIGGER IF EXISTS trg_catalog_user_types_audit ON catalog_user_types;
 
 CREATE TRIGGER trg_catalog_user_types_audit AFTER UPDATE OR DELETE ON catalog_user_types FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_catalog_voice_designs_audit ON catalog_voice_designs;
+
+CREATE TRIGGER trg_catalog_voice_designs_audit AFTER UPDATE OR DELETE ON catalog_voice_designs FOR EACH ROW EXECUTE FUNCTION record_audit_log();
 
 DROP TRIGGER IF EXISTS trg_creative_director_projects_audit ON creative_director_projects;
 
