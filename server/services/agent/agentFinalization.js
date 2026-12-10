@@ -355,6 +355,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
     }),
     executionSuccess,
     taskOutcome,
+    ...(hookResult?.outcome?.reviewWithheld ? { reviewWithheld: hookResult.outcome.reviewWithheld } : {}),
     requireCheckoutSettlement: false,
     ...(claimDisposition ? { claimDisposition } : {}),
     ...(retirementCompletion ? { retirementCompletion } : {}),

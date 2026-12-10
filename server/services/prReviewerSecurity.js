@@ -9,6 +9,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { execGh, ensureForgeReachable } from './github/github.js';
 import { getSelfLogin } from './prWatcher.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
@@ -156,23 +157,34 @@ export async function assessPullRequestForAction({ pr, diff, repoFullName, readP
     });
   }
 
-  const actionState = (row) => JSON.stringify({
-    state: row.state, isDraft: row.isDraft, author: row.author?.login,
-    baseRefName: row.baseRefName, baseRefOid: row.baseRefOid,
-    mergeable: row.mergeable, mergeStateStatus: row.mergeStateStatus,
-    checks: row.statusCheckRollup,
-  });
-  const stillCurrent = async () => {
+  const checksEqual = (before, after) => Array.isArray(before) && Array.isArray(after)
+    ? isDeepStrictEqual(new Set(before), new Set(after))
+    : isDeepStrictEqual(before, after);
+  const compareCurrent = async () => {
     const [current, currentDiff] = await Promise.all([readPr(), readDiff()]);
-    if (!current || typeof currentDiff !== 'string'
-      || screenedPullRequestFingerprint(current, currentDiff) !== fingerprint
-      || actionState(current) !== actionState(pr)) return false;
+    if (!current || typeof currentDiff !== 'string') return failure('security-action-evidence-unavailable');
+    if (screenedPullRequestFingerprint(current, currentDiff) !== fingerprint
+      || current.state !== pr.state || current.isDraft !== pr.isDraft
+      || current.author?.login !== pr.author?.login || current.baseRefName !== pr.baseRefName) {
+      return failure('security-action-evidence-changed', { message: 'PR content or identity changed' });
+    }
     const currentIntent = await readIntent(current);
-    return currentIntent.inputComplete && currentIntent.facts.issueLookupComplete
-      && JSON.stringify(currentIntent.facts) === JSON.stringify(intent.facts);
+    if (!currentIntent.inputComplete || !currentIntent.facts.issueLookupComplete) return failure('security-action-intent-unavailable');
+    if (!isDeepStrictEqual(currentIntent.facts, intent.facts)) {
+      return failure('security-action-evidence-changed', { message: 'Linked issue intent or assignment changed' });
+    }
+    const changes = [
+      current.baseRefOid !== pr.baseRefOid && 'base revision',
+      (current.mergeable !== pr.mergeable || current.mergeStateStatus !== pr.mergeStateStatus) && 'merge readiness',
+      !checksEqual(current.statusCheckRollup, pr.statusCheckRollup) && 'CI checks',
+    ].filter(Boolean);
+    return changes.length
+      ? failure('security-action-forge-state-changed', { message: `Changed: ${changes.join(', ')}` })
+      : null;
   };
-  if (!await stillCurrent()) return failure('security-action-evidence-changed');
-  return { ok: true, stillCurrent };
+  const changed = await compareCurrent();
+  if (changed) return changed;
+  return { ok: true, stillCurrent: async () => !await compareCurrent() };
 }
 
 // These closures stay local to an intake; target/pipeline records never carry
