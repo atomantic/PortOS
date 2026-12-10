@@ -22,7 +22,7 @@ Each new post is inspected through X's public post endpoint for a video, images,
 
 The suggestion is only a starting point. **Who handles new saves** decides who chooses the actions:
 
-- **The Persistent Mind, on its wakes** (default). New posts join the Mind's queue of wake signals (**Mind → Wake inputs**). Every wake carries the oldest waiting posts as ids and detected facts, never the post text, until each one is closed. A post that is both liked and bookmarked is one item. A running Mind is also woken when a check finds new posts; a Mind that is off or paused is never started by this. To act, the Mind needs the **Read PortOS** and **Create tasks** grants; it uses the `x-saved.list`, `x-saved.act` and `x-saved.close` tools.
+- **The Persistent Mind, on its wakes** (default). New posts join the Mind's queue of wake signals (**Mind → Wake inputs**). Every wake carries the oldest waiting posts as ids and detected facts, never the post text, until each one is closed. A post that is both liked and bookmarked is one item. A running Mind is also woken when a check finds new posts, unless that signal is switched off there, in which case posts only queue; a Mind that is off or paused is never started by this. To act, the Mind needs the **Read PortOS** and **Create tasks** grants; it uses the `x-saved.list`, `x-saved.act` and `x-saved.close` tools.
 - **A one-off CoS agent task per batch.** Each check that finds new posts queues one CoS task. It reads the posts through the API, chooses actions per post, and marks each one done with its reason. If it finishes without deciding a post, the post stays under **Needs a decision** and is not queued again.
 - **Only me, here.** Nothing runs until you press an action.
 

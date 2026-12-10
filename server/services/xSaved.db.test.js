@@ -21,6 +21,14 @@ vi.mock('./cos/cosTaskStore.js', () => cos);
 const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn() }));
 vi.mock('./videoDownload.js', () => downloads);
 
+const mind = vi.hoisted(() => ({
+  getPersistentMindState: vi.fn(async () => ({ enabled: true, started: true, status: 'idle' })),
+  wakePersistentMind: vi.fn(async () => ({})),
+}));
+vi.mock('./persistent/persistentMindSupervisor.js', () => mind);
+const cosState = vi.hoisted(() => ({ loadState: vi.fn(async () => ({ config: {} })) }));
+vi.mock('./cos/cosState.js', () => cosState);
+
 const xSaved = await import('./xSaved.js');
 
 let dbReady = false;
@@ -137,6 +145,29 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(mine(queue)).toEqual(['102']);
     expect(queue.total).toBeGreaterThanOrEqual(1);
     await xSaved.updateSavedWatch(accountId, { triage: 'agent' });
+  });
+
+  it('wakes a running Mind for a fresh save only while its X signal is on, keeping the post queued either way', async () => {
+    const other = randomUUID();
+    await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', $2)`, [other, `${handle}w`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'mind' });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('300')] });
+      await xSaved.checkSavedPosts(other);
+
+      cosState.loadState.mockResolvedValue({ config: { persistentMindWakeSignals: { signals: { 'x-saved': { enabled: false } } } } });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('301'), post('300')] });
+      expect((await xSaved.checkSavedPosts(other)).triage).toMatchObject({ mode: 'mind', woke: false });
+      expect(mind.wakePersistentMind).not.toHaveBeenCalled();
+
+      cosState.loadState.mockResolvedValue({ config: {} });
+      expect((await xSaved.listMindSavedPosts({ limit: 30 })).posts.map((p) => p.remoteId)).toContain('301');
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('302'), post('301'), post('300')] });
+      expect((await xSaved.checkSavedPosts(other)).triage).toMatchObject({ mode: 'mind', woke: true });
+      expect(mind.wakePersistentMind).toHaveBeenCalledTimes(1);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
   });
 
   it('records action outcomes and closes a post marked just liked', async () => {

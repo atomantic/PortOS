@@ -321,6 +321,14 @@ async function wakeMindIfRunning() {
   const mind = await supervisor.getPersistentMindState().catch(() => null);
   // Waking never turns on a Mind the owner left off or paused.
   if (!mind?.enabled || !mind.started || mind.status === 'paused') return false;
+  // A wake whose prompt would leave the signal out is a paid turn with no input
+  // from it: when the owner switched the signal off, the posts only queue.
+  const [{ loadState }, { normalizePersistentMindWakeSignals }] = await Promise.all([
+    import('./cos/cosState.js'),
+    import('../lib/persistent/persistentMindWakeSignals.js'),
+  ]);
+  const root = await loadState();
+  if (!normalizePersistentMindWakeSignals(root?.config?.persistentMindWakeSignals).signals['x-saved'].enabled) return false;
   await supervisor.wakePersistentMind();
   return true;
 }
