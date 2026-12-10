@@ -3,7 +3,7 @@
  *
  * A task may complete successfully with an empty branch only when it opted in
  * (the persisted `noChangeSuccess` metadata marker) and is an autonomous job,
- * investigation, built-in quality audit, or an allow-listed scheduled type;
+ * investigation, Feature Agent run, built-in quality audit, or an allow-listed scheduled type;
  * whether the branch really was empty is `branchProvenEmpty`, decided after the
  * run by the forge/branch check in agentFinalization.
  *
@@ -27,5 +27,6 @@ export function permitsNoChangeCompletion(task) {
   const scheduledType = meta?.analysisType || meta?.taskAnalysisType;
   return isTruthyMeta(meta?.noChangeSuccess)
     && (isTruthyMeta(meta?.autonomousJob) || isTruthyMeta(meta?.isInvestigation)
+      || (isTruthyMeta(meta?.featureAgentRun) && meta?.featureAgentWorkspace === 'task')
       || isAuditTaskType(scheduledType) || NO_CHANGE_SCHEDULED_TYPES.has(scheduledType));
 }

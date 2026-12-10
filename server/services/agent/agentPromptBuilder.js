@@ -250,7 +250,7 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
     const { getFeatureAgent, buildFeatureAgentPrompt } = await import('../featureAgents.js');
     const featureAgent = await getFeatureAgent(task.metadata.featureAgentId);
     if (featureAgent) {
-      const featurePrompt = await buildFeatureAgentPrompt(featureAgent);
+      const featurePrompt = await buildFeatureAgentPrompt(featureAgent, { taskWorkspace: task.metadata.featureAgentWorkspace === 'task' });
       task = { ...task, metadata: { ...task.metadata, prompt: featurePrompt } };
     }
   }

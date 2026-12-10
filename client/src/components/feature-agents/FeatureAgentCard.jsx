@@ -31,9 +31,6 @@ export default function FeatureAgentCard({ agent, onStart, onPause, onResume, on
         <span>Runs: {agent.runCount || 0}</span>
         <span>Last: {timeAgo(agent.lastRunAt)}</span>
         <span>{SCHEDULE_LABELS[agent.schedule?.mode] || 'Continuous'}</span>
-        {agent.git?.branchName && (
-          <span className="text-gray-600 truncate max-w-[200px]">{agent.git.branchName}</span>
-        )}
       </div>
 
       {agent.goals?.length > 0 && (

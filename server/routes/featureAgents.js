@@ -47,7 +47,7 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   res.status(204).end();
 }));
 
-// POST /:id/start - Activate (creates worktree on first start)
+// POST /:id/start - Activate scheduling
 router.post('/:id/start', asyncHandler(async (req, res) => {
   const agent = await featureAgents.activateFeatureAgent(req.params.id);
   if (!agent) throw new ServerError('Feature agent not found', { status: 404, code: 'NOT_FOUND' });

@@ -19,7 +19,7 @@ import { isProviderReviewer, normalizeReviewerSlug, REVIEWER_VALUES } from '../.
 import { AVATAR_STYLE_LABELS } from '../../lib/avatarStyles';
 import { inPlaceClipName } from '../../lib/animationClips';
 import { getNavPageForPath, getPageNavTabs } from '../../../../server/lib/navManifest.js';
-import { PR_REVIEW_MODES, DEFAULT_PR_REVIEW_MODE, DEFAULT_PR_COMPLETION, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge } from '../../../../server/lib/prDisposition.js';
+import { PR_REVIEW_MODES, DEFAULT_PR_REVIEW_MODE, DEFAULT_PR_COMPLETION, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge, resolveManualTaskRunShape } from '../../../../server/lib/prDisposition.js';
 import { buildPageNavTabs } from '../../lib/pageNavTabs.js';
 import { isFalsyMeta, isTruthyMeta } from '../../../../server/lib/metadataFlags.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
@@ -266,7 +266,7 @@ export const PR_COMPLETION_OPTIONS = [
 
 export const prCompletionOption = (value) => PR_COMPLETION_OPTIONS.find(option => option.value === value);
 
-export { DEFAULT_PR_COMPLETION, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge };
+export { DEFAULT_PR_COMPLETION, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge, resolveManualTaskRunShape };
 
 // Leave-open and draft policies hand the PR to a human, so auto-merge has nothing to do.
 export const prCompletionMerges = (value) => value === 'review-then-merge' || value === 'merge-on-green';

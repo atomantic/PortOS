@@ -62,6 +62,7 @@ function AgentRuns({ agentId }) {
 
           {expanded[i] && (
             <div className="px-4 pb-3 space-y-2 border-t border-port-border mt-1 pt-2">
+              {run.branchName && <p className="text-xs font-mono text-gray-400 break-all">{run.branchName}</p>}
               {run.filesChanged?.length > 0 && (
                 <div>
                   <span className="text-xs text-gray-500">Files changed:</span>
