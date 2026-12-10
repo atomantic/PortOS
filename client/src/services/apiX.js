@@ -24,4 +24,5 @@ export const updateXSavedWatch = (accountId, data, options = {}) => request(`${s
 export const checkXSaved = (accountId, options = {}) => request(`${savedPath(accountId)}/check`, { method: 'POST', ...options });
 export const addXSaved = (accountId, url, options = {}) => request(savedPath(accountId), { method: 'POST', body: JSON.stringify({ url }), ...options });
 export const updateXSavedPost = (accountId, remoteId, data, options = {}) => request(`${savedPath(accountId)}/${remoteId}`, { method: 'PATCH', body: JSON.stringify(data), ...options });
+export const refreshXSavedPost = (accountId, remoteId, options = {}) => request(`${savedPath(accountId)}/${remoteId}/refresh`, { method: 'POST', ...options });
 export const runXSavedAction = (accountId, remoteId, data, options = {}) => request(`${savedPath(accountId)}/${remoteId}/actions`, { method: 'POST', body: JSON.stringify(data), ...options });
