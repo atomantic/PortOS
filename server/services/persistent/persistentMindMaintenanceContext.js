@@ -69,31 +69,17 @@ async function canonicalActions(now) {
 async function scheduledFailureProjection(appIds) {
   const { loadSchedule } = await import('../taskScheduleStore.js');
   const schedule = await loadSchedule();
-  const failures = [];
-  const capture = (taskType, appId, record) => {
-    const consecutiveFailures = Number.isSafeInteger(record?.consecutiveFailures) && record.consecutiveFailures > 0
-      ? record.consecutiveFailures : 0;
-    const parked = Boolean(record?.failureParkedAt);
-    const reconcileFailed = taskType === 'branch-reconcile'
-      && record?.branchReconcileOutcome?.status === 'incomplete'
-      && record.branchReconcileOutcome.reason === 'agent-failed';
-    if (consecutiveFailures || parked || reconcileFailed) {
-      failures.push({ taskType, appId, consecutiveFailures, parked, reconcileFailed });
-    }
-  };
-  for (const taskType of Object.keys(schedule.tasks || {}).sort()) {
-    if (!/^[a-z][a-z0-9-]{0,79}$/.test(taskType)) continue;
-    const entry = schedule.executions?.[`task:${taskType}`];
-    capture(taskType, null, entry);
-    for (const appId of appIds) capture(taskType, appId, entry?.perApp?.[appId]);
-  }
-  // Stable semantic ordering; no timestamps, logs, branch names, or paths
-  // enter the wake, and a refresh alone cannot change the fingerprint.
-  failures.sort((a, b) => Number(b.parked) - Number(a.parked) || b.consecutiveFailures - a.consecutiveFailures);
-  return { state: 'available', total: failures.length, rows: failures.slice(0, 8), partial: failures.length > 8 };
+  const { collectScheduledFailures } = await import('./persistentMindResponsibilities.js');
+  const failures = collectScheduledFailures(schedule, new Set(appIds));
+  return { state: 'available', total: failures.length, rows: failures.slice(0, 8).map(row => ({
+    taskType: row.taskType, appId: row.appId, consecutiveFailures: row.consecutiveFailures, parked: Boolean(row.parkedAt),
+    reconcileFailed: row.taskType === 'branch-reconcile'
+      && (row.appId ? schedule.executions['task:branch-reconcile']?.perApp?.[row.appId]
+        : schedule.executions['task:branch-reconcile'])?.branchReconcileOutcome?.reason === 'agent-failed',
+  })), partial: failures.length > 8 };
 }
 
-async function automationProjection(now, appIds) {
+async function automationProjection(now, appIds, useLegacyFailureList) {
   const { getScheduledEvents, getHistory } = await import('../eventScheduler.js');
   const scheduled = getScheduledEvents().filter(event => event.active && event.id.startsWith('job:'));
   const history = getHistory({ limit: 100 });
@@ -102,9 +88,11 @@ async function automationProjection(now, appIds) {
     if (event.eventId?.startsWith('job:') && !event.skipped && !latest.has(event.eventId)) latest.set(event.eventId, event);
   }
   const runs = [...latest.values()].filter(event => event.runAt >= now - WINDOW_MS);
-  const scheduledFailures = await settled(() => scheduledFailureProjection(appIds));
-  return { state: 'available', armed: scheduled.length, recentJobs: runs.length, scheduledFailures,
-    failedLatest: runs.filter(event => event.success === false).length, partial: history.length === 100 || scheduledFailures.partial };
+  // Existing profiles keep their evidence until the operator chooses the new
+  // responsibility list. An explicit empty list turns off named failure input.
+  const scheduledFailures = useLegacyFailureList ? await settled(() => scheduledFailureProjection(appIds)) : null;
+  return { state: 'available', armed: scheduled.length, recentJobs: runs.length, ...(scheduledFailures && { scheduledFailures }),
+    failedLatest: runs.filter(event => event.success === false).length, partial: history.length === 100 || scheduledFailures?.partial === true };
 }
 
 const healthProjection = (visibility, taskHealth) => ({
@@ -141,7 +129,7 @@ export async function readPersistentMindMaintenanceContext({ visibility, refresh
     return watchdogProjection(receipt, appIds, now);
   });
   const [operator, actions, automations, taskHealth, reports] = await Promise.all([
-    settled(() => operatorActions(now)), settled(() => canonicalActions(now)), settled(() => automationProjection(now, appIds)),
+    settled(() => operatorActions(now)), settled(() => canonicalActions(now)), settled(() => automationProjection(now, appIds, !Array.isArray(root.config?.persistentMindPlaybook?.responsibilities))),
     settled(async () => {
       const { countBlockedTasks } = await import('../cos/cosTaskViews.js');
       return { blockedTasks: await countBlockedTasks() };

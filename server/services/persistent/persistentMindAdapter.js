@@ -438,12 +438,13 @@ export const persistentMindLocalTimeLine = (now, timezone) => (
   `Current local time: ${formatDateTimeWithZone(now, timezone)} (${timezone}). In user-facing prose, write times in this timezone with its abbreviation.`
 );
 
-export function buildPersistentMindTurnPrompt({ context, wake, localTimeLine = '', taskCapabilityPrompt, maintenancePrompt = '', issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({ enabled: false }), toolCapabilityPrompt = '# PortOS semantic tools\nSemantic tool access is OFF.', visibilityPrompt = '# Persistent Mind environment visibility\nWorkspace and runtime visibility is unknown.', userActionsPrompt = '', visitContinuationPrompt = '', wakeSignalsPrompt = '', callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: false }) }) {
+export function buildPersistentMindTurnPrompt({ context, wake, localTimeLine = '', taskCapabilityPrompt, maintenancePrompt = '', issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({ enabled: false }), toolCapabilityPrompt = '# PortOS semantic tools\nSemantic tool access is OFF.', visibilityPrompt = '# Persistent Mind environment visibility\nWorkspace and runtime visibility is unknown.', userActionsPrompt = '', visitContinuationPrompt = '', wakeSignalsPrompt = '', responsibilitiesPrompt = '', callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: false }) }) {
   return `${context.text}
 
 ${visibilityPrompt}
 ${userActionsPrompt ? `\n${userActionsPrompt}\n` : ''}${visitContinuationPrompt ? `\n${visitContinuationPrompt}\n` : ''}${wakeSignalsPrompt ? `\n${wakeSignalsPrompt}\n` : ''}
 ${maintenancePrompt ? `\n${maintenancePrompt}\n` : ''}
+${responsibilitiesPrompt ? `\n${responsibilitiesPrompt}\n` : ''}
 # Current wake
 ${localTimeLine ? `${localTimeLine}\n` : ''}${currentWakeText(wake, maintenancePrompt)}
 
@@ -716,6 +717,9 @@ export function createPersistentMindTurnAdapter() {
           maintenanceWakeSummary = (results) => [maintenance.summarizePersistentMindMaintenanceWake(evidence, results), shadow].filter(Boolean).join(' ');
         }
       }
+      const responsibilitiesPrompt = root.config?.persistentMindPlaybook?.responsibilities?.length
+        ? await (await import('./persistentMindResponsibilities.js')).buildMindResponsibilitiesPrompt(root.config)
+        : '';
       // Only the very first build of the turn ages the lease and traces —
       // every later rebuild (after a tool round) reuses the same turnId with
       // isUserTurn omitted so a multi-round turn can't age its own tools out
@@ -738,6 +742,7 @@ export function createPersistentMindTurnAdapter() {
         userActionsPrompt,
         visitContinuationPrompt,
         wakeSignalsPrompt,
+        responsibilitiesPrompt,
         maintenancePrompt,
         callCapabilityPrompt,
       };

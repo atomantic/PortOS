@@ -38,6 +38,17 @@ describe('persistentMindPlaybook', () => {
     expect(restored.roleNotes).toEqual({ 'instance-operator': 'Check the scheduler.' });
   });
 
+  it('offers a full PortOS Maintainer preset without implicitly enabling responsibilities', () => {
+    const raw = { mode: 'portos-maintainer' };
+    expect(persistentMindPlaybookSchema.safeParse(raw).success).toBe(true);
+    expect(playbookInstructionBlock(raw)).toMatch(/triage PortOS bugs[\s\S]*steward Eidoverse/);
+    expect(normalizePersistentMindPlaybook(raw)).not.toHaveProperty('responsibilities');
+    const selected = mergePersistentMindPlaybook(raw, { responsibilities: ['scheduled-failures'] });
+    expect(selected.responsibilities).toEqual(['scheduled-failures']);
+    expect(mergePersistentMindPlaybook(selected, { responsibilities: [] }).responsibilities).toEqual([]);
+    expect(persistentMindPlaybookSchema.safeParse({ responsibilities: ['arbitrary-command'] }).success).toBe(false);
+  });
+
   it('keeps maintenance and briefing presets separate from Eidoverse play', () => {
     const maintenance = composePersistentMindInstructions('Use a concise voice.', { mode: 'development-maintainer' }, 'explore');
     expect(maintenance).toMatch(/Use a concise voice[\s\S]*Development maintainer/);

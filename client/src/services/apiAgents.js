@@ -57,6 +57,7 @@ export const previewPersistentMindMaintenance = (options = {}) => request('/cos/
   ...options, method: 'POST', body: JSON.stringify({ dryRun: true }),
 });
 export const getPersistentMindReflection = (options = {}) => request('/cos/mind/reflection', options);
+export const rehearseMindResponsibilities = (options = {}) => request('/cos/mind/responsibilities/rehearsal', options);
 export const getPersistentMindContext = (options = {}) => request('/cos/mind/context', options);
 export const getPersistentMindTools = (options = {}) => request('/cos/mind/tools', options);
 export const getPersistentMindSignals = (options = {}) => request('/cos/mind/signals', options);

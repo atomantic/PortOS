@@ -3,11 +3,13 @@ import { Brain, Eye, RefreshCw, Save } from '../icons';
 import {
   updateCosConfig,
   getPersistentMindReflection,
+  rehearseMindResponsibilities,
 } from '../../services/apiAgents.js';
 import BrailleSpinner from '../BrailleSpinner';
 import GuidedSteps from '../setup/GuidedSteps.jsx';
 import Banner from '../ui/Banner';
 import TabPills from '../ui/TabPills';
+import ToggleSwitch from '../ToggleSwitch';
 import PersistentMindMaintainerControls from './PersistentMindMaintainerControls';
 import PersistentMindContextBreakdown from './PersistentMindContextBreakdown';
 import { Link } from '../../lib/router/index.js';
@@ -24,7 +26,74 @@ const playbookDraft = (data) => ({
   schemaVersion: data?.playbook?.schemaVersion || 1,
   mode: data?.playbook?.mode || 'default',
   customInstructions: data?.playbook?.customInstructions || '',
+  ...(Array.isArray(data?.playbook?.responsibilities) && { responsibilities: data.playbook.responsibilities }),
 });
+
+const recoveryLabel = {
+  pending: 'Recovery queued', in_progress: 'Recovery running', challenged: 'Recovery needs review',
+  blocked: 'Recovery blocked', unverified: 'Could not check recovery', 'not-observed': 'No matching recovery observed',
+};
+
+function MindResponsibilities({ catalog, selected, saving, onChange }) {
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  async function rehearse() {
+    setBusy(true);
+    setPreview(null);
+    try {
+      setPreview(await rehearseMindResponsibilities({ silent: true }));
+    } catch {
+      setPreview({ status: 'unavailable' });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section className="space-y-3 rounded border border-port-border bg-port-card p-4" aria-label="Responsibilities">
+    <div>
+      <h3 className="text-sm font-semibold">Responsibilities</h3>
+      <p className="text-xs text-port-text-muted">Choose what to include in wakes, then save the playbook. Tool grants and schedules are separate.</p>
+    </div>
+    {catalog.map(entry => {
+      const enabled = selected.includes(entry.id);
+      return <div key={entry.id} className="rounded border border-port-border p-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h4 className="text-sm font-medium">{entry.label}</h4>
+            <p className="mt-1 text-xs text-port-text-muted">{entry.evidence}</p>
+            <p className="mt-1 text-xs text-port-text-muted">{entry.action}</p>
+          </div>
+          <ToggleSwitch size="sm" ariaLabel={entry.label} enabled={enabled} disabled={saving}
+            onChange={() => onChange(enabled ? selected.filter(id => id !== entry.id) : [...selected, entry.id])} />
+        </div>
+      </div>;
+    })}
+    <button type="button" onClick={rehearse} disabled={busy}
+      className="min-h-11 rounded border border-port-border px-3 text-sm hover:border-port-accent">
+      {busy ? 'Checking schedules…' : 'Rehearse scheduled failures'}
+    </button>
+    {preview && <div aria-live="polite" className="space-y-2 text-sm">
+      <p>Preview only. No wake, investigation, or retry was started.</p>
+      {preview.status === 'not-granted' && <p>Grant PortOS read access to rehearse this responsibility.</p>}
+      {preview.status === 'unavailable' && <p>Could not read the scheduler. Try the rehearsal again.</p>}
+      {preview.status === 'available' && <>
+        {preview.rows.length === 0 && <p>No unresolved failures were observed in this scope.</p>}
+        {preview.partial && <p>Results are partial. Check Schedule for the full inventory.</p>}
+        <ul className="space-y-2">
+          {preview.rows.map(row => <li key={`${row.taskType}:${row.appId || 'global'}`} className="break-words rounded border border-port-border p-2">
+            <div className="font-medium">{row.taskType} <span className="text-xs text-port-text-muted">· {row.appName || row.appId || 'Instance-wide'}</span></div>
+            <div className="text-xs text-port-text-muted">{row.category} · {row.parked ? 'Parked' : 'Not parked'}{recoveryLabel[row.recovery] ? ` · ${recoveryLabel[row.recovery]}` : ''}</div>
+            <p className="mt-1 text-xs">{row.disposition === 'stand-down' ? 'Schedule disabled; stand down.'
+              : row.disposition === 'fix-pending' ? 'A fix is recorded; wait for the instance to update.'
+              : ['pending', 'in_progress'].includes(row.recovery) ? 'Follow the existing recovery.'
+              : ['blocked', 'challenged'].includes(row.recovery) ? 'Review the recovery blocker; don’t start another investigation.'
+              : row.recovery === 'unverified' ? 'Verify ownership before proposing any action.'
+              : 'Check recent outcomes and propose a next step.'}</p>
+          </li>)}
+        </ul>
+      </>}
+    </div>}
+  </section>;
+}
 
 const harnessTone = (recommendation) => recommendation === 'recommended'
   ? 'success'
@@ -51,6 +120,7 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
   const roleLabels = {
     'development-maintainer': 'Maintain selected apps',
     'instance-operator': 'Run this PortOS instance',
+    'portos-maintainer': 'PortOS Maintainer',
     'operations-briefing': 'Send an operations briefing',
     'continuous-play': 'Steward Eidoverse',
     default: 'Use my own instructions',
@@ -126,7 +196,9 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
                   setUnsavedRoleNotes(current => ({ ...current, [playbook.mode]: playbook.customInstructions }));
                   const saved = data?.playbook;
                   const notes = entry.id === saved?.mode ? saved.customInstructions : saved?.roleNotes?.[entry.id];
-                  setPlaybookEdit({ ...playbook, mode: entry.id, customInstructions: unsavedRoleNotes[entry.id] ?? notes ?? '' });
+                  setPlaybookEdit({ ...playbook, mode: entry.id, customInstructions: unsavedRoleNotes[entry.id] ?? notes ?? '',
+                    ...(data?.responsibilitiesCatalog?.length && { responsibilities: entry.responsibilities || [] }),
+                  });
                 }} className="mt-1 accent-port-accent" />
               <span className="text-sm font-medium text-port-text">
                 {roleLabels[entry.id] || entry.label}
@@ -136,7 +208,7 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
           ))}
         </fieldset>
         {playbook.mode === 'instance-operator' && <p className="mt-3 text-xs text-port-text-muted">
-          This role sets priorities. It does not enable the maintenance watchdog or add operational evidence. Use Review tools to see what Mind can read.
+          This role sets priorities. Choose responsibilities below to add evidence. The maintenance watchdog and tool grants are separate.
         </p>}
         <details className="mt-3 rounded-lg border border-port-border p-3" open={playbook.customInstructions ? true : undefined}>
           <summary className="cursor-pointer text-sm text-port-text">Advanced: extra playbook notes</summary>
@@ -149,6 +221,10 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
           </label>
         </details>
       </section>
+
+      {data?.responsibilitiesCatalog?.length > 0 && <MindResponsibilities
+        catalog={data.responsibilitiesCatalog} selected={playbook.responsibilities || []} saving={savingPlaybook}
+        onChange={responsibilities => setPlaybookEdit({ ...playbook, responsibilities })} />}
 
       <GuidedSteps label="Next steps for Mind" steps={[
         { id: 'profile', title: 'Choose a model and wake cadence', status: 'todo', statusLabel: 'Profile', detail: 'Pick when Mind wakes and which provider answers.' },
