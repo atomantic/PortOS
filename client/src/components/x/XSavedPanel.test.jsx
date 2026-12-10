@@ -47,6 +47,22 @@ describe('XSavedPanel', () => {
     expect(await screen.findByRole('link', { name: 'Open video downloads' })).toHaveAttribute('href', '/devtools/video-download');
   });
 
+  it('shows a pending download as in progress and offers a retry on the latest failed one', async () => {
+    const user = userEvent.setup();
+    const download = (status, extra = {}) => ({ action: 'download-video', actor: 'agent', at: '2026-01-01T00:01:00Z', ref: { videoId: `job-${status}` }, status, ...extra });
+    const failed = download('failed', { error: 'ERROR: No video could be found in this post' });
+    api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions: [download('done', { at: '2026-01-01T00:00:00Z' }), failed] }, { ...videoPost, remoteId: '43', actions: [failed, download('pending')] }] });
+    api.runXSavedAction.mockResolvedValue({ post: { ...videoPost, actions: [failed, download('pending')] }, result: { status: 'pending' } });
+    renderPanel();
+    expect(await screen.findByText('In progress')).toBeInTheDocument();
+    expect(screen.getAllByText('ERROR: No video could be found in this post')).toHaveLength(2);
+    // Only the post whose latest download failed offers a retry; a failed entry links nowhere.
+    expect(screen.getAllByRole('link', { name: 'Open video downloads' })).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(api.runXSavedAction).toHaveBeenCalledWith(account.id, '42', { action: 'download-video' }, { silent: true });
+    expect(await screen.findByText(/started\. It shows Done once the video is in the library/)).toBeInTheDocument();
+  });
+
   it('shows the YouTube provider and suggestion reason for a saved player card, with quoted cards shown in context', async () => {
     const externalVideo = { provider: 'youtube', url: 'https://www.youtube.com/watch?v=Ab1_cD2-eF3' };
     const cardPost = {
@@ -302,7 +318,7 @@ describe('XSavedPanel', () => {
     api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions }] });
     renderPanel();
     const items = within(await screen.findByRole('article')).getAllByRole('listitem');
-    expect(items.map((item) => item.firstChild.textContent)).toEqual(['Done', 'Done', 'Blocked', 'Failed', 'Pending']);
+    expect(items.map((item) => item.firstChild.textContent)).toEqual(['Done', 'Done', 'Blocked', 'Failed', 'In progress']);
     // Only the attempt that reported a render links to it; a legacy entry keeps its task link.
     expect(within(items[0]).queryByRole('link', { name: 'Open test render' })).toBeNull();
     expect(within(items[1]).getByRole('link', { name: 'Open test render' })).toHaveAttribute('href', '/media/history?preview=video%3Arender-1');

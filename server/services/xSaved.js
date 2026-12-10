@@ -126,7 +126,7 @@ export async function listSavedPosts(accountId, { state, remoteId, limit = 200 }
     `SELECT * FROM x_saved_posts WHERE ${filters.join(' AND ')} ORDER BY first_seen_at DESC, remote_id DESC LIMIT $${params.length}`,
     params,
   );
-  return rows.map(postView);
+  return (await reconcileListedRows(rows)).map(postView);
 }
 
 /** Count of posts waiting for a decision across enabled accounts, for the Persistent Mind's tools. */
@@ -396,13 +396,78 @@ async function queuePostTask(accountId, remoteId, action, description, app, meta
   return { taskId: task.id, duplicate: task.duplicate === true };
 }
 
-const lastSucceeded = (row, action) => [...(row.actions || [])].reverse().find((entry) => entry.action === action && entry.status !== 'failed');
+// A download is accepted long before its video exists: its entry stays
+// `pending` until the downloader reports the terminal outcome (or a later read
+// finds the job gone), and only `done` means the library holds the video. A
+// style study likewise stays `pending` until its CoS task settles.
+const SETTLED_LATER = new Set(['download-video', 'study-video-style']);
+const DOWNLOAD_CANCELED = 'The download was canceled before its video reached the library. Run Download video again to retry.';
+const DOWNLOAD_LOST = 'The download stopped before its video reached the library (PortOS restarted or lost the job). Run Download video again to retry.';
+const STILL_RUNNING = Object.freeze({ outcome: 'running' });
 
-// Actions whose work continues after the request: recorded `pending` and settled later.
-const PENDING_ACTIONS = new Set(['study-video-style']);
+const isPendingDownload = (entry) => entry?.action === 'download-video' && entry.status === 'pending' && typeof entry.ref?.videoId === 'string';
+const findLastDownload = (row, matches) => (row.actions || []).findLast((entry) => entry?.action === 'download-video' && matches(entry));
+
+/** The settled form of a pending download entry for a downloader outcome, or the same entry while the job runs. */
+function settleDownloadEntry(entry, { outcome, error } = STILL_RUNNING) {
+  if (outcome === 'running') return entry;
+  const settledAt = new Date().toISOString();
+  if (outcome === 'complete') return { ...entry, status: 'done', settledAt };
+  const reason = outcome === 'failed' ? error || 'The download failed.' : outcome === 'canceled' ? DOWNLOAD_CANCELED : DOWNLOAD_LOST;
+  return { ...entry, status: 'failed', settledAt, error: reason.slice(0, 300) };
+}
+
+/** Settle a post's pending downloads by `outcomeFor(videoId)`; call under the post lock. Returns the current row. */
+async function settlePendingDownloads(row, outcomeFor) {
+  let changed = false;
+  const actions = [];
+  for (const entry of row.actions || []) {
+    const next = isPendingDownload(entry) ? settleDownloadEntry(entry, await outcomeFor(entry.ref.videoId)) : entry;
+    if (next !== entry) changed = true;
+    actions.push(next);
+  }
+  if (!changed) return row;
+  const { rows } = await query(
+    'UPDATE x_saved_posts SET actions = $3, updated_at = NOW() WHERE account_id = $1 AND remote_id = $2 RETURNING *',
+    [row.account_id, row.remote_id, toPgJson(actions)],
+  );
+  notify(row.account_id);
+  return rows[0] || row;
+}
+
+/** Record the downloader's terminal outcome on the pending entry for that job. */
+function settleDownloadAction(accountId, remoteId, videoId, outcome) {
+  return withLock(postLocks, postKey(accountId, remoteId), async () => {
+    const row = await getPostRow(accountId, remoteId);
+    if (!row) return;
+    const settled = await settlePendingDownloads(row, async (id) => (id === videoId ? outcome : STILL_RUNNING));
+    if (settled !== row) console.log(`🐦 Saved X post ${remoteId}: download ${outcome.outcome}`);
+  });
+}
+
+/**
+ * Settle pending downloads whose job already finished or no longer exists,
+ * from the active jobs and the library inventory; call under the post lock.
+ * An unreadable library leaves them pending: unknown is not failed.
+ */
+async function reconcilePendingDownloads(row) {
+  if (!row || !(row.actions || []).some(isPendingDownload)) return row;
+  const { getVideoDownloadOutcome } = await import('./videoDownload.js');
+  return settlePendingDownloads(row, getVideoDownloadOutcome).catch((error) => {
+    console.warn(`⚠️ Saved X post ${row.remote_id}: could not check its pending download: ${error?.message || error}`);
+    return row;
+  });
+}
+
+const reconcileListedRows = (rows) => Promise.all(rows.map(async (row) => {
+  if (!(row.actions || []).some(isPendingDownload)) return row;
+  const current = await withLock(postLocks, postKey(row.account_id, row.remote_id),
+    async () => reconcilePendingDownloads(await getPostRow(row.account_id, row.remote_id)));
+  return current ? { ...row, actions: current.actions, updated_at: current.updated_at } : row;
+}));
 
 const ACTION_RUNNERS = {
-  'download-video': async ({ row }) => {
+  'download-video': async ({ row, accountId }) => {
     let url = row.source_url;
     if (row.signals?.readable && !row.signals.hasVideo) {
       const external = xSavedExternalVideoSchema.safeParse(row.signals.externalVideo);
@@ -410,17 +475,22 @@ const ACTION_RUNNERS = {
       url = external.data.url;
     }
     const { startVideoDownload } = await import('./videoDownload.js');
-    const { jobId } = await startVideoDownload(url);
+    const { jobId } = await startVideoDownload(url, {
+      onSettled: (outcome, videoId) => settleDownloadAction(accountId, row.remote_id, videoId, outcome),
+    });
     return { videoId: jobId };
   },
   'study-video-style': async ({ row, accountId }) => {
-    const videoId = lastSucceeded(row, 'download-video')?.ref?.videoId || null;
+    // Only a settled download is an artifact; a pending one is handed over as
+    // pending so the study waits for it instead of looking for a missing file.
+    const videoId = findLastDownload(row, (entry) => entry.status === 'done')?.ref?.videoId || null;
+    const pendingVideoId = videoId ? null : findLastDownload(row, isPendingDownload)?.ref?.videoId || null;
     const { PORTOS_APP_ID } = await import('../lib/appIdentity.js');
     // A per-attempt id binds the study's reported result to this action entry,
     // and makes each attempt its own CoS task rather than a duplicate of an earlier one.
     const studyId = randomUUID();
     const { taskId } = await queuePostTask(accountId, row.remote_id, 'study-video-style',
-      buildXSavedStylePrompt({ accountId, remoteId: row.remote_id, sourceUrl: row.source_url, videoId, studyId }), PORTOS_APP_ID, { studyId });
+      buildXSavedStylePrompt({ accountId, remoteId: row.remote_id, sourceUrl: row.source_url, videoId, pendingVideoId, studyId }), PORTOS_APP_ID, { studyId });
     return { taskId, studyId };
   },
   'add-to-mood-board': async ({ row, input }) => {
@@ -458,7 +528,8 @@ const ACTION_RUNNERS = {
 
 /**
  * Run one approved action for a saved post and record its outcome on the
- * post. A failure is recorded and rethrown so the caller sees the reason.
+ * post. A failure is recorded and rethrown so the caller sees the reason. A
+ * download is recorded `pending` and settled later on the same entry.
  */
 export async function runSavedPostAction(accountId, remoteId, input, { actor = 'operator' } = {}) {
   if (!X_SAVED_ACTIONS.includes(input.action)) throw new ServerError('Unknown action', { status: 400, code: 'VALIDATION_ERROR' });
@@ -466,7 +537,7 @@ export async function runSavedPostAction(accountId, remoteId, input, { actor = '
     throw new ServerError('Choose a mood board or name a new one', { status: 400, code: 'VALIDATION_ERROR' });
   }
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
-    const row = await requirePostRow(accountId, remoteId);
+    const row = await reconcilePendingDownloads(await requirePostRow(accountId, remoteId));
     // One running study per post: a second agent run would spend a render on the
     // same question. A blocked study does not hold the post, so it can be retried.
     if (input.action === 'study-video-style' && (row.actions || []).some((entry) => entry.action === 'study-video-style' && entry.status === 'pending')) {
@@ -476,7 +547,7 @@ export async function runSavedPostAction(accountId, remoteId, input, { actor = '
     let failure = null;
     try {
       entry.ref = await ACTION_RUNNERS[input.action]({ row, accountId, input });
-      entry.status = PENDING_ACTIONS.has(input.action) ? 'pending' : 'done';
+      entry.status = SETTLED_LATER.has(input.action) ? 'pending' : 'done';
     } catch (error) {
       failure = error;
       entry.status = 'failed';
@@ -626,6 +697,6 @@ export async function listMindSavedPosts({ limit = 20 } = {}) {
   ]);
   return {
     total: count.rows[0]?.count ?? 0,
-    posts: rows.map((row) => ({ ...postView(row), body: row.body.slice(0, 600), account: row.username })),
+    posts: (await reconcileListedRows(rows)).map((row) => ({ ...postView(row), body: row.body.slice(0, 600), account: row.username })),
   };
 }

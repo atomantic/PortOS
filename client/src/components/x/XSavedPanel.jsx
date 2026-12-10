@@ -34,21 +34,23 @@ const intervalLabel = (minutes) => (minutes < 60 ? `${minutes} min` : minutes < 
 const matchesFilter = (post, filter) => filter === 'all'
   || (filter === 'pending' ? post.state === 'new' || post.state === 'triaging' : post.state === filter);
 
-const STATUS_LABELS = {
-  done: { label: 'Done', className: 'text-port-success' },
-  failed: { label: 'Failed', className: 'text-port-error' },
-  pending: { label: 'Pending', className: 'text-port-warning' },
+// Mirrors the server's action entry status: a download stays `pending` until
+// its video is in the library, a style study until its CoS task settles, and
+// only `done` means the result is there.
+const ENTRY_STATUS = {
+  pending: { label: 'In progress', className: 'text-port-warning' },
   blocked: { label: 'Blocked', className: 'text-port-warning' },
+  failed: { label: 'Failed', className: 'text-port-error' },
+  done: { label: 'Done', className: 'text-port-success' },
 };
 
-function ActionResult({ entry }) {
+function ActionResult({ entry, busy, onRetry }) {
   const ref = entry.ref || {};
+  const status = ENTRY_STATUS[entry.status] || { label: String(entry.status || 'Unknown'), className: 'text-gray-400' };
   const study = entry.status === 'done' ? entry.study : null;
   const link = ref.boardId ? { to: `/mood-boards/${ref.boardId}`, label: 'Open mood board' }
-    : ref.videoId ? { to: '/devtools/video-download', label: 'Open video downloads' }
+    : ref.videoId && entry.status !== 'failed' ? { to: '/devtools/video-download', label: 'Open video downloads' }
       : ref.taskId ? { to: '/cos/tasks', label: 'Open CoS task' } : null;
-  // Older entries carry no pending state: anything not failed was recorded as done.
-  const status = STATUS_LABELS[entry.status] || STATUS_LABELS.done;
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
       <span className={status.className}>{status.label}</span>
@@ -56,6 +58,7 @@ function ActionResult({ entry }) {
       <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
       {study && <Link className="text-port-accent hover:underline" to={`/media/history?preview=${encodeURIComponent(`video:${study.videoHistoryId}`)}`}>Open test render</Link>}
       {link && <Link className="text-port-accent hover:underline" to={link.to}>{link.label}</Link>}
+      {onRetry && <button type="button" className="rounded border border-port-border px-2 py-1 text-xs text-gray-200 hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-50" disabled={busy} onClick={onRetry}>Retry</button>}
       {entry.note && <span className="w-full text-gray-500">{entry.note}</span>}
       {study && (
         <span className="flex w-full items-start gap-2">
@@ -154,6 +157,7 @@ function SavedPostCard({ post, busy, refreshing, boards, onAction, onState, onRe
     || (signals.replyParent && typeof signals.replyParent.hasVideo !== 'boolean');
   const suggested = new Map((post.suggestions || []).map((entry) => [entry.action, entry.reason]));
   const run = (action, extra = {}) => onAction(post, { action, ...extra });
+  const lastDownload = post.actions.findLastIndex((entry) => entry.action === 'download-video');
   return (
     <article className="rounded border border-port-border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
@@ -202,7 +206,14 @@ function SavedPostCard({ post, busy, refreshing, boards, onAction, onState, onRe
       {suggested.size > 0 && <p className="mt-2 text-xs text-gray-500">Suggested: {[...suggested.values()].join(' ')}</p>}
       {pickingBoard && <MoodBoardPicker boards={boards} busy={busy} onCancel={() => setPickingBoard(false)} onPick={(extra) => { setPickingBoard(false); run('add-to-mood-board', extra); }} />}
       {post.note && <p className="mt-2 wrap-anywhere text-xs text-gray-400">{post.note}{post.decidedBy ? ` (${post.decidedBy})` : ''}</p>}
-      {post.actions.length > 0 && <ul className="mt-2 space-y-1 border-t border-port-border pt-2">{post.actions.map((entry, index) => <ActionResult key={`${entry.at}-${index}`} entry={entry} />)}</ul>}
+      {post.actions.length > 0 && <ul className="mt-2 space-y-1 border-t border-port-border pt-2">{post.actions.map((entry, index) => (
+        <ActionResult
+          key={`${entry.at}-${index}`}
+          entry={entry}
+          busy={busy}
+          onRetry={index === lastDownload && entry.status === 'failed' ? () => run('download-video') : null}
+        />
+      ))}</ul>}
     </article>
   );
 }
@@ -282,9 +293,9 @@ export default function XSavedPanel({ account }) {
       setPosts((previous) => [post, ...previous.filter((candidate) => candidate.remoteId !== post.remoteId)]);
     });
   };
-  const runAction = (post, input) => act(`post-${post.remoteId}`, runXSavedAction(accountId, post.remoteId, input, { silent: true }), ({ post: next }) => {
+  const runAction = (post, input) => act(`post-${post.remoteId}`, runXSavedAction(accountId, post.remoteId, input, { silent: true }), ({ post: next, result }) => {
     replacePost(next);
-    setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: done.`);
+    setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: ${result?.status === 'pending' ? 'started. It shows Done once the video is in the library.' : 'done.'}`);
   });
   const refreshPost = (post) => act(`refresh-${post.remoteId}`, refreshXSavedPost(accountId, post.remoteId, { silent: true }), (next) => {
     replacePost(next);

@@ -24,7 +24,7 @@ const net = vi.hoisted(() => ({ fetchPublicText: vi.fn() }));
 vi.mock('../lib/safeUrlFetch.js', async (importOriginal) => ({ ...await importOriginal(), fetchPublicText: net.fetchPublicText }));
 const cos = vi.hoisted(() => ({ addTask: vi.fn(), getTaskById: vi.fn() }));
 vi.mock('./cos/cosTaskStore.js', () => cos);
-const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn() }));
+const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn(), getVideoDownloadOutcome: vi.fn(async () => ({ outcome: 'running' })) }));
 vi.mock('./videoDownload.js', () => downloads);
 const videoHistory = vi.hoisted(() => ({ getHistoryItem: vi.fn() }));
 vi.mock('./videoGen/history.js', () => videoHistory);
@@ -182,15 +182,15 @@ describe.skipIf(!runDb)('saved X post watch', () => {
   it('records action outcomes and closes a post marked just liked', async () => {
     downloads.startVideoDownload.mockResolvedValue({ jobId: 'job-1' });
     const { result } = await xSaved.runSavedPostAction(accountId, '102', { action: 'download-video' }, { actor: 'agent' });
-    expect(result).toMatchObject({ action: 'download-video', status: 'done', ref: { videoId: 'job-1' }, actor: 'agent' });
-    expect(downloads.startVideoDownload).toHaveBeenCalledWith('https://x.com/example_author/status/102');
+    expect(result).toMatchObject({ action: 'download-video', status: 'pending', ref: { videoId: 'job-1' }, actor: 'agent' });
+    expect(downloads.startVideoDownload).toHaveBeenCalledWith('https://x.com/example_author/status/102', { onSettled: expect.any(Function) });
 
     downloads.startVideoDownload.mockRejectedValue(new Error('yt-dlp not found on PATH'));
     await expect(xSaved.runSavedPostAction(accountId, '102', { action: 'download-video' })).rejects.toThrow('yt-dlp');
 
     const { post: closed } = await xSaved.runSavedPostAction(accountId, '102', { action: 'just-liked', note: 'Liked for the joke' });
     expect(closed).toMatchObject({ state: 'done', note: 'Liked for the joke', decidedBy: 'operator' });
-    expect(closed.actions.map((a) => a.status)).toEqual(['done', 'failed', 'done']);
+    expect(closed.actions.map((a) => a.status)).toEqual(['pending', 'failed', 'done']);
   });
 
   it('refreshes a legacy quote while preserving completed review history and a concurrent edit', async () => {
@@ -276,16 +276,16 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     const download = await request(app).post(`${base}/601/actions`).send({ action: 'download-video' });
     expect(download.status).toBe(200);
     expect(download.body.result.ref).toEqual({ videoId: 'job-youtube' });
-    expect(downloads.startVideoDownload).toHaveBeenNthCalledWith(1, 'https://www.youtube.com/watch?v=Ab1_cD2-eF3');
+    expect(downloads.startVideoDownload).toHaveBeenNthCalledWith(1, 'https://www.youtube.com/watch?v=Ab1_cD2-eF3', { onSettled: expect.any(Function) });
 
     expect((await request(app).post(`${base}/601/actions`).send({ action: 'study-video-style' })).status).toBe(200);
-    expect(cos.addTask.mock.calls[0][0].description).toContain('"downloadedVideoId":"job-youtube"');
+    expect(cos.addTask.mock.calls[0][0].description).toContain('"pendingDownloadVideoId":"job-youtube"');
 
     const native = await request(app).post(base).send({ url: 'https://x.com/example_author/status/602' });
     expect(native.status).toBe(201);
     expect(native.body.suggestions[0]).toEqual({ action: 'download-video', reason: 'The post has a video.' });
     expect((await request(app).post(`${base}/602/actions`).send({ action: 'download-video' })).status).toBe(200);
-    expect(downloads.startVideoDownload).toHaveBeenNthCalledWith(2, 'https://x.com/example_author/status/602');
+    expect(downloads.startVideoDownload).toHaveBeenNthCalledWith(2, 'https://x.com/example_author/status/602', { onSettled: expect.any(Function) });
 
     const quote = await request(app).post(base).send({ url: 'https://x.com/example_author/status/603' });
     expect(quote.status).toBe(201);
