@@ -6,6 +6,7 @@
  */
 
 import { Router } from '../lib/http/index.js';
+import { planDirectTextVideoCanvas } from '../lib/mediaModels/videoCanvas.js';
 import { isRetryNegativePromptAddition, retryPromptParts } from '../services/mediaJobQueue/retryPrompt.js';
 import {
   promptFromMediaSchema,
@@ -279,6 +280,7 @@ async function buildRetryJob(job, body) {
     else {
       const { validateVideoRetryParams } = await import('../services/videoGen/prepareParams.js');
       const model = await validateVideoRetryParams(params);
+      if (params.localVideoCanvas !== undefined) params.localVideoCanvas = planDirectTextVideoCanvas(model, params);
       delete params.continuation;
       if (Number(params.chunks || 1) > 1 || params.continuityStrategy != null) {
         params.continuation = resolveContinuityRequest({ model,

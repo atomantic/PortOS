@@ -53,6 +53,7 @@ import {
 import { getSettings } from '../settings.js';
 import { loadHistory, saveHistory, mutateVideoHistory, getHistoryItem } from './history.js';
 import { sanitizeContinuation } from '../../lib/videoContinuationProvenance.js';
+import { snapVideoCanvas } from '../../lib/mediaModels/videoCanvas.js';
 import { VIDEO_MODE_GATED_RUNTIMES, videoContinuityContractError } from './modeContract.js';
 import { videoJobState, beginPreparation } from './jobState.js';
 import {
@@ -618,17 +619,9 @@ async function resolveLocalRenderPlan(params, inputs, jobId) {
     imageStrength = null, i2vReferenceMode = null, icStrength = null, icAttentionStrength = null,
   } = params;
   const { model, width, height, numFrames, sourceImagePath, resolvedLoras } = inputs;
-  // Most local runners use PortOS's shared 64px grid. H3's released canvas
-  // resolver is explicitly 32px-aligned, including its native 21:9 height of
-  // 672px; honor a model-declared step so that valid preset is not silently
-  // floored to 640px at the final execution boundary.
-  const declaredResolutionStep = Number(model.resolutionStep);
-  const resolutionStep = Number.isInteger(declaredResolutionStep)
-    && declaredResolutionStep > 0 && declaredResolutionStep <= 64
-    ? declaredResolutionStep
-    : 64;
-  const w = Math.floor(Number(width) / resolutionStep) * resolutionStep;
-  const h = Math.floor(Number(height) / resolutionStep) * resolutionStep;
+  // Direct text jobs carry the canvas admitted by the queue. Other callers
+  // and older jobs still resolve the current model grid here.
+  const { width: w, height: h } = params.localVideoCanvas?.effective ?? snapVideoCanvas(model, { width, height });
   const batch = batchSize > 1 ? planVideoBatch({ jobId, batchSize, seed }) : null;
   const actualSeed = batch ? batch[0].seed : seed != null && seed !== '' ? Number(seed) : Math.floor(Math.random() * 2147483647);
   // User-facing speed profile (#4875). Resolved BEFORE the sampler so it can

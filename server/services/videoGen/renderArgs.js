@@ -166,14 +166,4 @@ export const DEFAULT_NUM_FRAMES = 121;
 // a still regardless of how many frames carry it.
 export const IC_STILL_REFERENCE_FRAMES = 9;
 
-const configuredVideoDimension = (value, fallback) => {
-  const configured = Number(value);
-  return Number.isFinite(configured) && configured >= 64 && configured <= 2048
-    ? configured
-    : fallback;
-};
-
-export const resolveVideoDimensions = (model, width, height) => ({
-  width: width ?? configuredVideoDimension(model?.defaultWidth, 768),
-  height: height ?? configuredVideoDimension(model?.defaultHeight, 512),
-});
+export { resolveVideoDimensions } from '../../lib/mediaModels/videoCanvas.js';

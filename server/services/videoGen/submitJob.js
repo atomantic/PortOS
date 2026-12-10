@@ -44,6 +44,7 @@ import { resolveVideoModelSelection } from './modelSelection.js';
 import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { localModelRendersPerformance } from '../../lib/musicVideo/musicVideoLocalModels.js';
 import { requirePinnedVideoModelCache } from './modelCache.js';
+import { planDirectTextVideoCanvas, videoCanvasSchema } from '../../lib/mediaModels/videoCanvas.js';
 import { hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
 
 const musicVideoProjectAspect = async (projectId) => {
@@ -485,7 +486,7 @@ const localDeliveryParams = (body) => ({
 });
 
 const submitLocalLane = async ({ body, prepared, localPerformanceParams, enqueue }) => {
-  const { jobId, position, status } = await enqueue({
+  const params = {
     pythonPath: prepared.pythonPath,
     prompt: body.prompt,
     negativePrompt: body.negativePrompt || '',
@@ -535,8 +536,19 @@ const submitLocalLane = async ({ body, prepared, localPerformanceParams, enqueue
     icSkipStage2: isTruthyMeta(body.icSkipStage2),
     ...submissionTagParams(body),
     ...localPerformanceParams,
-  });
-  return { jobId, generationId: jobId, filename: `${jobId}.mp4`, model: prepared.effectiveModelId, mode: 'local', status, position };
+  };
+  const localVideoCanvas = planDirectTextVideoCanvas(prepared.effectiveModel, params);
+  const canvas = localVideoCanvas && videoCanvasSchema.parse(localVideoCanvas);
+  if (canvas) {
+    // Pin the model whose grid was admitted so the scheduler and worker agree.
+    params.modelId = prepared.effectiveModelId;
+    params.localVideoCanvas = canvas;
+  }
+  const { jobId, position, status } = await enqueue(params);
+  return {
+    jobId, generationId: jobId, filename: `${jobId}.mp4`, model: prepared.effectiveModelId, mode: 'local', status, position,
+    ...(canvas ? { canvas } : {}),
+  };
 };
 
 const submitValidatedVideoGenJob = async (body, uploads, inputs) => {
