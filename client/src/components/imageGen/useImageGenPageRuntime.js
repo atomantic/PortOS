@@ -148,6 +148,8 @@ export function useImageGenPageRuntime() {
   // The remedy kind whose installer is open (see RuntimeRemedyModals), or null.
   const [runtimeInstallKind, setRuntimeInstallKind] = useState(null);
   const [generating, setGenerating] = useState(false);
+  // The displayed queued run can be cancelled while its acknowledgement is pending.
+  const [canCancel, setCanCancel] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMeta, setErrorMeta] = useState(null);
   const [localProgress, setLocalProgress] = useState(null);
@@ -214,6 +216,7 @@ export function useImageGenPageRuntime() {
     // a render this tab already owns; the owner creates no stream (or
     // presentation) when the page unmounts before the read resolves.
     const finishResume = () => {
+      setCanCancel(false);
       setGenerating(false);
       setLocalProgress(null);
       endGenerate();
@@ -223,6 +226,8 @@ export function useImageGenPageRuntime() {
       {
         onAcknowledged: (activeJob) => {
           actions.restoreActiveJob(activeJob);
+          // External progress snapshots have IDs but no queue cancellation target.
+          setCanCancel(activeJob.mode !== IMAGE_GEN_MODE.EXTERNAL);
           setGenerating(true);
           setStatusMsg('Resuming…');
           resumeGenerate(activeJob);
@@ -382,6 +387,7 @@ export function useImageGenPageRuntime() {
   };
 
   const startLocalGeneration = () => {
+    setCanCancel(true);
     setLocalProgress({ progress: 0 });
     let submitted;
     return startRun(async () => {
@@ -418,7 +424,7 @@ export function useImageGenPageRuntime() {
         if (message.repo) generationError.repo = message.repo;
         return generationError;
       },
-    }));
+    })).finally(() => setCanCancel(false));
   };
 
   const queueAdditional = async (count = 1) => {
@@ -512,16 +518,15 @@ export function useImageGenPageRuntime() {
   };
 
   const handleCancel = async () => {
-    // Cancel exactly the render this page owns. Only a render with no owned job
-    // (a synchronous external-service call) falls back to the legacy
-    // "most recent job" cancel.
+    if (!canCancel) return;
     try {
-      const owned = await cancelRun();
-      if (!owned) await cancelImageGen();
+      const cancelled = await cancelRun();
+      if (!cancelled) return;
     } catch (err) {
       if (!err?.toasted) toast.error(err?.message || 'Cancel failed');
       return;
     }
+    setCanCancel(false);
     setGenerating(false);
     setLocalProgress(null);
     endGenerate();
@@ -581,6 +586,7 @@ export function useImageGenPageRuntime() {
     generation: {
       handleGenerate,
       handleCancel,
+      canCancel,
       generating,
       statusMsg,
       errorMeta,

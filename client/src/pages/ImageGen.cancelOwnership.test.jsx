@@ -63,6 +63,13 @@ describe('Image Gen render ownership', () => {
     expect(MockEventSource.instances).toHaveLength(0);
   });
 
+  it('shows progress without a cancel control for a resumed external render', async () => {
+    state.activeJob = { generationId: 'external-render', mode: 'external', prompt: 'A lighthouse', progress: 0.25 };
+    await renderImageGenPage();
+    expect(await screen.findByRole('progressbar', { name: 'Image generation progress' })).toHaveAttribute('aria-valuenow', '25');
+    expect(screen.queryByRole('button', { name: 'Cancel current' })).not.toBeInTheDocument();
+  });
+
   it('a resumed render is cancelled by its own id, and an unmount mid-read opens no stream', async () => {
     state.activeJob = { generationId: 'job-resumed', status: 'running', params: {} };
     const view = await renderImageGenPage();
