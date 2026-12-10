@@ -54,8 +54,27 @@ describe('saved X post routes', () => {
       },
       {
         remoteId: '2',
-        signals: { readable: true, hasVideo: true, imageCount: 0, links: [], repos: [], software: false },
-        suggestions: [{ action: 'download-video', reason: 'The post has a video.' }],
+        signals: {
+          readable: true,
+          hasVideo: false,
+          imageCount: 0,
+          links: [],
+          repos: [],
+          software: false,
+          quotesPost: true,
+          quotedPost: {
+            statusId: '200',
+            url: 'https://x.com/i/status/200',
+            authorHandle: 'quoted_author',
+            text: 'Open-source tool demo',
+            hasVideo: true,
+            imageCount: 0,
+            links: [{ url: 'https://github.com/example-org/example-tool', host: 'github.com' }],
+            repos: [{ forge: 'github', slug: 'example-org/example-tool' }],
+            software: true,
+          },
+        },
+        suggestions: [{ action: 'research-software', reason: 'The quoted post links example-org/example-tool.' }],
       },
     ];
     xSaved.listSavedPosts.mockResolvedValue(posts);

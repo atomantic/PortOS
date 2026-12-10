@@ -126,6 +126,153 @@ describe('saved X post triage signals', () => {
       url: 'https://x.com/i/status/10009',
     });
   });
+
+  it('derives quotedPost context for a brief reaction quoting a software demo without making the saved post downloadable', () => {
+    const longText = `Just released an open-source CLI tool\0 ${'b'.repeat(450)}`;
+    const json = {
+      id_str: '30001',
+      text: 'Need this immediately!',
+      quoted_tweet: {
+        id_str: '40001',
+        user: { screen_name: 'ToolBuilder' },
+        text: longText,
+        video: { variants: [] },
+        mediaDetails: [{ type: 'video' }],
+        entities: { urls: [] },
+      },
+      entities: { urls: [] },
+    };
+    const signals = deriveXSavedSignals(json);
+    expect(signals.hasVideo).toBe(false);
+    expect(signals.imageCount).toBe(0);
+    expect(signals.software).toBe(false);
+    expect(signals.repos).toEqual([]);
+    expect(signals.quotesPost).toBe(true);
+    expect(signals.quotedPost).toMatchObject({
+      statusId: '40001',
+      url: 'https://x.com/i/status/40001',
+      authorHandle: 'toolbuilder',
+      hasVideo: true,
+      imageCount: 0,
+      links: [],
+      repos: [],
+      software: true,
+    });
+    expect(signals.quotedPost.text.length).toBeLessThanOrEqual(400);
+    expect(signals.quotedPost.text.endsWith('…')).toBe(true);
+    expect(signals.quotedPost.text).not.toContain('\0');
+    expect(suggestXSavedActions(signals)).toEqual([
+      { action: 'research-software', reason: 'The quoted post looks like it is about software or models.' },
+    ]);
+  });
+
+  it('extracts outbound repository links and media from an embedded quote while keeping saved-post signals separate', () => {
+    const json = {
+      id_str: '30002',
+      text: 'Bookmarking for later',
+      quoted_tweet: {
+        id_str: '40002',
+        user: { screen_name: 'RepoAuthor' },
+        text: 'Try it out',
+        photos: [{ url: 'https://pbs.twimg.com/media/quoted.jpg' }],
+        entities: {
+          urls: [
+            { expanded_url: 'https://github.com/example-org/example-tool' },
+            { expanded_url: 'https://x.com/i/status/999' },
+          ],
+        },
+      },
+      entities: { urls: [] },
+    };
+    const signals = deriveXSavedSignals(json);
+    expect(signals.imageCount).toBe(0);
+    expect(signals.repos).toEqual([]);
+    expect(signals.software).toBe(false);
+    expect(signals.quotedPost).toEqual({
+      statusId: '40002',
+      url: 'https://x.com/i/status/40002',
+      authorHandle: 'repoauthor',
+      text: 'Try it out',
+      hasVideo: false,
+      imageCount: 1,
+      links: [{ url: 'https://github.com/example-org/example-tool', host: 'github.com' }],
+      repos: [{ forge: 'github', slug: 'example-org/example-tool' }],
+      software: true,
+    });
+    expect(suggestXSavedActions(signals)).toEqual([
+      { action: 'research-software', reason: 'The quoted post links example-org/example-tool.' },
+    ]);
+  });
+
+  it('attributes both saved-post and quoted-post repositories when both carry software signals', () => {
+    const json = {
+      id_str: '30003',
+      text: 'Pairs well with our plugin',
+      entities: { urls: [{ expanded_url: 'https://github.com/example-org/host-app' }] },
+      quoted_tweet: {
+        id_str: '40003',
+        text: 'Companion library',
+        entities: { urls: [{ expanded_url: 'https://gitlab.com/example-group/companion-lib.git' }] },
+      },
+    };
+    const signals = deriveXSavedSignals(json);
+    expect(signals.repos).toEqual([{ forge: 'github', slug: 'example-org/host-app' }]);
+    expect(signals.quotedPost.repos).toEqual([{ forge: 'gitlab', slug: 'example-group/companion-lib' }]);
+    expect(suggestXSavedActions(signals)).toEqual([
+      { action: 'research-software', reason: 'The post links example-org/host-app; the quoted post links example-group/companion-lib.' },
+    ]);
+  });
+
+  it('ignores invalid or absent quote metadata and handles older records containing only quotesPost', () => {
+    const standalone = deriveXSavedSignals({ id_str: '30004', text: 'standalone' });
+    expect(standalone.quotesPost).toBe(false);
+    expect(standalone.quotedPost).toBeUndefined();
+
+    const invalidId = deriveXSavedSignals({
+      id_str: '30005',
+      text: 'reacting',
+      quoted_tweet: { id_str: 'https://evil.example/status/1', text: 'open-source tool' },
+    });
+    expect(invalidId.quotesPost).toBe(true);
+    expect(invalidId.quotedPost).toBeUndefined();
+    expect(suggestXSavedActions(invalidId)).toEqual([
+      { action: 'just-liked', reason: 'No media or software link was found.' },
+    ]);
+
+    expect(deriveXSavedSignals({
+      id_str: '30006',
+      text: 'self-quote',
+      quoted_tweet: { id_str: '30006', text: 'open-source tool' },
+    }).quotedPost).toBeUndefined();
+
+    expect(deriveXSavedSignals({
+      id_str: '30007',
+      text: 'bad handle, valid id',
+      quoted_tweet: { id_str: '40007', user: { screen_name: 'not valid!' }, text: 'hello' },
+    }).quotedPost).toEqual({
+      statusId: '40007',
+      url: 'https://x.com/i/status/40007',
+      text: 'hello',
+      hasVideo: false,
+      imageCount: 0,
+      links: [],
+      repos: [],
+      software: false,
+    });
+
+    // Older persisted record with only the boolean flag and no quotedPost summary.
+    expect(suggestXSavedActions({
+      readable: true,
+      hasVideo: false,
+      imageCount: 0,
+      links: [],
+      repos: [],
+      software: false,
+      quotesPost: true,
+    })).toEqual([
+      { action: 'just-liked', reason: 'No media or software link was found.' },
+    ]);
+  });
 });
 
 describe('saved X post watch settings', () => {
