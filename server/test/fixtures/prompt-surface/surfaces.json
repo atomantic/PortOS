@@ -2,7 +2,7 @@
   "clock": "2026-01-01T00:00:00.000Z",
   "surfaces": {
     "mind.baseline": {
-      "promptTokens": 2855,
+      "promptTokens": 2969,
       "toolCount": 3,
       "toolTokens": 1042,
       "tools": [
@@ -12,9 +12,9 @@
       ]
     },
     "mind.all-families": {
-      "promptTokens": 13559,
-      "toolCount": 77,
-      "toolTokens": 19429,
+      "promptTokens": 14133,
+      "toolCount": 80,
+      "toolTokens": 20210,
       "tools": [
         "brain.capture",
         "brain.recent",
@@ -92,7 +92,10 @@
         "tools.activate",
         "tools.deactivate",
         "user-actions.query",
-        "weather.now"
+        "weather.now",
+        "x-saved.act",
+        "x-saved.close",
+        "x-saved.list"
       ]
     },
     "agent.mcp": {

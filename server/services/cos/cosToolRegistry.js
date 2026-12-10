@@ -40,6 +40,7 @@ import {
 import { scrubEphemeralSecrets, scrubEphemeralSecretsDeep } from '../../lib/secretText.js';
 import { loadState, saveState, withStateLock } from './cosState.js';
 import { continuityAdapterHandlers, continuityTools } from './tools/continuityTools.js';
+import { xSavedAdapterHandlers, xSavedTools } from './tools/xSavedTools.js';
 import { decideAdapterHandlers, decideTool } from './tools/decideTools.js';
 import { eidoverseAdapterHandlers, eidoverseTools } from './tools/eidoverseTools.js';
 import { maintenanceRefreshTool, mindAdapterHandlers, mindTools, reportTools } from './tools/mindTools.js';
@@ -124,6 +125,7 @@ const staticToolCatalog = [
   ...skillTools,
   ...eidoverseTools,
   ...continuityTools,
+  ...xSavedTools,
   decideTool,
 ];
 const toolCatalog = (intent) => [...staticToolCatalog, ...voiceTools(intent)];
@@ -160,6 +162,9 @@ const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'continuity.list_ledger': 'mind',
   'continuity.audit_shot': 'mind',
   'portos.decide': 'mind',
+  'x-saved.list': 'tasks',
+  'x-saved.act': 'tasks',
+  'x-saved.close': 'tasks',
   'skills.view': 'mind',
   'skills.manage': 'mind',
 });
@@ -574,6 +579,7 @@ const ADAPTER_HANDLERS = {
   ...voiceAdapterHandlers,
   ...workspaceAdapterHandlers,
   ...continuityAdapterHandlers,
+  ...xSavedAdapterHandlers,
   ...decideAdapterHandlers,
   'recipe-management': (tool, args, context) => executeRecipeManagement(tool, args, context),
   recipe: executeRecipe,

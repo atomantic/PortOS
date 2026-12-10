@@ -163,7 +163,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.messages.sync': { aliases: ['messages-sync', 'comms-sync'], keywords: ['comms'] },
   'nav.messages.config': { aliases: ['messages-config', 'comms-config'], keywords: ['comms'] },
   'nav.stacker-news': { aliases: ['stacker-news', 'stacker', 'sn'], keywords: ['comms', 'community', 'territory', 'moderation', 'stewardship'] },
-  'nav.x': { aliases: ['x', 'x-com', 'twitter', 'comms-x'], keywords: ['comms', 'social', 'reach', 'engagement', 'shadowban', 'diagnostics'] },
+  'nav.x': { aliases: ['x', 'x-com', 'twitter', 'comms-x'], keywords: ['comms', 'social', 'reach', 'engagement', 'shadowban', 'diagnostics', 'likes', 'bookmarks', 'saved posts'] },
   'nav.timeline': { aliases: ['activity-timeline', 'activity', 'my-day', 'life-log', 'life-timeline'], keywords: ['human activity', 'life log', 'timeline', 'messages', 'calendar', 'history', 'what did i do', 'daily', 'import', 'backfill', 'whatsapp', 'spotify', 'discord', 'youtube'] },
   'nav.tribe': { aliases: ['tribe', 'relationships', 'relationship-manager', 'people'], keywords: ['dunbar', 'friends', 'family', 'network', 'social graph', 'care cadence'] },
   'nav.browser': { aliases: ['browser'] },

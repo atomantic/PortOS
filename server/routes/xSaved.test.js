@@ -1,0 +1,68 @@
+import { describe, beforeEach, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
+import { request } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+
+vi.mock('../services/x.js', () => ({}));
+const xSaved = vi.hoisted(() => ({
+  getSavedWatch: vi.fn(), listSavedPosts: vi.fn(), updateSavedWatch: vi.fn(), checkSavedPosts: vi.fn(),
+  addSavedPost: vi.fn(), updateSavedPost: vi.fn(), runSavedPostAction: vi.fn(),
+}));
+vi.mock('../services/xSaved.js', () => xSaved);
+
+import xRoutes from './x.js';
+
+const ACCOUNT = '00000000-0000-4000-8000-000000000001';
+const base = `/api/x/accounts/${ACCOUNT}/saved`;
+const makeApp = () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/x', xRoutes);
+  app.use(errorMiddleware);
+  return app;
+};
+
+describe('saved X post routes', () => {
+  let app;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    app = makeApp();
+  });
+
+  it('lists posts with the watch, filtered by a validated state', async () => {
+    xSaved.getSavedWatch.mockResolvedValue({ enabled: true });
+    xSaved.listSavedPosts.mockResolvedValue([{ remoteId: '1' }]);
+    const ok = await request(app).get(`${base}?state=new`);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ watch: { enabled: true }, posts: [{ remoteId: '1' }] });
+    expect(xSaved.listSavedPosts).toHaveBeenCalledWith(ACCOUNT, { state: 'new' });
+    expect((await request(app).get(`${base}?state=bogus`)).status).toBe(400);
+    expect((await request(app).get('/api/x/accounts/not-a-uuid/saved')).status).toBe(400);
+  });
+
+  it('accepts only supported watch settings', async () => {
+    xSaved.updateSavedWatch.mockResolvedValue({ enabled: true });
+    expect((await request(app).put(`${base}/watch`).send({ enabled: true, intervalMinutes: 60, triage: 'mind', sources: ['like'] })).status).toBe(200);
+    expect((await request(app).put(`${base}/watch`).send({ intervalMinutes: 7 })).status).toBe(400);
+    expect((await request(app).put(`${base}/watch`).send({ triage: 'auto-post' })).status).toBe(400);
+    expect(xSaved.updateSavedWatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs an action with its validated input and records who asked', async () => {
+    xSaved.runSavedPostAction.mockResolvedValue({ post: {}, result: { status: 'done' } });
+    const res = await request(app).post(`${base}/123/actions`).set('Authorization', 'Bearer t').send({ action: 'add-to-mood-board', boardName: 'Neon' });
+    expect(res.status).toBe(200);
+    expect(xSaved.runSavedPostAction).toHaveBeenCalledWith(ACCOUNT, '123', { action: 'add-to-mood-board', boardName: 'Neon' }, { actor: 'agent' });
+    expect((await request(app).post(`${base}/123/actions`).send({ action: 'post-reply' })).status).toBe(400);
+    expect((await request(app).post(`${base}/abc/actions`).send({ action: 'just-liked' })).status).toBe(400);
+  });
+
+  it('adds a post by URL and updates a post state', async () => {
+    xSaved.addSavedPost.mockResolvedValue({ remoteId: '9' });
+    expect((await request(app).post(base).send({ url: 'https://x.com/example/status/9' })).status).toBe(201);
+    xSaved.updateSavedPost.mockResolvedValue({ remoteId: '9', state: 'done' });
+    expect((await request(app).patch(`${base}/9`).send({ state: 'done', note: 'kept' })).status).toBe(200);
+    expect(xSaved.updateSavedPost).toHaveBeenCalledWith(ACCOUNT, '9', { state: 'done', note: 'kept' }, { actor: 'operator' });
+    expect((await request(app).patch(`${base}/9`).send({})).status).toBe(400);
+  });
+});

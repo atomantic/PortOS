@@ -25,6 +25,7 @@ Enable GSD project planning, [OpenClaw Operator Chat](features/openclaw-operator
 [JIRA](features/jira-sprint-manager.md) and DataDog are disabled on unconfigured installs. Their features can turn on automatically when an integration is configured, or you can set them explicitly in **Settings → Features**.
 
 [YouTube comment notifications](features/youtube-comment-notifications.md) can watch a channel for new published comments and replies.
+[Act on X likes and bookmarks](features/x-saved-posts.md) watches your own X likes and bookmarks and triages each post into downloads, mood boards, style studies or software research.
 
 [Google Workspace access](features/google-workspace-access.md) covers connecting Google Workspace accounts.
 

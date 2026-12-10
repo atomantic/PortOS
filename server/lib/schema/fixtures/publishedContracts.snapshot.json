@@ -8749,6 +8749,94 @@
    }
   ],
   [
+   "x-saved.list",
+   {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30
+     }
+    },
+    "additionalProperties": false
+   }
+  ],
+  [
+   "x-saved.act",
+   {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "download-video",
+       "study-video-style",
+       "add-to-mood-board",
+       "research-software",
+       "just-liked"
+      ]
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     },
+     "boardId": {
+      "type": "string",
+      "pattern": "^mb-[A-Za-z0-9-]{1,80}$"
+     },
+     "boardName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+     },
+     "accountId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+     },
+     "remoteId": {
+      "type": "string",
+      "pattern": "^\\d{1,25}$"
+     }
+    },
+    "required": [
+     "action",
+     "accountId",
+     "remoteId"
+    ],
+    "additionalProperties": false
+   }
+  ],
+  [
+   "x-saved.close",
+   {
+    "type": "object",
+    "properties": {
+     "accountId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+     },
+     "remoteId": {
+      "type": "string",
+      "pattern": "^\\d{1,25}$"
+     },
+     "note": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+     }
+    },
+    "required": [
+     "accountId",
+     "remoteId",
+     "note"
+    ],
+    "additionalProperties": false
+   }
+  ],
+  [
    "portos.decide",
    {
     "type": "object",

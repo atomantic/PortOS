@@ -555,6 +555,9 @@ describe('cosToolRegistry', () => {
       'eidoverse.augment',
       'eidoverse.say',
       'continuity.list_ledger', 'continuity.audit_shot',
+      'x-saved.list',
+      'x-saved.act',
+      'x-saved.close',
       'portos.decide',
       'brain.search',
       'brain.capture',
@@ -573,6 +576,7 @@ describe('cosToolRegistry', () => {
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'eidoverse_status' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'continuity_list_ledger' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'continuity_audit_shot' }) }),
+      expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'x_saved_list' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'portos_decide' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'brain_search' }) }),
     ]);

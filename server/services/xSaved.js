@@ -1,0 +1,456 @@
+/**
+ * Watch the owner's X likes and bookmarks, keep a triage inbox of them, and run the approved actions chosen for each post.
+ *
+ * Storage: `db-primary` — `x_saved_posts` plus the `saved_*` columns on
+ * `x_accounts`, machine-local and never federated. Each install reads its own
+ * signed-in managed browser, so a peer replaying this inbox would download the
+ * same media and queue the same agent work twice.
+ *
+ * Reads go through the closed X browser reader (`integrations/x`) and X's
+ * public syndication endpoint; nothing here writes to X. Actions reuse the
+ * existing PortOS paths: the video downloader, the mood-board X post importer
+ * and CoS tasks. The first check of an account records what is already saved
+ * as `baseline`, so turning the watch on never floods the queue with old likes.
+ */
+import { ServerError } from '../lib/errorHandler.js';
+import { query } from '../lib/db.js';
+import { toPgJson } from '../lib/pgJson.js';
+import { fetchPublicText } from '../lib/safeUrlFetch.js';
+import { buildSyndicationUrl, parseXPostUrl } from '../lib/xPostMedia.js';
+import {
+  X_SAVED_ACTIONS,
+  deriveXSavedSignals,
+  isXSavedWatchDue,
+  normalizeXSavedWatch,
+  suggestXSavedActions,
+} from '../lib/xSavedPosts.js';
+import { executeXBrowserRead } from '../integrations/x/index.js';
+import { buildXSavedResearchPrompt, buildXSavedStylePrompt, buildXSavedTriagePrompt } from './xSavedPrompts.js';
+
+const MAX_POSTS_PER_ACCOUNT = 1_000;
+const MAX_ENRICH_PER_CHECK = 25;
+const MAX_ACTIONS_PER_POST = 20;
+const MAX_TRIAGE_BATCH = 30;
+const FETCH_TIMEOUT_MS = 15_000;
+const JSON_HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; PortOS/1.0)', Accept: 'application/json' };
+const checkLocks = new Map();
+const postLocks = new Map();
+const listeners = new Set();
+
+/** Subscribe to `(accountId)` after any saved-post change; returns an unsubscribe. */
+export function onXSavedChanged(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+const notify = (accountId) => {
+  for (const listener of listeners) {
+    try { listener(accountId); } catch (error) { console.error(`❌ X saved-post listener failed: ${error?.message || error}`); }
+  }
+};
+
+const withLock = async (locks, key, fn) => {
+  const previous = locks.get(key) || Promise.resolve();
+  const run = previous.catch(() => {}).then(fn);
+  const tail = run.catch(() => {});
+  locks.set(key, tail);
+  try { return await run; } finally { if (locks.get(key) === tail) locks.delete(key); }
+};
+
+const postView = (row) => ({
+  accountId: row.account_id,
+  remoteId: row.remote_id,
+  sources: row.sources || [],
+  sourceUrl: row.source_url,
+  authorHandle: row.author_handle,
+  body: row.body,
+  remoteCreatedAt: row.remote_created_at,
+  signals: row.signals || {},
+  suggestions: row.suggestions || [],
+  state: row.state,
+  note: row.note || '',
+  decidedBy: row.decided_by || '',
+  actions: row.actions || [],
+  triageTaskId: row.triage_task_id || null,
+  firstSeenAt: row.first_seen_at,
+  updatedAt: row.updated_at,
+});
+
+const watchView = (row) => ({
+  ...normalizeXSavedWatch(row.saved_watch),
+  checkedAt: row.saved_checked_at || null,
+  lastError: row.saved_check_error || '',
+  baselines: row.saved_baselines || {},
+});
+
+async function getAccountRow(accountId) {
+  const { rows } = await query('SELECT * FROM x_accounts WHERE id = $1', [accountId]);
+  return rows[0] || null;
+}
+
+async function requireAccountRow(accountId) {
+  const row = await getAccountRow(accountId);
+  if (!row) throw new ServerError('X account not found', { status: 404, code: 'NOT_FOUND' });
+  return row;
+}
+
+export async function getSavedWatch(accountId) {
+  return watchView(await requireAccountRow(accountId));
+}
+
+export async function updateSavedWatch(accountId, updates) {
+  const row = await requireAccountRow(accountId);
+  const next = normalizeXSavedWatch({ ...normalizeXSavedWatch(row.saved_watch), ...updates });
+  const { rows } = await query(
+    'UPDATE x_accounts SET saved_watch = $2, updated_at = NOW() WHERE id = $1 RETURNING *',
+    [accountId, toPgJson(next)],
+  );
+  notify(accountId);
+  return watchView(rows[0]);
+}
+
+export async function listSavedPosts(accountId, { state, remoteId, limit = 200 } = {}) {
+  await requireAccountRow(accountId);
+  const params = [accountId];
+  const filters = ['account_id = $1'];
+  if (state) { params.push(state); filters.push(`state = $${params.length}`); }
+  if (remoteId) { params.push(remoteId); filters.push(`remote_id = $${params.length}`); }
+  params.push(limit);
+  const { rows } = await query(
+    `SELECT * FROM x_saved_posts WHERE ${filters.join(' AND ')} ORDER BY first_seen_at DESC, remote_id DESC LIMIT $${params.length}`,
+    params,
+  );
+  return rows.map(postView);
+}
+
+/** Count of posts waiting for a decision across enabled accounts, for the Persistent Mind's tools. */
+export async function countPendingSavedPosts() {
+  const { rows } = await query(`SELECT COUNT(*)::int AS count FROM x_saved_posts WHERE state IN ('new','triaging')`);
+  return rows[0]?.count ?? 0;
+}
+
+async function getPostRow(accountId, remoteId) {
+  const { rows } = await query('SELECT * FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [accountId, remoteId]);
+  return rows[0] || null;
+}
+
+async function requirePostRow(accountId, remoteId) {
+  const row = await getPostRow(accountId, remoteId);
+  if (!row) throw new ServerError('Saved X post not found', { status: 404, code: 'NOT_FOUND' });
+  return row;
+}
+
+async function readSyndication(remoteId) {
+  const raw = await fetchPublicText(buildSyndicationUrl(remoteId), { timeoutMs: FETCH_TIMEOUT_MS, headers: JSON_HEADERS }).catch(() => null);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+/** Fetch the post's public details and store its signals and suggested checklist. */
+async function enrichPost(accountId, remoteId) {
+  const json = await readSyndication(remoteId);
+  const signals = deriveXSavedSignals(json);
+  const suggestions = suggestXSavedActions(signals);
+  const handle = typeof json?.user?.screen_name === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(json.user.screen_name)
+    ? json.user.screen_name.toLowerCase() : null;
+  const body = typeof json?.text === 'string' ? json.text.replace(/\0/g, '').slice(0, 10_000) : null;
+  const createdAt = typeof json?.created_at === 'string' && Number.isFinite(Date.parse(json.created_at))
+    ? new Date(json.created_at).toISOString() : null;
+  await query(
+    `UPDATE x_saved_posts SET signals = $3, suggestions = $4,
+       author_handle = COALESCE(NULLIF(author_handle, ''), $5, ''),
+       body = CASE WHEN body = '' THEN COALESCE($6, '') ELSE body END,
+       remote_created_at = COALESCE(remote_created_at, $7),
+       updated_at = NOW()
+     WHERE account_id = $1 AND remote_id = $2`,
+    [accountId, remoteId, toPgJson(signals), toPgJson(suggestions), handle, body, createdAt],
+  );
+}
+
+const canonicalUrl = (handle, remoteId) => `https://x.com/${handle || 'i'}/status/${remoteId}`;
+
+async function upsertSaved(accountId, post, source, state) {
+  const { rows } = await query(
+    `INSERT INTO x_saved_posts (account_id, remote_id, sources, source_url, author_handle, body, remote_created_at, state)
+     VALUES ($1, $2, ARRAY[$3::text], $4, $5, $6, $7, $8)
+     ON CONFLICT (account_id, remote_id) DO UPDATE SET
+       sources = CASE WHEN $3::text = ANY(x_saved_posts.sources) THEN x_saved_posts.sources ELSE array_append(x_saved_posts.sources, $3::text) END,
+       updated_at = NOW()
+     RETURNING (xmax = 0) AS inserted`,
+    [accountId, post.remoteId, source, canonicalUrl(post.authorHandle, post.remoteId), post.authorHandle || '',
+      (post.body || '').slice(0, 10_000), post.remoteCreatedAt && Number.isFinite(Date.parse(post.remoteCreatedAt)) ? post.remoteCreatedAt : null, state],
+  );
+  return rows[0]?.inserted === true;
+}
+
+async function prune(accountId) {
+  await query(
+    `DELETE FROM x_saved_posts WHERE account_id = $1 AND state IN ('baseline','done') AND remote_id IN (
+       SELECT remote_id FROM x_saved_posts WHERE account_id = $1 ORDER BY first_seen_at DESC OFFSET $2)`,
+    [accountId, MAX_POSTS_PER_ACCOUNT],
+  );
+}
+
+/**
+ * Read the account's watched likes/bookmarks in the managed browser, record
+ * new posts, inspect them, and hand them to the configured triage. Overlapping
+ * checks of one account run one after the other.
+ */
+export function checkSavedPosts(accountId, { trigger = 'manual' } = {}) {
+  return withLock(checkLocks, accountId, () => checkSavedPostsUnlocked(accountId, trigger));
+}
+
+async function checkSavedPostsUnlocked(accountId, trigger) {
+  const account = await requireAccountRow(accountId);
+  const watch = normalizeXSavedWatch(account.saved_watch);
+  const baselines = { ...(account.saved_baselines || {}) };
+  const added = [];
+  const recorded = [];
+  const errors = [];
+  for (const source of watch.sources) {
+    const result = await executeXBrowserRead('saved', { kind: source, username: account.username })
+      .catch((error) => { errors.push(error?.message || String(error)); return null; });
+    if (!result) continue;
+    // Each source baselines on its own first successful read, so a source that
+    // failed earlier or was enabled later never floods triage with old saves.
+    const baseline = !baselines[source];
+    for (const post of result.posts) {
+      if (await upsertSaved(accountId, post, source, baseline ? 'baseline' : 'new')) (baseline ? recorded : added).push(post.remoteId);
+    }
+    if (baseline) baselines[source] = new Date().toISOString();
+  }
+  const succeeded = errors.length < watch.sources.length;
+  await query(
+    'UPDATE x_accounts SET saved_checked_at = NOW(), saved_check_error = $2, saved_baselines = $3 WHERE id = $1',
+    [accountId, errors.join(' · ').slice(0, 500), toPgJson(baselines)],
+  );
+  // Inspect posts not yet inspected (a large batch spreads over later checks).
+  const { rows: uninspected } = await query(
+    `SELECT remote_id FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND signals = '{}'::jsonb
+     ORDER BY first_seen_at ASC LIMIT $2`,
+    [accountId, MAX_ENRICH_PER_CHECK],
+  );
+  for (const { remote_id: remoteId } of uninspected) await enrichPost(accountId, remoteId);
+  await releaseFinishedTriage(accountId);
+  await prune(accountId);
+  // Every check drains pending work, so a batch above the cap continues on the
+  // next quiet check; only the Mind wake waits for freshly saved posts.
+  const triage = await dispatchTriage(accountId, account, watch, { fresh: added.length > 0 });
+  console.log(`🐦 X saved check @${account.username} (${trigger}): ${added.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
+  notify(accountId);
+  if (!succeeded) throw new ServerError(errors[0] || 'Could not read X in the PortOS browser', { status: 502, code: 'X_SAVED_READ_FAILED' });
+  return { added: added.length, baseline: recorded.length, errors, triage };
+}
+
+/** Add one post by URL as if it had just been saved, so any post can be put through the checklist. */
+export async function addSavedPost(accountId, url) {
+  await requireAccountRow(accountId);
+  const { statusId } = parseXPostUrl(url);
+  const handle = new URL(url).pathname.split('/').filter(Boolean)[0];
+  const post = { remoteId: statusId, authorHandle: /^[A-Za-z0-9_]{1,15}$/.test(handle || '') && handle !== 'i' ? handle.toLowerCase() : '' };
+  const inserted = await upsertSaved(accountId, post, 'manual', 'new');
+  if (!inserted) {
+    await query(
+      `UPDATE x_saved_posts SET state = 'new', triage_task_id = NULL, updated_at = NOW() WHERE account_id = $1 AND remote_id = $2 AND state = 'baseline'`,
+      [accountId, statusId],
+    );
+  }
+  await enrichPost(accountId, statusId);
+  notify(accountId);
+  return postView(await getPostRow(accountId, statusId));
+}
+
+/** Update a post's triage state or note. `decidedBy` records who closed it. */
+export async function updateSavedPost(accountId, remoteId, { state, note }, { actor = 'operator' } = {}) {
+  return withLock(postLocks, `${accountId}:${remoteId}`, async () => {
+    const row = await requirePostRow(accountId, remoteId);
+    const { rows } = await query(
+      `UPDATE x_saved_posts SET state = $3, note = $4, decided_by = $5,
+         triage_task_id = CASE WHEN $3 = 'new' THEN NULL ELSE triage_task_id END, updated_at = NOW()
+       WHERE account_id = $1 AND remote_id = $2 RETURNING *`,
+      [accountId, remoteId, state ?? row.state, (note ?? row.note ?? '').slice(0, 2_000), state === 'done' ? actor : row.decided_by || ''],
+    );
+    notify(accountId);
+    return postView(rows[0]);
+  });
+}
+
+/**
+ * Hand new posts to the configured triage: queue one CoS triage task for the
+ * batch (`agent`), wake a running Persistent Mind (`mind`), or leave them for
+ * the owner (`manual`). Posts a finished triage task left undecided are not
+ * re-queued automatically; they stay `new` for a person or the Mind.
+ */
+async function dispatchTriage(accountId, account, watch, { fresh = true } = {}) {
+  const { rows } = await query(
+    `SELECT remote_id FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND triage_task_id IS NULL
+     ORDER BY first_seen_at ASC LIMIT $2`,
+    [accountId, MAX_TRIAGE_BATCH],
+  );
+  const remoteIds = rows.map((row) => row.remote_id);
+  if (!remoteIds.length || watch.triage === 'manual') return { mode: watch.triage, queued: 0 };
+  if (watch.triage === 'mind') {
+    // A Mind wake is a billable turn: only new saves earn one, not every tick.
+    const woke = fresh ? await wakeMindIfRunning() : false;
+    return { mode: 'mind', queued: 0, woke };
+  }
+  const [{ addTask }, { PORTOS_APP_ID }] = await Promise.all([import('./cos/cosTaskStore.js'), import('../lib/appIdentity.js')]);
+  const task = await addTask({
+    description: buildXSavedTriagePrompt({ accountId, handle: account.username, remoteIds }),
+    priority: 'MEDIUM',
+    // Runs in the PortOS checkout so the agent can file issues on what PortOS lacks.
+    app: PORTOS_APP_ID,
+    useWorktree: false,
+    openPR: false,
+    noCodeOutput: true,
+    worktreeChangesExpected: false,
+    metadata: { xSaved: { accountId, action: 'triage', remoteIds } },
+  }, 'user');
+  if (!task?.id) return { mode: 'agent', queued: 0 };
+  if (task.duplicate) return { mode: 'agent', queued: 0, taskId: task.id, duplicate: true };
+  await query(
+    `UPDATE x_saved_posts SET state = 'triaging', triage_task_id = $3, updated_at = NOW()
+     WHERE account_id = $1 AND remote_id = ANY($2::text[]) AND state = 'new'`,
+    [accountId, remoteIds, task.id],
+  );
+  return { mode: 'agent', queued: remoteIds.length, taskId: task.id };
+}
+
+async function wakeMindIfRunning() {
+  const supervisor = await import('./persistent/persistentMindSupervisor.js');
+  const mind = await supervisor.getPersistentMindState().catch(() => null);
+  // Waking never turns on a Mind the owner left off or paused.
+  if (!mind?.enabled || !mind.started || mind.status === 'paused') return false;
+  await supervisor.wakePersistentMind();
+  return true;
+}
+
+/** Return posts a finished or vanished triage task left undecided to `new`, keeping the task id so they are not re-queued. */
+async function releaseFinishedTriage(accountId) {
+  const { rows } = await query(
+    `SELECT DISTINCT triage_task_id FROM x_saved_posts WHERE account_id = $1 AND state = 'triaging' AND triage_task_id IS NOT NULL`,
+    [accountId],
+  );
+  if (!rows.length) return;
+  const { getTaskById } = await import('./cos/cosTaskStore.js');
+  for (const { triage_task_id: taskId } of rows) {
+    const task = await getTaskById(taskId).catch(() => undefined);
+    if (task === undefined) continue;
+    if (task && ['pending', 'in_progress', 'blocked'].includes(task.status)) continue;
+    await query(
+      `UPDATE x_saved_posts SET state = 'new', note = CASE WHEN note = '' THEN 'The triage agent finished without a decision.' ELSE note END, updated_at = NOW()
+       WHERE account_id = $1 AND state = 'triaging' AND triage_task_id = $2`,
+      [accountId, taskId],
+    );
+  }
+}
+
+async function queuePostTask(accountId, remoteId, action, description, app) {
+  const { addTask } = await import('./cos/cosTaskStore.js');
+  const task = await addTask({
+    description,
+    priority: 'MEDIUM',
+    ...(app ? { app } : {}),
+    useWorktree: false,
+    openPR: false,
+    noCodeOutput: true,
+    worktreeChangesExpected: false,
+    metadata: { xSaved: { accountId, action, remoteIds: [remoteId] } },
+  }, 'user');
+  if (!task?.id) throw new ServerError('The CoS task could not be queued', { status: 500, code: 'TASK_NOT_QUEUED' });
+  return { taskId: task.id, duplicate: task.duplicate === true };
+}
+
+const lastSucceeded = (row, action) => [...(row.actions || [])].reverse().find((entry) => entry.action === action && entry.status !== 'failed');
+
+const ACTION_RUNNERS = {
+  'download-video': async ({ row }) => {
+    if (row.signals?.readable && !row.signals.hasVideo) throw new ServerError('This post has no video', { status: 400, code: 'NO_VIDEO' });
+    const { startVideoDownload } = await import('./videoDownload.js');
+    const { jobId } = await startVideoDownload(row.source_url);
+    return { videoId: jobId };
+  },
+  'study-video-style': async ({ row, accountId }) => {
+    const videoId = lastSucceeded(row, 'download-video')?.ref?.videoId || null;
+    const { PORTOS_APP_ID } = await import('../lib/appIdentity.js');
+    return queuePostTask(accountId, row.remote_id, 'study-video-style',
+      buildXSavedStylePrompt({ accountId, remoteId: row.remote_id, sourceUrl: row.source_url, videoId }), PORTOS_APP_ID);
+  },
+  'add-to-mood-board': async ({ row, input }) => {
+    const moodBoards = await import('./moodBoard/index.js');
+    let boardId = input.boardId;
+    let created = false;
+    if (!boardId) {
+      const board = await moodBoards.createBoard({ name: input.boardName, description: '' });
+      boardId = board.id;
+      created = true;
+    }
+    const { added } = await moodBoards.importXPost(boardId, { url: row.source_url });
+    return { boardId, added, created };
+  },
+  'research-software': async ({ row, accountId }) => {
+    const { PORTOS_APP_ID } = await import('../lib/appIdentity.js');
+    return queuePostTask(accountId, row.remote_id, 'research-software',
+      buildXSavedResearchPrompt({ accountId, remoteId: row.remote_id, sourceUrl: row.source_url, repos: (row.signals?.repos || []).map((repo) => repo.slug) }),
+      PORTOS_APP_ID);
+  },
+  'just-liked': async () => ({}),
+};
+
+/**
+ * Run one approved action for a saved post and record its outcome on the
+ * post. A failure is recorded and rethrown so the caller sees the reason.
+ */
+export async function runSavedPostAction(accountId, remoteId, input, { actor = 'operator' } = {}) {
+  if (!X_SAVED_ACTIONS.includes(input.action)) throw new ServerError('Unknown action', { status: 400, code: 'VALIDATION_ERROR' });
+  if (input.action === 'add-to-mood-board' && !input.boardId && !input.boardName) {
+    throw new ServerError('Choose a mood board or name a new one', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  return withLock(postLocks, `${accountId}:${remoteId}`, async () => {
+    const row = await requirePostRow(accountId, remoteId);
+    const entry = { action: input.action, actor, at: new Date().toISOString(), note: (input.note || '').slice(0, 500) };
+    let failure = null;
+    try {
+      entry.ref = await ACTION_RUNNERS[input.action]({ row, accountId, input });
+      entry.status = 'done';
+    } catch (error) {
+      failure = error;
+      entry.status = 'failed';
+      entry.error = (error?.message || String(error)).slice(0, 300);
+    }
+    const actions = [...(row.actions || []), entry].slice(-MAX_ACTIONS_PER_POST);
+    const closes = input.action === 'just-liked' && !failure;
+    const { rows } = await query(
+      `UPDATE x_saved_posts SET actions = $3,
+         state = CASE WHEN $4 THEN 'done' ELSE state END,
+         decided_by = CASE WHEN $4 THEN $5 ELSE decided_by END,
+         note = CASE WHEN $4 AND $6 <> '' THEN $6 ELSE note END,
+         updated_at = NOW()
+       WHERE account_id = $1 AND remote_id = $2 RETURNING *`,
+      [accountId, remoteId, toPgJson(actions), closes, actor, entry.note],
+    );
+    notify(accountId);
+    if (failure) throw failure;
+    return { post: postView(rows[0]), result: entry };
+  });
+}
+
+/** Check every enabled account whose interval has elapsed. Used by the scheduler. */
+export async function checkDueSavedWatches(now = Date.now()) {
+  const { rows } = await query(`SELECT * FROM x_accounts WHERE enabled = TRUE AND (saved_watch->>'enabled')::boolean IS TRUE`);
+  for (const row of rows) {
+    if (!isXSavedWatchDue(normalizeXSavedWatch(row.saved_watch), row.saved_checked_at, now)) continue;
+    await checkSavedPosts(row.id, { trigger: 'schedule' }).catch((error) => {
+      console.log(`⚠️ X saved check @${row.username} skipped: ${error?.message || error}`);
+    });
+  }
+}
+
+/** Posts waiting for a decision across watched accounts, bounded for the Persistent Mind's context. */
+export async function listPendingSavedPosts({ limit = 20 } = {}) {
+  const { rows } = await query(
+    `SELECT p.*, a.username FROM x_saved_posts p JOIN x_accounts a ON a.id = p.account_id
+     WHERE p.state IN ('new','triaging') ORDER BY p.first_seen_at ASC LIMIT $1`,
+    [limit],
+  );
+  return rows.map((row) => ({ ...postView(row), body: row.body.slice(0, 600), account: row.username }));
+}

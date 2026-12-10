@@ -27,6 +27,8 @@ export const fixedXUrl = (kind, value = '') => {
     url.searchParams.set('f', 'user');
     return url.toString();
   }
+  if (kind === 'likes') return `${ORIGIN}/${encodeURIComponent(assertUsername(value))}/likes`;
+  if (kind === 'bookmarks') return `${ORIGIN}/i/bookmarks`;
   if (kind === 'settings') return `${ORIGIN}/settings/account`;
   if (kind === 'compose') {
     const url = new URL(`${ORIGIN}/compose/post`);

@@ -5,8 +5,10 @@ import { validateRequest } from '../lib/validateRequest.js';
 import {
   xAccountSchema, xAccountUpdateSchema, xDraftCreateSchema, xDraftUpdateSchema,
   xHandoffSchema, xIdSchema, xReviewSchema,
+  xSavedActionSchema, xSavedAddSchema, xSavedListQuerySchema, xSavedRemoteIdSchema, xSavedUpdateSchema, xSavedWatchSchema,
 } from '../lib/xValidation.js';
 import * as x from '../services/x.js';
+import * as xSaved from '../services/xSaved.js';
 
 const router = Router();
 const requireId = (value, label = 'ID') => {
@@ -70,6 +72,59 @@ router.get('/accounts/:id/posts', asyncHandler(async (req, res) => {
   requireId(req.params.id, 'account ID');
   await requireAccount(req.params.id);
   res.json({ posts: await x.listPosts(req.params.id) });
+}));
+
+// Saved posts (the owner's likes and bookmarks). The check drives the signed-in
+// managed browser and the actions download media or queue CoS work, so both are
+// host-control writes like sync; nothing here posts to X. The service emits
+// `x:changed` itself, so scheduled checks reach open pages too.
+const requireSaved = (req) => {
+  requireId(req.params.id, 'account ID');
+  if (req.params.remoteId !== undefined && !xSavedRemoteIdSchema.safeParse(req.params.remoteId).success) {
+    throw new ServerError('Invalid X post ID', { status: 400 });
+  }
+};
+
+router.get('/accounts/:id/saved', asyncHandler(async (req, res) => {
+  requireSaved(req);
+  const filters = validateRequest(xSavedListQuerySchema, req.query);
+  const [watch, posts] = await Promise.all([xSaved.getSavedWatch(req.params.id), xSaved.listSavedPosts(req.params.id, filters)]);
+  res.json({ watch, posts });
+}));
+
+router.put('/accounts/:id/saved/watch', asyncHandler(async (req, res) => {
+  requireSaved(req);
+  const watch = await xSaved.updateSavedWatch(req.params.id, validateRequest(xSavedWatchSchema, req.body ?? {}));
+  res.json(watch);
+}));
+
+router.post('/accounts/:id/saved/check', asyncHandler(async (req, res) => {
+  requireSaved(req);
+  const result = await xSaved.checkSavedPosts(req.params.id, { trigger: 'manual' });
+  res.json(result);
+}));
+
+router.post('/accounts/:id/saved', asyncHandler(async (req, res) => {
+  requireSaved(req);
+  const post = await xSaved.addSavedPost(req.params.id, validateRequest(xSavedAddSchema, req.body).url);
+  res.status(201).json(post);
+}));
+
+router.patch('/accounts/:id/saved/:remoteId', asyncHandler(async (req, res) => {
+  requireSaved(req);
+  const post = await xSaved.updateSavedPost(req.params.id, req.params.remoteId, validateRequest(xSavedUpdateSchema, req.body ?? {}), {
+    actor: req.body?.state === 'done' && req.get('authorization') ? 'agent' : 'operator',
+  });
+  res.json(post);
+}));
+
+router.post('/accounts/:id/saved/:remoteId/actions', asyncHandler(async (req, res) => {
+  requireSaved(req);
+  const input = validateRequest(xSavedActionSchema, req.body);
+  const result = await xSaved.runSavedPostAction(req.params.id, req.params.remoteId, input, {
+    actor: req.get('authorization') ? 'agent' : 'operator',
+  });
+  res.json(result);
 }));
 
 router.get('/accounts/:id/drafts', asyncHandler(async (req, res) => {

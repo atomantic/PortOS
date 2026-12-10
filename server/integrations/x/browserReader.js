@@ -7,6 +7,8 @@ import { fixedXUrl, verifyFinalXPath } from '../../services/xBrowser.js';
 
 const SETTLE_MS = 1_500;
 const MAX_POSTS = 100;
+const MAX_SAVED_POSTS = 40;
+const SAVED_READ_TIMEOUT_MS = 30_000;
 const MAX_BODY_LENGTH = 40_000;
 const MAX_BIO_LENGTH = 2_000;
 const MAX_INTEGER = 2_147_483_647;
@@ -80,6 +82,36 @@ export const SEARCH_EXPRESSION = `(() => {
   return { posts: postRows(), url: location.href };
 })()`;
 
+// The owner's likes or bookmarks timeline, newest first. A short bounded scroll
+// collects more than the first screen; a login wall reports itself instead of
+// returning an empty list that would read as "nothing saved".
+export const SAVED_EXPRESSION = `(() => new Promise(async (resolve) => {
+  ${POST_HELPERS}
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const loginRequired = () => /^\\/(?:i\\/flow\\/login|login)(?:\\/|$)/i.test(location.pathname)
+    || Boolean(document.querySelector('input[autocomplete="current-password"], [data-testid="loginButton"]'));
+  for (let i = 0; i < 24 && !document.querySelector('article') && !loginRequired(); i++) await sleep(250);
+  if (loginRequired()) { resolve({ loginRequired: true, posts: [], url: location.href }); return; }
+  // The signed-in account, from X's own navigation: bookmarks live at one URL
+  // for every account, so the caller must match this to the requested handle.
+  const activeHandle = () => {
+    const profile = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href') || '';
+    const fromProfile = profile.match(/^\\/([A-Za-z0-9_]{1,15})$/)?.[1];
+    if (fromProfile) return fromProfile;
+    const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')?.innerText || '';
+    return switcher.match(/@([A-Za-z0-9_]{1,15})/)?.[1] || '';
+  };
+  const seen = new Map();
+  for (let i = 0; i < 6; i++) {
+    for (const post of postRows()) if (!seen.has(post.remoteId)) seen.set(post.remoteId, post);
+    if (seen.size >= ${MAX_SAVED_POSTS}) break;
+    window.scrollBy(0, Math.max(600, Math.round(window.innerHeight * 0.9)));
+    await sleep(600);
+  }
+  window.scrollTo(0, 0);
+  resolve({ loginRequired: false, activeHandle: activeHandle(), posts: [...seen.values()], url: location.href });
+}))()`;
+
 export const PEOPLE_EXPRESSION = `(() => ({
   handles: [...document.querySelectorAll('a[href]')]
     .map((node) => (node.textContent || '').trim().match(/^@([A-Za-z0-9_]{1,15})$/i)?.[1] || '')
@@ -122,12 +154,14 @@ const normalizePosts = (posts) => [...new Map((Array.isArray(posts) ? posts : []
   .filter(Boolean)
   .map((post) => [post.remoteId, post])).values()].slice(0, MAX_POSTS);
 
-async function readPage(url, expression, expectedPath) {
+async function readPage(url, expression, expectedPath, { evaluateTimeoutMs } = {}) {
   const page = await navigateToUrlPinned(url, {
     verifyRemoteIp: (ip) => !isPrivateAddress(ip),
     settleMs: SETTLE_MS,
     evaluateExpression: expression,
+    ...(evaluateTimeoutMs ? { evaluateTimeoutMs } : {}),
   });
+  if (page.evalResult?.loginRequired === true) throw Object.assign(new Error('Sign in to X in the PortOS browser'), { code: 'X_LOGIN_REQUIRED' });
   verifyFinalXPath(url, page.url);
   if (!page.evalResult || typeof page.evalResult !== 'object') throw new Error('Could not read X data from the managed browser');
   const landedPath = new URL(page.url).pathname.replace(/\/+$/, '').toLowerCase();
@@ -165,7 +199,35 @@ export async function readPeople(username) {
   return { handles, exactMatch: handles.includes(username.trim().toLowerCase()) };
 }
 
+/**
+ * The owner's likes (`kind: 'like'`) or bookmarks (`kind: 'bookmark'`), newest
+ * first. X shows likes only to their owner, so the managed browser must be
+ * signed in as `username`; bookmarks always belong to the signed-in account.
+ */
+export async function readSaved({ kind, username }) {
+  const target = kind === 'bookmark' ? fixedXUrl('bookmarks') : fixedXUrl('likes', username);
+  const result = await readPage(target, SAVED_EXPRESSION, new URL(target).pathname, { evaluateTimeoutMs: SAVED_READ_TIMEOUT_MS })
+    .catch((error) => {
+      // X redirects a signed-out browser to its login flow, which fails the
+      // landed-path check; name the fix instead of the redirect.
+      if (/different page|unexpected page/i.test(error?.message || '')) {
+        throw Object.assign(new Error('Sign in to X in the PortOS browser'), { code: 'X_LOGIN_REQUIRED' });
+      }
+      throw error;
+    });
+  // Fail closed unless the browser is provably signed in as this account:
+  // another account's private saves must never land under this one.
+  const active = normalizedHandle(result.activeHandle);
+  if (!active || active !== username.trim().toLowerCase()) {
+    throw Object.assign(new Error(active
+      ? `The PortOS browser is signed in to X as a different account. Switch it to @${username.trim()} and check again`
+      : `Could not confirm the PortOS browser is signed in to X as @${username.trim()}`), { code: 'X_ACCOUNT_MISMATCH' });
+  }
+  return { posts: normalizePosts(result.posts).slice(0, MAX_SAVED_POSTS) };
+}
+
 const BROWSER_READS = Object.freeze({
+  saved: (input) => readSaved(input),
   profile: ({ username }) => readProfile(username),
   latest: ({ username }) => readLatest(username),
   people: ({ username }) => readPeople(username),
