@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import react from '../../../vite.react.js';
+import { CLIENT_FS_ALLOW } from '../../../vite.fsAllow.js';
 import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../test/browserFixture.js';
 import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
 
@@ -164,6 +165,7 @@ const fixtureModule = `
     ] }] }];
   }
 
+  if (window.showVersionGuide) await import('/src/index.css');
   const Shell = window.showFixtureLayout ? (await import('/src/components/Layout.jsx')).default : Outlet;
   const router = createBrowserRouter(window.showRealPages ? await realPageRoutes() : window.showFixtureScroll ? scrollRoutes : [{ element: h(Shell), children: [
     { element: h(PaddedMain), children: [
@@ -193,8 +195,9 @@ const realPageResponses = {
   })) } },
 };
 
-async function loadFixture(page, origin, { showLayout, showScroll, showRealPages } = {}) {
+async function loadFixture(page, origin, { showLayout, showScroll, showRealPages, showVersionGuide } = {}) {
   if (showRealPages) await page.addInitScript(() => { window.showRealPages = true; });
+  if (showVersionGuide) await page.addInitScript(() => { window.showVersionGuide = true; });
   if (showLayout) await page.addInitScript(() => { window.showFixtureLayout = true; });
   if (showScroll) await page.addInitScript(() => {
     window.showFixtureScroll = true;
@@ -213,6 +216,10 @@ async function loadFixture(page, origin, { showLayout, showScroll, showRealPages
     if (url.pathname === '/api/notifications') return route.fulfill({ json: { notifications: [], count: 0 } });
     if (url.pathname.startsWith('/api/')) {
       const endpoint = url.pathname.slice(4);
+      if (showVersionGuide && endpoint === '/capabilities/getting-started') return route.fulfill({ json: {
+        recipes: [{ id: 'example', title: 'Example feature', group: 'Core', state: 'not_set_up', suggest: true }],
+      } });
+      if (showVersionGuide && endpoint === '/auth/password-risk') return route.fulfill({ json: { enabled: true } });
       return route.fulfill({ json: showRealPages && Object.hasOwn(realPageResponses, endpoint) ? realPageResponses[endpoint] : {} });
     }
     if (url.pathname.startsWith('/socket.io/')) return route.abort();
@@ -272,7 +279,7 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
             });
           },
         }],
-        server: { host: '127.0.0.1', port: 0 },
+        server: { host: '127.0.0.1', port: 0, fs: { allow: CLIENT_FS_ALLOW } },
       }),
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
@@ -302,6 +309,32 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
     await page.waitForURL(new URL(editPath, fixture.origin).href, { timeout: 5000 });
     return keepEditing;
   }
+
+  it.each([390, 1440])('opens the release and setup guide from the version at %d px', async width => {
+    const page = await fixture.browser.newPage({ viewport: { width, height: 800 } });
+    try {
+      await loadFixture(page, fixture.origin, { showLayout: true, showVersionGuide: true });
+      if (width < 1024) await page.getByRole('button', { name: 'Open navigation menu' }).click();
+      else await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+      const version = page.getByRole('button', { name: /PortOS v.*What's new and setup/ });
+      await version.click();
+      const dialog = page.getByRole('dialog', { name: "What's new and setup" });
+      await dialog.getByRole('region', { name: 'Installed release notes' }).getByRole('heading', { name: /^Release v/ }).waitFor();
+      const panel = await dialog.boundingBox();
+      expect(panel.x).toBeGreaterThanOrEqual(0);
+      expect(panel.x + panel.width).toBeLessThanOrEqual(width);
+      expect(panel.y).toBeGreaterThanOrEqual(0);
+      expect(panel.y + panel.height).toBeLessThanOrEqual(800);
+      await dialog.getByRole('button', { name: '2. Set up features' }).click();
+      await dialog.getByRole('heading', { name: 'Example feature' }).waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      expect(await version.evaluate(button => button === document.activeElement)).toBe(true);
+      expect(page.url()).toBe(new URL(startPath, fixture.origin).href);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
 
   it('focuses main without changing the URL or adding history', async () => {
     await withPage(async page => {

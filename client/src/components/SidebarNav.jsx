@@ -227,7 +227,7 @@ const DYNAMIC_ROWS = {
 };
 const isRecordRoute = (path, base) => path.startsWith(base + '/');
 
-export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeMobileNav, desktopNav }) {
+export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeMobileNav, desktopNav, onOpenVersionGuide }) {
   const location = useLocation();
   const sidebarRef = useRef(null);
   const sidebarCollapsed = collapsed && !mobileOpen;
@@ -850,20 +850,24 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
             <DefaultModelWidget className={collapsed ? 'lg:hidden' : ''} />
           </div>
           <div className={`flex flex-col items-center gap-2 min-w-0 ${collapsed ? 'lg:flex-col lg:justify-center lg:gap-1' : 'pointer-fine:lg:flex-row pointer-fine:lg:items-center pointer-fine:lg:justify-between pointer-fine:lg:gap-0'}`}>
-            <span
-              className={`text-xs text-gray-500 shrink-0 font-medium select-none ${collapsed ? 'lg:hidden' : ''}`}
-              // The version is identical across every development commit (it
-              // reflects the last RELEASE), so hovering it gives the one fact it
-              // cannot carry: which commit is actually running (#4694). This is
-              // the zero-navigation surface — the full read-out, including
-              // bundle/server drift, is on /system-resources/overview.
-              // TRUSTED_, not BUNDLE_: under `npm run dev` the Vite define is
-              // frozen at dev-server start while HMR serves every commit since,
-              // so a tooltip there would confidently report the wrong commit.
-              title={TRUSTED_BUNDLE_STAMP ? `v${__APP_VERSION__} · ${describeBuild(TRUSTED_BUNDLE_STAMP) ?? 'commit unknown'}` : undefined}
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={`PortOS v${__APP_VERSION__}: What's new and setup`}
+              onClick={event => {
+                event.currentTarget.focus();
+                closeFlyout();
+                onOpenVersionGuide();
+              }}
+              className="min-h-[44px] max-w-full shrink-0 truncate rounded border border-port-border px-1 text-xs font-medium text-port-text-muted hover:border-port-accent hover:text-port-accent focus-visible:outline-port-accent pointer-fine:lg:min-h-0"
+              // The release version stays fixed between releases. Only a trusted
+              // bundle stamp can identify the running commit without a network read.
+              title={TRUSTED_BUNDLE_STAMP
+                ? `What's new and setup · ${describeBuild(TRUSTED_BUNDLE_STAMP) ?? 'commit unknown'}`
+                : "What's new and setup"}
             >
               v{__APP_VERSION__}
-            </span>
+            </button>
             <div className={`flex items-center gap-0.5 min-w-0 max-w-full ${collapsed ? 'lg:flex-col lg:gap-1' : 'flex-wrap justify-center pointer-fine:lg:flex-nowrap'}`}>
               <button
                 type="button"
