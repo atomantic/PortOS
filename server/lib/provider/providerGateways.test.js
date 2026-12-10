@@ -12,7 +12,7 @@ import { getOpencodeLocalProviderNamespace, prefixOpencodeModel } from './provid
 
 describe('providerGateways', () => {
   it('ships every gateway with a complete row', () => {
-    expect(PROVIDER_GATEWAY_IDS).toEqual(['orcarouter', 'openrouter', 'nvidia-nim']);
+    expect(PROVIDER_GATEWAY_IDS).toEqual(['orcarouter', 'openrouter', 'nvidia-nim', 'nodecode']);
     for (const gateway of PROVIDER_GATEWAYS) {
       expect(gateway.label).toBeTruthy();
       expect(gateway.baseURL).toMatch(/^https:\/\//);
@@ -52,6 +52,7 @@ describe('providerGateways', () => {
     expect(isGatewayNamespace('openrouter')).toBe(true);
     expect(isGatewayNamespace('orcarouter')).toBe(true);
     expect(isGatewayNamespace('nvidia-nim')).toBe(true);
+    expect(isGatewayNamespace('nodecode')).toBe(true);
     expect(isGatewayNamespace('ollama')).toBe(false);
     expect(isGatewayNamespace(null)).toBe(false);
   });
@@ -116,6 +117,11 @@ describe('prefixOpencodeModel — gateway namespacing', () => {
   it('is idempotent on an already-doubled id', () => {
     expect(prefixOpencodeModel(openrouter, 'openrouter/openrouter/auto')).toBe('openrouter/openrouter/auto');
     expect(prefixOpencodeModel(orcarouter, 'orcarouter/orcarouter/auto')).toBe('orcarouter/orcarouter/auto');
+  });
+
+  it('namespaces a bare Nodecode model id', () => {
+    const nodecode = { command: 'opencode', gatewayBacked: 'nodecode' };
+    expect(prefixOpencodeModel(nodecode, 'nodecode-cyber-v1')).toBe('nodecode/nodecode-cyber-v1');
   });
 
   it('preserves the OrcaRouter behavior it generalized', () => {

@@ -28,6 +28,7 @@ const SHIPPED_REFRESHABLE = [
   // one MODEL_FETCHERS row covers all of them (provider/providerGateways.js).
   'opencode-openrouter', 'opencode-openrouter-tui', 'openrouter',
   'opencode-nvidia-nim', 'opencode-nvidia-nim-tui',
+  'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui',
   'codex', 'codex-tui',
   // The local-backed Codex wrapper resolves through the OLLAMA row, not codex's:
   // `ollamaBacked` sits in the first pass, and the tool-capable local catalog is

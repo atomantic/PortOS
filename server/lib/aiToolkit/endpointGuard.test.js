@@ -87,6 +87,9 @@ describe('endpointGuard — evaluateSecretEndpoint', () => {
     it('allows the bundled OrcaRouter host without opt-in', () => {
       expect(evaluateSecretEndpoint('https://api.orcarouter.ai/v1').allowed).toBe(true);
     });
+    it('allows the bundled Nodecode host without opt-in', () => {
+      expect(evaluateSecretEndpoint('https://api.nodecode.ai/v1').allowed).toBe(true);
+    });
   });
 
   describe('arbitrary public hosts require explicit opt-in', () => {

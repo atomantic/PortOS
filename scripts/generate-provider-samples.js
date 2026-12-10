@@ -552,6 +552,31 @@ const TUPLES = [
     },
   },
   {
+    id: 'nodecode', harnessId: 'direct', method: 'api', service: { definitionId: 'nodecode', credentials: { apiKey: '' } },
+    overrides: {
+      name: 'Nodecode', enabled: false,
+      models: ['nodecode-cyber-v1'], defaultModel: 'nodecode-cyber-v1', lightModel: 'nodecode-cyber-v1', mediumModel: 'nodecode-cyber-v1', heavyModel: 'nodecode-cyber-v1',
+      timeout: 300000, envVars: {}, apiKey: '',
+    },
+  },
+  {
+    id: 'opencode-nodecode', harnessId: 'opencode', method: 'cli', service: { definitionId: 'nodecode' },
+    overrides: {
+      name: 'OpenCode Nodecode', enabled: false,
+      models: ['nodecode-cyber-v1'], defaultModel: 'nodecode-cyber-v1',
+      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('nodecode', 'Nodecode', 'https://api.nodecode.ai/v1') },
+    },
+  },
+  {
+    id: 'opencode-nodecode-tui', harnessId: 'opencode', method: 'tui', service: { definitionId: 'nodecode' },
+    overrides: {
+      name: 'OpenCode Nodecode TUI', enabled: false,
+      models: ['nodecode-cyber-v1'], defaultModel: 'nodecode-cyber-v1',
+      tuiIdleTimeoutMs: 180000,
+      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('nodecode', 'Nodecode', 'https://api.nodecode.ai/v1') },
+    },
+  },
+  {
     id: 'opencode-zen', harnessId: 'direct', method: 'api', service: { definitionId: 'opencode-zen', credentials: { apiKey: '' } },
     overrides: {
       name: 'OpenCode Zen', enabled: false,
@@ -796,7 +821,7 @@ export const PROVIDER_ORDER = [
   'claude-sglang', 'claude-sglang-tui',
   'opencode-splash', 'opencode-splash-tui', 'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
   'orcarouter', 'opencode-orcarouter', 'openrouter', 'opencode-openrouter', 'opencode-openrouter-tui',
-  'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'opencode-orcarouter-tui',
+  'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui', 'opencode-orcarouter-tui',
   'opencode-zen', 'opencode-zen-cli', 'opencode-zen-tui',
   'codex', 'codex-tui', 'codex-ollama', 'codex-lmstudio',
   'claude-code-tui', 'claude-code-tui-bedrock',
