@@ -214,7 +214,7 @@ export async function checkDevCacheIsolation(expect, signal) {
         mkdirSync(cwd, { recursive: true });
         link(dependencies, join(root, 'node_modules'));
         put(join(root, 'package.json'), '{"type":"module"}');
-        for (const file of ['vite.config.js', 'vite.bundleReport.js', 'vite.chunkGroups.js', 'vite.fsAllow.js', 'vite.react.js', 'vite.splitIcons.js', 'vite.walzerAssets.js']) {
+        for (const file of ['vite.config.js', 'vite.bundleReport.js', 'vite.chunkGroups.js', 'vite.fsAllow.js', 'vite.react.js', 'vite.splitIcons.js']) {
           copyFileSync(join(REPO, 'client', file), join(root, file));
         }
         put(join(parent, 'package.json'), '{"type":"module","version":"0.0.0"}');

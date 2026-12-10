@@ -10,7 +10,6 @@ const getTrack = vi.hoisted(() => vi.fn(async () => ({ id: 'track-1', prompt: 's
 vi.mock('./musicTakePublication.js', () => ({ publishMusicTake }));
 vi.mock('./tracks/index.js', () => ({ getTrack }));
 
-import { WALZER_PERMISSIVE_SOUND_NAMES } from '../lib/walzerSampleCatalog.js';
 import { SONG_SYNTH_VERSION } from '../lib/songSynth/songSynthLanguage.js';
 import { SONG_SYNTH_REFERENCE } from '../lib/songSynth/songSynthReference.js';
 import { previewMusicCodePrompt, saveCodeTakeToTrack } from './musicCode.js';
@@ -59,41 +58,6 @@ describe('musicCode Strudel prompt', () => {
   });
 });
 
-describe('musicCode Walzer prompt', () => {
-  it('names the permissive sounds, forbids samples() and URLs, and adds a compile error only when one is sent', () => {
-    const { sentPrompt, promptAdditions } = previewMusicCodePrompt({
-      language: 'walzer',
-      description: 'a slow build',
-      current: 'export default song({ bpm: 100, bars: 4 }, { kick });',
-      compileError: 'Line 2: unknown sound',
-    });
-    for (const name of WALZER_PERMISSIVE_SOUND_NAMES) {
-      expect(sentPrompt).toContain(`"${name}"`);
-    }
-    expect(sentPrompt).toContain('samples(');
-    expect(sentPrompt).toMatch(/never use a URL/i);
-    expect(sentPrompt).toContain('Dirt-Samples');
-    expect(sentPrompt).toContain('drum-machine');
-    expect(sentPrompt).toContain('export default song({ bpm: 100, bars: 4 }, { kick });');
-    expect(sentPrompt).toContain('Line 2: unknown sound');
-    expect(sentPrompt).toContain('Return ONLY the module');
-    const error = promptAdditions.find((addition) => addition.id === 'compile-error');
-    expect(error).toMatchObject({ label: 'Compile error', text: 'Line 2: unknown sound' });
-    expect(promptAdditions.find((addition) => addition.id === 'code-rules').text).toContain('samples(');
-
-    const clean = previewMusicCodePrompt({ language: 'walzer', description: 'a slow build' });
-    expect(clean.promptAdditions.find((addition) => addition.id === 'compile-error')).toBeUndefined();
-    expect(clean.sentPrompt).not.toContain('Line 2');
-
-    for (const language of ['strudel', 'tonejs', 'supercollider']) {
-      const other = previewMusicCodePrompt({ language, description: 'a slow build', compileError: 'Line 2: unknown sound' });
-      expect(other.sentPrompt).not.toContain('intensity group');
-      expect(other.sentPrompt).not.toContain('"pulseKick"');
-      expect(other.promptAdditions.find((addition) => addition.id === 'compile-error')).toBeUndefined();
-    }
-  });
-});
-
 describe('musicCode PortOS Synth prompt', () => {
   it('sends the whole language reference and a compile error only when one is sent', () => {
     const { sentPrompt, promptAdditions } = previewMusicCodePrompt({
@@ -108,6 +72,13 @@ describe('musicCode PortOS Synth prompt', () => {
     expect(promptAdditions.find((addition) => addition.id === 'code-rules')).toMatchObject({ label: 'PortOS Synth writing rules' });
     const clean = previewMusicCodePrompt({ language: 'synth', description: 'a slow build' });
     expect(clean.promptAdditions.find((addition) => addition.id === 'compile-error')).toBeUndefined();
+
+    // Only the score language takes a compile error; the others ignore one.
+    for (const language of ['strudel', 'tonejs', 'supercollider']) {
+      const other = previewMusicCodePrompt({ language, description: 'a slow build', compileError: 'Line 2: unknown sound' });
+      expect(other.sentPrompt).not.toContain('Line 2');
+      expect(other.promptAdditions.find((addition) => addition.id === 'compile-error')).toBeUndefined();
+    }
   });
 
   it('pins the runtime version of a saved take', async () => {
@@ -119,31 +90,31 @@ describe('musicCode PortOS Synth prompt', () => {
 });
 
 describe('saveCodeTakeToTrack provenance', () => {
-  it('stores a Walzer take as engine code with the pinned runtime, and leaves a plain take alone', async () => {
+  it('stores a song take as engine code with the pinned runtime, and leaves a plain take alone', async () => {
     const source = 'export default song({ bpm: 104, bars: 4 }, { kick });';
     const wav = stereoWav(1);
-    const walzer = await saveCodeTakeToTrack({
+    const saved = await saveCodeTakeToTrack({
       trackId: 'track-1',
       wav,
       prompt: 'neon',
       title: 'Night',
-      codeLanguage: 'walzer',
+      codeLanguage: 'synth',
       codeSource: source,
       runtimeVersion: '9.9.9',
       seed: 3,
       tempoBpm: 104,
     });
-    expect(walzer.durationSec).toBe(1);
+    expect(saved.durationSec).toBe(1);
     expect(publishMusicTake).toHaveBeenCalledWith(expect.objectContaining({
       take: expect.objectContaining({
         engine: 'code',
         durationSec: 1,
         codeProvenance: {
-          language: 'walzer',
+          language: 'synth',
           source,
           sourceHash: createHash('sha256').update(source).digest('hex'),
           seed: 3,
-          runtimeVersion: '0.2.0',
+          runtimeVersion: SONG_SYNTH_VERSION,
           policyVersion: '1',
           settings: { durationSec: 1, sampleRate: 8000, channels: 2, tempoBpm: 104 },
         },

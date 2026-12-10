@@ -22,7 +22,6 @@ import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativ
 import { ServerError } from '../lib/errorHandler.js';
 import { trimTo } from '../lib/textUtils.js';
 import { measureWavAudio, wavDurationMs } from '../lib/wavAudioFile.js';
-import { WALZER_PERMISSIVE_SOUND_NAMES, WALZER_VERSION } from '../lib/walzerSampleCatalog.js';
 import { SONG_SYNTH_VERSION } from '../lib/songSynth/songSynthLanguage.js';
 import { SONG_SYNTH_REFERENCE } from '../lib/songSynth/songSynthReference.js';
 import { readFile } from 'fs/promises';
@@ -36,11 +35,11 @@ export { MUSIC_CODE_LANGUAGES, MUSIC_CODE_MAX } from '../lib/musicCodeLimits.js'
 const CODE_ENGINE = 'code';
 const CODE_LANGUAGE_RE = /^[a-z0-9]{1,20}$/;
 // Runtimes PortOS ships itself: the server names the version, not the browser.
-const PINNED_RUNTIME_VERSIONS = { walzer: WALZER_VERSION, synth: SONG_SYNTH_VERSION };
+const PINNED_RUNTIME_VERSIONS = { synth: SONG_SYNTH_VERSION };
 
 /**
  * Provenance for a browser-recorded code take. Absent unless the caller names
- * a language and the accepted source. A runtime PortOS ships (Walzer, PortOS
+ * a language and the accepted source. A runtime PortOS ships (PortOS
  * Synth) records its pinned version, not whatever the browser sent.
  */
 function codeTakeProvenance(raw, { durationSec, measured }) {
@@ -135,23 +134,6 @@ Return ONLY the sclang code: no prose and no markdown fence. Rules for the code:
 Compose real music: a memorable melody, a bassline that moves, harmony, and percussion from synths that grooves unless the description asks otherwise. Stay in key and vary the patterns over several bars so the piece develops instead of looping one bar.`;
 }
 
-/** The Walzer writing contract. Names the pinned permissive sounds; does not paste upstream examples. */
-function buildWalzerPrompt(input) {
-  const sounds = WALZER_PERMISSIVE_SOUND_NAMES.map((name) => `"${name}"`).join(', ');
-  const error = trimTo(input.compileError, 2000);
-  return `You are a composer who writes a Walzer song as one JavaScript module. The host compiles that module and plays it. There is no audio model and no DAW.${briefSections(input)}${error ? section('COMPILE ERROR (fix this; the last accepted song is still what plays)', error) : ''}
-
-Return ONLY the module: no prose and no markdown fence. The host strips a fence if one is present anyway.
-- Set the tempo in beats per minute, give every part a name and a short comment, and export one song with a bar count: export default song({ bpm, bars, title }, parts).
-- When the description calls for a build, put the parts that enter later in an intensity group, such as 0.5: { lead }. Parts written directly always play.
-- Mini-notation is the quoted cycle language: * repeats a hit, ~ is a rest, [] groups one step, and <> picks one item each time the cycle repeats.
-- Use only these sounds: ${sounds}.
-- Never call samples(, never use a URL, and never name Dirt-Samples or a drum-machine bank.
-- Keep each part's gain low enough that the parts fit in one mix.
-
-Compose real music: a melody, a bassline that moves, harmony, and percussion that grooves unless the description asks otherwise. Stay in key and let the song change across its bars instead of repeating one bar.`;
-}
-
 /** The PortOS Synth writing contract: the whole language reference, since no model has seen this language. */
 function buildSynthPrompt(input) {
   const error = trimTo(input.compileError, 2000);
@@ -169,12 +151,11 @@ const PROMPT_BUILDERS = {
   strudel: buildStrudelPrompt,
   tonejs: buildTonejsPrompt,
   supercollider: buildSupercolliderPrompt,
-  walzer: buildWalzerPrompt,
 };
 
-const LANGUAGE_LABELS = { strudel: 'Strudel', tonejs: 'Tone.js', supercollider: 'SuperCollider', walzer: 'Walzer', synth: 'PortOS Synth' };
+const LANGUAGE_LABELS = { strudel: 'Strudel', tonejs: 'Tone.js', supercollider: 'SuperCollider', synth: 'PortOS Synth' };
 // Languages whose compile error rides along on a revision.
-const COMPILE_ERROR_LANGUAGES = new Set(['walzer', 'synth']);
+const COMPILE_ERROR_LANGUAGES = new Set(['synth']);
 
 const assertWritableLanguage = (language) => {
   if (!PROMPT_BUILDERS[language]) {

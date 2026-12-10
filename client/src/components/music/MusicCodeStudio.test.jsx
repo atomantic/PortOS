@@ -48,8 +48,8 @@ describe('<MusicCodeStudio>', () => {
   });
 
   it('passes the URL language and demo flag to the panel, on the default model', () => {
-    renderAt('/music/code/walzer?demo=1');
-    expect(screen.getByTestId('language')).toHaveTextContent('walzer');
+    renderAt('/music/code/synth?demo=1');
+    expect(screen.getByTestId('language')).toHaveTextContent('synth');
     expect(screen.getByTestId('demo')).toHaveTextContent('true');
     expect(panel.props).toMatchObject({ providerId: 'provider-1', model: 'model-1', effort: 'medium' });
     expect(panel.props.storageKey).toBe(STUDIO_STORAGE_KEY);
@@ -57,9 +57,9 @@ describe('<MusicCodeStudio>', () => {
   });
 
   it('keeps a picked language and a loaded demo in the URL', async () => {
-    renderAt('/music/code/walzer?demo=1');
+    renderAt('/music/code/synth?demo=1');
     act(() => panel.props.onDemoLoaded());
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/code\/walzer$/));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/code\/synth$/));
     act(() => panel.props.onLanguageChange('tonejs'));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/code/tonejs'));
     expect(screen.getByTestId('language')).toHaveTextContent('tonejs');

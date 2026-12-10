@@ -11,8 +11,8 @@
  * (`MusicGenPanel`), asks the AI to DRAW the waveform itself (`WaveformPanel`,
  * `?engine=drawn`) and plays that drawing back in the browser, or asks it to
  * write the piece as code (`CodePanel`, `?engine=code`; Strudel, Tone.js,
- * SuperCollider or Walzer, picked by `?lang=`) that a sandboxed player runs
- * and records. `?lang=walzer&demo=1` opens Walzer with its shipped demo song. Every
+ * SuperCollider or PortOS Synth, picked by `?lang=`) that a sandboxed player runs
+ * and records. `?lang=synth&demo=1` opens PortOS Synth with its shipped demo song. Every
  * step's output lands in an editable textarea — **the AI drafts, the human owns
  * the text** — and every step stays revisitable from the step bar.
  *
@@ -75,7 +75,7 @@ const PROMPT_HINTS = {
   model: 'Required. This editable description is the prompt sent to the selected audio engine.',
   suno: 'Suno receives this prompt and any custom lyrics you supplied. Generated versions stay in your Suno library.',
   drawn: 'Required. The AI paints the music from this editable description.',
-  code: 'The AI writes the code (Strudel, Tone.js, SuperCollider or Walzer) from this editable description. Walzer also has a demo song.',
+  code: 'The AI writes the code (Strudel, Tone.js, SuperCollider or PortOS Synth) from this editable description. PortOS Synth also has demo songs.',
 };
 const FIRST_STEP = STEP_IDS[0];
 const DRAFT_TITLE = 'Untitled music draft';

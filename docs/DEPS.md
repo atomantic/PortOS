@@ -39,7 +39,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `react` | 1 | KEEP | UI | |
 | `react-dom` | 1 | KEEP | UI | |
 | `three` | 1 | KEEP | 3D | |
-| `walzerjs` | 1 | KEEP | Music Designer Code engine (`walzer` language): `client/src/components/music/walzerFrame.js`, `walzerScore.js`, `walzerPlayer.js`, `client/vite.walzerAssets.js` | Pinned at `0.2.0` (MIT for Walzer's own code; third-party notices in `node_modules/walzerjs/THIRD_PARTY_NOTICES.txt`, served at `/walzer/THIRD_PARTY_NOTICES.txt` beside `/walzer/engine/music-engine.wasm` and `/walzer/engine/worklet.js`). Permissive samples (CC0-1.0, Unlicense, MIT) are downloaded on demand by explicit user setup into the gitignored cache `data/cache/walzer-samples/0.2.0/` and never fetched from GitHub at preview time |
 | **Client devDependencies** | | | | |
 | `@biomejs/biome` | 1 | KEEP | linting across the repo | Client owns the single installation used for local and CI linting |
 | `@tailwindcss/postcss` | 1 | KEEP | styling | |

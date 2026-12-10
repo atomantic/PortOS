@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import StudioDeck from './StudioDeck';
-import { readWalzerPreview } from '../walzerLanes';
+import { readScorePreview } from './scoreLanes';
 import { studioColor } from './studioCode';
 
 const TWO_PART = {
@@ -36,9 +36,9 @@ const controlsFor = (over = {}) => ({
 
 const rect = () => ({ left: 0, top: 0, width: 200, height: 28, right: 200, bottom: 28, x: 0, y: 0, toJSON() { return {}; } });
 
-describe('readWalzerPreview', () => {
+describe('readScorePreview', () => {
   it('marks the bars each named part occupies, in source order', () => {
-    const preview = readWalzerPreview(TWO_PART);
+    const preview = readScorePreview(TWO_PART);
     expect(preview.readable).toBe(true);
     expect(preview.barCount).toBe(4);
     expect(preview.barSeconds).toBe(2);
@@ -50,11 +50,11 @@ describe('readWalzerPreview', () => {
   });
 
   it('does not invent lanes for an unnamed or unreadable score', () => {
-    expect(readWalzerPreview({ bpm: 100, bars: 2, seconds: 4, tracks: [{ name: '  ' }, { intensity: 0.4 }] }).lanes).toEqual([]);
-    expect(readWalzerPreview({ bpm: 100, bars: 2, seconds: 4, tracks: [{ name: '  ' }] }).hasIntensity).toBe(false);
-    expect(readWalzerPreview({ tracks: [{ name: 'kick' }] }).readable).toBe(false);
-    expect(readWalzerPreview({ tracks: [{ name: 'kick' }] }).lanes).toEqual([]);
-    expect(readWalzerPreview(null).lanes).toEqual([]);
+    expect(readScorePreview({ bpm: 100, bars: 2, seconds: 4, tracks: [{ name: '  ' }, { intensity: 0.4 }] }).lanes).toEqual([]);
+    expect(readScorePreview({ bpm: 100, bars: 2, seconds: 4, tracks: [{ name: '  ' }] }).hasIntensity).toBe(false);
+    expect(readScorePreview({ tracks: [{ name: 'kick' }] }).readable).toBe(false);
+    expect(readScorePreview({ tracks: [{ name: 'kick' }] }).lanes).toEqual([]);
+    expect(readScorePreview(null).lanes).toEqual([]);
   });
 });
 

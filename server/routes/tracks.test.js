@@ -545,12 +545,12 @@ describe('tracks routes', () => {
       expect(tracks.appendActiveTake.mock.calls[0][1].codeProvenance).toBeUndefined();
     });
 
-    it('stores Walzer provenance on a code take and pins the runtime version', async () => {
+    it('stores song provenance on a code take and pins the runtime version', async () => {
       tracks.getTrack.mockResolvedValue({ id: 'track-1', prompt: 'saved prompt', renders: [] });
       const source = 'export default song({ bpm: 120, bars: 4 }, { kick });';
       const r = await post(multipart(wav, {
         prompt: 'four on the floor',
-        codeLanguage: 'walzer',
+        codeLanguage: 'synth',
         codeSource: source,
         runtimeVersion: '9.9.9',
         seed: '3',
@@ -561,13 +561,15 @@ describe('tracks routes', () => {
       const take = tracks.appendActiveTake.mock.calls.at(-1)[1];
       expect(take.engine).toBe('code');
       expect(take.codeProvenance).toMatchObject({
-        language: 'walzer',
+        language: 'synth',
         source,
-        runtimeVersion: '0.2.0',
+        runtimeVersion: expect.stringMatching(/^\d+\.\d+\.\d+$/),
         seed: 3,
         settings: { durationSec: 2, sampleRate: 8000, channels: 2, tempoBpm: 120 },
       });
       expect(take.codeProvenance.sourceHash).toMatch(/^[0-9a-f]{64}$/);
+      // The server names the version of a runtime it ships, not the browser.
+      expect(take.codeProvenance.runtimeVersion).not.toBe('9.9.9');
     });
 
     it('rejects an upload that is not a PCM WAV, or no upload at all', async () => {

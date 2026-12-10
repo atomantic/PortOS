@@ -51,7 +51,7 @@ export const codeShape = z.object({
   // The code in the editor, to revise. It is prompt input for an authorized
   // authoring provider; playback uses the language's separate render boundary.
   current: z.string().max(MUSIC_CODE_MAX).optional().transform(blankToUndefined),
-  // The designer's last Walzer compile error, sent only when the user revises.
+  // The designer's last song compile error, sent only when the user revises.
   compileError: z.string().max(2000).optional().transform(blankToUndefined),
   language: z.enum(MUSIC_CODE_LANGUAGES).optional().default('strudel'),
   ...designerPickerShape,
