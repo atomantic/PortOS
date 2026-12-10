@@ -41,8 +41,7 @@ import {
   DEFAULT_REVIEWERS,
   prCompletionMerges,
   resolveUseAutoMerge,
-  resolveAutoApprovePR,
-  resolveAdminMerge,
+  resolveManualTaskRunShape,
   DEFAULT_REVIEW_STOP_MODE,
 } from './constants.js';
 import useAssignableInstances from '../../hooks/useAssignableInstances.js';
@@ -117,26 +116,9 @@ const soleSelectableModel = (provider, selectedModel = '') => {
   return models.length === 1 ? models[0] : '';
 };
 
-const runShapeDefaultsPatch = (selectedApp) => {
-  const useAutoMerge = resolveUseAutoMerge(selectedApp || { id: PORTOS_APP_ID });
-  const autoApprovePR = resolveAutoApprovePR(selectedApp);
-  const adminMerge = resolveAdminMerge(selectedApp);
-  if (selectedApp?.isGitRepo === false) return { useWorktree: false, openPR: false, prCompletion: DEFAULT_PR_COMPLETION, useAutoMerge, autoApprovePR, adminMerge };
-  const worktreeOptOut = selectedApp?.defaultUseWorktree === false;
-  const defaultOpenPR = selectedApp?.defaultOpenPR ?? !worktreeOptOut;
-  return {
-    useWorktree: (selectedApp?.defaultUseWorktree ?? true) || defaultOpenPR,
-    openPR: defaultOpenPR,
-    prCompletion: selectedApp?.defaultPrCompletion || DEFAULT_PR_COMPLETION,
-    useAutoMerge,
-    autoApprovePR,
-    adminMerge,
-  };
-};
-
 const appDefaultsPatch = (selectedApp) => ({
   createJiraTicket: !!selectedApp?.jira?.enabled,
-  ...runShapeDefaultsPatch(selectedApp),
+  ...resolveManualTaskRunShape(selectedApp),
 });
 
 const templateProfile = (profile) => ({
@@ -562,7 +544,7 @@ export default function useTaskAddForm({
     dispatch({
       type: 'patch',
       patch: state.slashdoCommand === 'plan-task'
-        ? { planOnly: false, ...runShapeDefaultsPatch(selectedApp), simplify: true, worktreeChangesExpected: undefined }
+        ? { planOnly: false, ...resolveManualTaskRunShape(selectedApp), simplify: true, worktreeChangesExpected: undefined }
         : { planOnly: false },
     });
   };
@@ -591,7 +573,7 @@ export default function useTaskAddForm({
       worktreeChangesExpected: template.settings?.worktreeChangesExpected,
     };
     if (state.planOnly && !templatePlanOnly) {
-      Object.assign(patch, runShapeDefaultsPatch(selectedApp), { simplify: true });
+      Object.assign(patch, resolveManualTaskRunShape(selectedApp), { simplify: true });
     }
     if (template.app && template.app !== state.newTask.app) templateAppChangeRef.current = true;
     if (template.settings && typeof template.settings === 'object') {

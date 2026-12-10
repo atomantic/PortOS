@@ -220,6 +220,7 @@ export function buildAgentRegistration({
       && !isTruthyMeta(task.metadata?.readOnly),
     // Feature-agent provenance survives the runner handoff and restarts so featureAgents can clear currentAgentId on completion.
     featureAgentId: task.metadata?.featureAgentId || null,
-    featureAgentRun: isTruthyMeta(task.metadata?.featureAgentRun)
+    featureAgentRun: isTruthyMeta(task.metadata?.featureAgentRun),
+    ...(task.metadata?.featureAgentWorkspace === 'task' ? { featureAgentWorkspace: 'task' } : {})
   };
 }

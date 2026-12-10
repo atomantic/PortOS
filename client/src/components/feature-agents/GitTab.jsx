@@ -10,20 +10,21 @@ export default function GitTab({ agent }) {
           <GitBranch size={16} className="text-port-accent" />
           <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Branch Info</h3>
         </div>
-        <div className="space-y-3 text-sm">
-          <div className="flex items-center justify-between py-2 border-b border-port-border">
-            <span className="text-gray-500">Feature Branch</span>
-            <span className="text-white font-mono">{git.branchName || 'not set'}</span>
-          </div>
-          <div className="flex items-center justify-between py-2 border-b border-port-border">
-            <span className="text-gray-500">Base Branch</span>
-            <span className="text-white font-mono">{git.baseBranch || 'main'}</span>
-          </div>
-          <div className="flex items-center justify-between py-2">
-            <span className="text-gray-500">Worktree Path</span>
-            <span className="text-gray-400 font-mono text-xs">data/cos/feature-agents/{agent.id}/worktree</span>
-          </div>
-        </div>
+        <p className="text-sm text-gray-400">
+          Each new run starts from the app’s default branch in its own worktree. PR creation,
+          merge policy, and cleanup follow the app’s Workflow settings.
+        </p>
+        {agent.recentRuns?.[0]?.branchName && (
+          <p className="mt-3 text-sm text-gray-400">
+            Latest run: <span className="font-mono break-all">{agent.recentRuns[0].branchName}</span>
+          </p>
+        )}
+        {git.branchName && (
+          <p className="mt-3 text-sm text-gray-400">
+            Previous shared branch: <span className="font-mono break-all">{git.branchName}</span>.
+            New runs do not reuse it.
+          </p>
+        )}
       </div>
     </div>
   );

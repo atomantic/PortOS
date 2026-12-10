@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { isInternalTaskId } from '../lib/taskParser.js';
+import { permitsNoChangeCompletion } from '../lib/noChangeCompletion.js';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 /**
@@ -30,7 +31,7 @@ import { cosEvents } from './cos/cosEvents.js';
 import { admitFeatureAgentTasks } from './cos/cosDequeueAdmission.js';
 
 const {
-  activateFeatureAgent, createFeatureAgent, deleteFeatureAgent, generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgent, getFeatureAgentOutput,
+  activateFeatureAgent, buildFeatureAgentPrompt, createFeatureAgent, deleteFeatureAgent, generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgent, getFeatureAgentOutput,
   getFeatureAgentRuns, queueFeatureAgentTask, resumeFeatureAgent, stopFeatureAgent, updateFeatureAgent, withFeatureAgentDispatch
 } = await import('./featureAgents.js');
 
@@ -124,9 +125,8 @@ describe('Feature Agent lifecycle', () => {
       });
       expect(created.status).toBe('active');
       expect(created).not.toHaveProperty('startOnCreate');
-      expect(createPersistentWorktree).toHaveBeenCalledExactlyOnceWith(
-        created.id, join(tempRoot, 'example-repo'), created.git.branchName, 'main'
-      );
+      expect(created.git).toBeUndefined();
+      expect(createPersistentWorktree).not.toHaveBeenCalled();
       expect(wake).toHaveBeenCalledTimes(1);
       expect(await wake.mock.results[0].value).toContainEqual(created);
       expect(addTask).not.toHaveBeenCalled();
@@ -180,8 +180,45 @@ describe('Feature Agent lifecycle', () => {
     getAppById.mockResolvedValue(null);
     const created = await createFeatureAgent({ name: 'New Feature', appId: agent.appId, startOnCreate: true });
     expect(created.status).toBe('draft');
-    expect(created.startError).toMatch(/Configure its repository/);
+    expect(created.startError).toMatch(/Configure it in Apps/);
     expect(await getFeatureAgent(created.id)).not.toHaveProperty('startError');
+  });
+
+  it.each([
+    [{ defaultUseWorktree: true, defaultOpenPR: true, defaultPrCompletion: 'draft' }, true, 'draft'],
+    [{ defaultUseWorktree: true, defaultOpenPR: false }, false, 'review-then-merge'],
+    [{ defaultOpenPR: true, defaultUseWorktree: false, defaultPrCompletion: 'merge-on-green' }, true, 'merge-on-green'],
+  ])('pins app workflow %j onto the ordinary task and leaves the legacy checkout intact', async (settings, openPR, prCompletion) => {
+    mkdirSync(worktree, { recursive: true });
+    getAppById.mockResolvedValue({ id: agent.appId, repoPath: join(tempRoot, 'example-repo'), ...settings });
+    addTask.mockImplementation(async task => task);
+    const result = await queueFeatureAgentTask(generateTaskFromFeatureAgent(agent));
+    expect(result.task.metadata).toMatchObject({ featureAgentWorkspace: 'task', useWorktree: true, openPR, prCompletion });
+    expect(result.task.metadata).not.toHaveProperty('existingBranch');
+    expect(permitsNoChangeCompletion(result.task)).toBe(true);
+    expect(permitsNoChangeCompletion({ metadata: { noChangeSuccess: true, featureAgentRun: true } })).toBe(false);
+    expect(createPersistentWorktree).not.toHaveBeenCalled();
+    expect(existsSync(worktree)).toBe(true);
+    expect((await getFeatureAgent(agent.id)).git).toEqual(agent.git);
+    rmSync(worktree, { recursive: true, force: true });
+  });
+
+  it('does not silently turn a shared-checkout app into a direct-merge feature run', async () => {
+    getAppById.mockResolvedValue({ repoPath: '/repo', defaultUseWorktree: false, defaultOpenPR: false });
+    expect(await queueFeatureAgentTask(generateTaskFromFeatureAgent(agent)))
+      .toMatchObject({ reason: expect.stringMatching(/Enable the worktree default/) });
+    expect(addTask).not.toHaveBeenCalled();
+  });
+
+  it('leaves workflow directives to the normal agent prompt for a new run on a legacy profile', async () => {
+    const legacy = { ...agent, description: 'Keep the renderer reliable', goals: ['Fast preview'] };
+    const prompt = await buildFeatureAgentPrompt(legacy, { taskWorkspace: true });
+    expect(prompt).toContain('Keep the renderer reliable');
+    expect(prompt).toContain('Fast preview');
+    expect(prompt).toContain('standard completion workflow');
+    expect(prompt).not.toContain(legacy.git.branchName);
+    expect(prompt).not.toContain('gh pr create');
+    expect(await buildFeatureAgentPrompt(legacy)).toContain(legacy.git.branchName);
   });
 
   it.each(['draft', 'active', 'error'])('resumes only paused agents, preserving %s', async (status) => {

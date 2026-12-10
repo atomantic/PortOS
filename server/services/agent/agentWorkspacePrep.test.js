@@ -121,6 +121,22 @@ import { creativeDirectorScratchCwd } from '../../lib/spawnCwd.js';
 
 beforeEach(() => { vi.clearAllMocks(); recoveryCheck.mockReset().mockResolvedValue(null); pendingGuardCheck.mockReset().mockResolvedValue(null); listWorktrees.mockResolvedValue([]); });
 
+describe('Feature Agent manual-task workspace', () => {
+  it('creates distinct standard worktrees for new runs without adopting the old feature checkout', async () => {
+    createWorktree.mockImplementation(async id => ({
+      worktreePath: `/mock/worktrees/${id}`, branchName: `cos/${id}`, baseBranch: 'main'
+    }));
+    const metadata = { featureAgentRun: true, featureAgentId: 'fa-1', featureAgentWorkspace: 'task', useWorktree: true, openPR: true };
+    const first = await prepareAgentWorkspace({ agentId: 'agent-feature-one', task: { id: 'fa-run-one', metadata } });
+    const next = await prepareAgentWorkspace({ agentId: 'agent-feature-two', task: { id: 'fa-run-two', metadata } });
+    expect(first.worktreeInfo.branchName).toBe('cos/agent-feature-one');
+    expect(next.worktreeInfo.branchName).toBe('cos/agent-feature-two');
+    expect(createWorktree).toHaveBeenCalledTimes(2);
+    expect(getFeatureAgent).not.toHaveBeenCalled();
+    expect(mergeBaseIntoFeatureWorktree).not.toHaveBeenCalled();
+  });
+});
+
 describe('prepareAgentWorkspace — Creative Director scratch cwd (#4650)', () => {
   it('pins a CD no-worktree task to an isolated scratch dir and skips the git pull', async () => {
     const task = {

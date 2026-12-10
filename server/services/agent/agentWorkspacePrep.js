@@ -795,10 +795,10 @@ async function prepareJiraBranch({ task, workspacePath }) {
  * @returns {Promise<{ workspacePath: string, worktreeInfo: object }|null>}
  */
 async function adoptFeatureAgentWorktree(task) {
-  if (!task.metadata?.featureAgentRun || !task.metadata?.featureAgentId) return null;
+  if (!task.metadata?.featureAgentRun || !task.metadata?.featureAgentId || task.metadata.featureAgentWorkspace === 'task') return null;
   const { getFeatureAgent } = await import('../featureAgents.js');
   const fa = await getFeatureAgent(task.metadata.featureAgentId).catch(() => null);
-  if (!fa) return null;
+  if (!fa?.git?.branchName) return null;
   const faWorktreePath = join(PATHS.cos, 'feature-agents', fa.id, 'worktree');
   if (!existsSync(faWorktreePath)) return null;
   if (fa.git.autoMergeBase) {

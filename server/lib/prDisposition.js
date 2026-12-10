@@ -61,6 +61,20 @@ export const resolveAutoApprovePR = resolveOptIn('autoApprovePR');
 /** Whether the agent may merge with `gh pr merge --admin` once required CI is green on the pinned head and only a review requirement blocks it. */
 export const resolveAdminMerge = resolveOptIn('adminMerge');
 
+/** The manual CoS task form and scheduled Feature Agents share these app defaults. */
+export function resolveManualTaskRunShape(app) {
+  const openPR = app?.isGitRepo === false ? false : (app?.defaultOpenPR ?? (app?.defaultUseWorktree !== false));
+  return {
+    useWorktree: app?.isGitRepo !== false && ((app?.defaultUseWorktree ?? true) || openPR),
+    openPR,
+    prCompletion: app?.isGitRepo === false ? DEFAULT_PR_COMPLETION : resolveAppPrCompletion(app),
+    useAutoMerge: resolveUseAutoMerge(app || { id: PORTOS_APP_ID }),
+    autoApprovePR: resolveAutoApprovePR(app),
+    adminMerge: resolveAdminMerge(app),
+  };
+}
+
+
 /**
  * WHO performs the code review an action triggers, orthogonal to `PR_COMPLETIONS` (whether a review happens at all).
  * - `delegated`: the agent is an ORCHESTRATOR that spawns the Code Review Defaults roster (or a per-run override) as separate reviewer processes and applies their findings.

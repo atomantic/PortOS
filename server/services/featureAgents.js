@@ -16,6 +16,7 @@ import { ensureDir, PATHS, readJSONFile, atomicWrite, rmGuarded } from '../lib/f
 import { createMutex } from '../lib/asyncMutex.js';
 import { isPlainObject } from '../lib/objects.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
+import { resolveManualTaskRunShape } from '../lib/prDisposition.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { isQueuedContinuation } from '../lib/agent/agentOutcome.js';
 import { getAppById } from './apps.js';
@@ -70,12 +71,9 @@ export async function createFeatureAgent({ startOnCreate, ...input }) {
     const id = `fa-${uuidv4().slice(0, 8)}`;
     const now = new Date().toISOString();
 
-    const slug = input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent';
-    const branchName = `feature-agent/${slug}-${id.replace('fa-', '')}`;
     const agent = {
       id,
       ...input,
-      git: { branchName, baseBranch: 'main', autoMergeBase: true, autoPR: true },
       status: 'draft',
       lastRunAt: null,
       runCount: 0,
@@ -92,7 +90,7 @@ export async function createFeatureAgent({ startOnCreate, ...input }) {
   });
   if (!startOnCreate || created.autonomyLevel === 'standby') return created;
 
-  // Keep the saved draft if preparing the worktree fails, so Start can retry
+  // Keep the saved draft if checking the workflow prerequisites fails, so Start can retry
   // on the same agent rather than a second Create producing a duplicate.
   return activateFeatureAgent(created.id).catch(err => ({
     ...created, startError: err.message
@@ -147,7 +145,7 @@ export async function deleteFeatureAgent(id) {
     // Clean up worktree and data directory
     const agentDir = join(FA_DIR, id);
     const worktreeDir = join(agentDir, 'worktree');
-    if (existsSync(worktreeDir)) {
+    if (agent.git?.branchName && existsSync(worktreeDir)) {
       const app = await getAppById(agent.appId).catch(() => null);
       if (app?.repoPath) {
         const { removePersistentWorktree } = await import('./worktreeManager.js');
@@ -169,8 +167,20 @@ export async function deleteFeatureAgent(id) {
   }));
 }
 
+async function featureAgentRunShape(appId) {
+  const app = await getAppById(appId);
+  if (!app?.repoPath || app.isGitRepo === false) {
+    throw new ServerError('The selected app has no local Git repository. Configure it in Apps, then try Start again.', { status: 409, code: 'FEATURE_AGENT_REPOSITORY_REQUIRED' });
+  }
+  const policy = resolveManualTaskRunShape(app);
+  if (!policy.useWorktree) {
+    throw new ServerError('Feature Agents need isolated worktrees. Enable the worktree default in the app’s Workflow settings, then try again.', { status: 409, code: 'FEATURE_AGENT_WORKTREE_REQUIRED' });
+  }
+  return policy;
+}
+
 /**
- * Activate a feature agent (creates worktree on first activation)
+ * Activate scheduling. The normal task runner creates a new worktree per run.
  */
 export async function activateFeatureAgent(id, { wake = true } = {}) {
   return withLock(async () => {
@@ -179,22 +189,10 @@ export async function activateFeatureAgent(id, { wake = true } = {}) {
     if (idx === -1) return null;
 
     const agent = data.agents[idx];
+    await featureAgentRunShape(agent.appId);
     if (agent.status === 'active') {
       if (wake) requestFeatureAgentDequeue(agent);
       return agent;
-    }
-
-    // Create persistent worktree on first activation
-    const worktreeDir = join(FA_DIR, id, 'worktree');
-    if (!existsSync(worktreeDir)) {
-      const app = await getAppById(agent.appId).catch(() => null);
-      if (!app?.repoPath) {
-        throw new ServerError('The selected app has no local repository. Configure its repository in Apps, then try Start again.', { status: 409, code: 'FEATURE_AGENT_REPOSITORY_REQUIRED' });
-      }
-
-      const { createPersistentWorktree } = await import('./worktreeManager.js');
-      await createPersistentWorktree(id, app.repoPath, agent.git.branchName, agent.git.baseBranch);
-      console.log(`🌳 Feature agent worktree created: ${agent.git.branchName}`);
     }
 
     agent.status = 'active';
@@ -314,8 +312,17 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
       return { reason: 'Feature agent already has a run in progress', agent, taskId: agent.currentAgentId };
     }
 
+    const runShape = await featureAgentRunShape(agent.appId).catch(err => {
+      if (!['FEATURE_AGENT_REPOSITORY_REQUIRED', 'FEATURE_AGENT_WORKTREE_REQUIRED'].includes(err.code)) throw err;
+      return { reason: err.message };
+    });
+    if (runShape.reason) return { reason: runShape.reason, agent };
+    const queuedTask = {
+      ...task,
+      metadata: { ...task.metadata, ...runShape, app: agent.appId, featureAgentWorkspace: 'task', noChangeSuccess: true }
+    };
     const { addTask } = await import('./cos/cosTaskStore.js');
-    const persisted = await addTask(task, 'internal', { raw: true, suppressDequeue: true });
+    const persisted = await addTask(queuedTask, 'internal', { raw: true, suppressDequeue: true });
     if (!persisted?.id) return { reason: 'Feature agent run was not queued', agent };
     if (persisted.duplicate && persisted.metadata?.featureAgentId !== agent.id) {
       return { reason: 'An equivalent task already belongs to another workflow', agent };
@@ -358,10 +365,20 @@ export async function queueFeatureAgentReplacement(task, pausedRun) {
       });
     }
 
+    const taskWorkspace = pausedRun.metadata.featureAgentWorkspace === 'task';
+    const policy = taskWorkspace ? await featureAgentRunShape(agent.appId) : {};
+    if (taskWorkspace && typeof pausedRun.metadata.configOpenPR === 'boolean') {
+      policy.openPR = pausedRun.metadata.configOpenPR;
+      if (pausedRun.metadata.prCompletionPolicy) policy.prCompletion = pausedRun.metadata.prCompletionPolicy;
+    }
     const { addTask } = await import('./cos/cosTaskStore.js');
     const replacement = await addTask({
       ...task,
-      metadata: { ...task.metadata, featureAgentId, featureAgentRun: true }
+      ...(taskWorkspace ? { app: agent.appId, ...policy } : {}),
+      metadata: {
+        ...task.metadata, featureAgentId, featureAgentRun: true,
+        ...(taskWorkspace ? { ...policy, app: agent.appId, featureAgentWorkspace: 'task', noChangeSuccess: true } : {})
+      }
     }, 'internal', { suppressDequeue: true });
     // A previous write can queue the task before the feature pointer is saved.
     // Only that exact continuation is safe to adopt when the request retries.
@@ -471,7 +488,7 @@ export function generateTaskFromFeatureAgent(agent) {
 /**
  * Record run completion and update agent state
  */
-async function recordRunCompletion(id, runData, { id: agentId, taskId }) {
+async function recordRunCompletion(id, runData, { id: agentId, taskId, metadata }) {
   return withLock(async () => {
     const data = await readData();
     const idx = data.agents.findIndex(a => a.id === id);
@@ -493,7 +510,7 @@ async function recordRunCompletion(id, runData, { id: agentId, taskId }) {
     const runId = `run-${Date.now()}`;
     await atomicWrite(
       join(runDir, `${runId}.json`),
-      { id: runId, ...runData, completedAt: new Date().toISOString() }
+      { id: runId, ...runData, ...(metadata?.worktreeBranch ? { branchName: metadata.worktreeBranch } : {}), completedAt: new Date().toISOString() }
     );
 
     cosEvents.emit(`${EVT}:run-complete`, { id, runId, name: agent.name, status: runData.status });
@@ -550,7 +567,7 @@ export async function getFeatureAgentOutput(id) {
 /**
  * Build the full prompt for a feature agent run
  */
-export async function buildFeatureAgentPrompt(agent) {
+export async function buildFeatureAgentPrompt(agent, { taskWorkspace = false } = {}) {
   const app = await getAppById(agent.appId).catch(() => null);
   const recentRuns = await getFeatureAgentRuns(agent.id, 3);
 
@@ -562,7 +579,9 @@ export async function buildFeatureAgentPrompt(agent) {
 
   // Load skill template if exists
   const skillPath = join(PATHS.promptSkills, 'feature-agent.md');
-  const skillTemplate = existsSync(skillPath)
+  // Older templates instruct the agent to use the long-lived PR branch, and
+  // are intentionally retained on disk for legacy continuations only.
+  const skillTemplate = !taskWorkspace && agent.git?.branchName && existsSync(skillPath)
     ? await readFile(skillPath, 'utf-8').catch(() => '')
     : '';
 
@@ -581,13 +600,14 @@ ${agent.goals?.length ? agent.goals.map(g => `- ${g}`).join('\n') : '- No specif
 ## Constraints
 ${agent.constraints?.length ? agent.constraints.map(c => `- ${c}`).join('\n') : '- No specific constraints'}
 
-## Git Context
+${taskWorkspace || !agent.git?.branchName ? `## Run Workflow
+Use the isolated checkout supplied for this run. Check previous run summaries and any open work for the same objective before starting, so you do not duplicate a change that is awaiting review. Follow the task’s standard completion workflow for committing, publishing, review, merge, and cleanup. If the objective needs no code changes, explain why rather than opening an empty PR.` : `## Git Context
 - **Branch**: \`${agent.git.branchName}\`
 - **Base branch**: \`${agent.git.baseBranch}\`
 - **Worktree**: \`${worktreeDir}\`
 - **Auto PR**: ${agent.git.autoPR ? 'yes' : 'no'}
 
-**Important**: You are working in a persistent worktree on branch \`${agent.git.branchName}\`. Commit your changes to this branch. When you have completed meaningful work, create or update a PR using \`gh pr create\` or \`gh pr edit\`.
+**Important**: You are working in a persistent worktree on branch \`${agent.git.branchName}\`. Commit your changes to this branch. When you have completed meaningful work, create or update a PR using \`gh pr create\` or \`gh pr edit\`.`}
 
 ## Previous Runs
 ${runSummaries}
@@ -598,7 +618,7 @@ Use the Playwright MCP to visually verify your changes in the browser. Navigate 
 ${skillTemplate ? `## Skill Guidelines\n${skillTemplate}\n` : ''}
 
 ## Instructions
-1. Review the current state of your feature branch
+1. Review the current state of your checkout
 2. Identify what needs to be done based on your goals
 3. Make targeted changes within your feature scope
 4. Test changes when possible (run tests, check Playwright URLs)

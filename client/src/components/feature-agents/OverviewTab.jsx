@@ -100,16 +100,9 @@ export default function OverviewTab({ agent, onStart, onPause, onResume, onStop,
           <GitBranch size={16} className="text-port-accent" />
           <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Git</h3>
         </div>
-        <div className="space-y-2 text-sm">
-          <div>
-            <span className="text-gray-500">Branch: </span>
-            <span className="text-gray-300 font-mono">{agent.git?.branchName}</span>
-          </div>
-          <div>
-            <span className="text-gray-500">Base: </span>
-            <span className="text-gray-300 font-mono">{agent.git?.baseBranch || 'main'}</span>
-          </div>
-        </div>
+        <p className="text-sm text-gray-400">
+          Each new run gets its own branch and uses the app’s Workflow settings.
+        </p>
       </div>
 
       {/* Recent Runs */}
