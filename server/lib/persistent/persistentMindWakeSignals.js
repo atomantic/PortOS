@@ -26,8 +26,18 @@ const signalSettingsSchema = z.object({
   maxItems: z.number().int().min(PERSISTENT_MIND_WAKE_SIGNAL_LIMITS.minItems).max(PERSISTENT_MIND_WAKE_SIGNAL_LIMITS.maxItems).optional(),
 }).strict();
 
+const percent = z.number().int().min(1).max(100);
+const grokVideoRuleSchema = z.object({
+  normalAbove: percent.max(99).optional(),
+  nearResetAtLeast: percent.optional(),
+  withinHours: z.number().int().min(0).max(168).optional(),
+}).strict();
+const DEFAULT_GROK_VIDEO_RULE = Object.freeze({ normalAbove: 50, nearResetAtLeast: 5, withinHours: 24 });
+
 export const persistentMindWakeSignalsSchema = z.object({
   schemaVersion: z.literal(PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION).optional(),
+  includeProviderUsage: z.boolean().optional(),
+  grokVideoRule: grokVideoRuleSchema.optional(),
   signals: z.object(Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, signalSettingsSchema.optional()]))).strict().optional(),
 }).strict();
 
@@ -36,6 +46,8 @@ const defaultSignal = () => ({ enabled: true, maxItems: PERSISTENT_MIND_WAKE_SIG
 export function createDefaultPersistentMindWakeSignals() {
   return {
     schemaVersion: PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION,
+    includeProviderUsage: false,
+    grokVideoRule: { ...DEFAULT_GROK_VIDEO_RULE },
     signals: Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, defaultSignal()])),
   };
 }
@@ -54,8 +66,11 @@ function normalizeSignal(raw) {
 
 export function normalizePersistentMindWakeSignals(raw) {
   const signals = isRecord(raw) && isRecord(raw.signals) ? raw.signals : {};
+  const rule = grokVideoRuleSchema.safeParse(raw?.grokVideoRule || {});
   return {
     schemaVersion: PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION,
+    grokVideoRule: { ...DEFAULT_GROK_VIDEO_RULE, ...(rule.success ? rule.data : {}) },
+    includeProviderUsage: raw?.includeProviderUsage === true,
     signals: Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, normalizeSignal(signals[id])])),
   };
 }
@@ -68,5 +83,7 @@ export function mergePersistentMindWakeSignals(previous, update) {
   for (const id of PERSISTENT_MIND_WAKE_SIGNAL_IDS) {
     if (isRecord(patch[id])) signals[id] = { ...prior.signals[id], ...patch[id] };
   }
-  return normalizePersistentMindWakeSignals({ signals });
+  return normalizePersistentMindWakeSignals({
+    signals, grokVideoRule: { ...prior.grokVideoRule, ...update?.grokVideoRule }, includeProviderUsage: update?.includeProviderUsage ?? prior.includeProviderUsage,
+  });
 }

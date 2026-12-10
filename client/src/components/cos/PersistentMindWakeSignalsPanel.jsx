@@ -5,10 +5,11 @@
 import { useState } from 'react';
 import { Inbox } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
+import ToggleSwitch from '../ToggleSwitch';
 import ListLoadError from '../ui/ListLoadError';
 import { Link } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { getPersistentMindSignals, updateCosConfig } from '../../services/apiAgents.js';
+import { getPersistentMindSignals, previewMindGrokVideoRule, updateCosConfig } from '../../services/apiAgents.js';
 import { formatDateTime } from '../../lib/formatters';
 
 const SIGNAL_EVENTS = ['cos:mind:signals'];
@@ -61,6 +62,58 @@ function SignalCard({ signal, saving, onSave }) {
   );
 }
 
+const RULE_FIELDS = [
+  { key: 'normalAbove', label: 'More than (%)', min: 1, max: 99 },
+  { key: 'nearResetAtLeast', label: 'Or at least (%)', min: 1, max: 100 },
+  { key: 'withinHours', label: 'If reset is within (hours)', min: 0, max: 168 },
+];
+
+function GrokVideoRule({ rule, saving, onSave }) {
+  const [draft, setDraft] = useState({});
+  const [checking, setChecking] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const dirty = Object.keys(draft).some(key => Number(draft[key]) !== rule[key]);
+  const buttonClass = 'rounded border border-port-border px-3 py-1.5 text-xs text-port-text hover:border-port-accent disabled:opacity-50';
+  const check = async () => {
+    setChecking(true);
+    setPreview(null);
+    try {
+      setPreview(await previewMindGrokVideoRule({ silent: true }));
+    } catch {
+      setPreview({ decision: 'unknown', reason: 'Could not check the Grok video allowance.' });
+    } finally {
+      setChecking(false);
+    }
+  };
+  return (
+    <form onSubmit={async (event) => {
+      event.preventDefault();
+      await onSave({ grokVideoRule: Object.fromEntries(RULE_FIELDS.map(({ key }) => [key, Number(draft[key] ?? rule[key])])) });
+    }} className="mt-3 space-y-2 border-t border-port-border pt-3">
+      <h4 className="text-sm font-semibold text-port-text">Grok video rule preview</h4>
+      <p className="text-xs text-port-text-muted">Check the weekly allowance from the video renderer’s CLI. This does not render or enable unattended use. Set hours to 0 to disable the exception.</p>
+      <div className="flex flex-wrap gap-2">
+        {RULE_FIELDS.map(({ key, label, min, max }) => (
+          <label key={key} htmlFor={`grok-rule-${key}`} className="flex flex-col gap-1 text-xs text-port-text-muted">
+            {label}
+            <input id={`grok-rule-${key}`} className={`${fieldClass} w-24`} type="number" min={min} max={max} step={1}
+              required value={draft[key] ?? rule[key]} disabled={saving || checking}
+              onChange={(event) => { setDraft(previous => ({ ...previous, [key]: event.target.value })); setPreview(null); }} />
+          </label>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className={buttonClass} disabled={!dirty || saving || checking}>Save rule</button>
+        <button type="button" className={buttonClass} disabled={dirty || saving || checking} onClick={check}>{checking ? 'Checking…' : 'Check saved rule'}</button>
+      </div>
+      {preview && <p role="status" className="text-xs text-port-text">
+        {preview.decision === 'unknown' ? preview.reason
+          : `${preview.decision === 'matches' ? 'Matches the rule' : 'Below the threshold'}: ${Number(preview.remaining.toFixed(2))}% remaining. Resets ${formatDateTime(preview.resetsAt, 'at an unknown time')}.`}
+      </p>}
+    </form>
+  );
+}
+
 export default function PersistentMindWakeSignalsPanel({ active = true }) {
   const { data, loading, error, refetch } = useSocketResource(
     ({ signal }) => getPersistentMindSignals({ signal, silent: true }),
@@ -69,10 +122,10 @@ export default function PersistentMindWakeSignalsPanel({ active = true }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
-  const save = async (id, patch) => {
+  const save = async (patch) => {
     setSaving(true);
     setSaveError('');
-    await updateCosConfig({ persistentMindWakeSignals: { signals: { [id]: patch } } }, { silent: true })
+    await updateCosConfig({ persistentMindWakeSignals: patch }, { silent: true })
       .then(() => refetch())
       .catch((nextError) => setSaveError(nextError?.message || 'Could not save'))
       .finally(() => setSaving(false));
@@ -91,7 +144,20 @@ export default function PersistentMindWakeSignalsPanel({ active = true }) {
         </p>
         {saveError && <p role="status" className="mt-1 text-xs text-port-error">{saveError}</p>}
       </div>
-      {data.signals.map((signal) => <SignalCard key={signal.id} signal={signal} saving={saving} onSave={save} />)}
+      {data.signals.map((signal) => <SignalCard key={signal.id} signal={signal} saving={saving} onSave={(id, patch) => save({ signals: { [id]: patch } })} />)}
+      <section aria-label="Provider usage" className="rounded-xl border border-port-border bg-port-card p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-port-text">Provider usage</h3>
+          <ToggleSwitch size="sm" ariaLabel="Include provider usage on wake" enabled={data.includeProviderUsage === true}
+            disabled={saving} onChange={() => save({ includeProviderUsage: data.includeProviderUsage !== true })} />
+        </div>
+        <p className="mt-1 text-xs text-port-text-muted">
+          Send this instance’s last saved subscription readings and reset times to the selected Mind model. This does not grant spending access.
+          Grok Build usage does not verify a video allowance.
+        </p>
+        <Link to="/devtools/usage" className="mt-2 inline-block text-xs font-medium text-port-accent hover:underline">Open provider usage</Link>
+        {data.grokVideoRule && <GrokVideoRule rule={data.grokVideoRule} saving={saving} onSave={save} />}
+      </section>
       <section aria-label="Every wake also carries">
         <h3 className="text-sm font-semibold text-port-text">Every wake also carries</h3>
         <ul className="mt-2 divide-y divide-port-border rounded-xl border border-port-border bg-port-card">
