@@ -47,6 +47,12 @@ const argsExpr = (overrides = {}) => {
 };
 
 describe.skipIf(!pyBin)('generate_ltx2.py', () => {
+  it('reports local pipeline loading as status without marking generation complete', () => {
+    const source = readFileSync(script, 'utf8');
+    expect(source.match(/emit_status\("Loaded"\)/g)).toHaveLength(8);
+    expect(source).not.toMatch(/emit_stage\(1, 1, 1, "Loaded"\)/);
+  });
+
   it('restores A2V adapter and image-rate hooks on failure or cancellation while preserving prompt and audio arguments', () => {
     runPython(`${importRunner}
 import ltx_runtime_lora as adapters
