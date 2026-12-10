@@ -45,6 +45,22 @@ describe('XSavedPanel', () => {
     expect(await screen.findByRole('link', { name: 'Open video downloads' })).toHaveAttribute('href', '/devtools/video-download');
   });
 
+  it('shows a pending download as in progress and offers a retry on the latest failed one', async () => {
+    const user = userEvent.setup();
+    const download = (status, extra = {}) => ({ action: 'download-video', actor: 'agent', at: '2026-01-01T00:01:00Z', ref: { videoId: `job-${status}` }, status, ...extra });
+    const failed = download('failed', { error: 'ERROR: No video could be found in this post' });
+    api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions: [download('done', { at: '2026-01-01T00:00:00Z' }), failed] }, { ...videoPost, remoteId: '43', actions: [failed, download('pending')] }] });
+    api.runXSavedAction.mockResolvedValue({ post: { ...videoPost, actions: [failed, download('pending')] }, result: { status: 'pending' } });
+    renderPanel();
+    expect(await screen.findByText('In progress')).toBeInTheDocument();
+    expect(screen.getAllByText('ERROR: No video could be found in this post')).toHaveLength(2);
+    // Only the post whose latest download failed offers a retry; a failed entry links nowhere.
+    expect(screen.getAllByRole('link', { name: 'Open video downloads' })).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(api.runXSavedAction).toHaveBeenCalledWith(account.id, '42', { action: 'download-video' }, { silent: true });
+    expect(await screen.findByText(/started\. It shows Done once the video is in the library/)).toBeInTheDocument();
+  });
+
   it('adds a post to an existing mood board through the picker', async () => {
     const user = userEvent.setup();
     api.runXSavedAction.mockResolvedValue({ post: videoPost, result: { status: 'done' } });

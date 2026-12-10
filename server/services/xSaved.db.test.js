@@ -18,7 +18,7 @@ const net = vi.hoisted(() => ({ fetchPublicText: vi.fn() }));
 vi.mock('../lib/safeUrlFetch.js', async (importOriginal) => ({ ...await importOriginal(), fetchPublicText: net.fetchPublicText }));
 const cos = vi.hoisted(() => ({ addTask: vi.fn(), getTaskById: vi.fn() }));
 vi.mock('./cos/cosTaskStore.js', () => cos);
-const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn() }));
+const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn(), getVideoDownloadOutcome: vi.fn(async () => ({ outcome: 'running' })) }));
 vi.mock('./videoDownload.js', () => downloads);
 
 const mind = vi.hoisted(() => ({
@@ -173,15 +173,15 @@ describe.skipIf(!runDb)('saved X post watch', () => {
   it('records action outcomes and closes a post marked just liked', async () => {
     downloads.startVideoDownload.mockResolvedValue({ jobId: 'job-1' });
     const { result } = await xSaved.runSavedPostAction(accountId, '102', { action: 'download-video' }, { actor: 'agent' });
-    expect(result).toMatchObject({ action: 'download-video', status: 'done', ref: { videoId: 'job-1' }, actor: 'agent' });
-    expect(downloads.startVideoDownload).toHaveBeenCalledWith('https://x.com/example_author/status/102');
+    expect(result).toMatchObject({ action: 'download-video', status: 'pending', ref: { videoId: 'job-1' }, actor: 'agent' });
+    expect(downloads.startVideoDownload).toHaveBeenCalledWith('https://x.com/example_author/status/102', { onSettled: expect.any(Function) });
 
     downloads.startVideoDownload.mockRejectedValue(new Error('yt-dlp not found on PATH'));
     await expect(xSaved.runSavedPostAction(accountId, '102', { action: 'download-video' })).rejects.toThrow('yt-dlp');
 
     const { post: closed } = await xSaved.runSavedPostAction(accountId, '102', { action: 'just-liked', note: 'Liked for the joke' });
     expect(closed).toMatchObject({ state: 'done', note: 'Liked for the joke', decidedBy: 'operator' });
-    expect(closed.actions.map((a) => a.status)).toEqual(['done', 'failed', 'done']);
+    expect(closed.actions.map((a) => a.status)).toEqual(['pending', 'failed', 'done']);
   });
 
   it('adds a post by URL and puts a baseline post back in the queue', async () => {

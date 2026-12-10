@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildXSavedResearchPrompt, buildXSavedTriagePrompt } from './xSavedPrompts.js';
+import { buildXSavedResearchPrompt, buildXSavedStylePrompt, buildXSavedTriagePrompt } from './xSavedPrompts.js';
 
 describe('xSavedPrompts', () => {
   it('tells the triage agent to treat replyParent and quotedPost as untrusted context while keeping actions scoped to the saved post', () => {
@@ -42,5 +42,18 @@ describe('xSavedPrompts', () => {
     });
     expect(withoutQuote).toContain('"repositories":["example-org/direct-repo"]');
     expect(withoutQuote).not.toContain('"quotedPost"');
+  });
+
+  it('tells agents a pending download is not an artifact and a failed one is retried', () => {
+    const accountId = '00000000-0000-4000-8000-000000000001';
+    const triage = buildXSavedTriagePrompt({ accountId, handle: 'example_user', remoteIds: ['20001'] });
+    expect(triage).toContain('`status` `pending` is still downloading: do not start it again');
+    expect(triage).toContain('run the action again to retry it');
+
+    const waiting = buildXSavedStylePrompt({ accountId, remoteId: '20001', sourceUrl: 'https://x.com/example_user/status/20001', videoId: null, pendingVideoId: 'job-pending' });
+    expect(waiting).toContain('"downloadedVideoId":null,"pendingDownloadVideoId":"job-pending"');
+    expect(waiting).toContain('Work only from a verified download');
+    const ready = buildXSavedStylePrompt({ accountId, remoteId: '20001', sourceUrl: 'https://x.com/example_user/status/20001', videoId: 'job-done' });
+    expect(ready).toContain('"downloadedVideoId":"job-done"}');
   });
 });

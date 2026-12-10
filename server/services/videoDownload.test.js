@@ -18,8 +18,10 @@ vi.mock('./videoGen/history.js', () => ({
 vi.mock('../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-video-download-backup-'),
 }));
+vi.mock('../lib/ytdlp.js', () => ({ findYtDlp: vi.fn(async () => 'yt-dlp') }));
 vi.mock('../lib/ffmpeg.js', async importOriginal => ({
   ...await importOriginal(),
+  findFfmpeg: vi.fn(async () => 'ffmpeg'),
   generateThumbnail: vi.fn(async () => 'download-test.jpg'),
   probeVideoDuration: vi.fn(async () => 42),
 }));
@@ -44,6 +46,8 @@ import {
   cancelVideoDownload,
   downloadVideoIntoLibrary,
   listActiveVideoDownloads,
+  getVideoDownloadOutcome,
+  startVideoDownload,
   __testing,
 } from './videoDownload.js';
 import { downloadVideoToDir } from './ytdlpVideoImport.js';
@@ -248,5 +252,62 @@ describe('cancelVideoDownload', () => {
     expect(proc.kill).toHaveBeenCalledTimes(1);
     expect(proc.kill).not.toHaveBeenCalledWith('SIGKILL');
     vi.useRealTimers();
+  });
+});
+
+describe('a download caller following the job to its outcome', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    historyStore.items = [];
+    __testing.downloadJobs.clear();
+  });
+
+  it('settles complete only after the library entry exists, and reports the same outcome afterwards', async () => {
+    let finish;
+    downloadVideoToDir.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    // Whether the library held the video at the moment the caller was told.
+    const publishedWhenSettled = [];
+    const onSettled = vi.fn((outcome, id) => { publishedWhenSettled.push(historyStore.items.some((entry) => entry.id === id)); });
+    const { jobId } = await startVideoDownload('https://youtu.be/example0001', { onSettled });
+    expect(await getVideoDownloadOutcome(jobId)).toEqual({ outcome: 'running' });
+    finish({ outcome: 'complete', filename: `downloaded-${jobId}.mp4`, title: 'Example clip' });
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledWith({ outcome: 'complete' }, jobId));
+    expect(publishedWhenSettled).toEqual([true]);
+    expect(await getVideoDownloadOutcome(jobId)).toEqual({ outcome: 'complete' });
+    // After the retained job is gone (or after a restart) the library answers.
+    __testing.downloadJobs.delete(jobId);
+    expect(await getVideoDownloadOutcome(jobId)).toEqual({ outcome: 'complete' });
+  });
+
+  it("settles a failed or canceled download with the downloader's reason, and a lost job as missing", async () => {
+    downloadVideoToDir.mockResolvedValueOnce({ outcome: 'failed', reason: 'ERROR: Video unavailable' });
+    const onFailed = vi.fn();
+    const failed = await startVideoDownload('https://youtu.be/example0002', { onSettled: onFailed });
+    await vi.waitFor(() => expect(onFailed).toHaveBeenCalledWith({ outcome: 'failed', error: 'ERROR: Video unavailable' }, failed.jobId));
+    expect(await getVideoDownloadOutcome(failed.jobId)).toEqual({ outcome: 'failed', error: 'ERROR: Video unavailable' });
+
+    downloadVideoToDir.mockResolvedValueOnce({ outcome: 'canceled' });
+    const onCanceled = vi.fn();
+    const canceled = await startVideoDownload('https://youtu.be/example0003', { onSettled: onCanceled });
+    await vi.waitFor(() => expect(onCanceled).toHaveBeenCalledWith({ outcome: 'canceled' }, canceled.jobId));
+    expect(historyStore.items).toEqual([]);
+
+    expect(await getVideoDownloadOutcome('lost-job')).toEqual({ outcome: 'missing' });
+  });
+
+  it('keeps a crashing settle listener from failing the download', async () => {
+    downloadVideoToDir.mockResolvedValueOnce({ outcome: 'complete', filename: 'downloaded-x.mp4', title: 'Example clip' });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { jobId } = await startVideoDownload('https://youtu.be/example0004', { onSettled: async () => { throw new Error('listener down'); } });
+    await vi.waitFor(() => expect(__testing.downloadJobs.get(jobId)?.status).toBe('done'));
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringContaining('listener down')));
+    expect(historyStore.items.map((entry) => entry.id)).toEqual([jobId]);
+    error.mockRestore();
+  });
+
+  it('refuses an unreadable library rather than calling a download missing', async () => {
+    const { loadHistory } = await import('./videoGen/history.js');
+    loadHistory.mockRejectedValueOnce(new Error('history unreadable'));
+    await expect(getVideoDownloadOutcome('lost-job')).rejects.toThrow('history unreadable');
   });
 });

@@ -32,17 +32,27 @@ const intervalLabel = (minutes) => (minutes < 60 ? `${minutes} min` : minutes < 
 const matchesFilter = (post, filter) => filter === 'all'
   || (filter === 'pending' ? post.state === 'new' || post.state === 'triaging' : post.state === filter);
 
-function ActionResult({ entry }) {
+// Mirrors the server's action entry status: a download stays `pending` until
+// its video is in the library, and only `done` means it is there.
+const ENTRY_STATUS = {
+  pending: { label: 'In progress', className: 'text-port-warning' },
+  failed: { label: 'Failed', className: 'text-port-error' },
+  done: { label: 'Done', className: 'text-port-success' },
+};
+
+function ActionResult({ entry, busy, onRetry }) {
   const ref = entry.ref || {};
+  const status = ENTRY_STATUS[entry.status] || { label: String(entry.status || 'Unknown'), className: 'text-gray-400' };
   const link = ref.boardId ? { to: `/mood-boards/${ref.boardId}`, label: 'Open mood board' }
-    : ref.videoId ? { to: '/devtools/video-download', label: 'Open video downloads' }
+    : ref.videoId && entry.status !== 'failed' ? { to: '/devtools/video-download', label: 'Open video downloads' }
       : ref.taskId ? { to: '/cos/tasks', label: 'Open CoS task' } : null;
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
-      <span className={entry.status === 'failed' ? 'text-port-error' : 'text-port-success'}>{entry.status === 'failed' ? 'Failed' : 'Done'}</span>
+      <span className={status.className}>{status.label}</span>
       <span className="text-gray-300">{X_SAVED_ACTION_LABELS[entry.action] || entry.action}</span>
       <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
       {link && <Link className="text-port-accent hover:underline" to={link.to}>{link.label}</Link>}
+      {onRetry && <button type="button" className="rounded border border-port-border px-2 py-1 text-xs text-gray-200 hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-50" disabled={busy} onClick={onRetry}>Retry</button>}
       {entry.note && <span className="w-full text-gray-500">{entry.note}</span>}
       {entry.error && <span role="status" className="w-full wrap-anywhere text-port-error">{entry.error}</span>}
     </li>
@@ -132,6 +142,7 @@ function SavedPostCard({ post, busy, boards, onAction, onState }) {
   const signals = post.signals || {};
   const suggested = new Map((post.suggestions || []).map((entry) => [entry.action, entry.reason]));
   const run = (action, extra = {}) => onAction(post, { action, ...extra });
+  const lastDownload = post.actions.findLastIndex((entry) => entry.action === 'download-video');
   return (
     <article className="rounded border border-port-border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
@@ -174,7 +185,14 @@ function SavedPostCard({ post, busy, boards, onAction, onState }) {
       {suggested.size > 0 && <p className="mt-2 text-xs text-gray-500">Suggested: {[...suggested.values()].join(' ')}</p>}
       {pickingBoard && <MoodBoardPicker boards={boards} busy={busy} onCancel={() => setPickingBoard(false)} onPick={(extra) => { setPickingBoard(false); run('add-to-mood-board', extra); }} />}
       {post.note && <p className="mt-2 wrap-anywhere text-xs text-gray-400">{post.note}{post.decidedBy ? ` (${post.decidedBy})` : ''}</p>}
-      {post.actions.length > 0 && <ul className="mt-2 space-y-1 border-t border-port-border pt-2">{post.actions.map((entry, index) => <ActionResult key={`${entry.at}-${index}`} entry={entry} />)}</ul>}
+      {post.actions.length > 0 && <ul className="mt-2 space-y-1 border-t border-port-border pt-2">{post.actions.map((entry, index) => (
+        <ActionResult
+          key={`${entry.at}-${index}`}
+          entry={entry}
+          busy={busy}
+          onRetry={index === lastDownload && entry.status === 'failed' ? () => run('download-video') : null}
+        />
+      ))}</ul>}
     </article>
   );
 }
@@ -254,9 +272,9 @@ export default function XSavedPanel({ account }) {
       setPosts((previous) => [post, ...previous.filter((candidate) => candidate.remoteId !== post.remoteId)]);
     });
   };
-  const runAction = (post, input) => act(`post-${post.remoteId}`, runXSavedAction(accountId, post.remoteId, input, { silent: true }), ({ post: next }) => {
+  const runAction = (post, input) => act(`post-${post.remoteId}`, runXSavedAction(accountId, post.remoteId, input, { silent: true }), ({ post: next, result }) => {
     replacePost(next);
-    setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: done.`);
+    setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: ${result?.status === 'pending' ? 'started. It shows Done once the video is in the library.' : 'done.'}`);
   });
   const setState = (post, state) => act(`post-${post.remoteId}`, updateXSavedPost(accountId, post.remoteId, { state }, { silent: true }), replacePost);
 

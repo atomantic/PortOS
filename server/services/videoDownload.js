@@ -82,6 +82,23 @@ export const __testing = { downloadJobs };
 export const listActiveVideoDownloads = () => [...downloadJobs.values()]
   .filter((job) => job.status === 'running').reverse().map(({ id, url }) => ({ jobId: id, url }));
 
+/**
+ * Where a download stands, for a caller reconciling a record it made when the
+ * job was accepted: `running`, the retained terminal outcome of a job that just
+ * finished (`complete` / `failed` with its `error` / `canceled`), `complete`
+ * once the library holds its entry, or `missing` when neither the job nor a
+ * library entry exists (lost to a restart). An unreadable library throws rather
+ * than answering `missing`.
+ */
+export async function getVideoDownloadOutcome(jobId) {
+  const job = downloadJobs.get(jobId);
+  if (job?.outcome) return job.outcome;
+  if (job?.status === 'running') return { outcome: 'running' };
+  const history = await loadHistory();
+  const published = (Array.isArray(history) ? history : []).some((h) => h?.id === jobId && h?.source === 'download');
+  return { outcome: published ? 'complete' : 'missing' };
+}
+
 /** Cancel an in-flight download, or report a conflict for a retained finished job. */
 export function cancelVideoDownload(jobId) {
   const job = downloadJobs.get(jobId);
@@ -242,8 +259,15 @@ export async function downloadVideoIntoLibrary({
  * runs detached and streams progress over SSE. Terminal frames:
  * `{ type: 'complete', id, video }`, `{ type: 'error', error }`, or
  * `{ type: 'canceled' }`.
+ *
+ * `onSettled(outcome, jobId)` receives the terminal outcome a caller can later read from
+ * `getVideoDownloadOutcome`: `{ outcome: 'complete' }` only after the library
+ * entry exists, `{ outcome: 'failed', error }` or `{ outcome: 'canceled' }`. It
+ * is invoked synchronously, before the job stops counting as running, so a
+ * caller that takes a lock first in it is ordered ahead of any reconciliation
+ * that reads the job afterwards.
  */
-export async function startVideoDownload(url) {
+export async function startVideoDownload(url, { onSettled } = {}) {
   assertSupportedVideoUrl(url);
 
   const [ytDlp, ffmpeg] = await Promise.all([findYtDlp(), findFfmpeg()]);
@@ -254,6 +278,16 @@ export async function startVideoDownload(url) {
   const job = { id: jobId, url, status: 'running', clients: [], process: null };
   downloadJobs.set(jobId, job);
   console.log(`📥 Video download ${shortId(jobId)} — ${url}`);
+
+  const settle = (outcome) => {
+    job.outcome = outcome;
+    if (!onSettled) return;
+    try {
+      Promise.resolve(onSettled(outcome, jobId)).catch((err) => console.error(`❌ Video download ${shortId(jobId)} settle listener failed: ${err?.message || err}`));
+    } catch (err) {
+      console.error(`❌ Video download ${shortId(jobId)} settle listener failed: ${err?.message || err}`);
+    }
+  };
 
   (async () => {
     try {
@@ -269,6 +303,7 @@ export async function startVideoDownload(url) {
       if (result.outcome === 'canceled') {
         console.log(`🛑 Video download ${shortId(jobId)} cancelled`);
         broadcastSse(job, { type: 'canceled' });
+        settle({ outcome: 'canceled' });
         return;
       }
       if (result.outcome === 'failed') throw new Error(result.reason);
@@ -276,9 +311,11 @@ export async function startVideoDownload(url) {
       const { entry } = result;
       console.log(`📥 Video download ${shortId(jobId)} complete — "${entry.title}" (${entry.filename})`);
       broadcastSse(job, { type: 'complete', id: jobId, video: await withLocalFilePath(entry) });
+      settle({ outcome: 'complete' });
     } catch (err) {
       console.error(`❌ Video download ${shortId(jobId)} failed: ${err?.message || err}`);
       broadcastSse(job, { type: 'error', error: err?.message || String(err) });
+      settle({ outcome: 'failed', error: err?.message || String(err) });
     } finally {
       job.status = 'done';
       closeJobAfterDelay(downloadJobs, jobId);
