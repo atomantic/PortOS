@@ -120,7 +120,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     const other = randomUUID();
     await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example three', $2)`, [other, `${handle}c`.slice(0, 15)]);
     try {
-      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'agent' });
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'agent', ignoreOwnReplyLikes: false });
       browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
       await xSaved.checkSavedPosts(other);
       const many = Array.from({ length: 39 }, (_, i) => post(String(1000 + i)));
@@ -377,6 +377,84 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(cos.addTask).toHaveBeenCalledTimes(1);
     expect(cos.addTask.mock.calls[0][0].description).toContain('"repositories":[]');
     expect(cos.addTask.mock.calls[0][0].description).toContain('"quotedPost":{"statusId":"501","url":"https://x.com/i/status/501","repositories":["example-org/example-cli"],"software":true}');
+  });
+
+  it('skips like-only replies to the watched account, and lets bookmarks and manual saves override', async () => {
+    const other = randomUUID();
+    const owner = 'example_owner';
+    const ownReply = (id) => ({
+      id_str: id, text: 'Reply text', in_reply_to_status_id_str: '950',
+      in_reply_to_screen_name: 'EXAMPLE_OWNER', user: { screen_name: 'reply_author' }, entities: { urls: [] },
+    });
+    const liked = ['951', '952', '953', '954'];
+    let bookmarks = [];
+    let likes = [];
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', $2)", [other, owner]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like', 'bookmark'], triage: 'mind' });
+      expect((await xSaved.getSavedWatch(other)).ignoreOwnReplyLikes).toBe(true);
+      browser.executeXBrowserRead.mockImplementation(async (_name, { kind }) => ({
+        posts: (kind === 'like' ? likes : bookmarks).map(post),
+      }));
+      await xSaved.checkSavedPosts(other);
+      likes = liked;
+      net.fetchPublicText.mockImplementation(async (url) => {
+        const id = new URL(url).searchParams.get('id');
+        const data = ownReply(id);
+        if (id === '954') delete data.in_reply_to_screen_name;
+        return JSON.stringify(data);
+      });
+
+      const result = await xSaved.checkSavedPosts(other);
+      // Unknown authors are not guessed. Only the confirmed parent match is hidden.
+      expect(result).toMatchObject({ added: 1, triage: { mode: 'mind', woke: true } });
+      const pending = async () => (await xSaved.listMindSavedPosts({ limit: 30 })).posts
+        .filter(row => row.accountId === other).map(row => row.remoteId).sort();
+      expect(await pending()).toEqual(['954']);
+      expect((await xSaved.listSavedPosts(other, { state: 'new' })).map(row => row.remoteId)).toEqual(['954']);
+      expect((await xSaved.listSavedPosts(other, { remoteId: '951' }))[0].sources).toEqual(['like']);
+
+      bookmarks = ['951'];
+      expect((await xSaved.checkSavedPosts(other)).added).toBe(1);
+      expect(await pending()).toEqual(['951', '954']);
+      await xSaved.addSavedPost(other, 'https://x.com/reply_author/status/952');
+      expect(await pending()).toEqual(['951', '952', '954']);
+
+      await xSaved.updateSavedWatch(other, { triage: 'agent' });
+      await xSaved.checkSavedPosts(other);
+      expect(cos.addTask.mock.lastCall?.[0]?.metadata.xSaved.remoteIds.sort()).toEqual(['951', '952', '954']);
+      await xSaved.updateSavedWatch(other, { ignoreOwnReplyLikes: false });
+      await xSaved.checkSavedPosts(other);
+      expect(cos.addTask.mock.lastCall?.[0]?.metadata.xSaved.remoteIds).toEqual(['953']);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('holds likes beyond the inspection budget and wakes Mind only for the eligible one', async () => {
+    const other = randomUUID();
+    const owner = 'example_budget';
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', $2)", [other, owner]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'mind' });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+      browser.executeXBrowserRead.mockResolvedValue({ posts: Array.from({ length: 26 }, (_, index) => post(String(960 + index))) });
+      net.fetchPublicText.mockImplementation(async (url) => {
+        const id = new URL(url).searchParams.get('id');
+        return JSON.stringify({
+          id_str: id, text: 'Reply', user: { screen_name: 'example_guest' },
+          in_reply_to_status_id_str: '955', in_reply_to_screen_name: id === '985' ? 'example_other' : owner,
+        });
+      });
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, triage: { queued: 0 } });
+      expect(mind.wakePersistentMind).not.toHaveBeenCalled();
+      expect((await xSaved.listMindSavedPosts({ limit: 30 })).posts.some(row => row.accountId === other)).toBe(false);
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 1, triage: { woke: true } });
+      expect(mind.wakePersistentMind).toHaveBeenCalledTimes(1);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
   });
 
   it('keeps a style study pending until its task settles, then shows its prompt and exact render', async () => {

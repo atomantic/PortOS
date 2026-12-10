@@ -13,6 +13,8 @@ export default function ImageGenPreview({ generation, onSendToVideo }) {
     result,
   } = generation;
 
+  const hasStep = progress?.step != null && progress?.totalSteps != null;
+
   return (
     <div className="min-w-0 bg-port-card border border-port-border rounded-xl p-3 sm:p-4 space-y-2">
       <div className="flex items-center justify-between">
@@ -56,10 +58,10 @@ export default function ImageGenPreview({ generation, onSendToVideo }) {
         )}
       </div>
 
-      {generating && progress?.totalSteps != null && (
+      {generating && (hasStep || progressPct != null) && (
         <div className="flex items-center justify-center gap-2 text-[11px] text-gray-400 tabular-nums">
-          <span>step {progress.step ?? 0}/{progress.totalSteps}</span>
-          {progressPct != null && <span className="text-gray-600">·</span>}
+          {hasStep && <span>step {progress.step}/{progress.totalSteps}</span>}
+          {hasStep && progressPct != null && <span className="text-gray-600">·</span>}
           {progressPct != null && <span>{progressPct}%</span>}
         </div>
       )}

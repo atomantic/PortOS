@@ -44,18 +44,18 @@ export function useImageGenProgress() {
       if (!activeRef.current || generationIdRef.current || !correlationIdRef.current) return;
       if (correlationId !== correlationIdRef.current || !generationId) return;
       generationIdRef.current = generationId;
-      // Seed the step counter before the first progress poll.
+      // Bind the render before its first provider progress observation.
       setProgress({
         generationId,
-        progress: 0,
-        step: 0,
+        progress: null,
+        step: null,
         totalSteps: totalSteps ?? null,
         eta: null,
         currentImage: null,
       });
     };
     // Merge fields rather than replacing — the server throttles
-    // `currentImage` (every ~2s) and the SD API may omit step/totalSteps
+    // `currentImage` (every ~2s) and providers may omit step/totalSteps
     // on some polls. Replacing on every event makes the preview flicker
     // back to "Waiting for first preview..." between frames.
     const onProgress = (data) => {
@@ -63,9 +63,9 @@ export function useImageGenProgress() {
       setProgress(prev => ({
         ...(prev || {}),
         generationId: data.generationId,
-        progress: data.progress ?? prev?.progress ?? 0,
+        progress: data.progress ?? prev?.progress ?? null,
         eta: data.eta ?? prev?.eta ?? null,
-        step: data.step ?? prev?.step ?? 0,
+        step: data.step ?? prev?.step ?? null,
         totalSteps: data.totalSteps ?? prev?.totalSteps ?? null,
         currentImage: data.currentImage ?? prev?.currentImage ?? null
       }));
@@ -150,8 +150,8 @@ export function useImageGenProgress() {
     generationIdRef.current = activeJob.generationId;
     setProgress({
       generationId: activeJob.generationId,
-      progress: activeJob.progress ?? 0,
-      step: activeJob.step ?? 0,
+      progress: activeJob.progress ?? null,
+      step: activeJob.step ?? null,
       totalSteps: activeJob.totalSteps ?? null,
       eta: activeJob.eta ?? null,
       currentImage: activeJob.currentImage ?? null,

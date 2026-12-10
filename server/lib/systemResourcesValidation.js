@@ -11,6 +11,10 @@ export const duplicatePairsSchema = z.object({
   mode: z.enum(['hardlink', 'clone']).default('hardlink'),
 }).strict();
 
+export const timeMachineExclusionsSchema = z.object({
+  ids: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(16),
+}).strict();
+
 export const emptyBodySchema = z.object({}).strict();
 
 const blankToUndefined = (value) => {
