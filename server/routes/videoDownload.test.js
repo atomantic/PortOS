@@ -9,6 +9,15 @@ vi.mock('../services/videoDownload.js', () => ({
   cancelVideoDownload: vi.fn(() => true),
   listDownloads: vi.fn(async () => [{ id: 'dl-1', filename: 'downloaded-dl-1.mp4', source: 'download' }]),
   deleteDownload: vi.fn(async () => ({ ok: true })),
+  analyzeDownload: vi.fn(async (id) => ({
+    downloadId: id,
+    title: 'Clip',
+    media: { width: 1280, height: 720, frameRate: 24, durationSec: 6 },
+    contactSheet: { url: '/data/video-thumbnails/download-analysis-abc-sheet.png', contentType: 'image/png', columns: 6, rows: 2, intervalSec: 0.5, timestampsSec: [0, 0.5] },
+    stills: [{ kind: 'contact-sheet', url: '/data/video-thumbnails/download-analysis-abc-sheet.png', contentType: 'image/png', timestampsSec: [0, 0.5] }],
+    cuts: { status: 'detected', threshold: 0.3, count: 1, timestampsSec: [2.0] },
+    audio: { status: 'silent', hasAudioStream: false, durationSec: null, bpm: null, tempoSource: null, tempoConfidence: null, gridDecision: null, gridReason: null, beats: [], downbeats: [], sections: [], energy: null },
+  })),
 }));
 
 vi.mock('../services/ytdlpUpdate.js', async (importOriginal) => {
@@ -91,6 +100,23 @@ describe('video download routes (#1946)', () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ ok: true });
     expect(svc.deleteDownload).toHaveBeenCalledWith('dl-1');
+  });
+
+  it('POST /downloads/:id/analysis analyzes a downloaded video by ID', async () => {
+    const r = await request(app).post('/api/devtools/video-download/downloads/dl-1/analysis');
+    expect(r.status).toBe(200);
+    expect(r.body.downloadId).toBe('dl-1');
+    expect(r.body.contactSheet.url).toMatch(/^\/data\/video-thumbnails\//);
+    expect(svc.analyzeDownload).toHaveBeenCalledWith('dl-1');
+  });
+
+  it('POST /downloads/:id/analysis rejects caller-supplied path or url fields with 400', async () => {
+    for (const body of [{ path: '/etc/passwd' }, { filePath: '/tmp/a.mp4' }, { url: 'https://example.com/v.mp4' }]) {
+      const r = await request(app).post('/api/devtools/video-download/downloads/dl-1/analysis').send(body);
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe('VALIDATION_ERROR');
+    }
+    expect(svc.analyzeDownload).not.toHaveBeenCalled();
   });
 
   it('GET /:jobId/events 404s when the job is unknown', async () => {

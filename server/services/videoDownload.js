@@ -30,7 +30,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { shortId, PATHS, unlinkGuarded } from '../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../lib/backupPublicationWait.js';
-import { findFfmpeg, generateThumbnail, probeVideoDuration } from '../lib/ffmpeg.js';
+import { findFfmpeg, generateThumbnail, probeVideoDuration, safeUnder } from '../lib/ffmpeg.js';
 import { findYtDlp } from '../lib/ytdlp.js';
 import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../lib/sseUtils.js';
@@ -128,6 +128,39 @@ export async function deleteDownload(id) {
     throw new ServerError('Downloaded video not found', { status: 404, code: 'NOT_FOUND' });
   }
   return deleteMediaAnywhere('video', id);
+}
+
+/**
+ * Inspect a downloaded video locally by its downloader inventory ID.
+ * Resolves the file strictly from `video-history.json` under `PATHS.videos`;
+ * never accepts a caller-supplied path or URL, and never returns absolute
+ * filesystem paths in the response.
+ */
+export async function analyzeDownload(id) {
+  const history = await loadHistory();
+  const item = (Array.isArray(history) ? history : []).find((h) => h?.id === id);
+  if (!item || item.source !== 'download') {
+    throw new ServerError('Downloaded video not found', { status: 404, code: 'NOT_FOUND' });
+  }
+  const { filename } = item;
+  const filePath = typeof filename === 'string' && filename && basename(filename) === filename
+    ? safeUnder(PATHS.videos, filename)
+    : null;
+  if (!filePath) {
+    throw new ServerError('Downloaded video file is missing on this machine', { status: 404, code: 'VIDEO_FILE_MISSING' });
+  }
+  const present = await access(filePath).then(() => true, () => false);
+  if (!present) {
+    throw new ServerError('Downloaded video file is missing on this machine', { status: 404, code: 'VIDEO_FILE_MISSING' });
+  }
+  const { inspectDownloadedVideo } = await import('./videoInspection.js');
+  const inspection = await inspectDownloadedVideo(filePath);
+  return {
+    downloadId: item.id,
+    title: item.title || 'Downloaded video',
+    ...(item.sourceUrl ? { sourceUrl: item.sourceUrl } : {}),
+    ...inspection,
+  };
 }
 
 // A cancelled/failed run can leave yt-dlp's pre-merge fragment files behind

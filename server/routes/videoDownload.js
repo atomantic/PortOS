@@ -5,8 +5,9 @@
  *
  *   POST   /api/devtools/video-download                → { jobId }  (kick off a download)
  *   GET    /api/devtools/video-download/active          → { jobs }   (downloads still running)
- *   GET    /api/devtools/video-download/downloads       → Entry[]    (downloaded videos, newest first)
- *   DELETE /api/devtools/video-download/downloads/:id   → { ok }     (delete a downloaded video)
+ *   GET    /api/devtools/video-download/downloads             → Entry[]    (downloaded videos, newest first)
+ *   POST   /api/devtools/video-download/downloads/:id/analysis → Analysis  (on-demand local visual/audio inspection)
+ *   DELETE /api/devtools/video-download/downloads/:id         → { ok }     (delete a downloaded video)
  *   GET    /api/devtools/video-download/yt-dlp           → yt-dlp version + update availability
  *   POST   /api/devtools/video-download/yt-dlp/install   → install yt-dlp with Homebrew
  *   POST   /api/devtools/video-download/yt-dlp/update    → update yt-dlp in place
@@ -29,9 +30,14 @@ import {
   cancelVideoDownload,
   listDownloads,
   deleteDownload,
+  analyzeDownload,
 } from '../services/videoDownload.js';
 import { getYtDlpUpdateStatus, installYtDlp, updateYtDlp, ytDlpJobs } from '../services/ytdlpUpdate.js';
-import { videoDownloadSchema } from '../lib/mediaGenerationValidation.js';
+import {
+  videoDownloadSchema,
+  videoDownloadIdParamSchema,
+  videoDownloadAnalysisBodySchema,
+} from '../lib/mediaGenerationValidation.js';
 
 const router = Router();
 
@@ -51,6 +57,12 @@ router.get('/downloads', asyncHandler(async (req, res) => {
   const downloads = await listDownloads();
   if (!isPaginationRequested(page)) return res.json(downloads);
   res.json(paginateArray(downloads, page, { defaultLimit: 50, maxLimit: 500 }));
+}));
+
+router.post('/downloads/:id/analysis', asyncHandler(async (req, res) => {
+  const id = validateRequest(videoDownloadIdParamSchema, req.params.id);
+  validateRequest(videoDownloadAnalysisBodySchema, req.body ?? {});
+  res.json(await analyzeDownload(id));
 }));
 
 router.delete('/downloads/:id', asyncHandler(async (req, res) => {

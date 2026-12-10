@@ -110,6 +110,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/providers/comparison/import',
     // server/services/taskPromptDefaults/catalog/{claimJira,maintenance}.js: Jira triage records operator follow-ups.
     'POST /api/review/todo',
+    // server/services/xSavedPrompts.js (buildXSavedStylePrompt) and server/lib/apiOperationContracts.js: local inspection for downloaded videos.
+    'POST /api/devtools/video-download/downloads/:id/analysis',
     // docs/API_TOOL_CONTRACT.md and docs/features/agent-context.md document the MCP endpoint local agents call.
     '/api/agent-context/mcp',
   ]),
