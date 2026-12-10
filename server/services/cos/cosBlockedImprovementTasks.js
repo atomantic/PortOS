@@ -4,6 +4,11 @@ import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 import { RELEASE_REMEDIATION_REQUIRED } from '../../lib/agent/agentOutcome.js';
 import { NON_AUTO_RETRY_BLOCK_CATEGORIES, TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { safeJSONParse } from '../../lib/fileUtils.js';
+import { expandHome } from '../../lib/paths.js';
+import { resolveAppForgeTarget } from '../../lib/workTracker.js';
+import { resolveForgeExecOptions } from '../forgeExecOptions.js';
+import { execGh } from '../github/github.js';
 import { RECURRING_IMPROVEMENT_COORDINATOR_TYPES } from '../taskTypeHooks.js';
 import { isBlockedClaimIssueClosed, resolveBlockedClaimIssues } from '../blockedClaimIssue.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
@@ -97,6 +102,82 @@ export async function settleClosedBlockedUserClaims(userTaskData, now = Date.now
   const { getActiveApps } = await import('../apps.js');
   const apps = await getActiveApps().catch(() => []);
   return settleClosedBlockedClaims(blocked, new Map(apps.map(app => [app.id, app])), now, 'user');
+}
+
+const REVIEW_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+const MAX_REVIEW_CHECKS_PER_TICK = 8;
+const nextReviewCheck = new Map();
+
+function withheldReviewBinding(task) {
+  const metadata = task.metadata || {};
+  const pipeline = metadata.pipeline;
+  const scan = pipeline?.securityScan;
+  if (task.status !== 'blocked' || metadata.analysisType !== 'pr-reviewer'
+    || metadata.blockedCategory !== 'public-review-no-cleared-prs'
+    || metadata.blocker || metadata.resumeWorktreePath || metadata.deliveryRecovery || isRecoveryTask(task)
+    || pipeline?.currentStage !== 1 || scan?.completed !== true || scan.noActionsTaken !== true
+    || scan.status !== 'findings' || scan.safePrCount !== 0 || scan.reports?.length !== 1) return null;
+  const report = scan.reports[0];
+  if (!Number.isSafeInteger(report?.number) || report.number < 1
+    || !/^[a-f0-9]{40}$/.test(report.headRefOid || '') || report.safe !== false || report.passed !== false
+    || !scan.repoFullName || !scan.defaultBranch || !report.url
+    || (pipeline.sweepPullRequest != null && pipeline.sweepPullRequest !== report.number)
+    || (metadata.targetPullRequest != null && metadata.targetPullRequest !== report.number)
+    || (metadata.issueWatcher?.repoFullName && metadata.issueWatcher.repoFullName !== scan.repoFullName)) return null;
+  return { repoFullName: scan.repoFullName, defaultBranch: scan.defaultBranch, number: report.number, headRefOid: report.headRefOid, url: report.url };
+}
+
+/** Retire a legacy security hold only on the exact closed GitHub PR revision.
+ * This is a status-only check: do not fetch contribution text, retry review,
+ * or turn the preserved screening evidence into a passing verdict.
+ */
+export async function settleClosedWithheldReviews(tasks, appsById, now) {
+  for (const [key, nextAt] of nextReviewCheck) {
+    if (nextAt <= now) nextReviewCheck.delete(key);
+  }
+  const groups = new Map();
+  for (const task of tasks) {
+    const binding = withheldReviewBinding(task);
+    const app = appsById.get(task.metadata?.app);
+    if (!binding || !app?.repoPath) continue;
+    const key = JSON.stringify([app.id, binding.repoFullName, binding.defaultBranch, binding.number, binding.headRefOid, binding.url]);
+    if (nextReviewCheck.has(key)) continue;
+    if (!groups.has(key)) {
+      if (groups.size >= MAX_REVIEW_CHECKS_PER_TICK) continue;
+      groups.set(key, { app, binding, tasks: [] });
+    }
+    groups.get(key).tasks.push(task);
+  }
+  const settled = new Set();
+  for (const key of groups.keys()) nextReviewCheck.set(key, now + REVIEW_CHECK_INTERVAL_MS);
+  await mapWithConcurrency([...groups.values()], MAX_CONCURRENT_CLAIM_CHECKS, async group => {
+    const { app, binding } = group;
+    const repoPath = expandHome(app.repoPath);
+    let result;
+    try {
+      const { tracker, target } = await resolveAppForgeTarget(app, { repoPath });
+      if (tracker !== 'github' || target?.forge !== 'github' || !target.webHost
+        || target.fullName !== binding.repoFullName
+        || binding.url !== `https://${target.webHost}/${target.fullName}/pull/${binding.number}`) return;
+      const options = await resolveForgeExecOptions(repoPath, { forgeAccount: app.forgeAccount });
+      const raw = await execGh(['pr', 'view', String(binding.number), '--repo', target.repoSpec,
+        '--json', 'number,state,url,headRefOid,baseRefName'], 10_000, options);
+      result = safeJSONParse(raw, null);
+    } catch {
+      return;
+    }
+    if (result?.number !== binding.number || result.url !== binding.url || result.headRefOid !== binding.headRefOid
+      || result.baseRefName !== binding.defaultBranch || !['MERGED', 'CLOSED'].includes(result.state)) return;
+    const note = `Review withheld; no review was posted by this task. PR #${binding.number} was ${result.state.toLowerCase()} independently at the screened revision. The original guard receipt is preserved.`;
+    for (const task of group.tasks) {
+      try {
+        if (await settleBlockedImprovement(task, 'withheld', note, now)) settled.add(task.id);
+      } catch {
+        console.warn(`⚠️ Could not record withheld review resolution for task ${task.id}; the task is retained`);
+      }
+    }
+  });
+  return settled;
 }
 
 export async function settleDueBlockedCoordinators(tasks, dueTypesByApp, now) {

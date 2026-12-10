@@ -38,7 +38,7 @@ import { recordDeferredPerpetualDispatch } from './cosPerpetualDrain.js';
 import { resolveTaskInputHook, prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
 import { resolveConfidenceApproval, applyOnDemandConsent, stampApprovalReason } from './cosImprovementPolicy.js';
 import { improvementQueuePauseUntil, improvementTaskType } from './cosImprovementQueuePolicy.js';
-import { settleClosedBlockedClaims, settleDueBlockedCoordinators } from './cosBlockedImprovementTasks.js';
+import { settleClosedBlockedClaims, settleClosedWithheldReviews, settleDueBlockedCoordinators } from './cosBlockedImprovementTasks.js';
 
 export { shouldParkUnchangedPerpetualWork, recordDeferredPerpetualDispatch, PERPETUAL_TRANSIENT_ESCALATION_THRESHOLD } from './cosPerpetualDrain.js';
 export { resolveTaskInputHook, prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
@@ -341,7 +341,11 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
     .filter(app => !continuationSourceAgentId || app.id === perpetualContinuation?.appId);
   const settlementCandidates = existingTasks.filter(task =>
     task.status === 'blocked' && task.id !== ignoreTaskId && !cleanupOnlyIds.has(task.id));
-  const settledClaims = await settleClosedBlockedClaims(settlementCandidates, new Map(apps.map(app => [app.id, app])), tickNow);
+  const appsById = new Map(apps.map(app => [app.id, app]));
+  const settledClaims = await settleClosedBlockedClaims(settlementCandidates, appsById, tickNow);
+  const settledReviews = continuationSourceAgentId
+    ? new Set()
+    : await settleClosedWithheldReviews(settlementCandidates, appsById, tickNow);
   const installDueTasks = continuationSourceAgentId ? [] : await getDueTasks(null, { now: tickNow });
   // Snapshot every app's due set against tickNow, before preparation's I/O.
   const appDueSnapshots = [];
@@ -358,7 +362,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
     ...appDueSnapshots.map(({ app, dueTasks }) => [app.id, new Set(dueTasks.map(row => row.taskType))]),
   ]);
   const superseded = await settleDueBlockedCoordinators(settlementCandidates, dueTypesByApp, tickNow);
-  for (const id of [...settledClaims, ...superseded]) cleanupOnlyIds.add(id);
+  for (const id of [...settledClaims, ...settledReviews, ...superseded]) cleanupOnlyIds.add(id);
   const { existingTaskTypes, appsWithPendingImprovement, blockedTaskTypes, appsWithBlockedImprovement } =
     buildImprovementDedupSets(existingTasks, { ignoreTaskId, cleanupOnlyIds, now: tickNow });
 
