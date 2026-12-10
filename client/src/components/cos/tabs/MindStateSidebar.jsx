@@ -27,7 +27,7 @@ export default function MindStateSidebar({
   visibilityError,
 }) {
   return (
-    <aside aria-labelledby="mind-state-heading" className="min-w-0 space-y-3 [overflow-wrap:anywhere] xl:min-h-0 xl:overflow-y-auto">
+    <aside aria-labelledby="mind-state-heading" className="min-w-0 space-y-3 [overflow-wrap:anywhere] cos-wide:col-start-2 cos-wide:row-start-2 cos-wide:min-h-0 cos-wide:overflow-y-auto">
       <section className="rounded-2xl border border-port-border bg-port-card p-4">
         <div className="flex items-center justify-between gap-3">
           <div>

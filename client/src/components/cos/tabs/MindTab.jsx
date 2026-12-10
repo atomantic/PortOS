@@ -27,7 +27,7 @@ import { readFileAsBase64, validateImageFile } from '../../../lib/fileUpload';
 import { findMindThinkingPreset } from '../../../lib/mindThinkingPresets.js';
 import { describeMindTurnProgress } from '../../../lib/mindTurnProgress.js';
 import { persistentMindMaintainerTransportRefusal } from '../../../../../server/lib/persistent/persistentMindMaintainer.js';
-import MindHeader from './MindHeader.jsx';
+import MindHeader, { MindNotices } from './MindHeader.jsx';
 import MindConversationPanel from './MindConversationPanel.jsx';
 import MindStateSidebar from './MindStateSidebar.jsx';
 import MindWorkspaceDrawers from './MindWorkspaceDrawers.jsx';
@@ -756,66 +756,73 @@ export default function MindTab() {
   const saveProfile = (profile) => setMind((current) => current ? { ...current, profile } : current);
 
   return (
-    <section aria-labelledby="mind-heading" className="mx-auto flex h-full min-h-0 w-full max-w-[100rem] flex-col gap-4 pb-4 xl:pb-0">
-      <MindHeader
-        state={state}
-        isPaused={isPaused}
-        mind={mind}
-        turnProgress={turnProgress}
-        runtime={runtime}
-        profileReady={profileReady}
-        lifecyclePending={lifecyclePending}
-        loading={loading}
-        setupSaving={setupSaving}
-        runLifecycle={runLifecycle}
-        openPanel={openPanel}
-        runtimeLoading={runtimeLoading}
-        visibilityLoading={visibilityLoading}
-        loadHistory={loadHistory}
-        loadRuntime={loadRuntime}
-        loadVisibility={loadVisibility}
-        callState={callState}
-        hangUpCall={hangUpCall}
-        hangingUp={hangingUp}
-        gap={gap}
-        loadError={loadError}
-        showLoadError={activePanel !== 'tools'}
-        lifecycleError={lifecycleError}
-      />
-      <div className="grid min-h-0 flex-1 items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <MindConversationPanel
-          turnProgress={turnProgress}
-          activeTurnId={state?.activeTurnId}
-          showActivity={showActivity}
-          setShowActivity={setShowActivity}
-          messageListRef={messageListRef}
-          loading={loading}
-          events={events}
-          conversationItems={conversationItems}
-          loadError={loadError}
-          selectedEventId={selectedEventId}
-          selectEvent={selectEvent}
-          submitMessage={submitMessage}
-          submitError={submitError}
-          messageImageError={messageImageError}
-          imageAttachmentsUnavailable={imageAttachmentsUnavailable}
-          imageCapabilityGuidance={imageCapabilityGuidance}
-          messageImages={messageImages}
-          removeMessageImage={removeMessageImage}
-          submitting={submitting}
-          messageImagesUploading={messageImagesUploading}
-          thinkingPresets={thinkingPresets}
-          providers={providers}
-          selectedPresetId={selectedPresetId}
-          selectPreset={selectPreset}
-          openPanel={openPanel}
+    <section aria-labelledby="mind-heading" className="mx-auto flex h-full min-h-0 w-full max-w-[100rem] flex-col pb-4 cos-wide:pb-0">
+      <div className="grid min-h-0 flex-1 items-stretch gap-3 cos-wide:grid-cols-[minmax(0,1fr)_19rem] cos-wide:grid-rows-[auto_minmax(0,1fr)]">
+        <MindHeader
+          state={state}
           isPaused={isPaused}
-          uploadMessageImages={uploadMessageImages}
-          messageText={messageText}
-          changeMessageText={changeMessageText}
-          handleMessageKeyDown={handleMessageKeyDown}
-          selectedPreset={selectedPreset}
+          mind={mind}
+          turnProgress={turnProgress}
+          runtime={runtime}
+          profileReady={profileReady}
+          lifecyclePending={lifecyclePending}
+          loading={loading}
+          setupSaving={setupSaving}
+          runLifecycle={runLifecycle}
+          openPanel={openPanel}
+          runtimeLoading={runtimeLoading}
+          visibilityLoading={visibilityLoading}
+          loadHistory={loadHistory}
+          loadRuntime={loadRuntime}
+          loadVisibility={loadVisibility}
+          loadError={loadError}
         />
+        <div className="flex min-w-0 flex-col gap-3 cos-wide:col-start-1 cos-wide:row-start-1 cos-wide:row-span-2 cos-wide:min-h-0">
+          <MindNotices
+            callState={callState}
+            hangUpCall={hangUpCall}
+            hangingUp={hangingUp}
+            gap={gap}
+            loadError={loadError}
+            showLoadError={activePanel !== 'tools'}
+            loading={loading}
+            loadHistory={loadHistory}
+            lifecycleError={lifecycleError}
+          />
+          <MindConversationPanel
+            turnProgress={turnProgress}
+            activeTurnId={state?.activeTurnId}
+            showActivity={showActivity}
+            setShowActivity={setShowActivity}
+            messageListRef={messageListRef}
+            loading={loading}
+            events={events}
+            conversationItems={conversationItems}
+            loadError={loadError}
+            selectedEventId={selectedEventId}
+            selectEvent={selectEvent}
+            submitMessage={submitMessage}
+            submitError={submitError}
+            messageImageError={messageImageError}
+            imageAttachmentsUnavailable={imageAttachmentsUnavailable}
+            imageCapabilityGuidance={imageCapabilityGuidance}
+            messageImages={messageImages}
+            removeMessageImage={removeMessageImage}
+            submitting={submitting}
+            messageImagesUploading={messageImagesUploading}
+            thinkingPresets={thinkingPresets}
+            providers={providers}
+            selectedPresetId={selectedPresetId}
+            selectPreset={selectPreset}
+            openPanel={openPanel}
+            isPaused={isPaused}
+            uploadMessageImages={uploadMessageImages}
+            messageText={messageText}
+            changeMessageText={changeMessageText}
+            handleMessageKeyDown={handleMessageKeyDown}
+            selectedPreset={selectedPreset}
+          />
+        </div>
         <MindStateSidebar
           turnProgress={turnProgress}
           state={state}
