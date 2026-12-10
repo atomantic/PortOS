@@ -26,6 +26,8 @@ export const VOICE_THEME_CATALOG = Object.freeze([
   Object.freeze({ id: 'blueprint-ops-day', label: 'Drafting Paper', family: 'blueprint', mode: 'day' }),
   Object.freeze({ id: 'kestrel-neon', label: 'Kestrel Neon', family: 'kestrel', mode: 'night' }),
   Object.freeze({ id: 'kestrel-neon-day', label: 'Kestrel Dawn', family: 'kestrel', mode: 'day' }),
+  Object.freeze({ id: 'wizardry', label: 'Wizardry', family: 'wizardry', mode: 'night' }),
+  Object.freeze({ id: 'wizardry-day', label: 'Wizardry Parchment', family: 'wizardry', mode: 'day' }),
 ]);
 
 export const VOICE_TRANSCEIVER_ACTIONS = Object.freeze([
@@ -67,6 +69,11 @@ const NAMED_THEME_PHRASES = Object.freeze({
   neon: { family: 'kestrel', defaultMode: 'night' },
   'kestrel dawn': { family: 'kestrel', defaultMode: 'day' },
   dawn: { family: 'kestrel', defaultMode: 'day' },
+  'wizardry parchment': { family: 'wizardry', defaultMode: 'day' },
+  parchment: { family: 'wizardry', defaultMode: 'day' },
+  arcane: { family: 'wizardry', defaultMode: 'night' },
+  grimoire: { family: 'wizardry', defaultMode: 'night' },
+  'fantasy rpg': { family: 'wizardry', defaultMode: 'night' },
 });
 
 // Family-only words preserve the current theme's day/night mode when no mode is given.
@@ -76,6 +83,9 @@ const FAMILY_ONLY_PHRASES = Object.freeze({
   terminal: 'terminal',
   blueprint: 'blueprint',
   kestrel: 'kestrel',
+  wizardry: 'wizardry',
+  fantasy: 'wizardry',
+  rpg: 'wizardry',
 });
 
 const DAY_TOKENS = new Set(['day', 'daytime', 'light', 'bright']);
@@ -244,7 +254,7 @@ const THEME_SUFFIX_RE = /^(?:change|switch|set|go|turn|put|flip|make|use)\s+(?:t
 const MODE_SWITCH_RE = /^(?:change|switch|set|go|turn|put|flip|make|enable|activate)\s+(?:(?:the\s+)?(?:mode|theme|screen|ui|app|interface|portos)\s+)?(?:to\s+|into\s+|on\s+)?(?:the\s+)?(day|daytime|light|night|nighttime|dark)(?:\s+(?:mode|theme|variant))?$/i;
 const BARE_MODE_RE = /^(day|daytime|light|night|nighttime|dark)\s+(?:mode|theme)$/i;
 const TOGGLE_THEME_RE = /^(?:toggle|flip|switch|invert)\s+(?:the\s+)?(?:theme(?:\s+mode)?|day\s*(?:and|\/|or)?\s*night(?:\s+mode)?|(?:dark|light|night|day)(?:\s+mode)?)$/i;
-const NAMED_THEME_LEAD_RE = /^(?:change|switch|set|use|go)\s+(?:to\s+|into\s+)?(?:the\s+)?((?:(?:day|daytime|light|night|nighttime|dark)\s+)?(?:classic(?:\s+(?:midnight|noon))?|lumen\s+glass|black\s+ice(?:\s+terminal)?|phosphor\s+paper|blueprint(?:\s+ops)?|drafting\s+paper|kestrel(?:\s+(?:neon|dawn))?)(?:\s+(?:day|daytime|light|night|nighttime|dark))?)$/i;
+const NAMED_THEME_LEAD_RE = /^(?:change|switch|set|use|go)\s+(?:to\s+|into\s+)?(?:the\s+)?((?:(?:day|daytime|light|night|nighttime|dark)\s+)?(?:classic(?:\s+(?:midnight|noon))?|lumen\s+glass|black\s+ice(?:\s+terminal)?|phosphor\s+paper|blueprint(?:\s+ops)?|drafting\s+paper|kestrel(?:\s+(?:neon|dawn))?|wizardry(?:\s+parchment)?|parchment|fantasy(?:\s+rpg)?)(?:\s+(?:day|daytime|light|night|nighttime|dark))?)$/i;
 
 /**
  * Match a spoken/typed utterance that explicitly asks to change the PortOS theme or

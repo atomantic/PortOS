@@ -129,14 +129,14 @@ describe('portosThemes warning token contrast', () => {
   );
 });
 
-describe('shared ten-theme color contract', () => {
+describe('shared twelve-theme color contract', () => {
   const entries = Object.values(THEMES);
 
-  it('keeps five day/night variants on the same token surface', () => {
-    expect(entries).toHaveLength(10);
-    expect(entries.filter((theme) => theme.mode === 'day')).toHaveLength(5);
-    expect(entries.filter((theme) => theme.mode === 'night')).toHaveLength(5);
-    expect(new Set(entries.map((theme) => theme.family))).toEqual(new Set(['classic', 'glass', 'terminal', 'blueprint', 'kestrel']));
+  it('keeps six day/night variants on the same token surface', () => {
+    expect(entries).toHaveLength(12);
+    expect(entries.filter((theme) => theme.mode === 'day')).toHaveLength(6);
+    expect(entries.filter((theme) => theme.mode === 'night')).toHaveLength(6);
+    expect(new Set(entries.map((theme) => theme.family))).toEqual(new Set(['classic', 'glass', 'terminal', 'blueprint', 'kestrel', 'wizardry']));
   });
 
   it.each(entries.map((theme) => [theme.id, theme]))(

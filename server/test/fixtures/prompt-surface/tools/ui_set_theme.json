@@ -1,6 +1,6 @@
 {
   "name": "ui_set_theme",
-  "description": "Change the PortOS interface theme or day/night mode (the bottom navigation theme tools). Supports mode-only requests that keep the current theme family (\"change the theme to night\", \"day mode\", \"light mode\", \"dark mode\", \"toggle dark mode\"), family + mode combinations (\"blueprint day\", \"kestrel night\", \"terminal day\"), and named themes (Classic Midnight, Classic Noon, Lumen Glass, Lumen Glass Day, Black ICE Terminal, Phosphor Paper, Blueprint Ops, Drafting Paper, Kestrel Neon, Kestrel Dawn).",
+  "description": "Change the PortOS interface theme or day/night mode (the bottom navigation theme tools). Supports mode-only requests that keep the current theme family (\"change the theme to night\", \"day mode\", \"light mode\", \"dark mode\", \"toggle dark mode\"), family + mode combinations (\"blueprint day\", \"kestrel night\", \"terminal day\"), and named themes (Classic Midnight, Classic Noon, Lumen Glass, Lumen Glass Day, Black ICE Terminal, Phosphor Paper, Blueprint Ops, Drafting Paper, Kestrel Neon, Kestrel Dawn, Wizardry, Wizardry Parchment).",
   "schema": {
     "type": "object",
     "properties": {
@@ -15,7 +15,8 @@
           "glass",
           "terminal",
           "blueprint",
-          "kestrel"
+          "kestrel",
+          "wizardry"
         ],
         "description": "Optional theme family. Omit to keep the current theme family."
       },

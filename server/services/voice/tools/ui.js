@@ -17,7 +17,7 @@ import { UI_KINDS, findUiElement } from './shared.js';
 
 // Loose on purpose — false positives are cheap (one extra tool), false
 // negatives are expensive (LLM guesses wrong or can't act).
-export const UI_INTENT_RE = /\b(click|press|tap|hit|open|go to|take me|show me|show the|navigate|select|pick|switch|choose|change|tab|button|dropdown|field|input|fill|enter|type|write|check|uncheck|toggle|link|option|theme|dark|light|night|day(?:time)?|blueprint|kestrel|lumen|terminal|phosphor|drafting|transceiver|handset|overlay|widget|compact|minimi[sz](?:e|ing)|maximi[sz](?:e|ing)|expand(?:ing)?|collaps(?:e|ing)|hide|unhide|mute|unmute|channel|sidebar|command palette|on (?:this|the) page|what(?:'s)? (?:on|here|does (?:this|the page))|read (?:this|the page|me (?:this|the page|what))|read (?:it )?(?:aloud|out))\b/i;
+export const UI_INTENT_RE = /\b(click|press|tap|hit|open|go to|take me|show me|show the|navigate|select|pick|switch|choose|change|tab|button|dropdown|field|input|fill|enter|type|write|check|uncheck|toggle|link|option|theme|dark|light|night|day(?:time)?|blueprint|kestrel|lumen|terminal|phosphor|drafting|wizardry|parchment|arcane|fantasy|rpg|transceiver|handset|overlay|widget|compact|minimi[sz](?:e|ing)|maximi[sz](?:e|ing)|expand(?:ing)?|collaps(?:e|ing)|hide|unhide|mute|unmute|channel|sidebar|command palette|on (?:this|the) page|what(?:'s)? (?:on|here|does (?:this|the page))|read (?:this|the page|me (?:this|the page|what))|read (?:it )?(?:aloud|out))\b/i;
 // Strong form-fill signal: when the user is clearly directing content INTO
 // a specific field, brain_capture/daily_log_append must be suppressed even
 // if capture verbs appear inside the value (e.g. "fill description with
@@ -294,7 +294,7 @@ export const UI_TOOLS = [
       'Change the PortOS interface theme or day/night mode (the bottom navigation theme tools). ' +
       'Supports mode-only requests that keep the current theme family ("change the theme to night", "day mode", "light mode", "dark mode", "toggle dark mode"), ' +
       'family + mode combinations ("blueprint day", "kestrel night", "terminal day"), and named themes ' +
-      '(Classic Midnight, Classic Noon, Lumen Glass, Lumen Glass Day, Black ICE Terminal, Phosphor Paper, Blueprint Ops, Drafting Paper, Kestrel Neon, Kestrel Dawn).',
+      '(Classic Midnight, Classic Noon, Lumen Glass, Lumen Glass Day, Black ICE Terminal, Phosphor Paper, Blueprint Ops, Drafting Paper, Kestrel Neon, Kestrel Dawn, Wizardry, Wizardry Parchment).',
     parameters: {
       type: 'object',
       properties: {
@@ -322,7 +322,7 @@ export const UI_TOOLS = [
         return {
           ok: false,
           error: `Unknown theme "${theme || family || mode || ''}"`,
-          summary: 'I did not recognize that theme. Try day, night, Classic, Glass, Terminal, Blueprint, or Kestrel.',
+          summary: 'I did not recognize that theme. Try day, night, Classic, Glass, Terminal, Blueprint, Kestrel, or Wizardry.',
         };
       }
       ctx.sideEffects?.push({ type: 'theme', ...resolved.spec });

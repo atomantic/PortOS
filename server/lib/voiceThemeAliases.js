@@ -6,7 +6,7 @@
 
 export const DEFAULT_VOICE_THEME_ID = 'kestrel-neon';
 
-export const VOICE_THEME_FAMILIES = Object.freeze(['classic', 'glass', 'terminal', 'blueprint', 'kestrel']);
+export const VOICE_THEME_FAMILIES = Object.freeze(['classic', 'glass', 'terminal', 'blueprint', 'kestrel', 'wizardry']);
 export const VOICE_THEME_MODES = Object.freeze(['day', 'night']);
 
 export const LEGACY_THEME_ALIASES = Object.freeze({
