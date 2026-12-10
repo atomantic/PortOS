@@ -65,7 +65,8 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   const [taskId, setTaskId] = useState('story-baseline-v4');
   const [durationSec, setDurationSec] = useState(30);
   const [runPolicy, setRunPolicy] = useState('');
-  const [seed, setSeed] = useState('');
+  // Seed edits are kept per task, so switching tasks never sends one task's seed under another.
+  const [seeds, setSeeds] = useState({});
   const [starting, setStarting] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
   // Runs queued here stay listed after they finish so the result is visible on this page.
@@ -116,6 +117,8 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   const task = catalog?.tasks?.find((item) => item.id === taskId) || catalog?.tasks?.[0];
   const storedPolicy = catalog?.providerPolicy || 'local-free';
   const durations = task?.durations || FALLBACK_DURATIONS;
+  const seed = (task && seeds[task.id]) || '';
+  const setSeed = (value) => setSeeds((prev) => ({ ...prev, [task.id]: value }));
   // A custom task runs at its own length; switching to one, or back, keeps the length offered.
   useEffect(() => {
     if (task?.durations && !task.durations.includes(durationSec)) setDurationSec(task.defaultDurationSec);

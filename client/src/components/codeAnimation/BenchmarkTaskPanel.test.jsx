@@ -160,4 +160,23 @@ describe('BenchmarkTaskPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Run benchmark' }));
     expect(api.startCodeAnimationTask).toHaveBeenCalledWith({ taskId: id, durationSec: 45, routes: [{ providerId: 'codex' }] }, { silent: true });
   });
+
+  it('keeps a seed with its own task, so switching directed tasks never sends the other task\'s seed', async () => {
+    const id = 'custom-0f8a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
+    const customRow = { id, label: 'Paper Boats', summary: 'Your task.', acceptsSeed: true, assetMode: 'music', durations: [45], defaultDurationSec: 45, custom: true };
+    api.listCodeAnimationTasks.mockResolvedValue({ ...catalog, tasks: [...catalog.tasks, customRow] });
+    api.listHtmlPageRuns.mockResolvedValue([]);
+    api.startCodeAnimationTask.mockResolvedValue({ runs: [], task: { label: 'x' } });
+    const user = userEvent.setup();
+    renderPanel({ providerId: 'codex' });
+    await screen.findByRole('heading', { name: 'Benchmark task' });
+    await user.selectOptions(screen.getByLabelText('Task'), 'story-last-resort-variations-v3');
+    await user.type(screen.getByLabelText(/Variation seed/), 'A quieter factory.');
+    await user.selectOptions(screen.getByLabelText('Task'), id);
+    expect(screen.getByLabelText(/^Seed/)).toHaveProperty('value', '');
+    await user.click(screen.getByRole('button', { name: 'Run benchmark' }));
+    expect(api.startCodeAnimationTask).toHaveBeenLastCalledWith({ taskId: id, durationSec: 45, routes: [{ providerId: 'codex' }] }, { silent: true });
+    await user.selectOptions(screen.getByLabelText('Task'), 'story-last-resort-variations-v3');
+    expect(screen.getByLabelText(/Variation seed/)).toHaveProperty('value', 'A quieter factory.');
+  });
 });
