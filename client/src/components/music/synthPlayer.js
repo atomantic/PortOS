@@ -205,6 +205,13 @@ export function createSynthSession({
     return {};
   };
 
+  // Take a new score without starting playback: the next Play, Resume or saved
+  // take uses it, and a paused engine swaps to it in place.
+  const load = (validated) => {
+    loaded = validated;
+    if (node) send({ type: 'load', score: validated.engineScore, intensity, levels: [...levels] });
+  };
+
   const pause = async () => {
     if (!context || !playing) return;
     heldAt = position();
@@ -253,6 +260,7 @@ export function createSynthSession({
   return {
     play,
     update,
+    load,
     pause,
     resume,
     seek,

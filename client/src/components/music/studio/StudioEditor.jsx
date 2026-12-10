@@ -1,7 +1,8 @@
 /**
  * StudioEditor — the code editor of the music studio: line numbers, syntax
- * colors, and a colored stripe and name for every track or section, shared
- * by all code music languages.
+ * colors, and every track or section drawn in its lane's color (stripe,
+ * name, pattern strings and a faint wash behind its lines), shared by all
+ * code music languages.
  *
  * A plain `<textarea>` does the editing (selection, undo, IME, touch
  * keyboards, accessibility), laid transparently over a highlighted copy of
@@ -10,7 +11,7 @@
  * the two can never drift apart. No editor library is loaded.
  *
  * While a song plays, `meter()` returns the live level of each lane and the
- * stripes of the sections that are sounding light up.
+ * stripes and washes of the sections that are sounding light up.
  */
 
 import { useEffect, useMemo, useRef } from 'react';
@@ -37,6 +38,8 @@ const TYPE_STYLE = {
   tabSize: 2,
 };
 const IDLE_STRIPE = 0.6;
+// The wash behind a section's lines follows the stripe at a fraction of its strength, so text stays readable.
+const WASH = 0.2;
 
 export default function StudioEditor({
   id,
@@ -53,7 +56,7 @@ export default function StudioEditor({
   playing = false,
   tall = false,
 }) {
-  const gutterRef = useRef(null);
+  const boxRef = useRef(null);
   const lanes = useMemo(() => laneNames || [], [laneNames ? laneNames.join('\n') : '']);
   const { lines, lineSections, colors } = useMemo(() => {
     const sections = findStudioSections(value, lanes);
@@ -67,10 +70,11 @@ export default function StudioEditor({
 
   // Stripes follow the live lane levels by direct style writes: no React work per frame.
   useEffect(() => {
-    const gutter = gutterRef.current;
-    if (!gutter) return undefined;
-    const stripes = gutter.querySelectorAll('[data-lane]');
-    const reset = () => stripes.forEach((stripe) => { stripe.style.opacity = String(IDLE_STRIPE); });
+    const box = boxRef.current;
+    if (!box) return undefined;
+    const stripes = box.querySelectorAll('[data-lane]');
+    const show = (stripe, strength) => { stripe.style.opacity = String(strength * (stripe.dataset.wash ? WASH : 1)); };
+    const reset = () => stripes.forEach((stripe) => show(stripe, IDLE_STRIPE));
     if (!playing || typeof meter !== 'function') {
       reset();
       return undefined;
@@ -80,9 +84,7 @@ export default function StudioEditor({
       const levels = meter();
       stripes.forEach((stripe) => {
         const level = levels ? levels[Number(stripe.dataset.lane)] : null;
-        stripe.style.opacity = typeof level === 'number'
-          ? String(Math.min(1, 0.25 + Math.sqrt(Math.max(0, level)) * 1.5))
-          : String(IDLE_STRIPE);
+        show(stripe, typeof level === 'number' ? Math.min(1, 0.25 + Math.sqrt(Math.max(0, level)) * 1.5) : IDLE_STRIPE);
       });
       frame = requestAnimationFrame(tick);
     };
@@ -102,16 +104,15 @@ export default function StudioEditor({
       data-studio-editor
       className={`${tall ? 'max-h-[70vh] @4xl:max-h-[calc(100dvh-15rem)]' : 'max-h-[70vh]'} overflow-auto rounded border border-port-border bg-port-bg focus-within:border-port-accent ${disabled ? 'opacity-60' : ''}`}
     >
-      <div className="relative flex min-h-[15rem] w-max min-w-full" style={TYPE_STYLE}>
+      <div ref={boxRef} className="relative flex min-h-[15rem] w-max min-w-full" style={TYPE_STYLE}>
         <div
-          ref={gutterRef}
           aria-hidden="true"
           className="sticky left-0 z-10 shrink-0 select-none border-r border-port-border bg-port-bg py-2 text-right text-gray-600"
           style={{ width: gutterWidth }}
         >
           {lines.map((_, index) => {
             const section = lineSections[index];
-            const lane = section ? lanes.indexOf(section.name) : -1;
+            const lane = section ? section.lane : -1;
             return (
               <div key={index} className="flex h-5 items-stretch">
                 <span
@@ -127,16 +128,29 @@ export default function StudioEditor({
         </div>
         <div className="min-w-0 flex-1">
           <div aria-hidden="true" data-studio-highlight className="min-h-full whitespace-pre px-2 py-2">
-            {lines.map((line, index) => (
-              <div key={index} className="h-5">
-                {line.map((token, at) => {
-                  const color = token.type === 'name' || token.type === 'call' ? colors.get(token.text) : null;
-                  return color
-                    ? <span key={at} style={{ color }} className="font-semibold">{token.text}</span>
-                    : <span key={at} className={TOKEN_CLASS[token.type]}>{token.text}</span>;
-                })}
-              </div>
-            ))}
+            {lines.map((line, index) => {
+              const section = lineSections[index];
+              return (
+                <div key={index} className="relative h-5">
+                  {section && (
+                    <span
+                      {...(section.lane !== -1 ? { 'data-lane': section.lane } : {})}
+                      data-wash="true"
+                      className="pointer-events-none absolute inset-y-0 -left-2 -right-2"
+                      style={{ backgroundColor: section.color, opacity: IDLE_STRIPE * WASH }}
+                    />
+                  )}
+                  {line.map((token, at) => {
+                    const named = token.type === 'name' || token.type === 'call' ? colors.get(token.text) : null;
+                    // A track's pattern strings are its notes: they take the track's color, like its lane.
+                    const color = named || (section && token.type === 'string' ? section.color : null);
+                    return color
+                      ? <span key={at} style={{ color }} className={`relative ${named ? 'font-semibold' : ''}`}>{token.text}</span>
+                      : <span key={at} className={`relative ${TOKEN_CLASS[token.type]}`}>{token.text}</span>;
+                  })}
+                </div>
+              );
+            })}
           </div>
         </div>
         <textarea

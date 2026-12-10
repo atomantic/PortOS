@@ -195,6 +195,10 @@ export default function CodePanel({
   const studio = layout === 'studio';
   const [libraryOpen, setLibraryOpen] = useState(false);
   const loadedSongRef = useRef(null);
+  // Bumped when the code changes by something other than typing (blur, an AI
+  // edit, a loaded song), so the score stage recompiles and the lanes follow.
+  const [scoreRefresh, setScoreRefresh] = useState(0);
+  const refreshScore = () => setScoreRefresh((count) => count + 1);
   const mountedRef = useMounted();
   const frameRef = useRef(null);
   const editorRef = useRef(null);
@@ -407,11 +411,13 @@ export default function CodePanel({
     undoSnapshotRef.current = null;
     setCode(demo.song);
     rememberCode(demo.song, target);
+    refreshScore();
     const kept = previous?.code?.trim() && previous.code !== demo.song ? previous : null;
     showBoardUndoToast(`Loaded "${demo.title}". Press Play to hear it.`, kept && (async () => {
       if (languageRef.current !== kept.language) switchLanguage(kept.language);
       setCode(kept.code);
       rememberCode(kept.code, kept.language);
+      refreshScore();
       onUndo?.();
       return true;
     }), !!kept);
@@ -468,6 +474,7 @@ export default function CodePanel({
     setCode(res.code);
     setFrameError('');
     rememberCode(res.code);
+    refreshScore();
   };
 
   const play = () => {
@@ -794,7 +801,7 @@ export default function CodePanel({
           value={code}
           onChange={handleEditorChange}
           onKeyDown={handleEditorKeyDown}
-          onBlur={() => rememberCode(code)}
+          onBlur={() => { rememberCode(code); refreshScore(); }}
           disabled={disabled || !!writing}
           maxLength={CODE_MAX}
           placeholder={lang.placeholder}
@@ -855,6 +862,7 @@ export default function CodePanel({
         <ScoreStage
           key={language}
           engine={lang.stageEngine}
+          refreshKey={scoreRefresh}
           code={code}
           disabled={disabled}
           onErrorLine={(message) => selectErrorLine(editorRef.current, message)}

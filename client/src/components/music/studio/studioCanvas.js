@@ -93,9 +93,10 @@ export function spectrumPosition(hz, sampleRate) {
 
 /**
  * Draw the ridgeline: `rows[0]` is the newest spectrum at the front, older
- * rows step back, up and inward, each hiding what lies behind it.
+ * rows step back, up and inward and fade. Lines only: nothing is filled, so
+ * the rows behind show through.
  */
-export function drawRidgeline(ctx, rows, { line = '#a78bfa', fill = '#111' }) {
+export function drawRidgeline(ctx, rows, { line = '#a78bfa' }) {
   const { width, height } = ctx.canvas;
   ctx.clearRect(0, 0, width, height);
   const depth = rows.length;
@@ -118,10 +119,6 @@ export function drawRidgeline(ctx, rows, { line = '#a78bfa', fill = '#111' }) {
       ctx.lineTo(x, base - row[i] * reach);
     }
     ctx.lineTo(right, base);
-    ctx.closePath();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = fill;
-    ctx.fill();
     ctx.globalAlpha = 0.25 + 0.75 * (1 - back) ** 1.5;
     ctx.strokeStyle = line;
     ctx.lineWidth = r === 0 ? 2 : 1;

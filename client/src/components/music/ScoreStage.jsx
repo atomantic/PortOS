@@ -40,13 +40,13 @@ export const SYNTH_STAGE_ENGINE = {
   },
 };
 
-export default function ScoreStage({ code, disabled = false, onErrorLine, onPlayback, engine = SYNTH_STAGE_ENGINE }) {
+export default function ScoreStage({ code, disabled = false, onErrorLine, onPlayback, engine = SYNTH_STAGE_ENGINE, refreshKey = 0 }) {
   const mountedRef = useMounted();
   const frameRef = useRef(null);
   const sessionRef = useRef(null);
   const playerModuleRef = useRef(null);
   const requestIdRef = useRef(0);
-  const pendingRef = useRef(null); // { requestId, mode: 'play' | 'update', code }
+  const pendingRef = useRef(null); // { requestId, mode: 'play' | 'update' | 'refresh', code }
   const updateTimerRef = useRef(null);
   const lastCompiledCodeRef = useRef(null);
   const playingRef = useRef(false);
@@ -212,7 +212,9 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
           sessionRef.current = mod.createSession();
         }
 
-        if (pending.mode === 'update' && playingRef.current) {
+        if (pending.mode === 'refresh' && !playingRef.current) {
+          sessionRef.current.load?.(validated);
+        } else if (pending.mode !== 'play' && playingRef.current) {
           await sessionRef.current.update(validated);
         } else {
           await sessionRef.current.play(validated);
@@ -232,7 +234,7 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
         }
         setPlayError('');
         setLoadingPlay(false);
-        if (pending.mode !== 'update') {
+        if (pending.mode === 'play') {
           setPlaying(true);
           setPaused(false);
         }
@@ -271,6 +273,16 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
     }, LIVE_UPDATE_DELAY_MS);
     return cancelPendingUpdate;
   }, [code, playing, frameReady]);
+
+  // Compile without playing when the host asks (the editor lost focus, an AI
+  // edit landed, a song was loaded) and once when the compiler is ready, so the
+  // lanes and controls always show the code in the editor.
+  useEffect(() => {
+    if (!frameReady || disabled || !code.trim()) return;
+    if (code === lastCompiledCodeRef.current || pendingRef.current?.mode === 'play') return;
+    cancelPendingUpdate();
+    requestCompile(code, 'refresh');
+  }, [refreshKey, frameReady]);
 
   const handlePlay = () => {
     if (!code.trim()) {

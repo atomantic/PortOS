@@ -67,6 +67,7 @@ const scoreHarness = vi.hoisted(() => {
     setTrackLevel: vi.fn(),
     analyser: vi.fn(() => null),
     record: vi.fn(async () => new ArrayBuffer(64)),
+    load: vi.fn(),
   };
   const validateScore = vi.fn((_compiled, source) => (
     String(source).includes('broken')
@@ -775,6 +776,43 @@ describe('strudelFrame controller', () => {
     expect(screen.getByRole('img', { name: 'mix lane' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: 'stack(s("sbd*4"), note("c3").s("sawtooth"))' } });
     expect(screen.getByRole('region', { name: 'Layer gain mixer' })).toBeTruthy();
+  });
+
+  it('compiles the song without playing when the editor loses focus, so the lanes match the code', async () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'PortOS Synth' }));
+    const scoreIframe = await screen.findByTitle(/PortOS Synth 9\.9\.9 compiler/);
+    const posted = vi.spyOn(scoreIframe.contentWindow, 'postMessage').mockImplementation(() => {});
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-synth-frame', type: 'ready' },
+        source: scoreIframe.contentWindow,
+      }));
+    });
+    scoreHarness.session.play.mockClear();
+    scoreHarness.session.load.mockClear();
+    const editor = screen.getByLabelText(/PortOS Synth code/i);
+    const code = 'const kick = sound("bd"); export default song({ bpm: 120, bars: 4 }, { kick });';
+    fireEvent.change(editor, { target: { value: code } });
+    expect(posted.mock.calls.some((call) => call[0]?.type === 'compile')).toBe(false);
+    fireEvent.blur(editor);
+    await waitFor(() => expect(posted.mock.calls.some((call) => call[0]?.code === code)).toBe(true));
+    const compile = posted.mock.calls.findLast((call) => call[0]?.code === code)[0];
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-synth-frame', type: 'compiled', requestId: compile.requestId, result: { score: scoreHarness.score } },
+        source: scoreIframe.contentWindow,
+      }));
+    });
+    expect(await screen.findByRole('slider', { name: 'kick lane' })).toBeTruthy();
+    expect(scoreHarness.session.load).toHaveBeenCalledTimes(1);
+    expect(scoreHarness.session.play).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+
+    // Unchanged code is not compiled again.
+    const before = posted.mock.calls.length;
+    fireEvent.blur(editor);
+    expect(posted.mock.calls).toHaveLength(before);
   });
 
   it('follows the host language and reports a picked language back', async () => {

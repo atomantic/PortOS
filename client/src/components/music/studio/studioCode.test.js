@@ -50,16 +50,23 @@ describe('findStudioSections', () => {
     ]);
   });
 
-  it('gives a section the color of the lane with its name, and other sections colors after the lanes', () => {
+  it('gives a section the color of the lane with its name, and leaves declarations that are not lanes uncolored', () => {
     const sections = findStudioSections(SONG, ['bass', 'kick']);
     const colors = studioSectionColors(sections);
     expect(colors.get('bass')).toBe(studioColor(0));
     expect(colors.get('kick')).toBe(studioColor(1));
-    expect(colors.get('text')).toBe(studioColor(2));
+    expect(colors.has('text')).toBe(false);
+    expect(sections.map((section) => section.lane)).toEqual([1, 0]);
     const byLine = studioLineSections(sections, SONG.split('\n').length);
     expect(byLine.map((section) => section?.name ?? null)).toEqual([
-      null, 'kick', null, 'bass', 'bass', 'bass', 'bass', 'text', 'text', 'text', null, null,
+      null, 'kick', null, 'bass', 'bass', 'bass', 'bass', null, null, null, null, null,
     ]);
+  });
+
+  it('colors every section in source order while no lanes are known', () => {
+    const sections = findStudioSections(SONG);
+    expect(sections.map((section) => section.color)).toEqual([studioColor(0), studioColor(1), studioColor(2)]);
+    expect(sections.every((section) => section.lane === -1)).toBe(true);
   });
 
   it('reads SuperCollider definitions and pattern labels as sections', () => {
