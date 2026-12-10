@@ -137,6 +137,89 @@ with patch.object(runner, "_resolve_pipeline", return_value=Pipeline), \\
 `);
   });
 
+  // #22207: the two-stage pipeline prints one tqdm bar per sampler pass, so the
+  // runner reports both passes as one whole-render progression. The fake pin has
+  // the same seams as the real ones: loops imported into ti2vid_two_stages, a
+  // tqdm global in utils.samplers and STAGE_2_SIGMAS in the scheduler.
+  const twoStagePassRun = ({ stage2Table = '[0.9, 0.7, 0.4, 0.0]', stage2Steps = '' } = {}) => `${importRunner}
+import contextlib, io, json, types
+from unittest.mock import patch
+def module(name, **attrs):
+    mod = types.ModuleType(name)
+    mod.__path__ = []
+    mod.__dict__.update(attrs)
+    sys.modules[name] = mod
+    return mod
+samplers = module("ltx_pipelines_mlx.utils.samplers", tqdm=lambda steps, **kw: iter(steps))
+def guided_denoise_loop(*, sigmas, **kw):
+    return [pair for pair in samplers.tqdm(list(zip(sigmas[:-1], sigmas[1:])), desc="Denoising (guided)")]
+def denoise_loop(*, sigmas, **kw):
+    return [pair for pair in samplers.tqdm(list(zip(sigmas[:-1], sigmas[1:])), desc="Denoising")]
+module("ltx_pipelines_mlx")
+module("ltx_pipelines_mlx.utils", samplers=samplers)
+${stage2Table === null ? 'module("ltx_pipelines_mlx.scheduler")' : `module("ltx_pipelines_mlx.scheduler", STAGE_2_SIGMAS=${stage2Table})`}
+two_stages = module("ltx_pipelines_mlx.ti2vid_two_stages", guided_denoise_loop=guided_denoise_loop, denoise_loop=denoise_loop)
+class Pipeline:
+    def __init__(self, **kwargs): pass
+    def generate_and_save(self, **kwargs):
+        two_stages.guided_denoise_loop(sigmas=[1.0, 0.6, 0.0][: kwargs["stage1_steps"] + 1])
+        table = sys.modules["ltx_pipelines_mlx.scheduler"].__dict__.get("STAGE_2_SIGMAS", [0.9, 0.4, 0.0])
+        steps = kwargs["stage2_steps"]
+        two_stages.denoise_loop(sigmas=table if not steps else table[len(table) - 1 - steps:])
+        return "example.mp4"
+sys.argv = ["bridge", "--mode", "text", "--prompt", "a scene", "--model", "example", "--output", "example.mp4", "--steps", "2", "--cfg-scale", "3"${stage2Steps}]
+args = runner.parse_args()
+args.user_lora_specs = []
+stderr = io.StringIO()
+with patch.object(runner, "_resolve_pipeline", return_value=Pipeline), \\
+     patch.object(runner, "configure_streaming_policy", return_value={"active": False}), \\
+     patch.object(runner, "_pipeline_optional_kwargs", return_value={}), \\
+     patch.object(runner, "_prefer_distilled_lora"), patch.object(runner, "_refuse_if_streaming_distilled_adapter_missing"), \\
+     patch.object(runner, "_apply_user_loras"), patch.object(runner, "bind_output_fps"), \\
+     patch.object(runner, "_two_stage_teacache_kwargs", return_value={}), \\
+     patch.object(runner, "_image_conditioning_kwargs", return_value={}), \\
+     patch.object(runner, "_rate_kwargs", return_value={}), \\
+     patch.object(runner, "_run_with_ltx_stepwise_preview", side_effect=lambda pipe, args, run: run()), \\
+     contextlib.redirect_stderr(stderr):
+    assert runner.run_text(args) == "example.mp4"
+assert two_stages.guided_denoise_loop is guided_denoise_loop and two_stages.denoise_loop is denoise_loop
+for line in stderr.getvalue().splitlines():
+    if line.startswith("SAMPLERPASS:"):
+        p = json.loads(line[len("SAMPLERPASS:"):])
+        print(p["label"], p["pass"], p["passes"], p["step"], p["steps"], p["overall"])
+`;
+
+  it('reports both two-stage sampler passes as one monotonic whole-render progression', () => {
+    expect(runPython(twoStagePassRun()).trim().split(/\r?\n/)).toEqual([
+      'First pass 1 2 0 2 0.0',
+      'First pass 1 2 1 2 0.2',
+      'First pass 1 2 2 2 0.4',
+      'Refinement pass 2 2 0 3 0.4',
+      'Refinement pass 2 2 1 3 0.6',
+      'Refinement pass 2 2 2 3 0.8',
+      'Refinement pass 2 2 3 3 1.0',
+    ]);
+  });
+
+  it('captures a shortened refinement schedule before the first pass starts', () => {
+    const lines = runPython(twoStagePassRun({ stage2Steps: ', "--stage2-steps", "1"' })).trim().split(/\r?\n/);
+    expect(lines[0]).toBe('First pass 1 2 0 2 0.0');
+    expect(lines.at(-1)).toBe('Refinement pass 2 2 1 1 1.0');
+    expect(lines[1]).toBe(`First pass 1 2 1 2 ${1 / 3}`);
+  });
+
+  it('names each pass without a whole-render percentage when the refinement total is unknown', () => {
+    expect(runPython(twoStagePassRun({ stage2Table: null })).trim().split(/\r?\n/)).toEqual([
+      'First pass 1 2 0 2 None',
+      'First pass 1 2 1 2 None',
+      'First pass 1 2 2 2 None',
+      // The pass's own sigmas reveal its schedule once it starts.
+      'Refinement pass 2 2 0 2 0.5',
+      'Refinement pass 2 2 1 2 0.75',
+      'Refinement pass 2 2 2 2 1.0',
+    ]);
+  });
+
   // A partial flag set would silently fall back to the conditioner packed in the
   // 2.5 model and hand back a render the user has no way to tell apart from the
   // one they asked for, so the boundary rejects it instead of choosing for them.

@@ -107,6 +107,45 @@ function publishRenderStatus(job, jobId, frame) {
   videoGenEvents.emit('status', { generationId: jobId, ...frame });
 }
 
+/** Structured two-stage sampler progress (scripts/ml/generate_ltx2.py emit_sampler_pass). */
+export const SAMPLER_PASS_LINE_PREFIX = 'SAMPLERPASS:';
+
+const positiveInt = (value) => Number.isInteger(value) && value > 0;
+
+/**
+ * Parse one SAMPLERPASS:<json> line. Returns `{ pass, passes, label, step, steps, overall }`
+ * or null for a malformed payload. `steps` is null when the pass total is unknown, and
+ * `overall` (the whole-render sampler fraction) is null whenever any pass total is unknown —
+ * never coerced to 0, which would read as the render starting over.
+ */
+export function parseSamplerPassLine(line) {
+  let raw;
+  try {
+    raw = JSON.parse(line.slice(SAMPLER_PASS_LINE_PREFIX.length));
+  } catch {
+    return null;
+  }
+  if (!raw || typeof raw !== 'object') return null;
+  const { pass, passes, label, step, steps, overall } = raw;
+  if (!positiveInt(pass) || !positiveInt(passes) || pass > passes) return null;
+  if (!Number.isInteger(step) || step < 0) return null;
+  if (steps != null && !positiveInt(steps)) return null;
+  if (overall != null && !(Number.isFinite(overall) && overall >= 0 && overall <= 1)) return null;
+  return {
+    pass,
+    passes,
+    label: typeof label === 'string' && label.trim() ? label.trim() : `Pass ${pass}`,
+    step,
+    steps: steps ?? null,
+    overall: overall ?? null,
+  };
+}
+
+/** "Refinement pass 2/2 · step 1/3" (or "· step 1" when the pass total is unknown). */
+export function formatSamplerPassMessage({ pass, passes, label, step, steps }) {
+  return `${label} ${pass}/${passes} · step ${steps ? `${Math.min(step, steps)}/${steps}` : step}`;
+}
+
 /**
  * Build the stdout/stderr line handler for one generation. Parses the python child's
  * STATUS:/STAGE:/DOWNLOAD:/tqdm protocol into SSE frames + queue-dispatcher events. Returns
@@ -121,6 +160,9 @@ export function makeVideoGenLineHandler({ job, jobId, pythonNoiseRe }) {
   // Phase tracking (download vs inference) so tqdm byte-count bars read as "Downloading model".
   let currentPhase = 'starting';
   let isDownloading = false;
+  // Set once the runner reports SAMPLERPASS: lines (two-stage LTX). It never
+  // resets: later raw tqdm bars belong to the same instrumented sampler.
+  let samplerPassProgress = false;
   // History-calibrated wall-clock estimate for this render (#3801), stamped on
   // the job by generateVideo. Repeated on every progress frame so a client that
   // subscribed mid-render still learns it, and so the estimate can't be lost to
@@ -201,6 +243,25 @@ export function makeVideoGenLineHandler({ job, jobId, pythonNoiseRe }) {
     }
     // Heartbeat for the queue's idle watchdog (see imageGen/local.js).
     videoGenEvents.emit('activity', { generationId: jobId });
+    if (line.startsWith(SAMPLER_PASS_LINE_PREFIX)) {
+      const pass = parseSamplerPassLine(line);
+      // Malformed payload — fall through to raw-logging (same as RUNTIME: above).
+      if (!pass) return false;
+      // From here on this render reports whole-render sampler progress itself;
+      // the per-pass tqdm bars it still prints would restart at 0% each pass.
+      samplerPassProgress = true;
+      currentPhase = 'sampling';
+      isDownloading = false;
+      const message = formatSamplerPassMessage(pass);
+      if (pass.overall == null) {
+        // Unknown pass total: name the pass, claim no whole-render percentage.
+        emitStatus(message);
+        return true;
+      }
+      broadcastSse(job, { type: 'progress', progress: pass.overall, message, phase: currentPhase });
+      videoGenEvents.emit('progress', { generationId: jobId, progress: pass.overall, message, phase: currentPhase, ...etaField() });
+      return true;
+    }
     if (line.startsWith('STATUS:')) {
       // Mirrored to videoGenEvents by emitStatus so the mediaJobQueue SSE
       // dispatcher forwards it to the client. Without that, only STAGE:
@@ -270,6 +331,8 @@ export function makeVideoGenLineHandler({ job, jobId, pythonNoiseRe }) {
       return true;
     }
     const m = line.match(/(\d+)%\|/);
+    // Structured pass progress owns the sampler; a raw per-pass bar is noise.
+    if (m && samplerPassProgress && !isDownloading) return true;
     if (m) {
       const pct = parseInt(m[1], 10) / 100;
       // Check for byte sizes in tqdm bars (e.g., "50%|█████     | 1.00G/2.00G")
