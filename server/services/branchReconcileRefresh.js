@@ -14,6 +14,7 @@ export async function refreshBranchReconcileInventory(appId) {
   if (!claimOwners) throw ownersError ?? new ServerError('Repository ownership state unavailable', { status: 503 });
   const result = await reconcile(app.repoPath, {
     appId, cleanup: false, reapSuperseded: false, reapRemotes: false,
+    checkNotPlannedClaims: true,
     activeAgentIds,
     claimOwners,
     forgeAccount: app.forgeAccount || null,
