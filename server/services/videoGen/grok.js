@@ -38,6 +38,7 @@ import { cliPromptImageName, stageCliPromptImages } from '../imageGen/inputImage
 import { noImageReason, deriveAspectRatio, configuredAspectRatio } from '../imageGen/grok.js';
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { grokVideoBillableUnits, grokVideoResolution, resolveGrokDuration } from '../../lib/grokVideoClip.js';
+import { runGrokDurationChain } from './grokChain.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import { probeVideoDuration, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
@@ -214,7 +215,13 @@ export function grokVideoSentPrompt({
   };
 }
 
-export const generateVideo = (params) => preparations.run(params, generateVideoPrepared);
+const renderOneGrokClip = (params) => preparations.run(params, generateVideoPrepared);
+
+export const generateVideo = (params) => (
+  Array.isArray(params?.chainDurations) && params.chainDurations.length > 1
+    ? runGrokDurationChain(params, renderOneGrokClip)
+    : renderOneGrokClip(params)
+);
 
 async function generateVideoPrepared({
   grokPath, aspectRatio, prompt = '', negativePrompt, width, height,
@@ -225,6 +232,7 @@ async function generateVideoPrepared({
   promptAdditions = [],
   guidanceImagePath = null, referenceImagePaths = [],
   castReferences = [], startFrameLayout = false,
+  hidden = false,
 }) {
   // Fail fast, before any scratch dir or agent turn, when the CLI's tool catalog is unknown.
   const catalog = await detectGrokCatalog({ bin: grokPath });
@@ -284,6 +292,7 @@ async function generateVideoPrepared({
     filename,
     createdAt: new Date().toISOString(),
     mode: sourceImagePath ? 'image' : 'text',
+    ...(hidden ? { hidden: true } : {}),
     ...storyboardGuidanceMeta(guidanceImagePath, referenceImagePaths),
     ...(sourceImagePath && !guidanceImagePath && castReferences.length
       ? { castReferenceFiles: castReferences.map((ref) => basename(ref.path)), ...(startFrameLayout ? { startFrameLayout: true } : {}) } : {}),

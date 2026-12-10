@@ -29,7 +29,7 @@ import { isDefaultA2vLoraStages } from '../../lib/videoLoraStageValidation.js';
  */
 
 import { RENDER_TARGET, normalizeRenderPinValue } from '../../lib/renderTargets.js';
-import { nearestGrokDuration } from '../../lib/grokVideoClip.js';
+import { planGrokClipDurations } from '../../lib/grokVideoClip.js';
 import { nearestReactorAspect } from '../../lib/reactorVideoClip.js';
 import { getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
 import { getHiggsfieldVideoModel } from '../../lib/higgsfieldVideoModels.js';
@@ -120,13 +120,12 @@ export function resolveVideoBackendPin(project, settings, { target = RENDER_TARG
  * routes/videoGen.js enqueues. videoGen/grok.js reads the same
  * `settings.imageGen.grok` slice the image path does — one CLI, one config.
  *
- * Clip length crosses a contract boundary here: every other surface authors a
- * duration in the local lane's continuous seconds, while Grok delivers 6s or
- * 10s and nothing else (measured — see lib/grokVideoClip.js). Without the
- * translation a 10s scene would silently come back 6s, because grok.js defaults
- * anything undeliverable to its 6s minimum. `nearestGrokDuration` rounds UP to
- * the shortest clip that still covers the request, which is free: a shorter
- * request costs the same wall clock and returns the same footage.
+ * Clip length crosses a contract boundary here. Other surfaces author a
+ * duration in continuous seconds, while Grok delivers 6, 10, or 15 seconds
+ * (see lib/grokVideoClip.js). A request that fits in one clip rounds up.
+ * A longer request, such as a 30s video commission, is `chainDurations`:
+ * each later clip starts from the previous clip's last frame and the clips
+ * are stitched. `duration` stays the first clip's length.
  *
  * Returns only the keys that are grok-specific, so a caller merges it over its
  * own params rather than being handed a whole job. That matters for geometry:
@@ -137,11 +136,13 @@ export function resolveVideoBackendPin(project, settings, { target = RENDER_TARG
  */
 export function grokVideoJobParams(settings, { sourceImagePath = null, durationSeconds } = {}) {
   const grok = settings?.imageGen?.grok || {};
+  const chainDurations = planGrokClipDurations(durationSeconds);
   return {
     mode: VIDEO_GEN_MODE.GROK,
     videoMode: sourceImagePath ? 'image' : 'text',
     grokPath: grok.grokPath,
-    duration: nearestGrokDuration(durationSeconds),
+    duration: chainDurations[0],
+    ...(chainDurations.length > 1 ? { chainDurations } : {}),
     ...(grok.aspectRatio ? { aspectRatio: grok.aspectRatio } : {}),
   };
 }

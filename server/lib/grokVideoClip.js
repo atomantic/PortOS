@@ -37,6 +37,30 @@ export const nearestGrokDuration = (requested) => {
   return GROK_VIDEO_DURATIONS.find((d) => d >= n) ?? GROK_VIDEO_DURATIONS[GROK_VIDEO_DURATIONS.length - 1];
 };
 
+/** Longest chain one Grok job will render. Four 15s clips cover up to 60s. */
+export const GROK_CHAIN_MAX_CLIPS = 4;
+
+/**
+ * Lengths that cover `requested` seconds. One clip when it fits in 15s.
+ * A longer ask, such as a 30s video commission, is back-to-back 15s clips.
+ * The last clip rounds up to a length Grok delivers.
+ * @param {number|string} requested
+ * @returns {number[]}
+ */
+export function planGrokClipDurations(requested) {
+  const longest = GROK_VIDEO_DURATIONS[GROK_VIDEO_DURATIONS.length - 1];
+  const n = typeof requested === 'number' || typeof requested === 'string' ? Number(requested) : NaN;
+  if (!Number.isFinite(n) || n <= longest) return [nearestGrokDuration(requested)];
+  const clips = [];
+  let remaining = n;
+  while (remaining > longest && clips.length < GROK_CHAIN_MAX_CLIPS - 1) {
+    clips.push(longest);
+    remaining -= longest;
+  }
+  if (clips.length < GROK_CHAIN_MAX_CLIPS) clips.push(nearestGrokDuration(remaining));
+  return clips;
+}
+
 /**
  * Billable units for one accepted Grok video. Text-to-video generates a base still then feeds it to
  * `image_to_video`; image-to-video already has one, so no generated image is billed. Delivered

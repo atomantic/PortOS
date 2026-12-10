@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   GROK_VIDEO_DURATIONS, GROK_VIDEO_DEFAULT_DURATION, resolveGrokDuration, nearestGrokDuration,
-  grokVideoBillableUnits,
+  planGrokClipDurations, grokVideoBillableUnits,
 } from './grokVideoClip.js';
 
 describe('grokVideoClip', () => {
@@ -56,6 +56,14 @@ describe('nearestGrokDuration — translating another backend\'s continuous leng
   it('clamps a request longer than the longest clip', () => {
     expect(nearestGrokDuration(30)).toBe(15);
     expect(nearestGrokDuration(600)).toBe(15);
+  });
+
+  it('splits a request longer than one clip into 15s pieces', () => {
+    expect(planGrokClipDurations(8)).toEqual([10]);
+    expect(planGrokClipDurations(15)).toEqual([15]);
+    expect(planGrokClipDurations(30)).toEqual([15, 15]);
+    expect(planGrokClipDurations(45)).toEqual([15, 15, 15]);
+    expect(planGrokClipDurations(90)).toEqual([15, 15, 15, 15]);
   });
 
   it('accepts a numeric string', () => {

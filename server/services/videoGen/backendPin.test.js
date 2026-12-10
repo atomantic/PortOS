@@ -189,6 +189,8 @@ describe('grokVideoJobParams', () => {
     expect(grokVideoJobParams(grokOn, { durationSeconds: 8 }).duration).toBe(10);
     expect(grokVideoJobParams(grokOn, { durationSeconds: 4 }).duration).toBe(6);
     expect(grokVideoJobParams(grokOn, { durationSeconds: 30 }).duration).toBe(15);
+    expect(grokVideoJobParams(grokOn, { durationSeconds: 30 }).chainDurations).toEqual([15, 15]);
+    expect(grokVideoJobParams(grokOn, { durationSeconds: 8 }).chainDurations).toBeUndefined();
   });
 
   it('defaults the clip length when none is given', () => {
