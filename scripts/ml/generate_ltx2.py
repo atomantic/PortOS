@@ -1921,6 +1921,147 @@ def _configure_video_output(pipe, args: argparse.Namespace) -> None:
         args.native_silent_video = True
 
 
+SAMPLER_PASS_LINE_PREFIX = "SAMPLERPASS:"
+TWO_STAGE_PASS_LABELS = ("First pass", "Refinement pass")
+
+
+def two_stage_sampler_plan(stage1_steps, stage2_steps) -> list:
+    """Effective step count of each two-stage sampler pass, ``None`` when unknown.
+
+    Stage 1 runs the requested step count. Stage 2 runs the tail of the pin's
+    ``STAGE_2_SIGMAS`` table: every supported pin (the legacy head slice and the
+    newer ``shorten_schedule(..., keep="tail")``) yields ``min(steps, table)``
+    steps, or the whole table when no count was requested. A pin without that
+    table leaves the refinement total unknown rather than guessed.
+    """
+    first = stage1_steps if isinstance(stage1_steps, int) and stage1_steps > 0 else None
+    try:
+        from ltx_pipelines_mlx.scheduler import STAGE_2_SIGMAS
+        table_steps = len(STAGE_2_SIGMAS) - 1
+    except Exception:
+        table_steps = None
+    if not isinstance(table_steps, int) or table_steps <= 0:
+        refine = None
+    elif not stage2_steps or stage2_steps < 0:
+        refine = table_steps
+    else:
+        refine = min(stage2_steps, table_steps)
+    return [first, refine]
+
+
+def emit_sampler_pass(payload: dict) -> None:
+    """SAMPLERPASS: line — named sampler pass plus whole-render sampler progress.
+
+    ``overall`` is the fraction of ALL planned sampler steps completed, or
+    ``None`` when any pass total is unknown; PortOS then shows the named pass
+    without a whole-render percentage instead of a misleading one. The leading
+    newline terminates any tqdm bar still mid-line on stderr (tqdm redraws with
+    a bare carriage return), so the marker always starts its own line.
+    """
+    print(f"\n{SAMPLER_PASS_LINE_PREFIX}{json.dumps(payload, separators=(',', ':'))}", file=sys.stderr, flush=True)
+
+
+def _install_two_stage_pass_progress(plan: list):
+    """Report each two-stage sampler pass as one stage of a whole render.
+
+    The pipeline prints one tqdm bar per pass, each running 0→100%, so a raw
+    reading jumps from 100% back to 0% at the refinement pass. Both pins call
+    ``guided_denoise_loop`` (stage 1) and ``denoise_loop`` (stage 2) through the
+    names imported into ``ltx_pipelines_mlx.ti2vid_two_stages``; each call there
+    is one pass. A call's own ``sigmas`` is its effective schedule, and the
+    sampler module's ``tqdm`` iterator is the per-step boundary. Instrumentation
+    is best-effort: a pin without these seams keeps its raw tqdm progress.
+    """
+    try:
+        two_stages = importlib.import_module("ltx_pipelines_mlx.ti2vid_two_stages")
+        from ltx_pipelines_mlx.utils import samplers
+    except Exception:
+        return lambda: None
+    loop_names = [name for name in ("guided_denoise_loop", "denoise_loop") if callable(getattr(two_stages, name, None))]
+    if not loop_names or not callable(getattr(samplers, "tqdm", None)):
+        return lambda: None
+
+    plan = list(plan)
+    state = {"pass": 0, "overall": 0.0}
+    original_tqdm = samplers.tqdm
+    originals = {name: getattr(two_stages, name) for name in loop_names}
+
+    def report(index: int, step: int) -> None:
+        passes = max(len(plan), index + 1)
+        steps = plan[index] if index < len(plan) else None
+        totals = [plan[i] if i < len(plan) else None for i in range(passes)]
+        overall = None
+        if all(isinstance(total, int) and total > 0 for total in totals):
+            done = sum(totals[:index]) + min(step, totals[index])
+            # A pass whose effective schedule differs from the plan re-bases
+            # the total; never let that read as the render going backwards.
+            overall = max(state["overall"], done / sum(totals))
+            state["overall"] = overall
+        label = TWO_STAGE_PASS_LABELS[index] if index < len(TWO_STAGE_PASS_LABELS) else f"Pass {index + 1}"
+        emit_sampler_pass({"pass": index + 1, "passes": passes, "label": label,
+                           "step": step, "steps": steps, "overall": overall})
+
+    def wrap(original):
+        def loop(*args, **kwargs):
+            index = state["pass"]
+            state["pass"] += 1
+            try:
+                effective = len(kwargs.get("sigmas")) - 1
+            except TypeError:
+                effective = None
+            if isinstance(effective, int) and effective > 0:
+                while len(plan) <= index:
+                    plan.append(None)
+                plan[index] = effective
+            counted = {"bar": False}
+
+            def counting_tqdm(*bar_args, **bar_kwargs):
+                bar = original_tqdm(*bar_args, **bar_kwargs)
+                # Only the pass's outer step bar counts; a nested helper bar
+                # inside the same loop is passed through untouched.
+                if counted["bar"]:
+                    return bar
+                counted["bar"] = True
+
+                def steps():
+                    done = 0
+                    for item in bar:
+                        yield item
+                        # Resumed only once the loop asks for the next step,
+                        # so the previous step's denoise has completed.
+                        done += 1
+                        report(index, done)
+                return steps()
+
+            report(index, 0)
+            samplers.tqdm = counting_tqdm
+            try:
+                return original(*args, **kwargs)
+            finally:
+                samplers.tqdm = original_tqdm
+        loop.__wrapped__ = original
+        return loop
+
+    for name, original in originals.items():
+        setattr(two_stages, name, wrap(original))
+
+    def restore():
+        for name, original in originals.items():
+            if getattr(getattr(two_stages, name, None), "__wrapped__", None) is original:
+                setattr(two_stages, name, original)
+        samplers.tqdm = original_tqdm
+
+    return restore
+
+
+def _run_with_two_stage_pass_progress(plan: list, render):
+    restore = _install_two_stage_pass_progress(plan)
+    try:
+        return render()
+    finally:
+        restore()
+
+
 def run_two_stage(args: argparse.Namespace, image: str | None = None, reference: str | None = None) -> str:
     """T2V/I2V path that honors CFG via the dgrauet two-stage pipeline."""
     TwoStagePipeline = _resolve_pipeline("TI2VidTwoStagesPipeline", "TwoStagePipeline")
@@ -1950,22 +2091,25 @@ def run_two_stage(args: argparse.Namespace, image: str | None = None, reference:
     # _two_stage_teacache_kwargs. {} on every non-profile render, so a quality
     # render calls generate_and_save with exactly the arguments it always did.
     teacache_kwargs = _two_stage_teacache_kwargs(pipe.generate_and_save, args)
+    stage1_steps = args.steps if args.steps is not None else 30
+    sampler_plan = two_stage_sampler_plan(stage1_steps, args.stage2_steps)
     def generate():
-        return _run_with_ltx_stepwise_preview(pipe, args, lambda: pipe.generate_and_save(
-            prompt=args.prompt,
-            output_path=args.output,
-            height=args.height,
-            width=args.width,
-            num_frames=args.num_frames,
-            seed=args.seed,
-            stage1_steps=args.steps if args.steps is not None else 30,
-            stage2_steps=args.stage2_steps,
-            cfg_scale=args.cfg_scale if args.cfg_scale is not None else 3.0,
-            **teacache_kwargs,
-            **_image_conditioning_kwargs(pipe.generate_and_save, image, args.image_strength,
-                                         args.i2v_reference_mode),
-            **_rate_kwargs(pipe.generate_and_save, args.fps),
-        ))
+        return _run_with_ltx_stepwise_preview(pipe, args, lambda: _run_with_two_stage_pass_progress(
+            sampler_plan, lambda: pipe.generate_and_save(
+                prompt=args.prompt,
+                output_path=args.output,
+                height=args.height,
+                width=args.width,
+                num_frames=args.num_frames,
+                seed=args.seed,
+                stage1_steps=stage1_steps,
+                stage2_steps=args.stage2_steps,
+                cfg_scale=args.cfg_scale if args.cfg_scale is not None else 3.0,
+                **teacache_kwargs,
+                **_image_conditioning_kwargs(pipe.generate_and_save, image, args.image_strength,
+                                             args.i2v_reference_mode),
+                **_rate_kwargs(pipe.generate_and_save, args.fps),
+            )))
     if reference is None:
         return generate()
     from ltx25_reference import reference_sheet_conditioning

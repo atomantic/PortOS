@@ -265,6 +265,75 @@ describe('makeVideoGenLineHandler', () => {
     expect(frame.totalBytes).toBeCloseTo(2.0 * 1024 ** 3, -5);
   });
 
+  // A representative two-stage LTX worker transcript (#22207): tqdm redraws with
+  // a bare carriage return, so the child output is split on [\n\r]+ exactly as
+  // renderChildProtocol.js does before each line reaches the handler.
+  const twoPassTranscript = (overall) => [
+    'STAGE:1:STEP:1:1:Loaded',
+    'STATUS:Generating with CFG…',
+    `SAMPLERPASS:{"pass":1,"passes":2,"label":"First pass","step":0,"steps":2,"overall":${overall(0)}}`,
+    'Denoising (guided):   0%|          | 0/2 [00:00<?, ?it/s]',
+    `\nSAMPLERPASS:{"pass":1,"passes":2,"label":"First pass","step":1,"steps":2,"overall":${overall(1)}}`,
+    '\rDenoising (guided):  50%|█████     | 1/2 [00:10<00:10, 10.0s/it]',
+    `\nSAMPLERPASS:{"pass":1,"passes":2,"label":"First pass","step":2,"steps":2,"overall":${overall(2)}}`,
+    '\rDenoising (guided): 100%|██████████| 2/2 [00:20<00:00, 10.0s/it]\n',
+    `SAMPLERPASS:{"pass":2,"passes":2,"label":"Refinement pass","step":0,"steps":2,"overall":${overall(2)}}`,
+    'Denoising:   0%|          | 0/2 [00:00<?, ?it/s]',
+    `\nSAMPLERPASS:{"pass":2,"passes":2,"label":"Refinement pass","step":1,"steps":2,"overall":${overall(3)}}`,
+    '\rDenoising:  50%|█████     | 1/2 [00:05<00:05, 5.0s/it]',
+    `\nSAMPLERPASS:{"pass":2,"passes":2,"label":"Refinement pass","step":2,"steps":2,"overall":${overall(4)}}`,
+    '\rDenoising: 100%|██████████| 2/2 [00:10<00:00, 5.0s/it]\n',
+  ].join('\n').split(/[\n\r]+/);
+
+  it('turns two sampler passes into one monotonic render progression on both wires', () => {
+    const lines = twoPassTranscript((done) => done / 4);
+    for (const line of lines) expect(handle(line)).toBe(true);
+    const sampling = (frames) => frames.filter((f) => f.phase === 'sampling').map((f) => f.progress);
+    const sseProgress = sampling(sseFrames().filter((f) => f.type === 'progress'));
+    const queueProgress = sampling(eventsOfType('progress'));
+    // Every raw tqdm bar (each restarting at 0%) is suppressed once structured
+    // pass progress is reported; only the aggregate reaches either consumer.
+    expect(sseProgress).toEqual([0, 0.25, 0.5, 0.5, 0.75, 1]);
+    expect(queueProgress).toEqual(sseProgress);
+    // The hand-off to the refinement pass is named, not a silent restart.
+    const messages = eventsOfType('progress').filter((e) => e.phase === 'sampling').map((e) => e.message);
+    expect(messages).toEqual([
+      'First pass 1/2 · step 0/2', 'First pass 1/2 · step 1/2', 'First pass 1/2 · step 2/2',
+      'Refinement pass 2/2 · step 0/2', 'Refinement pass 2/2 · step 1/2', 'Refinement pass 2/2 · step 2/2',
+    ]);
+    // The final sampler 100% is still a running progress frame; completion is
+    // only ever the separate terminal event finalizeGeneratedVideo emits.
+    expect(emitted.some((e) => e.type === 'completed')).toBe(false);
+    expect(sseFrames().some((f) => f.type === 'complete')).toBe(false);
+  });
+
+  it('names the pass without a whole-render percentage when a total is unknown', () => {
+    const lines = twoPassTranscript(() => 'null');
+    for (const line of lines) expect(handle(line)).toBe(true);
+    expect(sseFrames().filter((f) => f.phase === 'sampling' && f.type === 'progress')).toEqual([]);
+    expect(eventsOfType('progress').filter((e) => e.phase === 'sampling')).toEqual([]);
+    expect(eventsOfType('status')).toContainEqual({ generationId: 'job-12345678', message: 'Refinement pass 2/2 · step 1/2', phase: 'sampling' });
+  });
+
+  it('keeps raw tqdm progress for runners that never report sampler passes', () => {
+    handle('Denoising:  50%|█████     | 1/2');
+    expect(eventsOfType('progress')).toContainEqual({ generationId: 'job-12345678', progress: 0.5, phase: 'starting' });
+  });
+
+  it.each([
+    'SAMPLERPASS:not json',
+    'SAMPLERPASS:{"pass":3,"passes":2,"step":0,"steps":2,"overall":0}',
+    'SAMPLERPASS:{"pass":1,"passes":2,"step":-1,"steps":2,"overall":0}',
+    'SAMPLERPASS:{"pass":1,"passes":2,"step":0,"steps":0,"overall":0}',
+    'SAMPLERPASS:{"pass":1,"passes":2,"step":0,"steps":2,"overall":1.5}',
+  ])('raw-logs a malformed sampler pass line instead of reporting it: %s', (line) => {
+    expect(handle(line)).toBe(false);
+    expect(eventsOfType('progress')).toEqual([]);
+    // A malformed marker does not switch off raw tqdm progress either.
+    handle('Denoising:  50%|█████     | 1/2');
+    expect(eventsOfType('progress')).toHaveLength(1);
+  });
+
   it('returns false for an unrecognized line (caller raw-logs it)', () => {
     expect(handle('🐍 some unexpected diagnostic')).toBe(false);
   });
