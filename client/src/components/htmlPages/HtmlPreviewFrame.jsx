@@ -10,8 +10,9 @@ const VIEWPORT_H = 800;
 
 /**
  * One generated page in an opaque-origin sandbox with a policy restricting resource loads.
+ * The expand button opens it full size here, or calls `onExpand` when the caller has its own player.
  */
-export default function HtmlPreviewFrame({ html, title, sandbox = 'allow-scripts' }) {
+export default function HtmlPreviewFrame({ html, title, sandbox = 'allow-scripts', onExpand }) {
   const wrapRef = useRef(null);
   const [width, setWidth] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -53,7 +54,7 @@ export default function HtmlPreviewFrame({ html, title, sandbox = 'allow-scripts
         )}
         <button
           type="button"
-          onClick={() => setExpanded(true)}
+          onClick={() => (onExpand ? onExpand() : setExpanded(true))}
           aria-label={`Open ${title} full size`}
           className="absolute right-2 top-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-port-border bg-port-card/90 text-gray-200 hover:border-port-accent hover:text-white"
         >

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from '../lib/router/index.js';
+import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const socketHandlers = vi.hoisted(() => new Map());
@@ -27,7 +27,12 @@ vi.mock('../services/apiHtmlPages.js', () => ({
 }));
 vi.mock('../lib/clipboard.js', () => ({ copyToClipboard: vi.fn(async () => true) }));
 vi.mock('../components/htmlPages/HtmlPreviewFrame', () => ({
-  default: ({ html, title }) => <div data-testid="frame" aria-label={title}>{html ? 'page' : 'empty'}</div>,
+  default: ({ html, title, onExpand }) => (
+    <div data-testid="frame" aria-label={title}>
+      {html ? 'page' : 'empty'}
+      {onExpand && <button type="button" onClick={onExpand} aria-label={`Open ${title} full size`}>open</button>}
+    </div>
+  ),
 }));
 
 // The real picker and its provider fetch are covered by their own suites; here it is two plain selects over what the page hands it.
@@ -325,6 +330,51 @@ describe('HtmlPages', () => {
     const comparison = await screen.findByRole('region', { name: 'Comparison' });
     expect(await within(comparison).findAllByTestId('frame')).toHaveLength(2);
     vi.unstubAllGlobals();
+  });
+
+  it('opens a page in the player at its own link, with its model, timing and prompt, and closes back to the gallery', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(cb) { this.cb = cb; }
+      observe() { this.cb([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    const page = { theme: 'One', passed: 6, total: 6, elapsedMs: 60_000, planElapsedMs: 5_000, bytes: 30_000, completionTokens: 1200, checks: [], finishedAt: '2026-11-22T11:40:00Z' };
+    listHtmlPageRuns.mockResolvedValue([run('film', 'example-a:7b', { storyChallenge: 'story-baseline-v3', pages: [page] })]);
+    getHtmlPageRun.mockResolvedValue({ ...run('film', 'example-a:7b', { storyChallenge: 'story-baseline-v3' }), pages: [{ ...page, html: '<!doctype html><html><head><title>Example Film</title></head><body></body></html>', prompt: 'the page prompt' }] });
+    render(
+      <MemoryRouter initialEntries={['/html-pages/gallery']}>
+        <Routes>
+          <Route path="/html-pages/gallery" element={<HtmlPages />} />
+          <Route path="/html-pages/gallery/:runId/:page" element={<HtmlPages />} />
+        </Routes>
+        <Probe />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Open example-a:7b — page 1 full size' }));
+    expect(screen.getByLabelText('path')).toHaveTextContent('/html-pages/gallery/film/1');
+    const player = await screen.findByRole('dialog', { name: 'Example Film' });
+    expect(within(player).getByRole('region', { name: 'Cassette player: Example Film' })).toBeInTheDocument();
+    expect(within(player).getByText('1m 5s')).toBeInTheDocument();
+    expect(within(player).getByText('1,200')).toBeInTheDocument();
+    expect(within(player).getByText('0:00')).toBeInTheDocument();
+    expect(within(player).getByText('the page prompt')).toBeInTheDocument();
+    expect(within(player).getByTitle('Example Film (example-a:7b — page 1)')).toHaveAttribute('allow', expect.stringContaining('autoplay'));
+    fireEvent.click(within(player).getByRole('button', { name: 'Copy link' }));
+    expect(copyToClipboard).toHaveBeenLastCalledWith(expect.stringMatching(/\/html-pages\/gallery\/film\/1$/), 'Link copied');
+    fireEvent.click(within(player).getByRole('button', { name: 'Close player' }));
+    expect(screen.getByLabelText('path')).toHaveTextContent(/^\/html-pages\/gallery$/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('retries a page that failed a check from its gallery card', async () => {
+    const withBytes = (r) => ({ ...r, pages: r.pages.map((p) => ({ ...p, bytes: 5000 })) });
+    listHtmlPageRuns.mockResolvedValue([withBytes(run('r1', 'example-a:7b'))]);
+    resumeHtmlPageRun.mockResolvedValue(withBytes({ ...run('r1', 'example-a:7b'), pages: [run('r1', 'x').pages[0], { ...run('r1', 'x').pages[1], passed: 6 }] }));
+    renderPage('/html-pages/gallery');
+    fireEvent.click(await screen.findByRole('button', { name: /Retry/ }));
+    await waitFor(() => expect(resumeHtmlPageRun).toHaveBeenCalledWith('r1', { silent: true }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull());
   });
 
   it('shows failed pages in the gallery even when the model produced no HTML', async () => {

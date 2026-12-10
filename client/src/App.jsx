@@ -453,6 +453,7 @@ const routeContent = (
           <Route path="html-pages" element={<HtmlPages />} />
           <Route path="html-pages/runs" element={<HtmlPages />} />
           <Route path="html-pages/gallery" element={<HtmlPages />} />
+          <Route path="html-pages/gallery/:runId/:page" element={<HtmlPages />} />
           <Route path="game" element={<Game />} />
           <Route path="game/:id" element={<Game />} />
           <Route path="wiki/:tab" element={<Wiki />} />
@@ -481,6 +482,7 @@ const routeContent = (
           <Route path="code-animation" element={<CodeAnimation />} />
           <Route path="code-animation/run" element={<CodeAnimation />} />
           <Route path="code-animation/gallery" element={<CodeAnimation />} />
+          <Route path="code-animation/gallery/films/:runId/:page" element={<CodeAnimation />} />
           <Route path="code-animation/drafts/:draftId" element={<CodeAnimation />} />
           <Route path="code-animation/:jobId" element={<CodeAnimation />} />
           <Route path="code-animation/production" element={<CodeAnimation />} />

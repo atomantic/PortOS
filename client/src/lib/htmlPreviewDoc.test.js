@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { previewDocument } from './htmlPreviewDoc.js';
+import { PLAYER_BRIDGE_SOURCE, previewDocument } from './htmlPreviewDoc.js';
 
 const policy = (doc) => /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(doc)?.[1] ?? '';
 
@@ -38,5 +38,14 @@ describe('previewDocument', () => {
       expect(csp.split('; ')).toContain(`${directive} 'none'`);
     }
     expect(csp).not.toMatch(/connect-src|https?:/);
+  });
+
+  it('adds the player bridge after the policy only when asked, leaving the page untouched', () => {
+    const page = '<!doctype html><html><head><title>x</title></head><body><button>Play</button></body></html>';
+    expect(previewDocument(page)).not.toContain(PLAYER_BRIDGE_SOURCE);
+    const out = previewDocument(page, { player: true });
+    expect(out.indexOf('Content-Security-Policy')).toBeLessThan(out.indexOf(PLAYER_BRIDGE_SOURCE));
+    expect(out.indexOf(PLAYER_BRIDGE_SOURCE)).toBeLessThan(out.indexOf('<title>'));
+    expect(out.replace(/<meta http-equiv="Content-Security-Policy"[^>]*><script>[\s\S]*?<\/script>/, '')).toBe(page);
   });
 });
