@@ -27,6 +27,13 @@ describe('persistent mind wake-signal settings', () => {
     expect(persistentMindWakeSignalsSchema.safeParse({ includeProviderUsage: 'true' }).success).toBe(false);
   });
 
+  it('seeds the requested Grok thresholds and preserves unrelated fields on partial edits', () => {
+    expect(createDefaultPersistentMindWakeSignals().grokVideoRule).toEqual({ normalAbove: 50, nearResetAtLeast: 5, withinHours: 24 });
+    expect(mergePersistentMindWakeSignals(undefined, { grokVideoRule: { withinHours: 12 } }).grokVideoRule)
+      .toEqual({ normalAbove: 50, nearResetAtLeast: 5, withinHours: 12 });
+    expect(persistentMindWakeSignalsSchema.safeParse({ grokVideoRule: { normalAbove: 100 } }).success).toBe(false);
+  });
+
   it('refuses unknown signals and out-of-range counts at the API boundary', () => {
     expect(persistentMindWakeSignalsSchema.safeParse({ signals: { other: { enabled: true } } }).success).toBe(false);
     expect(persistentMindWakeSignalsSchema.safeParse({ signals: { 'x-saved': { maxItems: 0 } } }).success).toBe(false);

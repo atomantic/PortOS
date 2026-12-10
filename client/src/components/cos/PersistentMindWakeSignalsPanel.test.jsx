@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
-const api = vi.hoisted(() => ({ getPersistentMindSignals: vi.fn(), updateCosConfig: vi.fn() }));
+const api = vi.hoisted(() => ({ getPersistentMindSignals: vi.fn(), updateCosConfig: vi.fn(), previewMindGrokVideoRule: vi.fn() }));
 vi.mock('../../services/apiAgents.js', () => api);
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: true }));
 vi.mock('../../services/socket', () => ({ default: socket }));
@@ -57,6 +57,21 @@ describe('PersistentMindWakeSignalsPanel', () => {
       persistentMindWakeSignals: { includeProviderUsage: true },
     }, { silent: true });
     await waitFor(() => expect(toggle).toBeChecked());
+  });
+
+  it('checks a saved Grok rule without granting or scheduling a render', async () => {
+    const user = userEvent.setup();
+    const rule = { normalAbove: 50, nearResetAtLeast: 5, withinHours: 24 };
+    api.getPersistentMindSignals.mockResolvedValue({ ...response(), grokVideoRule: rule });
+    api.previewMindGrokVideoRule.mockResolvedValue({
+      decision: 'matches', remaining: 5, resetsAt: '2026-12-11T06:00:00Z',
+    });
+    renderPanel();
+    expect(await screen.findByLabelText('More than (%)')).toHaveValue(50);
+    await user.click(screen.getByRole('button', { name: 'Check saved rule' }));
+    expect(await screen.findByText(/Matches the rule: 5% remaining/)).toBeInTheDocument();
+    expect(api.previewMindGrokVideoRule).toHaveBeenCalledOnce();
+    expect(api.updateCosConfig).not.toHaveBeenCalled();
   });
 
   it('saves a signal switch through the CoS config and reloads', async () => {

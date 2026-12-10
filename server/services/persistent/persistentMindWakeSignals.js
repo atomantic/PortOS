@@ -125,6 +125,7 @@ export async function readPersistentMindWakeSignalsPrompt(root) {
 // peer readings, external prose, ids, billing details, or any execution grant.
 async function readPersistentMindQuotaPrompt(root) {
   if (root?.config?.persistentMindWakeSignals?.includeProviderUsage !== true) return '';
+  const { grokVideoRule } = normalizePersistentMindWakeSignals(root.config.persistentMindWakeSignals);
   const { readLocalQuotaCards } = await import('../provider/providerQuotaShare.js');
   const { quotas } = await readLocalQuotaCards();
   const now = Date.now();
@@ -143,6 +144,8 @@ async function readPersistentMindQuotaPrompt(root) {
   return [
     '# Provider usage observations',
     'Read-only, last known values from this instance, for planning only. They may have changed and are not permission to spend. Grok Build observations do not verify the matching Grok Imagine video allowance; do not use them to authorize video.',
+    `Grok video planning threshold: more than ${grokVideoRule.normalAbove}% remaining${grokVideoRule.withinHours
+      ? `, or at least ${grokVideoRule.nearResetAtLeast}% with the reset within ${grokVideoRule.withinHours} hours` : ''}. This is not an execution grant.`,
     ...(lines.length ? lines : ['No saved subscription readings are available.']),
   ].join('\n');
 }

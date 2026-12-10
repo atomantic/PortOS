@@ -61,6 +61,8 @@ export const rehearseMindResponsibilities = (options = {}) => request('/cos/mind
 export const getPersistentMindContext = (options = {}) => request('/cos/mind/context', options);
 export const getPersistentMindTools = (options = {}) => request('/cos/mind/tools', options);
 export const getPersistentMindSignals = (options = {}) => request('/cos/mind/signals', options);
+export const previewMindGrokVideoRule = (options = {}) =>
+  request('/cos/mind/grok-video-rule/preview', { ...options, method: 'POST', body: '{}' });
 export const getPersistentMindJournal = ({ kind, status, ...options } = {}) => {
   const params = new URLSearchParams();
   if (kind) params.set('kind', kind);
