@@ -22,6 +22,11 @@ vi.mock('../services/runner.js', () => ({
 
 vi.mock('../services/apps.js', () => ({ getActiveApps: vi.fn(async () => []) }));
 vi.mock('../lib/spotlightIndexing.js', async (importOriginal) => ({ ...(await importOriginal()), checkSpotlightIndexing: vi.fn(async () => ({ supported: false })) }));
+vi.mock('../lib/backup/timeMachineQuickExclusions.js', () => ({
+  checkTimeMachineExclusions: vi.fn(async () => ({ supported: true, folders: [] })),
+  addTimeMachineExclusions: vi.fn(async () => ({ supported: true, folders: [] })),
+}));
+const timeMachine = await import('../lib/backup/timeMachineQuickExclusions.js');
 const apps = await import('../services/apps.js');
 const spotlight = await import('../lib/spotlightIndexing.js');
 
@@ -54,6 +59,18 @@ describe('system resources routes', () => {
     expect(dirs.slice(0, 4).map((d) => d.label)).toEqual(['PortOS', 'PortOS data', 'Example App', 'PortOS runtimes']);
     expect(dirs[2].path).toBe('/example/code/example-app');
     expect(dirs.filter((d) => d.kind === 'tool').map((d) => d.label)).toEqual(expect.arrayContaining(['Claude Code', 'Codex', 'OpenCode']));
+  });
+
+  it('checks exclusions explicitly and accepts only server-issued folder IDs for adding', async () => {
+    const base = '/api/system-resources/time-machine';
+    expect((await request(makeApp()).post(`${base}/check`).send({})).status).toBe(200);
+    expect(timeMachine.checkTimeMachineExclusions).toHaveBeenCalledTimes(1);
+    expect(timeMachine.addTimeMachineExclusions).not.toHaveBeenCalled();
+    expect((await request(makeApp()).post(`${base}/exclusions`).send({ ids: ['/example/cache'] })).status).toBe(400);
+    expect(timeMachine.addTimeMachineExclusions).not.toHaveBeenCalled();
+    const ids = ['a'.repeat(64)];
+    expect((await request(makeApp()).post(`${base}/exclusions`).send({ ids })).status).toBe(200);
+    expect(timeMachine.addTimeMachineExclusions).toHaveBeenCalledExactlyOnceWith(ids, expect.objectContaining({ installRoot: expect.any(String) }));
   });
 
   it('runs a fresh report only when explicitly requested', async () => {
