@@ -1,7 +1,8 @@
-import { afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { isInternalTaskId } from '../lib/taskParser.js';
+import { execGit } from '../lib/execGit.js';
 import { permitsNoChangeCompletion } from '../lib/noChangeCompletion.js';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -102,8 +103,14 @@ describe('Feature Agent lifecycle', () => {
     currentAgentId: null,
     git: { branchName: 'feature-agent/example', baseBranch: 'main' }
   };
+  const repoPath = join(tempRoot, 'example-repo');
   const worktree = join(tempRoot, 'cos', 'feature-agents', agent.id, 'worktree');
   const liveRun = { id: 'agent-lifecycle', taskId: 'queued-lifecycle', status: 'running', metadata: { featureAgentId: agent.id, featureAgentRun: true } };
+
+  beforeAll(async () => {
+    mkdirSync(repoPath);
+    await execGit(['init', '--initial-branch=main'], repoPath);
+  });
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -112,7 +119,7 @@ describe('Feature Agent lifecycle', () => {
     getAgents.mockResolvedValue([]);
     deleteTask.mockResolvedValue({ success: true });
     removePersistentWorktree.mockResolvedValue(undefined);
-    getAppById.mockResolvedValue({ repoPath: join(tempRoot, 'example-repo') });
+    getAppById.mockResolvedValue({ repoPath });
   });
 
   it('starts a new scheduled agent and wakes normal admission after saving it', async () => {
@@ -176,8 +183,12 @@ describe('Feature Agent lifecycle', () => {
     expect(createPersistentWorktree).not.toHaveBeenCalled();
   });
 
-  it('keeps the draft and returns an actionable start error if the app lacks a local checkout', async () => {
-    getAppById.mockResolvedValue(null);
+  it.each([
+    ['missing app', null],
+    ['missing checkout', { repoPath: join(tempRoot, 'missing-repo') }],
+    ['non-Git directory', { repoPath: tempRoot }],
+  ])('keeps the draft and returns an actionable start error for a %s', async (_reason, app) => {
+    getAppById.mockResolvedValue(app);
     const created = await createFeatureAgent({ name: 'New Feature', appId: agent.appId, startOnCreate: true });
     expect(created.status).toBe('draft');
     expect(created.startError).toMatch(/Configure it in Apps/);
@@ -190,7 +201,7 @@ describe('Feature Agent lifecycle', () => {
     [{ defaultOpenPR: true, defaultUseWorktree: false, defaultPrCompletion: 'merge-on-green' }, true, 'merge-on-green'],
   ])('pins app workflow %j onto the ordinary task and leaves the legacy checkout intact', async (settings, openPR, prCompletion) => {
     mkdirSync(worktree, { recursive: true });
-    getAppById.mockResolvedValue({ id: agent.appId, repoPath: join(tempRoot, 'example-repo'), ...settings });
+    getAppById.mockResolvedValue({ id: agent.appId, repoPath, ...settings });
     addTask.mockImplementation(async task => task);
     const result = await queueFeatureAgentTask(generateTaskFromFeatureAgent(agent));
     expect(result.task.metadata).toMatchObject({ featureAgentWorkspace: 'task', useWorktree: true, openPR, prCompletion });
@@ -204,7 +215,7 @@ describe('Feature Agent lifecycle', () => {
   });
 
   it('does not silently turn a shared-checkout app into a direct-merge feature run', async () => {
-    getAppById.mockResolvedValue({ repoPath: '/repo', defaultUseWorktree: false, defaultOpenPR: false });
+    getAppById.mockResolvedValue({ repoPath, defaultUseWorktree: false, defaultOpenPR: false });
     expect(await queueFeatureAgentTask(generateTaskFromFeatureAgent(agent)))
       .toMatchObject({ reason: expect.stringMatching(/Enable the worktree default/) });
     expect(addTask).not.toHaveBeenCalled();

@@ -12,7 +12,7 @@ import { join } from 'path';
 import { existsSync } from 'fs';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { cosEvents } from './cos/cosEvents.js';
-import { ensureDir, PATHS, readJSONFile, atomicWrite, rmGuarded } from '../lib/fileUtils.js';
+import { ensureDir, expandHome, PATHS, readJSONFile, atomicWrite, rmGuarded } from '../lib/fileUtils.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { isPlainObject } from '../lib/objects.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
@@ -20,6 +20,7 @@ import { resolveManualTaskRunShape } from '../lib/prDisposition.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { isQueuedContinuation } from '../lib/agent/agentOutcome.js';
 import { getAppById } from './apps.js';
+import { isRepo } from './git/status.js';
 const DATA_DIR = PATHS.cos;
 const FA_FILE = join(DATA_DIR, 'feature-agents.json');
 const FA_DIR = join(DATA_DIR, 'feature-agents');
@@ -169,7 +170,8 @@ export async function deleteFeatureAgent(id) {
 
 async function featureAgentRunShape(appId) {
   const app = await getAppById(appId);
-  if (!app?.repoPath || app.isGitRepo === false) {
+  const repoPath = typeof app?.repoPath === 'string' ? expandHome(app.repoPath.trim()) : null;
+  if (!repoPath || app.isGitRepo === false || !(await isRepo(repoPath))) {
     throw new ServerError('The selected app has no local Git repository. Configure it in Apps, then try Start again.', { status: 409, code: 'FEATURE_AGENT_REPOSITORY_REQUIRED' });
   }
   const policy = resolveManualTaskRunShape(app);
