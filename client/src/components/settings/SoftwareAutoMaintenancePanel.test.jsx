@@ -74,7 +74,7 @@ describe('SoftwareAutoMaintenancePanel', () => {
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText(/Disabled/i)).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Automatic maintenance' })).not.toBeChecked();
     expect(screen.getByLabelText(/Minimum interval/i)).toHaveValue(24);
     expect(screen.getByLabelText(/Auto-repair Homebrew fallout/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Upgrade safe Homebrew formulae/i)).toBeInTheDocument();
@@ -99,12 +99,15 @@ describe('SoftwareAutoMaintenancePanel', () => {
     render(<SoftwareAutoMaintenancePanel />);
     fireEvent.click(await screen.findByRole('button', { name: /Automatic maintenance/i }));
 
-    fireEvent.click(screen.getByLabelText(/Disabled/i));
+    fireEvent.click(screen.getByRole('switch', { name: 'Automatic maintenance' }));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith(
       'softwareAutoMaintenance',
       expect.objectContaining({ enabled: true, minIntervalHours: 24 }),
       { silent: true },
     ));
+
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Automatic maintenance' })).toBeEnabled());
+    expect(screen.getByRole('switch', { name: 'Automatic maintenance' })).toBeChecked();
 
     const intervalInput = screen.getByLabelText(/Minimum interval/i);
     fireEvent.change(intervalInput, { target: { value: '2' } });
@@ -114,6 +117,19 @@ describe('SoftwareAutoMaintenancePanel', () => {
       expect.objectContaining({ minIntervalHours: 6 }),
       { silent: true },
     ));
+  });
+
+  it('restores the saved switch position when the update fails', async () => {
+    patchSettingsSlice.mockRejectedValueOnce(new Error('save failed'));
+    render(<SoftwareAutoMaintenancePanel />);
+    fireEvent.click(await screen.findByRole('button', { name: /Automatic maintenance/i }));
+
+    const control = screen.getByRole('switch', { name: 'Automatic maintenance' });
+    fireEvent.click(control);
+    expect(control).toBeDisabled();
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(control).not.toBeChecked();
+    expect(toast.error).toHaveBeenCalledWith('Could not save automatic maintenance: save failed');
   });
 
   it('shows live activity blockers, standby skip reason, last/next run times, and refreshes on socket events', async () => {
