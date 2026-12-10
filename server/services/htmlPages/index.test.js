@@ -233,6 +233,32 @@ describe('startRuns', () => {
     expect(peak).toBe(1);
   });
 
+  it('runs a hosted provider route alongside local-model runs, which still share the accelerator one at a time', async () => {
+    let releaseAccelerator;
+    const acceleratorFree = new Promise((resolve) => { releaseAccelerator = resolve; });
+    // The first local run holds the accelerator until the hosted run has finished.
+    claimHeavyLocalJob.mockImplementationOnce(async () => {
+      await acceleratorFree;
+      return { ok: true, release: vi.fn(async () => {}) };
+    });
+    generate.mockResolvedValue({ text: goodPage });
+    runPromptThroughProvider.mockImplementation(async ({ prompt }) => ({ text: isPlanRequest(prompt) ? PLAN : goodPage }));
+
+    const [local, splash, hosted] = await startRuns({
+      models: [model],
+      routes: [{ providerId: 'example-splash' }, { providerId: 'example-tui' }],
+      pages: PAGES.slice(0, 1),
+    });
+    expect(await settled(hosted.id)).toMatchObject({ status: 'complete' });
+    expect((await readRun(local.id)).status).toBe('queued');
+    expect((await readRun(splash.id)).status).toBe('queued');
+
+    releaseAccelerator();
+    await Promise.all([settled(local.id), settled(splash.id)]);
+    // Only the local model and the Splash-backed route asked for the accelerator.
+    expect(claimHeavyLocalJob.mock.calls.map(([args]) => args.id)).toEqual(['ollama/example-coder:7b', 'provider/inkling2-mini']);
+  });
+
   it('drains runs already created when a later createRun fails, then clears live activity', async () => {
     generate.mockResolvedValue({ text: goodPage });
     const persist = createRun.getMockImplementation();
