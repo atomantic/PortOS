@@ -42,7 +42,7 @@ export async function getRun(id, { includeDeleted = false } = {}) {
   return run;
 }
 
-export async function createRun({ backend, modelId, route = null, pageCount, themes, planPrompts = null, prompts = null, storyChallenge = null, allowTools = false, toolAccess = 'restricted' }) {
+export async function createRun({ backend, modelId, route = null, pageCount, themes, planPrompts = null, prompts = null, storyChallenge = null, storyTask = null, allowTools = false, toolAccess = 'restricted' }) {
   const now = new Date().toISOString();
   const run = {
     id: `htmlpages-${randomUUID()}`,
@@ -57,6 +57,8 @@ export async function createRun({ backend, modelId, route = null, pageCount, the
     planPrompts,
     ...(prompts ? { prompts } : {}),
     ...(storyChallenge ? { storyChallenge } : {}),
+    // A custom benchmark task's id, mode, length and labels, copied when the run starts.
+    ...(storyTask ? { storyTask } : {}),
     // `allowTools` is the stored choice. `toolAccess` is what this run actually used: full, restricted, or forced (OpenCode MTPLX).
     allowTools: allowTools === true,
     toolAccess,

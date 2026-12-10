@@ -65,7 +65,7 @@ vi.mock('../services/apiProviders.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'api-1', name: 'Example API' }),
 }));
-vi.mock('../services/apiHtmlPages.js', () => ({ listHtmlPageRuns: vi.fn(async () => []) }));
+vi.mock('../services/apiHtmlPages.js', () => ({ listHtmlPageRuns: vi.fn(async () => []), listHtmlStoryTasks: vi.fn(async () => ({ builtIn: [], tasks: [] })) }));
 vi.mock('../services/apiMusic.js', () => ({
   listMusicEngines: vi.fn().mockResolvedValue({ engines: [] }),
   previewMusicPrompt: vi.fn(),

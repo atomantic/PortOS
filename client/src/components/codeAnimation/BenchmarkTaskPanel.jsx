@@ -4,7 +4,9 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { listCodeAnimationTasks, startCodeAnimationTask } from '../../services/apiCodeAnimation.js';
-import { getHtmlPageRun, listHtmlPageRuns } from '../../services/apiHtmlPages.js';
+import { getHtmlPageRun, listHtmlPageRuns, listHtmlStoryTasks } from '../../services/apiHtmlPages.js';
+import BenchmarkTaskLibrary from '../htmlPages/BenchmarkTaskLibrary';
+import { HTML_BRIEF_MAX_CHARS } from '../../../../server/lib/htmlPageBench.js';
 import { isActiveRun } from '../htmlPages/RunStatusChip';
 import BenchmarkRunStatus from './BenchmarkRunStatus';
 import { buttonPrimary, buttonSecondary, inputClass, labelClass } from './codeAnimationFields';
@@ -13,8 +15,8 @@ const RUN_EVENTS = ['html-page-run:changed'];
 const FALLBACK_DURATIONS = [30, 60, 90, 150];
 
 // The row needs no generated HTML, plans or prompts.
-const summarizeRun = ({ id, status, modelId, route, storyChallenge, pageCount, progress, detail, error, createdAt, startedAt, finishedAt }) => (
-  { id, status, modelId, route, storyChallenge, pageCount, progress, detail, error, createdAt, startedAt, finishedAt }
+const summarizeRun = ({ id, status, modelId, route, storyChallenge, storyTask, pageCount, progress, detail, error, createdAt, startedAt, finishedAt }) => (
+  { id, status, modelId, route, storyChallenge, storyTask, pageCount, progress, detail, error, createdAt, startedAt, finishedAt }
 );
 const isNotFound = (error) => error?.status === 404 || error?.code === 'NOT_FOUND';
 
@@ -35,6 +37,25 @@ const readBenchmarkRuns = (queuedIds, shown) => async ({ reconcile, events, sign
   return shown.current.map((run) => byId.get(run.id) || run).filter((run) => !run.removed);
 };
 
+// The library lists story challenges; the panel runs Code Animation tasks. A built-in Last Resort challenge is its task at
+// one length, and a custom task is its own Code Animation task. Other built-in challenges are HTML Pages only.
+const LIBRARY_TASKS = [
+  { taskId: 'story-baseline-v4', pattern: /^story-baseline-v4-(\d+)s$/ },
+  { taskId: 'story-last-resort-variations-v3', pattern: /^story-last-resort-variations-v3-(\d+)s$/ },
+];
+const fromLibrary = (challenge) => {
+  if (challenge.custom) return { taskId: challenge.id, durationSec: challenge.durationSec };
+  for (const { taskId, pattern } of LIBRARY_TASKS) {
+    const match = pattern.exec(challenge.id);
+    if (match) return { taskId, durationSec: Number(match[1]) };
+  }
+  return null;
+};
+const toLibraryId = (taskId, durationSec) => {
+  const built = LIBRARY_TASKS.find((item) => item.taskId === taskId);
+  return built ? `${taskId}-${durationSec}s` : taskId;
+};
+
 /**
  * Starts The Last Resort benchmark without retyping the brief, and sets the
  * install-wide creative provider policy. The benchmark may use music tools. Picture stays procedural.
@@ -44,7 +65,8 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   const [taskId, setTaskId] = useState('story-baseline-v4');
   const [durationSec, setDurationSec] = useState(30);
   const [runPolicy, setRunPolicy] = useState('');
-  const [seed, setSeed] = useState('');
+  // Seed edits are kept per task, so switching tasks never sends one task's seed under another.
+  const [seeds, setSeeds] = useState({});
   const [starting, setStarting] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
   // Runs queued here stay listed after they finish so the result is visible on this page.
@@ -57,6 +79,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   });
   shown.current = benchmarkRuns || [];
 
+  const [library, setLibrary] = useState([]);
   useEffect(() => {
     let cancelled = false;
     listCodeAnimationTasks({ silent: true }).then((next) => {
@@ -64,12 +87,42 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
     }).catch(() => {
       if (!cancelled) toast.error('Could not load animation tasks');
     });
+    listHtmlStoryTasks({ silent: true }).then((next) => {
+      if (!cancelled) setLibrary([...next.builtIn.filter(fromLibrary), ...next.tasks]);
+    }).catch(() => {
+      if (!cancelled) toast.error('Could not load the task library');
+    });
     return () => { cancelled = true; };
   }, []);
+
+  const useLibraryTask = (id) => {
+    const picked = library.find((challenge) => challenge.id === id);
+    const target = picked && fromLibrary(picked);
+    if (!target) return;
+    setTaskId(target.taskId);
+    setDurationSec(target.durationSec);
+  };
+  // A saved or deleted task changes the runnable task list, which the server presents; read it again after this person's own change.
+  const refreshTasks = () => listCodeAnimationTasks({ silent: true }).then(setCatalog).catch(() => toast.error('Could not reload animation tasks'));
+  const taskSaved = (saved) => {
+    setLibrary((prev) => (prev.some(({ id }) => id === saved.id) ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved]));
+    refreshTasks().then(() => { setTaskId(saved.id); setDurationSec(saved.durationSec); });
+  };
+  const taskRemoved = (id) => {
+    setLibrary((prev) => prev.filter((c) => c.id !== id));
+    if (taskId === id) setTaskId('story-baseline-v4');
+    refreshTasks();
+  };
 
   const task = catalog?.tasks?.find((item) => item.id === taskId) || catalog?.tasks?.[0];
   const storedPolicy = catalog?.providerPolicy || 'local-free';
   const durations = task?.durations || FALLBACK_DURATIONS;
+  const seed = (task && seeds[task.id]) || '';
+  const setSeed = (value) => setSeeds((prev) => ({ ...prev, [task.id]: value }));
+  // A custom task runs at its own length; switching to one, or back, keeps the length offered.
+  useEffect(() => {
+    if (task?.durations && !task.durations.includes(durationSec)) setDurationSec(task.defaultDurationSec);
+  }, [task, durationSec]);
 
   const savePolicy = async (policy) => {
     setSavingPolicy(true);
@@ -141,9 +194,17 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
         </div>
       </div>
       {task?.summary && <p className="text-xs text-gray-300">{task.summary}</p>}
+      <BenchmarkTaskLibrary
+        challenges={library}
+        selectedId={task ? toLibraryId(task.id, durationSec) : null}
+        onUse={useLibraryTask}
+        onSaved={taskSaved}
+        onRemoved={taskRemoved}
+        seedMax={HTML_BRIEF_MAX_CHARS}
+      />
       {task?.acceptsSeed && (
         <div>
-          <label htmlFor="ca-benchmark-seed" className={labelClass}>Variation seed <span className="text-gray-600">(optional — blank uses the shipped Last Resort seed)</span></label>
+          <label htmlFor="ca-benchmark-seed" className={labelClass}>{task.custom ? 'Seed' : 'Variation seed'} <span className="text-gray-600">(optional — blank uses {task.custom ? 'the saved seed' : 'the shipped Last Resort seed'})</span></label>
           <textarea id="ca-benchmark-seed" rows={3} value={seed} onChange={(event) => setSeed(event.target.value)} className={`${inputClass} resize-y`} />
         </div>
       )}

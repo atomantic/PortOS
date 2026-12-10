@@ -20,7 +20,8 @@ export const pageTitle = (html) => {
 };
 
 function PlayerBody({ run, page, index, link }) {
-  const challenge = htmlStoryChallenge(run.storyChallenge);
+  // A custom task's length and title travel on the run, so a later edit or delete of the task never changes the player.
+  const challenge = htmlStoryChallenge(run.storyChallenge) || run.storyTask || null;
   const duration = challenge?.durationSec ?? null;
   const player = usePagePlayer(duration);
   const srcDoc = useMemo(() => previewDocument(page.html, { player: true }), [page.html]);

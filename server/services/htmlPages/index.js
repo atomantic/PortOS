@@ -25,6 +25,7 @@ import { splashHarnessTarget } from '../../lib/provider/splashHarnessContext.js'
 import {
   HTML_BRIEF_MAX_CHARS, HTML_PAGE_DEFAULT_BRIEFS, HTML_PAGES_MAX, htmlPagePlanPrompt, htmlPagePrompt, htmlPagePromptParts, extractHtmlDocument, extractHtmlPagePlan, scoreHtmlPage, scoreHtmlPages,
 } from '../../lib/htmlPageBench.js';
+import { getCustomChallenge, listCustomChallenges } from './customTasks.js';
 import { HTML_STORY_CHALLENGES, htmlStoryDirectedRenderPrompt, htmlStoryIsDirector, htmlStoryMusicChoice, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
 import { htmlPagesAllowToolsByDefault } from '../../lib/htmlPagesToolAccess.js';
 import { listRuntimeModels } from '../localModelAssessments.js';
@@ -106,7 +107,10 @@ export async function listSelectableModels() {
     // What the form starts with, and the fixed text PortOS adds around each brief, so the form can show the exact prompt that will be sent.
     defaultPages: [...HTML_PAGE_DEFAULT_BRIEFS],
     promptParts: htmlPagePromptParts(),
-    storyChallenges: HTML_STORY_CHALLENGES,
+    storyChallenges: [...HTML_STORY_CHALLENGES, ...await listCustomChallenges().catch((err) => {
+      console.log(`🧩 HTML pages: custom benchmark tasks not listed (${err.message})`);
+      return [];
+    })],
     pageCountMax: HTML_PAGES_MAX,
     briefMaxChars: HTML_BRIEF_MAX_CHARS,
   };
@@ -189,9 +193,20 @@ export async function startRuns({ models = [], routes = [], pages, storyChalleng
   }
   const resolvedRoutes = await Promise.all(routes.map(resolveRoute));
   // The exact planning request each page sends is recorded on the run, so a later change to the fixed text never rewrites what an old run was asked; the page request, which carries the model's plan, is recorded on each page.
-  const challenge = HTML_STORY_CHALLENGES.find(({ id }) => id === storyChallenge);
+  const challenge = storyChallenge == null ? null
+    : HTML_STORY_CHALLENGES.find(({ id }) => id === storyChallenge) || await getCustomChallenge(storyChallenge);
+  if (storyChallenge != null && !challenge) {
+    throw new ServerError('That benchmark task no longer exists', { status: 404, code: 'HTML_STORY_TASK_NOT_FOUND' });
+  }
+  if (challenge?.mode === 'fixed' && pages !== undefined) {
+    throw new ServerError('A locked-brief task takes no seed', { status: 400, code: 'HTML_STORY_SEED_FORBIDDEN' });
+  }
   const themes = challenge ? [pages?.[0] ?? challenge.brief] : pages;
-  const storyRequests = challenge ? htmlStoryRequests(storyChallenge, themes[0]) : null;
+  const storyRequests = challenge ? htmlStoryRequests(challenge, themes[0]) : null;
+  // A custom task is copied onto the run, so editing or deleting the task never changes how the run reads.
+  const storyTask = challenge?.custom
+    ? { id: challenge.id, mode: challenge.mode, durationSec: challenge.durationSec, label: challenge.label, runLabel: challenge.runLabel }
+    : null;
   const planPrompts = storyRequests ? (storyRequests.plan ? [storyRequests.plan] : null) : themes.map(htmlPagePlanPrompt);
   const runs = [];
   const targets = [
@@ -208,6 +223,7 @@ export async function startRuns({ models = [], routes = [], pages, storyChalleng
     const run = await createRun({
       ...target, pageCount: themes.length, themes, planPrompts,
       ...(storyRequests ? { storyChallenge, prompts: [storyRequests.render] } : {}),
+      ...(storyTask ? { storyTask } : {}),
     });
     liveRuns.set(run.id, { controller: new AbortController() });
     dispatch(run.id, local);
@@ -390,7 +406,7 @@ async function processRun(id, { usesAccelerator }) {
           planElapsedMs = Math.max(0, Date.now() - planStartedAt);
         }
         const savedPrompt = run.prompts?.[index];
-        const director = htmlStoryIsDirector(run.storyChallenge);
+        const director = run.storyTask ? run.storyTask.mode === 'director' : htmlStoryIsDirector(run.storyChallenge);
         const prompt = director
           ? (plan ? htmlStoryDirectedRenderPrompt(plan, savedPrompt) : null)
           : (planPrompt ? htmlPagePrompt(theme, plan) : (savedPrompt ?? htmlPagePrompt(theme)));

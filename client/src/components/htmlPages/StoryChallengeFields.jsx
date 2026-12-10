@@ -3,7 +3,7 @@ import { htmlStoryDirectedRenderPrompt, htmlStoryRequests } from '../../../../se
 /** Preview the exact fixed brief, or the two requests with a slot for the Director response. */
 export default function StoryChallengeFields({ challenge, seed, setSeed, problem, limit }) {
   const director = challenge.mode === 'director';
-  const requests = htmlStoryRequests(challenge.id, seed);
+  const requests = htmlStoryRequests(challenge, seed);
   return (
     <section className="space-y-2" aria-label="Animated story setup">
       {director ? (

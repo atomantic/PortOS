@@ -22,13 +22,24 @@ const api = vi.hoisted(() => ({
   startCodeAnimationTask: vi.fn(),
   patchSettingsSlice: vi.fn(),
   getSettings: vi.fn(),
+  listHtmlStoryTasks: vi.fn(async () => ({ builtIn: [], tasks: [] })),
+  createHtmlStoryTask: vi.fn(),
+  updateHtmlStoryTask: vi.fn(),
+  deleteHtmlStoryTask: vi.fn(),
 }));
 
 vi.mock('../../services/apiCodeAnimation.js', () => ({
   listCodeAnimationTasks: api.listCodeAnimationTasks,
   startCodeAnimationTask: api.startCodeAnimationTask,
 }));
-vi.mock('../../services/apiHtmlPages.js', () => ({ listHtmlPageRuns: api.listHtmlPageRuns, getHtmlPageRun: api.getHtmlPageRun }));
+vi.mock('../../services/apiHtmlPages.js', () => ({
+  listHtmlPageRuns: api.listHtmlPageRuns,
+  getHtmlPageRun: api.getHtmlPageRun,
+  listHtmlStoryTasks: api.listHtmlStoryTasks,
+  createHtmlStoryTask: api.createHtmlStoryTask,
+  updateHtmlStoryTask: api.updateHtmlStoryTask,
+  deleteHtmlStoryTask: api.deleteHtmlStoryTask,
+}));
 vi.mock('../../services/apiSystem.js', () => ({
   patchSettingsSlice: api.patchSettingsSlice,
   getSettings: api.getSettings,
@@ -107,5 +118,65 @@ describe('BenchmarkTaskPanel', () => {
     expect(api.getHtmlPageRun).toHaveBeenCalledTimes(2);
     await emitRun({ id: 'other' });
     expect(api.getHtmlPageRun).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs a task saved from the library at its own length, and lists the built-in briefs it can run', async () => {
+    const id = 'custom-0f8a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
+    const saved = { id, custom: true, mode: 'fixed', durationSec: 45, label: 'Paper Boats (45 s)', runLabel: 'Paper Boats', brief: 'Boats cross a flooded street.' };
+    const customRow = { id, label: 'Paper Boats', summary: 'Your task. Every model gets your locked brief.', acceptsSeed: false, assetMode: 'music', durations: [45], defaultDurationSec: 45, custom: true };
+    api.listCodeAnimationTasks.mockResolvedValueOnce(catalog).mockResolvedValue({ ...catalog, tasks: [...catalog.tasks, customRow] });
+    api.listHtmlStoryTasks.mockResolvedValue({
+      builtIn: [
+        { id: 'story-baseline-v4-60s', mode: 'fixed', durationSec: 60, label: 'The Last Resort: fixed benchmark (60 s)', brief: 'The Last Resort brief' },
+        { id: 'story-director-v1', mode: 'director', durationSec: 50, label: 'Animated story: model directs', brief: 'Invent a film.' },
+      ],
+      tasks: [],
+    });
+    api.listHtmlPageRuns.mockResolvedValue([]);
+    api.createHtmlStoryTask.mockResolvedValue(saved);
+    api.startCodeAnimationTask.mockResolvedValue({ runs: [], task: { label: 'Paper Boats' } });
+    const user = userEvent.setup();
+    renderPanel({ providerId: 'codex' });
+    await screen.findByRole('heading', { name: 'Benchmark task' });
+
+    await user.click(screen.getByText('Task library'));
+    const builtIn = screen.getByRole('region', { name: 'Built-in tasks' });
+    // HTML Pages-only challenges are not offered where they cannot run.
+    expect(within(builtIn).queryByText('Animated story: model directs')).toBeNull();
+    await user.click(within(builtIn).getByRole('button', { name: 'Use' }));
+    expect(screen.getByLabelText('Length')).toHaveProperty('value', '60');
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.type(screen.getByLabelText('Title'), 'Paper Boats');
+    await user.clear(screen.getByLabelText('Length (s)'));
+    await user.type(screen.getByLabelText('Length (s)'), '45');
+    await user.type(screen.getByLabelText('Brief'), 'Boats cross a flooded street.');
+    await user.click(screen.getByRole('button', { name: 'Save task' }));
+    expect(api.createHtmlStoryTask).toHaveBeenCalledWith({ title: 'Paper Boats', mode: 'fixed', durationSec: 45, brief: 'Boats cross a flooded street.' }, { silent: true });
+    const yours = screen.getByRole('region', { name: 'Your tasks' });
+    expect(await within(yours).findByRole('button', { name: 'Selected' })).toBeTruthy();
+    expect(screen.getByLabelText('Task')).toHaveProperty('value', id);
+
+    await user.click(screen.getByRole('button', { name: 'Run benchmark' }));
+    expect(api.startCodeAnimationTask).toHaveBeenCalledWith({ taskId: id, durationSec: 45, routes: [{ providerId: 'codex' }] }, { silent: true });
+  });
+
+  it('keeps a seed with its own task, so switching directed tasks never sends the other task\'s seed', async () => {
+    const id = 'custom-0f8a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
+    const customRow = { id, label: 'Paper Boats', summary: 'Your task.', acceptsSeed: true, assetMode: 'music', durations: [45], defaultDurationSec: 45, custom: true };
+    api.listCodeAnimationTasks.mockResolvedValue({ ...catalog, tasks: [...catalog.tasks, customRow] });
+    api.listHtmlPageRuns.mockResolvedValue([]);
+    api.startCodeAnimationTask.mockResolvedValue({ runs: [], task: { label: 'x' } });
+    const user = userEvent.setup();
+    renderPanel({ providerId: 'codex' });
+    await screen.findByRole('heading', { name: 'Benchmark task' });
+    await user.selectOptions(screen.getByLabelText('Task'), 'story-last-resort-variations-v3');
+    await user.type(screen.getByLabelText(/Variation seed/), 'A quieter factory.');
+    await user.selectOptions(screen.getByLabelText('Task'), id);
+    expect(screen.getByLabelText(/^Seed/)).toHaveProperty('value', '');
+    await user.click(screen.getByRole('button', { name: 'Run benchmark' }));
+    expect(api.startCodeAnimationTask).toHaveBeenLastCalledWith({ taskId: id, durationSec: 45, routes: [{ providerId: 'codex' }] }, { silent: true });
+    await user.selectOptions(screen.getByLabelText('Task'), 'story-last-resort-variations-v3');
+    expect(screen.getByLabelText(/Variation seed/)).toHaveProperty('value', 'A quieter factory.');
   });
 });

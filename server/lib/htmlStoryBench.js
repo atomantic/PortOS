@@ -244,6 +244,33 @@ const HTML_STORY_RETIRED = Object.freeze([
   },
 ]);
 
+/** Custom benchmark tasks the person writes: `custom-<uuid>`, from 5 s to 5 min. */
+export const HTML_STORY_CUSTOM_ID_RE = /^custom-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const HTML_STORY_CUSTOM_MIN_SEC = 5;
+export const HTML_STORY_CUSTOM_MAX_SEC = 300;
+
+const customPlanInstructions = (durationSec) => `Write the full standalone production prompt for a different model to execute, not the HTML or an outline of future work. Give the film a memorable short title. Keep the seed's story and intent. Lay out 5–7 contiguous, precisely timed beats covering the full 0.0–${durationSec}.0 s. In each beat say what changes in frame, what changes in sound, and which picture and sound events share an exact timestamp. Choose the music approach from the production contract (web-audio, supercollider, portos-music, or a combination; walzer is not available). Say which ids belong in window.__MUSIC_CHOICE__ and how the picture syncs to that music. Picture stays procedural drawing in the document. End with a short creative rubric that includes the quality of the music choice and the sync. Reply with just the production prompt, no code, preamble or fences.`;
+
+/**
+ * A stored custom task as a story challenge, shaped like the built-in ones. A locked brief (`fixed`) is sent as written;
+ * a seed (`director`) is planned by each model first, like the variations benchmark.
+ */
+export function htmlStoryCustomChallenge({ id, title, mode, durationSec, brief }) {
+  return {
+    id,
+    custom: true,
+    mode: mode === 'director' ? 'director' : 'fixed',
+    durationSec,
+    musicChoice: true,
+    label: `${title} (${durationSec} s)`,
+    runLabel: title,
+    brief,
+    ...(mode === 'director'
+      ? { seedNote: `Every model gets this seed and directs its own ${durationSec}-second film. Reset seed restores the saved seed.`, planInstructions: customPlanInstructions(durationSec) }
+      : {}),
+  };
+}
+
 /** The offered or retired challenge with this id, or null. */
 export const htmlStoryChallenge = (id) => HTML_STORY_CHALLENGES.find((c) => c.id === id) || HTML_STORY_RETIRED.find((c) => c.id === id) || null;
 
@@ -256,9 +283,9 @@ export const htmlStoryRunLabel = (id) => htmlStoryChallenge(id)?.runLabel ?? nul
 const outputRules = 'Reply with only the complete standalone HTML document, starting at <!doctype html>.';
 
 
-/** Capture both requests when queued. For a director-mode challenge, render is the fixed suffix after the model's plan. */
+/** Capture both requests when queued. `challenge` is an id or a challenge object (a custom task). For a director-mode challenge, render is the fixed suffix after the model's plan. */
 export function htmlStoryRequests(challenge, brief) {
-  const spec = htmlStoryChallenge(challenge);
+  const spec = typeof challenge === 'string' ? htmlStoryChallenge(challenge) : challenge;
   if (!spec) throw new Error(`Unknown HTML story challenge: ${challenge}`);
   const contract = htmlStoryContract({ durationSec: spec.durationSec, musicChoice: spec.musicChoice === true });
   const renderContract = `\n\nNon-negotiable delivery requirements:\n${contract}\n\n${outputRules}`;

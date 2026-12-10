@@ -1,5 +1,5 @@
 /**
- * HTML Pages bench API: installed models to pick from, queueing runs of the fixed creative brief, reading, resuming or deleting stored runs, and each page as a file.
+ * HTML Pages bench API: installed models to pick from, queueing runs of the fixed creative brief, reading, resuming or deleting stored runs, each page as a file, and custom benchmark tasks.
  */
 
 import { API_BASE, request } from './apiCore.js';
@@ -26,3 +26,15 @@ export const htmlPageFileUrl = (id, index) => `${API_BASE}/html-pages/runs/${enc
 
 export const getHtmlPageFilePath = (id, index, options) =>
   request(`/html-pages/runs/${encodeURIComponent(id)}/pages/${index}/path`, options);
+
+// The person's own benchmark tasks (story challenges), saved beside the built-in ones.
+export const listHtmlStoryTasks = (options) => request('/html-pages/tasks', options);
+
+export const createHtmlStoryTask = (task, options) =>
+  request('/html-pages/tasks', { method: 'POST', body: JSON.stringify(task), ...options });
+
+export const updateHtmlStoryTask = (id, task, options) =>
+  request(`/html-pages/tasks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(task), ...options });
+
+export const deleteHtmlStoryTask = (id, options) =>
+  request(`/html-pages/tasks/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
