@@ -934,6 +934,7 @@ describe('animated story challenges', () => {
     expect(requests.render).toContain('The Last Resort');
     expect(requests.render).toContain('EXECUTE LAST_RESORT');
     expect(requests.render).toContain('One look for the whole film');
+    expect(requests.render).toContain("drone's chevron and serial are part of the world");
     expect(requests.render).toContain('No people until the village');
     expect(requests.render).not.toMatch(/HUMAN CHILD|DEER 0\.91|point-cloud|tilt-shift|toy/);
     expect(requests.render).not.toContain('Last Light at Relay Nine');
