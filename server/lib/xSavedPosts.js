@@ -51,6 +51,12 @@ const SOFTWARE_HOSTS = Object.freeze([
   'arxiv.org', 'replicate.com', 'ollama.com', 'civitai.com',
 ]);
 const SOFTWARE_TEXT = /\b(open[- ]source|repo(?:sitory)?|github|npm i(?:nstall)?|pip install|brew install|cli\b|sdk\b|api\b|mcp\b|plugin|library|framework|released?|launch(?:ed|ing)?|model weights|comfyui|workflow)\b/i;
+// A progressive release verb ("we're releasing", "is rolling out") followed, within
+// one sentence, by a kind of model ("new video model", "image generation model").
+// Requiring the model kind keeps "introducing my role model" or a fashion model
+// out; every gap is bounded so prose is never scanned unboundedly.
+const MODEL_KIND = String.raw`(?:ai|image|video|audio|speech|voice|music|language|vision|multimodal|diffusion|foundation|reasoning|coding|embedding|world|3d|open[- ]weights?|text-to-(?:image|video|speech|audio)|image-to-video)`;
+const MODEL_RELEASE_TEXT = new RegExp(String.raw`\b(?:releasing|rolling out|introducing|shipping|open[- ]sourcing)\b[^.!?\n]{0,60}?\b${MODEL_KIND}(?:[- ](?:generation|editing))?\s+models?\b`, 'i');
 const NOT_REPO_OWNERS = new Set(['features', 'topics', 'orgs', 'marketplace', 'sponsors', 'about', 'pricing', 'login', 'settings', 'explore', 'trending', 'collections', 'search']);
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 
@@ -115,7 +121,8 @@ const postRepos = (links) => [...new Map(links.map((link) => repoFromUrl(link.ur
 
 const isSoftwarePost = (text, links, repos) => repos.length > 0
   || links.some((link) => isSoftwareHost(link.host))
-  || SOFTWARE_TEXT.test(text);
+  || SOFTWARE_TEXT.test(text)
+  || MODEL_RELEASE_TEXT.test(text);
 
 const mediaSignals = (post) => {
   const photos = Array.isArray(post?.photos) ? post.photos.length : 0;
