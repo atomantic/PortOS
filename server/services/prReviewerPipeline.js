@@ -544,6 +544,27 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
       }));
     }
   }
+  // An inconclusive classifier did run successfully, but no automated
+  // review is authorized. Preserve the existing head-scoped rejection above
+  // and return a terminal receipt instead of spawning an impossible next stage.
+  if (scan.ok && !safeReports.length && reports.length && reports.every((report) => (
+    report?.layers?.deterministic === 'passed'
+    && report.layers.classifier === 'blocked'
+    && report.layers.verdict === 'validated'
+    && Number.isFinite(report.minBenignScore)
+    && report.securityFindings?.length === 1
+    && report.securityFindings[0]?.category === 'prompt-classifier-confidence'
+  ))) {
+    const reason = 'security-guard-low-confidence';
+    const note = 'The abuse guard completed without confirming malicious content, but did not clear every content window. No review was posted.';
+    await step('security-scan', { status: 'done', detail: note });
+    emitLog('info', `PR review withheld for ${app.name}: ${reason}`, { appId: app.id, analysisType: taskType });
+    if (metadata.pipeline.sweepContinue) await queueSweepContinuation(app.id);
+    return {
+      skipped: true, reason,
+      withheld: { scanKey: reviewedScanKey, targetPullRequest: metadata.pipeline.sweepPullRequest || targetPullRequest || null, note },
+    };
+  }
   metadata.pipeline = {
     ...metadata.pipeline,
     currentStage: 1,

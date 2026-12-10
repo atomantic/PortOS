@@ -122,6 +122,7 @@ export function applyPreflightStep(preflight, key, { status = 'active', detail =
  *                    ever needed (the programmatic on-demand handlers).
  *   'nothing-to-do'→ the preflight completed and produced no work (no external
  *                    PRs, already reviewed, parked).
+ *   'withheld'     → screening completed inconclusively; no agent or public action.
  *   'failed'       → the preflight itself could not complete.
  *   'interrupted'  → the server restarted while it was running.
  *
@@ -162,6 +163,7 @@ export function preflightHeadline(preflight) {
   if (preflight.phase === PREFLIGHT_PHASES.INTERRUPTED) return 'Preflight interrupted by a server restart';
   if (preflight.phase === PREFLIGHT_PHASES.DONE) {
     if (preflight.outcome === 'handed-off') return 'Preflight passed — task handed off';
+    if (preflight.outcome === 'withheld') return 'Review withheld: screening inconclusive';
     if (preflight.outcome === 'programmatic') return 'Completed without an agent';
     return 'Preflight found nothing to do';
   }

@@ -6,7 +6,7 @@ vi.mock('./cosTaskStore.js', async (original) => ({
 }));
 vi.mock('./cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () => []) }));
 
-import { settleClosedBlockedUserClaims } from './cosBlockedImprovementTasks.js';
+import { settleClosedBlockedUserClaims, settleClosedWithheldReviews } from './cosBlockedImprovementTasks.js';
 import { getActiveApps } from '../apps.js';
 import { updateTask } from './cosTaskStore.js';
 import * as workTracker from '../../lib/workTracker.js';
@@ -82,6 +82,92 @@ describe('settleClosedBlockedUserClaims', () => {
     delete task.metadata.claimFlow;
     await run(task);
     expect(getActiveApps).not.toHaveBeenCalled();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+});
+
+describe('settleClosedWithheldReviews', () => {
+  let nextNumber = 1001;
+  const headRefOid = 'a'.repeat(40);
+  function review() {
+    const number = nextNumber++;
+    const url = `https://github.com/example/repo/pull/${number}`;
+    const report = { number, url, headRefOid, safe: false, passed: false };
+    return { id: `sys-review-${number}`, status: 'blocked', metadata: {
+      app: app.id, analysisType: 'pr-reviewer', blockedCategory: 'public-review-no-cleared-prs',
+      pipeline: { currentStage: 1, sweepPullRequest: number, securityScan: {
+        completed: true, status: 'findings', noActionsTaken: true, safePrCount: 0,
+        repoFullName: 'example/repo', defaultBranch: 'main', reports: [report],
+      } },
+    } };
+  }
+
+  function forge(task, state, overrides = {}) {
+    const report = task.metadata.pipeline.securityScan.reports[0];
+    const { number, url } = report;
+    readIssue.mockResolvedValueOnce(JSON.stringify({ number, url, headRefOid, state, baseRefName: 'main', ...overrides }));
+  }
+
+  const settle = (...tasks) => settleClosedWithheldReviews(tasks, new Map([[app.id, app]]), Date.now());
+
+  it.each(['MERGED', 'CLOSED'])('settles an unchanged %s head without writing over the guard receipt', async state => {
+    const task = review();
+    forge(task, state);
+    expect(await settle(task, { ...task, id: 'old-duplicate-review' })).toEqual(new Set([task.id, 'old-duplicate-review']));
+    expect(readIssue).toHaveBeenCalledTimes(1);
+    expect(readIssue).toHaveBeenCalledWith([
+      'pr', 'view', String(task.metadata.pipeline.sweepPullRequest), '--repo', repo, '--json', 'number,state,url,headRefOid,baseRefName',
+    ], 10_000, { cwd: app.repoPath });
+    expect(updateTask).toHaveBeenCalledWith(task.id, {
+      status: 'completed', metadata: { taskOutcome: 'withheld', taskOutcomeNote: expect.stringContaining('no review was posted') },
+    }, 'internal', expect.objectContaining({ expectedStatus: 'blocked', expectedTask: { metadata: task.metadata },
+      recoveryOwner: { requireInactive: true }, suppressCompletionWake: true }));
+  });
+
+  it.each([
+    ['open', 'OPEN', {}],
+    ['changed head', 'MERGED', { headRefOid: 'b'.repeat(40) }],
+    ['changed target', 'MERGED', { url: 'https://github.com/other/repo/pull/1' }],
+    ['changed base', 'CLOSED', { baseRefName: 'release' }],
+  ])('does not settle a record with %s evidence or immediately reread it', async (_label, state, overrides) => {
+    const task = review();
+    forge(task, state, overrides);
+    expect(await settle(task)).toEqual(new Set());
+    expect(await settle(task)).toEqual(new Set());
+    expect(readIssue).toHaveBeenCalledTimes(1);
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it('leaves a task alone if its version changed or an owner appeared before completion', async () => {
+    const task = review();
+    forge(task, 'MERGED');
+    updateTask.mockResolvedValueOnce({ status: 'blocked', statusChanged: true });
+    expect(await settle(task)).toEqual(new Set());
+  });
+
+  it('retains one failed write without aborting settlement of another record', async () => {
+    const task = review();
+    forge(task, 'MERGED');
+    updateTask.mockRejectedValueOnce(new Error('fixture persistence failure'));
+    expect(await settle(task, { ...task, id: 'second-review' })).toEqual(new Set(['second-review']));
+  });
+
+  it('does not make a forge call for an inconsistent scan binding', async () => {
+    const task = review();
+    task.metadata.targetPullRequest = task.metadata.pipeline.sweepPullRequest + 1;
+    expect(await settle(task)).toEqual(new Set());
+    expect(readIssue).not.toHaveBeenCalled();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it('does not settle on a forge outage or a changed app repository', async () => {
+    const task = review();
+    readIssue.mockRejectedValueOnce(new Error('unavailable'));
+    expect(await settle(task)).toEqual(new Set());
+    workTracker.resolveAppForgeTarget.mockResolvedValueOnce({ tracker: 'github', target: { forge: 'github',
+      webHost: 'github.com', fullName: 'other/repo', repoSpec: 'github.com/other/repo' } });
+    expect(await settle(review())).toEqual(new Set());
+    expect(readIssue).toHaveBeenCalledTimes(1);
     expect(updateTask).not.toHaveBeenCalled();
   });
 });

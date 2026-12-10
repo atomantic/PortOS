@@ -80,6 +80,7 @@ describe('preflightPlan', () => {
     expect(preflightHeadline(finalizePreflight(base, { outcome: 'handed-off', resultTaskId: 't-1' })))
       .toBe('Preflight passed — task handed off');
     expect(preflightHeadline(finalizePreflight(base, { outcome: 'programmatic' }))).toBe('Completed without an agent');
+    expect(preflightHeadline(finalizePreflight(base, { outcome: 'withheld' }))).toBe('Review withheld: screening inconclusive');
     expect(preflightHeadline(finalizePreflight(base, { outcome: 'interrupted' })))
       .toBe('Preflight interrupted by a server restart');
   });

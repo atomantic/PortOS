@@ -34,7 +34,7 @@ import { DEFAULT_MERGE_METHOD, MergeAction, PullRequestReviewButton, ACTION_STAT
 
 const FORGE_LABEL = { github: 'GitHub', gitlab: 'GitLab' };
 
-const ACTION_STATUS_RANK = { queuing: 0, queued: 1, active: 2, completed: 3, blocked: 3, failed: 3, feedback: 3 };
+const ACTION_STATUS_RANK = { queuing: 0, queued: 1, active: 2, completed: 3, blocked: 3, failed: 3, feedback: 3, withheld: 3 };
 // The three per-row agent actions. They share every piece of state machinery —
 // only the CoS task that backs each one differs, so the kind is data rather
 // than a duplicated block of hooks.
@@ -198,7 +198,7 @@ const EMPTY_REASONS = {
 };
 
 function actionStatusFromRecord(record) {
-  if (record?.status === 'feedback') return 'feedback';
+  if (record?.status === 'feedback' || record?.status === 'withheld') return record.status;
   return record ? actionStatusForTask(record.status) : null;
 }
 
@@ -304,7 +304,8 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
     const handedOff = task.metadata?.preflightResultTaskId || null;
     const preflight = task.metadata?.preflight;
     const feedbackPosted = preflight?.outcome === 'programmatic' && preflight.reason === 'patch-conflict-markers';
-    const nextStatus = feedbackPosted ? 'feedback' : task.metadata?.preflightFailure
+    const reviewWithheld = preflight?.outcome === 'withheld';
+    const nextStatus = feedbackPosted ? 'feedback' : reviewWithheld ? 'withheld' : task.metadata?.preflightFailure
       ? 'failed'
       : handedOff ? 'active' : actionStatusForTask(task.status);
     if (!nextStatus) return;
@@ -324,7 +325,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
             ...action,
             taskId: handedOff || action.taskId || task.id,
             status: nextStatus,
-            error: feedbackPosted ? preflight.note : task.metadata?.note,
+            error: feedbackPosted || reviewWithheld ? preflight.note : task.metadata?.note,
             failureReason: task.metadata?.preflightFailure,
           };
           changed = true;
@@ -782,6 +783,16 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
                           <div className="flex flex-wrap items-center gap-3">
                             <Link className="underline" to={taskHref}>View feedback record</Link>
                             <button type="button" className="rounded border border-port-border px-2 py-1 hover:bg-port-success/10 focus-visible:outline-2" onClick={() => queueAction(kind, pullRequest)}>Run {label} again</button>
+                          </div>
+                        </div>
+                      );
+                      if (actionStatus === 'withheld') return (
+                        <div key={kind} className="max-w-md text-xs text-port-warning space-y-2">
+                          <p className="font-semibold">Review withheld: screening inconclusive</p>
+                          <p>{action.error || 'The abuse guard could not clear every content window. No review was posted.'}</p>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <Link className="underline" to={taskHref}>View screening record</Link>
+                            <button type="button" className="underline" onClick={() => queueAction(kind, pullRequest)}>Run {label} again</button>
                           </div>
                         </div>
                       );

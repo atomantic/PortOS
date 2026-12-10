@@ -79,6 +79,9 @@ export function reviewActionFor(pullRequest, tasks, requests, appId) {
   if (preflight?.outcome === 'programmatic' && preflight.reason === 'patch-conflict-markers') {
     return { taskId: finished.id, status: 'feedback', error: preflight.note };
   }
+  if (preflight?.outcome === 'withheld') {
+    return { taskId: finished.id, status: 'withheld', error: preflight.note };
+  }
   const failureReason = finished?.metadata?.preflightFailure;
   return failureReason ? { taskId: finished.id, status: 'failed', failureReason, error: finished.metadata.note } : null;
 }

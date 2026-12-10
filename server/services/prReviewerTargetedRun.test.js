@@ -124,6 +124,9 @@ describe('queueTargetedPrReview', () => {
 
 describe('reviewActionFor', () => {
   it.each([
+    ['withheld', { preflight: { outcome: 'withheld', reason: 'security-guard-low-confidence', note: 'No review was posted' } }, {
+      status: 'withheld', error: 'No review was posted',
+    }],
     ['feedback', { preflight: { outcome: 'programmatic', reason: 'patch-conflict-markers', note: 'Feedback posted' } }, {
       status: 'feedback', error: 'Feedback posted',
     }],
