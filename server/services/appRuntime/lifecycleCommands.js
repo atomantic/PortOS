@@ -1,10 +1,12 @@
 // Runs owner-configured lifecycle commands without inheriting the PortOS service environment.
-import { connect } from 'node:net';
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { validateAppLifecycleCommand } from '../../lib/commandSecurity.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { sleep } from '../../lib/fileUtils.js';
+import { readAppLifecycleStatus } from './lifecycleStatus.js';
+
+export { readAppLifecycleStatus } from './lifecycleStatus.js';
 
 const HOST_ENV_KEYS = new Set([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LANGUAGE', 'TZ',
@@ -12,31 +14,6 @@ const HOST_ENV_KEYS = new Set([
   'SYSTEMROOT', 'SYSTEMDRIVE', 'COMSPEC', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
   'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'HOMEDRIVE', 'HOMEPATH',
 ]);
-
-const LOOPBACK_UNAVAILABLE_CODES = new Set(['EAFNOSUPPORT', 'EPROTONOSUPPORT', 'EADDRNOTAVAIL']);
-
-function probeLoopback(host, port) {
-  return new Promise(resolve => {
-    const socket = connect({ host, port });
-    const finish = (status) => { socket.destroy(); resolve(status); };
-    socket.once('connect', () => finish('online'));
-    socket.once('error', ({ code }) => finish(code === 'ECONNREFUSED' ? 'refused'
-      : LOOPBACK_UNAVAILABLE_CODES.has(code) ? 'unavailable' : 'unknown'));
-    socket.setTimeout(500, () => finish('unknown'));
-  });
-}
-
-// Literal loopback addresses only: no DNS, HTTP, custom headers or remote access.
-// Probe in parallel so the second family cannot extend the socket timeout.
-export async function readAppLifecycleStatus(app) {
-  const port = app.lifecycle?.statusPort;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return 'unknown';
-  const states = await Promise.all([probeLoopback('127.0.0.1', port), probeLoopback('::1', port)]);
-  if (states.includes('online')) return 'online';
-  // A disabled address family cannot host the app, but an ambiguous socket
-  // error (including a timeout) is not evidence that the app is stopped.
-  return states.includes('refused') && !states.includes('unknown') ? 'stopped' : 'unknown';
-}
 
 export async function runAppLifecycleCommand(app, action, command = app.lifecycle?.[action]) {
   const checked = validateAppLifecycleCommand(command);

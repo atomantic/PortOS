@@ -11,6 +11,7 @@ const mock = vi.hoisted(() => ({
   execGh: vi.fn(),
   inspectPinnedSubmoduleDrift: vi.fn(),
   runningNames: vi.fn(),
+  readAppLifecycleStatus: vi.fn(),
 }));
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
@@ -34,6 +35,7 @@ vi.mock('./forgeAuth.js', () => ({
   resolveForgeForRepo: mock.resolveForgeForRepo,
 }));
 vi.mock('./github/github.js', () => ({ execGh: mock.execGh }));
+vi.mock('./appRuntime/lifecycleStatus.js', () => ({ readAppLifecycleStatus: mock.readAppLifecycleStatus }));
 vi.mock('./pm2.js', () => ({ getProcessesToRestartOnUpdate: mock.runningNames }));
 vi.mock('./gitPinnedSubmodules.js', () => ({ inspectPinnedSubmoduleDrift: mock.inspectPinnedSubmoduleDrift }));
 
@@ -124,6 +126,17 @@ describe('managed app repository topology', () => {
     expect((await getManagedAppRepositorySources(app)).updateRestartsApp).toBe(true);
     mock.runningNames.mockResolvedValueOnce([]);
     expect((await getManagedAppRepositorySources(app)).updateRestartsApp).toBe(false);
+  });
+
+  it('previews native restarts from the configured listener rather than PM2 metadata', async () => {
+    const native = { ...app, lifecycle: { statusPort: 9000 } };
+    mock.readAppLifecycleStatus.mockResolvedValueOnce('online');
+    expect((await getManagedAppRepositorySources({ ...native, pm2ProcessNames: [] })).updateRestartsApp).toBe(true);
+    expect(mock.readAppLifecycleStatus).toHaveBeenCalledWith(expect.objectContaining({ lifecycle: { statusPort: 9000 } }));
+    mock.readAppLifecycleStatus.mockResolvedValueOnce('stopped').mockResolvedValueOnce('unknown');
+    expect((await getManagedAppRepositorySources(native)).updateRestartsApp).toBe(false);
+    expect((await getManagedAppRepositorySources(native)).updateRestartsApp).toBe(false);
+    expect(mock.runningNames).not.toHaveBeenCalled();
   });
 
   it('reports sanitized source state and defaults issue filing to upstream', async () => {
