@@ -23,6 +23,38 @@ describe('saved X post triage signals', () => {
     expect(actions(json)).toEqual(['add-to-mood-board', 'research-software']);
   });
 
+  it('suggests software research for an own release of a model described in prose without a link', () => {
+    const json = { text: "We're releasing a new image model today, weights and details soon.", entities: { urls: [] } };
+    expect(deriveXSavedSignals(json)).toMatchObject({ software: true, links: [], repos: [] });
+    expect(actions(json)).toEqual(['research-software']);
+  });
+
+  it('attributes a quoted model release to the quoted post and keeps the own post out of it', () => {
+    const json = {
+      text: 'Need this',
+      quoted_tweet: {
+        id_str: '50001',
+        user: { screen_name: 'ModelMaker' },
+        text: 'The team is rolling out a new video model for short clips.',
+        entities: { urls: [] },
+      },
+      entities: { urls: [] },
+    };
+    const signals = deriveXSavedSignals(json);
+    expect(signals.software).toBe(false);
+    expect(signals.quotedPost).toMatchObject({ statusId: '50001', software: true });
+    expect(suggestXSavedActions(signals)).toEqual([
+      { action: 'research-software', reason: 'The quoted post looks like it is about software or models.' },
+    ]);
+  });
+
+  it('does not treat headline promotion, image captions or unrelated model mentions as a release', () => {
+    expect(deriveXSavedSignals({ text: 'Fashion model walks the runway at the Paris show', entities: { urls: [] } }).software).toBe(false);
+    expect(deriveXSavedSignals({ text: "A model's output: a red fox in fresh snow", entities: { urls: [] } }).software).toBe(false);
+    expect(deriveXSavedSignals({ text: 'Had lunch with the model and the team, great day', entities: { urls: [] } }).software).toBe(false);
+    expect(deriveXSavedSignals({ text: 'Sunset over the harbor tonight', entities: { urls: [] } }).software).toBe(false);
+  });
+
   it('falls back to just liked, and reports an unreadable post instead of guessing', () => {
     expect(actions({ text: 'what a sunset', entities: { urls: [] } })).toEqual(['just-liked']);
     expect(deriveXSavedSignals(null)).toEqual({ readable: false });
