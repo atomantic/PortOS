@@ -56,8 +56,10 @@ it('keeps the search filter and applies the saved response to its visible list r
     expect.objectContaining({ q: 'warm' }), expect.any(Object),
   ));
   api.listVoiceDesigns.mockImplementationOnce(() => new Promise(() => {}));
-  fireEvent.change(await screen.findByLabelText('Voice direction'), { target: { value: saved.description } });
+  fireEvent.change(await screen.findByLabelText('Voice direction'), { target: { value: `${saved.description}  ` } });
   fireEvent.click(screen.getByRole('button', { name: 'Save voice design' }));
   expect(await screen.findByText(saved.description, { selector: 'span' })).toBeVisible();
   expect(screen.getByLabelText('Search voices')).toHaveValue('warm');
+  expect(screen.getByLabelText('Voice direction')).toHaveValue(saved.description);
+  expect(screen.getByRole('link', { name: 'Audition in Voice Studio' })).toBeVisible();
 });

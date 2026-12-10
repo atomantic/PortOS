@@ -28,7 +28,11 @@ export default function VoiceDesignEditor({ item, onSaved, onDeleted }) {
   });
   const [save, saving] = useAsyncAction(async () => {
     const result = await saveVoiceDesign(item?.id, { label, brief, description }, { silent: true });
-    if (mounted.current) onSaved(result);
+    if (!mounted.current) return;
+    setLabel(result.label);
+    setBrief(result.brief);
+    setDescription(result.description);
+    onSaved(result);
   }, { successMessage: 'Voice design saved' });
   const [remove, removing] = useAsyncAction(async () => {
     await deleteVoiceDesign(item.id, { silent: true });
