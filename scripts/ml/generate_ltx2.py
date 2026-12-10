@@ -1943,7 +1943,7 @@ def run_two_stage(args: argparse.Namespace, image: str | None = None, reference:
     _apply_user_loras(pipe, args.user_lora_specs)
     _configure_video_output(pipe, args)
     bind_output_fps(pipe, args.fps)
-    emit_stage(1, 1, 1, "Loaded")
+    emit_status("Loaded")
     emit_status("Generating with CFG…")
     # Speed-profile TeaCache. Probed against THIS pin's signature rather than
     # assumed, and reported as degraded when the kwarg isn't there — see
@@ -1997,7 +1997,7 @@ def run_text(args: argparse.Namespace) -> str:
     _apply_user_loras(pipe, args.user_lora_specs)
     _configure_video_output(pipe, args)
     bind_output_fps(pipe, args.fps)
-    emit_stage(1, 1, 1, "Loaded")
+    emit_status("Loaded")
     emit_status("Generating T2V…")
     return _run_with_ltx_stepwise_preview(pipe, args, lambda: pipe.generate_and_save(
         **_one_stage_kwargs(args),
@@ -2024,7 +2024,7 @@ def run_image(args: argparse.Namespace) -> str:
     _apply_user_loras(pipe, args.user_lora_specs)
     _configure_video_output(pipe, args)
     bind_output_fps(pipe, args.fps)
-    emit_stage(1, 1, 1, "Loaded")
+    emit_status("Loaded")
     emit_status("Generating I2V…")
     image_kwargs = _image_conditioning_kwargs(
         pipe.generate_and_save, args.image, args.image_strength, args.i2v_reference_mode
@@ -2120,7 +2120,7 @@ def run_fflf(args: argparse.Namespace) -> str:
     _prefer_distilled_lora(pipe, args.distilled_lora)
     _refuse_if_streaming_distilled_adapter_missing(pipe, streaming_policy["active"])
     _apply_user_loras(pipe, args.user_lora_specs)
-    emit_stage(1, 1, 1, "Loaded")
+    emit_status("Loaded")
     emit_status(f"Interpolating between {len(keyframe_images)} keyframes at indices {keyframe_indices}…")
     return _run_with_ltx_stepwise_preview(pipe, args, lambda: pipe.generate_and_save(
         prompt=args.prompt,
@@ -2175,7 +2175,7 @@ def run_fflf_guided(args: argparse.Namespace) -> str:
     _apply_user_loras(pipe, args.user_lora_specs)
     _configure_video_output(pipe, args)
     bind_output_fps(pipe, args.fps)
-    emit_stage(1, 1, 1, "Loaded")
+    emit_status("Loaded")
     emit_status(f"Interpolating between {len(keyframe_images)} keyframes at indices {keyframe_indices}…")
     images = [_image_conditioning_input(ImageConditioningInput, path, index, 1.0, binding="guide")
               for path, index in zip(keyframe_images, keyframe_indices)]
@@ -2226,7 +2226,7 @@ def run_extend(args: argparse.Namespace) -> str:
         **_gemma_kwargs(args),
     )
     _apply_user_loras(pipe, args.user_lora_specs)
-    emit_stage(1, 1, 1, "Loaded")
+    emit_status("Loaded")
     emit_status(f"Extending video {args.extend_direction} by {args.extend_frames} latent frames…")
     num_steps = args.steps if args.steps is not None else 30
     extend_teacache = not args.no_teacache and not _drop_refused_teacache(pipe)
@@ -2343,7 +2343,7 @@ def run_a2v(args: argparse.Namespace) -> str:
         _prefer_distilled_lora(pipe, args.distilled_lora)
         _refuse_if_streaming_distilled_adapter_missing(pipe, streaming_policy["active"])
         restore_adapters = _install_adapters(pipe, args.user_lora_specs, user_stage_strengths=strengths)
-        emit_stage(1, 1, 1, "Loaded")
+        emit_status("Loaded")
         emit_status(f"Generating A2V from {Path(args.audio).name}…")
         stage1_steps = args.steps if args.steps is not None else 30
         a2v_teacache = not args.no_teacache and not _drop_refused_teacache(pipe)
@@ -2473,7 +2473,7 @@ def run_ic_lora(args: argparse.Namespace) -> str:
     # downscale factor from it, and the installed _fuse_loras attaches it.
     _install_adapters(pipe, args.user_lora_specs, ic=True)
     bind_output_fps(pipe, args.fps)
-    emit_stage(1, 1, 1, "Loaded")
+    emit_status("Loaded")
     ref_names = ", ".join(Path(r).name for r in references)
     emit_status(f"Generating IC-LoRA {ic_mode} from {ref_names} (strength {args.ic_strength:g})…")
     kwargs: dict = dict(
