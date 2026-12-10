@@ -111,7 +111,7 @@ function startProgressPolling(baseUrl, generationId) {
 let activeJob = null;
 export const getActiveJob = () => activeJob;
 
-export async function generateImage({ sdapiUrl, prompt, negativePrompt, width, height, steps, cfgScale, seed, visualProfile, visualProfileRevision, promptAdditions, cleanC2PA = false, denoise = false }) {
+export async function generateImage({ sdapiUrl, prompt, negativePrompt, width, height, steps, cfgScale, seed, correlationId, visualProfile, visualProfileRevision, promptAdditions, cleanC2PA = false, denoise = false }) {
   const baseUrl = validateSdUrl(sdapiUrl);
   const model = await detectModel(baseUrl);
   const isFlux = model?.toLowerCase().includes('flux');
@@ -131,7 +131,7 @@ export async function generateImage({ sdapiUrl, prompt, negativePrompt, width, h
 
   const generationId = randomUUID();
   console.log(`🎨 Generating image [${generationId.slice(0, 8)}] external (${payload.width}x${payload.height}, ${payload.steps} steps)`);
-  imageGenEvents.emit('started', { generationId, totalSteps: payload.steps });
+  imageGenEvents.emit('started', { generationId, totalSteps: payload.steps, ...(correlationId && { correlationId }) });
   activeJob = {
     generationId, prompt, negativePrompt,
     width: payload.width, height: payload.height, steps: payload.steps,
