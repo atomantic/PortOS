@@ -54,6 +54,8 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
     priority: 'MEDIUM'
   });
   const [saving, setSaving] = useState(false);
+  const [startOnCreate, setStartOnCreate] = useState(true);
+  const willStart = startOnCreate && form.autonomyLevel !== 'standby';
 
   useEffect(() => {
     if (agent && !isCreate) {
@@ -99,10 +101,11 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
     };
 
     if (isCreate) {
-      const created = await createFeatureAgent(payload).catch(() => null);
+      const created = await createFeatureAgent({ ...payload, startOnCreate: willStart }).catch(() => null);
       setSaving(false);
       if (created) {
-        toast.success('Feature agent created');
+        if (created.startError) toast.error(`Saved as a draft. ${created.startError}`);
+        else toast.success(created.status === 'active' ? 'Feature agent started' : 'Feature agent created');
         onSave?.(created);
       }
     } else {
@@ -202,6 +205,13 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
         <p className="text-xs text-gray-500">Leave the provider at the active default unless this agent should always use a specific coding provider, model, or reasoning effort.</p>
       </div>
 
+      {isCreate && form.autonomyLevel !== 'standby' && (
+        <label className="flex items-start gap-2 text-sm text-gray-400">
+          <input type="checkbox" checked={startOnCreate} onChange={event => setStartOnCreate(event.target.checked)} className="mt-1 accent-port-accent" />
+          <span>Start after creating. The first run will start as soon as CoS can admit it.</span>
+        </label>
+      )}
+
       <div className="flex justify-end">
         <button
           type="submit"
@@ -209,7 +219,7 @@ export default function ConfigTab({ agent, isCreate, apps, onSave }) {
           className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50"
         >
           <Save size={16} />
-          {saving ? 'Saving...' : isCreate ? 'Create Agent' : 'Save Config'}
+          {saving ? 'Saving...' : isCreate ? (willStart ? 'Create & start agent' : 'Create Agent') : 'Save Config'}
         </button>
       </div>
     </form>

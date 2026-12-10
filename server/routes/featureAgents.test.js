@@ -84,6 +84,16 @@ describe('Feature agent mutations', () => {
     }));
   });
 
+  it('accepts explicit start-on-create and returns the saved activation state', async () => {
+    const input = { name: agent.name, description: 'Example description', appId: 'app-1', startOnCreate: true };
+    const active = { ...agent, status: 'active' };
+    featureAgents.createFeatureAgent.mockResolvedValue(active);
+    const res = await request(app).post(base).send(input);
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual(active);
+    expect(featureAgents.createFeatureAgent).toHaveBeenCalledWith(expect.objectContaining(input));
+  });
+
   it('rejects a create request missing required fields before creating an agent', async () => {
     const res = await request(app).post(base).send({ name: agent.name });
     expect(res.status).toBe(400);

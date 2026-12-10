@@ -31,7 +31,8 @@ export const featureAgentSchema = z.object({
   effort: z.preprocess((value) => (value === '' ? undefined : value), z.enum(EFFORT_LEVELS).nullable().optional()),
   executionOptions: executionOptionsSchema.optional(),
   autonomyLevel: featureAgentAutonomySchema.default('assistant'),
-  priority: featureAgentPrioritySchema.default('MEDIUM')
+  priority: featureAgentPrioritySchema.default('MEDIUM'),
+  startOnCreate: z.boolean().optional()
 });
 
 // Update schema: all fields optional, no defaults (prevents overwriting existing values)
