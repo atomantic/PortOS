@@ -57,6 +57,7 @@ const providers = {
     envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' },
   },
   'example-tui': { name: 'Example TUI', type: 'tui', command: 'claude' },
+  'example-loopback': { name: 'Example Loopback', type: 'api', endpoint: 'http://127.0.0.1:8899/v1' },
   'example-sandbox': { name: 'Example Sandbox', type: 'cli', command: 'codex' },
   'antigravity-cli': { name: 'Antigravity CLI', type: 'cli', command: 'agy' },
   'antigravity-tui': { name: 'Antigravity TUI', type: 'tui', command: 'agy' },
@@ -244,19 +245,20 @@ describe('startRuns', () => {
     generate.mockResolvedValue({ text: goodPage });
     runPromptThroughProvider.mockImplementation(async ({ prompt }) => ({ text: isPlanRequest(prompt) ? PLAN : goodPage }));
 
-    const [local, splash, hosted] = await startRuns({
+    const [local, splash, loopback, hosted] = await startRuns({
       models: [model],
-      routes: [{ providerId: 'example-splash' }, { providerId: 'example-tui' }],
+      routes: [{ providerId: 'example-splash' }, { providerId: 'example-loopback' }, { providerId: 'example-tui' }],
       pages: PAGES.slice(0, 1),
     });
     expect(await settled(hosted.id)).toMatchObject({ status: 'complete' });
     expect((await readRun(local.id)).status).toBe('queued');
     expect((await readRun(splash.id)).status).toBe('queued');
+    expect((await readRun(loopback.id)).status).toBe('queued');
 
     releaseAccelerator();
-    await Promise.all([settled(local.id), settled(splash.id)]);
-    // Only the local model and the Splash-backed route asked for the accelerator.
-    expect(claimHeavyLocalJob.mock.calls.map(([args]) => args.id)).toEqual(['ollama/example-coder:7b', 'provider/inkling2-mini']);
+    await Promise.all([settled(local.id), settled(splash.id), settled(loopback.id)]);
+    // The local model, the Splash-backed route and an unmarked provider on a loopback port ask for the accelerator; the hosted route never does.
+    expect(claimHeavyLocalJob.mock.calls.map(([args]) => args.id)).toEqual(['ollama/example-coder:7b', 'provider/inkling2-mini', 'provider/example-default']);
   });
 
   it('drains runs already created when a later createRun fails, then clears live activity', async () => {

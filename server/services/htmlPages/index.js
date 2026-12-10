@@ -14,7 +14,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/paths.js';
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
-import { ASSESSABLE_RUNTIMES, LOCAL_RUNTIMES, localEndpointPort, localRuntimeKind } from '../../lib/localProviderRuntime.js';
+import { ASSESSABLE_RUNTIMES, LOCAL_RUNTIMES, isLocalInstanceEndpoint, localEndpointPort, localRuntimeKind } from '../../lib/localProviderRuntime.js';
 import { awaitMtplxRequest, mtplxRequestLogPath } from '../../lib/mtplxRequestLog.js';
 import { isEmbeddingModel } from '../../lib/localModelHeuristics.js';
 import { htmlPagesProviderCapability } from '../../lib/provider/htmlPagesProvider.js';
@@ -147,6 +147,9 @@ export const readRun = async (id) => {
   return isCutOff(run) ? markInterrupted(id) : run;
 };
 
+/** Whether a provider route runs on this machine's accelerator: a known local runtime, or any provider whose endpoint is on this machine. */
+const routeUsesAccelerator = (provider) => Boolean(localRuntimeKind(provider)) || isLocalInstanceEndpoint(provider?.endpoint);
+
 /** Check the current configuration each time a route is admitted or dispatched. */
 async function requireRouteProvider({ providerId, providerName = providerId, model, effort }) {
   const { getProviderById } = await import('../provider/providers.js');
@@ -167,7 +170,7 @@ async function resolveRoute({ providerId, model, effort, allowTools }) {
   const forced = capability.kind === 'opencode-mtplx';
   return {
     route: { providerId, providerName: provider.name || providerId, model: resolvedModel, effort: effort || null },
-    local: Boolean(localRuntimeKind(provider)),
+    local: routeUsesAccelerator(provider),
     allowTools: forced ? false : requested,
     toolAccess: forced ? 'forced' : (requested ? 'full' : 'restricted'),
   };
@@ -255,7 +258,7 @@ export async function resumeRun(id) {
       }
     }
     if (saved && !saved.deleted && isRetryable(run || saved) && saved.route) {
-      local = Boolean(localRuntimeKind((await requireRouteProvider(saved.route)).provider));
+      local = routeUsesAccelerator((await requireRouteProvider(saved.route)).provider);
     }
     run = await mutateRun(id, (current) => {
       if (!isRetryable(current)) return null;
