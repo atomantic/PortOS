@@ -199,7 +199,7 @@ describe('custom benchmark tasks', () => {
       expect((await request(app).post('/api/html-pages/tasks').send(body)).status).toBe(400);
     }
     expect((await request(app).post('/api/html-pages/tasks').send({ ...task, brief: 'x'.repeat(5000) })).status).toBe(201);
-    expect((await request(app).delete('/api/html-pages/tasks/story-baseline-v4-30s')).status).toBe(400);
+    expect((await request(app).delete('/api/html-pages/tasks/story-baseline-v5-30s')).status).toBe(400);
     expect(taskMocks.deleteCustomTask).not.toHaveBeenCalled();
   });
 
