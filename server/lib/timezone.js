@@ -52,6 +52,27 @@ export function formatClockWithZone(instant, timezone) {
   return fmt.format(instant)
 }
 
+const dateTimeWithZoneCache = new Map()
+
+/**
+ * Weekday, date and wall-clock time with its zone name ("Wed, Dec 9, 2026, 7:09 PM PST"),
+ * for server-composed text such as model prompts that must name the user's local time.
+ * @param {number|Date} instant - UTC instant to format
+ * @param {string} timezone - IANA timezone string
+ * @returns {string}
+ */
+export function formatDateTimeWithZone(instant, timezone) {
+  let fmt = dateTimeWithZoneCache.get(timezone)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone, weekday: 'short', year: 'numeric', month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+    })
+    dateTimeWithZoneCache.set(timezone, fmt)
+  }
+  return fmt.format(instant)
+}
+
 /**
  * Get local date/time parts for a UTC Date in the given timezone.
  * @param {Date} utcDate - Date object (interpreted as UTC since TZ=UTC)

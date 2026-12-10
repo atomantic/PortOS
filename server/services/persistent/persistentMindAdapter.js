@@ -45,6 +45,8 @@ import { resolvePersistentMindPlaybookPhase } from './persistentMindPlaybookSign
 import { assertVisionRunUsedImages, resolveLocalPromptBudget, runPromptThroughProvider } from '../promptRunner.js';
 import { PERSISTENT_MIND_OUTPUT_RESERVE_TOKENS, localPromptCharsForTokens } from '../../lib/persistent/persistentMindPromptBudget.js';
 import { stopRun } from '../runner.js';
+import { getUserTimezone } from '../userTimezone.js';
+import { formatDateTimeWithZone } from '../../lib/timezone.js';
 import { isSplashApiPreset } from '../splashApiPreset.js';
 import { MIND_OUTPUT_EXHAUSTED, MIND_RESPONSE_INVALID } from '../../lib/persistent/persistentMindPublic.js';
 import {
@@ -428,14 +430,21 @@ Report only material changes, verified useful outcomes, or specific operator dec
 Previously recorded wake reason (context, not a new request): ${wake?.reason || 'scheduled reflection'}`;
 };
 
-export function buildPersistentMindTurnPrompt({ context, wake, taskCapabilityPrompt, maintenancePrompt = '', issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({ enabled: false }), toolCapabilityPrompt = '# PortOS semantic tools\nSemantic tool access is OFF.', visibilityPrompt = '# Persistent Mind environment visibility\nWorkspace and runtime visibility is unknown.', userActionsPrompt = '', visitContinuationPrompt = '', callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: false }) }) {
+// The trajectory stores UTC instants; without the user's own clock the mind
+// copies them into its notes as "21:09Z". Naming the local time and zone here
+// keeps the times it writes for the user in that zone.
+export const persistentMindLocalTimeLine = (now, timezone) => (
+  `Current local time: ${formatDateTimeWithZone(now, timezone)} (${timezone}). In user-facing prose, write times in this timezone with its abbreviation.`
+);
+
+export function buildPersistentMindTurnPrompt({ context, wake, localTimeLine = '', taskCapabilityPrompt, maintenancePrompt = '', issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({ enabled: false }), toolCapabilityPrompt = '# PortOS semantic tools\nSemantic tool access is OFF.', visibilityPrompt = '# Persistent Mind environment visibility\nWorkspace and runtime visibility is unknown.', userActionsPrompt = '', visitContinuationPrompt = '', callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: false }) }) {
   return `${context.text}
 
 ${visibilityPrompt}
 ${userActionsPrompt ? `\n${userActionsPrompt}\n` : ''}${visitContinuationPrompt ? `\n${visitContinuationPrompt}\n` : ''}
 ${maintenancePrompt ? `\n${maintenancePrompt}\n` : ''}
 # Current wake
-${currentWakeText(wake, maintenancePrompt)}
+${localTimeLine ? `${localTimeLine}\n` : ''}${currentWakeText(wake, maintenancePrompt)}
 
 ${taskCapabilityPrompt}
 
@@ -719,6 +728,7 @@ export function createPersistentMindTurnAdapter() {
       const turnPromptSections = {
         context,
         wake,
+        localTimeLine: persistentMindLocalTimeLine(Date.now(), await getUserTimezone()),
         taskCapabilityPrompt,
         issueCapabilityPrompt,
         visibilityPrompt,
