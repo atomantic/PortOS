@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   readPersistentMindEvents: vi.fn(),
   readPersistentMindHistory: vi.fn(),
   loadState: vi.fn(),
+  readResponsibilities: vi.fn(),
   getPersistentMindState: vi.fn(),
   enqueuePersistentMindMessage: vi.fn(),
   appendPersistentMindAnnotation: vi.fn(),
@@ -49,7 +50,8 @@ vi.mock('../services/agent/agentRunEventLog.js', async () => {
   };
 });
 vi.mock('../services/memory/memoryBackend.js', () => ({ peekMemory: mocks.peekMemory }));
-vi.mock('../services/cos/cosState.js', () => ({ loadState: mocks.loadState }));
+vi.mock('../services/cos/cosState.js', () => ({ loadState: mocks.loadState, getConfig: async () => (await mocks.loadState()).config }));
+vi.mock('../services/persistent/persistentMindResponsibilities.js', () => ({ readScheduledFailureRehearsal: mocks.readResponsibilities }));
 vi.mock('../services/persistent/persistentMindContext.js', () => ({
   appendPersistentMindAnnotation: mocks.appendPersistentMindAnnotation,
   createPersistentMindMemory: mocks.createPersistentMindMemory,
@@ -128,6 +130,14 @@ const post = (path, body) => request(app()).post(`/api/cos${path}`).send(body);
 const put = (path, body) => request(app()).put(`/api/cos${path}`).send(body);
 
 describe('persistent mind routes', () => {
+  it('rehearses scheduled responsibilities without starting a wake', async () => {
+    mocks.readResponsibilities.mockResolvedValue({ status: 'available', total: 0, rows: [] });
+    const res = await get('/mind/responsibilities/rehearsal');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'available', total: 0, rows: [] });
+    expect(mocks.readResponsibilities).toHaveBeenCalledWith(expect.any(Object));
+  });
+
   it('pushes live trajectory events over SSE and unsubscribes when the client leaves', async () => {
     const server = app().listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));

@@ -2,11 +2,12 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import PersistentMindContextPanel from './PersistentMindContextPanel';
-import { getPersistentMindReflection, updateCosConfig } from '../../services/apiAgents.js';
+import { getPersistentMindReflection, rehearseMindResponsibilities, updateCosConfig } from '../../services/apiAgents.js';
 
 vi.mock('../../services/apiAgents.js', () => ({
   getPersistentMindReflection: vi.fn(),
   updateCosConfig: vi.fn(),
+  rehearseMindResponsibilities: vi.fn(),
 }));
 vi.mock('./PersistentMindMaintainerControls', () => ({ default: () => null }));
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn() }));
@@ -170,4 +171,33 @@ it('lets the user pick an operator role without activating Mind or granting acce
   fireEvent.click(screen.getByRole('button', { name: 'Review tools' }));
   expect(onOpenProfile).toHaveBeenCalledOnce();
   expect(onOpenTools).toHaveBeenCalledOnce();
+});
+
+it('rehearses the responsibility without enabling it, and saves only the explicit selection', async () => {
+  const id = 'scheduled-failures';
+  const label = 'Investigate failed scheduled tasks';
+  rehearseMindResponsibilities.mockResolvedValue({ status: 'available', total: 1, rows: [
+    { taskType: 'branch-reconcile', appId: 'example-app', category: 'task-blocked', parked: true, recovery: 'in_progress' },
+  ] });
+  updateCosConfig.mockResolvedValue({});
+  const data = {
+    playbook: { mode: 'default', customInstructions: '' },
+    playbookCatalog: [{ id: 'default', label: 'Default' }, { id: 'portos-maintainer', label: 'PortOS Maintainer', responsibilities: [id] }],
+    responsibilitiesCatalog: [{ id, label, evidence: 'Recent failures.', action: 'Follow existing recovery.' }],
+  };
+  render(<MemoryRouter><PersistentMindContextPanel view="role" context={{ data, refetch: vi.fn() }} /></MemoryRouter>);
+  const control = screen.getByRole('switch', { name: label });
+  expect(control).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Rehearse scheduled failures' }));
+  expect(await screen.findByText(/Recovery running/)).toBeInTheDocument();
+  expect(control).not.toBeChecked();
+  expect(updateCosConfig).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('radio', { name: 'PortOS Maintainer' }));
+  expect(control).toBeChecked();
+  fireEvent.click(control);
+  expect(control).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Save playbook' }));
+  await waitFor(() => expect(updateCosConfig).toHaveBeenCalledWith({
+    persistentMindPlaybook: { schemaVersion: 1, mode: 'portos-maintainer', customInstructions: '', responsibilities: [] },
+  }, { silent: true }));
 });

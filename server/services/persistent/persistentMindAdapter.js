@@ -438,12 +438,13 @@ export const persistentMindLocalTimeLine = (now, timezone) => (
   `Current local time: ${formatDateTimeWithZone(now, timezone)} (${timezone}). In user-facing prose, write times in this timezone with its abbreviation.`
 );
 
-export function buildPersistentMindTurnPrompt({ context, wake, localTimeLine = '', taskCapabilityPrompt, maintenancePrompt = '', issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({ enabled: false }), toolCapabilityPrompt = '# PortOS semantic tools\nSemantic tool access is OFF.', visibilityPrompt = '# Persistent Mind environment visibility\nWorkspace and runtime visibility is unknown.', userActionsPrompt = '', visitContinuationPrompt = '', wakeSignalsPrompt = '', callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: false }) }) {
+export function buildPersistentMindTurnPrompt({ context, wake, localTimeLine = '', taskCapabilityPrompt, maintenancePrompt = '', issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({ enabled: false }), toolCapabilityPrompt = '# PortOS semantic tools\nSemantic tool access is OFF.', visibilityPrompt = '# Persistent Mind environment visibility\nWorkspace and runtime visibility is unknown.', userActionsPrompt = '', visitContinuationPrompt = '', wakeSignalsPrompt = '', responsibilitiesPrompt = '', callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: false }) }) {
   return `${context.text}
 
 ${visibilityPrompt}
 ${userActionsPrompt ? `\n${userActionsPrompt}\n` : ''}${visitContinuationPrompt ? `\n${visitContinuationPrompt}\n` : ''}${wakeSignalsPrompt ? `\n${wakeSignalsPrompt}\n` : ''}
 ${maintenancePrompt ? `\n${maintenancePrompt}\n` : ''}
+${responsibilitiesPrompt ? `\n${responsibilitiesPrompt}\n` : ''}
 # Current wake
 ${localTimeLine ? `${localTimeLine}\n` : ''}${currentWakeText(wake, maintenancePrompt)}
 
@@ -702,11 +703,16 @@ export function createPersistentMindTurnAdapter() {
         catalog: issueCatalog,
       });
       const visibilityPrompt = buildPersistentMindVisibilityPrompt(visibility);
+      const responsibilities = root.config?.persistentMindPlaybook?.responsibilities?.length
+        ? await import('./persistentMindResponsibilities.js')
+        : null;
+      const scheduledFailureEvidence = await responsibilities?.readMindResponsibilities(root.config);
+      const responsibilitiesPrompt = responsibilities?.formatMindResponsibilitiesPrompt(scheduledFailureEvidence) || '';
       let maintenancePrompt = '';
       let maintenanceWakeSummary;
       if (root.config?.persistentMindMaintainer?.enabled) {
         const maintenance = await import('./persistentMindMaintenanceContext.js');
-        const evidence = await maintenance.readPersistentMindMaintenanceContext({ visibility });
+        const evidence = await maintenance.readPersistentMindMaintenanceContext({ visibility, scheduledFailureEvidence });
         maintenancePrompt = maintenance.buildPersistentMindMaintenancePrompt(evidence);
         if (wake?.kind === 'self') {
           const priorities = await import('./persistentMindOperatorPriorities.js');
@@ -738,6 +744,7 @@ export function createPersistentMindTurnAdapter() {
         userActionsPrompt,
         visitContinuationPrompt,
         wakeSignalsPrompt,
+        responsibilitiesPrompt,
         maintenancePrompt,
         callCapabilityPrompt,
       };

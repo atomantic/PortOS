@@ -55,7 +55,7 @@ vi.mock('../lib/fileUtils.js', async () => {
   };
 });
 
-import { loadSchedule, updateSchedule, withLiveTaskScheduleRestore } from './taskScheduleStore.js';
+import { loadSchedule, readScheduleSnapshot, updateSchedule, withLiveTaskScheduleRestore } from './taskScheduleStore.js';
 import { dashboardEvents } from './dashboardEvents.js';
 import { readJSONFile } from '../lib/fileUtils.js';
 import { updateTaskInterval } from './taskSchedule.js';
@@ -72,6 +72,14 @@ describe('taskScheduleStore', () => {
       templates: []
     };
     state.writes = [];
+  });
+
+  it('does not persist legacy normalization during a schedule rehearsal', async () => {
+    state.persisted = { version: 2, tasks: {}, executions: { 'task:branch-reconcile': { consecutiveFailures: 1 } } };
+    const schedule = await readScheduleSnapshot();
+    expect(schedule.executions['task:branch-reconcile'].perApp).toEqual({});
+    expect(state.persisted.executions['task:branch-reconcile']).not.toHaveProperty('perApp');
+    expect(state.writes).toHaveLength(0);
   });
 
   it('round trips custom labels without resetting execution failures or task settings', async () => {

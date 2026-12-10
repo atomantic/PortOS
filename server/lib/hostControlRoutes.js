@@ -60,6 +60,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/apps/:id/documents',
   'GET /api/apps/:id/documents/*docPath',
   'GET /api/apps/:id/vite-host-check',
+  'GET /api/cos/mind/responsibilities/rehearsal',
   'GET /api/cos/gsd/projects',
   'GET /api/cos/gsd/projects/:appId',
   'GET /api/cos/gsd/projects/:appId/phases',

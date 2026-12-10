@@ -12,6 +12,7 @@
  */
 
 import { z } from '../schema/index.js';
+import { normalizeMindResponsibilities, PERSISTENT_MIND_RESPONSIBILITY_IDS, recommendedMindResponsibilities } from './persistentMindResponsibilities.js';
 import { COS_TOOL_CALL_LIMITS } from '../cos/cosToolContracts.js';
 import { PERSISTENT_MIND_PLAYBOOK_PHASES } from './persistentMindPlaybookPhase.js';
 
@@ -23,6 +24,7 @@ export const PERSISTENT_MIND_PLAYBOOK_MODES = Object.freeze([
   'development-maintainer',
   'operations-briefing',
   'instance-operator',
+  'portos-maintainer',
 ]);
 
 export const PERSISTENT_MIND_PLAYBOOK_LIMITS = Object.freeze({
@@ -129,6 +131,7 @@ export const persistentMindPlaybookSchema = z.object({
   mode: z.enum(PERSISTENT_MIND_PLAYBOOK_MODES).optional(),
   /** Optional extra instructions appended after the mode template. */
   customInstructions: z.string().max(PERSISTENT_MIND_PLAYBOOK_LIMITS.customInstructionsChars).optional(),
+  responsibilities: z.array(z.enum(PERSISTENT_MIND_RESPONSIBILITY_IDS)).max(PERSISTENT_MIND_RESPONSIBILITY_IDS.length).optional(),
 }).strict();
 
 export function createDefaultPersistentMindPlaybook() {
@@ -155,6 +158,7 @@ export function normalizePersistentMindPlaybook(raw) {
     schemaVersion: PERSISTENT_MIND_PLAYBOOK_SCHEMA_VERSION,
     mode,
     ...(Object.keys(roleNotes).length ? { roleNotes } : {}),
+    ...(Array.isArray(source.responsibilities) && { responsibilities: normalizeMindResponsibilities(source.responsibilities) }),
     customInstructions: boundedText(
       source.customInstructions,
       defaults.customInstructions,
@@ -173,7 +177,7 @@ export function mergePersistentMindPlaybook(previous, update) {
     ?? (mode === prior.mode ? prior.customInstructions : roleNotes[mode] ?? '');
   // Keep inactive notes out of the prompt while retaining the document the
   // operator wrote. Legacy flat notes belong to the previously selected role.
-  return normalizePersistentMindPlaybook({ mode, customInstructions, roleNotes });
+  return normalizePersistentMindPlaybook({ mode, customInstructions, roleNotes, responsibilities: patch.responsibilities ?? prior.responsibilities });
 }
 
 /**
@@ -195,6 +199,11 @@ export function playbookInstructionBlock(playbook, phase) {
       : CONTINUOUS_PLAY_PLAYBOOK_INSTRUCTIONS);
   }
   if (normalized.mode === 'development-maintainer') parts.push(MAINTAINER_PLAYBOOK);
+  if (normalized.mode === 'portos-maintainer') parts.push([
+    'PLAYBOOK — PortOS Maintainer',
+    'Operate this PortOS instance first. Within separately granted scope, also triage PortOS bugs and issues, file or reuse concrete issues, hand off fixes through the existing maintenance workflow, and steward Eidoverse when there is useful work.',
+    'Reuse existing owners and recovery. Report verified outcomes and meaningful blockers; skip unchanged work. This preset grants no access, changes no schedules, and does not enable the maintenance watchdog.',
+  ].join('\n'));
   if (normalized.mode === 'operations-briefing') parts.push(BRIEFING_PLAYBOOK);
   if (normalized.mode === 'instance-operator') parts.push([
     'PLAYBOOK MODE: Instance operator',
@@ -230,7 +239,14 @@ export const PERSISTENT_MIND_PLAYBOOK_CATALOG = Object.freeze([
   Object.freeze({
     id: 'instance-operator',
     label: 'Instance operator',
-    summary: 'Use available instance health evidence to recommend what needs attention. Start with no new access.',
+    summary: 'Operate this instance: scheduled jobs, agent health, and software. Repository backlog work is not a default.',
+    responsibilities: recommendedMindResponsibilities('instance-operator'),
+  }),
+  Object.freeze({
+    id: 'portos-maintainer',
+    label: 'PortOS Maintainer',
+    summary: 'Run the instance, triage PortOS issues, hand off fixes, and steward Eidoverse within existing grants.',
+    responsibilities: recommendedMindResponsibilities('portos-maintainer'),
   }),
   Object.freeze({
     id: 'operations-briefing',

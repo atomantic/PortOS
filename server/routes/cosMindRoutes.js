@@ -25,13 +25,14 @@ import { normalizePersistentMindProfile } from '../lib/persistent/persistentMind
 import { normalizePersistentMindThinkingPresets } from '../lib/persistent/persistentMindThinkingPresets.js';
 import { normalizePersistentMindPrompt } from '../lib/persistent/persistentMindPrompt.js';
 import { composePersistentMindInstructions, normalizePersistentMindPlaybook, PERSISTENT_MIND_PLAYBOOK_CATALOG } from '../lib/persistent/persistentMindPlaybook.js';
+import { PERSISTENT_MIND_RESPONSIBILITIES } from '../lib/persistent/persistentMindResponsibilities.js';
 import { resolvePersistentMindPlaybookPhase } from '../services/persistent/persistentMindPlaybookSignals.js';
 import { publicPersistentMindState } from '../lib/persistent/persistentMindPublic.js';
 import { publicPersistentMindTurnExecutions } from '../lib/persistent/persistentMindTrajectory.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { readPersistentMindEvents, readPersistentMindHistory, runEventLogEvents } from '../services/agent/agentRunEventLog.js';
 import { openSseStream } from '../lib/sseDownload.js';
-import { loadState } from '../services/cos/cosState.js';
+import { getConfig, loadState } from '../services/cos/cosState.js';
 import {
   appendPersistentMindAnnotation,
   createPersistentMindMemory,
@@ -245,6 +246,7 @@ router.get('/mind/context', asyncHandler(async (_req, res) => {
     playbook,
     playbookPhase,
     playbookCatalog: PERSISTENT_MIND_PLAYBOOK_CATALOG,
+    responsibilitiesCatalog: PERSISTENT_MIND_RESPONSIBILITIES,
     preview,
     breakdown,
     memories,
@@ -267,6 +269,12 @@ router.get('/mind/signals', asyncHandler(async (_req, res) => {
     inputs: describePersistentMindWakeInputs(root),
     limits: PERSISTENT_MIND_WAKE_SIGNAL_LIMITS,
   });
+}));
+
+router.get('/mind/responsibilities/rehearsal', asyncHandler(async (_req, res) => {
+  const config = await getConfig();
+  const { readScheduledFailureRehearsal } = await import('../services/persistent/persistentMindResponsibilities.js');
+  res.json(await readScheduledFailureRehearsal(config));
 }));
 
 router.get('/mind/journal', asyncHandler(async (req, res) => {
