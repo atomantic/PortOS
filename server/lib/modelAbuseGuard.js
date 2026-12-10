@@ -446,7 +446,7 @@ export function linkedIssueAssignmentFact(issue, authorLogin) {
 }
 
 export function linkedIssueAssignmentsAllowReview(facts) {
-  if (!facts.issueLookupComplete || !facts.openLinkedIssueNumbers.length) return false;
+  if (!facts.issueLookupComplete) return false;
   const linked = new Set(facts.linkedIssueNumbers);
   const available = new Set([...facts.openerAssignedIssueNumbers, ...facts.unassignedIssueNumbers]);
   // A free issue must not let a PR jump the queue on another linked open issue.
@@ -454,11 +454,8 @@ export function linkedIssueAssignmentsAllowReview(facts) {
 }
 
 /**
- * Whether the linked-open-issue prerequisite is waived for this PR. The
- * server sets `maintainerTargeted` only for an explicit "Review this PR"
- * request: that prerequisite bounds UNATTENDED spend on unsolicited PRs, and
- * the request or repo allowlist is the maintainer choosing to spend it. Both the eligibility gate and the
- * pre-action recheck read the waiver from here so they cannot disagree.
+ * Whether an explicit maintainer request or repo allowlist waives the
+ * linked-issue gate. Both eligibility and the pre-action recheck use this.
  */
 export function issuePrerequisiteWaived(facts) {
   const normalized = normalizeEligibilityFacts(facts);

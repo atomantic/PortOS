@@ -140,8 +140,10 @@ local reviewer loop. Preserve these original phase fields after publication.
 
 ## Review external PRs for open issues
 
-An external contributor can open a PR against an unassigned issue without
-being assigned first. Link the open issue in the PR (for example, `Fixes #123`).
+An external contributor can propose a feature without filing an issue first.
+When no linked issue is open, PR Reviewer evaluates the stated purpose and
+the diff. If the PR addresses an open issue, link it (for example, `Fixes #123`);
+the contributor need not be assigned first.
 For ordinary scheduled intake, every linked open issue must be unassigned or
 assigned only to the PR author. PortOS rechecks assignments before it posts a
 review or merges, so a new assignee can stop an in-flight decision. The PR
@@ -152,7 +154,7 @@ still goes through screening, review, and CI.
 In a managed GitHub app, open **Edit app → Workflow → Watch PRs from these GitHub users**.
 Enter exact GitHub usernames, separated by commas or spaces. The list is saved
 for that app's current GitHub origin. The scheduled **PR Reviewer** can then
-admit their PRs without meeting the ordinary linked-issue prerequisite. A linked issue
+admit their PRs without the ordinary linked-issue assignment restriction. A linked issue
 that was used to judge intent still must match when PortOS acts.
 
 This setting does not grant GitHub access or bypass external-content screening,

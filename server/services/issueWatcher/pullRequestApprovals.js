@@ -79,12 +79,12 @@ export async function eligibilityFactsStillCurrent(ctx, pr, target, appId) {
   const waived = issuePrerequisiteWaived(expected);
   if (waived && !expected.intentFingerprint) return true;
   if (!expected.issueLookupComplete) return false;
-  if (expected.linkedIssueNumbers.length === 0) return false;
 
   const issues = await Promise.all(expected.linkedIssueNumbers.map((number) => (
     runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/issues/${number}`), ctx)
   )));
-  if (issues.some((issue, index) => issue?.number !== expected.linkedIssueNumbers[index])) return false;
+  if (issues.some((issue, index) => issue?.number !== expected.linkedIssueNumbers[index]
+    || !['open', 'closed'].includes(String(issue.state).toLowerCase()))) return false;
 
   const openIssues = issues.filter((issue) => (
     !issue.pull_request && isOpenIssue(issue)

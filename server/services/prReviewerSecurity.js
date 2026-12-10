@@ -99,7 +99,7 @@ async function resolveEligibilityFacts(pr, repoFullName, readIssue) {
   let issueLookupComplete = true;
   for (const issueNumber of linkedIssueNumbers) {
     const issue = await readIssue(issueNumber);
-    if (!issue || issue.number !== issueNumber) {
+    if (issue?.number !== issueNumber || !['open', 'closed'].includes(String(issue.state).toLowerCase())) {
       issueLookupComplete = false;
       continue;
     }
