@@ -50,3 +50,7 @@ tools and connection are available.
 bounded status observations to an already-running local Jev sidecar and records
 its suggestion or abstention alongside the wake. It does not start Jev, replace
 the Mind's choice, or authorize an action.
+
+## Provider usage on wake
+
+Turn on **Include provider usage on wake** in Mind’s wake inputs to give the selected model this instance’s last saved subscription readings and reset times. Update those readings on **Dev Tools → Usage**. Wakes never refresh a provider to collect this context. Readings are for planning, not permission to spend. In particular, a Grok Build CLI reading does not establish that a given video render will use the same included allowance rather than a separate or metered route.

@@ -28,6 +28,7 @@ const signalSettingsSchema = z.object({
 
 export const persistentMindWakeSignalsSchema = z.object({
   schemaVersion: z.literal(PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION).optional(),
+  includeProviderUsage: z.boolean().optional(),
   signals: z.object(Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, signalSettingsSchema.optional()]))).strict().optional(),
 }).strict();
 
@@ -36,6 +37,7 @@ const defaultSignal = () => ({ enabled: true, maxItems: PERSISTENT_MIND_WAKE_SIG
 export function createDefaultPersistentMindWakeSignals() {
   return {
     schemaVersion: PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION,
+    includeProviderUsage: false,
     signals: Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, defaultSignal()])),
   };
 }
@@ -56,6 +58,7 @@ export function normalizePersistentMindWakeSignals(raw) {
   const signals = isRecord(raw) && isRecord(raw.signals) ? raw.signals : {};
   return {
     schemaVersion: PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION,
+    includeProviderUsage: raw?.includeProviderUsage === true,
     signals: Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, normalizeSignal(signals[id])])),
   };
 }
@@ -68,5 +71,7 @@ export function mergePersistentMindWakeSignals(previous, update) {
   for (const id of PERSISTENT_MIND_WAKE_SIGNAL_IDS) {
     if (isRecord(patch[id])) signals[id] = { ...prior.signals[id], ...patch[id] };
   }
-  return normalizePersistentMindWakeSignals({ signals });
+  return normalizePersistentMindWakeSignals({
+    signals, includeProviderUsage: update?.includeProviderUsage ?? prior.includeProviderUsage,
+  });
 }

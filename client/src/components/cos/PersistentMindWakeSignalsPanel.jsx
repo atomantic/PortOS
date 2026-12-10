@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { Inbox } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
+import ToggleSwitch from '../ToggleSwitch';
 import ListLoadError from '../ui/ListLoadError';
 import { Link } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -69,10 +70,10 @@ export default function PersistentMindWakeSignalsPanel({ active = true }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
-  const save = async (id, patch) => {
+  const save = async (patch) => {
     setSaving(true);
     setSaveError('');
-    await updateCosConfig({ persistentMindWakeSignals: { signals: { [id]: patch } } }, { silent: true })
+    await updateCosConfig({ persistentMindWakeSignals: patch }, { silent: true })
       .then(() => refetch())
       .catch((nextError) => setSaveError(nextError?.message || 'Could not save'))
       .finally(() => setSaving(false));
@@ -91,7 +92,19 @@ export default function PersistentMindWakeSignalsPanel({ active = true }) {
         </p>
         {saveError && <p role="status" className="mt-1 text-xs text-port-error">{saveError}</p>}
       </div>
-      {data.signals.map((signal) => <SignalCard key={signal.id} signal={signal} saving={saving} onSave={save} />)}
+      {data.signals.map((signal) => <SignalCard key={signal.id} signal={signal} saving={saving} onSave={(id, patch) => save({ signals: { [id]: patch } })} />)}
+      <section aria-label="Provider usage" className="rounded-xl border border-port-border bg-port-card p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-port-text">Provider usage</h3>
+          <ToggleSwitch size="sm" ariaLabel="Include provider usage on wake" enabled={data.includeProviderUsage === true}
+            disabled={saving} onChange={() => save({ includeProviderUsage: data.includeProviderUsage !== true })} />
+        </div>
+        <p className="mt-1 text-xs text-port-text-muted">
+          Send this instance’s last saved subscription readings and reset times to the selected Mind model. This does not grant spending access.
+          Grok Build usage does not verify a video allowance.
+        </p>
+        <Link to="/devtools/usage" className="mt-2 inline-block text-xs font-medium text-port-accent hover:underline">Open provider usage</Link>
+      </section>
       <section aria-label="Every wake also carries">
         <h3 className="text-sm font-semibold text-port-text">Every wake also carries</h3>
         <ul className="mt-2 divide-y divide-port-border rounded-xl border border-port-border bg-port-card">

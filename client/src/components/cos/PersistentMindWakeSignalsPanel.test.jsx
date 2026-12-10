@@ -45,6 +45,20 @@ describe('PersistentMindWakeSignalsPanel', () => {
     expect(await screen.findByRole('link', { name: 'Create tasks' })).toHaveAttribute('href', '/cos/mind?panel=tools');
   });
 
+  it('opts in to sending usage observations without changing queued signals', async () => {
+    const user = userEvent.setup();
+    api.getPersistentMindSignals.mockResolvedValueOnce(response())
+      .mockResolvedValue({ ...response(), includeProviderUsage: true });
+    renderPanel();
+    const toggle = await screen.findByRole('switch', { name: 'Include provider usage on wake' });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(api.updateCosConfig).toHaveBeenCalledWith({
+      persistentMindWakeSignals: { includeProviderUsage: true },
+    }, { silent: true });
+    await waitFor(() => expect(toggle).toBeChecked());
+  });
+
   it('saves a signal switch through the CoS config and reloads', async () => {
     const user = userEvent.setup();
     renderPanel();

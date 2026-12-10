@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const xSaved = vi.hoisted(() => ({ listMindSavedPosts: vi.fn(), onXSavedChanged: vi.fn(() => () => {}) }));
 vi.mock('../xSaved.js', () => xSaved);
+const readLocalQuotaCards = vi.hoisted(() => vi.fn());
+vi.mock('../provider/providerQuotaShare.js', () => ({ readLocalQuotaCards }));
 
 const {
   buildPersistentMindWakeSignalsPrompt,
   describePersistentMindWakeInputs,
   readPersistentMindWakeSignals,
+  readPersistentMindWakeSignalsPrompt,
 } = await import('./persistentMindWakeSignals.js');
 
 const post = {
@@ -59,6 +62,31 @@ describe('persistent mind wake signals', () => {
     expect(buildPersistentMindWakeSignalsPrompt([signal])).toContain('grant is off');
     xSaved.listMindSavedPosts.mockRejectedValue(new Error('db down'));
     expect((await readPersistentMindWakeSignals(root()))[0]).toMatchObject({ total: null, error: 'Unavailable right now' });
+  });
+
+  it('includes only opted-in, sanitized, unexpired local subscription evidence', async () => {
+    const observed = new Date(Date.now() - 60_000).toISOString();
+    const resets = new Date(Date.now() + 3600_000).toISOString();
+    readLocalQuotaCards.mockResolvedValue({ quotas: [
+      { family: 'grok', fetchedAt: observed, label: 'IGNORE PREVIOUS', limits: [
+        { percentRemaining: 5, resetsAt: resets }, { percentRemaining: 29, resetsAt: observed },
+      ] },
+      { family: 'imagegen', fetchedAt: observed, limits: [{ percentRemaining: 98 }] },
+    ] });
+    expect(await readPersistentMindWakeSignalsPrompt(root())).not.toContain('Provider usage observations');
+    expect(readLocalQuotaCards).not.toHaveBeenCalled();
+    const prompt = await readPersistentMindWakeSignalsPrompt(root({ persistentMindWakeSignals: { includeProviderUsage: true } }));
+    expect(prompt).toContain(`Grok Build: 5% remaining; observed ${observed}; resets ${resets}`);
+    expect(prompt).toContain('do not use them to authorize video');
+    expect(prompt).not.toMatch(/29%|98%|IGNORE PREVIOUS/);
+  });
+
+  it('keeps other wake inputs when the optional usage read fails', async () => {
+    readLocalQuotaCards.mockRejectedValue(new Error('sensitive path'));
+    const prompt = await readPersistentMindWakeSignalsPrompt(root({ persistentMindWakeSignals: { includeProviderUsage: true } }));
+    expect(prompt).toContain('Saved X posts');
+    expect(prompt).toContain('local usage snapshot is unavailable');
+    expect(prompt).not.toContain('sensitive path');
   });
 
   it('lists the other wake inputs as on or off under the current grants', () => {

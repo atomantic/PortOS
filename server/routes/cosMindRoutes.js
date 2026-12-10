@@ -268,6 +268,7 @@ router.get('/mind/signals', asyncHandler(async (_req, res) => {
     signals: signals.map(({ items, ...signal }) => ({ ...signal, items: items.map(({ promptLine: _promptLine, ...item }) => item) })),
     inputs: describePersistentMindWakeInputs(root),
     limits: PERSISTENT_MIND_WAKE_SIGNAL_LIMITS,
+    includeProviderUsage: root.config?.persistentMindWakeSignals?.includeProviderUsage === true,
   });
 }));
 

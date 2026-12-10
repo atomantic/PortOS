@@ -18,6 +18,15 @@ describe('persistent mind wake-signal settings', () => {
     expect(normalizePersistentMindWakeSignals({ signals: { 'x-saved': { maxItems: 500 } } }).signals['x-saved'].maxItems).toBe(30);
   });
 
+  it('keeps the provider usage opt-in independent of saved-post settings', () => {
+    expect(createDefaultPersistentMindWakeSignals().includeProviderUsage).toBe(false);
+    const optedIn = mergePersistentMindWakeSignals(undefined, { includeProviderUsage: true });
+    const updated = mergePersistentMindWakeSignals(optedIn, { signals: { 'x-saved': { enabled: false } } });
+    expect(updated).toMatchObject({ includeProviderUsage: true, signals: { 'x-saved': { enabled: false } } });
+    expect(mergePersistentMindWakeSignals(updated, { includeProviderUsage: false }).includeProviderUsage).toBe(false);
+    expect(persistentMindWakeSignalsSchema.safeParse({ includeProviderUsage: 'true' }).success).toBe(false);
+  });
+
   it('refuses unknown signals and out-of-range counts at the API boundary', () => {
     expect(persistentMindWakeSignalsSchema.safeParse({ signals: { other: { enabled: true } } }).success).toBe(false);
     expect(persistentMindWakeSignalsSchema.safeParse({ signals: { 'x-saved': { maxItems: 0 } } }).success).toBe(false);
