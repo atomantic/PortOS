@@ -59,6 +59,7 @@ export const previewPersistentMindMaintenance = (options = {}) => request('/cos/
 export const getPersistentMindReflection = (options = {}) => request('/cos/mind/reflection', options);
 export const getPersistentMindContext = (options = {}) => request('/cos/mind/context', options);
 export const getPersistentMindTools = (options = {}) => request('/cos/mind/tools', options);
+export const getPersistentMindSignals = (options = {}) => request('/cos/mind/signals', options);
 export const getPersistentMindJournal = ({ kind, status, ...options } = {}) => {
   const params = new URLSearchParams();
   if (kind) params.set('kind', kind);

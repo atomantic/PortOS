@@ -18,6 +18,7 @@ import { toPgJson } from '../lib/pgJson.js';
 import { fetchPublicText } from '../lib/safeUrlFetch.js';
 import { buildSyndicationUrl, parseXPostUrl } from '../lib/xPostMedia.js';
 import {
+  DEFAULT_X_SAVED_WATCH,
   X_SAVED_ACTIONS,
   deriveXSavedSignals,
   isXSavedWatchDue,
@@ -33,7 +34,7 @@ const MAX_ACTIONS_PER_POST = 20;
 const MAX_TRIAGE_BATCH = 30;
 const FETCH_TIMEOUT_MS = 15_000;
 const JSON_HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; PortOS/1.0)', Accept: 'application/json' };
-const checkLocks = new Map();
+const checksInFlight = new Map();
 const postLocks = new Map();
 const listeners = new Set();
 
@@ -123,11 +124,6 @@ export async function listSavedPosts(accountId, { state, remoteId, limit = 200 }
 }
 
 /** Count of posts waiting for a decision across enabled accounts, for the Persistent Mind's tools. */
-export async function countPendingSavedPosts() {
-  const { rows } = await query(`SELECT COUNT(*)::int AS count FROM x_saved_posts WHERE state IN ('new','triaging')`);
-  return rows[0]?.count ?? 0;
-}
-
 async function getPostRow(accountId, remoteId) {
   const { rows } = await query('SELECT * FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [accountId, remoteId]);
   return rows[0] || null;
@@ -193,10 +189,15 @@ async function prune(accountId) {
 /**
  * Read the account's watched likes/bookmarks in the managed browser, record
  * new posts, inspect them, and hand them to the configured triage. Overlapping
- * checks of one account run one after the other.
+ * checks of one account join the one already running, so a scheduled tick
+ * during "Check now" does not read the same pages a second time.
  */
 export function checkSavedPosts(accountId, { trigger = 'manual' } = {}) {
-  return withLock(checkLocks, accountId, () => checkSavedPostsUnlocked(accountId, trigger));
+  const running = checksInFlight.get(accountId);
+  if (running) return running;
+  const run = checkSavedPostsUnlocked(accountId, trigger).finally(() => checksInFlight.delete(accountId));
+  checksInFlight.set(accountId, run);
+  return run;
 }
 
 async function checkSavedPostsUnlocked(accountId, trigger) {
@@ -320,6 +321,14 @@ async function wakeMindIfRunning() {
   const mind = await supervisor.getPersistentMindState().catch(() => null);
   // Waking never turns on a Mind the owner left off or paused.
   if (!mind?.enabled || !mind.started || mind.status === 'paused') return false;
+  // A wake whose prompt would leave the signal out is a paid turn with no input
+  // from it: when the owner switched the signal off, the posts only queue.
+  const [{ loadState }, { normalizePersistentMindWakeSignals }] = await Promise.all([
+    import('./cos/cosState.js'),
+    import('../lib/persistent/persistentMindWakeSignals.js'),
+  ]);
+  const root = await loadState();
+  if (!normalizePersistentMindWakeSignals(root?.config?.persistentMindWakeSignals).signals['x-saved'].enabled) return false;
   await supervisor.wakePersistentMind();
   return true;
 }
@@ -445,12 +454,20 @@ export async function checkDueSavedWatches(now = Date.now()) {
   }
 }
 
-/** Posts waiting for a decision across watched accounts, bounded for the Persistent Mind's context. */
-export async function listPendingSavedPosts({ limit = 20 } = {}) {
-  const { rows } = await query(
-    `SELECT p.*, a.username FROM x_saved_posts p JOIN x_accounts a ON a.id = p.account_id
-     WHERE p.state IN ('new','triaging') ORDER BY p.first_seen_at ASC LIMIT $1`,
-    [limit],
-  );
-  return rows.map((row) => ({ ...postView(row), body: row.body.slice(0, 600), account: row.username }));
+// The Persistent Mind's queue: undecided posts of accounts whose triage it
+// owns. A post is one row per account however many lists it is on, so a post
+// both liked and bookmarked is one item.
+const MIND_QUEUE = `FROM x_saved_posts p JOIN x_accounts a ON a.id = p.account_id
+  WHERE p.state = 'new' AND COALESCE(a.saved_watch->>'triage', '${DEFAULT_X_SAVED_WATCH.triage}') = 'mind'`;
+
+/** Oldest-first posts waiting for the Persistent Mind, with the queue's full size. */
+export async function listMindSavedPosts({ limit = 20 } = {}) {
+  const [{ rows }, count] = await Promise.all([
+    query(`SELECT p.*, a.username ${MIND_QUEUE} ORDER BY p.first_seen_at ASC LIMIT $1`, [limit]),
+    query(`SELECT COUNT(*)::int AS count ${MIND_QUEUE}`),
+  ]);
+  return {
+    total: count.rows[0]?.count ?? 0,
+    posts: rows.map((row) => ({ ...postView(row), body: row.body.slice(0, 600), account: row.username })),
+  };
 }

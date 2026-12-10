@@ -1,0 +1,55 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from '../../lib/router/index.js';
+
+const api = vi.hoisted(() => ({ getPersistentMindSignals: vi.fn(), updateCosConfig: vi.fn() }));
+vi.mock('../../services/apiAgents.js', () => api);
+const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: true }));
+vi.mock('../../services/socket', () => ({ default: socket }));
+
+const { default: PersistentMindWakeSignalsPanel } = await import('./PersistentMindWakeSignalsPanel.jsx');
+
+const signal = (overrides = {}) => ({
+  id: 'x-saved', label: 'Saved X posts', description: 'Posts the owner saved.', link: '/x',
+  enabled: true, maxItems: 10, missingCapabilities: [], total: 3, error: '',
+  items: [{ id: 'a:1', label: '@example_author · like', detail: 'video', done: [], since: '2026-01-01T00:00:00Z', link: '/x/a/saved' }],
+  ...overrides,
+});
+const response = (overrides) => ({
+  signals: [signal(overrides)],
+  inputs: [{ id: 'tasks', label: 'Task catalog and active tasks', on: false, control: 'Tools (Create tasks)' }],
+  limits: { minItems: 1, maxItems: 30, defaultItems: 10 },
+});
+const renderPanel = () => render(<MemoryRouter><PersistentMindWakeSignalsPanel /></MemoryRouter>);
+
+describe('PersistentMindWakeSignalsPanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getPersistentMindSignals.mockResolvedValue(response());
+    api.updateCosConfig.mockResolvedValue({});
+  });
+
+  it('shows the live queue with its oldest items and the inputs every wake carries', async () => {
+    renderPanel();
+    expect(await screen.findByText('@example_author · like')).toBeInTheDocument();
+    expect(screen.getByText('3 waiting')).toBeInTheDocument();
+    expect(screen.getByText('+2 more wait for later wakes')).toBeInTheDocument();
+    expect(screen.getByText(/3 items reach the Mind on its next wake/)).toBeInTheDocument();
+    expect(screen.getByText('Task catalog and active tasks')).toBeInTheDocument();
+  });
+
+  it('names the missing grant beside a queue the Mind cannot act on', async () => {
+    api.getPersistentMindSignals.mockResolvedValue(response({ missingCapabilities: ['createTasks'] }));
+    renderPanel();
+    expect(await screen.findByRole('link', { name: 'Create tasks' })).toHaveAttribute('href', '/cos/mind?panel=tools');
+  });
+
+  it('saves a signal switch through the CoS config and reloads', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByRole('checkbox', { name: 'Send on wake' }));
+    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith({ persistentMindWakeSignals: { signals: { 'x-saved': { enabled: false } } } }, { silent: true }));
+    await waitFor(() => expect(api.getPersistentMindSignals).toHaveBeenCalledTimes(2));
+  });
+});

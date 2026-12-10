@@ -253,6 +253,22 @@ router.get('/mind/context', asyncHandler(async (_req, res) => {
   });
 }));
 
+// Queued wake signals and the other inputs every wake carries. Read-only;
+// settings save through the CoS config (`persistentMindWakeSignals`).
+router.get('/mind/signals', asyncHandler(async (_req, res) => {
+  const root = await loadState();
+  const [{ readPersistentMindWakeSignals, describePersistentMindWakeInputs }, { PERSISTENT_MIND_WAKE_SIGNAL_LIMITS }] = await Promise.all([
+    import('../services/persistent/persistentMindWakeSignals.js'),
+    import('../lib/persistent/persistentMindWakeSignals.js'),
+  ]);
+  const signals = await readPersistentMindWakeSignals(root);
+  res.json({
+    signals: signals.map(({ items, ...signal }) => ({ ...signal, items: items.map(({ promptLine: _promptLine, ...item }) => item) })),
+    inputs: describePersistentMindWakeInputs(root),
+    limits: PERSISTENT_MIND_WAKE_SIGNAL_LIMITS,
+  });
+}));
+
 router.get('/mind/journal', asyncHandler(async (req, res) => {
   const { limit = PERSISTENT_MIND_JOURNAL_LIMITS.defaultPageSize, offset = 0, ...filters } = validateRequest(journalReadSchema, req.query);
   const events = await readPersistentMindJournal(PERSISTENT_MIND_ID, filters);

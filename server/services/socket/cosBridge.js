@@ -58,6 +58,21 @@ export function setupCosBridge(subscribers) {
 
   runEventLogEvents.on('mind:event', (event) => broadcastToCos('cos:mind:event', event));
 
+  // Queued wake-signal changes (e.g. a newly saved X post): one coalesced,
+  // payload-free invalidation for open Mind views.
+  let mindSignalsTimer = null;
+  const invalidateMindSignals = () => {
+    if (!subscribers.size('cos') || mindSignalsTimer) return;
+    mindSignalsTimer = setTimeout(() => {
+      mindSignalsTimer = null;
+      broadcastToCos('cos:mind:signals', { invalidated: true });
+    }, 250);
+    mindSignalsTimer.unref?.();
+  };
+  import('../persistent/persistentMindWakeSignals.js')
+    .then(({ onPersistentMindWakeSignalsChanged }) => onPersistentMindWakeSignalsChanged(invalidateMindSignals))
+    .catch((error) => console.log(`⚠️ Mind wake-signal updates unavailable: ${error?.message || error}`));
+
   // Dashboard invalidations deliberately omit decisions, prompts and settings.
   for (const event of ['goals:changed', 'backup:changed']) {
     dashboardEvents.on(event, () => emitToOperators(event, {}));

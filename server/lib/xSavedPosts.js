@@ -36,7 +36,7 @@ export const DEFAULT_X_SAVED_WATCH = Object.freeze({
   enabled: false,
   sources: ['like', 'bookmark'],
   intervalMinutes: 30,
-  triage: 'agent',
+  triage: 'mind',
 });
 
 const MAX_LINKS = 10;

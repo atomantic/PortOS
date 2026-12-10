@@ -22,9 +22,9 @@ const FILTERS = [
   { id: 'all', label: 'All' },
 ];
 const TRIAGE_OPTIONS = [
-  { value: 'agent', label: 'A CoS agent triages each new batch' },
-  { value: 'mind', label: 'Wake the Persistent Mind to triage' },
-  { value: 'manual', label: 'I triage them here' },
+  { value: 'mind', label: 'The Persistent Mind, on its wakes' },
+  { value: 'agent', label: 'A one-off CoS agent task per batch' },
+  { value: 'manual', label: 'Only me, here' },
 ];
 const STATE_LABELS = { new: 'Needs a decision', triaging: 'Agent triaging', done: 'Done', baseline: 'Saved before watching' };
 const intervalLabel = (minutes) => (minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${minutes / 60} h` : 'Daily');
@@ -185,7 +185,8 @@ export default function XSavedPanel({ account }) {
   const checkNow = () => act('check', checkXSaved(accountId, { silent: true }), (result) => {
     setNotice([
       `${result.added} new saved post(s).`,
-      result.triage?.queued ? 'A CoS agent is triaging them.' : '',
+      result.triage?.queued ? 'A CoS agent task is triaging them.' : '',
+      result.triage?.mode === 'mind' && result.added ? `They wait in the Persistent Mind's queue${result.triage.woke ? ', and it was woken' : ' for its next wake'}.` : '',
       result.baseline ? `Recorded ${result.baseline} post(s) you had already saved; new saves from now on go through the checklist.` : '',
     ].filter(Boolean).join(' '));
     void load(true);
@@ -240,10 +241,11 @@ export default function XSavedPanel({ account }) {
             </select>
           </div>
           <div>
-            <label htmlFor={triageId} className="text-xs text-gray-500">Triage</label>
+            <label htmlFor={triageId} className="text-xs text-gray-500">Who handles new saves</label>
             <select id={triageId} className={fieldClass} value={watch.triage} disabled={Boolean(busy)} onChange={(event) => saveWatch({ triage: event.target.value })}>
               {TRIAGE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
+            {watch.triage === 'mind' && <Link to="/cos/mind?panel=inputs" className="mt-1 block text-xs text-port-accent hover:underline">See the Mind's queue</Link>}
           </div>
         </div>
         <p className="mt-3 text-xs text-gray-500">

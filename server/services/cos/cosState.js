@@ -21,6 +21,7 @@ import { createDefaultPersistentMindCapabilities, normalizePersistentMindCapabil
 import { createDefaultPersistentMindProfile, normalizePersistentMindProfile } from '../../lib/persistent/persistentMindProfile.js';
 import { createDefaultPersistentMindPrompt, normalizePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
 import { createDefaultPersistentMindPlaybook, normalizePersistentMindPlaybook } from '../../lib/persistent/persistentMindPlaybook.js';
+import { createDefaultPersistentMindWakeSignals, normalizePersistentMindWakeSignals } from '../../lib/persistent/persistentMindWakeSignals.js';
 import {
   createDefaultPersistentMindThinkingPresets,
   normalizePersistentMindThinkingPresets,
@@ -128,6 +129,7 @@ export const DEFAULT_CONFIG = {
   persistentMindThinkingPresets: createDefaultPersistentMindThinkingPresets(),
   persistentMindPrompt: createDefaultPersistentMindPrompt(),
   persistentMindPlaybook: createDefaultPersistentMindPlaybook(),
+  persistentMindWakeSignals: createDefaultPersistentMindWakeSignals(),
   // Action grants are independent of the provider profile. Existing and fresh
   // conversation-only installs never gain task-creation authority on upgrade.
   persistentMindCapabilities: createDefaultPersistentMindCapabilities(),
@@ -240,6 +242,7 @@ function mergeStoredConfig(storedConfig) {
     persistentMindThinkingPresets: normalizePersistentMindThinkingPresets(persistedConfig.persistentMindThinkingPresets),
     persistentMindPrompt: normalizePersistentMindPrompt(persistedConfig.persistentMindPrompt),
     persistentMindPlaybook: normalizePersistentMindPlaybook(persistedConfig.persistentMindPlaybook),
+    persistentMindWakeSignals: normalizePersistentMindWakeSignals(persistedConfig.persistentMindWakeSignals),
   };
 }
 

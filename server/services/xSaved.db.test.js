@@ -21,6 +21,14 @@ vi.mock('./cos/cosTaskStore.js', () => cos);
 const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn() }));
 vi.mock('./videoDownload.js', () => downloads);
 
+const mind = vi.hoisted(() => ({
+  getPersistentMindState: vi.fn(async () => ({ enabled: true, started: true, status: 'idle' })),
+  wakePersistentMind: vi.fn(async () => ({})),
+}));
+vi.mock('./persistent/persistentMindSupervisor.js', () => mind);
+const cosState = vi.hoisted(() => ({ loadState: vi.fn(async () => ({ config: {} })) }));
+vi.mock('./cos/cosState.js', () => cosState);
+
 const xSaved = await import('./xSaved.js');
 
 let dbReady = false;
@@ -72,6 +80,13 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(triaging.suggestions.map((s) => s.action)).toEqual(['download-video', 'study-video-style']);
   });
 
+  it('joins an overlapping check instead of reading the pages again', async () => {
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [post('100')] });
+    const [a, b] = await Promise.all([xSaved.checkSavedPosts(accountId), xSaved.checkSavedPosts(accountId, { trigger: 'schedule' })]);
+    expect(b).toBe(a);
+    expect(browser.executeXBrowserRead).toHaveBeenCalledTimes(1);
+  });
+
   it('baselines each source on its own first successful read', async () => {
     const other = randomUUID();
     await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example two', $2)`, [other, `${handle}b`.slice(0, 15)]);
@@ -120,6 +135,39 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(cos.addTask).not.toHaveBeenCalled();
     const [released] = await xSaved.listSavedPosts(accountId, { remoteId: '102' });
     expect(released).toMatchObject({ state: 'new', triageTaskId: 'task-x-saved-1' });
+  });
+
+  it("queues undecided posts for the Persistent Mind only while it owns the account's triage", async () => {
+    const mine = (result) => result.posts.filter((p) => p.accountId === accountId).map((p) => p.remoteId);
+    expect(mine(await xSaved.listMindSavedPosts({ limit: 30 }))).toEqual([]);
+    await xSaved.updateSavedWatch(accountId, { triage: 'mind' });
+    const queue = await xSaved.listMindSavedPosts({ limit: 30 });
+    expect(mine(queue)).toEqual(['102']);
+    expect(queue.total).toBeGreaterThanOrEqual(1);
+    await xSaved.updateSavedWatch(accountId, { triage: 'agent' });
+  });
+
+  it('wakes a running Mind for a fresh save only while its X signal is on, keeping the post queued either way', async () => {
+    const other = randomUUID();
+    await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', $2)`, [other, `${handle}w`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like'], triage: 'mind' });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('300')] });
+      await xSaved.checkSavedPosts(other);
+
+      cosState.loadState.mockResolvedValue({ config: { persistentMindWakeSignals: { signals: { 'x-saved': { enabled: false } } } } });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('301'), post('300')] });
+      expect((await xSaved.checkSavedPosts(other)).triage).toMatchObject({ mode: 'mind', woke: false });
+      expect(mind.wakePersistentMind).not.toHaveBeenCalled();
+
+      cosState.loadState.mockResolvedValue({ config: {} });
+      expect((await xSaved.listMindSavedPosts({ limit: 30 })).posts.map((p) => p.remoteId)).toContain('301');
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [post('302'), post('301'), post('300')] });
+      expect((await xSaved.checkSavedPosts(other)).triage).toMatchObject({ mode: 'mind', woke: true });
+      expect(mind.wakePersistentMind).toHaveBeenCalledTimes(1);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
   });
 
   it('records action outcomes and closes a post marked just liked', async () => {

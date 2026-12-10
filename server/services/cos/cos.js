@@ -38,6 +38,7 @@ import { mergePersistentMindCapabilities } from '../../lib/persistent/persistent
 import { hasPersistentMindRoute, mergePersistentMindProfile, normalizePersistentMindProfile, persistentMindToolFreeRefusal } from '../../lib/persistent/persistentMindProfile.js';
 import { mergePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
 import { mergePersistentMindPlaybook } from '../../lib/persistent/persistentMindPlaybook.js';
+import { mergePersistentMindWakeSignals } from '../../lib/persistent/persistentMindWakeSignals.js';
 import { mergePersistentMindThinkingPresets } from '../../lib/persistent/persistentMindThinkingPresets.js';
 import { hasActiveTaskOwner } from '../agent/agentState.js';
 
@@ -193,6 +194,7 @@ export async function updateConfig(updates, { requireUnconfiguredMind = false } 
     const priorPersistentMindProfile = current.persistentMindProfile;
     const priorPersistentMindPrompt = current.persistentMindPrompt;
     const priorPersistentMindPlaybook = current.persistentMindPlaybook;
+    const priorPersistentMindWakeSignals = current.persistentMindWakeSignals;
     const priorPersistentMindThinkingPresets = current.persistentMindThinkingPresets;
     const next = { ...current, ...updates };
     if (updates.persistentMindMaintainer !== undefined) {
@@ -269,6 +271,12 @@ export async function updateConfig(updates, { requireUnconfiguredMind = false } 
       next.persistentMindPlaybook = mergePersistentMindPlaybook(
         priorPersistentMindPlaybook,
         updates.persistentMindPlaybook,
+      );
+    }
+    if (updates.persistentMindWakeSignals !== undefined) {
+      next.persistentMindWakeSignals = mergePersistentMindWakeSignals(
+        priorPersistentMindWakeSignals,
+        updates.persistentMindWakeSignals,
       );
     }
     // A PATCH names one approval field at a time. Spreading `updates` would

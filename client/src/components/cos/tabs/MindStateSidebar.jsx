@@ -1,5 +1,5 @@
 import { Link } from '../../../lib/router/index.js';
-import { Brain, Database, Eraser, Wrench } from '../../icons';
+import { Brain, Database, Eraser, Inbox, Wrench } from '../../icons';
 import { PROVIDERS_PAGE_BREADCRUMB, PROVIDERS_PAGE_PATH } from '../../../../../server/lib/navManifest.js';
 import PersistentMindRoutePanel from '../PersistentMindRoutePanel';
 import { formatCount, formatDateTime, timeUntil } from '../../../lib/formatters';
@@ -102,6 +102,7 @@ export default function MindStateSidebar({
 
       <div className="grid grid-cols-2 gap-2">
         <MindStateButton icon={Brain} label="Context" value={runtime?.context?.approximateTokens == null ? 'Unavailable' : `~${formatCount(runtime.context.approximateTokens)} tokens`} detail={`${formatCount(runtime?.context?.chars)} characters`} onClick={() => openPanel('context')} />
+        <MindStateButton icon={Inbox} label="Wake inputs" value="Live queue" detail="What each wake receives" onClick={() => openPanel('inputs')} />
         <MindStateButton icon={Database} label="Memories" value={runtime?.context?.memoryCount == null ? 'Unavailable' : `${formatCount(runtime.context.memoryCount)} accessible`} detail="Created and curated" onClick={() => openPanel('memories')} />
         <MindStateButton icon={Eraser} label="Cleanup" value={mind?.capabilities?.manageMind ? 'Self-maintenance on' : 'User controlled'} detail="Memories, history, and context" onClick={() => openPanel('maintenance')} />
         <MindStateButton icon={Wrench} label="Tools" value={grantedCapabilityCount > 0 ? `${grantedCapabilityCount} grant${grantedCapabilityCount === 1 ? '' : 's'} enabled` : 'No grants'} detail="Narrow, typed authority" onClick={() => openPanel('tools')} />

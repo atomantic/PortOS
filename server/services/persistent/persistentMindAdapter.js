@@ -69,6 +69,7 @@ import {
 } from './persistentMindVisibility.js';
 import { readPersistentMindUserActionsPrompt } from './persistentMindUserActions.js';
 import { readPersistentMindVisitContinuationPrompt } from './persistentMindVisitContinuation.js';
+import { readPersistentMindWakeSignalsPrompt } from './persistentMindWakeSignals.js';
 import { buildVisitReceiptEventData } from '../../lib/persistent/persistentMindVisitReceipts.js';
 import {
   buildPersistentMindToolPrompt,
@@ -437,11 +438,11 @@ export const persistentMindLocalTimeLine = (now, timezone) => (
   `Current local time: ${formatDateTimeWithZone(now, timezone)} (${timezone}). In user-facing prose, write times in this timezone with its abbreviation.`
 );
 
-export function buildPersistentMindTurnPrompt({ context, wake, localTimeLine = '', taskCapabilityPrompt, maintenancePrompt = '', issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({ enabled: false }), toolCapabilityPrompt = '# PortOS semantic tools\nSemantic tool access is OFF.', visibilityPrompt = '# Persistent Mind environment visibility\nWorkspace and runtime visibility is unknown.', userActionsPrompt = '', visitContinuationPrompt = '', callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: false }) }) {
+export function buildPersistentMindTurnPrompt({ context, wake, localTimeLine = '', taskCapabilityPrompt, maintenancePrompt = '', issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({ enabled: false }), toolCapabilityPrompt = '# PortOS semantic tools\nSemantic tool access is OFF.', visibilityPrompt = '# Persistent Mind environment visibility\nWorkspace and runtime visibility is unknown.', userActionsPrompt = '', visitContinuationPrompt = '', wakeSignalsPrompt = '', callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: false }) }) {
   return `${context.text}
 
 ${visibilityPrompt}
-${userActionsPrompt ? `\n${userActionsPrompt}\n` : ''}${visitContinuationPrompt ? `\n${visitContinuationPrompt}\n` : ''}
+${userActionsPrompt ? `\n${userActionsPrompt}\n` : ''}${visitContinuationPrompt ? `\n${visitContinuationPrompt}\n` : ''}${wakeSignalsPrompt ? `\n${wakeSignalsPrompt}\n` : ''}
 ${maintenancePrompt ? `\n${maintenancePrompt}\n` : ''}
 # Current wake
 ${localTimeLine ? `${localTimeLine}\n` : ''}${currentWakeText(wake, maintenancePrompt)}
@@ -674,6 +675,7 @@ export function createPersistentMindTurnAdapter() {
         userActionsPrompt,
         visitContinuationPrompt,
         recipeCatalog,
+        wakeSignalsPrompt,
       ] = await Promise.all([
         readPersistentMindVisibility({
           root,
@@ -688,6 +690,7 @@ export function createPersistentMindTurnAdapter() {
         root.config?.persistentMindMaintainer?.enabled ? '' : readPersistentMindUserActionsPrompt(),
         readPersistentMindVisitContinuationPrompt({ capabilities: taskAccess }),
         readPersistentMindRecipeCatalog(taskAccess),
+        readPersistentMindWakeSignalsPrompt(root),
       ]);
       const taskCapabilityPrompt = buildPersistentMindTaskCapabilityPrompt({
         enabled: taskAccess.createTasks,
@@ -734,6 +737,7 @@ export function createPersistentMindTurnAdapter() {
         visibilityPrompt,
         userActionsPrompt,
         visitContinuationPrompt,
+        wakeSignalsPrompt,
         maintenancePrompt,
         callCapabilityPrompt,
       };
