@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import sharp from 'sharp';
 
@@ -29,6 +29,7 @@ import { generateImage, getActiveJob } from './external.js';
 const response = (json) => ({ ok: true, json: vi.fn().mockResolvedValue(json) });
 
 afterAll(cleanupTempDataRoots);
+afterEach(() => vi.useRealTimers());
 
 beforeEach(() => {
   fetchWithTimeout.mockReset();
@@ -101,31 +102,145 @@ describe('external image generation lifecycle', () => {
     expect(JSON.parse(init.body).negative_prompt).toBe('');
   });
 
+  it('only publishes progress for the active provider task during overlapping renders', async () => {
+    vi.useFakeTimers();
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    const lateProgress = Promise.withResolvers();
+    const taskIds = new Map();
+    const firstFrame = 'data:image/png;base64,Zmlyc3Q=';
+    const secondFrame = 'data:image/jpeg;base64,c2Vjb25k';
+    let delayProgress = false;
+    let observation = { activeTask: 'independently-started-task', progress: 0.9, live_preview: secondFrame };
+
+    fetchWithTimeout.mockImplementation(async (url, init) => {
+      if (url.endsWith('/options')) return response({ sd_model_checkpoint: 'example-model' });
+      if (url.endsWith('/txt2img')) {
+        const { prompt, force_task_id: taskId } = JSON.parse(init.body);
+        taskIds.set(prompt, taskId);
+        return prompt === 'first' ? first.promise : second.promise;
+      }
+      if (url.endsWith('/sdapi/v1/progress')) {
+        return response({ progress: observation.progress, current_image: 'Zmlyc3Q=' });
+      }
+      expect(url).toBe('http://example.test/internal/progress');
+      expect(init.method).toBe('POST');
+      const { id_task: taskId } = JSON.parse(init.body);
+      if (delayProgress) return lateProgress.promise;
+      const { activeTask, ...data } = observation;
+      return response({ ...data, active: taskId === activeTask });
+    });
+
+    const sdapiUrl = 'http://example.test';
+    const firstResult = generateImage({ sdapiUrl, prompt: 'first' });
+    const secondResult = generateImage({ sdapiUrl, prompt: 'second' });
+    const outcomes = Promise.all([firstResult, secondResult]);
+    const progressEvents = () => imageGenEvents.emit.mock.calls.filter(([event]) => event === 'progress');
+    try {
+      await vi.advanceTimersByTimeAsync(500);
+      expect(progressEvents()).toEqual([]);
+      const firstId = taskIds.get('first');
+      const secondId = taskIds.get('second');
+      expect(firstId).toEqual(expect.any(String));
+      expect(secondId).toEqual(expect.any(String));
+      expect(firstId).not.toBe(secondId);
+      expect(getActiveJob()).toMatchObject({ generationId: secondId, progress: null, currentImage: null });
+
+      observation = { activeTask: firstId, progress: 0.25, live_preview: firstFrame };
+      await vi.advanceTimersByTimeAsync(500);
+      expect(progressEvents()).toEqual([['progress', expect.objectContaining({
+        generationId: firstId, progress: 0.25, currentImage: 'Zmlyc3Q=',
+      })]]);
+      expect(getActiveJob()).toMatchObject({ generationId: secondId, progress: null, currentImage: null });
+
+      first.resolve(response({ images: ['aGVsbG8='] }));
+      await firstResult;
+      expect(getActiveJob()?.generationId).toBe(secondId);
+
+      observation = { activeTask: secondId, id_task: firstId, progress: 0.4, live_preview: firstFrame };
+      await vi.advanceTimersByTimeAsync(500);
+      expect(progressEvents()).toHaveLength(1);
+
+      observation = { activeTask: secondId, progress: 0.5, eta: 3, live_preview: secondFrame };
+      await vi.advanceTimersByTimeAsync(500);
+      expect(progressEvents()).toHaveLength(2);
+      expect(progressEvents()[1]).toEqual(['progress', expect.objectContaining({
+        generationId: secondId, progress: 0.5, eta: 3, currentImage: 'c2Vjb25k',
+      })]);
+      expect(getActiveJob()).toMatchObject({ generationId: secondId, progress: 0.5, currentImage: 'c2Vjb25k' });
+
+      delayProgress = true;
+      await vi.advanceTimersByTimeAsync(500);
+      second.resolve(response({ images: ['aW1hZ2U='] }));
+      await secondResult;
+      lateProgress.resolve(response({ active: true, progress: 0.8 }));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(progressEvents()).toHaveLength(2);
+    } finally {
+      first.resolve(response({ images: ['aGVsbG8='] }));
+      second.resolve(response({ images: ['aW1hZ2U='] }));
+      lateProgress.resolve(response({ active: false }));
+      await outcomes;
+    }
+    expect(getActiveJob()).toBeNull();
+  });
+
+  it.each([
+    ['missing endpoint', { ok: false, status: 404 }, true],
+    ['response without task activity', response({ progress: 0.75, live_preview: 'data:image/png;base64,Zmlyc3Q=' }), false],
+    ['missing percent', response({ active: true, progress: null }), true],
+  ])('settles generation with indeterminate progress for a %s', async (_name, observation, succeeds) => {
+    vi.useFakeTimers();
+    const render = Promise.withResolvers();
+    fetchWithTimeout.mockImplementation(async (url) => {
+      if (url.endsWith('/options')) return response({ sd_model_checkpoint: 'example-model' });
+      if (url.endsWith('/txt2img')) return render.promise;
+      return observation;
+    });
+    const pending = generateImage({ sdapiUrl: 'http://example.test', prompt: 'a test image' });
+    const settled = succeeds
+      ? expect(pending).resolves.toMatchObject({ path: expect.stringMatching(/^\/data\/images\//) })
+      : expect(pending).rejects.toThrow('SD API error 503');
+    try {
+      await vi.advanceTimersByTimeAsync(1_000);
+      const urls = fetchWithTimeout.mock.calls.map(([url]) => url);
+      expect(urls).toContain('http://example.test/internal/progress');
+      expect(urls).not.toContain('http://example.test/sdapi/v1/progress');
+      expect(imageGenEvents.emit).not.toHaveBeenCalledWith('progress', expect.anything());
+      expect(getActiveJob()).toMatchObject({ progress: null, currentImage: null });
+    } finally {
+      render.resolve(succeeds ? response({ images: ['aGVsbG8='] }) : { ok: false, status: 503, text: async () => '' });
+      await settled;
+    }
+    expect(getActiveJob()).toBeNull();
+  });
+
   it('clears the polling interval when an unexpected progress handler error occurs', async () => {
     vi.useFakeTimers();
     const progressError = new Error('progress handler failed');
     imageGenEvents.emit.mockImplementation((event) => {
       if (event === 'progress') throw progressError;
     });
-    let resolveGeneration;
-    const generation = new Promise((resolve) => { resolveGeneration = resolve; });
-    fetchWithTimeout
-      .mockResolvedValueOnce(response({ sd_model_checkpoint: 'example-model' }))
-      .mockReturnValueOnce(generation)
-      .mockResolvedValueOnce(response({ progress: 0.5, state: {} }));
+    const generation = Promise.withResolvers();
+    fetchWithTimeout.mockImplementation(async url => {
+      if (url.endsWith('/options')) return response({ sd_model_checkpoint: 'example-model' });
+      if (url.endsWith('/txt2img')) return generation.promise;
+      return response({ active: true, progress: 0.5 });
+    });
 
     const pending = generateImage({ sdapiUrl: 'http://example.test', prompt: 'a test image' });
-    await Promise.resolve();
-    await Promise.resolve();
-    await vi.advanceTimersByTimeAsync(500);
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('progress handler failed'));
-    expect(fetchWithTimeout).toHaveBeenCalledTimes(3);
+    try {
+      await vi.advanceTimersByTimeAsync(500);
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining('progress handler failed'));
+      const polls = () => fetchWithTimeout.mock.calls.filter(([url]) => url.endsWith('/internal/progress'));
+      expect(polls()).toHaveLength(1);
 
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(fetchWithTimeout).toHaveBeenCalledTimes(3);
-    resolveGeneration(response({ images: ['aW1hZ2U='] }));
-    await pending;
-    vi.useRealTimers();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(polls()).toHaveLength(1);
+    } finally {
+      generation.resolve(response({ images: ['aW1hZ2U='] }));
+      await pending;
+    }
   });
 
 });
