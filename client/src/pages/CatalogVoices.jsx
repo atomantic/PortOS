@@ -10,7 +10,7 @@ import VoiceDesignList, { voiceDesignButton } from '../components/catalog/VoiceD
 import VoiceDesignEditor from '../components/catalog/VoiceDesignEditor';
 
 const base = '/catalog/voices';
-const EVENTS = [];
+const EVENTS = ['voice-designs:changed'];
 
 export default function CatalogVoices() {
   const { designId } = useParams();
@@ -18,7 +18,8 @@ export default function CatalogVoices() {
   const [listChange, setListChange] = useState(null);
   const isNew = designId === 'new';
   const item = useSocketResource(({ signal }) => getVoiceDesign(designId, { silent: true, signal }),
-    { events: EVENTS, enabled: Boolean(designId && !isNew), resourceKey: designId });
+    { events: EVENTS, enabled: Boolean(designId && !isNew), resourceKey: designId,
+      matchesEvent: event => event.id === designId });
   const selected = item.data?.id === designId ? item.data : null;
   return <div className="flex h-full min-h-0 flex-col">
     <PageHeader icon={AudioLines} title="Voices" subtitle="Save voice direction you can reuse in cast, auditions and music prompts."
@@ -34,7 +35,7 @@ export default function CatalogVoices() {
             <span className="line-clamp-2 text-xs text-port-text-muted">{row.description}</span>
           </Link>} />
         </aside>
-        {isNew || selected ? <VoiceDesignEditor key={designId} item={selected} onSaved={saved => {
+        {isNew || selected ? <VoiceDesignEditor key={designId} item={selected} onReload={item.refetch} onSaved={saved => {
           if (saved.id === designId) item.updateData(saved);
           else navigate(`${base}/${encodeURIComponent(saved.id)}`, { replace: true });
           setListChange({ saved });

@@ -6,6 +6,7 @@ const label = z.string().trim().min(1).max(VOICE_DESIGN_LABEL_MAX);
 const description = z.string().trim().min(1).max(VOICE_DESIGN_DESCRIPTION_MAX);
 const brief = z.string().max(VOICE_DESIGN_BRIEF_MAX);
 export const voiceDesignWriteSchema = z.object({ label, description, brief: brief.optional().default('') }).strict();
+export const voiceDesignUpdateSchema = voiceDesignWriteSchema.extend({ revision: z.number().int().positive() });
 export const voiceDesignIdSchema = z.object({ id: z.string().regex(VOICE_DESIGN_ID) }).strict();
 export const voiceDesignQuerySchema = z.object({
   q: z.string().trim().max(120).optional().default(''),

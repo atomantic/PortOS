@@ -39,17 +39,23 @@ export async function getVoiceDesign(id) {
 export async function createVoiceDesign(input) {
   const id = randomUUID();
   const now = new Date().toISOString();
-  const item = { ...input, id, createdAt: now, updatedAt: now };
+  const item = { ...input, id, createdAt: now, updatedAt: now, revision: 1 };
   const { rows } = await query('INSERT INTO catalog_voice_designs (id, data) VALUES ($1, $2) RETURNING data',
     [id, toPgJson(item)]);
   return rows[0].data;
 }
 
-export async function updateVoiceDesign(id, input) {
-  const patch = { ...input, updatedAt: new Date().toISOString() };
-  const { rows } = await query('UPDATE catalog_voice_designs SET data = data || $2::jsonb WHERE id = $1 RETURNING data',
-    [id, toPgJson(patch)]);
-  return requireRecord(rows);
+export async function updateVoiceDesign(id, { revision, ...input }) {
+  const patch = { ...input, revision: revision + 1, updatedAt: new Date().toISOString() };
+  const { rows } = await query(
+    "UPDATE catalog_voice_designs SET data = data || $2::jsonb WHERE id = $1 AND data->>'revision' = $3 RETURNING data",
+    [id, toPgJson(patch), String(revision)],
+  );
+  if (rows.length) return rows[0].data;
+  await getVoiceDesign(id);
+  throw new ServerError('This voice design changed. Review the saved version before trying again.', {
+    status: 409, code: 'VOICE_DESIGN_CONFLICT',
+  });
 }
 
 export async function deleteVoiceDesign(id) {

@@ -3423,7 +3423,14 @@
    "summary": "A Creative Catalog voice design changed; refetch the authenticated library.",
    "payloadSchema": {
     "type": "object",
-    "properties": {},
+    "required": [
+     "id"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
     "additionalProperties": false
    }
   },
