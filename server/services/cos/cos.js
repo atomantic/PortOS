@@ -540,6 +540,8 @@ async function bootDaemon(state) {
   // Run initial evaluation to pick up existing pending tasks, then health check
   // Skip improvement task generation on startup to avoid spawning agents on fresh installs
   emitLog('info', 'Running initial task evaluation...');
+  const { startFeatureAgentSchedule } = await import('../featureAgents.js');
+  await startFeatureAgentSchedule().catch(error => emitLog('warn', `Feature Agent schedule unavailable: ${error.message}`));
   await evaluateTasks({ initialStartup: true });
   await runHealthCheck();
   const { createPersistentMindTurnAdapter } = await loadLateBoundService('persistentMindAdapter');
@@ -612,6 +614,7 @@ async function teardownDaemon() {
   unregisterPersistentMindTurnAdapter();
 
   // Cancel all scheduled events
+  (await import('../featureAgents.js')).stopFeatureAgentSchedule();
   cancelEvent('cos-health-check');
   cancelEvent('cos-recording-maintenance');
   cancelEvent('cos-improvement-check');

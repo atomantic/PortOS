@@ -31,7 +31,7 @@ vi.mock('./apps.js', () => ({
 import { addTask, getTaskById } from './cos/cosTaskStore.js';
 import { forceSpawnTask } from './cos/cos.js';
 import { getAppById } from './apps.js';
-const { generateTaskFromFeatureAgent, triggerFeatureAgent, stopFeatureAgent, updateFeatureAgent } = await import('./featureAgents.js');
+const { generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgentRuns, startFeatureAgentSchedule, stopFeatureAgentSchedule, triggerFeatureAgent, stopFeatureAgent, updateFeatureAgent } = await import('./featureAgents.js');
 import { cosEvents } from './cos/cosEvents.js';
 
 const agent = {
@@ -52,6 +52,7 @@ const dataPath = () => join(tempRoot, 'cos', 'feature-agents.json');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  rmSync(join(tempRoot, 'cos', 'feature-agents', agent.id, 'runs'), { recursive: true, force: true });
   mkdirSync(join(tempRoot, 'cos'), { recursive: true });
   writeFileSync(dataPath(), JSON.stringify({ version: 1, agents: [structuredClone(agent)] }));
   getAppById.mockResolvedValue({ id: 'app-example', repoPath: '/tmp/example-repo' });
@@ -218,6 +219,65 @@ describe('triggerFeatureAgent', () => {
       const saved = JSON.parse(await readFile(dataPath(), 'utf8'));
       expect(saved.agents[0].currentAgentId).toBe('task-replacement');
     });
+  });
+
+  it('wakes normal admission at 60 seconds after completion and records a completed run', async () => {
+    // Fake only the clock/timer. Filesystem and Cos's real async listeners settle normally.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const wake = vi.fn();
+    cosEvents.on('cos:dequeue-requested', wake);
+    try {
+      await startFeatureAgentSchedule();
+      const result = await triggerFeatureAgent(agent.id);
+      const recorded = new Promise(resolve => cosEvents.once('feature-agent:run-complete', resolve));
+      cosEvents.emit('agent:completed', {
+        id: 'agent-real', taskId: result.taskId, metadata: runMetadata, result: { success: true }
+      });
+      await expect(recorded).resolves.toMatchObject({ status: 'completed' });
+      expect(await getFeatureAgentRuns(agent.id)).toMatchObject([{ status: 'completed' }]);
+      await vi.advanceTimersByTimeAsync(59999);
+      expect(wake).not.toHaveBeenCalled();
+      expect(await getDueFeatureAgents()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      expect(await getDueFeatureAgents()).toMatchObject([{ id: agent.id }]);
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(wake).toHaveBeenCalledOnce();
+    } finally {
+      stopFeatureAgentSchedule();
+      cosEvents.off('cos:dequeue-requested', wake);
+      vi.useRealTimers();
+    }
+  });
+
+  it('labels legacy completed runs correctly without rewriting their records', async () => {
+    const dir = join(tempRoot, 'cos', 'feature-agents', agent.id, 'runs');
+    const path = join(dir, 'run-1.json');
+    const legacy = { id: 'run-1', status: 'working', completedAt: new Date().toISOString() };
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path, JSON.stringify(legacy));
+    expect(await getFeatureAgentRuns(agent.id)).toEqual([{ ...legacy, status: 'completed' }]);
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(legacy);
+  });
+
+  it('recovers upcoming schedules on boot and disarms the timer when CoS stops', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const wake = vi.fn();
+    cosEvents.on('cos:dequeue-requested', wake);
+    try {
+      writeFileSync(dataPath(), JSON.stringify({ agents: [{ ...agent, lastRunAt: new Date().toISOString() }] }));
+      await startFeatureAgentSchedule();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(wake).toHaveBeenCalledOnce();
+      await updateFeatureAgent(agent.id, { lastRunAt: new Date().toISOString() });
+      stopFeatureAgentSchedule();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(wake).toHaveBeenCalledOnce();
+    } finally {
+      stopFeatureAgentSchedule();
+      cosEvents.off('cos:dequeue-requested', wake);
+      vi.useRealTimers();
+    }
   });
 
   it('clears the active pointer and records the run after CoS completion', async () => {
