@@ -62,7 +62,7 @@ Enter the foreground management commands your app already uses, not a long-runni
 | Docker Compose | `docker compose up -d web` | `docker compose stop web` | `docker compose restart web` |
 | systemd user service | `systemctl --user start example.service` | `systemctl --user stop example.service` | `systemctl --user restart example.service` |
 
-Point **Local status port** at the app's existing listener on IPv4 loopback. PortOS checks only for a TCP connection. This is not an HTTP health check or proof of process identity; choose a port belonging only to the app. For a macOS user service, the same adapter can call a named `launchctl` service. This mode needs a listener, so it is not a replacement for portless desktop app controls.
+Point **Local status port** at the app's existing listener on loopback. PortOS checks for a TCP connection on IPv4 and IPv6 loopback, without sending an HTTP request. This is not an HTTP health check or proof of process identity; choose a port belonging only to the app. For a macOS user service, the same adapter can call a named `launchctl` service. This mode needs a listener, so it is not a replacement for portless desktop app controls.
 
 **Launch URL** can be set to the app's existing HTTP(S) address. Launch opens it directly, without the PortOS URL as a referrer. The app keeps its existing TLS, authentication, deployment, and standalone startup instructions. Logs stay with its own supervisor.
 

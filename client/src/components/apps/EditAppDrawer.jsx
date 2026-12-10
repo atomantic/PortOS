@@ -77,7 +77,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     buildCommand: app.buildCommand || '',
     updateCommand: app.updateCommand || '',
     lifecycleEnabled: Boolean(app.lifecycle),
-    lifecycleStart: app.lifecycle?.start ?? app.startCommands?.[0] ?? '',
+    lifecycleStart: app.lifecycle?.start ?? '',
     lifecycleStop: app.lifecycle?.stop ?? '',
     lifecycleRestart: app.lifecycle?.restart ?? '',
     lifecyclePort: String(app.lifecycle?.statusPort || app.apiPort || app.uiPort || ''),

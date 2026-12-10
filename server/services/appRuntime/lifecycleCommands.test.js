@@ -23,6 +23,28 @@ describe('configured app lifecycle', () => {
     expect(await readAppLifecycleStatus(app)).toBe('stopped');
   });
 
+  it('detects an IPv6-only localhost listener even though IPv4 refuses the connection', async (context) => {
+    const received = vi.fn();
+    const server = createServer(socket => { socket.on('data', received); });
+    server.listen({ host: '::1', port: 0, ipv6Only: true });
+    try {
+      await once(server, 'listening');
+    } catch (error) {
+      if (['EAFNOSUPPORT', 'EPROTONOSUPPORT', 'EADDRNOTAVAIL', 'ENETUNREACH'].includes(error.code)) {
+        return context.skip('This host cannot bind IPv6 loopback.');
+      }
+      throw error;
+    }
+    const app = { lifecycle: { statusPort: server.address().port } };
+    try {
+      expect(await readAppLifecycleStatus(app)).toBe('online');
+    } finally {
+      await new Promise((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+    }
+    expect(received).not.toHaveBeenCalled();
+    expect(await readAppLifecycleStatus(app)).toBe('stopped');
+  });
+
   it('runs a real independent app script in its own cwd without the manager environment', async () => {
     const repoPath = await mkdtemp(join(tmpdir(), 'app-lifecycle-'));
     vi.stubEnv('PORTOS_API_TOKEN', 'not-for-the-app');
