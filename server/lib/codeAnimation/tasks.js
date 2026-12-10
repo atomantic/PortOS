@@ -90,3 +90,25 @@ export function presentCodeAnimationTask(task, durationSec = HTML_STORY_LAST_RES
     mode: challenge?.mode || 'fixed',
   };
 }
+
+/** A custom benchmark task (a story challenge the person saved) as a Code Animation task row. It runs at its own length. */
+export function presentCustomCodeAnimationTask(challenge) {
+  const mode = codeAnimationAssetMode(CODE_ANIMATION_ASSET_MUSIC);
+  return {
+    id: challenge.id,
+    label: challenge.runLabel,
+    summary: challenge.mode === 'director'
+      ? 'Your task. Each model directs its own film from your seed, then renders it.'
+      : 'Your task. Every model gets your locked brief.',
+    assetMode: CODE_ANIMATION_ASSET_MUSIC,
+    allowsAssets: false,
+    tools: mode.tools,
+    acceptsSeed: challenge.mode === 'director',
+    durations: [challenge.durationSec],
+    defaultDurationSec: challenge.durationSec,
+    durationSec: challenge.durationSec,
+    storyChallenge: challenge.id,
+    mode: challenge.mode,
+    custom: true,
+  };
+}

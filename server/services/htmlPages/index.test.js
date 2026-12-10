@@ -31,6 +31,8 @@ vi.mock('../localModelAssessments.js', () => ({
     ? { models: [{ id: 'example-coder:7b' }, { id: 'nomic-embed-text' }], error: null }
     : { models: null, error: 'not reachable', offline: true })),
 }));
+const customTasks = vi.hoisted(() => ({ getCustomChallenge: vi.fn(async () => null), listCustomChallenges: vi.fn(async () => []) }));
+vi.mock('./customTasks.js', () => customTasks);
 vi.mock('../modelCapabilityTests.js', () => ({ generate: vi.fn() }));
 vi.mock('./pageFiles.js', () => ({
   writePageFile: vi.fn(async (id, index) => `/files/${id}/${index + 1}.html`),
@@ -88,7 +90,7 @@ import { ensurePageFile, removeRunFiles, writePageFile } from './pageFiles.js';
 import { getMtplxServerStatus, isMtplxProvider, runOnMtplxCheckpoint } from '../mtplxServerManager.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { getProviderById } from '../provider/providers.js';
-import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_BASELINE_V2, HTML_STORY_BASELINE_V3, HTML_STORY_CHALLENGES, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, htmlStoryChallenge, htmlStoryMusicChoice, htmlStoryRequests, htmlStoryDirectedRenderPrompt, htmlStoryRunLabel } from '../../lib/htmlStoryBench.js';
+import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_BASELINE_V2, HTML_STORY_BASELINE_V3, HTML_STORY_CHALLENGES, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, htmlStoryChallenge, htmlStoryCustomChallenge, htmlStoryMusicChoice, htmlStoryRequests, htmlStoryDirectedRenderPrompt, htmlStoryRunLabel } from '../../lib/htmlStoryBench.js';
 import { HTML_BRIEF_MAX_CHARS, htmlPagePromptParts, htmlPagePrompt } from '../../lib/htmlPageBench.js';
 import { createRun, mutateRun } from './db.js';
 import { listRuns, listSelectableModels, pageFile, readRun, removeRun, resumeRun, startRuns } from './index.js';
@@ -970,6 +972,34 @@ describe('animated story challenges', () => {
     expect(planning).toContain(seed);
     expect(production).toContain(seed);
     expect(done.pages[0]).toMatchObject({ planPrompt: planning, plan, prompt: production, html: goodPage });
+  });
+
+  it('runs a saved custom task from its brief or seed, and copies the task onto the run', async () => {
+    const id = 'custom-0f8a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
+    const locked = htmlStoryCustomChallenge({ id, title: 'Paper Boats', mode: 'fixed', durationSec: 45, brief: 'Paper boats cross a flooded street at dusk.' });
+    customTasks.getCustomChallenge.mockImplementation(async (taskId) => (taskId === id ? locked : null));
+    generate.mockResolvedValue({ text: goodPage });
+    const [queued] = await startRuns({ models: [model], storyChallenge: id });
+    const done = await settled(queued.id);
+    const { render } = htmlStoryRequests(locked);
+    expect(render).toContain('Paper boats cross a flooded street at dusk.');
+    expect(render).toContain('[0, 45]');
+    expect(render).toContain('2,160,000 sample frames');
+    expect(generate.mock.calls.map(([args]) => args.prompt)).toEqual([render]);
+    expect(done).toMatchObject({ storyChallenge: id, storyTask: { id, mode: 'fixed', durationSec: 45, runLabel: 'Paper Boats' } });
+    await expect(startRuns({ models: [model], storyChallenge: id, pages: ['a seed'] })).rejects.toMatchObject({ status: 400 });
+
+    const seeded = htmlStoryCustomChallenge({ id, title: 'Paper Boats', mode: 'director', durationSec: 45, brief: 'Paper boats.' });
+    customTasks.getCustomChallenge.mockResolvedValue(seeded);
+    generate.mockReset().mockResolvedValueOnce({ text: PLAN }).mockResolvedValueOnce({ text: goodPage });
+    const [directed] = await startRuns({ models: [model], storyChallenge: id, pages: ['Paper boats, at night.'] });
+    const planned = await settled(directed.id);
+    expect(generate.mock.calls[0][0].prompt).toContain('Paper boats, at night.');
+    expect(generate.mock.calls[0][0].prompt).toContain('0.0–45.0 s');
+    expect(planned.pages[0].prompt).toBe(htmlStoryDirectedRenderPrompt(PLAN, htmlStoryRequests(seeded, 'Paper boats, at night.').render));
+
+    customTasks.getCustomChallenge.mockResolvedValue(null);
+    await expect(startRuns({ models: [model], storyChallenge: id })).rejects.toMatchObject({ status: 404 });
   });
 
   it('uses the Last Resort variation seed when the request does not replace it', async () => {

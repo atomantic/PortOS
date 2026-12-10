@@ -16,6 +16,13 @@ const mocks = vi.hoisted(() => ({
   startRuns: vi.fn(),
 }));
 vi.mock('../services/htmlPages/index.js', () => mocks);
+const taskMocks = vi.hoisted(() => ({
+  createCustomTask: vi.fn(async (task) => ({ id: 'custom-0f8a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b', ...task })),
+  deleteCustomTask: vi.fn(async (id) => ({ id })),
+  listCustomChallenges: vi.fn(async () => []),
+  updateCustomTask: vi.fn(async (id, task) => ({ id, ...task })),
+}));
+vi.mock('../services/htmlPages/customTasks.js', () => taskMocks);
 
 import htmlPagesRoutes from './htmlPages.js';
 import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS } from '../lib/htmlStoryBench.js';
@@ -169,3 +176,39 @@ describe('page files', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('custom benchmark tasks', () => {
+  const id = 'custom-0f8a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
+  const task = { title: 'Paper Boats', mode: 'fixed', durationSec: 45, brief: 'Boats cross a flooded street.' };
+
+  it('lists, saves, edits and removes tasks through the store', async () => {
+    taskMocks.listCustomChallenges.mockResolvedValue([{ id, ...task }]);
+    const library = (await request(app).get('/api/html-pages/tasks')).body;
+    expect(library.tasks).toEqual([{ id, ...task }]);
+    expect(library.builtIn.map((challenge) => challenge.id)).toContain(HTML_STORY_BASELINE);
+    const created = await request(app).post('/api/html-pages/tasks').send({ ...task, title: '  Paper Boats ' });
+    expect(created.status).toBe(201);
+    expect(taskMocks.createCustomTask).toHaveBeenCalledWith(task);
+    expect((await request(app).put(`/api/html-pages/tasks/${id}`).send(task)).status).toBe(200);
+    expect(taskMocks.updateCustomTask).toHaveBeenCalledWith(id, task);
+    expect((await request(app).delete(`/api/html-pages/tasks/${id}`)).body).toEqual({ id });
+  });
+
+  it('refuses a blank brief, a length out of range, an over-long seed and a malformed id', async () => {
+    for (const body of [{ ...task, brief: '  ' }, { ...task, durationSec: 4 }, { ...task, durationSec: 301 }, { ...task, mode: 'director', brief: 'x'.repeat(2001) }, { ...task, title: '' }]) {
+      expect((await request(app).post('/api/html-pages/tasks').send(body)).status).toBe(400);
+    }
+    expect((await request(app).post('/api/html-pages/tasks').send({ ...task, brief: 'x'.repeat(5000) })).status).toBe(201);
+    expect((await request(app).delete('/api/html-pages/tasks/story-baseline-v4-30s')).status).toBe(400);
+    expect(taskMocks.deleteCustomTask).not.toHaveBeenCalled();
+  });
+
+  it('starts a run on a custom task id, with at most one seed', async () => {
+    mocks.startRuns.mockResolvedValue([{ id: 'run-1', status: 'queued' }]);
+    expect((await request(app).post('/api/html-pages/runs').send({ models: [model], storyChallenge: id })).status).toBe(202);
+    expect((await request(app).post('/api/html-pages/runs').send({ models: [model], storyChallenge: id, pages: ['a seed'] })).status).toBe(202);
+    expect((await request(app).post('/api/html-pages/runs').send({ models: [model], storyChallenge: id, pages: ['a', 'b'] })).status).toBe(400);
+    expect((await request(app).post('/api/html-pages/runs').send({ models: [model], storyChallenge: 'custom-nope' })).status).toBe(400);
+  });
+});
+

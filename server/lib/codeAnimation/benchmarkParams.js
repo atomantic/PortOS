@@ -33,6 +33,10 @@ export const CREATIVE_PROVIDER_POLICIES = Object.freeze([CREATIVE_PROVIDER_LOCAL
 export const CREATIVE_PROVIDER_POLICY_DEFAULT = CREATIVE_PROVIDER_LOCAL_FREE;
 
 const ACCEPTS_SEED = new Set([CODE_ANIMATION_VARIATIONS_ID]);
+// A custom benchmark task the person saved. Mirrors HTML_STORY_CUSTOM_ID_RE (tests keep them equal). Whether it exists,
+// its length and whether it takes a seed are checked against the saved task when it starts.
+export const CODE_ANIMATION_CUSTOM_TASK_ID_RE = /^custom-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const isCustomTask = (taskId) => CODE_ANIMATION_CUSTOM_TASK_ID_RE.test(String(taskId));
 const emptyToUndefined = (value) => (value == null || value === '' ? undefined : value);
 
 const benchmarkModelSchema = z.object({
@@ -48,14 +52,18 @@ const benchmarkRouteSchema = z.object({
 
 /** What a schedule may store. A fixed benchmark cannot carry a seed. */
 export const codeAnimationBenchmarkParamsSchema = z.preprocess(upgradeSupersededTask, z.object({
-  taskId: z.enum(CODE_ANIMATION_BENCHMARK_TASK_IDS).default(CODE_ANIMATION_FIXED_BENCHMARK_ID),
-  durationSec: z.coerce.number().int().refine((value) => CODE_ANIMATION_BENCHMARK_DURATIONS.includes(value), 'choose 30, 60, 90 or 150 seconds').optional(),
+  taskId: z.string().refine((id) => CODE_ANIMATION_BENCHMARK_TASK_IDS.includes(id) || isCustomTask(id), 'not a benchmark task id')
+    .default(CODE_ANIMATION_FIXED_BENCHMARK_ID),
+  durationSec: z.coerce.number().int().optional(),
   providerPolicy: z.enum(CREATIVE_PROVIDER_POLICIES).optional(),
   seed: z.string().trim().min(1).max(2000).optional(),
   models: z.array(benchmarkModelSchema).max(8).optional(),
   routes: z.array(benchmarkRouteSchema).max(8).optional(),
 }).strict().superRefine((body, ctx) => {
-  if (body.seed && !ACCEPTS_SEED.has(body.taskId)) {
+  if (!isCustomTask(body.taskId) && body.durationSec != null && !CODE_ANIMATION_BENCHMARK_DURATIONS.includes(body.durationSec)) {
+    ctx.addIssue({ code: 'custom', message: 'choose 30, 60, 90 or 150 seconds', path: ['durationSec'] });
+  }
+  if (body.seed && !ACCEPTS_SEED.has(body.taskId) && !isCustomTask(body.taskId)) {
     ctx.addIssue({ code: 'custom', message: 'The fixed benchmark does not take a seed', path: ['seed'] });
   }
 }));

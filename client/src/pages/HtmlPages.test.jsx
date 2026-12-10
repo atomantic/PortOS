@@ -23,6 +23,9 @@ vi.mock('../services/apiHtmlPages.js', () => ({
   deleteHtmlPageRun: vi.fn(),
   resumeHtmlPageRun: vi.fn(),
   getHtmlPageFilePath: vi.fn(),
+  createHtmlStoryTask: vi.fn(),
+  updateHtmlStoryTask: vi.fn(),
+  deleteHtmlStoryTask: vi.fn(),
   htmlPageFileUrl: (id, index) => `/api/html-pages/runs/${id}/pages/${index}/file`,
 }));
 vi.mock('../lib/clipboard.js', () => ({ copyToClipboard: vi.fn(async () => true) }));
@@ -82,7 +85,7 @@ vi.mock('../components/ProviderModelSelector', () => ({
 
 import HtmlPages from './HtmlPages';
 import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_BASELINE_V2, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_CHALLENGES } from '../../../server/lib/htmlStoryBench.js';
-import { deleteHtmlPageRun, getHtmlPageFilePath, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns } from '../services/apiHtmlPages.js';
+import { createHtmlStoryTask, deleteHtmlPageRun, deleteHtmlStoryTask, getHtmlPageFilePath, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns, updateHtmlStoryTask } from '../services/apiHtmlPages.js';
 import { copyToClipboard } from '../lib/clipboard.js';
 
 const CATALOG = {
@@ -513,6 +516,54 @@ describe('animated story presets', () => {
     await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledWith(
       { models: [{ backend: 'ollama', modelId: 'example-a:7b', allowTools: false }], routes: [], storyChallenge: HTML_STORY_BASELINE }, { silent: true },
     ));
+  });
+
+  it('saves a task of its own from the library, runs it by id, and edits or deletes it in place', async () => {
+    const id = 'custom-0f8a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
+    const saved = { id, custom: true, mode: 'director', durationSec: 40, musicChoice: true, label: 'Paper Boats (40 s)', runLabel: 'Paper Boats', brief: 'Boats cross a flooded street.' };
+    createHtmlStoryTask.mockResolvedValue(saved);
+    updateHtmlStoryTask.mockResolvedValue({ ...saved, brief: 'Boats at dawn.' });
+    deleteHtmlStoryTask.mockResolvedValue({ id });
+    startHtmlPageRuns.mockResolvedValue([]);
+    renderPage();
+    fireEvent.click(await screen.findByText('Task library'));
+    expect(within(screen.getByRole('region', { name: 'Built-in tasks' })).getByText('The Last Resort: fixed benchmark (30 s)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'New task' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Paper Boats' } });
+    fireEvent.change(screen.getByLabelText('Length (s)'), { target: { value: '40' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Seed the models direct' }));
+    fireEvent.change(screen.getByLabelText('Seed'), { target: { value: 'Boats cross a flooded street.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save task' }));
+    await waitFor(() => expect(screen.getByLabelText('Challenge')).toHaveValue(id));
+    expect(createHtmlStoryTask).toHaveBeenCalledWith({ title: 'Paper Boats', mode: 'director', durationSec: 40, brief: 'Boats cross a flooded street.' }, { silent: true });
+    expect(screen.getByLabelText('Creative seed')).toHaveValue('Boats cross a flooded street.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Paper Boats' }));
+    fireEvent.change(screen.getByLabelText('Seed'), { target: { value: 'Boats at dawn.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.getByLabelText('Creative seed')).toHaveValue('Boats at dawn.'));
+    expect(updateHtmlStoryTask).toHaveBeenCalledWith(id, { title: 'Paper Boats', mode: 'director', durationSec: 40, brief: 'Boats at dawn.' }, { silent: true });
+
+    fireEvent.change(screen.getByLabelText('Provider 1'), { target: { value: 'installed:ollama' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run 1 model × 1 page' }));
+    await waitFor(() => expect(startHtmlPageRuns).toHaveBeenCalledWith(
+      { models: [{ backend: 'ollama', modelId: 'example-a:7b', allowTools: false }], routes: [], storyChallenge: id, pages: ['Boats at dawn.'] }, { silent: true },
+    ));
+  });
+
+  it('deletes a task of its own from the library and clears it from the picker', async () => {
+    const id = 'custom-0f8a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
+    const own = { id, custom: true, mode: 'fixed', durationSec: 40, musicChoice: true, label: 'Paper Boats (40 s)', runLabel: 'Paper Boats', brief: 'Boats.' };
+    listHtmlPageModels.mockResolvedValueOnce({ ...await listHtmlPageModels(), storyChallenges: [...(await listHtmlPageModels()).storyChallenges, own] });
+    deleteHtmlStoryTask.mockResolvedValue({ id });
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('Challenge'), { target: { value: id } });
+    fireEvent.click(screen.getByText('Task library'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Paper Boats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.getByLabelText('Challenge')).toHaveValue(''));
+    expect(deleteHtmlStoryTask).toHaveBeenCalledWith(id, { silent: true });
+    expect(screen.queryByRole('option', { name: 'Paper Boats (40 s)' })).not.toBeInTheDocument();
   });
 
   it('keeps a distinct editable seed for Director without losing the custom pages', async () => {

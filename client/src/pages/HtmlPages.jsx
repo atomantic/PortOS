@@ -18,6 +18,7 @@ import PageFileActions from '../components/htmlPages/PageFileActions';
 import PagePrompts from '../components/htmlPages/PagePrompts';
 import RunStatusChip, { isActiveRun as isActive } from '../components/htmlPages/RunStatusChip';
 import StoryChallengeFields from '../components/htmlPages/StoryChallengeFields';
+import BenchmarkTaskLibrary from '../components/htmlPages/BenchmarkTaskLibrary';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import ProviderModelSelector from '../components/ProviderModelSelector';
 import useProviderModels from '../hooks/useProviderModels';
@@ -60,7 +61,7 @@ const musicLine = (run) => {
 const runSource = (run) => [
   ...(run.route ? [run.route.providerName, run.route.effort] : [run.backend]),
   htmlPagesToolLabel(run),
-  htmlStoryRunLabel(run.storyChallenge),
+  run.storyTask?.runLabel || htmlStoryRunLabel(run.storyChallenge),
 ].filter(Boolean).join(' · ');
 
 // Installed local models join the picker as one entry per runtime, grouped apart from the configured providers. They run straight on the runtime (with tok/s, and a downloaded MTPLX pack switched in for its run), which a provider route cannot do. ProviderModelSelector names a harness id it does not know verbatim, so the group id is its label.
@@ -197,13 +198,24 @@ function RunForm({ catalog, onStarted }) {
   const [pages, setPages] = useState(() => catalog.defaultPages.slice(0, 3));
   const [starting, setStarting] = useState(false);
   const [challengeId, setChallengeId] = useState('');
-  const challenges = catalog.storyChallenges ?? [];
+  // Built-in challenges and the person's own tasks; the library updates the list in place when a task is saved or deleted.
+  const [challenges, setChallenges] = useState(() => catalog.storyChallenges ?? []);
   const challenge = challenges.find(({ id }) => id === challengeId);
   const director = challenge?.mode === 'director';
   // Each director challenge keeps its own seed, so editing a variation does not replace the free-form seed.
   const [seeds, setSeeds] = useState(() => Object.fromEntries(challenges.filter((c) => c.mode === 'director').map((c) => [c.id, c.brief])));
   const seed = director ? (seeds[challenge.id] ?? challenge.brief ?? '') : '';
   const setSeed = (value) => setSeeds((prev) => ({ ...prev, [challenge.id]: value }));
+  const taskSaved = (saved) => {
+    setChallenges((prev) => (prev.some(({ id }) => id === saved.id) ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved]));
+    // An edited seed replaces any unsaved edit of the old one.
+    setSeeds((prev) => ({ ...prev, [saved.id]: saved.brief }));
+    setChallengeId(saved.id);
+  };
+  const taskRemoved = (id) => {
+    setChallenges((prev) => prev.filter((c) => c.id !== id));
+    setChallengeId((current) => (current === id ? '' : current));
+  };
 
   const setBrief = (index, value) => setPages((prev) => prev.map((brief, i) => (i === index ? value : brief)));
   const addPage = () => setPages((prev) => [...prev, catalog.defaultPages[prev.length] ?? '']);
@@ -266,6 +278,8 @@ function RunForm({ catalog, onStarted }) {
           </select>
         </label>
       )}
+
+      <BenchmarkTaskLibrary challenges={challenges} selectedId={challengeId} onUse={setChallengeId} onSaved={taskSaved} onRemoved={taskRemoved} seedMax={catalog.briefMaxChars} />
 
       {challenge ? <StoryChallengeFields challenge={challenge} seed={seed} setSeed={setSeed} problem={director ? seedProblem : null} limit={catalog.briefMaxChars} /> : (
       <div className="space-y-2">
