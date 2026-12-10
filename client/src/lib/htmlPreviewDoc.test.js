@@ -1,4 +1,4 @@
-// @vitest-environment node
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { PLAYER_BRIDGE_SOURCE, previewDocument } from './htmlPreviewDoc.js';
 
@@ -89,5 +89,40 @@ describe('previewDocument', () => {
     Object.assign(new Media(), { result: Promise.resolve() }).play();
     await settle();
     expect(sent).toEqual(['pressed', 'started', 'pressed', 'started']);
+  });
+  it('drives a film from outside: hides its own controls, hands over its soundtrack and draws from the player clock', async () => {
+    const script = /<script>([\s\S]*?)<\/script>/.exec(previewDocument('<p></p>', { player: true }))[1];
+    document.body.innerHTML = '<div id="app"><div id="stage"><canvas></canvas></div><div id="bar"><button>Play with sound</button><span>0:00 / 2:30</span></div><p id="hint">Press Play</p></div>';
+    const canvas = document.querySelector('canvas');
+    canvas.getBoundingClientRect = () => ({ width: 1600, height: 900 });
+    const sent = [];
+    const listeners = {};
+    const frames = [];
+    const soundtrack = new Uint8Array([1, 2, 3, 4]);
+    const film = { renderAt: (t) => frames.push(t), renderAudio: async () => soundtrack };
+    const parent = { postMessage: (d, _origin, transfer) => sent.push({ ...d, transfer }) };
+    function Media() {}
+    Media.prototype.play = function play() {};
+    new Function('window', 'HTMLMediaElement', 'addEventListener', 'dispatchEvent', 'parent', 'requestAnimationFrame', 'cancelAnimationFrame', script)(
+      film, Media, (type, fn) => { listeners[type] = fn; }, () => {}, parent, () => 1, () => {},
+    );
+    listeners.load();
+    expect(sent.map((m) => m.type)).toEqual(['film']);
+    expect(document.getElementById('bar').style.display).toBe('none');
+    expect(document.getElementById('hint').style.display).toBe('none');
+    expect(document.getElementById('stage').style.display).toBe('');
+    expect(canvas.style.position).toBe('fixed');
+
+    const fromParent = (data) => listeners.message({ source: parent, data: { source: PLAYER_BRIDGE_SOURCE, ...data } });
+    listeners.message({ source: {}, data: { source: PLAYER_BRIDGE_SOURCE, type: 'audio' } });
+    fromParent({ type: 'audio' });
+    await new Promise((r) => setTimeout(r, 0));
+    const handed = sent.find((m) => m.type === 'audio');
+    expect(sent.filter((m) => m.type === 'audio')).toHaveLength(1);
+    expect([...new Uint8Array(handed.data)]).toEqual([1, 2, 3, 4]);
+    expect(handed.transfer).toEqual([handed.data]);
+
+    fromParent({ type: 'seek', t: 12.5, playing: false });
+    expect(frames).toEqual([12.5]);
   });
 });

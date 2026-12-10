@@ -1,18 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link2, X } from '../icons';
 import Modal from '../ui/Modal';
 import CassettePlayer from '../media/CassettePlayer';
 import PagePrompts from './PagePrompts';
 import PageFileActions from './PageFileActions';
 import { getHtmlPageRun } from '../../services/apiHtmlPages.js';
-import { PLAYER_BRIDGE_SOURCE, previewDocument } from '../../lib/htmlPreviewDoc.js';
+import { previewDocument } from '../../lib/htmlPreviewDoc.js';
+import usePagePlayer from './usePagePlayer.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { formatCount, formatDateTime, formatDurationMs } from '../../lib/formatters';
 import { htmlPagesToolLabel } from '../../../../server/lib/htmlPagesToolAccess.js';
 import { htmlStoryChallenge, htmlStoryMusicChoice } from '../../../../server/lib/htmlStoryBench.js';
-
-// How long Play waits to hear sound start before suggesting the film's own control.
-const START_HINT_MS = 4000;
 
 /** The page's own <title>, as plain text, when it has one. */
 export const pageTitle = (html) => {
@@ -20,80 +18,6 @@ export const pageTitle = (html) => {
   const text = raw.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
   return text || null;
 };
-
-/**
- * Drives one sandboxed page through its player bridge: Play presses the page's own control, the clock
- * starts when the page's sound or media really starts, Stop reloads the frame (the only stop every page
- * honours), and Restart reloads and plays again.
- */
-function usePagePlayer(duration) {
-  const frameRef = useRef(null);
-  const [frameKey, setFrameKey] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
-  const [status, setStatus] = useState(null);
-  const startedAt = useRef(0);
-  const playOnLoad = useRef(false);
-  const hintTimer = useRef(null);
-
-  const send = useCallback((type) => {
-    frameRef.current?.contentWindow?.postMessage({ source: PLAYER_BRIDGE_SOURCE, type }, '*');
-  }, []);
-  const clearHint = () => { clearTimeout(hintTimer.current); hintTimer.current = null; };
-
-  useEffect(() => {
-    const onMessage = (event) => {
-      if (event.source !== frameRef.current?.contentWindow || event.data?.source !== PLAYER_BRIDGE_SOURCE) return;
-      if (event.data.type === 'started') {
-        clearHint();
-        startedAt.current = performance.now();
-        setElapsed(0);
-        setPlaying(true);
-        setStatus(null);
-      } else if (event.data.type === 'pressed') {
-        setStatus((current) => current || 'Starting…');
-      } else if (event.data.type === 'no-control') {
-        clearHint();
-        setStatus('This page has no Play control. It plays on its own.');
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => { window.removeEventListener('message', onMessage); clearHint(); };
-  }, []);
-
-  // A local display clock while playing; it reads the time the page's sound started and stops at the end.
-  useEffect(() => {
-    if (!playing) return undefined;
-    // biome-ignore lint/plugin/lint-no-view-interval: Local display clock for the player; no I/O.
-    const tick = setInterval(() => {
-      const seconds = (performance.now() - startedAt.current) / 1000;
-      if (duration > 0 && seconds >= duration) {
-        setElapsed(duration);
-        setPlaying(false);
-        return;
-      }
-      setElapsed(seconds);
-    }, 250);
-    return () => clearInterval(tick);
-  }, [playing, duration]);
-
-  const play = useCallback(() => {
-    setStatus('Starting…');
-    send('play');
-    clearHint();
-    hintTimer.current = setTimeout(() => setStatus('Still silent? Press Play in the film itself.'), START_HINT_MS);
-  }, [send]);
-  const reset = () => { clearHint(); setPlaying(false); setElapsed(0); setStatus(null); setFrameKey((key) => key + 1); };
-  const stop = useCallback(reset, []);
-  const restart = useCallback(() => { reset(); playOnLoad.current = true; }, []);
-  const onFrameLoad = useCallback(() => {
-    if (!playOnLoad.current) return;
-    playOnLoad.current = false;
-    play();
-  }, [play]);
-
-  return { frameRef, frameKey, playing, elapsed, status, play, stop, restart, onFrameLoad };
-}
 
 function PlayerBody({ run, page, index, link }) {
   const challenge = htmlStoryChallenge(run.storyChallenge);
@@ -122,8 +46,8 @@ function PlayerBody({ run, page, index, link }) {
   ].filter(Boolean);
 
   return (
-    <div className="grid min-h-0 flex-1 gap-4 p-3 lg:grid-cols-[minmax(0,1fr)_18rem]">
-      <div className="min-w-0 space-y-2">
+    <div className="grid min-h-0 flex-1 items-start gap-4 p-3 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="min-w-0">
         <div className="overflow-hidden rounded-xl border border-port-border bg-black">
           <iframe
             key={player.frameKey}
@@ -137,20 +61,21 @@ function PlayerBody({ run, page, index, link }) {
             className="block aspect-video w-full border-0 bg-black"
           />
         </div>
+      </div>
+      <aside className="min-w-0 space-y-3" aria-label="About this page">
         <CassettePlayer
           title={title}
           subtitle={`${run.modelId} · ${provider}`}
           playing={player.playing}
           elapsed={player.elapsed}
-          duration={duration}
+          duration={player.duration}
           status={player.status}
           details={details}
           onPlay={player.play}
-          onStop={player.stop}
+          onPause={player.film ? player.pause : undefined}
+          onStop={player.film ? undefined : player.stop}
           onRestart={player.restart}
         />
-      </div>
-      <aside className="min-w-0 space-y-3" aria-label="About this page">
         <div className="flex flex-wrap items-center gap-2">
           <PageFileActions runId={run.id} index={index} label={label} />
           <button
@@ -170,7 +95,7 @@ function PlayerBody({ run, page, index, link }) {
 
 /**
  * The standard player for one generated page, opened from its deep link: the page in a sandboxed frame
- * over a cassette transport that carries the model, its timing and checks, with the prompt and plan beside it.
+ * with the cassette transport (model, timing, checks) at the top of the column beside it and the prompt and plan below.
  * `link` is this player's own path, for Copy link.
  */
 export default function HtmlPagePlayer({ runId, index, link, onClose }) {

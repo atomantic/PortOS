@@ -13,7 +13,7 @@ const SPOKES = [0, 120, 240];
 /** One reel: a tape pack whose size is the share of tape on this side (0–1), and a hub that turns while playing. */
 function Reel({ pack, spinning }) {
   return (
-    <svg viewBox="0 0 100 100" className="h-14 w-14 shrink-0 sm:h-24 sm:w-24" aria-hidden="true">
+    <svg viewBox="0 0 100 100" className="h-14 w-14 shrink-0 @lg:h-24 @lg:w-24" aria-hidden="true">
       <circle cx="50" cy="50" r="47" className="fill-[#151517] stroke-[#ece6d6]" strokeWidth="2" />
       <circle cx="50" cy="50" r={22 + pack * 22} className="fill-[#4a3f38]" />
       <g
@@ -56,20 +56,20 @@ export default function CassettePlayer({
   const toggleLabel = playing ? (onPause ? 'Pause' : 'Stop') : 'Play';
   const ToggleIcon = playing ? (onPause ? Pause : Square) : Play;
   return (
-    <section aria-label={`Cassette player: ${title}`} className="relative rounded-2xl border border-[#3a3a40] bg-gradient-to-b from-[#2c2c31] to-[#1c1c20] px-3 pb-3 pt-2 shadow-lg sm:px-4">
+    <section aria-label={`Cassette player: ${title}`} className="@container relative rounded-2xl border border-[#3a3a40] bg-gradient-to-b from-[#2c2c31] to-[#1c1c20] px-3 pb-3 pt-2 shadow-lg">
       {['left-1.5 top-1.5', 'right-1.5 top-1.5', 'left-1.5 bottom-1.5', 'right-1.5 bottom-1.5'].map((at) => (
         <span key={at} aria-hidden="true" className={`absolute ${at} h-1.5 w-1.5 rounded-full border border-[#55555c] bg-[#151517]`} />
       ))}
       <div className="flex min-w-0 items-center gap-2 rounded-md bg-[#ece6d6] px-2 py-1 font-mono text-[#1a1a1c]">
         <span aria-hidden="true" className="rounded bg-[#1a1a1c] px-1 text-[11px] font-bold text-[#ece6d6]">{side}</span>
-        <p className="min-w-0 truncate text-xs font-bold uppercase tracking-wide sm:text-sm">{title}</p>
-        {subtitle && <p className="hidden min-w-0 truncate text-[11px] text-[#55504a] sm:block">{subtitle}</p>}
+        <p className="min-w-0 truncate text-xs font-bold uppercase tracking-wide @lg:text-sm">{title}</p>
+        {subtitle && <p className="hidden min-w-0 truncate text-[11px] text-[#55504a] @lg:block">{subtitle}</p>}
       </div>
-      <div className="mt-2 flex items-center gap-2 sm:gap-4">
+      <div className="mt-2 flex items-center gap-2 @lg:gap-4">
         <Reel pack={1 - progress} spinning={playing} />
         <div className="min-w-0 flex-1 space-y-2 text-center">
-          <p className="font-mono text-2xl font-semibold tabular-nums text-[#ece6d6] sm:text-4xl" aria-label={`${clock(elapsed)} of ${clock(duration)}`}>
-            {clock(elapsed, true)}<span className="text-base text-[#8a857a] sm:text-xl"> / {clock(duration)}</span>
+          <p className="font-mono text-2xl font-semibold tabular-nums text-[#ece6d6] @lg:text-4xl" aria-label={`${clock(elapsed)} of ${clock(duration)}`}>
+            {clock(elapsed, true)}<span className="text-base text-[#8a857a] @lg:text-xl"> / {clock(duration)}</span>
           </p>
           <ProgressBar percent={progress * 100} label="Played" duration={300} className="!bg-[#3a3a40]" fillClassName="!bg-[#ece6d6]" />
           <div className="flex items-center justify-center gap-2">
@@ -93,7 +93,7 @@ export default function CassettePlayer({
       {(subtitle || details.length > 0) && (
         <dl className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1 border-t border-[#3a3a40] pt-2 font-mono text-[11px] uppercase">
           {subtitle && (
-            <div className="flex min-w-0 gap-1 sm:hidden">
+            <div className="flex min-w-0 gap-1 @lg:hidden">
               <dt className="sr-only">Source</dt>
               <dd className="truncate text-[#ece6d6]">{subtitle}</dd>
             </div>
