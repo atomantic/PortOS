@@ -53,6 +53,15 @@ describe('song synth score validation', () => {
     expect(preview).toMatchObject({ bpm: 120, bars: 2, seconds: 4, tracks: [{ name: 'kick' }, { name: 'lead', intensity: 0.5 }] });
     expect(preview.events).toHaveLength(12);
     expect(preview.events[0]).toEqual({ t: 0, d: 0.5, track: 0 });
+    expect(preview.tracks[0].windows).toEqual([[0, 2]]);
+  });
+
+  it('drops unusable track windows instead of passing them to the lane view', () => {
+    const raw = compiled();
+    raw.tracks[0].windows = [[3, 1]];
+    raw.tracks[1].windows = 'everywhere';
+    const { score } = validateSongSynthScore(raw);
+    expect(score.tracks.map((track) => track.windows)).toEqual([undefined, undefined]);
   });
 });
 

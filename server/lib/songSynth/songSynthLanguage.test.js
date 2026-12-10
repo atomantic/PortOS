@@ -74,6 +74,15 @@ describe('song language parts', () => {
     expect(score.tracks.map((track) => [track.name, track.intensity, track.layers.length])).toEqual([['drums', undefined, 2], ['lead', 0.5, 1]]);
   });
 
+  it('reports the bars a whole track plays in, and nothing when its parts differ', () => {
+    const score = compileSongSynth(`
+      const whole = sound("kick*4");
+      const windowed = stack(sound("hat*8"), sound("~ clap")).during("0-1 2-4");
+      const mixed = stack(sound("hat*8").during("0-1"), sound("~ clap"));
+      export default song({ bpm: 100, bars: 4 }, { whole, windowed, mixed });`);
+    expect(score.tracks.map((track) => track.windows)).toEqual([[[0, 4]], [[0, 1], [2, 4]], undefined]);
+  });
+
   it('compiles the same source to the same score', () => {
     const source = 'const a = sound("hat*16?").humanize(0.5).prob(0.7);';
     expect(compile(source)).toEqual(compile(source));

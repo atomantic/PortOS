@@ -61,6 +61,17 @@ function cleanBus(raw) {
   return bus;
 }
 
+/** A track's bar windows, `[[from, to], ...]`, or null when absent or unusable. */
+function cleanWindows(raw) {
+  if (!Array.isArray(raw) || !raw.length || raw.length > 64) return null;
+  const windows = [];
+  for (const pair of raw) {
+    if (!Array.isArray(pair) || !within(pair[0], -4096, 4096) || !within(pair[1], -4096, 4096) || pair[1] <= pair[0]) return null;
+    windows.push([pair[0], pair[1]]);
+  }
+  return windows;
+}
+
 const COMPRESSOR_RANGES = {
   threshold: [-60, 0, -18], ratio: [1, 20, 2], attack: [0.0005, 0.5, 0.01], release: [0.005, 2, 0.15], knee: [0, 24, 6], makeup: [-12, 24, 0],
 };
@@ -135,7 +146,8 @@ export function validateSongSynthScore(raw) {
       notes.sort((a, b) => a.t - b.t);
       layers.push({ bus, notes });
     }
-    tracks.push({ name, ...(within(rawTrack.intensity, 0, 1) ? { intensity: rawTrack.intensity } : {}), layers });
+    const windows = cleanWindows(rawTrack.windows);
+    tracks.push({ name, ...(within(rawTrack.intensity, 0, 1) ? { intensity: rawTrack.intensity } : {}), ...(windows ? { windows } : {}), layers });
   }
 
   return {
@@ -177,7 +189,11 @@ export function songSynthPreview(score) {
     bars: score.bars,
     seconds: score.seconds,
     seed: score.seed,
-    tracks: score.tracks.map((track) => ({ name: track.name, ...(track.intensity === undefined ? {} : { intensity: track.intensity }) })),
+    tracks: score.tracks.map((track) => ({
+      name: track.name,
+      ...(track.intensity === undefined ? {} : { intensity: track.intensity }),
+      ...(track.windows ? { windows: track.windows } : {}),
+    })),
     events,
   };
 }

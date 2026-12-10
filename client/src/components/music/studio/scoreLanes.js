@@ -77,6 +77,8 @@ export function readScorePreview(score) {
       name,
       trackIndex,
       intensity: finite(track.intensity),
+      // The bars the whole track plays in, when the score says so: what dragging a lane edits.
+      windows: Array.isArray(track.windows) ? track.windows : null,
       occupied,
       color: scoreLaneColor(lanes.length),
     });

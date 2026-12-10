@@ -11,6 +11,11 @@
  * optional, and a missing one hides or disables its part. Lane colors come
  * from `studioColor`, the same source the editor uses for sections.
  *
+ * A lane whose track reports the bars it plays in (`windows`) shows them as
+ * shaded regions. With `onEditWindows` and `canEditWindows(name)`, a region
+ * can be dragged to another bar and its edges dragged to make it longer or
+ * shorter; the host writes the result into the song's code.
+ *
  * An engine with no score (a live-coded pattern, a rendered audio file)
  * passes `timeline` instead: `{ seconds, lanes: [{ name, peaks, live? }] }`.
  * The ruler then counts seconds, and a `live` lane is redrawn every frame
@@ -36,6 +41,7 @@ import {
 } from './scoreLanes';
 import { decibelLevel, drawLane, drawRidgeline, fitCanvas, spectrumBands, spectrumPosition } from './studioCanvas';
 import { studioColor } from './studioCode';
+import { dragTrackWindow } from './trackWindows';
 
 const CARD = 'min-w-0 rounded-lg border border-port-border bg-port-card p-3';
 const STAT_LABEL = 'text-[10px] uppercase tracking-wider text-gray-500';
@@ -90,6 +96,82 @@ function LaneCanvas({ peaks, events, seconds, color, live = false }) {
     return () => observer.disconnect();
   }, [peaks, events, seconds, color, live]);
   return <canvas ref={canvasRef} className="block h-full w-full" />;
+}
+
+const DRAG_SLOP_PX = 4;
+
+/**
+ * The bars a track plays in, as shaded regions over its lane. When `onEdit`
+ * is set, dragging a region moves it and dragging an edge resizes it, in
+ * whole bars; the lane shows the result while dragging and `onEdit(windows)`
+ * fires once on release. A press that does not move stays a click on the lane.
+ */
+function LaneRegions({ name, windows, bars, color, onEdit }) {
+  const [drag, setDrag] = useState(null); // { index, mode, startX, width, windows, moved }
+  const draggedRef = useRef(false);
+  const shown = drag ? drag.windows : windows;
+  const editable = typeof onEdit === 'function';
+
+  const begin = (index, mode) => (event) => {
+    // A finger on the region itself scrolls the page; the edge handles are the touch targets.
+    if (!editable || event.button > 0 || (mode === 'move' && event.pointerType === 'touch')) return;
+    const lane = event.currentTarget.closest('[data-regions]');
+    const width = lane?.getBoundingClientRect().width || 0;
+    if (!width) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    event.stopPropagation();
+    draggedRef.current = false;
+    setDrag({ index, mode, startX: event.clientX, width, windows, moved: false });
+  };
+  const move = (event) => {
+    if (!drag) return;
+    const distance = event.clientX - drag.startX;
+    if (!drag.moved && Math.abs(distance) < DRAG_SLOP_PX) return;
+    setDrag({ ...drag, moved: true, windows: dragTrackWindow(windows, drag.index, drag.mode, (distance / drag.width) * bars, bars) });
+  };
+  const end = () => {
+    if (!drag) return;
+    draggedRef.current = drag.moved;
+    if (drag.moved && drag.windows !== windows) onEdit(drag.windows);
+    setDrag(null);
+  };
+  // The click that ends a drag must not also seek the lane. It arrives after the release cleared the drag, hence the ref.
+  const swallowDragClick = (event) => {
+    if (draggedRef.current) event.stopPropagation();
+    draggedRef.current = false;
+  };
+  const handle = 'absolute inset-y-0 w-2 touch-none cursor-ew-resize pointer-coarse:w-4';
+
+  return (
+    <div data-regions={name} className="pointer-events-none absolute inset-0">
+      {shown.map(([from, to], index) => (
+        <div
+          key={index}
+          data-region={index}
+          title={editable ? `Bars ${from + 1} to ${to}: drag to move, drag an edge to resize` : undefined}
+          onPointerDown={begin(index, 'move')}
+          onPointerMove={move}
+          onPointerUp={end}
+          onPointerCancel={() => setDrag(null)}
+          onClickCapture={swallowDragClick}
+          className={`absolute inset-y-0 rounded-sm border-x ${editable ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : ''}`}
+          style={{
+            left: `${(Math.max(0, from) / bars) * 100}%`,
+            width: `${((Math.min(bars, to) - Math.max(0, from)) / bars) * 100}%`,
+            borderColor: color,
+            backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`,
+          }}
+        >
+          {editable && (
+            <>
+              <span data-edge="start" onPointerDown={begin(index, 'start')} className={`${handle} left-0`} />
+              <span data-edge="end" onPointerDown={begin(index, 'end')} className={`${handle} right-0`} />
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function Spectrum({ analyser, active }) {
@@ -198,6 +280,8 @@ export default function StudioDeck({
   engineInfo = '',
   playingLabel = 'Pause',
   canStop = null,
+  onEditWindows = null,
+  canEditWindows = null,
 }) {
   const preview = useMemo(() => {
     const read = readScorePreview(score);
@@ -479,6 +563,15 @@ export default function StudioDeck({
                       seconds={preview.seconds}
                       color={color}
                     />
+                    {lane.windows && !preview.timed && (
+                      <LaneRegions
+                        name={lane.name}
+                        windows={lane.windows}
+                        bars={preview.barCount}
+                        color={color}
+                        onEdit={onEditWindows && canEditWindows?.(lane.name) ? (next) => onEditWindows(lane.name, next) : null}
+                      />
+                    )}
                     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-port-accent" style={{ left: playhead }} />
                   </div>
                 </div>

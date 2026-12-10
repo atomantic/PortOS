@@ -39,6 +39,7 @@ import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage
 import { clamp, formatTimecode } from '../../lib/formatters';
 import SuperColliderStage from './SuperColliderStage';
 import StudioDeck from './studio/StudioDeck';
+import { writeTrackWindows } from './studio/trackWindows';
 import StudioEditor from './studio/StudioEditor';
 import { createFrameMeter } from './studio/frameMeter';
 import ScoreStage, { SYNTH_STAGE_ENGINE } from './ScoreStage';
@@ -568,6 +569,20 @@ export default function CodePanel({
   const laneNames = LANGUAGES[language].scoreEngine && scorePlayback?.score?.tracks
     ? scorePlayback.score.tracks.map((track) => track?.name ?? '')
     : null;
+  // Lane drags rewrite one track's `.during("…")`; a track whose code has no certain place for it is not draggable.
+  const scoreTrack = (name) => scorePlayback?.score?.tracks?.find((track) => track?.name === name);
+  const trackWindowsCode = (name, next) => {
+    const track = scoreTrack(name);
+    return track?.windows ? writeTrackWindows(code, name, track.windows, next, scorePlayback.score.bars) : null;
+  };
+  const canEditWindows = (name) => !disabled && !busy && trackWindowsCode(name, scoreTrack(name)?.windows) !== null;
+  const editWindows = (name, next) => {
+    const updated = trackWindowsCode(name, next);
+    if (updated === null || updated === code) return;
+    setCode(updated);
+    rememberCode(updated);
+    refreshScore();
+  };
   const serverRendered = !!lang.serverRendered;
   const isScoreEngine = !!lang.scoreEngine;
   const parsedLayers = useMemo(
@@ -897,6 +912,8 @@ export default function CodePanel({
             canPlay={!!scorePlayback?.canPlay}
             controls={scorePlayback?.controls}
             engineInfo={scorePlayback?.info ?? ''}
+            onEditWindows={editWindows}
+            canEditWindows={canEditWindows}
           />
           <div className="order-5 min-w-0 space-y-2 @4xl:order-none">
           <div className="flex flex-wrap items-end gap-2">
