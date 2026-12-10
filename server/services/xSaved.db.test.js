@@ -189,4 +189,38 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(added).toMatchObject({ remoteId: '101', state: 'new', triageTaskId: null });
     expect(added.sources).toEqual(['like', 'manual']);
   });
+
+  it('stores immediate reply-parent context while keeping video eligibility scoped to the saved reply', async () => {
+    net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({
+      id_str: '402',
+      text: 'Incredible animation',
+      user: { screen_name: 'reply_author' },
+      in_reply_to_status_id_str: '401',
+      in_reply_to_screen_name: 'parent_author',
+      parent: {
+        id_str: '401',
+        user: { screen_name: 'parent_author' },
+        text: 'Original animation clip',
+        video: { variants: [] },
+        mediaDetails: [{ type: 'video' }],
+      },
+      entities: { urls: [] },
+    }));
+    const saved = await xSaved.addSavedPost(accountId, 'https://x.com/reply_author/status/402');
+    expect(saved.signals).toMatchObject({
+      readable: true,
+      hasVideo: false,
+      replyParent: {
+        statusId: '401',
+        url: 'https://x.com/i/status/401',
+        authorHandle: 'parent_author',
+        text: 'Original animation clip',
+        hasVideo: true,
+        imageCount: 0,
+      },
+    });
+    expect(saved.suggestions.map((s) => s.action)).toEqual(['just-liked']);
+    await expect(xSaved.runSavedPostAction(accountId, '402', { action: 'download-video' })).rejects.toThrow('This post has no video');
+    expect(downloads.startVideoDownload).not.toHaveBeenCalled();
+  });
 });

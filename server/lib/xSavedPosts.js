@@ -41,6 +41,9 @@ export const DEFAULT_X_SAVED_WATCH = Object.freeze({
 
 const MAX_LINKS = 10;
 const MAX_REPOS = 5;
+const MAX_PARENT_EXCERPT = 400;
+const STATUS_ID = /^\d{1,25}$/;
+const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
 const REPO_HOSTS = Object.freeze({ 'github.com': 'github', 'gitlab.com': 'gitlab' });
 // Hosts whose links almost always point at software, models or packages.
 const SOFTWARE_HOSTS = Object.freeze([
@@ -97,6 +100,59 @@ const postLinks = (json) => {
   return links;
 };
 
+const numericStatusId = (raw) => (typeof raw === 'string' && STATUS_ID.test(raw) ? raw : null);
+const validHandle = (raw) => (typeof raw === 'string' && HANDLE.test(raw) ? raw.toLowerCase() : null);
+
+const cleanExcerpt = (raw) => {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.replace(/\0/g, '').trim();
+  if (!cleaned) return '';
+  return cleaned.length > MAX_PARENT_EXCERPT ? `${cleaned.slice(0, MAX_PARENT_EXCERPT - 1).trimEnd()}…` : cleaned;
+};
+
+const mediaSignals = (post) => {
+  const photos = Array.isArray(post?.photos) ? post.photos.length : 0;
+  const mediaDetails = Array.isArray(post?.mediaDetails) ? post.mediaDetails : [];
+  const hasVideo = Boolean(post?.video) || mediaDetails.some((media) => media?.type === 'video' || media?.type === 'animated_gif');
+  const imageCount = photos || mediaDetails.filter((media) => media?.type === 'photo').length;
+  return { hasVideo, imageCount };
+};
+
+const deriveReplyParent = (json) => {
+  const hasReplyField = json.in_reply_to_status_id_str !== undefined && json.in_reply_to_status_id_str !== null;
+  const replyToId = numericStatusId(json.in_reply_to_status_id_str);
+  const embedded = json.parent && typeof json.parent === 'object' ? json.parent : null;
+  const embeddedId = numericStatusId(embedded?.id_str);
+  // Require a valid numeric parent status id; when in_reply_to_status_id_str is
+  // present but invalid, do not fall back to an unverified embedded object.
+  const statusId = hasReplyField ? replyToId : embeddedId;
+  if (!statusId || statusId === numericStatusId(json.id_str)) return null;
+
+  const url = `https://x.com/i/status/${statusId}`;
+  const embeddedMatches = Boolean(embedded && embeddedId === statusId);
+  const authorHandle = (embeddedMatches ? validHandle(embedded.user?.screen_name) : null)
+    || validHandle(json.in_reply_to_screen_name);
+
+  if (!embeddedMatches) {
+    return {
+      statusId,
+      url,
+      ...(authorHandle ? { authorHandle } : {}),
+    };
+  }
+
+  const { hasVideo, imageCount } = mediaSignals(embedded);
+  const text = cleanExcerpt(embedded.text);
+  return {
+    statusId,
+    url,
+    ...(authorHandle ? { authorHandle } : {}),
+    ...(text ? { text } : {}),
+    hasVideo,
+    imageCount,
+  };
+};
+
 /**
  * Read one post's syndication JSON into bounded signals. A missing or
  * unreadable payload returns `{ readable: false }` so the caller can show that
@@ -104,15 +160,13 @@ const postLinks = (json) => {
  */
 export function deriveXSavedSignals(json) {
   if (!json || typeof json !== 'object') return { readable: false };
-  const photos = Array.isArray(json.photos) ? json.photos.length : 0;
-  const mediaDetails = Array.isArray(json.mediaDetails) ? json.mediaDetails : [];
-  const hasVideo = Boolean(json.video) || mediaDetails.some((media) => media?.type === 'video' || media?.type === 'animated_gif');
-  const imageCount = photos || mediaDetails.filter((media) => media?.type === 'photo').length;
+  const { hasVideo, imageCount } = mediaSignals(json);
   const links = postLinks(json);
   const repos = [...new Map(links.map((link) => repoFromUrl(link.url)).filter(Boolean)
     .map((repo) => [`${repo.forge}:${repo.slug.toLowerCase()}`, repo])).values()].slice(0, MAX_REPOS);
   const text = typeof json.text === 'string' ? json.text : '';
   const software = repos.length > 0 || links.some((link) => isSoftwareHost(link.host)) || SOFTWARE_TEXT.test(text);
+  const replyParent = deriveReplyParent(json);
   return {
     readable: true,
     hasVideo,
@@ -121,6 +175,7 @@ export function deriveXSavedSignals(json) {
     repos,
     software,
     quotesPost: Boolean(json.quoted_tweet),
+    ...(replyParent ? { replyParent } : {}),
   };
 }
 
