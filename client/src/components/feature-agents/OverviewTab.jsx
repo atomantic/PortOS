@@ -123,7 +123,7 @@ export default function OverviewTab({ agent, onStart, onPause, onResume, onStop,
             {agent.recentRuns.map((run, i) => (
               <div key={i} className="flex items-center gap-3 text-sm py-1.5 border-b border-port-border last:border-0">
                 <span className={`text-xs px-2 py-0.5 rounded ${
-                  run.status === 'working' ? 'bg-port-success/10 text-port-success' :
+                  run.status === 'completed' ? 'bg-port-success/10 text-port-success' :
                   'bg-port-error/10 text-port-error'
                 }`}>
                   {run.status}

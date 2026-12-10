@@ -42,6 +42,7 @@ async function writeData(data) {
   await ensureDir(DATA_DIR);
   data.lastUpdated = new Date().toISOString();
   await atomicWrite(FA_FILE, data);
+  armFeatureAgentWake(data.agents);
 }
 
 /**
@@ -124,6 +125,7 @@ export async function updateFeatureAgent(id, updates) {
     await writeData(data);
     console.log(`🤖 Feature agent updated: ${merged.name} (${id})`);
     cosEvents.emit(`${EVT}:status`, { id, status: merged.status, name: merged.name });
+    if ((updates.schedule || updates.autonomyLevel) && merged.status === 'active') requestFeatureAgentDequeue(merged);
     return merged;
   });
 }
@@ -379,36 +381,69 @@ export async function queueFeatureAgentReplacement(task, pausedRun) {
   }));
 }
 
+function nextFeatureAgentRunAt(agent) {
+  if (agent.status !== 'active' || agent.autonomyLevel === 'standby' || agent.currentAgentId) return null;
+  const mode = agent.schedule?.mode || 'continuous';
+  const delay = mode === 'continuous' ? (agent.schedule?.pauseBetweenRunsMs || 60000)
+    : mode === 'interval' ? (agent.schedule?.intervalMs || 3600000) : null;
+  if (delay === null) return null;
+  return agent.lastRunAt ? Date.parse(agent.lastRunAt) + delay : 0;
+}
+
+let scheduleRunning = false;
+let nextRunTimer = null;
+let nextRunDeadline = null;
+
+export async function startFeatureAgentSchedule() {
+  scheduleRunning = true;
+  return withLock(async () => armFeatureAgentWake((await readData()).agents));
+}
+
+export function stopFeatureAgentSchedule() {
+  scheduleRunning = false;
+  clearTimeout(nextRunTimer);
+  nextRunTimer = null;
+  nextRunDeadline = null;
+}
+
+function armFeatureAgentWake(agents) {
+  if (!scheduleRunning) return;
+  const now = Date.now();
+  // Keep an expired timer until its callback gets a chance to wake CoS.
+  if (nextRunTimer && nextRunDeadline <= now) return;
+  const deadline = agents.reduce((earliest, agent) => {
+    const due = nextFeatureAgentRunAt(agent);
+    return due !== null && due > now ? Math.min(earliest, due) : earliest;
+  }, Infinity);
+  if (nextRunTimer && nextRunDeadline === deadline) return;
+  clearTimeout(nextRunTimer);
+  nextRunTimer = null;
+  nextRunDeadline = null;
+  if (!Number.isFinite(deadline)) return;
+
+  nextRunDeadline = deadline;
+  nextRunTimer = setTimeout(() => {
+    nextRunTimer = null;
+    nextRunDeadline = null;
+    if (Date.now() >= deadline) cosEvents.emit('cos:dequeue-requested');
+    // Do not rearm for an already-due agent when blocked by capacity or pause.
+    // The existing CoS capacity/resume events will pick it up.
+    withLock(async () => armFeatureAgentWake((await readData()).agents))
+      .catch(err => console.warn(`⚠️ Could not rearm the Feature Agent schedule: ${err.message}`));
+  }, Math.min(deadline - now, 2 ** 31 - 1));
+  nextRunTimer.unref?.();
+}
+
 /**
  * Get feature agents that are due for their next run based on schedule
  */
 export async function getDueFeatureAgents() {
-  const data = await readData();
+  const { agents } = await readData();
   const now = Date.now();
-  const due = [];
-
-  for (const agent of data.agents) {
-    if (agent.status !== 'active') continue;
-    if (agent.autonomyLevel === 'standby') continue; // Standby agents only run when manually triggered
-    if (agent.currentAgentId) continue; // Already running
-
-    const lastRun = agent.lastRunAt ? new Date(agent.lastRunAt).getTime() : 0;
-    const mode = agent.schedule?.mode || 'continuous';
-
-    if (mode === 'continuous') {
-      const pause = agent.schedule?.pauseBetweenRunsMs || 60000;
-      if (now - lastRun >= pause) {
-        due.push(agent);
-      }
-    } else if (mode === 'interval') {
-      const interval = agent.schedule?.intervalMs || 3600000;
-      if (now - lastRun >= interval) {
-        due.push(agent);
-      }
-    }
-  }
-
-  return due;
+  return agents.filter(agent => {
+    const due = nextFeatureAgentRunAt(agent);
+    return due !== null && due <= now;
+  });
 }
 
 /**
@@ -462,6 +497,8 @@ async function recordRunCompletion(id, runData, { id: agentId, taskId }) {
     );
 
     cosEvents.emit(`${EVT}:run-complete`, { id, runId, name: agent.name, status: runData.status });
+    const due = nextFeatureAgentRunAt(agent);
+    if (due !== null && due <= Date.now()) requestFeatureAgentDequeue(agent);
     return agent;
   });
 }
@@ -487,7 +524,8 @@ export async function getFeatureAgentRuns(id, limit = 20) {
     runFiles.map(file => readJSONFile(join(runDir, file), null))
   );
 
-  return loaded.filter(Boolean);
+  return loaded.filter(Boolean).map(run => run.status === 'working' && run.completedAt
+    ? { ...run, status: 'completed' } : run);
 }
 
 /**
@@ -696,7 +734,7 @@ cosEvents.on('agent:completed', async (agentData) => {
   }
   const success = agentData.result?.success === true;
   await recordRunCompletion(featureAgentId, {
-    status: success ? 'working' : 'error',
+    status: success ? 'completed' : 'error',
     summary: success ? 'Feature agent run completed' : agentData.result?.error || 'Feature agent run failed'
   }, agentData).catch(err => {
     console.log(`⚠️ Failed to record feature agent completion: ${err.message}`);
