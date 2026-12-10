@@ -320,9 +320,9 @@ describe('saved X post triage signals', () => {
 
 describe('saved X post watch settings', () => {
   it('fills defaults and drops unsupported values', () => {
-    expect(normalizeXSavedWatch(undefined)).toEqual({ enabled: false, sources: ['like', 'bookmark'], intervalMinutes: 30, triage: 'mind' });
+    expect(normalizeXSavedWatch(undefined)).toEqual({ enabled: false, sources: ['like', 'bookmark'], intervalMinutes: 30, triage: 'mind', allowMindRenders: false });
     expect(normalizeXSavedWatch({ enabled: true, sources: ['bookmark', 'other'], intervalMinutes: 7, triage: 'mind' }))
-      .toEqual({ enabled: true, sources: ['bookmark'], intervalMinutes: 30, triage: 'mind' });
+      .toEqual({ enabled: true, sources: ['bookmark'], intervalMinutes: 30, triage: 'mind', allowMindRenders: false });
   });
 
   it('is due only when enabled and the interval has passed', () => {

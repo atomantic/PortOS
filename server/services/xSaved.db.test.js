@@ -21,6 +21,10 @@ vi.mock('./cos/cosTaskStore.js', () => cos);
 const downloads = vi.hoisted(() => ({ startVideoDownload: vi.fn() }));
 vi.mock('./videoDownload.js', () => downloads);
 
+const render = vi.hoisted(() => ({ executeImageGenerate: vi.fn(), submitVideoGenJob: vi.fn() }));
+vi.mock('./imageGen/submitJob.js', () => ({ executeImageGenerate: render.executeImageGenerate }));
+vi.mock('./videoGen/submitJob.js', () => ({ submitVideoGenJob: render.submitVideoGenJob }));
+
 const mind = vi.hoisted(() => ({
   getPersistentMindState: vi.fn(async () => ({ enabled: true, started: true, status: 'idle' })),
   wakePersistentMind: vi.fn(async () => ({})),
@@ -329,4 +333,34 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(cos.addTask.mock.calls[0][0].description).toContain('"repositories":[]');
     expect(cos.addTask.mock.calls[0][0].description).toContain('"quotedPost":{"statusId":"501","url":"https://x.com/i/status/501","repositories":["example-org/example-cli"],"software":true}');
   });
+  it('requires a Mind account opt-in and queues only one native local draft per post', async () => {
+    await xSaved.updateSavedWatch(accountId, { triage: 'mind', allowMindRenders: false });
+    await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/950');
+    const image = { kind: 'image', prompt: 'An original study of shadows in a paper greenhouse' };
+    await expect(xSaved.queueSavedPostRender(accountId, '950', image)).rejects.toMatchObject({ code: 'X_SAVED_RENDER_DISABLED' });
+    expect(render.executeImageGenerate).not.toHaveBeenCalled();
+    await xSaved.updateSavedWatch(accountId, { allowMindRenders: true });
+    render.executeImageGenerate.mockResolvedValue({ body: { jobId: 'image-test' } });
+    render.submitVideoGenJob.mockResolvedValue({ jobId: 'video-test' });
+    const video = { kind: 'video', prompt: 'An original miniature train circles a glass lake' };
+    const [done, reuse] = await Promise.all([
+      xSaved.queueSavedPostRender(accountId, '950', image), xSaved.queueSavedPostRender(accountId, '950', video),
+    ]);
+    expect(done).toEqual({ status: 'queued', mediaJobId: 'image-test', kind: 'image', link: '/media/history' });
+    expect(reuse).toEqual({ ...done, status: 'already-queued' });
+    expect(render.executeImageGenerate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'local', prompt: image.prompt }));
+    expect(render.submitVideoGenJob).not.toHaveBeenCalled();
+    expect(cos.addTask).not.toHaveBeenCalled();
+
+    const pending = (await xSaved.listMindSavedPosts()).posts.find(row => row.remoteId === '950');
+    expect(pending).toMatchObject({ allowMindRenders: true,
+      actions: [{ action: 'render-image', actor: 'mind', ref: { mediaJobId: 'image-test' } }] });
+
+    await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/951');
+    await expect(xSaved.queueSavedPostRender(accountId, '951', video)).resolves.toMatchObject({ mediaJobId: 'video-test', kind: 'video' });
+    expect(render.submitVideoGenJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      backend: 'local', mode: 'text', fps: 24, numFrames: 97, prompt: video.prompt,
+    }), {});
+  });
+
 });

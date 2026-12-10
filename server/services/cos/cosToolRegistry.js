@@ -164,6 +164,7 @@ const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'portos.decide': 'mind',
   'x-saved.list': 'tasks',
   'x-saved.act': 'tasks',
+  'x-saved.render': 'tasks',
   'x-saved.close': 'tasks',
   'skills.view': 'mind',
   'skills.manage': 'mind',

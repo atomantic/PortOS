@@ -23,6 +23,7 @@ Each new post is inspected through X's public post endpoint for a video, images,
 The suggestion is only a starting point. **Who handles new saves** decides who chooses the actions:
 
 - **The Persistent Mind, on its wakes** (default). New posts join the Mind's queue of wake signals (**Mind → Wake inputs**). Every wake carries the oldest waiting posts as ids and detected facts, never the post text, until each one is closed. A post that is both liked and bookmarked is one item. A running Mind is also woken when a check finds new posts, unless that signal is switched off there, in which case posts only queue; a Mind that is off or paused is never started by this. To act, the Mind needs the **Read PortOS** and **Create tasks** grants; it uses the `x-saved.list`, `x-saved.act` and `x-saved.close` tools.
+  Mind uses the direct tools first: download or save to a mood board, record a note, or search for and file a generic PortOS issue if issue filing is granted. An implementation agent is a separate decision, not a result of a video or software hint. **Let Mind queue local draft renders** opts one watched account into one original image or short text-to-video job per post through Media Gen. It does not use cloud, relay jobs to peers, publish media, or spawn a follow-up agent. The job receipt appears under the post with a Media History link.
 - **A one-off CoS agent task per batch.** Each check that finds new posts queues one CoS task. It reads the posts through the API, chooses actions per post, and marks each one done with its reason. If it finishes without deciding a post, the post stays under **Needs a decision** and is not queued again.
 - **Only me, here.** Nothing runs until you press an action.
 
@@ -30,7 +31,7 @@ A check that starts while another check of the same account is running joins it 
 
 Each agent that handles a post also files a GitHub issue on PortOS (after searching for an existing one) when it finds a missing feature, API or kind of data storage, or a redundancy or inconsistency in PortOS. Issues stay generic, unassigned and unlabeled as in progress.
 
-Every action and its result (with links to the downloaded video, the mood board or the CoS task) is listed under the post. You can run or re-run any action yourself.
+Every action and its result (with links to the downloaded video, the mood board, Media History or the CoS task) is listed under the post. You can run or re-run any action yourself.
 
 ## API
 

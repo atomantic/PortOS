@@ -37,6 +37,7 @@ export const DEFAULT_X_SAVED_WATCH = Object.freeze({
   sources: ['like', 'bookmark'],
   intervalMinutes: 30,
   triage: 'mind',
+  allowMindRenders: false,
 });
 
 const MAX_LINKS = 10;
@@ -286,6 +287,7 @@ export function normalizeXSavedWatch(raw) {
     sources: sources.length ? sources : DEFAULT_X_SAVED_WATCH.sources,
     intervalMinutes: X_SAVED_INTERVALS.includes(value.intervalMinutes) ? value.intervalMinutes : DEFAULT_X_SAVED_WATCH.intervalMinutes,
     triage: X_SAVED_TRIAGE_MODES.includes(value.triage) ? value.triage : DEFAULT_X_SAVED_WATCH.triage,
+    allowMindRenders: value.allowMindRenders === true,
   };
 }
 

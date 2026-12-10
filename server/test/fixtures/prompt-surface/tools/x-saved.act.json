@@ -1,6 +1,6 @@
 {
   "name": "x-saved.act",
-  "description": "Run one approved action for a saved X post: download-video (Download the video), study-video-style (Study the style and test an original video), add-to-mood-board (Add to a mood board), research-software (Research the software for PortOS), just-liked (Just liked, no action). add-to-mood-board takes boardId or a new boardName. Never posts to X.",
+  "description": "Do a direct action for a saved X post: download-video (Download the video), add-to-mood-board (Add to a mood board), just-liked (Just liked, no action). Never queues a coding or research agent. For an issue, use issues.list and issues.file if granted; for rendering use x-saved.render. Use cos.create-task only when a real coding or delegated work task is necessary. Never posts to X.",
   "schema": {
     "type": "object",
     "properties": {

@@ -557,6 +557,7 @@ describe('cosToolRegistry', () => {
       'continuity.list_ledger', 'continuity.audit_shot',
       'x-saved.list',
       'x-saved.act',
+      'x-saved.render',
       'x-saved.close',
       'portos.decide',
       'brain.search',
