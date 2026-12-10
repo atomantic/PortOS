@@ -1,9 +1,7 @@
-// Exports `EIDOVERSE_PORT` (8940) and `EIDOVERSE_PROCESS_NAME`, the managed Eidoverse Worlds identity, as
-// a dependency-free leaf that avoids importing the heavy eidoverse service.
+// Exports EIDOVERSE_PORT without importing the heavy Eidoverse service.
 //
-// A leaf (#8901) so `managedVisitorHost.js` and the Bun preload
-// (`eidoverseLoopbackPreload.js`) can read it without pulling in the
-// `services/eidoverse/eidoverse.js` graph (os/path/spawn/git/apps). `services/eidoverse/eidoverse.js`
-// re-exports these rather than declaring copies, so they never drift.
+// managedVisitorHost.js and the Bun preload (eidoverseLoopbackPreload.js) use
+// this port. Preserve the process-name export for existing callers, but keep
+// generic process policy independent of the visitor bridge port.
+export { EIDOVERSE_PROCESS_NAME } from './eidoverseProcessIdentity.js';
 export const EIDOVERSE_PORT = 8940;
-export const EIDOVERSE_PROCESS_NAME = 'eidoverse-worlds';

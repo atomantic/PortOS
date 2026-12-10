@@ -1,5 +1,5 @@
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
-import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoverse/eidoversePort.js';
+import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoverse/eidoverseProcessIdentity.js';
 
 export const canUseAppLifecycle = (app) => app.id !== PORTOS_APP_ID && !app.pm2ProcessNames?.includes(EIDOVERSE_PROCESS_NAME);
 export const usesAppLifecycle = (app) => Boolean(app.lifecycle && canUseAppLifecycle(app));
