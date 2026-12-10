@@ -75,6 +75,8 @@ describe('scoreHtmlPage', () => {
   });
   it('does not count a commented-out network call against the page', () => {
     expect(scoreHtmlPage(good.replace('let a=1;', '// fetch("x")\nlet a=1;')).checks.find((c) => c.id === 'self-contained').ok).toBe(true);
+    expect(scoreHtmlPage(good.replace('let a=1;', 'const sea = "waves lengthen across the fetch";')).checks.find((c) => c.id === 'self-contained').ok).toBe(true);
+    expect(scoreHtmlPage(good.replace('let a=1;', 'fetch ("/api");')).checks.find((c) => c.id === 'self-contained').ok).toBe(false);
   });
 });
 
