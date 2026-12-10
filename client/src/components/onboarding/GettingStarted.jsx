@@ -111,7 +111,7 @@ function RecipeCard({ recipe, compact, data, refetch, saving, decide, onCoverage
   </article>;
 }
 
-export default function GettingStarted({ compact = false, onRecipes }) {
+export default function GettingStarted({ compact = false, onRecipes, showAccessError = false }) {
   const { data, error, refetch, updateData } = useSocketResource(read, { events: EVENTS });
   const [saving, setSaving] = useState(null);
   const [saveError, setSaveError] = useState(null);
@@ -135,7 +135,9 @@ export default function GettingStarted({ compact = false, onRecipes }) {
   // Coverage changes the server-derived state, so read the recipe again.
   const onCoverage = () => refetch();
   useEffect(() => { if (data?.recipes) onRecipes?.(data.recipes); }, [data, onRecipes]);
-  if (error?.code === 'HOST_CONTROL_FORBIDDEN') return null;
+  if (error?.code === 'HOST_CONTROL_FORBIDDEN') {
+    return showAccessError ? <p role="alert">{error.message}</p> : null;
+  }
   const needle = query.trim().toLowerCase();
   // The dashboard modal keeps to the recipes it presents; Setup lists all.
   const recipes = [...(data?.recipes || [])].filter(recipe => (compact ? recipe.proactive

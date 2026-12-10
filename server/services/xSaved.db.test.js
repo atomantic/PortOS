@@ -223,4 +223,49 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     await expect(xSaved.runSavedPostAction(accountId, '402', { action: 'download-video' })).rejects.toThrow('This post has no video');
     expect(downloads.startVideoDownload).not.toHaveBeenCalled();
   });
+
+  it('stores quotedPost context, keeps video eligibility on the saved post, and passes quoted repo provenance to research', async () => {
+    net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({
+      id_str: '502',
+      text: 'This demo looks awesome',
+      user: { screen_name: 'reactor_author' },
+      quoted_tweet: {
+        id_str: '501',
+        user: { screen_name: 'builder_author' },
+        text: 'Released our open-source CLI tool',
+        video: { variants: [] },
+        mediaDetails: [{ type: 'video' }],
+        entities: { urls: [{ expanded_url: 'https://github.com/example-org/example-cli' }] },
+      },
+      entities: { urls: [] },
+    }));
+    const saved = await xSaved.addSavedPost(accountId, 'https://x.com/reactor_author/status/502');
+    expect(saved.signals).toMatchObject({
+      readable: true,
+      hasVideo: false,
+      software: false,
+      repos: [],
+      quotesPost: true,
+      quotedPost: {
+        statusId: '501',
+        url: 'https://x.com/i/status/501',
+        authorHandle: 'builder_author',
+        text: 'Released our open-source CLI tool',
+        hasVideo: true,
+        imageCount: 0,
+        repos: [{ forge: 'github', slug: 'example-org/example-cli' }],
+        software: true,
+      },
+    });
+    expect(saved.suggestions).toEqual([
+      { action: 'research-software', reason: 'The quoted post links example-org/example-cli.' },
+    ]);
+    await expect(xSaved.runSavedPostAction(accountId, '502', { action: 'download-video' })).rejects.toThrow('This post has no video');
+    expect(downloads.startVideoDownload).not.toHaveBeenCalled();
+
+    await xSaved.runSavedPostAction(accountId, '502', { action: 'research-software' });
+    expect(cos.addTask).toHaveBeenCalledTimes(1);
+    expect(cos.addTask.mock.calls[0][0].description).toContain('"repositories":[]');
+    expect(cos.addTask.mock.calls[0][0].description).toContain('"quotedPost":{"statusId":"501","url":"https://x.com/i/status/501","repositories":["example-org/example-cli"],"software":true}');
+  });
 });

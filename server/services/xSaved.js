@@ -398,8 +398,20 @@ const ACTION_RUNNERS = {
   },
   'research-software': async ({ row, accountId }) => {
     const { PORTOS_APP_ID } = await import('../lib/appIdentity.js');
+    const quotedPost = row.signals?.quotedPost;
     return queuePostTask(accountId, row.remote_id, 'research-software',
-      buildXSavedResearchPrompt({ accountId, remoteId: row.remote_id, sourceUrl: row.source_url, repos: (row.signals?.repos || []).map((repo) => repo.slug) }),
+      buildXSavedResearchPrompt({
+        accountId,
+        remoteId: row.remote_id,
+        sourceUrl: row.source_url,
+        repos: (row.signals?.repos || []).map((repo) => repo.slug),
+        quotedPost: quotedPost ? {
+          statusId: quotedPost.statusId,
+          url: quotedPost.url,
+          repositories: (quotedPost.repos || []).map((repo) => repo.slug),
+          software: Boolean(quotedPost.software),
+        } : null,
+      }),
       PORTOS_APP_ID);
   },
   'just-liked': async () => ({}),

@@ -254,7 +254,12 @@ export function makeVideoGenLineHandler({ job, jobId, pythonNoiseRe }) {
       }
       // Bare phase marker (e.g. STAGE:load-pipeline, STAGE:from-pretrained) —
       // surface as a status line. No progress %, no division-by-undefined.
-      emitStatus(parts.slice(1).join(':'));
+      // Give the prompt-encode completion marker readable copy while keeping
+      // the structured phase id so the step ladder and watchdog stay unchanged.
+      const message = line === PROMPT_ENCODE_END_MARKER
+        ? 'Rendering video…'
+        : parts.slice(1).join(':');
+      emitStatus(message);
       return true;
     }
     if (line.startsWith('DOWNLOAD:')) {

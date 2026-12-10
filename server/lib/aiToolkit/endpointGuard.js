@@ -68,6 +68,7 @@ const ALLOWED_PROVIDER_HOSTS = new Set([
   'api.cerebras.ai',
   'api.orcarouter.ai',
   'integrate.api.nvidia.com', // NVIDIA NIM
+  'api.nodecode.ai', // Nodecode
 ]);
 
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;

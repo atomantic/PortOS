@@ -855,6 +855,67 @@
       "tuiPromptDelayMs": 2500,
       "tuiIdleTimeoutMs": 180000
     },
+    "nodecode": {
+      "id": "nodecode",
+      "name": "Nodecode",
+      "type": "api",
+      "endpoint": "https://api.nodecode.ai/v1",
+      "apiKey": "",
+      "models": [
+        "nodecode-cyber-v1"
+      ],
+      "defaultModel": "nodecode-cyber-v1",
+      "lightModel": "nodecode-cyber-v1",
+      "mediumModel": "nodecode-cyber-v1",
+      "heavyModel": "nodecode-cyber-v1",
+      "timeout": 300000,
+      "enabled": false,
+      "envVars": {},
+      "secretEnvVars": []
+    },
+    "opencode-nodecode": {
+      "id": "opencode-nodecode",
+      "name": "OpenCode Nodecode",
+      "type": "cli",
+      "command": "opencode",
+      "args": [
+        "run"
+      ],
+      "endpoint": "https://api.nodecode.ai/v1",
+      "gatewayBacked": "nodecode",
+      "models": [
+        "nodecode-cyber-v1"
+      ],
+      "defaultModel": "nodecode-cyber-v1",
+      "timeout": 900000,
+      "enabled": false,
+      "envVars": {
+        "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"nodecode\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Nodecode\",\"options\":{\"baseURL\":\"https://api.nodecode.ai/v1\"}}}}"
+      },
+      "secretEnvVars": [],
+      "headlessArgs": []
+    },
+    "opencode-nodecode-tui": {
+      "id": "opencode-nodecode-tui",
+      "name": "OpenCode Nodecode TUI",
+      "type": "tui",
+      "command": "opencode",
+      "args": [],
+      "endpoint": "https://api.nodecode.ai/v1",
+      "gatewayBacked": "nodecode",
+      "models": [
+        "nodecode-cyber-v1"
+      ],
+      "defaultModel": "nodecode-cyber-v1",
+      "timeout": 900000,
+      "enabled": false,
+      "envVars": {
+        "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"nodecode\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Nodecode\",\"options\":{\"baseURL\":\"https://api.nodecode.ai/v1\"}}}}"
+      },
+      "secretEnvVars": [],
+      "tuiPromptDelayMs": 2500,
+      "tuiIdleTimeoutMs": 180000
+    },
     "opencode-orcarouter-tui": {
       "id": "opencode-orcarouter-tui",
       "name": "OpenCode OrcaRouter TUI",

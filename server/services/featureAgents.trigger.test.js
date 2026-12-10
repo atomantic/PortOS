@@ -1,10 +1,12 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
+import { execGit } from '../lib/execGit.js';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const tempRoot = createTempDataRoot('portos-feature-agent-trigger-');
+const repoPath = join(tempRoot, 'example-repo');
 
 vi.mock('../lib/paths.js', async (importActual) => makePathsProxy(await importActual(), { dataRoot: () => tempRoot }));
 
@@ -50,12 +52,17 @@ const runMetadata = { featureAgentId: agent.id, featureAgentRun: true };
 
 const dataPath = () => join(tempRoot, 'cos', 'feature-agents.json');
 
+beforeAll(async () => {
+  mkdirSync(repoPath);
+  await execGit(['init', '--initial-branch=main'], repoPath);
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   rmSync(join(tempRoot, 'cos', 'feature-agents', agent.id, 'runs'), { recursive: true, force: true });
   mkdirSync(join(tempRoot, 'cos'), { recursive: true });
   writeFileSync(dataPath(), JSON.stringify({ version: 1, agents: [structuredClone(agent)] }));
-  getAppById.mockResolvedValue({ id: 'app-example', repoPath: '/tmp/example-repo' });
+  getAppById.mockResolvedValue({ id: 'app-example', repoPath });
   getTaskById.mockResolvedValue(null);
   addTask.mockResolvedValue({ ...generateTaskFromFeatureAgent(agent) });
   forceSpawnTask.mockResolvedValue({ success: true, taskId: 'fa-run' });
