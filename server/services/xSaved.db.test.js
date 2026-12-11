@@ -247,6 +247,34 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(browser.executeXBrowserRead).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the first known save in each feed to distinguish fresh saves from deeper history', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example depth', 'example_depth')", [other]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like', 'bookmark'], triage: 'manual' });
+      let likes = ['122', '124'];
+      const bookmarks = ['126'];
+      browser.executeXBrowserRead.mockImplementation(async (_name, { kind }) => ({
+        posts: (kind === 'like' ? likes : bookmarks).map(post),
+      }));
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, baseline: 3 });
+
+      likes = ['126', '121', '122', '123', '124', '125'];
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 2, baseline: 2 });
+      const idsInState = async (state) => (await xSaved.listSavedPosts(other, { state })).map(row => row.remoteId).sort();
+      expect(await idsInState('new')).toEqual(['121', '126']);
+      expect(await idsInState('baseline')).toEqual(['122', '123', '124', '125']);
+      const [shared] = await xSaved.listSavedPosts(other, { remoteId: '126' });
+      expect(shared.sources.sort()).toEqual(['bookmark', 'like']);
+
+      likes = ['127', '128'];
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 2, baseline: 0 });
+      expect(await idsInState('new')).toEqual(['121', '126', '127', '128']);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
   it('retains independent frontiers, refreshes the bounded scan, and preserves existing saves', async () => {
     const other = randomUUID();
     const username = `cursor${Date.now().toString(36)}`.slice(0, 15);
