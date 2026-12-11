@@ -55,6 +55,11 @@ public static class WindowsAgentSupervisor
     static void Require(bool success) { if (!success) Fail(Marshal.GetLastWin32Error()); }
     // Invariants that are not Win32 calls: a stale last-error would mislead.
     static void Check(bool valid) { if (!valid) Fail(0); }
+    static void WaitForRootExit(IntPtr root) {
+        stage = "root-exit";
+        uint wait = WaitForSingleObject(root, 5000);
+        if (wait != 0) Fail(wait == 0xFFFFFFFF ? Marshal.GetLastWin32Error() : unchecked((int)wait));
+    }
     static string Quote(string argument) {
         // Match Node's non-verbatim argv construction. The shared shim adapter
         // deliberately leaves caret-escaped cmd arguments unquoted, and bypasses
@@ -172,13 +177,11 @@ public static class WindowsAgentSupervisor
                 Accounting accounting;
                 Require(QueryInformationJobObject(job, 1, out accounting, Marshal.SizeOf(typeof(Accounting)), IntPtr.Zero));
                 if (accounting.Active == 0) {
-                    stage = "root-exit";
                     // Job accounting drops a process during rundown, before its
                     // handle is signaled; a zero-time wait refused real
                     // settlement after TerminateJobObject (#14035). Wait on the
                     // exact root handle, bounded so a stuck rundown still holds.
-                    uint wait = WaitForSingleObject(process.Process, 5000);
-                    if (wait != 0) Fail(wait == 0xFFFFFFFF ? Marshal.GetLastWin32Error() : unchecked((int)wait));
+                    WaitForRootExit(process.Process);
                     stage = "exit-code";
                     uint code;
                     Require(GetExitCodeProcess(process.Process, out code));
@@ -198,10 +201,16 @@ public static class WindowsAgentSupervisor
                     stop = stop || File.Exists(Path.Combine(directory, "force"));
                     bool rootExited = WaitForSingleObject(process.Process, 0) == 0;
                     if (grace == null && (rootExited || stop)) {
-                        // Windows has no POSIX SIGTERM. Stop the root by handle and allow
-                        // descendants to finish before terminating remaining Job members.
-                        if (!rootExited && !TerminateProcess(process.Process, 1))
-                            Require(WaitForSingleObject(process.Process, 0) == 0);
+                        // TerminateProcess starts asynchronous rundown. Give descendants
+                        // the full grace period after the exact root handle signals exit.
+                        if (!rootExited) {
+                            stage = "cancel";
+                            if (!TerminateProcess(process.Process, 1)) {
+                                int error = Marshal.GetLastWin32Error();
+                                if (WaitForSingleObject(process.Process, 0) != 0) Fail(error);
+                            }
+                            WaitForRootExit(process.Process);
+                        }
                         grace = Stopwatch.StartNew();
                     }
                     if (grace != null && grace.ElapsedMilliseconds >= (int)request["graceMs"]) {
