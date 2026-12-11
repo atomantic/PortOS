@@ -98,16 +98,18 @@ print(json.dumps({"calls": calls}, ensure_ascii=False))
       instructions: direction, seed: 42, ...extra });
     const input = [request({ referenceAudio: null }), request({ instructions: alternateDirection, referenceAudio: null }),
       request({ referenceAudio: '/example/reference.wav' }),
+      request({ referenceAudio: '/example/reference.wav', instructions: undefined }),
       request({ referenceAudio: null, segments: [{ text: dialogue, seconds: 1 }, { text: followUp, seconds: 1 }] }),
     ].map(value => JSON.stringify(value)).join('\n') + '\n';
     const result = spawnSync(python, ['-c', captureHarness, script], { encoding: 'utf8', input });
     expect(result.status, result.stderr || result.error?.message).toBe(0);
     expect(result.stderr).toBe('');
     const lines = result.stdout.trim().split('\n').map(line => JSON.parse(line));
-    expect(lines.slice(0, 4).map(line => line.ok)).toEqual([true, true, true, true]);
-    expect(lines[4].calls).toEqual([
+    expect(lines.slice(0, 5).map(line => line.ok)).toEqual([true, true, true, true, true]);
+    expect(lines[5].calls).toEqual([
       designPrompt(direction, dialogue),
       designPrompt(alternateDirection, dialogue),
+      `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
       `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
       designPrompt(direction, dialogue),
       `Say the following with the same voice: ${JSON.stringify(followUp)}`,
