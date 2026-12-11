@@ -1,11 +1,11 @@
-import { afterAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vitest';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { DISPOSABLE_ROOT_MARKER } from './dataRoot.js';
 import { lazyTempDataRoot, makePathsProxy, cleanupTempDataRoots, ownTestBodies } from './mockPathsDataRoot.js';
@@ -14,12 +14,13 @@ vi.mock('./fileUtils.js', async original => {
   const root = lazyTempDataRoot('windows-agent-proof-');
   return makePathsProxy(await original(), { dataRoot: () => join(root, 'data') });
 });
+import { windowsPowerShell51Path } from './processEnv.js';
 import { PATHS } from './fileUtils.js';
 import { spawn, execFile } from './childProcess.js';
 import { killProcessTree, prepareCliSpawn } from './bufferedSpawn.js';
 import { readWindowsAgentSettlement, reserveWindowsAgentProcess, prepareWindowsAgentLaunch, spawnPreparedAgent, watchWindowsAgentProcess } from './windowsAgentProcess.js';
 
-import { exerciseAgentContainment } from '../test/fixtures/agentContainment.test.fixture.js';
+import { containmentEndings, exerciseAgentContainment, startContainmentObserver } from '../test/fixtures/agentContainment.test.fixture.js';
 
 const { it, drain } = ownTestBodies(vitestIt);
 afterAll(async () => { await drain(); await cleanupTempDataRoots(); });
@@ -101,10 +102,48 @@ async function waitForFile(file) {
 }
 
 describe.skipIf(process.platform !== 'win32')('native Windows release-agent boundary', () => {
-  it('drains detached ordinary-agent descendants at each ending and reports only forced cleanup', async () => {
-    await exerciseAgentContainment(join(PATHS.data, agent.id), agent.id);
-    expect(existsSync(root)).toBe(false);
-  }, 60000);
+  describe('ordinary-agent settlement observations', () => {
+    let observer;
+    beforeAll(async () => {
+      await mkdir(PATHS.data, { recursive: true });
+      observer = join(PATHS.data, 'containment-observer.exe');
+      const source = fileURLToPath(new URL('../test/fixtures/windowsContainmentObserver.cs', import.meta.url));
+      const quote = path => "'" + path.replaceAll("'", "''") + "'";
+      const status = await new Promise(resolve => execFile(windowsPowerShell51Path(), ['-NoProfile', '-NonInteractive', '-Command',
+        `$ErrorActionPreference='Stop'; Add-Type -Path ${quote(source)} -OutputAssembly ${quote(observer)} -OutputType ConsoleApplication`],
+      { timeout: 15000 }, error => resolve(error ? error.code ?? -1 : 0)));
+      expect(status, 'observer compiler').toBe(0);
+    }, 20000);
+
+    it('detects an exact process that remains live through the diagnostic deadline', async () => {
+      const boundary = spawn(process.execPath, ['-e', 'process.stdin.resume(); process.stdin.on("end", () => process.exit(7))'], { stdio: 'pipe' });
+      const boundaryClosed = once(boundary, 'close');
+      const survivor = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: 'pipe' });
+      const survivorClosed = once(survivor, 'close');
+      try {
+        const observation = await startContainmentObserver(observer, join(PATHS.data, 'control-observing'), boundary.pid, [survivor.pid]);
+        boundary.stdin.end();
+        const { status, stdout } = await observation.finished;
+        expect(status).toBe(0);
+        const [supervisor, immediate, bounded, elapsedUs, childExit] = stdout.trim().split(' ').map(Number);
+        process.stdout.write(`Containment control role=survivor supervisor=${supervisor} immediate=${immediate} bounded=${bounded} elapsedUs=${elapsedUs} childExit=${childExit}\n`);
+        expect([supervisor, immediate, bounded, childExit]).toEqual([7, 258, 258, 259]);
+      } finally {
+        boundary.kill();
+        survivor.kill();
+        await Promise.all([boundaryClosed, survivorClosed]);
+      }
+    }, 30000);
+
+    for (let sample = 1; sample <= 8; sample++) {
+      for (const mode of containmentEndings) {
+        it(`drains detached ordinary-agent descendants on ${mode} (sample ${sample})`, async () => {
+          await exerciseAgentContainment(join(PATHS.data, agent.id), agent.id, { observer, sample, modes: [mode] });
+          expect(existsSync(root)).toBe(false);
+        }, 60000);
+      }
+    }
+  });
 
   it('withholds proof for a live parent and surviving detached descendant, then recovers settlement in a fresh reader', async () => {
     await reserveWindowsAgentProcess(agent);
