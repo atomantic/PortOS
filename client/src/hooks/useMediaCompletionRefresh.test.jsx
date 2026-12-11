@@ -6,11 +6,11 @@ import { useMediaCompletionRefresh } from './useMediaCompletionRefresh';
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 afterEach(() => vi.useRealTimers());
 
-it('refreshes usable batch outputs after failure without treating an empty failure as new media', () => {
+it.each(['video-gen:failed', 'video-gen:canceled'])('refreshes saved batch outputs on %s', (terminalEvent) => {
   vi.useFakeTimers();
   const refresh = vi.fn();
   const { unmount } = renderHook(() => useMediaCompletionRefresh({ onVideoCompleted: refresh }));
-  const failed = socket.on.mock.calls.find(([event]) => event === 'video-gen:failed')[1];
+  const failed = socket.on.mock.calls.findLast(([event]) => event === terminalEvent)[1];
   act(() => {
     failed({ error: 'No outputs' });
     failed({ results: [] });
@@ -23,7 +23,7 @@ it('refreshes usable batch outputs after failure without treating an empty failu
   });
   expect(refresh).toHaveBeenCalledTimes(1);
   unmount();
-  expect(socket.off).toHaveBeenCalledWith('video-gen:failed', failed);
+  expect(socket.off).toHaveBeenCalledWith(terminalEvent, failed);
 });
 
 it('refreshes the matching kind when history changes elsewhere', () => {

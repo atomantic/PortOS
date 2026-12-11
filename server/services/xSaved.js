@@ -923,7 +923,7 @@ export async function queueSavedPostRender(accountId, remoteId, { kind, backend,
     }
     const { queueMindMediaDraft } = await import('./persistent/mindMediaDrafts.js');
     const receipt = await queueMindMediaDraft({ kind, backend, prompt, accountId, remoteId, review });
-    const ref = receipt.proposalId ? { proposalId: receipt.proposalId, kind, backend: receipt.backend } : { mediaJobId: receipt.mediaJobId, kind };
+    const ref = receipt.proposalId ? { proposalId: receipt.proposalId, kind, backend: receipt.backend } : { mediaJobId: receipt.mediaJobId, kind, backend: receipt.backend };
     const entry = { action: `${receipt.proposalId ? 'propose' : 'render'}-${kind}`, status: 'done', actor: 'mind', at: new Date().toISOString(), ref };
     await query(
       'UPDATE x_saved_posts SET actions = $3, updated_at = NOW() WHERE account_id = $1 AND remote_id = $2',
