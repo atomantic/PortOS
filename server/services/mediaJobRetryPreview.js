@@ -51,6 +51,7 @@ async function previewVideo(params) {
       const { falVideoSentPrompt } = await import('./videoGen/fal.js');
       return falVideoSentPrompt({
         ...inputs, hasVideo: !!sourceVideoPath, editing: Boolean(params.refinement),
+        ...(params.extension ? { extensionDirection: params.extension.direction, sourceSec: params.extendSourceSec } : {}),
         guidanceReferences: guidanceImagePath ? referenceImagePaths.length : null,
         referenceCount: params.refinement ? params.castReferences?.length ?? 0 : guidanceImagePath ? 0 : referenceImagePaths.length,
         clipReferenceLabels: guidanceImagePath ? null : clipReferenceLabels,

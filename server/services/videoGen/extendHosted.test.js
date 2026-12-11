@@ -7,6 +7,7 @@ vi.mock('./history.js', () => ({ getHistoryItem: async () => row }));
 let geometry = { durationSec: 8, width: 1280, height: 720 };
 vi.mock('../../lib/ffmpeg.js', () => ({ probeVideoGeometry: async () => geometry, safeUnder: (root, name) => `${root}/${name}` }));
 vi.mock('fs', async (importOriginal) => ({ ...(await importOriginal()), existsSync: () => true }));
+vi.mock('./falSourceClip.js', () => ({ verifyFalRefinementSource: async () => ({ ...geometry, identity: 'example-source' }) }));
 const take = { takeId: 'mvt-1', kind: 'video', assetId: 'clip-1', dependencies: { version: 1 } };
 vi.mock('../musicVideo/requireProject.js', () => ({
   requireProject: async () => ({ id: 'p1', scenes: [{ sceneId: 's1', takes: [take] }] }),
@@ -36,6 +37,37 @@ describe('extendHistoryClip', () => {
     const { params } = enqueueJob.mock.calls[0][0];
     expect(params).toMatchObject({ mode: 'fal', modelId: 'fal-ai/veo3.1/fast/extend-video', extendedFrom: 'clip-1', prompt: 'She walks on' });
     expect(params.musicVideo).toBeUndefined();
+  });
+
+  it.each(['before', 'after', undefined])('queues the reviewed Seedance %s direction and prices both input and output', async (direction) => {
+    row.modelId = 'fal:bytedance/seedance-2.5/image-to-video';
+    const requested = { prompt: '  A kite rises.  ', direction, musicVideo: { projectId: 'p1', sceneId: 's1', takeId: 'mvt-1' } };
+    const preview = await extendHistoryClip('clip-1', { ...requested, dryRun: true });
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(preview).toMatchObject({ direction: direction ?? 'after', estimatedCostUsd: 3.6894, seconds: 5, body: {
+      task: 'extension', video_urls: ['pending:video'], aspect_ratio: 'auto', duration: '5',
+      prompt: `${preview.promptAdditions[0].text}\n${requested.prompt}`,
+    } });
+    expect(preview.promptAdditions[0].text).toContain(direction === 'before' ? 'backward' : 'forward');
+    expect(await extendHistoryClip('clip-1', { ...requested, reviewedPlan: preview.reviewedPlan })).toMatchObject({ body: preview.body, estimatedCostUsd: preview.estimatedCostUsd });
+    expect(enqueueJob.mock.calls[0][0].params).toMatchObject({
+      prompt: requested.prompt, mode: 'fal', extension: { direction: direction ?? 'after', sourceIdentity: 'example-source' },
+      musicVideoExtend: { parentTakeId: take.takeId, direction: direction ?? 'after' }, musicVideoCostUsd: preview.estimatedCostUsd,
+    });
+  });
+
+  it('refuses a submitted Seedance quote when the measured source or direction changed during review', async () => {
+    row.modelId = 'fal:bytedance/seedance-2.5/text-to-video';
+    const { reviewedPlan } = await extendHistoryClip('clip-1', { prompt: 'x', dryRun: true });
+    await expect(extendHistoryClip('clip-1', { prompt: 'x', direction: 'before', reviewedPlan })).rejects.toMatchObject({ code: 'EXTEND_PREVIEW_CHANGED' });
+    geometry.durationSec++;
+    await expect(extendHistoryClip('clip-1', { prompt: 'x', reviewedPlan })).rejects.toMatchObject({ code: 'EXTEND_PREVIEW_CHANGED' });
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('rejects Before on forward-only models before queuing a render', async () => {
+    await expect(extendHistoryClip('clip-1', { prompt: 'x', direction: 'before' })).rejects.toMatchObject({ code: 'EXTEND_DIRECTION_UNSUPPORTED' });
+    expect(enqueueJob).not.toHaveBeenCalled();
   });
 
   // Uniquely catches a child filed without its parent, or against a take that is not this clip.

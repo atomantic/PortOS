@@ -46,6 +46,31 @@ describe('TakeExtend', () => {
     await waitFor(() => expect(extendVideoHistoryItem).toHaveBeenLastCalledWith('veo2', expect.objectContaining({ prompt: 'Walk on', dryRun: false }), { silent: true }));
   });
 
+  it('invalidates the displayed and pending Seedance preview when direction changes', async () => {
+    getVideoHistoryItem.mockResolvedValue({ modelId: 'fal:bytedance/seedance-2.5/text-to-video' });
+    const plan = { reviewedPlan: 'a'.repeat(64), seconds: 5, resolution: '720p', estimatedCostUsd: 2, body: { prompt: 'A kite rises' } };
+    let resolvePreview;
+    extendVideoHistoryItem.mockResolvedValueOnce(plan).mockImplementationOnce(() => new Promise(resolve => { resolvePreview = resolve; })).mockResolvedValue(plan);
+    render(<TakeExtend projectId="p1" scene={scene} take={take('seedance')} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Extend this clip/ }));
+    fireEvent.change(screen.getByLabelText(/What happens next/), { target: { value: 'A kite rises' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview price' }));
+    await screen.findByText(/5s at 720p/);
+    const direction = screen.getByRole('combobox', { name: /Add footage/ });
+    fireEvent.change(direction, { target: { value: 'before' } });
+    expect(screen.getByRole('button', { name: /Send for preview first/ }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview price' }));
+    fireEvent.change(direction, { target: { value: 'after' } });
+    await act(async () => resolvePreview(plan));
+    expect(screen.getByRole('button', { name: /Send for preview first/ }).disabled).toBe(true);
+    fireEvent.change(direction, { target: { value: 'before' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview price' }));
+    await screen.findByText(/5s at 720p/);
+    fireEvent.click(screen.getByRole('button', { name: 'Send for $2.00' }));
+    await screen.findByRole('button', { name: /Extend this clip/ });
+    expect(extendVideoHistoryItem).toHaveBeenLastCalledWith('seedance', expect.objectContaining({ dryRun: false, prompt: 'A kite rises', direction: 'before', reviewedPlan: plan.reviewedPlan }), { silent: true });
+  });
+
   // Uniquely catches formatUsd's nullish contract ($0.00) leaking into an unpriced extend.
   it('reads an unpriced extend as an unknown price, never $0.00', async () => {
     getVideoHistoryItem.mockResolvedValue({ modelId: 'fal:fal-ai/veo3.1/fast/image-to-video' });

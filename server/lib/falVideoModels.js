@@ -57,6 +57,7 @@ const SEEDANCE_PER_SEC_16X9 = Object.freeze({ '480p': 0.2205, '720p': 0.473, '10
 
 const seedance = (id, kind, label, extra) => ({
   id, kind, label, family: 'seedance-2.5',
+  extend: { modelId: FAL_CLIP_REFINEMENT_MODEL },
   prompt: kind === 'i2v' ? 'optional' : 'required',
   // 'auto' lets the model pick 4–30s from the prompt — an unbounded bill for a
   // cap to reason about, so PortOS always pins an explicit length.
@@ -203,6 +204,7 @@ export const FAL_VIDEO_MODELS = Object.freeze([
     hostedInputs: true,
     referenceImages: { param: 'image_urls', max: 30, promptName: '@Image1' },
     referenceAudio: { param: 'audio_urls', max: 10, minSec: 1.8, maxSec: 30.2, promptName: '@Audio1' },
+    bidirectionalExtension: true,
     clipRefinement: Object.freeze({
       mode: 'seedance-edit',
       minSec: 1.8, maxSec: 30.2, maxBytes: 200_000_000, minSize: 300, maxSize: 6000,
@@ -523,10 +525,31 @@ export function falFoldedPrompt(model, text, avoid) {
 export function buildFalVideoRequest({
   modelId, prompt = '', negativePrompt = '', seconds, audioSec, aspectRatio, width, height, resolution,
   imageUrl = null, videoUrl = null, endImageUrl = null, referenceImageUrls = [], audioUrl = null, referenceAudioUrls = [],
-  generateAudio = false, enableTranscription = false, seed, promptExpansion, editing = false,
+  generateAudio = false, enableTranscription = false, seed, promptExpansion, editing = false, extensionDirection, sourceSec,
 } = {}) {
   const model = getFalVideoModel(modelId);
   const refuse = (message) => Object.assign(new Error(message), { code: 'FAL_MODEL_INPUT' });
+  if (extensionDirection != null) {
+    if (!model?.bidirectionalExtension || !['before', 'after'].includes(extensionDirection)) throw refuse('Unsupported extension direction for this model');
+    if (!videoUrl || !(sourceSec > 0)) throw refuse('Seedance extension needs a measured source clip');
+    if (typeof prompt !== 'string' || !prompt.trim()) throw refuse('Describe what happens in the extension');
+    const text = extensionDirection === 'before'
+      ? 'Extend @Video1 backward. End the new footage where the source clip begins.'
+      : 'Extend @Video1 forward. Begin the new footage where the source clip ends.';
+    const sentPrompt = `${text}\n${prompt}`;
+    if (sentPrompt.length > 20000) throw refuse('The full extension prompt exceeds 20,000 characters');
+    const res = resolveFalVideoResolution(model, resolution);
+    const length = coerceFalVideoSeconds(model, seconds);
+    // fal bills both source and generated seconds at its video-reference rate.
+    const perSecond = { '480p': 0.1323, '720p': 0.2838, '1080p': 0.6964 }[res];
+    const aspectFactor = Math.max(1, (Math.max(width, height) / Math.min(width, height)) / (16 / 9));
+    return {
+      body: { task: 'extension', prompt: sentPrompt, video_urls: [videoUrl], aspect_ratio: 'auto', duration: String(length), resolution: res, generate_audio: false },
+      model, seconds: length, resolution: res, generateAudio: false,
+      estimatedCostUsd: round4((sourceSec + length) * perSecond * aspectFactor),
+      directionAddition: { id: 'extension-direction', label: 'Extension direction', text },
+    };
+  }
   if (editing) {
     if (!model?.clipRefinement) throw refuse('Choose a fal.ai model that supports clip refinement');
     if (!videoUrl) throw refuse(`${model.label} needs the source clip to edit`);

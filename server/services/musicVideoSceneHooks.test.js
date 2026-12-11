@@ -93,6 +93,22 @@ describe('music-video scene completion hooks → takes', () => {
     ({ scenes: [scene] } = await projects.addProjectScenes(project.id, [{ prompt: 'a lighthouse at dusk' }]));
   });
 
+  it.each(['before', 'after'])('keeps the selected source and files its %s extension at the generated interval', async (direction) => {
+    await projects.updateScene(project.id, scene.sceneId, { referenceImageId: 'frame-a.png' });
+    mediaJobEvents.emit('completed', videoJob(project.id, scene.sceneId, 'clip-1'));
+    await waitFor(() => emitted.length === 1);
+    const parent = emitted[0].takes.find(take => take.assetId === 'clip-1');
+    const job = videoJob(project.id, scene.sceneId, 'clip-2');
+    job.params.musicVideoExtend = { parentTakeId: parent.takeId, direction, sourceSec: 8, extensionSec: 5 };
+    mediaJobEvents.emit('completed', job);
+    await waitFor(() => emitted.length === 2);
+    const stored = await sceneOf(project.id, scene.sceneId);
+    expect(stored.videoHistoryId).toBe('clip-1');
+    expect(stored.takes.find(take => take.assetId === 'clip-2')).toMatchObject({
+      status: 'candidate', parentTakeId: parent.takeId, extend: { direction, offsetFrames: 0, parentTakeId: parent.takeId },
+    });
+  });
+
   it('files a refinement as an alternate take without filling even an empty selection', async () => {
     const job = videoJob(project.id, scene.sceneId, 'clip-plain');
     job.params.mode = 'gemini';

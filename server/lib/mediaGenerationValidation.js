@@ -54,6 +54,8 @@ export const mediaMakePrimarySchema = z.object({
 
 // #16150: extend a hosted clip. The prompt is sent as written; a Music Video caller names the take it extends.
 export const videoExtendBodySchema = z.object({
+  direction: z.enum(['after', 'before']).optional(),
+  reviewedPlan: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   prompt: z.string().min(1).max(20000),
   dryRun: z.boolean().optional(),
   musicVideo: z.object({

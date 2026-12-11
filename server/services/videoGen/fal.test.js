@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { chmod, copyFile, mkdir, rm, readFile, writeFile, unlink, symlink } from 'fs/promises';
 import { join } from 'path';
+import { promisify } from 'util';
+import { execFile } from 'child_process';
 import { tmpdir } from 'os';
 
 vi.mock('fs/promises', async (importOriginal) => {
@@ -1190,6 +1192,59 @@ describe('fal shot clip refinement', () => {
     expect(await readFile(sourceVideoPath, 'utf8')).toBe('original-video');
   });
 
+  // Exercise the published fal response envelope through download, measured interval and history publication.
+  it.each([
+    ['before', 'white', 'black', 120], ['after', 'black', 'white', 120],
+    ['before', 'white', null, 120], ['after', 'white', null, 120],
+    ['before', 'white', null, 72],
+  ])('keeps the generated frames for %s with %s / %s (%i output frames)', async (direction, first, second, standaloneFrames) => {
+    const ffmpegBin = await ffmpeg.findFfmpeg({ requiredEncoder: 'libx264' });
+    if (!ffmpegBin) return;
+    const exec = promisify(execFile);
+    await writeFile(sourceVideoPath, 'source bytes');
+    const source = await fal.verifyFalRefinementSource(sourceVideoPath, { sourceFilename, modelId });
+    const returned = join(TEST_ROOT, 'response.mp4');
+    // Black frames stand for the source. White frames are the newly generated interval.
+    const color = (name, duration) => `color=${name}:size=128x72:rate=24:duration=${duration}`;
+    const inputs = second ? ['-f', 'lavfi', '-i', color(second, 5), '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0'] : [];
+    await exec(ffmpegBin, ['-v', 'error', '-f', 'lavfi', '-i', color(first, standaloneFrames / 24), ...inputs, '-c:v', 'libx264', '-y', returned]);
+    const bytes = await readFile(returned);
+    const prompt = '  The camera moves.  ';
+    const preview = fal.falVideoSentPrompt({
+      modelId, prompt, extensionDirection: direction, sourceSec: 5, width: 1280, height: 720, hasVideo: true,
+    });
+    let posted;
+    vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+      if (url.startsWith('https://rest.fal.ai/storage/upload/initiate')) return jsonResponse({ upload_url: 'https://upload.example.com/source', file_url: 'https://cdn.example.com/source.mp4' });
+      if (url === 'https://upload.example.com/source') return { ok: true, status: 200 };
+      if (url === `https://queue.fal.run/${modelId}`) {
+        posted = JSON.parse(opts.body);
+        return jsonResponse({ request_id: 'req-extension', status_url: 'https://queue.fal.run/s', response_url: 'https://queue.fal.run/r' });
+      }
+      if (url === 'https://queue.fal.run/s') return jsonResponse({ status: 'COMPLETED' });
+      if (url === 'https://queue.fal.run/r') return jsonResponse({ video: { url: 'https://cdn.fal.ai/extension.mp4' }, seed: 42 });
+      if (url === 'https://cdn.fal.ai/extension.mp4') return { ok: true, status: 200, arrayBuffer: async () => bytes };
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+    const job = await fal.generateVideo({
+      apiKey: 'test-key', modelId, prompt, sourceVideoPath, extendedFrom: 'original', extendSourceSec: 5,
+      extension: { direction, sourceFilename, sourceIdentity: source.identity },
+    });
+    const result = await waitForTerminal(job.jobId);
+    expect(posted).toEqual({ ...preview.planned.body, video_urls: ['https://cdn.example.com/source.mp4'] });
+    if (standaloneFrames === 72) {
+      expect(result).toMatchObject({ type: 'failed', error: expect.stringContaining('generated interval') });
+      expect(await loadHistory()).toEqual([]);
+      return;
+    }
+    expect(result).toMatchObject({ type: 'completed' });
+    const [entry] = await loadHistory();
+    expect(entry).toMatchObject({ extensionDirection: direction, extendedFrom: 'original', numFrames: 120, sentPrompt: posted.prompt, promptAdditions: [preview.planned.directionAddition] });
+    const { stdout } = await exec(ffmpegBin, ['-v', 'error', '-i', join(FAKE_VIDEOS_DIR, entry.filename), '-vf', 'scale=1:1,format=gray', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+    expect([...stdout].every((luma) => luma > 220)).toBe(true);
+    expect(await readFile(sourceVideoPath, 'utf8')).toBe('source bytes');
+  });
+
   it('refuses a replaced or unsupported source before any provider contact', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
@@ -1199,6 +1254,10 @@ describe('fal shot clip refinement', () => {
       .rejects.toMatchObject({ code: 'FAL_REFINEMENT_INPUT' });
     ffmpeg.probeVideoDuration.mockResolvedValue(31);
     await expect(fal.generateVideo(params)).rejects.toThrow('1.8–30.2 seconds');
+    const extension = { sourceFilename, direction: 'before', sourceIdentity: 'old' };
+    await expect(fal.generateVideo({ ...params, refinement: null, extension })).rejects.toThrow('1.8–30.2 seconds');
+    ffmpeg.probeVideoDuration.mockResolvedValue(5);
+    await expect(fal.generateVideo({ ...params, refinement: null, extension })).rejects.toThrow('changed');
     await rm(sourceVideoPath);
     const outside = join(TEST_ROOT, 'outside.mp4');
     await writeFile(outside, 'outside');
