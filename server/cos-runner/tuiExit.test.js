@@ -1,11 +1,15 @@
+import { mkdtemp, readdir, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/bufferedSpawn.js', () => ({ killProcessTree: vi.fn() }));
 
+import { persistRunnerCompletion } from './completion.js';
 import { armForceKill } from './forceKill.js';
 import { createTuiExitHandler } from './tuiExit.js';
 
-function setup(extra = {}) {
+function setup(extra = {}, persistCompletion = vi.fn().mockResolvedValue()) {
   const agent = {
     process: {}, startedAt: Date.now(), outputBuffer: 'Usage limit reached',
     completedBySentinel: false, exited: false, doneWatcher: vi.fn(), ...extra,
@@ -15,12 +19,12 @@ function setup(extra = {}) {
   const io = { emit: vi.fn() };
   const emitToServer = vi.fn();
   const withState = vi.fn(async fn => fn(state));
-  const persistCompletion = vi.fn().mockResolvedValue();
+  const onError = vi.fn();
   const onExit = createTuiExitHandler({
     agentId: 'agent-old', taskId: 'task-1', sessionId: 'session-1',
-    agent, activeAgents, io, emitToServer, withState, persistCompletion,
+    agent, activeAgents, io, emitToServer, withState, persistCompletion, onError,
   });
-  return { agent, activeAgents, state, io, emitToServer, withState, onExit, persistCompletion };
+  return { agent, activeAgents, state, io, emitToServer, withState, onExit, persistCompletion, onError };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -44,6 +48,22 @@ describe('runner TUI exit handoff', () => {
     expect(run.emitToServer).toHaveBeenCalledTimes(1);
     expect(run.state.stats).toEqual({ completed: 1, failed: 1 });
     expect(run.agent.doneWatcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes both exit events when the server already moved the agent directory', async () => {
+    const agentsDir = await mkdtemp(join(tmpdir(), 'runner-tui-archived-'));
+    try {
+      const run = setup({}, vi.fn((...args) => persistRunnerCompletion(agentsDir, ...args)));
+      await run.onExit({ exitCode: 137, signal: 9 });
+
+      await expect(run.persistCompletion.mock.results[0].value).resolves.toEqual({ archived: true });
+      expect(await readdir(agentsDir)).toEqual([]);
+      expect(run.io.emit).toHaveBeenCalledExactlyOnceWith('tui:exit', expect.objectContaining({ agentId: 'agent-old' }));
+      expect(run.emitToServer).toHaveBeenCalledExactlyOnceWith('agent:completed', expect.objectContaining({ agentId: 'agent-old' }));
+      expect(run.onError).not.toHaveBeenCalled();
+    } finally {
+      await rm(agentsDir, { recursive: true, force: true });
+    }
   });
 
   it('releases the transport on paused exit while preserving the resumable record', async () => {

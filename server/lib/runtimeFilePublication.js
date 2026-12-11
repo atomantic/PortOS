@@ -20,7 +20,7 @@ export function withRuntimeFileTurn(path, work) {
 }
 
 /** Publish a bounded runtime recording pair; failure restores its prior bytes. */
-export function publishRuntimeFiles(paths, work) {
+export function publishRuntimeFiles(paths, work, { createParent = true } = {}) {
   return withBackupAssetPublication(() => queues(paths[0], async () => {
     const previous = await Promise.all(paths.map(path => readFile(path).catch(error => {
       if (error.code === 'ENOENT') return null;
@@ -31,7 +31,10 @@ export function publishRuntimeFiles(paths, work) {
     } catch (error) {
       const rollback = await Promise.allSettled(paths.map((path, i) => previous[i] === null
         ? unlinkGuarded(path).catch(err => { if (err.code !== 'ENOENT') throw err; })
-        : atomicWrite(path, previous[i])));
+        : atomicWrite(path, previous[i], { createParent }).catch(err => {
+          // A lifecycle owner may have moved the entire recording.
+          if (createParent || err.code !== 'ENOENT') throw err;
+        })));
       const failures = rollback.filter(result => result.status === 'rejected').map(result => result.reason);
       if (failures.length) throw Object.assign(
         new AggregateError([error, ...failures], 'Runtime recording publication and rollback failed'),
