@@ -11,6 +11,7 @@ import {
   updatePm2Runtime,
 } from '../../services/apiSystem.js';
 import { controlManagedInklingRuntime, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
+import { runHarnessAction } from '../../services/apiHarnesses.js';
 import { updateYtDlp } from '../../services/apiVideoDownload.js';
 import { probeCodeAnimationExecution } from '../../services/apiCodeAnimation.js';
 
@@ -107,6 +108,28 @@ describe('Settings › Software', () => {
     await waitFor(() => expect(updateNodeRuntime).toHaveBeenCalledWith('v26.13.0', { silent: true, acknowledgeBusy: false }));
     expect(captureBaseline).toHaveBeenCalled();
     expect(await screen.findByText(/PortOS restarts to finish/)).toBeInTheDocument();
+  });
+
+  it('refreshes the Software snapshot after the harness updater sees a newer version already installed', async () => {
+    const cachedRow = { id: 'harness:codex', name: 'Codex CLI', group: 'Agent harnesses',
+      state: 'update', version: '0.175.0', latest: '0.177.1',
+      action: { kind: 'harness-update', runtime: 'codex', label: 'Update to 0.177.1', restarts: false } };
+    const cached = { groups: ['Agent harnesses'], components: [cachedRow] };
+    getSoftwareInventory.mockImplementation(async ({ fresh }) => fresh
+      ? { ...cached, components: [{ ...cachedRow, state: 'current', version: '0.177.1', action: null }] }
+      : cached);
+    const message = 'Codex CLI updater finished; PortOS still observes version 0.177.1.';
+    runHarnessAction.mockImplementationOnce(async (_runtime, _action, { onProgress }) => {
+      onProgress(message);
+      return { type: 'complete', message };
+    });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update to 0.177.1' }));
+    expect(await screen.findByText('Current')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update to 0.177.1' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Update available')).not.toBeInTheDocument();
+    expect(getSoftwareInventory).toHaveBeenCalledWith({ fresh: true, silent: true });
+    expect(toast.success).not.toHaveBeenCalledWith('Codex CLI updated');
   });
 
   it('reports a background pm2 job only when it finishes, and its failure instead of success', async () => {
