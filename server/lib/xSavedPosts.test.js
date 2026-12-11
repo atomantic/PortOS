@@ -85,6 +85,28 @@ describe('saved X post triage signals', () => {
     expect(actions(json)).toEqual(['research-software']);
   });
 
+  it.each([
+    'I tried generating images with Midjourney V9 today and the results surprised me.',
+    'We rendered a lighthouse clip using Kling 3.0.',
+    'I used Veo 3 to animate the storyboard.',
+  ])('suggests software research for firsthand use of a versioned model: %s', (text) => {
+    const json = { text, entities: { urls: [] } };
+    expect(deriveXSavedSignals(json)).toMatchObject({ software: true, links: [], repos: [] });
+    expect(actions(json)).toEqual(['research-software']);
+  });
+
+  it.each([
+    'Midjourney V9 looks great.',
+    'Made with Midjourney V9.',
+    'I made this with Midjourney V9.',
+    'I tried generating images with Example Studio V9.',
+    'I generated concept art with Midjourney.',
+    'They tried generating concept art with Midjourney V9.',
+    'I tried generating concept art. Anyone working with Midjourney V9?',
+  ])('keeps incidental and unsupported model references out of software research: %s', (text) => {
+    expect(actions({ text, entities: { urls: [] } })).toEqual(['just-liked']);
+  });
+
   it('attributes a quoted model release to the quoted post and keeps the own post out of it', () => {
     const json = {
       text: 'Need this',
