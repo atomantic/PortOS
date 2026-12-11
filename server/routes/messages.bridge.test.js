@@ -660,11 +660,16 @@ describe('Messages chat bridge routes', () => {
     expect(await inbox(home.id)).toEqual([]);
     const { recordEvents } = await import('../services/humanActivity.js');
     const { autoLogTouchpoints } = await import('../services/tribe.js');
-    expect(recordEvents).toHaveBeenCalledWith(expect.arrayContaining([
-      expect.objectContaining({ accountId: work.id, source: 'whatsapp', kind: 'message.sent' }),
-      expect.objectContaining({ accountId: work.id, source: 'whatsapp', kind: 'message.received' }),
-    ]));
-    expect(autoLogTouchpoints).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ channel: 'whatsapp' })]));
+    // History and live pushes can land in separate activity batches. The
+    // inbox write also becomes visible before its activity hooks finish.
+    await vi.waitFor(() => {
+      const recorded = recordEvents.mock.calls.flatMap(([events]) => events);
+      expect(recorded).toEqual(expect.arrayContaining([
+        expect.objectContaining({ accountId: work.id, source: 'whatsapp', kind: 'message.sent' }),
+        expect.objectContaining({ accountId: work.id, source: 'whatsapp', kind: 'message.received' }),
+      ]));
+      expect(autoLogTouchpoints).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ channel: 'whatsapp' })]));
+    });
     home.socket.ev.emit('messages.upsert', { messages: [history] });
     await vi.waitFor(async () => expect(await inbox(home.id)).toHaveLength(1));
     for (const { id } of accounts) {
