@@ -346,28 +346,38 @@ export function isXSavedWatchDue(watch, checkedAt, now = Date.now()) {
 const X_SAVED_OPEN_STUDY_STATUSES = Object.freeze(['pending', 'blocked']);
 export const isOpenXSavedStudy = (entry) => entry?.action === 'study-video-style' && X_SAVED_OPEN_STUDY_STATUSES.includes(entry.status);
 
-const MAX_STUDY_ERROR = 300;
-const studyBlockedReason = (task) => {
-  const reason = [task.metadata?.blockedReason, task.metadata?.blocker].find((value) => typeof value === 'string' && value.trim());
-  return reason ? reason.trim().slice(0, MAX_STUDY_ERROR) : 'The study task is blocked.';
+export const isOpenXSavedTaskAction = (entry) => isOpenXSavedStudy(entry)
+  || (entry?.action === 'research-software' && entry.status === 'pending');
+
+const MAX_TASK_ERROR = 300;
+const investigationTaskReason = (task, fallback) => {
+  const reason = [task.metadata?.blockedReason, task.metadata?.blocker, task.metadata?.failureReason, task.error]
+    .find((value) => typeof value === 'string' && value.trim());
+  return reason ? reason.trim().slice(0, MAX_TASK_ERROR) : fallback;
 };
 
 /**
- * The style-study action entry after its CoS task's latest state. `task` is the
- * task record or `null` when it no longer exists; `renderExists` says whether the
- * reported Video Gen history id still resolves. A completed task finishes the
- * study only with a reported prompt and an existing render, so a missing or
- * stale result never shows as done with a broken clip link. Returns the same
- * entry when nothing changes, including for final entries and unknown statuses.
+ * Settle an investigation from its CoS task record, or null if the task vanished.
+ * A completed style study also needs its reported prompt and an existing render.
+ * Return the same entry for final entries, unknown statuses and unchanged outcomes.
  */
-export function settleXSavedStudyEntry(entry, task, { renderExists = false, now = new Date().toISOString() } = {}) {
-  if (!isOpenXSavedStudy(entry)) return entry;
+export function settleXSavedTaskEntry(entry, task, { renderExists = false, now = new Date().toISOString() } = {}) {
+  if (!isOpenXSavedTaskAction(entry)) return entry;
+  const study = entry.action === 'study-video-style';
+  const name = study ? 'study' : 'research';
+  const retry = study ? 'Run the style study again to retry.' : 'Run Research software again to retry.';
   let next;
-  if (!task) next = { status: 'failed', error: 'The study task no longer exists.' };
+  if (!task) next = { status: 'failed', error: `The ${name} task no longer exists.` };
   else if (task.status === 'pending' || task.status === 'in_progress') next = { status: 'pending' };
-  else if (task.status === 'blocked') next = { status: 'blocked', error: studyBlockedReason(task) };
-  else if (task.status === 'completed') {
-    if (entry.study && renderExists) next = { status: 'done' };
+  else if (task.status === 'canceled' || (task.status === 'blocked' && task.metadata?.blockedCategory === 'user-terminated')) {
+    next = { status: 'failed', error: `The ${name} task was canceled. ${retry}` };
+  } else if (task.status === 'blocked') {
+    // A blocked style study can still finish by resuming its existing task.
+    next = { status: study ? 'blocked' : 'failed', error: investigationTaskReason(task, `The ${name} task is blocked.`) };
+  } else if (task.status === 'failed') {
+    next = { status: 'failed', error: investigationTaskReason(task, `The ${name} task failed.`) };
+  } else if (task.status === 'completed') {
+    if (!study || (entry.study && renderExists)) next = { status: 'done' };
     else next = { status: 'failed', error: entry.study ? 'The reported render is no longer in Video Gen history.' : 'The study finished without reporting its reusable prompt and render.' };
   } else return entry;
   if (next.status === entry.status && (next.error || '') === (entry.error || '')) return entry;

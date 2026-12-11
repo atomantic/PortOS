@@ -377,22 +377,96 @@ describe.skipIf(!runDb)('saved X post watch', () => {
 
     cos.addTask.mockResolvedValueOnce({ id: 'manual-followup' });
     const manual = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'research-software' });
-    expect(manual.result).toMatchObject({ status: 'done', ref: { taskId: 'manual-followup' } });
+    expect(manual.result).toMatchObject({ status: 'pending', ref: { taskId: 'manual-followup' } });
     expect(cos.addTask).toHaveBeenCalledTimes(2);
   });
 
-  it('accepts automatic software research with concrete evidence and reuses its receipt for style', async () => {
+  it('queues automatic software research with a task link, then settles it on a matching CoS change', async () => {
     const remoteId = '505';
     net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({ ...videoPost, text: 'A demo of a new open-source tool' }));
     await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
     const research = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'research-software' }, { actor: 'agent' });
-    expect(research.result).toMatchObject({ status: 'done', ref: { taskId: 'task-x-saved-1' } });
+    expect(research.result).toMatchObject({ status: 'pending', ref: { taskId: 'task-x-saved-1' } });
     const style = await xSaved.runSavedPostAction(accountId, remoteId, { action: 'study-video-style' }, { actor: 'agent' });
     expect(style.result).toMatchObject({
       status: 'skipped', reason: 'investigation-already-queued',
       existingAction: 'research-software', ref: { taskId: 'task-x-saved-1' },
     });
     expect(cos.addTask).toHaveBeenCalledTimes(1);
+    const { metadata } = cos.addTask.mock.calls[0][0];
+    await xSaved.settleXSavedTaskChange({ action: 'updated', task: { id: 'different-task', status: 'completed', metadata } });
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual([research.result]);
+
+    const changed = vi.fn();
+    const unsubscribe = xSaved.onXSavedChanged(changed);
+    try {
+      await xSaved.settleXSavedTaskChange({ action: 'updated', task: { id: research.result.ref.taskId, status: 'completed', metadata } });
+      expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual([
+        { ...research.result, status: 'done', settledAt: expect.any(String) },
+      ]);
+      expect(changed).toHaveBeenCalledExactlyOnceWith(accountId);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it.each([
+    ['failed', { failureReason: 'The research agent could not finish' }, 'The research agent could not finish', '506'],
+    ['blocked', { blockedReason: 'The provider is unavailable' }, 'The provider is unavailable', '507'],
+    ['blocked', { blockedCategory: 'user-terminated' }, 'The research task was canceled. Run Research software again to retry.', '508'],
+  ])('records a research task with status %s as failed and accepts another attempt', async (status, reason, error, remoteId) => {
+    net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({ ...videoPost, text: 'A demo of a new open-source tool' }));
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    const input = { action: 'research-software' };
+    const actor = { actor: 'agent' };
+    const { result: first } = await xSaved.runSavedPostAction(accountId, remoteId, input, actor);
+    const queued = cos.addTask.mock.calls[0][0];
+    const task = { id: first.ref.taskId, status, metadata: { ...queued.metadata, ...reason } };
+    await xSaved.settleXSavedTaskChange({ action: 'updated', task });
+    const failed = { ...first, status: 'failed', error, settledAt: expect.any(String) };
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual([failed]);
+
+    // Emulate CoS's blocked-task deduplication on the first description line.
+    cos.addTask.mockImplementationOnce(async ({ description }) => (
+      description.split('\n')[0] === queued.description.split('\n')[0]
+        ? { ...task, duplicate: true }
+        : { id: 'task-research-retry' }
+    ));
+    const { post: retried, result: second } = await xSaved.runSavedPostAction(accountId, remoteId, input, actor);
+    expect(second).toMatchObject({ status: 'pending', ref: { taskId: 'task-research-retry' } });
+    expect(retried.actions).toEqual([failed, second]);
+  });
+
+  it('reconciles a missing research task while preserving a legacy done receipt', async () => {
+    const remoteId = '509';
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    const input = { action: 'research-software' };
+    const { result: pending } = await xSaved.runSavedPostAction(accountId, remoteId, input);
+    const legacy = { ...pending, status: 'done', actor: 'agent', ref: { taskId: 'task-research-legacy', duplicate: false } };
+    await query('UPDATE x_saved_posts SET actions = $3 WHERE account_id = $1 AND remote_id = $2', [accountId, remoteId, JSON.stringify([legacy, pending])]);
+    const { metadata } = cos.addTask.mock.calls[0][0];
+    await xSaved.settleXSavedTaskChange({
+      action: 'updated',
+      task: { id: legacy.ref.taskId, status: 'blocked', metadata },
+    });
+
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+    cos.getTaskById.mockImplementation(async (id) => {
+      if (id === pending.ref.taskId) throw new Error('Lookup unavailable');
+      return { id, status: 'pending' };
+    });
+    await xSaved.checkSavedPosts(accountId);
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual([legacy, pending]);
+
+    cos.getTaskById.mockImplementation(async (id) => (id === pending.ref.taskId ? null : { id, status: 'pending' }));
+    await xSaved.checkSavedPosts(accountId);
+    expect((await xSaved.listSavedPosts(accountId, { remoteId }))[0].actions).toEqual([
+      legacy, { ...pending, status: 'failed', error: 'The research task no longer exists.', settledAt: expect.any(String) },
+    ]);
+    cos.addTask.mockClear();
+    const { result: skipped } = await xSaved.runSavedPostAction(accountId, remoteId, input, { actor: 'agent' });
+    expect(skipped).toMatchObject({ status: 'skipped', reason: 'investigation-already-queued', ref: { taskId: legacy.ref.taskId } });
+    expect(cos.addTask).not.toHaveBeenCalled();
   });
 
   it('adds a post by URL and puts a baseline post back in the queue', async () => {

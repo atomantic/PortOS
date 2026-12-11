@@ -24,9 +24,10 @@ import {
   X_SAVED_ACTIONS,
   deriveXSavedSignals,
   isOpenXSavedStudy,
+  isOpenXSavedTaskAction,
   isXSavedWatchDue,
   normalizeXSavedWatch,
-  settleXSavedStudyEntry,
+  settleXSavedTaskEntry,
   suggestXSavedActions,
 } from '../lib/xSavedPosts.js';
 import { executeXBrowserRead } from '../integrations/x/index.js';
@@ -318,7 +319,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   );
   for (const { remote_id: remoteId } of uninspected) await enrichPost(accountId, remoteId);
   await releaseFinishedTriage(accountId);
-  await settleOpenStudies(accountId);
+  await settleOpenTaskActions(accountId);
   await prune(accountId);
   // Every check drains pending work, so a batch above the cap continues on the
   // next quiet check; only the Mind wake waits for freshly saved posts.
@@ -469,9 +470,10 @@ async function queuePostTask(accountId, remoteId, action, description, app, meta
 
 // A download is accepted long before its video exists: its entry stays
 // `pending` until the downloader reports the terminal outcome (or a later read
-// finds the job gone), and only `done` means the library holds the video. A
-// style study likewise stays `pending` until its CoS task settles.
-const SETTLED_LATER = new Set(['download-video', 'study-video-style']);
+// finds the job gone), and only `done` means the library holds the video.
+// Investigations also stay pending until their CoS task reports an outcome.
+const investigationActions = new Set(['study-video-style', 'research-software']);
+const SETTLED_LATER = new Set(['download-video', ...investigationActions]);
 const DOWNLOAD_CANCELED = 'The download was canceled before its video reached the library. Run Download video again to retry.';
 const DOWNLOAD_LOST = 'The download stopped before its video reached the library (PortOS restarted or lost the job). Run Download video again to retry.';
 const STILL_RUNNING = Object.freeze({ outcome: 'running' });
@@ -537,12 +539,10 @@ const reconcileListedRows = (rows) => Promise.all(rows.map(async (row) => {
   return current ? { ...row, actions: current.actions, updated_at: current.updated_at } : row;
 }));
 
-const investigationActions = new Set(['study-video-style', 'research-software']);
-
 function automaticInvestigationSkip(row, action, actor) {
   if (actor === 'operator' || !investigationActions.has(action)) return null;
-  // A running style study already occupies the slot. Blocked or failed attempts
-  // can still be retried, and a successful legacy receipt counts as queued.
+  // Running investigations and legacy done receipts occupy the same slot.
+  // Blocked or failed attempts can be retried.
   const existing = (row.actions || []).findLast(entry =>
     investigationActions.has(entry.action) && ['pending', 'done'].includes(entry.status) && entry.ref?.taskId);
   if (existing) return {
@@ -605,10 +605,15 @@ const ACTION_RUNNERS = {
   'research-software': async ({ row, accountId, note }) => {
     const { PORTOS_APP_ID } = await import('../lib/appIdentity.js');
     const quotedPost = row.signals?.quotedPost;
+    // CoS deduplicates blocked tasks by description title. Derive a new title
+    // from the last failed task so a retry queues and repeats still deduplicate.
+    const retryOfTaskId = (row.actions || []).findLast(entry =>
+      entry.action === 'research-software' && entry.status === 'failed' && entry.ref?.taskId)?.ref.taskId;
     return queuePostTask(accountId, row.remote_id, 'research-software',
       buildXSavedResearchPrompt({
         accountId,
         remoteId: row.remote_id,
+        retryOfTaskId,
         sourceUrl: row.source_url,
         note,
         repos: (row.signals?.repos || []).map((repo) => repo.slug),
@@ -627,7 +632,7 @@ const ACTION_RUNNERS = {
 /**
  * Run one approved action for a saved post and record its outcome on the
  * post. A failure is recorded and rethrown so the caller sees the reason. A
- * download is recorded `pending` and settled later on the same entry.
+ * download or CoS handoff is recorded `pending` and settled on the same entry.
  */
 export async function runSavedPostAction(accountId, remoteId, input, { actor = 'operator' } = {}) {
   if (!X_SAVED_ACTIONS.includes(input.action)) throw new ServerError('Unknown action', { status: 400, code: 'VALIDATION_ERROR' });
@@ -710,30 +715,30 @@ export async function reportStyleStudyResult(accountId, remoteId, studyId, { pro
 }
 
 /**
- * Settle a post's open style-study entries for one CoS task from that task's
- * current record (`null` when it no longer exists). Scoped to the task id and
- * the study id the task carries, so it cannot touch another attempt.
+ * Settle a post's open actions from their CoS task's current record.
+ * Match the action and task id, plus the attempt id for style studies.
  */
-async function settleStudyTask({ accountId, remoteId, taskId, studyId }, task) {
+async function settleTaskActions({ accountId, remoteId, action, taskId, studyId }, task) {
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
     const row = await getPostRow(accountId, remoteId);
     if (!row) return;
     let changed = false;
     const actions = [];
     for (const entry of row.actions || []) {
-      if (!isOpenXSavedStudy(entry) || entry.ref?.taskId !== taskId || entry.ref?.studyId !== studyId) {
+      if (!isOpenXSavedTaskAction(entry) || entry.action !== action || entry.ref?.taskId !== taskId
+          || (action === 'study-video-style' && entry.ref?.studyId !== studyId)) {
         actions.push(entry);
         continue;
       }
       let renderExists = false;
-      if (task?.status === 'completed' && entry.study) {
+      if (action === 'study-video-style' && task?.status === 'completed' && entry.study) {
         const { getHistoryItem } = await import('./videoGen/history.js');
         const item = await getHistoryItem(entry.study.videoHistoryId).catch(() => undefined);
         // An unreadable history leaves the study open for the next check rather than failing it.
         if (item === undefined) { actions.push(entry); continue; }
         renderExists = Boolean(item);
       }
-      const next = settleXSavedStudyEntry(entry, task, { renderExists });
+      const next = settleXSavedTaskEntry(entry, task, { renderExists });
       if (next !== entry) changed = true;
       actions.push(next);
     }
@@ -741,34 +746,37 @@ async function settleStudyTask({ accountId, remoteId, taskId, studyId }, task) {
   });
 }
 
-/** Settle the style study a changed CoS task belongs to. Listens to `tasks:changed`. */
+/** Settle investigation actions from the `tasks:changed` listener. */
 export function settleXSavedTaskChange(change) {
   const task = change?.task;
   const meta = task?.metadata?.xSaved;
-  if (change?.action === 'added' || meta?.action !== 'study-video-style' || typeof meta.studyId !== 'string') return null;
+  if (change?.action === 'added' || !investigationActions.has(meta?.action) || typeof task?.id !== 'string') return null;
+  const { accountId, action, studyId } = meta;
   const remoteId = Array.isArray(meta.remoteIds) ? meta.remoteIds[0] : null;
-  if (typeof meta.accountId !== 'string' || typeof remoteId !== 'string') return null;
-  return settleStudyTask({ accountId: meta.accountId, remoteId, taskId: task.id, studyId: meta.studyId }, task);
+  if (typeof accountId !== 'string' || typeof remoteId !== 'string'
+      || (action === 'study-video-style' && typeof studyId !== 'string')) return null;
+  return settleTaskActions({ accountId, remoteId, action, taskId: task.id, studyId }, task);
 }
 
-/** Settle open studies whose task changed while no listener saw it (a restart, a deleted task). */
-async function settleOpenStudies(accountId) {
+/** Reconcile open investigations whose task changed or vanished while nothing was listening. */
+async function settleOpenTaskActions(accountId) {
   const { rows } = await query(
     `SELECT remote_id, actions FROM x_saved_posts WHERE account_id = $1
        AND (actions @> '[{"action":"study-video-style","status":"pending"}]'::jsonb
-         OR actions @> '[{"action":"study-video-style","status":"blocked"}]'::jsonb)`,
+         OR actions @> '[{"action":"study-video-style","status":"blocked"}]'::jsonb
+         OR actions @> '[{"action":"research-software","status":"pending"}]'::jsonb)`,
     [accountId],
   );
   if (!rows.length) return;
   const { getTaskById } = await import('./cos/cosTaskStore.js');
   for (const row of rows) {
-    for (const entry of (row.actions || []).filter(isOpenXSavedStudy)) {
-      const { taskId, studyId } = entry.ref || {};
-      if (typeof taskId !== 'string' || typeof studyId !== 'string') continue;
-      // A failed lookup is not a missing task: leave the study for the next check.
+    for (const entry of (row.actions || []).filter(isOpenXSavedTaskAction)) {
+      const { action, ref: { taskId, studyId } = {} } = entry;
+      if (typeof taskId !== 'string' || (action === 'study-video-style' && typeof studyId !== 'string')) continue;
+      // Leave lookup failures open for the next check; only null means the task vanished.
       const task = await getTaskById(taskId).catch(() => undefined);
       if (task === undefined) continue;
-      await settleStudyTask({ accountId, remoteId: row.remote_id, taskId, studyId }, task);
+      await settleTaskActions({ accountId, remoteId: row.remote_id, action, taskId, studyId }, task);
     }
   }
 }

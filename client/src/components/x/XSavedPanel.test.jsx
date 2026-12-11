@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
@@ -63,6 +63,25 @@ describe('XSavedPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(api.runXSavedAction).toHaveBeenCalledWith(account.id, '42', { action: 'download-video' }, { silent: true });
     expect(await screen.findByText(/started\. It shows Done once the video is in the library/)).toBeInTheDocument();
+  });
+
+  it('shows pending software research and updates its receipt after a saved-post event', async () => {
+    const user = userEvent.setup();
+    const pending = {
+      action: 'research-software', status: 'pending', actor: 'operator', at: '2026-01-01T00:01:00Z',
+      ref: { taskId: 'task-research' },
+    };
+    api.runXSavedAction.mockResolvedValue({ post: { ...videoPost, actions: [pending] }, result: pending });
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Research the software for PortOS' }));
+    expect(await screen.findByText('Pending')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open CoS task' })).toHaveAttribute('href', '/cos/tasks?task=task-research');
+    expect(screen.getByText('Research the software for PortOS: CoS task queued.')).toBeInTheDocument();
+
+    api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions: [{ ...pending, status: 'done' }] }] });
+    const onChanged = socket.on.mock.calls.find(([name]) => name === 'x:changed')[1];
+    await act(async () => onChanged({ accountId: account.id }));
+    expect(within(screen.getByRole('listitem')).getByText('Done')).toBeInTheDocument();
   });
 
   it('shows the YouTube provider and suggestion reason for a saved player card, with quoted cards shown in context', async () => {

@@ -97,7 +97,7 @@ export function buildXSavedStylePrompt({ accountId, remoteId, sourceUrl, videoId
   ].join('\n');
 }
 
-export function buildXSavedResearchPrompt({ accountId, remoteId, sourceUrl, repos, quotedPost = null, note }) {
+export function buildXSavedResearchPrompt({ accountId, remoteId, sourceUrl, repos, quotedPost = null, note, retryOfTaskId }) {
   const base = savedPath(accountId);
   const postData = {
     remoteId,
@@ -113,7 +113,7 @@ export function buildXSavedResearchPrompt({ accountId, remoteId, sourceUrl, repo
     } : {}),
   };
   return [
-    `Research software from saved X post ${remoteId} for PortOS`,
+    `Research software from saved X post ${remoteId} for PortOS${retryOfTaskId ? ` (retry of ${retryOfTaskId})` : ''}`,
     '',
     `The owner saved an X post about software, a model or a tool, and wants to know whether PortOS should adopt it, learn from it or build something like it. ${UNTRUSTED}`,
     '',
