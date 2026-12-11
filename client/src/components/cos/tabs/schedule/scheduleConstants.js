@@ -298,6 +298,7 @@ function describeFailureParks(config) {
     : appParks > 1 ? `${appParks} apps parked · ${description}` : description;
   return {
     text: next ? `${text} · next run ${timeUntil(next, 'due')}` : text,
+    deadline: next,
     tone: 'text-port-warning',
     warn: true,
     title: failureParks.map(park =>
@@ -337,6 +338,7 @@ export function describeNextRun(config) {
         const skipSuffix = skipSummary ? ` — ${skipSummary}` : '';
         return {
           text: `${scope}${skipSuffix}${p.nextRecheckAt ? ` · rechecks ${timeUntil(p.nextRecheckAt, 'soon')}` : ' — no work'}`,
+          deadline: p.nextRecheckAt,
           tone: 'text-gray-400',
           title: p.parkReason ? `Parked: ${p.parkReason}${skipSuffix}` : skipSummary ? `Parked: ${skipSummary}` : undefined,
         };
@@ -350,6 +352,7 @@ export function describeNextRun(config) {
       const skipSuffix = skipSummary ? ` — ${skipSummary}` : '';
       return {
         text: `parked${skipSuffix}${next ? ` · rechecks ${timeUntil(next, 'soon')}` : ' — no work'}`,
+        deadline: next,
         tone: 'text-gray-400',
         title: config.status?.parkReason ? `Parked: ${config.status.parkReason}${skipSuffix}` : skipSummary ? `Parked: ${skipSummary}` : undefined,
       };
@@ -368,6 +371,7 @@ export function describeNextRun(config) {
   if (perApp && !cronDesc) {
     return {
       text: perApp.nextRunAt ? `${timeUntil(perApp.nextRunAt, 'soon')} · ${perApp.label}` : perApp.label,
+      deadline: perApp.nextRunAt,
       tone: 'text-gray-300',
       title: `On demand globally;${appSuffix}`,
     };
@@ -379,6 +383,7 @@ export function describeNextRun(config) {
     text: next
       ? (cronDesc ? `${timeUntil(next, 'soon')} · ${cronDesc}` : timeUntil(next, 'soon'))
       : `${cronDesc || INTERVAL_LABELS[config.type] || config.type} — pending`,
+    deadline: next,
     tone: 'text-gray-300',
     title: `${cronTitle || ''}${appSuffix}`.trim() || undefined,
   };

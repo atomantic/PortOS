@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 // The card's pins render a `highlightToolUse` ProviderModelSelector, which
 // fetches the backends' authoritative tool-use capabilities. Park that scan
@@ -51,6 +51,30 @@ function renderCardWithPins(overrides = {}, props = {}) {
 }
 
 describe('AppTaskCard', () => {
+  it('counts down to the next cron run without a new schedule response', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-11T05:14:46Z'));
+      const cron = { ...baseConfig, type: 'cron', cronExpression: '*/15 * * * *' };
+      const at = (nextRunAt) => (
+        <AppTaskCard taskType="claim-issue" config={{ ...cron, status: { nextRunAt } }} />
+      );
+      const { rerender, unmount } = render(at('2026-12-11T05:15:00Z'));
+      expect(screen.getByText('in 14s · every 15 min')).toBeVisible();
+      act(() => vi.advanceTimersByTime(2000));
+      expect(screen.getByText('in 12s · every 15 min')).toBeVisible();
+      act(() => vi.advanceTimersByTime(12000));
+      expect(screen.getByText('soon · every 15 min')).toBeVisible();
+      rerender(at('2026-12-11T05:30:00Z'));
+      expect(screen.getByText('in 15m · every 15 min')).toBeVisible();
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.getByText('in 14m · every 15 min')).toBeVisible();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('exposes held checkout evidence and recovery prerequisites independently of coordinator success', () => {
     renderCard({ perpetual: false, reconcileOutcomes: {
       example: { status: 'incomplete', reason: 'merged-branches-held-back', observedAt: '2026-10-01T00:00:00Z', nextAction: 'Resolve the listed holds and run again.', remaining: [
