@@ -14,6 +14,7 @@ import { buildPrompt } from '../promptService.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { getAllTwinContent } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
+import { joinWrittenSamples } from '../../lib/digitalTwinInputLimits.js';
 
 const LONG_TRANSCRIPT = 'So, um, I was thinking about this, you know, the whole thing kind of just, like, came together. '.repeat(3);
 
@@ -96,24 +97,27 @@ describe('compareSpokenWrittenStyle', () => {
     expect(r.writtenSource).toBe('documents');
   });
 
-  it('trims oversized spoken transcript and combined written samples before calling the model', async () => {
-    const hugeTranscript = 'Spoken sentence with casual phrasing.\n'.repeat(1_300);
-    const hugeSamples = Array.from({ length: 4 }, (_, i) => `Written sample ${i + 1} line.\n`.repeat(700));
-    expect(hugeTranscript.length).toBeGreaterThan(MAX_ANALYSIS_INPUT_CHARS);
-    expect(hugeSamples.join('\n').length).toBeGreaterThan(MAX_ANALYSIS_INPUT_CHARS);
+  it('refuses an over-limit transcript or written set before any provider call, and sends at-limit text in full', async () => {
+    const over = MAX_ANALYSIS_INPUT_CHARS + 1;
+    const headers = joinWrittenSamples(['', '']).length;
+    const split = (total) => ['x'.repeat(Math.ceil((total - headers) / 2)), 'x'.repeat(Math.floor((total - headers) / 2))];
+    const refusal = `${over} characters, over the ${MAX_ANALYSIS_INPUT_CHARS}-character`;
 
+    await expect(compareSpokenWrittenStyle({
+      spokenTranscript: 'x'.repeat(over), writtenSamples: ['A written sample.'], providerId: 'p1', model: 'm'
+    })).rejects.toThrow(refusal);
+    await expect(compareSpokenWrittenStyle({
+      spokenTranscript: 'x'.repeat(200), writtenSamples: split(over), providerId: 'p1', model: 'm'
+    })).rejects.toThrow(refusal);
+    expect(callProviderAI).not.toHaveBeenCalled();
+
+    const atLimitWritten = split(MAX_ANALYSIS_INPUT_CHARS);
     await compareSpokenWrittenStyle({
-      spokenTranscript: hugeTranscript,
-      writtenSamples: hugeSamples,
-      providerId: 'p1',
-      model: 'm'
+      spokenTranscript: 'x'.repeat(MAX_ANALYSIS_INPUT_CHARS), writtenSamples: atLimitWritten, providerId: 'p1', model: 'm'
     });
-
     const [, promptVars] = buildPrompt.mock.calls[0];
-    expect(promptVars.spokenTranscript.length).toBeLessThanOrEqual(MAX_ANALYSIS_INPUT_CHARS);
-    expect(promptVars.spokenTranscript).toContain('[context trimmed to fit the model window]');
-    expect(promptVars.writtenSamples.length).toBeLessThanOrEqual(MAX_ANALYSIS_INPUT_CHARS);
-    expect(promptVars.writtenSamples).toContain('[context trimmed to fit the model window]');
+    expect(promptVars.spokenTranscript).toBe('x'.repeat(MAX_ANALYSIS_INPUT_CHARS));
+    expect(promptVars.writtenSamples).toBe(joinWrittenSamples(atLimitWritten));
   });
 
   it('errors when no written samples and document content is too thin', async () => {

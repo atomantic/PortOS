@@ -2,7 +2,8 @@ import { join } from 'path';
 import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
-import { trimContextToBudget } from '../../lib/contextBudget.js';
+import { trimContextToBudget, assertContentFitsWindow } from '../../lib/contextBudget.js';
+import { joinWritingSamples } from '../../lib/digitalTwinInputLimits.js';
 import {
   documentFilenameSchema,
   bigFiveSchema,
@@ -268,10 +269,11 @@ export async function analyzeWritingSamples(samples, providerId, model) {
     return { error: 'No writing samples provided' };
   }
 
-  const combinedSamples = trimContextToBudget(
-    samples.map((s, i) => `--- Sample ${i + 1} ---\n${s}`).join('\n\n'),
-    MAX_ANALYSIS_INPUT_CHARS
-  );
+  // Refuse, never cut: the route schema already does; this covers direct callers.
+  const combinedSamples = assertContentFitsWindow(joinWritingSamples(samples), {
+    contentMax: MAX_ANALYSIS_INPUT_CHARS,
+    label: 'Writing samples'
+  });
 
   const prompt = await buildPrompt('soul-writing-analyzer', {
     samples: combinedSamples

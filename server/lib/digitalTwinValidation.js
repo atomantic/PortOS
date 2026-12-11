@@ -6,6 +6,12 @@
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import {
+  MAX_ANALYSIS_INPUT_CHARS,
+  joinWritingSamples,
+  joinWrittenSamples,
+  overAnalysisLimitMessage,
+} from './digitalTwinInputLimits.js';
+import {
   documentCategoryEnum,
   exportFormatEnum,
   enrichmentCategoryEnum,
@@ -158,8 +164,17 @@ export const generateTestsInputSchema = z.object({
 });
 
 // Writing sample analysis input
+// Refuse what the analyzers would otherwise cut: the joined text the model receives must fit.
+const joinedWithinLimit = (join, label) => (samples, ctx) => {
+  const chars = join(samples).length;
+  if (chars > MAX_ANALYSIS_INPUT_CHARS) {
+    ctx.addIssue({ code: 'custom', message: overAnalysisLimitMessage(label, chars) });
+  }
+};
+
 export const writingAnalysisInputSchema = z.object({
-  samples: z.array(z.string().min(10).max(20000)).min(1).max(10),
+  samples: z.array(z.string().min(10).max(20000)).min(1).max(10)
+    .superRefine(joinedWithinLimit(joinWritingSamples, 'Writing samples (with separators)')),
   providerId: z.string().min(1),
   model: z.string().min(1)
 });
@@ -168,8 +183,14 @@ export const writingAnalysisInputSchema = z.object({
 // writtenSamples is optional: when omitted the service falls back to the
 // user's enabled twin documents.
 export const spokenWrittenStyleInputSchema = z.object({
-  spokenTranscript: z.string().min(100).max(50000),
-  writtenSamples: z.array(z.string().min(10).max(20000)).max(10).optional(),
+  spokenTranscript: z.string().min(100).superRefine((s, ctx) => {
+    if (s.length > MAX_ANALYSIS_INPUT_CHARS) {
+      ctx.addIssue({ code: 'custom', message: overAnalysisLimitMessage('Spoken transcript', s.length) });
+    }
+  }),
+  writtenSamples: z.array(z.string().min(10).max(20000)).max(10)
+    .superRefine(joinedWithinLimit(joinWrittenSamples, 'Written samples (with separators)'))
+    .optional(),
   providerId: z.string().min(1).optional(),
   model: z.string().min(1).optional()
 });
@@ -256,7 +277,11 @@ export const importDataInputSchema = z.object({
 
 // Analyze assessment input
 export const analyzeAssessmentInputSchema = z.object({
-  content: z.string().min(50, 'Assessment must be at least 50 characters').max(100000),
+  content: z.string().min(50, 'Assessment must be at least 50 characters').superRefine((s, ctx) => {
+    if (s.length > MAX_ANALYSIS_INPUT_CHARS) {
+      ctx.addIssue({ code: 'custom', message: overAnalysisLimitMessage('Assessment', s.length) });
+    }
+  }),
   providerId: z.string().min(1).optional(),
   model: z.string().min(1).optional()
 });

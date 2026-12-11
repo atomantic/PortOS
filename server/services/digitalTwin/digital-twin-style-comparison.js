@@ -17,7 +17,8 @@
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
-import { trimContextToBudget } from '../../lib/contextBudget.js';
+import { trimContextToBudget, assertContentFitsWindow } from '../../lib/contextBudget.js';
+import { joinWrittenSamples } from '../../lib/digitalTwinInputLimits.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { getAllTwinContent } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
@@ -59,12 +60,15 @@ export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSampl
 
   const combinedWritten = writtenSource === 'documents'
     ? trimContextToBudget(written[0], MAX_TWIN_CONTENT_CHARS)
-    : trimContextToBudget(
-        written.map((s, i) => `--- Written Sample ${i + 1} ---\n${s}`).join('\n\n'),
-        MAX_ANALYSIS_INPUT_CHARS
-      );
+    : assertContentFitsWindow(joinWrittenSamples(written), {
+        contentMax: MAX_ANALYSIS_INPUT_CHARS,
+        label: 'Written samples'
+      });
 
-  const boundedSpoken = trimContextToBudget(spokenTranscript.trim(), MAX_ANALYSIS_INPUT_CHARS);
+  const boundedSpoken = assertContentFitsWindow(spokenTranscript.trim(), {
+    contentMax: MAX_ANALYSIS_INPUT_CHARS,
+    label: 'Spoken transcript'
+  });
 
   const prompt = await buildPrompt('twin-spoken-written-compare', {
     spokenTranscript: boundedSpoken,

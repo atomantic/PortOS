@@ -56,4 +56,23 @@ describe('VoiceStyleTab', () => {
       { silent: true },
     ));
   });
+
+  it('shows the limit in the counter and disables Compare when the transcript or the written sample is over it', async () => {
+    render(<VoiceStyleTab />);
+    const spoken = await screen.findByLabelText('Spoken transcript');
+    fireEvent.change(spoken, { target: { value: 'x'.repeat(32_000) } });
+    expect(screen.getByText(/32,000 \/ 32,000 characters/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Compare' })).toBeEnabled();
+
+    fireEvent.change(spoken, { target: { value: 'x'.repeat(32_001) } });
+    expect(screen.getByText(/32,001 \/ 32,000 characters.*over the limit/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Compare' })).toBeDisabled();
+
+    fireEvent.change(spoken, { target: { value: TRANSCRIPT } });
+    expect(screen.getByRole('button', { name: 'Compare' })).toBeEnabled();
+    // The "--- Written Sample 1 ---" header counts toward the limit, as the server joins it.
+    fireEvent.change(screen.getByLabelText(/Written sample/), { target: { value: 'x'.repeat(31_990) } });
+    expect(screen.getByText(/over the limit/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Compare' })).toBeDisabled();
+  });
 });

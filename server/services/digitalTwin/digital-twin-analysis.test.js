@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
+import { joinWritingSamples } from '../../lib/digitalTwinInputLimits.js';
 
 const tempRoot = createTempDataRoot('portos-dt-analysis-budget-');
 const twinDir = join(tempRoot, 'digital-twin');
@@ -197,18 +198,22 @@ describe('LLM payload budgets (#21399)', () => {
     expect(localResult.confidence.dimensions.openness).toBe(0.5);
   });
 
-  it('trims combined writing samples before invoking callProviderAI', async () => {
+  it('refuses over-limit writing samples with no provider call, and sends an at-limit set in full', async () => {
     mocks.callProviderAI.mockResolvedValue({
       text: JSON.stringify({ analysis: { formality: 'casual' }, suggestedContent: '# Writing Style' }),
     });
 
-    const samples = Array.from({ length: 4 }, (_, i) => `Sample ${i + 1} prose line.\n`.repeat(700));
-    expect(samples.join('\n').length).toBeGreaterThan(MAX_ANALYSIS_INPUT_CHARS);
+    const headers = joinWritingSamples(['', '']).length;
+    const split = (total) => ['x'.repeat(Math.ceil((total - headers) / 2)), 'x'.repeat(Math.floor((total - headers) / 2))];
 
-    await analyzeWritingSamples(samples, 'example-provider', 'example-model');
+    await expect(analyzeWritingSamples(split(MAX_ANALYSIS_INPUT_CHARS + 1), 'example-provider', 'example-model'))
+      .rejects.toThrow(`${MAX_ANALYSIS_INPUT_CHARS + 1} characters, over the ${MAX_ANALYSIS_INPUT_CHARS}-character`);
+    expect(mocks.callProviderAI).not.toHaveBeenCalled();
+
+    const atLimit = split(MAX_ANALYSIS_INPUT_CHARS);
+    await analyzeWritingSamples(atLimit, 'example-provider', 'example-model');
 
     const [, promptVars] = mocks.buildPrompt.mock.calls.find(([stage]) => stage === 'soul-writing-analyzer');
-    expect(promptVars.samples.length).toBeLessThanOrEqual(MAX_ANALYSIS_INPUT_CHARS);
-    expect(promptVars.samples).toContain('[context trimmed to fit the model window]');
+    expect(promptVars.samples).toBe(joinWritingSamples(atLimit));
   });
 });

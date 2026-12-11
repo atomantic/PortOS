@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples } from './digitalTwinInputLimits.js';
 import {
   runTestsInputSchema,
   runMultiTestsInputSchema,
@@ -251,8 +252,17 @@ describe('LLM analysis input max-length bounds (#21399)', () => {
     expect(writingAnalysisInputSchema.safeParse({ ...picker, samples: ['a'.repeat(20_001)] }).success).toBe(false);
   });
 
-  it('caps pasted assessment content at 100,000 characters', () => {
-    expect(analyzeAssessmentInputSchema.safeParse({ ...picker, content: 'a'.repeat(100_000) }).success).toBe(true);
-    expect(analyzeAssessmentInputSchema.safeParse({ ...picker, content: 'a'.repeat(100_001) }).success).toBe(false);
+  it('caps pasted assessment content at the analysis limit and names count and limit', () => {
+    expect(analyzeAssessmentInputSchema.safeParse({ ...picker, content: 'a'.repeat(MAX_ANALYSIS_INPUT_CHARS) }).success).toBe(true);
+    const over = analyzeAssessmentInputSchema.safeParse({ ...picker, content: 'a'.repeat(MAX_ANALYSIS_INPUT_CHARS + 1) });
+    expect(over.success).toBe(false);
+    expect(over.error.issues[0].message).toContain(`${MAX_ANALYSIS_INPUT_CHARS + 1} characters, over the ${MAX_ANALYSIS_INPUT_CHARS}-character`);
+  });
+
+  it('counts combined samples as the service joins them, separators included', () => {
+    const headers = joinWritingSamples(['', '']).length;
+    const body = (n) => ['a'.repeat(Math.ceil((n - headers) / 2)), 'a'.repeat(Math.floor((n - headers) / 2))];
+    expect(writingAnalysisInputSchema.safeParse({ ...picker, samples: body(MAX_ANALYSIS_INPUT_CHARS) }).success).toBe(true);
+    expect(writingAnalysisInputSchema.safeParse({ ...picker, samples: body(MAX_ANALYSIS_INPUT_CHARS + 1) }).success).toBe(false);
   });
 });

@@ -5,6 +5,7 @@ import { request } from '../../lib/testHelper.js';
 import * as twin from '../../services/digitalTwin/digital-twin.js';
 import analysisRoutes from './analysis.js';
 import enrichmentRoutes from './enrichment.js';
+import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples, joinWrittenSamples } from '../../lib/digitalTwinInputLimits.js';
 
 vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
   validateCompleteness: vi.fn(),
@@ -166,6 +167,31 @@ describe('Digital Twin analysis and enrichment routes', () => {
     expect(response.status).toBe(400);
     expect(response.body.code).toBe('VALIDATION_ERROR');
     expect(service).not.toHaveBeenCalled();
+  });
+
+  // Over-limit input is refused with the count and the limit, never trimmed (AI input policy).
+  // `text(n)` builds a body whose limited text is exactly n characters as the service would join it.
+  const splitInTwo = (join, n) => {
+    const content = n - join(['', '']).length;
+    return [ 'x'.repeat(Math.ceil(content / 2)), 'x'.repeat(Math.floor(content / 2)) ];
+  };
+  const overLimitCases = [
+    { path: '/analyze-writing', service: () => twin.analyzeWritingSamples, text: (n) => ({ samples: splitInTwo(joinWritingSamples, n), ...picker }) },
+    { path: '/interview/analyze', service: () => twin.analyzeAssessment, text: (n) => ({ content: 'x'.repeat(n), ...picker }) },
+    { path: '/style/spoken-written', service: () => twin.compareSpokenWrittenStyle, text: (n) => ({ spokenTranscript: 'x'.repeat(n), ...picker }) },
+    { path: '/style/spoken-written', service: () => twin.compareSpokenWrittenStyle, text: (n) => ({ ...spokenStyle, writtenSamples: splitInTwo(joinWrittenSamples, n) }) },
+  ];
+
+  it.each(overLimitCases)('POST $path refuses text past the analysis limit naming count and limit, and accepts exactly the limit', async ({ path, service, text }) => {
+    const over = await request(app).post(base + path).send(text(MAX_ANALYSIS_INPUT_CHARS + 1));
+    expect(over.status).toBe(400);
+    expect(JSON.stringify(over.body)).toContain(`${MAX_ANALYSIS_INPUT_CHARS + 1} characters, over the ${MAX_ANALYSIS_INPUT_CHARS}-character limit`);
+    expect(service()).not.toHaveBeenCalled();
+
+    service().mockResolvedValueOnce({ ok: true });
+    const atLimit = await request(app).post(base + path).send(text(MAX_ANALYSIS_INPUT_CHARS));
+    expect(atLimit.status).toBe(200);
+    expect(service()).toHaveBeenCalledTimes(1);
   });
 
   it.each([

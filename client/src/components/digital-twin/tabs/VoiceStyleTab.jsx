@@ -11,6 +11,7 @@ import toast from '../../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import { formatCount } from '../../../lib/formatters';
+import { MAX_ANALYSIS_INPUT_CHARS, joinWrittenSamples } from '../../../../../server/lib/digitalTwinInputLimits.js';
 
 const MIN_TRANSCRIPT = 100;
 
@@ -67,6 +68,13 @@ export default function VoiceStyleTab({ onRefresh }) {
   const [result, setResult] = useState(null);
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
+
+  // Counted exactly as the server joins what it sends.
+  const transcriptChars = transcript.trim().length;
+  const writtenChars = written.trim().length >= 10 ? joinWrittenSamples([written.trim()]).length : 0;
+  const transcriptOver = transcriptChars > MAX_ANALYSIS_INPUT_CHARS;
+  const writtenOver = writtenChars > MAX_ANALYSIS_INPUT_CHARS;
+  const overLimit = transcriptOver || writtenOver;
 
   const handleCompare = async () => {
     if (transcript.trim().length < MIN_TRANSCRIPT) {
@@ -160,8 +168,8 @@ export default function VoiceStyleTab({ onRefresh }) {
               className="w-full px-4 py-3 bg-port-bg border border-port-border rounded-lg text-white resize-y focus:outline-hidden focus:border-port-accent placeholder-gray-600"
               disabled={comparing}
             />
-            <span className="text-xs text-gray-500">
-              {formatCount(transcript.length)} characters {transcript.length > 0 && transcript.length < MIN_TRANSCRIPT && `(need ${MIN_TRANSCRIPT}+)`}
+            <span className={`text-xs ${transcriptOver ? 'text-port-error' : 'text-gray-500'}`}>
+              {formatCount(transcriptChars)} / {formatCount(MAX_ANALYSIS_INPUT_CHARS)} characters {transcript.length > 0 && transcript.length < MIN_TRANSCRIPT && `(need ${MIN_TRANSCRIPT}+)`}{transcriptOver && ' (over the limit: shorten it)'}
             </span>
           </div>
 
@@ -178,12 +186,17 @@ export default function VoiceStyleTab({ onRefresh }) {
               className="w-full px-4 py-3 bg-port-bg border border-port-border rounded-lg text-white resize-y focus:outline-hidden focus:border-port-accent placeholder-gray-600"
               disabled={comparing}
             />
+            {writtenOver && (
+              <span className="text-xs text-port-error">
+                {formatCount(writtenChars)} / {formatCount(MAX_ANALYSIS_INPUT_CHARS)} characters (over the limit: shorten it)
+              </span>
+            )}
           </div>
 
           <div className="flex justify-end">
             <button
               onClick={handleCompare}
-              disabled={comparing || transcript.trim().length < MIN_TRANSCRIPT}
+              disabled={comparing || overLimit || transcript.trim().length < MIN_TRANSCRIPT}
               className="flex items-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {comparing ? (
