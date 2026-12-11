@@ -55,7 +55,7 @@ describe.skipIf(!python)('AuK resident request protocol', () => {
     expect(result.stdout).not.toContain('private-fixture-token');
   });
 
-  it('uses the cookbook instruct-TTS wording for text-only design and keeps reference prompts', () => {
+  it('uses the cookbook instruct-TTS wording for text-only design and keeps reference prompts for follow-ups', () => {
     const captureHarness = String.raw`
 import importlib.util, json, os, sys, tempfile, types
 spec = importlib.util.spec_from_file_location("auk_worker", sys.argv[1])
@@ -91,19 +91,26 @@ print(json.dumps({"calls": calls}, ensure_ascii=False))
     const direction = 'A warm, curious storyteller with a slow, gently rising tone';
     const alternateDirection = '一位温柔、好奇的讲述者，语速缓慢，语调上扬';
     const dialogue = 'There is a bird in that tree, said "Sam".';
+    const followUp = 'It tilted its head and listened.';
+    const designPrompt = (instructions, text) =>
+      `Based on the following description: ${JSON.stringify(instructions)}, generate speech content ${JSON.stringify(text)}.`;
     const request = (extra) => ({ output: 'fixture-output.wav', segments: [{ text: dialogue, seconds: 1 }],
       instructions: direction, seed: 42, ...extra });
     const input = [request({ referenceAudio: null }), request({ instructions: alternateDirection, referenceAudio: null }),
-      request({ referenceAudio: '/example/reference.wav' })].map(value => JSON.stringify(value)).join('\n') + '\n';
+      request({ referenceAudio: '/example/reference.wav' }),
+      request({ referenceAudio: null, segments: [{ text: dialogue, seconds: 1 }, { text: followUp, seconds: 1 }] }),
+    ].map(value => JSON.stringify(value)).join('\n') + '\n';
     const result = spawnSync(python, ['-c', captureHarness, script], { encoding: 'utf8', input });
     expect(result.status, result.stderr || result.error?.message).toBe(0);
     expect(result.stderr).toBe('');
     const lines = result.stdout.trim().split('\n').map(line => JSON.parse(line));
-    expect(lines.slice(0, 3).map(line => line.ok)).toEqual([true, true, true]);
-    expect(lines[3].calls).toEqual([
-      `Based on the following description: ${JSON.stringify(direction)}, generate speech content ${JSON.stringify(dialogue)}.`,
-      `Based on the following description: ${JSON.stringify(alternateDirection)}, generate speech content ${JSON.stringify(dialogue)}.`,
+    expect(lines.slice(0, 4).map(line => line.ok)).toEqual([true, true, true, true]);
+    expect(lines[4].calls).toEqual([
+      designPrompt(direction, dialogue),
+      designPrompt(alternateDirection, dialogue),
       `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
+      designPrompt(direction, dialogue),
+      `Say the following with the same voice: ${JSON.stringify(followUp)}`,
     ]);
   });
 
