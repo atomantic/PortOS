@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   getGoogleAuthStatus: vi.fn(),
   getGoogleAuthUrl: vi.fn(),
   getSettings: vi.fn(),
+  getSystemCapabilities: vi.fn(),
   updateMessageAccount: vi.fn(),
   patchSettingsSlice: vi.fn(),
   runGoogleAutoConfig: vi.fn(),
@@ -40,6 +41,7 @@ vi.mock('../../services/apiCalendar.js', () => ({
 }));
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: api.getSettings,
+  getSystemCapabilities: api.getSystemCapabilities,
   patchSettingsSlice: api.patchSettingsSlice,
 }));
 vi.mock('../ui/Toast', () => ({ default: toast }));
@@ -70,6 +72,16 @@ beforeEach(() => {
   api.getGoogleAuthUrl.mockResolvedValue({ url: 'https://accounts.google.com/o/oauth2/auth?state=messages' });
   api.saveGoogleAuthCredentials.mockResolvedValue({ clientId: 'client-id' });
   vi.spyOn(window, 'open').mockImplementation(() => null);
+});
+
+it.each(['darwin', 'linux'])('offers the local iMessage account according to the %s host', async (platform) => {
+  api.getSystemCapabilities.mockResolvedValue({ platform });
+  api.getGoogleAuthStatus.mockResolvedValue({ hasCredentials: true, hasTokens: true });
+  renderConfig();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add Account' })));
+  const option = screen.queryByRole('option', { name: 'iMessage (Messages on this Mac)' });
+  if (platform === 'darwin') expect(option).toBeInTheDocument();
+  else expect(option).not.toBeInTheDocument();
 });
 
 describe('Messages Gmail OAuth setup', () => {

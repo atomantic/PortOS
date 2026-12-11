@@ -94,7 +94,7 @@ export function appleDateToDate(value) {
  * (0x2b) start-of-value marker. Lengths use typedstream's varint-ish prefix:
  * a byte < 0x80 is the length; 0x81 = uint16-LE follows; 0x82 = uint32-LE follows.
  */
-export function decodeAttributedBody(buffer) {
+export function decodeAttributedBody(buffer, { trim = true } = {}) {
   if (!buffer || !buffer.length) return null;
   const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   const marker = buf.indexOf('NSString', 0, 'latin1');
@@ -117,8 +117,8 @@ export function decodeAttributedBody(buffer) {
     return null; // an encoding we don't handle — best-effort skip
   }
   if (len <= 0 || i + len > buf.length) return null;
-  const text = buf.toString('utf8', i, i + len).trim();
-  return text || null;
+  const body = buf.toString('utf8', i, i + len);
+  return (trim ? body.trim() : body) || null;
 }
 
 /**
@@ -128,12 +128,12 @@ export function decodeAttributedBody(buffer) {
  * the attributedBody blob existed but could not be parsed (so the caller can tally
  * skips without treating an empty-body message as a failure).
  */
-export function resolveMessageText(row) {
+export function resolveMessageText(row, options) {
   if (row?.text != null && String(row.text).length > 0) {
     return { text: String(row.text), decodeFailed: false };
   }
   if (row?.attributedBody && row.attributedBody.length) {
-    const decoded = decodeAttributedBody(row.attributedBody);
+    const decoded = decodeAttributedBody(row.attributedBody, options);
     if (decoded != null) return { text: decoded, decodeFailed: false };
     return { text: '', decodeFailed: true };
   }
@@ -315,8 +315,11 @@ export async function checkSetup() {
 // Returns normalized message records (the shape the pure mappers consume) and the
 // max ROWID seen. Kept separate from runSync so the SQL boundary is small and the
 // mapping stays pure/testable.
-function readMessages(db, cursorRowid, limit) {
-  const partRows = db.prepare(
+function readMessages(db, cursorRowid, limit, { recentInbox = false } = {}) {
+  const selection = recentInbox
+    ? "m.is_from_me = 0 AND m.service = 'iMessage' AND COALESCE(m.associated_message_type, 0) = 0 AND m.ROWID > ? ORDER BY m.ROWID DESC"
+    : 'm.ROWID > ? ORDER BY m.ROWID ASC';
+  const partRows = recentInbox ? [] : db.prepare(
     `SELECT c.guid AS chat_guid, h.id AS handle
        FROM chat c
        JOIN chat_handle_join chj ON chj.chat_id = c.ROWID
@@ -343,8 +346,7 @@ function readMessages(db, cursorRowid, limit) {
        JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
        JOIN chat c ON c.ROWID = cmj.chat_id
        LEFT JOIN handle h ON h.ROWID = m.handle_id
-      WHERE m.ROWID > ?
-      ORDER BY m.ROWID ASC
+      WHERE ${selection}
       LIMIT ?`,
   ).all(cursorRowid, limit);
 
@@ -379,6 +381,16 @@ function readMessages(db, cursorRowid, limit) {
     });
   }
   return { messages, maxRowid, scanned: rows.length, decodeFailures };
+}
+
+/** Read the recent iMessage inbox for the bridge without advancing the timeline cursor. */
+export function readRecentImessageInbox(limit) {
+  const db = new DatabaseSync(chatDbPath(), { readOnly: true });
+  try {
+    return readMessages(db, 0, Math.min(limit, SCAN_LIMIT), { recentInbox: true }).messages;
+  } finally {
+    db.close();
+  }
 }
 
 /**

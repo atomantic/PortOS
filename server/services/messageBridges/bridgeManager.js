@@ -105,7 +105,7 @@ async function dropBridge(accountId) {
 
 /** Runtime connection status merged onto an account row for the API (never session material). */
 export function withBridgeStatus(account) {
-  if (!account?.isBridge) return account;
+  if (!account?.isBridge || account.type === 'imessage') return account;
   const live = publicStatus(account.id);
   const status = live?.status ?? (account.bridge?.paired ? (account.enabled === false ? 'disabled' : 'disconnected') : 'unpaired');
   return { ...account, bridgeStatus: { status, ...(live?.error ? { error: live.error } : {}) } };
@@ -120,7 +120,7 @@ const liveMessageHandler = (accountId) => (row, { sent }) => {
 async function requireBridgeAccount(accountId) {
   const account = await getAccount(accountId);
   if (!account) throw new ServerError('Account not found', { status: 404 });
-  if (!isBridgeAccountType(account.type)) throw new ServerError('This account type does not pair', { status: 400, code: 'NOT_A_BRIDGE_ACCOUNT' });
+  if (!isBridgeAccountType(account.type) || account.type === 'imessage') throw new ServerError('This account type does not pair', { status: 400, code: 'NOT_A_BRIDGE_ACCOUNT' });
   return account;
 }
 
@@ -349,7 +349,7 @@ export function removeBridgeAccount(accountId) {
       await deleteBridgeSession(accountId);
       return;
     }
-    if (!account.isBridge) return;
+    if (!account.isBridge || account.type === 'imessage') return;
     await unpair(accountId, account);
     runtime.delete(accountId);
   });
@@ -376,6 +376,10 @@ export async function listSlackBridgeChannels(accountId) {
 
 /** Provider sync for `messageSync.syncAccount`: recent chat messages, with the user's own as sent rows. */
 export async function syncBridgeAccount(account) {
+  if (account.type === 'imessage') {
+    const { syncImessageBridge } = await import('./imessage.js');
+    return syncImessageBridge(account);
+  }
   if (!account.bridge?.paired) return { messages: [], status: 'error', error: 'Pair this account first.' };
   const bridge = await connectedBridge(account);
   if (!bridge) return { messages: [], status: 'error', error: publicStatus(account.id)?.error ?? 'The bridge is not connected.' };
@@ -388,6 +392,10 @@ export async function syncBridgeAccount(account) {
  * reply target's chat, or the draft's thread) and whether that chat resolves on the live connection.
  */
 export async function prepareBridgeDelivery(account, draft, replyTarget) {
+  if (account.type === 'imessage') {
+    const { prepareImessageDelivery } = await import('./imessage.js');
+    return prepareImessageDelivery(draft, replyTarget);
+  }
   if (account.type === 'slack' && (!replyTarget?.chatId || !replyTarget.providerMessageId)) {
     return { refusal: { success: false, status: 400, code: 'SLACK_REPLY_REQUIRED', error: 'Reply to a cached Slack message so PortOS can identify the conversation and thread.' } };
   }
@@ -404,6 +412,10 @@ export async function prepareBridgeDelivery(account, draft, replyTarget) {
 
 /** Send an approved draft over the account's bridge. Throws only after dispatch began (delivery unknown). */
 export async function sendBridgeDraft(account, draft, delivery) {
+  if (account.type === 'imessage') {
+    const { sendImessageDraft } = await import('./imessage.js');
+    return sendImessageDraft(account, draft, delivery);
+  }
   const current = delivery.bridge ? await getAccount(account.id) : account;
   const bridge = current && await connectedBridge(current);
   if (!bridge || (delivery.bridge && bridge !== delivery.bridge)) {
