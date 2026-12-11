@@ -1,13 +1,16 @@
 import { useId, useState } from 'react';
-import { Archive, Trash2 } from '../icons';
+import { Archive, Download, Trash2 } from '../icons';
 import { formatBytes } from '../../lib/formatters';
 import { pluralize } from '../../lib/textUtils';
+import { downloadBackupSnapshot } from '../../services/apiSystem.js';
 import BrailleSpinner from '../BrailleSpinner';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import FullDiskAccessSteps from '../ui/FullDiskAccessSteps';
 import Modal from '../ui/Modal';
+import toast from '../ui/Toast';
 import BackupRehearsalReport from './BackupRehearsalReport';
+import { getBackupSnapshotStatus } from '../backupSnapshotStatus';
 import { useBackupRehearsal } from './useBackupRehearsal';
 
 export default function BackupSnapshotsSection({
@@ -18,10 +21,22 @@ export default function BackupSnapshotsSection({
 }) {
   const snapshotsPanelId = useId();
   const [allSnapshots, setAllSnapshots] = useState(false);
+  const [downloadingId, setDownloadingId] = useState(null);
   const rehearsal = useBackupRehearsal();
   const restoring = restoreAction?.phase === 'restore';
   const restoreTarget = restoring || restoreAction?.phase === 'confirm' ? restoreAction : null;
   const actionsBlocked = !!(restoreAction || deleteTarget || rehearsal.target);
+  const handleDownloadSnapshot = (snapshot) => {
+    const identity = snapshot.selectionKey;
+    setDownloadingId(identity);
+    const download = snapshot.source
+      ? downloadBackupSnapshot(snapshot.id, snapshot.source)
+      : downloadBackupSnapshot(snapshot.id);
+    download
+      .then(() => toast.success('Snapshot downloaded'))
+      .catch((error) => { if (error?.name !== 'AbortError') toast.error(`Download failed: ${error.message}`); })
+      .finally(() => setDownloadingId(null));
+  };
   const snapshotSummary = snapshotState === 'error'
     ? 'Unavailable — open to retry'
     : snapshotState === 'loading' ? 'Loading…'
@@ -77,6 +92,10 @@ export default function BackupSnapshotsSection({
                 {(allSnapshots ? snapshots : snapshots.slice(0, 10)).map((snap) => {
                   const identity = snap.selectionKey;
                   const report = rehearsal.reportFor(snap);
+                  const { label, restoreBlockedReason } = getBackupSnapshotStatus(snap);
+                  const statusClassName = snap.deletionPending || snap.interrupted
+                    ? 'text-port-warning'
+                    : snap.failed ? 'text-port-error' : 'text-gray-500';
                   return (
                     <li key={identity}>
                       <CollapsibleListItem
@@ -88,16 +107,19 @@ export default function BackupSnapshotsSection({
                           <span className="min-w-0">
                             <span className="block text-gray-300 truncate">{snap.id}</span>
                             <span className="block text-gray-500 truncate">Source: {snap.sourceLabel}</span>
-                            {snap.interrupted ? (
-                              <span className="block text-port-warning">{snap.deletionPending ? 'Deletion pending' : 'Interrupted'}</span>
-                            ) : snap.failed && (
-                              <span className="block text-port-error">Backup failed — download only</span>
-                            )}
-                            {snap.incomplete && (
-                              <span className="block text-gray-500">Still being written…</span>
-                            )}
+                            <span className={`block ${statusClassName}`}>{label}</span>
                           </span>
                           <span className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadSnapshot(snap)}
+                              disabled={downloadingId !== null || snap.incomplete || snap.interrupted}
+                              aria-label={`Download snapshot ${snap.id}`}
+                              className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              {downloadingId === identity ? <BrailleSpinner /> : <Download size={14} />}
+                              Download
+                            </button>
                             <button
                               type="button"
                               onClick={() => rehearsal.start(snap)}
@@ -110,11 +132,8 @@ export default function BackupSnapshotsSection({
                             <button
                               type="button"
                               onClick={() => handleRestoreDb(snap)}
-                              disabled={actionsBlocked || snap.failed || snap.incomplete || snap.interrupted}
-                              title={snap.deletionPending
-                                ? 'A snapshot pending deletion cannot be restored'
-                                : snap.interrupted ? 'An interrupted backup snapshot cannot be restored'
-                                : snap.failed ? 'Failed backup snapshots can only be downloaded for salvage' : undefined}
+                              disabled={actionsBlocked || Boolean(restoreBlockedReason)}
+                              title={restoreBlockedReason}
                               className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               Restore DB
