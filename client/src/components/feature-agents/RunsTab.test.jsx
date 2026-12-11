@@ -62,21 +62,33 @@ describe('feature agent RunsTab', () => {
   });
 
   it('re-reads on this agent\'s run-complete event only and keeps the list when the re-read fails', async () => {
-    getFeatureAgentRuns.mockResolvedValueOnce([{ id: 'r1', summary: 'First run' }]);
+    getFeatureAgentRuns.mockResolvedValueOnce([{ id: 'r1', summary: 'First run', learnings: 'First details' }]);
     render(<RunsTab agent={{ id: 'first' }} />);
     expect(await screen.findByRole('button', { name: /First run/ })).toBeInTheDocument();
 
     await act(async () => socket.receive('cos:feature-agent:run-complete', { id: 'other', runId: 'x' }));
     expect(getFeatureAgentRuns).toHaveBeenCalledTimes(1);
 
-    getFeatureAgentRuns.mockResolvedValueOnce([{ id: 'r2', summary: 'Second run' }, { id: 'r1', summary: 'First run' }]);
+    getFeatureAgentRuns.mockResolvedValueOnce([{ id: 'r2', summary: 'Second run', learnings: 'Second details' }, { id: 'r1', summary: 'First run', learnings: 'First details' }]);
     await act(async () => socket.receive('cos:feature-agent:run-complete', { id: 'first', runId: 'r2' }));
     expect(await screen.findByRole('button', { name: /Second run/ })).toBeInTheDocument();
     expect(getFeatureAgentRuns).toHaveBeenCalledTimes(2);
 
-    getFeatureAgentRuns.mockRejectedValueOnce(new Error('Read failed'));
+    // An expanded row stays on its own run when a newer run lands above it.
+    fireEvent.click(screen.getByRole('button', { name: /First run/ }));
+    getFeatureAgentRuns.mockResolvedValueOnce([
+      { id: 'r3', summary: 'Third run', learnings: 'Third details' },
+      { id: 'r2', summary: 'Second run', learnings: 'Second details' },
+      { id: 'r1', summary: 'First run', learnings: 'First details' },
+    ]);
     await act(async () => socket.receive('cos:feature-agent:run-complete', { id: 'first', runId: 'r3' }));
-    expect(getFeatureAgentRuns).toHaveBeenCalledTimes(3);
+    expect(await screen.findByRole('button', { name: /Third run/ })).toBeInTheDocument();
+    expect(screen.getByText('First details')).toBeInTheDocument();
+    expect(screen.queryByText('Third details')).not.toBeInTheDocument();
+
+    getFeatureAgentRuns.mockRejectedValueOnce(new Error('Read failed'));
+    await act(async () => socket.receive('cos:feature-agent:run-complete', { id: 'first', runId: 'r4' }));
+    expect(getFeatureAgentRuns).toHaveBeenCalledTimes(4);
     expect(screen.getByRole('button', { name: /Second run/ })).toBeInTheDocument();
     expect(screen.queryByText('No Runs Yet')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

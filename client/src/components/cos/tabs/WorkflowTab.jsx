@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { AlertTriangle, ArrowRight, Bot, CalendarDays, ChevronRight, Clock3, GitBranch, Infinity as InfinityIcon, RefreshCw, RotateCcw, TimerReset, Workflow } from '../../icons';
 import { getCosWorkflow } from '../../../services/apiAgents.js';
@@ -385,10 +385,19 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
   }, [searchParams, setSearchParams]);
 
   // A failed re-read keeps the last good timeline on screen beside the error banner.
-  const { data: graph, loading: initialLoading, error: loadError, refetch: fetchGraph } = useSocketResource(
+  const { data: fetched, loading: initialLoading, error: loadError, refetch: fetchGraph } = useSocketResource(
     () => getCosWorkflow(hours, { silent: true }),
     { namespace: 'cos', events: WORKFLOW_EVENTS, resourceKey: hours }
   );
+  // A window switch re-keys the resource and clears its data. Keep painting the previous graph
+  // (scaled by its own span) until the new read lands, so an open editor survives the switch
+  // and a failed switch read still has something to show.
+  const lastGraph = useRef(null);
+  if (fetched) lastGraph.current = fetched;
+  const graph = fetched ?? lastGraph.current;
+  const viewHours = graph?.timeline
+    ? Math.round((new Date(graph.timeline.endAt) - new Date(graph.timeline.startAt)) / 3_600_000)
+    : hours;
   const error = loadError ? (loadError.message || 'Failed to load schedule') : null;
   const mounted = useMounted();
   const [refreshing, setRefreshing] = useState(false);
@@ -539,7 +548,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
         <>
           <AutomationOptimizerChanges />
 
-          <NextUp occurrences={graph.timeline.occurrences} nodeMap={model.nodeMap} hours={hours} timezone={graph.timezone} onSelect={setSelectedId} />
+          <NextUp occurrences={graph.timeline.occurrences} nodeMap={model.nodeMap} hours={viewHours} timezone={graph.timezone} onSelect={setSelectedId} />
 
           <div className={`grid items-start gap-4 ${selectedNode ? 'lg:grid-cols-[minmax(0,1fr)_20rem]' : ''}`}>
             <section className="min-w-0 overflow-hidden rounded-lg border border-port-border/60 bg-port-card/30">
@@ -559,7 +568,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
                 <div className="min-w-[36rem]">
                   <div className="grid grid-cols-[14rem_1fr] bg-port-bg/30">
                     <div className="flex items-end border-r border-port-border/50 px-3 pb-1 text-[10px] uppercase tracking-wider text-gray-600">Active tracks</div>
-                    <Axis timeline={graph.timeline} hours={hours} timezone={graph.timezone} />
+                    <Axis timeline={graph.timeline} hours={viewHours} timezone={graph.timezone} />
                   </div>
                   {model.scheduled.map(node => (
                     <TimelineRow
@@ -568,7 +577,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
                       occurrences={model.occurrencesByNode.get(node.id) || []}
                       windows={model.windowsByNode.get(node.id) || []}
                       timeline={graph.timeline}
-                      hours={hours}
+                      hours={viewHours}
                       timezone={graph.timezone}
                       selected={selectedId === node.id}
                       apps={apps}

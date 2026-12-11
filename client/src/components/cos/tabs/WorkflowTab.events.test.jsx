@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({ getCosWorkflow: vi.fn() }));
@@ -59,6 +59,19 @@ describe('WorkflowTab realtime reads', () => {
 
     expect(await screen.findByText('Synthetic schedule failure')).toBeInTheDocument();
     expect(screen.getAllByText('first-task').length).toBeGreaterThan(0);
+    expect(api.getCosWorkflow).toHaveBeenLastCalledWith(24, { silent: true });
+  });
+
+  it('keeps painting the previous timeline while a window switch loads, and when that read fails', async () => {
+    renderTab();
+    expect((await screen.findAllByText('first-task')).length).toBeGreaterThan(0);
+
+    api.getCosWorkflow.mockRejectedValueOnce(new Error('Synthetic window failure'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '24 hours' })); });
+
+    expect(await screen.findByText('Synthetic window failure')).toBeInTheDocument();
+    expect(screen.getAllByText('first-task').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Building schedule timeline…')).not.toBeInTheDocument();
     expect(api.getCosWorkflow).toHaveBeenLastCalledWith(24, { silent: true });
   });
 });
