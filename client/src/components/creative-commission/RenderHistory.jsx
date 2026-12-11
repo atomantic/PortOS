@@ -18,11 +18,15 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { ExternalLink, Film, ThumbsUp, ThumbsDown } from '../icons';
+import { ExternalLink, Film, ThumbsUp, ThumbsDown, Trash2 } from '../icons';
 import ProjectPreview from '../creative-director/ProjectPreview.jsx';
 import VideoGifExport from '../media/VideoGifExport.jsx';
 import { previewAspectClass, selectProjectPreview } from '../../lib/creativeDirectorPreview.js';
 import { timeAgo } from '../../lib/formatters';
+
+import { canRemoveCommissionRun } from '../../../../server/lib/creativeCommissionSpec.js';
+import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
+import { useConfirmDelete } from '../../hooks/useConfirmDelete.js';
 
 // Launch status (`run.status`) is written once when the commission fires and never
 // advances, so only a skipped/failed launch is worth printing. The render's real
@@ -63,7 +67,19 @@ const TASTE_FEEDBACK_OPPOSITES = {
   'change-anchors': 'keep-anchors',
 };
 
-export default function RenderHistory({ runs, feedback, projectsById, projectsLoading, focusRunId, onRate }) {
+export default function RenderHistory({ runs, feedback, projectsById, projectsLoading, focusRunId, onRate, onRemoveRun }) {
+  const { confirmingId, requestDelete, cancelDelete } = useConfirmDelete();
+  const [removingId, setRemovingId] = useState(null);
+  const confirmRemove = async (id) => {
+    if (removingId) return;
+    setRemovingId(id);
+    try {
+      await onRemoveRun(id);
+    } finally {
+      setRemovingId(null);
+      cancelDelete();
+    }
+  };
   // Newest-first, memoized so the copy+reverse doesn't run on every render.
   const orderedRuns = useMemo(() => [...(runs || [])].reverse(), [runs]);
   // Latest reaction per run (last write wins), so the run reflects its most
@@ -110,6 +126,28 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
       projectsLoading={projectsLoading}
       current={feedbackByRun[r.id]}
       onRate={onRate}
+      removeControl={onRemoveRun && canRemoveCommissionRun(r) ? (
+        confirmingId === r.id ? (
+          <ConfirmButtonPair
+            prompt="Remove this history entry?"
+            confirmText="Remove"
+            busy={removingId === r.id}
+            busyText="Removing…"
+            onCancel={cancelDelete}
+            onConfirm={() => confirmRemove(r.id)}
+            stacked
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => requestDelete(r.id)}
+            disabled={removingId !== null}
+            className="inline-flex min-h-10 pointer-coarse:min-h-11 self-start items-center gap-1.5 rounded border border-port-border px-2 text-xs text-port-text-muted hover:text-port-error disabled:opacity-50"
+          >
+            <Trash2 size={14} aria-hidden="true" /> Remove run
+          </button>
+        )
+      ) : null}
     />
   );
 
@@ -130,7 +168,7 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
   );
 }
 
-function RunCard({ run: r, project, focused, projectsLoading, current, onRate }) {
+function RunCard({ run: r, project, focused, projectsLoading, current, onRate, removeControl }) {
   const state = renderState(r, project, projectsLoading);
   const preview = selectProjectPreview(project);
   const launchProblem = LAUNCH_PROBLEM_CLASS[r.status];
@@ -201,6 +239,8 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate })
         {r.tasteRecipe && (
           <TasteRecipeSummary recipe={r.tasteRecipe} output={r.musicOutput || project?.musicBed} />
         )}
+
+        {removeControl}
 
         {/* Rate/annotate — pushed to the bottom of the card so cards align.
             Keyed on the persisted reaction's timestamp so an externally-changed

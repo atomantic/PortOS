@@ -29,6 +29,7 @@ vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
   getCommission: vi.fn(),
   updateCommission: vi.fn(),
   deleteCommission: vi.fn(),
+  removeCommissionRun: vi.fn(),
   submitCommissionFeedback: vi.fn(),
   runCommissionNow: vi.fn(),
 }));
@@ -64,6 +65,7 @@ import {
   runCommissionNow,
   updateCommission,
   deleteCommission,
+  removeCommissionRun,
 } from '../services/apiCreativeCommission.js';
 import { getCreativeDirectorProjectsByIds, listCreativeDirectorProjects } from '../services/apiCreativeDirector.js';
 import toast from '../components/ui/Toast';
@@ -98,6 +100,28 @@ describe('CreativeCommissionDetail render-history project resolution (#4148)', (
     vi.clearAllMocks();
     getCommission.mockResolvedValue(COMMISSION);
     getCreativeDirectorProjectsByIds.mockResolvedValue([]);
+  });
+
+  it('removes a skipped history entry only after confirmation, without removing renders', async () => {
+    removeCommissionRun.mockResolvedValueOnce({ id: 'run-4', deleted: true });
+    getCreativeDirectorProjectsByIds.mockResolvedValue([{ id: 'cd-1', status: 'complete' }]);
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/creative-commission/cc-1']}>
+          <Routes><Route path="/creative-commission/:id" element={<CreativeCommissionDetail />} /></Routes>
+        </MemoryRouter>,
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove run' }));
+    expect(removeCommissionRun).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(removeCommissionRun).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove run' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove', exact: true }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove run' })).not.toBeInTheDocument());
+    expect(removeCommissionRun).toHaveBeenCalledWith('cc-1', 'run-4', { silent: true });
+    await waitFor(() => expect(screen.getAllByTestId('preview-cd-1')).toHaveLength(2));
+    expect(deleteCommission).not.toHaveBeenCalled();
   });
 
   it('fetches only the projects its runs reference, never the whole list', async () => {

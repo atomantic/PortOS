@@ -38,6 +38,7 @@ import {
   deleteCommission,
   submitCommissionFeedback,
   runCommissionNow,
+  removeCommissionRun,
 } from '../services/apiCreativeCommission.js';
 import { getCreativeDirectorProjectsByIds } from '../services/apiCreativeDirector.js';
 
@@ -167,6 +168,15 @@ function CommissionDetail({ id }) {
       toast.error(e?.message || 'Failed to save feedback');
     }
   }, [id]);
+
+  const handleRemoveRun = useCallback(async (runId) => {
+    try {
+      await removeCommissionRun(id, runId, { silent: true });
+      setCommission(prev => prev ? { ...prev, runs: prev.runs.filter(run => run.id !== runId) } : prev);
+    } catch (error) {
+      toast.error(error?.message || 'Could not remove run');
+    }
+  }, [id, setCommission]);
 
   // Fire immediately, outside the schedule — the "does this actually work" test.
   // Runs the same gated path as a cron tick, so a skip (autonomy off, over
@@ -335,6 +345,7 @@ function CommissionDetail({ id }) {
             projectsLoading={projectsLoading}
             focusRunId={focusRunId}
             onRate={handleRate}
+            onRemoveRun={handleRemoveRun}
           />
         </section>
 

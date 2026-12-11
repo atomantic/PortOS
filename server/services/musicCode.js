@@ -67,6 +67,11 @@ function codeTakeProvenance(raw, { durationSec, measured }) {
   };
 }
 
+// Allow a progressing local reasoning model to finish longer scores without
+// increasing the no-progress deadline or permitting a cloud fallback.
+const LOCAL_SKETCH_RUNTIME_MS = 8 * 60_000;
+const LOCAL_SKETCH_STALL_MS = 3 * 60_000;
+
 const MAX_DESCRIPTION = 8000;
 const MAX_LYRICS = 20000;
 const MAX_GUIDANCE = 4000;
@@ -235,7 +240,7 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
     effort,
     prompt: withCreativeLatitude(buildMusicCodePrompt({ ...brief, language })),
     source: 'music-code',
-    ...(localOnly ? { allowFallback: false, toolFree: true, timeout: 180000, absoluteTimeoutMs: 180000 } : {}),
+    ...(localOnly ? { allowFallback: false, toolFree: true, timeout: LOCAL_SKETCH_STALL_MS, absoluteTimeoutMs: LOCAL_SKETCH_RUNTIME_MS } : {}),
   });
 
   const code = extractCode(run.text);

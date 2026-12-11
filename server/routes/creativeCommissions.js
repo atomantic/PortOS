@@ -74,6 +74,11 @@ router.post('/:id/feedback', asyncHandler(async (req, res) => {
   res.status(201).json(rec);
 }));
 
+router.delete('/:id/runs/:runId', asyncHandler(async (req, res) => {
+  const result = await svc.removeCommissionRun(req.params.id, req.params.runId).catch((err) => { throw mapServiceError(err); });
+  res.json(result);
+}));
+
 router.delete('/:id', asyncHandler(async (req, res) => {
   const r = await svc.deleteCommission(req.params.id).catch((err) => { throw mapServiceError(err); });
   res.json(r);

@@ -71,3 +71,19 @@ describe('Daily Synth Sketch', () => {
     expect(JSON.stringify(wire)).not.toContain('Warm tape wobble');
   });
 });
+
+it('reports the structured compose timeout without leaking private model output or consuming the note', async () => {
+  const run = fixture();
+  run.composeSketch.mockRejectedValueOnce(Object.assign(new Error('private model text'), {
+    code: 'RUN_RUNTIME_BUDGET_EXHAUSTED',
+    timeoutBound: 'absolute',
+  }));
+  const result = await runDailySynthSketch(run);
+  expect(result).toMatchObject({ status: 'failed', error: expect.stringMatching(/timed out while composing/) });
+  expect(result.error).not.toContain('private model text');
+  expect(run.composeSketch).toHaveBeenCalledTimes(1);
+  expect(run.charge).not.toHaveBeenCalled();
+  expect(run.saveSketch).not.toHaveBeenCalled();
+  expect(run.persist).not.toHaveBeenCalled();
+  expect(run.commission.dailySynth.styleNotes).toHaveLength(2);
+});

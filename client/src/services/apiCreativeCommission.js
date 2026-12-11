@@ -36,6 +36,13 @@ export const deleteCommission = (id, options = {}) =>
     ...options,
   });
 
+// Remove an unlinked failed/skipped attempt, not a render or Music draft.
+export const removeCommissionRun = (id, runId, options = {}) =>
+  request(`/creative-commission/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}`, {
+    method: 'DELETE',
+    ...options,
+  });
+
 // Fire a commission immediately, outside its schedule ("Run Now" — the test
 // button). Resolves to the fire outcome `{ status, reason?, error?, run,
 // projectId?, commission }` — `commission` is the refreshed record (new run

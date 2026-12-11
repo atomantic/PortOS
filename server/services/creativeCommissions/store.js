@@ -51,6 +51,7 @@
  * scheduler graph.
  */
 
+import { canRemoveCommissionRun } from '../../lib/creativeCommissionSpec.js';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
@@ -745,6 +746,28 @@ export async function recordCommissionRun(id, runEntry) {
     emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
     return run;
   });
+}
+
+/**
+ * Remove one failed/skipped attempt without an output. Use the same record
+ * queue as the scheduler so a concurrent run append cannot be overwritten.
+ */
+export async function removeCommissionRun(id, runId) {
+  const store = commissionStore();
+  const result = await store.queueRecordWrite(id, async () => {
+    const current = sanitizeCommission(await store.readRaw(id));
+    if (!current || current.deleted) throw codedError(`Commission not found: ${id}`, ERR_NOT_FOUND);
+    const run = current.runs.find(entry => entry?.id === runId);
+    if (!run) throw codedError(`Run not found on commission: ${runId}`, ERR_NOT_FOUND);
+    if (!canRemoveCommissionRun(run)) {
+      throw codedError('Only failed or skipped runs without an output can be removed.', ERR_VALIDATION);
+    }
+    const runs = current.runs.filter(entry => entry?.id !== runId);
+    await store.writeRaw(id, { ...current, runs, updatedAt: new Date().toISOString() });
+    return { id: runId, deleted: true };
+  });
+  emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
+  return result;
 }
 
 /**
