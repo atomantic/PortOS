@@ -79,10 +79,13 @@ describe('POST /api/feature-priorities/visit', () => {
     expect(readRows()[0].visits).toBe(2);
   });
 
-  it('writes nothing for the dashboard or a path no area owns', async () => {
-    for (const path of ['/', '/not-a-real-page']) {
-      expect((await visit(path)).body).toEqual({ recorded: false });
-    }
+  it('records a visit to the dashboard at the root path', async () => {
+    expect((await visit('/')).body).toEqual({ recorded: true });
+    expect(readRows()).toEqual([expect.objectContaining({ areaId: 'dashboard', visits: 1 })]);
+  });
+
+  it('writes nothing for a path no area owns', async () => {
+    expect((await visit('/not-a-real-page')).body).toEqual({ recorded: false });
     expect(readRows()).toEqual([]);
   });
 

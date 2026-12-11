@@ -64,8 +64,8 @@ const CLIENT_BUNDLER_IMPORT_RE = /\bresolveClientBundler\b|\brequireClient\.reso
  * non-literal argument. Throws when the source cannot be tokenized; a caller
  * treats that as an unknown edge set.
  */
-export function moduleSpecifiers(src, file = '') {
-  return moduleImports(src, { jsx: !TYPESCRIPT_RE.test(file) });
+export function moduleSpecifiers(src, file = '', options) {
+  return moduleImports(src, { ...options, jsx: !TYPESCRIPT_RE.test(file) });
 }
 
 /**

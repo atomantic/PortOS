@@ -345,6 +345,7 @@ export default function CharacterSheet() {
       // A job id means the render is still running and the file doesn't exist yet.
       if (result.jobId) {
         const { status, event } = await follow(result.jobId);
+        if (status === 'canceled') return;
         if (status === 'failed') throw new Error(event.error || 'Failed to generate avatar');
         // 'unknown': the outcome was missed, so the saved record is the answer.
         avatarPath = status === 'completed' ? event.path : (await charGet()).avatarPath;

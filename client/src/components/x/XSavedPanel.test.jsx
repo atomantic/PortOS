@@ -29,7 +29,7 @@ const renderPanel = () => render(<MemoryRouter><XSavedPanel account={account} />
 describe('XSavedPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.getXSaved.mockResolvedValue({ watch, posts: [videoPost, { ...videoPost, remoteId: '7', state: 'baseline' }] });
+    api.getXSaved.mockResolvedValue({ watch, posts: [videoPost], counts: { pending: 1, baseline: 1, done: 0, all: 2 } });
   });
 
   it('shows posts needing a decision with their signals, and runs a chosen action', async () => {
@@ -47,6 +47,48 @@ describe('XSavedPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Download the video' }));
     expect(api.runXSavedAction).toHaveBeenCalledWith(account.id, '42', { action: 'download-video' }, { silent: true });
     expect(await screen.findByRole('link', { name: 'Open video downloads' })).toHaveAttribute('href', '/devtools/video-download');
+  });
+
+  it('requests each tab once, appends older rows, and preserves account-wide badges', async () => {
+    const user = userEvent.setup();
+    const counts = { pending: 30, baseline: 250, done: 1, all: 281 };
+    const nextBefore = '2026-01-02T00:00:00.000900Z/1051';
+    const baseline = { ...videoPost, state: 'baseline', remoteId: '1051', body: 'First baseline page' };
+    api.getXSaved.mockResolvedValueOnce({ watch, posts: [videoPost], counts, nextBefore: null })
+      .mockResolvedValueOnce({ watch, posts: [baseline], counts, nextBefore })
+      .mockResolvedValueOnce({ watch, posts: [{ ...baseline, remoteId: '1050', body: 'Older baseline post' }], counts, nextBefore: null });
+
+    renderPanel();
+    const previous = await screen.findByRole('tab', { name: 'Saved before watching (250)' });
+    expect(screen.getByRole('tab', { name: 'Needs a decision (30)' })).toBeInTheDocument();
+    await user.click(previous);
+    await user.click(await screen.findByRole('button', { name: 'Load older' }));
+    expect(await screen.findByText('Older baseline post')).toBeInTheDocument();
+    expect(screen.getByText('First baseline page')).toBeInTheDocument();
+    expect(screen.queryByText('a short film')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load older' })).not.toBeInTheDocument();
+    expect(api.getXSaved.mock.calls).toEqual([
+      [account.id, { state: 'pending' }, { silent: true, signal: expect.any(AbortSignal) }],
+      [account.id, { state: 'baseline' }, { silent: true, signal: expect.any(AbortSignal) }],
+      [account.id, { state: 'baseline', before: nextBefore }, { silent: true, signal: expect.any(AbortSignal) }],
+    ]);
+  });
+
+  it('ignores a late response after switching to another tab', async () => {
+    const user = userEvent.setup();
+    const counts = { pending: 1, baseline: 1, done: 1, all: 3 };
+    const delayed = Promise.withResolvers();
+    api.getXSaved.mockResolvedValueOnce({ watch, posts: [videoPost], counts })
+      .mockReturnValueOnce(delayed.promise)
+      .mockResolvedValueOnce({ watch, posts: [{ ...videoPost, state: 'done', body: 'Reviewed post' }], counts });
+
+    renderPanel();
+    await user.click(await screen.findByRole('tab', { name: 'Saved before watching (1)' }));
+    await user.click(screen.getByRole('tab', { name: 'Done (1)' }));
+    expect(await screen.findByText('Reviewed post')).toBeInTheDocument();
+    await act(async () => delayed.resolve({ watch, posts: [{ ...videoPost, state: 'baseline', body: 'Stale baseline' }], counts }));
+    expect(screen.getByText('Reviewed post')).toBeInTheDocument();
+    expect(screen.queryByText('Stale baseline')).not.toBeInTheDocument();
   });
 
   it('shows a pending download as in progress and offers a retry on the latest failed one', async () => {
@@ -157,13 +199,13 @@ describe('XSavedPanel', () => {
     const user = userEvent.setup();
     const legacy = { ...videoPost, state: 'done', signals: { readable: true, quotesPost: true }, note: 'Reviewed already' };
     const refresh = Promise.withResolvers();
-    api.getXSaved.mockResolvedValue({ watch, posts: [legacy] });
+    api.getXSaved.mockResolvedValueOnce({ watch, posts: [] }).mockResolvedValue({ watch, posts: [legacy] });
     api.refreshXSavedPost.mockRejectedValueOnce(new Error('Check whether the post is still public on X and try again.'))
       .mockReturnValueOnce(refresh.promise);
 
     renderPanel();
     await user.click(await screen.findByRole('tab', { name: 'Done' }));
-    await user.click(screen.getByRole('button', { name: 'Refresh preview' }));
+    await user.click(await screen.findByRole('button', { name: 'Refresh preview' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('try again');
     expect(screen.getByText('a short film')).toBeInTheDocument();
     expect(screen.getByText('Reviewed already')).toBeInTheDocument();
@@ -365,6 +407,39 @@ describe('XSavedPanel', () => {
 
     expect(screen.getByText('Quotes another post (details not captured)')).toBeInTheDocument();
     expect(screen.queryByText('Should not render')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['image', 'Proposed image'],
+    ['video', 'Proposed video'],
+  ])('links the Mind %s proposal to its Review action', async (kind, label) => {
+    const actions = [{ action: `propose-${kind}`, status: 'done', actor: 'mind', ref: { kind, proposalId: 'proposal-1' } }];
+    api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions }] });
+    renderPanel();
+    const row = within((await screen.findByText(label)).closest('li'));
+    expect(row.getByRole('link', { name: 'Review proposal' })).toHaveAttribute('href', '/review/media%3Aproposal-1?view=all');
+  });
+
+  it.each([
+    [{ backend: 'fal' }, 'fal.ai image draft'],
+    [{ backend: 'local' }, 'Local image draft'],
+    [{}, 'Image draft'],
+  ])('labels queued draft receipts with backend metadata %j', async (metadata, label) => {
+    const actions = [{ action: 'render-image', status: 'done', actor: 'mind', ref: { mediaJobId: 'job-1', kind: 'image', ...metadata } }];
+    api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions }] });
+    renderPanel();
+    const row = within((await screen.findByText(label)).closest('li'));
+    expect(row.getByText('Queued')).toBeInTheDocument();
+    expect(row.getByRole('link', { name: 'Open Media History' })).toHaveAttribute('href', '/media/history');
+  });
+
+  it('explains that a queued style study follows its CoS task', async () => {
+    const user = userEvent.setup();
+    const result = { action: 'study-video-style', status: 'pending', actor: 'operator', ref: { taskId: 'task-1', studyId: 'study-1' } };
+    api.runXSavedAction.mockResolvedValue({ post: { ...videoPost, actions: [result] }, result });
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Study the style and test an original video' }));
+    expect(await screen.findByText(/study task queued\. The entry updates when the task finishes\./)).toBeInTheDocument();
   });
 
   it('shows each style study attempt with its own state, and a finished one with its prompt and exact task and render links', async () => {

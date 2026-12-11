@@ -35,6 +35,14 @@ Message triage produces recommendations. Replies remain drafts until the existin
 
 PortOS stores both Slack tokens in the machine-local encrypted bridge session for the account. Backups exclude that session. Deleting the account removes the local login and attempts to revoke the user's token if the bridge is connected. Slack may require workspace administrator approval for app installation. PortOS fetches up to 20 direct or group DM conversations and the latest 20 messages in each synced conversation. Replies to a cached Slack message use its conversation and thread after the draft is approved.
 
+## Connect Telegram
+
+In **Messages → Config**, add a Telegram account and follow the pairing flow to link the intended Telegram login. PortOS stores the linked session in the encrypted, machine-local bridge store at `data/messages/sessions/`; backups exclude these sessions. Replies use the normal draft review flow.
+
+## Connect WhatsApp
+
+In **Messages → Config**, add a WhatsApp account and scan the pairing QR code with the intended WhatsApp account's **Linked devices** settings. The linked session is stored in the encrypted, machine-local bridge store at `data/messages/sessions/`, which backups exclude. WhatsApp is receive-only in Messages; it does not send replies.
+
 ## Link Signal
 
 In **Messages → Config**, add a Signal account and choose **Link Signal**. In Signal on your phone, open **Settings → Linked devices** and scan the QR code. Choose **Finish linking** in PortOS. Add a separate Messages account for each Signal login. Signal delivers new messages to linked devices. Use **Messages → Signal** for the separate Signal Desktop import when you need older history.

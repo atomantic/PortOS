@@ -30,6 +30,8 @@ export const X_SAVED_ACTION_LABELS = Object.freeze({
   'add-to-mood-board': 'Add to a mood board',
   'research-software': 'Research the software for PortOS',
   'just-liked': 'Just liked, no action',
+  'propose-image': 'Proposed image',
+  'propose-video': 'Proposed video',
 });
 
 export const DEFAULT_X_SAVED_WATCH = Object.freeze({

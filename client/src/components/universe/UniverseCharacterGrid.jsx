@@ -1,3 +1,5 @@
+import ScoreLink from '../music/studio/ScoreLink';
+import { themeSeed } from '../music/studio/scoreStarters';
 import { useEffect, useRef } from 'react';
 import { useLocation } from '../../lib/router/index.js';
 import CharacterCard from '../catalog/CharacterCard';
@@ -24,6 +26,7 @@ function UniverseCharacterCard({ entry, ingredient, unavailable, to, context, on
   return <CharacterCard ingredient={ingredient} unavailable={unavailable} to={to} onUpdated={onUpdated}
     actions={locking => <>
       {context.refineError?.entryId === entry.id && <p role="alert" className="text-xs text-port-error">{context.refineError.message}</p>}
+      <ScoreLink input={themeSeed('characters', entry)} />
       <CharacterActions name={entry.name} disabled={blocked || locking} renderDisabled={unavailable || ingredient.sharedIdentity?.writable === false || locking} busy={!!context.refiningId || !!context.expandingId} rendering={!!jobId}
         onRender={context.kind.descFor(entry).trim() ? () => context.onRender(entry) : null}
         onRefine={context.onRefine ? () => context.onRefine(entry.id) : null}

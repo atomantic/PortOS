@@ -362,20 +362,21 @@ export default function StudioDeck({
     if (!playing && !paused) setClock(clockOf(controlsRef.current));
   }, [playing, paused]);
 
+  const timeAt = (index) => preview.barTimes?.[index] ?? index * preview.barSeconds;
   const seekTo = (seconds) => {
-    if (loop && (seconds < loop[0] * preview.barSeconds || seconds >= loop[1] * preview.barSeconds)) {
+    if (loop && (seconds < timeAt(loop[0]) || seconds >= timeAt(loop[1]))) {
       setRange(null);
       controlsRef.current?.setLoop?.(null);
     }
     setClock((prev) => ({ ...prev, position: seconds }));
     controlsRef.current?.seek?.(seconds);
   };
-  const rulerBar = (event) => Math.max(0, Math.min(preview.barCount - 1, Math.floor(seekRatio(event) * preview.barCount)));
+  const rulerBar = (event) => barAt(preview, seekSeconds(preview, seekRatio(event)));
   const selectLoop = (start, end) => {
     setRange([start, end]);
-    setClock((prev) => ({ ...prev, position: start * preview.barSeconds }));
+    setClock((prev) => ({ ...prev, position: timeAt(start) }));
     controls?.setLoop?.([start, end]);
-    controls?.seek?.(start * preview.barSeconds);
+    controls?.seek?.(timeAt(start));
   };
   const seekFromEvent = (event) => {
     if (suppressClick.current && event.currentTarget.getAttribute('aria-label') === 'Song ruler') {
@@ -386,9 +387,9 @@ export default function StudioDeck({
   };
 
   const bar = preview.readable ? barAt(preview, clock.position) : 0;
-  const beatsPerBar = preview.readable ? Math.max(1, Math.round((preview.barSeconds * preview.bpm) / 60)) : 4;
+  const beatsPerBar = score?.meters?.[bar] ?? (preview.readable ? Math.max(1, Math.round((preview.barSeconds * preview.bpm) / 60)) : 4);
   const beat = preview.readable
-    ? Math.min(beatsPerBar, Math.floor(((clock.position / preview.barSeconds) - bar) * beatsPerBar) + 1)
+    ? Math.min(beatsPerBar, Math.floor(((clock.position - timeAt(bar)) / (timeAt(bar + 1) - timeAt(bar))) * beatsPerBar) + 1)
     : 1;
   const playhead = preview.readable && preview.seconds
     ? `${Math.min(100, Math.max(0, (clock.position / preview.seconds) * 100))}%`
@@ -397,7 +398,7 @@ export default function StudioDeck({
   const seekOneBar = (step) => {
     if (!preview.readable) return;
     const next = Math.min(preview.barCount - 1, Math.max(0, bar + step));
-    seekTo(next * preview.barSeconds);
+    seekTo(timeAt(next));
   };
 
   const onSeekKeyDown = (event) => {
@@ -467,7 +468,7 @@ export default function StudioDeck({
     <div role="region" aria-label="Song player" className="contents" {...noPointerFocusSurfaceProps}>
       <section data-deck="transport" className={`${CARD} order-1 space-y-3 @4xl:order-none`}>
         <div className="flex flex-wrap justify-between gap-x-4 gap-y-2">
-          <Stat label="BPM" name="Tempo">{preview.bpm ? Math.round(preview.bpm) : '—'}</Stat>
+          <Stat label="BPM" name="Tempo">{preview.bpm ? Math.round(score?.tempos?.[bar] ?? preview.bpm) : '—'}</Stat>
           <Stat label="Bars" name="Bar count">{preview.readable && !preview.timed ? preview.barCount : '—'}</Stat>
           <Stat label="Length" name="Song length">{preview.seconds ? minutesLabel(preview.seconds) : '—'}</Stat>
           <Stat label="Loop" name="Loop count">{clock.loops}</Stat>
@@ -554,6 +555,15 @@ export default function StudioDeck({
       <section data-deck="lanes" className={`${CARD} @container order-3 @4xl:order-none`}>
         {preview.readable ? (
           <div ref={lanesRef} className="space-y-1">
+            {score?.sections && (
+              <div className="flex flex-wrap gap-1">
+                {score.sections.map(({ name, start }) => (
+                  <button key={start} type="button" className={`${GHOST_BTN} max-w-full break-all`} onClick={() => seekTo(timeAt(start))}>
+                    {start + 1} · {name}
+                  </button>
+                ))}
+              </div>
+            )}
             {canLoop && (
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <button type="button" className={GHOST_BTN} aria-pressed={!!loop} onClick={() => loop ? setRange(null) : selectLoop(bar, Math.min(bar + 4, preview.barCount))}>
@@ -598,13 +608,13 @@ export default function StudioDeck({
                   selectLoop(Math.min(start, end), Math.max(start, end) + 1);
                 }}
               >
-                {loop && <span aria-hidden="true" className="absolute inset-y-0 bg-port-accent/30" style={{ left: `${100 * loop[0] / preview.barCount}%`, width: `${100 * (loop[1] - loop[0]) / preview.barCount}%` }} />}
+                {loop && <span aria-hidden="true" className="absolute inset-y-0 bg-port-accent/30" style={{ left: `${100 * timeAt(loop[0]) / preview.seconds}%`, width: `${100 * (timeAt(loop[1]) - timeAt(loop[0])) / preview.seconds}%` }} />}
                 {Array.from({ length: Math.ceil(preview.barCount / rulerStep) }, (_, index) => index * rulerStep).map((at) => (
                   <span
                     key={at}
                     aria-hidden="true"
                     className="absolute top-0 border-l border-port-border pl-1 font-mono text-[10px] leading-4 text-gray-500"
-                    style={{ left: `${(at / preview.barCount) * 100}%` }}
+                    style={{ left: `${(preview.barTimes ? timeAt(at) / preview.seconds : at / preview.barCount) * 100}%` }}
                   >
                     {preview.timed ? at : at + 1}
                   </span>

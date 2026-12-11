@@ -20,6 +20,7 @@ describe('PlanShotList', () => {
     const counts = screen.getByRole('region', { name: 'Shot list' }).textContent;
     expect(counts).toMatch(/^2 shots cover 0:10/);
     expect(counts).toContain('0:02.50 before the song');
+    expect(screen.getByRole('link', { name: 'Compose · Shot transitions' })).toHaveAttribute('href', '/music/code/synth');
   });
 
   // Uniquely catches a split's copied row speaking for its pieces, and the list naming a shot by a position its card doesn't use.

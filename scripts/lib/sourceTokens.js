@@ -317,17 +317,46 @@ const ASSET_URL_TOKENS = [
   [6, 'p', '.'], [7, 'id', 'meta'], [8, 'p', '.'], [9, 'id', 'url'], [10, 'p', ')'],
 ];
 
+// Both a local binding and an immediately called createRequire return a loader.
+function literalRequires(tokens) {
+  const names = new Set(['require']);
+  const calls = [];
+  const factories = new Set();
+  const open = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token.t === 'id' && token.v === 'createRequire' && !isMember(tokens, i)
+      && tokens[i + 1]?.v === '(') {
+      factories.add(i + 1);
+      if (tokens[i - 1]?.v === '=' && tokens[i - 2]?.t === 'id') names.add(tokens[i - 2].v);
+    }
+    if (token.t !== 'p') continue;
+    if (token.v === '(') open.push(i);
+    if (token.v === ')' && factories.has(open.pop())) calls.push(i + 1);
+    if (token.v === '(' && tokens[i - 1]?.t === 'id' && !isMember(tokens, i - 1)) calls.push(i);
+  }
+  return calls.flatMap((i) => {
+    if (tokens[i]?.t !== 'p' || tokens[i].v !== '(' || (tokens[i - 1]?.v !== ')' && !names.has(tokens[i - 1]?.v))) return [];
+    const literal = literalArgument(tokens[i + 1]);
+    const comma = tokens[i + 2]?.t === 'p' && tokens[i + 2].v === ',';
+    const end = tokens[i + (comma ? 3 : 2)];
+    return literal?.startsWith('.') && end?.t === 'p' && end.v === ')' ? [literal] : [];
+  });
+}
+
 /**
  * Static and deferred ES imports, including executable template expressions,
  * plus the literal specifiers of `vi.mock`-family calls (`mocked`). Opt in
- * to relative URL constructor scanning with `includeAssetUrls`.
+ * to relative URL constructors or literal CommonJS loads with the corresponding flags.
  */
-export function moduleImports(src, { jsx = true, includeAssetUrls = false } = {}) {
+export function moduleImports(src, { jsx = true, includeAssetUrls = false, includeRequires = false } = {}) {
   const tokens = tokenize(src, new Set(), { jsx });
   const statics = [];
   const deferred = [];
   const mocked = [];
   const assetUrls = [];
+  const requires = [];
+  const scanRequires = includeRequires && /\b(?:require|createRequire)\b/.test(src);
   let computed = false;
   const scan = (stream) => {
     // Static declarations do not nest inside an expression; their braces only
@@ -340,6 +369,7 @@ export function moduleImports(src, { jsx = true, includeAssetUrls = false } = {}
       if (token.v === '}' && stack.length) match[stack.pop()] = i;
     });
     statics.push(...staticEdges(stream, match));
+    if (scanRequires) requires.push(...literalRequires(stream));
     for (let i = 0; i < stream.length; i += 1) {
       const token = stream[i];
       if (token.t === 'tpl') {
@@ -368,7 +398,7 @@ export function moduleImports(src, { jsx = true, includeAssetUrls = false } = {}
     }
   };
   scan(tokens);
-  return { statics, deferred, mocked, computed, ...(includeAssetUrls && { assetUrls }) };
+  return { statics, deferred, mocked, computed, ...(includeAssetUrls && { assetUrls }), ...(includeRequires && { requires }) };
 }
 
 // Vitest registry calls that can hand a suite the real module behind a mock, or replace its mock later.

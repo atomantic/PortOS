@@ -392,7 +392,12 @@ export default function SoftwareTab() {
     else if (completed) toast.success(`Updated ${completed} of ${rows.length}`);
   };
 
-  const cancelBatch = () => batchAbort.current?.abort();
+  const cancelBatch = () => {
+    const controller = batchAbort.current;
+    if (!controller) return;
+    controller.abort();
+    setBatch((current) => current ? { ...current, stopping: true } : current);
+  };
 
   if (loading && !data) {
     return <div className="flex items-center gap-2 p-4 text-sm text-gray-400"><BrailleSpinner /> Reading installed software…</div>;
@@ -459,8 +464,8 @@ export default function SoftwareTab() {
       )}
       {batch && (
         <p className="flex flex-wrap items-center gap-2 rounded border border-port-accent/30 bg-port-accent/10 px-3 py-2 text-xs text-port-accent" aria-live="polite">
-          <BrailleSpinner /> Updating {batch.index} of {batch.total}: {batch.name}…
-          <button type="button" onClick={cancelBatch} className="min-h-[32px] rounded border border-port-accent/40 px-2 text-gray-200 hover:text-white">Cancel</button>
+          <BrailleSpinner /> {batch.stopping ? `Stopping after ${batch.name} finishes…` : `Updating ${batch.index} of ${batch.total}: ${batch.name}…`}
+          <button type="button" onClick={cancelBatch} disabled={batch.stopping} className="min-h-[32px] rounded border border-port-accent/40 px-2 text-gray-200 hover:text-white disabled:opacity-50">Cancel</button>
         </p>
       )}
       {restarting && <p className="rounded border border-port-warning/30 bg-port-warning/10 px-3 py-2 text-xs text-port-warning">Updating. PortOS restarts to finish and this page reloads when it is back.</p>}

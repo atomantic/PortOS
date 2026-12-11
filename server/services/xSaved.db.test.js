@@ -171,6 +171,55 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     }
   });
 
+  it('paginates only the selected tab and counts every visible saved post', async () => {
+    const account = randomUUID();
+    const base = `/api/x/accounts/${account}/saved`;
+    const app = express();
+    app.use('/api/x', xRoutes);
+    app.use(errorMiddleware);
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example paging', $2)", [account, `page${handle}`.slice(0, 15)]);
+    try {
+      await query(
+        `INSERT INTO x_saved_posts (account_id, remote_id, sources, state, first_seen_at)
+         SELECT $1, (id + 1000)::text, ARRAY['bookmark'], 'baseline',
+           TIMESTAMPTZ '2026-01-02T00:00:00Z' + CASE WHEN id > 25 THEN INTERVAL '900 microseconds' ELSE INTERVAL '100 microseconds' END
+         FROM generate_series(1, 250) id`,
+        [account],
+      );
+      await query(
+        `INSERT INTO x_saved_posts (account_id, remote_id, sources, state, first_seen_at)
+         SELECT $1, id::text, ARRAY['bookmark'], CASE WHEN id <= 25 THEN 'new' ELSE 'triaging' END, TIMESTAMPTZ '2026-01-01T00:00:00Z'
+         FROM generate_series(1, 30) id`,
+        [account],
+      );
+      await query(
+        `INSERT INTO x_saved_posts (account_id, remote_id, sources, state)
+         VALUES ($1, '31', ARRAY['like'], 'new'), ($1, '32', ARRAY['bookmark'], 'done')`,
+        [account],
+      );
+
+      const counts = { pending: 30, baseline: 250, done: 1, all: 281 };
+      const pending = await request(app).get(`${base}?state=pending`);
+      expect(pending.status).toBe(200);
+      expect(pending.body).toMatchObject({ counts, nextBefore: null });
+      expect(pending.body.posts.map(({ remoteId }) => Number(remoteId)).sort((a, b) => a - b))
+        .toEqual(Array.from({ length: 30 }, (_, index) => index + 1));
+
+      const baseline = await request(app).get(`${base}?state=baseline`);
+      expect(baseline.status).toBe(200);
+      expect(baseline.body).toMatchObject({ counts, nextBefore: '2026-01-02T00:00:00.000900Z/1051' });
+      expect(baseline.body.posts).toHaveLength(200);
+
+      const older = await request(app).get(`${base}?state=baseline&before=${encodeURIComponent(baseline.body.nextBefore)}`);
+      expect(older.status).toBe(200);
+      expect(older.body).toMatchObject({ counts, nextBefore: null });
+      const baselineIds = [...baseline.body.posts, ...older.body.posts].map(({ remoteId }) => remoteId);
+      expect(baselineIds).toEqual(Array.from({ length: 250 }, (_, index) => String(1250 - index)));
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [account]);
+    }
+  });
+
   it('records a baseline first, then queues one triage task for newly saved posts', async () => {
     await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', $2)`, [accountId, handle]);
     await xSaved.updateSavedWatch(accountId, { enabled: true, sources: ['like'], triage: 'agent' });
@@ -196,6 +245,34 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     const [a, b] = await Promise.all([xSaved.checkSavedPosts(accountId), xSaved.checkSavedPosts(accountId, { trigger: 'schedule' })]);
     expect(b).toBe(a);
     expect(browser.executeXBrowserRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the first known save in each feed to distinguish fresh saves from deeper history', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example depth', 'example_depth')", [other]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like', 'bookmark'], triage: 'manual' });
+      let likes = ['122', '124'];
+      const bookmarks = ['126'];
+      browser.executeXBrowserRead.mockImplementation(async (_name, { kind }) => ({
+        posts: (kind === 'like' ? likes : bookmarks).map(post),
+      }));
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 0, baseline: 3 });
+
+      likes = ['126', '121', '122', '123', '124', '125'];
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 2, baseline: 2 });
+      const idsInState = async (state) => (await xSaved.listSavedPosts(other, { state })).map(row => row.remoteId).sort();
+      expect(await idsInState('new')).toEqual(['121', '126']);
+      expect(await idsInState('baseline')).toEqual(['122', '123', '124', '125']);
+      const [shared] = await xSaved.listSavedPosts(other, { remoteId: '126' });
+      expect(shared.sources.sort()).toEqual(['bookmark', 'like']);
+
+      likes = ['127', '128'];
+      expect(await xSaved.checkSavedPosts(other)).toMatchObject({ added: 2, baseline: 0 });
+      expect(await idsInState('new')).toEqual(['121', '126', '127', '128']);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
   });
 
   it('retains independent frontiers, refreshes the bounded scan, and preserves existing saves', async () => {
@@ -667,7 +744,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     const [done, reuse] = await Promise.all([
       xSaved.queueSavedPostRender(accountId, '950', image), xSaved.queueSavedPostRender(accountId, '950', video),
     ]);
-    expect(done).toEqual({ status: 'queued', mediaJobId: 'image-test', kind: 'image', link: '/media/history' });
+    expect(done).toEqual({ status: 'queued', mediaJobId: 'image-test', kind: 'image', backend: 'local', link: '/media/history' });
     expect(reuse).toEqual({ ...done, status: 'already-queued' });
     expect(render.executeImageGenerate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'local', prompt: image.prompt }), {}, { mindResearch: true, mindMediaOrigin: { accountId } });
     expect(render.submitVideoGenJob).not.toHaveBeenCalled();
@@ -675,13 +752,25 @@ describe.skipIf(!runDb)('saved X post watch', () => {
 
     const pending = (await xSaved.listMindSavedPosts()).posts.find(row => row.remoteId === '950');
     expect(pending).toMatchObject({ allowMindRenders: true,
-      actions: [{ action: 'render-image', actor: 'mind', ref: { mediaJobId: 'image-test' } }] });
+      actions: [{ action: 'render-image', actor: 'mind', ref: { mediaJobId: 'image-test', kind: 'image', backend: 'local' } }] });
 
     await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/951');
     await expect(xSaved.queueSavedPostRender(accountId, '951', video)).resolves.toMatchObject({ mediaJobId: 'video-test', kind: 'video' });
     expect(render.submitVideoGenJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       backend: 'local', mode: 'text', fps: 24, numFrames: 97, prompt: video.prompt,
     }), {}, { mindResearch: true, mindMediaOrigin: { accountId } });
+  });
+
+  it('keeps the hosted backend on the saved draft receipt', async () => {
+    cosState.getConfig.mockResolvedValueOnce({ persistentMindWakeSignals: { mediaPolicy: { image: { fal: 'allow' } } } });
+    await xSaved.updateSavedWatch(accountId, { triage: 'mind', allowMindRenders: true, allowMindHostedRenders: true });
+    await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/953');
+    render.executeImageGenerate.mockResolvedValue({ body: { jobId: 'hosted-image' } });
+
+    await xSaved.queueSavedPostRender(accountId, '953', { kind: 'image', backend: 'fal', prompt: 'An original paper greenhouse' });
+
+    const post = (await xSaved.listMindSavedPosts()).posts.find(row => row.remoteId === '953');
+    expect(post.actions).toMatchObject([{ action: 'render-image', ref: { mediaJobId: 'hosted-image', kind: 'image', backend: 'fal' } }]);
   });
 
   it('offers one Grok proposal without requiring unattended hosted rendering', async () => {

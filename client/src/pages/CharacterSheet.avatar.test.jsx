@@ -74,6 +74,14 @@ describe('Character avatar generation', () => {
     expect(toast.error).toHaveBeenCalledWith('Example render failure');
   });
 
+  it('keeps the previous avatar and enables Render when the queue cancels the job', async () => {
+    await startRender();
+    await emit('image-gen:canceled', { generationId: 'job-1' });
+    expect(avatar()).toHaveAttribute('src', CHARACTER.avatarPath);
+    expect(button()).toBeEnabled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it('applies a completion that arrives before the request resolves', async () => {
     let respond;
     generateAvatar.mockReturnValue(new Promise((resolve) => { respond = resolve; }));

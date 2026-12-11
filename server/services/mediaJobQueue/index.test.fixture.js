@@ -124,6 +124,7 @@ export const stubs = {
   cancelTopazUpscale: vi.fn(() => true),
   runVideoStitch: vi.fn(() => new Promise(() => {})),
   runVideoVertical: vi.fn(() => new Promise(() => {})),
+  cancelVideoVertical: vi.fn(),
   cancelVideoStitch: vi.fn(),
   runContinuityAudit: vi.fn(() => new Promise(() => {})),
   runSharingCopy: vi.fn(async () => ({})),
@@ -195,7 +196,7 @@ vi.mock('../continuityAudit/runAudit.js', () => ({
 
 vi.mock('../videoGen/verticalJob.js', () => ({
   runVideoVertical: (...args) => stubs.runVideoVertical(...args),
-  cancel: () => false,
+  cancel: (...args) => stubs.cancelVideoVertical(...args),
 }));
 
 vi.mock('../videoGen/stitchJob.js', () => ({
@@ -338,6 +339,7 @@ beforeEach(async () => {
   stubs.runVideoErase.mockImplementation(() => new Promise(() => {}));
   stubs.runTopazUpscale.mockImplementation(() => new Promise(() => {}));
   stubs.cancelTopazUpscale.mockReturnValue(true);
+  stubs.cancelVideoVertical.mockReturnValue(false);
   stubs.runVideoStitch.mockImplementation(() => new Promise(() => {}));
   stubs.runVideoVertical.mockImplementation(() => new Promise(() => {}));
   if (moduleGraphDirty) await importFresh();

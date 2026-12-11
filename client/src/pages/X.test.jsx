@@ -182,7 +182,7 @@ describe('X page', () => {
     expect(screen.getByText(/does not sign you into a different X account/)).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Likes & bookmarks' }));
     expect(await screen.findByRole('heading', { name: /Act on what @example_user likes/ })).toBeInTheDocument();
-    expect(api.getXSaved).toHaveBeenCalledWith(account.id, {}, { silent: true });
+    expect(api.getXSaved).toHaveBeenCalledExactlyOnceWith(account.id, { state: 'pending' }, { silent: true, signal: expect.any(AbortSignal) });
     expect(api.getXPosts).not.toHaveBeenCalledWith(disabled.id, expect.anything());
   });
 

@@ -4,11 +4,14 @@ import { taskPath } from '../cos/crossLinks.js';
 import { Bookmark, Code, ExternalLink, Heart, Image, Plus, RefreshCw, Video } from '../icons';
 import { addXSaved, checkXSaved, getXSaved, refreshXSavedPost, runXSavedAction, updateXSavedPost, updateXSavedWatch } from '../../services/apiX.js';
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
+import { usePagedCollection } from '../../hooks/usePagedCollection';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import TabPills from '../ui/TabPills';
 import CollapsibleText from '../ui/CollapsibleText';
+import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import BrailleSpinner from '../BrailleSpinner';
-import { formatDateTime } from '../../lib/formatters';
+import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
+import { capitalize, formatCount, formatDateTime } from '../../lib/formatters';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS } from '../../lib/xSavedPosts.js';
 
@@ -52,14 +55,19 @@ function ActionResult({ entry, busy, onRetry }) {
   let label = status.label;
   if (ref.mediaJobId && entry.status === 'done') label = 'Queued';
   if (entry.action === 'research-software' && entry.status === 'pending') label = 'Pending';
+  const backend = GENERATION_MODE_LABELS[ref.backend] || ref.backend;
+  const actionLabel = ref.mediaJobId
+    ? (backend ? `${backend} ${ref.kind} draft` : `${capitalize(ref.kind)} draft`)
+    : X_SAVED_ACTION_LABELS[entry.action] || entry.action;
   const link = ref.boardId ? { to: `/mood-boards/${ref.boardId}`, label: 'Open mood board' }
     : ref.videoId && entry.status !== 'failed' ? { to: '/devtools/video-download', label: 'Open video downloads' }
       : ref.mediaJobId ? { to: '/media/history', label: 'Open Media History' }
-        : ref.taskId ? { to: taskPath(ref.taskId), label: 'Open CoS task' } : null;
+        : ref.proposalId ? { to: `/review/${encodeURIComponent(`media:${ref.proposalId}`)}?view=all`, label: 'Review proposal' }
+          : ref.taskId ? { to: taskPath(ref.taskId), label: 'Open CoS task' } : null;
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
       <span className={status.className}>{label}</span>
-      <span className="text-gray-300">{X_SAVED_ACTION_LABELS[entry.action] || (ref.mediaJobId ? `Local ${ref.kind} draft` : entry.action)}</span>
+      <span className="text-gray-300">{actionLabel}</span>
       <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
       {study && <Link className="text-port-accent hover:underline" to={`/media/history?preview=${encodeURIComponent(`video:${study.videoHistoryId}`)}`}>Open test render</Link>}
       {link && <Link className="text-port-accent hover:underline" to={link.to}>{link.label}</Link>}
@@ -232,55 +240,59 @@ function SavedPostCard({ post, busy, refreshing, boards, onAction, onState, onRe
 export default function XSavedPanel({ account }) {
   const accountId = account.id;
   const [watch, setWatch] = useState(null);
-  const [posts, setPosts] = useState([]);
-  const [read, setRead] = useState({ status: 'loading', error: '' });
+  const [counts, setCounts] = useState(null);
   const [filter, setFilter] = useState('pending');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [url, setUrl] = useState('');
   const [boards, setBoards] = useState([]);
-  const loadRef = useRef(0);
   const urlId = useId();
   const intervalId = useId();
   const triageId = useId();
   const filterId = useId();
   const replyFilterHelpId = useId();
 
-  const load = useCallback(async (refresh = false) => {
-    const requestId = ++loadRef.current;
-    if (!refresh) setRead({ status: 'loading', error: '' });
-    try {
-      const result = await getXSaved(accountId, {}, { silent: true });
-      if (loadRef.current !== requestId) return;
-      setWatch(result.watch);
-      setPosts(result.posts || []);
-      setRead({ status: 'ready', error: '' });
-    } catch (err) {
-      if (loadRef.current !== requestId) return;
-      setRead((previous) => (refresh && previous.status === 'ready' ? previous : { status: 'error', error: err.message || 'Could not load saved posts.' }));
-    }
-  }, [accountId]);
+  const fetchPage = useCallback(async ({ cursor, signal }) => {
+    const query = filter === 'all' ? {} : { state: filter };
+    if (cursor) query.before = cursor;
+    const { watch, posts, counts, nextBefore } = await getXSaved(accountId, query, { silent: true, signal });
+    return { items: posts.map((post) => ({ ...post, id: post.remoteId })), meta: { watch, counts }, nextCursor: nextBefore };
+  }, [accountId, filter]);
+  const { items, meta, loaded, loading, error: listError, hasMore, loadMore, refreshFirst, setItems } = usePagedCollection(fetchPage, {
+    replaceOnRefresh: true,
+  });
+  const activeView = useRef({ filter, refreshFirst });
+  activeView.current = { filter, refreshFirst };
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (meta) {
+      setWatch(meta.watch);
+      setCounts(meta.counts);
+    }
+  }, [meta]);
   useEffect(() => {
     listMoodBoardNames({ silent: true }).then((result) => setBoards(Array.isArray(result) ? result : []), () => setBoards([]));
   }, []);
   useSocketEvent('x:changed', (payload) => {
-    if (payload?.accountId == null || payload.accountId === accountId) void load(true);
-  }, { reconcile: () => void load(true) });
+    if (payload?.accountId == null || payload.accountId === accountId) void refreshFirst();
+  }, { reconcile: () => void refreshFirst() });
 
   const act = (key, promise, onSuccess) => {
     setBusy(key);
     setError('');
     setNotice('');
-    promise.then(onSuccess, (err) => { setError(err.message); void load(true); }).finally(() => setBusy(''));
+    promise.then(onSuccess, (err) => { setError(err.message); void activeView.current.refreshFirst(); }).finally(() => setBusy(''));
   };
-  const replacePost = (next) => setPosts((previous) => previous.map((post) => (post.remoteId === next.remoteId ? next : post)));
+  const replacePost = (next) => setItems((previous) => (
+    matchesFilter(next, activeView.current.filter)
+      ? previous.map((post) => post.id === next.remoteId ? { ...next, id: post.id } : post)
+      : previous.filter((post) => post.id !== next.remoteId)
+  ));
 
   const saveWatch = (updates) => act('watch', updateXSavedWatch(accountId, updates, { silent: true }), (result) => {
     setWatch(result);
-    if (updates.ignoreReplyLikes !== undefined || updates.ignoreOwnReplyLikes !== undefined) void load(true);
+    if (updates.ignoreReplyLikes !== undefined || updates.ignoreOwnReplyLikes !== undefined) void activeView.current.refreshFirst();
   });
   const toggleSource = (source) => {
     const sources = watch.sources.includes(source) ? watch.sources.filter((value) => value !== source) : [...watch.sources, source];
@@ -293,36 +305,42 @@ export default function XSavedPanel({ account }) {
       result.triage?.mode === 'mind' && result.added ? `They wait in the Persistent Mind's queue${result.triage.woke ? ', and it was woken' : ' for its next wake'}.` : '',
       result.baseline ? `Recorded ${result.baseline} post(s) you had already saved; new saves from now on go through the checklist.` : '',
     ].filter(Boolean).join(' '));
-    void load(true);
+    void activeView.current.refreshFirst();
   });
   const addPost = (event) => {
     event.preventDefault();
     if (!url.trim()) return;
     act('add', addXSaved(accountId, url.trim(), { silent: true }), (post) => {
       setUrl('');
+      if (activeView.current.filter === 'pending' && matchesFilter(post, 'pending')) {
+        void setItems((previous) => [{ ...post, id: post.remoteId }, ...previous.filter((candidate) => candidate.id !== post.remoteId)]);
+      }
       setFilter('pending');
-      setPosts((previous) => [post, ...previous.filter((candidate) => candidate.remoteId !== post.remoteId)]);
     });
   };
   const runAction = (post, input) => act(`post-${post.remoteId}`, runXSavedAction(accountId, post.remoteId, input, { silent: true }), ({ post: next, result }) => {
-    replacePost(next);
+    void replacePost(next);
     let outcome = 'done.';
     if (result?.status === 'pending') {
-      outcome = input.action === 'download-video' ? 'started. It shows Done once the video is in the library.' : 'CoS task queued.';
+      if (input.action === 'download-video') outcome = 'started. It shows Done once the video is in the library.';
+      else if (input.action === 'study-video-style') outcome = 'study task queued. The entry updates when the task finishes.';
+      else outcome = 'CoS task queued.';
     }
     setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: ${outcome}`);
   });
   const refreshPost = (post) => act(`refresh-${post.remoteId}`, refreshXSavedPost(accountId, post.remoteId, { silent: true }), (next) => {
-    replacePost(next);
+    void replacePost(next);
     setNotice('Saved post preview refreshed.');
   });
   const setState = (post, state) => act(`post-${post.remoteId}`, updateXSavedPost(accountId, post.remoteId, { state }, { silent: true }), replacePost);
 
-  if (read.status === 'loading') return <div className="text-sm text-gray-400"><BrailleSpinner text="Loading saved posts…" /></div>;
-  if (read.status === 'error') return <div role="alert" className="rounded border border-port-error p-3 text-sm text-port-error">{read.error} <button type="button" className={secondaryButton} onClick={() => load()}>Retry</button></div>;
+  const loadingPosts = <div className="mt-4 text-sm text-gray-400"><BrailleSpinner text="Loading saved posts…" /></div>;
+  const pageControls = (listError || (loaded && (hasMore || loading))) && (
+    <InfiniteScrollFooter hasMore={hasMore} loading={loading} error={listError} onLoadMore={loadMore} autoLoad={false} label="Load older" />
+  );
 
-  const visible = posts.filter((post) => matchesFilter(post, filter));
-  const pendingCount = posts.filter((post) => matchesFilter(post, 'pending')).length;
+  if (!watch) return listError ? pageControls : loadingPosts;
+
   return (
     <div className="space-y-4">
       <section className="rounded border border-port-border bg-port-card p-4">
@@ -405,21 +423,27 @@ export default function XSavedPanel({ account }) {
         {notice && <p role="status" className="mt-3 text-sm text-port-success">{notice}</p>}
       </section>
       <section className="rounded border border-port-border bg-port-card p-4">
-        <TabPills tabs={FILTERS.map((entry) => (entry.id === 'pending' ? { ...entry, label: `${entry.label} (${pendingCount})` } : entry))} activeTab={filter} onChange={setFilter} mobileCompact mobileSelectId={filterId} ariaLabel="Saved post filter" />
-        {!visible.length
-          ? <p className="mt-4 text-sm text-gray-500">{filter === 'pending' ? 'Nothing waiting. New likes and bookmarks show up here.' : 'No posts here.'}</p>
-          : <div className="mt-4 space-y-3">{visible.map((post) => (
-            <SavedPostCard
-              key={post.remoteId}
-              post={post}
-              boards={boards}
-              busy={Boolean(busy)}
-              refreshing={busy === `refresh-${post.remoteId}`}
-              onAction={runAction}
-              onState={setState}
-              onRefresh={refreshPost}
-            />
-          ))}</div>}
+        <TabPills tabs={FILTERS.map((entry) => ({
+          ...entry,
+          label: counts?.[entry.id] == null ? entry.label : `${entry.label} (${formatCount(counts[entry.id])})`,
+        }))} activeTab={filter} onChange={setFilter} mobileCompact mobileSelectId={filterId} ariaLabel="Saved post filter" />
+        {loaded
+          ? items.length
+            ? <div className="mt-4 space-y-3">{items.map((post) => (
+              <SavedPostCard
+                key={post.id}
+                post={post}
+                boards={boards}
+                busy={Boolean(busy)}
+                refreshing={busy === `refresh-${post.remoteId}`}
+                onAction={runAction}
+                onState={setState}
+                onRefresh={refreshPost}
+              />
+            ))}</div>
+            : <p className="mt-4 text-sm text-gray-500">{filter === 'pending' ? 'Nothing waiting. New likes and bookmarks show up here.' : 'No posts here.'}</p>
+          : !listError && loadingPosts}
+        {pageControls}
       </section>
     </div>
   );

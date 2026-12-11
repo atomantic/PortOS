@@ -107,6 +107,12 @@ describe('repository discovery from the CLI', () => {
     expect(all.stdout).toContain(hit.stdout);
   });
 
+  it('finds navigation commands by shared aliases and keywords while printing the usual row', () => {
+    const hit = run('--nav', 'slack');
+    expect(hit.status, hit.stderr).toBe(0);
+    expect(hit.stdout.trim()).toBe('nav.messages.config — /messages/config — Comms — Config');
+  });
+
   it('prints the same ownership patterns for an area ID and a file it owns', () => {
     const byId = run('--area', 'post');
     const byFile = run('--area', '.\\client\\src\\pages\\Post.jsx');
@@ -117,12 +123,37 @@ describe('repository discovery from the CLI', () => {
     expect(byFile.stdout).toBe(byId.stdout);
   });
 
-  it.each([['--routes', 'catalogCliMissingProbe'], ['--nav', 'catalogCliMissingProbe'], ['--area', 'AGENTS.md']])(
+  it.each([['--routes', 'catalogCliMissingProbe'], ['--nav', 'catalogCliMissingProbe']])(
     'exits 1 when %s finds no match',
     (...args) => {
       const result = run(...args);
       expect(result.status, result.stderr).toBe(1);
       expect(result.stdout).toBe('');
+    },
+  );
+
+  it.each([
+    ['server/services/xSaved.js', 'x — X'],
+    ['server/services/persistent/persistentMindAdapter.js', 'cos — Chief of Staff'],
+  ])('prints the owner of %s', (file, owner) => {
+    const result = run('--area', file);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.split('\n')[0]).toBe(owner);
+  });
+
+  it('identifies tracked files shared across feature areas', () => {
+    const result = run('--area', 'AGENTS.md');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe('shared code: no feature area (server/lib/featureAreas.js)');
+  });
+
+  it.each(['server/services/xSavedNotTracked.js', 'server/services/persistent', 'server/services/xSaved*', '../outside.js'])(
+    'reports %s as an invalid tracked-file lookup',
+    (file) => {
+      const result = run('--area', file);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe('');
+      expect(result.stderr.trim()).toBe(`Not a tracked file: ${JSON.stringify(file)}`);
     },
   );
 
