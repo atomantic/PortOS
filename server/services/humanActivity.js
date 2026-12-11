@@ -702,8 +702,8 @@ const MESSAGE_THREAD_CONVERSATION_SQL = `CASE
   WHEN ${MESSAGE_THREAD_RAW_ID_SQL} = '' THEN ''
   WHEN NULLIF(account_id, '') IS NOT NULL THEN jsonb_build_array(account_id, ${MESSAGE_THREAD_RAW_ID_SQL})::text
   ELSE ${MESSAGE_THREAD_RAW_ID_SQL} END`;
-// Signal shares conversation identifiers with its existing Desktop import and privacy routes.
-const MESSAGE_THREAD_SOURCES = MESSAGE_ACCOUNT_TYPES.filter(type => type !== 'signal');
+// Signal and WhatsApp share their conversation selectors with their respective importers.
+const MESSAGE_THREAD_SOURCES = MESSAGE_ACCOUNT_TYPES.filter(type => type !== 'signal' && type !== 'whatsapp');
 const CONVERSATION_ID_SQL = `CASE WHEN source = 'whatsapp' THEN ${WHATSAPP_CONVERSATION_SQL}
   WHEN source = 'discord' THEN ${DISCORD_CONVERSATION_SQL}
   WHEN source IN (${MESSAGE_THREAD_SOURCES.map((s) => `'${s}'`).join(', ')}) THEN ${MESSAGE_THREAD_CONVERSATION_SQL}

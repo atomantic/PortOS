@@ -171,10 +171,13 @@ describe('trusted rebuild allowlist', () => {
   // Signal snapshot loader uses. A missing prebuild fails that capture closed
   // (setup error) instead of compiling during install.
   const SIGNAL_SQLCIPHER_PREBUILD = ['better-sqlite3-multiple-ciphers'];
+  // Baileys' preinstall checks Node >=20, already required by PortOS. Its transitive
+  // protobufjs postinstall only warns about dependency version ranges. Neither builds an artifact.
+  const WHATSAPP_DIAGNOSTIC_HOOKS = ['@whiskeysockets/baileys', 'protobufjs'];
   const DELIBERATELY_UNBUILT = {
     root: FSEVENTS_STALE_FLAG,
     client: FSEVENTS_STALE_FLAG,
-    server: [...FSEVENTS_STALE_FLAG, ...SIGNAL_SQLCIPHER_PREBUILD]
+    server: [...FSEVENTS_STALE_FLAG, ...SIGNAL_SQLCIPHER_PREBUILD, ...WHATSAPP_DIAGNOSTIC_HOOKS]
   };
 
   it.each(WORKSPACES)('%s: rebuild governance entries exist in its lockfile', (label) => {

@@ -67,6 +67,30 @@ vi.mock('../lib/childProcess.js', async (importOriginal) => {
   };
 });
 
+const whatsapp = vi.hoisted(() => ({ sockets: [], numbers: [] }));
+vi.mock('@whiskeysockets/baileys', async (importOriginal) => {
+  const actual = await importOriginal();
+  const { EventEmitter } = await import('node:events');
+  return { ...actual, makeWASocket: vi.fn(({ auth, logger }) => {
+    expect(logger.level).toBe('silent');
+    const ev = new EventEmitter();
+    const socket = {
+      auth, ev, end: vi.fn(), logout: vi.fn(), sendMessage: vi.fn(),
+      connect: async () => {
+        if (!auth.creds.me) {
+          ev.emit('connection.update', { qr: 'example-local-pairing-code' });
+          const number = whatsapp.numbers.shift();
+          await new Promise(resolve => { socket.scan = resolve; });
+          ev.emit('creds.update', { me: { id: number + ':1@s.whatsapp.net' } });
+        }
+        ev.emit('connection.update', { connection: 'open' });
+      },
+    };
+    whatsapp.sockets.push(socket);
+    return socket;
+  }) };
+});
+
 const signal = vi.hoisted(() => ({ channels: [], accounts: [], pending: [], calls: [] }));
 const SIGNAL_URI = 'sgnl://linkdevice?uuid=example&pub_key=example';
 vi.mock('../services/messageBridges/signalDaemon.js', () => ({
@@ -397,6 +421,83 @@ describe('Messages chat bridge routes', () => {
     const unpaired = await request(app).post(`/api/messages/accounts/${account.id}/bridge/unpair`);
     expect(unpaired.body).toMatchObject({ bridge: { paired: false }, bridgeStatus: { status: 'unpaired' } });
     expect(existsSync(join(sessionsDir, `${account.id}.enc`))).toBe(false);
+  });
+
+  it('links independent read-only WhatsApp devices, ingests pushed history and restores encrypted credentials and keys', async () => {
+    const { app } = createApp();
+    const operator = 'Bearer example-operator-session';
+    const accounts = [];
+    for (const number of ['15550100101', '15550100102']) {
+      const account = (await request(app).post('/api/messages/accounts').send({ name: 'Test WhatsApp', type: 'whatsapp' })).body;
+      expect(account).toMatchObject({ canSend: false, isBridge: true });
+      const path = `/api/messages/accounts/${account.id}/bridge/pair`;
+      whatsapp.numbers.push(number);
+      isAuthEnabled.mockResolvedValue(true);
+      const opened = whatsapp.sockets.length;
+      expect((await request(app).post(path).send({ step: 'qr' })).status).toBe(401);
+      expect(whatsapp.sockets).toHaveLength(opened);
+      const qr = await request(app).post(path).set('Authorization', operator).send({ step: 'qr' });
+      expect(qr.body).toMatchObject({ step: 'qr', uri: 'example-local-pairing-code' });
+      expect(qr.headers['cache-control']).toBe('no-store');
+      const socket = whatsapp.sockets.at(-1);
+      socket.scan();
+      const linked = await request(app).post(path).set('Authorization', operator).send({ step: 'finish' });
+      expect(linked.body).toMatchObject({ step: 'done', identity: { handle: '+' + number }, account: { bridgeStatus: { status: 'connected' } } });
+      expect(JSON.stringify(linked.body)).not.toContain('noiseKey');
+      isAuthEnabled.mockResolvedValue(false);
+      accounts.push({ id: account.id, number, socket });
+    }
+
+    const [work, home] = accounts;
+    const inbox = async id => (await request(app).get(`/api/messages/inbox?accountId=${id}`)).body.messages;
+    const message = (id, fromMe = false) => ({
+      key: { remoteJid: '15550100103@s.whatsapp.net', id, fromMe },
+      messageTimestamp: 1796122790, message: { conversation: 'Test message' }, pushName: 'Example contact',
+    });
+    const history = message('history');
+    work.socket.ev.emit('messaging-history.set', { messages: [history, history, message('mine', true)] });
+    work.socket.ev.emit('messages.upsert', { messages: [history, message('live')] });
+    await vi.waitFor(async () => expect((await inbox(work.id)).map(row => row.providerMessageId).sort()).toEqual(['history', 'live']));
+    expect(await inbox(home.id)).toEqual([]);
+    const { recordEvents } = await import('../services/humanActivity.js');
+    const { autoLogTouchpoints } = await import('../services/tribe.js');
+    expect(recordEvents).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({ accountId: work.id, source: 'whatsapp', kind: 'message.sent' }),
+      expect.objectContaining({ accountId: work.id, source: 'whatsapp', kind: 'message.received' }),
+    ]));
+    expect(autoLogTouchpoints).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ channel: 'whatsapp' })]));
+    home.socket.ev.emit('messages.upsert', { messages: [history] });
+    await vi.waitFor(async () => expect(await inbox(home.id)).toHaveLength(1));
+    for (const { id } of accounts) {
+      expect(recordEvents).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({
+        accountId: id, metadata: expect.objectContaining({ chatScope: id + ':' + history.key.remoteJid }),
+      })]));
+    }
+    const row = (await inbox(work.id))[0];
+    const draft = await request(app).post('/api/messages/drafts').send({ accountId: work.id, replyToMessageId: row.id, body: 'Example reply' });
+    expect(draft.status).toBe(201);
+    const path = `/api/messages/drafts/${draft.body.id}`;
+    expect((await request(app).post(`${path}/approve`)).status).toBe(200);
+    const refused = await request(app).post(`${path}/send`);
+    expect(refused.status).toBe(501);
+    expect(refused.body.code).toBe('SEND_NOT_SUPPORTED');
+
+    const secret = Buffer.from('example-private-session-key');
+    await home.socket.auth.keys.set({ session: { example: secret } });
+    const file = join(sessionsDir, `${home.id}.enc`);
+    expect(readFileSync(file, 'utf8')).toMatch(/^v1:/);
+    expect(readFileSync(file, 'utf8')).not.toContain(secret.toString('base64'));
+    await stopMessageBridges();
+    await startMessageBridges(permissiveIo());
+    const restored = whatsapp.sockets.findLast(s => s.auth.creds.me?.id.startsWith(home.number));
+    expect(restored).not.toBe(home.socket);
+    expect(await restored.auth.keys.get('session', ['example'])).toEqual({ example: secret });
+    for (const account of accounts) {
+      expect((await request(app).delete(`/api/messages/accounts/${account.id}`)).status).toBe(204);
+      expect(whatsapp.sockets.some(s => s.auth.creds.me?.id.startsWith(account.number) && s.logout.mock.calls.length)).toBe(true);
+      expect(existsSync(join(sessionsDir, `${account.id}.enc`))).toBe(false);
+    }
+    expect(whatsapp.sockets.every(s => !s.sendMessage.mock.calls.length)).toBe(true);
   });
 
   it('links two Signal accounts, isolates socket deliveries, sends only approved drafts and deletes one login', async () => {
