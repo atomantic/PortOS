@@ -100,7 +100,7 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
       : `${count} suite(s) referencing ${source} beyond the ${RELATED_SUITE_CAP}-suite cap`;
     const remedy = hop === 'text'
       ? 'run the suites that spell it directly with `server/node_modules/.bin/vitest run --configLoader native <files>`; CI runs them'
-      : `run \`${relatedCommand(source)}\` to run the dropped suites; CI runs them`;
+      : `run \`${relatedCommand(source)}\` to run the dropped suites that import it (Vitest does not follow a suite that only mocks it); CI runs them all`;
     uncovered.push({ suite: 'related tests', reason, remedy });
   }
   return uncovered;
