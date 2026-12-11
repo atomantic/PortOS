@@ -464,6 +464,23 @@ describe('pipeline episodeVideo helper', () => {
   });
 });
 
+describe('episode video prompt length', () => {
+  it('refuses a scene prompt over the Creative Director ceiling with its count instead of cutting it', async () => {
+    const { issue } = await seedSeriesAndIssue({ scenes: [{ description: 'w '.repeat(4500) }] });
+    cdCreated.length = 0;
+    await expect(svc.startEpisodeVideoForIssue(issue.id, { force: true }))
+      .rejects.toMatchObject({ code: svc.ERR_EPISODE_PROMPT_TOO_LONG, message: expect.stringMatching(/\/8000 characters/) });
+    expect(cdCreated).toHaveLength(0);
+  });
+
+  it('keeps a long scene prompt whole when it fits', async () => {
+    const { issue } = await seedSeriesAndIssue({ scenes: [{ description: 'w '.repeat(2500) }] });
+    cdCreated.length = 0;
+    await svc.startEpisodeVideoForIssue(issue.id, { force: true });
+    expect(cdCreated).toHaveLength(1);
+  });
+});
+
 describe('episode video boot recovery', () => {
   beforeEach(() => {
     fileStore.clear();

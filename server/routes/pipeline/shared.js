@@ -10,7 +10,7 @@ import * as issuesSvc from '../../services/pipeline/issues.js';
 import * as seasonsSvc from '../../services/pipeline/seasons.js';
 import * as arcPlanner from '../../services/pipeline/arcPlanner.js';
 import * as manuscriptFix from '../../services/pipeline/manuscriptFix.js';
-import { ERR_NO_STORYBOARDS } from '../../services/pipeline/episodeVideo.js';
+import { ERR_NO_STORYBOARDS, ERR_EPISODE_PROMPT_TOO_LONG } from '../../services/pipeline/episodeVideo.js';
 import { ERR_NO_RENDERED_PAGES } from '../../services/pipeline/comicPdf.js';
 import { ERR_NO_VOLUME_COVER, ERR_NO_RENDERED_ISSUES } from '../../services/pipeline/volumePdf.js';
 import { ERR_NO_PROSE } from '../../services/pipeline/proseExport.js';
@@ -34,6 +34,7 @@ const SERVICE_ERROR_STATUS = {
   [manuscriptFix.ERR_NOT_FOUND]: 404,
   PIPELINE_REVIEW_NOT_FOUND: 404,
   [ERR_NO_STORYBOARDS]: 400,
+  [ERR_EPISODE_PROMPT_TOO_LONG]: 400,
   [ERR_NO_RENDERED_PAGES]: 409,
   [ERR_NO_VOLUME_COVER]: 409,
   [ERR_NO_RENDERED_ISSUES]: 409,

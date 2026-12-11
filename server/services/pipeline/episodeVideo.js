@@ -31,6 +31,11 @@ import { getSettings } from '../settings.js';
 import { codedError } from '../../lib/codedError.js';
 
 export const ERR_NO_STORYBOARDS = 'PIPELINE_EPISODE_NO_STORYBOARDS';
+export const ERR_EPISODE_PROMPT_TOO_LONG = 'PIPELINE_EPISODE_PROMPT_TOO_LONG';
+
+// Creative Director scene prompt ceiling (`creativeDirectorValidation.js`). A longer composed
+// prompt is refused with its count, never cut: the scene text sits at the end.
+const CD_PROMPT_MAX = 8000;
 
 const DEFAULT_SCENE_DURATION = 3;
 const MAX_SCENES = 30;
@@ -40,10 +45,13 @@ const CD_NEGATIVE_PROMPT = 'text, watermark, blur, motion blur, low quality';
 // time so callers don't carry a placeholder. Duration is clamped to [1,10] for
 // CD pacing — narrower than the sanitizer's [1,30] storage envelope on purpose.
 function buildCdScene({ sceneId, intent, prompt, durationSecondsRaw, useContinuationFromPrior }) {
+  if (prompt.length > CD_PROMPT_MAX) {
+    throw codedError(`Scene ${sceneId} prompt is ${prompt.length}/${CD_PROMPT_MAX} characters. Shorten the scene description or the characters it features; nothing was truncated.`, ERR_EPISODE_PROMPT_TOO_LONG);
+  }
   return {
     sceneId,
     intent: intent.slice(0, 1000),
-    prompt: prompt.slice(0, 8000),
+    prompt,
     negativePrompt: CD_NEGATIVE_PROMPT,
     durationSeconds: Number.isFinite(durationSecondsRaw)
       ? Math.min(10, Math.max(1, durationSecondsRaw))
@@ -66,7 +74,7 @@ function expandShotsToCdScenes(scene, sceneIdx, shortIssueId, baselinePrompt) {
     const previous = sIdx > 0 ? shots[sIdx - 1] : null;
     const prompt = chains || !previous
       ? basePrompt
-      : appendPreviousShotNote(basePrompt, previous.description || scene.description, { maxLength: 8000 });
+      : appendPreviousShotNote(basePrompt, previous.description || scene.description);
     return buildCdScene({
       sceneId: `iss-${shortIssueId}-s${sceneIdx + 1}-sh${sIdx + 1}`,
       intent: scene.slugline
