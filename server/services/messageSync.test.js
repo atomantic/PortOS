@@ -151,6 +151,16 @@ describe('getMessages', () => {
     expect((await getMessages({ accountId: VALID_UUID })).messages).toMatchObject([{ source: 'gmail' }]);
   });
 
+  it('reports bridge accounts skipped by model triage without widening eligible transports', async () => {
+    listAccounts.mockResolvedValue([{ id: VALID_UUID, type: 'telegram' }, { id: VALID_UUID_2, type: 'teams' }]);
+    readdir.mockResolvedValue([`${VALID_UUID}.json`, `${VALID_UUID_2}.json`]);
+    readFile.mockImplementation(async path => JSON.stringify({ messages: [{ id: path.includes(VALID_UUID) ? 'chat' : 'teams', source: path.includes(VALID_UUID) ? 'telegram' : 'teams', date: '2026-04-02T12:00:00Z' }] }));
+    const triage = await getMessages({ forModel: true });
+    expect(triage).toMatchObject({ messages: [{ id: 'teams' }], chatAccountTypesExcluded: ['telegram'] });
+    expect(readFile).toHaveBeenCalledTimes(1);
+    expect(await getMessages({ accountId: VALID_UUID, forModel: true })).toMatchObject({ messages: [], chatAccountTypesExcluded: ['telegram'] });
+  });
+
   it.each([true, false])('selects pending records before paging and advances the backlog (account=%s)', async (singleAccount) => {
     const caches = new Map([VALID_UUID, VALID_UUID_2].map((id, accountIndex) => [id, {
       messages: Array.from({ length: 101 }, (_, i) => ({

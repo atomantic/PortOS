@@ -361,9 +361,9 @@ export default function InboxTab({ accounts }) {
     setEvaluating(false);
     if (!result) return;
     const count = Object.keys(result.evaluations || {}).length;
-    if (result.googleAccountsExcluded) {
-      toast.warning(count ? `Evaluated ${pluralize(count, 'message')}; Gmail was skipped.` : 'Gmail was skipped. Google Workspace AI access needs a separate Google-approved connector.');
-    } else toast.success(`Evaluated ${pluralize(count, 'message')}`);
+    const skipped = [result.googleAccountsExcluded && 'Gmail', ...(result.chatAccountTypesExcluded || []).map(type => ({ telegram: 'Telegram', slack: 'Slack', signal: 'Signal', whatsapp: 'WhatsApp', imessage: 'iMessage' })[type] || type)].filter(Boolean);
+    if (skipped.length) toast.warning(`Evaluated ${pluralize(count, 'message')}; ${skipped.map(name => `${name} is not included in triage`).join('; ')}.`);
+    else toast.success(`Evaluated ${pluralize(count, 'message')}`);
     // Merge evaluations into local state
     setMessages(prev => prev.map(m => {
       if (m.source === 'gmail' || accountList.some(account => account.id === m.accountId && account.type === 'gmail')) return m;

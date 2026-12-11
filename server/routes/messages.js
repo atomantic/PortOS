@@ -172,7 +172,7 @@ router.get('/inbox', messageInboxRead);
 router.post('/evaluate', asyncHandler(async (req, res) => {
   const { accountId, messageIds } = validateRequest(evaluateMessagesSchema, req.body ?? {});
   if (accountId) requireNonGoogleWorkspaceSource((await messageAccounts.getAccount(accountId))?.type);
-  const { messages, googleAccountsExcluded } = await messageSync.getMessages({
+  const { messages, googleAccountsExcluded, chatAccountTypesExcluded } = await messageSync.getMessages({
     forModel: true,
     accountId,
     messageIds,
@@ -184,6 +184,7 @@ router.post('/evaluate', asyncHandler(async (req, res) => {
   const foundIds = new Set(messages.map(message => message.id));
   const missingMessageIds = messageIds ? [...new Set(messageIds)].filter(id => !foundIds.has(id)) : [];
   const exclusions = googleAccountsExcluded ? { googleAccountsExcluded: true } : {};
+  if (chatAccountTypesExcluded?.length) exclusions.chatAccountTypesExcluded = chatAccountTypesExcluded;
   if (!messages.length) return res.json({ evaluations: {}, missingMessageIds, ...exclusions });
 
   const result = await evaluateMessages(messages);

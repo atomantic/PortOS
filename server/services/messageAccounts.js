@@ -173,7 +173,7 @@ export async function updateBridgeState(id, { paired, identity = null, loginKey 
     const accounts = await loadAccounts();
     if (!accounts[id]) return null;
     const type = accounts[id].type;
-    const label = type === 'whatsapp' ? 'WhatsApp' : 'Slack';
+    const label = MESSAGE_ACCOUNT_TRANSPORT[type]?.label ?? type;
     const priorLogin = accounts[id].bridge?.loginKey;
     if (paired && priorLogin && loginKey !== priorLogin) {
       throw new ServerError(`This account belongs to a different ${label} login. Add a separate account to keep its history isolated.`, { status: 409, code: `${type.toUpperCase()}_LOGIN_MISMATCH` });
