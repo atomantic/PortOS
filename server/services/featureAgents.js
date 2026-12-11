@@ -653,8 +653,11 @@ Use the isolated checkout supplied for this run. Check previous run summaries an
 ## Previous Runs
 ${runSummaries}
 
-## Testing
-Use the Playwright MCP to visually verify your changes in the browser. Navigate to the app, interact with the UI, and validate that your changes work correctly.
+## Verification
+Verify the changed behavior at its public entry point and report the checks you ran and what they showed.
+- For backend-only changes, run a focused check through the affected API, CLI, or other public entry point. Browser verification is optional for backend-only work.
+- For UI changes, exercise the affected workflow using Playwright MCP or the repository's browser tests. The repository's browser tests can provide evidence without MCP.
+- If neither browser option is available, run focused checks for the changed behavior and explicitly report what remains visually unverified. Claim visual verification only for behavior you actually inspected in the browser.
 
 ${skillTemplate ? `## Skill Guidelines\n${skillTemplate}\n` : ''}
 
@@ -662,7 +665,7 @@ ${skillTemplate ? `## Skill Guidelines\n${skillTemplate}\n` : ''}
 1. Review the current state of your checkout
 2. Identify what needs to be done based on your goals
 3. Make targeted changes within your feature scope
-4. Test changes when possible (run tests, check Playwright URLs)
+4. Verify the change using the guidance above
 5. Commit with clear messages prefixed with the feature name
 6. If nothing actionable remains, say so briefly and stop
 `;
