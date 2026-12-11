@@ -1,3 +1,5 @@
+// Wraps page children with a route-aware error fallback and retry.
+
 import { useLocation, useNavigate } from '../lib/router/index.js';
 import ErrorBoundary from './ErrorBoundary';
 import { isStaleChunkError, reloadOnceForStaleChunk } from '../lib/staleChunkReload';

@@ -1,3 +1,5 @@
+// Shows upcoming care reminders and relationship activity with dashboardState.
+
 import { Link } from '../lib/router/index.js';
 import { Users, ArrowRight } from './icons';
 

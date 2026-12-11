@@ -1,3 +1,5 @@
+// Shows a gallery thumbnail or fallback icon with imageRef, FallbackIcon, alt, and sizeClass.
+
 import { useState, useEffect } from 'react';
 import { galleryTileSources } from '../../lib/imageThumbnailSrc';
 

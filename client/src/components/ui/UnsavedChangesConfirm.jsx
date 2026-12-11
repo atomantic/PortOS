@@ -1,3 +1,5 @@
+// Shows an inline confirmation for pending edits with guard, question, and label.
+
 import InlineConfirmRow from './InlineConfirmRow';
 
 // The discard confirm every `useUnsavedChangesGuard` consumer renders from

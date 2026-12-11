@@ -1,3 +1,5 @@
+// Displays download progress, errors, and file actions with download, progress, onSave, and onClose.
+
 import Modal from './ui/Modal.jsx';
 import ProgressBar from './ui/ProgressBar.jsx';
 import { SHARE_SHEET_MAX_BYTES, assetDownloadUrl } from '../lib/standaloneDownload.js';

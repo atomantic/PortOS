@@ -1,3 +1,5 @@
+// Associates form controls with a label and supporting text using label, hint, and children.
+
 import { useId, Children, cloneElement, isValidElement } from 'react';
 
 /**

@@ -1,3 +1,5 @@
+// Loads the theme picker on demand with position and className.
+
 import { Suspense, useState } from 'react';
 import { Palette } from './icons';
 import { useThemeContext } from './ThemeContext';

@@ -1,3 +1,5 @@
+// Renders page chrome above a scrollable body with header, navigation, children, and bodyClassName.
+//
 // Keep page chrome outside the content gutters and scroll region. Editors may
 // replace bodyClassName when their panes own scrolling; ordinary pages retain
 // one padded scroll owner. PageHeader and TabPills keep their own touch spacing.

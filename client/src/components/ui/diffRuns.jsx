@@ -1,4 +1,6 @@
 /**
+ * Renders word diff runs as React nodes with insertion or deletion marks using runs and added.
+ *
  * Render the `{ text, changed }` runs from `diffWords` into React nodes —
  * changed runs get native deletion/insertion marks and colored highlights, unchanged
  * runs render as bare text. Shared by `InlineDiff` (stacked) and

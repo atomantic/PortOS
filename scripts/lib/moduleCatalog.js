@@ -1,7 +1,9 @@
 /** Defines module catalog directories and parses source headers and export names. */
 
+export const COMPONENT_CATALOG_DIRS = Object.freeze(['client/src/components', 'client/src/components/ui']);
+
 export const CATALOG_ROOTS = Object.freeze([
-  'lib', 'server/lib', 'scripts/lib', 'client/src/lib', 'client/src/hooks', 'client/src/services',
+  'lib', 'server/lib', 'scripts/lib', 'client/src/lib', 'client/src/hooks', 'client/src/services', ...COMPONENT_CATALOG_DIRS,
 ]);
 
 // Search can also see directories that do not contain modules, such as snapshots.
@@ -56,6 +58,7 @@ export const CATALOG_DIRS = Object.freeze([
   'client/src/lib/three',
   'client/src/hooks',
   'client/src/services',
+  ...COMPONENT_CATALOG_DIRS,
 ]);
 
 // The root library cannot import the scripts-side catalog.
@@ -109,7 +112,8 @@ export function exportedNames(source) {
   for (const m of source.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z0-9_$]+)/gm)) add(m[1]);
   if (/^export\s+default\b/m.test(source)) add('default');
   for (const m of source.matchAll(/^export\s*\{([^}]*)\}/gm)) {
-    for (const part of m[1].split(',')) add(part.trim().split(/\s+as\s+/).pop()?.trim());
+    const specifiers = m[1].replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, '');
+    for (const part of specifiers.split(',')) add(part.trim().split(/\s+as\s+/).pop()?.trim());
   }
   for (const m of source.matchAll(/^export\s+\*\s+as\s+([A-Za-z0-9_$]+)/gm)) add(m[1]);
   for (const m of source.matchAll(/^export\s+\*\s+from\s+['"]([^'"]+)['"]/gm)) add(`* from ${m[1]}`);

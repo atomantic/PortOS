@@ -1,3 +1,5 @@
+// Displays process log entries and stream status with logs, status, onRetry, and showTimestamps.
+
 import { formatTimeOfDaySeconds } from '../../lib/formatters';
 
 // Status strings mirror `useProcessLogs`' LOG_STREAM_STATUS; kept as literals so

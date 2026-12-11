@@ -1,3 +1,5 @@
+// Captures a note to Brain from the dashboard.
+
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { Link } from '../lib/router/index.js';
 import { ChevronDown, ClipboardPaste, Film, Send, Sliders, Sparkles, X } from './icons';

@@ -1,3 +1,5 @@
+// Manages application download progress, save, and sharing dialogs.
+
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { installStandaloneDownloadHandler, prepareDownload } from '../lib/standaloneDownload.js';
 import { lazyWithReload } from '../lib/lazyWithReload';

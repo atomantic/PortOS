@@ -1,3 +1,5 @@
+// Renders navigable route tabs with tabs, activeTab, and ariaLabel.
+
 import { useNavigate } from '../../lib/router/index.js';
 import TabPills from './TabPills';
 

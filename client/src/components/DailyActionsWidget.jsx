@@ -1,3 +1,5 @@
+// Shows product recommendations from the action queue on the dashboard.
+
 import ActionQueuePreview from './ActionQueuePreview';
 
 // Saved daily-actions layouts remain a filtered product recommendation view.

@@ -11,20 +11,21 @@
  * script prints `path — summary — exported names` for every module whose path,
  * exports or header matches all of the given terms (case-insensitive).
  *
- * Search walks the shared-module roots, skipping fixtures, vendored code and
- * toolkit internals. `--services` adds `server/services/**` on demand.
+ * Search ranks shared modules and then server services. It skips fixtures,
+ * vendored code, toolkit internals and feature-specific component folders.
  *
- *   node scripts/lib-catalog.js [term ...] [--dir <search dir>] [--services]
+ *   node scripts/lib-catalog.js [term ...] [--dir <search dir>] [--all]
  *   node scripts/lib-catalog.js --routes [term ...]
  *   node scripts/lib-catalog.js --nav [term ...]
  *   node scripts/lib-catalog.js --area <id|file>
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { isAbsolute, join, posix, resolve } from 'node:path';
+import { basename, extname, isAbsolute, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { CATALOG_ROOTS, exportedNames, isCatalogModuleFile, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
+import { staticImportSpecifiersFromSource } from '../server/lib/staticImportGraph.js';
+import { CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, exportedNames, isCatalogModuleFile, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
 export { CATALOG_DIRS, exportedNames, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
@@ -44,11 +45,12 @@ function walkDirs(base, root) {
   return [base, ...subdirs.flatMap((name) => walkDirs(`${base}/${name}`, root))];
 }
 
-/** Every directory `searchCatalog` covers by default, a superset of `CATALOG_DIRS`. */
-export const discoverSearchDirs = (root = ROOT) => CATALOG_ROOTS.flatMap((base) => walkDirs(base, root));
+/** Search directories covered by the shared-module summary guards. */
+export const discoverSearchDirs = (root = ROOT) => CATALOG_ROOTS.flatMap((base) => COMPONENT_CATALOG_DIRS.includes(base)
+  ? (existsSync(join(root, base)) ? [base] : [])
+  : walkDirs(base, root));
 
-/** `server/services` and its subdirectories, searched only on request. */
-export const discoverServicesDirs = (root = ROOT) => walkDirs('server/services', root);
+const defaultSearchDirs = (root = ROOT) => [...discoverSearchDirs(root), ...walkDirs('server/services', root)];
 
 /** Module filenames directly inside `dir` (repo-relative), without loading their source. */
 export function catalogModuleNames(dir, root = ROOT) {
@@ -81,15 +83,82 @@ export function summaryProblems(dir, root = ROOT) {
       : `${path}: missing header — open the file with a one-sentence summary comment`));
 }
 
-export function searchCatalog(terms, { root = ROOT, dirs = discoverSearchDirs(root) } = {}) {
-  const needles = terms.map((term) => term.toLowerCase());
-  return dirs.flatMap((dir) => catalogDir(dir, root)).filter((entry) => {
-    const haystack = `${entry.path} ${entry.exports.join(' ')} ${entry.header}`.toLowerCase();
-    return needles.every((needle) => haystack.includes(needle));
+const words = (text) => text
+  .replace(/([\p{Lu}])([\p{Lu}][\p{Ll}])/gu, '$1 $2')
+  .replace(/([\p{Ll}\d])([\p{Lu}])/gu, '$1 $2')
+  .toLowerCase()
+  .match(/[\p{L}\p{N}]+/gu) ?? [];
+
+function rankEntry(entry, needles, exactQuery) {
+  const service = Number(entry.path.startsWith('server/services/'));
+  if (!needles.length) return { entry, score: 0, exactFile: 0, summaryMatches: 0, service };
+  const haystack = `${entry.path} ${entry.exports.join(' ')} ${entry.header}`.toLowerCase();
+  if (!needles.every((needle) => haystack.includes(needle))) return null;
+  const fileName = basename(entry.path, extname(entry.path));
+  const fileWords = words(fileName);
+  const exportWords = entry.exports.map(words);
+  const nameTokens = new Set([...fileWords, ...exportWords.flat()]);
+  const summaryTokens = new Set(words(entry.summary));
+  const headerTokens = new Set(words(entry.header));
+  const scores = needles.map((needle) => {
+    if (entry.exports.some((name) => name.toLowerCase() === needle)) return 100;
+    if (nameTokens.has(needle)) return 50;
+    if (headerTokens.has(needle)) return 10;
+    return 1;
   });
+
+  // Treat both `formatBytes` and `format bytes` as exact export searches.
+  const exactExport = exportWords.some((tokens) => tokens.join(' ') === exactQuery)
+    || entry.exports.some((name) => name.toLowerCase() === exactQuery);
+  return {
+    entry,
+    score: exactExport ? 100 * needles.length : scores.reduce((sum, score) => sum + score, 0),
+    exactFile: Number(fileWords.join(' ') === exactQuery),
+    summaryMatches: needles.filter((needle) => summaryTokens.has(needle)).length,
+    service,
+  };
 }
 
-export const formatEntry = ({ path, summary, exports }) => `${path} — ${summary || '(no summary)'} — ${exports.join(', ') || '(no exports)'}`;
+function componentImporterCounts(entries, root) {
+  const counts = new Map(entries.map(({ path }) => [path, 0]));
+  if (!counts.size) return counts;
+  const componentNames = entries.map(({ path }) => basename(path, extname(path)));
+
+  for (const dir of walkDirs('client/src', root)) {
+    for (const file of readdirSync(join(root, dir), { withFileTypes: true })) {
+      if (!file.isFile() || !/\.[jt]sx?$/.test(file.name)) continue;
+      const imports = new Set();
+      const source = readFileSync(join(root, dir, file.name), 'utf8');
+      if (componentNames.length < 10 && !componentNames.some((name) => source.includes(name))) continue;
+      for (const specifier of staticImportSpecifiersFromSource(source)) {
+        if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
+        const target = posix.join(dir, specifier);
+        const path = [target, `${target}.js`, `${target}.jsx`].find((candidate) => counts.has(candidate));
+        if (path) imports.add(path);
+      }
+      for (const path of imports) counts.set(path, counts.get(path) + 1);
+    }
+  }
+  return counts;
+}
+
+export function searchCatalog(terms, { root = ROOT, dirs = defaultSearchDirs(root) } = {}) {
+  const needles = terms.flatMap((term) => term.toLowerCase().split(/\s+/)).filter(Boolean);
+  const exactQuery = needles.join(' ');
+  const matches = dirs.flatMap((dir) => catalogDir(dir, root))
+    .map((entry) => rankEntry(entry, needles, exactQuery)).filter(Boolean);
+  const components = matches.map(({ entry }) => entry)
+    .filter(({ path }) => COMPONENT_CATALOG_DIRS.includes(posix.dirname(path)));
+  const counts = componentImporterCounts(components, root);
+
+  return matches.sort((a, b) => a.service - b.service || b.score - a.score || b.exactFile - a.exactFile
+      || b.summaryMatches - a.summaryMatches
+      || (counts.get(b.entry.path) ?? 0) - (counts.get(a.entry.path) ?? 0))
+    .map(({ entry }) => counts.has(entry.path) ? { ...entry, importers: counts.get(entry.path) } : entry);
+}
+
+export const formatEntry = ({ path, summary, exports, importers }) =>
+  `${path} — ${summary || '(no summary)'} — ${exports.join(', ') || '(no exports)'}${importers === undefined ? '' : ` — ${importers} importers`}`;
 
 async function runAreaDiscovery(query) {
   const { getFeatureArea, areasForFile } = await import('../server/lib/featureAreas.js');
@@ -148,21 +217,23 @@ async function runDiscovery([mode, ...terms]) {
 function runModuleSearch(args) {
   const dirs = [];
   const terms = [];
-  let services = false;
+  let all = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--dir') dirs.push(args[++i]?.replace(/\/+$/, ''));
-    else if (args[i] === '--services') services = true;
-    else terms.push(args[i]);
+    else if (args[i] === '--all') all = true;
+    else if (args[i] !== '--services') terms.push(args[i]);
   }
-  const known = [...discoverSearchDirs(), ...(services ? discoverServicesDirs() : [])];
+  const known = defaultSearchDirs();
   const unknown = dirs.filter((dir) => !known.includes(dir));
   if (unknown.length) {
-    console.error(`❌ Not a search directory: ${unknown.join(', ')} (one of ${known.join(', ')}${services ? '' : '; add --services for server/services'})`);
+    console.error(`❌ Not a search directory: ${unknown.join(', ')} (one of ${known.join(', ')})`);
     return 2;
   }
   const searched = dirs.length ? dirs : known;
   const matches = searchCatalog(terms, { dirs: searched });
-  for (const entry of matches) console.log(formatEntry(entry));
+  const shown = all ? matches : matches.slice(0, 25);
+  for (const entry of shown) console.log(formatEntry(entry));
+  if (shown.length < matches.length) console.log(`${matches.length - shown.length} more: narrow the query or pass --all`);
   return matches.length ? 0 : 1;
 }
 

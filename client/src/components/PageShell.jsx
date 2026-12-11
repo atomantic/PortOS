@@ -1,3 +1,5 @@
+// Provides full-width and padded main-content outlets for nested routes.
+
 import { Outlet } from '../lib/router/index.js';
 import { Suspense } from 'react';
 import PageLoader from './PageLoader';

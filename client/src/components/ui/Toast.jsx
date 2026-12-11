@@ -1,4 +1,6 @@
 /**
+ * Manages toast notifications and renders them with Toaster position and toastOptions.
+ *
  * Toast notification system — replaces react-hot-toast
  * Supports: toast(), toast.success(), toast.error(), toast.loading(), toast.dismiss(), <Toaster />
  * Render-prop toasts: toast((t) => <Component t={t} />, opts) — t has { id }

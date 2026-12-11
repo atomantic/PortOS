@@ -1,3 +1,5 @@
+// Selects an app as task context with apps, value, and onChange.
+
 import { useId } from 'react';
 import AppIcon from './AppIcon';
 

@@ -1,3 +1,5 @@
+// Shows site-wide maintenance status and messages.
+
 import { Link } from '../lib/router/index.js';
 import { formatCount } from '../lib/formatters.js';
 import { useMaintenance } from '../hooks/useMaintenance.js';

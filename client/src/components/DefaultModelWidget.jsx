@@ -1,4 +1,6 @@
 /**
+ * Displays and opens the default provider, model, and effort settings with variant and className.
+ *
  * The global default model widget: a chip naming the provider, model and
  * effort the actions that read it run on (this browser's pick, else the
  * system default), and the dialog that changes it. Lives in the sidebar footer (the menu drawer on a phone, whose

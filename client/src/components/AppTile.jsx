@@ -1,3 +1,5 @@
+// Shows a managed app and its launch and lifecycle controls, with app and onUpdate.
+
 import { useState, memo } from 'react';
 import { Link } from '../lib/router/index.js';
 import StatusBadge from './StatusBadge';

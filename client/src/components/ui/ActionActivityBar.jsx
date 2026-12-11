@@ -1,3 +1,5 @@
+// Shows active long-running actions and their progress in a shared activity bar.
+
 import ProgressBar from './ProgressBar.jsx';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { getPendingActionCount, subscribePendingActions } from '../../services/actionFeedback';

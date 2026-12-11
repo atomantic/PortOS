@@ -1,3 +1,5 @@
+// Opens a theme picker with position, className, and initialOpen.
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Palette } from './icons';

@@ -1,3 +1,5 @@
+// Opens a confirmation dialog with open, title, onConfirm, onClose, busy, and children.
+
 import Modal from './Modal';
 
 /**

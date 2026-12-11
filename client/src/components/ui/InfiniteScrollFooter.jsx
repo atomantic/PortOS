@@ -1,3 +1,5 @@
+// Loads the next list page with hasMore, loading, onLoadMore, and autoLoad.
+
 import { useEffect, useRef } from 'react';
 import BrailleSpinner from '../BrailleSpinner';
 

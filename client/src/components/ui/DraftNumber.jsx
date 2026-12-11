@@ -1,3 +1,5 @@
+// Edits numeric drafts with value, onCommit, min, max, and optional blank or integer handling.
+
 import { useState } from 'react';
 
 /**

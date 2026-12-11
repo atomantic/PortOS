@@ -1,3 +1,5 @@
+// Shows onboarding and setup progress above page content.
+
 import { useEffect, useRef, useState } from 'react';
 import { CircleAlert } from './icons';
 import { useLocation, useNavigate } from '../lib/router/index.js';

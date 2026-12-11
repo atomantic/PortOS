@@ -1,3 +1,5 @@
+// Shows goal completion and progress on the dashboard.
+
 import ProgressBar from './ui/ProgressBar.jsx';
 import { memo, useMemo } from 'react';
 import { Link } from '../lib/router/index.js';

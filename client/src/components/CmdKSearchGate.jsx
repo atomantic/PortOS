@@ -1,3 +1,5 @@
+// Loads the command palette when its shared open state first activates.
+
 import { Suspense, useState } from 'react';
 import { useCmdKSearch } from '../hooks/useCmdKSearch';
 import { lazyWithReload } from '../lib/lazyWithReload';

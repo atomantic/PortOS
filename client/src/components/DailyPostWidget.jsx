@@ -1,3 +1,5 @@
+// Shows daily POST activity and configuration on the dashboard.
+
 import { useState, useEffect } from 'react';
 import { Link } from '../lib/router/index.js';
 import { Brain, ArrowRight, Compass } from './icons';

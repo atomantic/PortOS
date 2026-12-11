@@ -1,3 +1,5 @@
+// Confirms password-free operation with error, accepted, onAcceptedChange, and onAcknowledge.
+
 import { Link } from '../lib/router/index.js';
 import Modal from './ui/Modal.jsx';
 

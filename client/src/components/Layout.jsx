@@ -1,3 +1,5 @@
+// Renders the main navigation and route shell with an optional documentTitle override.
+
 import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigationType } from '../lib/router/index.js';
 import { Menu, Mic, Search } from './icons';

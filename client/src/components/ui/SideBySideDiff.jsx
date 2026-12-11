@@ -1,4 +1,6 @@
 /**
+ * Displays a before-and-after word-level diff in two columns with oldText and newText.
+ *
  * Columnar word-level diff — OLD on the left (removed words red), NEW on the
  * right (added words green), so an edit reads as a before/after comparison.
  * Companion to the stacked `InlineDiff`; both share the LCS/tokenize/cap core in

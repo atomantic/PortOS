@@ -1,3 +1,5 @@
+// Opens command palette search and actions with optional controlled open and setOpen props.
+
 import { Suspense, useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from '../lib/router/index.js';

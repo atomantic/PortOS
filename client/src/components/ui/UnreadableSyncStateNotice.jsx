@@ -1,3 +1,5 @@
+// Shows a warning when synchronization status reports an unreadable store.
+
 import { AlertTriangle } from '../icons';
 import Banner from './Banner';
 

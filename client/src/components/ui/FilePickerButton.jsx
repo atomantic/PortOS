@@ -1,3 +1,5 @@
+// Wraps a native file input with children, accept, multiple, and onChange.
+
 import { forwardRef, useId } from 'react';
 
 const DISABLED_CLS = 'opacity-50 cursor-not-allowed pointer-events-none';

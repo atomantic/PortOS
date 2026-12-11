@@ -3,9 +3,9 @@ import { moduleSummaryTestPath } from './lib/moduleCatalog.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATALOG_DIRS, catalogModuleNames, discoverSearchDirs, discoverServicesDirs, exportedNames, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
+import { CATALOG_DIRS, catalogModuleNames, discoverSearchDirs, exportedNames, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
 const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
 
@@ -28,7 +28,10 @@ it('lists declared, re-exported, aliased and default exports once each', () => {
     'export async function load() {}',
     'export const A = 1, B = 2;',
     'export class Store {}',
-    'export { a, b as renamed };',
+    'export {',
+    '  a, // explains a, including why it stays public',
+    '  /* adapter */ b as renamed,',
+    '};',
     "export * as ns from './ns.js';",
     "export * from './flat.js';",
     'export default load;',
@@ -41,8 +44,11 @@ describe('catalog over a directory', () => {
   const withTree = (files, fn) => {
     const root = mkdtempSync(join(tmpdir(), 'lib-catalog-'));
     try {
-      mkdirSync(join(root, 'server/lib'), { recursive: true });
-      for (const [name, body] of Object.entries(files)) writeFileSync(join(root, 'server/lib', name), body);
+      for (const [path, body] of Object.entries(files)) {
+        const file = join(root, path.includes('/') ? path : `server/lib/${path}`);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, body);
+      }
       return fn(root);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -73,6 +79,46 @@ describe('catalog over a directory', () => {
     expect(paths(['run'])).toEqual(['server/lib/alpha.js', 'server/lib/beta.js']);
     expect(paths(['run', 'beta'])).toEqual(['server/lib/beta.js']);
   }));
+
+  it('ranks exact exports, file tokens, header tokens and substrings in that order', () => withTree({
+    'a.js': '// Crocheting.\nexport const assemble = 1;',
+    'b.js': '// Uses a crochet hook.\nexport const hook = 1;',
+    'makeCrochet.js': '// Shapes.\nexport const make = 1;',
+    'z.js': '// Exports.\nexport const crochet = 1;',
+    'server/services/assist.js': '// Service.\nexport const crochet = 1;',
+  }, (root) => {
+    expect(searchCatalog(['crochet'], { root }).map(({ path }) => path)).toEqual([
+      'server/lib/z.js', 'server/lib/makeCrochet.js', 'server/lib/b.js', 'server/lib/a.js', 'server/services/assist.js',
+    ]);
+  }));
+
+  it('treats a quoted phrase as separate terms and boosts their exact export', () => withTree({
+    'a.js': '// Presents bytes in the right format.\nexport const format = 1;',
+    'b.js': '// Format helper.\nexport const formatBytes = 1;',
+    'c.js': '// Formats dates.\nexport const formatDate = 1;',
+  }, (root) => {
+    const matches = searchCatalog(['format bytes'], { root });
+    expect(matches.map(({ path }) => path)).toEqual(['server/lib/b.js', 'server/lib/a.js']);
+    expect(searchCatalog(['format', 'bytes'], { root })).toEqual(matches);
+    expect(searchCatalog(['formatBytes'], { root })).toEqual(matches.slice(0, 1));
+  }));
+
+  it('counts distinct importer modules and leaves feature components out', () => withTree({
+    'client/src/components/ToggleSwitch.jsx': '// Switch.\nexport default function ToggleSwitch() {}',
+    'client/src/components/ui/Widget.jsx': '// Widget.\nexport default function Widget() {}',
+    'client/src/components/feature/Switch.jsx': '// Switch.\nexport default function Switch() {}',
+    'client/src/components/ui/feature/Switch.jsx': '// Switch.\nexport default function Switch() {}',
+    'client/src/Page.jsx': "import Toggle from './components/ToggleSwitch';\nimport Again from './components/ToggleSwitch.jsx';",
+    'client/src/components/feature/Other.jsx': "import {\n  ToggleSwitch,\n} from '../ToggleSwitch.jsx';",
+    'client/src/utils/file.js': "import Item from '../components/ui/Widget';",
+  }, (root) => {
+    expect(searchCatalog(['switch'], { root })).toMatchObject([
+      { path: 'client/src/components/ToggleSwitch.jsx', importers: 2 },
+    ]);
+    expect(searchCatalog(['widget'], { root })).toMatchObject([
+      { path: 'client/src/components/ui/Widget.jsx', importers: 1 },
+    ]);
+  }));
 });
 
 it('prints `path — summary — exports` from the CLI and exits 1 on no match', () => {
@@ -84,8 +130,6 @@ it('prints `path — summary — exports` from the CLI and exits 1 on no match',
   expect(hit.stdout).toMatch(/^server\/lib\/abortTimeout\.js — .+ — .*withAbortTimeout/m);
   const bad = spawnSync(process.execPath, [SCRIPT, 'x', '--dir', 'server/nope'], { encoding: 'utf8' });
   expect(bad.status).toBe(2);
-  const noFlag = spawnSync(process.execPath, [SCRIPT, 'x', '--dir', 'server/services'], { encoding: 'utf8' });
-  expect(noFlag.status).toBe(2);
 });
 
 describe('repository discovery from the CLI', () => {
@@ -217,14 +261,39 @@ describe('auto-discovery', () => {
     expect(nested.stdout).toMatch(/^server\/lib\/editorial\//m);
   });
 
-  it('searches server/services only with --services', () => {
-    expect(discoverServicesDirs()).toContain('server/services');
-    const without = spawnSync(process.execPath, [SCRIPT, 'cos', '--dir', 'server/services'], { encoding: 'utf8' });
-    expect(without.status).toBe(2);
-    const withFlag = spawnSync(process.execPath, [SCRIPT, 'cos', '--services'], { encoding: 'utf8' });
-    expect(withFlag.status, withFlag.stderr).toBe(0);
-    expect(withFlag.stdout).toMatch(/^server\/services\//m);
-    const scoped = spawnSync(process.execPath, [SCRIPT, 'cos', '--services', '--dir', 'server/services'], { encoding: 'utf8' });
+  it('searches server/services by default and accepts the legacy option', () => {
+    const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+    const unscoped = run('modelPinAuditNotifier');
+    expect(unscoped.status, unscoped.stderr).toBe(0);
+    expect(unscoped.stdout).toMatch(/^server\/services\/modelPinAuditNotifier\.js — /m);
+    const scoped = run('cos', '--dir', 'server/services');
     expect(scoped.status, scoped.stderr).toBe(0);
+    expect(run('cos', '--services', '--dir', 'server/services').stdout).toBe(scoped.stdout);
+  });
+
+  it('finds the shared toggle and modal components near the top', () => {
+    const toggle = spawnSync(process.execPath, [SCRIPT, 'toggle', 'switch'], { encoding: 'utf8' });
+    expect(toggle.status, toggle.stderr).toBe(0);
+    expect(toggle.stdout).toMatch(/^client\/src\/components\/ToggleSwitch\.jsx — [^\n]+ — \d+ importers\n/);
+    const modal = spawnSync(process.execPath, [SCRIPT, 'modal'], { encoding: 'utf8' });
+    expect(modal.status, modal.stderr).toBe(0);
+    const paths = modal.stdout.split('\n').slice(0, 5).map((line) => line.split(' — ')[0]);
+    expect(paths).toEqual(expect.arrayContaining([
+      'client/src/components/ui/Modal.jsx', 'client/src/components/ui/ConfirmModal.jsx',
+    ]));
+  });
+
+  it('limits whole-token SSE matches and prints the omitted count', () => {
+    const run = (...args) => spawnSync(process.execPath, [SCRIPT, 'sse', ...args], { encoding: 'utf8' });
+    const all = run('--all');
+    const capped = run();
+    expect(capped.status, capped.stderr).toBe(0);
+    expect(all.status, all.stderr).toBe(0);
+    const rows = all.stdout.trim().split('\n');
+    const shown = capped.stdout.trim().split('\n');
+    expect(shown.slice(0, -1)).toEqual(rows.slice(0, 25));
+    expect(shown.at(-1)).toBe(`${rows.length - 25} more: narrow the query or pass --all`);
+    expect(rows.some((row) => row.startsWith('server/lib/sseDownload.js — '))).toBe(true);
+    expect(shown.some((row) => row.startsWith('server/lib/mimeTypes.js — '))).toBe(false);
   });
 });

@@ -1,4 +1,6 @@
 /**
+ * Compares oldText and newText side by side with collapsed unchanged lines.
+ *
  * Hunked side-by-side diff for long texts — line-level blocks from
  * `diffLineBlocks`, with unchanged runs collapsed to "⋯ N unchanged lines"
  * (keeping a couple of context lines around each change) and each changed block

@@ -1,3 +1,5 @@
+// Displays command palette results with item, result, summary, onBack, and onDone.
+
 import { useId, useLayoutEffect, useRef } from 'react';
 import { copyToClipboard } from '../lib/clipboard.js';
 

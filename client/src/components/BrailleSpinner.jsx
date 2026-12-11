@@ -1,3 +1,5 @@
+// Shows an animated Braille loading indicator with optional text and className.
+
 import { useSyncExternalStore } from 'react';
 import usePrefersReducedMotion from '../hooks/usePrefersReducedMotion.js';
 import { subscribeVisibility } from '../hooks/useVisibilityEvent.js';

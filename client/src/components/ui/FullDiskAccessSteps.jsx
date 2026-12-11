@@ -1,3 +1,5 @@
+// Guides macOS Full Disk Access setup with target and permission recheck controls.
+
 import { Copy, ExternalLink, Loader2, RefreshCw } from '../icons';
 import { recheckFolderAccessHealth } from '../../services/apiSystem.js';
 import { copyToClipboard } from '../../lib/clipboard';

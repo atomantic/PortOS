@@ -1,3 +1,5 @@
+// Displays a metric in a status-colored card with label, value, suffix, and tone.
+//
 // Status tones for a card whose color reflects a health signal rather than the
 // generic "something is running" `active` state. Border, icon and sub-label all
 // read from one entry so the three can't drift apart — which is exactly what

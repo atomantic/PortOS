@@ -1,3 +1,5 @@
+// Derives the status label and restore availability for a backup snapshot.
+
 import { pluralize } from '../lib/textUtils';
 
 export function getBackupSnapshotStatus(snapshot) {

@@ -1,3 +1,5 @@
+// Displays theme selection and appearance settings with a compact option.
+
 import { Sun, Moon } from './icons';
 import { useThemeContext } from './ThemeContext';
 import { getFamilyIcon } from '../themes/familyIcons';

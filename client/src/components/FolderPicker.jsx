@@ -1,3 +1,5 @@
+// Browses host paths with value, onChange, defaultPath, and file or directory mode.
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { File, Folder, FolderOpen, ChevronUp, HardDrive, Home, X, Check, AlertCircle } from './icons';
 import { getDirectories } from '../services/apiScaffold.js';

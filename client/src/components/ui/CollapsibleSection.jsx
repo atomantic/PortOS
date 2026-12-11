@@ -1,3 +1,5 @@
+// Toggles a section of children with a label, optional icon, and open state.
+
 import { useState } from 'react';
 import { ChevronDown, ChevronRight } from '../icons';
 

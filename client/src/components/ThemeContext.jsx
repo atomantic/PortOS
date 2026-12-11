@@ -1,3 +1,5 @@
+// Provides active theme settings to children through ThemeProvider and useThemeContext.
+
 import { createContext, useContext } from 'react';
 import useTheme from './useTheme';
 import { DEFAULT_THEME_ID, THEME_LIST, THEME_METADATA } from '../themes/themeCatalog';

@@ -1,3 +1,5 @@
+// Shows a full-area load failure with title, hint, and onRetry.
+
 import { AlertTriangle } from '../icons';
 
 /**

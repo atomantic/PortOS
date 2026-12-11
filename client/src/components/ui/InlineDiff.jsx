@@ -1,4 +1,6 @@
 /**
+ * Shows stacked before and after word-level diffs with oldText, newText, and emptyLabel.
+ *
  * Inline word-level diff — two stacked rows:
  *   - the OLD text with removed words highlighted in red
  *   - the NEW text with added words highlighted in green

@@ -1,3 +1,5 @@
+// Asks for confirmation beside an action with prompt, confirm and cancel labels, and callbacks.
+
 import { useLayoutEffect, useRef } from 'react';
 import { Loader2 } from '../icons';
 

@@ -1,3 +1,5 @@
+// Switches between day and night themes with optional className.
+
 import { Moon, Sun } from './icons';
 import { useThemeContext } from './ThemeContext';
 

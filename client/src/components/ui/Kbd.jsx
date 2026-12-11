@@ -1,3 +1,5 @@
+// Renders a keyboard keycap with children and size.
+//
 // A keycap for rendering a keyboard key in help/cheatsheet UI. Two sizes: `md`
 // (the default — the modal shortcut cheatsheet's roomy cap) and `sm` (a compact
 // inline hint, e.g. the editorial comment card's shortcut row, #1603).

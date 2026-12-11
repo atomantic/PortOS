@@ -1,3 +1,5 @@
+// Shows notification history with notifications, read and remove callbacks, and initialOpen.
+
 import { useState, useRef, useEffect, useLayoutEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from '../lib/router/index.js';

@@ -1,3 +1,5 @@
+// Introduces the Mortal Loom connection for the named section.
+
 import { useState, useEffect } from 'react';
 import { Link } from '../lib/router/index.js';
 import { X, ExternalLink, Smartphone } from './icons';

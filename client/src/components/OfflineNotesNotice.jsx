@@ -1,3 +1,5 @@
+// Shows the number of offline notes using count and className.
+
 import { CloudOff } from './icons';
 
 /**

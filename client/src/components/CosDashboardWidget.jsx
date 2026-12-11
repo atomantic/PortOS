@@ -1,3 +1,5 @@
+// Summarizes CoS activity, agent capacity, and recent work on the dashboard.
+
 import { useState, useId, memo } from 'react';
 import { Link } from '../lib/router/index.js';
 import {

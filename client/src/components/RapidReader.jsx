@@ -1,3 +1,5 @@
+// Reads text one word at a time with a modal and trigger for text, title, and reader controls.
+
 import ProgressBar from './ui/ProgressBar.jsx';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Bookmark, Play, Pause, RotateCcw, Rewind, FastForward, X, Zap } from './icons';

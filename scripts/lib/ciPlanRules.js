@@ -9,7 +9,7 @@
 import { dirname, join, posix } from 'path';
 import { fileURLToPath } from 'url';
 import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
-import { CATALOG_DIRS, CATALOG_ROOTS, isCatalogModuleFile, moduleSummaryTestPath } from './moduleCatalog.js';
+import { CATALOG_DIRS, CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, isCatalogModuleFile, moduleSummaryTestPath } from './moduleCatalog.js';
 import { SERVER_LINT_RE } from './serverLintSurface.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardTestFiles, isGuardTest } from './guardScanners.js';
@@ -664,7 +664,7 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   const catalogStructureChanged = changedFiles.some((path) =>
     CATALOG_SUMMARY_TESTS.has(path)
     || (isCatalogModuleFile(path) && !CATALOG_DIRS.includes(posix.dirname(path))
-      && CATALOG_ROOTS.some((root) => path.startsWith(`${root}/`))));
+      && CATALOG_ROOTS.some((root) => !COMPONENT_CATALOG_DIRS.includes(root) && path.startsWith(`${root}/`))));
   if (catalogStructureChanged) add('scripts/lib-catalog.test.js');
   // These guards read the tree rather than importing it, so no import edge
   // selects them: the parity guard catches a client wrapper stranded by a

@@ -1,3 +1,5 @@
+// Displays record status and an optional next action with status, nextAction, and onNextAction.
+
 import { ArrowRight } from '../icons';
 
 const TONES = {

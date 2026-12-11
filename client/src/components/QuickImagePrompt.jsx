@@ -1,3 +1,5 @@
+// Starts image generation from a prompt on the dashboard.
+
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { generateImage } from '../services/apiImageVideo.js';
 import { Link, useNavigate } from '../lib/router/index.js';
