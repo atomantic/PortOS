@@ -35,18 +35,18 @@ beforeEach(() => {
 });
 
 describe('Generate more', () => {
-  it('submits fixed default model, inherited image settings and landscape default once, then follows scoped progress', async () => {
-    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'writer', providerName: 'Writer API', model: 'chosen-model', effort: 'high' }));
+  it('submits the selected TUI preset with inherited image settings once, then follows scoped progress', async () => {
+    localStorage.setItem('portos.defaultModel.browserPick', JSON.stringify({ providerId: 'codex-tui', providerName: 'Codex TUI', model: 'chosen-model', effort: 'high' }));
     let resolve;
     mocks.generate.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
     await open();
     const button = screen.getByRole('button', { name: 'Generate images' });
     await waitFor(() => expect(button).toBeEnabled());
     expect(screen.getByText(/text, not image pixels/)).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /Default model: Writer API · chosen-model · high/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Default model: Codex TUI · chosen-model · high/ })).toBeInTheDocument();
     fireEvent.click(button); fireEvent.click(button);
     expect(mocks.generate).toHaveBeenCalledTimes(1);
-    expect(mocks.generate.mock.calls[0][1]).toMatchObject({ providerId: 'writer', model: 'chosen-model', effort: 'high', count: 1, render: { width: 1024, height: 576 } });
+    expect(mocks.generate.mock.calls[0][1]).toMatchObject({ providerId: 'codex-tui', model: 'chosen-model', effort: 'high', count: 1, render: { width: 1024, height: 576 } });
     expect(mocks.generate.mock.calls[0][1].render).not.toHaveProperty('mode');
     const requestId = mocks.generate.mock.calls[0][1].requestId;
     await act(async () => { mocks.events.get('mood-board:generate')(run({ requestId, revision: 3, status: 'queued', phase: null, items: [{ itemId: 'new', jobId: 'image-job' }] })); });

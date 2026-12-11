@@ -10,6 +10,7 @@
 import { Router } from '../lib/http/index.js';
 import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   moodBoardCreateSchema,
@@ -61,7 +62,7 @@ const router = Router();
 
 router.post('/:id/generate', asyncHandler(async (req, res) => {
   const input = validateRequest(moodBoardGenerateSchema, req.body ?? {});
-  res.status(202).json(await startGenerateJob(req.params.id, input));
+  res.status(202).json(await startGenerateJob(req.params.id, input, { hasHostControl: requestHasOperatorHostControl(req) }));
 }));
 
 router.get('/:id/generate', asyncHandler(async (req, res) => {

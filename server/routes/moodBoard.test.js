@@ -50,9 +50,10 @@ import { synthesizeBoardStyle } from '../services/moodBoardStyleSynthesis.js';
 import { composeBoardPrompt } from '../services/moodBoardCompositeStyle.js';
 import moodBoardRoutes from './moodBoard.js';
 
-const makeApp = () => {
+const makeApp = (authContext) => {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => { req.portosAuthContext = authContext; next(); });
   app.use('/api/mood-boards', moodBoardRoutes);
   app.use(errorMiddleware);
   return app;
@@ -296,14 +297,26 @@ describe('mood-board generate routes', () => {
     const body = { requestId: '12345678-1234-4123-8123-123456789abc', providerId: 'writer', model: 'writer-model', render: { mode: 'grok', width: 1024, height: 576 } };
     const res = await request(makeApp()).post('/api/mood-boards/example/generate').send(body);
     expect(res.status).toBe(202);
-    expect(startGenerateJob).toHaveBeenCalledWith('example', expect.objectContaining({ ...body, count: 1 }));
+    expect(startGenerateJob).toHaveBeenCalledWith('example', expect.objectContaining({ ...body, count: 1 }), { hasHostControl: false });
     startGenerateJob.mockClear();
-    for (const invalid of [{ count: 5 }, { render: { width: 3840, height: 3840 } }, { render: { mode: 'external' } }, { requestId: '' }]) {
+    for (const invalid of [{ count: 5 }, { render: { width: 3840, height: 3840 } }, { render: { mode: 'external' } }, { requestId: '' }, { hasHostControl: true }]) {
       expect((await request(makeApp()).post('/api/mood-boards/example/generate').send({ ...body, ...invalid })).status).toBe(400);
     }
     expect(startGenerateJob).not.toHaveBeenCalled();
     getGenerateJob.mockReturnValue({ status: 'queued', items: [] });
     expect((await request(makeApp()).get('/api/mood-boards/example/generate')).body.status).toBe('queued');
+  });
+
+  it.each([
+    ['operator session', { enabled: true, authenticated: true, method: 'session' }, true],
+    ['delegated session', { enabled: true, authenticated: true, method: 'session', sessionLabel: 'agent' }, false],
+    ['peer', { enabled: true, authenticated: true, method: 'peer' }, false],
+  ])('derives prompt-writer authority from a %s', async (_name, context, hasHostControl) => {
+    startGenerateJob.mockResolvedValue({ status: 'running' });
+    const payload = { requestId: '12345678-1234-4123-8123-123456789abc', providerId: 'example-tui' };
+    const res = await request(makeApp(context)).post('/api/mood-boards/example/generate').send(payload);
+    expect(res.status).toBe(202);
+    expect(startGenerateJob).toHaveBeenLastCalledWith('example', expect.objectContaining(payload), { hasHostControl });
   });
 });
 
