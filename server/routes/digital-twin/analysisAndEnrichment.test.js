@@ -5,7 +5,7 @@ import { request } from '../../lib/testHelper.js';
 import * as twin from '../../services/digitalTwin/digital-twin.js';
 import analysisRoutes from './analysis.js';
 import enrichmentRoutes from './enrichment.js';
-import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples, joinWrittenSamples } from '../../lib/digitalTwinInputLimits.js';
+import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples, joinWrittenSamples } from '../../lib/digitalTwin/inputLimits.js';
 
 vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
   validateCompleteness: vi.fn(),

@@ -11,7 +11,7 @@ import toast from '../../ui/Toast';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import { formatCount } from '../../../lib/formatters';
-import { MAX_ANALYSIS_INPUT_CHARS, joinWrittenSamples } from '../../../../../server/lib/digitalTwinInputLimits.js';
+import { MAX_ANALYSIS_INPUT_CHARS, joinWrittenSamples } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
 const MIN_TRANSCRIPT = 100;
 

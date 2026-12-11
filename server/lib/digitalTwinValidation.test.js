@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples } from './digitalTwinInputLimits.js';
+import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples } from './digitalTwin/inputLimits.js';
 import {
   runTestsInputSchema,
   runMultiTestsInputSchema,

@@ -18,7 +18,7 @@ import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { trimContextToBudget, assertContentFitsWindow } from '../../lib/contextBudget.js';
-import { joinWrittenSamples } from '../../lib/digitalTwinInputLimits.js';
+import { joinWrittenSamples } from '../../lib/digitalTwin/inputLimits.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { getAllTwinContent } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';

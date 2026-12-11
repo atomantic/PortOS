@@ -3,7 +3,7 @@ import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { trimContextToBudget, assertContentFitsWindow } from '../../lib/contextBudget.js';
-import { joinWritingSamples } from '../../lib/digitalTwinInputLimits.js';
+import { joinWritingSamples } from '../../lib/digitalTwin/inputLimits.js';
 import {
   documentFilenameSchema,
   bigFiveSchema,

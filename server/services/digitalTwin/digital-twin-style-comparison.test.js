@@ -14,7 +14,7 @@ import { buildPrompt } from '../promptService.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { getAllTwinContent } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
-import { joinWrittenSamples } from '../../lib/digitalTwinInputLimits.js';
+import { joinWrittenSamples } from '../../lib/digitalTwin/inputLimits.js';
 
 const LONG_TRANSCRIPT = 'So, um, I was thinking about this, you know, the whole thing kind of just, like, came together. '.repeat(3);
 
