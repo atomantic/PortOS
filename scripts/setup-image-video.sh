@@ -47,7 +47,7 @@ VIDEO_SELF_REQ=""
 trap 'rm -f -- "$PIN_VENV_TMP" "$MFLUX_SELF_REQ" "$VIDEO_SELF_REQ"' EXIT
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PORTOS_DATA="${PORTOS_DATA:-${REPO_ROOT}/data}"
-# The uv pin has one owner: the `uv==` line of the bootstrap requirements (server/lib/uvRelease.js mirrors it; a test holds them equal).
+# The uv pin has one owner: the `uv==` line of the bootstrap requirements (server/lib/uv/release.js mirrors it; a test holds them equal).
 PORTOS_UV_VERSION="$(sed -n 's/^uv==\([0-9][0-9.]*\).*/\1/p' "${SCRIPT_DIR}/ml/requirements/requirements-uv-bootstrap.txt" | head -n1)"
 [[ -n "$PORTOS_UV_VERSION" ]] || { echo "❌ Could not read the uv pin from requirements-uv-bootstrap.txt." >&2; exit 1; }
 PORTOS_UV_DIR="${HOME}/.portos/tools/uv-${PORTOS_UV_VERSION}"

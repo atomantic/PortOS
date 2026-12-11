@@ -1,7 +1,8 @@
-// Single owner of the pinned uv release: version and per-target archive digests.
-// Import-free on purpose: scripts/setup-reactor.js runs as a subprocess at render time.
+// The pinned uv release: version and per-target archive digests, one owner.
+//
+// Import-free: scripts/setup-reactor.js runs as a render-time subprocess.
 // 0.13.4 is the floor for the compromised-CA and wheel-extraction advisories.
-// Keep in step with scripts/ml/requirements/requirements-uv-bootstrap.txt (parity test: pythonLockProfiles.test.js).
+// Parity with requirements-uv-bootstrap.txt: server/lib/pythonLockProfiles.test.js.
 export const UV_VERSION = '0.13.7';
 
 // Official uv release digests (target -> [triple, sha256]); verify an archive before executing its binary.

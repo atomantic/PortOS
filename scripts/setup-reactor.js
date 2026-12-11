@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { REACTOR_SETUP_ERRORS } from './lib/reactorSetupErrors.js';
-import { UV_RELEASE_ARCHIVES, UV_VERSION } from '../server/lib/uvRelease.js';
+import { UV_RELEASE_ARCHIVES, UV_VERSION } from '../server/lib/uv/release.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const data = process.env.PORTOS_REACTOR_DATA || join(root, 'data');

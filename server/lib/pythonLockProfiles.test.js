@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { JEV_PYTHON_PACKAGES } from './jev.js';
 import { MODEL_ABUSE_GUARD_PYTHON_PACKAGES } from './modelAbuseGuard.js';
 import { PRIVATE_UV_VERSION, privateUvDir } from './privateUv.js';
-import { UV_RELEASE_ARCHIVES, UV_VERSION } from './uvRelease.js';
+import { UV_RELEASE_ARCHIVES, UV_VERSION } from './uv/release.js';
 import { LOCK_PROFILES, lockEntryText, lockProfileUnsupportedReason, planLockedRepair } from './pythonLockProfiles.js';
 
 const directPins = (lockFile) => readFileSync(lockFile.replace('.lock.txt', '.txt'), 'utf8')
