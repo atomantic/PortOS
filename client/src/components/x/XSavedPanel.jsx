@@ -8,7 +8,8 @@ import { useSocketEvent } from '../../hooks/useSocketEvent';
 import TabPills from '../ui/TabPills';
 import CollapsibleText from '../ui/CollapsibleText';
 import BrailleSpinner from '../BrailleSpinner';
-import { formatDateTime } from '../../lib/formatters';
+import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
+import { capitalize, formatDateTime } from '../../lib/formatters';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS } from '../../lib/xSavedPosts.js';
 
@@ -52,14 +53,19 @@ function ActionResult({ entry, busy, onRetry }) {
   let label = status.label;
   if (ref.mediaJobId && entry.status === 'done') label = 'Queued';
   if (entry.action === 'research-software' && entry.status === 'pending') label = 'Pending';
+  const backend = GENERATION_MODE_LABELS[ref.backend] || ref.backend;
+  const actionLabel = ref.mediaJobId
+    ? (backend ? `${backend} ${ref.kind} draft` : `${capitalize(ref.kind)} draft`)
+    : X_SAVED_ACTION_LABELS[entry.action] || entry.action;
   const link = ref.boardId ? { to: `/mood-boards/${ref.boardId}`, label: 'Open mood board' }
     : ref.videoId && entry.status !== 'failed' ? { to: '/devtools/video-download', label: 'Open video downloads' }
       : ref.mediaJobId ? { to: '/media/history', label: 'Open Media History' }
-        : ref.taskId ? { to: taskPath(ref.taskId), label: 'Open CoS task' } : null;
+        : ref.proposalId ? { to: `/review/${encodeURIComponent(`media:${ref.proposalId}`)}?view=all`, label: 'Review proposal' }
+          : ref.taskId ? { to: taskPath(ref.taskId), label: 'Open CoS task' } : null;
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
       <span className={status.className}>{label}</span>
-      <span className="text-gray-300">{X_SAVED_ACTION_LABELS[entry.action] || (ref.mediaJobId ? `Local ${ref.kind} draft` : entry.action)}</span>
+      <span className="text-gray-300">{actionLabel}</span>
       <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
       {study && <Link className="text-port-accent hover:underline" to={`/media/history?preview=${encodeURIComponent(`video:${study.videoHistoryId}`)}`}>Open test render</Link>}
       {link && <Link className="text-port-accent hover:underline" to={link.to}>{link.label}</Link>}
@@ -308,7 +314,9 @@ export default function XSavedPanel({ account }) {
     replacePost(next);
     let outcome = 'done.';
     if (result?.status === 'pending') {
-      outcome = input.action === 'download-video' ? 'started. It shows Done once the video is in the library.' : 'CoS task queued.';
+      if (input.action === 'download-video') outcome = 'started. It shows Done once the video is in the library.';
+      else if (input.action === 'study-video-style') outcome = 'study task queued. The entry updates when the task finishes.';
+      else outcome = 'CoS task queued.';
     }
     setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: ${outcome}`);
   });

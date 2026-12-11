@@ -367,6 +367,39 @@ describe('XSavedPanel', () => {
     expect(screen.queryByText('Should not render')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['image', 'Proposed image'],
+    ['video', 'Proposed video'],
+  ])('links the Mind %s proposal to its Review action', async (kind, label) => {
+    const actions = [{ action: `propose-${kind}`, status: 'done', actor: 'mind', ref: { kind, proposalId: 'proposal-1' } }];
+    api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions }] });
+    renderPanel();
+    const row = within((await screen.findByText(label)).closest('li'));
+    expect(row.getByRole('link', { name: 'Review proposal' })).toHaveAttribute('href', '/review/media%3Aproposal-1?view=all');
+  });
+
+  it.each([
+    [{ backend: 'fal' }, 'fal.ai image draft'],
+    [{ backend: 'local' }, 'Local image draft'],
+    [{}, 'Image draft'],
+  ])('labels queued draft receipts with backend metadata %j', async (metadata, label) => {
+    const actions = [{ action: 'render-image', status: 'done', actor: 'mind', ref: { mediaJobId: 'job-1', kind: 'image', ...metadata } }];
+    api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions }] });
+    renderPanel();
+    const row = within((await screen.findByText(label)).closest('li'));
+    expect(row.getByText('Queued')).toBeInTheDocument();
+    expect(row.getByRole('link', { name: 'Open Media History' })).toHaveAttribute('href', '/media/history');
+  });
+
+  it('explains that a queued style study follows its CoS task', async () => {
+    const user = userEvent.setup();
+    const result = { action: 'study-video-style', status: 'pending', actor: 'operator', ref: { taskId: 'task-1', studyId: 'study-1' } };
+    api.runXSavedAction.mockResolvedValue({ post: { ...videoPost, actions: [result] }, result });
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Study the style and test an original video' }));
+    expect(await screen.findByText(/study task queued\. The entry updates when the task finishes\./)).toBeInTheDocument();
+  });
+
   it('shows each style study attempt with its own state, and a finished one with its prompt and exact task and render links', async () => {
     const user = userEvent.setup();
     const at = '2026-01-01T00:01:00Z';
