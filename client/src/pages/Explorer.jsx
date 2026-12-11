@@ -51,7 +51,7 @@ export default function Explorer() {
       header={(
         <PageHeader icon={Telescope} title="Explorer" actions={(
           <button type="button" aria-label="Image service and prompt writer" title="Image service and prompt writer" aria-expanded={settingsOpen}
-            onClick={() => setSettingsOpen((open) => !open)} className={`${exploreIconClass} aria-expanded:text-port-accent`}>
+            onClick={() => setSettingsOpen((open) => !open)} className={`${exploreIconClass} min-h-11 min-w-11 aria-expanded:text-port-accent`}>
             <SlidersHorizontal size={18} aria-hidden="true" />
           </button>
         )} />
