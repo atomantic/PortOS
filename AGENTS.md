@@ -15,9 +15,9 @@ macOS is the primary browser target and Windows is secondary. Linux browser-only
 
 ## Resolve every accepted finding
 
-Fix every accepted finding, including warnings and nits. Document false positives or rejected rules. Check `docs/AUDIT_LEDGER.md` before proposing structural changes; log measured rejections there. Retained lint rules are errors.
+Fix every accepted finding, including warnings and nits. Document false positives or rejected rules. Check `docs/AUDIT_LEDGER.md` before proposing structural changes; log rejections there. Retained lint rules are errors.
 
-Reassess rules before retirement and give rationale. Never suppress findings, weaken useful tests or retry until green. Document external blockers with evidence, owner and next step.
+Reassess rules before retirement and give rationale. Never suppress findings, weaken useful tests or retry until green. Document external blockers with evidence, owner and tracked next step.
 
 Reject speculative durability or concurrency findings on regenerable state; add no receipt ledgers or quarantine archives.
 
