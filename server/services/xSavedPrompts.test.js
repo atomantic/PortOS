@@ -26,6 +26,10 @@ describe('xSavedPrompts', () => {
     expect(prompt).toContain('/api/devtools/video-download/downloads/<downloadId>/analysis');
     expect(prompt).toContain('PORTOS_API_TOKEN');
     expect(prompt).toContain('without shell ffmpeg extraction');
+    expect(prompt).toContain('`audioPreviews.status`');
+    expect(prompt).toContain('measured audio separately');
+    expect(prompt).toContain('those qualities as unverified');
+    expect(prompt).toContain('`startSec` and `endSec` source intervals');
     expect(prompt).not.toContain('extract frames across the whole clip with ffmpeg');
   });
 

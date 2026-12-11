@@ -6,7 +6,7 @@
  *   POST   /api/devtools/video-download                → { jobId }  (kick off a download)
  *   GET    /api/devtools/video-download/active          → { jobs }   (downloads still running)
  *   GET    /api/devtools/video-download/downloads             → Entry[]    (downloaded videos, newest first)
- *   POST   /api/devtools/video-download/downloads/:id/analysis → Analysis  (on-demand local visual/audio inspection)
+ *   POST   /api/devtools/video-download/downloads/:id/analysis → Analysis  (on-demand local visual/audio inspection with listening samples)
  *   DELETE /api/devtools/video-download/downloads/:id         → { ok }     (delete a downloaded video)
  *   GET    /api/devtools/video-download/yt-dlp           → yt-dlp version + update availability
  *   POST   /api/devtools/video-download/yt-dlp/install   → install yt-dlp with Homebrew

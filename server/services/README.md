@@ -72,6 +72,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `taskPromptDefaults/` | Shipped task prompt defaults and integrity data. |
 | `threejsModels/` | Three.js model prompts, product sheets, and records. |
 | `tuiPromptRunner/` | TUI prompt invocation, session lifecycle, response capture, and provider recovery. |
+| `videoInspection/` | Cached, timestamped listening samples for downloaded-video analysis. |
 
 
 ## Common entry points
