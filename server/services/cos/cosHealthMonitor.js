@@ -18,6 +18,13 @@ import { annotateExpectedExit } from '../appProcessStatus.js';
 export const RESTART_VERIFY = { attempts: 3, delayMs: 2000 };
 const TRANSITIONAL = new Set(['launching', 'waiting restart', 'stopping']);
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const autoRestartedAt = new Map();
+
+// Kept in memory only: health checks can regenerate this from their own
+// restart actions, and it must not outlive the daemon process.
+export function resetAutoRestartedProcessesForTests() {
+  autoRestartedAt.clear();
+}
 
 // Stable identity: pm_id distinguishes cluster instances sharing a name.
 const processKey = (p) => (p.pm_id ?? null) !== null ? `id:${p.pm_id}` : `name:${p.name}`;
@@ -116,8 +123,22 @@ export async function runHealthCheck() {
     // just closed, the same relaunch loop `autorestart: false` prevents,
     // arriving by another path. See issue #2991.
     const summary = await summarizePm2(pm2Processes);
-    const erroredProcesses = summary.erroredProcesses;
+    const processesByKey = new Map(pm2Processes.map(p => [processKey(p), p]));
+    for (const key of autoRestartedAt.keys()) {
+      const process = processesByKey.get(key);
+      if (!process || process.status !== 'errored') autoRestartedAt.delete(key);
+    }
+    const pausedProcesses = summary.erroredProcesses.filter(p => autoRestartedAt.has(processKey(p)));
+    const erroredProcesses = summary.erroredProcesses.filter(p => !autoRestartedAt.has(processKey(p)));
     metrics.pm2 = summary.pm2;
+
+    if (pausedProcesses.length > 0) {
+      issues.push({
+        type: 'error',
+        category: 'processes',
+        message: `${pausedProcesses.map(p => `${p.name} crashed again after an automatic restart; auto-restart is paused until it stays online or is restarted manually`).join('; ')}`
+      });
+    }
 
     // Check for runaway processes (too many)
     if (pm2Processes.length > state.config.maxTotalProcesses) {
@@ -162,6 +183,7 @@ export async function runHealthCheck() {
       // Command acceptance is not recovery: observe process state afresh.
       const accepted = restartResults.filter(r => r.success).map(r => r.proc);
       if (accepted.length > 0) {
+        for (const proc of accepted) autoRestartedAt.set(processKey(proc), Date.now());
         const { processes: fresh, unconfirmed } = await verifyRecovery(accepted);
         const unconfirmedKeys = new Set(unconfirmed.map(u => u.name));
         for (const proc of accepted) {
