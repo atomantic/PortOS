@@ -517,6 +517,64 @@ describe('EditAppDrawer work tracker selector', () => {
   });
 });
 
+describe('EditAppDrawer task defaults', () => {
+  const worktree = () => screen.getByRole('checkbox', { name: 'Default to Worktree for new tasks' });
+  const openPR = () => screen.getByRole('checkbox', { name: 'Default to Open PR for new tasks' });
+  const save = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(updateApp).toHaveBeenCalledOnce());
+    const [id, payload] = updateApp.mock.calls[0];
+    expect(id).toBe(APP.id);
+    return payload;
+  };
+
+  it.each([
+    ['inherited', {}, true],
+    ['explicit', { defaultUseWorktree: true, defaultOpenPR: false }, false],
+  ])('preserves %s defaults during a name change', async (_label, defaults, prChecked) => {
+    const app = { ...APP, isGitRepo: true, ...defaults };
+    renderDrawer({ app });
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Updated App' } });
+    await openTab('Workflow');
+    expect(worktree()).toBeChecked();
+    expect(openPR().checked).toBe(prChecked);
+
+    const payload = await save();
+    expect(payload.name).toBe('Updated App');
+    expect(payload).not.toHaveProperty('defaultUseWorktree');
+    expect(payload).not.toHaveProperty('defaultOpenPR');
+  });
+
+  it.each([
+    ['PR', openPR, true],
+    ['worktree', worktree, false],
+  ])('persists the explicit opt-out when disabling %s', async (_label, toggle, worktreeChecked) => {
+    const app = { ...APP, isGitRepo: true };
+    const { unmount } = renderDrawer({ app });
+    await openTab('Workflow');
+    fireEvent.click(toggle());
+
+    const payload = await save();
+    expect(payload.defaultUseWorktree).toBe(worktreeChecked);
+    expect(payload.defaultOpenPR).toBe(false);
+
+    unmount();
+    renderDrawer({ app: { ...app, ...payload } });
+    await openTab('Workflow');
+    expect(worktree().checked).toBe(worktreeChecked);
+    expect(openPR()).not.toBeChecked();
+  });
+
+  it('keeps both defaults off and disabled for a non-Git app', async () => {
+    renderDrawer({ app: { ...APP, isGitRepo: false, defaultUseWorktree: true, defaultOpenPR: true } });
+    await openTab('Workflow');
+    expect(worktree()).not.toBeChecked();
+    expect(worktree()).toBeDisabled();
+    expect(openPR()).not.toBeChecked();
+    expect(openPR()).toBeDisabled();
+  });
+});
+
 describe('EditAppDrawer native launch target', () => {
   it('edits the separate native action without changing standard web fields', async () => {
     renderDrawer({

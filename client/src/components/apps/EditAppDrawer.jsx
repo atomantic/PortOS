@@ -25,7 +25,7 @@ import { copyToClipboard } from '../../lib/clipboard';
 import AppAuditPrioritiesEditor, { fromPriorityRows, priorityRowsError, toPriorityRows } from './AppAuditPrioritiesEditor';
 import LayeredIntelligenceTab, { buildLayeredIntelligenceUpdate, buildLayeredIntelligenceScheduleUpdate } from './LayeredIntelligenceTab';
 import { PROVIDER_TYPES } from '../../lib/providers/providerTypes';
-import { DEFAULT_PR_COMPLETION, PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge } from '../cos/constants';
+import { DEFAULT_PR_COMPLETION, PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge, resolveManualTaskRunShape } from '../cos/constants';
 import {
   APP_FEATURES,
   APP_FEATURE_IDS,
@@ -66,6 +66,7 @@ const PORT_FIELDS = [
 export default function EditAppDrawer({ app, onClose, onSave }) {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useDrawerTab('appTab', 'general', TAB_IDS);
+  const { useWorktree, openPR } = resolveManualTaskRunShape(app);
   const [initialForm] = useState(() => ({
     name: app.name,
     icon: app.icon || 'package',
@@ -94,7 +95,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     // reachable; `.trim()` on the save path would throw and take the drawer with
     // it. Mirrors the same type guard listForgePinnedApps applies server-side.
     forgeAccount: typeof app.forgeAccount === 'string' ? app.forgeAccount : '',
-    defaultOpenPR: app.defaultOpenPR || false,
+    defaultOpenPR: openPR,
     defaultPrCompletion: app.defaultPrCompletion || DEFAULT_PR_COMPLETION,
     // Unset means ON for PortOS itself and OFF for every other app.
     useAutoMerge: resolveUseAutoMerge(app),
@@ -103,7 +104,8 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     adminMerge: resolveAdminMerge(app),
     prReviewerAuthors: Array.isArray(app.prReviewerAuthorPolicy?.logins) ? app.prReviewerAuthorPolicy.logins.join(', ') : '',
     prReviewerAuthorsTouched: false,
-    defaultUseWorktree: app.defaultUseWorktree || app.defaultOpenPR || false,
+    defaultUseWorktree: useWorktree,
+    taskDefaultsTouched: false,
     // Unset means ON server-side, so an app that has never been saved shows checked.
     verifyRepoStateOnCompletion: app.verifyRepoStateOnCompletion !== false,
     // Opt-in: publishing writes to the app's own repo, so an app that has never
@@ -364,8 +366,6 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
       editorCommand: formData.editorCommand.trim(),
       workTracker: formData.workTracker || 'auto',
       forgeAccount: formData.forgeAccount.trim(),
-      defaultUseWorktree: formData.defaultUseWorktree || formData.defaultOpenPR,
-      defaultOpenPR: formData.defaultOpenPR,
       defaultPrCompletion: formData.defaultPrCompletion,
       useAutoMerge: formData.useAutoMerge,
       autoApprovePR: formData.autoApprovePR,
@@ -377,6 +377,11 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
       // Empty string clears it, so audits fall back to the repository's docs.
       deploymentModel: formData.deploymentModel.trim(),
     };
+
+    if (formData.taskDefaultsTouched) {
+      data.defaultUseWorktree = formData.defaultUseWorktree;
+      data.defaultOpenPR = formData.defaultOpenPR;
+    }
 
     // Do not stamp an all-null map during an unrelated edit. Leaving the map
     // absent preserves the legacy JIRA-work-tracker bootstrap and keeps future
@@ -824,8 +829,9 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                 <input
                   type="checkbox"
                   checked={formData.defaultUseWorktree}
+                  disabled={app.isGitRepo === false}
                   onChange={e => {
-                    const updates = { defaultUseWorktree: e.target.checked };
+                    const updates = { defaultUseWorktree: e.target.checked, taskDefaultsTouched: true };
                     if (!e.target.checked) updates.defaultOpenPR = false;
                     setFormData(prev => ({ ...prev, ...updates }));
                   }}
@@ -839,7 +845,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
                   type="checkbox"
                   checked={formData.defaultOpenPR}
                   disabled={!formData.defaultUseWorktree}
-                  onChange={e => setFormData(prev => ({ ...prev, defaultOpenPR: e.target.checked }))}
+                  onChange={e => setFormData(prev => ({ ...prev, defaultOpenPR: e.target.checked, taskDefaultsTouched: true }))}
                   className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent disabled:opacity-40"
                 />
                 <GitPullRequest size={14} className="text-blue-400" />
