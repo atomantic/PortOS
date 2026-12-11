@@ -44,6 +44,7 @@ export async function sendDraft(draftId, io) {
 
   let delivery = null;
   let validateClaim;
+  let chatApp;
   if (draft.sendVia === 'playwright') {
     const prepared = await prepareBrowserDelivery(account, draft);
     if (prepared.refusal) return prepared.refusal;
@@ -62,10 +63,12 @@ export async function sendDraft(draftId, io) {
       replyTarget = await getMessage(account.id, draft.replyToMessageId);
       if (!replyTarget) return { success: false, status: 404, code: 'REPLY_TARGET_NOT_FOUND', error: 'The message this draft answers is no longer in this account.' };
     }
-    const { prepareBridgeDelivery } = await import('./messageBridges/bridgeManager.js');
+    const { bridgeChatApp, prepareBridgeDelivery } = await import('./messageBridges/bridgeManager.js');
     const prepared = await prepareBridgeDelivery(account, draft, replyTarget);
     if (prepared.refusal) return prepared.refusal;
     delivery = prepared.delivery;
+    chatApp = bridgeChatApp(account.type);
+    validateClaim = prepared.validateClaim;
     if (account.type === 'imessage') {
       const preparedBody = draft.body;
       validateClaim = claimed => {
@@ -110,7 +113,7 @@ export async function sendDraft(draftId, io) {
         success: false,
         deliveryUnknown: true,
         status: 502,
-        error: 'The send failed after it started, so PortOS cannot tell whether the message left. Check the Sent folder, then record the outcome. PortOS will not resend it.'
+        error: `The send failed after it started, so PortOS cannot tell whether the message left. ${chatApp ? `Open the chat in ${chatApp}` : 'Check the Sent folder'}, then record the outcome. PortOS will not resend it.`
       };
     });
 
