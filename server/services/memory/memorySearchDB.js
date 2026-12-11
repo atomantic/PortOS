@@ -18,7 +18,7 @@ async function querySearchPage({ score, where, params, limit, offset, includeSou
        SELECT id, score FROM hits ORDER BY score DESC, id
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}
      )
-     SELECT tally.total, page.score, ${memoryMetaColumns({ prefix: 'm.', includeSourceAgent })}
+     SELECT tally.total, page.score, ${memoryMetaColumns({ prefix: 'm.', includeSourceAgent: includeSourceAgent === true })}
      FROM tally LEFT JOIN page ON TRUE LEFT JOIN memories m ON m.id = page.id
      ORDER BY page.score DESC, page.id`,
     [...params, limit, offset]
