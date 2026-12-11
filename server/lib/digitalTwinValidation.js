@@ -183,10 +183,11 @@ export const writingAnalysisInputSchema = z.object({
 // writtenSamples is optional: when omitted the service falls back to the
 // user's enabled twin documents.
 export const spokenWrittenStyleInputSchema = z.object({
-  // Trimmed first: the service trims before counting, so measure what it sends.
-  spokenTranscript: z.string().trim().min(100).superRefine((s, ctx) => {
-    if (s.length > MAX_ANALYSIS_INPUT_CHARS) {
-      ctx.addIssue({ code: 'custom', message: overAnalysisLimitMessage('Spoken transcript', s.length) });
+  // The service trims before counting, so measure the trimmed text without altering the forwarded value.
+  spokenTranscript: z.string().min(100).superRefine((s, ctx) => {
+    const chars = s.trim().length;
+    if (chars > MAX_ANALYSIS_INPUT_CHARS) {
+      ctx.addIssue({ code: 'custom', message: overAnalysisLimitMessage('Spoken transcript', chars) });
     }
   }),
   writtenSamples: z.array(z.string().min(10).max(20000)).max(10)
