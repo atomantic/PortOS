@@ -116,7 +116,7 @@ export default function ExplorerFocus({ filename, kind, options }) {
               {!saving && <button type="button" onClick={() => setSaving(true)} className={exploreButtonClass}>
                 <Save size={14} aria-hidden="true" /> Save to catalog</button>}
             </div>
-            <ModelInputPreview preview={preview} prompt={steer} />
+            <ModelInputPreview preview={preview} prompt={steer} referencesIntro="The picked image is sent with the prompt as the image to vary." />
             {round.written && <SentPromptPanel {...round.written} />}
             {round.notice && <p role="status" className="text-sm text-port-warning">{round.notice}</p>}
             {round.error && <p role="alert" className="text-sm text-port-error">{round.error}</p>}

@@ -76,7 +76,7 @@ export default function ExplorerStart({ kind, options }) {
         <button type="submit" disabled={!idea || busy || !!preview.error} className={explorePrimaryClass}>
           <Sparkles size={14} aria-hidden="true" /> {round.busy || `Explore ${EXPLORE_ROUND_DEFAULT} ${EXPLORE_KINDS[kind].label.toLowerCase()} options`}
         </button>
-        {idea && <ModelInputPreview preview={preview} prompt={idea} />}
+        {idea && <ModelInputPreview preview={preview} prompt={idea} referencesIntro="Your reference images are sent with the prompt for look and feel." />}
         {round.written && <SentPromptPanel {...round.written} />}
         {round.notice && <p role="status" className="text-sm text-port-warning">{round.notice}</p>}
         {round.error && <p role="alert" className="text-sm text-port-error">{round.error}</p>}
