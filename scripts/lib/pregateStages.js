@@ -25,6 +25,16 @@ export const UNCOVERED_SUITES = Object.freeze({
   macosNative: 'a Mac: npm test --prefix server -- --run lib/windowsAgentProcess.darwin.test.js',
 });
 
+/**
+ * The command that runs every suite Vitest finds related to `source`, from the workspace
+ * that owns it. Root-level sources (scripts/, lib/) run from `server`, whose config globs them.
+ */
+function relatedCommand(source) {
+  const workspace = source.startsWith('client/') ? 'client' : 'server';
+  const relative = source.startsWith(`${workspace}/`) ? source.slice(workspace.length + 1) : `../${source}`;
+  return `cd ${workspace} && PORTOS_TEST_MEMO=off npx vitest related --run ${relative}`;
+}
+
 /** Remedy when a prerequisite probe ran but failed (timeout, teardown): nothing indicates a missing install. */
 const PROBE_FAILED_REMEDY = 'the prerequisite probe itself failed, which does not show anything is missing; rerun `npm run pregate`, and if it repeats diagnose Chrome startup/teardown before reinstalling anything';
 
@@ -88,7 +98,10 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
       : hop === 2
       ? `${count} suite(s) two imports away from ${source} beyond the ${RELATED_SUITE_CAP}-per-source and ${SECOND_HOP_RUN_CAP}-per-run caps`
       : `${count} suite(s) referencing ${source} beyond the ${RELATED_SUITE_CAP}-suite cap`;
-    uncovered.push({ suite: 'related tests', reason, remedy: 'run the referencing suites directly with `server/node_modules/.bin/vitest run --configLoader native <files>`; CI runs them' });
+    const remedy = hop === 'text'
+      ? 'run the suites that spell it directly with `server/node_modules/.bin/vitest run --configLoader native <files>`; CI runs them'
+      : `run \`${relatedCommand(source)}\` to run the dropped suites; CI runs them`;
+    uncovered.push({ suite: 'related tests', reason, remedy });
   }
   return uncovered;
 }

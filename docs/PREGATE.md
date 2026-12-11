@@ -23,7 +23,11 @@ schema implementation directory, or the parity fixture directory select the
 schema parity suite outside the related-suite caps. Changed Python scripts use
 the hosted basename lookup against tracked and newly added local tests. Scripts
 without a runnable contract keep the conservative plan. Pregate reports
-remaining coverage for hosted CI. Exercise the changed behavior at its public
+remaining coverage for hosted CI. When a related-suite cap drops suites, the
+ones kept are ranked by likelihood of breaking: first suites that factory-mock a
+module the changed source imports, then suites in its directory, then the rest.
+The skipped line names the `vitest related --run` command that runs the
+dropped suites. Exercise the changed behavior at its public
 boundary when the selector has no matching test. The [test memo](TEST_MEMO.md)
 can reuse verified file passes.
 

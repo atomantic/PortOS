@@ -88,6 +88,46 @@ async function scanTexts(files, readText, visit) {
   await Promise.all(workers);
 }
 
+// A factory mock replaces a module wholesale, so a suite that does it for a module the
+// changed source imports fails at load when the source starts importing a new name.
+const FACTORY_MOCK_RE = /\bvi\.(?:mock|doMock)\(\s*(['"`])([^'"`]+)\1\s*,/g;
+
+/** Identity of a specifier for matching a mock to an import: base name when relative, else the package path. */
+const specifierKey = spec => spec.startsWith('.') ? baseName(spec.split(/[?#]/)[0]) : spec;
+
+const factoryMockKeys = text => new Set([...text.matchAll(FACTORY_MOCK_RE)].map(match => specifierKey(match[2])));
+
+/** The keys of every static import `source` spells; empty when it cannot be read or tokenized. */
+async function importKeysOf(source, readText) {
+  try {
+    const text = await readText(source);
+    return text == null ? new Set() : new Set(moduleSpecifiers(text, source).statics.map(specifierKey));
+  } catch {
+    return new Set();
+  }
+}
+
+const dirOf = path => path.slice(0, path.lastIndexOf('/'));
+
+/**
+ * Order `tests` by how likely a change to `source` is to break them, keeping the incoming
+ * order within a tier: suites that factory-mock a module `source` imports, then suites beside
+ * it, then the rest. `ownerRank(test)` lets a hop slot its own signal between the two.
+ */
+async function rankByBreakage(source, tests, importKeys, readText, ownerRank = () => 1) {
+  const tiers = new Map();
+  await Promise.all(tests.map(async test => {
+    const mocks = importKeys.size ? factoryMockKeys((await readText(test)) ?? '') : null;
+    const mocking = mocks && [...mocks].some(key => importKeys.has(key));
+    tiers.set(test, [mocking ? 0 : 1, ownerRank(test), dirOf(test) === dirOf(source) ? 0 : 1]);
+  }));
+  const compare = (a, b) => {
+    const [ta, tb] = [tiers.get(a), tiers.get(b)];
+    return ta[0] - tb[0] || ta[1] - tb[1] || ta[2] - tb[2];
+  };
+  return [...tests].sort(compare);
+}
+
 /**
  * Text a file must contain to import `target`: its base name, or for a directory
  * index (`dir/index.js`) the directory name or a bare `'.'`/`'..'` specifier,
@@ -201,7 +241,8 @@ async function textReaders(changed, files, readText) {
  * Caps keep the local gate short: each hop adds at most RELATED_SUITE_CAP
  * suites per changed source (the text selector per changed file), and the second hop at most SECOND_HOP_RUN_CAP per
  * run, nearest hop first (hop one is never displaced) and never a HEAVY_SUITES
- * member. Whatever a cap leaves out is recorded in `relatedOverflow` and
+ * member. When a cap bites, suites most likely to break win (`rankByBreakage`): those that
+ * factory-mock a module the changed source imports, then its directory neighbours. Whatever a cap leaves out is recorded in `relatedOverflow` and
  * reported as skipped. A supplied basePlan is the caller-owned copy to augment.
  */
 export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readText = readRepoText, {
@@ -258,13 +299,14 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
     const modules = trackedFiles.filter(path => MODULE_FILE.test(path) && !/\.test\./.test(path) && !changed.has(path));
     const firstHop = await referrersOf(changedSources, [...candidateTests(), ...modules], readWithTestMemo, prefilter);
     const importerSources = new Map();
+    const importKeys = new Map(await Promise.all(changedSources.map(async source => [source, await importKeysOf(source, readText)])));
     for (const [source, referrers] of firstHop) {
       const tests = [];
       for (const file of referrers) {
         if (unitTests.has(file)) tests.push(file);
         else importerSources.set(file, [...(importerSources.get(file) ?? []), source]);
       }
-      addCapped(source, tests, 1);
+      addCapped(source, await rankByBreakage(source, tests, importKeys.get(source), readWithTestMemo), 1);
     }
 
     // Hop two: tests that reference a non-test module importing a changed source.
@@ -279,7 +321,8 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
     }
     let budget = SECOND_HOP_RUN_CAP;
     for (const [source, ranked] of secondHop) {
-      const ordered = [...ranked].sort(([a, rankA], [b, rankB]) => rankA - rankB || (a < b ? -1 : a > b ? 1 : 0)).map(([test]) => test);
+      const byPath = [...ranked.keys()].sort();
+      const ordered = await rankByBreakage(source, byPath, importKeys.get(source), readWithTestMemo, test => ranked.get(test));
       budget -= addCapped(source, ordered, 2, budget);
     }
   }

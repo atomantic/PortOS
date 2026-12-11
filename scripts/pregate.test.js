@@ -2150,6 +2150,62 @@ describe('focused local policy: referencing suites within two import hops', () =
     expect(skipped.reason).toContain('3 suite(s) two imports away from server/lib/a.js');
   });
 
+  it('keeps a suite that factory-mocks a module the changed source imports when the first-hop cap bites', async () => {
+    const files = {
+      'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
+      'server/lib/fileUtils.js': '',
+      ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+    };
+    files['server/routes/s39.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));";
+    files['server/routes/s38.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js');";
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
+    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
+    expect(local.server.files).toContain('server/routes/s39.test.js');
+    expect(local.server.files).not.toContain('server/routes/s38.test.js');
+    expect(local.relatedOverflow).toEqual([{ source: 'server/services/x.js', count: 40 - RELATED_SUITE_CAP, hop: 1 }]);
+  });
+
+  it('ranks same-directory suites after factory mocks and before the rest', async () => {
+    const files = {
+      'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
+      'server/services/x.test.js': "import './x.js';",
+      ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+      'server/services/zzNeighbor.test.js': "vi.mock('./x.js');",
+    };
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
+    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP + 1);
+    expect(local.server.files).toContain('server/services/zzNeighbor.test.js');
+  });
+
+  it('selects a suite two imports away that mocks a shared module with a factory ahead of unrelated second-hop suites (#22473)', async () => {
+    const files = {
+      'server/services/github.js': "import { createCachedStore } from '../lib/fileUtils.js';",
+      'server/services/jobs.js': "import './github.js';",
+      ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`server/aaa/s${String(i).padStart(2, '0')}.test.js`, "import '../services/jobs.js';"])),
+      'server/zzz/jobs.test.js': "vi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));\nimport '../services/jobs.js';",
+    };
+    const { tracked, read } = plant(files);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/github.js'], read);
+    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
+    expect(local.server.files.length).toBeLessThanOrEqual(SECOND_HOP_RUN_CAP);
+    expect(local.server.files).toContain('server/zzz/jobs.test.js');
+    expect(local.relatedOverflow).toEqual([{ source: 'server/services/github.js', count: 40 + 1 - RELATED_SUITE_CAP, hop: 2 }]);
+  });
+
+  it('names the command that runs the dropped suites from the owning workspace', async () => {
+    const overflow = [
+      { source: 'server/services/x.js', count: 2, hop: 1 },
+      { source: 'scripts/lib/tool.js', count: 1, hop: 2 },
+      { source: 'client/src/a.js', count: 1, hop: 1 },
+    ];
+    const remedies = uncoveredSuites({ ...plan(), relatedOverflow: overflow }).map(entry => entry.remedy);
+    expect(remedies[0]).toContain('cd server && PORTOS_TEST_MEMO=off npx vitest related --run services/x.js');
+    expect(remedies[1]).toContain('cd server && PORTOS_TEST_MEMO=off npx vitest related --run ../scripts/lib/tool.js');
+    expect(remedies[2]).toContain('cd client && PORTOS_TEST_MEMO=off npx vitest related --run src/a.js');
+  });
+
   it('caps the second hop per run across sources and never displaces a first-hop suite', async () => {
     const sources = Array.from({ length: 4 }, (_, i) => `server/lib/src${i}.js`);
     const files = {};
