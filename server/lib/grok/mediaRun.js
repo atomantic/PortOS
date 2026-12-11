@@ -83,7 +83,12 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt }) {
     ...scoped, '--session-id', sessionId, '--output-format', 'plain',
     '--permission-mode', 'dontAsk', '--tools', allowed.join(','),
     '--disallowed-tools', GROK_BUILTIN_TOOLS.filter(tool => !MEDIA_TOOLS.has(tool)).join(','),
-    '--deny', 'Bash', '--deny', 'Read', '--deny', 'Edit', '--deny', 'Grep',
+    // Grok classifies GenerateImage/GenerateVideo's native artifact save as
+    // Edit. Keep dontAsk and consent only to that permission class: --tools
+    // exposes only the selected media tools; generic editors/writers stay
+    // absent and the enforced sandbox still bounds filesystem access.
+    '--allow', 'Edit',
+    '--deny', 'Bash', '--deny', 'Read', '--deny', 'Grep',
     '--deny', 'WebFetch', '--deny', 'WebSearch', '--deny', 'MCPTool',
     '--no-subagents', '--disable-web-search', '--no-memory', '--no-plan',
     '--max-turns', String(allowed.length + 2), '--prompt-file', promptPath,
