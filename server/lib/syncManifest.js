@@ -10,6 +10,10 @@ import { compareNewerWins } from './lwwTimestamp.js';
 /** Hard cap on slot ids per `?slots=` request: a bound on the URL and the server's Set, not a tuning knob (above any real fleet; `peerUsage` stores at most 64). A puller diffing more stale slots must truncate AND leave its cached checksum unadvanced, or the dropped slots are never fetched again. */
 export const MAX_MANIFEST_SLOTS = 128;
 
+// Receipt hints are optional. Only compact, unambiguous pairs belong in a URL.
+export const HELD_RECEIPT_PAIR = /^[a-zA-Z0-9._~-]{1,128}:[a-f0-9]{32}$/;
+export const MAX_HELD_QUERY_LENGTH = 4096;
+
 /** True when `value` is a usable `{ data: { instances }, checksum }` envelope. */
 export function isManifestEnvelope(value) {
   return typeof value?.checksum === 'string'

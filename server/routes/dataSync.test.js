@@ -274,6 +274,14 @@ describe('GET /api/sync/:category/snapshot — slots scoping', () => {
     expect(await getSlots('?slots=inst-a%2C%20inst-b')).toEqual(['inst-a', 'inst-b']);
   });
 
+  it('passes only valid held receipt fingerprints to the snapshot service', async () => {
+    const fingerprint = 'a'.repeat(32);
+    await getSlots(`?slots=inst-a&held=broken,inst-a:${fingerprint}`);
+    expect(getSnapshot.mock.calls.at(-1)[1].held).toEqual(new Map([['inst-a', fingerprint]]));
+    await getSlots('?slots=inst-a&held=a&held=b');
+    expect(getSnapshot.mock.calls.at(-1)[1].held).toBeUndefined();
+  });
+
   it('serves the whole payload when slots is absent, blank, or repeated', async () => {
     expect(await getSlots('')).toBeUndefined();
     expect(await getSlots('?slots=%20%2C%20')).toBeUndefined();
