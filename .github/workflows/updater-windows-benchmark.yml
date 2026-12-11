@@ -1,0 +1,59 @@
+name: Updater Windows benchmark
+
+on:
+  push:
+    branches: [claim/issue-22397]
+    paths: [.github/workflows/updater-windows-benchmark.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows test step (${{ matrix.revision }}, trial ${{ matrix.trial }})
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [before, after]
+        trial: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.revision == 'before' && 'a6165ad5d435009889bcb1c062d1cb34a6c40cde' || github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/setup-server
+      - name: Select the Windows native contract inventory
+        id: inventory
+        shell: bash
+        run: |
+          node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            import { windowsContractTests } from "./scripts/lib/ciPlanRules.js";
+            const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" });
+            console.log("files=" + JSON.stringify(windowsContractTests(new Set(tracked.split("\0")))));
+          ' >> "$GITHUB_OUTPUT"
+      - name: Run server tests on Windows
+        timeout-minutes: 25
+        env:
+          PORTOS_TEST_MEMO: 'off'
+          PORTOS_CI_DIAGNOSTICS_DIR: ${{ runner.temp }}/portos-ci-diagnostics
+          PORTOS_CI_OBSERVE_VITEST: 1
+          CI_TEST_MODE: files
+          CI_TEST_FILES: ${{ steps.inventory.outputs.files }}
+          CI_SHARD: 1/1
+          PORTOS_TEST_QUIET: 1
+          PGPASSWORD: portos
+          PORTOS_CI_MAX_WORKERS: 2
+          PORTOS_NATIVE_TRASH_SMOKE: 1
+          PORTOS_CI_TEST_DEADLINE_MINUTES: 20
+        run: node scripts/watch-ci-tests.js server
+      - name: Preserve Windows test failure diagnostics
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          PORTOS_CI_DIAGNOSTICS_DIR: ${{ runner.temp }}/portos-ci-diagnostics
+        run: node scripts/ci-test-diagnostics.js
