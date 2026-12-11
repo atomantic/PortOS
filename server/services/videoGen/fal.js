@@ -23,6 +23,9 @@
  * cost is recorded as unknown.
  */
 
+import { invalidRefinement, sourceIdentity, verifyFalRefinementSource } from './falSourceClip.js';
+import { prepareFalExtensionOutput } from './falExtensionOutput.js';
+export { verifyFalRefinementSource } from './falSourceClip.js';
 import { storyboardGuidanceMeta } from './storyboardGuidance.js';
 import { constants } from 'fs';
 import { chmod, lstat, mkdtemp, open, readFile, rm, writeFile } from 'fs/promises';
@@ -33,7 +36,6 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 import { anyAbortSignal } from '../../lib/requestAbort.js';
 import {
-  FAL_CLIP_REFINEMENT_MODEL,
   FAL_DEFAULT_IMAGE_VIDEO_MODEL,
   FAL_DEFAULT_TEXT_VIDEO_MODEL,
   buildFalVideoRequest,
@@ -42,7 +44,7 @@ import {
   falHearsAudioReference,
   getFalVideoModel,
 } from '../../lib/falVideoModels.js';
-import { probeVideoDuration, probeVideoStreamInfo, safeUnder, stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
+import { probeVideoDuration, stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
 import { videoGenEvents } from './events.js';
 import { emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
 import { createHostedVideoJobRunner } from './hostedJobRunner.js';
@@ -162,6 +164,7 @@ export function falVideoSentPrompt({ hasImage = false, hasVideo = false, hasEndI
     sentNegativePrompt: planned?.body.negative_prompt ?? null,
     carried: carriedPromptAdditions({ promptAdditions }),
     added: [
+      planned?.directionAddition,
       guidance?.addition ?? null,
       clipReferences,
       falPromptExpansionAddition(falPromptExpansionMode(planned?.model, spec.promptExpansion)),
@@ -178,38 +181,6 @@ function falStoryboardGuidance(model, referenceCount) {
     placeholders: names.map((_, i) => `pending:guidance-${i}`),
     addition: storyboardGuidanceAddition(storyboardGuidanceText({ guidance: names[0], references: names.slice(1) })),
   };
-}
-
-const invalidRefinement = (message) => new ServerError(message, { status: 422, code: 'FAL_REFINEMENT_INPUT' });
-const sourceIdentity = ({ dev, ino, size, mtimeMs, ctimeMs }) => `${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`;
-
-/** Check the actual selected take, not the song-window timing or guessed dimensions. */
-export async function verifyFalRefinementSource(sourcePath, { sourceFilename, modelId = FAL_CLIP_REFINEMENT_MODEL } = {}) {
-  const model = getFalVideoModel(modelId);
-  const rule = model?.clipRefinement;
-  if (!rule) throw invalidRefinement('Choose a fal.ai model that supports clip refinement.');
-  const path = safeUnder(PATHS.videos, sourceFilename);
-  if (!path || path !== sourcePath || !/\.(mp4|mov)$/i.test(path)) {
-    throw invalidRefinement(`${model.label} clip refinement needs a local MP4 or MOV take.`);
-  }
-  const information = await lstat(path).catch(() => null);
-  if (!information?.isFile()) throw invalidRefinement('The source clip is missing or is not a regular file.');
-  if (!information.size || information.size > rule.maxBytes) {
-    throw invalidRefinement(`${model.label} needs a source clip no larger than 200 MB.`);
-  }
-  const [durationSec, stream] = await Promise.all([
-    probeVideoDuration(path), probeVideoStreamInfo(path),
-  ]).catch(() => { throw invalidRefinement('Could not read the source clip geometry and duration.'); });
-  const { width, height, fps } = stream || {};
-  const within = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
-  if (!within(durationSec, rule.minSec, rule.maxSec)) {
-    throw invalidRefinement(`${model.label} needs a source clip ${rule.minSec}–${rule.maxSec} seconds long.`);
-  }
-  if (!within(width, rule.minSize, rule.maxSize) || !within(height, rule.minSize, rule.maxSize)
-    || !within(width / height, rule.minAspect, rule.maxAspect) || !within(fps, rule.minFps, rule.maxFps)) {
-    throw invalidRefinement(`${model.label} needs a source clip at ${rule.minFps}–${rule.maxFps} fps, ${rule.minSize}–${rule.maxSize} pixels per side, and an aspect ratio of ${rule.minAspect}–${rule.maxAspect}.`);
-  }
-  return { path, durationSec, width, height, fps, size: information.size, identity: sourceIdentity(information) };
 }
 
 async function verifyFalRefinementImages(paths, model) {
@@ -238,7 +209,7 @@ async function generateVideoPrepared({
   uploadedTempPath = null, uploadedTempPaths = [],
   resolution = null, generateAudio = false, frameAspect = null, promptAdditions = [], musicVideo = null,
   guidanceImagePath = null, referenceImagePaths = [], clipReferenceLabels = null,
-  sourceVideoPath = null, extendedFrom = null, extendSourceSec = null, lookAround = null,
+  sourceVideoPath = null, extendedFrom = null, extendSourceSec = null, extension = null, lookAround = null,
   refinement = null, castReferences = [],
 }) {
   await ensureDir(PATHS.videos);
@@ -249,6 +220,13 @@ async function generateVideoPrepared({
   const editing = Boolean(refinement);
   const editReferencePaths = editing ? castReferences.map((ref) => ref?.path) : [];
   let editSource = null;
+  if (extension) {
+    if (!catalogModel?.bidirectionalExtension || !['before', 'after'].includes(extension.direction) || editing) {
+      throw invalidRefinement('This model cannot extend the source clip in that direction.');
+    }
+    editSource = await verifyFalRefinementSource(sourceVideoPath, { sourceFilename: extension.sourceFilename, modelId, extensionDirection: extension.direction });
+    if (editSource.identity !== extension.sourceIdentity) throw invalidRefinement('The selected source clip changed after the extension was queued.');
+  }
   if (editing) {
     if (!catalogModel?.clipRefinement) throw invalidRefinement('Choose a fal.ai model that supports clip refinement.');
     editSource = await verifyFalRefinementSource(sourceVideoPath, { ...refinement, modelId });
@@ -294,6 +272,7 @@ async function generateVideoPrepared({
   const requestSpec = {
     modelId, prompt, negativePrompt, seconds: audioAsReference ? (duration ?? audioSec) : duration, audioSec, aspectRatio, width, height, resolution,
     generateAudio: generateAudio === true, enableTranscription: lipSync?.enableTranscription === true, editing,
+    ...(extension ? { extensionDirection: extension.direction, sourceSec: editSource.durationSec, width: editSource.width, height: editSource.height } : {}),
     // A shot card shows the text that is sent, so the provider may not rewrite it.
     ...(musicVideo ? { promptExpansion: 'disabled' } : {}),
   };
@@ -336,6 +315,7 @@ async function generateVideoPrepared({
     mode: sourceImagePath ? 'image' : 'text',
     // #16150: the clip this render continues.
     ...(extendedFrom ? { extendedFrom, ...(extendSourceSec ? { extendSourceSec } : {}) } : {}),
+    ...(extension ? { extensionDirection: extension.direction } : {}),
     ...(editing ? { refinedFrom: refinement.sourceId, clipReferenceFiles: editReferencePaths.map((path) => basename(path)) } : {}),
     // #16145: a place's look-around clip names its place, motion and main plate (catalogLookAround.js).
     ...(lookAround?.ingredientId ? { lookAround } : {}),
@@ -430,7 +410,7 @@ async function runFalVideo(job, jobId, {
   audioFilePath = null, uploadedTempPath = null, uploadedTempPaths = [], enableTranscription = false, requestSpec = null,
   frameAspect = null, guidanceImages = [], sourceVideoPath = null, editSource = null,
 }) {
-  const { entry, finishFailure, publish, fail } = runner.begin(job, createFalRequestEntry(apiKey), {
+  const { entry, outputPath, finishFailure, publish, fail } = runner.begin(job, createFalRequestEntry(apiKey), {
     inputs: [uploadedTempPath, audioFilePath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
   const { signal } = entry.controller;
@@ -512,8 +492,12 @@ async function runFalVideo(job, jobId, {
     if (entry.aborted) return finishFailure('Canceled');
     // fal reports no frame count, so the measured length is also what a
     // performance take's edit points index.
+    if (requestSpec?.extensionDirection) {
+      await writeFile(outputPath, buffer);
+      await prepareFalExtensionOutput(outputPath, { source: editSource, seconds: meta.duration, direction: requestSpec.extensionDirection });
+    }
     const published = await publish({
-      buffer, meta,
+      buffer: requestSpec?.extensionDirection ? null : buffer, meta,
       onMeasured: (measured) => {
         const expectedSec = meta.audioWindow?.durationSec;
         if (expectedSec && measured.durationSec && measured.durationSec + 0.1 < expectedSec) {

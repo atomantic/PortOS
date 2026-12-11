@@ -43,6 +43,7 @@ const BROWSER_SUITE_OWNERS = {
   'server/routes/autofixerUi.browser.test.js': 1,
   'server/services/musicVideo/overlayTextService.browser.test.js': 2,
   'server/services/codeAnimation/poster.realBrowser.test.js': 1,
+  'server/services/videoGen/falExtension.browser.test.js': 2,
   'server/services/videoGen/realesrganUpscale.browser.test.js': 2,
   'server/services/musicVideo/devArtifactPdf.browser.test.js': 1,
 };
@@ -90,6 +91,7 @@ const FOUR_SHARD_OWNERS = {
   'server/routes/autofixerUi.browser.test.js': 1,
   'server/services/musicVideo/overlayTextService.browser.test.js': 4,
   'server/services/codeAnimation/poster.realBrowser.test.js': 2,
+  'server/services/videoGen/falExtension.browser.test.js': 2,
   'server/services/videoGen/realesrganUpscale.browser.test.js': 2,
   'server/services/musicVideo/devArtifactPdf.browser.test.js': 3,
 };
@@ -136,6 +138,7 @@ const FULL_SHARD_OWNERS = {
   'server/routes/autofixerUi.browser.test.js': 3,
   'server/services/musicVideo/overlayTextService.browser.test.js': 5,
   'server/services/codeAnimation/poster.realBrowser.test.js': 1,
+  'server/services/videoGen/falExtension.browser.test.js': 7,
   'server/services/videoGen/realesrganUpscale.browser.test.js': 7,
   'server/services/musicVideo/devArtifactPdf.browser.test.js': 3,
 };

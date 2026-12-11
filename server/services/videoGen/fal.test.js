@@ -1199,6 +1199,10 @@ describe('fal shot clip refinement', () => {
       .rejects.toMatchObject({ code: 'FAL_REFINEMENT_INPUT' });
     ffmpeg.probeVideoDuration.mockResolvedValue(31);
     await expect(fal.generateVideo(params)).rejects.toThrow('1.8–30.2 seconds');
+    const extension = { sourceFilename, direction: 'before', sourceIdentity: 'old' };
+    await expect(fal.generateVideo({ ...params, refinement: null, extension })).rejects.toThrow('1.8–30.2 seconds');
+    ffmpeg.probeVideoDuration.mockResolvedValue(5);
+    await expect(fal.generateVideo({ ...params, refinement: null, extension })).rejects.toThrow('changed');
     await rm(sourceVideoPath);
     const outside = join(TEST_ROOT, 'outside.mp4');
     await writeFile(outside, 'outside');

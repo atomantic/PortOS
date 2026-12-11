@@ -1,16 +1,18 @@
 /**
  * Extend a hosted clip (#16150): continue a clip PortOS rendered on a fal model whose catalog row declares an
- * `extend` endpoint (Veo 3.1 Fast). `dryRun` returns the exact body and price without sending anything; the
+ * `extend` endpoint (Veo or Seedance). `dryRun` returns the exact body and price without sending anything; the
  * submit hosts the source clip on fal's CDN and queues one paid job. The preview and the submit build the
  * request with the same code. The new history row records `extendedFrom`; a Music Video caller names the take
  * it extends, and the hook files the result as an unselected child take (musicVideoSceneVideoHook.js).
  */
 
 import { existsSync } from 'fs';
+import { createHash } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoGeometry, safeUnder } from '../../lib/ffmpeg.js';
 import { buildFalVideoRequest, falExtendModel, falExtendSourceProblem } from '../../lib/falVideoModels.js';
+import { verifyFalRefinementSource } from './falSourceClip.js';
 import { getHistoryItem } from './history.js';
 
 const refuse = (status, code, message) => { throw new ServerError(message, { status, code }); };
@@ -33,28 +35,39 @@ async function assertTakeOwnsClip({ projectId, sceneId, takeId }, historyId) {
  * Plan (and with `dryRun: false`, queue) one extension of history row `historyId`.
  * `musicVideo`: `{ projectId, sceneId, takeId }`, optional.
  */
-export async function extendHistoryClip(historyId, { prompt, dryRun = false, musicVideo = null } = {}) {
+export async function extendHistoryClip(historyId, { prompt, dryRun = false, musicVideo = null, direction = 'after', reviewedPlan = null } = {}) {
   const row = await getHistoryItem(historyId);
   if (!row) refuse(404, 'NOT_FOUND', 'Video not found');
   const model = falExtendModel(row.modelId);
   if (!model) refuse(409, 'EXTEND_UNSUPPORTED', 'This clip was not rendered by a model that can extend it');
+  if (direction !== 'after' && !(direction === 'before' && model.bidirectionalExtension)) {
+    refuse(400, 'EXTEND_DIRECTION_UNSUPPORTED', 'This clip cannot be extended in that direction');
+  }
   const sourcePath = row.filename ? safeUnder(PATHS.videos, row.filename) : null;
   if (!sourcePath || !existsSync(sourcePath)) refuse(409, 'EXTEND_SOURCE_MISSING', 'The source clip file is missing');
-  const geometry = await probeVideoGeometry(sourcePath);
-  const problem = falExtendSourceProblem(model, geometry || {});
-  if (problem) refuse(400, 'EXTEND_SOURCE_UNSUITABLE', problem);
+  const geometry = model.bidirectionalExtension
+    ? await verifyFalRefinementSource(sourcePath, { sourceFilename: row.filename, modelId: model.id, extensionDirection: direction })
+    : await probeVideoGeometry(sourcePath);
+  if (!model.bidirectionalExtension) {
+    const problem = falExtendSourceProblem(model, geometry || {});
+    if (problem) refuse(400, 'EXTEND_SOURCE_UNSUITABLE', problem);
+  }
   const parentTake = musicVideo ? await assertTakeOwnsClip(musicVideo, historyId) : null;
 
   let built;
   try {
-    // The prompt is sent exactly as the director wrote it.
-    built = buildFalVideoRequest({ modelId: model.id, prompt, videoUrl: 'pending:video', aspectRatio: sourceAspect(geometry) });
+    built = buildFalVideoRequest({
+      modelId: model.id, prompt, videoUrl: 'pending:video', aspectRatio: sourceAspect(geometry),
+      ...(model.bidirectionalExtension ? { extensionDirection: direction, sourceSec: geometry.durationSec, width: geometry.width, height: geometry.height } : {}),
+    });
   } catch (err) {
     if (err?.code !== 'FAL_MODEL_INPUT') throw err;
     return refuse(400, 'VALIDATION_ERROR', err.message);
   }
   const plan = {
     sourceId: historyId,
+    direction,
+    ...(built.directionAddition ? { promptAdditions: [built.directionAddition] } : {}),
     modelId: model.id,
     modelLabel: model.label,
     sourceSec: geometry.durationSec,
@@ -64,6 +77,13 @@ export async function extendHistoryClip(historyId, { prompt, dryRun = false, mus
     prompt: built.body.prompt,
     body: built.body,
   };
+  // A file can be replaced, or its quote can change, while the director reviews a preview.
+  if (model.bidirectionalExtension) {
+    plan.reviewedPlan = createHash('sha256').update(JSON.stringify([plan, geometry.identity, musicVideo])).digest('hex');
+  }
+  if (reviewedPlan && reviewedPlan !== plan.reviewedPlan) {
+    refuse(409, 'EXTEND_PREVIEW_CHANGED', 'The extension request changed. Preview its current price before sending.');
+  }
   if (dryRun) return { dryRun: true, ...plan };
 
   const { enqueueJob } = await import('../mediaJobQueue/index.js');
@@ -71,17 +91,21 @@ export async function extendHistoryClip(historyId, { prompt, dryRun = false, mus
     mode: 'fal',
     videoMode: 'text',
     modelId: model.id,
-    prompt: built.body.prompt,
+    prompt,
     negativePrompt: '',
     aspectRatio: built.body.aspect_ratio,
     sourceVideoPath: sourcePath,
     extendedFrom: historyId,
+    ...(model.bidirectionalExtension ? {
+      extension: { direction, sourceFilename: row.filename, sourceIdentity: geometry.identity },
+      duration: built.seconds, resolution: built.resolution, width: geometry.width, height: geometry.height,
+    } : {}),
     extendSourceSec: geometry.durationSec,
     ...(musicVideo ? {
       musicVideo: { projectId: musicVideo.projectId, sceneId: musicVideo.sceneId },
       // The child is stale against the same shot inputs its parent was made for.
       ...(parentTake.dependencies ? { musicVideoDependencies: parentTake.dependencies } : {}),
-      musicVideoExtend: { parentTakeId: musicVideo.takeId, sourceSec: geometry.durationSec, extensionSec: built.seconds },
+      musicVideoExtend: { parentTakeId: musicVideo.takeId, sourceSec: geometry.durationSec, extensionSec: built.seconds, ...(model.bidirectionalExtension ? { direction } : {}) },
     } : {}),
     ...(Number.isFinite(built.estimatedCostUsd) ? { musicVideoCostUsd: built.estimatedCostUsd, musicVideoCostModelId: model.id } : {}),
   };

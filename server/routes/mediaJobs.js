@@ -173,7 +173,12 @@ async function buildRetryJob(job, body) {
   if (job.kind === 'image' && job.params?.mode === 'realesrgan' && Object.keys(rawOverrides).length > 0) {
     throw new ServerError('Open Upscale 2× on a gallery image to choose another source.', { status: 400, code: 'VALIDATION_ERROR' });
   }
-  if (job.params?.refinement && Object.entries(rawOverrides).some(([key, value]) => key !== 'prompt' && value !== undefined && value !== job.params[key])) {
+  const changesClipInputs = Object.entries(rawOverrides).some(([key, value]) => key !== 'prompt' && value !== undefined && value !== job.params[key]);
+  if (job.params?.extension && changesClipInputs) {
+    throw new ServerError('Open Extend this clip to change the extension inputs. Retrying here can only change the prompt.',
+      { status: 400, code: 'CLIP_EXTENSION_RETRY_INPUT' });
+  }
+  if (job.params?.refinement && changesClipInputs) {
     throw new ServerError('Open Refine clip on the shot to change its model or inputs. Retrying here can only change the edit prompt.',
       { status: 400, code: 'CLIP_REFINEMENT_RETRY_INPUT' });
   }

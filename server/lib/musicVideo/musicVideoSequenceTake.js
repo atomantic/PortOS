@@ -256,7 +256,7 @@ export function extendTakeRecord(input) {
   const parent = typeof input.parentTakeId === 'string' ? input.parentTakeId.trim().slice(0, 128) : '';
   const frames = Number.isInteger(input.offsetFrames) ? input.offsetFrames : null;
   if (!parent || frames == null || frames < 0 || frames > CLIP_OFFSET_FRAMES_RANGE.max) return null;
-  return { parentTakeId: parent, offsetFrames: frames };
+  return { parentTakeId: parent, offsetFrames: frames, ...(['before', 'after'].includes(input.direction) ? { direction: input.direction } : {}) };
 }
 
 const extendOf = (take) => (take?.kind === 'video' ? extendTakeRecord(take.extend) : null);

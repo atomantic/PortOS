@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Clapperboard, Loader2 } from '../icons';
 import toast from '../ui/Toast';
+import SentPromptPanel from '../media/SentPromptPanel';
 import { extendVideoHistoryItem, getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import { falExtendModel } from '../../lib/falVideoModels.js';
 import { formatUsd } from '../../lib/formatters.js';
@@ -23,42 +24,54 @@ const clipModel = (assetId) => {
  * arrives as an unselected child take on this shot.
  */
 export default function TakeExtend({ projectId, scene, take, busy = false }) {
-  const [model, setModel] = useState(null);
+  const [source, setSource] = useState(null);
   const [open, setOpen] = useState(false);
   const [prompt, setPrompt] = useState('');
+  const [direction, setDirection] = useState('after');
   const [plan, setPlan] = useState(null);
-  const [working, setWorking] = useState(false);
+  const [pending, setPending] = useState(null);
+  const working = pending !== null;
   const promptId = useId();
   const previewRequest = useRef(0);
 
   useEffect(() => {
     let live = true;
-    clipModel(take.assetId).then((modelId) => { if (live) setModel(falExtendModel(modelId)); });
+    clipModel(take.assetId).then((modelId) => {
+      const model = falExtendModel(modelId);
+      if (live && model) setSource({ assetId: take.assetId, model });
+    });
     return () => { live = false; };
   }, [take.assetId]);
 
+  const model = source?.assetId === take.assetId ? source?.model : null;
   if (!model) return null;
   const target = { projectId, sceneId: scene.sceneId, takeId: take.takeId };
-  const inputKey = JSON.stringify([take.assetId, projectId, scene.sceneId, take.takeId, prompt]);
+  const input = { assetId: take.assetId, body: { prompt, musicVideo: target, ...(model.bidirectionalExtension ? { direction } : {}) } };
+  const inputKey = JSON.stringify(input);
   const currentPlan = plan?.inputKey === inputKey ? plan : null;
-  const call = async (dryRun, requestId = null, input = { assetId: take.assetId, prompt, target }) => {
-    setWorking(true);
-    const result = await extendVideoHistoryItem(input.assetId, { prompt: input.prompt, dryRun, musicVideo: input.target }, { silent: true }).catch((err) => {
+  const call = async (reviewed, dryRun, requestId = null, reviewedPlan = null) => {
+    setPending(dryRun ? 'preview' : 'submit');
+    const body = { ...reviewed.body, dryRun, ...(reviewedPlan ? { reviewedPlan } : {}) };
+    const result = await extendVideoHistoryItem(reviewed.assetId, body, { silent: true }).catch((err) => {
       toast.error(err?.message || 'Could not extend this clip');
       return null;
     });
-    if (requestId === null || previewRequest.current === requestId) setWorking(false);
+    if (requestId === null || previewRequest.current === requestId) setPending(null);
     return result;
   };
-  const preview = async (input) => {
+  const invalidatePreview = () => {
+    ++previewRequest.current;
+    setPending(null);
+    setPlan(null);
+  };
+  const preview = async () => {
     const requestId = ++previewRequest.current;
-    const result = await call(true, requestId, input);
-    const responseInputKey = JSON.stringify([input.assetId, input.target.projectId, input.target.sceneId, input.target.takeId, input.prompt]);
-    if (result && previewRequest.current === requestId) setPlan({ ...result, inputKey: responseInputKey });
+    const result = await call(input, true, requestId);
+    if (result && previewRequest.current === requestId) setPlan({ ...result, inputKey, input });
   };
   const send = async () => {
     if (!currentPlan || working) return;
-    const result = await call(false);
+    const result = await call(currentPlan.input, false, null, currentPlan.reviewedPlan);
     if (!result) return;
     toast.success('Extending the clip. It arrives here as a new take.');
     setOpen(false);
@@ -77,13 +90,25 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
   }
   return (
     <div className="space-y-1 rounded border border-port-border bg-port-bg p-1 text-[10px]">
-      <label htmlFor={promptId} className="block text-port-text-muted">What happens next ({model.label})</label>
-      <textarea id={promptId} value={prompt} rows={3} maxLength={20000}
-        onChange={(e) => { ++previewRequest.current; setWorking(false); setPrompt(e.target.value); setPlan(null); }}
+      {model.bidirectionalExtension && (
+        <label className="block text-port-text-muted">
+          Add footage
+          <select disabled={pending === 'submit'} value={direction} onChange={(event) => {
+            invalidatePreview(); setDirection(event.target.value);
+          }} className="ml-1 rounded border border-port-border bg-port-card px-1 py-1">
+            <option value="before">Before</option>
+            <option value="after">After</option>
+          </select>
+        </label>
+      )}
+      <label htmlFor={promptId} className="block text-port-text-muted">{input.body.direction === 'before' ? 'What happens before this clip' : 'What happens next'} ({model.label})</label>
+      <textarea id={promptId} disabled={pending === 'submit'} value={prompt} rows={3} maxLength={20000}
+        onChange={(e) => { invalidatePreview(); setPrompt(e.target.value); }}
         className="w-full rounded border border-port-border bg-port-card px-1 py-0.5 text-[11px]" />
       {currentPlan && (
         <div className="space-y-1">
           <p>{currentPlan.seconds}s at {currentPlan.resolution}, about {currentPlan.estimatedCostUsd == null ? 'an unknown price' : formatUsd(currentPlan.estimatedCostUsd)}</p>
+          {currentPlan.promptAdditions && <SentPromptPanel prompt={prompt} sentPrompt={currentPlan.body.prompt} additions={currentPlan.promptAdditions} />}
           <details>
             <summary className="cursor-pointer">Show full request</summary>
             <pre className="whitespace-pre-wrap break-words">{JSON.stringify(currentPlan.body, null, 2)}</pre>
@@ -91,7 +116,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
         </div>
       )}
       <div className="flex flex-wrap gap-1">
-        <button type="button" disabled={working || !prompt.trim()} onClick={() => preview({ assetId: take.assetId, prompt, target })}
+        <button type="button" disabled={working || !prompt.trim()} onClick={preview}
           className="inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50">
           {working && <Loader2 size={11} className="animate-spin" aria-hidden="true" />} Preview price
         </button>
@@ -99,7 +124,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
           className="rounded bg-port-accent/20 px-1.5 py-0.5 text-port-accent pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50">
           Send for {currentPlan ? (currentPlan.estimatedCostUsd == null ? 'unknown price' : formatUsd(currentPlan.estimatedCostUsd)) : 'preview first'}
         </button>
-        <button type="button" onClick={() => { setOpen(false); setPlan(null); }}
+        <button type="button" disabled={pending === 'submit'} onClick={() => { invalidatePreview(); setOpen(false); }}
           className="rounded bg-port-border px-1.5 py-0.5 pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0">Cancel</button>
       </div>
     </div>

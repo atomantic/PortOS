@@ -60,6 +60,8 @@ async function alignedShotInstruction(instruction, videoHistoryId) {
 // the source joined with it is read off the delivered length, which sets the in-point of the new footage.
 async function extendRecord(extend, videoHistoryId) {
   if (!extend?.parentTakeId) return null;
+  // Seedance output has already been verified and trimmed to the new interval by the fal adapter.
+  if (extend.direction) return { parentTakeId: extend.parentTakeId, direction: extend.direction, offsetFrames: 0 };
   const entry = await getHistoryItem(videoHistoryId).catch(() => null);
   return { parentTakeId: extend.parentTakeId, offsetFrames: extendTakeInPointFrames({ deliveredSec: entry?.durationSec, extensionSec: extend.extensionSec }) };
 }

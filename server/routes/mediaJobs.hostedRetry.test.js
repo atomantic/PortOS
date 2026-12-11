@@ -100,6 +100,21 @@ describe('hosted video retry admission', () => {
     expect(enqueueJob.mock.calls[0][0].params).toEqual({ ...HOSTED_JOB_PARAMS.fal, prompt: 'a wolf' });
   });
 
+  it('previews and retries a directional extension on its original fal model', async () => {
+    const params = { ...HOSTED_JOB_PARAMS.fal, modelId: 'bytedance/seedance-2.5/reference-to-video',
+      sourceVideoPath: '/gallery/source.mp4', extension: { direction: 'before', sourceFilename: 'source.mp4' }, extendSourceSec: 5 };
+    seedJob('j-extension', params);
+    const overrides = { params: { prompt: 'The kite rises.' } };
+    const preview = await request(makeApp()).post('/api/media-jobs/j-extension/retry/preview').send(overrides);
+    expect(preview.status).toBe(200);
+    expect(preview.body.sentPrompt).toContain('Extend @Video1 backward.');
+    expect(preview.body.sentPrompt).toContain(overrides.params.prompt);
+    expect((await retry('j-extension', { params: { modelId: 'other-model' } })).status).toBe(400);
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect((await retry('j-extension', overrides)).status).toBe(200);
+    expect(enqueueJob.mock.calls[0][0].params).toMatchObject({ ...params, ...overrides.params });
+  });
+
   it.each(['/retry', '/retry/preview'])('refuses a Reactor negative override before preview or queueing on %s', async (path) => {
     seedJob('j-reactor', HOSTED_JOB_PARAMS.reactor);
     const res = await request(makeApp()).post(`/api/media-jobs/j-reactor${path}`).send({ params: { negativePrompt: '  fog  ' } });
