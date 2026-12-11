@@ -46,7 +46,7 @@ function makeCos(overrides = {}) {
   return {
     status: { running: true, config: { maxConcurrentAgents: 4 } },
     insights: [],
-    tasks: { user: { grouped: { pending: [] } }, cos: { grouped: { pending: [] } } },
+    tasks: { user: { tasks: [] }, cos: { tasks: [] } },
     tasksError: null,
     agents: [],
     agentsLoaded: true,
@@ -221,8 +221,8 @@ describe('Chief of Staff dashboard', () => {
         { id: 'agent-2', status: 'completed', taskId: 'old' },
       ],
       tasks: {
-        user: { grouped: { pending: userPending } },
-        cos: { grouped: { pending: [task('sys-9', 'Audit log rotation')] } },
+        user: { tasks: [...userPending, task('u-challenged', 'Disputed', { status: 'challenged' })] },
+        cos: { tasks: [task('sys-9', 'Audit log rotation')] },
       },
     });
     await renderDashboard(cos);

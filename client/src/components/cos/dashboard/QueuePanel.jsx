@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { ListTodo, Plus } from '../../icons';
 import ListLoadError from '../../ui/ListLoadError';
-import { runningAgentsByTaskId, withoutSpawningTasks } from '../../../lib/cosSpawnWindow';
+import { createTaskQueueContext, pendingSectionTasks } from '../tabs/taskQueueSection';
 import TaskItem from '../tabs/TaskItem';
 import DashboardPanel, { PanelEmpty } from './DashboardPanel';
 
@@ -32,10 +32,10 @@ function QueueGroup({ label, tasks, total, isSystem, rowProps }) {
  * the live agent list the same way the stat tiles are, so a task mid-spawn is
  * shown once, as a running agent, not also as queued.
  */
-export default function QueuePanel({ tasks, tasksError, onRetryTasks, agents, onRefresh, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, apps, durations }) {
-  const runningByTaskId = useMemo(() => runningAgentsByTaskId(agents), [agents]);
-  const userPending = useMemo(() => withoutSpawningTasks(tasks.user?.grouped?.pending, runningByTaskId), [tasks.user?.grouped?.pending, runningByTaskId]);
-  const systemPending = useMemo(() => withoutSpawningTasks(tasks.cos?.grouped?.pending, runningByTaskId), [tasks.cos?.grouped?.pending, runningByTaskId]);
+export default function QueuePanel({ tasks, tasksError, onRetryTasks, agents, agentsLoaded = true, agentsError = null, identity = null, onRefresh, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, apps, durations }) {
+  const queueCtx = useMemo(() => createTaskQueueContext({ agents, agentsLoaded, agentsError, identity }), [agents, agentsLoaded, agentsError, identity]);
+  const userPending = useMemo(() => pendingSectionTasks(tasks.user?.tasks, queueCtx), [tasks.user?.tasks, queueCtx]);
+  const systemPending = useMemo(() => pendingSectionTasks(tasks.cos?.tasks, queueCtx), [tasks.cos?.tasks, queueCtx]);
   const loading = tasks.user == null || tasks.cos == null;
   const total = userPending.length + systemPending.length;
   const rowProps = { onRefresh, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, durations, apps };

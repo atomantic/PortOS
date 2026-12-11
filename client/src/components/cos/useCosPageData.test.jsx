@@ -137,4 +137,19 @@ describe('useCosPageData header pending count', () => {
     await waitFor(() => expect(result.current.agentsLoaded).toBe(true));
     expect(result.current.pendingTaskCount).toBe(3);
   });
+
+  it('adds a new task to the server-settled groups without returning a mid-spawn task to pending', async () => {
+    const task = (id, status) => ({ id, description: id, status, metadata: {} });
+    const spawning = task('spawning', 'pending');
+    getCosAgents.mockResolvedValue([]);
+    getCosTasks.mockResolvedValue({
+      user: { tasks: [spawning], grouped: { pending: [], in_progress: [spawning], challenged: [], blocked: [], completed: [] } },
+      cos: { tasks: [] },
+    });
+    const { result } = renderHook(() => useCosPageData({ activeTab: 'tasks', selectedTask: null }));
+    await waitFor(() => expect(result.current.tasks.user).toBeTruthy());
+    act(() => result.current.handleUserTaskAdded(task('fresh', 'pending')));
+    expect(result.current.tasks.user.grouped.pending.map(t => t.id)).toEqual(['fresh']);
+    expect(result.current.tasks.user.grouped.in_progress.map(t => t.id)).toEqual(['spawning']);
+  });
 });
