@@ -12,8 +12,8 @@ import { listProcessesStrict } from '../pm2.js';
 /**
  * Overall status from per-process PM2 statuses. A degraded (failed-read) home
  * short-circuits to `unknown` rather than collapsing to a confident
- * `not_started`. Any `errored` process wins over the rest: a crashed process
- * needs a Restart even when a sibling is still online. An empty status set (an
+ * `not_started`. An `errored` process makes the app `error` unless a sibling
+ * is still online. An empty status set (an
  * app with no PM2 process names) satisfies the vacuous `every(...)` and
  * resolves to `not_started`, NOT `unknown`.
  */
@@ -21,8 +21,11 @@ export function computeOverallStatus(statusValues, degraded) {
   if (degraded) return 'unknown';
   // PM2 can overwrite a terminal `errored` with `waiting restart` when a restart
   // delay is set; `restartEvidence` (pm2.js) still records the crash.
-  if (statusValues.some(s => s.status === 'errored' || s.restartEvidence?.kind === 'errored')) return 'error';
+  // A still-online sibling keeps the app `online` so Stop/Restart stay offered:
+  // `error` routes to Start, which relaunches from the ecosystem and would
+  // delete the process that is still serving.
   if (statusValues.some(s => s.status === 'online')) return 'online';
+  if (statusValues.some(s => s.status === 'errored' || s.restartEvidence?.kind === 'errored')) return 'error';
   if (statusValues.some(s => s.status === 'stopped')) return 'stopped';
   if (statusValues.every(s => s.status === 'not_found')) return 'not_started';
   return 'unknown';

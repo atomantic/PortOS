@@ -18,7 +18,7 @@ const app = { id: 'example', name: 'Example', type: 'express', repoPath: '/tmp/e
 // One table of PM2 process-status sets; every derivation site must agree.
 const CASES = [
   { label: 'a crashed process', statuses: ['errored'], expected: 'error' },
-  { label: 'a crash beside an online sibling', statuses: ['online', 'errored'], expected: 'error' },
+  { label: 'a crash beside an online sibling', statuses: ['online', 'errored'], expected: 'online' },
   { label: 'all online', statuses: ['online', 'online'], expected: 'online' },
   { label: 'one online, one stopped', statuses: ['online', 'stopped'], expected: 'online' },
   { label: 'stopped', statuses: ['stopped', 'not_found'], expected: 'stopped' },
