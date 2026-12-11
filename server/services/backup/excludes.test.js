@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { computeEffectiveExcludes, DEFAULT_EXCLUDES, isRestorePreservedPath, RESTORE_PRESERVED_RSYNC_EXCLUDES, restoreScopeIsPreservedFile } from './excludes.js';
+import { computeEffectiveExcludes, DEFAULT_EXCLUDES, isRestorePreservedPath, RESTORE_PRESERVED_FILES, RESTORE_PRESERVED_RSYNC_EXCLUDES, restoreScopeIsPreservedFile } from './excludes.js';
+
+import { CATEGORIES } from '../dataManagerCategories.js';
+import baseline from './excludes.baseline.json';
+
+it('matches the backup, restore and archive policy on 1e515fa563', () => {
+  const split = RESTORE_PRESERVED_FILES.length;
+  // Order does not affect these rsync filters. Each list contains only excludes.
+  const actual = {
+    backup: DEFAULT_EXCLUDES.toSorted((a, b) => a.path.localeCompare(b.path)),
+    restorePaths: RESTORE_PRESERVED_FILES.toSorted(),
+    restoreRsyncPaths: RESTORE_PRESERVED_RSYNC_EXCLUDES.slice(0, split).sort(),
+    restoreRsyncPatterns: RESTORE_PRESERVED_RSYNC_EXCLUDES.slice(split).sort(),
+    restoreMatcher: Object.fromEntries(Object.keys(baseline.restoreMatcher).map(path => [path, isRestorePreservedPath(path)])),
+    dataManagerArchive: Object.fromEntries(Object.entries(CATEGORIES)
+      .filter(([, meta]) => meta.archiveExcludes)
+      .map(([name, meta]) => [name, meta.archiveExcludes])),
+  };
+  expect(actual).toEqual(baseline);
+  expect(DEFAULT_EXCLUDES.every(({ path }) => path.startsWith('/'))).toBe(true);
+  expect(RESTORE_PRESERVED_RSYNC_EXCLUDES.every(arg => arg.startsWith('--exclude=/'))).toBe(true);
+});
 
 const machineLocalCredentialPaths = [
   '/calendar/google-auth/',

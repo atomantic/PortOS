@@ -10,7 +10,7 @@ import { reloadSettings, withLiveSettingsRestore } from './settings.js';
 import { invalidateAllCaches as invalidateBrainCaches } from './brain/brainStorage.js';
 import { restoreSnapshot } from './backup.js';
 import { withLiveCosRestore } from './cos/cosState.js';
-import { RECORDING_STAGE_RSYNC_GLOB } from './cos/recordingStages.js';
+import baseline from './backup/excludes.baseline.json';
 import { withLiveMediaModelsRestore } from '../lib/mediaModels.js';
 import { withLiveTaskScheduleRestore, updateSchedule } from './taskScheduleStore.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
@@ -148,51 +148,8 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       '--exclude=Thumbs.db',
       '--exclude=desktop.ini',
       '--exclude=._*',
-      '--exclude=/[cC][eE][rR][tT][sS]',
-      '--exclude=/[tT][aA][iI][lL][cC][aA][tT]-[sS][eE][rR][vV][eE].[jJ][sS][oO][nN]',
-      '--exclude=/[tT][aA][iI][lL][cC][aA][tT]-[sS][eE][rR][vV][eE].[aA][dD][dD][rR]',
-      '--exclude=/[tT][aA][iI][lL][cC][aA][tT]-[fF][oO][rR][wW][aA][rR][dD][sS].[jJ][sS][oO][nN]',
-      ...machineLocalCredentialRestoreExcludes,
-      '--exclude=/[dD][aA][tT][aA][bB][aA][sS][eE]-[aA][uU][tT][hH][oO][rR][iI][tT][yY].[jJ][sS][oO][nN]',
-      '--exclude=/[dD][aA][tT][aA][bB][aA][sS][eE]-[rR][eE][sS][tT][oO][rR][eE]-[rR][eE][cC][oO][vV][eE][rR][yY].[jJ][sS][oO][nN]',
-        '--exclude=/[dD][aA][tT][aA][bB][aA][sS][eE]-[mM][aA][iI][nN][tT][eE][nN][aA][nN][cC][eE]',
-        '--exclude=/[hH][oO][mM][eE][bB][rR][eE][wW]-[cC][hH][eE][cC][kK][pP][oO][iI][nN][tT][sS]',
-        '--exclude=/[uU][pP][dD][aA][tT][eE]-[dD][eE][tT][aA][cC][hH][eE][dD]',
-        '--exclude=/[dD][eE][pP][eE][nN][dD][eE][nN][cC][yY]-[rR][eE][cC][oO][nN][cC][iI][lL][eE]-[pP][eE][nN][dD][iI][nN][gG].[jJ][sS][oO][nN]',
-        '--exclude=/.[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[aA][uU][tT][hH][oO][rR][iI][tT][yY]-[lL][oO][cC][kK]',
-        '--exclude=/[mM][iI][gG][rR][aA][tT][iI][oO][nN][sS].[lL][oO][cC][kK]',
-      '--exclude=/[pP][eE][eE][rR]-[aA][dD][mM][iI][nN]-[gG][rR][aA][nN][tT][sS].[jJ][sS][oO][nN]',
-      '--exclude=/[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]',
-      '--exclude=/[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[cC][aA][tT][aA][lL][oO][gG].[jJ][sS][oO][nN]',
-      '--exclude=/[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[gG][rR][aA][nN][tT][sS].[jJ][sS][oO][nN]',
-      '--exclude=/[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[aA][uU][tT][hH][oO][rR][iI][tT][yY].[jJ][sS][oO][nN]',
-      '--exclude=/[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[rR][eE][cC][oO][vV][eE][rR][yY].[jJ][sS][oO][nN][lL]',
-      '--exclude=/[wW][oO][rR][kK][fF][lL][oO][wW]-[mM][aA][iI][nN][tT][eE][nN][aA][nN][cC][eE]',
-      '--exclude=/[bB][aA][cC][kK][uU][pP]-[aA][dD][mM][iI][sS][sS][iI][oO][nN]',
-      '--exclude=/[cC][oO][sS]/[aA][gG][eE][nN][tT][sS]/.[bB][rR][aA][nN][cC][hH]-[pP][oO][lL][iI][cC][yY]-[rR][eE][vV][iI][sS][iI][oO][nN]',
-      `--exclude=${RECORDING_STAGE_RSYNC_GLOB}`,
-      '--exclude=/[tT][aA][iI][lL][cC][aA][tT]-[sS][eE][rR][vV][eE].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/[tT][aA][iI][lL][cC][aA][tT]-[fF][oO][rR][wW][aA][rR][dD][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/[aA][gG][eE][nN][tT][sS]/[aA][cC][cC][oO][uU][nN][tT][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/[sS][pP][oO][tT][iI][fF][yY]/[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/[sS][pP][oO][tT][iI][fF][yY]/[tT][oO][kK][eE][nN][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/[jJ][iI][rR][aA].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/[dD][aA][tT][aA][dD][oO][gG].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/[aA][uU][tT][hH]-[sS][eE][sS][sS][iI][oO][nN][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[rR][uU][nN][wW][aA][yY]-[cC][rR][eE][aA][tT][iI][vV][eE].[oO][aA][uU][tT][hH].[eE][nN][cC]*',
-      '--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[sS][uU][nN][oO]-[mM][cC][pP].[oO][aA][uU][tT][hH].[eE][nN][cC]*',
-      '--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[rR][uU][nN][wW][aA][yY]-[cC][rR][eE][aA][tT][iI][vV][eE].[oO][aA][uU][tT][hH].[eE][nN][cC].*.[tT][mM][pP]',
-      '--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS]/[sS][uU][nN][oO]-[mM][cC][pP].[oO][aA][uU][tT][hH].[eE][nN][cC].*.[tT][mM][pP]',
-      '--exclude=/[cC][oO][sS]/[aA][gG][eE][nN][tT][sS]/.[bB][rR][aA][nN][cC][hH]-[pP][oO][lL][iI][cC][yY]-[rR][eE][vV][iI][sS][iI][oO][nN]*',
-      '--exclude=/[mM][iI][gG][rR][aA][tT][iI][oO][nN][sS].[lL][oO][cC][kK].[rR][eE][tT][iI][rR][eE][dD]-*',
-      '--exclude=/[pP][eE][eE][rR]-[aA][dD][mM][iI][nN]-[gG][rR][aA][nN][tT][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[gG][rR][aA][nN][tT][sS].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[cC][aA][tT][aA][lL][oO][gG].[jJ][sS][oO][nN].*.[tT][mM][pP]',
-      '--exclude=/.[dD][aA][tT][aA][bB][aA][sS][eE]-[rR][eE][sS][tT][oO][rR][eE]-[rR][eE][cC][oO][vV][eE][rR][yY]-*.[pP][eE][nN][dD][iI][nN][gG]',
-        '--exclude=/[dD][aA][tT][aA][bB][aA][sS][eE]-[aA][uU][tT][hH][oO][rR][iI][tT][yY]-*.[pP][eE][nN][dD][iI][nN][gG]',
-        '--exclude=/.[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[aA][uU][tT][hH][oO][rR][iI][tT][yY]-*.[pP][eE][nN][dD][iI][nN][gG]',
-        '--exclude=/.[pP][eE][eE][rR]-[eE][xX][eE][cC][uU][tT][iI][oO][nN]-[aA][dD][oO][pP][tT][iI][oO][nN]-*.[pP][eE][nN][dD][iI][nN][gG]',
-        '--exclude=/[mM][iI][gG][rR][aA][tT][iI][oO][nN][sS].[aA][pP][pP][lL][iI][eE][dD].[jJ][sS][oO][nN].[tT][mM][pP]-*',
+      ...baseline.restoreRsyncPaths,
+      ...baseline.restoreRsyncPatterns,
       '--exclude=/[sS][eE][tT][tT][iI][nN][gG][sS].[jJ][sS][oO][nN]',
       '--exclude=/[mM][aA][nN][aA][gG][eE][dD]-[vV][iI][sS][iI][tT][oO][rR]-[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[jJ][sS][oO][nN]',
       '--exclude=/[mM][aA][nN][aA][gG][eE][dD]-[uU][nN][tT][rR][uU][sS][tT][eE][dD]-[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS].[jJ][sS][oO][nN]',
@@ -214,9 +171,9 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       await runRestore('/dest', 'snap-1', { dryRun: true, subdirFilter: 'brain' });
 
       const srcDir = resolve('/dest', 'snapshots', machineHost, 'snap-1', 'data');
-      // Asserted as an exact array (not arrayContaining): the ORDER matters to
-      // rsync — `--exclude=*` must come last, after both includes, or the
-      // targeted restore silently degrades into a full-tree restore.
+      // Only the order within the contiguous exclude block is immaterial.
+      // rsync applies the first matching rule, so the protected paths must
+      // precede both scope includes and the catch-all must come after them.
       // Itemize legitimately appears twice: runRsync always prepends the long
       // `--itemize-changes`, and restoreSnapshot adds the SHORT `-ii` so rsync
       // also reports files its `--checksum` digest found unchanged (#7299) —
@@ -224,14 +181,16 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       // the idle watchdog. The short form is load-bearing: macOS's openrsync
       // does not stack a repeated long `--itemize-changes`. Pinned here so a
       // future de-dup is a deliberate change.
-      expect(spawn.mock.calls[0][1]).toEqual([
-        '--archive',
-        '--itemize-changes',
-        '--progress',
-        '-ii',
-        '--checksum',
-        // These excludes must precede the includes because rsync uses the first matching rule.
-        ...expectedExcludes,
+      const prefix = ['--archive', '--itemize-changes', '--progress', '-ii', '--checksum'];
+      const args = spawn.mock.calls[0][1];
+      const scopeStart = prefix.length + expectedExcludes.length;
+      expect([
+        ...args.slice(0, prefix.length),
+        ...args.slice(prefix.length, scopeStart).sort(),
+        ...args.slice(scopeStart),
+      ]).toEqual([
+        ...prefix,
+        ...expectedExcludes.toSorted(),
         '--exclude=/[pP][rR][iI][vV][aA][tT][eE]',
         '--dry-run',
         // Leading `/` is load-bearing: rsync matches an unanchored pattern
@@ -252,7 +211,7 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       // The OS-metadata excludes always ride along (they mirror what the
       // integrity inventory skips); nothing else scopes an unfiltered restore.
       expect(args.filter(a => a.startsWith('--include='))).toEqual([]);
-      expect(args.filter(a => a.startsWith('--exclude='))).toEqual(expectedExcludes);
+      expect(args.filter(a => a.startsWith('--exclude=')).sort()).toEqual(expectedExcludes.toSorted());
     });
 
     it('passes machine-local OAuth and OpenClaw exclusions to rsync restores', async () => {

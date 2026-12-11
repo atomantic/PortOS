@@ -1,3 +1,4 @@
+import { machineLocalArchiveExcludes } from './backup/excludes.js';
 import { isPersistentMindScreenshotEntry } from '../lib/persistent/persistentMindAttachmentOwnership.js';
 
 // Names archiveCategory produces: `<category>-<timestamp>[-<uuid>].tar.gz`
@@ -89,7 +90,7 @@ export const CATEGORIES = {
   'browser-downloads': { label: 'Browser Downloads', description: 'Files the agent browser downloaded — re-downloadable, safe to purge', archivable: false, deletable: true, purgeScope: 'category' },
   'browser-profile': { label: 'Browser Profile', description: 'Chrome/Chromium browser data', archivable: false, deletable: true, purgeScope: 'category' },
   cache: { label: 'Local Runtimes and Caches', description: 'Installed runtime files, downloaded models, and rebuildable caches. Only marked entries can be cleared.', archivable: false, deletable: true, purgeScope: 'items', mixed: true },
-  'calendar': { label: 'Calendar', description: 'Calendar sync data', archivable: true, deletable: false, archiveExcludes: ['calendar/google-auth'] },
+  'calendar': { label: 'Calendar', description: 'Calendar sync data', archivable: true, deletable: false },
   'cover-fonts': { label: 'Cover Fonts', description: 'Typefaces uploaded for music video cover lettering; covers made with one fall back to a built-in typeface if it is removed', archivable: true, deletable: false },
   'private': { label: 'Private Keys', description: 'Machine-local integration credentials — managed in Settings > Credentials', archivable: false, deletable: false },
   'certs': { label: 'TLS Certificates', description: 'HTTPS certificate and private key — purging drops the install back to HTTP', archivable: false, deletable: false },
@@ -178,7 +179,7 @@ export const CATEGORIES = {
   // that stop a possibly-sent message being resent), triage rules and account
   // configuration are user-authored and not regenerable. Only the mail cache is
   // reproducible, and it is bounded per account, so no cache-only purge is offered.
-  'messages': { label: 'Messages', description: 'Message accounts, drafts, triage rules and cached mail — drafts and rules are not regenerable', archivable: true, deletable: false, archiveExcludes: ['messages/sessions'] },
+  'messages': { label: 'Messages', description: 'Message accounts, drafts, triage rules and cached mail — drafts and rules are not regenerable', archivable: true, deletable: false },
   'migrations': { label: 'Legacy Migration Ledger', description: 'Pre-2026-05 location of the migration applied-list — the next migration run moves it to migrations.applied.json, and setup removes the empty folder', archivable: false, deletable: false },
   'model-personality': { label: 'Model Personality', description: 'Model personality probe results and settings', archivable: true, deletable: false },
   'model-tests': { label: 'Model Capability Tests', description: 'Throwaway agent sandboxes from the capability test suite — recreated per run, safe to purge', archivable: false, deletable: true, purgeScope: 'category' },
@@ -212,7 +213,7 @@ export const CATEGORIES = {
   'rigging': { label: 'Rigging Clip Library', description: 'User-dropped animation-bearing GLB source files for retargeting — the only copy of assets you supplied', archivable: false, deletable: false },
   'runs': { label: 'AI Runs', description: 'Agent run logs and outputs', archivable: true, deletable: true, purgeScope: 'category' },
   'screenshots': { label: 'Screenshots', description: 'Task screenshots and images dropped into shell sessions — shell drops auto-delete after 7 days, others after 30 days unless an open task still uses them; Persistent Mind attachments are retained by Mind', archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !isPersistentMindScreenshotEntry(name) },
-  'settings': { label: 'Settings', description: 'Per-feature settings files', archivable: true, deletable: false, archiveExcludes: ['settings/runway-creative.oauth.enc*', 'settings/suno-mcp.oauth.enc*'] },
+  'settings': { label: 'Settings', description: 'Per-feature settings files', archivable: true, deletable: false },
   'sharing': { label: 'Peer Sync State', description: 'Peer-sync bookkeeping — purging forces a full resync and can resurrect deleted records', archivable: true, deletable: false },
   'spotify': { label: 'Spotify Sync', description: 'Machine-local Spotify sync cursor and cache — purging resets the cursor and can leave a gap in imported history', archivable: false, deletable: false },
   'sprites': { label: 'Sprites', description: 'Sprite reference art, walk frames, and runtime atlases — the only copy of the generated art; records live in Postgres', archivable: false, deletable: false },
@@ -238,3 +239,9 @@ export const CATEGORIES = {
   'writers-room': { label: 'Writers Room', description: 'Writers Room works and story bibles', archivable: true, deletable: false },
   'youtube': { label: 'YouTube Sync', description: 'Machine-local YouTube sync state — purging resets the cursor and can leave a gap in imported history', archivable: true, deletable: false }
 };
+
+// Archive paths follow the same machine-local policy as snapshots and restores.
+for (const [category, meta] of Object.entries(CATEGORIES)) {
+  const excludes = machineLocalArchiveExcludes(category);
+  if (excludes.length > 0) meta.archiveExcludes = excludes;
+}
