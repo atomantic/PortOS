@@ -32,6 +32,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import {
   findFfmpeg, runFfmpegProcess, vfrSyncArgs, bt709TagFilter, BT709_CONTAINER_ARGS,
 } from '../../lib/ffmpeg.js';
+import { createDerivedJobRunner } from '../mediaJobQueue/derivedJobRunner.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
 import { videoGenEvents } from './events.js';
 import { getHistoryItem } from './history.js';
@@ -51,8 +52,6 @@ import {
 // load each invocation pays is amortized.
 export const REALESRGAN_BATCH_FRAMES = 16;
 const FRAME_PATTERN = '%08d.png';
-
-const activeUpscales = new Map();
 
 const upscaledPrompt = (prompt) => (prompt ? `${prompt} (2× Real-ESRGAN)` : '(upscaled 2× Real-ESRGAN)');
 
@@ -109,23 +108,14 @@ export async function enqueueRealesrganUpscale(historyId, {
   });
 }
 
-/** Cancel a running Real-ESRGAN upscale; every child process is signalled through the shared abort. */
-export function cancel(jobId) {
-  const entry = activeUpscales.get(jobId);
-  if (!entry) return false;
-  entry.canceled = true;
-  entry.abort.abort();
-  return true;
-}
-
-const failIfCanceled = (entry) => {
-  if (entry.canceled) throw new ServerError('Upscale canceled', { status: 499, code: 'UPSCALE_CANCELED' });
+const failIfCanceled = (signal) => {
+  if (signal.aborted) throw new ServerError('Upscale canceled', { status: 499, code: 'UPSCALE_CANCELED' });
 };
 
-const runStep = async (entry, { label = 'ffmpeg', failure, code, ...options }) => {
-  failIfCanceled(entry);
-  const result = await runFfmpegProcess({ signal: entry.abort.signal, label, ...options });
-  failIfCanceled(entry);
+const runStep = async (signal, { label = 'ffmpeg', failure, code, ...options }) => {
+  failIfCanceled(signal);
+  const result = await runFfmpegProcess({ signal, label, ...options });
+  failIfCanceled(signal);
   if (!result.ok) throw new ServerError(`${failure}: ${result.reason}`, { status: 500, code });
   return result;
 };
@@ -136,7 +126,7 @@ const listFrames = async (dir) => (await readdir(dir)).filter((name) => /^\d+\.p
  * Enhance every extracted frame in batches and encode each batch to a lossless
  * segment at the target size. Returns the segment paths in timeline order.
  */
-async function enhanceFrames({ jobId, entry, ffmpeg, invocation, workDir, frames, fps, target }) {
+async function enhanceFrames({ jobId, signal, emitProgress, ffmpeg, invocation, workDir, frames, fps, target }) {
   const batchIn = join(workDir, 'batch-in');
   const batchOut = join(workDir, 'batch-out');
   const segmentsDir = join(workDir, 'segments');
@@ -157,7 +147,7 @@ async function enhanceFrames({ jobId, entry, ffmpeg, invocation, workDir, frames
     await mkdir(batchIn, { recursive: true });
     await mkdir(batchOut, { recursive: true });
     for (const name of batch) await rename(join(workDir, 'frames', name), join(batchIn, name));
-    await runStep(entry, {
+    await runStep(signal, {
       bin: invocation.bin,
       label: 'Real-ESRGAN',
       args: realesrganArgs({ input: batchIn, output: batchOut, ...invocation }),
@@ -172,7 +162,7 @@ async function enhanceFrames({ jobId, entry, ffmpeg, invocation, workDir, frames
       );
     }
     const segment = join(segmentsDir, `${String(segments.length).padStart(6, '0')}.mp4`);
-    await runStep(entry, {
+    await runStep(signal, {
       bin: ffmpeg,
       args: [
         '-framerate', fps,
@@ -190,8 +180,7 @@ async function enhanceFrames({ jobId, entry, ffmpeg, invocation, workDir, frames
     });
     segments.push(segment);
     const done = Math.min(frames.length, start + batch.length);
-    videoGenEvents.emit('progress', {
-      generationId: jobId,
+    emitProgress({
       progress: 0.1 + 0.8 * (done / frames.length),
       message: `Real-ESRGAN: ${done}/${frames.length} frames`,
     });
@@ -202,22 +191,15 @@ async function enhanceFrames({ jobId, entry, ffmpeg, invocation, workDir, frames
   return segments;
 }
 
-/**
- * The queue worker's entry point. Never throws: every outcome is reported on
- * `videoGenEvents` as `completed` or `failed`, which the media queue awaits
- * (a `failed` on a cancel-requested job is recorded as canceled).
- */
-export async function runVideoUpscale({
-  jobId, historyId, sourceFilename, realesrganModel = DEFAULT_REALESRGAN_MODEL, source, target, musicVideo = null,
+async function upscaleVideo({
+  jobId, signal, emitProgress, params: {
+    historyId, sourceFilename, realesrganModel = DEFAULT_REALESRGAN_MODEL, source, target, musicVideo = null,
+  },
 }) {
-  const entry = { canceled: false, abort: new AbortController() };
-  activeUpscales.set(jobId, entry);
   const renderStartedAtMs = Date.now();
   // Deterministic, so a run replayed after a crash clears its predecessor's scratch.
   const workDir = join(tmpdir(), `portos-realesrgan-${jobId}`);
   let unpublishedPath = null;
-  let result = null;
-  let failureReason = null;
   try {
     const model = REALESRGAN_MODELS[realesrganModel];
     if (!model) throw new ServerError(`Unknown Real-ESRGAN weights '${realesrganModel}'`, { status: 400, code: 'VALIDATION_ERROR' });
@@ -230,26 +212,14 @@ export async function runVideoUpscale({
       throw new ServerError('The queued upscale has no measured frame rate or target size.', { status: 400, code: 'UPSCALE_SOURCE_UNMEASURED' });
     }
 
-    videoGenEvents.emit('started', {
-      generationId: jobId,
-      id: jobId,
-      upscaledFrom: historyId,
-      upscaleMethod: 'realesrgan',
-      upscaleRuntime: REALESRGAN_RUNTIME_ID,
-      width: target.width,
-      height: target.height,
-      numFrames: target.frameCount,
-      fps: source.fps,
-      etaMs: null,
-    });
     console.log(`🔍 Upscaling video [${historyId.slice(0, 8)}] with ${model.id}: ${source.width}×${source.height} → ${target.width}×${target.height}`);
 
     await rm(workDir, { recursive: true, force: true });
     await mkdir(join(workDir, 'frames'), { recursive: true });
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.02, message: 'Reading frames…' });
+    emitProgress({ progress: 0.02, message: 'Reading frames…' });
     // Every decoded frame, in order, with no rate conversion: the frame list IS
     // the source's cadence, and its length is the deliverable's frame count.
-    await runStep(entry, {
+    await runStep(signal, {
       bin: ffmpeg,
       args: ['-i', sourcePath, '-map', '0:v:0', ...await vfrSyncArgs(ffmpeg), '-y', join(workDir, 'frames', FRAME_PATTERN)],
       failure: 'Could not read the source frames',
@@ -258,18 +228,18 @@ export async function runVideoUpscale({
     const frames = await listFrames(join(workDir, 'frames'));
     if (frames.length === 0) throw new ServerError('The source clip has no decodable frames.', { status: 400, code: 'UPSCALE_DECODE_FAILED' });
 
-    const segments = await enhanceFrames({ jobId, entry, ffmpeg, invocation, workDir, frames, fps, target });
+    const segments = await enhanceFrames({ jobId, signal, emitProgress, ffmpeg, invocation, workDir, frames, fps, target });
     const listPath = join(workDir, 'segments.txt');
     await writeFile(listPath, segments.map((path) => `file '${path.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
     const rawPath = join(workDir, 'raw.mp4');
-    await runStep(entry, {
+    await runStep(signal, {
       bin: ffmpeg,
       args: ['-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-y', rawPath],
       failure: 'Could not join the enhanced segments',
       code: 'UPSCALE_ENCODE_FAILED',
     });
 
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.92, message: 'Restoring the source audio…' });
+    emitProgress({ progress: 0.92, message: 'Restoring the source audio…' });
     const newId = randomUUID();
     const newFilename = `${newId}.mp4`;
     const deliverablePath = join(PATHS.videos, newFilename);
@@ -279,15 +249,15 @@ export async function runVideoUpscale({
       height: target.height,
       frameCount: frames.length,
       audioSourcePath: sourcePath,
-      signal: entry.abort.signal,
+      signal,
     });
-    failIfCanceled(entry);
+    failIfCanceled(signal);
     if (!finalized.ok) throw new ServerError(`Failed to finish the upscaled clip: ${finalized.reason}`, { status: 500, code: 'UPSCALE_MUX_FAILED' });
 
     unpublishedPath = null;
-    result = await publishUpscaledVideo({
+    return await publishUpscaledVideo({
       jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
-      isCanceled: () => entry.canceled,
+      isCanceled: () => signal.aborted,
       buildFields: measured => ({
         width: measured.width ?? target.width,
         height: measured.height ?? target.height,
@@ -302,15 +272,28 @@ export async function runVideoUpscale({
     });
   } catch (err) {
     await removeOwnedUpscaleFile(jobId, unpublishedPath);
-    const reason = entry.canceled ? 'Canceled while running' : (err?.message || 'Upscale failed');
-    if (entry.canceled) console.log(`🛑 Real-ESRGAN upscale canceled [${jobId.slice(0, 8)}]`);
-    else console.error(`❌ Real-ESRGAN upscale failed [${jobId.slice(0, 8)}]: ${reason}`);
-    failureReason = reason;
+    throw err;
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});
-    activeUpscales.delete(jobId);
   }
-  if (failureReason) videoGenEvents.emit('failed', { generationId: jobId, error: failureReason });
-  else videoGenEvents.emit('completed', { generationId: jobId, ...result });
-  return result;
 }
+
+const runner = createDerivedJobRunner({
+  label: 'Real-ESRGAN upscale',
+  events: videoGenEvents,
+  started: (id, { historyId, target, source }) => ({
+    id,
+    upscaledFrom: historyId,
+    upscaleMethod: 'realesrgan',
+    upscaleRuntime: REALESRGAN_RUNTIME_ID,
+    width: target?.width,
+    height: target?.height,
+    numFrames: target?.frameCount,
+    fps: source?.fps,
+    etaMs: null,
+  }),
+  run: upscaleVideo,
+});
+
+export const { cancel } = runner;
+export const runVideoUpscale = ({ jobId, ...params }) => runner.start(jobId, params);
