@@ -1,6 +1,6 @@
 # Client conventions (`client/src/`)
 
-Root instructions also apply. Client routing (`client/src/lib/router/`) and icons (`client/src/components/icons/`) are CI-enforced owned modules.
+Root instructions apply. CI enforces ownership of routing (`client/src/lib/router/`) and icons (`client/src/components/icons/`).
 
 ## UI conventions
 
@@ -11,7 +11,7 @@ Root instructions also apply. Client routing (`client/src/lib/router/`) and icon
 - Use inline confirmations and toasts in place of browser dialogs.
 - Pair form labels and input IDs.
 - **Narrow containers on desktop** follow the [narrow-container contract](../../docs/UX_DESIGN_GUIDE.md#narrow-monitors-and-embedded-containers): container queries, shrinkable grid/flex children, wrapping actions, long-string handling. Verify child rectangles as well as scroll dimensions; hiding overflow is not a fix.
-- Add a breakpoint for grids wider than three columns.
+- Verify that multi-column grids reflow without horizontal overflow.
 - Shared primitives with built-in `inline-flex` must yield to caller display classes. Follow `Pill`'s `OWN_DISPLAY`.
 - Cap popovers of 256px or wider with `max-w-[calc(100vw-1rem)]`.
 - Keep hover-revealed actions visible on touch.
