@@ -1,4 +1,5 @@
-import { Play, Pause, Square, Zap, Clock, Target, GitBranch } from '../icons';
+import { Clock, Target, GitBranch } from '../icons';
+import FeatureAgentActions from './FeatureAgentActions';
 import { STATUS_COLORS, STATUS_BG, PRIORITY_COLORS, describeFeatureAgentSchedule, AUTONOMY_LABELS, timeAgo } from './constants';
 
 export default function OverviewTab({ agent, onStart, onPause, onResume, onStop, onTrigger }) {
@@ -18,31 +19,7 @@ export default function OverviewTab({ agent, onStart, onPause, onResume, onStop,
             <span className="text-sm text-gray-500">{AUTONOMY_LABELS[agent.autonomyLevel] || agent.autonomyLevel}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {agent.status === 'draft' && (
-              <button onClick={() => onStart(agent.id)} className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-port-success bg-port-success/10 hover:bg-port-success/20 rounded-lg transition-colors">
-                <Play size={14} /> Activate
-              </button>
-            )}
-            {agent.status === 'active' && (
-              <>
-                <button onClick={() => onTrigger(agent.id)} className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-port-accent bg-port-accent/10 hover:bg-port-accent/20 rounded-lg transition-colors">
-                  <Zap size={14} /> Trigger Run
-                </button>
-                <button onClick={() => onPause(agent.id)} className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-port-warning bg-port-warning/10 hover:bg-port-warning/20 rounded-lg transition-colors">
-                  <Pause size={14} /> Pause
-                </button>
-              </>
-            )}
-            {agent.status === 'paused' && (
-              <button onClick={() => onResume(agent.id)} className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-port-success bg-port-success/10 hover:bg-port-success/20 rounded-lg transition-colors">
-                <Play size={14} /> Resume
-              </button>
-            )}
-            {(agent.status === 'active' || agent.status === 'paused') && (
-              <button onClick={() => onStop(agent.id)} className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-400 hover:bg-port-border/50 rounded-lg transition-colors">
-                <Square size={14} /> Stop
-              </button>
-            )}
+            <FeatureAgentActions agent={agent} size="md" onStart={onStart} onPause={onPause} onResume={onResume} onStop={onStop} onTrigger={onTrigger} />
           </div>
         </div>
 

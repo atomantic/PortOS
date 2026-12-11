@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Play, Pause, Square, Zap, Trash2 } from '../icons';
+import { Trash2 } from '../icons';
 import { STATUS_COLORS, STATUS_BG, PRIORITY_COLORS, describeFeatureAgentSchedule, timeAgo } from './constants';
+import FeatureAgentActions from './FeatureAgentActions';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 
 export default function FeatureAgentCard({ agent, onStart, onPause, onResume, onStop, onTrigger, onDelete }) {
@@ -47,31 +48,7 @@ export default function FeatureAgentCard({ agent, onStart, onPause, onResume, on
       )}
 
       <div className="flex flex-wrap items-center gap-1 pt-2 border-t border-port-border">
-        {agent.status === 'draft' && (
-          <button onClick={() => onStart(agent.id)} className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs text-port-success hover:bg-port-success/10 rounded transition-colors">
-            <Play size={12} /> Start
-          </button>
-        )}
-        {agent.status === 'active' && (
-          <>
-            <button onClick={() => onPause(agent.id)} className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs text-port-warning hover:bg-port-warning/10 rounded transition-colors">
-              <Pause size={12} /> Pause
-            </button>
-            <button onClick={() => onTrigger(agent.id)} className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs text-port-accent hover:bg-port-accent/10 rounded transition-colors">
-              <Zap size={12} /> Trigger
-            </button>
-          </>
-        )}
-        {agent.status === 'paused' && (
-          <button onClick={() => onResume(agent.id)} className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs text-port-success hover:bg-port-success/10 rounded transition-colors">
-            <Play size={12} /> Resume
-          </button>
-        )}
-        {(agent.status === 'active' || agent.status === 'paused') && (
-          <button onClick={() => onStop(agent.id)} className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-2 py-1 text-xs text-gray-400 hover:bg-port-border/50 rounded transition-colors">
-            <Square size={12} /> Stop
-          </button>
-        )}
+        <FeatureAgentActions agent={agent} size="sm" onStart={onStart} onPause={onPause} onResume={onResume} onStop={onStop} onTrigger={onTrigger} />
         <div className="flex-1" />
         {confirmingDelete ? (
           <ConfirmButtonPair

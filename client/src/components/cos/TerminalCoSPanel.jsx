@@ -3,10 +3,13 @@ import { AGENT_STATES } from './constants';
 import { formatClockTime } from '../../lib/formatters';
 import { chipColors } from '../../lib/chipContrast';
 import { useThemeContext } from '../ThemeContext';
+import { daemonStatusLabel } from './StatusIndicator';
 
-export default function TerminalCoSPanel({ state, speaking, statusMessage, eventLogs, running, onStart, onStop, stats }) {
+export default function TerminalCoSPanel({ state, speaking, statusMessage, eventLogs, running, paused = false, onStart, onStop, stats }) {
   const stateConfig = AGENT_STATES[state] || AGENT_STATES.sleeping;
   const { theme } = useThemeContext();
+  const isPaused = Boolean(running && paused);
+  const pausedLabel = daemonStatusLabel(running, paused).toLowerCase();
   // `AGENT_STATES` is an intentional 7-way category palette tuned for near-black
   // surfaces, and this panel's is theme-following (`--port-terminal-bg`) — so
   // `thinking`'s amber renders at ~2.1:1 on a day theme. Grade it: hue stays
@@ -127,9 +130,9 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
         <span className={`${termTextMuted} text-xs`}>cos-terminal</span>
         {/* Mobile-only status indicator */}
         <div className="flex items-center gap-2 ml-auto lg:hidden">
-          <span className={`w-2 h-2 rounded-full ${running ? 'bg-port-success animate-pulse' : 'bg-[var(--port-terminal-text)]/30'}`}></span>
-          <span className={`text-xs ${running ? 'text-port-success' : termTextMuted}`}>
-            {running ? 'ACTIVE' : 'IDLE'}
+          <span className={`w-2 h-2 rounded-full ${isPaused ? 'bg-port-warning' : running ? 'bg-port-success animate-pulse' : 'bg-[var(--port-terminal-text)]/30'}`}></span>
+          <span className={`text-xs ${isPaused ? 'text-port-warning' : running ? 'text-port-success' : termTextMuted}`}>
+            {isPaused ? pausedLabel.toUpperCase() : running ? 'ACTIVE' : 'IDLE'}
           </span>
         </div>
       </div>
@@ -179,9 +182,9 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
 
       {/* Status line - desktop only */}
       <div className="hidden lg:flex items-center gap-2 mb-3 text-xs">
-        <span className={`w-2 h-2 rounded-full ${running ? 'bg-port-success animate-pulse' : 'bg-[var(--port-terminal-text)]/30'}`}></span>
-        <span className={running ? 'text-port-success' : termTextMuted}>
-          {running ? 'ACTIVE' : 'IDLE'}
+        <span className={`w-2 h-2 rounded-full ${isPaused ? 'bg-port-warning' : running ? 'bg-port-success animate-pulse' : 'bg-[var(--port-terminal-text)]/30'}`}></span>
+        <span className={isPaused ? 'text-port-warning' : running ? 'text-port-success' : termTextMuted}>
+          {isPaused ? pausedLabel.toUpperCase() : running ? 'ACTIVE' : 'IDLE'}
         </span>
         <span className={termTextFaint}>│</span>
         <span className={termTextDim}>{stateConfig.icon}</span>
@@ -249,10 +252,10 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
             </button>
           )}
           <div className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs ${
-            running ? 'text-port-success bg-port-success/20' : `${termTextMuted} bg-[var(--port-terminal-text)]/10`
+            isPaused ? 'text-port-warning bg-port-warning/20' : running ? 'text-port-success bg-port-success/20' : `${termTextMuted} bg-[var(--port-terminal-text)]/10`
           }`}>
-            <span className={`w-1.5 h-1.5 rounded-full ${running ? 'bg-port-success' : 'bg-[var(--port-terminal-text)]/30'}`}></span>
-            {running ? 'running' : 'stopped'}
+            <span className={`w-1.5 h-1.5 rounded-full ${isPaused ? 'bg-port-warning' : running ? 'bg-port-success' : 'bg-[var(--port-terminal-text)]/30'}`}></span>
+            {pausedLabel}
           </div>
         </div>
       </div>

@@ -52,7 +52,7 @@ describe('OverviewTab', () => {
       />
     );
 
-    const triggerBtn = screen.getByRole('button', { name: /Trigger Run/i });
+    const triggerBtn = screen.getByRole('button', { name: /Trigger run/i });
     const pauseBtn = screen.getByRole('button', { name: /Pause/i });
     const stopBtn = screen.getByRole('button', { name: /Stop/i });
 

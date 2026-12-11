@@ -68,3 +68,21 @@ describe('TerminalCoSPanel state color', () => {
     expect(screen.getByText(/Thinking/)).toBeInTheDocument();
   });
 });
+
+describe('TerminalCoSPanel daemon status', () => {
+  const renderStatus = (running, paused) => render(
+    <TerminalCoSPanel state="sleeping" speaking={false} statusMessage="" eventLogs={[]}
+      running={running} paused={paused} onStart={() => {}} onStop={() => {}} stats={{}} />
+  );
+
+  it.each([
+    [true, true, ['PAUSED', 'paused']],
+    [true, false, ['ACTIVE', 'running']],
+    [false, true, ['IDLE', 'stopped']],
+  ])('running=%s paused=%s shows %j', (running, paused, [upper, lower]) => {
+    renderStatus(running, paused);
+    expect(screen.getAllByText(upper).length).toBeGreaterThan(0);
+    expect(screen.getByText(lower)).toBeInTheDocument();
+    if (!(running && paused)) expect(screen.queryByText(/paused/i)).toBeNull();
+  });
+});

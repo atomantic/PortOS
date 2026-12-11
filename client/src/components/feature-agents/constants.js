@@ -10,6 +10,22 @@ export const TABS = [
   { id: 'git', label: 'Git', icon: GitBranch }
 ];
 
+export const AUTONOMY_OPTIONS = [
+  { value: 'standby', label: 'Standby - Only when triggered' },
+  { value: 'assistant', label: 'Assistant - Follows instructions closely' },
+  { value: 'manager', label: 'Manager - Makes independent decisions' },
+  { value: 'yolo', label: 'YOLO - Full autonomy' },
+];
+
+export const PRIORITY_OPTIONS = [
+  { value: 'LOW', label: 'Low' },
+  { value: 'MEDIUM', label: 'Medium' },
+  { value: 'HIGH', label: 'High' },
+  { value: 'CRITICAL', label: 'Critical' },
+];
+
+// `completed` / `error` are kept: no version ever wrote them as an agent status, but
+// the server's forced trigger still accepts a stored `error` agent (featureAgents.js).
 export const STATUS_COLORS = {
   draft: 'text-gray-400',
   active: 'text-port-success',
