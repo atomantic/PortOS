@@ -34,7 +34,7 @@ const STEP_FIELDS = {
 };
 
 const inputClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-base sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent';
-const buttonClass = 'px-3 py-2 rounded-lg text-sm transition-colors disabled:opacity-50 min-h-[44px] sm:min-h-0';
+const buttonClass = 'px-3 py-2 rounded-lg text-sm transition-colors disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0';
 
 export default function BridgePairingPanel({ account, onAccountChange }) {
   const status = account.bridgeStatus?.status ?? 'unpaired';
@@ -107,7 +107,7 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
           <span className="text-gray-500 break-all">{identity.name}{identity.handle ? ` · ${identity.handle}` : ''}</span>
         )}
       </div>
-      {account.bridgeStatus?.error && <p className="text-xs text-port-warning break-words">{account.bridgeStatus.error}</p>}
+      {account.bridgeStatus?.error && <p role="status" className="text-xs text-port-warning break-words">{account.bridgeStatus.error}</p>}
 
       {showPairing && (
         <form onSubmit={submitStep} className="space-y-2">
