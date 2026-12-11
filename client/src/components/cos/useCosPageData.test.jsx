@@ -19,13 +19,15 @@ vi.mock('../../services/apiAgents.js', async (importOriginal) => {
   const api = await importOriginal();
   return Object.fromEntries(Object.keys(api).map(name => [name, vi.fn(async () => ({}))]));
 });
+const assignable = vi.hoisted(() => ({ instances: [{ instanceId: 'self', isSelf: true }], error: null }));
+vi.mock('../../hooks/useAssignableInstances', () => ({ default: () => assignable }));
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: vi.fn(async () => ({})) }));
 vi.mock('../../services/apiApps.js', () => ({ getApps: vi.fn(async () => ({})) }));
 vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
 
 import useCosPageData from './useCosPageData';
 import { getApps } from '../../services/apiApps.js';
-import { getCosActionableInsights, getCosStatus } from '../../services/apiAgents.js';
+import { getCosActionableInsights, getCosStatus, getCosTasks, getCosAgents } from '../../services/apiAgents.js';
 
 describe('useCosPageData agent output buffers', () => {
   beforeEach(() => socket.reset());
@@ -118,4 +120,21 @@ it('exposes a failed app picker read without requesting a toast', async () => {
   const { result } = renderHook(() => useCosPageData({ activeTab: 'memory', selectedTask: null }));
   await waitFor(() => expect(result.current.appsStatus).toBe('error'));
   expect(getApps).toHaveBeenLastCalledWith({ silent: true });
+});
+
+describe('useCosPageData header pending count', () => {
+  beforeEach(() => socket.reset());
+
+  it('counts the Tasks tab Pending section: waiting tasks yes, challenged, blocked and running no', async () => {
+    const task = (id, status, extra = {}) => ({ id, description: id, status, metadata: {}, ...extra });
+    getCosAgents.mockResolvedValue([]);
+    getCosTasks.mockResolvedValue({
+      user: { tasks: [task('queued', 'pending'), task('idle', 'in_progress'), task('disputed', 'challenged'), task('parked', 'blocked')] },
+      cos: { tasks: [task('sys-queued', 'pending'), task('sys-running', 'in_progress', { preflightActive: true })] },
+    });
+    const { result } = renderHook(() => useCosPageData({ activeTab: 'tasks', selectedTask: null }));
+    await waitFor(() => expect(result.current.tasks.user).toBeTruthy());
+    await waitFor(() => expect(result.current.agentsLoaded).toBe(true));
+    expect(result.current.pendingTaskCount).toBe(3);
+  });
 });
