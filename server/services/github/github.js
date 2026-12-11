@@ -1077,20 +1077,21 @@ export async function ensureForgeReachable(label, { hostname = null, env = null 
  * a success while `gh` is firewalled.
  *
  * `--state all` deliberately: a PR that was opened and then closed still proves
- * the agent DID reach the forge, which is the question being asked.
+ * the agent DID reach the forge, which is the question being asked by default.
+ * Duplicate-creation recovery needs only the currently open PR.
  *
  * @param {string} branch - head branch name
- * @param {{ cwd?: string, env?: object|null }} [opts] - repo dir gh resolves the
+ * @param {{ cwd?: string, env?: object|null, openOnly?: boolean }} [opts] - repo dir gh resolves the
  *   remote from, and the env overlay to run under. Pass the `env` from
  *   `resolveForgeForRepo` so the lookup authenticates as the SAME repo-owner-
  *   pinned account that opened the PR — on a multi-login host the ambient
  *   account may not even see it, which would read as "no PR".
  * @returns {Promise<{ status: 'found'|'none'|'unavailable', number: number|null, url: string|null, body: string|null, detail: string|null }>}
  */
-export async function findPullRequestForBranch(branch, { cwd = null, env = null, includeDraft = false } = {}) {
+export async function findPullRequestForBranch(branch, { cwd = null, env = null, includeDraft = false, openOnly = false } = {}) {
   if (!branch) return { status: 'unavailable', number: null, url: null, detail: 'no branch name' };
   const raw = await execGh(
-    ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,url,body,state,isDraft,mergedAt,autoMergeRequest,headRefName,headRefOid,baseRefName,isCrossRepository,statusCheckRollup'],
+    ['pr', 'list', '--head', branch, '--state', openOnly ? 'open' : 'all', '--limit', '1', '--json', 'number,url,body,state,isDraft,mergedAt,autoMergeRequest,headRefName,headRefOid,baseRefName,isCrossRepository,statusCheckRollup'],
     DEFAULT_EXEC_GH_TIMEOUT_MS,
     { cwd, env }
   ).catch(err => err);

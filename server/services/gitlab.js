@@ -81,14 +81,15 @@ export async function execGlabJson(args, cwd, timeoutMs = DEFAULT_EXEC_GLAB_TIME
  * (#3358) with three answers: `found`, `none`, `unavailable` (we could not ask; collapsing
  * it into `none` would record a run that opened no MR as a success). `--all` widens past
  * the opened-only default: a closed MR still proves the agent reached the forge.
+ * Duplicate-creation recovery needs only the currently open MR.
  *
  * @param {string} branch - source branch name
  * @param {string} cwd - repo root (glab resolves the project from its cwd)
  * @returns {Promise<{ status: 'found'|'none'|'unavailable', number: number|null, url: string|null, body: string|null, detail: string|null }>}
  */
-export async function findMergeRequestForBranch(branch, cwd, { includeDraft = false } = {}) {
+export async function findMergeRequestForBranch(branch, cwd, { includeDraft = false, openOnly = false } = {}) {
   if (!branch || !cwd) return { status: 'unavailable', number: null, url: null, detail: 'no branch or repo path' };
-  const { rows, reason } = await execGlabJson(['mr', 'list', '--source-branch', branch, '--all', '-P', '1'], cwd);
+  const { rows, reason } = await execGlabJson(['mr', 'list', '--source-branch', branch, ...(openOnly ? [] : ['--all']), '-P', '1'], cwd);
   // A zero-exit glab with nothing parseable is also "could not ask".
   if (!rows) {
     const detail = reason === 'not-json' ? 'glab returned unparseable output' : 'glab call failed';

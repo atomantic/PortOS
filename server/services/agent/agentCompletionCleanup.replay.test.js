@@ -32,9 +32,16 @@ vi.mock('../cos/cosAgentLifecycle.js', () => ({
   },
 }));
 vi.mock('../jira.js', () => ({}));
-vi.mock('../git/status.js', () => ({}));
-vi.mock('../git/sync.js', () => ({}));
-vi.mock('../git/prs.js', () => ({}));
+vi.mock('../git/status.js', () => ({ getRepoBranches: async () => ({ baseBranch: 'main' }) }));
+vi.mock('../git/sync.js', () => ({ push: async () => {} }));
+vi.mock('../git/prs.js', () => ({
+  createPR: vi.fn(), suggestPRTitle: async () => 'Delivery', generatePRDescription: async () => 'Work delivered',
+}));
+vi.mock('../forgeAuth.js', () => ({ resolveForgeForRepo: vi.fn() }));
+vi.mock('../github/github.js', () => ({ findPullRequestForBranch: vi.fn() }));
+vi.mock('../gitlab.js', () => ({ findMergeRequestForBranch: vi.fn() }));
+vi.mock('../worktreeManager.js', () => ({ removeWorktree: vi.fn() }));
+vi.mock('./agentRepoStateVerification.js', () => ({ verifyAgentRepoState: async () => ({ verified: true }) }));
 vi.mock('../codeReview.js', () => ({ resolveReviewLoopOptions: async () => ({}) }));
 vi.mock('./agentWorktreeCleanup.js', () => ({ cleanupAgentWorktree: vi.fn(async () => []), releaseRetryHold: vi.fn(async () => ({})), spawnMergeRecoveryTask: vi.fn(async () => ({ id: 'existing-recovery' })) }));
 vi.mock('../creativeDirector/completionHook.js', () => ({ handleCreativeDirectorCompletion: vi.fn() }));
@@ -48,6 +55,11 @@ import { updateTask, addTask, getTaskById } from '../cos/cosTaskStore.js';
 import { updateAgent } from '../cos/cosAgentLifecycle.js';
 import { settleAuditFindings } from '../auditFindings.js';
 import { emitLog } from '../cos/cosEvents.js';
+import { createPR } from '../git/prs.js';
+import { resolveForgeForRepo } from '../forgeAuth.js';
+import { findPullRequestForBranch } from '../github/github.js';
+import { findMergeRequestForBranch } from '../gitlab.js';
+import { removeWorktree } from '../worktreeManager.js';
 
 describe('durable post-ingestion cleanup replay', () => {
   let root;
@@ -379,6 +391,87 @@ describe('durable post-ingestion cleanup replay', () => {
     cleanupAgentWorktree.mockResolvedValue(['CI failed; original branch and checkout retained']);
     await finish();
     expect((await saved()).metadata.completionCleanup).toMatchObject({ status: 'pending', stages: { worktree: { status: 'held' } } });
+  });
+
+  describe('duplicate PR creation', () => {
+    const branch = 'cos/task-one/agent-one';
+    const deliveryTask = { ...task, metadata: { openPR: true, prCompletion: 'leave-open' } };
+    const heldWarning = 'PR creation failed: a pull request for branch already exists. Worktree preserved for manual PR creation.';
+    let checkout;
+    let head;
+
+    beforeEach(async () => {
+      checkout = join(root, 'checkout');
+      await execGit(['worktree', 'add', '-b', branch, checkout], workspace);
+      head = (await execGit(['rev-parse', `refs/heads/${branch}`], checkout)).stdout.trim();
+      const record = await saved();
+      Object.assign(record.metadata, {
+        workspacePath: checkout, sourceWorkspace: workspace, worktreeBranch: branch,
+        isWorktree: true, prOpenedBy: 'portos',
+      });
+      Object.assign(record.metadata.completionCleanup, {
+        startedAt: record.startedAt,
+        context: completionReplayInput({ task: deliveryTask, effectiveSuccess: true }),
+        stages: { worktree: { status: 'held', retryable: false, value: [heldWarning] } },
+      });
+      await writeFile(fixture.recordPath, JSON.stringify(record));
+      const actual = await vi.importActual('./agentWorktreeCleanup.js');
+      cleanupAgentWorktree.mockImplementation(actual.cleanupAgentWorktree);
+      removeWorktree.mockImplementation(async () => {
+        await execGit(['worktree', 'remove', checkout], workspace);
+        return { removed: true, warnings: [] };
+      });
+    });
+
+    it.each([
+      ['gh', 'OPEN', 'a pull request for branch "cos/task-one/agent-one" into branch "main" already exists', 'https://example.com/team/repo/pull/1', findPullRequestForBranch],
+      ['glab', 'opened', 'Another open merge request already exists for this source branch: !1', 'https://gitlab.example.com/team/group/repo/-/merge_requests/1', findMergeRequestForBranch],
+    ])('adopts an exact open %s request and settles the held receipt once', async (cli, detail, error, url, lookup) => {
+      const meta = { cli, account: null, owner: 'team', host: new URL(url).hostname };
+      createPR.mockResolvedValue({ success: false, error, ...meta });
+      resolveForgeForRepo.mockResolvedValue({ ...meta, env: null });
+      const repoPath = cli === 'gh' ? 'team/repo' : 'team/group/repo';
+      await execGit(['remote', 'add', 'origin', `git@${meta.host}:${repoPath}.git`], workspace);
+      lookup.mockResolvedValue({ status: 'found', detail, url, headRefOid: head, headBranch: branch, baseBranch: 'main', sameRepository: true, isDraft: false });
+
+      const held = await saved();
+      await Promise.all([replayAgentCompletionCleanup(held), replayAgentCompletionCleanup(held)]);
+      expect((await saved()).metadata.completionCleanup).toMatchObject({ status: 'completed', stages: { worktree: { status: 'done', value: [] } } });
+      await replayAgentCompletionCleanup(await saved());
+      expect(createPR).toHaveBeenCalledTimes(1);
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(removeWorktree).toHaveBeenCalledTimes(1);
+      await expect(readFile(join(checkout, 'initial.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(emitLog.mock.calls.filter(([level, message]) => level === 'info' && message.includes('open by task completion policy')))
+        .toEqual([['info', expect.stringContaining(url), expect.objectContaining({ agentId: 'agent-one' })]]);
+      expect(emitLog.mock.calls.filter(([level]) => level === 'warn' || level === 'error')).toEqual([]);
+    });
+
+    it.each(['head mismatch', 'fork', 'different project', 'different base', 'different draft status', 'lookup unavailable', 'duplicate link only'])('preserves the checkout on %s', async reason => {
+      const url = 'https://example.com/team/repo/pull/1';
+      const meta = { cli: 'gh', account: null, owner: 'team', host: 'example.com' };
+      const duplicate = 'a pull request for branch "cos/task-one/agent-one" already exists';
+      const error = reason === 'duplicate link only' ? `${duplicate}:\n${url}` : duplicate;
+      createPR.mockResolvedValue({ success: false, error, ...meta });
+      resolveForgeForRepo.mockResolvedValue({ ...meta, env: null });
+      await execGit(['remote', 'add', 'origin', reason === 'different project'
+        ? 'https://example.com/team/another-repo.git' : 'https://example.com/team/repo.git'], workspace);
+      const unreachable = reason === 'lookup unavailable' || reason === 'duplicate link only';
+      findPullRequestForBranch.mockResolvedValue(unreachable ? { status: 'unavailable' } : {
+        status: 'found', detail: 'OPEN', url, headRefOid: reason === 'head mismatch' ? '0'.repeat(40) : head,
+        headBranch: branch, baseBranch: reason === 'different base' ? 'dev' : 'main', sameRepository: reason !== 'fork',
+        isDraft: reason === 'different draft status',
+      });
+
+      const warnings = await cleanupAgentWorktree('agent-one', true, {
+        prCreation: 'always', prCompletion: 'leave-open', originalTask: deliveryTask,
+      });
+      expect(warnings).toEqual([expect.stringContaining(reason === 'lookup unavailable' ? 'URL unavailable' : url)]);
+      expect(warnings[0]).toContain('blocks creation');
+      expect(warnings[0]).not.toContain('manual PR creation');
+      expect(removeWorktree).not.toHaveBeenCalled();
+      await expect(readFile(join(checkout, 'initial.txt'), 'utf8')).resolves.toEqual(expect.any(String));
+    });
   });
 
   it('rechecks a held checkout immediately after release without replaying completed handoffs', async () => {
