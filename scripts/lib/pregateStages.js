@@ -118,7 +118,7 @@ export function describeStageCommand(stage) {
  *
  * Pure, so the plan -> stage mapping is testable without spawning anything.
  * The hidden-content scan always runs first, even if lint/tests select no
- * work. In full mode the shared structural guards follow it, then CI's dependency order:
+ * work. Repository hygiene follows it. In full mode, structural guards precede CI's dependency order:
  * lint, unit tests, the client build and its bundle pin, the boot smoke, the browser suites, and the DB suite
  * last and alone. `skip` holds the suites that stay with CI
  * (see `uncoveredSuites`); `databaseEnv` is the pinned `portos_test`
@@ -131,6 +131,12 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
     suite: 'scan',
     script: 'scan-diff-hidden-content.js',
     args: ['--base', baseSha, '--worktree'],
+    env: {},
+  }, {
+    name: 'repository hygiene',
+    suite: 'hygiene',
+    script: 'repo-health-audit.js',
+    args: ['--section', 'hygiene', '--fail-on', 'unreferenced'],
     env: {},
   }];
 
@@ -364,7 +370,7 @@ export async function runPregateStages(plan, stagePlanOptions, initialStages, ru
   const { owner, initialHashError, repoRoot } = runOptions;
   const { downgraded } = stagePlanOptions;
   const initialResults = initialStages.stages.map(stageResult);
-  const firstDeferred = initialResults.findIndex((result) => !result.guard && result.suite !== 'scan');
+  const firstDeferred = initialResults.findIndex((result) => !result.guard && result.suite !== 'scan' && result.suite !== 'hygiene');
 
   // Even prerequisite probes may start Chrome. Defer them until every early
   // guard has passed, retaining not-run resource stages on an early failure.

@@ -9,10 +9,12 @@ See [GitHub Actions](GITHUB_ACTIONS.md).
 
 | Command | Runs |
 | --- | --- |
-| `npm run pregate` | Hidden-content scan, structural guards, lint and focused unit tests from the committed, staged, unstaged and untracked diff |
+| `npm run pregate` | Hidden-content scan, repository hygiene, structural guards, lint and focused unit tests from the committed, staged, unstaged and untracked diff |
 | `node scripts/pregate.js --guards-only` | Early structural checks |
 | `node scripts/pregate.js --plan-only` | Show the plan without validating dependencies or executing checks |
 | `npm run pregate -- --full` | Early checks and CI's planned server, client, smoke, build, browser and database stages locally |
+
+The repository hygiene stage fails on unreferenced modules, unreadable source and stale declared loads.
 
 The focused plan selects changed suites, sibling tests, bounded selectors
 within two static, dynamic or mock import hops, and suites that name changed
