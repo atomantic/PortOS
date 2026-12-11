@@ -7,6 +7,10 @@ import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import sharp from 'sharp';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { findFfmpeg, findFfprobe } from '../../lib/ffmpeg.js';
 import { _cleanupTestBrowser, _createTestArtifactsRoot, _waitForTestChrome } from '../htmlComposition/testBrowserCleanup.js';
@@ -30,6 +34,14 @@ vi.mock('./jobStore.js', () => ({
   readCodeAnimationHtml: async () => state.html,
 }));
 
+vi.mock('../mediaJobQueue/index.js', async importOriginal => ({
+  ...await importOriginal(),
+  enqueueJob: vi.fn(async ({ params }) => ({ jobId: 'ascii-loop-render', position: 1, status: 'queued', directory: params.directory })),
+}));
+const { enqueueJob } = await import('../mediaJobQueue/index.js');
+const { default: presetRoutes } = await import('../../routes/codeAnimationPresets.js');
+const { default: uploadRoutes } = await import('../../routes/uploads.js');
+const { loadHistory } = await import('../videoGen/history.js');
 const { startCodeAnimationExport } = await import('./export.js');
 const { renderComposition } = await import('../htmlComposition/index.js');
 const { openComposition } = await import('../htmlComposition/browser.js');
@@ -103,6 +115,45 @@ window.renderFrame = (t) => {
   composer.render();
 };
 </script></body></html>`;
+
+const asciiRequest = () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/uploads', uploadRoutes);
+  app.use('/api/code-animation/presets', presetRoutes);
+  app.use(errorMiddleware);
+  return request(app);
+};
+
+async function stripeTexture() {
+  const width = 80;
+  const height = 45;
+  const rgb = Buffer.alloc(width * height * 3);
+  // Cyan and orange vertical bands give a known luminance gradient in x.
+  for (let x = 0; x < width; x++) {
+    const color = x % 16 < 8 ? [36, 235, 224] : [244, 103, 24];
+    for (let y = 0; y < height; y++) rgb.set(color, (y * width + x) * 3);
+  }
+  // One saturated cyan cell lets the test measure a single glyph without
+  // clipping it at neighboring cell boundaries.
+  rgb.set([0, 255, 255], (5 * width + 1) * 3);
+  return sharp(rgb, { raw: { width, height, channels: 3 } }).png().toBuffer();
+}
+
+const markerCentroid = async (png) => {
+  const { data, info } = await sharp(png).removeAlpha()
+    .extract({ left: 16, top: 4 * 16, width: 16, height: 48 }).raw().toBuffer({ resolveWithObject: true });
+  let weight = 0;
+  let x = 0;
+  let y = 0;
+  for (let index = 0; index < info.width * info.height; index++) {
+    const cyan = Math.max(0, data[index * 3 + 1] - data[index * 3] - 200);
+    weight += cyan;
+    x += cyan * (index % info.width);
+    y += cyan * Math.floor(index / info.width);
+  }
+  return { x: x / weight, y: y / weight };
+};
 
 let proc;
 let browser;
@@ -203,4 +254,71 @@ describe.skipIf(!canRun)('Code Animation frame-exact export with real Chrome and
     expect(shots[0]).toBe(shots[2]);
     expect(shots[0]).not.toBe(shots[1]);
   }, 120000);
+  it('uploads and renders an offline ASCII image loop with directional glyph motion, source colors and a seamless MP4', async () => {
+    const api = asciiRequest();
+    const input = await stripeTexture();
+    const upload = await api.post('/api/uploads').send({ filename: 'stripes.png', data: input.toString('base64') });
+    expect(upload.status).toBe(200);
+    const start = await api.post('/api/code-animation/presets/ascii-image-loop').send({ filename: upload.body.filename });
+    expect(start).toMatchObject({ status: 202, body: { jobId: 'ascii-loop-render', status: 'queued' } });
+    const { directory } = start.body;
+    expect(enqueueJob).toHaveBeenCalledWith({ kind: 'html-composition', params: { directory } });
+
+    const page = await openComposition(directory);
+    try {
+      const stillAt = async (time) => Buffer.from(await page.evaluate(`(() => {
+        globalThis.portosComposition.seek(${time});
+        return document.querySelector('canvas').toDataURL().split(',')[1];
+      })()`), 'base64');
+      const first = await stillAt(0);
+      const halfway = await stillAt(2);
+      const repeated = await stillAt(0);
+      expect(repeated.equals(first)).toBe(true);
+      expect((await stillAt(4)).equals(first)).toBe(true);
+
+      const before = await markerCentroid(first);
+      const after = await markerCentroid(halfway);
+      expect(after.y - before.y).toBeGreaterThan(6);
+      expect(Math.abs(after.x - before.x)).toBeLessThan(1);
+
+      const colors = await sharp(first).removeAlpha().raw().toBuffer();
+      let cyan = 0;
+      let orange = 0;
+      for (let offset = 0; offset < colors.length; offset += 3) {
+        const r = colors[offset];
+        const g = colors[offset + 1];
+        const b = colors[offset + 2];
+        if (r === 36 && g === 235 && b === 224) cyan++;
+        if (r === 244 && g === 103 && b === 24) orange++;
+      }
+      expect(cyan).toBeGreaterThan(1000);
+      expect(orange).toBeGreaterThan(1000);
+
+      // Verifies the document attempted no request the offline renderer refused.
+      await page.close({ verify: true });
+    } catch (error) {
+      await page.close();
+      throw error;
+    }
+
+    const result = await renderComposition({ directory, jobId: start.body.jobId });
+    const video = join(PATHS.videos, result.filename);
+    const { streams } = JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', video]));
+    expect(streams).toEqual([expect.objectContaining({ codec_name: 'h264', width: WIDTH, height: HEIGHT, r_frame_rate: '24/1', nb_frames: '96' })]);
+    const bytes = decodeRaw(video, ['-vf', 'scale=320:180:flags=area']);
+    const previewFrameBytes = 320 * 180 * 3;
+    expect(bytes.length / previewFrameBytes).toBe(96);
+    const first = bytes.subarray(0, previewFrameBytes);
+    const second = bytes.subarray(previewFrameBytes, 2 * previewFrameBytes);
+    const last = bytes.subarray(95 * previewFrameBytes);
+    // The final encoded frame advances to the first like a normal step.
+    const seam = meanAbsDiff(first, last);
+    const firstStep = meanAbsDiff(first, second);
+    expect(seam).toBeGreaterThan(firstStep * 0.5);
+    expect(seam).toBeLessThan(firstStep * 1.6);
+    expect(await loadHistory()).toContainEqual(expect.objectContaining({
+      id: result.id, filename: result.filename, thumbnail: result.thumbnail, numFrames: 96,
+    }));
+  }, 120000);
+
 });
