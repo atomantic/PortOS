@@ -48,7 +48,16 @@ function cleanBus(raw) {
   for (const [name, spec] of Object.entries(SONG_SYNTH_BUS_CONTROLS)) {
     if (name === 'delaysync' || raw[name] === undefined) continue;
     if (finite(raw[name])) bus[name] = clamp(raw[name], spec.min, spec.max);
-    else {
+    else if (Array.isArray(raw[name]?.curve)) {
+      const { curve, bars } = raw[name];
+      if (curve.length < 2 || curve.length > 65 || !Number.isInteger(bars) || bars < 1 || bars > SONG_SYNTH_LIMITS.bars) return null;
+      const bounded = [];
+      for (const value of curve) {
+        if (!within(value, spec.min, spec.max)) return null;
+        bounded.push(value);
+      }
+      bus[name] = { curve: bounded, bars };
+    } else {
       const signal = cleanSignal(raw[name]);
       if (!signal) return null;
       // A swept value stays inside the control's range whatever the sweep says.
@@ -91,7 +100,7 @@ function cleanMaster(raw) {
 /**
  * Returns `{ ok: true, score }` with a rebuilt score, or `{ ok: false, error }`.
  */
-export function validateSongSynthScore(raw) {
+export function validateSongSynthScore(raw, includeStudioIndex = false) {
   if (!raw || typeof raw !== 'object' || raw.format !== 'portos-song-synth' || raw.version !== 1) {
     return reject('The song did not compile to a PortOS Synth score.');
   }
@@ -141,6 +150,7 @@ export function validateSongSynthScore(raw) {
           }
           if (Object.keys(values).length) note.p = values;
         }
+        if (includeStudioIndex && Number.isInteger(rawNote.studioIndex) && rawNote.studioIndex >= 0 && rawNote.studioIndex < rawLayer.notes.length) note.studioIndex = rawNote.studioIndex;
         notes.push(note);
       }
       notes.sort((a, b) => a.t - b.t);

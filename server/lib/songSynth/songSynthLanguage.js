@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.3.0';
+export const SONG_SYNTH_VERSION = '1.4.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   bars: 256,
@@ -365,6 +365,7 @@ export const SONG_SYNTH_VOICE_CONTROLS = Object.freeze({
 export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
   buslpf: numberControl(20, 20000),
   bushpf: numberControl(10, 16000),
+  volume: numberControl(0, 2),
   busq: numberControl(0, 20),
   chorus: numberControl(0, 1),
   wow: numberControl(0, 1),

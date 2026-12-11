@@ -35,6 +35,11 @@ const decayCoef = (seconds, sampleRate) => Math.exp(-6.9078 / (Math.max(0.0005, 
 
 /** Same value as the language's `signalAt`; duplicated so this file stays import-free. */
 function signalValue(spec, bars) {
+  if (spec.curve) {
+    const x = clamp(bars / spec.bars, 0, 1) * (spec.curve.length - 1);
+    const i = Math.min(Math.floor(x), spec.curve.length - 2);
+    return spec.curve[i] + (spec.curve[i + 1] - spec.curve[i]) * (x - i);
+  }
   const turns = bars / spec.period + (spec.phase || 0);
   const frac = turns - Math.floor(turns);
   let unit;
@@ -626,6 +631,13 @@ function runBus(layer, frames, bars, sampleRate, duckOffset) {
       state.write += 1;
       if (state.write >= size) state.write = 0;
       left[i] += echoL; right[i] += echoR;
+    }
+  }
+  if (bus.volume !== undefined) {
+    const gain = busValue(bus.volume, bars, 1);
+    for (let i = 0; i < frames; i += 1) {
+      left[i] *= gain;
+      right[i] *= gain;
     }
   }
 }

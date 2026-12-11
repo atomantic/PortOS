@@ -32,6 +32,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
 import { mixSource } from './studio/studioMix';
+import StudioRoll from './studio/StudioRoll';
 import StemAndAnalysis from './studio/StemAndAnalysis';
 import { composerGuidance } from './studio/composer';
 import CodeSongLibrary from './studio/CodeSongLibrary';
@@ -879,6 +880,12 @@ export default function CodePanel({
       <div className={`order-2 min-w-0 space-y-3 @4xl:order-none ${isScoreEngine ? '@4xl:row-span-4' : ''}`}>
       {studio && languagePicker}
       {studio && aiBlock}
+      {synthStudio && scorePlayback?.engineScore && scorePlayback.source === code && !scorePlayback.error && (
+        <StudioRoll score={scorePlayback.engineScore} source={code} disabled={busy || disabled} onChange={(next) => {
+          if (next.length > CODE_MAX) toast.error('Studio edits exceed the 20,000 character limit.');
+          else if (next !== code) replaceSong(next);
+        }} />
+      )}
       <div>
         <label htmlFor="music-code-editor" className={studio ? 'sr-only' : LABEL_CLASS}>{lang.label} code</label>
         <StudioEditor
