@@ -16,8 +16,8 @@
  *     here is the same PM2 process (`portos-mtplx`) the Models → Runtimes page can stop, log and persist.
  *   - **Neither CUDA container is ever provisioned by a Start.** Both start rows bring up an already-prepared compose
  *     project only: no image build/pull, no weight download, no docker/WSL2/NVIDIA-toolkit install. An unprepared project
- *     is refused; for vLLM the checklist then offers the separate "Clone, build & prepare … (~30 GB), then start" action
- *     (same name-the-payload consent as `pull-start`). `install()` still refuses for both: Docker Desktop, the NVIDIA
+ *     is refused; the legacy vLLM stack can only start an existing prepared project.
+ *     `install()` refuses for both: Docker Desktop, the NVIDIA
  *     Container Toolkit and WSL2 are host-level operator decisions. SGLang has no provisioner and also refuses, before
  *     docker, on a card the cookbook publishes no recipe for.
  */
@@ -43,7 +43,7 @@ import { assertDownloadFits } from '../lib/downloadPreflight.js';
 import { controlOllamaServer, installBackend } from './localLlm.js';
 import { detectRuntimeInstallation } from './localRuntimeInstallation.js';
 import { resolveLmsBinary } from './lmStudioManager.js';
-import { provisionVllmQwenProject, readVllmQwenSetupState, startVllmQwenProject } from './vllmQwenManager.js';
+import { VLLM_PROVISION_RETIRED, readVllmQwenSetupState, startVllmQwenProject } from './vllmQwenManager.js';
 
 /** A short command that only asks a running daemon to do something. */
 const CONTROL_TIMEOUT_MS = 60 * 1000;
@@ -104,20 +104,11 @@ const PROVISION_STEPS = Object.freeze({
     done: (label) => `${label}'s default checkpoint is cached.`,
     cancelled: 'Cancelled after the download — the weights are cached, but nothing was started.',
   }),
-  'provision-start': Object.freeze({
-    // Payload named before the click: a ~9.5 GB image built on this host plus ~20 GB of weights. `install()` still refuses.
-    label: (label) => `Clone, build & prepare ${label} (~30 GB), then start`,
-    begun: (label) => `Docker is installed — preparing ${label}'s compose project before starting it.`,
-    refused: (label) => `PortOS cannot provision a compose project for ${label}.`,
-    failed: (label, error) => `${label} provisioning failed: ${error}`,
-    done: (label) => `${label}'s compose project is built and prepared.`,
-    cancelled: 'Cancelled after the prepare step — the project is ready, but nothing was started.',
-  }),
 });
 
 /**
  * What each action DOES and what it is called on the button. Capabilities are declared rather than inferred from the
- * action name (a substring check broke on `provision-start`), so a new action must answer the three axes and
+ * action name, so a new action must answer the three axes and
  * `describeRuntimeSetup` can hand the client `provisions` instead of the client re-deriving it.
  */
 const ACTION_CAPABILITIES = Object.freeze({
@@ -130,8 +121,9 @@ const ACTION_CAPABILITIES = Object.freeze({
   ])),
 });
 
-/** Every action `runLocalRuntimeSetup` accepts — route validation reads this. */
-export const SETUP_ACTIONS = Object.freeze(Object.keys(ACTION_CAPABILITIES));
+// Accept the retired wire action so an older client gets an explicit refusal.
+const LEGACY_PROVISION_ACTION = 'provision-start';
+export const SETUP_ACTIONS = Object.freeze([...Object.keys(ACTION_CAPABILITIES), LEGACY_PROVISION_ACTION]);
 
 /** Does this action cover `installs` / `starts` / `provisions`? Exported so `providerReadiness.js` points each unmet check at the fixing button by asking THIS table. */
 export const actionCovers = (action, capability) => ACTION_CAPABILITIES[action]?.[capability] === true;
@@ -286,18 +278,8 @@ const SETUP_ROWS = Object.freeze({
     // CUDA + Marlin + FlashInfer in a Linux container; macOS has no card and DFlash 2 on Apple Silicon is unproven here.
     platforms: ['linux', 'win32'],
     unsupportedReason: 'The vLLM Qwen3.8-27B stack needs an NVIDIA GPU (RTX 3090) and a Linux container runtime. On Apple Silicon use the MTPLX or llama.cpp DSpark presets instead.',
-    async install() {
-      // Never installs: Docker Desktop / NVIDIA toolkit / WSL2 are host-level operator decisions and the payload is ~9.5 GB.
-      return {
-        success: false,
-        error: 'PortOS does not install this stack. On the RTX 3090 host, set up WSL2 (or Linux) with Docker and the NVIDIA Container Toolkit — then the checklist can clone, build and prepare the compose project for you (see docs/features/local-llm-runtimes.md#vllm-on-rtx-3090).',
-      };
-    },
-    // On-disk state in the four-state vocabulary; `'empty'` makes the checklist offer `provision-start`, which `vllmProjectSetupState` reports only where cloning/building IS the fix.
+    async install() { return { success: false, error: VLLM_PROVISION_RETIRED }; },
     weights: readVllmQwenSetupState,
-    // This row's gigabyte-spending step is a compose provisioning run, not a
-    // model download — hence its own PROVISION_STEPS entry.
-    provision: Object.freeze({ action: 'provision-start', run: provisionVllmQwenProject }),
     start: startVllmQwenProject,
   }),
 
@@ -433,6 +415,7 @@ export function describeRuntimeSetup(kind, { installed, running, weights = 'unkn
   if (!needsInstall && !needsStart) return null;
 
   blockedReason ||= platformSupported(row) ? null : row.unsupportedReason;
+  if (kind === 'vllm' && (needsInstall || weightsBlockStart(weights))) blockedReason ||= VLLM_PROVISION_RETIRED;
   if (blockedReason) {
     return { runtime: kind, label: runtime.label, action: null, actionLabel: null, provisions: false, blockedReason };
   }
@@ -488,9 +471,12 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   if (blockedReason) return { success: false, error: blockedReason };
 
   const provision = rowProvisionAction(row);
+  if (action === LEGACY_PROVISION_ACTION) {
+    return { success: false, error: kind === 'vllm' ? VLLM_PROVISION_RETIRED : `PortOS cannot provision a compose project for ${runtime.label}.` };
+  }
 
   // Refuse a step this runtime lacks BEFORE installing (a `pull-start` at Ollama would run its install first; llama.cpp `start: null`
-  // would report install success without refusing). Compared by ACTION: vLLM owns `provision-start`, so `pull-start` is wrong for it too.
+  // would report install success without refusing).
   if (actionCovers(action, 'provisions') && action !== provision) {
     return { success: false, error: PROVISION_STEPS[action].refused(runtime.label) };
   }

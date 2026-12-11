@@ -109,7 +109,7 @@ describe('inspectVllmQwenProject', () => {
     expect(project).toMatchObject({ hasProject: false, composeFile: null });
     // Points at the checklist button that does the whole sequence, not at a
     // `git clone` the operator has to run themselves.
-    expect(vllmStartBlockedReason(project)).toContain('Clone, build & prepare');
+    expect(vllmStartBlockedReason(project)).toContain('already-prepared project');
   });
 
   it('reports a directory with no compose file as not a project', async () => {

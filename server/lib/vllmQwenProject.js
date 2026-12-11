@@ -189,16 +189,16 @@ export async function inspectVllmQwenProject(env = process.env, envPath = PORTOS
  */
 export function vllmStartBlockedReason(project) {
   if (!project?.hasProject) {
-    return `the compose project was not found at ${project?.dir}. Use the checklist's “Clone, build & prepare” button — it does the whole ~30 GB sequence for you, and a plain Start never downloads an image or a weight.`;
+    return `the compose project was not found at ${project?.dir}. Point PortOS at an already-prepared project, or use llama.cpp for local inference. Start never builds or downloads.`;
   }
   if (!project.composeFile) {
     return `${project.dir} exists but holds no docker-compose file. Point ${VLLM_PROJECT_DIR_ENV} at the cloned syv-ai/qwen38-27b-rtx3090 checkout.`;
   }
   if (project.hasWeights === false) {
-    return `the project is cloned but the selected Qwen weights are missing or incomplete. Use the checklist's “Clone, build & prepare” button, which runs that step and names the ~20 GB before it starts — a plain Start will not spend it for you.`;
+    return `the project is cloned but the selected Qwen weights are missing or incomplete. Restore the existing checkpoint or use llama.cpp for local inference. Start never builds or downloads.`;
   }
   if (project.hasWeights !== true) {
-    return `PortOS cannot read a models directory for this project or verify the selected model there. On Windows it places the project inside WSL2 and records the UNC path for itself — if that record is stale, or the weights live somewhere else entirely, set ${VLLM_PROJECT_DIR_ENV} or ${VLLM_WEIGHTS_DIR_ENV} to where they actually are. Failing that, start it yourself with \`docker compose --profile single up -d --no-deps --no-build --pull never single\` in ${project.dir}.`;
+    return `PortOS cannot read a models directory for this project or verify the selected model there. On Windows PortOS discovers an existing project in WSL2 and records its UNC path — if that record is stale, or the weights live somewhere else entirely, set ${VLLM_PROJECT_DIR_ENV} or ${VLLM_WEIGHTS_DIR_ENV} to where they actually are. Failing that, start it yourself with \`docker compose --profile single up -d --no-deps --no-build --pull never single\` in ${project.dir}.`;
   }
   return null;
 }
@@ -206,9 +206,8 @@ export function vllmStartBlockedReason(project) {
 /**
  * The inspection reduced to the checklist's four-state vocabulary (`services/localRuntimeSetup.js`'s `readRuntimeWeights`).
  *
- * `'empty'` offers the provisioning action, so it must mean exactly "provisioning is the fix": no project directory at all (first run), or a project whose caches read empty (cloned, never prepared).
- * Everything else is `'unknown'`: a directory with no compose file is unrecognized (cloning into it would scatter a checkout), and an UNREADABLE cache is not an empty one
- * (it would offer to re-download ~20 GB already there). Those keep the Start button, which refuses with the helpful reason.
+ * An absent project or confirmed incomplete checkpoint is `'empty'`.
+ * An unrecognized project or unreadable checkpoint is `'unknown'`: Start rechecks and explains the specific refusal.
  *
  * @param {{hasProject?:boolean, composeFile?:string|null, hasWeights?:boolean|null}} project
  * @returns {'ready'|'empty'|'unknown'}

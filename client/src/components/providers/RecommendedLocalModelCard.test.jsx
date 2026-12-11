@@ -267,7 +267,7 @@ describe('RecommendedLocalModelCard', () => {
         running: false,
         serving: false,
         modelPresent: false,
-        setup: { runtime: 'vllm', label: 'vLLM (Qwen3.8-27B)', action: 'fleet-host-setup', actionLabel: 'Set up dedicated host (~30 GB)', provisions: true, blockedReason: null },
+        setup: { runtime: 'vllm', label: 'vLLM (Qwen3.8-27B)', action: 'fleet-host-setup', actionLabel: 'Set up dedicated host from existing runtime', provisions: false, blockedReason: null },
       },
       harnesses: { pi: { id: 'pi', label: 'Pi Coding Agent CLI', installed: true, version: '0.9.0' } },
     });

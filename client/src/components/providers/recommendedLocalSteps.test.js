@@ -12,6 +12,7 @@ const model = {
 const direct = { id: 'api', label: 'Direct API', shortLabel: 'API only' };
 const cli = { id: 'example-cli', label: 'Example TUI', shortLabel: 'Example', command: 'example' };
 const setup = { action: 'prepare', actionLabel: 'Prepare runtime', provisions: true };
+const fleetSetup = { action: 'fleet-host-setup', actionLabel: 'Set up from existing runtime', provisions: false };
 
 const runtimeCases = [
   ['splash', true, [
@@ -63,7 +64,7 @@ const runtimeStates = {
 function stepsFor(kind, bundlesModel, options = {}) {
   const { runtime, ...stepOptions } = options;
   return buildSetupSteps({
-    status: { runtime: { kind, label: kind, endpoint: 'http://example.test/v1', setup, ...runtime } },
+    status: { runtime: { kind, label: kind, endpoint: 'http://example.test/v1', setup: kind === 'vllm' ? fleetSetup : setup, ...runtime } },
     recommendation: { model, contextTarget: 32768, contextLabel: '32K context', runtime: { bundlesModel } },
     selectedOption: direct,
     ...stepOptions,
@@ -85,7 +86,10 @@ describe.each(runtimeCases)('%s setup', (kind, bundlesModel, cases) => {
 describe('setup action data', () => {
   it.each([
     ['splash', true, 'stopped', { icon: 'play', action: 'start', description: 'Starting splash with cached Example model weights.' }],
-    ['vllm', true, 'missing', { icon: 'download', urlBase: '/api/providers/fleet-host/setup', params: {} }],
+    ['vllm', true, 'missing', {
+      icon: 'play', label: fleetSetup.actionLabel, urlBase: '/api/providers/fleet-host/setup', params: {},
+      description: 'Use the prepared vLLM image and checkpoint, reserve the GPU, and start the shared queue.',
+    }],
     ['ollama', false, 'stopped', { icon: 'play', action: 'start', label: 'Start runtime' }],
     ['llama', false, 'missing', { icon: 'download', action: 'install', label: 'Install llama' }],
     ['mtplx', false, 'missing', { icon: 'download', action: 'install', label: 'Install mtplx' }],

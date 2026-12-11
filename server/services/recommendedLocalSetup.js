@@ -90,6 +90,8 @@ async function probeRuntimeAndModel(recommendation, deps) {
     const weightsOk = fleet?.checks?.find((c) => c.id === 'weights')?.ok === true;
     const serving = Boolean(fleet?.serving);
     const runtimeReachable = Boolean(fleet?.runtimeReachable);
+    const canStartDocker = !dockerOk && fleet?.specs?.platform === 'win32';
+    const canSetUp = serving || weightsOk || canStartDocker;
     return {
       observationFailed: !Array.isArray(fleet?.checks),
       installed: dockerOk,
@@ -102,10 +104,10 @@ async function probeRuntimeAndModel(recommendation, deps) {
       setup: {
         runtime: 'vllm',
         label: recommendation.runtime.label,
-        action: 'fleet-host-setup',
-        actionLabel: serving ? 'Reapply dedicated host setup' : 'Set up dedicated host (~30 GB)',
-        provisions: true,
-        blockedReason: null,
+        action: canSetUp ? 'fleet-host-setup' : null,
+        actionLabel: serving ? 'Reapply dedicated host setup' : canSetUp ? 'Set up from existing runtime' : null,
+        provisions: false,
+        blockedReason: canSetUp ? null : 'A prepared vLLM runtime is required. For local inference, use llama.cpp on demand.',
       },
       fleetHost: fleet
         ? { enabled: Boolean(fleet.enabled), serving, hasApiKey: Boolean(fleet.hasApiKey), model: fleet.model || null }

@@ -1,18 +1,18 @@
 import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 
 function bundledSetupAction(runtime, model, setup) {
+  if (!setup?.action) return null;
   if (runtime.kind === 'vllm') {
     return {
       kind: 'runtime-setup',
-      icon: 'download',
-      label: setup?.actionLabel || 'Set up dedicated host',
+      icon: 'play',
+      label: setup.actionLabel,
       title: 'Set up dedicated model host',
-      description: `Prepare ${model.label} (${model.downloadSize} on a fresh install), reserve the GPU, and start the shared queue.`,
+      description: 'Use the prepared vLLM image and checkpoint, reserve the GPU, and start the shared queue.',
       urlBase: '/api/providers/fleet-host/setup',
       params: {},
     };
   }
-  if (!setup?.action) return null;
   return {
     kind: 'runtime-setup',
     icon: runtime.installed ? 'play' : 'download',
@@ -35,7 +35,7 @@ function buildBundledStep(runtime, { model, contextLabel }, setup) {
     detail = setup.blockedReason;
   } else if (runtime.kind === 'vllm') {
     detail = runtime.installed
-      ? `Set up the dedicated ${model.label} host (${model.downloadSize} on a fresh install) to serve this machine and federated peers.`
+      ? `Use the prepared ${model.label} runtime to serve this machine and federated peers.`
       : 'Start Docker with NVIDIA GPU support, then run dedicated host setup.';
   } else if (runtime.installed && !runtime.running) {
     detail = `${runtime.label} and ${model.label} are installed — start the local server${contextLabel ? ` (${contextLabel})` : ''}.`;
