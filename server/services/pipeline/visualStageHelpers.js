@@ -21,6 +21,7 @@ import { composeStyledPrompt } from '../../lib/composeStyledPrompt.js';
 import { buildVisualStyleClause, mergeNegativePromptTokens } from '../../lib/universeVisualStyle.js';
 import { loraCompatKey } from '../../lib/runners.js';
 import { promptAddition } from '../../lib/modelInput.js';
+import { MAX_PROMPT_LENGTH } from '../../lib/imageGenValidation.js';
 import { resolveCharacterLoras } from '../characterLoraResolver.js';
 import { pickCanon } from './seriesCanon.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
@@ -225,6 +226,15 @@ const loadBibleContext = async (issueId) => {
 };
 
 const enqueueImageJob = async ({ prompt, world, settings, options, mode, owner, logLine, series = null, selectedModel = null, sceneAdditions = [] }) => {
+  // Scene prompts are no longer cut to fit, so count the whole text against the
+  // same ceiling POST /api/image-gen/generate enforces and refuse rather than
+  // truncate. Runway's tighter per-model limit is refused at dispatch
+  // (imageGen/runway.js, before anything is submitted).
+  if (prompt.length > MAX_PROMPT_LENGTH) {
+    throw new ServerError(`Image prompt is ${prompt.length}/${MAX_PROMPT_LENGTH} characters. Shorten the scene description or the characters it features; nothing was submitted or truncated.`, {
+      status: 400, code: 'IMAGE_PROMPT_TOO_LONG',
+    });
+  }
   // Merge user + world negatives — mirrors composeStyledPrompt's preset
   // negative handling so the world's global negative-prompt terms stay in
   // effect even when the caller supplies their own additions. Deduplicated
