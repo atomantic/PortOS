@@ -17,3 +17,20 @@ The optional [Jev decision service](../JEV_SETUP.md) handles certain closed-set 
 - Automatic **Untrusted:Review** leaves same-repository GitHub Dependabot updates to **Dependency Updates** or manual handling. It skips only when GitHub confirms the official bot identity and that the PR is not from a fork. It does not approve, merge, or mark the PR safe. An explicitly targeted manual review still runs the normal security scan.
 
 Message triage produces recommendations. Replies remain drafts until the existing send authorization flow acts. Keep draft review and provider setup separate from permission to deliver a message.
+
+## Connect a Slack workspace
+
+1. Create an internal Slack app in the workspace you want to connect. Enable Socket Mode and generate an app-level token with `connections:write`. Use a separate app profile for each internal app. [Slack Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/)
+2. Open PortOS at its private HTTPS address. In Slack's **OAuth & Permissions**, add that origin followed by `/messages/config` as a redirect URL. The browser returns to this address after consent. Leave token rotation disabled and install to a workspace rather than organization-wide. [Slack OAuth installation](https://docs.slack.dev/authentication/installing-with-oauth/)
+3. In **OAuth & Permissions → User Token Scopes**, grant `channels:read`, `channels:history`, `groups:read`, `groups:history`, `im:read`, `im:history`, `mpim:read`, `mpim:history` and `chat:write`. In **Event Subscriptions → Subscribe to events on behalf of users**, add `message.channels`, `message.groups`, `message.im` and `message.mpim`. [Slack Events API](https://docs.slack.dev/apis/events-api/)
+4. In PortOS **Settings → Credentials → Slack workspace apps**, upload or paste JSON with your profile names, Slack client IDs and client secrets. The suggested profile name for a single app is `default`.
+
+   ```json
+   [
+     { "name": "default", "clientId": "<client-id>", "clientSecret": "<client-secret>" }
+   ]
+   ```
+
+5. In **Messages → Config**, add a Slack account. Enter the profile name and app-level token, then choose **Authorize workspace in Slack**. Use the same browser tab for the return to PortOS. Once paired, choose which channels to include and use **Messages → Sync** to load their recent history. DMs and group DMs are included automatically.
+
+PortOS stores both Slack tokens in the machine-local encrypted bridge session for the account. Backups exclude that session. Deleting the account removes the local login and attempts to revoke the user's token if the bridge is connected. Slack may require workspace administrator approval for app installation. PortOS fetches up to 20 direct or group DM conversations and the latest 20 messages in each synced conversation. Replies to a cached Slack message use its conversation and thread after the draft is approved.

@@ -498,8 +498,12 @@ export async function ingestLiveMessages(accountId, { messages = [], sentMessage
     const account = await getAccount(accountId);
     if (!account || account.enabled === false) return { added: 0 };
     const cache = await loadCache(accountId);
+    // Channel opt-in applies to socket events too. Check it here against the current settings.
+    const allowsMessage = (row) => row.source !== 'slack' || row.chatType !== 'channel'
+      || account.syncConfig?.slackChannelIds?.includes(row.chatId);
     const known = new Set(cache.messages.map(messageIngestionIdentity));
-    const added = messages.filter(message => !known.has(messageIngestionIdentity(message)));
+    const added = messages.filter(message => allowsMessage(message) && !known.has(messageIngestionIdentity(message)));
+    const eligibleSent = sentMessages.filter(allowsMessage);
     if (added.length) {
       cache.messages.push(...added);
       const cap = account.syncConfig?.maxMessages;
@@ -510,8 +514,8 @@ export async function ingestLiveMessages(accountId, { messages = [], sentMessage
       await saveCache(accountId, cache);
       emitToOperatorsOn(io, 'messages:changed', {});
     }
-    if (added.length || sentMessages.length) {
-      await recordMessageActivity(account, [...added, ...sentMessages]).catch((err) =>
+    if (added.length || eligibleSent.length) {
+      await recordMessageActivity(account, [...added, ...eligibleSent]).catch((err) =>
         console.error(`🗓️  Activity ingest failed for account ${accountId}: ${messageLogError(err)}`));
     }
     return { added: added.length };

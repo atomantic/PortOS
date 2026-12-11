@@ -1,9 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { SLACK_USER_SCOPES } from '../services/messageBridges/slackApi.js';
+import { computeEffectiveExcludes } from '../services/backup/excludes.js';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // A Telegram account paired, synced, replied to and deleted through the real Messages routes, account
@@ -12,6 +14,10 @@ const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'message-bridge-routes-'));
 const API_HASH = '0123456789abcdef0123456789abcdef';
 const SESSION = 'example-exported-session-string';
 const PASSWORD = 'example-two-step-password';
+const SLACK_CLIENT_SECRET = 'b'.repeat(32);
+const SLACK_APP_TOKEN = ['xapp', 'fixture-app-token'].join('-');
+const SLACK_USER_TOKEN = ['xoxp', 'fixture-user-token'].join('-');
+const SLACK_ORIGIN = 'https://127.0.0.1:5555';
 
 vi.hoisted(() => { process.env.PRIVACY_VAULT_KEY = 'a'.repeat(64); });
 
@@ -27,7 +33,12 @@ vi.mock('../services/tribe.js', () => ({
 }));
 vi.mock('../services/userTimezone.js', () => ({ getUserTimezone: vi.fn().mockResolvedValue('UTC') }));
 vi.mock('../services/settings.js', async () => ({
-  getSettings: vi.fn(async () => ({ secrets: { telegramUser: { apiKey: `12345:${API_HASH}` } } })),
+  getSettings: vi.fn(async () => ({
+    secrets: {
+      telegramUser: { apiKey: `12345:${API_HASH}` },
+      slack: { apps: JSON.stringify([{ name: 'default', clientId: '100.200', clientSecret: SLACK_CLIENT_SECRET }]) },
+    },
+  })),
   settingsEvents: new (await import('events')).EventEmitter(),
 }));
 vi.mock('../services/auth.js', async () => {
@@ -86,7 +97,7 @@ errorEvents.on('error', observeError);
 const { authGate } = await import('../services/authGate.js');
 const { isAuthEnabled } = await import('../services/auth.js');
 const { default: messagesRoutes } = await import('./messages.js');
-const { __resetBridgeManager, __setBridgeIo } = await import('../services/messageBridges/bridgeManager.js');
+const { __resetBridgeManager, __setBridgeIo, startMessageBridges, stopMessageBridges } = await import('../services/messageBridges/bridgeManager.js');
 const { telegramMessageRow } = await import('../services/messageBridges/telegram.js');
 
 // Operator broadcasts and error events both land here; the suite asserts state through HTTP, not events.
@@ -229,5 +240,246 @@ describe('Messages chat bridge routes', () => {
     expect(response.status).toBe(400);
     expect(response.body.code).toBe('TELEGRAM_API_CREDENTIAL_MISSING');
     expect(fake.bridges).toHaveLength(0);
+  });
+});
+
+describe('Slack workspace bridge routes', () => {
+  const setupSlack = ({ socketAppId = 'AAPP' } = {}) => {
+    const sockets = [];
+    const posts = [];
+    const revoked = [];
+    const workspaces = {
+      work: { team: 'TWORK', user: 'UWORK', name: 'Example Work' },
+      home: { team: 'THOME', user: 'UHOME', name: 'Example Home' },
+    };
+    const testSocketUrl = 'wss://wss.slack.com/link/?ticket=example';
+    class FakeSocket extends EventTarget {
+      static OPEN = 1;
+
+      constructor(url) {
+        super();
+        expect(String(url)).toBe(testSocketUrl);
+        this.acks = [];
+        sockets.push(this);
+        setImmediate(() => {
+          this.readyState = FakeSocket.OPEN;
+          this.dispatchEvent(new Event('open'));
+          this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'hello', connection_info: { app_id: socketAppId } }) }));
+        });
+      }
+
+      send(data) {
+        this.acks.push(JSON.parse(data).envelope_id);
+      }
+
+      close() {
+        this.readyState = 3;
+        this.dispatchEvent(new Event('close'));
+      }
+
+      receive(payload, envelopeId) {
+        this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'events_api', payload, envelope_id: envelopeId }) }));
+      }
+    }
+    const firstChannel = { id: 'CCHAN', name: 'selected-channel', is_channel: true };
+    const secondChannel = { id: 'COTHER', name: 'excluded-channel', is_channel: true };
+    const dm = { id: 'DDM', user: 'UREMOTE', is_im: true };
+    const group = { id: 'GDM', name: 'Example Group', is_mpim: true };
+    const history = (workspace) => ({
+      messages: [{ type: 'message', ts: '1720000000.000001', user: 'UREMOTE', text: `From ${workspace}` }],
+    });
+    const slack = vi.fn(async (url, options) => {
+      expect(url.host).toBe('slack.com');
+      const method = url.pathname.split('/').at(-1);
+      const token = options.headers.Authorization?.slice('Bearer '.length);
+      const ok = (fields) => Response.json({ ok: true, ...fields });
+      if (method === 'oauth.v2.access') {
+        expect(options.headers.Authorization).toBe(`Basic ${Buffer.from(`100.200:${SLACK_CLIENT_SECRET}`).toString('base64')}`);
+        expect(options.body.get('redirect_uri')).toBe(`${SLACK_ORIGIN}/messages/config`);
+        const key = options.body.get('code');
+        const workspace = workspaces[key];
+        return ok({
+          app_id: 'AAPP', team: { id: workspace.team, name: workspace.name },
+          authed_user: { access_token: `${SLACK_USER_TOKEN}-${key}`, id: workspace.user, scope: SLACK_USER_SCOPES.join(',') },
+        });
+      }
+      if (method === 'apps.connections.open') {
+        expect(token).toBe(SLACK_APP_TOKEN);
+        return ok({ url: testSocketUrl });
+      }
+      const key = Object.keys(workspaces).find(workspace => token === `${SLACK_USER_TOKEN}-${workspace}`);
+      const workspace = workspaces[key];
+      expect(workspace).toBeDefined();
+      if (method === 'auth.test') return ok({ user_id: workspace.user, team_id: workspace.team });
+      if (method === 'conversations.list') {
+        if (url.searchParams.get('types') === 'im,mpim') return ok({ channels: [dm, group] });
+        if (url.searchParams.has('cursor')) return ok({ channels: [firstChannel] });
+        return ok({ channels: [secondChannel], response_metadata: { next_cursor: 'next-page' } });
+      }
+      const channelId = url.searchParams.get('channel');
+      if (method === 'conversations.history') {
+        expect(channelId).not.toBe(secondChannel.id);
+        return ok(history(key));
+      }
+      if (method === 'conversations.info') {
+        expect(channelId).toBe(dm.id);
+        return ok({ channel: dm });
+      }
+      if (method === 'chat.postMessage') {
+        posts.push({ workspace: key, ...JSON.parse(options.body) });
+        return ok({ ts: '1720000002.000001' });
+      }
+      if (method === 'auth.revoke') {
+        revoked.push(key);
+        return ok({ revoked: true });
+      }
+      throw new Error('Unexpected Slack request');
+    });
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', (input, options) => {
+      const url = new URL(input);
+      return url.hostname === 'slack.com' ? slack(url, options) : originalFetch(input, options);
+    });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    return { slack, sockets, posts, revoked, workspaces };
+  };
+
+  const bridgeRequest = (app, id, body, { authorized = true, origin = SLACK_ORIGIN } = {}) => {
+    const result = request(app).post(`/api/messages/accounts/${id}/bridge/pair`)
+      .set('Host', '127.0.0.1:5555')
+      .set('Origin', origin)
+      .send({ ...body, origin });
+    return authorized ? result.set('Authorization', 'Bearer example-operator-session') : result;
+  };
+  const makeAccount = async (app, name) => {
+    const response = await request(app).post('/api/messages/accounts').set('Authorization', 'Bearer example-operator-session').send({ name, type: 'slack' });
+    expect(response.status).toBe(201);
+    return response.body.id;
+  };
+  const start = (app, id, options) => bridgeRequest(app, id, { step: 'slack-start', appToken: SLACK_APP_TOKEN }, options);
+  const stateFrom = (response) => {
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const url = new URL(response.body.authorizationUrl);
+    expect(url.origin + url.pathname).toBe('https://slack.com/oauth/v2/authorize');
+    expect(url.searchParams.get('redirect_uri')).toBe(`${SLACK_ORIGIN}/messages/config`);
+    expect(url.searchParams.get('user_scope').split(',')).toEqual(SLACK_USER_SCOPES);
+    for (const secret of [SLACK_APP_TOKEN, SLACK_CLIENT_SECRET]) expect(JSON.stringify(response.body)).not.toContain(secret);
+    return url.searchParams.get('state');
+  };
+  const inbox = async (app, id) => (await request(app).get(`/api/messages/inbox?accountId=${id}`)).body.messages;
+
+  beforeEach(() => {
+    __resetBridgeManager();
+    isAuthEnabled.mockResolvedValue(false);
+  });
+
+  afterEach(async () => {
+    await stopMessageBridges();
+    vi.unstubAllGlobals();
+  });
+
+  it('refuses unauthorized start and callback, an insecure origin, and state from a different account', async () => {
+    const { slack } = setupSlack();
+    const { app } = createApp();
+    isAuthEnabled.mockResolvedValue(true);
+    const work = await makeAccount(app, 'Slack refusal work');
+    const home = await makeAccount(app, 'Slack refusal home');
+    expect((await start(app, work, { authorized: false })).body.code).toBe('AUTH_REQUIRED');
+    expect((await start(app, work, { origin: 'http://127.0.0.1:5555' })).body.code).toBe('SLACK_HTTPS_REQUIRED');
+    const workState = stateFrom(await start(app, work));
+    stateFrom(await start(app, home));
+    const callback = { step: 'slack-callback', code: 'work', state: workState };
+    expect((await bridgeRequest(app, work, callback, { authorized: false })).body.code).toBe('AUTH_REQUIRED');
+    expect((await bridgeRequest(app, home, callback)).body.code).toBe('BRIDGE_PAIRING_FAILED');
+    expect(slack).not.toHaveBeenCalled();
+  });
+
+  it('reports an app-level token from a different app and does not start syncing', async () => {
+    const { slack } = setupSlack({ socketAppId: 'AOTHER' });
+    const { app } = createApp();
+    const id = await makeAccount(app, 'Slack mismatched app');
+    const state = stateFrom(await start(app, id));
+    const response = await bridgeRequest(app, id, { step: 'slack-callback', code: 'work', state });
+    expect(response.body.account.bridgeStatus).toEqual({
+      status: 'error', error: expect.stringContaining('belongs to a different Slack app'),
+    });
+    expect(slack.mock.calls.some(([url]) => url.pathname.endsWith('conversations.list'))).toBe(false);
+    expect((await request(app).delete(`/api/messages/accounts/${id}`)).status).toBe(204);
+  });
+
+  it('pairs two workspaces, isolates history and live events, sends an approved reply, then reconnects and deletes one login', async () => {
+    const { slack, sockets, posts, revoked, workspaces } = setupSlack();
+    const { app, io } = createApp();
+    __setBridgeIo(io);
+    const pair = async (key) => {
+      const id = await makeAccount(app, `Slack ${key}`);
+      const state = stateFrom(await start(app, id));
+      const callback = { step: 'slack-callback', code: key, state };
+      const response = await bridgeRequest(app, id, callback);
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({
+        step: 'done', identity: { name: workspaces[key].name }, account: { bridge: { paired: true }, bridgeStatus: { status: 'connected' } },
+      });
+      expect((await bridgeRequest(app, id, callback)).status).toBe(409);
+      const disk = readFileSync(join(sessionsDir, `${id}.enc`), 'utf8');
+      expect(disk).toMatch(/^v1:/);
+      for (const secret of [SLACK_APP_TOKEN, SLACK_USER_TOKEN, SLACK_CLIENT_SECRET]) {
+        expect(disk).not.toContain(secret);
+        expect(accountsFile()).not.toContain(secret);
+        expect(JSON.stringify(response.body)).not.toContain(secret);
+      }
+      return id;
+    };
+    const work = await pair('work');
+    const home = await pair('home');
+    expect(sockets).toHaveLength(1);
+    expect(computeEffectiveExcludes({ disabledDefaultExcludes: ['/messages/sessions/'] })).toContain('/messages/sessions/');
+    const channels = await request(app).get(`/api/messages/accounts/${work}/bridge/slack/channels`);
+    expect(channels.body.channels.map(({ id }) => id)).toEqual(['COTHER', 'CCHAN']);
+    expect((await request(app).put(`/api/messages/accounts/${work}`).send({ syncConfig: { slackChannelIds: ['CCHAN'] } })).status).toBe(200);
+    expect((await request(app).post(`/api/messages/sync/${work}`).send({ mode: 'full' })).status).toBe(200);
+    await vi.waitFor(async () => {
+      expect((await inbox(app, work)).map(row => row.bodyText)).toEqual(['From work', 'From work', 'From work']);
+      expect((await inbox(app, home)).map(row => row.bodyText)).toEqual(['From home', 'From home']);
+    });
+
+    const event = (team, user, channel, ts) => ({
+      team_id: team, api_app_id: 'AAPP',
+      authorizations: [{ team_id: team, user_id: user, is_bot: false }],
+      event: {
+        type: 'message', channel, channel_type: channel === 'DDM' ? 'im' : 'channel',
+        ts, thread_ts: '1720000000.000001', user: 'UREMOTE', text: 'New Slack message',
+      },
+    });
+    sockets[0].receive(event('TWORK', 'UHOME', 'DDM', '1720000001.000001'), 'wrong-authorization');
+    sockets[0].receive(event('TWORK', 'UWORK', 'COTHER', '1720000002.000001'), 'unselected-channel');
+    sockets[0].receive(event('TWORK', 'UWORK', 'DDM', '1720000003.000001'), 'right-account');
+    expect(sockets[0].acks).toEqual(['wrong-authorization', 'unselected-channel', 'right-account']);
+    await vi.waitFor(async () => {
+      const liveIds = (await inbox(app, work)).filter(row => row.bodyText === 'New Slack message').map(row => row.externalId);
+      expect(liveIds).toEqual(['slack:DDM:1720000003.000001']);
+    });
+    expect((await inbox(app, home)).every(row => row.bodyText === 'From home')).toBe(true);
+
+    const original = (await inbox(app, work)).find(row => row.bodyText === 'New Slack message');
+    const draft = (await request(app).post('/api/messages/drafts').send({ accountId: work, replyToMessageId: original.id, body: 'Test reply' })).body;
+    const sendPath = `/api/messages/drafts/${draft.id}/send`;
+    expect((await request(app).post(sendPath)).status).toBe(409);
+    expect(posts).toHaveLength(0);
+    expect((await request(app).post(`/api/messages/drafts/${draft.id}/approve`)).status).toBe(200);
+    expect((await request(app).post(sendPath)).status).toBe(200);
+    expect(posts).toEqual([expect.objectContaining({ workspace: 'work', channel: 'DDM', thread_ts: '1720000000.000001', text: 'Test reply' })]);
+
+    await stopMessageBridges();
+    __resetBridgeManager();
+    slack.mockClear();
+    await startMessageBridges(io);
+    expect(sockets).toHaveLength(2);
+    expect(slack.mock.calls.some(([url]) => url.pathname.endsWith('oauth.v2.access'))).toBe(false);
+    expect((await request(app).delete(`/api/messages/accounts/${work}`)).status).toBe(204);
+    expect(revoked).toEqual(['work']);
+    expect(existsSync(join(sessionsDir, `${work}.enc`))).toBe(false);
+    expect(existsSync(join(sessionsDir, `${home}.enc`))).toBe(true);
   });
 });

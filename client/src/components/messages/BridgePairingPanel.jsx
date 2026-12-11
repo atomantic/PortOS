@@ -5,6 +5,7 @@ import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { FormField } from '../ui/FormField';
 import { failureMessage } from './failureMessage';
+import { SlackAuthorization, SlackChannelSelection } from './SlackBridgeControls.jsx';
 import { pairBridgeAccount, cancelBridgePairing, connectBridgeAccount, unpairBridgeAccount } from '../../services/apiMessages.js';
 
 // One chat bridge account's pairing and connection controls, shown in place under its account row.
@@ -37,6 +38,7 @@ const inputClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounde
 const buttonClass = 'px-3 py-2 rounded-lg text-sm transition-colors disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0';
 
 export default function BridgePairingPanel({ account, onAccountChange }) {
+  const slack = account.type === 'slack';
   const status = account.bridgeStatus?.status ?? 'unpaired';
   // The pairing step is local UI state; a reload mid-pairing starts over from the phone step.
   const [step, setStep] = useState(status === 'pairing' ? 'code' : 'start');
@@ -53,7 +55,7 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
     setBusy(false);
     if (!result) {
       if (failure?.code === 'TELEGRAM_API_CREDENTIAL_MISSING') setMissingCredential(true);
-      else toast.error(failureMessage('Telegram did not accept that', failure));
+      else toast.error(failureMessage(slack ? 'Slack could not complete that action' : 'Telegram did not accept that', failure));
       return;
     }
     onDone(result);
@@ -109,7 +111,8 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
       </div>
       {account.bridgeStatus?.error && <p role="status" className="text-xs text-port-warning break-words">{account.bridgeStatus.error}</p>}
 
-      {showPairing && (
+      {showPairing && slack && <SlackAuthorization account={account} />}
+      {showPairing && !slack && (
         <form onSubmit={submitStep} className="space-y-2">
           {missingCredential && (
             <p className="text-xs text-port-warning">
@@ -156,6 +159,9 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
             Unpair
           </button>
         </div>
+      )}
+      {paired && slack && account.enabled !== false && status === 'connected' && (
+        <SlackChannelSelection account={account} onAccountChange={onAccountChange} />
       )}
       {confirmUnpair && (
         <InlineConfirmRow

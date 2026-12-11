@@ -22,12 +22,13 @@ import { useGoogleAuthStatus } from '../../hooks/useGoogleAuthStatus';
 import { useGoogleOAuthSetup } from '../../hooks/useGoogleOAuthSetup';
 import GoogleOAuthSetupSection, { GoogleWorkspaceAccessNote } from '../GoogleOAuthSetupSection';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
+import { useSlackOAuthReturn } from './slackOAuth.js';
+import { BRIDGE_ACCOUNT_TYPES } from '../../../../server/lib/messageTransport.js';
 import BridgePairingPanel from './BridgePairingPanel';
 
-const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send };
-const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram' };
-// Chat bridge types pair a phone login instead of an email address.
-const BRIDGE_TYPES = new Set(['telegram']);
+const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send, slack: MessageSquare };
+const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram', slack: 'Slack' };
+const BRIDGE_TYPES = new Set(BRIDGE_ACCOUNT_TYPES);
 
 const DEFAULT_REPLY_TEMPLATE = `You are a professional email assistant. Draft a reply to the following email.
 
@@ -55,7 +56,8 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
   useSocketEvent('messages:bridge:status', ({ accountId, status, error }) => {
     setAccounts(prev => prev.map(a => (a.id === accountId ? { ...a, bridgeStatus: { status, ...(error ? { error } : {}) } } : a)));
   });
-  const replaceAccount = (updated) => setAccounts(prev => prev.map(a => (a.id === updated.id ? updated : a)));
+  const replaceAccount = useCallback((updated) => setAccounts(prev => prev.map(a => (a.id === updated.id ? updated : a))), [setAccounts]);
+  useSlackOAuthReturn(replaceAccount);
 
   // AI config
   const [config, setConfig] = useState(null);
@@ -388,6 +390,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                 <option value="outlook">Outlook (Playwright)</option>
                 <option value="teams">Teams (Playwright)</option>
                 <option value="telegram">Telegram (pair on this computer)</option>
+                <option value="slack">Slack (workspace OAuth)</option>
               </select>
             </FormField>
             {!BRIDGE_TYPES.has(form.type) && <FormField label="Email">
@@ -399,9 +402,10 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                 className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
               />
             </FormField>}
-            {BRIDGE_TYPES.has(form.type) && (
+            {form.type === 'telegram' && (
               <p className="text-xs text-gray-500">After creating it, pair the account below with your phone number. Add one account per login, such as Work and Home.</p>
             )}
+            {form.type === 'slack' && <p className="text-xs text-gray-500">Add one account per workspace, then authorize it with your Slack app.</p>}
             <div className="flex gap-2">
               <button
                 onClick={handleCreate}
@@ -424,7 +428,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
           <div className="text-center py-12 text-gray-500">
             <Mail size={48} className="mx-auto mb-4 opacity-50" />
             <p>No accounts configured</p>
-            <p className="text-sm mt-1">Add a Gmail, Outlook, Teams or Telegram account to get started</p>
+            <p className="text-sm mt-1">Add a Gmail, Outlook, Teams, Telegram or Slack account to get started</p>
           </div>
         )}
 
@@ -443,7 +447,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-medium text-white truncate">{account.name}</div>
                       <div className="text-xs text-gray-500 truncate">
-                        {TYPE_LABELS[account.type]} · {account.isBridge ? (account.bridge?.identity?.handle || account.bridge?.identity?.name || 'Not paired') : (account.email || 'No email set')}
+                        {TYPE_LABELS[account.type]} · {account.isBridge ? (account.bridge?.identity?.name || account.bridge?.identity?.handle || 'Not paired') : (account.email || 'No email set')}
                       </div>
                       {account.lastSyncAt && (
                         <div className="text-xs text-gray-600 truncate">

@@ -155,6 +155,18 @@ export const CREDENTIALS = Object.freeze([
     configurePath: '/settings/credentials',
   }),
   Object.freeze({
+    id: 'slack-apps',
+    privateStore: true,
+    label: 'Slack workspace apps',
+    unlocks: 'Pair Slack workspaces in Messages with your own apps. Enter a JSON array of profiles containing name, clientId and clientSecret.',
+    tier: 'free',
+    getUrl: 'https://api.slack.com/apps',
+    envVars: Object.freeze([]),
+    settingsPath: 'secrets.slack.apps',
+    configurePath: '/settings/credentials',
+    keyFile: '.json',
+  }),
+  Object.freeze({
     id: 'jira',
     label: 'JIRA',
     unlocks: 'Sprint boards, ticket triage, and JIRA reports.',

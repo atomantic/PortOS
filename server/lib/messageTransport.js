@@ -17,13 +17,18 @@
 const EMAIL_MESSAGE_ACTIONS = Object.freeze(['archive', 'delete']);
 const NO_MESSAGE_ACTIONS = Object.freeze([]);
 
+export const SLACK_CHANNEL_SELECTION_LIMIT = 25;
+export const SLACK_APP_TOKEN_PATTERN = /^xapp-[a-zA-Z0-9-]{4,508}$/;
+export const SLACK_CHANNEL_ID_PATTERN = /^[CGD][A-Z0-9]{2,31}$/;
+
 export const MESSAGE_ACCOUNT_TRANSPORT = Object.freeze({
   gmail: Object.freeze({ sendVia: 'api', email: true, syncModes: Object.freeze(['unread', 'full']), readState: true, supportsBodyRefresh: false, actions: EMAIL_MESSAGE_ACTIONS }),
   outlook: Object.freeze({ sendVia: 'playwright', email: true, syncModes: Object.freeze(['unread', 'full']), readState: true, supportsBodyRefresh: true, actions: EMAIL_MESSAGE_ACTIONS }),
   teams: Object.freeze({ sendVia: 'playwright', email: false, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
   // PortOS-owned chat bridges (#22244): a linked login on this machine, paired from Messages, with its
   // session in the encrypted bridge store. A chat reaches a conversation, never a mailbox.
-  telegram: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS })
+  telegram: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
+  slack: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS })
 });
 
 export const MESSAGE_ACCOUNT_TYPES = Object.freeze(Object.keys(MESSAGE_ACCOUNT_TRANSPORT));

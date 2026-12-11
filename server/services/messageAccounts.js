@@ -3,6 +3,7 @@ import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { ServerError } from '../lib/errorHandler.js';
 import { isPlainObject } from '../lib/objects.js';
 import { MESSAGE_ACCOUNT_TRANSPORT, isBridgeAccountType, accountTypeCanSend, accountTypeHasReadState, actionsForAccountType, sendViaForAccountType, syncModesForAccountType } from '../lib/messageTransport.js';
 
@@ -156,14 +157,25 @@ export async function markSentIngested(id, { at = new Date().toISOString(), part
 }
 
 // Record a bridge account's pairing outcome (#22244): whether a session is stored and which login it is.
-// Only the display identity lives here; the session itself stays in the encrypted bridge store.
-export async function updateBridgeState(id, { paired, identity = null }) {
+// Display identity and the Slack login binding survive restarts; session credentials stay encrypted.
+export async function updateBridgeState(id, { paired, identity = null, loginKey = null }) {
   return queueAccountWrite(async () => {
     const accounts = await loadAccounts();
     if (!accounts[id]) return null;
-    accounts[id].bridge = paired
-      ? { paired: true, identity: identity && { name: String(identity.name || ''), ...(identity.handle ? { handle: String(identity.handle) } : {}) }, pairedAt: new Date().toISOString() }
-      : { paired: false, identity: null, pairedAt: null };
+    const priorLogin = accounts[id].bridge?.loginKey;
+    if (paired && priorLogin && loginKey !== priorLogin) {
+      throw new ServerError('This account belongs to a different Slack login. Add a separate account to keep workspace history isolated.', { status: 409, code: 'SLACK_LOGIN_MISMATCH' });
+    }
+    if (loginKey && Object.values(accounts).some(account => account.id !== id && account.type === 'slack'
+      && account.bridge?.paired && account.bridge?.loginKey === loginKey)) {
+      throw new ServerError('That Slack login already has a paired account.', { status: 409, code: 'SLACK_LOGIN_ALREADY_PAIRED' });
+    }
+    accounts[id].bridge = {
+      ...(paired
+        ? { paired: true, identity: identity && { name: String(identity.name || ''), ...(identity.handle ? { handle: String(identity.handle) } : {}) }, pairedAt: new Date().toISOString() }
+        : { paired: false, identity: null, pairedAt: null }),
+      ...(loginKey || priorLogin ? { loginKey: loginKey ?? priorLogin } : {}),
+    };
     await saveAccounts(accounts);
     return withDerivedCapabilities(accounts[id]);
   });

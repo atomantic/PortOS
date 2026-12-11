@@ -23,6 +23,8 @@ import {
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
+import { parseBrowserOrigin, requestOriginFrom } from '../lib/oauthOrigin.js';
 import { UUID_RE } from '../lib/fileUtils.js';
 import { MESSAGE_ACCOUNT_TRANSPORT, sendViaForAccountType } from '../lib/messageTransport.js';
 import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
@@ -62,6 +64,11 @@ router.put('/accounts/:id', asyncHandler(async (req, res) => {
     throw new ServerError('Invalid account ID format', { status: 400 });
   }
   const updates = validateRequest(updateAccountSchema, req.body);
+  if (updates.syncConfig?.slackChannelIds) {
+    const existing = await messageAccounts.getAccount(req.params.id);
+    if (existing && existing.type !== 'slack') throw new ServerError('Slack channels require a Slack workspace account.', { status: 400 });
+    updates.syncConfig.slackChannelIds = [...new Set(updates.syncConfig.slackChannelIds)];
+  }
   const account = await messageAccounts.updateAccount(req.params.id, updates);
   if (!account) throw new ServerError('Account not found', { status: 404 });
   if (updates.enabled !== undefined) await messageBridges.reconcileBridgeAccount(account);
@@ -85,9 +92,23 @@ const bridgeAccountResponse = async (id) => {
 router.post('/accounts/:id/bridge/pair', asyncHandler(async (req, res) => {
   const id = bridgeAccountId(req);
   const body = validateRequest(messageBridgePairBodySchema, req.body ?? {});
+  if (body.step === 'slack-start' || body.step === 'slack-callback') {
+    const origin = parseBrowserOrigin(body.origin);
+    if (origin?.protocol !== 'https:' || origin.origin !== (req.headers.origin || requestOriginFrom(req))) {
+      throw new ServerError('Open PortOS over private HTTPS to connect Slack.', { status: 400, code: 'SLACK_HTTPS_REQUIRED' });
+    }
+    body.redirectUri = new URL('/messages/config', origin).href;
+  }
   const result = await messageBridges.pairBridgeAccount(id, body);
+  res.set('Cache-Control', 'no-store');
   if (result.step === 'done') emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
   res.json({ ...result, account: await bridgeAccountResponse(id) });
+}));
+
+router.get('/accounts/:id/bridge/slack/channels', asyncHandler(async (req, res) => {
+  const id = bridgeAccountId(req);
+  validateRequest(emptyQuerySchema, req.query);
+  res.json({ channels: await messageBridges.listSlackBridgeChannels(id) });
 }));
 
 router.post('/accounts/:id/bridge/cancel', asyncHandler(async (req, res) => {
