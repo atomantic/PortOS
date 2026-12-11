@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll, onTestFinished } from 'vitest';
 import { mkdirSync, writeFileSync, rmSync, statSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { Readable } from 'stream';
@@ -83,6 +83,33 @@ describe('collection image ownership', () => {
     const first = state();
     await report();
     expect(state()).toEqual(first);
+  });
+
+  it.each([
+    ['full-gallery', { filenames: ['cover.JPG'], checked: ['cover.JPG'], mtimes: { 'cover.JPG': 123 }, extensions: ['.png', '.jpg', '.webp'] }],
+    ['legacy PNG-only', { filenames: [], checked: [], mtimes: {} }],
+  ])('leaves the holders file untouched over idle syncs with a %s peer', async (_label, library) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => vi.useRealTimers());
+    const path = join(PATHS.data, 'media-holders.json');
+    const readStore = () => ({ ino: statSync(path).ino, mtimeMs: statSync(path).mtimeMs, contents: readFileSync(path, 'utf8') });
+    const syncReport = (payload, options = {}) => dataSync.applyRemote('mediaCollections', { version: 1, ...payload },
+      { peerId: 'owner', inventory: true, inventoryKind: 'image', ...options });
+    const syncCycle = async () => {
+      await syncReport({ filenames: ['cover.JPG'], checked: ['cover.JPG'], mtimes: { 'cover.JPG': 123 } });
+      vi.advanceTimersByTime(2_000);
+      await syncReport({ ...library, complete: true }, { inventoryScope: 'library' });
+      vi.advanceTimersByTime(58_000);
+    };
+
+    await syncCycle();
+    const first = readStore();
+    const { imageLibrary } = JSON.parse(first.contents).reports.owner.image;
+    expect(imageLibrary.extensions).toEqual(library.extensions ?? ['.png']);
+    for (let minute = 0; minute < 3; minute += 1) {
+      await syncCycle();
+      expect(readStore()).toEqual(first);
+    }
   });
 
   it('retains offline hosts, tries alternates, and removes only confirmed missing originals', async () => {

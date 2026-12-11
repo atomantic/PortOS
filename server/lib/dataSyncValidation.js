@@ -45,3 +45,8 @@ export const syncSnapshotQuerySchema = z.object({
   forPeer: forPeerQueryField,
   slots: slotsQueryField,
 });
+
+// Legacy image libraries enumerated only PNG. A malformed declaration provides
+// no implicit absence evidence; explicit filenames remain usable.
+export const imageLibraryExtensionsSchema = z.array(z.string().regex(/^\.[a-z0-9]{1,16}$/)).max(64)
+  .default(['.png']).catch([]);

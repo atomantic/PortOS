@@ -22,7 +22,7 @@ import { GALLERY_IMAGE_EXTENSIONS, isSafeFilename } from '../lib/pathSafety.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { isPlainObject } from '../lib/objects.js';
 import { isNonBlankStr } from '../lib/textUtils.js';
-import { earliestHolderOrigin, localOriginMayBeReplaced } from '../lib/mediaOriginClaim.js';
+import { completeReportCovers, earliestHolderOrigin, localOriginMayBeReplaced } from '../lib/mediaOriginClaim.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { sanitizeAssetFilename } from './sharing/buckets.js';
 import { getPeers, peerMayDeleteMedia } from './instances.js';
@@ -215,7 +215,7 @@ export async function reconcileMediaOrigins(kind, { nowMs = Date.now() } = {}) {
     const holders = [];
     let covered = true;
     for (const { peer, scopes } of peerScopes) {
-      const newest = scopes.find((scope) => scope.complete === true || scope.checked.has(file.filename) || scope.mtimes[file.filename] !== undefined);
+      const newest = scopes.find((scope) => scope.checked.has(file.filename) || Object.hasOwn(scope.mtimes, file.filename) || completeReportCovers(scope, file.filename));
       // A peer that did not examine the file is unreported for it: nobody claims.
       if (!newest) { covered = false; break; }
       if (newest.mtimes[file.filename] !== undefined) holders.push({ peerId: peer.instanceId, mtimeMs: newest.mtimes[file.filename], mayDelete: peerMayDeleteMedia(peer) });
