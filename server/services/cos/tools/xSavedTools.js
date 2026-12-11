@@ -7,14 +7,12 @@ import { X_SAVED_ACTION_LABELS } from '../../../lib/xSavedPosts.js';
 import { xIdSchema, xSavedActionSchema, xSavedRemoteIdSchema } from '../../../lib/xValidation.js';
 import { COS_TOOL_SCHEMA_VERSION, COS_TOOL_OBJECT_OUTPUT_SCHEMA as objectOutputSchema, providerToolName } from '../../../lib/cos/cosToolContracts.js';
 
+import { mindMediaDraftInput } from './mindMediaTools.js';
+
 const listInput = z.object({ limit: z.number().int().min(1).max(30).optional() }).strict();
 const postRef = { accountId: xIdSchema, remoteId: xSavedRemoteIdSchema };
 const actInput = xSavedActionSchema.extend(postRef);
-const renderInput = z.object({
-  ...postRef,
-  kind: z.enum(['image', 'video']),
-  prompt: z.string().trim().min(1).max(3000),
-}).strict();
+const renderInput = mindMediaDraftInput.extend(postRef);
 const closeInput = z.object({ ...postRef, note: z.string().trim().min(1).max(2_000) }).strict();
 
 const tool = (name, description, input, policy) => Object.freeze({
@@ -39,7 +37,7 @@ export const xSavedTools = [
     `Do a direct action for a saved X post: ${['download-video', 'add-to-mood-board', 'just-liked'].map(id => `${id} (${X_SAVED_ACTION_LABELS[id]})`).join(', ')}. Never queues a coding or research agent. For an issue, use issues.list and issues.file if granted; for rendering use x-saved.render. Use cos.create-task only when a real coding or delegated work task is necessary. Never posts to X.`,
     actInput, { requiredCapabilities: ['createTasks'], sideEffect: 'supervised-write', confirmation: 'capability-grant' }),
   tool('x-saved.render',
-    'Queue one original text-to-image or short text-to-video draft for an open saved X post, using the local Media Gen queue. Only available when that account opted in to local draft renders. No uploads, paid providers, peer routing, publication or follow-up agent. Returns a Media History job receipt; do not retry an accepted job.',
+    'Queue one original text-to-image or short text-to-video draft for an open saved X post, using the shared Media Gen queue. The account must enable drafts and the instance must allow the chosen provider. Omit backend for Local. No uploads, peer routing, provider fallback, publication or follow-up agent. Returns a Media History job receipt; do not retry an accepted job.',
     renderInput, { requiredCapabilities: ['createTasks'], sideEffect: 'supervised-write', idempotent: true, confirmation: 'capability-grant' }),
   tool('x-saved.close',
     'Mark a saved X post as handled, with a short note on why it was saved and what was done.',
@@ -66,9 +64,9 @@ export const xSavedAdapterHandlers = {
     return { result };
   },
   'x-saved.render': async (_tool, args) => {
-    const { accountId, remoteId, kind, prompt } = validateRequest(renderInput, args);
+    const { accountId, remoteId, ...input } = validateRequest(renderInput, args);
     const { queueSavedPostRender } = await import('../../xSaved.js');
-    return await queueSavedPostRender(accountId, remoteId, { kind, prompt });
+    return await queueSavedPostRender(accountId, remoteId, input);
   },
   'x-saved.close': async (_tool, args) => {
     const { accountId, remoteId, note } = validateRequest(closeInput, args);

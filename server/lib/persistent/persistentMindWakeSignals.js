@@ -9,6 +9,7 @@
  */
 
 import { z } from '../schema/index.js';
+import { mindMediaPolicySchema, mergeMindMediaPolicy, normalizeMindMediaPolicy } from './mindMediaPolicy.js';
 
 export const PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION = 1;
 
@@ -37,6 +38,7 @@ const DEFAULT_GROK_VIDEO_RULE = Object.freeze({ normalAbove: 50, nearResetAtLeas
 export const persistentMindWakeSignalsSchema = z.object({
   schemaVersion: z.literal(PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION).optional(),
   includeProviderUsage: z.boolean().optional(),
+  mediaPolicy: mindMediaPolicySchema.optional(),
   grokVideoRule: grokVideoRuleSchema.optional(),
   signals: z.object(Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, signalSettingsSchema.optional()]))).strict().optional(),
 }).strict();
@@ -47,6 +49,7 @@ export function createDefaultPersistentMindWakeSignals() {
   return {
     schemaVersion: PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION,
     includeProviderUsage: false,
+    mediaPolicy: normalizeMindMediaPolicy(),
     grokVideoRule: { ...DEFAULT_GROK_VIDEO_RULE },
     signals: Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, defaultSignal()])),
   };
@@ -71,6 +74,7 @@ export function normalizePersistentMindWakeSignals(raw) {
     schemaVersion: PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION,
     grokVideoRule: { ...DEFAULT_GROK_VIDEO_RULE, ...(rule.success ? rule.data : {}) },
     includeProviderUsage: raw?.includeProviderUsage === true,
+    mediaPolicy: normalizeMindMediaPolicy(raw?.mediaPolicy),
     signals: Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, normalizeSignal(signals[id])])),
   };
 }
@@ -84,6 +88,6 @@ export function mergePersistentMindWakeSignals(previous, update) {
     if (isRecord(patch[id])) signals[id] = { ...prior.signals[id], ...patch[id] };
   }
   return normalizePersistentMindWakeSignals({
-    signals, grokVideoRule: { ...prior.grokVideoRule, ...update?.grokVideoRule }, includeProviderUsage: update?.includeProviderUsage ?? prior.includeProviderUsage,
+    signals, mediaPolicy: mergeMindMediaPolicy(prior.mediaPolicy, update?.mediaPolicy), grokVideoRule: { ...prior.grokVideoRule, ...update?.grokVideoRule }, includeProviderUsage: update?.includeProviderUsage ?? prior.includeProviderUsage,
   });
 }

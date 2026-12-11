@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Inbox } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ToggleSwitch from '../ToggleSwitch';
+import MindMediaPolicyCard from './MindMediaPolicyCard';
 import ListLoadError from '../ui/ListLoadError';
 import { Link } from '../../lib/router/index.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -145,6 +146,7 @@ export default function PersistentMindWakeSignalsPanel({ active = true }) {
         {saveError && <p role="status" className="mt-1 text-xs text-port-error">{saveError}</p>}
       </div>
       {data.signals.map((signal) => <SignalCard key={signal.id} signal={signal} saving={saving} onSave={(id, patch) => save({ signals: { [id]: patch } })} />)}
+      {data.mediaPolicy && data.mediaBackends && <MindMediaPolicyCard policy={data.mediaPolicy} backends={data.mediaBackends} saving={saving} onSave={mediaPolicy => save({ mediaPolicy })} />}
       <section aria-label="Provider usage" className="rounded-xl border border-port-border bg-port-card p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-port-text">Provider usage</h3>

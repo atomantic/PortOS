@@ -59,6 +59,28 @@ describe('PersistentMindWakeSignalsPanel', () => {
     await waitFor(() => expect(toggle).toBeChecked());
   });
 
+  it('opts in to one paid render kind without enabling another kind or Grok', async () => {
+    const user = userEvent.setup();
+    api.getPersistentMindSignals.mockResolvedValue({
+      ...response(),
+      mediaPolicy: { standalone: false, image: { local: 'allow' }, video: { local: 'allow' } },
+      mediaBackends: [
+        { kind: 'image', backend: 'fal', label: 'fal.ai', metered: true, available: true },
+        { kind: 'video', backend: 'fal', label: 'fal.ai', metered: true, available: true },
+        { kind: 'video', backend: 'grok', label: 'Grok', metered: false, available: false },
+      ],
+    });
+    renderPanel();
+    const input = await screen.findByRole('combobox', { name: 'fal.ai video rule' });
+    expect(input).toHaveValue('off');
+    expect(screen.queryByRole('combobox', { name: 'Grok video rule' })).not.toBeInTheDocument();
+    await user.selectOptions(input, 'allow');
+    expect(api.updateCosConfig).toHaveBeenCalledWith({
+      persistentMindWakeSignals: { mediaPolicy: { video: { fal: 'allow' } } },
+    }, { silent: true });
+    expect(screen.getByRole('combobox', { name: 'fal.ai image rule' })).toHaveValue('off');
+  });
+
   it('checks a saved Grok rule without granting or scheduling a render', async () => {
     const user = userEvent.setup();
     const rule = { normalAbove: 50, nearResetAtLeast: 5, withinHours: 24 };

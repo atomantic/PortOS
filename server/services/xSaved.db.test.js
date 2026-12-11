@@ -39,7 +39,7 @@ const mind = vi.hoisted(() => ({
   wakePersistentMind: vi.fn(async () => ({})),
 }));
 vi.mock('./persistent/persistentMindSupervisor.js', () => mind);
-const cosState = vi.hoisted(() => ({ loadState: vi.fn(async () => ({ config: {} })) }));
+const cosState = vi.hoisted(() => ({ loadState: vi.fn(async () => ({ config: {} })), getConfig: vi.fn(async () => ({})) }));
 vi.mock('./cos/cosState.js', () => cosState);
 
 const xSaved = await import('./xSaved.js');
@@ -459,6 +459,8 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     await expect(xSaved.queueSavedPostRender(accountId, '950', image)).rejects.toMatchObject({ code: 'X_SAVED_RENDER_DISABLED' });
     expect(render.executeImageGenerate).not.toHaveBeenCalled();
     await xSaved.updateSavedWatch(accountId, { allowMindRenders: true });
+    await expect(xSaved.queueSavedPostRender(accountId, '950', { ...image, backend: 'fal' })).rejects.toMatchObject({ code: 'X_SAVED_HOSTED_RENDER_DISABLED' });
+    expect(render.executeImageGenerate).not.toHaveBeenCalled();
     render.executeImageGenerate.mockResolvedValue({ body: { jobId: 'image-test' } });
     render.submitVideoGenJob.mockResolvedValue({ jobId: 'video-test' });
     const video = { kind: 'video', prompt: 'An original miniature train circles a glass lake' };
@@ -467,7 +469,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     ]);
     expect(done).toEqual({ status: 'queued', mediaJobId: 'image-test', kind: 'image', link: '/media/history' });
     expect(reuse).toEqual({ ...done, status: 'already-queued' });
-    expect(render.executeImageGenerate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'local', prompt: image.prompt }), {}, { mindResearch: true });
+    expect(render.executeImageGenerate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'local', prompt: image.prompt }), {}, { mindResearch: true, mindMediaOrigin: { accountId } });
     expect(render.submitVideoGenJob).not.toHaveBeenCalled();
     expect(cos.addTask).not.toHaveBeenCalled();
 
@@ -479,7 +481,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     await expect(xSaved.queueSavedPostRender(accountId, '951', video)).resolves.toMatchObject({ mediaJobId: 'video-test', kind: 'video' });
     expect(render.submitVideoGenJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       backend: 'local', mode: 'text', fps: 24, numFrames: 97, prompt: video.prompt,
-    }), {}, { mindResearch: true });
+    }), {}, { mindResearch: true, mindMediaOrigin: { accountId } });
   });
 
   it('skips like-only replies to the watched account, and lets bookmarks and manual saves override', async () => {

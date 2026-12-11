@@ -39,6 +39,12 @@ Every action and its result (with links to the downloaded video, the mood board,
 
 A style study stays **In progress** until its CoS task settles, and a post runs one pending study at a time. The study agent records its reusable prompt and the Video Gen history id of its test render on the post. When its task completes with that result, the study shows **Done** with the prompt (copyable) and an **Open test render** link to that exact clip in Media History. A study whose task is blocked shows **Blocked** with the reason and returns to **In progress** if the task is retried; you can also start a new study over it. A study that finishes without a result, or whose render or task no longer exists, shows **Failed** with the reason. Each attempt keeps its own entry. Every check also settles studies whose task changed while the server was not listening.
 
+## Mind draft providers
+
+**Chief of Staff → Mind → Wake inputs → Render providers** controls which text-only backends may make research drafts. Image and video permissions are separate. Existing account opt-ins keep working for local drafts; hosted drafts additionally require the X account's **Also allow approved hosted draft providers** setting. Drafts unrelated to X use the separate **Allow drafts outside saved X** switch, off by default.
+
+Local and the direct fal.ai API are available initially. fal.ai is paid and off by default. Other Media Gen backends, including Grok, stay unavailable to unattended Mind until their adapters are qualified. The Grok weekly quota preview does not grant a render. PortOS checks rules again at dispatch and does not switch providers or fall back to a paid API. The draft result goes to Research and Review Hub, not to a publishing destination.
+
 ## API
 
 All routes are under `/api/x/accounts/:id/saved` and need host control for writes.

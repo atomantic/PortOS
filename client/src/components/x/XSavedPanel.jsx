@@ -365,7 +365,16 @@ export default function XSavedPanel({ account }) {
               <input type="checkbox" className="mt-1" checked={watch.allowMindRenders === true} disabled={Boolean(busy)}
                 onChange={event => saveWatch({ allowMindRenders: event.target.checked })} />
               <span>Let Mind queue local draft renders
-                <span className="block text-xs text-gray-400">One original image or short video per post. No paid providers and nothing is published.</span>
+                <span className="block text-xs text-gray-400">One original image or short video per post. Nothing is published.</span>
+              </span>
+            </label>
+          )}
+          {watch.triage === 'mind' && watch.allowMindRenders && (
+            <label className="flex items-start gap-2 text-sm text-gray-200 sm:col-span-2">
+              <input type="checkbox" className="mt-1" checked={watch.allowMindHostedRenders === true} disabled={Boolean(busy)}
+                onChange={event => saveWatch({ allowMindHostedRenders: event.target.checked })} />
+              <span>Also allow approved hosted draft providers
+                <span className="block text-xs text-gray-400">Sends original draft prompts to the provider. Approved metered providers can incur charges.</span>
               </span>
             </label>
           )}

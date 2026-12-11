@@ -1,0 +1,42 @@
+{
+  "name": "media.render-draft",
+  "description": "Queue one original text-only image or short video draft unrelated to an X post. Requires standalone drafts and the selected provider to be enabled by the owner. Omit backend for Local. No provider fallback, uploads or publication. Results go to Research. Do not retry an accepted job. For a saved X post always use x-saved.render instead.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "image",
+          "video"
+        ]
+      },
+      "backend": {
+        "type": "string",
+        "enum": [
+          "local",
+          "codex",
+          "grok",
+          "agy",
+          "fal",
+          "runway",
+          "gemini",
+          "higgsfield",
+          "google",
+          "reactor"
+        ]
+      },
+      "prompt": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 3000
+      }
+    },
+    "required": [
+      "kind",
+      "prompt"
+    ],
+    "additionalProperties": false
+  },
+  "sideEffect": "supervised-write"
+}
