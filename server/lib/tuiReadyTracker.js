@@ -73,7 +73,23 @@ const TUI_AUTO_MODE_PROMPT_PATTERN =
 // instruction file outside the managed app's checkout, Claude stops on an "allow external imports"
 // selector before its composer exists.
 const TUI_EXTERNAL_IMPORTS_PROMPT_PATTERN =
-  /claude\.mdimportsfilesoutsidethecurrentworkingdirectory|disableexternalimports/i;
+  /claude\.md(?:or\.claude\/rules)?importsfilesoutsidethecurrentworkingdirectory|disableexternalimports/i;
+// Claude Code 2.1.345 lists "No, disable external imports" FIRST (and highlighted) with an
+// "esc to disable" hint; earlier builds listed "Yes, allow" first. Down+Enter, correct for the
+// old order, now lands on "Yes, allow" — the opposite of the intent. Escape declines regardless
+// of option order or highlight, so it is the answer wherever the hint paints.
+const TUI_EXTERNAL_IMPORTS_ESC_DECLINES_PATTERN = /esctodisable/i;
+const TUI_EXTERNAL_IMPORTS_DECLINE_OPTION_PATTERN = /no,?disableexternalimports/i;
+const TUI_EXTERNAL_IMPORTS_ACCEPT_OPTION_PATTERN = /yes,?allowexternalimports/i;
+
+/** Keys that choose "disable external imports" for the dialog painted in `tail`. */
+function externalImportsDeclineKeys(tail) {
+  if (TUI_EXTERNAL_IMPORTS_ESC_DECLINES_PATTERN.test(tail)) return '\x1b';
+  const decline = TUI_EXTERNAL_IMPORTS_DECLINE_OPTION_PATTERN.exec(tail);
+  const accept = TUI_EXTERNAL_IMPORTS_ACCEPT_OPTION_PATTERN.exec(tail);
+  if (decline && accept && decline.index < accept.index) return '\r';
+  return '\x1b[B\r';
+}
 
 // Codex can stop before its composer on a hook-review selector when a newly configured hook has
 // not yet been trusted. `--dangerously-bypass-approvals-and- sandbox` deliberately does not answer
@@ -265,13 +281,43 @@ function createStartupChoice(pattern) {
   };
 }
 
+// The external-imports selector is re-rendered by Claude's terminal-capability probe just after
+// first paint, like the trust gate, and keys sent inside that window were undone (observed: the
+// Down moved the highlight, the repaint reset it, the Enter was lost and the dialog stayed up until
+// the readiness deadline). The answer therefore waits for the dialog to age and go quiet.
+function createExternalImportsTracker() {
+  const choice = createStartupChoice(TUI_EXTERNAL_IMPORTS_PROMPT_PATTERN);
+  let firstSeenAt = 0;
+  let lastOutputAt = 0;
+  let keys = null;
+  return {
+    get pending() { return choice.pending; },
+    /** Keys to send now, or null while the dialog is absent, too new or still repainting. */
+    answer(now = Date.now()) {
+      if (!choice.pending) return null;
+      if (now - firstSeenAt < TUI_TRUST_NAVIGATION_MIN_AGE_MS || now - lastOutputAt < TUI_TRUST_SETTLE_MS) return null;
+      return keys;
+    },
+    /** Any PTY output, including raw-only repaints, restarts the settle delay. */
+    sawOutput() { if (choice.pending) lastOutputAt = Date.now(); },
+    observe(tail) {
+      const wasPending = choice.pending;
+      choice.observe(tail);
+      if (!choice.pending) return;
+      if (!wasPending) firstSeenAt = Date.now();
+      keys = externalImportsDeclineKeys(tail);
+    },
+    acknowledge: choice.acknowledge,
+  };
+}
+
 export function createInputReadyTracker({
   readyTextPattern = null, requirePasteMode = true, launchShape = 'login-shell',
 } = {}) {
   const pasteMode = createPasteModeTracker(launchShape);
   const trust = createTrustTracker();
   const autoMode = createStartupChoice(TUI_AUTO_MODE_PROMPT_PATTERN);
-  const externalImports = createStartupChoice(TUI_EXTERNAL_IMPORTS_PROMPT_PATTERN);
+  const externalImports = createExternalImportsTracker();
   const hookReview = createStartupChoice(TUI_HOOK_REVIEW_PROMPT_PATTERN);
   const opencodeUpdate = createStartupChoice(OPENCODE_UPDATE_PROMPT_PATTERN);
   let sawReadyText = false;
@@ -292,6 +338,7 @@ export function createInputReadyTracker({
     ackTrustChoice: trust.ackTrustChoice,
     get needsAutoModeChoice() { return autoMode.pending; },
     get needsExternalImportsChoice() { return externalImports.pending; },
+    externalImportsAnswer: externalImports.answer,
     get needsHookReview() { return hookReview.pending; },
     get needsOpencodeUpdate() { return opencodeUpdate.pending; },
     get opencodeModelRejection() { return opencodeModelRejection; },
@@ -301,6 +348,7 @@ export function createInputReadyTracker({
     ackOpencodeUpdate: opencodeUpdate.acknowledge,
     observe(rawText, strippedText) {
       pasteMode.observe(rawText);
+      if (rawText || strippedText) externalImports.sawOutput();
       if (!strippedText) {
         if (rawText) trust.observe(tail, null);
         return;
@@ -360,13 +408,14 @@ const STARTUP_DIALOGS = [
   // Claude can discover PortOS's parent AGENTS.md (via CLAUDE.md) from a managed-app worktree
   // nested under data/cos/worktrees, then ask whether to allow that file's external AGENTS.md
   // import. Decline it: the parent repository's instructions must not leak into the target app,
-  // and option 2 leaves the target's own instruction files intact.
+  // and "disable" leaves the target's own instruction files intact. The keys follow the painted
+  // layout (see externalImportsDeclineKeys) and wait for the dialog to settle.
   {
     id: 'external-imports',
     stage: 'before-composer',
     answered: 'externalImportsDeclined',
-    asks: (inputReady) => inputReady.needsExternalImportsChoice,
-    keys: () => '\x1b[B\r',
+    asks: (inputReady) => Boolean(inputReady.needsExternalImportsChoice) && inputReady.externalImportsAnswer() !== null,
+    keys: (inputReady) => inputReady.externalImportsAnswer(),
     ack: (inputReady) => inputReady.ackExternalImportsChoice(),
     describe: (command) => `Declined ${command} external instruction imports`,
   },

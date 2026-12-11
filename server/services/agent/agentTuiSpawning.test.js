@@ -1214,7 +1214,7 @@ describe('spawnTuiAgent runtime', () => {
       + '2. No, disable external imports\n',
     ));
     await flushMicrotasks();
-    await vi.advanceTimersByTimeAsync(700);
+    await vi.advanceTimersByTimeAsync(1300);
     await flushMicrotasks();
 
     // Down+Enter takes the conservative option 2. A bare Enter would import
