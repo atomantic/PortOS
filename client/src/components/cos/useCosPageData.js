@@ -19,6 +19,7 @@ import { getProviders } from '../../services/apiProviders.js';
 import { getApps } from '../../services/apiApps.js';
 import { mergeAgentRecords } from '../../lib/mergeCosAgentRecords';
 import { sameJsonShape } from '../../lib/sameJsonShape';
+import useAssignableInstances from '../../hooks/useAssignableInstances';
 import { groupTasksByStatus } from '../../../../server/lib/taskParser.js';
 import { createTaskQueueContext, taskQueueSection } from './tabs/taskQueueSection';
 import { fresherHealth } from './constants';
@@ -641,15 +642,16 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   // The header's pending count is the Tasks tab's Pending section: both call
   // taskQueueSection (tabs/taskQueueSection.js) with the same live-agent settlement, so a
   // mid-spawn task is counted once, as running, and an in_progress task with no running
-  // agent waits in Pending on both. One deliberate gap: this hook does not load the federated
-  // instance list, so a task claimed by another instance shows as Pending here while the tab
-  // files it under Activity unconfirmed.
+  // agent waits in Pending on both. The federated instance list feeds the same
+  // different-instance check the tab makes.
+  const { instances: assignableInstances, error: instancesError } = useAssignableInstances();
+  const selfInstanceId = assignableInstances?.find(instance => instance.isSelf)?.instanceId;
   const pendingTaskCount = useMemo(() => {
     if (!needsTasks) return status?.pendingTasks || 0;
-    const ctx = createTaskQueueContext({ agents, agentsLoaded, agentsError });
+    const ctx = createTaskQueueContext({ agents, agentsLoaded, agentsError, identity: { selfInstanceId, assignableInstances, instancesError } });
     return [...(tasks.user?.tasks || []), ...(tasks.cos?.tasks || [])]
       .filter(task => taskQueueSection(task, ctx) === 'pending').length;
-  }, [tasks.user?.tasks, tasks.cos?.tasks, agents, agentsLoaded, agentsError, needsTasks, status?.pendingTasks]);
+  }, [tasks.user?.tasks, tasks.cos?.tasks, agents, agentsLoaded, agentsError, selfInstanceId, assignableInstances, instancesError, needsTasks, status?.pendingTasks]);
 
   const page = {
     status,
