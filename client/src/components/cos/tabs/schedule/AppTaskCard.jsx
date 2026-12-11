@@ -3,7 +3,7 @@ import { memo } from 'react';
 import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle, PlayCircle } from '../../../icons';
 import { timeAgo } from '../../../../lib/formatters';
 import useTaskModelPins from '../../../../hooks/useTaskModelPins';
-import { describeNextRun, coverageTone, failureParkScope, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE } from './scheduleConstants';
+import { coverageTone, failureParkScope, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE } from './scheduleConstants';
 import TaskHeader from './TaskHeader';
 import RunTaskButton from './RunTaskButton';
 import TaskModelQuickControls from './TaskModelQuickControls';
@@ -11,6 +11,7 @@ import ToggleSwitch from '../../../ToggleSwitch';
 import { isCronExpression } from '../../../../lib/cronHelpers';
 import Banner from '../../../ui/Banner';
 import BranchReconcileOutcome from './BranchReconcileOutcome';
+import useLiveNextRun from './useLiveNextRun.js';
 
 // One scheduled task rendered as a status-rich card. Browsing plus the common
 // "retarget the model and run it" loop happen here; the rest of the
@@ -38,9 +39,6 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
       perpetual: false,
     } : {}),
   } : config;
-  const nextRun = appContext
-    ? { text: appContext.cadence, tone: 'text-gray-400' }
-    : describeNextRun(config);
   const retryParks = appContext ? [] : config.failureParks || [];
   const runDisabledReason = appContext?.saving ? SAVING_TITLE
     : improvementDisabled ? IMPROVEMENT_DISABLED_TITLE : pins.saving ? SAVING_TITLE : '';
@@ -65,14 +63,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
       >
         <TaskHeader taskType={taskType} config={displayConfig} orderStep={orderStep} />
 
-        {/* Next run */}
-        <div className="flex items-center gap-1.5 text-xs min-w-0">
-          <Clock size={12} className="text-gray-500 shrink-0" />
-          <span className={`${nextRun.tone} flex items-center gap-1 min-w-0`} title={nextRun.title}>
-            {nextRun.warn && <AlertTriangle size={12} className="shrink-0" />}
-            <span className={retryParks.length ? 'break-words' : 'truncate'}>{nextRun.text}</span>
-          </span>
-        </div>
+        <TaskNextRun config={config} appCadence={appContext?.cadence} appScoped={!!appContext} />
 
         {/* App coverage — kept prominent with a mini bar */}
         {!appContext && hasApps && (
@@ -219,3 +210,18 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
     </div>
   );
 });
+
+
+function TaskNextRun({ config, appCadence, appScoped }) {
+  const scheduled = useLiveNextRun(appScoped ? null : config);
+  const nextRun = appScoped ? { text: appCadence, tone: 'text-gray-400' } : scheduled;
+  return (
+    <div className="flex items-center gap-1.5 text-xs min-w-0">
+      <Clock size={12} className="text-gray-500 shrink-0" />
+      <span className={`${nextRun.tone} flex items-center gap-1 min-w-0`} title={nextRun.title}>
+        {nextRun.warn && <AlertTriangle size={12} className="shrink-0" />}
+        <span className={!appScoped && config.failureParks?.length ? 'break-words' : 'truncate'}>{nextRun.text}</span>
+      </span>
+    </div>
+  );
+}

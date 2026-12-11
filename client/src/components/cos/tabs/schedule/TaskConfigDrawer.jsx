@@ -5,7 +5,8 @@ import GuidedSteps from '../../../setup/GuidedSteps.jsx';
 import { formatDateTime } from '../../../../lib/formatters.js';
 import useDrawerTab from '../../../../hooks/useDrawerTab';
 import TaskHeader from './TaskHeader';
-import { describeNextRun, getTaskStatusGroup, pipelineStages } from './scheduleConstants';
+import useLiveNextRun from './useLiveNextRun.js';
+import { getTaskStatusGroup, pipelineStages } from './scheduleConstants';
 import PipelineStageConfig from './PipelineStageConfig';
 import GlobalConfigControls from './GlobalConfigControls';
 import PerAppOverrideList from './PerAppOverrideList';
@@ -150,7 +151,7 @@ export default function TaskConfigDrawer({
 
 // Configuration preview only. The scheduler owns timings, policy and execution.
 function ScheduleSetupGuide({ taskType, config, hasOverrides, hasStages, hasVideoSettings, improvementDisabled, onOpen }) {
-  const next = describeNextRun(config);
+  const next = useLiveNextRun(improvementDisabled ? null : config);
   const nextAt = getTaskStatusGroup(config) === 'active' && !config.perpetual ? config.status?.nextRunAt : null;
   const instanceOnly = requiresInstallWideTarget(taskType);
   const scope = instanceOnly ? 'This PortOS instance. This task doesn’t take a managed app target.'
