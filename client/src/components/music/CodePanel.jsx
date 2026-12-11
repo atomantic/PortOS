@@ -32,6 +32,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
 import { mixSource } from './studio/studioMix';
+import FavoritePhrases from './studio/FavoritePhrases';
 import SectionEditor from './studio/SectionEditor';
 import { scoreStarter } from './studio/scoreStarters';
 import StudioRoll from './studio/StudioRoll';
@@ -273,7 +274,8 @@ export default function CodePanel({
   const brief = description.trim() || scene.trim();
   const filmTooLong = !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
   const busy = !!writing || !!savePhase || !!variation;
-  const scope = { ...direction, range: direction.scopeLoop ? loop : null };
+  const originalError = variation ? variation.originalError : scorePlayback?.error;
+  const scope = variation?.scope ?? { ...direction, range: direction.scopeLoop ? loop : null };
   const constrained = synthStudio && !!(scope.range || scope.target || scope.locked.length);
   const instructions = [guidance.trim(), synthStudio && composerGuidance(scope)].filter(Boolean).join('\n');
   const canRevise = !constrained || (scorePlayback?.source === code && !scorePlayback.error && !!scorePlayback.engineScore);
@@ -507,7 +509,7 @@ export default function CodePanel({
       ...(fixedLengthSec ? { durationSec: fixedLengthSec } : {}),
       guidance: instructions || undefined,
       ...(mode === 'revise' && code.trim() ? { current: code } : {}),
-      ...(mode === 'revise' && LANGUAGES[language].scoreEngine && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
+      ...(mode === 'revise' && LANGUAGES[language].scoreEngine && originalError ? { compileError: originalError } : {}),
       language,
       providerId: providerId || undefined,
       model: model || undefined,
@@ -517,7 +519,11 @@ export default function CodePanel({
     setWriting(null);
     if (!res?.code) return;
     if (synthStudio && code.trim()) {
-      setVariation({ ...scope, code: res.code, original: scorePlayback?.engineScore, active: true });
+      const alternates = [...(variation?.alternates ?? []), res.code];
+      setVariation({
+        ...scope, scope, mode, originalError, alternates, index: alternates.length - 1,
+        code: res.code, original: variation ? variation.original : scorePlayback?.source === code ? scorePlayback.engineScore : null, active: true,
+      });
       refreshScore();
       return;
     }
@@ -588,8 +594,6 @@ export default function CodePanel({
       toast.error('Shorten the source to fit the mix in the 20,000 character limit.');
       return;
     }
-    const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
-    if (!targetTrackId || !mountedRef.current) return;
     // An untouched length field shows the song's length rounded up; the take itself is the
     // exact length, because rendering past the end would wrap into the opening bars.
     const songLength = Number(playback.score.seconds);
@@ -599,6 +603,8 @@ export default function CodePanel({
     setTakeSec(seconds);
     setRecordedSec(0);
     setSavePhase('recording');
+    // Capture the player in the same turn as mixSource. Resolving a new
+    // track first would let fader changes reach only the WAV.
     const wav = await playback.controls.record(seconds, (sec) => {
       if (mountedRef.current) setRecordedSec(sec);
     }).catch((err) => {
@@ -607,6 +613,12 @@ export default function CodePanel({
     });
     if (!mountedRef.current) return;
     if (!(wav instanceof ArrayBuffer)) {
+      setSavePhase(null);
+      return;
+    }
+    const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
+    if (!mountedRef.current) return;
+    if (!targetTrackId || targetTrackId !== saveContextRef.current.trackId) {
       setSavePhase(null);
       return;
     }
@@ -724,7 +736,7 @@ export default function CodePanel({
   const sentPreview = useModelInputPreview(previewMusicCode, {
     ...freshBody,
     ...(separateInputs ? { current: code } : {}),
-    ...(lang.scoreEngine && code.trim() && scorePlayback?.error ? { compileError: scorePlayback.error } : {}),
+    ...(lang.scoreEngine && code.trim() && originalError ? { compileError: originalError } : {}),
   }, { enabled: !!brief && !filmTooLong });
 
   const languagePicker = studio ? (
@@ -826,7 +838,10 @@ export default function CodePanel({
           {instructions.length > 4000 && <p role="alert">Direction exceeds 4,000 characters. Reduce the number of locked tracks.</p>}
           {!canRevise && !variation && <p role="status">Compile the original song before revising a selection.</p>}
           {variation && <Audition variation={variation} ready={scorePlayback?.source === shown && !scorePlayback.error}
-            select={(active) => { setVariation({ ...variation, active }); refreshScore(); }}
+            original={code} writing={!!writing}
+            change={(next) => { setVariation(next); refreshScore(); }}
+            again={variation.alternates.length < 4 && brief && !disabled && instructions.length <= 4000 && !filmTooLong
+              ? () => write(variation.mode) : null}
             accept={() => replaceSong(variation.code)} discard={() => { setVariation(null); refreshScore(); }} />}
           {!!history.length && !variation && (
             <button type="button" disabled={busy || disabled} className={GHOST_BTN}
@@ -897,6 +912,9 @@ export default function CodePanel({
           </button>
         </div>
       )}
+      {synthStudio && <FavoritePhrases source={code} loop={loop} onLoad={loadLibrarySong}
+        score={scorePlayback?.engineScore} disabled={disabled || busy}
+        canCapture={scorePlayback?.source === code && !scorePlayback.error} />}
       {studio && aiBlock}
       {synthStudio && scorePlayback?.engineScore && scorePlayback.source === code && !scorePlayback.error && (
         <>
@@ -1013,10 +1031,10 @@ export default function CodePanel({
             controls={scorePlayback?.controls}
             engineInfo={scorePlayback?.info ?? ''}
             onLocate={(name) => {
-              const section = findStudioSections(code, laneNames).find((item) => item.name === name);
+              const section = findStudioSections(shown, laneNames).find((item) => item.name === name);
               const editor = editorRef.current;
               if (!section || !editor) { toast.error('No separate declaration for this lane'); return; }
-              const lines = code.split('\n');
+              const lines = shown.split('\n');
               const start = lines.slice(0, section.startLine).reduce((sum, line) => sum + line.length + 1, 0);
               editor.focus();
               editor.setSelectionRange(start, start + lines[section.startLine].length);

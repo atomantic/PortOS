@@ -1,5 +1,5 @@
 import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
-import { DIMENSIONS, PASSES } from './composer';
+import { DIMENSIONS, PASSES, isolateLane } from './composer';
 
 export function ComposerOptions({ options, onChange, names, loop, disabled }) {
   const change = (updates) => onChange({ ...options, ...updates });
@@ -47,14 +47,42 @@ export function ComposerOptions({ options, onChange, names, loop, disabled }) {
   );
 }
 
-export function Audition({ variation, select, accept, discard, ready }) {
+export function Audition({ variation, change, accept, discard, ready, again, writing, original }) {
+  const select = (updates) => change({ ...variation, ...updates });
+  const selected = variation.alternates[variation.index];
+  const choices = variation.original?.tracks.map(({ name }) => name).filter((name) => (
+    (!variation.scope.target || variation.scope.target === name) && !variation.scope.locked.includes(name)
+      && isolateLane(original, selected, name)
+  )) ?? [];
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded border border-port-accent/50 p-2">
-      <button className={GHOST_BTN} type="button" aria-pressed={!variation.active} onClick={() => select(false)}>A · Original</button>
-      <button className={GHOST_BTN} type="button" aria-pressed={variation.active} onClick={() => select(true)}>B · Variation</button>
-      <button className={PRIMARY_BTN} type="button" disabled={!ready || !variation.active} onClick={accept}>Keep variation</button>
-      <button className={GHOST_BTN} type="button" onClick={discard}>Discard</button>
-      <span className="text-xs text-gray-400" role="status">{ready ? (variation.active ? 'Previewing B' : 'Previewing A') : 'Waiting for a valid score'}</span>
-    </div>
+    <fieldset disabled={writing} className="min-w-0 space-y-2 rounded border border-port-accent/50 p-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={GHOST_BTN} type="button" aria-pressed={!variation.active} onClick={() => select({ active: false })}>A · Original</button>
+        <button className={GHOST_BTN} type="button" aria-pressed={variation.active} onClick={() => select({ active: true })}>B · Variation</button>
+        {variation.alternates.length > 1 && (
+          <select aria-label="Choose variation" className={FIELD_CLASS} value={variation.index} onChange={(event) => {
+            const index = Number(event.target.value);
+            select({ index, active: true, code: variation.alternates[index], target: variation.scope.target, only: '' });
+          }}>
+            {variation.alternates.map((_, i) => <option key={i} value={i}>Variation {i + 1}</option>)}
+          </select>
+        )}
+        {choices.length > 0 && (
+          <select aria-label="Changes to audition" className={FIELD_CLASS} value={variation.only || ''} onChange={(event) => {
+            const only = event.target.value;
+            select({ only, target: only || variation.scope.target, active: true, code: only ? isolateLane(original, selected, only) : selected });
+          }}>
+            <option value="">All proposed changes</option>
+            {choices.map((name) => <option key={name} value={name}>Only {name}</option>)}
+          </select>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={PRIMARY_BTN} type="button" disabled={!ready || !variation.active} onClick={accept}>Keep variation</button>
+        {again && <button className={GHOST_BTN} type="button" onClick={again}>{writing ? 'Writing…' : 'Another variation'}</button>}
+        <button className={GHOST_BTN} type="button" onClick={discard}>Discard</button>
+        <span className="text-xs text-gray-400" role="status">{ready ? (variation.active ? 'Previewing B' : 'Previewing A') : 'Waiting for a valid score'}</span>
+      </div>
+    </fieldset>
   );
 }
