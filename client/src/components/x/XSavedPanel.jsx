@@ -36,7 +36,7 @@ const matchesFilter = (post, filter) => filter === 'all'
   || (filter === 'pending' ? post.state === 'new' || post.state === 'triaging' : post.state === filter);
 
 // Mirrors the server's action entry status: a download stays `pending` until
-// its video is in the library, a style study until its CoS task settles, and
+// its video is in the library, an investigation until its CoS task settles, and
 // only `done` means the result is there.
 const ENTRY_STATUS = {
   pending: { label: 'In progress', className: 'text-port-warning' },
@@ -49,13 +49,16 @@ function ActionResult({ entry, busy, onRetry }) {
   const ref = entry.ref || {};
   const status = ENTRY_STATUS[entry.status] || { label: String(entry.status || 'Unknown'), className: 'text-gray-400' };
   const study = entry.status === 'done' ? entry.study : null;
+  let label = status.label;
+  if (ref.mediaJobId && entry.status === 'done') label = 'Queued';
+  if (entry.action === 'research-software' && entry.status === 'pending') label = 'Pending';
   const link = ref.boardId ? { to: `/mood-boards/${ref.boardId}`, label: 'Open mood board' }
     : ref.videoId && entry.status !== 'failed' ? { to: '/devtools/video-download', label: 'Open video downloads' }
       : ref.mediaJobId ? { to: '/media/history', label: 'Open Media History' }
         : ref.taskId ? { to: taskPath(ref.taskId), label: 'Open CoS task' } : null;
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
-      <span className={status.className}>{ref.mediaJobId && entry.status === 'done' ? 'Queued' : status.label}</span>
+      <span className={status.className}>{label}</span>
       <span className="text-gray-300">{X_SAVED_ACTION_LABELS[entry.action] || (ref.mediaJobId ? `Local ${ref.kind} draft` : entry.action)}</span>
       <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
       {study && <Link className="text-port-accent hover:underline" to={`/media/history?preview=${encodeURIComponent(`video:${study.videoHistoryId}`)}`}>Open test render</Link>}
@@ -303,7 +306,11 @@ export default function XSavedPanel({ account }) {
   };
   const runAction = (post, input) => act(`post-${post.remoteId}`, runXSavedAction(accountId, post.remoteId, input, { silent: true }), ({ post: next, result }) => {
     replacePost(next);
-    setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: ${result?.status === 'pending' ? 'started. It shows Done once the video is in the library.' : 'done.'}`);
+    let outcome = 'done.';
+    if (result?.status === 'pending') {
+      outcome = input.action === 'download-video' ? 'started. It shows Done once the video is in the library.' : 'CoS task queued.';
+    }
+    setNotice(`${X_SAVED_ACTION_LABELS[input.action]}: ${outcome}`);
   });
   const refreshPost = (post) => act(`refresh-${post.remoteId}`, refreshXSavedPost(accountId, post.remoteId, { silent: true }), (next) => {
     replacePost(next);
