@@ -778,6 +778,44 @@ describe('strudelFrame controller', () => {
     expect(screen.getByRole('region', { name: 'Layer gain mixer' })).toBeTruthy();
   });
 
+  it('auditions a revision without replacing the draft until acceptance and supports undo', async () => {
+    renderPanel({ layout: 'studio', initialLanguage: 'synth' });
+    const iframe = await screen.findByTitle(/PortOS Synth .* compiler/);
+    const sent = vi.spyOn(iframe.contentWindow, 'postMessage').mockImplementation(() => {});
+    const receive = (data) => act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: 'portos-synth-frame', ...data }, source: iframe.contentWindow,
+      }));
+    });
+    await receive({ type: 'ready' });
+    const editor = screen.getByLabelText(/PortOS Synth code/i);
+    const original = SONG_SYNTH_TEMPLATE;
+    const variation = '// variation\n' + original;
+    const compiled = () => receive({ type: 'compiled', requestId: sent.mock.calls.at(-1)[0].requestId, result: {} });
+    fireEvent.change(editor, { target: { value: original } });
+    fireEvent.blur(editor);
+    await compiled();
+    writeMusicCode.mockResolvedValueOnce({ code: variation });
+    fireEvent.click(screen.getByText('Revise code'));
+    const accept = await screen.findByText('Keep variation');
+    expect(accept).toBeDisabled();
+    expect(editor.value).toBe(variation);
+    const draft = () => JSON.parse(window.localStorage.getItem('portos.musicDesigner.strudelCode')).code;
+    expect(draft()).toBe(original);
+    await compiled();
+    expect(accept).toBeEnabled();
+    fireEvent.click(screen.getByText('A · Original'));
+    await compiled();
+    expect(editor.value).toBe(original);
+    expect(accept).toBeDisabled();
+    fireEvent.click(screen.getByText('B · Variation'));
+    await compiled();
+    fireEvent.click(accept);
+    expect(draft()).toBe(variation);
+    fireEvent.click(screen.getByText(/Undo revision/));
+    expect(draft()).toBe(original);
+  });
+
   it('compiles the song without playing when the editor loses focus, so the lanes match the code', async () => {
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'PortOS Synth' }));
