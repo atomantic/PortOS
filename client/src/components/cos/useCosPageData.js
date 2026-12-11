@@ -19,7 +19,8 @@ import { getProviders } from '../../services/apiProviders.js';
 import { getApps } from '../../services/apiApps.js';
 import { mergeAgentRecords } from '../../lib/mergeCosAgentRecords';
 import { sameJsonShape } from '../../lib/sameJsonShape';
-import { runningAgentsByTaskId, withoutSpawningTasks } from '../../lib/cosSpawnWindow';
+import { groupTasksByStatus } from '../../../../server/lib/taskParser.js';
+import { createTaskQueueContext, taskQueueSection } from './tabs/taskQueueSection';
 import { fresherHealth } from './constants';
 import useCosAvatarState from './useCosAvatarState';
 import useCosSocketSync from './useCosSocketSync';
@@ -586,14 +587,10 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       const deleteSlice = (slice) => {
         if (!slice) return slice;
         const tasks = slice.tasks?.filter(t => t.id !== taskId);
-        const filterSlice = (list) => list?.filter(t => t.id !== taskId);
-        const grouped = slice.grouped ? {
-          pending: filterSlice(slice.grouped.pending),
-          in_progress: filterSlice(slice.grouped.in_progress),
-          challenged: filterSlice(slice.grouped.challenged),
-          blocked: filterSlice(slice.grouped.blocked),
-          completed: filterSlice(slice.grouped.completed),
-        } : undefined;
+        // Filter each server-settled group in place: regrouping by status would re-add
+        // a mid-spawn task the server already moved out of `pending`.
+        const grouped = slice.grouped ? Object.fromEntries(Object.entries(slice.grouped)
+          .map(([status, list]) => [status, list?.filter(t => t.id !== taskId)])) : undefined;
         return {
           ...slice,
           tasks,
@@ -624,13 +621,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       const current = prev.user?.tasks || [];
       if (current.some(existing => existing.id === task.id)) return prev;
       const nextTasks = position === 'top' ? [task, ...current] : [...current, task];
-      const grouped = {
-        pending: nextTasks.filter(item => item.status === 'pending'),
-        in_progress: nextTasks.filter(item => item.status === 'in_progress'),
-        challenged: nextTasks.filter(item => item.status === 'challenged'),
-        blocked: nextTasks.filter(item => item.status === 'blocked'),
-        completed: nextTasks.filter(item => item.status === 'completed'),
-      };
+      const grouped = groupTasksByStatus(nextTasks);
       return {
         ...prev,
         user: {
@@ -647,21 +638,18 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     [agents, needsAgents, status?.activeAgents]
   );
 
-  // Memoize pending task count, settled against the live agent list.
-  //
-  // GET /api/cos/tasks already settles `grouped.pending` for the spawn window,
-  // but `activeAgentCount` above reads the SOCKET-fed agent array, which lands on
-  // 'cos:agent:spawned' — ahead of the next task fetch. Counting the payload raw
-  // would tick Active to 1 while Pending still read 1 until that fetch returned,
-  // which is the "1 pending and 1 active" this page is the headline surface for.
-  // Same settlement TasksTab makes from the same two arrays, so the header cards
-  // and the task list below them cannot disagree. See lib/cos/cosSpawnWindow.js.
-  const runningAgentByTaskId = useMemo(() => runningAgentsByTaskId(agents), [agents]);
-  const pendingTaskCount = useMemo(() =>
-    needsTasks ? withoutSpawningTasks(tasks.user?.grouped?.pending, runningAgentByTaskId).length
-      + withoutSpawningTasks(tasks.cos?.grouped?.pending, runningAgentByTaskId).length : status?.pendingTasks || 0,
-    [tasks.user?.grouped?.pending, tasks.cos?.grouped?.pending, runningAgentByTaskId, needsTasks, status?.pendingTasks]
-  );
+  // The header's pending count is the Tasks tab's Pending section: both call
+  // taskQueueSection (tabs/taskQueueSection.js) with the same live-agent settlement, so a
+  // mid-spawn task is counted once, as running, and an in_progress task with no running
+  // agent waits in Pending on both. One deliberate gap: this hook does not load the federated
+  // instance list, so a task claimed by another instance shows as Pending here while the tab
+  // files it under Activity unconfirmed.
+  const pendingTaskCount = useMemo(() => {
+    if (!needsTasks) return status?.pendingTasks || 0;
+    const ctx = createTaskQueueContext({ agents, agentsLoaded, agentsError });
+    return [...(tasks.user?.tasks || []), ...(tasks.cos?.tasks || [])]
+      .filter(task => taskQueueSection(task, ctx) === 'pending').length;
+  }, [tasks.user?.tasks, tasks.cos?.tasks, agents, agentsLoaded, agentsError, needsTasks, status?.pendingTasks]);
 
   const page = {
     status,

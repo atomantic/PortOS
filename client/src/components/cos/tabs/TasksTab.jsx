@@ -17,9 +17,7 @@ import TaskAddForm from '../TaskAddForm';
 import { MicroGlyph, SchematicLabel } from '../../micrographics';
 import useAssignableInstances from '../../../hooks/useAssignableInstances';
 import { formatCount } from '../../../lib/formatters';
-import { runningAgentsByTaskId, isSpawningTask } from '../../../lib/cosSpawnWindow';
-import { retryHoldOwnerId } from '../../../../../server/lib/taskRetryHold.js';
-import { isTruthyMeta } from '../../../../../server/lib/metadataFlags.js';
+import { createTaskQueueContext, groupBySection } from './taskQueueSection';
 import BrailleSpinner from '../../BrailleSpinner';
 import ImprovementQueuePauses from './ImprovementQueuePauses.jsx';
 
@@ -29,6 +27,7 @@ const SECTION_GLYPH = {
   pending:    { variant: 'pulse-dot',   state: 'warn',    animated: false },
   active:     { variant: 'scan',        state: 'accent',  animated: true  },
   unconfirmed:{ variant: 'warning-tri', state: 'warn',    animated: false },
+  challenged: { variant: 'warning-tri', state: 'warn',    animated: false },
   blocked:    { variant: 'warning-tri', state: 'error',   animated: false },
   completed:  { variant: 'check-tick',  state: 'success', animated: false },
 };
@@ -39,11 +38,12 @@ function SectionGlyph({ status }) {
   return <MicroGlyph variant={spec.variant} state={spec.state} animated={spec.animated} size={13} />;
 }
 
-const SECTION_LABELS = { pending: 'Pending', active: 'Active', unconfirmed: 'Activity unconfirmed', blocked: 'Blocked', completed: 'Completed' };
+const SECTION_LABELS = { pending: 'Pending', active: 'Active', unconfirmed: 'Activity unconfirmed', challenged: 'Challenged', blocked: 'Blocked', completed: 'Completed' };
 const SECTION_STYLES = {
   pending: { text: 'text-port-warning', background: 'bg-port-warning/10' },
   active: { text: 'text-port-accent', background: 'bg-port-accent/10' },
   unconfirmed: { text: 'text-port-warning', background: 'bg-port-warning/10' },
+  challenged: { text: 'text-port-warning', background: 'bg-port-warning/10' },
   blocked: { text: 'text-port-error', background: 'bg-port-error/10' },
   completed: { text: 'text-port-success', background: 'bg-port-success/10' },
 };
@@ -130,86 +130,28 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
   // than trusting the route's `spawning` stamp because this tab also has the
   // socket agent feed, which lands ~400ms ahead of the next task refetch; the
   // map is what lets an Active row offer relaunch without its own agent fetch.
-  const runningAgentByTaskId = useMemo(() => runningAgentsByTaskId(agents), [agents]);
-  const agentById = useMemo(() => new Map(agents.map(agent => [agent.id, agent])), [agents]);
-
-  const isSpawning = useCallback(
-    (task) => isSpawningTask(task, runningAgentByTaskId),
-    [runningAgentByTaskId]
-  );
-
-  const taskAgent = useCallback((task) => {
-    const running = runningAgentByTaskId.get(task.id);
-    if (running) return running;
-    const owners = [task.metadata?.deliveryRecoveryAgentId, retryHoldOwnerId(task.metadata)]
-      .map(ownerId => agentById.get(ownerId)).filter(owner => owner?.taskId === task.id);
-    return owners.find(owner => owner.deliveryActivity) || owners[0] || null;
-  }, [runningAgentByTaskId, agentById]);
-  const isWorking = useCallback((task) => {
-    if (agentsLoaded && !agentsError && isSpawning(task)) return true;
-    if (task.status !== 'in_progress') return false;
-    if (task.preflightActive === true) return true;
-    if (!agentsLoaded || agentsError) return false;
-    const agent = taskAgent(task);
-    return agent?.status === 'running' || Boolean(agent?.taskId === task.id && agent?.deliveryActivity);
-  }, [agentsError, agentsLoaded, isSpawning, taskAgent]);
   const selfInstanceId = assignableInstances?.find(instance => instance.isSelf)?.instanceId;
-  const unconfirmedReason = useCallback((task) => {
-    if (task.status !== 'in_progress' || isWorking(task)) return null;
-    if (task.metadata?.preflight?.requestId) {
-      if (isTruthyMeta(task.metadata.machineLocal) && task.preflightActive === false) return null;
-      return 'This shared pre-agent card may be running on another instance; current activity is unconfirmed.';
-    }
-    if (agentsError) return 'Agent status could not be loaded; current activity is unconfirmed.';
-    if (!agentsLoaded) return 'Agent status is loading; current activity is unconfirmed.';
-    if (task.metadata?.claimedBy && task.metadata.claimedBy !== selfInstanceId) {
-      return selfInstanceId ? 'A different instance claimed this task; its current activity is unconfirmed here.'
-        : assignableInstances === null && !instancesError ? 'This instance’s identity is loading; current activity is unconfirmed.'
-          : 'The owner instance could not be identified; current activity is unconfirmed.';
-    }
-    return null;
-  }, [agentsError, agentsLoaded, assignableInstances, instancesError, isWorking, selfInstanceId]);
-  const isWaiting = useCallback((task) => ['pending', 'in_progress'].includes(task.status)
-    && !isWorking(task) && !unconfirmedReason(task), [isWorking, unconfirmedReason]);
+  const queueCtx = useMemo(() => createTaskQueueContext({
+    agents, agentsLoaded, agentsError, identity: { selfInstanceId, assignableInstances, instancesError },
+  }), [agents, agentsLoaded, agentsError, selfInstanceId, assignableInstances, instancesError]);
+  const { runningAgentByTaskId, isSpawning, taskAgent, unconfirmedReason } = queueCtx;
 
-  // Split tasks by status for system tasks
-  const pendingSystemTasks = useMemo(() =>
-    cosTasks.filter(isWaiting),
-    [cosTasks, isWaiting]
-  );
-  const activeSystemTasks = useMemo(() =>
-    cosTasks.filter(isWorking),
-    [cosTasks, isWorking]
-  );
-  const unconfirmedSystemTasks = useMemo(() => cosTasks.filter(unconfirmedReason), [cosTasks, unconfirmedReason]);
-  const blockedSystemTasks = useMemo(() =>
-    cosTasks.filter(t => t.status === 'blocked'),
-    [cosTasks]
-  );
-  const completedSystemTasks = useMemo(() =>
-    cosTasks.filter(t => t.status === 'completed'),
-    [cosTasks]
-  );
-
-  // Split user tasks by status (only pending tasks are sortable)
-  const pendingUserTasksLocal = useMemo(() =>
-    userTasksLocal.filter(isWaiting),
-    [userTasksLocal, isWaiting]
-  );
-  const activeUserTasksLocal = useMemo(() =>
-    userTasksLocal.filter(isWorking),
-    [userTasksLocal, isWorking]
-  );
-  const unconfirmedUserTasksLocal = useMemo(() => userTasksLocal.filter(unconfirmedReason), [userTasksLocal, unconfirmedReason]);
-  const blockedUserTasksLocal = useMemo(() =>
-    userTasksLocal.filter(t => t.status === 'blocked'),
-    [userTasksLocal]
-  );
-  const completedUserTasksLocal = useMemo(() =>
-    userTasksLocal.filter(t => t.status === 'completed'),
-    [userTasksLocal]
-  );
-
+  // One function sorts every task into exactly one section (taskQueueSection.js), so a
+  // status can never fall between sections and the header count agrees with this tab.
+  const systemSections = useMemo(() => groupBySection(cosTasks, queueCtx), [cosTasks, queueCtx]);
+  const userSections = useMemo(() => groupBySection(userTasksLocal, queueCtx), [userTasksLocal, queueCtx]);
+  const pendingSystemTasks = systemSections.pending;
+  const activeSystemTasks = systemSections.active;
+  const unconfirmedSystemTasks = systemSections.unconfirmed;
+  const challengedSystemTasks = systemSections.challenged;
+  const blockedSystemTasks = systemSections.blocked;
+  const completedSystemTasks = systemSections.completed;
+  const pendingUserTasksLocal = userSections.pending;
+  const activeUserTasksLocal = userSections.active;
+  const unconfirmedUserTasksLocal = userSections.unconfirmed;
+  const challengedUserTasksLocal = userSections.challenged;
+  const blockedUserTasksLocal = userSections.blocked;
+  const completedUserTasksLocal = userSections.completed;
   // Memoize sortable item IDs for DndContext (only pending tasks)
   const sortableIds = useMemo(() =>
     pendingUserTasksLocal.filter(t => t.status === 'pending').map(t => t.id),
@@ -317,6 +259,7 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
       ['pending', isSystem ? pendingSystemTasks : pendingUserTasksLocal],
       ['active', isSystem ? activeSystemTasks : activeUserTasksLocal],
       ['unconfirmed', isSystem ? unconfirmedSystemTasks : unconfirmedUserTasksLocal],
+      ['challenged', isSystem ? challengedSystemTasks : challengedUserTasksLocal],
       ['blocked', isSystem ? blockedSystemTasks : blockedUserTasksLocal],
       ['completed', completed],
     ];
@@ -368,6 +311,7 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
               {formatCount(pendingUserTasksLocal.length + pendingSystemTasks.length)} pending
               {' · '}{formatCount(activeUserTasksLocal.length + activeSystemTasks.length)} active
               {(unconfirmedUserTasksLocal.length + unconfirmedSystemTasks.length) > 0 && <> · {formatCount(unconfirmedUserTasksLocal.length + unconfirmedSystemTasks.length)} activity unconfirmed</>}
+              {(challengedUserTasksLocal.length + challengedSystemTasks.length) > 0 && <> · {formatCount(challengedUserTasksLocal.length + challengedSystemTasks.length)} challenged</>}
               {' · '}{formatCount(blockedUserTasksLocal.length + blockedSystemTasks.length)} blocked
             </>
           )}
@@ -382,7 +326,7 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
           <div className="relative bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-400">
             <BrailleSpinner text="Loading task queue…" />
           </div>
-        ) : pendingUserTasksLocal.length === 0 && activeUserTasksLocal.length === 0 && unconfirmedUserTasksLocal.length === 0 && blockedUserTasksLocal.length === 0 && (tasks.user?.completedCount ?? completedUserTasksLocal.length) === 0 ? (
+        ) : pendingUserTasksLocal.length === 0 && activeUserTasksLocal.length === 0 && unconfirmedUserTasksLocal.length === 0 && challengedUserTasksLocal.length === 0 && blockedUserTasksLocal.length === 0 && (tasks.user?.completedCount ?? completedUserTasksLocal.length) === 0 ? (
           <div className="relative bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-500">
             <SchematicLabel module="USER" status="EMPTY" glyph="bracket-pair" state="idle" variant="tab" />
             No user tasks. Add one above.
@@ -405,7 +349,7 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
           <div className="relative bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-400">
             <BrailleSpinner text="Loading system tasks…" />
           </div>
-        ) : pendingSystemTasks.length === 0 && activeSystemTasks.length === 0 && unconfirmedSystemTasks.length === 0 && blockedSystemTasks.length === 0 && (tasks.cos?.completedCount ?? completedSystemTasks.length) === 0 ? (
+        ) : pendingSystemTasks.length === 0 && activeSystemTasks.length === 0 && unconfirmedSystemTasks.length === 0 && challengedSystemTasks.length === 0 && blockedSystemTasks.length === 0 && (tasks.cos?.completedCount ?? completedSystemTasks.length) === 0 ? (
           <div className="relative bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-500">
             <SchematicLabel module="COS" status="EMPTY" glyph="bracket-pair" state="idle" variant="tab" />
             No system tasks.
