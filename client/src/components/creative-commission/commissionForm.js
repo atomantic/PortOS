@@ -337,12 +337,19 @@ export function toForm(c) {
 // A blank form is just the editable projection of an empty record.
 export const blankForm = () => toForm({});
 
+// Original arrangement briefs inspired by the three built-in Synth demos.
+const DAILY_SYNTH_STARTER_NOTES = [
+  'Make a bright late-night electro sketch. Start with a filtered pluck; bring in a four-on-the-floor kick, syncopated chord stabs and an octave-hopping bass. Give it an original short call-and-response lead with dotted-eighth echoes. Strip back to pad and arp for a breath, then bring back a brighter, varied hook. Finish with a warm resolving chord and let the echoes die away.',
+  'Make a dark, spacious half-time sketch. Start with a lonely bell-like key figure, subtle tape wobble and quiet surface crackle. Bring in a swung, lightly crushed snare and a deep gliding sub; let a rough offbeat bass answer the keys without drowning them. Drop back to keys and a distant vowel pad, then return heavier once. End on the keys with a long, quiet tail.',
+  'Make a liminal analog synth score that feels like walking out of a tunnel. Begin with a low heartbeat and cold pad; reveal a quiet repeating sixteenth-note sequence, high dotted-echo droplets, then sparse half-time drums. Open the filter gradually and let an original lead and bell give the last section a clear lift. Leave space between parts. Resolve with a short tail instead of cutting a loop mid-phrase.',
+];
+
 export const dailySynthSketchForm = () => toForm({
   name: 'Daily Synth Sketch',
   enabled: false,
   targetAbility: 'music',
   brief: { intent: 'Make an original instrumental Synth sketch from one listening note.' },
-  dailySynth: { styleNotes: [] },
+  dailySynth: { styleNotes: DAILY_SYNTH_STARTER_NOTES },
   schedule: { kind: 'DAILY', atLocalTime: '09:00' },
 });
 

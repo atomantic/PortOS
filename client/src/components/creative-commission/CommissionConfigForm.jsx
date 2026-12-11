@@ -101,7 +101,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
             onChange={(event) => patchForm(['dailySynth', 'notes'], event.target.value)}
           />
           <p className="text-xs text-gray-500">
-            Use your own descriptions, not Spotify data. One note is removed only after a track is saved.
+            Edit or replace these notes with your own musical descriptions, not Spotify data. One note is removed only after a track is saved.
             The current Persistent Mind local API model composes the score; PortOS Synth renders it on this instance.
           </p>
         </section>
