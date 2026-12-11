@@ -17,11 +17,12 @@ vi.mock('../../services/socket', () => ({ default: socket }));
 const { default: XSavedPanel } = await import('./XSavedPanel.jsx');
 
 const account = { id: '00000000-0000-4000-8000-000000000001', username: 'example_user' };
+const signalsVersion = 2;
 const watch = { enabled: false, sources: ['like', 'bookmark'], intervalMinutes: 30, triage: 'agent', checkedAt: null, lastError: '' };
 const videoPost = {
   accountId: account.id, remoteId: '42', sources: ['like'], sourceUrl: 'https://x.com/example_author/status/42',
   authorHandle: 'example_author', body: 'a short film', state: 'new', note: '', decidedBy: '', actions: [], firstSeenAt: '2026-01-01T00:00:00Z',
-  signals: { readable: true, partialText: false, hasVideo: true, imageCount: 0, repos: [], software: false },
+  signals: { v: signalsVersion, readable: true, partialText: false, hasVideo: true, imageCount: 0, repos: [], software: false },
   suggestions: [{ action: 'download-video', reason: 'The post has a video.' }],
 };
 const renderPanel = () => render(<MemoryRouter><XSavedPanel account={account} /></MemoryRouter>);
@@ -199,7 +200,7 @@ describe('XSavedPanel', () => {
     const user = userEvent.setup();
     const legacy = { ...videoPost, state: 'done', signals: { readable: true, quotesPost: true }, note: 'Reviewed already' };
     const refresh = Promise.withResolvers();
-    api.getXSaved.mockResolvedValueOnce({ watch, posts: [] }).mockResolvedValue({ watch, posts: [legacy] });
+    api.getXSaved.mockResolvedValueOnce({ watch, signalsVersion, posts: [] }).mockResolvedValue({ watch, signalsVersion, posts: [legacy] });
     api.refreshXSavedPost.mockRejectedValueOnce(new Error('Check whether the post is still public on X and try again.'))
       .mockReturnValueOnce(refresh.promise);
 
@@ -214,7 +215,7 @@ describe('XSavedPanel', () => {
     expect(screen.getByRole('button', { name: 'Refreshing preview…' })).toBeDisabled();
     refresh.resolve({
       ...legacy,
-      signals: { readable: true, partialText: false, quotesPost: true, quotedPost: { url: 'https://x.com/i/status/9001', text: 'Updated quote' } },
+      signals: { v: signalsVersion, readable: true, partialText: false, quotesPost: true, quotedPost: { url: 'https://x.com/i/status/9001', text: 'Updated quote' } },
     });
     expect(await screen.findByText('Updated quote')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
@@ -222,12 +223,22 @@ describe('XSavedPanel', () => {
     expect(api.refreshXSavedPost).toHaveBeenCalledWith(account.id, '42', { silent: true });
   });
 
+  it('offers refresh for an unreadable current preview, but not a readable current preview with missing fields', async () => {
+    api.getXSaved.mockResolvedValue({ watch, signalsVersion, posts: [
+      { ...videoPost, signals: { v: signalsVersion, readable: true, quotesPost: true } },
+      { ...videoPost, remoteId: '43', signals: { v: signalsVersion, readable: false } },
+    ] });
+    renderPanel();
+    expect(await screen.findByText('Could not inspect this post')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Refresh preview' })).toHaveLength(1);
+  });
+
   it('labels a readable legacy preview as partial after refresh and links to the full post', async () => {
     const user = userEvent.setup();
     const body = 'Fog hid the far bank, but we could hear';
-    const legacy = { ...videoPost, body, signals: { readable: true }, suggestions: [{ action: 'just-liked', reason: 'No media or software link was found.' }] };
-    api.getXSaved.mockResolvedValue({ watch, posts: [legacy] });
-    api.refreshXSavedPost.mockResolvedValue({ ...legacy, signals: { readable: true, partialText: true }, suggestions: [] });
+    const legacy = { ...videoPost, body, signals: { v: signalsVersion - 1, readable: true }, suggestions: [{ action: 'just-liked', reason: 'No media or software link was found.' }] };
+    api.getXSaved.mockResolvedValue({ watch, signalsVersion, posts: [legacy] });
+    api.refreshXSavedPost.mockResolvedValue({ ...legacy, signals: { v: signalsVersion, readable: true, partialText: true }, suggestions: [] });
 
     renderPanel();
     await user.click(await screen.findByRole('button', { name: 'Refresh preview' }));

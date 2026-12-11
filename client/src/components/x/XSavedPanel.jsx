@@ -156,13 +156,11 @@ function QuotedPostContext({ quoted, quotesPost }) {
   );
 }
 
-function SavedPostCard({ post, busy, refreshing, boards, onAction, onState, onRefresh }) {
+function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onAction, onState, onRefresh }) {
   const [pickingBoard, setPickingBoard] = useState(false);
   const signals = post.signals || {};
-  const canRefresh = signals.readable !== true
-    || typeof signals.partialText !== 'boolean'
-    || (signals.quotesPost === true && !hasContextLink(signals.quotedPost))
-    || (signals.replyParent && typeof signals.replyParent.hasVideo !== 'boolean');
+  const storedVersion = Number.isInteger(signals.v) ? signals.v : 0;
+  const canRefresh = signals.readable !== true || storedVersion < signalsVersion;
   const suggested = new Map((post.suggestions || []).map((entry) => [entry.action, entry.reason]));
   const run = (action, extra = {}) => onAction(post, { action, ...extra });
   const lastDownload = post.actions.findLastIndex((entry) => entry.action === 'download-video');
@@ -250,8 +248,8 @@ export default function XSavedPanel({ account }) {
   const fetchPage = useCallback(async ({ cursor, signal }) => {
     const query = filter === 'all' ? {} : { state: filter };
     if (cursor) query.before = cursor;
-    const { watch, posts, counts, nextBefore } = await getXSaved(accountId, query, { silent: true, signal });
-    return { items: posts.map((post) => ({ ...post, id: post.remoteId })), meta: { watch, counts }, nextCursor: nextBefore };
+    const { watch, posts, counts, signalsVersion, nextBefore } = await getXSaved(accountId, query, { silent: true, signal });
+    return { items: posts.map((post) => ({ ...post, id: post.remoteId })), meta: { watch, counts, signalsVersion }, nextCursor: nextBefore };
   }, [accountId, filter]);
   const { items, meta, loaded, loading, error: listError, hasMore, loadMore, refreshFirst, setItems } = usePagedCollection(fetchPage, {
     replaceOnRefresh: true,
@@ -425,6 +423,7 @@ export default function XSavedPanel({ account }) {
               <SavedPostCard
                 key={post.id}
                 post={post}
+                signalsVersion={meta?.signalsVersion}
                 boards={boards}
                 busy={Boolean(busy)}
                 refreshing={busy === `refresh-${post.remoteId}`}

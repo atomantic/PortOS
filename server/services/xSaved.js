@@ -22,6 +22,7 @@ import { xSavedExternalVideoSchema } from '../lib/xValidation.js';
 import {
   DEFAULT_X_SAVED_WATCH,
   X_SAVED_ACTIONS,
+  X_SAVED_SIGNALS_VERSION,
   deriveXSavedSignals,
   isOpenXSavedStudy,
   isOpenXSavedTaskAction,
@@ -242,8 +243,15 @@ async function readSyndication(remoteId) {
   }
 }
 
+// A failed backfill can preserve a past preview without claiming it was re-derived.
+// Retry that version only within its budget; a new version or manual refresh can try again.
+const needsSignalInspection = (versionParam) => `(
+  (jsonb_typeof(signals->'v') IS DISTINCT FROM 'number' OR signals->'v' < to_jsonb(${versionParam}::int))
+  AND signals->'refreshFailedVersion' IS DISTINCT FROM to_jsonb(${versionParam}::int)
+)`;
+
 /** Fetch the post's public details and store its signals and suggested checklist. */
-async function enrichPost(accountId, remoteId, { refresh = false } = {}) {
+async function enrichPost(accountId, remoteId, { refresh = false, check = false } = {}) {
   const read = await readSyndication(remoteId);
   const json = read.ok ? read.json : null;
   if (refresh && (!read.ok || json?.id_str !== remoteId || typeof json.text !== 'string')) {
@@ -251,34 +259,41 @@ async function enrichPost(accountId, remoteId, { refresh = false } = {}) {
       status: 502, code: 'X_SAVED_REFRESH_FAILED',
     });
   }
-  const signals = read.ok
-    ? deriveXSavedSignals(json)
-    : read.definite
-      ? { readable: false, reason: 'unavailable' }
-      : { readable: false };
+  const signals = deriveXSavedSignals(json);
+  if (read.definite) signals.reason = 'unavailable';
   const suggestions = suggestXSavedActions(signals);
   const handle = typeof json?.user?.screen_name === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(json.user.screen_name)
     ? json.user.screen_name.toLowerCase() : null;
   const body = typeof json?.text === 'string' ? json.text.replace(/\0/g, '').slice(0, 10_000) : null;
   const createdAt = typeof json?.created_at === 'string' && Number.isFinite(Date.parse(json.created_at))
     ? new Date(json.created_at).toISOString() : null;
-  // Keep a successful preview if a concurrent check or manual add cannot read the post.
   const { rows } = await query(
     `UPDATE x_saved_posts SET signals = CASE
-         WHEN $8::boolean OR $9::boolean THEN $3::jsonb
-         WHEN syndication_attempts + 1 >= $10::integer THEN '{"readable":false,"reason":"unreachable"}'::jsonb
+         WHEN $8::boolean THEN $3::jsonb
+         WHEN signals->>'readable' = 'true' THEN
+           CASE WHEN $9::boolean OR syndication_attempts + 1 >= $10::integer
+             THEN signals || jsonb_build_object('refreshFailedVersion', $12::int)
+             ELSE signals END
+         WHEN $9::boolean THEN $3::jsonb
+         WHEN syndication_attempts + 1 >= $10::integer THEN $3::jsonb || '{"reason":"unreachable"}'::jsonb
          ELSE '{}'::jsonb
        END,
-       suggestions = CASE WHEN $8::boolean OR $9::boolean OR syndication_attempts + 1 >= $10::integer THEN $4::jsonb ELSE '[]'::jsonb END,
-       syndication_attempts = CASE WHEN $8::boolean OR $9::boolean THEN 0 ELSE syndication_attempts + 1 END,
+       suggestions = CASE WHEN $8::boolean OR signals->>'readable' IS DISTINCT FROM 'true' THEN $4::jsonb ELSE suggestions END,
+       syndication_attempts = CASE
+         WHEN $8::boolean OR $9::boolean OR (signals->>'readable' = 'true' AND syndication_attempts + 1 >= $10::integer) THEN 0
+         ELSE syndication_attempts + 1
+       END,
        author_handle = COALESCE(NULLIF(author_handle, ''), $5, ''),
        body = CASE WHEN body = '' THEN COALESCE($6, '') ELSE body END,
        remote_created_at = COALESCE(remote_created_at, $7),
        updated_at = NOW()
-     WHERE account_id = $1 AND remote_id = $2
-       AND ($8::boolean OR signals->>'readable' IS DISTINCT FROM 'true')
+     WHERE account_id = $1 AND remote_id = $2 AND (
+       ($11::boolean AND state = 'new' AND ${needsSignalInspection('$12')})
+       OR (NOT $11::boolean AND ($8::boolean OR signals->>'readable' IS DISTINCT FROM 'true'))
+     )
      RETURNING *`,
-    [accountId, remoteId, toPgJson(signals), toPgJson(suggestions), handle, body, createdAt, signals.readable, read.definite, MAX_SYNDICATION_ATTEMPTS],
+    [accountId, remoteId, toPgJson(signals), toPgJson(suggestions), handle, body, createdAt, signals.readable, read.definite,
+      MAX_SYNDICATION_ATTEMPTS, check, X_SAVED_SIGNALS_VERSION],
   );
   return rows[0];
 }
@@ -402,21 +417,21 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
     'UPDATE x_accounts SET saved_checked_at = NOW(), saved_check_error = $2, saved_baselines = $3 WHERE id = $1',
     [accountId, errors.join(' · ').slice(0, 500), toPgJson(baselines)],
   );
-  // Inspect posts not yet inspected (a large batch spreads over later checks).
-  const { rows: uninspected } = await query(
-    `SELECT remote_id, sources FROM x_saved_posts WHERE account_id = $1 AND state = 'new'
-       AND (signals = '{}'::jsonb OR (signals->>'readable' = 'false' AND signals->>'reason' IS NULL))
+  // Inspect first-time and stale previews within the same oldest-first budget.
+  const { rows: inspections } = await query(
+    `SELECT remote_id, sources, signals->>'readable' IS DISTINCT FROM 'true' AS unread
+       FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND ${needsSignalInspection('$3')}
      ORDER BY first_seen_at ASC, remote_id ASC LIMIT $2`,
-    [accountId, MAX_ENRICH_PER_CHECK],
+    [accountId, MAX_ENRICH_PER_CHECK, X_SAVED_SIGNALS_VERSION],
   );
-  for (const { remote_id: remoteId } of uninspected) await enrichPost(accountId, remoteId);
+  for (const { remote_id: remoteId } of inspections) await enrichPost(accountId, remoteId, { check: true });
   await releaseFinishedTriage(accountId);
   await settleOpenTaskActions(accountId);
   await prune(accountId);
   // Every check drains pending work, so a batch above the cap continues on the
   // next quiet check; only the Mind wake waits for freshly saved posts.
   const newlyInspectedLikes = filtersReplyLikes
-    ? uninspected.filter(post => post.sources?.length === 1 && post.sources[0] === 'like').map(post => post.remote_id)
+    ? inspections.filter(post => post.unread && post.sources?.length === 1 && post.sources[0] === 'like').map(post => post.remote_id)
     : [];
   const candidates = [...new Set([...added, ...promoted, ...newlyInspectedLikes])];
   const { rows: fresh } = candidates.length ? await query(
@@ -631,7 +646,7 @@ const reconcileListedRows = (rows) => Promise.all(rows.map(async (row) => {
   return current ? { ...row, actions: current.actions, updated_at: current.updated_at } : row;
 }));
 
-function automaticInvestigationSkip(row, action, actor) {
+function automaticInvestigationSkip(row, action, actor, note) {
   if (actor === 'operator' || !investigationActions.has(action)) return null;
   // Running investigations and legacy done receipts occupy the same slot.
   // Blocked or failed attempts can be retried.
@@ -646,10 +661,10 @@ function automaticInvestigationSkip(row, action, actor) {
 
   const signals = row.signals || {};
   if (action === 'research-software' && signals.readable && (signals.hasVideo || signals.externalVideo?.provider === 'youtube')
-      && ![signals, signals.quotedPost, signals.replyParent].some(item => item?.software || item?.repos?.length)) {
+      && !note.trim() && ![signals, signals.quotedPost].some(item => item?.software || item?.repos?.length)) {
     return {
       reason: 'no-software-evidence',
-      note: 'This video has no detected software subject. Choose a style study only if useful.',
+      note: 'Provide a note explaining the software subject you found, or choose a style study if useful.',
     };
   }
   return null;
@@ -734,7 +749,7 @@ export async function runSavedPostAction(accountId, remoteId, input, { actor = '
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
     const row = await reconcilePendingDownloads(await requirePostRow(accountId, remoteId));
     const entry = { action: input.action, actor, at: new Date().toISOString(), note: (input.note || '').slice(0, 500) };
-    const skip = automaticInvestigationSkip(row, input.action, actor);
+    const skip = automaticInvestigationSkip(row, input.action, actor, entry.note);
     if (skip) return { post: postView(row), result: { ...entry, status: 'skipped', ...skip } };
 
     // One running study per post: a second agent run would spend a render on the

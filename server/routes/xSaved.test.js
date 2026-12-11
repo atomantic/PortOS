@@ -2,6 +2,7 @@ import { describe, beforeEach, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { X_SAVED_SIGNALS_VERSION } from '../lib/xSavedPosts.js';
 
 vi.mock('../services/x.js', () => ({}));
 const xSaved = vi.hoisted(() => ({
@@ -82,7 +83,7 @@ describe('saved X post routes', () => {
     xSaved.listSavedPostPage.mockResolvedValue({ posts, counts, nextBefore });
     const ok = await request(app).get(`${base}?state=pending&before=${encodeURIComponent(nextBefore)}`);
     expect(ok.status).toBe(200);
-    expect(ok.body).toEqual({ watch: { enabled: true }, posts, counts, nextBefore });
+    expect(ok.body).toEqual({ watch: { enabled: true }, posts, counts, nextBefore, signalsVersion: X_SAVED_SIGNALS_VERSION });
     expect(xSaved.listSavedPostPage).toHaveBeenCalledExactlyOnceWith(ACCOUNT, {
       state: 'pending', before: { at: '2026-01-01T00:00:00.123456Z', id: '2' },
     });

@@ -50,6 +50,7 @@ export function buildXSavedTriagePrompt({ accountId, handle, remoteIds }) {
     '3. Software, a model, a tool or a code repository that PortOS could use or learn from? Run `research-software`, which queues a separate agent to research it against PortOS and file issues.',
     '4. Nothing to act on (a joke, news, a nice moment)? Run `just-liked`.',
     'Choose at most one investigation per post: study-video-style or research-software. Choose the primary reason the owner saved the post, and require concrete software evidence before choosing software research for a video. Downloads and mood-board saves are separate.',
+    'If the software hint misses concrete evidence, describe it in the research action note and skip filing an issue for new keyword patterns.',
     'Reuse a pending or completed investigation task. If an investigation returns skipped, read the reason and move on.',
     'Skip an action whose earlier run already succeeded (its entry in the post\'s `actions` has `status` `done`). A `download-video` entry with `status` `pending` is still downloading: do not start it again, it settles on its own to `done` once the video is in the library or to `failed`. A `failed` entry carries the reason in `error`; once resolved, run the action again to retry it. Retry a blocked style study once its blocker is resolved.',
     '',

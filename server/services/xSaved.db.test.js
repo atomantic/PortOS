@@ -11,6 +11,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { checkHealth, ensureSchema, query } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { toPgJson } from '../lib/pgJson.js';
+import { X_SAVED_SIGNALS_VERSION } from '../lib/xSavedPosts.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -116,8 +118,8 @@ describe.skipIf(!runDb)('saved X post watch', () => {
 
       await xSaved.checkSavedPosts(other);
       const [saved] = await xSaved.listSavedPosts(other, { remoteId: '702' });
-      expect(saved.signals).toEqual({ readable: false, reason: 'unavailable' });
-      expect(await xSaved.listSavedPosts(other)).toEqual([expect.objectContaining({ remoteId: '702', signals: { readable: false, reason: 'unavailable' } })]);
+      expect(saved.signals).toEqual({ v: X_SAVED_SIGNALS_VERSION, readable: false, reason: 'unavailable' });
+      expect(await xSaved.listSavedPosts(other)).toEqual([expect.objectContaining({ remoteId: '702', signals: { v: X_SAVED_SIGNALS_VERSION, readable: false, reason: 'unavailable' } })]);
       expect(mind.wakePersistentMind).not.toHaveBeenCalled();
       const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '702']);
       expect(rows[0].syndication_attempts).toBe(0);
@@ -162,7 +164,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       for (let attempt = 0; attempt < 6; attempt++) await xSaved.checkSavedPosts(other);
 
       const [saved] = await xSaved.listSavedPosts(other, { remoteId: '703' });
-      expect(saved.signals).toEqual({ readable: false, reason: 'unreachable' });
+      expect(saved.signals).toEqual({ v: X_SAVED_SIGNALS_VERSION, readable: false, reason: 'unreachable' });
       expect(net.fetchPublicText).toHaveBeenCalledTimes(5);
       const { rows } = await query('SELECT syndication_attempts FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [other, '703']);
       expect(rows[0].syndication_attempts).toBe(5);
@@ -217,6 +219,81 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       expect(baselineIds).toEqual(Array.from({ length: 250 }, (_, index) => String(1250 - index)));
     } finally {
       await query('DELETE FROM x_accounts WHERE id = $1', [account]);
+    }
+  });
+
+  it('re-derives missing and prior-version signals for open posts within the oldest-first check budget', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example backfill', $2)", [other, `${handle}v`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { sources: ['bookmark'], triage: 'manual' });
+      // Seed the signals from before a version bump and one unversioned preview.
+      const earlier = { v: X_SAVED_SIGNALS_VERSION - 1, readable: true, hasVideo: false };
+      const unversioned = { readable: true, hasVideo: false };
+      const current = { ...earlier, v: X_SAVED_SIGNALS_VERSION };
+      const fixtures = [
+        ...Array.from({ length: 26 }, (_, index) => ['new', index === 0 ? unversioned : earlier]),
+        ['done', earlier], ['baseline', unversioned], ['new', current], ['new', { ...current, v: current.v + 1 }],
+      ];
+      for (const [index, [state, signals]] of fixtures.entries()) {
+        await query(
+          `INSERT INTO x_saved_posts (account_id, remote_id, sources, state, signals, first_seen_at)
+           VALUES ($1, $2, ARRAY['bookmark'], $3, $4, NOW() + $5::int * INTERVAL '1 second')`,
+          [other, String(800 + index), state, toPgJson(signals), index],
+        );
+      }
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+
+      await xSaved.checkSavedPosts(other);
+      const byId = () => xSaved.listSavedPosts(other).then(posts => new Map(posts.map(post => [post.remoteId, post])));
+      const first = await byId();
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(25);
+      for (let id = 800; id <= 824; id++) {
+        expect(first.get(String(id)).signals).toMatchObject({ v: X_SAVED_SIGNALS_VERSION, hasVideo: true });
+      }
+      expect(first.get('825').signals).toEqual(earlier);
+
+      await xSaved.checkSavedPosts(other);
+      const second = await byId();
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(26);
+      expect(second.get('825').signals).toMatchObject({ v: X_SAVED_SIGNALS_VERSION, hasVideo: true });
+      for (let id = 826; id <= 829; id++) {
+        expect(second.get(String(id)).signals).toEqual(fixtures[id - 800][1]);
+      }
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('keeps an old readable preview when automatic refresh fails, then accepts a manual refresh', async () => {
+    const other = randomUUID();
+    const remoteId = '839';
+    const earlier = { readable: true, hasVideo: false, v: X_SAVED_SIGNALS_VERSION - 1 };
+    const suggestions = [{ action: 'just-liked', reason: 'The old preview has no media.' }];
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example fallback', $2)", [other, `${handle}f`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { sources: ['bookmark'], triage: 'manual' });
+      await query(
+        `INSERT INTO x_saved_posts (account_id, remote_id, sources, signals, suggestions)
+         VALUES ($1, $2, ARRAY['bookmark'], $3, $4)`,
+        [other, remoteId, toPgJson(earlier), toPgJson(suggestions)],
+      );
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      net.fetchPublicText.mockResolvedValue('');
+      await xSaved.checkSavedPosts(other);
+      await xSaved.checkSavedPosts(other);
+
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(1);
+      const [oldPreview] = await xSaved.listSavedPosts(other, { remoteId });
+      expect(oldPreview).toMatchObject({ signals: earlier, suggestions, state: 'new' });
+
+      net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({ ...videoPost, id_str: remoteId }));
+      const refreshed = await xSaved.refreshSavedPost(other, remoteId);
+      expect(refreshed.signals).toMatchObject({ v: X_SAVED_SIGNALS_VERSION, hasVideo: true });
+      await xSaved.checkSavedPosts(other);
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(2);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
     }
   });
 
@@ -528,6 +605,31 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(style.status).toBe(200);
     expect(style.body.result).toMatchObject({ status: 'pending', ref: { taskId: 'task-x-saved-1' } });
     expect(style.body.post.actions).toHaveLength(1);
+  });
+
+  it('accepts a concrete research note and still counts the task toward the investigation limit', async () => {
+    const remoteId = '510';
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    const app = express();
+    app.use(express.json());
+    app.use('/api/x', xRoutes);
+    app.use(errorMiddleware);
+    const actions = `/api/x/accounts/${accountId}/saved/${remoteId}/actions`;
+    const agent = (input) => request(app).post(actions).set('Authorization', 'Bearer example-agent').send(input);
+    const research = { action: 'research-software' };
+    const blank = await agent({ ...research, note: '   ' });
+    expect(blank.body.result).toMatchObject({ status: 'skipped', reason: 'no-software-evidence' });
+    expect(cos.addTask).not.toHaveBeenCalled();
+
+    const note = 'The end titles identify the procedural animation tool.';
+    const accepted = await agent({ ...research, note });
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.result).toMatchObject({ status: 'pending', note, ref: { taskId: 'task-x-saved-1' } });
+    expect(cos.addTask.mock.calls[0][0].description).toContain(note);
+
+    const style = await agent({ action: 'study-video-style' });
+    expect(style.body.result).toMatchObject({ status: 'skipped', reason: 'investigation-already-queued' });
+    expect(cos.addTask).toHaveBeenCalledTimes(1);
   });
 
   it('shares a pending investigation across overlapping agents and allows an explicit second action', async () => {

@@ -3,6 +3,7 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
+import { X_SAVED_SIGNALS_VERSION } from '../lib/xSavedPosts.js';
 import {
   xAccountSchema, xAccountUpdateSchema, xDraftCreateSchema, xDraftUpdateSchema,
   xHandoffSchema, xIdSchema, xReviewSchema,
@@ -91,7 +92,7 @@ router.get('/accounts/:id/saved', asyncHandler(async (req, res) => {
   requireSaved(req);
   const filters = validateRequest(xSavedListQuerySchema, req.query);
   const [watch, page] = await Promise.all([xSaved.getSavedWatch(req.params.id), xSaved.listSavedPostPage(req.params.id, filters)]);
-  res.json({ watch, ...page });
+  res.json({ watch, ...page, signalsVersion: X_SAVED_SIGNALS_VERSION });
 }));
 
 router.put('/accounts/:id/saved/watch', asyncHandler(async (req, res) => {
