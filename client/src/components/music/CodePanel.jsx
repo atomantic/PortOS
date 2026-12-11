@@ -32,6 +32,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
 import { mixSource } from './studio/studioMix';
+import FavoritePhrases from './studio/FavoritePhrases';
 import SectionEditor from './studio/SectionEditor';
 import { scoreStarter } from './studio/scoreStarters';
 import StudioRoll from './studio/StudioRoll';
@@ -277,7 +278,7 @@ export default function CodePanel({
   const brief = description.trim() || scene.trim();
   const filmTooLong = !!fixedLengthSec && fixedLengthSec > TAKE_SEC.MAX;
   const busy = !!writing || !!savePhase || !!variation;
-  const scope = { ...direction, range: direction.scopeLoop ? loop : null };
+  const scope = variation?.scope ?? { ...direction, range: direction.scopeLoop ? loop : null };
   const constrained = synthStudio && !!(scope.range || scope.target || scope.locked.length);
   const instructions = [guidance.trim(), synthStudio && composerGuidance(scope)].filter(Boolean).join('\n');
   const canRevise = !constrained || (scorePlayback?.source === code && !scorePlayback.error && !!scorePlayback.engineScore);
@@ -514,7 +515,11 @@ export default function CodePanel({
     setWriting(null);
     if (!res?.code) return;
     if (synthStudio && code.trim()) {
-      setVariation({ ...scope, code: res.code, original: scorePlayback?.engineScore, active: true });
+      const alternates = [...(variation?.alternates ?? []), res.code];
+      setVariation({
+        ...scope, scope, mode, alternates, index: alternates.length - 1,
+        code: res.code, original: variation ? variation.original : scorePlayback?.source === code ? scorePlayback.engineScore : null, active: true,
+      });
       refreshScore();
       return;
     }
@@ -823,7 +828,10 @@ export default function CodePanel({
           {instructions.length > 4000 && <p role="alert">Direction exceeds 4,000 characters. Reduce the number of locked tracks.</p>}
           {!canRevise && !variation && <p role="status">Compile the original song before revising a selection.</p>}
           {variation && <Audition variation={variation} ready={scorePlayback?.source === shown && !scorePlayback.error}
-            select={(active) => { setVariation({ ...variation, active }); refreshScore(); }}
+            original={code} writing={!!writing}
+            change={(next) => { setVariation(next); refreshScore(); }}
+            again={variation.alternates.length < 4 && brief && !disabled && instructions.length <= 4000 && !filmTooLong
+              ? () => write(variation.mode) : null}
             accept={() => replaceSong(variation.code)} discard={() => { setVariation(null); refreshScore(); }} />}
           {!!history.length && !variation && (
             <button type="button" disabled={busy || disabled} className={GHOST_BTN}
@@ -894,6 +902,9 @@ export default function CodePanel({
           </button>
         </div>
       )}
+      {synthStudio && <FavoritePhrases source={code} loop={loop} onLoad={loadLibrarySong}
+        score={scorePlayback?.engineScore} disabled={disabled || busy}
+        canCapture={scorePlayback?.source === code && !scorePlayback.error} />}
       {studio && aiBlock}
       {synthStudio && scorePlayback?.engineScore && scorePlayback.source === code && !scorePlayback.error && (
         <>
