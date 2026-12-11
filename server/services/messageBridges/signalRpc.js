@@ -35,7 +35,11 @@ export function openSignalRpc(path, { onReceive, onClose } = {}) {
           const request = pending.get(message?.id);
           if (request) {
             // Remote error text may contain addresses or provisioning material.
-            if (message.error || !Object.hasOwn(message, 'result')) request.reject(new Error('Signal refused the request.'));
+            if (request.method === 'finishLink' && typeof message.error?.message === 'string'
+              && /^The user [^\s]+ already exists\nDelete "/.test(message.error.message)) {
+              // signal-cli refuses before replacing an existing registered device.
+              request.reject(Object.assign(new Error('That Signal login already has a paired account.'), { code: 'SIGNAL_LOGIN_ALREADY_PAIRED' }));
+            } else if (message.error || !Object.hasOwn(message, 'result')) request.reject(new Error('Signal refused the request.'));
             else request.resolve(message.result);
           } else if (message?.method === 'receive') {
             onReceive?.(message.params?.result ?? message.params);
@@ -63,7 +67,7 @@ export function openSignalRpc(path, { onReceive, onClose } = {}) {
               pending.delete(id);
               handler(value);
             };
-            const request = { resolve: settle(resolveRequest), reject: settle(rejectRequest) };
+            const request = { method, resolve: settle(resolveRequest), reject: settle(rejectRequest) };
             const timer = setTimeout(() => request.reject(new Error('Signal did not respond in time.')), timeout);
             timer.unref();
             pending.set(id, request);
