@@ -233,8 +233,8 @@ export default function CreativeCommissions() {
                   </div>
                   <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
                     <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {describeSchedule(c.schedule)}</span>
-                    <span className="flex items-center gap-1" title="AI provider that writes the treatment & plan">
-                      <Cpu className="w-3 h-3" /> {describeAssignment(c.assignment)}
+                    <span className="flex items-center gap-1" title={c.dailySynth ? 'Local API model that writes the Synth score' : 'AI provider that writes the treatment & plan'}>
+                      <Cpu className="w-3 h-3" /> {c.dailySynth ? 'Persistent Mind model' : describeAssignment(c.assignment)}
                     </span>
                     {Array.isArray(c.runs) && c.runs.length > 0 && (
                       <span>Last run {timeAgo(c.runs[c.runs.length - 1].ranAt)}</span>

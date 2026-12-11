@@ -85,7 +85,10 @@ export async function runDailySynthSketch({
     await notifySketch(trackId).catch(() => console.error('❌ Could not send the Synth sketch review notification'));
     return { status: 'completed', trackId, persisted };
   } catch (error) {
-    const missingProvider = ['PROVIDER_NOT_FOUND', 'PROVIDER_DISABLED', 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED'].includes(error?.code);
+    if (error?.code === 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED') {
+      return { status: 'skipped', reason: 'Persistent Mind’s selected model is not on a supported local API. Open Mind Settings to choose a local API model.' };
+    }
+    const missingProvider = ['PROVIDER_NOT_FOUND', 'PROVIDER_DISABLED'].includes(error?.code);
     if (missingProvider) return { status: 'skipped', reason: 'Configure and enable a local API model in Persistent Mind' };
     // Provider and parser errors may contain private note excerpts.
     return { status: 'failed', error: 'Could not compose or save a valid Synth sketch. Check the model and run again.' };

@@ -9,10 +9,17 @@ const getTrack = vi.hoisted(() => vi.fn(async () => ({ id: 'track-1', prompt: 's
 
 vi.mock('./musicTakePublication.js', () => ({ publishMusicTake }));
 vi.mock('./tracks/index.js', () => ({ getTrack }));
+vi.mock('./promptRunner.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  resolveProviderAndModel: vi.fn(),
+  runPromptThroughProvider: vi.fn(),
+}));
 
 import { SONG_SYNTH_VERSION } from '../lib/songSynth/songSynthLanguage.js';
 import { SONG_SYNTH_REFERENCE } from '../lib/songSynth/songSynthReference.js';
-import { previewMusicCodePrompt, saveCodeTakeToTrack } from './musicCode.js';
+import { SPLASH_ORIGIN } from '../lib/splashRuntime.js';
+import { resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
+import { previewMusicCodePrompt, saveCodeTakeToTrack, writeMusicCode } from './musicCode.js';
 
 const stereoWav = (seconds, sampleRate = 8000) => {
   const frames = seconds * sampleRate;
@@ -126,5 +133,36 @@ describe('saveCodeTakeToTrack provenance', () => {
     const plain = publishMusicTake.mock.calls[0][0].take;
     expect(plain.engine).toBe('code');
     expect(plain.codeProvenance).toBeUndefined();
+  });
+});
+
+describe('Daily Synth model isolation', () => {
+  const provider = {
+    id: 'splash', type: 'api', splashBacked: true, endpoint: `${SPLASH_ORIGIN}/v1`, apiKey: 'splash',
+  };
+  const request = { language: 'synth', providerId: 'splash', model: 'inkling2-mini', localOnly: true };
+
+  it('accepts the Splash placeholder without enabling tools or fallback', async () => {
+    resolveProviderAndModel.mockResolvedValueOnce({ provider, selectedModel: request.model });
+    runPromptThroughProvider.mockResolvedValueOnce({ text: 'export default song({}, {});' });
+    await expect(writeMusicCode(request)).resolves.toMatchObject({ code: 'export default song({}, {});' });
+    expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
+      provider, model: request.model, toolFree: true, allowFallback: false,
+    }));
+  });
+
+  it.each([
+    { endpoint: 'https://example.test/v1' },
+    { endpoint: 'http://127.0.0.1:8675/v1' },
+    { apiKey: 'private-test-key' },
+    { apiKeyEnvVar: 'TEST_API_KEY' },
+    { type: 'cli' },
+    { splashBacked: false },
+    { gatewayBacked: true },
+  ])('refuses an ineligible route (%j)', async (overrides) => {
+    runPromptThroughProvider.mockClear();
+    resolveProviderAndModel.mockResolvedValueOnce({ provider: { ...provider, ...overrides }, selectedModel: request.model });
+    await expect(writeMusicCode(request)).rejects.toMatchObject({ code: 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED' });
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 });
