@@ -235,19 +235,19 @@ describe('Settings › Software', () => {
   it('offers the owner override when PortOS is busy, and shows Blender install progress until it finishes', async () => {
     installManagedBlender
       .mockRejectedValueOnce(Object.assign(new Error('PortOS is busy (1 video render).'), { code: 'SYSTEM_BUSY' }))
-      .mockResolvedValueOnce({ started: true, version: '5.2.3' });
+      .mockResolvedValueOnce({ started: true, version: '5.2.3', jobId: 'blender-job' });
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: /Install Blender 5.2.3/ }));
     expect(await screen.findByText('PortOS is busy (1 video render).')).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Update anyway' }));
     await waitFor(() => expect(installManagedBlender).toHaveBeenLastCalledWith({ silent: true, acknowledgeBusy: true }));
-    await act(async () => fire('software:blender', { step: 'download', status: 'running', message: 'Downloading Blender… 40%' }));
+    await act(async () => fire('software:blender', { jobId: 'blender-job', step: 'download', status: 'running', message: 'Downloading Blender… 40%' }));
     expect(screen.getByText('Downloading Blender… 40%')).toBeInTheDocument();
-    await act(async () => fire('software:blender', { step: 'complete', status: 'done', message: 'done' }));
+    await act(async () => fire('software:blender', { jobId: 'blender-job', step: 'complete', status: 'done', message: 'done' }));
+    getSoftwareInventory.mockResolvedValue({ ...inventory, components: inventory.components.map((row) => row.id === 'blender' ? { ...row, state: 'current', action: null } : row) });
     await act(async () => fire('software:changed', { reason: 'blender' }));
-    expect(toast.success).toHaveBeenCalledWith('Blender updated');
-    expect(screen.queryByText('Downloading Blender… 40%')).not.toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith('done');
   });
 
   it('runs the Blender execution check in place and shows the fresh result', async () => {

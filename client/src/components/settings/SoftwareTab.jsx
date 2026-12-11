@@ -73,7 +73,7 @@ const BACKGROUND_JOBS = {
   'ytdlp-install': upgradeJob('ytdlp:update'),
   'blender-install': {
     error: ['software:blender', (frame) => frame.step === 'error'],
-    finish: ['software:changed', (frame) => frame.reason === 'blender'],
+    finish: ['software:blender', (frame) => frame.step === 'complete'],
     progress: 'software:blender',
   },
 };
@@ -296,9 +296,10 @@ export default function SoftwareTab() {
     if (!row || row.busy) return;
     const terminal = row.recentJobLines?.at(-1);
     if (job.jobId && terminal?.jobId === job.jobId) {
-      job.finished = terminal.event === 'complete';
+      const terminalKind = terminal.event ?? terminal.step;
+      job.finished = terminalKind === 'complete';
       if (job.finished) job.success = terminal.message;
-      if (terminal.event === 'error') {
+      if (terminalKind === 'error') {
         job.error = terminal.message;
         job.errorCode = terminal.code;
       }
