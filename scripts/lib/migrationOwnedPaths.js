@@ -40,6 +40,8 @@ export const MIGRATION_OWNED_PATHS = new Set([
   // Migration 457 backfills stable ids onto this install's own Life Calendar
   // activities; with no file the service serves code defaults with fixed ids.
   'meatspace/activities.json',
+  // Migration 492 extends the installation's Signal privacy list.
+  'signal-blocklist.json',
 ]);
 
 /**

@@ -1,42 +1,69 @@
 /** PortOS-side Signal management. Never mutates Signal's own database. */
 import { ensureSchema, withTransaction } from '../lib/db.js';
 import * as humanActivity from './humanActivity.js';
-import { readBlocklist, writeBlocklist, handleKey, withSignalPrivacyLock } from './signalPrivacy.js';
+import { createSignalBlockMatcher, getSignalAliases, handleKey, readBlocklist, signalBridgeMessageKeys, signalChatKey, withSignalPrivacyLock, writeBlocklist } from './signalPrivacy.js';
+import { resolveSignalConversationAliases } from './signalSync.js';
 export { readBlocklist } from './signalPrivacy.js';
 
 export async function listConversations(options = {}) {
   const [rows, blocked] = await Promise.all([
     humanActivity.listConversations({ ...options, source: 'signal' }), readBlocklist(),
   ]);
+  const isBlocked = createSignalBlockMatcher(blocked);
   return rows.map((row) => ({
     ...row,
     conversationId: row.chatGuid,
-    blocked: blocked.conversationIds.includes(row.chatGuid) || blocked.handles.includes(handleKey(row.handle)),
+    blocked: isBlocked({ conversationId: row.chatGuid, handles: [row.handle] }),
   }));
 }
-async function purge(conversationId) {
+async function purge(conversationId, aliases = []) {
   const { deleteAutoTouchpoints } = await import('./tribe.js');
   await ensureSchema();
   return withTransaction(async (client) => {
-    const events = await humanActivity.deleteEvents({ source: 'signal', conversationId, client });
-    const touchpoints = await deleteAutoTouchpoints({ signalConversationId: conversationId, client });
-    return { ...events, ...touchpoints, conversationId };
+    const result = { deleted: 0, touchpoints: 0, auditRows: 0, conversationId };
+    for (const id of new Set([conversationId, ...aliases])) {
+      result.deleted += (await humanActivity.deleteEvents({ source: 'signal', conversationId: id, client })).deleted;
+      const touchpoints = await deleteAutoTouchpoints({ signalConversationId: id, client });
+      result.touchpoints += touchpoints.touchpoints;
+      result.auditRows += touchpoints.auditRows;
+    }
+    return result;
   });
 }
+
+async function purgeInbox(blocklist) {
+  const { purgeBridgeCache } = await import('./messageSync.js');
+  const isBlocked = createSignalBlockMatcher(blocklist);
+  await purgeBridgeCache('signal', row => isBlocked(signalBridgeMessageKeys(row)));
+}
+
+async function savePrivacy(blocklist, current) {
+  const resolved = await resolveSignalConversationAliases(blocklist.conversationIds);
+  const conversationAliases = Object.fromEntries(blocklist.conversationIds
+    .filter(id => Object.hasOwn(current.conversationAliases, id) || resolved)
+    .map(id => [id, [...new Set([...getSignalAliases(current.conversationAliases, id), ...getSignalAliases(resolved, id)])]]));
+  const saved = await writeBlocklist({ ...blocklist, conversationAliases });
+  await purgeInbox(saved);
+  return saved;
+}
+
 export function purgeConversation(conversationId) {
-  return withSignalPrivacyLock(() => purge(conversationId));
+  return withSignalPrivacyLock(async () => {
+    const current = await readBlocklist();
+    const resolved = await resolveSignalConversationAliases([conversationId]);
+    const aliases = [...new Set([...getSignalAliases(current.conversationAliases, conversationId), ...getSignalAliases(resolved, conversationId)])];
+    await purgeInbox({ handles: [], conversationIds: [conversationId], conversationAliases: { [conversationId]: aliases } });
+    return purge(conversationId, aliases);
+  });
 }
 export function setBlocklist(blocklist) {
-  return withSignalPrivacyLock(async () => {
-    await readBlocklist();
-    return writeBlocklist(blocklist);
-  });
+  return withSignalPrivacyLock(async () => savePrivacy(blocklist, await readBlocklist()));
 }
 export function blockConversation(conversationId, { purgeExisting = false } = {}) {
   return withSignalPrivacyLock(async () => {
     const current = await readBlocklist();
-    const saved = await writeBlocklist({ ...current, conversationIds: [...current.conversationIds, conversationId] });
-    return { ...saved, ...(purgeExisting ? await purge(conversationId) : {}) };
+    const saved = await savePrivacy({ ...current, conversationIds: [...current.conversationIds, conversationId] }, current);
+    return { ...saved, ...(purgeExisting ? await purge(conversationId, saved.conversationAliases[conversationId]) : {}) };
   });
 }
 
@@ -51,7 +78,8 @@ async function purgeHandles(keys) {
     );
     // Signal stores the raw incoming handle and normalized participants. Outgoing
     // events have no raw handle, but sync still excludes them by participant.
-    const matching = rows.filter(({ handle, participants }) => keys.has(handleKey(handle))
+    const matching = rows.filter(({ handle, conversation_id, participants }) => keys.has(handleKey(handle))
+      || keys.has(signalChatKey(conversation_id))
       || participants?.some(({ phone, email }) => keys.has(handleKey(phone || email))));
     if (matching.length === 0) return { purged: 0, touchpoints: 0 };
 
@@ -80,7 +108,7 @@ export function addBlockedHandles(handles, { purgeExisting = false } = {}) {
   return withSignalPrivacyLock(async () => {
     const current = await readBlocklist();
     const added = [...incoming].filter((key) => !current.handles.includes(key));
-    const saved = await writeBlocklist({ ...current, handles: [...current.handles, ...added] });
+    const saved = await savePrivacy({ ...current, handles: [...current.handles, ...added] }, current);
     const purged = purgeExisting && incoming.size > 0
       ? await purgeHandles(incoming)
       : { purged: 0, touchpoints: 0 };

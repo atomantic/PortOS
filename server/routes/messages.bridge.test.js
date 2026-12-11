@@ -708,7 +708,7 @@ describe('Messages chat bridge routes', () => {
       account: workNumber,
       envelope: {
         sourceNumber: peer, sourceName: 'Example contact',
-        dataMessage: { timestamp: 1796122790000, message: 'Example inbound' },
+        dataMessage: { timestamp: Date.now(), message: 'Example inbound' },
       },
     };
     for (const channel of signal.channels) channel.onReceive(incoming);

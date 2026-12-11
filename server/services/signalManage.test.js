@@ -4,6 +4,8 @@ import { chmodSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:f
 import { createTempDataRoot } from '../lib/mockPathsDataRoot.js';
 const mocks = vi.hoisted(() => ({ root: '', listConversations: vi.fn(), deleteEvents: vi.fn(), deleteAutoTouchpoints: vi.fn(), query: vi.fn() }));
 vi.mock('../lib/fileUtils.js', async (original) => ({ ...await original(), dataPath: (...parts) => join(mocks.root, ...parts) }));
+vi.mock('./messageAccounts.js', () => ({ listAccounts: async () => [] }));
+vi.mock('./signalSync.js', () => ({ resolveSignalConversationAliases: async () => ({}) }));
 vi.mock('../lib/db.js', () => ({ ensureSchema: vi.fn(), withTransaction: async (work) => work({ query: mocks.query }) }));
 vi.mock('./humanActivity.js', () => ({ listConversations: mocks.listConversations, deleteEvents: mocks.deleteEvents }));
 vi.mock('./tribe.js', () => ({ deleteAutoTouchpoints: mocks.deleteAutoTouchpoints }));

@@ -60,7 +60,7 @@ export default function LocalMessageSyncSettings({
           <Icon size={16} className="text-port-accent" />
           <h3 className="text-lg font-semibold text-white">{heading}</h3>
         </div>
-        <div className="text-sm text-gray-400 mb-4">{description}</div>
+        <div className="text-sm text-gray-400 mb-4">{typeof description === 'function' ? description(status) : description}</div>
         <div className="space-y-3">
           <label htmlFor={`${domain}-enabled`} className="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
             <input id={`${domain}-enabled`} type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="w-4 h-4 accent-port-accent" />
