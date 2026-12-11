@@ -37,13 +37,13 @@ afterAll(() => {
 
 // Dynamic, not a static import: the `vi.mock` factory above closes over
 // `tempRoot`, and a static import would be hoisted above that binding.
-const { ASSET_DIR_ROUTES, ASSET_MOUNTS, mountAssetRoutes, mountClientDist } = await import('./assetMounts.js');
+const { ASSET_DIR_ROUTES, ASSET_MOUNTS, isClientPage, mountAssetRoutes, mountClientDist } = await import('./assetMounts.js');
 
 // Stand-in for the SPA fallback `server/index.js` installs after the asset
 // mounts — same extension guard, so the test exercises the real interaction
 // between the terminators and the fallback rather than a terminator alone.
 const spaFallback = (req, res, next) => {
-  if (req.path.match(/\.\w+$/) && !req.path.endsWith('.html')) return next();
+  if (!isClientPage(req.path)) return next();
   res.type('html').send('<!DOCTYPE html><html><body>PortOS</body></html>');
 };
 
@@ -72,6 +72,18 @@ beforeAll(async () => {
   mountAssetRoutes(app);
   app.use(errorMiddleware);
   app.use(spaFallback);
+});
+
+describe('production page fallback', () => {
+  it.each(['sample.png', 'image.v2.JPG', 'my%20photo.jpeg', 'cover.webp', 'loop.gif'])('opens Explorer links to %s', async (file) => {
+    const response = await request(app).get(`/explorer/${file}?kind=character`);
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toContain('text/html');
+  });
+
+  it.each(['/assets/missing.js', '/explorer/missing.js', '/explorer/sub/image.png', '/data/images/missing.png'])('keeps missing assets at 404 for %s', async (path) => {
+    expect((await request(app).get(path)).status).toBe(404);
+  });
 });
 
 describe('the server-owned namespace terminators', () => {

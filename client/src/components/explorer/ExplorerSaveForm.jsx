@@ -22,7 +22,7 @@ export default function ExplorerSaveForm({ node, kind, onCancel }) {
   const mounted = useMounted();
   const { getType } = useCatalogTypes();
   const [saveKind, setSaveKind] = useState(kind);
-  const [name, setName] = useState('');
+  const [name, setName] = useState(node.castSheet?.name || '');
   const [description, setDescription] = useState([node.idea, node.variation].filter(Boolean).join('\n\n'));
   const [universeId, setUniverseId] = useState('');
   const [saving, setSaving] = useState(false);

@@ -4,6 +4,7 @@ import { useNavigate } from '../../lib/router/index.js';
 import { exploreHref } from './ExploreLink';
 import { EXPLORE_KINDS, EXPLORE_MAX_REFERENCES, EXPLORE_ROUND_DEFAULT, EXPLORE_TEXT_MAX } from '../../../../server/lib/conceptExplorer/conceptExplorer.js';
 import { listExploreBoard, previewExploreRound } from '../../services/apiExplorer';
+import { useMediaCompletionRefresh } from '../../hooks/useMediaCompletionRefresh';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import useListResource from '../../hooks/useListResource';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
@@ -11,9 +12,10 @@ import ModelInputPreview from '../media/ModelInputPreview';
 import SentPromptPanel from '../media/SentPromptPanel';
 import MediaImage from '../MediaImage';
 import ListLoadError from '../ui/ListLoadError';
+import ExplorerCastFeatures from './ExplorerCastFeatures';
 import useExploreRound from './useExploreRound';
 import {
-  ExplorerMasonry, ExplorerPendingTiles, ExplorerTile, exploreAspect, exploreBarClass, exploreBarFieldClass, exploreIconClass, exploreSendClass, imageSrc,
+  ExplorerCastSheet, ExplorerMasonry, ExplorerPendingTiles, ExplorerRoundStatus, ExplorerTile, ExplorerVariation, exploreAspect, exploreBarClass, exploreBarFieldClass, exploreIconClass, exploreSendClass, imageSrc, castSubject,
 } from './ExplorerParts';
 
 const PLACEHOLDER = {
@@ -24,31 +26,35 @@ const PLACEHOLDER = {
 const fetchBoard = () => listExploreBoard({}, { silent: true }).then((page) => page.items);
 
 // The board: start a new idea, and every starting point explored so far.
-export default function ExplorerStart({ kind, options }) {
+export default function ExplorerStart({ kind, options, onOptionsChange }) {
   const id = useId();
+  const [features, setFeatures] = useState({});
+  const [sheetName, setSheetName] = useState('');
   const [prompt, setPrompt] = useState('');
   const [references, setReferences] = useState([]);
   // Which gallery pick is open: 'reference' guides a new idea, 'target' explores the picked image itself.
   const [picking, setPicking] = useState(null);
   const navigate = useNavigate();
-  const board = useListResource(fetchBoard);
+  const board = useListResource(fetchBoard, { retainOnRetry: true });
+  useMediaCompletionRefresh({ onImageCompleted: board.retry });
   const round = useExploreRound('board');
   const render = { referenceImageFiles: references, imageMode: options.imageMode, imageModelId: options.imageModelId };
   const idea = prompt.trim();
-  const preview = useModelInputPreview(previewExploreRound, { kind, prompt: idea, ...render }, { enabled: !!idea });
+  const subject = { kind, prompt: idea, ...castSubject(kind, options, sheetName, features) };
+  const preview = useModelInputPreview(previewExploreRound, { ...subject, ...render }, { enabled: !!idea });
   const busy = !!round.busy;
 
   const explore = async (event) => {
     event.preventDefault();
     if (!idea || busy) return;
-    await round.start({ kind, prompt: idea }, render, { vary: options.vary, aspect: exploreAspect(kind) });
+    await round.start(subject, render, { vary: options.vary, aspect: exploreAspect(subject) });
   };
   const { setItems } = board;
   const { drop } = round;
   // The landed option joins the board at once; the server records the same lineage.
   const landed = useCallback((option, filename) => {
     setItems((prev) => (prev.some((n) => n.filename === filename) ? prev
-      : [{ filename, parent: null, kind, idea, variation: option.variation || null, children: 0 }, ...prev]));
+      : [{ filename, parent: null, kind: option.kind ?? kind, idea: option.idea ?? idea, castFeatures: option.castFeatures, variationLevel: option.variationLevel, castSheet: option.castSheet, variation: option.variation || null, children: 0 }, ...prev]));
     drop(option.jobId);
   }, [setItems, drop, kind, idea]);
 
@@ -81,10 +87,12 @@ export default function ExplorerStart({ kind, options }) {
             ))}
           </div>
         )}
+        {kind === 'character' && <ExplorerCastSheet options={options} onOptionsChange={onOptionsChange} name={sheetName} onNameChange={setSheetName} busy={busy} />}
+        {kind === 'character' && <ExplorerCastFeatures features={features} onChange={setFeatures} busy={busy} />}
+        <ExplorerVariation options={options} onChange={onOptionsChange} busy={busy} features={kind === 'character' ? features : null} />
+        <ExplorerRoundStatus round={round} />
         {idea && <ModelInputPreview preview={preview} prompt={idea} referencesIntro="Your reference images are sent with the prompt for look and feel." />}
         {round.written && <SentPromptPanel {...round.written} />}
-        {round.notice && <p role="status" className="text-sm text-port-warning">{round.notice}</p>}
-        {round.error && <p role="alert" className="text-sm text-port-error">{round.error}</p>}
       </form>
       <GalleryImagePicker open={!!picking} allowUpload onClose={() => setPicking(null)}
         onSelect={(item) => {
@@ -103,7 +111,10 @@ export default function ExplorerStart({ kind, options }) {
             </button>
           </li>
           <ExplorerPendingTiles pending={round.pending} onLanded={landed} onFailed={round.fail} />
-          {board.items.map((node) => <ExplorerTile key={node.filename} node={node} badge={node.children} />)}
+          {board.items.map((node) => <ExplorerTile key={node.filename} node={node} badge={node.children}
+            round={round} onPick={picked => round.pick(picked, options, {
+              features: picked.kind === kind && Object.keys(features).length ? features : undefined,
+            })} />)}
         </ExplorerMasonry>
       )}
     </div>
