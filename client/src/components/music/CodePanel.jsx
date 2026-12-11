@@ -33,6 +33,7 @@ import { Code2, Loader2, Music, Save, Wand2 } from '../icons';
 import { ComposerOptions, Audition } from './studio/ComposerOptions';
 import { mixSource } from './studio/studioMix';
 import SectionEditor from './studio/SectionEditor';
+import { scoreStarter } from './studio/scoreStarters';
 import StudioRoll from './studio/StudioRoll';
 import StemAndAnalysis from './studio/StemAndAnalysis';
 import { composerGuidance } from './studio/composer';
@@ -192,7 +193,7 @@ export default function CodePanel({
   providerId, model, effort, providerPicker, onRendered,
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
   initialLanguage = null, defaultLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
-  storageKey = CODE_KEY, layout = 'panel', briefField = null, onSongLoaded = null,
+  storageKey = CODE_KEY, layout = 'panel', starter = null, briefField = null, onSongLoaded = null,
   remixSong = null, onRemixLoaded = null,
 }) {
   // 'studio' is the full-width Code tab: the AI row sits above the code, the song
@@ -887,6 +888,15 @@ export default function CodePanel({
       <div className="grid gap-3 @4xl:grid-cols-2 @4xl:items-start">
       <div className={`order-2 min-w-0 space-y-3 @4xl:order-none ${isScoreEngine ? '@4xl:row-span-4' : ''}`}>
       {studio && languagePicker}
+      {synthStudio && (
+        <div className="flex flex-wrap gap-2">
+          {starter && <button type="button" className={PRIMARY_BTN} disabled={busy || disabled} onClick={() => loadLibrarySong(starter)}>Load {starter.title}</button>}
+          <button type="button" className={GHOST_BTN} disabled={busy || disabled}
+            onClick={() => loadLibrarySong(scoreStarter({ kind: 'ambient', seed: Math.floor(Math.random() * 2147483648) }))}>
+            New ambient sketch
+          </button>
+        </div>
+      )}
       {studio && aiBlock}
       {synthStudio && scorePlayback?.engineScore && scorePlayback.source === code && !scorePlayback.error && (
         <>
