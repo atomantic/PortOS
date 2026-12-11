@@ -1,24 +1,21 @@
 import { openExternalUrl } from '../../lib/openExternalUrl.js';
-import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
-  ArrowLeft, Play, Square, RotateCcw, ExternalLink, Gamepad2, Hammer, RefreshCw,
+  ArrowLeft, ExternalLink, Gamepad2, Hammer, RefreshCw,
   Pencil, AlertTriangle, Sparkles, LayoutDashboard, Zap, Dog, FileText, GitBranch,
   Compass, CircleDot, GitPullRequest, Ticket, Cpu, ShieldCheck, BookOpen, Boxes,
   ListChecks, Clapperboard, Loader2,
 } from '../icons';
 import DeployControls from './DeployControls';
 import toast from '../ui/Toast';
-import InlineConfirmRow from '../ui/InlineConfirmRow';
+import AppLifecycleControls, { AppStopConfirm } from './AppLifecycleControls';
+import { useAppLifecycleActions } from './useAppLifecycleActions';
 import BrailleSpinner from '../BrailleSpinner';
 import StatusBadge from '../StatusBadge';
 import {
   getApp,
-  startApp,
   launchNativeApp,
-  stopApp,
-  restartApp,
-  handleSelfRestart,
   buildApp,
   getAppViteHostStatus,
   fixAppViteHosts,
@@ -26,7 +23,7 @@ import {
 import { PORTOS_APP_ID } from '../../services/apiCore.js';
 import { getLaunchUrls } from '../../services/appUrls';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { APP_DETAIL_TABS, NON_PM2_TYPES, PORTOS_STOP_WARNING, getAppTypeLabel, isAppFeatureEnabled, resolveLaunchPanelProcess } from './constants';
+import { APP_DETAIL_TABS, getAppTypeLabel, isAppFeatureEnabled, isNonPm2App, resolveLaunchPanelProcess } from './constants';
 import { useProcessSnapshot } from '../../hooks/useProcessSnapshot.js';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import DesktopLaunchProgress from './DesktopLaunchProgress';
@@ -89,9 +86,6 @@ function AppDetail() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = tab || 'overview';
 
-  const [actionLoading, setActionLoading] = useState(null);
-  const [confirmingStop, setConfirmingStop] = useState(false);
-  const stopTriggerRef = useRef(null);
   // PM2 process whose live output the desktop launch panel is tailing (null = hidden).
   const [launchProcess, setLaunchProcess] = useState(null);
   const [nativeLaunchLoading, setNativeLaunchLoading] = useState(false);
@@ -150,17 +144,18 @@ function AppDetail() {
     }, { replace: true });
   };
 
-  const handleStart = async () => {
-    setActionLoading('start');
-    const result = await startApp(appId).catch(() => null);
+  const lifecycle = useAppLifecycleActions({
     // A desktop app's start command builds and imports assets before a window
     // appears, so the POST returning tells the user almost nothing. Open the live
     // log panel so the slow launch is visibly progressing rather than hung — but
     // only for a process that actually started (see resolveLaunchPanelProcess).
-    const launchTarget = resolveLaunchPanelProcess(app, result);
-    if (launchTarget) setLaunchProcess(launchTarget);
-    setActionLoading(null);
-  };
+    onStarted: (startedApp, result) => {
+      const launchTarget = resolveLaunchPanelProcess(startedApp, result);
+      if (launchTarget) setLaunchProcess(launchTarget);
+    },
+    // The stream would keep tailing a dead process; drop the panel with the app.
+    onStopped: () => setLaunchProcess(null),
+  });
 
   const handleNativeLaunch = async () => {
     setNativeLaunchLoading(true);
@@ -181,24 +176,6 @@ function AppDetail() {
     if (['online', 'launching'].includes(status)) setNativeLaunchOnline(true);
     else if (['stopped', 'errored', 'not_found', 'not_started'].includes(status)) setNativeLaunchOnline(false);
   }, [nativeProcesses, launchProcess]);
-
-  const handleStop = async () => {
-    setActionLoading('stop');
-    await stopApp(appId).catch(() => null);
-    // The stream would keep tailing a dead process; drop the panel with the app.
-    setLaunchProcess(null);
-    setActionLoading(null);
-  };
-
-  const handleRestart = async () => {
-    setActionLoading('restart');
-    const result = await restartApp(appId).catch(() => null);
-    if (result?.selfRestart) {
-      handleSelfRestart();
-      return;
-    }
-    setActionLoading(null);
-  };
 
   const handleBuild = async () => {
     setBuildLoading(true);
@@ -382,7 +359,7 @@ function AppDetail() {
                 >
                   {app.name}
                 </h1>
-                {!app.lifecycle && NON_PM2_TYPES.has(app.type) ? (
+                {isNonPm2App(app) ? (
                   <span className="px-1.5 py-0.5 bg-port-accent/20 text-port-accent text-xs rounded">
                     {getAppTypeLabel(app.type)}
                   </span>
@@ -403,55 +380,7 @@ function AppDetail() {
           </div>
           <div className="flex flex-wrap items-center gap-1 lg:max-w-[60%]">
             {/* Start/Stop/Restart - only for PM2 apps */}
-            {(app.lifecycle || !NON_PM2_TYPES.has(app.type)) && (
-            <div className="inline-flex rounded-lg overflow-hidden border border-port-border pointer-coarse:overflow-visible pointer-coarse:border-0 pointer-coarse:gap-2">
-              {app.overallStatus === 'online' ? (
-                <>
-                  <button
-                    ref={app.id === PORTOS_APP_ID ? stopTriggerRef : undefined}
-                    onClick={app.id === PORTOS_APP_ID ? () => setConfirmingStop(true) : handleStop}
-                    disabled={actionLoading}
-                    aria-busy={actionLoading === 'stop'}
-                    className="px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border bg-port-error/20 text-port-error enabled:hover:bg-port-error/30 transition-colors disabled:opacity-50 flex items-center gap-1"
-                  >
-                    <Square size={14} />
-                    <span className="text-xs">Stop</span>
-                  </button>
-                  <button
-                    onClick={handleRestart}
-                    disabled={actionLoading}
-                    aria-busy={actionLoading === 'restart'}
-                    className="px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border bg-port-warning/20 text-port-warning enabled:hover:bg-port-warning/30 transition-colors disabled:opacity-50 border-l border-port-border flex items-center gap-1"
-                  >
-                    <RotateCcw size={14} className={actionLoading === 'restart' ? 'animate-spin' : ''} />
-                    <span className="text-xs">{actionLoading === 'restart' ? 'Restarting...' : 'Restart'}</span>
-                  </button>
-                </>
-              ) : app.degraded ? (
-                // PM2 read failed — don't offer a misleading Start; surface the
-                // gap and let the user re-check. Mirrors the Apps list page.
-                <button
-                  onClick={refetch}
-                  disabled={actionLoading}
-                  className="px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border bg-port-warning/20 text-port-warning enabled:hover:bg-port-warning/30 transition-colors disabled:opacity-50 flex items-center gap-1"
-                  title="PM2 status could not be read — refresh to retry"
-                >
-                  <RefreshCw size={14} />
-                  <span className="text-xs">Status unavailable</span>
-                </button>
-              ) : (
-                <button
-                  onClick={handleStart}
-                  disabled={actionLoading}
-                  aria-busy={actionLoading === 'start'}
-                  className="px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border bg-port-success/20 text-port-success enabled:hover:bg-port-success/30 transition-colors disabled:opacity-50 flex items-center gap-1"
-                >
-                  <Play size={14} />
-                  <span className="text-xs">{actionLoading === 'start' ? 'Starting...' : 'Start'}</span>
-                </button>
-              )}
-            </div>
-            )}
+            <AppLifecycleControls app={app} lifecycle={lifecycle} density="header" onRefresh={refetch} />
             {/* Launch buttons grouped together. When https is present, it's primary and http
                 becomes a muted sibling. Self-app uses current origin to avoid scheme mismatch. */}
             {(() => {
@@ -540,22 +469,7 @@ function AppDetail() {
           </div>
         </div>
 
-        {app.id === PORTOS_APP_ID && !NON_PM2_TYPES.has(app.type) && app.overallStatus === 'online' && confirmingStop && (
-          <InlineConfirmRow
-            className="mt-3"
-            autoFocus
-            tone="warning"
-            question={PORTOS_STOP_WARNING}
-            confirmText="Stop PortOS"
-            confirmDisabled={Boolean(actionLoading)}
-            returnFocusRef={stopTriggerRef}
-            onConfirm={() => {
-              setConfirmingStop(false);
-              handleStop();
-            }}
-            onCancel={() => setConfirmingStop(false)}
-          />
-        )}
+        <AppStopConfirm app={app} lifecycle={lifecycle} className="mt-3" />
 
         {/* Vite Dev-UI host guard — the app's dev server would block this host. */}
         {viteHostStatus && !viteHostStatus.hostAllowed && (

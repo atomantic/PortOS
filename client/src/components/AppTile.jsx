@@ -4,42 +4,25 @@ import { useState, memo } from 'react';
 import { Link } from '../lib/router/index.js';
 import StatusBadge from './StatusBadge';
 import AppIcon from './AppIcon';
-import { handleSelfRestart, launchNativeApp, restartApp, startApp, stopApp } from '../services/apiApps.js';
+import AppLifecycleControls, { AppStopConfirm } from './apps/AppLifecycleControls';
+import { useAppLifecycleActions } from './apps/useAppLifecycleActions';
+import { launchNativeApp } from '../services/apiApps.js';
 import { getPrimaryLaunchUrl } from '../services/appUrls';
 
 // Memoized component to prevent re-renders when parent polls for updates
 const AppTile = memo(function AppTile({ app, onUpdate }) {
-  const [loading, setLoading] = useState(null);
+  const [nativeLoading, setNativeLoading] = useState(false);
   const appUrl = getPrimaryLaunchUrl(app);
+  const lifecycle = useAppLifecycleActions({ onChanged: () => onUpdate?.() });
 
-  const handleAction = async (action) => {
-    setLoading(action);
-    const actionFn = {
-      native: launchNativeApp,
-      start: startApp,
-      stop: stopApp,
-      restart: restartApp
-    }[action];
-
-    const result = await actionFn(app.id).catch(() => null);
-    if (!result) {
-      setLoading(null);
-      return;
-    }
-
-    if (result?.selfRestart) {
-      handleSelfRestart();
-      return;
-    }
-
-    setLoading(null);
-    onUpdate?.();
+  const handleNative = async () => {
+    setNativeLoading(true);
+    const result = await launchNativeApp(app.id).catch(() => null);
+    setNativeLoading(false);
+    if (result) onUpdate?.();
   };
 
   const isOnline = app.overallStatus === 'online';
-  // PM2 read failed — status is genuinely unknown, so don't offer Start/Stop.
-  // An `error` (crashed) app is not degraded: it keeps Start.
-  const isDegraded = Boolean(app.degraded);
 
   return (
     <article className={`border rounded-lg p-3 transition-colors ${
@@ -107,62 +90,19 @@ const AppTile = memo(function AppTile({ app, onUpdate }) {
 
         {app.nativeLaunch && (
           <button
-            onClick={() => handleAction('native')}
-            disabled={loading === 'native'}
+            onClick={handleNative}
+            disabled={nativeLoading}
             className="px-2.5 py-1 text-xs rounded bg-port-success hover:bg-port-success/80 text-white transition-colors disabled:opacity-50"
             aria-label={`Launch ${app.nativeLaunch.label} for ${app.name}`}
-            aria-busy={loading === 'native'}
+            aria-busy={nativeLoading}
           >
-            {loading === 'native' ? '...' : app.nativeLaunch.label}
+            {nativeLoading ? '...' : app.nativeLaunch.label}
           </button>
         )}
 
-        {!isOnline && isDegraded && (
-          <button
-            onClick={() => onUpdate?.()}
-            className="px-2.5 py-1 text-xs rounded bg-port-warning hover:bg-port-warning/80 text-white transition-colors"
-            aria-label={`${app.name} status unavailable — refresh`}
-            title="PM2 status could not be read — refresh to retry"
-          >
-            Status unavailable
-          </button>
-        )}
-
-        {!isOnline && !isDegraded && (
-          <button
-            onClick={() => handleAction('start')}
-            disabled={loading === 'start'}
-            className="px-2.5 py-1 text-xs rounded bg-port-success hover:bg-port-success/80 text-white transition-colors disabled:opacity-50"
-            aria-label={`Start ${app.name}`}
-            aria-busy={loading === 'start'}
-          >
-            {loading === 'start' ? '...' : 'Start'}
-          </button>
-        )}
-
-        {isOnline && (
-          <>
-            <button
-              onClick={() => handleAction('restart')}
-              disabled={loading === 'restart'}
-              className="px-2.5 py-1 text-xs rounded bg-port-warning hover:bg-port-warning/80 text-white transition-colors disabled:opacity-50"
-              aria-label={`Restart ${app.name}`}
-              aria-busy={loading === 'restart'}
-            >
-              {loading === 'restart' ? '...' : 'Restart'}
-            </button>
-            <button
-              onClick={() => handleAction('stop')}
-              disabled={loading === 'stop'}
-              className="px-2.5 py-1 text-xs rounded bg-port-error hover:bg-port-error/80 text-white transition-colors disabled:opacity-50"
-              aria-label={`Stop ${app.name}`}
-              aria-busy={loading === 'stop'}
-            >
-              {loading === 'stop' ? '...' : 'Stop'}
-            </button>
-          </>
-        )}
+        <AppLifecycleControls app={app} lifecycle={lifecycle} density="tile" onRefresh={onUpdate} />
       </div>
+      <AppStopConfirm app={app} lifecycle={lifecycle} className="mt-2" />
     </article>
   );
 });
