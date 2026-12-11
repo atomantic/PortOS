@@ -45,6 +45,38 @@ describe('enhanceTaskPrompt', () => {
     expect(result.provider).toBe('active');
   });
 
+  it('uses the enabled active provider when the pinned stage provider is disabled', async () => {
+    deps.getProviderById.mockResolvedValue({ ...STAGED, enabled: false });
+
+    const result = await enhanceTaskPrompt('Fix it');
+
+    expect(sent()).toMatchObject({ provider: ACTIVE, model: 'active-default' });
+    expect(result.provider).toBe('active');
+  });
+
+  it.each([
+    ['both providers are disabled', { ...STAGED, enabled: false }, { ...ACTIVE, enabled: false }],
+    ['the active provider is disabled with no pinned provider', null, { ...ACTIVE, enabled: false }],
+  ])('refuses when %s', async (_case, staged, active) => {
+    deps.getStage.mockReturnValue(staged ? { provider: 'staged', model: 'heavy' } : null);
+    deps.getProviderById.mockResolvedValue(staged);
+    deps.getActiveProvider.mockResolvedValue(active);
+
+    await expect(enhanceTaskPrompt('Fix it')).rejects.toThrow('No AI provider available for enhancement');
+    expect(deps.run).not.toHaveBeenCalled();
+  });
+
+  it('logs the description length without logging its contents', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const description = 'private task details that must not appear in logs';
+
+    await enhanceTaskPrompt(description);
+
+    expect(log.mock.calls.flat().join(' ')).not.toContain(description);
+    expect(log.mock.calls.flat().join(' ')).toContain(`(${description.length} chars)`);
+    log.mockRestore();
+  });
+
   describe.each([
     ['shipped', SHIPPED_TEMPLATE],
     ['built-in', null],
