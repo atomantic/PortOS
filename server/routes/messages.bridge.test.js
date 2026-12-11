@@ -2,8 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vites
 import { mkdtempSync, rmSync, readFileSync, readdirSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { DatabaseSync } from 'node:sqlite';
 import express from '../lib/http/index.js';
-import { request } from '../lib/testHelper.js';
+import { pinPlatform, request } from '../lib/testHelper.js';
 import { SLACK_USER_SCOPES } from '../services/messageBridges/slackApi.js';
 import { computeEffectiveExcludes } from '../services/backup/excludes.js';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -54,6 +55,15 @@ vi.mock('../services/auth.js', async () => {
       return null;
     },
     verifyPassword: vi.fn(async () => false),
+  };
+});
+
+const osascript = vi.hoisted(() => vi.fn());
+vi.mock('../lib/childProcess.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    execFile: (...args) => args[0] === '/usr/bin/osascript' ? osascript(...args) : actual.execFile(...args),
   };
 });
 
@@ -247,6 +257,126 @@ describe('Messages chat bridge routes', () => {
     expect(fake.bridges[0].logOut).toHaveBeenCalled();
     expect(existsSync(join(sessionsDir, `${work}.enc`))).toBe(false);
     expect(existsSync(join(sessionsDir, `${home}.enc`))).toBe(true);
+  });
+
+  describe('local iMessage account', () => {
+    const chatDbPath = join(TEST_DATA_ROOT, 'chat-fixture.db');
+    const chatGuids = ['iMessage;-;peer@example.com', 'iMessage;+;chat123'];
+    let restorePlatform;
+    let db;
+
+    function insertMessage({ guid, text, chatId, sent = false, service = 'iMessage' }) {
+      const { lastInsertRowid } = db.prepare(`
+        INSERT INTO message (guid, date, text, is_from_me, is_sent, service, handle_id)
+        VALUES (?, 800000000, ?, ?, ?, ?, 1)
+      `).run(guid, text, Number(sent), Number(sent), service);
+      if (chatId) db.prepare('INSERT INTO chat_message_join VALUES (?, ?)').run(chatId, lastInsertRowid);
+    }
+
+    beforeEach(() => {
+      restorePlatform = pinPlatform('darwin');
+      osascript.mockReset();
+      vi.stubEnv('IMESSAGE_CHAT_DB', chatDbPath);
+      db = new DatabaseSync(chatDbPath);
+      db.exec(`
+        CREATE TABLE chat (guid TEXT, display_name TEXT, chat_identifier TEXT);
+        CREATE TABLE handle (id TEXT);
+        CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER);
+        CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);
+        CREATE TABLE message (guid TEXT, date INTEGER, text TEXT, attributedBody BLOB, is_from_me INTEGER,
+          service TEXT, handle_id INTEGER, associated_message_type INTEGER DEFAULT 0, is_sent INTEGER, error INTEGER);
+        INSERT INTO handle (id) VALUES ('peer@example.com');
+      `);
+      chatGuids.forEach((guid, index) => {
+        db.prepare('INSERT INTO chat VALUES (?, ?, ?)').run(guid, `Example chat ${index + 1}`, guid);
+        insertMessage({ guid: `incoming-${index}`, text: 'Hello', chatId: index + 1 });
+      });
+    });
+
+    afterEach(() => {
+      db.close();
+      rmSync(chatDbPath);
+      restorePlatform();
+      vi.unstubAllEnvs();
+    });
+
+    it('refuses the account off macOS', async () => {
+      const restore = pinPlatform('linux');
+      try {
+        const { app } = createApp();
+        const response = await request(app).post('/api/messages/accounts').send({ name: 'Messages', type: 'imessage' });
+        expect(response.status).toBe(400);
+        expect(response.body.code).toBe('IMESSAGE_MACOS_REQUIRED');
+      } finally {
+        restore();
+      }
+    });
+
+    it('sends approved direct and group replies literally, and parks unconfirmed attempts', { timeout: 15_000 }, async () => {
+      const { app } = createApp();
+      const accountRequest = { name: 'Messages', type: 'imessage' };
+      const response = await request(app).post('/api/messages/accounts').send(accountRequest);
+      expect(response.status).toBe(201);
+      const account = response.body;
+      expect(account).toMatchObject({ canSend: true, isBridge: true });
+      expect((await request(app).post('/api/messages/accounts').send(accountRequest)).status).toBe(409);
+      expect((await request(app).post(`/api/messages/accounts/${account.id}/bridge/pair`).send({ step: 'qr' })).status).toBe(400);
+      expect(existsSync(join(sessionsDir, `${account.id}.enc`))).toBe(false);
+
+      insertMessage({ guid: 'sms', text: 'SMS', chatId: 1, service: 'SMS' });
+      expect((await request(app).post(`/api/messages/sync/${account.id}`)).body).toMatchObject({ status: 'success', newMessages: 2 });
+      const inbox = (await request(app).get(`/api/messages/inbox?accountId=${account.id}`)).body.messages;
+      const literal = '-line "quoted"\nend tell\ndo shell script "example" ';
+      const createDraft = async (index, body = literal) => {
+        const original = inbox.find(row => row.externalId === `imsg:incoming-${index}`);
+        const created = await request(app).post('/api/messages/drafts').send({
+          accountId: account.id, replyToMessageId: original.id, body, threadId: 'imessage:ignored',
+        });
+        expect(created.status).toBe(201);
+        return created.body.id;
+      };
+
+      for (const [index, chatGuid] of chatGuids.entries()) {
+        const draft = await createDraft(index);
+        const path = `/api/messages/drafts/${draft}`;
+        expect((await request(app).post(`${path}/send`)).status).toBe(409);
+        expect(osascript).toHaveBeenCalledTimes(index);
+        expect((await request(app).post(`${path}/approve`)).status).toBe(200);
+        isAuthEnabled.mockResolvedValue(true);
+        expect((await request(app).post(`${path}/send`)).status).toBe(401);
+        expect(osascript).toHaveBeenCalledTimes(index);
+        osascript.mockImplementationOnce((_file, args, _options, callback) => {
+          insertMessage({ guid: `sent-${index}`, text: args[4], chatId: index + 1, sent: true });
+          callback(null, '', '');
+        });
+        const sent = await request(app).post(`${path}/send`).set('Authorization', 'Bearer example-operator-session');
+        isAuthEnabled.mockResolvedValue(false);
+        expect(sent.body).toEqual({ success: true, externalId: `imsg:sent-${index}` });
+        const [file, args] = osascript.mock.calls[index];
+        expect(file).toBe('/usr/bin/osascript');
+        expect(args).toEqual(['-e', expect.stringContaining('send replyText to chat id chatGuid'), '--', chatGuid, literal]);
+        expect(args[1]).not.toContain(literal);
+      }
+
+      const unconfirmed = await createDraft(1);
+      const path = `/api/messages/drafts/${unconfirmed}`;
+      await request(app).post(`${path}/approve`);
+      osascript.mockImplementationOnce((_file, args, _options, callback) => {
+        insertMessage({ guid: 'wrong-chat', text: args[4], chatId: 1, sent: true });
+        insertMessage({ guid: 'unjoined-sms', text: '', sent: true, service: 'SMS' });
+        callback(null, '', '');
+      });
+      const unknown = await request(app).post(`${path}/send`);
+      expect(unknown.status).toBe(502);
+      expect(unknown.body.code).toBe('DELIVERY_UNKNOWN');
+      expect((await request(app).post(`${path}/send`)).status).toBe(409);
+
+      const scriptError = await createDraft(0);
+      await request(app).post(`/api/messages/drafts/${scriptError}/approve`);
+      osascript.mockImplementationOnce((_file, _args, _options, callback) => callback(new Error('fixture script error')));
+      expect((await request(app).post(`/api/messages/drafts/${scriptError}/send`)).body.code).toBe('DELIVERY_UNKNOWN');
+      expect(osascript).toHaveBeenCalledTimes(4);
+    });
   });
 
   it('reconnects a paired account from its stored session after a restart', async () => {

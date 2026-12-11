@@ -66,6 +66,14 @@ export async function sendDraft(draftId, io) {
     const prepared = await prepareBridgeDelivery(account, draft, replyTarget);
     if (prepared.refusal) return prepared.refusal;
     delivery = prepared.delivery;
+    if (account.type === 'imessage') {
+      const preparedBody = draft.body;
+      validateClaim = claimed => {
+        if (claimed.body !== preparedBody) {
+          throw new ServerError('The approved iMessage reply changed. Send the current draft again.', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
+        }
+      };
+    }
   } else if (draft.replyToMessageId) {
     const { getMessage } = await import('./messageSync.js');
     const { prepareGmailReply, assertGmailReplyDraft } = await import('./messageGmailSync.js');

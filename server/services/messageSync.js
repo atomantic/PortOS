@@ -392,13 +392,14 @@ export async function syncAccount(accountId, io, options = {}) {
       await saveCache(accountId, cache);
       await updateSyncStatus(accountId, providerStatus === 'success' ? 'success' : providerStatus);
 
+      // The iMessage reader owns its Tribe and timeline ingestion and deduplication.
       // Auto-log Tribe touchpoints from the cached messages (#2033) — secondary
       // effect, must not fail the sync. Scans the full (maxMessages-capped) cache
       // rather than only the newly-added batch, mirroring the calendar path: so
       // adding a person's email AFTER their messages synced still backfills, and a
       // prior auto-log failure self-heals on the next sync. Deduped per thread+day
       // (partial unique index), so re-scanning already-logged messages is a no-op.
-      if (account.type !== 'signal') await logMessageTouchpoints(account, cache.messages).catch((err) =>
+      if (account.type !== 'signal' && account.type !== 'imessage') await logMessageTouchpoints(account, cache.messages).catch((err) =>
         console.error(`🤝 Tribe auto-log failed for account ${accountId}: ${messageLogError(err)}`));
 
       // Apply + persist the owner's Gmail send-as aliases (#2831) BEFORE the activity
@@ -439,7 +440,7 @@ export async function syncAccount(accountId, io, options = {}) {
       // Sent mail (activity-only, #2796) is fed IN ADDITION to the cached inbox mail
       // so it records `message.sent` events without ever entering the inbox cache.
       let activityIngestFailed = false;
-      if (account.type !== 'signal') await recordMessageActivity(account, [...cache.messages, ...sentMessages]).catch((err) => {
+      if (account.type !== 'signal' && account.type !== 'imessage') await recordMessageActivity(account, [...cache.messages, ...sentMessages]).catch((err) => {
         activityIngestFailed = true;
         console.error(`🗓️  Activity ingest failed for account ${accountId}: ${messageLogError(err)}`);
       });

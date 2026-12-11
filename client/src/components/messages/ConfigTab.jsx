@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Trash2, RefreshCw, Mail, Globe, MessageSquare, Save, ExternalLink, User, Send } from '../icons';
 import toast from '../ui/Toast';
 import { formatDateTime } from '../../lib/formatters';
-import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
+import { getSettings, getSystemCapabilities, patchSettingsSlice } from '../../services/apiSystem.js';
 import {
   enableGmailApi,
   createMessageAccount,
@@ -26,8 +26,8 @@ import { useSlackOAuthReturn } from './slackOAuth.js';
 import { BRIDGE_ACCOUNT_TYPES } from '../../../../server/lib/messageTransport.js';
 import BridgePairingPanel from './BridgePairingPanel';
 
-const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send, slack: MessageSquare, signal: MessageSquare };
-const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram', slack: 'Slack', signal: 'Signal' };
+const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send, slack: MessageSquare, signal: MessageSquare, imessage: MessageSquare };
+const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram', slack: 'Slack', signal: 'Signal', imessage: 'iMessage' };
 const BRIDGE_TYPES = new Set(BRIDGE_ACCOUNT_TYPES);
 
 const DEFAULT_REPLY_TEMPLATE = `You are a professional email assistant. Draft a reply to the following email.
@@ -45,6 +45,16 @@ Write a professional, concise reply. Match the tone of the original message.`;
 
 export default function ConfigTab({ accounts, setAccounts, accountsUnavailable = false }) {
   const [showForm, setShowForm] = useState(false);
+  const [supportsImessage, setSupportsImessage] = useState(false);
+  const hasImessage = accounts.some(account => account.type === 'imessage');
+  useEffect(() => {
+    if (!showForm || hasImessage) return;
+    let active = true;
+    getSystemCapabilities({ silent: true }).then(capabilities => {
+      if (active) setSupportsImessage(capabilities.platform === 'darwin');
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [showForm, hasImessage]);
   const [form, setForm] = useState({ name: '', type: 'gmail', email: '' });
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(null);
@@ -392,6 +402,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                 <option value="telegram">Telegram (pair on this computer)</option>
                 <option value="slack">Slack (workspace OAuth)</option>
                 <option value="signal">Signal (link a device)</option>
+                {supportsImessage && !hasImessage && <option value="imessage">iMessage (Messages on this Mac)</option>}
               </select>
             </FormField>
             {!BRIDGE_TYPES.has(form.type) && <FormField label="Email">
@@ -406,6 +417,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
             {form.type === 'telegram' && (
               <p className="text-xs text-gray-500">After creating it, pair the account below with your phone number. Add one account per login, such as Work and Home.</p>
             )}
+            {form.type === 'imessage' && <p className="text-xs text-gray-500">Uses the Apple ID signed in to Messages on the Mac running PortOS.</p>}
             {form.type === 'slack' && <p className="text-xs text-gray-500">Add one account per workspace, then authorize it with your Slack app.</p>}
             <div className="flex gap-2">
               <button
@@ -448,7 +460,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-medium text-white truncate">{account.name}</div>
                       <div className="text-xs text-gray-500 truncate">
-                        {TYPE_LABELS[account.type]} · {account.isBridge ? (account.bridge?.identity?.name || account.bridge?.identity?.handle || 'Not paired') : (account.email || 'No email set')}
+                        {TYPE_LABELS[account.type]} · {account.type === 'imessage' ? 'Messages on this Mac' : account.isBridge ? (account.bridge?.identity?.name || account.bridge?.identity?.handle || 'Not paired') : (account.email || 'No email set')}
                       </div>
                       {account.lastSyncAt && (
                         <div className="text-xs text-gray-600 truncate">
@@ -513,7 +525,10 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                     </button>
                   </div>
                 </div>
-                {account.isBridge && <BridgePairingPanel account={account} onAccountChange={replaceAccount} />}
+                {account.isBridge && account.type !== 'imessage' && <BridgePairingPanel account={account} onAccountChange={replaceAccount} />}
+                {account.type === 'imessage' && (
+                  <p className="mt-2 text-xs text-gray-500">Sync from the Sync tab. Set up Full Disk Access in <Link className="text-port-accent hover:underline" to="/messages/imessage?settings=1">iMessage settings</Link>. macOS may ask for Automation permission on the first reply.</p>
+                )}
                 {isConfirming(account.id) && (
                   <InlineConfirmRow
                     className="mt-2"

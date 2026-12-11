@@ -7,6 +7,8 @@ import { ServerError } from '../lib/errorHandler.js';
 import { isPlainObject } from '../lib/objects.js';
 import { MESSAGE_ACCOUNT_TRANSPORT, isBridgeAccountType, accountTypeCanSend, accountTypeHasReadState, actionsForAccountType, sendViaForAccountType, syncModesForAccountType } from '../lib/messageTransport.js';
 
+export const supportsImessageAccount = () => process.platform === 'darwin';
+
 const ACCOUNTS_FILE = join(PATHS.messages, 'accounts.json');
 // All account IDs share this file, including sync metadata writes.
 const queueAccountWrite = createFileWriteQueue();
@@ -29,7 +31,7 @@ async function saveAccounts(accounts) {
 // carries. `syncModes` tells the UI which sync actions to offer (#9968).
 const withDerivedCapabilities = account => ({
   ...account,
-  canSend: accountTypeCanSend(account.type),
+  canSend: accountTypeCanSend(account.type) && (account.type !== 'imessage' || supportsImessageAccount()),
   syncModes: [...syncModesForAccountType(account.type)],
   hasReadState: accountTypeHasReadState(account.type),
   supportsBodyRefresh: MESSAGE_ACCOUNT_TRANSPORT[account.type]?.supportsBodyRefresh === true,
@@ -50,6 +52,14 @@ export async function getAccount(id) {
 export async function createAccount(data) {
   return queueAccountWrite(async () => {
     const accounts = await loadAccounts();
+    if (data.type === 'imessage') {
+      if (!supportsImessageAccount()) {
+        throw new ServerError('iMessage accounts require PortOS to run on macOS.', { status: 400, code: 'IMESSAGE_MACOS_REQUIRED' });
+      }
+      if (Object.values(accounts).some(account => account.type === 'imessage')) {
+        throw new ServerError('There is already an account for this Mac’s Messages app.', { status: 409, code: 'IMESSAGE_ACCOUNT_EXISTS' });
+      }
+    }
     const id = uuidv4();
     accounts[id] = {
       id,

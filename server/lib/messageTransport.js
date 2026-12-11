@@ -29,12 +29,13 @@ export const MESSAGE_ACCOUNT_TRANSPORT = Object.freeze({
   // session in the encrypted bridge store. A chat reaches a conversation, never a mailbox.
   telegram: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
   slack: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
-  signal: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS })
+  signal: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS }),
+  imessage: Object.freeze({ sendVia: 'bridge', email: false, bridge: true, syncModes: Object.freeze(['full']), readState: false, supportsBodyRefresh: false, actions: NO_MESSAGE_ACTIONS })
 });
 
 export const MESSAGE_ACCOUNT_TYPES = Object.freeze(Object.keys(MESSAGE_ACCOUNT_TRANSPORT));
 
-/** Account types that run through a PortOS-owned bridge and need pairing before they sync. */
+/** Account types that run through a PortOS-owned bridge including the local Messages.app adapter. */
 export const BRIDGE_ACCOUNT_TYPES = Object.freeze(MESSAGE_ACCOUNT_TYPES.filter(type => MESSAGE_ACCOUNT_TRANSPORT[type].bridge === true));
 
 export function isBridgeAccountType(type) {
