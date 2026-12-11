@@ -148,7 +148,7 @@ const cdpEndpoint = async () => {
   let health = await getHealthStatus();
   if (!health.connected) health = await launchBrowser();
   if (!health.connected) {
-    throw new ServerError('PortOS Browser is unavailable. Start it in Settings > Browser, then retry.', {
+    throw new ServerError('PortOS Browser is unavailable. Start it in Dev Tools → Browser, then retry.', {
       status: 503,
       code: 'PORTOS_BROWSER_UNAVAILABLE',
     });
