@@ -123,7 +123,7 @@ vi.mock('node:net', async (importOriginal) => {
           case 'startLink': return { deviceLinkUri: SIGNAL_URI };
           case 'finishLink': {
             const number = signal.pending.shift();
-            signal.accounts.push({ number });
+            if (!signal.accounts.some(account => account.number === number)) signal.accounts.push({ number });
             return { number };
           }
           case 'listAccounts': return signal.accounts;
@@ -139,6 +139,10 @@ vi.mock('node:net', async (importOriginal) => {
       socket.write = (line) => {
         const { id, method, params } = JSON.parse(line);
         signal.calls.push({ method, params });
+        if (method === 'finishLink' && signal.refuseDuplicate) {
+          setImmediate(() => frame({ id, error: { message: 'The user +15551234567 already exists\nDelete "/example/signal-data" before trying again.' } }));
+          return;
+        }
         const result = handle(method, params);
         if (result !== undefined) setImmediate(() => frame({ id, result }));
       };
@@ -156,7 +160,7 @@ vi.mock('@mtcute/core/client.js', () => ({
     const makeMessage = (id, text, date, isOutgoing = false) => ({
       id, chat: peer, sender: isOutgoing ? { displayName: 'Example Person' } : peer, text, date: new Date(date), isOutgoing,
     });
-    const me = { id: 123, displayName: 'Example Person', username: 'example' };
+    const me = { id: 123 + fake.clients.length, displayName: 'Example Person', username: 'example' };
     const client = {
       ...options,
       connect: vi.fn(async () => {}),
@@ -169,9 +173,12 @@ vi.mock('@mtcute/core/client.js', () => ({
         if (password !== PASSWORD) throw new tl.RpcError(400, 'PASSWORD_HASH_INVALID');
         return me;
       }),
-      exportSession: vi.fn(async () => SESSION),
-      importSession: vi.fn(async (session) => { client.importedSession = session; }),
-      getMe: vi.fn(async () => ({ displayName: 'Example Person' })),
+      exportSession: vi.fn(async () => me.id === 123 ? SESSION : `${SESSION}:${me.id}`),
+      importSession: vi.fn(async (session) => {
+        client.importedSession = session;
+        me.id = session === SESSION ? 123 : Number(session.split(':').at(-1));
+      }),
+      getMe: vi.fn(async () => me),
       onNewMessage: {
         add: handler => { client.onMessage = handler; },
         remove: vi.fn(),
@@ -275,6 +282,7 @@ describe('Messages chat bridge routes', () => {
     signal.channels.length = 0;
     signal.accounts = [];
     signal.pending = [];
+    signal.refuseDuplicate = false;
     signal.calls.length = 0;
     isAuthEnabled.mockResolvedValue(false);
   });
@@ -589,16 +597,28 @@ describe('Messages chat bridge routes', () => {
     await request(app).post(`/api/messages/accounts/${account.id}/bridge/pair`).send({ step: 'code', code: '12345' });
     await request(app).post(`/api/messages/accounts/${account.id}/bridge/pair`).send({ step: 'password', password: PASSWORD });
 
+    const stored = JSON.parse(accountsFile());
+    expect(stored[account.id].bridge.loginKey).toBe('123');
+    delete stored[account.id].bridge.loginKey;
+    writeFileSync(join(TEST_DATA_ROOT, 'messages', 'accounts.json'), JSON.stringify(stored));
     __resetBridgeManager();
     fake.clients.length = 0;
     expect((await request(app).get('/api/messages/accounts')).body.find(a => a.id === account.id).bridgeStatus).toEqual({ status: 'disconnected' });
     const reconnected = await request(app).post(`/api/messages/accounts/${account.id}/bridge/connect`);
-    expect(reconnected.body.bridgeStatus).toEqual({ status: 'connected' });
+    expect(reconnected.body).toMatchObject({ bridgeStatus: { status: 'connected' }, bridge: { loginKey: '123' } });
     expect(fake.clients[0].importedSession).toBe(SESSION);
     expect(fake.clients[0]).toMatchObject({ apiId: 12345, apiHash: API_HASH });
 
     const unpaired = await request(app).post(`/api/messages/accounts/${account.id}/bridge/unpair`);
     expect(unpaired.body).toMatchObject({ bridge: { paired: false }, bridgeStatus: { status: 'unpaired' } });
+    expect(existsSync(join(sessionsDir, `${account.id}.enc`))).toBe(false);
+    const path = `/api/messages/accounts/${account.id}/bridge/pair`;
+    await request(app).post(path).send({ step: 'start', phone: '+15551234568' });
+    await request(app).post(path).send({ step: 'code', code: '12345' });
+    const refused = await request(app).post(path).send({ step: 'password', password: PASSWORD });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'TELEGRAM_LOGIN_MISMATCH', error: expect.stringContaining('Telegram') });
+    expect(JSON.parse(accountsFile())[account.id].bridge).toMatchObject({ paired: false, loginKey: '123' });
     expect(existsSync(join(sessionsDir, `${account.id}.enc`))).toBe(false);
   });
 
@@ -677,6 +697,40 @@ describe('Messages chat bridge routes', () => {
       expect(existsSync(join(sessionsDir, `${account.id}.enc`))).toBe(false);
     }
     expect(whatsapp.sockets.every(s => !s.sendMessage.mock.calls.length)).toBe(true);
+  });
+
+  it.each([false, true])('refuses a duplicate Signal pairing without unlinking the first device (sidecar refusal: %s)', async (sidecarRefusal) => {
+    const { app } = createApp();
+    const number = '+15551234567';
+    const paths = [];
+    for (const name of ['First Signal', 'Duplicate Signal']) {
+      const { body: account } = await request(app).post('/api/messages/accounts').send({ name, type: 'signal' });
+      paths.push(`/api/messages/accounts/${account.id}/bridge`);
+    }
+    signal.pending.push(number);
+    await request(app).post(`${paths[0]}/pair`).send({ step: 'qr' });
+    const paired = await request(app).post(`${paths[0]}/pair`).send({ step: 'finish' });
+    expect(paired.body.account.bridge).toMatchObject({ paired: true, loginKey: number });
+
+    const { id } = paired.body.account;
+    const stored = JSON.parse(accountsFile());
+    delete stored[id].bridge.loginKey;
+    writeFileSync(join(TEST_DATA_ROOT, 'messages', 'accounts.json'), JSON.stringify(stored));
+    __resetBridgeManager();
+    const reconnected = await request(app).post(`${paths[0]}/connect`);
+    expect(reconnected.body).toMatchObject({ bridgeStatus: { status: 'connected' }, bridge: { loginKey: number } });
+
+    signal.pending.push(number);
+    signal.refuseDuplicate = sidecarRefusal;
+    const callsBefore = signal.calls.length;
+    await request(app).post(`${paths[1]}/pair`).send({ step: 'qr' });
+    const refused = await request(app).post(`${paths[1]}/pair`).send({ step: 'finish' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'SIGNAL_LOGIN_ALREADY_PAIRED', error: 'That Signal login already has a paired account.' });
+    expect(signal.calls.slice(callsBefore).map(call => call.method)).toEqual(['startLink', 'finishLink']);
+    expect(signal.accounts).toEqual([{ number }]);
+    expect(existsSync(join(sessionsDir, `${id}.enc`))).toBe(true);
+    expect((await request(app).delete(`/api/messages/accounts/${id}`)).status).toBe(204);
   });
 
   it('links two Signal accounts, isolates socket deliveries, sends only approved drafts and deletes one login', async () => {

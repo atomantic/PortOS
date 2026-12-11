@@ -14,7 +14,7 @@ import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, safeDate, safeJSONParse, UUID_RE, tryReadFile } from '../lib/fileUtils.js';
 import { getAccount, listAccounts, updateSyncStatus, markSentIngested, updateSendAsAliases } from './messageAccounts.js';
-import { defaultSyncModeForAccountType, isBridgeAccountType, syncModesForAccountType } from '../lib/messageTransport.js';
+import { defaultSyncModeForAccountType, isBridgeAccountType, MESSAGE_ACCOUNT_TRANSPORT, syncModesForAccountType } from '../lib/messageTransport.js';
 import { getLocalParts } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
@@ -185,13 +185,16 @@ async function saveCache(accountId, cache) {
 export async function getMessages(options = {}) {
   const { accountId, search, unevaluatedOnly, messageIds, summary = false, forModel = false, limit = 50, offset = 0 } = options;
   const accountTypes = forModel ? new Map((await listAccounts()).map(account => [account.id, account.type])) : null;
-  const modelEligible = (id) => !forModel || ['outlook', 'teams'].includes(accountTypes.get(id));
+  const modelEligible = (id) => !forModel || MESSAGE_ACCOUNT_TRANSPORT[accountTypes.get(id)]?.modelTriage === true;
   const googleAccountsExcluded = forModel && (accountId ? accountTypes.get(accountId) === 'gmail' : [...accountTypes.values()].includes('gmail'));
+  const chatAccountTypesExcluded = forModel
+    ? [...new Set([...accountTypes.values()].filter(type => MESSAGE_ACCOUNT_TRANSPORT[type]?.bridge === true))]
+    : [];
   const readCache = summary && !search ? loadSummaryCache : loadCache;
   let result;
   // If specific account, just load that cache
   if (accountId) {
-    if (!modelEligible(accountId)) return { messages: [], total: 0, googleAccountsExcluded };
+    if (!modelEligible(accountId)) return { messages: [], total: 0, googleAccountsExcluded, chatAccountTypesExcluded };
     const cache = await readCache(accountId);
     let messages = cache.messages.map(m => ({ ...m, accountId: m.accountId || accountId }));
     messages = filterMessages(messages, { search, unevaluatedOnly, messageIds });
@@ -219,7 +222,7 @@ export async function getMessages(options = {}) {
   }
   // Search keeps its full-body semantics; only the selected page is projected.
   const page = summary && search ? { ...result, messages: result.messages.map(messageSummary) } : result;
-  return forModel ? { ...page, googleAccountsExcluded } : page;
+  return forModel ? { ...page, googleAccountsExcluded, chatAccountTypesExcluded } : page;
 }
 
 /** Called under the transport privacy lock. Cache writers follow privacy → account lock order. */

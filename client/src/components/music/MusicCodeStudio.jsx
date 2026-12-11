@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { scoreStarter } from './studio/scoreStarters';
 import { useLocation, useNavigate, useParams, useSearchParams } from '../../lib/router/index.js';
 import CodePanel from './CodePanel';
 import { DefaultModelRunsOn } from '../DefaultModelWidget';
@@ -37,7 +38,7 @@ export const codeSongTitle = (brief) => {
 export default function MusicCodeStudio() {
   const { id: language } = useParams();
   const navigate = useNavigate();
-  const { key: locationKey } = useLocation();
+  const { key: locationKey, state } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [brief, setBrief] = useState('');
   const [trackId, setTrackId] = useState(null);
@@ -95,6 +96,7 @@ export default function MusicCodeStudio() {
       {currentRemix?.notice && <p role="status" className="mb-2 text-sm">{currentRemix.notice}</p>}
       <CodePanel
         layout="studio"
+        starter={scoreStarter(state?.synthStarter)}
         briefField={(
           <AutoSizeTextarea
             id="music-code-brief"

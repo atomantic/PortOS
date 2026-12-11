@@ -1,3 +1,4 @@
+# Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
 # Bounded depfree regeneration: uv 0.13.7; cutoff 2026-11-25T00:00:00Z; dropped unused diffusers and accelerate; retained versions and hashes unchanged.
 # Pixal3D Metal wheel closure: CPython 3.13, Apple Silicon, macOS 26+.
 # Generated with hash-verified uv 0.13.7; cutoff 2026-11-25T00:00:00Z.
@@ -125,9 +126,9 @@ fast-simplification==0.2.0 \
     --hash=sha256:f3631f88f2982c7280c460205fd2ca02ca0514f154f417db6bf36cecb495b4f6 \
     --hash=sha256:fd0d9657902a47c04c9a837257de9cc8020b002e894c5ce26e7b424857af4f76 \
     --hash=sha256:fe735bd246d54cb7818695b0df68ce9abb1f7fabe8edd651559bda86466d8b3f
-filelock==4.2.12 \
-    --hash=sha256:21decfec02f116ed4c954433cdb31f28c3b346b784543177b6d7059da2702ee9 \
-    --hash=sha256:7e7da24d3ac39268b0f156e56870001de44886318f092f9d851e692f7114d6dd
+filelock==4.3.2 \
+    --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b \
+    --hash=sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3
 fonttools==4.68.0 \
     --hash=sha256:039142b75a068c93f8596ef68787f82c74940b9153d24c224ab31e750eb083a2 \
     --hash=sha256:03c9ef1272e464747f67c623f76449b888da6d5de7fb46275bb36488b9ceedba \

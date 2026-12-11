@@ -1,3 +1,5 @@
+import ScoreLink from '../music/studio/ScoreLink';
+import { shotCues } from '../music/studio/scoreStarters';
 import { useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, ChevronRight } from '../icons';
 import ScenePoster from './scene/ScenePoster.jsx';
@@ -44,6 +46,7 @@ export default function PlanShotList({ project, readiness, onOpenShot }) {
         {flagged.length > 0
           ? <span className="rounded-full border border-port-warning px-2 py-0.5 text-port-warning">{flagged.length} need{flagged.length === 1 ? 's' : ''} a fix</span>
           : <span className="rounded-full border border-port-success px-2 py-0.5 text-port-success">Timing checks out</span>}
+        <ScoreLink input={shotCues(project)} />
         {rows.length > songRows.length && (
           <span className="rounded-full border border-port-accent px-2 py-0.5 text-port-accent">
             {formatTimecode(rows.reduce((sum, row) => sum + (row.durationSec || 0), 0))} before the song

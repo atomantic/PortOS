@@ -1,9 +1,11 @@
+import { findStudioSections } from './studioCode';
+
 /** Compare validated scores so a changed shared constant cannot silently alter a locked lane. */
 export function checkRevision(original, candidate, { locked, target, range }) {
   if (!locked.length && !target && !range) return '';
   if (!candidate || !original) return 'Compile the original before constraining a revision.';
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  for (const key of ['bars', 'beats', 'bpm', 'seed', 'master', 'room', 'loop']) {
+  for (const key of ['bars', 'beats', 'bpm', 'seed', 'master', 'room', 'loop', 'barTimes', 'meters']) {
     if (!same(original[key], candidate[key])) return `Revision changed protected setting: ${key}.`;
   }
   const names = (score) => score.tracks.map((track) => track.name);
@@ -16,7 +18,7 @@ export function checkRevision(original, candidate, { locked, target, range }) {
       const outside = (item) => ({
         intensity: item.intensity,
         layers: item.layers.map(({ notes, bus }) => ({
-          bus, notes: notes.filter(({ t, d }) => t < range[0] * original.barSeconds || t + d > range[1] * original.barSeconds + 1e-6),
+          bus, notes: notes.filter(({ t, d }) => t < (original.barTimes?.[range[0]] ?? range[0] * original.barSeconds) || t + d > (original.barTimes?.[range[1]] ?? range[1] * original.barSeconds) + 1e-6),
         })),
       });
       if (!same(outside(track), outside(next))) return `Revision changed ${track.name} outside the selected bars or altered a shared effect.`;
@@ -42,4 +44,27 @@ export function composerGuidance({ pass, values, target, locked, range }) {
     range && `Only change notes fully within .during("${range[0]}-${range[1]}"). Keep all lane effects and layers intact.`,
     (target || range || locked.length > 0) && 'Preserve song settings, lane names and order.',
   ].filter(Boolean).join('\n');
+}
+
+// Only offer individual changes for standalone declarations. A partial
+// candidate must also pass the same compiled-score lock check as a targeted
+// revision before it is heard or kept.
+export function isolateLane(original, proposed, name) {
+  const locate = (text) => {
+    const lines = text.split('\n');
+    const matches = findStudioSections(text).filter((section) => section.name === name);
+    if (matches.length !== 1) return null;
+    const { startLine, endLine } = matches[0];
+    let last = endLine;
+    while (last > startLine && /^\s*(?:\/\/.*)?$/.test(lines[last])) last -= 1;
+    const declaration = lines.slice(startLine, last + 1).join('\n');
+    if (!/^const\s+/.test(declaration) || !/^[^;]+;\s*$/.test(declaration)) return null;
+    return { lines, startLine, last, declaration };
+  };
+  const before = locate(original);
+  const after = locate(proposed);
+  if (!before || !after || before.declaration === after.declaration) return null;
+  before.lines.splice(before.startLine, before.last - before.startLine + 1, after.declaration);
+  const source = before.lines.join('\n');
+  return source.length <= 20000 ? source : null;
 }

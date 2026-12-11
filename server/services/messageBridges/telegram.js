@@ -136,6 +136,11 @@ function telegramSendRefusal(error) {
   return { success: false, status: 422, code: 'TELEGRAM_SEND_REFUSED', error: reason };
 }
 
+function loginKeyOf(user) {
+  if (!Number.isSafeInteger(user?.id) || user.id <= 0) throw new Error('Telegram returned an invalid user.');
+  return String(user.id);
+}
+
 const identityOf = (user) => ({
   name: peerName(user),
   ...(user?.username ? { handle: `@${user.username}` } : {}),
@@ -165,7 +170,7 @@ export function createTelegramBridge({ label, apiId, apiHash, onMessage, createC
 
   const finishLogin = async (user) => {
     pendingLogin = null;
-    return { step: 'done', identity: identityOf(user) };
+    return { step: 'done', identity: identityOf(user), loginKey: loginKeyOf(user) };
   };
 
   return {
@@ -197,10 +202,11 @@ export function createTelegramBridge({ label, apiId, apiHash, onMessage, createC
     exportSession: () => client.exportSession(),
 
     /** Resume a stored session, start live updates and prime the peer cache so sends can resolve chats. */
-    async connect(session) {
+    async connect(session, bindLogin) {
       if (session) await client.importSession(session, true);
       await client.connect();
       const me = await client.getMe();
+      if (bindLogin) await bindLogin(loginKeyOf(me));
       if (!listening) {
         client.onNewMessage.add(handleNewMessage);
         listening = true;

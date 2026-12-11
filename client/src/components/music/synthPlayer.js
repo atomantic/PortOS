@@ -12,7 +12,8 @@
 
 import engineSource from '../../../../server/lib/songSynth/songSynthEngine.js?raw';
 import { encodeSongSynthWav, renderSongSynth } from '../../../../server/lib/songSynth/songSynthEngine.js';
-import { songSynthPreview, validateSongSynthScore } from '../../../../server/lib/songSynth/songSynthScore.js';
+import { validateStudioScore } from '../../../../server/lib/songSynth/songSynthStudio.js';
+import { songSynthPreview } from '../../../../server/lib/songSynth/songSynthScore.js';
 import { moduleSourceAsScript } from './synthFrame';
 
 export const SYNTH_DEFAULT_INTENSITY = 1;
@@ -24,10 +25,10 @@ const STATUS_QUANTA = 8;
  * engineScore }` (`score` is the lane picture, `engineScore` what plays) or
  * `{ ok: false, error }`.
  */
-export function validateSynthScore(result) {
-  const checked = validateSongSynthScore(result?.score);
+export function validateSynthScore(result, source) {
+  const checked = validateStudioScore(result?.score, source);
   if (!checked.ok) return checked;
-  return { ok: true, score: songSynthPreview(checked.score), engineScore: checked.score };
+  return { ok: true, score: songSynthPreview(checked.score), engineScore: checked.score, original: checked.original };
 }
 
 // The worklet module: the engine's own source plus a thin processor. A

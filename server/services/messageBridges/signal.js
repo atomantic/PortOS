@@ -102,12 +102,12 @@ export function createSignalBridge({ onMessage, onDisconnect }) {
       const result = await rpc.call('finishLink', { deviceLinkUri: uri, deviceName: 'PortOS' }, 90_000);
       account = rpcAccount(result);
       if (!account) throw new Error('Signal returned an invalid account.');
-      return { step: 'done', identity: { name: 'Signal', handle: account } };
+      return { step: 'done', identity: { name: 'Signal', handle: account }, loginKey: account };
     },
     async exportSession() {
       return account;
     },
-    async connect(session) {
+    async connect(session, bindLogin) {
       account = session ?? account;
       if (!isAddress(account)) throw new Error('The saved Signal login is invalid.');
       const connection = await open();
@@ -115,6 +115,7 @@ export function createSignalBridge({ onMessage, onDisconnect }) {
       if (!Array.isArray(accounts) || !accounts.some(item => rpcAccount(item) === account)) {
         throw new Error('The Signal device is no longer linked. Unpair it and link it again.');
       }
+      if (bindLogin) await bindLogin(account);
       await connection.call('subscribeReceive', { account });
     },
     // Signal queues new deliveries for linked devices. It exposes no history-query RPC.

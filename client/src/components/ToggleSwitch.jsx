@@ -13,7 +13,7 @@ const SIZES = {
   }
 };
 
-export default function ToggleSwitch({ enabled, onChange, disabled, ariaLabel, size = 'md', activeColor = 'bg-port-accent', className = '', tabIndex, decorative = false }) {
+export default function ToggleSwitch({ enabled, onChange, disabled, ariaLabel, id, role = 'switch', size = 'md', activeColor = 'bg-port-accent', className = '', tabIndex, decorative = false }) {
   const s = SIZES[size] || SIZES.md;
   const knob = (
     <span className={`inline-block ${s.knob} transform rounded-full bg-white transition-transform ${
@@ -33,8 +33,9 @@ export default function ToggleSwitch({ enabled, onChange, disabled, ariaLabel, s
   return (
     <button
       type="button"
-      role="switch"
+      role={role}
       aria-checked={enabled}
+      id={id}
       onClick={onChange}
       disabled={disabled}
       tabIndex={tabIndex}

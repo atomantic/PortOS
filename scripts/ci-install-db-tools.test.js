@@ -34,11 +34,12 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 //   slowRunner — the watchdog expires while the Azure mirror is configured
 //   dead       — the watchdog expires for every download
 //   indexError — APT rejects an index refresh
-//   missing    — the refresh succeeds but ffmpeg cannot be resolved
+//   missing    — Ubuntu indexes exist but ffmpeg cannot be resolved
+//   noIndexes  — ffmpeg can only be resolved after Ubuntu sources appear
 // Inject a Bash clock and watchdog instead of sleeping against 1–3 second
 // budgets: startup/source rewriting consumed those budgets under load, and
 // macOS does not ship GNU timeout. The real script still computes deadlines.
-function run(mirror, cache, { includePostgres = true, event = 'push', missingTool, ubuntuSources = RUNNER_SOURCES } = {}) {
+function run(mirror, cache, { includePostgres = true, event = 'push', missingTool, ubuntuSources = RUNNER_SOURCES, sourceAppears = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ci-db-tools-'));
   const bin = join(dir, 'bin');
   const root = join(dir, 'root');
@@ -63,7 +64,7 @@ function run(mirror, cache, { includePostgres = true, event = 'push', missingToo
   }
   mkdirSync(join(root, 'etc/apt/sources.list.d'), { recursive: true });
   writeFileSync(join(root, 'etc/os-release'), 'VERSION_CODENAME=noble\n');
-  if (ubuntuSources) writeFileSync(sourcesFile, ubuntuSources);
+  if (ubuntuSources !== null) writeFileSync(sourcesFile, ubuntuSources);
   writeFileSync(join(root, 'etc/apt/sources.list.d/microsoft-prod.list'), 'deb [arch=amd64] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n');
   writeFileSync(join(root, 'etc/apt/sources.list.d/microsoft-prod.sources'), 'Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n');
   const fake = (name, body) => writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
@@ -128,23 +129,38 @@ if [ "$status" = 124 ]; then
   echo "$((elapsed + budget))" > "$TEST_CLOCK"
 fi
 exit "$status"`);
+  fake('sleep', `
+[[ "$1" = 2 ]] || exit 2
+read -r elapsed < "$TEST_CLOCK"
+echo "$((elapsed + 2))" > "$TEST_CLOCK"
+if ${sourceAppears} || [[ -f '${sourcesFile}' ]]; then
+  cat > '${sourcesFile}' <<'EOF'
+${RUNNER_SOURCES}EOF
+fi`);
   fake('apt-get', `
 echo "apt-get $*" >> '${log}'
-if [[ " $* " = *" update "* ]]; then
-  for arg in "$@"; do
-    if [[ "$arg" == Dir::Etc::sourceparts=* ]]; then
-      sp="\${arg#Dir::Etc::sourceparts=}"
+for arg in "$@"; do
+  if [[ "$arg" == Dir::Etc::sourceparts=* ]]; then
+    sp="\${arg#Dir::Etc::sourceparts=}"
+    if [[ " $* " = *" update "* ]]; then
       echo "sourceparts $(ls -1 "$sp" | tr '\\n' ',')" >> '${log}'
       if [[ -f "$sp/pgdg.list" ]]; then cp "$sp/pgdg.list" '${dir}/pgdg.list'; fi
+      if [[ -f "$sp/ubuntu-official.sources" ]]; then cp "$sp/ubuntu-official.sources" '${dir}/official.sources'; fi
     fi
-  done
-fi
+  fi
+done
 if ${stall ?? 'false'}; then exit 124; fi
 if [[ " $* " = *" update "* && '${mirror}' = indexError ]]; then
   echo 'E: Failed to fetch an index' >&2
   exit 100
 fi
-if [[ '${mirror}' = missing && ( " $* " = *" --print-uris "* || " $* " = *" --download-only "* ) ]]; then
+if [[ " $* " = *" indextargets "* ]]; then
+  [[ " $* " = *"Origin: Ubuntu Identifier: Packages"* ]] || exit 2
+  if [[ -s "$sp/ubuntu.sources" || -s "$sp/ubuntu-official.sources" ]]; then echo 'Origin: Ubuntu'; fi
+  exit 0
+fi
+if [[ " $* " = *" --print-uris "* ]] &&
+  { [[ '${mirror}' = missing ]] || [[ '${mirror}' = noIndexes && ! -s "$sp/ubuntu.sources" && ! -s "$sp/ubuntu-official.sources" ]]; }; then
   echo 'E: Unable to locate package ffmpeg' >&2
   exit 100
 fi
@@ -191,6 +207,7 @@ fi`);
     calls: read(log).split('\n').filter((line) => line.startsWith('apt-get ')).map((line) => line.replace(/ -o \S+/g, '')),
     sourceparts: read(log).split('\n').filter((line) => line.startsWith('sourceparts ')).map((line) => line.slice('sourceparts '.length).split(',').filter(Boolean).sort()),
     sources: read(sourcesFile),
+    official: existsSync(join(dir, 'official.sources')) ? read(join(dir, 'official.sources')) : null,
     pgdg: existsSync(pgdg) ? read(pgdg) : null,
     fetchedPgKey: read(log).includes('curl'),
     githubPath: read(githubPath),
@@ -285,24 +302,54 @@ describe.skipIf(process.platform === 'win32')('CI DB tool installation', () => {
     expect(result.stdout).not.toContain('switching');
   });
 
-  it.each([
-    { ubuntuSources: null, files: 0, mirrorMatch: 'no', cache: 'cold' },
-    { ubuntuSources: RUNNER_SOURCES, files: 1, mirrorMatch: 'yes', cache: 'warm' },
-  ])('reports unresolved ffmpeg after a fast index refresh with $files Ubuntu files', ({ ubuntuSources, files, mirrorMatch, cache }) => {
-    const result = run('missing', cache, { includePostgres: false, ubuntuSources });
+  it.each(['', null])('re-reads runner sources within the original primary deadline (initial source=%j)', (ubuntuSources) => {
+    const result = run('noIndexes', 'cold', { includePostgres: false, ubuntuSources, sourceAppears: true });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('re-reading runner sources after 2s');
+    expect(result.sources).toBe(RUNNER_SOURCES);
+    expect(result.official).toBeNull();
+    expect(result.sourceparts).toEqual([ubuntuSources === null ? [] : ['ubuntu.sources'], ['ubuntu.sources']]);
+    expect(result.budgets).toEqual([15, 15, 15, 15, 13, 13, 13]);
+  });
+
+  it.each([true, false])('uses signed official Ubuntu sources when the runner has none (PGDG=%s)', (includePostgres) => {
+    const result = run('noIndexes', 'cold', { includePostgres, ubuntuSources: null });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('switching to signed official sources');
+    const pgdg = includePostgres ? ['pgdg.list'] : [];
+    expect(result.sourceparts).toEqual([pgdg, pgdg, [...pgdg, 'ubuntu-official.sources']]);
+    expect(result.sources).toBe('');
+    expect(result.official).toBe(`Types: deb
+URIs: https://archive.ubuntu.com/ubuntu/
+Suites: noble noble-updates
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+Types: deb
+URIs: https://security.ubuntu.com/ubuntu/
+Suites: noble-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+`);
+    expect(result.budgets).toEqual([15, 15, 15, 15, 13, 13, 13, 388, 388, 388]);
+    expect(result.rawCalls.at(-1)).toContain('Dir::Etc::sourcelist=/dev/null');
+    expect(result.calls.filter((call) => call.includes('update'))).toEqual(Array(3).fill('apt-get update --error-on=any'));
+  });
+
+  it('fails fast when ffmpeg cannot be resolved with Ubuntu indexes present', () => {
+    const result = run('missing', 'warm', { includePostgres: false });
     expect(result.status).toBe(1);
-    expect(result.stdout).toContain('APT indexes refreshed in 0s');
     expect(result.stderr).toContain('APT package resolution failed (exit 100)');
-    expect(result.stderr).toContain(`Recognized Ubuntu source-parts files: ${files}`);
-    expect(result.stderr).toContain(`replaceable runner mirror URI match: ${mirrorMatch}`);
-    expect(result.stderr).not.toContain('azure.archive.ubuntu.com');
+    expect(result.stderr).toContain('Recognized Ubuntu source-parts files: 1');
+    expect(result.stderr).toContain('replaceable runner mirror URI match: yes');
     expect(result.calls).toEqual([
       'apt-get update --error-on=any',
       'apt-get --print-uris install -y --no-install-recommends ffmpeg',
+      'apt-get indextargets Origin: Ubuntu Identifier: Packages',
     ]);
     expect(result.checksumCalls).toBe(0);
-    expect(result.githubPath).toBe('');
-    expect(result.stdout).not.toContain('switching');
+    expect(result.stdout).not.toContain('re-reading');
+    expect(result.official).toBeNull();
   });
 
   it('fails as an installation failure once the whole budget is spent', () => {

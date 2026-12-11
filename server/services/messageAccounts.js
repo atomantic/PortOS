@@ -167,20 +167,27 @@ export async function markSentIngested(id, { at = new Date().toISOString(), part
 }
 
 // Record a bridge account's pairing outcome (#22244): whether a session is stored and which login it is.
-// Display identity and the Slack login binding survive restarts; session credentials stay encrypted.
-export async function updateBridgeState(id, { paired, identity = null, loginKey = null }) {
+// Display identity and the login binding survive restarts; session credentials stay encrypted.
+export async function updateBridgeState(id, { paired, identity = null, loginKey = null, reconnect = false }) {
   return queueAccountWrite(async () => {
     const accounts = await loadAccounts();
     if (!accounts[id]) return null;
     const type = accounts[id].type;
-    const label = type === 'whatsapp' ? 'WhatsApp' : 'Slack';
+    const label = MESSAGE_ACCOUNT_TRANSPORT[type]?.label ?? type;
     const priorLogin = accounts[id].bridge?.loginKey;
     if (paired && priorLogin && loginKey !== priorLogin) {
       throw new ServerError(`This account belongs to a different ${label} login. Add a separate account to keep its history isolated.`, { status: 409, code: `${type.toUpperCase()}_LOGIN_MISMATCH` });
     }
     if (loginKey && Object.values(accounts).some(account => account.id !== id && account.type === type
-      && account.bridge?.paired && account.bridge?.loginKey === loginKey)) {
+      && account.bridge?.paired && (account.bridge.loginKey ?? (type === 'signal' ? account.bridge.identity?.handle : null)) === loginKey)) {
       throw new ServerError(`That ${label} login already has a paired account.`, { status: 409, code: `${type.toUpperCase()}_LOGIN_ALREADY_PAIRED` });
+    }
+    if (reconnect) {
+      if (!priorLogin) {
+        accounts[id].bridge.loginKey = loginKey;
+        await saveAccounts(accounts);
+      }
+      return withDerivedCapabilities(accounts[id]);
     }
     accounts[id].bridge = {
       ...(paired

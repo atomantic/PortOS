@@ -1,0 +1,71 @@
+import { useState } from 'react';
+import { readStudio, writeStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
+import { arrangeScore } from '../../../../../server/lib/songSynth/songSynthArrangement.js';
+import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
+
+const fields = [
+  ['from', 'First bar', 1, 256], ['to', 'Last bar', 1, 256],
+  ['bpm', 'BPM', 30, 300], ['endBpm', 'End BPM', 30, 300], ['beats', 'Beats', 1, 16],
+];
+
+export default function SectionEditor({ source, original, score, loop, onChange, disabled }) {
+  const data = readStudio(source);
+  const create = (from, to, name) => ({ name, from, to, bpm: original.bpm, endBpm: original.bpm, beats: original.beats });
+  const [sections, setSections] = useState(() => data.sections ?? [create(0, original.bars, 'Theme')]);
+  const [error, setError] = useState('');
+  const set = (index, changes) => setSections(sections.map((item, i) => i === index ? { ...item, ...changes } : item));
+  const insert = (index, ...items) => setSections([...sections.slice(0, index), ...items, ...sections.slice(index)]);
+  const move = (index, offset) => {
+    const next = [...sections];
+    const [item] = next.splice(index, 1);
+    next.splice(index + offset, 0, item);
+    setSections(next);
+  };
+  const apply = (next) => {
+    try {
+      if (next) {
+        arrangeScore(original, next);
+        data.sections = next;
+      } else delete data.sections;
+      setError('');
+      onChange(writeStudio(source, data));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  return (
+    <details className="rounded border border-port-border p-2 text-xs">
+      <summary className="cursor-pointer">Sections · {score.bars} bars · tempo and meter</summary>
+      <fieldset disabled={disabled} className="mt-2 min-w-0 space-y-2">
+        <p>Use source bars 1–{original.bars}. Each section plays its note starts, stretches the pattern to the new meter and changes tempo once per bar.</p>
+        {sections.map((section, index) => (
+          <div key={index} className="space-y-2 border-t border-port-border pt-2">
+            <div className="flex flex-wrap gap-1">
+              <input className={`${FIELD_CLASS} min-w-0 flex-1`} maxLength={64} aria-label={`Section ${index + 1} name`} value={section.name}
+                onChange={(e) => set(index, { name: e.target.value })} />
+              <button className={GHOST_BTN} type="button" disabled={!index} onClick={() => move(index, -1)}>Earlier</button>
+              <button className={GHOST_BTN} type="button" disabled={index === sections.length - 1} onClick={() => move(index, 1)}>Later</button>
+              <button className={GHOST_BTN} type="button" disabled={sections.length >= 256} onClick={() => insert(index + 1, { ...section })}>Duplicate</button>
+              <button className={GHOST_BTN} type="button" disabled={sections.length === 1} onClick={() => setSections(sections.filter((_, i) => i !== index))}>Remove</button>
+            </div>
+            <div className="grid grid-cols-2 gap-1 @lg:grid-cols-5">
+              {fields.map(([key, label, min, max]) => (
+                <label key={key} className="min-w-0">{label}
+                  <input className={FIELD_CLASS} type="number" min={min} max={key === 'from' || key === 'to' ? original.bars : max}
+                    value={key === 'from' ? section.from + 1 : section[key] ?? original[key === 'endBpm' ? 'bpm' : key]}
+                    onChange={(e) => set(index, { [key]: Number(e.target.value) - (key === 'from' ? 1 : 0) })} />
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          {!score.sections && loop && <button className={GHOST_BTN} type="button" onClick={() => insert(sections.length, create(...loop, 'Reprise'))}>Append selected loop</button>}
+          <button className={PRIMARY_BTN} type="button" onClick={() => apply(sections)}>Apply arrangement</button>
+          {data.sections && <button type="button" className={GHOST_BTN} onClick={() => apply(null)}>Restore source order</button>}
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </fieldset>
+    </details>
+  );
+}

@@ -351,6 +351,11 @@ export const FIXTURE_OWNERS = [
     tests: ['server/services/promptSections/reviewLifecycleMatrix.test.js'],
   },
   {
+    re: /^server\/test\/fixtures\/prompt-surface\/(?:surfaces\.json|prompts\/[^/]+\.txt|tools\/[^/]+\.json)$/,
+    dir: 'server/test/fixtures/prompt-surface',
+    tests: ['server/test/guards/repo.guard.test.js'],
+  },
+  {
     re: /^scripts\/ml\/ltx25_cuda_currency\.py$/,
     dir: 'scripts/ml',
     fileRe: /^ltx25_cuda_currency\.py$/,

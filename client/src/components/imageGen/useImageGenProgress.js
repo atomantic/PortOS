@@ -96,12 +96,14 @@ export function useImageGenProgress() {
     const stopGenProgress = subscribeSocketEvent('image-gen:progress', onProgress);
     const stopGenCompleted = subscribeSocketEvent('image-gen:completed', onCompleted);
     const stopGenFailed = subscribeSocketEvent('image-gen:failed', onFailed);
+    const stopGenCanceled = subscribeSocketEvent('image-gen:canceled', onDone('canceled'));
     const stopReconcile = subscribeSocketReconcile(onReconnect);
     return () => {
       stopGenStarted();
       stopGenProgress();
       stopGenCompleted();
       stopGenFailed();
+      stopGenCanceled();
       stopReconcile();
     };
   }, [reconcile]);
@@ -126,7 +128,7 @@ export function useImageGenProgress() {
     setProgress(null);
   }, []);
 
-  // Resolves when `jobId` ends: { status: 'completed' | 'failed', event }, or
+  // Resolves when `jobId` ends: { status: 'completed' | 'failed' | 'canceled', event }, or
   // { status: 'unknown' } when a reconnect finds it gone.
   const follow = useCallback((jobId) => new Promise((resolve) => {
     const outcome = outcomesRef.current.get(jobId);

@@ -1,0 +1,65 @@
+/** Apply a Synth studio edit line to validated notes without executing authored code on the page. */
+import { arrangeScore } from './songSynthArrangement.js';
+import { validateSongSynthScore } from './songSynthScore.js';
+
+const MARKER = '// @synth-studio ';
+
+export function readStudio(source) {
+  const line = source?.trimEnd().split('\n').at(-1);
+  if (!line?.startsWith(MARKER)) return {};
+  const data = JSON.parse(line.slice(MARKER.length));
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Expected a studio settings object.');
+  return data;
+}
+
+export function writeStudio(source, settings) {
+  const lines = source.trimEnd().split('\n');
+  if (lines.at(-1).startsWith(MARKER)) lines.pop();
+  if (Object.keys(settings).length) lines.push(MARKER + JSON.stringify(settings));
+  return lines.join('\n');
+}
+
+export function validateStudioScore(raw, source) {
+  const checked = validateSongSynthScore(raw);
+  if (!checked.ok) return checked;
+  try {
+    const { patches = [], sections } = readStudio(source);
+    if (!Array.isArray(patches) || patches.length > 64) throw new Error('Expected at most 64 layer patches.');
+    if (!patches.length && sections === undefined) return checked;
+    for (const patch of patches) {
+      const track = checked.score.tracks.find(({ name }) => name === patch.track);
+      const layer = Number.isInteger(patch.layer) && track?.layers[patch.layer];
+      if (!layer) throw new Error('A studio patch targets a missing layer.');
+      for (const [name, curve] of Object.entries(patch.curves ?? {})) {
+        if (!['volume', 'buslpf', 'delay', 'room'].includes(name)) throw new Error('Unknown automation destination.');
+        layer.bus[name] = { curve, bars: checked.score.bars };
+      }
+      for (const [name, value] of Object.entries(patch.effects ?? {})) {
+        if (!['chorus', 'saturate', 'wow'].includes(name) || !Number.isFinite(value)) throw new Error('Invalid inspector effect.');
+        layer.bus[name] = value;
+      }
+      if (patch.voice && Object.keys(patch.voice).some((key) => !['attack', 'decay', 'sustain', 'release', 'lpf', 'pan', 'morph', 'damping', 'gain'].includes(key))) throw new Error('Unknown voice parameter.');
+      if (patch.notes && Object.keys(patch.notes).some((key) => !Object.hasOwn(layer.notes, key) || !/^\d+$/.test(key))) throw new Error('A patched note is missing.');
+      for (const [index, note] of layer.notes.entries()) {
+        const edit = patch.notes?.[index];
+        if (edit && (edit.at !== note.t || edit.pitch !== note.n)) throw new Error('The original note changed. Reset its studio patch before editing this pattern.');
+        if (patch.sound) note.s = patch.sound;
+        if (edit?.n !== undefined) note.n = edit.n;
+        if (edit?.d !== undefined) note.d = edit.d;
+        if (edit?.t !== undefined) {
+          if (edit.t >= checked.score.seconds) throw new Error('Move the note inside the song.');
+          note.t = edit.t;
+        }
+        note.p = { ...note.p, ...patch.voice, ...(edit?.velocity === undefined ? {} : { velocity: edit.velocity }) };
+        note.studioIndex = index;
+      }
+    }
+    // The edit line is user-controlled just like the iframe result. Rebuild
+    // through the same bounded validator before a worker sees any overrides.
+    const base = validateSongSynthScore(checked.score, true);
+    if (!base.ok || sections === undefined) return base;
+    return { ok: true, original: base.score, score: arrangeScore(base.score, sections) };
+  } catch (error) {
+    return { ok: false, error: 'Studio edits: ' + error.message };
+  }
+}

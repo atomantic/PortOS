@@ -4,7 +4,7 @@
  * the engine. Seeds the panel's duration/instrumental state via callbacks.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import toast from '../ui/Toast';
 import { listMusicEngines, removeAudioModel } from '../../services/apiMusic.js';
@@ -12,30 +12,45 @@ import { resolveEngineModel } from './musicEngineModels.js';
 
 export default function useMusicEngineSelection({ remix, setDurationSec, setDurationMode, setInstrumentalOnly }) {
   const [engines, setEngines] = useState([]);
+  const enginesRef = useRef(engines);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [engineId, setEngineId] = useState('');
+  const engineIdRef = useRef(engineId);
   const [modelId, setModelId] = useState('');
   const mountedRef = useMounted();
+  useEffect(() => { engineIdRef.current = engineId; }, [engineId]);
 
   // Returns the freshly-fetched list as well as storing it: the post-runtime
   // chain below needs the NEW engine record, and reading `engine` off state
   // right after setEngines() would still see the pre-install one.
-  const loadEngines = async () => {
-    const data = await listMusicEngines({ silent: true }).catch(() => null);
-    if (!mountedRef.current) return [];
-    const list = Array.isArray(data?.engines) ? data.engines : [];
-    setEngines(list);
-    setLoading(false);
-    // Default to the first READY engine, else the server default, else the first.
-    if (!engineId && list.length) {
-      const ready = list.find((e) => e.ready);
-      const pick = ready || list.find((e) => e.id === data.defaultEngine) || list[0];
-      setEngineId(pick.id);
+  const loadEngines = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await listMusicEngines({ silent: true });
+      if (!mountedRef.current) return [];
+      const list = Array.isArray(data?.engines) ? data.engines : [];
+      enginesRef.current = list;
+      setEngines(list);
+      setLoadError(null);
+      // Default to the first READY engine, else the server default, else the first.
+      if (!engineIdRef.current && list.length) {
+        const ready = list.find((e) => e.ready);
+        const pick = ready || list.find((e) => e.id === data.defaultEngine) || list[0];
+        engineIdRef.current = pick.id;
+        setEngineId(pick.id);
+      }
+      return list;
+    } catch (error) {
+      if (!mountedRef.current) return enginesRef.current;
+      setLoadError(error);
+      return enginesRef.current;
+    } finally {
+      if (mountedRef.current) setLoading(false);
     }
-    return list;
-  };
+  }, [mountedRef]);
 
-  useEffect(() => { loadEngines(); }, []);
+  useEffect(() => { loadEngines(); }, [loadEngines]);
 
   const engine = useMemo(() => engines.find((e) => e.id === engineId) || null, [engines, engineId]);
   // A native <select> displays its first option while React is applying the
@@ -92,5 +107,5 @@ export default function useMusicEngineSelection({ remix, setDurationSec, setDura
     if (modelId === id) setModelId(engine.defaultModelId || '');
   };
 
-  return { engines, loading, engineId, setEngineId, modelId, setModelId, engine, selectedModelId, loadEngines, handleRemoveModel };
+  return { engines, loading, loadError, engineId, setEngineId, modelId, setModelId, engine, selectedModelId, loadEngines, handleRemoveModel };
 }

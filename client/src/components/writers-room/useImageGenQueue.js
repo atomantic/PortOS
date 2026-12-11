@@ -186,11 +186,13 @@ export default function useImageGenQueue() {
     const stopGenProgress = subscribeSocketEvent('image-gen:progress', onProgress);
     const stopGenCompleted = subscribeSocketEvent('image-gen:completed', onCompleted);
     const stopGenFailed = subscribeSocketEvent('image-gen:failed', onFailed);
+    const stopGenCanceled = subscribeSocketEvent('image-gen:canceled', (data) => applyEvent(data.generationId, { status: 'canceled' }, true));
     return () => {
       stopGenStarted();
       stopGenProgress();
       stopGenCompleted();
       stopGenFailed();
+      stopGenCanceled();
     };
   }, [applyEvent]);
 
@@ -225,7 +227,7 @@ export default function useImageGenQueue() {
 
   // Mark a row as canceling, then issue cancel to the server. On a successful
   // cancel HTTP response, KEEP the row in 'canceling' state and let the
-  // eventual image-gen:failed/completed terminal event prune it via
+  // eventual image-gen terminal event prune it via
   // schedulePrune — that way a still-actively-canceling job stays visible to
   // the user, and the terminal event isn't treated as an orphan (which would
   // otherwise buffer it for 30s in the orphan map).

@@ -209,17 +209,14 @@ export default function useSceneRenderLifecycle({
   // event already raced ahead, settle it now; otherwise register the pending job.
   const trackJob = useCallback((jobId, sceneId, key = null) => {
     if (orphanRef.current.has(jobId)) {
-      const orphan = orphanRef.current.get(jobId);
+      const { outcome, error } = orphanRef.current.get(jobId);
       orphanRef.current.delete(jobId);
       if (key) clearScene(sceneId, key);
       else editJobs(sceneId, (list) => {
         const index = list.findIndex((entry) => !entry.jobId);
         return index === -1 ? list : list.filter((_, i) => i !== index);
       });
-      const failed = typeof orphan === 'object' ? orphan.failed : orphan === 'failed';
-      const outcome = (typeof orphan === 'object' ? orphan.outcome : orphan) || (failed ? 'failed' : 'completed');
-      const error = typeof orphan === 'object' ? orphan.error : undefined;
-      if (failed || outcome === 'failed') {
+      if (outcome === 'failed') {
         markFailed(sceneId, true);
         reportFailure(sceneId, error);
       }
@@ -251,29 +248,16 @@ export default function useSceneRenderLifecycle({
       const job = jobs[i];
       const outcome = job?.status === 'error' ? 'failed' : job?.status;
       if (!['completed', 'failed', 'canceled'].includes(outcome)) return; // still live or unreadable: leave it
-      const sceneId = pendingRef.current.get(jobId);
-      if (!sceneId) return; // the live event settled it while we were fetching
-      settleRef.current?.({ jobId, error: job.error }, false, outcome);
-      if (outcome === 'failed') {
-        markFailed(sceneId, true);
-        reportFailure(sceneId, job.error);
-      }
+      if (!pendingRef.current.has(jobId)) return; // the live event settled it while we were fetching
+      settleRef.current?.({ jobId, error: job.error }, outcome);
       settled += 1;
     });
     return settled;
-  }, [markFailed, reportFailure]);
+  }, []);
 
   useEffect(() => {
     const onAttach = (data) => cfgRef.current.apply(data);
-    // jobId → pending error-toast timer (running-cancel deferral; see onFailed).
-    const failTimers = new Map();
-    // Unmount/re-run guard for the deferred fail-toast fetch below: cleared in
-    // cleanup so a `getMediaJob` promise still in flight (or a re-arm) can't pop
-    // a "render failed" toast onto whatever page the user navigated to.
-    let mounted = true;
-    // `failed` is the toast bit (an orphan failure still owes its kickoff a
-    // toast); `outcome` is what actually happened, for the batch counter.
-    const settle = (data, failed, outcome) => {
+    const settle = (data, outcome) => {
       const jobId = data?.generationId || data?.jobId;
       if (!jobId) return;
       const sceneId = pendingRef.current.get(jobId);
@@ -282,20 +266,20 @@ export default function useSceneRenderLifecycle({
         // unrelated job). Stash it so a slightly-late registration can
         // reconcile; cap so other pages' renders can't grow this unbounded.
         const orphans = orphanRef.current;
-        orphans.set(jobId, { failed: !!failed, outcome, error: data?.error });
+        orphans.set(jobId, { outcome, error: data?.error });
         evictOldest(orphans, ORPHAN_BUFFER_MAX);
         return;
       }
       pendingRef.current.delete(jobId);
       settleJob(sceneId, jobId);
-      if (failed) {
+      if (outcome === 'failed') {
         markFailed(sceneId, true);
         reportFailure(sceneId, data?.error);
       }
       cfgRef.current.onSettled?.({ jobId, sceneId, outcome });
     };
     settleRef.current = settle;
-    const onCompleted = (data) => settle(data, false, 'completed');
+    const onCompleted = (data) => settle(data, 'completed');
     // started / progress: a tracked job is running; keep the fraction for its card.
     const onRunning = (data) => {
       const jobId = data?.generationId || data?.jobId;
@@ -314,64 +298,8 @@ export default function useSceneRenderLifecycle({
         return list.map((item, i) => (i === index ? { ...item, running: true, progress: nextProgress, retry: nextRetry } : item));
       });
     };
-    // Deferred failure toast for an owned render. A render canceled WHILE RUNNING
-    // reaches us as `failedEvent` (SIGTERM) just before `canceledEvent` — and
-    // before the queue flips the job to 'canceled' — so neither the failed event
-    // nor an immediate status fetch can tell a cancel from a real failure
-    // (#1791/#1796). `canceledEvent` cancels this timer in the common case; if
-    // the timer fires first it re-polls the job and only toasts on a CONFIRMED
-    // terminal failure — a still-'running'/'queued' status means the cancel (or
-    // the failure transition) hasn't landed yet, so it re-polls a bounded number
-    // of times rather than toasting prematurely (the spinner is already cleared,
-    // so giving up silently never strands the UI).
-    const armFailToast = (jobId, sceneId, error, attempt = 0) => {
-      failTimers.set(jobId, setTimeout(() => {
-        failTimers.delete(jobId);
-        if (!mounted) return; // navigated away before the timer fired
-        getMediaJob(jobId)
-          .then((job) => {
-            if (!mounted) return; // unmounted while the status fetch was in flight
-            const status = job?.status;
-            if (status === 'canceled') return; // user cancel — never a failure toast
-            if (status === 'failed' || status === 'error') {
-              markFailed(sceneId, true);
-              reportFailure(sceneId, error || job?.error);
-              return;
-            }
-            if (attempt < 2) armFailToast(jobId, sceneId, error, attempt + 1); // non-terminal: wait, don't toast yet
-          })
-          .catch(() => {
-            if (mounted) {
-              markFailed(sceneId, true);
-              reportFailure(sceneId, error);
-            }
-          });
-      }, 800));
-    };
-    const onFailed = (data) => {
-      const jobId = data?.generationId || data?.jobId;
-      if (!jobId) return;
-      // Only THIS lane's renders surface a failure toast. An OWNED job clears the
-      // spinner silently (settle with failed=false) and defers the toast above so
-      // a running-cancel can retract it. A not-yet-owned job is stashed as an
-      // orphan WITH the failure bit so a fast-fail that raced ahead of its own
-      // kickoff registration is toasted by the kickoff reconciliation; an
-      // unrelated job is simply capped/evicted from the orphan map unseen.
-      const ownedSceneId = pendingRef.current.get(jobId);
-      const owned = !!ownedSceneId;
-      settle(data, !owned, 'failed');
-      if (owned && !failTimers.has(jobId)) armFailToast(jobId, ownedSceneId, data?.error);
-    };
-    // Queued-cancel emits no `failedEvent`; running-cancel emits failed then this.
-    // Either way clear the spinner and cancel any pending failure toast.
-    const onCanceled = (data) => {
-      const jobId = data?.generationId || data?.jobId;
-      if (jobId) {
-        const t = failTimers.get(jobId);
-        if (t) { clearTimeout(t); failTimers.delete(jobId); }
-      }
-      settle(data, false, 'canceled');
-    };
+    const onFailed = (data) => settle(data, 'failed');
+    const onCanceled = (data) => settle(data, 'canceled');
 
     const stopAttach = attachEvent ? subscribeSocketEvent(attachEvent, onAttach) : undefined;
     const stopStarted = startedEvent ? subscribeSocketEvent(startedEvent, onRunning) : undefined;
@@ -386,10 +314,7 @@ export default function useSceneRenderLifecycle({
       stopCompletedEvent();
       stopFailedEvent();
       stopCanceledEvent();
-      mounted = false;
       settleRef.current = null;
-      for (const t of failTimers.values()) clearTimeout(t);
-      failTimers.clear();
     };
   }, [attachEvent, completedEvent, failedEvent, canceledEvent, startedEvent, progressEvent, settleJob, editJobs, markFailed, reportFailure]);
 

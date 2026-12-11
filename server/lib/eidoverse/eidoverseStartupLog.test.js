@@ -1,26 +1,40 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { logEidoverseStartupDeferred } from './eidoverseStartupLog.js';
+import { logEidoverseStartupDeferred, resetEidoverseStartupSetupLog } from './eidoverseStartupLog.js';
 
 describe('logEidoverseStartupDeferred', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    resetEidoverseStartupSetupLog();
+    vi.restoreAllMocks();
+  });
 
-  it('logs the enrollment setup step on stdout with no stack', () => {
+  it('logs each setup transition once on stdout with no stack', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const error = Object.assign(new Error('Enroll the resident'), { code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED' });
-    logEidoverseStartupDeferred(error, { withStack: true });
-    expect(log).toHaveBeenCalledWith('⏭️ Eidoverse presence waits for enrollment');
+    const grant = Object.assign(new Error('Grant required'), { code: 'EIDOVERSE_WORLD_GRANT_REQUIRED' });
+    const enrollment = Object.assign(new Error('Enroll the resident'), { code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED' });
+    const projection = Object.assign(new Error('Projection grant required'), { code: 'EIDOVERSE_WORLD_PROJECTION_GRANT_REQUIRED' });
+
+    logEidoverseStartupDeferred(grant);
+    logEidoverseStartupDeferred(grant);
+    logEidoverseStartupDeferred(enrollment);
+    logEidoverseStartupDeferred(projection);
+    logEidoverseStartupDeferred(grant);
+
+    expect(log.mock.calls).toEqual([
+      ['⏭️ Eidoverse presence waits for access to be granted'],
+      ['⏭️ Eidoverse presence waits for enrollment'],
+      ['⏭️ Eidoverse presence waits for projection access to be granted'],
+      ['⏭️ Eidoverse presence waits for access to be granted'],
+    ]);
     expect(err).not.toHaveBeenCalled();
   });
 
-  it('keeps any other failure on stderr, with the stack when asked', () => {
+  it('keeps unexpected failures on stderr with their stack', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    logEidoverseStartupDeferred(new Error('boom'));
-    expect(err).toHaveBeenCalledWith('⚠️ Eidoverse startup deferred: boom');
-    logEidoverseStartupDeferred(new Error('boom'), { withStack: true });
-    expect(err.mock.calls[1][0]).toBe('⚠️ Eidoverse startup deferred: boom');
-    expect(err.mock.calls[1][1]).toContain('Error: boom');
+    const failure = new Error('boom');
+    logEidoverseStartupDeferred(failure);
+    expect(err).toHaveBeenCalledExactlyOnceWith('⚠️ Eidoverse startup deferred: boom', failure.stack);
     expect(log).not.toHaveBeenCalled();
   });
 });

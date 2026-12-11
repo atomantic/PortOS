@@ -1,3 +1,4 @@
+# Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
 # Bounded depfree regeneration: uv 0.13.7; cutoff 2026-11-25T00:00:00Z; dropped unused peft and direct click pin; retained versions and hashes unchanged.
 # Bounded #17571 regeneration: uv 0.13.7; cutoff 2026-11-07T00:00:00Z; dropped unimported training, TensorBoard, plotting and ModelScope packages; every retained version and hash unchanged.
 # Bounded #16047 regeneration: cutoff 2026-11-07T00:00:00Z; Transformers 5.22.2 only; retained companion versions and artifact hashes.
@@ -554,9 +555,9 @@ diffusers==0.42.1 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
 docopt==0.6.2 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:49b3a825280bd66b3aa83585ef59c4a8c82f2c8a522dbe754a8bc8d08c85c491
     # via num2words
-filelock==4.2.7 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
-    --hash=sha256:31f6f7e3a8b6f0bd89114d30c5d5218ea1cfb63e5c4aa695b7559314a209bc7f \
-    --hash=sha256:d08972bbca2b8767ee552aff877b091dd111ffb1d22de7de885766ea7d719d5e
+filelock==4.3.2 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
+    --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b \
+    --hash=sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3
     # via diffusers, huggingface-hub, torch, -r requirements-acestep-mlx.txt
 fsspec==2026.7.0 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:b57ddbafedfaef7018c1ecab32aa200a9d7ca26b77965f64e48b70061249d279 \

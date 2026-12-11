@@ -19,13 +19,6 @@ vi.mock('../components/ui/Toast', () => ({ default: { error: (...a) => toastErro
 
 const useSceneRenderLifecycle = (await import('./useSceneRenderLifecycle.js')).default;
 
-// An owned failure re-polls the job (800ms timer + fetch) and THEN queues its
-// toast on the batch window, so drain timers, microtasks, then the window.
-const settleFailureToasts = async () => {
-  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-};
-
 const fire = (event, payload) => act(() => { handlers.get(event)?.(payload); });
 
 const IMAGE_CFG = {
@@ -112,10 +105,8 @@ describe('useSceneRenderLifecycle', () => {
     act(() => {
       ['s1', 's2', 's3', 's4'].forEach((id, i) => { result.current.startScene(id); result.current.trackJob(`job-${i}`, id); });
     });
-    // Owned failures re-poll the job before toasting (running-cancel disambiguation).
-    getMediaJob.mockResolvedValue({ status: 'failed' });
     ['job-0', 'job-1', 'job-2', 'job-3'].forEach((id) => fire('image-gen:failed', { generationId: id, error: 'provider quota exceeded' }));
-    await settleFailureToasts();
+    await act(async () => { await vi.runAllTimersAsync(); });
     expect(toastError).toHaveBeenCalledTimes(1);
     expect(toastError).toHaveBeenCalledWith('Frame render failed for 4 scenes (Intro, Verse 1, Chorus, +1 more) — provider quota exceeded');
     vi.useRealTimers();
@@ -149,44 +140,16 @@ describe('useSceneRenderLifecycle', () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  it('an owned failure clears the spinner immediately and toasts only after the re-poll confirms it', async () => {
+  it('an owned failure clears the spinner immediately and joins the batch toast', async () => {
     vi.useFakeTimers();
-    getMediaJob.mockResolvedValue({ status: 'failed' });
     const { result } = renderLane();
     act(() => { result.current.startScene('s1'); result.current.trackJob('job-1', 's1'); });
     fire('image-gen:failed', { generationId: 'job-1' });
-    // Spinner clears at once; toast is deferred pending the re-poll.
     expect(result.current.genScenes.s1).toBeUndefined();
     expect(toastError).not.toHaveBeenCalled();
-    await settleFailureToasts();
-    expect(getMediaJob).toHaveBeenCalledWith('job-1');
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(getMediaJob).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledWith('Frame render failed');
-    vi.useRealTimers();
-  });
-
-  it('a running-cancel (failed then canceled) cancels the deferred toast — no failure toast', async () => {
-    vi.useFakeTimers();
-    getMediaJob.mockResolvedValue({ status: 'canceled' });
-    const { result } = renderLane();
-    act(() => { result.current.startScene('s1'); result.current.trackJob('job-1', 's1'); });
-    fire('image-gen:failed', { generationId: 'job-1' });
-    // The canceled event arrives before the 800ms timer fires and cancels it.
-    fire('image-gen:canceled', { generationId: 'job-1' });
-    await act(async () => { await vi.runAllTimersAsync(); });
-    expect(toastError).not.toHaveBeenCalled();
-    vi.useRealTimers();
-  });
-
-  it('a deferred toast whose re-poll resolves to canceled does not fire (running-cancel disambiguation)', async () => {
-    vi.useFakeTimers();
-    getMediaJob.mockResolvedValue({ status: 'canceled' });
-    const { result } = renderLane();
-    act(() => { result.current.startScene('s1'); result.current.trackJob('job-1', 's1'); });
-    fire('image-gen:failed', { generationId: 'job-1' });
-    // Timer fires before the canceled event; the re-poll sees 'canceled' → stays silent.
-    await act(async () => { await vi.runAllTimersAsync(); });
-    expect(getMediaJob).toHaveBeenCalledWith('job-1');
-    expect(toastError).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 

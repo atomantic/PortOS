@@ -40,7 +40,7 @@ const ADAPTERS = {
     sessionFromLogin: async (bridge, creds) => ({ apiId: creds.apiId, apiHash: creds.apiHash, session: await bridge.exportSession() }),
     credsFromSession: (stored) => (Number.isSafeInteger(stored?.apiId) && typeof stored?.apiHash === 'string' ? { apiId: stored.apiId, apiHash: stored.apiHash } : null),
     pairingError: async (error) => (await import('./telegram.js')).telegramPairingError(error),
-    connectionError: async (error) => (await import('./telegram.js')).telegramConnectionError(error),
+    connectionError: async (error) => error instanceof ServerError ? error.message : (await import('./telegram.js')).telegramConnectionError(error),
   },
   slack: {
     label: 'Slack',
@@ -80,7 +80,7 @@ const ADAPTERS = {
     sessionFromLogin: async (bridge) => ({ session: await bridge.exportSession() }),
     credsFromSession: (stored) => (stored?.type === 'signal' ? {} : null),
     pairingError: (error) => error.code === 'SIGNAL_RUNTIME_UNAVAILABLE' ? error.message : 'Signal pairing failed. Start again and scan the new code.',
-    connectionError: (error) => error.code === 'SIGNAL_RUNTIME_UNAVAILABLE' ? error.message : 'Signal could not connect to its linked device.',
+    connectionError: (error) => (error instanceof ServerError || error.code === 'SIGNAL_RUNTIME_UNAVAILABLE') ? error.message : 'Signal could not connect to its linked device.',
   },
 };
 
@@ -172,7 +172,8 @@ async function finishPairing(account, adapter, entry, creds, result) {
       throw new ServerError('Account not found', { status: 404 });
     }
   } catch (error) {
-    if (['signal', 'whatsapp'].includes(account.type)) {
+    // A refused Signal binding may refer to a device already owned by another account.
+    if (account.type === 'whatsapp' || (account.type === 'signal' && error.status !== 409)) {
       await entry.bridge.logOut().catch(() => console.error('❌ Could not remove an unfinished linked device'));
     }
     await dropBridge(account.id);
@@ -248,6 +249,9 @@ export function pairBridgeAccount(accountId, body) {
     } catch (error) {
       // Telegram codes and passwords can be retried with the same login.
       if (starting || body.step === 'finish') await dropBridge(accountId);
+      if (account.type === 'signal' && error.code === 'SIGNAL_LOGIN_ALREADY_PAIRED') {
+        throw new ServerError(error.message, { status: 409, code: error.code });
+      }
       throw new ServerError(await adapter.pairingError(error), { status: 400, code: 'BRIDGE_PAIRING_FAILED' });
     }
     if (result.step === 'done') return finishPairing(account, adapter, entry, entry.pairing.creds, result);
@@ -343,7 +347,10 @@ async function connectBridge(accountId, attempt) {
   const bridge = await createBridge(account, adapter, creds);
   setStatus(accountId, { status: 'connecting', bridge });
   try {
-    await bridge.connect(stored.session);
+    const bindLogin = (loginKey) => updateBridgeState(accountId, {
+      paired: true, loginKey, reconnect: true,
+    });
+    await bridge.connect(stored.session, bindLogin);
     setStatus(accountId, { status: 'connected', retry: null });
     console.log(`🔗 ${adapter.label} bridge connected for account ${accountId}`);
     return publicStatus(accountId);
