@@ -238,7 +238,7 @@ function useVisualGenSettings(value, stageLabel, { series = null } = {}) {
   const loadFailures = lookups?.failed || [];
 
   const baseBackends = useMemo(
-    () => deriveAvailableBackends(systemSettings, { excludeExternal: true }),
+    () => deriveAvailableBackends(systemSettings),
     [systemSettings],
   );
   const availableBackends = useMemo(() => [AUTO_BACKEND, ...baseBackends], [baseBackends]);

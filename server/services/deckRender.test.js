@@ -48,10 +48,22 @@ describe('renderDeckCards', () => {
     getSettings.mockResolvedValue({ imageGen: { mode: 'local', local: { pythonPath: '/py' } } });
   });
 
-  it('rejects a non-queueable backend before touching the queue', async () => {
+  it('rejects an unconfigured External backend before touching the queue', async () => {
     resolveRenderTargetConfig.mockReturnValue({ mode: 'external', cloud: null });
-    await expect(renderDeckCards('d1', {})).rejects.toMatchObject({ code: 'DECK_EXTERNAL_UNSUPPORTED', status: 400 });
+    await expect(renderDeckCards('d1', {})).rejects.toMatchObject({ code: 'IMAGE_GEN_NOT_CONFIGURED', status: 400 });
     expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('queues External text renders with the destination tag and endpoint binding', async () => {
+    resolveRenderTargetConfig.mockReturnValue({ mode: 'external', cloud: null });
+    getSettings.mockResolvedValue({ imageGen: { external: { sdapiUrl: 'https://example.test' } } });
+    const result = await renderDeckCards('d1', { mode: 'external', onlyMissing: true });
+    expect(result).toMatchObject({ mode: 'external', jobs: [{ jobId: 'job-1' }] });
+    expect(enqueueJob).toHaveBeenCalledOnce();
+    expect(enqueueJob.mock.calls[0][0].params).toMatchObject({
+      mode: 'external', sdTarget: expect.stringMatching(/^[a-f0-9]{64}$/), deckCard: { deckId: 'd1', cardId: 'a' },
+    });
+    expect(resolveLocalImageModel).not.toHaveBeenCalled();
   });
 
   it('queues one tagged local job per renderable card with the composed prompt and stamps the card', async () => {

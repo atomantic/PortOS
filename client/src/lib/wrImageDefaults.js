@@ -36,7 +36,7 @@ export function buildSceneRenderPayload({ prompt, negativePrompt = '', imageCfg 
   return {
     prompt,
     negativePrompt,
-    modelId: imageCfg.modelId,
+    ...(imageCfg.mode === IMAGE_GEN_MODE.EXTERNAL ? {} : { modelId: imageCfg.modelId }),
     mode: imageCfg.mode,
     width: imageCfg.width,
     height: imageCfg.height,
@@ -61,7 +61,7 @@ export function readWrImageSettings(settings, availableBackends = null) {
     : grokEnabled ? IMAGE_GEN_MODE.GROK
       : agyEnabled ? IMAGE_GEN_MODE.AGY : WR_IMAGE_DEFAULTS.mode;
   let mode = stored.mode || defaultMode;
-  if (Array.isArray(availableBackends) && availableBackends.length > 0
+  if (mode !== IMAGE_GEN_MODE.EXTERNAL && Array.isArray(availableBackends) && availableBackends.length > 0
       && !availableBackends.some((b) => b.id === mode)) {
     mode = availableBackends[0].id;
   }

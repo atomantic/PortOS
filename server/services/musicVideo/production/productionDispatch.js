@@ -30,6 +30,7 @@ import { withMusicVideoStyle } from '../styleReferences.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveGalleryImage, resolveImageInputPath } from '../../../lib/pathSafety.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
+import { IMAGE_GEN_MODE } from '../../../lib/generationModes.js';
 import { falSceneTake, falTakeRequestFields, grokCoverage, runwaySceneTake, runwayTakeRequestFields, shotRequestSpanSec } from '../../../lib/musicVideo/musicVideoShotTiming.js';
 import { sourceClipNeedSec } from '../../../lib/musicVideo/musicVideoSourceTake.js';
 import { authoredShotPrompt, musicVideoFrameModelInput } from '../../../lib/musicVideo/musicVideoShotPrompt.js';
@@ -129,9 +130,10 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
     // Stamp the references this enqueue sends. The hook must not re-read Casting when the job finishes.
     musicVideo: { ...tag, castInputs: castInputsFromReferences(scene, sent), frameDependencies: captureImageFrameDependencies(project, scene, { slot: tag.slot === 'end' ? 'end' : 'start' }) },
   };
-  const baseParams = resolved.cloud
-    ? { ...resolved.cloud.jobParams, ...common }
-    : { pythonPath: settings.imageGen?.local?.pythonPath || null, modelId: localModel?.id || route.model, ...common };
+  const localParams = route.mode === IMAGE_GEN_MODE.LOCAL
+    ? { pythonPath: settings.imageGen?.local?.pythonPath || null, modelId: localModel?.id || route.model }
+    : {};
+  const baseParams = { ...(resolved.cloud?.jobParams || localParams), ...common };
   const styled = await withMusicVideoStyle(project, baseParams, route.mode, localModel?.id || resolved.cloud?.modelId || route.model, settings);
   const { applyContinuityText, continuityForRender, selectContinuityReferences } = await import('../../continuityAudit/renderInputs.js');
   const continuity = await continuityForRender({ kind: 'music-video', id: project.id, shotId: scene.sceneId });
@@ -142,10 +144,14 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   if (additionalPaths.some(path => !path)) {
     throw new ServerError('A continuity reference still is missing from the image gallery', { status: 409, code: 'PRODUCTION_FRAME_REFERENCE_MISSING' });
   }
-  const params = applyContinuityText(styled, continuity?.chips, continuityFiles);
+  let params = applyContinuityText(styled, continuity?.chips, continuityFiles);
   if (additionalPaths.length) {
     params.referenceImagePaths = [...styledReferences, ...additionalPaths];
     params.referenceImageStrengths = [...(styled.referenceImageStrengths ?? names.map(() => 1)), ...additionalPaths.map(() => 1)];
+  }
+  if (route.mode === IMAGE_GEN_MODE.EXTERNAL) {
+    const { externalImageJobParams } = await import('../../imageGen/external.js');
+    params = externalImageJobParams(settings, params);
   }
   await guardRevision(tag, 'image');
   if (tag.productionRunId) {

@@ -74,11 +74,9 @@ const applyWorldStyle = (prompt, world, series = null) => {
 // (Sprite renders use the equivalent `resolveQueueImageMode` ladder in
 // imageGen/modes.js — #2896 hoisted that one first; this is the wider
 // param-assembly consolidation from #2881.)
-// An i2i render ("use proof as base", a reference page, a refine pass) walks
-// this same ladder — every queueable backend accepts an input image, so there
-// is nothing for it to skip. #3243 added an `edit` flag here to route redraws
-// away from Agy; Agy's tool does take input images, so the flag is gone.
-const resolveMode = (options, settings, series = null) => pickUsableMode(settings, [
+// An explicit External request stays pinned so enqueue can report missing setup or unsupported inputs.
+const resolveMode = (options, settings, series = null) => options.mode === IMAGE_GEN_MODE.EXTERNAL
+  ? IMAGE_GEN_MODE.EXTERNAL : pickUsableMode(settings, [
   options.mode,
   ...imageModeCandidates(settings, RENDER_TARGET.PIPELINE_VISUAL, series),
 ]);
@@ -262,8 +260,7 @@ const enqueueImageJob = async ({ prompt, world, settings, options, mode, owner, 
     // "use proof as base" for a final render) we forward it to the active
     // backend. Local mflux uses it as `--image-path`; codex attaches it via
     // the CLI's `-i` flag and routes it to gpt-image-2's image-edit mode.
-    // The external SD-API backend has no i2i wiring and drops both fields
-    // at the dispatcher.
+    // The External queue parameter builder refuses conditioning.
     ...(options.initImagePath ? { initImagePath: options.initImagePath } : {}),
     ...(Number.isFinite(options.initImageStrength) ? { initImageStrength: options.initImageStrength } : {}),
     // Character LoRAs resolved by applyCharacterLorasToRender — only the
@@ -296,9 +293,12 @@ const enqueueImageJob = async ({ prompt, world, settings, options, mode, owner, 
       status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL',
     });
   }
+  const external = mode === IMAGE_GEN_MODE.EXTERNAL
+    ? (await import('../imageGen/external.js')).externalImageJobParams(settings, baseParams)
+    : null;
   const params = cloud
     ? { ...cloud.jobParams, cleanC2PA, denoise, ...baseParams }
-    : {
+    : external ? { ...external, cleanC2PA, denoise } : {
       pythonPath: settings.imageGen?.local?.pythonPath || null,
       modelId: localModel.id,
       cleanC2PA,

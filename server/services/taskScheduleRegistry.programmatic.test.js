@@ -118,10 +118,11 @@ describe('programmatic scheduled handlers — shipped params', () => {
     // belongs, an unbounded batch size where the cap belongs, or a backend that
     // batch rendering rejects downstream.
     expect(sanitizeTaskMetadata({
-      universeId: '../../etc', scope: 'nonsense', depth: 'deep', maxEntries: 5000, mode: 'external',
+      universeId: '../../etc', scope: 'nonsense', depth: 'deep', maxEntries: 5000, mode: 'unknown',
     })).toBeNull();
     expect(sanitizeTaskMetadata({ universeId: 'u1', scope: 'canon', depth: 'core', maxEntries: 5, mode: 'codex' }))
       .toEqual({ universeId: 'u1', scope: 'canon', depth: 'core', maxEntries: 5, mode: 'codex' });
+    expect(sanitizeTaskMetadata({ mode: 'external' })).toEqual({ mode: 'external' });
     // 'all' is a value, not an absence — it must survive.
     expect(sanitizeTaskMetadata({ universeId: 'all' })).toEqual({ universeId: 'all' });
   });

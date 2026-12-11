@@ -238,7 +238,7 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     // image config to defaults — overwriting the user's real configuration because a
     // request happened to fail. Leave all three at their last-known-good values instead.
     if (settings !== FETCH_FAILED) {
-      const backends = deriveAvailableBackends(settings, { excludeExternal: true });
+      const backends = deriveAvailableBackends(settings);
       setAvailableBackends(backends);
       const saved = settings?.imageGen?.mode;
       setDefaultMode(backends.find((backend) => backend.id === saved)?.id || backends[0]?.id || IMAGE_GEN_MODE.LOCAL);

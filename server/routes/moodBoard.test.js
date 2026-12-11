@@ -299,7 +299,7 @@ describe('mood-board generate routes', () => {
     expect(res.status).toBe(202);
     expect(startGenerateJob).toHaveBeenCalledWith('example', expect.objectContaining({ ...body, count: 1 }), { hasHostControl: false });
     startGenerateJob.mockClear();
-    for (const invalid of [{ count: 5 }, { render: { width: 3840, height: 3840 } }, { render: { mode: 'external' } }, { requestId: '' }, { hasHostControl: true }]) {
+    for (const invalid of [{ count: 5 }, { render: { width: 3840, height: 3840 } }, { render: { mode: 'unknown' } }, { requestId: '' }, { hasHostControl: true }]) {
       expect((await request(makeApp()).post('/api/mood-boards/example/generate').send({ ...body, ...invalid })).status).toBe(400);
     }
     expect(startGenerateJob).not.toHaveBeenCalled();

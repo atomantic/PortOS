@@ -485,7 +485,7 @@ function RenderBackendSection({ ability, generation, patchForm }) {
   // hide) — a pin for a currently-disabled backend must stay visible and editable,
   // otherwise the user can't tell why their choice stopped applying.
   const availableIds = useMemo(
-    () => new Set(deriveAvailableBackends(settings, { excludeExternal: true }).map((b) => b.id)),
+    () => new Set(deriveAvailableBackends(settings).map((b) => b.id)),
     [settings],
   );
 

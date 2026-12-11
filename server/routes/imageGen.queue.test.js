@@ -63,6 +63,22 @@ describe('Image Gen queue lifecycle', () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
+  it('binds the saved Music Video External pin and refuses unsupported LoRAs before dispatch', async () => {
+    const { getProject } = await import('../services/musicVideo/projects.js');
+    const project = { imageMode: 'external', mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }] };
+    getProject.mockResolvedValueOnce(project);
+    const { getSettings } = await import('../services/settings.js');
+    getSettings.mockResolvedValueOnce({ imageGen: { mode: 'local' } });
+    const missing = await api.post(`${base}/generate`).send({ prompt: 'A synthetic scene', musicVideo: { projectId: 'mv-example', sceneId: 's1' } });
+    expect(missing.body.code).toBe('IMAGE_GEN_NOT_CONFIGURED');
+    const unsupported = await api.post(`${base}/generate`).send({
+      prompt: 'A synthetic scene', mode: 'external', loraFilenames: ['example.safetensors'],
+    });
+    expect(unsupported.body.code).toBe('EXTERNAL_IMAGE_INPUT_UNSUPPORTED');
+    expect(mediaJobQueue.listJobs({ kind: 'image' })).toEqual([]);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
   it('serializes external requests off the GPU, isolates previews and aborts only the running request', async () => {
     const requests = [];
     const previews = [];

@@ -142,13 +142,13 @@ export const nearestAgyAspectRatio = (width, height) => nearestAspectRatio(width
 /**
  * Resolve the queue-capable image mode for a render request: the per-request override
  * (only when that backend is enabled), else the saved dispatcher default, else the first
- * enabled cloud backend in CLOUD_IMAGE_GEN_MODES order → local. External never queues.
- * No separate edit-mode ladder: every queueable backend accepts input images.
+ * enabled cloud backend in CLOUD_IMAGE_GEN_MODES order → local. External
+ * stays exact so callers can report a missing endpoint or unsupported inputs.
  */
 export function resolveQueueImageMode(requested, settings) {
   const cloudEnabled = (mode) => CLOUD_IMAGE_GEN_MODES.includes(mode) && settings?.imageGen?.[mode]?.enabled === true;
   if (cloudEnabled(requested)) return requested;
-  if (requested === IMAGE_GEN_MODE.LOCAL) return IMAGE_GEN_MODE.LOCAL;
+  if (requested === IMAGE_GEN_MODE.LOCAL || requested === IMAGE_GEN_MODE.EXTERNAL) return requested;
   const settingsMode = settings?.imageGen?.mode;
   if (cloudEnabled(settingsMode)) return settingsMode;
   if (settingsMode === IMAGE_GEN_MODE.LOCAL) return IMAGE_GEN_MODE.LOCAL;

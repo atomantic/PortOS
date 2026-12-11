@@ -10567,6 +10567,7 @@
        "gemini",
        "higgsfield",
        "google",
+       "external",
        "reactor"
       ]
      },
@@ -10649,6 +10650,7 @@
        "gemini",
        "higgsfield",
        "google",
+       "external",
        "reactor"
       ]
      },

@@ -17,7 +17,7 @@ import { FACE_SHEET_ANGLE_TEMPLATE } from '../../../lib/faceSheetAngleTemplate.j
 import { atomicWrite } from '../../../lib/fileCore.js';
 import { basename, extname } from 'path';
 import { ServerError } from '../../../lib/errorHandler.js';
-import { QUEUEABLE_IMAGE_MODES } from '../../../lib/generationModes.js';
+import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../../lib/generationModes.js';
 import { resolveGalleryImage, resolveImageRef, resolveTemplateAsset } from '../../../lib/pathSafety.js';
 import { musicVideoReferenceCapacity } from '../../../lib/musicVideo/musicVideoConditioning.js';
 import { mediaRecoveryPending } from '../../../lib/mediaRecoveryActivity.js';
@@ -353,6 +353,10 @@ export async function imageJobParams(settings, route, common) {
   if (resolved.mode !== route.mode) throw new ServerError(`The ${route.mode} image backend is not available`, { status: 409, code: 'CAST_SETS_ROUTE_UNAVAILABLE' });
   if (resolved.cloud && !resolved.cloud.enabled) throw resolved.cloud.disabledError;
   const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, route.mode);
+  if (route.mode === IMAGE_GEN_MODE.EXTERNAL) {
+    const { externalImageJobParams } = await import('../../imageGen/external.js');
+    return externalImageJobParams(settings, { ...common, cleanC2PA, denoise });
+  }
   const local = resolved.cloud ? null : resolveLocalImageModel(settings, { modelId: route.model || undefined });
   const capacity = musicVideoReferenceCapacity(route.mode, { modelId: resolved.cloud?.modelId || route.model, localModel: local?.selectedModel });
   if (common.referenceImagePaths?.length && !capacity) throw new ServerError('The selected image renderer cannot use the Cast & Sets reference images', { status: 409, code: 'CAST_SETS_ROUTE_INELIGIBLE' });

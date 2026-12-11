@@ -75,6 +75,23 @@ describe('storyboard clip audio', () => {
 });
 
 describe('production scene dispatch (#9066)', () => {
+  it('queues External text frames and refuses references or missing setup before submission', async () => {
+    const route = { kind: 'image', mode: 'external', model: null };
+    const configured = { imageGen: { external: { sdapiUrl: 'https://example.test' } } };
+    const textProject = { ...project, visualSpec: { references: [] } };
+    const dispatch = (inputProject, config) => dispatchProductionStep({
+      stepKind: 'frame', project: inputProject, scene, route, tag, settings: config,
+    });
+    await expect(dispatch(project, configured)).rejects.toMatchObject({ code: 'PRODUCTION_ROUTE_INELIGIBLE' });
+    await expect(dispatch(textProject, settings)).rejects.toMatchObject({ code: 'IMAGE_GEN_NOT_CONFIGURED' });
+    expect(enqueueJob).not.toHaveBeenCalled();
+
+    await expect(dispatch(textProject, configured)).resolves.toEqual({ jobId: 'job-image' });
+    const { params } = enqueueJob.mock.calls[0][0];
+    expect(params).toMatchObject({ mode: 'external', sdTarget: expect.stringMatching(/^[a-f0-9]{64}$/), musicVideo: tag });
+    expect(params).not.toHaveProperty('pythonPath');
+  });
+
   it('enqueues a frame on the chosen cloud route with the step tag and the conditioning references', async () => {
     await dispatchProductionStep({ stepKind: 'frame', project, scene, route: { kind: 'image', mode: 'codex', model: null }, tag, settings });
     const { kind, params, owner } = enqueueJob.mock.calls[0][0];

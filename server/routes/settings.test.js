@@ -1063,11 +1063,16 @@ describe('Settings routes — renderDefaults slice (#3231)', () => {
     expect(res.body.renderDefaults['universe-bible'].futureField).toBe('x');
   });
 
-  it('rejects a non-queueable backend and a shell-syntax model id', async () => {
+  it('persists the External render pin and rejects a non-queueable backend and shell-syntax model id', async () => {
     const external = await request(buildApp())
       .put('/api/settings')
-      .send({ renderDefaults: { 'universe-bible': { imageMode: 'external' } } });
-    expect(external.status).toBe(400);
+      .send({ renderDefaults: { 'music-video': { imageMode: 'external' } } });
+    expect(external.status).toBe(200);
+    expect(external.body.renderDefaults['music-video']).toEqual({ imageMode: 'external' });
+    const unknown = await request(buildApp())
+      .put('/api/settings')
+      .send({ renderDefaults: { 'universe-bible': { imageMode: 'unknown' } } });
+    expect(unknown.status).toBe(400);
     const shell = await request(buildApp())
       .put('/api/settings')
       .send({ renderDefaults: { 'universe-bible': { imageModel: 'x; rm -rf /' } } });

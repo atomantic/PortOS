@@ -17,7 +17,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { autoCleanGeneratedImage } from '../../lib/imageClean.js';
 import { imageGenEvents } from '../imageGenEvents.js';
-import { IMAGE_GEN_MODE } from './modes.js';
+import { IMAGE_GEN_MODE, configuredSdUrl } from '../../lib/generationModes.js';
 import { writeLocalImageSidecarIfMissing } from './imageRecords.js';
 
 const PROGRESS_POLL_INTERVAL = 500;
@@ -38,12 +38,22 @@ export function validateSdUrl(rawUrl) {
 
 // Bind delayed jobs to the selected origin without persisting a private URL in
 // the queue. A settings change must not send a pending prompt to a different host.
-export function configuredSdUrl(settings) {
-  return settings?.imageGen?.external?.sdapiUrl || settings?.imageGen?.sdapiUrl || null;
-}
+export { configuredSdUrl };
 
 export function sdTarget(url) {
   return createHash('sha256').update(validateSdUrl(url)).digest('hex');
+}
+
+export function externalImageJobParams(settings, params) {
+  if (params.initImagePath || params.initImageFile || params.referenceImagePaths?.length
+    || params.referenceImageFiles?.length || params.loraPaths?.length || params.loraFilenames?.length) {
+    throw new ServerError('External image generation supports text-to-image only. Remove input images and LoRAs or choose another backend.', {
+      status: 400, code: 'EXTERNAL_IMAGE_INPUT_UNSUPPORTED',
+    });
+  }
+  const jobParams = { ...params, mode: IMAGE_GEN_MODE.EXTERNAL, sdTarget: sdTarget(configuredSdUrl(settings)) };
+  delete jobParams.sdapiUrl;
+  return jobParams;
 }
 
 async function detectModel(baseUrl, signal) {

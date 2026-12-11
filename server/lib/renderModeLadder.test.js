@@ -113,12 +113,14 @@ describe('isModeUsable (leaf boundary)', () => {
   // re-export; this is a minimal smoke test that imports it directly from the
   // dependency-free leaf, which has no `resolveCloudProviderConfig` to call —
   // it derives usability from `QUEUEABLE_IMAGE_MODES` + the enable toggle only.
-  it('local is always usable, cloud modes are gated on their enable toggle, external never is', () => {
+  it('local is always usable, hosted modes require opt-in and External requires an HTTP endpoint', () => {
     const settings = settingsWith({ codex: { enabled: true }, grok: { enabled: false } }, {});
     expect(isModeUsable(settings, IMAGE_GEN_MODE.LOCAL)).toBe(true);
     expect(isModeUsable(settings, IMAGE_GEN_MODE.CODEX)).toBe(true);
     expect(isModeUsable(settings, IMAGE_GEN_MODE.GROK)).toBe(false);
     expect(isModeUsable(settings, IMAGE_GEN_MODE.EXTERNAL)).toBe(false);
+    expect(isModeUsable({ imageGen: { external: { sdapiUrl: 'https://example.test' } } }, IMAGE_GEN_MODE.EXTERNAL)).toBe(true);
+    expect(isModeUsable({ imageGen: { sdapiUrl: 'ftp://example.test' } }, IMAGE_GEN_MODE.EXTERNAL)).toBe(false);
   });
 });
 

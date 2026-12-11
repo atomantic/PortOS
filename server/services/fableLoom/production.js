@@ -599,6 +599,11 @@ async function prepareImageJob(run, asset) {
   if (mode === IMAGE_GEN_MODE.LOCAL) {
     return finalizeLocalImageJob({ mode, settings, provisionalModel, requestedModel, conditioned, replayInputs, shared });
   }
+  if (mode === IMAGE_GEN_MODE.EXTERNAL) {
+    const { externalImageJobParams } = await import('../imageGen/external.js');
+    const params = applyImageVisualProfile({ ...shared, initImagePath: replayInputs?.init }, conditioned?.visualProfile);
+    return { kind: 'image', provider: mode, modelId: null, modelRevision: null, params: externalImageJobParams(settings, params) };
+  }
   return finalizeCloudImageJob({ mode, cloud, capability, effort: run.render.effort, conditioned, replayInputs, shared });
 }
 

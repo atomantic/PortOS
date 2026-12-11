@@ -232,17 +232,13 @@ describe('isModeUsable', () => {
     expect(isModeUsable(s, IMAGE_GEN_MODE.AGY)).toBe(true);
   });
 
-  it('always allows local and never allows the non-queueable external backend', () => {
+  it('always allows local and requires a configured endpoint for External', () => {
     expect(isModeUsable(settingsWith({}), IMAGE_GEN_MODE.LOCAL)).toBe(true);
     expect(isModeUsable(settingsWith({}), IMAGE_GEN_MODE.EXTERNAL)).toBe(false);
     expect(isModeUsable(settingsWith({}), 'nonsense')).toBe(false);
   });
 
-  it('allows every queueable backend for an edit render — all take input images', () => {
-    // Each backend feeds an input image to its own tool: local `--image-path`,
-    // codex `referenced_image_paths`, grok `image_edit.image`, agy
-    // `ImagePaths`. So an i2i render walks this exact ladder with no edit
-    // variant — the sole edit-incapable backend (external) isn't queueable.
+  it('checks availability for the local and hosted edit routes', () => {
     const s = settingsWith({ agy: { enabled: true }, codex: { enabled: true }, grok: { enabled: true } });
     for (const mode of [IMAGE_GEN_MODE.AGY, IMAGE_GEN_MODE.CODEX, IMAGE_GEN_MODE.GROK, IMAGE_GEN_MODE.LOCAL]) {
       expect(isModeUsable(s, mode), `${mode} should be usable for an edit render`).toBe(true);

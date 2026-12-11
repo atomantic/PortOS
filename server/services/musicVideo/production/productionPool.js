@@ -27,7 +27,8 @@
 import { ServerError } from '../../../lib/errorHandler.js';
 import { FAL_IMAGE_FAMILIES, buildFalImageRequest, falImageFamily } from '../../../lib/falImageModels.js';
 import { resolveFalApiKey } from '../../falQueue.js';
-import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../../../lib/generationModes.js';
+import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../../../lib/generationModes.js';
+import { isModeUsable } from '../../../lib/renderModeLadder.js';
 import { musicVideoClipConditioningReferences, musicVideoConditioningReferences, musicVideoReferenceCapacity } from '../../../lib/musicVideo/musicVideoConditioning.js';
 import { MUSIC_VIDEO_AUTOMATION_TOOLS } from '../../../lib/musicVideo/musicVideoAutomation.js';
 import { falSceneTake, isPerformanceScene, performanceBlockedReason, runwaySceneTake } from '../../../lib/musicVideo/musicVideoShotTiming.js';
@@ -181,7 +182,12 @@ async function routeEligibility(route, env) {
   const { settings } = env;
   if (route.kind === 'image') {
     if (!QUEUEABLE_IMAGE_MODES.includes(route.mode)) {
-      return { ok: false, reason: `${describe(route)} renders synchronously and cannot run unattended; choose a queued image backend` };
+      return { ok: false, reason: `${describe(route)} is unavailable; choose a queued image backend` };
+    }
+    if (route.mode === IMAGE_GEN_MODE.EXTERNAL) {
+      return isModeUsable(settings, route.mode)
+        ? { ok: true, reason: null }
+        : { ok: false, reason: 'Configure an HTTP(S) SD API URL in Media Gen Settings → External' };
     }
     if (route.mode === 'local') {
       if (!settings?.imageGen?.local?.pythonPath) return { ok: false, reason: 'The local image runtime is not configured in Settings' };
