@@ -159,9 +159,10 @@ describe.skipIf(!hasFfmpeg)('inspectDownloadedVideo (real ffmpeg synthetic clips
     expect(result.audio.status).toBe('silent');
     expect(result.audio.hasAudioStream).toBe(false);
     expect(result.audio.durationSec).toBeNull();
+    expect(result.audioPreviews).toEqual({ status: 'silent', clips: [] });
   });
 
-  it('reports unreliable_grid distinctly for a steady tone without a rhythmic beat grid', async () => {
+  it('preserves unreliable-grid measurements and stills when audio preview extraction fails, then retries the preview', async () => {
     mkdirSync(PATHS.videos, { recursive: true });
     const clipPath = join(PATHS.videos, 'downloaded-steady-tone.mp4');
     execFileSync('ffmpeg', [
@@ -172,11 +173,28 @@ describe.skipIf(!hasFfmpeg)('inspectDownloadedVideo (real ffmpeg synthetic clips
       clipPath,
     ]);
 
-    const result = await inspectDownloadedVideo(clipPath);
+    const extractAudioPreview = vi.fn().mockRejectedValue(new Error('audio encoder failed'));
+    const result = await inspectDownloadedVideo(clipPath, { extractAudioPreview });
+    expect(extractAudioPreview).toHaveBeenCalledOnce();
+    expect(result.audioPreviews).toEqual({ status: 'failed', clips: [] });
+    expect(result.stills).toHaveLength(4);
+    expect(result.cuts.status).toBe('none');
     expect(result.audio.status).toBe('unreliable_grid');
     expect(result.audio.hasAudioStream).toBe(true);
     expect(result.audio.durationSec).toBeGreaterThan(2.5);
     expect(result.audio.energy.peak).toBeGreaterThan(0);
+
+    const analyzeAudio = vi.fn();
+    const retried = await inspectDownloadedVideo(clipPath, { analyzeAudio });
+    expect(analyzeAudio).not.toHaveBeenCalled();
+    expect(retried.audio).toEqual(result.audio);
+    expect(retried.audioPreviews.status).toBe('ready');
+    expect(retried.audioPreviews.clips).toHaveLength(1);
+
+    extractAudioPreview.mockClear();
+    const cached = await inspectDownloadedVideo(clipPath, { extractAudioPreview });
+    expect(extractAudioPreview).not.toHaveBeenCalled();
+    expect(cached.audioPreviews).toEqual(retried.audioPreviews);
   });
 
   it('reports a failed cut pass distinctly from a completed pass with no cuts', async () => {

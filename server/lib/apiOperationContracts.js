@@ -331,13 +331,13 @@ export const API_OPERATION_CONTRACTS = Object.freeze({
   '/api/devtools/video-download/downloads/:id/analysis': {
     post: {
       summary: 'Analyze a downloaded video locally',
-      description: 'Inspect a downloaded video by downloader ID on demand without invoking a model, altering the download, or publishing media. Returns video geometry, authenticated artifact handles for timestamped stills, scene-cut candidates, and offline audio evidence with distinct measurement states.',
+      description: 'Inspect a downloaded video by downloader ID on demand without invoking a model, altering the download, or publishing media. Returns video geometry, authenticated artifact handles for timestamped stills, scene-cut candidates, offline audio measurements, and audioPreviews with up to two authenticated WAV handles and their source intervals. Audio preview status is ready, silent, unavailable, or failed.',
       parameters: [
         { name: 'id', in: 'path', required: true, schema: zodToOpenApiSchema(videoDownloadIdParamSchema), description: 'Downloaded video ID from the video downloader library' },
       ],
       requestBody: { ...jsonBody(videoDownloadAnalysisBodySchema), required: false },
       responses: {
-        200: { description: 'Local inspection metadata, authenticated artifact handles, scene-cut status, and audio evidence' },
+        200: { description: 'Local inspection metadata, authenticated still and listening sample handles, scene-cut status, and audio measurements' },
         400: { description: 'Invalid download ID or caller-supplied path/body fields', 'x-portos-error-codes': ['VALIDATION_ERROR'] },
         403: { description: 'Operator authority required', 'x-portos-error-codes': ['HOST_CONTROL_FORBIDDEN'] },
         404: { description: 'Downloaded video ID not found or file missing on this machine', 'x-portos-error-codes': ['NOT_FOUND', 'VIDEO_FILE_MISSING'] },

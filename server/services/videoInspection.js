@@ -4,7 +4,7 @@
  *
  * Extracted from `codeAnimation/referenceVideo.js` so Code Animation reference
  * previews and `POST /api/devtools/video-download/downloads/:id/analysis` share
- * one ffmpeg/DSP inspection core. All derived images live under
+ * one ffmpeg/DSP inspection core. All derived media live under
  * `PATHS.videoThumbnails` (regenerable local media derivatives served through
  * the authenticated `/data/video-thumbnails/*` mount).
  */
@@ -12,7 +12,7 @@ import { createHash } from 'crypto';
 import { access, readFile, stat, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { ServerError } from '../lib/errorHandler.js';
-import { ensureDir } from '../lib/fileCore.js';
+import { atomicWrite, ensureDir } from '../lib/fileCore.js';
 import {
   FFMPEG_FRAME_TIMEOUT_MS,
   FFMPEG_SCAN_TIMEOUT_MS,
@@ -26,6 +26,7 @@ import { PATHS } from '../lib/paths.js';
 import { detectVideoSceneCuts, SCENE_CUT_THRESHOLD } from '../lib/videoSceneCuts.js';
 import { encodeReferenceContactSheet } from './htmlComposition/encode.js';
 import { analyzeAudioFile } from './musicVideo/audioAnalysis.js';
+import { inspectVideoAudioPreviews } from './videoInspection/audioPreviews.js';
 
 const DOWNLOAD_KEYFRAME_FRACTIONS = Object.freeze([0.15, 0.5, 0.85]);
 const DEFAULT_MAX_TILES = 48;
@@ -292,6 +293,7 @@ export async function inspectDownloadedVideo(videoPath, {
   extractFrame = extractVideoKeyframe,
   probeAudioPresence = probeVideoAudioPresence,
   analyzeAudio = analyzeAudioFile,
+  extractAudioPreview,
 } = {}) {
   const ffmpeg = providedFfmpeg || await findFfmpeg();
   if (!ffmpeg) {
@@ -315,7 +317,7 @@ export async function inspectDownloadedVideo(videoPath, {
     extractFrame,
   });
 
-  const { meta, sheetName, keyframeNames } = visuals;
+  const { meta, sheetName, keyframeNames, at } = visuals;
   if (!(meta.durationSec > 0) || !(meta.width > 0) || !(meta.height > 0)) {
     throw new ServerError('Downloaded video is unreadable or missing video stream dimensions', {
       status: 422,
@@ -324,14 +326,24 @@ export async function inspectDownloadedVideo(videoPath, {
   }
 
   let audio = await readFile(audioCachePath, 'utf8').then(JSON.parse).catch(() => null);
-  if (!audio || audio.version !== ANALYSIS_CACHE_VERSION || !audio.evidence) {
+  const needsAudioAnalysis = audio?.version !== ANALYSIS_CACHE_VERSION || !audio.evidence;
+  if (needsAudioAnalysis) {
     const hasAudioStream = await probeAudioPresence(videoPath);
     const rawAudio = hasAudioStream === false ? null : await analyzeAudio(videoPath);
     const evidence = summarizeAudioEvidence(rawAudio, { hasAudioStream });
     audio = { version: ANALYSIS_CACHE_VERSION, evidence };
-    if (evidence.status !== 'failed') {
-      await writeFile(audioCachePath, JSON.stringify(audio)).catch(() => {});
-    }
+  }
+  const audioPreviews = await inspectVideoAudioPreviews(videoPath, {
+    ffmpeg, key, at, url: videoThumbnailUrl, durationSec: meta.durationSec,
+    audioStatus: audio.evidence.status, cachedRanges: audio.previewRanges, extract: extractAudioPreview,
+  });
+  // Retry a failed preview independently of the existing tempo/energy evidence.
+  const previewRanges = audioPreviews.status === 'ready' || audioPreviews.status === 'unavailable'
+    ? audioPreviews.clips.map(({ startSec, endSec }) => ({ startSec, endSec }))
+    : undefined;
+  const previewsChanged = previewRanges && JSON.stringify(previewRanges) !== JSON.stringify(audio.previewRanges);
+  if (audio.evidence.status !== 'failed' && (needsAudioAnalysis || previewsChanged)) {
+    await atomicWrite(audioCachePath, { ...audio, previewRanges }).catch(() => {});
   }
 
   const sheetUrl = videoThumbnailUrl(sheetName);
@@ -376,5 +388,6 @@ export async function inspectDownloadedVideo(videoPath, {
     stills,
     cuts: classifySceneCuts(meta.cuts),
     audio: audio.evidence,
+    audioPreviews,
   };
 }
