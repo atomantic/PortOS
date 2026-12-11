@@ -18,6 +18,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/backup',
   'server/lib/catalog',
   'server/lib/codeAnimation',
+  'server/lib/conceptExplorer',
   'server/lib/continuity',
   'server/lib/cos',
   'server/lib/databaseMaintenance',
