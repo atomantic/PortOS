@@ -537,7 +537,7 @@ const ACTION_RUNNERS = {
     });
     return { videoId: jobId };
   },
-  'study-video-style': async ({ row, accountId }) => {
+  'study-video-style': async ({ row, accountId, note }) => {
     // Only a settled download is an artifact; a pending one is handed over as
     // pending so the study waits for it instead of looking for a missing file.
     const videoId = findLastDownload(row, (entry) => entry.status === 'done')?.ref?.videoId || null;
@@ -547,7 +547,7 @@ const ACTION_RUNNERS = {
     // and makes each attempt its own CoS task rather than a duplicate of an earlier one.
     const studyId = randomUUID();
     const { taskId } = await queuePostTask(accountId, row.remote_id, 'study-video-style',
-      buildXSavedStylePrompt({ accountId, remoteId: row.remote_id, sourceUrl: row.source_url, videoId, pendingVideoId, studyId }), PORTOS_APP_ID, { studyId });
+      buildXSavedStylePrompt({ accountId, remoteId: row.remote_id, sourceUrl: row.source_url, videoId, pendingVideoId, studyId, note }), PORTOS_APP_ID, { studyId });
     return { taskId, studyId };
   },
   'add-to-mood-board': async ({ row, input }) => {
@@ -562,7 +562,7 @@ const ACTION_RUNNERS = {
     const { added } = await moodBoards.importXPost(boardId, { url: row.source_url });
     return { boardId, added, created };
   },
-  'research-software': async ({ row, accountId }) => {
+  'research-software': async ({ row, accountId, note }) => {
     const { PORTOS_APP_ID } = await import('../lib/appIdentity.js');
     const quotedPost = row.signals?.quotedPost;
     return queuePostTask(accountId, row.remote_id, 'research-software',
@@ -570,6 +570,7 @@ const ACTION_RUNNERS = {
         accountId,
         remoteId: row.remote_id,
         sourceUrl: row.source_url,
+        note,
         repos: (row.signals?.repos || []).map((repo) => repo.slug),
         quotedPost: quotedPost ? {
           statusId: quotedPost.statusId,
@@ -606,7 +607,7 @@ export async function runSavedPostAction(accountId, remoteId, input, { actor = '
     }
     let failure = null;
     try {
-      entry.ref = await ACTION_RUNNERS[input.action]({ row, accountId, input });
+      entry.ref = await ACTION_RUNNERS[input.action]({ row, accountId, input, note: entry.note });
       entry.status = SETTLED_LATER.has(input.action) ? 'pending' : 'done';
     } catch (error) {
       failure = error;
