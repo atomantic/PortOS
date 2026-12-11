@@ -39,6 +39,7 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `vitest` | 1 | KEEP | test runner | |
 | **Client dependencies** | | | | |
 | `@xterm/xterm` | 1 | KEEP | browser terminal | |
+| `acorn` | 1 | KEEP | `client/src/components/music/strudelFrame.js` | Recovers source locations for Tone.js syntax errors inside the sandbox. Pure JavaScript with no transitive dependencies or install scripts. |
 | `react` | 1 | KEEP | UI | |
 | `react-dom` | 1 | KEEP | UI | |
 | `three` | 1 | KEEP | 3D | |
