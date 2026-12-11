@@ -243,7 +243,7 @@ export const FEATURE_AREAS = Object.freeze([
     navPathPrefixes: ['/media', '/video', '/html-pages', '/code-animation', '/sprites', '/3d'],
     codeGlobs: [
       'server/routes/{image,media,video,htmlPages,htmlComposition,codeAnimation,sprites,threejs,loras,runwayCreative}*',
-      'server/lib/{mediaModels,threejs,codeAnimation}/**',
+      'server/lib/{mediaModels,threejs,codeAnimation,grok}/**',
       'server/lib/codeAnimation*',
       'server/lib/{image,media,video,threejs,sprite,html,lora,flux,runway,higgsfield,grok,fal,photoreal}*',
       'server/services/{image,media,video,htmlPages,codeAnimation,lora,sprite,threejs,runway,higgsfield,fal,grok}*',

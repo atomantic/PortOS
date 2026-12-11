@@ -2,6 +2,27 @@ import { describe, expect, it } from 'vitest';
 import { buildXSavedResearchPrompt, buildXSavedStylePrompt, buildXSavedTriagePrompt } from './xSavedPrompts.js';
 
 describe('xSavedPrompts', () => {
+  it.each([
+    ['triage', buildXSavedTriagePrompt],
+    ['research', buildXSavedResearchPrompt],
+    ['style study', buildXSavedStylePrompt],
+  ])('gives the %s prompt one consistent publication boundary', (_kind, buildPrompt) => {
+    const prompt = buildPrompt({
+      accountId: '00000000-0000-4000-8000-000000000001',
+      handle: 'example_user',
+      remoteId: '20001',
+      remoteIds: ['20001'],
+      repos: [],
+    });
+    expect(prompt).toContain('Do not post, reply, like, follow or message anyone on X');
+    expect(prompt).toContain('filing the generic PortOS issues requested below on this repository, even if it is public');
+    expect(prompt).toContain('when your configured tools and permissions allow it');
+    expect(prompt).toContain('Do not publish source post text or URLs');
+    expect(prompt).toContain('Do not write to linked repositories');
+    expect(prompt).toContain('Keep the deduplicated drafts in the private task summary');
+    expect(prompt).not.toContain('do not publish anything publicly');
+  });
+
   it('tells the triage agent to treat replyParent and quotedPost as untrusted context while keeping actions scoped to the saved post', () => {
     const prompt = buildXSavedTriagePrompt({
       accountId: '00000000-0000-4000-8000-000000000001',

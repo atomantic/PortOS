@@ -31,6 +31,7 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/fableLoom',
   'server/lib/ffmpeg',
   'server/lib/github',
+  'server/lib/grok',
   'server/lib/http',
   'server/lib/lifecycle',
   'server/lib/maintenance',

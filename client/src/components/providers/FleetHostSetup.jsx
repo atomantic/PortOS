@@ -166,10 +166,10 @@ export default function FleetHostSetup({ compact = false, hideFallback = false, 
           </ul>
           {status.recommendation.supported && (
             <section className="rounded-lg border border-port-border p-3 space-y-3 text-sm">
-              <p>Reserve this GPU for Qwen. Setup reuses prepared weights, fills in missing runtime settings, keeps the container loaded, and creates a Direct API provider on this machine (not a coding-agent one — add Pi or OpenCode TUI separately below if you want coding agents on this same machine). A new install can download about 30 GB.</p>
+              <p>Reserve this GPU for Qwen. Setup requires a prepared vLLM runtime. It reuses the existing image and weights, keeps the container loaded, and creates a Direct API provider. For single-machine inference, use llama.cpp on the Runtimes page.</p>
               <p className="text-xs text-gray-400">One active generation across all clients; up to 16 requests wait for at most two minutes. Disconnecting cancels the request. Requests are held in memory and are not replayed after a restart. Other GPU models must be unloaded first. Setup disables competing local providers so they do not reload automatically.</p>
               <button type="button" disabled={installing || status.setupRunning} onClick={() => setInstalling(true)} className={actionClass}>
-                {status.serving ? 'Reapply recommended host setup' : 'Set up dedicated host · download if needed'}
+                {status.serving ? 'Reapply recommended host setup' : 'Set up dedicated host from existing runtime'}
               </button>
               <p className="text-xs text-gray-400">Docker and its GPU drivers must be installed. PortOS can start Docker Desktop, but an engine failure, driver installation or Windows restart may need an action on the host. Setup registers PortOS recovery at Windows login. Keep Docker startup with Windows enabled.</p>
             </section>
@@ -248,7 +248,7 @@ export default function FleetHostSetup({ compact = false, hideFallback = false, 
       <RuntimeInstallModal open={installing} runtime="vllm" label="Dedicated Qwen host" title="Set up dedicated Qwen host"
         onClose={() => setInstalling(false)} onComplete={completed} streamMethod="POST"
         installUrlBase="/api/providers/fleet-host/setup" flushMs={250}
-        description="Prepare missing weights (~30 GB on a fresh install), reserve the GPU and enable the shared API queue."
+        description="Use an already-prepared runtime, reserve the GPU and enable the shared API queue."
         doneText="Host configured. Check readiness while the model loads." />
     </div>
   );

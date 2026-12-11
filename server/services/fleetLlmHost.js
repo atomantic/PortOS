@@ -9,12 +9,12 @@ import { PORTS } from '../lib/ports.js';
 import { PORTOS_ENV_PATH, parseEnvContents, upsertEnvLine, upsertPortosEnvLine } from '../lib/portosEnv.js';
 import { atomicWrite, tryReadFile } from '../lib/fileUtils.js';
 import { commandOutput } from '../lib/commandExists.js';
-import { inspectVllmQwenProject } from '../lib/vllmQwenProject.js';
+import { inspectVllmQwenProject, resolveVllmProjectDir } from '../lib/vllmQwenProject.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { installFleetHostLoginTask, isFleetHostLoginTaskInstalled, removeFleetHostLoginTask } from './fleetLlmStartup.js';
 import { flushFleetHostUsage, getFleetHostUsageLedger, getFleetHostUsageReport, scheduleFleetHostUsagePersist } from './fleetLlmUsage.js';
-import { ensureFleetDockerIntegration } from './fleetLlmDocker.js';
+import { ensureFleetDockerIntegration, projectComposeFiles } from './fleetLlmDocker.js';
 import { probeDocker, resolveDockerCli } from './dockerEngine.js';
 import { createFleetLlmGateway } from './fleetLlmGateway.js';
 import { peerFetch } from '../lib/peerHttpClient.js';
@@ -65,11 +65,11 @@ export function servedModelId(probe) {
   return id || null;
 }
 
-async function readHostEnv() {
-  const project = await inspectVllmQwenProject();
+async function readHostEnv(project) {
+  project ??= await inspectVllmQwenProject();
   const env = parseEnvContents(await readFile(join(project.dir, '.env'), 'utf8'));
   const apiKey = env.get('VLLM_API_KEY');
-  if (!apiKey || apiKey.length < 24) throw new Error('The runtime needs an API key of at least 24 characters. Run recommended setup to configure it.');
+  if (!apiKey || apiKey.length < 24) throw new Error('Set VLLM_API_KEY to an API key of at least 24 characters in the prepared runtime’s .env, then retry.');
   return { project, env, apiKey };
 }
 
@@ -122,12 +122,11 @@ export async function getFleetLlmHostUsage() {
   return getFleetHostUsageReport({ queue: gateway?.status() || null });
 }
 
-/** `-f` arguments for the host's compose invocation: the project file plus PortOS's override when setup wrote one. */
 async function hostComposeFiles(project) {
+  const files = await projectComposeFiles(project);
   const override = join(project.dir, 'compose.portos-host.yaml');
-  return (await tryReadFile(override)) === null
-    ? ['-f', project.composeFile]
-    : ['-f', project.composeFile, '-f', override];
+  if ((await tryReadFile(override)) !== null) files.push('-f', override);
+  return files;
 }
 
 /** Restart the runtime container after the gateway's stall watchdog trips. Throws on failure; the gateway logs it. */
@@ -316,7 +315,7 @@ export async function configureFleetLlmHost({ emit = () => {}, isCancelled = () 
 async function configure({ emit, isCancelled }) {
   const recommendation = recommendFleetLlmHost(await detectSystemCapabilities());
   if (!recommendation.supported) throw new Error(recommendation.reason);
-  const { ensureVllmProjectDir, provisionVllmQwenProject } = await import('./vllmQwenManager.js');
+  const { ensureVllmProjectDir, VLLM_PROVISION_RETIRED } = await import('./vllmQwenManager.js');
   emit('Checking Docker and the prepared model. This setup reserves the GPU for inference.');
   let docker = await commandOutput('docker', ['version', '--format', '{{.Server.Version}}'], { timeoutMs: 5000 });
   if (!docker && process.platform === 'win32') {
@@ -327,11 +326,12 @@ async function configure({ emit, isCancelled }) {
   if (!docker) throw new Error('Docker engine is not responding. Open Docker Desktop and restart the engine, then retry. If its runtime socket is stuck, restart Windows. Prepared weights will be reused.');
   const misplaced = await ensureVllmProjectDir({ emit });
   if (misplaced) throw new Error(misplaced);
-  await ensureFleetDockerIntegration(await inspectVllmQwenProject(), { emit });
-  const prepared = await provisionVllmQwenProject({ emit, isCancelled });
-  if (!prepared.success) throw new Error(prepared.error);
+  // Docker integration wakes the selected WSL distro before we inspect its share.
+  await ensureFleetDockerIntegration({ dir: resolveVllmProjectDir() }, { emit });
   if (isCancelled()) throw new Error('Setup cancelled before starting the model.');
-  const { project, apiKey } = await readHostEnv();
+  const prepared = await inspectVllmQwenProject();
+  if (prepared.hasWeights !== true) throw new Error(VLLM_PROVISION_RETIRED);
+  const { project, apiKey } = await readHostEnv(prepared);
   const probe = await probeOpenAiModels(`${upstream}/v1`, { apiKey, timeoutMs: 3000 });
   if (!probe.reachable) {
     const gpu = await getCudaUtilization({ refresh: true });
@@ -341,23 +341,25 @@ async function configure({ emit, isCancelled }) {
     }
   }
   const envPath = join(project.dir, '.env');
-  let contents = await readFile(envPath, 'utf8');
-  for (const [key, value] of [['SPEC', 'dflash2'], ['PREFIX_CACHE', '1'], ['MAX_SEQS', '1']]) contents = upsertEnvLine(contents, key, value);
-  await atomicWrite(envPath, contents);
-  await chmod(envPath, 0o600).catch((err) => {
-    if (err?.code !== 'ENOENT') console.log(`⚠️ Could not set permissions on vLLM .env (${err?.code || 'error'})`);
-  });
-  // !override replaces the public mapping, rather than appending another.
-  const composeText = await commandOutput('docker', ['compose', '-f', project.composeFile, '--profile', 'single', 'config', '--format', 'json'], { cwd: project.dir, env: { ...process.env, PORT: String(PORTS.VLLM_QWEN) }, timeoutMs: 10000 });
+  const projectFiles = await projectComposeFiles(project);
+  const composeText = await commandOutput('docker', ['compose', ...projectFiles, '--profile', 'single', 'config', '--format', 'json'], { cwd: project.dir, env: { ...process.env, PORT: String(PORTS.VLLM_QWEN) }, timeoutMs: 10000 });
   const compose = JSON.parse(composeText || '{}');
   const image = compose.services?.single?.image;
   if (!image) throw new Error('The prepared compose project has no single-user image.');
   const imageId = await commandOutput('docker', ['image', 'inspect', image, '--format', '{{.Id}}'], { timeoutMs: 10000 });
-  if (!/^sha256:[a-f0-9]{64}$/.test(imageId || '')) throw new Error('The prepared runtime image is missing. Build it with the runtime setup checklist first.');
+  if (!/^sha256:[a-f0-9]{64}$/.test(imageId || '')) throw new Error('The prepared runtime image is missing. Restore the image referenced by the Compose project, then retry.');
+  let contents = await readFile(envPath, 'utf8');
+  // Keep the SPEC checked above so setup never selects an unprepared drafter.
+  for (const [key, value] of [['PREFIX_CACHE', '1'], ['MAX_SEQS', '1']]) contents = upsertEnvLine(contents, key, value);
+  await atomicWrite(envPath, contents);
+  await chmod(envPath, 0o600).catch((err) => {
+    if (err?.code !== 'ENOENT') console.log(`⚠️ Could not set permissions on vLLM .env (${err?.code || 'error'})`);
+  });
+  // !override replaces any earlier port mapping with a private one.
   const override = join(project.dir, 'compose.portos-host.yaml');
   await atomicWrite(override, `services:\n  single:\n    image: ${imageId}\n    ports: !override\n      - "127.0.0.1:${PORTS.VLLM_QWEN}:${PORTS.VLLM_QWEN}"\n    restart: unless-stopped\n`);
   emit('Starting the prepared image with one generation slot and a private runtime port. Cold startup can take 5–7 minutes.');
-  const started = await runStreamingCommand('docker', ['compose', '-f', project.composeFile, '-f', override, '--profile', 'single', 'up', '-d', '--no-deps', '--no-build', '--pull', 'never', 'single'], emit, { cwd: project.dir, env: { PORT: String(PORTS.VLLM_QWEN) }, timeoutMs: 60000 });
+  const started = await runStreamingCommand('docker', ['compose', ...projectFiles, '-f', override, '--profile', 'single', 'up', '-d', '--no-deps', '--no-build', '--pull', 'never', 'single'], emit, { cwd: project.dir, env: { PORT: String(PORTS.VLLM_QWEN) }, timeoutMs: 60000 });
   if (!started.success) throw new Error(started.error);
   const loginTask = await installFleetHostLoginTask();
   if (!loginTask.success) throw new Error('The model started, but Windows login startup could not be configured: ' + loginTask.error);

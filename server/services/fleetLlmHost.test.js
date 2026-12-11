@@ -30,7 +30,7 @@ vi.mock('../lib/cudaCapability.js', () => ({ getCudaUtilization: async () => ({ 
 vi.mock('../lib/tailscale.js', () => ({ getTailscaleStatus: async () => ({ running: true, dnsName: 'host-XXXX.example.ts.net' }) }));
 vi.mock('../lib/fileUtils.js', () => ({ PATHS: { root: '/example' }, atomicWrite: async (path, value) => state.writes.push({ path, value }), tryReadFile: async () => state.enabled }));
 vi.mock('node:fs/promises', () => ({
-  readFile: async () => { if (state.readError) throw state.readError; return 'VLLM_API_KEY=example-api-key-with-32-characters\n'; },
+  readFile: async () => { if (state.readError) throw state.readError; return 'VLLM_API_KEY=example-api-key-with-32-characters\nSPEC=ngram\n'; },
   chmod: async (path, mode) => { state.chmods.push({ path, mode }); },
 }));
 vi.mock('../lib/portosEnv.js', async (original) => {
@@ -42,16 +42,29 @@ vi.mock('./dockerEngine.js', () => ({
   resolveDockerCli: async () => ({ bin: 'docker' }),
   probeDocker: async () => ({ running: true }),
 }));
-vi.mock('../lib/vllmQwenProject.js', () => ({ inspectVllmQwenProject: async () => ({ dir: '/example', composeFile: '/example/compose.yaml', hasWeights: true }) }));
+const buildProject = vi.hoisted(() => ({ inspectVllmQwenProject: vi.fn(async () => ({ dir: '/example', composeFile: '/example/compose.yaml', hasWeights: true })) }));
+vi.mock('../lib/vllmQwenProject.js', () => ({ ...buildProject, resolveVllmProjectDir: () => '/example' }));
 vi.mock('../lib/openAiModelsProbe.js', () => ({ probeOpenAiModels: async () => ({ reachable: true, models: state.servedModels }) }));
 vi.mock('../lib/streamingSpawn.js', () => ({ runStreamingCommand: vi.fn(async () => ({ success: true })) }));
-vi.mock('./vllmQwenManager.js', () => ({ ensureVllmProjectDir: async () => null, provisionVllmQwenProject: async () => ({ success: true }) }));
+vi.mock('./fleetLlmDocker.js', async (original) => ({
+  ...await original(),
+  ensureFleetDockerIntegration: vi.fn(async () => {}),
+}));
+vi.mock('./vllmQwenManager.js', () => ({ ensureVllmProjectDir: async () => null, VLLM_PROVISION_RETIRED: 'legacy HyperQwen provisioning retired' }));
 vi.mock('./provider/providers.js', () => ({ getAllProviders: async () => ({ providers: state.providers }), createProvider: async (record) => state.providers.push(record), updateProvider: async (id, patch) => Object.assign(state.providers.find(p => p.id === id), patch) }));
 vi.mock('./fleetLlmGateway.js', () => ({ createFleetLlmGateway: vi.fn(() => ({ server: { once(_evt, fail) { this.fail = fail; }, on() {}, listen(_port, _host, done) { if (state.listenError) this.fail(state.listenError); else done(); } }, status: () => ({ active: 0, queued: 0 }), close: async () => {} })) }));
 import { configureFleetLlmHost, describeFleetHostError, disableFleetLlmHost, startFleetLlmHost, getFleetLlmHostStatus, getFleetPeerHosts, revealFleetPeerHostKey, stopFleetLlmHost } from './fleetLlmHost.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
+import { ensureFleetDockerIntegration } from './fleetLlmDocker.js';
 beforeEach(async () => { await stopFleetLlmHost(); state.writes = []; state.chmods = []; state.enabled = ''; state.loginTaskRemoved = false; state.providers = []; state.servedModels = ['qwen3.8-27b']; state.peers = []; state.peerResponses.clear(); vi.clearAllMocks(); });
 describe('dedicated host setup workflow', () => {
+  it('refuses to provision an unprepared fleet runtime', async () => {
+    buildProject.inspectVllmQwenProject.mockResolvedValueOnce({ dir: '/example', hasWeights: false });
+    await expect(configureFleetLlmHost()).rejects.toThrow('legacy HyperQwen provisioning retired');
+    expect(runStreamingCommand).not.toHaveBeenCalled();
+    expect(state.writes).toEqual([]);
+  });
+
   it('pins the prepared image, keeps the runtime private and routes only local providers through the queue', async () => {
     state.providers = [
       { id: 'local', vllmBacked: true, endpoint: 'http://127.0.0.1:18020/v1' },
@@ -59,8 +72,11 @@ describe('dedicated host setup workflow', () => {
       { id: 'lmstudio', enabled: true, endpoint: 'http://127.0.0.1:1234/v1' },
     ];
     await expect(configureFleetLlmHost()).resolves.toEqual({ success: true });
+    expect(ensureFleetDockerIntegration).toHaveBeenCalledBefore(buildProject.inspectVllmQwenProject);
     expect(state.writes.find(w => w.path.endsWith('.yaml')).value).toContain('127.0.0.1:18020:18020');
     expect(state.writes.find(w => w.path.endsWith('.yaml')).value).toContain('image: sha256:');
+    expect(state.writes.find(w => w.path.endsWith('.env')).value).toContain('SPEC=ngram');
+    expect(runStreamingCommand.mock.calls.at(-1)[1]).toContain('/example/compose.override.yaml');
     expect(state.chmods).toContainEqual({ path: join('/example', '.env'), mode: 0o600 });
     expect(runStreamingCommand.mock.calls.at(-1)[1]).toEqual(expect.arrayContaining(['--no-build', '--pull', 'never']));
     expect(state.providers[0].endpoint).toBe('http://127.0.0.1:18022/v1');
@@ -115,7 +131,7 @@ describe('stopping the dedicated host', () => {
     expect(state.loginTaskRemoved).toBe(true);
     // `rm -s -f`, not `stop`: the container carries `restart: unless-stopped`,
     // so a stopped one returns the next time the Docker engine starts.
-    expect(runStreamingCommand.mock.calls.at(-1)[1]).toEqual(expect.arrayContaining(['rm', '-s', '-f', 'single']));
+    expect(runStreamingCommand.mock.calls.at(-1)[1]).toEqual(expect.arrayContaining(['/example/compose.override.yaml', 'rm', '-s', '-f', 'single']));
     const status = await getFleetLlmHostStatus();
     expect(status.enabled).toBe(false);
     expect(status.listening).toBe(false);

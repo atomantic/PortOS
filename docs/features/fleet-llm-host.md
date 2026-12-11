@@ -4,7 +4,7 @@ A PortOS install on an RTX 3090 can serve an OpenAI-compatible model to your oth
 
 ## Host setup
 
-On the GPU machine, open **Models → Providers → Fleet setup** and follow the dedicated host workflow. Install the host NVIDIA driver and Docker prerequisites from the [local runtime guide](./local-llm-runtimes.md#vllm-on-rtx-3090). On Windows, use Docker Desktop with the target Linux WSL2 distro enabled. Stop competing workloads using the GPU. Setup prepares the container and starts the queue. Allow several minutes for cold model load.
+On the GPU machine, open **Models → Providers → Fleet setup** and follow the dedicated host workflow. Install the host NVIDIA driver and Docker prerequisites from the [local runtime guide](./local-llm-runtimes.md#vllm-on-rtx-3090). On Windows, use Docker Desktop with the target Linux WSL2 distro enabled. Stop competing workloads using the GPU. Setup starts the queue from an already-prepared vLLM image and checkpoint. It does not provision HyperQwen or download weights. For local-only inference, choose llama.cpp on demand from Models → Runtimes instead. Allow several minutes for cold model load.
 
 The host panel checks Docker, checkpoint, model, Tailscale and the queue. Use its loopback **Set up Pi on this machine** or **Set up OpenCode TUI on this machine** control to run coding tasks on the host. Reboot restoration is opt-in through dedicated-host setup. It waits for Docker and uses prepared weights.
 

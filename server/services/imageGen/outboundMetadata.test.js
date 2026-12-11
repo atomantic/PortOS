@@ -44,7 +44,17 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => {
 });
 
 const googleImage = await import('./google.js');
-// The CLI probe is mocked: the test never depends on a local grok binary.
+// The CLI probes are mocked: the test never depends on a local Grok binary.
+vi.mock('../../lib/bufferedSpawn.js', async importOriginal => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    bufferedSpawn: vi.fn(async (bin, args, options) => args.includes('inspect') ? ({
+      success: true, stderr: '',
+      stdout: JSON.stringify({ cwd: options.cwd, projectRoot: null, hooks: [], mcpServers: [], plugins: [], lspServers: [] }),
+    }) : actual.bufferedSpawn(bin, args, options)),
+  };
+});
 vi.mock('./grokCatalog.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, detectGrokCatalog: vi.fn(async () => actual.GROK_CATALOGS.legacy) };
@@ -90,6 +100,7 @@ const closeSpawned = async (index = 0) => {
 };
 
 beforeEach(async () => {
+  vi.stubEnv('GROK_HOME', root);
   spawnCalls.length = 0;
   imageGenEvents.removeAllListeners();
   await rm(FAKE_IMAGES_DIR, { recursive: true, force: true }).catch(() => {});
@@ -101,6 +112,7 @@ afterEach(async () => {
     if (spawnCalls[i].child.exitCode == null) await closeSpawned(i);
   }
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   imageGenEvents.removeAllListeners();
 });
 
