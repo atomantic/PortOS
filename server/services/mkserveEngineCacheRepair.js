@@ -10,7 +10,6 @@ import { syncMaintenanceDirectory } from '../lib/maintenanceJournal.js';
 // This specific pinned offline-c build.sh is a no-op. mkserve's prepare()
 // copies these files from its engine source before normal inference compiles
 // kernels. Restore those bytes without invoking mkserve, Python, or the shell.
-// The #22399 wheel lock update leaves the pinned engine source and files unchanged.
 export const MKSERVE_ENGINE_REPAIR_BUNDLE = 'ae44597e1a6ed137ba19a5d0786a4fd3e3fa0efd';
 const ENGINE_SOURCE = 'engines/inkling-2-mini_m5max/offline-c';
 const ENGINE_DIGEST = '8beea02a8a038e69c828ae1ed61810da6cc64d139806ae7880776457697721b9';

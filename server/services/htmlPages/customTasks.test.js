@@ -35,7 +35,7 @@ describe('custom benchmark tasks', () => {
     expect((await listCustomChallenges()).map((task) => task.id)).toEqual([first.id]);
     await expect(deleteCustomTask(second.id)).rejects.toMatchObject({ status: 404 });
     await expect(updateCustomTask(second.id, { title: 'x', mode: 'fixed', durationSec: 30, brief: 'x' })).rejects.toMatchObject({ status: 404 });
-    expect(await getCustomChallenge('story-baseline-v5-30s')).toBeNull();
+    expect(await getCustomChallenge('story-baseline-v6-30s')).toBeNull();
   });
 
   it('keeps concurrent saves, and refuses to read an unparseable file as empty', async () => {
