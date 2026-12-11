@@ -2,7 +2,7 @@ import { emitToOperatorsOn } from './socketIo.js';
 import { execFile, spawn } from '../lib/childProcess.js';
 import { userInfo } from 'os';
 import { mkdirSync, createReadStream, chmodSync, rmSync } from 'fs';
-import { join } from 'path';
+import { basename, dirname, isAbsolute, join } from 'path';
 import { ServerError } from '../lib/errorHandler.js';
 import { checkHealth, query, POOL_CONFIG } from '../lib/db.js';
 import { PATHS } from '../lib/fileUtils.js';
@@ -365,6 +365,13 @@ const pgEnv = (port) => ({
   PGDATABASE: pgDb
 });
 
+// pg_isready ships beside psql, so a keg-only or Postgres.app install that
+// resolvePsqlBinary found is probed with its own matching pg_isready.
+const resolvePgIsReady = async () => {
+  const psql = await resolvePsqlBinary(null);
+  return isAbsolute(psql) ? join(dirname(psql), basename(psql).replace(/^psql/i, 'pg_isready')) : 'pg_isready';
+};
+
 // Abort escalation bounds for importDumpFile's read-failure path: after
 // SIGTERM, wait this long for the child's 'close' before escalating to
 // SIGKILL, then this much longer before reporting failure without a confirmed
@@ -609,7 +616,7 @@ async function syncDatabaseImpl(io) {
   try {
     // Step 2: Ensure target is running and configured
     emit('start', { message: `Checking ${targetMode} is running...` });
-    const readyResult = await runCmd('pg_isready', [
+    const readyResult = await runCmd(await resolvePgIsReady(), [
       '-h', 'localhost', '-p', targetPort
     ], 5_000, pgEnv(targetPort));
     if (readyResult.exitCode !== 0) {
@@ -839,7 +846,7 @@ async function exportDatabaseImpl(backend, { internal = false } = {}) {
     // Export from a specific backend by connecting directly to its port
     const port = backend === 'docker' ? DOCKER_PORT : NATIVE_PORT;
     const env = pgEnv(port);
-    const readyResult = await runCmd('pg_isready', [
+    const readyResult = await runCmd(await resolvePgIsReady(), [
       '-h', 'localhost', '-p', port, '-U', pgUser
     ], 5_000, env);
     if (readyResult.exitCode !== 0) {

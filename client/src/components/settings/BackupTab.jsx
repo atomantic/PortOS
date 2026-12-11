@@ -212,8 +212,9 @@ export function BackupTab({ initialHistoryOpen = false }) {
   // reads and keep it if the read fails, so a transient blip never swaps it for a spinner or an error.
   const refreshSnapshots = async ({ quiet = false } = {}) => {
     const generation = ++snapshotGenerationRef.current;
-    snapshotLoadingRef.current = true;
-    if (!quiet) setSnapshotState('loading');
+    // Only a visible load owns the loading flag; a quiet read must not make a delete
+    // confirmation swap the list for a spinner.
+    if (!quiet) { snapshotLoadingRef.current = true; setSnapshotState('loading'); }
     try {
       const result = await getBackupSnapshots({ silent: true });
       if (generation !== snapshotGenerationRef.current) return;
@@ -231,7 +232,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
       setSnapshotAccessTarget(error?.code === 'MACOS_ACCESS_DENIED' ? error.context?.fullDiskAccess : null);
       setSnapshotState('error');
     } finally {
-      if (generation === snapshotGenerationRef.current) snapshotLoadingRef.current = false;
+      if (!quiet && generation === snapshotGenerationRef.current) snapshotLoadingRef.current = false;
     }
   };
 
@@ -244,6 +245,8 @@ export function BackupTab({ initialHistoryOpen = false }) {
   // history while this view is open. Never refresh under a save, restore or delete in flight.
   const refreshOnBackupChange = () => {
     if (!historyOpenRef.current || savingRef.current || restoreActionRef.current || pendingDeletes.current.size > 0) return;
+    // A visible load in flight already reads fresh data; a quiet read would supersede it.
+    if (snapshotLoadingRef.current) return;
     refreshSnapshots({ quiet: true });
   };
   useSocketEvent('backup:changed', refreshOnBackupChange, { reconcile: refreshOnBackupChange });
