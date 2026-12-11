@@ -2,13 +2,12 @@ import { useId, useState } from 'react';
 import { Archive, Download, Trash2 } from '../icons';
 import { formatBytes } from '../../lib/formatters';
 import { pluralize } from '../../lib/textUtils';
-import { downloadBackupSnapshot } from '../../services/apiSystem.js';
+import { useBackupSnapshotDownload } from '../../hooks/useBackupSnapshotDownload';
 import BrailleSpinner from '../BrailleSpinner';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import FullDiskAccessSteps from '../ui/FullDiskAccessSteps';
 import Modal from '../ui/Modal';
-import toast from '../ui/Toast';
 import BackupRehearsalReport from './BackupRehearsalReport';
 import { getBackupSnapshotStatus } from '../backupSnapshotStatus';
 import { useBackupRehearsal } from './useBackupRehearsal';
@@ -21,22 +20,11 @@ export default function BackupSnapshotsSection({
 }) {
   const snapshotsPanelId = useId();
   const [allSnapshots, setAllSnapshots] = useState(false);
-  const [downloadingId, setDownloadingId] = useState(null);
   const rehearsal = useBackupRehearsal();
   const restoring = restoreAction?.phase === 'restore';
   const restoreTarget = restoring || restoreAction?.phase === 'confirm' ? restoreAction : null;
   const actionsBlocked = !!(restoreAction || deleteTarget || rehearsal.target);
-  const handleDownloadSnapshot = (snapshot) => {
-    const identity = snapshot.selectionKey;
-    setDownloadingId(identity);
-    const download = snapshot.source
-      ? downloadBackupSnapshot(snapshot.id, snapshot.source)
-      : downloadBackupSnapshot(snapshot.id);
-    download
-      .then(() => toast.success('Snapshot downloaded'))
-      .catch((error) => { if (error?.name !== 'AbortError') toast.error(`Download failed: ${error.message}`); })
-      .finally(() => setDownloadingId(null));
-  };
+  const { downloadingId, download: handleDownloadSnapshot } = useBackupSnapshotDownload();
   const snapshotSummary = snapshotState === 'error'
     ? 'Unavailable — open to retry'
     : snapshotState === 'loading' ? 'Loading…'

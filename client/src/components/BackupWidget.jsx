@@ -15,8 +15,9 @@ import {HardDrive,
   Clock} from './icons';
 import BrailleSpinner from './BrailleSpinner';
 import toast from './ui/Toast';
-import { restoreBackup, getBackupSnapshots, downloadBackupSnapshot, getBackupStatus } from '../services/apiSystem.js';
+import { restoreBackup, getBackupSnapshots, getBackupStatus } from '../services/apiSystem.js';
 import { useBackupRun } from '../hooks/useBackupRun';
+import { useBackupSnapshotDownload } from '../hooks/useBackupSnapshotDownload';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useTimeTick } from '../hooks/useTimeTick';
 import { equalByKeys, equalListByKeys } from '../lib/compareHelpers';
@@ -376,20 +377,7 @@ function SnapshotList({ restoringSnapshotId, onRestoreStateChange }) {
     },
   );
   const [selectedId, setSelectedId] = useState(null);
-  const [downloadingId, setDownloadingId] = useState(null);
-
-  const handleDownload = useCallback((snapshot) => {
-    const identity = snapshotIdentity(snapshot);
-    setDownloadingId(identity);
-    const download = snapshot.source
-      ? downloadBackupSnapshot(snapshot.id, snapshot.source)
-      : downloadBackupSnapshot(snapshot.id);
-    download
-      .then(() => toast.success('Snapshot downloaded'))
-      // Dismissing the browser's save dialog is a choice, not a failure.
-      .catch(err => { if (err?.name !== 'AbortError') toast.error(`Download failed: ${err.message}`); })
-      .finally(() => setDownloadingId(null));
-  }, []);
+  const { downloadingId, download: handleDownload } = useBackupSnapshotDownload();
 
   if (loading) {
     return (

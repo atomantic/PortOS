@@ -1,14 +1,14 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { execFile, spawn } from '../lib/childProcess.js';
 import { userInfo } from 'os';
-import { existsSync, mkdirSync, createReadStream, chmodSync, rmSync } from 'fs';
+import { mkdirSync, createReadStream, chmodSync, rmSync } from 'fs';
 import { join } from 'path';
 import { ServerError } from '../lib/errorHandler.js';
 import { checkHealth, query, POOL_CONFIG } from '../lib/db.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { scrubHomePath } from '../lib/homePath.js';
 import { stripAnsi } from '../lib/ansiStrip.js';
-import { resolvePgDumpBinary, scrubPgToolOutput } from '../lib/pgTools.js';
+import { resolvePgDumpBinary, resolvePsqlBinary, scrubPgToolOutput } from '../lib/pgTools.js';
 import { resolveBashBinary, toBashPath } from '../lib/bashResolver.js';
 import { resolvePostgresPort } from '../lib/ports.js';
 import { assertDatabaseAdmission, createDatabaseMaintenanceJournal } from '../lib/databaseMaintenanceJournal.js';
@@ -248,7 +248,7 @@ async function getNativeStats() {
  */
 async function getNativeDiskUsage() {
   const nativePort = process.env.PGPORT || '5432';
-  const result = await runCmd('psql', [
+  const result = await runCmd(await resolvePsqlBinary(null), [
     '-h', 'localhost', '-p', nativePort, '-U', pgUser, '-d', pgDb,
     '-tAc', 'SELECT pg_size_pretty(pg_database_size(current_database()))'
   ], 5_000, pgEnv(nativePort));
@@ -352,23 +352,12 @@ const endpointsAlias = (leftHost, leftPort, rightHost, rightPort) =>
   normalizePgHost(leftHost) === normalizePgHost(rightHost)
   && Number(leftPort) === Number(rightPort);
 
-// Prefer Homebrew postgresql@17 binaries over system pg (avoids version mismatch)
-// Check both arm64 (/opt/homebrew) and Intel (/usr/local) prefixes
-const pg17Bin = (() => {
-  for (const prefix of ['/opt/homebrew/opt/postgresql@17', '/usr/local/opt/postgresql@17']) {
-    const bin = `${prefix}/bin`;
-    if (existsSync(`${bin}/psql`)) return bin;
-  }
-  return null;
-})();
-
 /**
  * Build env object with PGPASSWORD for passing to child processes.
  * Avoids interpolating password into shell strings (shell metacharacter safety).
  */
 const pgEnv = (port) => ({
   ...process.env,
-  ...(pg17Bin ? { PATH: `${pg17Bin}:${process.env.PATH}` } : {}),
   PGPASSWORD: pgPassword,
   PGHOST: 'localhost',
   PGPORT: String(port),
@@ -413,9 +402,10 @@ export async function importDumpFile(dumpFile, port, env, timeout = 120_000) {
 }
 
 // Separate process boundary so read-error escalation can be exercised precisely.
-export function _importReplayFile(dumpFile, port, env, timeout = 120_000) {
+export async function _importReplayFile(dumpFile, port, env, timeout = 120_000) {
+  const psqlBinary = await resolvePsqlBinary(null);
   return new Promise((resolve) => {
-    const psql = spawn('psql', [
+    const psql = spawn(psqlBinary, [
       '-h', 'localhost', '-p', String(port), '-U', pgUser, '-d', pgDb,
       '-v', 'ON_ERROR_STOP=1', '--single-transaction'
     ], { cwd: rootDir, env });
@@ -578,7 +568,7 @@ export function _importReplayFile(dumpFile, port, env, timeout = 120_000) {
  * probe fails — the shared resolver then falls back to bare `pg_dump`.
  */
 async function probeServerMajor(port, env) {
-  const result = await runCmd('psql', [
+  const result = await runCmd(await resolvePsqlBinary(null), [
     '-h', 'localhost', '-p', String(port), '-U', pgUser, '-d', pgDb,
     '-tAc', 'SHOW server_version_num'
   ], 5_000, env);
@@ -632,10 +622,11 @@ async function syncDatabaseImpl(io) {
       emit('start', { message: 'Ensuring native database role and schema exist...' });
       const sysUser = getSysUser('postgres');
       const sysEnv = pgEnv(targetPort);
+      const psqlBinary = await resolvePsqlBinary(await probeServerMajor(targetPort, sysEnv));
       // Provision the role via psql stdin + \getenv so pgPassword never enters
       // process argv or command failure logs (mirrors scripts/db.sh provision_role).
       const roleCheck = await runCmd(
-        'psql',
+        psqlBinary,
         ['-h', 'localhost', '-p', targetPort, '-U', sysUser, '-d', 'postgres', '-tA', '-X', '-q'],
         10_000,
         { ...sysEnv, PORTOS_BOOTSTRAP_ROLE: pgUser },
@@ -643,7 +634,7 @@ async function syncDatabaseImpl(io) {
       );
       if (!roleCheck.stdout.trim().split(/\r?\n/).includes('1')) {
         await runCmd(
-          'psql',
+          psqlBinary,
           ['-h', 'localhost', '-p', targetPort, '-U', sysUser, '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-X', '-q'],
           10_000,
           { ...sysEnv, PORTOS_BOOTSTRAP_ROLE: pgUser, PORTOS_BOOTSTRAP_PASSWORD: pgPassword },
@@ -651,16 +642,16 @@ async function syncDatabaseImpl(io) {
         );
       }
       // Create database if missing
-      const dbCheck = await runCmd('psql', ['-h', 'localhost', '-p', targetPort, '-U', sysUser, '-d', 'postgres',
+      const dbCheck = await runCmd(psqlBinary, ['-h', 'localhost', '-p', targetPort, '-U', sysUser, '-d', 'postgres',
         '-tAc', `SELECT 1 FROM pg_database WHERE datname='${pgEscapeString(pgDb)}'`
       ], 5_000, sysEnv);
       if (!dbCheck.stdout.trim().includes('1')) {
-        await runCmd('psql', ['-h', 'localhost', '-p', targetPort, '-U', sysUser, '-d', 'postgres',
+        await runCmd(psqlBinary, ['-h', 'localhost', '-p', targetPort, '-U', sysUser, '-d', 'postgres',
           '-c', `CREATE DATABASE ${pgQuoteIdentifier(pgDb)} OWNER ${pgQuoteIdentifier(pgUser)};`
         ], 10_000, sysEnv);
       }
       // Best-effort extensions (non-fatal — dump may handle schema, and pgvector may not be installed)
-      await runCmd('psql', ['-h', 'localhost', '-p', targetPort, '-U', sysUser, '-d', pgDb,
+      await runCmd(psqlBinary, ['-h', 'localhost', '-p', targetPort, '-U', sysUser, '-d', pgDb,
         '-c', 'CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pgcrypto;'
       ], 10_000, sysEnv);
     }
@@ -816,7 +807,7 @@ async function destroyDatabaseImpl(backend) {
 
   // Native: drop the portos database (system pg stays running)
   const sysUser = getSysUser('postgres');
-  const result = await runCmd('psql', [
+  const result = await runCmd(await resolvePsqlBinary(null), [
     '-h', 'localhost', '-p', NATIVE_PORT, '-U', sysUser, '-d', 'postgres',
     '-c', `DROP DATABASE IF EXISTS ${pgQuoteIdentifier(pgDb)}`
   ], 15_000);

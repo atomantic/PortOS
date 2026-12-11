@@ -1,6 +1,7 @@
 import { MIN_RETENTION_COUNT, MAX_RETENTION_COUNT, DEFAULT_RETENTION_COUNT } from '../../../../server/lib/backupConfig.js';
 import { useState, useEffect, useId, useRef } from 'react';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import { AlertTriangle, CalendarClock, CheckCircle2, Database, Play, Save } from '../icons';
@@ -207,10 +208,12 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const [deletingIds, setDeletingIds] = useState(new Set());
   const pendingDeletes = useRef(new Set());
 
-  const refreshSnapshots = async () => {
+  // `quiet` is a socket-driven refresh: keep the last-good list on screen while it
+  // reads and keep it if the read fails, so a transient blip never swaps it for a spinner or an error.
+  const refreshSnapshots = async ({ quiet = false } = {}) => {
     const generation = ++snapshotGenerationRef.current;
     snapshotLoadingRef.current = true;
-    setSnapshotState('loading');
+    if (!quiet) setSnapshotState('loading');
     try {
       const result = await getBackupSnapshots({ silent: true });
       if (generation !== snapshotGenerationRef.current) return;
@@ -224,6 +227,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
       setSnapshotState('loaded');
     } catch (error) {
       if (generation !== snapshotGenerationRef.current) return;
+      if (quiet) return;
       setSnapshotAccessTarget(error?.code === 'MACOS_ACCESS_DENIED' ? error.context?.fullDiskAccess : null);
       setSnapshotState('error');
     } finally {
@@ -235,6 +239,14 @@ export function BackupTab({ initialHistoryOpen = false }) {
     if (historyOpen && !savingRef.current) refreshSnapshots();
     return () => { snapshotGenerationRef.current += 1; };
   }, [historyOpen, snapshotRevision]);
+
+  // A scheduled run, a run from the dashboard widget or a retention prune changes the
+  // history while this view is open. Never refresh under a save, restore or delete in flight.
+  const refreshOnBackupChange = () => {
+    if (!historyOpenRef.current || savingRef.current || restoreActionRef.current || pendingDeletes.current.size > 0) return;
+    refreshSnapshots({ quiet: true });
+  };
+  useSocketEvent('backup:changed', refreshOnBackupChange, { reconcile: refreshOnBackupChange });
 
   const handleSave = async () => {
     if (restoreActionRef.current?.phase === 'restore') return;
