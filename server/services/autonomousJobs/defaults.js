@@ -399,6 +399,8 @@ Focus on actionable findings. The goal is to keep the wiki healthy as it grows.`
  * Hashes only: the retired text lives in git history, not in code.
  */
 const RETIRED_JOB_PROMPT_SHA256 = {
+  // Before agentless tracks, non-Git apps, and accepted no-change plans were clarified.
+  'job-automation-optimizer': ['36ea7729b048288eb768201cb542f88485d45182332a35bfbfb8845378536424'],
   'job-daily-briefing': ['b2ae5d3b7ad6de4a7d2b1e1b20f700b164f5f3b18344488a4d562093989908c3'],
   'job-wiki-maintenance': ['d92d0f8526eb9475da7be61ccf94d1652bbf843615c1ffa383bf552c33bd3981'],
   'job-github-repo-maintenance': [

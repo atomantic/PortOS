@@ -8,6 +8,8 @@ vi.mock('./autonomousJobs.js', () => ({
   getAllJobs: vi.fn()
 }));
 
+vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
+
 vi.mock('./jobGates.js', () => ({
   checkJobGate: vi.fn(),
   hasGate: vi.fn(),
@@ -107,6 +109,29 @@ describe('getWorkflowGraph', () => {
     expect(featureIdeas.stage).toBe('build');
     expect(featureIdeas.blocked).toBe('waiting-on-dependencies');
     expect(featureIdeas.pendingDeps).toEqual(['do-replan']);
+  });
+
+  it('keeps deterministic System jobs visible but outside agent collision detection', async () => {
+    getScheduleStatus.mockResolvedValue({
+      tasks: { 'pr-reviewer': { type: 'cron', cronExpression: '0 9 * * *', enabled: true } }
+    });
+    getAllJobs.mockResolvedValue([
+      { id: 'projection', type: 'script', scriptHandler: 'eidoverse-projection', cronExpression: '*/15 * * * *', enabled: true },
+      { id: 'health', type: 'shell', cronExpression: '*/15 * * * *', enabled: true },
+      { id: 'inbox', type: 'script', scriptHandler: 'github-notifications', cronExpression: '10 9 * * *', enabled: true },
+      { id: 'optimizer', type: 'agent', cronExpression: '30 9 * * *', enabled: true },
+    ].map(job => ({ ...job, lastRun: '2026-12-05T08:45:00Z' })));
+    const { nodes, timeline } = await getWorkflowGraph({
+      from: new Date('2026-12-05T08:45:00Z'), horizonHours: 1,
+    });
+
+    expect(nodes.map(({ id, spawnsAgents }) => [id, spawnsAgents])).toEqual(expect.arrayContaining([
+      ['task:pr-reviewer', true], ['job:projection', false], ['job:health', false],
+      ['job:inbox', true], ['job:optimizer', true],
+    ]));
+    expect(timeline.occurrences.some(({ nodeId }) => nodeId === 'job:projection')).toBe(true);
+    expect(timeline.occurrences.filter(({ collision }) => collision).map(({ nodeId }) => nodeId))
+      .toEqual(['task:pr-reviewer', 'job:inbox']);
   });
 
   it('forwards per-app override config onto task nodes', async () => {
@@ -591,6 +616,17 @@ describe('projectWorkflowTimeline', () => {
     expect(timeline.occurrences).toHaveLength(2);
     expect(timeline.occurrences.every(item => item.collision)).toBe(true);
   });
+
+  it.each([[15, true], [10, false], [5, false], [0, false]])(
+    'uses a %i-minute gap and permits launches at exactly that gap',
+    (collisionGapMinutes, expected) => {
+      const timeline = projectWorkflowTimeline([
+        { id: 'task:a', kind: 'task', enabled: true, schedule: { type: 'cron', cronExpression: '0 9 * * *' } },
+        { id: 'task:b', kind: 'task', enabled: true, schedule: { type: 'cron', cronExpression: '10 9 * * *' } },
+      ], { ...range, collisionGapMinutes });
+      expect(timeline.occurrences.map(({ collision }) => collision)).toEqual([expected, expected]);
+    },
+  );
 
   it('leaves on-demand tasks — and a cron task with no usable expression — unpinned', () => {
     const timeline = projectWorkflowTimeline([

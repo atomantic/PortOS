@@ -34,6 +34,10 @@ const CHANGED_EVENT = 'cos:automation-optimizer:changed';
 // Upcoming launches the inventory lists per timeline track: enough to see a week's rhythm
 // without handing the agent thousands of 15-minute markers.
 const INVENTORY_OCCURRENCES_PER_NODE = 12;
+const optimizerGraphOptions = (settings) => ({
+  horizonHours: 168,
+  collisionGapMinutes: settings.avoidOverlap ? settings.minGapMinutes : 0,
+});
 const queueWrite = createFileWriteQueue();
 
 async function loadStore() {
@@ -135,7 +139,7 @@ export async function buildOptimizerInventory() {
     return { id: app.id, name: entry.name, included: true, isPortos: entry.isPortos, repoPath: app.repoPath || null, automations };
   });
 
-  const graph = await getWorkflowGraph({ horizonHours: 168 });
+  const graph = await getWorkflowGraph(optimizerGraphOptions(store.settings));
   const occurrencesByNode = new Map();
   for (const occurrence of graph.timeline.occurrences) {
     const list = occurrencesByNode.get(occurrence.nodeId) || [];
@@ -144,7 +148,7 @@ export async function buildOptimizerInventory() {
   }
   const timeline = graph.nodes
     .filter(node => node.enabled && occurrencesByNode.has(node.id))
-    .map(node => ({ id: node.id, kind: node.kind, label: node.label, spawnsAgents: node.kind !== 'automation' || node.spawnsAgents === true, next: occurrencesByNode.get(node.id) }));
+    .map(node => ({ id: node.id, kind: node.kind, label: node.label, spawnsAgents: node.spawnsAgents === true, next: occurrencesByNode.get(node.id) }));
 
   return {
     generatedAt: new Date().toISOString(),
@@ -246,7 +250,7 @@ export async function submitOptimizerPlan({ summary, changes = [], notes = [], d
   await mutateStore(fresh => { fresh.runs.unshift(run); });
   const counts = countByStatus(reviewed);
   console.log(`🗓️ Automation optimizer plan ${run.id}: ${counts.applied || 0} applied, ${counts.proposed || 0} proposed, ${counts.rejected || 0} rejected`);
-  return { run: presentRun(run), collisionCount: apply ? await currentCollisionCount() : null };
+  return { run: presentRun(run), collisionCount: apply ? await currentCollisionCount(store.settings) : null };
 }
 
 function countByStatus(changes) {
@@ -267,9 +271,9 @@ function runStatus(run) {
 const stripPatch = ({ patch: _patch, ...change }) => change;
 const presentRun = (run) => ({ ...run, changes: run.changes.map(stripPatch) });
 
-async function currentCollisionCount() {
+async function currentCollisionCount(settings) {
   const { getWorkflowGraph } = await import('./workflow.js');
-  const graph = await getWorkflowGraph({ horizonHours: 168 }).catch(() => null);
+  const graph = await getWorkflowGraph(optimizerGraphOptions(settings)).catch(() => null);
   return graph ? graph.timeline.occurrences.filter(item => item.collision).length : null;
 }
 
