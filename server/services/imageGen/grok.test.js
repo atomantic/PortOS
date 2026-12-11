@@ -149,6 +149,11 @@ describe('grok provider — generateImage', () => {
     expect(args).toEqual(expect.arrayContaining(['--output-format', 'plain']));
     expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--tools', 'image_gen', '--sandbox']));
     expect(args).not.toContain('bypassPermissions');
+    expect(args[args.indexOf('--allow') + 1]).toBe('Edit');
+    expect(args.flatMap((arg, i) => arg === '--deny' ? [args[i + 1]] : [])).not.toContain('Edit');
+    expect(args[args.indexOf('--disallowed-tools') + 1].split(',')).toEqual(
+      expect.arrayContaining(['run_terminal_command', 'read_file', 'write', 'search_replace', 'use_tool']),
+    );
     expect(args).toEqual(expect.arrayContaining([
       '--prompt-file', expect.stringMatching(/[\\/]\.grok[\\/]media-prompt\.txt$/),
     ]));

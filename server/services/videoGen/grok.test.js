@@ -176,6 +176,9 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
 
   it('generates the text-mode base image with GenerateImage and maps unsupported ratios', async () => {
     await grok.generateVideo({ prompt: 'a fox running', aspectRatio: '3:2' });
+    const { args } = spawnCalls[0];
+    expect(args[args.indexOf('--tools') + 1]).toBe('GenerateImage,image_to_video');
+    expect(args[args.indexOf('--allow') + 1]).toBe('Edit');
     const prompt = promptOf();
     expect(prompt).toContain('GenerateImage tool to generate one base image');
     expect(prompt).toContain('aspect_ratio "4:3"');
@@ -200,6 +203,11 @@ describe('videoGen/grok — generateVideo', () => {
     expect(bin).toBe('grok');
     expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--tools', 'image_gen,image_to_video', '--sandbox']));
     expect(args).not.toContain('bypassPermissions');
+    expect(args[args.indexOf('--allow') + 1]).toBe('Edit');
+    expect(args.flatMap((arg, i) => arg === '--deny' ? [args[i + 1]] : [])).not.toContain('Edit');
+    expect(args[args.indexOf('--disallowed-tools') + 1].split(',')).toEqual(
+      expect.arrayContaining(['run_terminal_command', 'read_file', 'write', 'search_replace', 'use_tool']),
+    );
     const prompt = promptOf();
     // Image-first: base image via image_gen, then image_to_video.
     expect(prompt).toContain('image_gen');
