@@ -258,10 +258,10 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
               <div className="flex items-center gap-1 text-xs text-gray-500">
                 {apps.online === apps.total ? (
                   <span className="text-port-success">All running</span>
-                ) : apps.stopped > 0 ? (
-                  <span>{apps.stopped} stopped</span>
                 ) : apps.error > 0 ? (
                   <span className="text-port-error">{apps.error} errored</span>
+                ) : apps.stopped > 0 ? (
+                  <span>{apps.stopped} stopped</span>
                 ) : apps.notStarted > 0 ? (
                   <span>{apps.notStarted} not running</span>
                 ) : null}
