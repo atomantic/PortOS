@@ -97,7 +97,7 @@ async function validateMiniMaxH3SpeedParams(model, params) {
   }
 }
 
-function selectPreparationModel(modelId, resolveSettings) {
+export function selectPreparationModel(modelId, resolveSettings) {
   const knownModels = listVideoModels();
   return resolveVideoModelSelection(modelId, {
     resolveSettings,

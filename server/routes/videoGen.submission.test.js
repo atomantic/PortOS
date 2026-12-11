@@ -483,6 +483,64 @@ describe('videoGen routes', () => {
     };
     const style = { id: 'style-preset', label: 'Style preset', text: 'film grain' };
 
+    it.each([
+      {
+        description: 'a requested canvas rounded down on a 64-pixel grid',
+        model: { id: 'ltx2_unified', resolutionStep: 64 },
+        fields: { modelId: 'ltx2_unified', width: 768, height: 432 },
+        canvas: {
+          requested: { width: 768, height: 432 },
+          effective: { width: 768, height: 384 },
+          adjustmentReason: 'resolution-grid',
+        },
+      },
+      {
+        description: 'an aligned canvas from the configured model defaults',
+        model: { id: 'ltx2_configured', resolutionStep: 32, defaultWidth: 768, defaultHeight: 416 },
+        fields: {},
+        canvas: { requested: { width: 768, height: 416 }, effective: { width: 768, height: 416 } },
+      },
+    ])('previews $description with the same canvas submission queues', async ({ model, fields, canvas }) => {
+      const { getSettings } = await import('../services/settings.js');
+      const localSettings = { ...settings, videoGen: { ...settings.videoGen, defaultModelId: model.id } };
+      getSettings.mockResolvedValueOnce(localSettings).mockResolvedValueOnce(localSettings);
+      const models = [{ ...model, name: 'Example model', runtime: 'ltx2', supportedModes: ['text'] }];
+      videoGenService.listVideoModels.mockReturnValueOnce(models).mockReturnValueOnce(models);
+      if (!fields.modelId) {
+        const preferredModelId = (_capabilities, preferredId) => preferredId;
+        videoGenService.defaultVideoModelId.mockImplementationOnce(preferredModelId).mockImplementationOnce(preferredModelId);
+      }
+      const body = { ...fields, backend: 'local', prompt: 'A fox runs', negativePrompt: 'blur', promptAdditions: [style] };
+
+      const preview = await request(app).post('/api/video-gen/prompt-preview').send(body);
+      expect(preview.status).toBe(200);
+      expect(preview.body).toEqual({ backend: 'local', sentPrompt: body.prompt, sentNegativePrompt: body.negativePrompt,
+        promptAdditions: [style], canvas });
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
+      expect(copyFile).not.toHaveBeenCalled();
+
+      const submitted = await request(app).post('/api/video-gen/').send(body);
+      expect(submitted.status).toBe(200);
+      expect(submitted.body).toMatchObject({ model: model.id, canvas: preview.body.canvas });
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledTimes(1);
+      expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toMatchObject({ modelId: model.id, localVideoCanvas: canvas });
+    });
+
+    it.each([
+      { sourceImageFile: 'opening.png' },
+      { previewUploads: ['sourceImage'] },
+      { referenceImageFiles: ['subject.png'] },
+      { chunks: 2 },
+    ])('keeps the prompt-only preview for local input-dependent renders (%j)', async (fields) => {
+      const preview = await request(app).post('/api/video-gen/prompt-preview').send({
+        ...fields, backend: 'local', prompt: 'A fox runs', width: 768, height: 432,
+      });
+      expect(preview.status).toBe(200);
+      expect(preview.body).toEqual({ backend: 'local', sentPrompt: 'A fox runs' });
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
+      expect(copyFile).not.toHaveBeenCalled();
+    });
+
     it.each([['aleph2', 'video-edit'], ['act_two', 'character-performance']])('previews empty-prompt %s using the default Runway backend without staging', async (runwayModelId, mode) => {
       const { getSettings } = await import('../services/settings.js');
       getSettings.mockResolvedValueOnce({ videoGen: { mode: 'runway', runway: { apiKey: 'example-key' } } });
@@ -490,7 +548,7 @@ describe('videoGen routes', () => {
         mode, runwayModelId, prompt: '', previewUploads: ['runwayVideo', ...(runwayModelId === 'act_two' ? ['sourceImage'] : [])],
       });
       expect(response.status).toBe(200);
-      expect(response.body).toMatchObject({ backend: 'runway', sentPrompt: '' });
+      expect(response.body).toEqual({ backend: 'runway', sentPrompt: '' });
       expect(copyFile).not.toHaveBeenCalled();
       expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
     });

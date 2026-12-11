@@ -2,13 +2,15 @@
 
 ## Local text-to-video canvas
 
-For a direct, single-chunk local text-to-video render, `POST /api/video-gen` and
-`GET /api/media-jobs/:id` include a `canvas` object:
+For a direct, single-chunk local text-to-video render, `POST /api/video-gen/prompt-preview`
+returns the same `canvas` object as `POST /api/video-gen` and
+`GET /api/media-jobs/:id`. Preview also returns the prompt record and leaves the
+queue untouched.
 
 ```json
 {
-  "requested": { "width": 512, "height": 288 },
-  "effective": { "width": 512, "height": 256 },
+  "requested": { "width": 768, "height": 432 },
+  "effective": { "width": 768, "height": 384 },
   "adjustmentReason": "resolution-grid"
 }
 ```

@@ -9,12 +9,13 @@ import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
+import { isDirectTextVideo, planDirectTextVideoCanvas } from '../../lib/mediaModels/videoCanvas.js';
 import { getSettings } from '../settings.js';
 import { VIDEO_GEN_MODE } from './modes.js';
 import { assertReactorNegativePromptSupported } from './negativePrompt.js';
 import { googleVideoProjectError, HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmission.js';
 import { RUNWAY_FORM_REFERENCE_LABEL } from '../../lib/runwayVideoModels.js';
-import { hostedReferenceInputsError, referenceImageUploadsError, resolveRequestedVideoBackend } from './prepareParams.js';
+import { hostedReferenceInputsError, referenceImageUploadsError, resolveRequestedVideoBackend, selectPreparationModel } from './prepareParams.js';
 import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES, PREVIEW_UPLOAD_FIELDS, videoReferenceImageSlots } from './requestFields.js';
 import { grokVideoSentPrompt } from './grok.js';
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
@@ -190,23 +191,33 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
     }).record };
   }
   if (backend === VIDEO_GEN_MODE.LOCAL) {
-    // The local runner's modules load only for a local preview.
-    const [{ defaultVideoModelId, listVideoModels }, { resolveVideoLoras }, { captureSystemCapabilities }] = await Promise.all([
-      import('./local.js'), import('./renderArgs.js'), import('../../lib/systemCapabilities.js'),
-    ]);
+    // Declared inputs stand in for queued paths. Even an unresolved gallery
+    // filename or a held upload makes the canvas dependent on media inputs.
+    const canvasParams = {
+      ...body,
+      sourceImagePath: body.sourceImageFile,
+      lastImagePath: body.lastImageFile,
+      extendFromVideoPath: body.extendFromVideoId,
+      icReferencePaths: body.icReferenceVideoIds ?? body.icReferenceImageFiles,
+      referenceImagePaths: body.referenceImageFiles,
+      referenceVideoPaths: body.referenceVideoIds,
+    };
+    const canPreviewCanvas = !previewUploads.length && isDirectTextVideo(canvasParams);
     const loraFilenames = body.loraFilenames || [];
+    const model = canPreviewCanvas || loraFilenames.length
+      ? (await selectPreparationModel(body.modelId, () => settings)).model : null;
     // The render's own LoRA refusals (missing file, not a video LoRA), minus
     // its one-time effect probe, which spawns Python and is cached for the render.
     if (loraFilenames.length) {
-      const modelId = body.modelId || defaultVideoModelId(captureSystemCapabilities(), settings?.videoGen?.defaultModelId);
-      const runtime = listVideoModels().find((model) => model.id === modelId)?.runtime ?? null;
-      await resolveVideoLoras(loraFilenames.map((filename) => ({ filename })), { runtime });
+      const { resolveVideoLoras } = await import('./renderArgs.js');
+      await resolveVideoLoras(loraFilenames.map((filename) => ({ filename })), { runtime: model?.runtime ?? null });
     }
+    const canvas = canPreviewCanvas && model ? planDirectTextVideoCanvas(model, canvasParams) : undefined;
     // Kept dynamic: statically loading generateVideo pulls renderArgs, which breaks suites that partially mock videoGen/runtimes.js.
     const { localVideoSentPrompt } = await import('./generateVideo.js');
     return { backend, ...(await localVideoSentPrompt({
       prompt: body.prompt, negativePrompt: body.negativePrompt, loraFilenames, promptAdditions,
-    })).record };
+    })).record, ...(canvas ? { canvas } : {}) };
   }
   // Reactor submits the trimmed prompt and has no negative-prompt field.
   return { backend, ...sentPromptRecord({ sentPrompt: body.prompt.trim(), carried: promptAdditions }) };

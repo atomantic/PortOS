@@ -10,6 +10,8 @@ import {
   zodToOpenApiSchema,
 } from './apiContractSchemas.js';
 import { imageUpscaleBodySchema } from './imageGenValidation.js';
+import { videoCanvasSchema } from './mediaModels/videoCanvas.js';
+import { promptPreviewBodySchema } from './videoGenValidation.js';
 import { writersRoomWorksQuerySchema, writersRoomWorksResponseSchema } from './pipelineValidation.js';
 import { reviewQueueQuerySchema } from './reviewValidation.js';
 import { TTS_ENGINE_IDS } from './voiceEngines.js';
@@ -86,6 +88,31 @@ export const API_OPERATION_CONTRACTS = Object.freeze({
         202: { description: 'Media queue job ID, position and status' },
         400: { description: 'Invalid or oversized still, or runtime unavailable', 'x-portos-error-codes': ['VALIDATION_ERROR', 'IMAGE_UPSCALE_SOURCE_INVALID', 'IMAGE_UPSCALE_SOURCE_TOO_LARGE', 'REALESRGAN_NOT_READY'] },
         404: { description: 'Image bytes are unavailable locally', 'x-portos-error-codes': ['IMAGE_UPSCALE_SOURCE_MISSING'] },
+      },
+    },
+  },
+  '/api/video-gen/prompt-preview': {
+    post: {
+      summary: 'Preview the video render prompt and local canvas',
+      description: 'Build the prompt record without staging uploads or queueing a render. For a direct, single-chunk local text-to-video request, canvas reports the requested and effective dimensions on the selected model’s grid.',
+      requestBody: jsonBody(promptPreviewBodySchema, { io: 'input' }),
+      responses: {
+        200: {
+          description: 'Video prompt preview with optional local canvas',
+          content: { 'application/json': { schema: {
+            type: 'object',
+            required: ['backend'],
+            properties: {
+              backend: { type: 'string' },
+              sentPrompt: { type: 'string' },
+              sentNegativePrompt: { type: 'string' },
+              promptAdditions: { type: 'array', items: { type: 'object' } },
+              canvas: zodToOpenApiSchema(videoCanvasSchema),
+              remote: { type: 'boolean' },
+              shotPreviewUnavailable: { type: 'boolean' },
+            },
+          } } },
+        },
       },
     },
   },

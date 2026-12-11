@@ -36,7 +36,7 @@ export const apiDomainForPath = (path) => {
 };
 
 export const apiSideEffectFor = (method, path) => {
-  if (READ_METHODS.has(method)) return 'read';
+  if (READ_METHODS.has(method) || (method === 'POST' && path === '/api/video-gen/prompt-preview')) return 'read';
   if (method === 'DELETE' || DESTRUCTIVE_ACTION_RE.test(path)) return 'destructive';
   if (PROCESS_ACTION_RE.test(path)) return 'process-control';
   return 'write';
