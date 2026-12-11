@@ -7,6 +7,7 @@ import {
   llamaLaunchState, readLlamaServerLaunch, startLlamaServerUnlocked, stopLlamaServer,
   waitForLlamaServerReady, waitForPortRelease, clearSleepIdleSupport,
 } from './llamaServerLifecycle.js';
+import { acquireSoftwareJob } from './softwareJobLock.js';
 
 /**
  * Put a managed server back after an upgrade attempt. The model may take longer
@@ -56,6 +57,18 @@ async function upgradeFailureResult(message, managedConfig, baseline, updated = 
 export async function upgradeLlamaServerUnlocked({ onProgress = () => {} } = {}) {
   if (!usesInstallSidecars()) return { success: false, error: ISOLATED_SIDECARS_REASON };
   const plan = getLlamaServerInstallPlan();
+  const { release } = acquireSoftwareJob('llama.cpp', {
+    label: 'A llama.cpp upgrade',
+    usesHomebrew: plan.manager === 'brew',
+  });
+  try {
+    return await upgradeLlamaServerWithLease(plan, onProgress);
+  } finally {
+    release();
+  }
+}
+
+async function upgradeLlamaServerWithLease(plan, onProgress) {
   const binaryPath = resolveLlamaServerBinary();
   const refusal = await upgradePreflight(plan, binaryPath);
   if (refusal) return refusal;

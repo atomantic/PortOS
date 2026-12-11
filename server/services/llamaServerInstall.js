@@ -14,8 +14,9 @@ import {
   parseWingetPackageFields,
   wingetLlamaExecutableCandidates,
 } from '../lib/llamaCppInstall.js';
-import { findCommandOnPath, safeChildProcessEnv } from '../lib/processEnv.js';
+import { findCommandOnPath, softwareInstallerEnv } from '../lib/processEnv.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
+import { acquireSoftwareJob } from './softwareJobLock.js';
 
 const VERSION_PROBE_TIMEOUT_MS = 5000;
 const BREW_INFO_TIMEOUT_MS = 15_000;
@@ -28,7 +29,6 @@ const UPGRADE_TIMEOUT_MS = 30 * 60 * 1000;
 // Which package manager PortOS drives for llama.cpp. Only the test seam writes
 // it, so both the Homebrew and the winget path stay coverable from either OS.
 let platformOverride = null;
-let installInProgress = false;
 export const getLlamaServerInstallPlan = () => llamaCppInstallPlan(platformOverride || process.platform);
 
 export function _setLlamaInstallPlatformForTests(platform) {
@@ -267,7 +267,13 @@ export async function updateLlamaServerPackage(plan, onProgress) {
     plan.manager,
     plan.upgradeArgs,
     (message) => onProgress({ event: 'progress', message }),
-    { timeoutMs: UPGRADE_TIMEOUT_MS },
+    {
+      env: softwareInstallerEnv(),
+      inheritEnv: false,
+      processGroup: process.platform !== 'win32',
+      waitForCloseOnTimeout: true,
+      timeoutMs: UPGRADE_TIMEOUT_MS,
+    },
   );
 
   if (!upgraded.success) {
@@ -278,7 +284,7 @@ export async function updateLlamaServerPackage(plan, onProgress) {
   }
 
   if (!resolveLlamaServerBinary()) {
-    const { repaired, detail } = await repairBinaryOnPath(plan, safeChildProcessEnv(), onProgress);
+    const { repaired, detail } = await repairBinaryOnPath(plan, onProgress);
     if (!repaired) {
       return {
         success: false,
@@ -298,11 +304,11 @@ export async function updateLlamaServerPackage(plan, onProgress) {
  * captured output is what makes a failure diagnosable ("Could not symlink…",
  * a permissions error on the prefix); discarding it left the caller guessing.
  */
-async function linkLlamaCpp(env) {
+async function linkLlamaCpp() {
   const result = await bufferedSpawn('brew', ['link', '--overwrite', LLAMA_CPP_BREW_FORMULA], {
-    env,
+    env: softwareInstallerEnv(),
     shell: false,
-    processGroup: true,
+    processGroup: process.platform !== 'win32',
     timeoutMs: BREW_LINK_TIMEOUT_MS,
   });
   const diagnostics = [result.stderr, result.stdout].filter(Boolean).join('\n').trim();
@@ -318,10 +324,10 @@ async function linkLlamaCpp(env) {
  * Homebrew can leave a keg unlinked, so try linking it before reporting
  * failure. The Windows resolver already checks both portable locations.
  */
-async function repairBinaryOnPath(plan, env, onProgress) {
+async function repairBinaryOnPath(plan, onProgress) {
   if (plan.manager === 'winget') return { repaired: false, detail: null };
   onProgress({ event: 'progress', message: 'llama.cpp is installed but not linked — linking…' });
-  const { linked, output } = await linkLlamaCpp(env);
+  const { linked, output } = await linkLlamaCpp();
   return {
     repaired: Boolean(linked && resolveLlamaServerBinary()),
     // A `brew link` conflict can list every clashing file, so cap what rides
@@ -335,15 +341,12 @@ async function repairBinaryOnPath(plan, env, onProgress) {
  * macOS/Linux, winget on Windows.
  */
 export async function installLlamaServer({ onProgress = () => {} } = {}) {
-  if (installInProgress) {
-    throw new ServerError('A llama.cpp install is already in progress.', {
-      status: 409,
-      code: 'LLAMA_INSTALL_IN_PROGRESS',
-    });
-  }
-  installInProgress = true;
+  const plan = getLlamaServerInstallPlan();
+  const { release } = acquireSoftwareJob('llama.cpp', {
+    label: 'A llama.cpp install',
+    usesHomebrew: plan.manager === 'brew',
+  });
   try {
-    const plan = getLlamaServerInstallPlan();
     if (plan.manager === 'winget') {
       const existing = resolveLlamaServerBinary();
       if (existing) {
@@ -356,12 +359,17 @@ export async function installLlamaServer({ onProgress = () => {} } = {}) {
     }
 
     onProgress({ event: 'start', message: `Installing llama.cpp via ${plan.managerLabel}…` });
-    const env = safeChildProcessEnv();
     const installed = await runStreamingCommand(
       plan.manager,
       plan.installArgs,
       (message) => onProgress({ event: 'progress', message }),
-      { env, timeoutMs: UPGRADE_TIMEOUT_MS, processGroup: process.platform !== 'win32' },
+      {
+        env: softwareInstallerEnv(),
+        inheritEnv: false,
+        processGroup: process.platform !== 'win32',
+        waitForCloseOnTimeout: true,
+        timeoutMs: UPGRADE_TIMEOUT_MS,
+      },
     );
     if (!installed.success) {
       throw new ServerError(`${plan.installCommand} failed: ${installed.error}`, { status: 502, code: 'INTERNAL_ERROR' });
@@ -370,7 +378,7 @@ export async function installLlamaServer({ onProgress = () => {} } = {}) {
     let binaryPath = resolveLlamaServerBinary();
     let hint = plan.pathRepairHint;
     if (!binaryPath) {
-      const repair = await repairBinaryOnPath(plan, env, onProgress).catch((err) => {
+      const repair = await repairBinaryOnPath(plan, onProgress).catch((err) => {
         throw new ServerError(`Failed to verify the llama.cpp install: ${err.message}`, { status: 502, code: 'INTERNAL_ERROR' });
       });
       if (repair.detail) hint = `${plan.manager} said: ${repair.detail}`;
@@ -385,6 +393,6 @@ export async function installLlamaServer({ onProgress = () => {} } = {}) {
     onProgress({ event: 'complete', message: `llama.cpp installed successfully (${binaryPath})` });
     return { success: true, message: 'llama.cpp installed successfully' };
   } finally {
-    installInProgress = false;
+    release();
   }
 }
