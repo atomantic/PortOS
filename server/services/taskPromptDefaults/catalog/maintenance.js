@@ -217,9 +217,10 @@ Send triage questions and blockers to the Review Hub. Use the ticket comment in 
 
 Generate a JIRA status report for {appName} (App ID: {appId}).
 
-1. Call the PortOS API to generate a fresh status report:
-   curl -X POST {portosApiUrl}/api/jira/reports/generate -H "Authorization: Bearer \${PORTOS_API_TOKEN:-}" -H "Content-Type: application/json" -d '{"appId": "{appId}"}'
-2. The report will be automatically saved and available at /devtools/jira/reports
+1. Generate and verify the saved report with this command, using the injected PORTOS_API_TOKEN when set:
+   node "{portosRoot}/scripts/jira-status-report.js" "{portosApiUrl}" "{appId}"
+2. Claim delivery at /devtools/jira/reports only when the command succeeds and prints the saved-report receipt for this app with a generatedAt from this request. Include those receipt fields in the outcome.
+3. On a failed command or missing receipt, report the actual error or missing evidence and leave delivery unconfirmed. Use only the generation POST for verification.
 
 This task runs on a schedule and generates status reports summarizing:
 - Sprint ticket counts by status (To Do, In Progress, Done)

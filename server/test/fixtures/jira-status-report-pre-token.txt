@@ -1,0 +1,14 @@
+[Task: {appName}] JIRA Weekly Status Report
+
+Generate a JIRA status report for {appName} (App ID: {appId}).
+
+1. Call the PortOS API to generate a fresh status report:
+   curl -X POST http://localhost:5555/api/jira/reports/generate -H "Content-Type: application/json" -d '{"appId": "{appId}"}'
+2. The report will be automatically saved and available at /devtools/jira/reports
+
+This task runs on a schedule and generates status reports summarizing:
+- Sprint ticket counts by status (To Do, In Progress, Done)
+- Story point progress
+- Breakdown by assignee
+- Recently completed tickets (last 7 days)
+- Priority distribution
