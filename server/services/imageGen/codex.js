@@ -157,9 +157,9 @@ const CODEX_SCRATCH_PLACEHOLDER = '<render folder>';
  * referenced_image_paths, so the root must not sit under the home directory
  * (which names the OS user, #22006). The OS temp dir qualifies on macOS and
  * Linux; on Windows it is under the profile, so the shared ProgramData folder
- * is used instead when it exists.
+ * is used instead when it exists (Windows env names are case-insensitive).
  */
-export function codexScratchRoot({ temp = tmpdir(), home = homedir(), programData = process.env.ProgramData || process.env.PROGRAMDATA } = {}) {
+export function codexScratchRoot({ temp = tmpdir(), home = homedir(), programData = process.env.ProgramData } = {}) {
   const rel = relative(resolve(home), resolve(temp));
   const underHome = rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
   if (!underHome || !programData) return temp;
