@@ -37,16 +37,16 @@ export function redactRemoteUrlCredentials(url) {
 /**
  * Parse a git remote URL (SSH or HTTPS, any host) into { host, owner, repo }, or null unless it has
  * exactly two path segments after the host (`git@host:owner/repo/extra` would yield a `fullName` that
- * breaks `gh repo sync` and fork classification). Accepts scp-style (with optional leading port, e.g.
- * `git@ssh.github.com:443/owner/repo.git`), `ssh://` and `https://` forms.
+ * breaks `gh repo sync` and fork classification). `allowSubgroups` opts into a nested owner.
+ * Accepts scp-style (including `git@ssh.github.com:443/owner/repo.git`), `ssh://` and `https://` forms.
  *
  * The returned `host` has no `:port` and a personal SSH `Host` alias (via `~/.ssh/config`, see
  * lib/sshHostAlias.js) is resolved to the host it connects to, since callers compare against e.g.
  * `github.com` to pick a forge.
  */
-export function parseGitRemoteUrl(url) {
+export function parseGitRemoteUrl(url, { allowSubgroups = false } = {}) {
   if (typeof url !== 'string' || !url.trim()) return null;
-  // Strip one trailing slash so `…/owner/repo/` parses but `…/owner/repo/extra` still fails.
+  // A trailing slash does not participate in repository identity.
   const trimmed = url.trim().replace(/\/$/, '');
 
   const stripGit = (s) => s.replace(/\.git$/i, '');
@@ -60,15 +60,14 @@ export function parseGitRemoteUrl(url) {
 
   // SCP-style SSH: git@host:[port/]owner/repo(.git); the optional `(?:\d+\/)?` is GitHub's
   // `git@ssh.github.com:443/OWNER/REPO.git` port-prefix variant.
-  const scpMatch = trimmed.match(/^[a-zA-Z0-9._-]+@([^:]+):(?:\d+\/)?([^/]+)\/([^/]+)$/);
-  if (scpMatch) {
+  const scpMatch = trimmed.match(/^[a-zA-Z0-9._-]+@([^:]+):(?:\d+\/)?([^/]+(?:\/[^/]+)*)\/([^/]+)$/);
+  if (scpMatch && (allowSubgroups || !scpMatch[2].includes('/'))) {
     return { host: normalizeHost(scpMatch[1]), owner: scpMatch[2], repo: stripGit(scpMatch[3]) };
   }
 
-  // URL-style: scheme://[user@]host(:port)/owner/repo(.git) — repo segment
-  // cannot contain '/'.
-  const urlMatch = trimmed.match(/^([a-zA-Z]+):\/\/(?:[^@/]+@)?([^/]+)\/([^/]+)\/([^/]+)$/);
-  if (urlMatch) {
+  // URL-style: scheme://[user@]host(:port)/owner/repo(.git).
+  const urlMatch = trimmed.match(/^([a-zA-Z]+):\/\/(?:[^@/]+@)?([^/]+)\/([^/]+(?:\/[^/]+)*)\/([^/]+)$/);
+  if (urlMatch && (allowSubgroups || !urlMatch[3].includes('/'))) {
     return { host: normalizeUrlHost(urlMatch[1].toLowerCase(), urlMatch[2]), owner: urlMatch[3], repo: stripGit(urlMatch[4]) };
   }
 

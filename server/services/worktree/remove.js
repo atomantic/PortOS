@@ -425,6 +425,8 @@ async function cleanupWorktreeBranch(sourceWorkspace, branchName, {
  * @param {string} branchName - The worktree branch to clean up
  * @param {object} options
  * @param {boolean} [options.merge] - attempt to merge the branch back first
+ * @param {string} [options.publishedPrHead] - exact head a caller verified on
+ *   this branch's open same-repository PR. Release only the clean checkout.
  * @param {boolean} [options.preserveLockfiles] - keep a lockfile-only change (a
  *   `dependency-updates` deliverable) instead of discarding it as install churn
  * @param {boolean} [options.discardDirt] - remove even when the tree is dirty.
@@ -440,7 +442,10 @@ export async function removeWorktree(agentId, sourceWorkspace, branchName, optio
     branchName, holderPath: join(WORKTREES_DIR, agentId), sourceWorkspace,
     agents: await readClaimOwnershipAgents().catch(() => null), ignoreIds: [agentId],
   });
-  return withGitMutationLifetime(() => removeWorktreeNow(agentId, sourceWorkspace, branchName, options, ownershipHold));
+  const removalOptions = options.publishedPrHead
+    ? { ...options, merge: false, discardDirt: false, preserveLockfiles: true }
+    : options;
+  return withGitMutationLifetime(() => removeWorktreeNow(agentId, sourceWorkspace, branchName, removalOptions, ownershipHold));
 }
 
 /**
@@ -535,6 +540,9 @@ export async function removeWorktreeNow(agentId, sourceWorkspace, branchName, op
     });
   };
   const cleanupBranch = async (expectedHead) => {
+    // An open PR covers the checkout's committed work, but its branch still
+    // belongs to the PR workflow and may be needed by the follow-up agent.
+    if (options.publishedPrHead) return true;
     const finalOwner = await ownershipHold();
     if (finalOwner) {
       warnings.push(`Branch ${branchName} preserved — ${finalOwner}`);
@@ -568,6 +576,7 @@ export async function removeWorktreeNow(agentId, sourceWorkspace, branchName, op
   }
 
   if (inspected.dirty) {
+    if (options.publishedPrHead) return held(`uncommitted changes detected in ${worktreePath}: ${inspected.dirty}`);
     deliveredHead = await readDeliveredHead({ sourceWorkspace, branchName, detachedCheckout });
     if (!deliveredHead) {
       console.log(`⚠️ Preserving worktree for ${agentId} — uncommitted changes detected (${inspected.dirty}), aborting cleanup to avoid data loss`);
@@ -580,7 +589,7 @@ export async function removeWorktreeNow(agentId, sourceWorkspace, branchName, op
     return retire({
       onObservationFailure: () => ({ merged: false, removed: false, cleanupIncomplete: true, uncommittedSaved: false, warnings }),
       finish: async (observed) => {
-        const gone = await forceRemoveWorktreeDir(sourceWorkspace, worktreePath, { verifyRemoval: observed.verify });
+        const gone = await forceRemoveWorktreeDir(sourceWorkspace, worktreePath, { verifyRemoval: observed.verify, force: !options.publishedPrHead });
         if (!gone.removed) {
           warnings.push(gone.warning);
           return { merged: false, removed: false, cleanupIncomplete: true, uncommittedSaved: false, warnings };
@@ -611,7 +620,10 @@ export async function removeWorktreeNow(agentId, sourceWorkspace, branchName, op
       return attempt.stop;
     },
     onObservationFailure: () => ({ merged, removed: false, cleanupIncomplete: true, uncommittedSaved: false, warnings }),
-    finish: observed => completeWorktreeRemoval({ agentId, sourceWorkspace, worktreePath, branchName, observed, warnings, merged, detachedCheckout, cleanupBranch }),
+    finish: observed => completeWorktreeRemoval({
+      agentId, sourceWorkspace, worktreePath, branchName, observed, warnings, merged, detachedCheckout, cleanupBranch,
+      checkoutOnly: Boolean(options.publishedPrHead),
+    }),
   });
 }
 
@@ -800,15 +812,26 @@ async function removalBranchHold({ sourceWorkspace, branchName, mergeTarget, exp
  * of its own, so only its owners, content and that a remote ref contains its
  * head matter.
  */
-function removalGate({ sourceWorkspace, branchName, tree, detached, ownershipHold, mergeTarget, dirtPolicy }) {
+function removalGate({ sourceWorkspace, branchName, tree, detached, ownershipHold, mergeTarget, dirtPolicy, publishedPrHead }) {
   // Content is read last: removal discards what the status read found.
   const expect = detached
     ? { detached: true, head: true, ownerHold: true, dirtPolicy, contentLast: true, reasons: { unmerged: 'detached-head-unpublished' } }
-    : { head: true, ownerHold: true, policy: true, protectedBranch: true, dirtPolicy, contentLast: true, reasons: { unmerged: 'merge-evidence-unavailable' } };
+    : {
+      head: true, ownerHold: true, policy: true, protectedBranch: true, dirtPolicy, contentLast: true,
+      merge: !publishedPrHead, receipt: Boolean(publishedPrHead),
+      reasons: { unmerged: 'merge-evidence-unavailable', receipt: 'published-pr-head-changed' },
+    };
   const readers = {
     ownerHold: async () => (await ownershipHold()) || false,
-    policyHold: async () => (await import('../branchCompletionPolicy.js'))
-      .readBranchCompletionHold({ repoPath: sourceWorkspace, branch: branchName, retirement: true }),
+    policyHold: async () => {
+      const { readBranchCompletionHold } = await import('../branchCompletionPolicy.js');
+      const hold = await readBranchCompletionHold({ repoPath: sourceWorkspace, branch: branchName, retirement: true });
+      // A known PR policy still protects the branch. This release changes only
+      // its clean checkout, so the handoff can continue under that policy.
+      if (publishedPrHead && ['pr-completion-human-handoff', 'pr-completion-review-required'].includes(hold)) return null;
+      return hold;
+    },
+    receipt: () => tree.head === publishedPrHead,
     protectedBranch: () => removalBranchHold({ sourceWorkspace, branchName, mergeTarget, expectedHead: tree.head }),
     mergeEvidence: async () => {
       if (!detached) return (await import('../git/branchEvidence.js')).hasBranchMergeEvidence(sourceWorkspace, tree.head, mergeTarget).catch(() => false);
@@ -841,9 +864,10 @@ async function readDeliveredHead({ sourceWorkspace, branchName, detachedCheckout
  */
 async function observeWorktreeForRemoval({ sourceWorkspace, worktreePath, branchName, options, ignoredPaths, deliveredHead, detached, ownershipHold, mergeTarget }) {
   const tree = (await listWorktrees(sourceWorkspace)).find(wt => canonicalPath(wt.path) === canonicalPath(worktreePath));
-  if (!tree || (detached ? !tree.detached || tree.branch : tree.branch !== `refs/heads/${branchName}`)) throw new Error('worktree-holder-changed');
+  if (!tree || (detached ? options.publishedPrHead || !tree.detached || tree.branch : tree.branch !== `refs/heads/${branchName}`)) throw new Error('worktree-holder-changed');
   const gate = removalGate({
-    sourceWorkspace, branchName, tree, detached, ownershipHold, mergeTarget, dirtPolicy: options.discardDirt ? 'allow' : 'hold',
+    sourceWorkspace, branchName, tree, detached, ownershipHold, mergeTarget,
+    dirtPolicy: options.discardDirt ? 'allow' : 'hold', publishedPrHead: options.publishedPrHead,
   });
   const hold = (await gate(tree, () => false)).hold?.reason;
   if (hold) throw new Error(hold);
@@ -863,9 +887,10 @@ async function observeWorktreeForRemoval({ sourceWorkspace, worktreePath, branch
  * The final removal section's action: remove the checkout, delete its branch under the
  * same holds, and record the retirement receipt.
  */
-async function completeWorktreeRemoval({ agentId, sourceWorkspace, worktreePath, branchName, observed, warnings, merged, detachedCheckout, cleanupBranch }) {
+async function completeWorktreeRemoval({ agentId, sourceWorkspace, worktreePath, branchName, observed, warnings, merged, detachedCheckout, cleanupBranch, checkoutOnly }) {
   const removal = await forceRemoveWorktreeDir(sourceWorkspace, worktreePath, {
     verifyRemoval: observed.verify,
+    force: !checkoutOnly,
     label: `Worktree remove failed for ${agentId}, falling back to manual cleanup`,
     log: 'all',
     subject: agentId,
@@ -893,7 +918,7 @@ async function completeWorktreeRemoval({ agentId, sourceWorkspace, worktreePath,
     path: observed.path, branch: observed.branch, head: observed.head,
     branchDeleted: ref?.exitCode === 1,
     // A detached checkout has no branch to delete; its receipt says so instead of claiming one.
-    ...(!observed.branch && { checkoutOnly: true }),
+    ...((checkoutOnly || !observed.branch) && { checkoutOnly: true }),
   }).catch(error => { warnings.push(`Retirement receipt not recorded: ${error.message}`); });
   return { merged, removed: true, uncommittedSaved: false, warnings };
 }

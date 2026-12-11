@@ -52,6 +52,15 @@ describe('findMergeRequestForBranch (#3358)', () => {
     expect(opts.cwd).toBe('/repo');
   });
 
+  it('uses the opened-only default and returns the published SHA for duplicate recovery', async () => {
+    spawnMock.mockImplementationOnce(() => glabChild({ stdout: '[{"iid":12,"state":"opened","sha":"published-head"}]' }));
+    await expect(findMergeRequestForBranch('claim/issue-1', '/repo', { openOnly: true })).resolves.toMatchObject({
+      status: 'found', detail: 'opened', headRefOid: 'published-head',
+    });
+    const [, args] = spawnMock.mock.calls[0];
+    expect(args).toEqual(['mr', 'list', '--source-branch', 'claim/issue-1', '-P', '1', '--output', 'json']);
+  });
+
   it('reports `none` for an ANSWERED empty list', async () => {
     await expect(findMergeRequestForBranch('claim/issue-1', '/repo'))
       .resolves.toMatchObject({ status: 'none', number: null });

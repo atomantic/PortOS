@@ -27,6 +27,8 @@ import { isRetryHoldOwner, clearedRetryHoldMetadata } from '../../lib/taskRetryH
 import { DELIVERY_RECOVERY_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
 import { resolveTaskTargetBranch, resolveTaskRemoteBranch } from '../../lib/taskTargetBranch.js';
 import { parsePullRequestUrl } from '../../lib/gitForge.js';
+import { parseGitRemoteUrl, readOriginRemoteUrl } from '../../lib/gitRemote.js';
+import { githubApiHost } from '../../lib/workTracker.js';
 import { PR_COMPLETIONS, resolvePrCompletion, PR_COMPLETION_VALUES, PR_CREATION, PR_MISSING_CATEGORY, leavesPrForHuman, prClaimWasVerified } from '../../lib/prDisposition.js';
 import { DEFAULT_REVIEWER, DEFAULT_REVIEWERS, DEFAULT_REVIEW_STOP_MODE, normalizeReviewers } from '../../lib/reviewerConfig.js';
 import { findPullRequestForBranch } from '../github/github.js';
@@ -595,20 +597,66 @@ async function openWorktreePullRequest(context) {
   });
 
   if (!prResult?.success) return handlePrCreationFailure(context, prResult, targetBranch);
-  if (context.originalTask?.metadata?.prCompletion === PR_COMPLETIONS.DRAFT) {
-    const { verifyPrClaim } = await import('./agentPrVerification.js');
-    const verdict = await verifyPrClaim({ task: context.originalTask, workspacePath: worktreePath, success: true, prExpected: true })
-      .catch(() => ({ ok: false }));
-    if (!verdict?.ok || !verdict.branch) {
-      warnings.push(`Draft PR disposition could not be verified for ${worktreeBranch}; worktree preserved for review`);
-      return warnings;
-    }
-  }
-  return completeOpenedPullRequest(context, prResult);
+  const { found, publishedPrHead } = await observeOpenWorktreePr(context, prResult, targetBranch);
+  return completeOpenedPullRequest(context, prResult, {
+    publishedPrHead: found?.url === prResult.url ? publishedPrHead : null,
+  });
 }
 
-async function handlePrCreationFailure({ agentId, sourceWorkspace, worktreeBranch, worktreePath, warnings, originalTask }, prResult, targetBranch) {
+async function observeOpenWorktreePr({ worktreeBranch, worktreePath, originalTask }, { cli, account }, targetBranch) {
+  const forge = await resolveForgeForRepo(worktreePath).catch(() => null);
+  const found = forge && forge.cli === cli && forge.account === account
+    ? await lookupOpenWorktreePr(cli, forge.env, worktreeBranch, worktreePath).catch(() => null)
+    : null;
+  // The checkout can be released only at the open request's published head,
+  // in the repository and target this cleanup intended to deliver to.
+  const open = found?.status === 'found' && ['OPEN', 'opened'].includes(found.detail);
+  const pr = open && parsePullRequestUrl(found.url);
+  const draft = originalTask?.metadata?.prCompletion === PR_COMPLETIONS.DRAFT;
+  if (!pr || found.sameRepository !== true || found.headBranch !== worktreeBranch
+    || found.baseBranch !== targetBranch || found.isDraft !== draft || !found.headRefOid) return { found };
+  const remote = await readOriginRemoteUrl(worktreePath).catch(() => null);
+  const origin = parseGitRemoteUrl(remote, { allowSubgroups: cli === 'glab' });
+  if (!origin || githubApiHost(origin.host).toLowerCase() !== pr.host.toLowerCase()
+    || `${origin.owner}/${origin.repo}`.toLowerCase() !== `${pr.owner}/${pr.repo}`.toLowerCase()) return { found };
+
+  const tip = await execGit(['rev-parse', '--verify', `refs/heads/${worktreeBranch}`], worktreePath, { ignoreExitCode: true })
+    .catch(() => null);
+  return { found, publishedPrHead: tip?.exitCode === 0 && tip.stdout.trim() === found.headRefOid ? found.headRefOid : null };
+}
+
+async function reconcileExistingWorktreePr(context, prResult, targetBranch) {
+  const { agentId, worktreeBranch, warnings } = context;
+  const { cli, account, owner, host } = prResult;
+  const { found, publishedPrHead } = await observeOpenWorktreePr(context, prResult, targetBranch);
+  if (publishedPrHead) {
+    return completeOpenedPullRequest(context, { success: true, url: found.url, cli, account, owner, host },
+      { adopted: true, publishedPrHead });
+  }
+
+  // GitHub can include a link even when its subsequent list call fails.
+  const reportedUrl = prResult.error.match(/https?:\/\/[^\s@"<>]+?(?:\/pull\/|\/-\/merge_requests\/)\d+\b/i)?.[0];
+  const url = found?.url || (host && parsePullRequestUrl(reportedUrl)?.host === host ? reportedUrl : null);
+  const warning = `Existing PR (${url || 'URL unavailable'}) blocks creation for ${worktreeBranch}; worktree preserved.`;
+  emitLog('warn', `🌳 ${warning}`, { agentId, branchName: worktreeBranch, prUrl: url });
+  warnings.push(warning);
+  return warnings;
+}
+
+async function lookupOpenWorktreePr(cli, env, branch, cwd) {
+  if (cli === 'glab') {
+    const { findMergeRequestForBranch } = await import('../gitlab.js');
+    return findMergeRequestForBranch(branch, cwd, { openOnly: true, includeDraft: true });
+  }
+  return findPullRequestForBranch(branch, { cwd, env: env || null, openOnly: true, includeDraft: true });
+}
+
+async function handlePrCreationFailure(context, prResult, targetBranch) {
+  const { agentId, sourceWorkspace, worktreeBranch, worktreePath, warnings, originalTask } = context;
   const reason = prResult?.error || 'unknown error (createPR returned null or threw)';
+  if (/a pull request for branch [^\r\n]+? already exists|another open merge request already exists/i.test(reason)) {
+    return reconcileExistingWorktreePr(context, prResult, targetBranch);
+  }
 
   // "No commits between X and Y" means the agent made no code changes.
   // Clean up the worktree silently — nothing to review or merge.
@@ -654,14 +702,24 @@ async function deletePushedEmptyBranch(sourceWorkspace, worktreePath, branch) {
   return outcome === 'deleted' || outcome === 'not found' ? null : outcome || 'remote deletion unverified';
 }
 
-async function completeOpenedPullRequest(context, prResult) {
-  const { agentId, sourceWorkspace, worktreeBranch, warnings, prCompletion,
+async function completeOpenedPullRequest(context, prResult, { adopted = false, publishedPrHead = null } = {}) {
+  const { agentId, sourceWorkspace, worktreeBranch, worktreePath, warnings, prCompletion,
     legacyRequestCopilotReview, reviewers, originalTask } = context;
+  if (originalTask?.metadata?.prCompletion === PR_COMPLETIONS.DRAFT) {
+    const { verifyPrClaim } = await import('./agentPrVerification.js');
+    const verdict = await verifyPrClaim({ task: originalTask, workspacePath: worktreePath, success: true, prExpected: true })
+      .catch(() => ({ ok: false }));
+    if (!verdict?.ok || !verdict.branch) {
+      warnings.push(`Draft PR disposition could not be verified for ${worktreeBranch}; worktree preserved for review`);
+      return warnings;
+    }
+  }
+
   const { recordBranchCompletionPolicy } = await import('../branchCompletionPolicy.js');
   await recordBranchCompletionPolicy({ agentId, task: originalTask, repoPath: sourceWorkspace,
     branch: worktreeBranch, prUrl: prResult.url });
   const cliName = prResult.cli || 'gh';
-  emitLog('success', `🌳 Created PR: ${prResult.url} (${cliName}${prResult.account ? ` authed as ${prResult.account}` : ''})`, { agentId, branchName: worktreeBranch, cli: prResult.cli, account: prResult.account, owner: prResult.owner, host: prResult.host });
+  emitLog(adopted ? 'info' : 'success', `🌳 ${adopted ? 'Adopting existing PR' : 'Created PR:'} ${prResult.url} (${cliName}${prResult.account ? ` authed as ${prResult.account}` : ''})`, { agentId, branchName: worktreeBranch, cli: prResult.cli, account: prResult.account, owner: prResult.owner, host: prResult.host });
 
   // Production completion paths pass a resolver-backed policy. Keep the
   // former option as a narrow compatibility fallback for direct callers.
@@ -693,7 +751,9 @@ async function completeOpenedPullRequest(context, prResult) {
   // orphaned. Nothing below this point reads the worktree — the Copilot
   // pre-request above is the last user of that checkout.
   const { removeWorktree } = await import('../worktreeManager.js');
-  const result = await removeWorktree(agentId, sourceWorkspace, worktreeBranch, { merge: false, ...lockfileDeliverable(originalTask) }).catch(err => {
+  const result = await removeWorktree(agentId, sourceWorkspace, worktreeBranch, {
+    merge: false, ...lockfileDeliverable(originalTask), ...(publishedPrHead && { publishedPrHead }),
+  }).catch(err => {
     emitLog('warn', `🌳 Worktree cleanup failed for ${agentId}: ${err.message}`, { agentId });
     return { cleanupIncomplete: true, warnings: [`Worktree cleanup failed: ${err.message}`] };
   });

@@ -254,6 +254,13 @@ describe('findPullRequestForBranch (#3358)', () => {
     return child;
   };
 
+  it('filters by open state for duplicate recovery', async () => {
+    spawnMock.mockImplementationOnce(() => ghChild({ stdout: '[]' }));
+    await findPullRequestForBranch('claim/issue-1', { openOnly: true });
+    const [, args] = spawnMock.mock.calls[0];
+    expect(args.slice(0, 6)).toEqual(['pr', 'list', '--head', 'claim/issue-1', '--state', 'open']);
+  });
+
   it('reports `found` with the PR number', async () => {
     spawnMock.mockImplementation(() => ghChild({ stdout: '[{"number":7,"url":"https://example.com/pr/7","body":"Closes #1","state":"OPEN","headRefName":"claim/issue-1","baseRefName":"trunk","isCrossRepository":false}]' }));
     await expect(findPullRequestForBranch('claim/issue-1')).resolves.toMatchObject({ status: 'found', number: 7, body: 'Closes #1',
