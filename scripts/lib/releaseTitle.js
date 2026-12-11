@@ -1,3 +1,6 @@
+// Select the same first H1 for title extraction, validation, and publication.
+const firstReleaseHeading = (text) => /^#[^\S\r\n][^\r\n]*/m.exec(text);
+
 /**
  * Resolve the human-facing GitHub release title from a versioned changelog.
  *
@@ -7,9 +10,7 @@
  */
 export function releaseTitleFromChangelog(changelog, version) {
   const expectedPrefix = `# Release v${version} - `;
-  const firstHeading = String(changelog)
-    .split(/\r?\n/)
-    .find(line => /^#\s/.test(line));
+  const firstHeading = firstReleaseHeading(String(changelog))?.[0];
 
   if (firstHeading?.startsWith(expectedPrefix)) {
     const name = firstHeading.slice(expectedPrefix.length).trim();
@@ -30,7 +31,7 @@ export const RELEASE_NOTES_MAX_BYTES = 100 * 1024;
  */
 export function releaseNotesProblem(changelog, version) {
   const text = String(changelog);
-  const heading = text.split(/\r?\n/).find(line => /^#\s/.test(line));
+  const heading = firstReleaseHeading(text)?.[0];
   const match = heading?.match(/^# Release v(\S+?)(?: - .+)?$/);
   if (!match || match[1] !== version) {
     return `release notes heading ${JSON.stringify(heading ?? null)} does not name v${version}`;
@@ -40,4 +41,19 @@ export function releaseNotesProblem(changelog, version) {
     return `release notes are ${bytes} bytes, over the ${RELEASE_NOTES_MAX_BYTES}-byte limit; shorten them (GitHub Releases is the archive and the body must be complete)`;
   }
   return null;
+}
+
+/** GitHub renders the title separately; keep the heading in the source only. */
+export function prepareGitHubReleaseNotes(changelog, version) {
+  const text = String(changelog);
+  const problem = releaseNotesProblem(text, version);
+  if (problem) throw new Error(problem);
+  const match = firstReleaseHeading(text);
+  const [heading] = match;
+  const { index } = match;
+  const afterHeading = text.slice(index + heading.length).replace(/^\r?\n(?:[ \t]*\r?\n)*/, '');
+  return {
+    title: releaseTitleFromChangelog(text, version),
+    body: text.slice(0, index) + afterHeading,
+  };
 }

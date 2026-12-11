@@ -17,7 +17,9 @@ release PR base and writes `RELEASE.md` for the version bump. See
 [the release procedure](../docs/VERSIONING.md#creating-a-release). **Write commit subjects and bodies for a
 human deciding whether to upgrade.**
 
-`.github/workflows/release.yml` publishes `RELEASE.md` as the GitHub Release body.
+`.github/workflows/release.yml` uses the first heading as the GitHub release title
+and publishes the notes without repeating that heading in the body. The heading
+stays in the source file at the tag.
 The step fails when the heading's version differs from `package.json`, and when the
 notes exceed 100 KB (they are never truncated). Only a missing file falls back to a
 list of commit subjects.
@@ -61,7 +63,8 @@ Readers are end users, not the developer who made the change.
 - No vague entries such as "various improvements".
 - Do not bump the version by hand or edit the file outside a release; to correct a
   published release, prepare the corrected notes from its tag and run
-  `gh release edit vX.Y.Z --notes-file <corrected-notes>` with the matching title.
+  `gh release edit vX.Y.Z --notes-file <corrected-notes>` with the matching title
+  and without repeating the title in the body.
 
 ## Major releases
 

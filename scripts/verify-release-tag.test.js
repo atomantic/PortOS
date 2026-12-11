@@ -123,6 +123,11 @@ describe('release.yml publication contract', () => {
     expect(yaml).not.toMatch(/\.changelog\/v|\.x\.md|Archive changelog|git mv/);
   });
 
+  it('uses separate source and rendered notes files to avoid a duplicate GitHub title', () => {
+    expect(release).toContain('node scripts/release-title.js "$VERSION" "$SOURCE_FILE" "$BODY_FILE"');
+    expect(release).toContain('--notes-file "$BODY_FILE"');
+  });
+
   it('checks an existing tag before the release can be created', () => {
     const check = release.indexOf('node scripts/verify-release-tag.js');
     expect(check).toBeGreaterThan(-1);
