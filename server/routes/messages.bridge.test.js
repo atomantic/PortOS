@@ -700,8 +700,9 @@ describe('Messages chat bridge routes', () => {
   });
 
   it.each([false, true])('refuses a duplicate Signal pairing without unlinking the first device (sidecar refusal: %s)', async (sidecarRefusal) => {
-    const { app } = createApp();
-    const number = '+15551234567';
+    const { app, io } = createApp();
+    __setBridgeIo(io);
+    const number = sidecarRefusal ? '+15551234571' : '+15551234570';
     const paths = [];
     for (const name of ['First Signal', 'Duplicate Signal']) {
       const { body: account } = await request(app).post('/api/messages/accounts').send({ name, type: 'signal' });
@@ -713,6 +714,11 @@ describe('Messages chat bridge routes', () => {
     expect(paired.body.account.bridge).toMatchObject({ paired: true, loginKey: number });
 
     const { id } = paired.body.account;
+    // Drain the first pairing's asynchronous inbox check before editing its saved state
+    // or measuring the duplicate pairing's calls to the sidecar.
+    await vi.waitFor(() => expect(io.emit).toHaveBeenCalledWith('messages:sync:completed', expect.objectContaining({
+      accountId: id, status: 'success',
+    })));
     const stored = JSON.parse(accountsFile());
     delete stored[id].bridge.loginKey;
     writeFileSync(join(TEST_DATA_ROOT, 'messages', 'accounts.json'), JSON.stringify(stored));
