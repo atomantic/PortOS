@@ -12,6 +12,12 @@ const CONSENT_TITLE = /Creating content from images and files/i;
 const RETRY_BUTTON = /^(Retry|Try again|Redo|Regenerate)\b/i;
 const STOP_BUTTON = /^(Stop response|Stop generating|Stop generation|Stop)\b/i;
 export const RETRIED_MARK = 'data-portos-retried';
+// Selectors cover both the legacy Angular chat DOM and the React island rollout (2026-12-08).
+export const COMPOSER_TEXTBOX = /Enter a prompt|Ask Gemini|Describe your image/i;
+export const TOOLS_MENU_BUTTON = /^(Upload & tools|Open input menu)/i;
+export const UPLOAD_FILES_ITEM = /Upload files/i;
+export const MODEL_RESPONSE_SELECTOR = 'model-response, [data-test-id="model-response"], [data-testid="model-response"]';
+export const RESPONSE_ACTIONS_SELECTOR = 'message-actions button, [data-testid="chat-response-action-bar"] button, [data-test-id="chat-response-action-bar"] button';
 export const fail = (code, message, status = 502, context = {}) => new ServerError(message, { status, code, context });
 
 // Only an answer in the chat with no media is safe to resend: a timeout may still render and charge.
@@ -78,7 +84,7 @@ async function openComposer(page) {
   if (/accounts\.google\./i.test(page.url()) || await hasSignInLink(page)) {
     throw loginRequired(LABEL, GEMINI_APP_URL);
   }
-  const editor = page.getByRole('textbox', { name: /Enter a prompt/i });
+  const editor = page.getByRole('textbox', { name: COMPOSER_TEXTBOX }).first();
   await editor.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS }).catch(async (err) => {
     if (await hasSignInLink(page)) throw loginRequired(LABEL, GEMINI_APP_URL);
     throw err;
@@ -87,13 +93,13 @@ async function openComposer(page) {
 }
 
 async function attachFiles(page, files, sourceClip) {
-  await page.getByRole('button', { name: 'Upload & tools' }).click({ timeout: STEP_TIMEOUT_MS });
+  await page.getByRole('button', { name: TOOLS_MENU_BUTTON }).first().click({ timeout: STEP_TIMEOUT_MS });
   // Settled from the start: a failed click below closes the page, which rejects this waiter.
   const chooser = page.waitForEvent('filechooser', { timeout: STEP_TIMEOUT_MS }).then((value) => ({ chooser: value }), (error) => ({ error }));
   // Matched by role and name, not data-test-id: in the menu Gemini shows once Create video is on,
   // the visible item has no test id and only a hidden copy outside the menu keeps it (2026-11-22).
   // Hidden copies of the item also sit in the DOM, so only a visible one counts.
-  await page.getByRole('menuitem', { name: /^Upload files/ }).filter({ visible: true }).first().click({ timeout: STEP_TIMEOUT_MS });
+  await page.getByRole('menuitem', { name: UPLOAD_FILES_ITEM }).filter({ visible: true }).first().click({ timeout: STEP_TIMEOUT_MS });
   const consent = page.getByRole('dialog').filter({ hasText: CONSENT_TITLE });
   const picked = await Promise.race([
     chooser,
@@ -126,7 +132,7 @@ async function waitForSendReady(page) {
  * until Gemini replaces it, or null when the answer offers no Retry.
  */
 async function pressRetry(page, readLatestResponse) {
-  const latest = page.locator('model-response').last();
+  const latest = page.locator(MODEL_RESPONSE_SELECTOR).last();
   if (!(await latest.count())) return null;
   const retry = latest.getByRole('button', { name: RETRY_BUTTON }).filter({ visible: true }).first();
   if (!(await retry.count())) return null;
@@ -187,7 +193,7 @@ async function assertToolOn(page, tool, enableTool) {
 
 /** Run one Gemini composer submission or in-chat retry, with media-specific adapters. */
 export async function runGeminiWebChat({
-  tool, enableTool, chooseOptions, readLatestResponse, waitForResult, download,
+  tool, enableTool, chooseOptions = null, chooseOptionsAfterPrompt = null, readLatestResponse, waitForResult, download,
   prompt, files = [], sourceClip = false, deadline, signal, onPhase, session = null,
   keepTabOnSuccess = false, stopOnStuck = false, connect = connectPortosBrowser,
 }) {
@@ -218,7 +224,7 @@ export async function runGeminiWebChat({
       onPhase?.('open');
       const editor = await step(LABEL, 'open a new chat', () => openComposer(tab));
       await step(LABEL, `turn on ${tool.menuItem}`, () => ensureToolOn(tab, tool, enableTool));
-      await chooseOptions(tab);
+      if (chooseOptions) await chooseOptions(tab);
       if (files.length) {
         onPhase?.('attach');
         await step(LABEL, sourceClip ? 'attach the source clip and references' : 'attach the images', () => attachFiles(tab, files, sourceClip));
@@ -227,6 +233,7 @@ export async function runGeminiWebChat({
         await editor.click({ timeout: STEP_TIMEOUT_MS });
         await tab.keyboard.insertText(prompt);
       });
+      if (chooseOptionsAfterPrompt) await chooseOptionsAfterPrompt(tab);
       const send = await step(LABEL, 'wait for the uploads', () => waitForSendReady(tab));
       await step(LABEL, `check ${tool.menuItem} is still on`, () => assertToolOn(tab, tool, enableTool));
       if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);

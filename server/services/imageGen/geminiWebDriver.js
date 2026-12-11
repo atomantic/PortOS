@@ -11,7 +11,11 @@ import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { ISOLATED_SIDECARS_REASON } from '../../lib/runtimeEnv.js';
 import { getBrowserHealthProbe } from '../browserService.js';
 import { loginRequired, serializeBrowserOperation, step } from '../musicVideo/publish/browser.js';
-import { describeGeminiChatState, fail, GEMINI_APP_URL, hasSignInLink, isToolChipActive, LABEL, RETRIED_MARK, STEP_TIMEOUT_MS, visibleToolChip } from '../geminiWebSession.js';
+import {
+  describeGeminiChatState, fail, GEMINI_APP_URL, hasSignInLink, isToolChipActive, LABEL,
+  MODEL_RESPONSE_SELECTOR, RESPONSE_ACTIONS_SELECTOR, RETRIED_MARK, STEP_TIMEOUT_MS,
+  TOOLS_MENU_BUTTON, visibleToolChip,
+} from '../geminiWebSession.js';
 import { GEMINI_WEB_TOOLS, renderOnGeminiWeb } from '../videoGen/geminiWebDriver.js';
 
 export { closeGeminiWebSession as closeGeminiWebImageSession, geminiWebKeepsTab as geminiWebImageKeepsTab } from '../geminiWebSession.js';
@@ -19,6 +23,9 @@ export { closeGeminiWebSession as closeGeminiWebImageSession, geminiWebKeepsTab 
 const DOWNLOAD_TIMEOUT_MS = 2 * 60 * 1000;
 const HEALTH_TIMEOUT_MS = 3000;
 const MIN_GENERATED_IMAGE_EDGE = 256;
+const CREATE_IMAGE_ITEM = /Create images?/i;
+const ASPECT_RATIO_BUTTON = /Aspect ratio/i;
+const DOWNLOAD_FULL_SIZE_BUTTON = /Download full size/i;
 
 
 /** Non-invasive probe of the PortOS Browser supervisor health endpoint. Never opens a tab. */
@@ -44,9 +51,9 @@ export async function checkPortosBrowserReady({
 
 async function enableImageTool(page, tool) {
   if (await isToolChipActive(page, tool)) return;
-  await page.getByRole('button', { name: 'Upload & tools' }).click({ timeout: STEP_TIMEOUT_MS });
-  const item = page.getByRole('menuitemcheckbox', { name: /^Create image/i })
-    .or(page.getByRole('menuitem', { name: /^Create image/i }))
+  await page.getByRole('button', { name: TOOLS_MENU_BUTTON }).first().click({ timeout: STEP_TIMEOUT_MS });
+  const item = page.getByRole('menuitemcheckbox', { name: CREATE_IMAGE_ITEM })
+    .or(page.getByRole('menuitem', { name: CREATE_IMAGE_ITEM }))
     .first();
   await item.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
   if (await item.getAttribute('aria-disabled') === 'true' || await item.isDisabled().catch(() => false)) {
@@ -59,10 +66,11 @@ async function enableImageTool(page, tool) {
 
 async function chooseAspectIfOffered(page, aspectChoice) {
   if (!aspectChoice) return;
-  const button = page.getByRole('button', { name: /^Aspect ratio/i }).first();
+  const button = page.getByRole('button', { name: ASPECT_RATIO_BUTTON }).first();
   if (!(await button.count().catch(() => 0))) return;
   const current = await button.getAttribute('aria-label', { timeout: STEP_TIMEOUT_MS }).catch(() => null);
-  if (current?.includes(aspectChoice)) return;
+  const currentText = await button.innerText?.({ timeout: STEP_TIMEOUT_MS }).catch(() => '') ?? '';
+  if (current?.includes(aspectChoice) || currentText.includes(aspectChoice)) return;
   await button.click({ timeout: STEP_TIMEOUT_MS });
   const option = page.getByRole('menuitemradio', { name: new RegExp(aspectChoice.replace(':', '\\s*:\\s*'), 'i') }).first();
   if (await option.count().catch(() => 0)) {
@@ -72,8 +80,8 @@ async function chooseAspectIfOffered(page, aspectChoice) {
   }
 }
 
-const readLatestResponse = (page) => page.evaluate(({ mark, minEdge }) => {
-  const responses = document.querySelectorAll('model-response');
+const readLatestResponse = (page) => page.evaluate(({ mark, minEdge, responseSelector, actionsSelector }) => {
+  const responses = document.querySelectorAll(responseSelector);
   const latest = responses[responses.length - 1];
   if (!latest) return { responded: false };
   const content = latest.querySelector('model-response-content') || latest;
@@ -96,19 +104,25 @@ const readLatestResponse = (page) => page.evaluate(({ mark, minEdge }) => {
     responded: true,
     retried: latest.hasAttribute(mark),
     mediaUrl: bestImg,
+    hasDownloadBtn: Boolean(latest.querySelector('button[aria-label*="Download full size" i]')),
     text: (content.innerText || '').trim(),
-    finished: Boolean(latest.querySelector('message-actions button')),
+    finished: Boolean(latest.querySelector(actionsSelector)) || latest.getAttribute('data-turn-status') === 'settled',
   };
-}, { mark: RETRIED_MARK, minEdge: MIN_GENERATED_IMAGE_EDGE });
+}, {
+  mark: RETRIED_MARK,
+  minEdge: MIN_GENERATED_IMAGE_EDGE,
+  responseSelector: MODEL_RESPONSE_SELECTOR,
+  actionsSelector: RESPONSE_ACTIONS_SELECTOR,
+});
 
 /**
- * Click Gemini's "Download full size image" button while routing Chrome's CDP
- * download into a private temp directory so we get the full-resolution original
- * (e.g. 2752×1536) without touching ~/Downloads. Returns null on any miss so
+ * Click Gemini's "Download full size" / "Download full size image" button while routing Chrome's
+ * CDP download into a private temp directory so we get the full-resolution original
+ * (e.g. 2720×1530) without touching ~/Downloads. Returns null on any miss so
  * the caller falls back to reading the decoded <img> bitmap or URL directly.
  */
 async function downloadFullSizeViaButton(page, context) {
-  const dlBtn = page.locator('model-response').last().getByRole('button', { name: /Download full size image/i }).first();
+  const dlBtn = page.locator(MODEL_RESPONSE_SELECTOR).last().getByRole('button', { name: DOWNLOAD_FULL_SIZE_BUTTON }).first();
   if (!(await dlBtn.count().catch(() => 0))) return null;
   if (typeof context?.newCDPSession !== 'function') return null;
   const dlDir = await mkdtemp(join(tmpdir(), 'portos-gemini-dl-'));
@@ -157,8 +171,8 @@ async function downloadFullSizeViaButton(page, context) {
  * Works even after Gemini revokes the same-origin `blob:` URL once decoded.
  */
 async function readDecodedImageFromDom(page, minEdge = MIN_GENERATED_IMAGE_EDGE) {
-  const dataUrl = await page.evaluate((edge) => {
-    const responses = document.querySelectorAll('model-response');
+  const dataUrl = await page.evaluate(({ edge, responseSelector }) => {
+    const responses = document.querySelectorAll(responseSelector);
     const latest = responses[responses.length - 1];
     if (!latest) return null;
     const imgs = Array.from(latest.querySelectorAll('generated-image img, single-image img, response-element img, img'));
@@ -179,7 +193,7 @@ async function readDecodedImageFromDom(page, minEdge = MIN_GENERATED_IMAGE_EDGE)
     canvas.height = best.naturalHeight;
     canvas.getContext('2d').drawImage(best, 0, 0);
     return canvas.toDataURL('image/png');
-  }, minEdge).catch(() => null);
+  }, { edge: minEdge, responseSelector: MODEL_RESPONSE_SELECTOR }).catch(() => null);
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return null;
   const comma = dataUrl.indexOf(',');
   if (comma < 0) return null;
@@ -221,9 +235,12 @@ async function downloadImageBytes(page, context, url) {
     return bytes;
   }
   // Do not let a generated response turn the browser's HTTP client into an arbitrary fetcher.
+  // The React island rollout (2026-12-08) also serves rendered images from lh3.google.com/gg-dl/...
   const source = URL.parse(url);
   if (source?.protocol !== 'https:' || source.username || source.password || source.port ||
-      !(/(^|\.)(googleusercontent\.com|gstatic\.com)$/i.test(source.hostname) || source.hostname === 'gemini.google.com')) {
+      !(/(^|\.)(googleusercontent\.com|gstatic\.com)$/i.test(source.hostname) ||
+        /^lh\d+\.google\.com$/i.test(source.hostname) ||
+        source.hostname === 'gemini.google.com')) {
     throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Gemini returned an unexpected image source. ${chatTail()}`);
   }
   const response = await context.request.get(url, { timeout: DOWNLOAD_TIMEOUT_MS, maxRedirects: 0 }).catch((err) => {
@@ -245,7 +262,8 @@ export async function renderOnGeminiWebImage({ aspectChoice = null, ...request }
     ...request,
     tool: GEMINI_WEB_TOOLS.image,
     enableTool: enableImageTool,
-    chooseOptions: (page) => step(LABEL, 'choose aspect ratio if offered', () => chooseAspectIfOffered(page, aspectChoice)),
+    // On the React island composer, Aspect ratio only mounts after prompt text is entered.
+    chooseOptionsAfterPrompt: (page) => step(LABEL, 'choose aspect ratio if offered', () => chooseAspectIfOffered(page, aspectChoice)),
     readLatestResponse,
     download: downloadImageBytes,
   });

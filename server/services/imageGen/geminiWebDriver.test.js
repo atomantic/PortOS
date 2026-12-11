@@ -22,6 +22,8 @@ function fakeGeminiImage({
   consent = false,
   retryButton = true,
   fullSize = false,
+  islandUi = false,
+  aspectOptionAvailable = false,
   url = 'https://gemini.google.com/app',
   answers = [],
   download = { status: 200, type: 'image/png', bytes: PNG_HEADER },
@@ -48,6 +50,13 @@ function fakeGeminiImage({
     detach: async () => {},
   };
   let chipActive = false;
+  const toolsButtonLabel = islandUi ? 'Open input menu to select tools and upload types' : 'Upload & tools';
+  const createImageLabel = islandUi ? 'image_create\nCreate images' : 'Create image';
+  const uploadFilesLabel = islandUi ? 'attach_file\nUpload files' : 'Upload files';
+  const chipLabel = islandUi ? 'Deselect Create images' : 'Deselect Image';
+  const downloadLabel = islandUi ? 'Download full size' : 'Download full size image';
+  const aspectButtonLabel = islandUi ? 'aspect_ratio\nAspect ratio\nkeyboard_arrow_down' : 'Aspect ratio';
+  const matches = (matcher, label) => (matcher instanceof RegExp ? matcher.test(label) : matcher === label);
   const makeControl = (name) => ({
     filter: () => makeControl(name),
     or: () => makeControl(name),
@@ -59,14 +68,18 @@ function fakeGeminiImage({
       if (name === 'full-size') return fullSize ? 1 : 0;
       if (name === 'signin') return signInVisible ? 1 : 0;
       if (name === 'tool-chip') return chipActive ? 1 : 0;
+      if (name === 'aspect-button') return aspectOptionAvailable && (!islandUi || log.typed.length > 0) ? 1 : 0;
+      if (name === 'aspect-option') return aspectOptionAvailable ? 1 : 0;
       return 0;
     },
     isDisabled: async () => name === 'create-image' && toolDisabled,
     getAttribute: async (attr) => {
       if (attr === 'aria-disabled' && name === 'create-image') return toolDisabled ? 'true' : 'false';
       if (name === 'tool-chip') return null;
+      if (name === 'aspect-button') return null;
       return 'false';
     },
+    innerText: async () => (name === 'aspect-button' ? aspectButtonLabel : ''),
     click: async () => {
       log.clicks.push(name);
       if (name === 'create-image') chipActive = true;
@@ -94,7 +107,11 @@ function fakeGeminiImage({
   };
   const latestAnswer = {
     count: async () => 1,
-    getByRole: (role, { name } = {}) => (role === 'button' && name?.test?.('Retry') ? retry : makeControl(name?.test?.('Download full size image') ? 'full-size' : String(name))),
+    getByRole: (role, { name } = {}) => {
+      if (role === 'button' && matches(name, islandUi ? 'Redo' : 'Retry')) return retry;
+      if (role === 'button' && matches(name, downloadLabel)) return makeControl('full-size');
+      return makeControl(String(name));
+    },
     evaluate: async () => {},
   };
 
@@ -105,10 +122,16 @@ function fakeGeminiImage({
     locator: () => ({ last: () => latestAnswer }),
     getByRole: (role, { name } = {}) => {
       if (role === 'dialog') return makeControl('dialog');
-      if (role === 'link' && /Sign in/i.test(String(name))) return makeControl('signin');
-      if (role === 'button' && name instanceof RegExp && name.test('Deselect Image')) return makeControl('tool-chip');
-      if (role === 'menuitemcheckbox' && /Create image/i.test(String(name))) return makeControl('create-image');
-      if (role === 'menuitem' && /Upload files/i.test(String(name))) return makeControl('uploader');
+      if (role === 'link' && matches(name, 'Sign in')) return makeControl('signin');
+      if (role === 'textbox' && matches(name, islandUi ? (chipActive ? 'Describe your image' : 'Ask Gemini') : 'Enter a prompt')) {
+        return makeControl('composer');
+      }
+      if (role === 'button' && matches(name, toolsButtonLabel)) return makeControl(toolsButtonLabel);
+      if (role === 'button' && matches(name, chipLabel)) return makeControl('tool-chip');
+      if (role === 'button' && matches(name, aspectButtonLabel)) return makeControl('aspect-button');
+      if (role === 'menuitemradio') return makeControl('aspect-option');
+      if ((role === 'menuitemcheckbox' || role === 'menuitem') && matches(name, createImageLabel)) return makeControl('create-image');
+      if (role === 'menuitem' && matches(name, uploadFilesLabel)) return makeControl('uploader');
       return makeControl(String(name));
     },
     waitForEvent: () => chooserEvent,
@@ -322,5 +345,79 @@ describe('geminiWebDriver (imageGen)', () => {
       message: 'Gemini returned an unexpected image source. No conversation URL was captured (tab is at https://gemini.google.com/app).',
     });
     expect(log.fetches).toEqual([]);
+  });
+
+  it('supports the React island composer, aspect ratio after prompt entry, and Download full size button', async () => {
+    const { log, connect } = fakeGeminiImage({
+      islandUi: true,
+      aspectOptionAvailable: true,
+      fullSize: true,
+      url: 'https://gemini.google.com/app/island-1',
+      answers: [
+        { responded: true, mediaUrl: 'https://lh3.google.com/gg-dl/example-image', text: '', finished: true },
+      ],
+    });
+    const res = await renderOnGeminiWebImage({
+      prompt: 'painterly underground concert hall',
+      aspectChoice: '16:9',
+      files: ['/tmp/ref.png'],
+      deadline: Date.now() + 60_000,
+      connect,
+    });
+    expect(res.bytes.equals(PNG_HEADER)).toBe(true);
+    expect(log.clicks).toContain('Open input menu to select tools and upload types');
+    expect(log.clicks).toContain('create-image');
+    expect(log.clicks).toContain('aspect-button');
+    expect(log.clicks).toContain('aspect-option');
+    expect(log.clicks.indexOf('composer')).toBeLessThan(log.clicks.indexOf('aspect-button'));
+    expect(log.clicks).toContain('full-size');
+    expect(log.files).toEqual(['/tmp/ref.png']);
+    expect(log.closed).toBe(true);
+  });
+
+  it('allows direct image fallback from lh3.google.com while rejecting arbitrary google.com subdomains', async () => {
+    const allowed = fakeGeminiImage({
+      islandUi: true,
+      answers: [{ responded: true, mediaUrl: 'https://lh3.google.com/gg-dl/full-res', text: '', finished: true }],
+    });
+    const ok = await renderOnGeminiWebImage({ prompt: 'test', deadline: Date.now() + 60_000, connect: allowed.connect });
+    expect(ok.bytes.equals(PNG_HEADER)).toBe(true);
+    expect(allowed.log.fetches.map((f) => f.url)).toEqual(['https://lh3.google.com/gg-dl/full-res']);
+
+    const blocked = fakeGeminiImage({
+      islandUi: true,
+      answers: [{ responded: true, mediaUrl: 'https://mail.google.com/secret.png', text: '', finished: true }],
+    });
+    await expect(renderOnGeminiWebImage({ prompt: 'test', deadline: Date.now() + 60_000, connect: blocked.connect }))
+      .rejects.toMatchObject({ code: 'GEMINI_WEB_DOWNLOAD_FAILED' });
+    expect(blocked.log.fetches).toEqual([]);
+  });
+
+  it('classifies the React island error reply as a retryable refusal', async () => {
+    const { log, connect } = fakeGeminiImage({
+      islandUi: true,
+      answers: [{
+        responded: true,
+        mediaUrl: null,
+        text: 'I seem to be encountering an error. Can I try something else for you?',
+        finished: true,
+      }],
+    });
+    await expect(renderOnGeminiWebImage({ prompt: 'test', deadline: Date.now() + 60_000, connect }))
+      .rejects.toMatchObject({ code: 'GEMINI_WEB_REFUSED' });
+    expect(log.fetches).toEqual([]);
+  });
+
+  it('waits briefly for a finished island image to finish decoding when Download full size is already mounted', async () => {
+    const { log, connect } = fakeGeminiImage({
+      islandUi: true,
+      answers: [
+        { responded: true, mediaUrl: null, hasDownloadBtn: true, text: 'Edit download thumb_up', finished: true },
+        { responded: true, mediaUrl: 'https://lh3.google.com/gg-dl/decoded', hasDownloadBtn: true, text: 'Edit download thumb_up', finished: true },
+      ],
+    });
+    const res = await renderOnGeminiWebImage({ prompt: 'test', deadline: Date.now() + 60_000, connect });
+    expect(res.bytes.equals(PNG_HEADER)).toBe(true);
+    expect(log.fetches.map((f) => f.url)).toEqual(['https://lh3.google.com/gg-dl/decoded']);
   });
 });
