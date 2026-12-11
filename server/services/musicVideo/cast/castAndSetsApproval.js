@@ -23,6 +23,8 @@ import {
 } from './castAndSetsPlan.js';
 import { reviewDevArtifact } from '../devArtifacts.js';
 import { rebaseProductionAfterCheckin } from '../production/production.js';
+import { productionReviewBasis } from '../production/productionReviewBasis.js';
+import { carryApprovedProductionStages } from '../production/productionReviewRevisions.js';
 
 export const short = (id) => String(id || '').slice(3, 11);
 
@@ -93,10 +95,23 @@ function applyApproval(project, now) {
   }
   // Record what the approval rests on, so a later concept/style/subject/song
   // edit can be named as "changed since" (#10141).
-  return setCastAndSetsStatus(next, 'approved', { extra: {
+  const approved = setCastAndSetsStatus(next, 'approved', { extra: {
     approvedInputs: castAndSetsApprovalInputs(next), approvedValues: castAndSetsApprovalValues(next),
     overflowFaceReferences: castAndSetsOverflowFaceReferences(stage, references),
   } }, now);
+  return { ...approved, project: carryCurrentArtApproval(project, approved.project) };
+}
+
+/**
+ * Approving the sheet rewrites the references and subjects the art approval
+ * rests on. An art approval that was current just before is carried across, so
+ * "Keep approved" on the art direction and then Approve here ends where the
+ * reverse order does. A stale art approval stays stale.
+ */
+function carryCurrentArtApproval(before, after) {
+  const approval = before.productionReview?.approvals?.art;
+  const current = !!approval && approval.basis === productionReviewBasis(before).art;
+  return carryApprovedProductionStages(after, { art: { approved: current } }, 'Cast & Sets approved');
 }
 
 // Settle the stage and re-base a production run waiting on it, in ONE write,

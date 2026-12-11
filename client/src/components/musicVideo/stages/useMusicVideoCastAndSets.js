@@ -12,6 +12,7 @@
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 import { useEffect, useRef, useState } from 'react';
 import toast from '../../ui/Toast';
+import { formatCount } from '../../../lib/formatters.js';
 import {
   getMusicVideoProject,
   linkMusicVideoCastAndSetsToCatalog,
@@ -59,7 +60,7 @@ const reachedCheckpoint = (stage) => CHECKPOINTS.has(stage?.status) || stage?.in
  * `interrupted` by a restart), or null when it could not start or the wait was
  * abandoned with `cancelWait()` (the kickoff's Cancel).
  *
- * Returns `{ busy, refresh, start, regenerate, regenerateImages, editDirection, editDirectionText, applyFeedback, removeFeedback, resume, approve, reconfirm, skip, discard, rebuildFromStory, runToCheckpoint, cancelWait }`.
+ * Returns `{ busy, refresh, start, acknowledgeImages, regenerate, regenerateImages, editDirection, editDirectionText, applyFeedback, removeFeedback, resume, approve, reconfirm, skip, discard, rebuildFromStory, runToCheckpoint, cancelWait }`.
  */
 export default function useMusicVideoCastAndSets({ project, replaceProject } = {}) {
   const projectId = project?.id || null;
@@ -173,6 +174,12 @@ export default function useMusicVideoCastAndSets({ project, replaceProject } = {
   const resume = () => call(() => resumeMusicVideoCastAndSets(projectId, { silent: true }));
   const reinspectImages = (keys) => call(() => inspectMusicVideoCastAndSetsImages(projectId, keys ? { keys } : {}, { silent: true }), 'Vision re-check finished');
   const acknowledgeImage = (input) => call(() => acknowledgeMusicVideoCastAndSetsImage(projectId, input, { silent: true }), 'Image review acknowledged');
+  // One request at a time: each acceptance rewrites the same stage record. The last reply holds every acceptance.
+  const acknowledgeImages = (inputs) => call(async () => {
+    let res = null;
+    for (const input of inputs) res = await acknowledgeMusicVideoCastAndSetsImage(projectId, input, { silent: true });
+    return res;
+  }, `${formatCount(inputs.length)} images accepted`);
   const approvalOptions = (basis) => ({ silent: true, ...(project?.castAndSets?.source === 'catalog' ? { catalogBasis: typeof basis === 'string' ? basis : project.castAndSets.catalogCheckin?.basis } : {}) });
   const approve = (basis) => call(() => approveMusicVideoCastAndSets(projectId, approvalOptions(basis)), 'Cast & Sets approved');
   const reconfirm = (basis) => call(() => reconfirmMusicVideoCastAndSets(projectId, approvalOptions(basis)), 'Cast & Sets kept approved');
@@ -217,5 +224,5 @@ export default function useMusicVideoCastAndSets({ project, replaceProject } = {
     w.resolve(null);
   };
 
-  return { busy, refresh, start, linkCatalog, rebuildCatalogGuide, remapCatalogReferences, useImage, editImage, acceptImageEdit, discardImageEdit, acknowledgeImage, reinspectImages, regenerate, regenerateImages, editDirection, editDirectionText, applyFeedback, renderFeedback, refreshFeedbackRenderer, removeFeedback, removeImageFeedback, resume, approve, reconfirm, skip, discard, rebuildFromStory, runToCheckpoint, cancelWait };
+  return { busy, refresh, start, linkCatalog, rebuildCatalogGuide, remapCatalogReferences, useImage, editImage, acceptImageEdit, discardImageEdit, acknowledgeImage, acknowledgeImages, reinspectImages, regenerate, regenerateImages, editDirection, editDirectionText, applyFeedback, renderFeedback, refreshFeedbackRenderer, removeFeedback, removeImageFeedback, resume, approve, reconfirm, skip, discard, rebuildFromStory, runToCheckpoint, cancelWait };
 }

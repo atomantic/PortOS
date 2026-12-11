@@ -124,6 +124,7 @@ export default function CastSetsStage({ board }) {
           imageActions={{
             onOpenPreview: board.openPreview,
             onAcknowledgeImage: castSets.acknowledgeImage,
+            onAcknowledgeImages: castSets.acknowledgeImages,
             onReinspectImages: castSets.reinspectImages,
             onRegenerateImages: castSets.regenerateImages,
             onEditDirection: castSets.editDirection,

@@ -27,6 +27,7 @@ const { default: musicVideoRoutes } = await import('../../../routes/musicVideo/i
 const projects = await import('../projects.js');
 const service = await import('./castAndSetsService.js');
 const production = await import('../production/production.js');
+const { productionReviewBasis } = await import('../production/productionReviewBasis.js');
 const { castSetsInspectionInputs } = await import('../../../lib/musicVideo/musicVideoCastSetsInspection.js');
 const { musicVideoEvents } = await import('../events.js');
 const { hostControlRouteGate } = await import('../../authGate.js');
@@ -655,6 +656,28 @@ describe('Cast & Sets check-in', () => {
     expect(draft.guideArtifactId).toBe(done.castAndSets.artifactId);
     // Seeding is editable content only: no approval is recorded.
     expect(done.productionReview.approvals?.art).toBeUndefined();
+  });
+
+  // Keep approved on the art direction, then Approve here, must end where the reverse order does:
+  // the references and subjects this approval rewrites must not stale an art approval that was current.
+  it('carries a current art approval across its own reference rewrite and leaves a stale one stale', async () => {
+    for (const current of [true, false]) {
+      const project = await seed();
+      await request(app).post(`/api/music-video/${project.id}/cast-and-sets`).send({});
+      await runTo(project.id, 'review');
+      await projects.mutateProjectRecord(project.id, (c) => ({ project: { ...c, productionReview: { ...c.productionReview,
+        approvals: { art: { stage: 'art', basis: current ? productionReviewBasis(c).art : 'an-older-basis', approvedAt: '2026-01-01T00:00:00.000Z' } } } } }));
+      expect((await request(app).post(`/api/music-video/${project.id}/cast-and-sets/approve`).send({})).status).toBe(200);
+      const done = await projects.getProject(project.id);
+      const art = done.productionReview.approvals.art;
+      if (current) {
+        expect(art.basis).toBe(productionReviewBasis(done).art);
+        expect(art.carriedOver).toMatchObject({ reason: 'Cast & Sets approved' });
+      } else {
+        expect(art.basis).toBe('an-older-basis');
+        expect(art.carriedOver).toBeUndefined();
+      }
+    }
   });
 
   it('reseeds untouched art draft fields from a newer approved revision and keeps edited ones', async () => {
