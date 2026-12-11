@@ -74,11 +74,17 @@ export function setupMediaGenBridge(subscribers) {
     emitToOperators('media-prompt-history:changed', {});
   });
 
+  // A busy accelerator can requeue and promote the same live row again.
+  const announcedStarts = new WeakSet();
   // The queue announces the committed outcome after local finishing and verification.
   for (const event of ['started', 'completed', 'failed', 'canceled']) {
     mediaJobEvents.on(event, (job) => {
       const prefix = genEvtPrefix(job);
       if (!prefix || !job.id) return;
+      if (event === 'started') {
+        if (announcedStarts.has(job)) return;
+        announcedStarts.add(job);
+      }
       const payload = event === 'completed' ? job.result : event === 'failed' ? { error: job.error } : {};
       const frame = { ...payload, generationId: job.id };
       if ((event === 'failed' || event === 'canceled') && job.result?.results) frame.results = job.result.results;

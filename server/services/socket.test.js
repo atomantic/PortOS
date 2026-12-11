@@ -959,6 +959,15 @@ describe('socket.js — initSocket', () => {
     expect(io.emitted.filter(([event]) => event === `${prefix}:completed`)).toEqual([[`${prefix}:completed`, data]]);
   });
 
+  it('announces a single start when a busy accelerator promotes the same job again', () => {
+    const job = { id: 'example-requeued', kind: 'image' };
+    mediaJobEvents.emit('started', job);
+    mediaJobEvents.emit('started', job);
+    expect(io.emitted.filter(([event]) => event === 'image-gen:started')).toEqual([
+      ['image-gen:started', { generationId: job.id }],
+    ]);
+  });
+
   it('bridges a canceled image job to image-gen:canceled keyed by generationId', () => {
     mediaJobEvents.emit('canceled', { id: 'job-xyz', kind: 'image' });
     expect(io.emitted).toContainEqual(['image-gen:canceled', { generationId: 'job-xyz' }]);
