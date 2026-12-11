@@ -12,6 +12,8 @@
  * Browser-safe.
  */
 
+import { round3 } from '../roundNumber.js';
+
 export const PRE_MUSIC_DURATION_RANGE = Object.freeze({ min: 0.5, max: 120 });
 export const PRE_MUSIC_DEFAULT_DURATION_SEC = 4;
 export const PRE_MUSIC_VOLUME_RANGE = Object.freeze({ min: 0, max: 2 });
@@ -35,7 +37,6 @@ export const PRE_MUSIC_EFFECTS = Object.freeze([
 export const PRE_MUSIC_EFFECT_IDS = Object.freeze(PRE_MUSIC_EFFECTS.map((effect) => effect.id));
 export const preMusicEffect = (id) => PRE_MUSIC_EFFECTS.find((effect) => effect.id === id) || null;
 
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const clamp = (value, { min, max }) => Math.min(max, Math.max(min, value));
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 

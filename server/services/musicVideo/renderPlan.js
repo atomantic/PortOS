@@ -33,6 +33,7 @@ import { MUSIC_VIDEO_CAMERA_FRAME_ASPECTS, musicVideoOverscan, shotCamera } from
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { isEndFrameImageEffect, sceneImageEffect, scenePhotoSequence } from '../../lib/musicVideo/musicVideoImageEffects.js';
 import { osdDateText } from './renderFfmpegArgs.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 const PROBE_CONCURRENCY = 4;
 const newProbeCache = () => ({ geometry: new Map(), audio: new Map() });
@@ -50,7 +51,6 @@ async function cacheClipProbes(paths, cache, probe) {
   });
 }
 
-const round3 = (n) => Math.round(n * 1000) / 1000;
 // #8977: a performance take is placed by the immutable shot instruction it was
 // generated with — its footage starts `edit.inSec` into the clip (the audio
 // window was padded to the provider minimum) and ends at `edit.outSec`. It

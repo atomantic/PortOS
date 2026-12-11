@@ -18,10 +18,10 @@ import { coldOpenPlan, coldOpenScenes, normalizePreMusic, preMusicEffect } from 
 import { nameShots } from './productionReview.js';
 import { shotSegmentDir } from './shotSegmentPaths.js';
 import { atempoChain } from '../videoTimeline/audioBedMix.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 const RATE = 48000;
 const FORMAT = `aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stereo`;
-const round3 = (n) => Math.round(n * 1000) / 1000;
 
 /**
  * Pure: the ffmpeg args that mix the cold open's shots into one WAV at

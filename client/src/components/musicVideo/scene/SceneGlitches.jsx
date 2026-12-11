@@ -6,6 +6,7 @@ import {
   MUSIC_VIDEO_TINTED_GLITCH_DEFAULT_COLORS, MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_LABELS,
 } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { normalizePreMusic } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { round3 } from '../../../../../server/lib/roundNumber.js';
 
 // The time slider moves a frame at a time on the render's 24 fps grid.
 const STEP_SEC = 1 / 24;
@@ -16,7 +17,6 @@ const EDGE_LABELS = { left: 'Left edge', right: 'Right edge', top: 'Top edge', b
 /** The style a newly added effect starts as. */
 export const NEW_GLITCH_STYLE = 'color-block';
 const DEFAULT_LEAK_COLOR = '#ff4f8a';
-const round3 = (n) => Math.round(n * 1000) / 1000;
 /** One glitch: its style, when it hits (a slider over the shot), how long and strong it is, and how often it repeats. */
 function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRemove, disabled }) {
   // The sliders and color keep their own value while dragging and save once let go.

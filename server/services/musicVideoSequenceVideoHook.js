@@ -26,10 +26,10 @@ import { discardUnpublishedVideo } from './videoGen/generateVideoHelpers.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { cutVideoSegment, generateThumbnail, probeVideoDuration, safeUnder } from '../lib/ffmpeg.js';
 import { omitDerivedRenderFields } from '../lib/renderTiming.js';
+import { round3 } from '../lib/roundNumber.js';
 
 // A provider clip may end a frame short of its requested length; more than that is a short clip.
 const END_TOLERANCE_SEC = 0.05;
-const round3 = (n) => Math.round(n * 1000) / 1000;
 
 const validSpans = (spans) => Array.isArray(spans) && spans.length > 0 && spans.every((s) => typeof s?.sceneId === 'string'
   && Number.isFinite(s.clipStartSec) && Number.isFinite(s.clipEndSec) && s.clipEndSec > s.clipStartSec);

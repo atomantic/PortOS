@@ -31,11 +31,11 @@ import {
   MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME as AUDIO_LAYER_MAX_VOLUME,
 } from '../../lib/musicVideo/musicVideoLimits.js';
 import { audioLayerSpanSec, audioLayerTrim } from '../../lib/musicVideo/musicVideoAudioLayerTrim.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 export { AUDIO_LAYER_LIMIT };
 const LABEL_MAX = 120;
 
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
 const clampStart = (v) => (finite(v) ? round3(Math.min(AUDIO_LAYER_MAX_START_SEC, Math.max(0, v))) : 0);

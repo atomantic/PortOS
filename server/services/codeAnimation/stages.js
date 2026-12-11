@@ -36,6 +36,7 @@ import { runPromptThroughProvider } from '../promptRunner.js';
 import { getProviderById } from '../provider/providers.js';
 import { extractAnimationHtml } from './prompt.js';
 import { htmlCompositionContractSchema } from '../../lib/htmlCompositionValidation.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 export const STAGE_RUN_KIND = 'production-stages';
 const STYLE_POINTS = [0.1, 0.5, 0.9];
@@ -57,7 +58,6 @@ export const activeStageRunIds = () => [...activeRuns.keys()];
 const exhausted = dimension => new ServerError(`Production budget exhausted: ${dimension}`, { status: 409, code: BUDGET_CODE, context: { dimension } });
 const canceledError = () => new ServerError('Production run canceled', { status: 409, code: CANCEL_CODE });
 const iso = () => new Date().toISOString();
-const round3 = value => Math.round(value * 1000) / 1000;
 
 const entryOf = manifest => manifest.entrypoints.find(item => item.role === 'preview')
   || manifest.entrypoints.find(item => item.role === 'render') || manifest.entrypoints[0];

@@ -56,12 +56,12 @@ import { normalizeComposition } from './composition.js';
 import { hookKey, hookLines, cueWordOnsets } from './hookTypography.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { applyShotSheetMedium, sheetDirectionOverlay } from '../../lib/musicVideo/musicVideoShotSheet.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 const TREATMENT_VERSION = 1;
 
 const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
 const text = (value, max) => trimTo(value, max);
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const isTime = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
 /** Short, stable content fingerprint (not a security boundary — change detection only). */

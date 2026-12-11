@@ -3,13 +3,13 @@ import { useRef, useState } from 'react';
 import { ListMusic, Plus, Trash2, Upload } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import { lyricSetupState } from '../../lib/musicVideoStages.js';
+import { round3 } from '../../../../server/lib/roundNumber.js';
 
 // Client-minted ids keep a freshly added row addressable across saves without
 // waiting for the server (crypto.randomUUID is unavailable on the plain-HTTP
 // tailnet origin PortOS is usually opened from).
 const mintId = (prefix) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const toSec = (value) => (value === '' ? null : Number(value));
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const MIN_WORD_SEC = 0.02;
 
 /** Move the boundary after `index` by deltaSec. The next word's start follows. */

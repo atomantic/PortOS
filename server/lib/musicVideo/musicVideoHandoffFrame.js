@@ -21,8 +21,7 @@ import { isEndFrameImageEffect, scenePhotoSequence, photoSequenceIndex } from '.
 import { clipPlaybackWindow, clipOffsetSec, clipReversed, clipSpeedRate, isLayeredComposition, sceneHasAuthoredSpan, sceneVisualLayer } from './musicVideoLayers.js';
 import { isContinuingScene, resolveSourceTake } from './musicVideoSourceTake.js';
 import { selectedPerformanceInstruction } from './musicVideoShotTiming.js';
-
-const round3 = (n) => Math.round(n * 1000) / 1000;
+import { round3 } from '../roundNumber.js';
 
 /**
  * Seconds into the scene's clip of the last frame the cut shows, or null when

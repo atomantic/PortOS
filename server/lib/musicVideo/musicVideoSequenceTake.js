@@ -23,13 +23,13 @@ import { shotCameraPrompt } from '../cameraMovements.js';
 import { isPerformanceScene } from './musicVideoShotTiming.js';
 import { isContinuingScene } from './musicVideoSourceTake.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS } from './musicVideoLayers.js';
+import { round3 } from '../roundNumber.js';
 
 export const SEQUENCE_TAKE_MIN_SHOTS = 2;
 export const SEQUENCE_TAKE_MAX_SHOTS = 6;
 // A detected cut this close to where the plan expects a shot change is taken as that change.
 const CUT_MATCH_SEC = 1.25;
 const EPS = 1e-6;
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const sceneKey = (scene) => scene?.sceneId ?? null;
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 

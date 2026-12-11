@@ -8,10 +8,10 @@ import { listTracks } from '../../../services/apiTracks.js';
 import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';
 import { trackOptionLabels } from '../../../lib/trackOptionLabels.js';
+import { round3 } from '../../../../../server/lib/roundNumber.js';
 
 // Sliders and times move a frame at a time on the render's 24 fps grid.
 const STEP_SEC = 1 / 24;
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const fetchTracks = async () => {
   const data = await listTracks({ silent: true });
   return Array.isArray(data) ? data : data?.tracks || [];

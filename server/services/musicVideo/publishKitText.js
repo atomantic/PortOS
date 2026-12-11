@@ -5,9 +5,9 @@
  */
 import { extractJson } from '../../lib/jsonExtract.js';
 import { fenceBlock } from '../../lib/promptFencing.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 const finite = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
-const round3 = (n) => Math.round(n * 1000) / 1000;
 
 // YouTube only turns a description's timestamps into chapters when the first
 // is 0:00, there are at least three, and each runs at least 10 seconds.

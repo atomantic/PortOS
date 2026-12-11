@@ -32,9 +32,9 @@ import {
 } from '../falVideoModels.js';
 import { authoredShotPrompt } from './musicVideoShotPrompt.js';
 import { isPerformanceScene, ltxReferenceFrames } from './musicVideoShotTiming.js';
+import { round3 } from '../roundNumber.js';
 
 const EPS = 1e-6;
-const round3 = (n) => Math.round(n * 1000) / 1000;
 
 /** MiniMax H3 rewrites a prompt under `balanced`; a sequence request sends its composed ranges as written. */
 export const SEQUENCE_PROMPT_EXPANSION = 'disabled';

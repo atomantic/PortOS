@@ -42,8 +42,10 @@
  * bundled faces from data URLs its caller passes in, so the card draws the same
  * face on every page it rides on, whatever that page itself declares.
  *
- * Every frame is a pure function of song time. Browser-safe, no imports.
+ * Every frame is a pure function of song time. Browser-safe; its only import is the pure `round3` leaf.
  */
+
+import { round3 } from '../roundNumber.js';
 
 export const TITLE_CARD_POSITIONS = Object.freeze(['lower-left', 'lower-right', 'upper-left', 'upper-right', 'lower-center', 'center']);
 /**
@@ -82,7 +84,6 @@ const clampNum = (value, min, max, fallback) => {
   return Math.min(max, Math.max(min, n));
 };
 const cleanText = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const hexOr = (value, fallback) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : fallback);
 
 /**

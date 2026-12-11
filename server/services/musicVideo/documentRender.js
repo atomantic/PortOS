@@ -61,6 +61,7 @@ import { buildSongAudioMix, clipSoundVoice } from './clipSoundMix.js';
 
 import { safeUnder, findFfmpeg, runFfmpegProcess, H264_ENCODE_ARGS, probeVideoGeometry, probeVideoAudioPresence, edgeFadeFilter } from '../../lib/ffmpeg.js';
 import { htmlCompositionContractSchemaFor } from '../../lib/htmlCompositionValidation.js';
+import { round3 } from '../../lib/roundNumber.js';
 export { documentRenderClock, documentSongDuration } from './documentTiming.js';
 // The frame each project aspect renders at (the composition browser's sizes).
 export const DOCUMENT_FRAME_SIZES = Object.freeze({
@@ -69,7 +70,6 @@ export const DOCUMENT_FRAME_SIZES = Object.freeze({
   '1:1': Object.freeze({ width: 1080, height: 1080 }),
 });
 
-const round3 = (n) => Math.round(n * 1000) / 1000;
 const finite = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 const scriptJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
 const safeSegment = (id) => String(id || 'scene').replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 80) || 'scene';

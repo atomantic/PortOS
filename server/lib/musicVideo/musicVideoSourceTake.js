@@ -20,8 +20,9 @@
  * for the length a source clip must cover.
  */
 
+import { round3 } from '../roundNumber.js';
+
 const EPS = 1e-6;
-const round3 = (n) => Math.round(n * 1000) / 1000;
 // Same bounds as CLIP_LENGTH_SEC_RANGE. Duplicated so this module stays free of shot timing.
 const CLIP_LENGTH_MIN = 1;
 const CLIP_LENGTH_MAX = 60;

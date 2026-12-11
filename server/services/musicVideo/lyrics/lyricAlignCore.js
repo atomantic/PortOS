@@ -7,12 +7,11 @@
 import { ServerError } from '../../../lib/errorHandler.js';
 import { STT_TIMEOUT_MS } from '../../voice/stt.js';
 import { lyricKey, lyricTokens } from '../timedText.js';
+import { round3 } from '../../../lib/roundNumber.js';
 
 const LYRIC_ALIGN_SAMPLE_RATE = 16000;
 const LYRIC_ALIGN_CHUNK_SEC = 20;
 const LYRIC_ALIGN_OVERLAP_SEC = 2;
-
-const round3 = (n) => Math.round(n * 1000) / 1000;
 
 /**
  * Audio seconds per whisper request. The wall-clock budget is STT_TIMEOUT_MS;

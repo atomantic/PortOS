@@ -26,12 +26,11 @@ import { existsSync } from 'fs';
 import { PATHS } from '../../lib/fileUtils.js';
 import { hasAudioStream, safeUnder } from '../../lib/ffmpeg.js';
 import { computeRmsEnvelope, envelopeOffsetSec, FINGERPRINT_RATE_HZ } from '../../lib/audioFingerprint.js';
+import { round3 } from '../../lib/roundNumber.js';
 
 export const TAKE_ALIGNMENT_VERSION = 1;
 // Under a frame at 24 fps the planned points already sit on the song.
 const APPLY_MIN_SEC = 0.02;
-
-const round3 = (n) => Math.round(n * 1000) / 1000;
 
 /**
  * `instruction` with its edit points moved onto the clip's audio, or
