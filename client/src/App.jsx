@@ -1,8 +1,9 @@
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { isPublicGuestRoute } from './lib/publicGuestRoutes';
 import { Routes, Route, Navigate, useLocation, useParams } from './lib/router/index.js';
 import Layout from './components/Layout';
 import DocumentTitleContext from './components/DocumentTitleContext.js';
+import InstanceAppIconContext from './components/InstanceAppIconContext.js';
 import { FullWidthMain, PaddedMain } from './components/PageShell';
 import { getSettings, updateSettings } from './services/apiAppShell.js';
 import { NAV_COMMANDS } from '../../server/lib/navManifest.js';
@@ -233,18 +234,25 @@ if (import.meta.hot) {
 // date-scoped features (daily log, schedulers) land on the wrong day. Push
 // the browser's IANA zone once so remote/VPN clients don't need to visit
 // Settings before their first entry is correct.
-function useTimezoneBootstrap(enabled = true) {
+function useShellSettingsBootstrap(enabled) {
+  const [icon, setIcon] = useState(null);
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     readShellBootstrap('settings', () => getSettings({ silent: true })).then((s) => {
-      if (cancelled || s?.timezone) return;
+      if (cancelled) return;
+      // An earlier boot response must not replace an icon just saved in Settings.
+      if (s?.instanceAppIcon && s.instanceAppIcon !== 'classic') {
+        setIcon(current => current ?? s.instanceAppIcon);
+      }
+      if (s?.timezone) return;
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (!tz || tz === 'UTC') return;
       return updateSettings({ timezone: tz });
     }).catch(() => null);
     return () => { cancelled = true; };
   }, [enabled]);
+  return useMemo(() => ({ icon, setIcon }), [icon]);
 }
 
 // Share route declarations across location changes and initial lazy-page retries.
@@ -583,9 +591,13 @@ const routeContent = (
 export default function App() {
   const { pathname } = useLocation();
   const isHostedAudienceRoute = isPublicGuestRoute(pathname);
-  useTimezoneBootstrap(!isHostedAudienceRoute);
+  const appIcon = useShellSettingsBootstrap(!isHostedAudienceRoute);
   const documentTitle = useDocumentTitle(!isHostedAudienceRoute);
   useFeatureUsageBeacon(!isHostedAudienceRoute);
 
-  return <DocumentTitleContext.Provider value={documentTitle}>{routeContent}</DocumentTitleContext.Provider>;
+  return (
+    <InstanceAppIconContext.Provider value={appIcon}>
+      <DocumentTitleContext.Provider value={documentTitle}>{routeContent}</DocumentTitleContext.Provider>
+    </InstanceAppIconContext.Provider>
+  );
 }

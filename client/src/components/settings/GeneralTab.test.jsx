@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
@@ -17,6 +17,8 @@ vi.mock('../ThemePickerPanel', () => ({
 
 import { getSettings, patchSettingsSlice, updateSettings } from '../../services/apiSystem.js';
 import { GeneralTab } from './GeneralTab';
+import InstanceAppIconContext from '../InstanceAppIconContext.js';
+import Logo from '../Logo.jsx';
 
 const SETTINGS = {
   timezone: 'UTC',
@@ -27,12 +29,12 @@ const CONFIRM = 'Discard your unsaved General settings changes?';
 const timezoneCard = () => screen.getByRole('heading', { name: 'Timezone' }).parentElement;
 const locationCard = () => screen.getByRole('heading', { name: 'Location' }).parentElement;
 
-const renderTab = async ({ expectedTimezone = 'UTC' } = {}) => {
+const renderTab = async ({ expectedTimezone = 'UTC', wrapper } = {}) => {
   const router = createMemoryRouter([
     { path: '/settings/general', element: <GeneralTab /> },
     { path: '/settings/security', element: <div>Security settings</div> },
   ], { initialEntries: ['/settings/general'] });
-  render(<RouterProvider router={router} />);
+  render(<RouterProvider router={router} />, { wrapper });
   if (expectedTimezone === null) {
     await screen.findByLabelText('Timezone (IANA)');
   } else {
@@ -328,8 +330,19 @@ describe('GeneralTab unsaved changes', () => {
   });
 });
 
+function IconShell({ children }) {
+  const [icon, setIcon] = useState('jade');
+  return (
+    <InstanceAppIconContext.Provider value={{ icon, setIcon }}>
+      <Logo ariaLabel="Header icon" size={22} />
+      <Logo ariaLabel="Sidebar icon" size={28} />
+      {children}
+    </InstanceAppIconContext.Provider>
+  );
+}
+
 describe('App icon', () => {
-  it('loads the instance choice and updates both icons and the manifest only after save', async () => {
+  it('keeps the shell and browser icons on the saved choice until a save succeeds', async () => {
     getSettings.mockResolvedValueOnce({ ...SETTINGS, instanceAppIcon: 'jade' });
     const head = ['icon', 'apple-touch-icon', 'manifest'].map(rel => {
       const link = document.createElement('link');
@@ -339,11 +352,19 @@ describe('App icon', () => {
       return link;
     });
     try {
-      await renderTab();
+      await renderTab({ wrapper: IconShell });
+      const chromeIcons = screen.getAllByRole('img', { name: /^(Header|Sidebar) icon$/ });
+      const expectChromeIcons = (src) => chromeIcons.forEach(img => expect(img).toHaveAttribute('src', src));
+      expectChromeIcons('/app-icons/jade/apple-touch-icon.png');
       expect(screen.getByRole('radio', { name: 'Jade Circuit' })).toBeChecked();
       const save = screen.getByRole('button', { name: 'Save icon' });
       expect(save).toBeDisabled();
       fireEvent.click(screen.getByRole('radio', { name: 'Violet Orbit' }));
+      expect(head.map(link => link.getAttribute('href'))).toEqual(['/initial', '/initial', '/initial']);
+      updateSettings.mockRejectedValueOnce(new Error('Offline'));
+      fireEvent.click(save);
+      await screen.findByText('Offline');
+      expectChromeIcons('/app-icons/jade/apple-touch-icon.png');
       expect(head.map(link => link.getAttribute('href'))).toEqual(['/initial', '/initial', '/initial']);
       updateSettings.mockResolvedValueOnce({ instanceAppIcon: 'violet' });
       fireEvent.click(save);
@@ -351,7 +372,13 @@ describe('App icon', () => {
         '/app-icons/violet/favicon.png', '/app-icons/violet/apple-touch-icon.png', '/instance-icon/manifest.json?icon=violet',
       ]));
       expect(updateSettings).toHaveBeenCalledWith({ instanceAppIcon: 'violet' }, { silent: true });
+      expectChromeIcons('/app-icons/violet/apple-touch-icon.png');
       expect(save).toBeDisabled();
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Classic' }));
+      updateSettings.mockResolvedValueOnce({ instanceAppIcon: 'classic' });
+      fireEvent.click(save);
+      await waitFor(() => expectChromeIcons('/portos-logo.png'));
     } finally {
       head.forEach(link => link.remove());
     }

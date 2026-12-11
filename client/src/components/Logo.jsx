@@ -1,7 +1,11 @@
-export function PortOSMark({ size = 24, className = '', ariaLabel = null }) {
+import { useContext } from 'react';
+import { instanceAppIconAsset, resolveInstanceAppIcon } from '../../../server/lib/http/instanceAppIcons.js';
+import InstanceAppIconContext from './InstanceAppIconContext.js';
+
+export function PortOSMark({ size = 24, className = '', ariaLabel = null, src = '/portos-logo.png' }) {
   return (
     <img
-      src="/portos-logo.png"
+      src={src}
       alt={ariaLabel || ''}
       aria-hidden={ariaLabel ? undefined : 'true'}
       className={`block object-contain ${className}`.trim()}
@@ -18,5 +22,8 @@ export function PortOSMark({ size = 24, className = '', ariaLabel = null }) {
 }
 
 export default function Logo({ size = 24, className = '', ariaLabel = 'PortOS logo' }) {
-  return <PortOSMark size={size} className={className} ariaLabel={ariaLabel} />;
+  const { icon } = useContext(InstanceAppIconContext);
+  const id = resolveInstanceAppIcon(icon);
+  const src = id === 'classic' ? undefined : instanceAppIconAsset(id, 'apple-touch-icon.png');
+  return <PortOSMark size={size} className={className} ariaLabel={ariaLabel} src={src} />;
 }

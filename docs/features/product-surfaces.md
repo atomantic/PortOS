@@ -26,7 +26,7 @@ Manage local applications, terminal environments, system resources, and develope
 | Surface / Page | Route(s) | Key Capabilities & Workflows | Related Guides |
 |---|---|---|---|
 | **Dashboard** | `/` | System overview, active agent count, PM2 process vitals, Quick Capture widget, fast jump to recent projects. | [ARCHITECTURE.md](../ARCHITECTURE.md) |
-| **Instance App Icon** | `/settings/general` | Choose Classic, Amber Core, Jade Circuit, or Violet Orbit for this instance’s browser tabs and Home Screen shortcuts. On iPhone/iPad, remove and re-add an existing shortcut after saving to refresh its icon. | — |
+| **Instance App Icon** | `/settings/general` | Choose Classic, Amber Core, Jade Circuit, or Violet Orbit for this instance’s header, sidebar, browser tabs, and Home Screen shortcuts. On iPhone/iPad, remove and re-add an existing shortcut after saving to refresh its icon. | — |
 | **Apps Manager** | `/apps`, `/apps/:id` | Managed app registry: launch, stop, restart processes, live process logs, environment variables, Git branch switcher, and per-app feature tabs. | [PM2.md](../PM2.md) |
 | **App Templates & Scaffolding** | `/templates` | Pre-configured starter stacks (React, Vite, Node, Python) and interactive project scaffolding. | [App Wizard](./app-wizard.md) |
 | **PortOS Submodules** | `/apps/portos-default/submodules` | Git submodule management for PortOS and managed repositories, submodule update checks, and recursive synchronization. | [CONTRIBUTING.md](../../CONTRIBUTING.md#development-setup) |
