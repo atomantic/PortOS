@@ -36,6 +36,7 @@ Python ML runners and probes live under `scripts/ml/`. Their input and lock file
 | `scripts/ops/backfill-grok-usage.js` | Same contract as the Antigravity backfill, for Grok usage. Accepts `--home` and `--data` overrides. Cache rates are not rewritten. |
 | `scripts/ops/repair-orphaned-issues.js --series=<seriesId> [--apply]` | Repairs pipeline issues stranded behind a defunct `seasonId` after an arc regeneration. Dry run by default. |
 | `scripts/ops/show-deletions.mjs [--table= --action= --since= --id= --limit=]` | Reads the `record_audit` deletion log to answer what was deleted, when and by what. Connects with the standard `PG*` variables through `psql`. |
+| `scripts/ops/gc-tombstones-now.js [--apply]` | Prunes deleted-record tombstones immediately (no 24h grace). Dry run by default, which reports peers still holding deletions. Stop PortOS first for `--apply`. |
 | `scripts/ops/recover-synced-test-fixtures.mjs` | Identifies previously synced test fixture records. Dry run by default. |
 | `scripts/ops/jira-create-ticket.js --app <app> --summary "…"` | Creates a JIRA ticket through the PortOS JIRA service, using the app's config in `apps.json`. |
 | `scripts/ops/jira-update-ticket.js --app <app> --ticket <KEY> [--transitions\|--transition\|--comment\|…]` | Updates, comments on, transitions or deletes a JIRA ticket. |
