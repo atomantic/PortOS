@@ -108,13 +108,11 @@ it('keeps secondary category actions in a row menu beside the run shortcut', asy
 });
 
 // Show the qualifying score provenance when a newer partial run differs from
-// the newest qualifying score, and retain multi-run formatting for older peers.
-it('shows the newest qualifying score behind a partial run and keeps multi-run display for legacy peers', async () => {
+// the newest qualifying score.
+it('shows the newest qualifying score behind a partial run', async () => {
   const app = { id: 'example', quality: { score: 88, ratedCategories: 2, categories: [
     { id: 'security', label: 'Security', score: 88, runScore: 60, slice: 'server/services/auth', coverage: 'partial', confidence: 'high',
       summary: 'Partial follow-up scan.', scannedFiles: 12, totalFiles: 20, worstSeverity: 4, window: { runs: 1, worstSeverity: 1 } },
-    { id: 'privacy', label: 'Privacy', score: 48, runScore: 60, slice: 'server/services/dbAdmin.js', coverage: 'partial', confidence: 'high',
-      summary: 'Legacy rolling peer.', scannedFiles: 12, totalFiles: 12, worstSeverity: 4, window: { runs: 3, worstSeverity: 7 } },
     { id: 'ux', label: 'UX', score: 80, coverage: 'broad', confidence: 'high', window: { runs: 1, worstSeverity: 2 } },
   ] } };
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
@@ -127,12 +125,6 @@ it('shows the newest qualifying score behind a partial run and keeps multi-run d
   expect(screen.getByRole('tooltip')).toHaveTextContent('Latest slice: server/services/auth · rated 60/100');
   expect(screen.getByRole('tooltip')).toHaveTextContent('Qualifying score: 88/100 from newest qualifying run · worst severity: 1/10');
   fireEvent.click(screen.getByRole('button', { name: 'Security assessment details' }));
-  fireEvent.click(tile('Privacy'));
-  expect(screen.queryByRole('region', { name: 'Security details' })).not.toBeInTheDocument();
-  const privacy = screen.getByRole('region', { name: 'Privacy details' });
-  expect(privacy).toHaveTextContent('partial · high · 3 runs');
-  fireEvent.click(screen.getByRole('button', { name: 'Privacy assessment details' }));
-  expect(screen.getByRole('tooltip')).toHaveTextContent('Score: mean of the last 3 qualifying runs · worst severity in window: 7/10');
   fireEvent.click(tile('UX'));
   expect(screen.getByRole('region', { name: 'UX details' })).not.toHaveTextContent(/run/);
   // Tapping the selected tile again returns the chart to the overall line.

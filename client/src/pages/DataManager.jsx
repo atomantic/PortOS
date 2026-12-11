@@ -27,51 +27,12 @@ import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import DataTreemap from '../components/dataManager/DataTreemap';
 import CosStoragePanel from '../components/dataManager/CosStoragePanel';
+import { KIND_LABELS, kindPluralList, pausedHoldSentence } from '../../../server/lib/tombstoneKindLabels.js';
 import DataSelectionPanel from '../components/dataManager/DataSelectionPanel';
 import RetiredFeatureDataSection from '../components/dataManager/RetiredFeatureDataSection';
 import { DATA_KINDS, DATA_KIND_ORDER, HATCH_STYLE, dataKindOf } from '../components/dataManager/dataKinds';
 
 const MediaLightbox = lazyWithReload(() => import('../components/media/MediaLightbox.jsx'));
-
-// [singular, plural] per tombstone record kind — shared between the in-page
-// TombstoneGcSection toast and `scripts/ops/gc-tombstones-now.js` (the CLI
-// echoes the same wording). The dedupe in the rendering call sites handles
-// the series/issue cohort coupling.
-const TOMBSTONE_KIND_COUNT_LABELS = {
-  universe: ['universe', 'universes'],
-  series: ['series', 'series'],
-  issue: ['issue', 'issues'],
-  mediaCollection: ['collection', 'collections'],
-  author: ['author', 'authors'],
-  artist: ['artist', 'artists'],
-  album: ['album', 'albums'],
-  track: ['track', 'tracks'],
-  creativeDirectorProject: ['creative director project', 'creative director projects'],
-  moodBoard: ['mood board', 'mood boards'],
-  fableLoom: ['loom', 'looms'],
-  writersRoomWork: ['writers room work', 'writers room works'],
-  writersRoomFolder: ['writers room folder', 'writers room folders'],
-  writersRoomExercise: ['writers room exercise', 'writers room exercises'],
-  musicVideoProject: ['music video', 'music videos'],
-  commissionFeedback: ['commission feedback', 'commission feedback'],
-  creativeCommission: ['commission', 'commissions'],
-  deck: ['deck', 'decks'],
-  storyboard: ['storyboard', 'storyboards'],
-};
-
-function kindList(kinds) {
-  return [...new Set(kinds.map((k) => TOMBSTONE_KIND_COUNT_LABELS[k]?.[1] ?? k))].join(', ');
-}
-
-// Names the paused peers from `heldByPausedPeers`. Resume or remove releases
-// the deletes they have not received; pausing does not.
-function pausedHoldSentence(held) {
-  if (!Array.isArray(held) || held.length === 0) return '';
-  const ids = held.map((row) => row?.instanceId).filter(Boolean);
-  const kinds = [...new Set(held.flatMap((row) => (Array.isArray(row?.kinds) ? row.kinds : [])))];
-  const who = ids.length === 1 ? `Paused peer ${ids[0]} is` : `Paused peers ${ids.join(', ')} are`;
-  return `${who} holding ${kindList(kinds) || 'deleted records'}. Resume or remove the peer to release them.`;
-}
 
 function waitingSentence(refusedLabel) {
   return `Still waiting on ${refusedLabel}. Open Instances, select the peer, and turn on that category under Sync Categories so it receives the deletion, or remove the peer. Pausing does not release the hold.`;
@@ -124,7 +85,7 @@ function TombstoneGcSection() {
     const parts = Object.entries(prunedByKind)
       .filter(([, count]) => count > 0)
       .map(([kind, count]) => {
-        const [singular, plural] = TOMBSTONE_KIND_COUNT_LABELS[kind] ?? [kind, kind];
+        const [singular, plural] = KIND_LABELS[kind] ?? [kind, kind];
         return `${count} ${count === 1 ? singular : plural}`;
       });
     if (parts.length > 0) {
@@ -134,7 +95,7 @@ function TombstoneGcSection() {
     }
     const heldSentence = pausedHoldSentence(heldByPausedPeers);
     if (refusedKinds.length > 0) {
-      const refusedLabel = kindList(refusedKinds);
+      const refusedLabel = kindPluralList(refusedKinds);
       const waiting = waitingSentence(refusedLabel);
       toast.warning(heldSentence ? `${waiting} ${heldSentence}` : `${waiting} Cleanup stays off so a peer that has not received the deletion cannot bring the record back.`);
     } else if (heldSentence) {
@@ -152,7 +113,7 @@ function TombstoneGcSection() {
     && refused.includes('series')
     && refused.includes('mediaCollection');
   const disabled = sweeping || refused == null || allRefused;
-  const refusedLabel = kindList(refused ?? []);
+  const refusedLabel = kindPluralList(refused ?? []);
   const heldSentence = pausedHoldSentence(heldByPausedPeers);
   const waiting = waitingSentence(refusedLabel);
   const title = allRefused

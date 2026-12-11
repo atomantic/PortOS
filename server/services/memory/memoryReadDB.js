@@ -6,6 +6,7 @@
 import { query, withTransaction } from '../../lib/db.js';
 import { UUID_RE } from '../../lib/fileCore.js';
 import {
+  MEMORY_META_COLUMNS,
   MEMORY_READ_COLUMNS,
   buildMemoryFilterWhere,
   memoryIdList,
@@ -146,7 +147,7 @@ export async function getMemories(options = {}) {
   const limit = options.limit || 50;
 
   const dataResult = await query(
-    `SELECT id, type, category, tags, summary, confidence, importance, created_at, status, source_app_id, source_agent_id
+    `SELECT ${MEMORY_META_COLUMNS}
      FROM memories ${where}
      ORDER BY ${sortBy} ${sortOrder}, id ASC
      LIMIT $${paramIdx++} OFFSET $${paramIdx++}`,
