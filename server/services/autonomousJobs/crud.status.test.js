@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { cosEvents } from '../cos/cosEvents.js';
+import { saveJobs } from './store.js';
+
 let data;
 vi.mock('./store.js', () => ({
   loadJobs: vi.fn(async () => data),
@@ -44,6 +47,22 @@ describe('job status bookkeeping', () => {
     expect(data.jobs[0]).not.toHaveProperty('lastStatus');
     expect(data.jobs[0]).not.toHaveProperty('lastStatusCode');
     expect(data.jobs[0].runCount).toBe(5);
+  });
+
+  it('publishes the run after saving its timestamp and count', async () => {
+    vi.clearAllMocks();
+    const persisted = Promise.withResolvers();
+    saveJobs.mockReturnValueOnce(persisted.promise);
+
+    const run = recordJobExecution('j1');
+    await vi.waitFor(() => expect(saveJobs).toHaveBeenCalledWith({ jobs: [
+      expect.objectContaining({ id: 'j1', runCount: 5, lastRun: expect.any(String) }),
+    ] }));
+    expect(cosEvents.emit).not.toHaveBeenCalled();
+
+    persisted.resolve();
+    await run;
+    expect(cosEvents.emit).toHaveBeenCalledExactlyOnceWith('jobs:ran', { id: 'j1', origin: undefined });
   });
 
   it('setJobUnreachableRetryStep(0) removes the step', async () => {

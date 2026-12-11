@@ -18,6 +18,7 @@ import { createCosJobSchema, updateCosJobSchema, triggerCosJobSchema } from '../
 import { getTaskDataInputCatalog } from '../lib/taskDataInputCatalog.js';
 import { generatedJobTaskFields } from '../lib/autonomousJobTask.js';
 import { describeReaimedValues } from '../lib/jobFormFields.js';
+import { writeOriginScope } from '../lib/writeOrigin.js';
 
 const router = Router();
 
@@ -94,7 +95,7 @@ router.get('/jobs/:id', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/cos/jobs - Create a new autonomous job
-router.post('/jobs', asyncHandler(async (req, res) => {
+router.post('/jobs', writeOriginScope, asyncHandler(async (req, res) => {
   const parsedJob = createCosJobSchema.safeParse(req.body);
   if (!parsedJob.success) failValidation(parsedJob);
   const jobData = parsedJob.data;
@@ -117,7 +118,7 @@ router.post('/jobs', asyncHandler(async (req, res) => {
 }));
 
 // PUT /api/cos/jobs/:id - Update a job
-router.put('/jobs/:id', asyncHandler(async (req, res) => {
+router.put('/jobs/:id', writeOriginScope, asyncHandler(async (req, res) => {
   const parsedJobUpdate = updateCosJobSchema.safeParse(req.body);
   if (!parsedJobUpdate.success) failValidation(parsedJobUpdate);
   const jobUpdates = parsedJobUpdate.data;
@@ -133,7 +134,7 @@ router.put('/jobs/:id', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/cos/jobs/:id/toggle - Toggle job enabled/disabled
-router.post('/jobs/:id/toggle', asyncHandler(async (req, res) => {
+router.post('/jobs/:id/toggle', writeOriginScope, asyncHandler(async (req, res) => {
   const job = await autonomousJobs.toggleJob(req.params.id);
   if (!job) {
     throw new ServerError('Job not found', { status: 404, code: 'NOT_FOUND' });
@@ -165,7 +166,7 @@ function jobNotQueued(taskResult, message) {
 }
 
 // POST /api/cos/jobs/:id/trigger - Manually trigger a job now
-router.post('/jobs/:id/trigger', asyncHandler(async (req, res) => {
+router.post('/jobs/:id/trigger', writeOriginScope, asyncHandler(async (req, res) => {
   const job = await autonomousJobs.getJob(req.params.id);
   if (!job) {
     throw new ServerError('Job not found', { status: 404, code: 'NOT_FOUND' });
@@ -268,7 +269,7 @@ router.post('/jobs/:id/trigger', asyncHandler(async (req, res) => {
 }));
 
 // DELETE /api/cos/jobs/:id - Delete a job
-router.delete('/jobs/:id', asyncHandler(async (req, res) => {
+router.delete('/jobs/:id', writeOriginScope, asyncHandler(async (req, res) => {
   const deleted = await autonomousJobs.deleteJob(req.params.id);
   if (!deleted) {
     throw new ServerError('Job not found', { status: 404, code: 'NOT_FOUND' });

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { currentWriteOrigin } from '../lib/writeOrigin.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import jobRoutes from './cosJobRoutes.js';
 
@@ -458,9 +459,12 @@ describe('CoS Job Routes', () => {
 
   describe('POST /api/cos/jobs/:id/toggle', () => {
     it('should toggle job enabled state', async () => {
-      autonomousJobs.toggleJob.mockResolvedValue({ id: 'j1', enabled: false });
+      autonomousJobs.toggleJob.mockImplementationOnce(async (id) => {
+        expect(currentWriteOrigin()).toBe('this-tab');
+        return { id, enabled: false };
+      });
 
-      const response = await request(app).post('/api/cos/jobs/j1/toggle');
+      const response = await request(app).post('/api/cos/jobs/j1/toggle').set('X-PortOS-Origin', 'this-tab');
 
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);

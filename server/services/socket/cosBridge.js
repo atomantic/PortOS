@@ -2,6 +2,7 @@
  * Chief of Staff, dashboard invalidation, settings policy, and Mind visibility
  * Socket.IO bridges.
  */
+import { currentWriteOrigin } from '../../lib/writeOrigin.js';
 import { toAgentListItem } from '../../lib/cos/cosAgentListProjection.js';
 import { runEventLogEvents } from '../agent/agentRunEventLog.js';
 import { cosEvents } from '../cos/cosEvents.js';
@@ -128,6 +129,13 @@ export function setupCosBridge(subscribers) {
     'schedule:on-demand-empty', 'schedule:on-demand-handled',
   ]) {
     cosEvents.on(event, (data) => broadcastToCos(`cos:${event}`, data));
+  }
+
+  for (const reason of ['created', 'updated', 'deleted', 'toggled', 'ran']) {
+    cosEvents.on(`jobs:${reason}`, ({ id: jobId, origin: runOrigin }) => {
+      const origin = reason === 'ran' ? runOrigin : currentWriteOrigin();
+      broadcastToCos('cos:jobs:changed', { jobId, reason, ...(origin ? { origin } : {}) });
+    });
   }
 
   cosEvents.on('jobs:incidents-changed', (data) => broadcastToCos('cos:jobs:incidents-changed', { jobId: data?.jobId }));

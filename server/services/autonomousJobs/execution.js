@@ -18,6 +18,8 @@ import { validateCommand, redactOutput, ALLOWED_COMMANDS_SORTED } from '../../li
 import { withLock } from './constants.js'
 import { loadJobs, saveJobs } from './store.js'
 import { recordJobExecution } from './crud.js'
+import { cosEvents } from '../cos/cosEvents.js'
+import { currentWriteOrigin } from '../../lib/writeOrigin.js'
 import { SCRIPT_HANDLERS } from './scriptHandlers.js'
 
 const jobExecutionError = (message, { cause, exitCode } = {}) =>
@@ -70,7 +72,8 @@ async function executeScriptJobAdmitted(job, { manual = false } = {}) {
   }
 
   // Record the job execution
-  await recordJobExecution(job.id).catch(err => { maintenance.markCurrentUnsettled(); throw err })
+  const origin = manual ? currentWriteOrigin() : null
+  await (origin ? recordJobExecution(job.id, { origin }) : recordJobExecution(job.id)).catch(err => { maintenance.markCurrentUnsettled(); throw err })
 
   if (manual) {
     const { resolveJobIncidents } = await import('./incidents.js')
@@ -150,6 +153,7 @@ async function executeShellJobAdmitted(job) {
       spawnError = err
       console.error(`❌ Shell job ${job.name} error: ${err.message}`)
     })
+    const origin = currentWriteOrigin()
     child.once('close', (rawCode, signal) => {
       clearTimeout(timer)
       const code = killed || spawnError ? -1 : rawCode ?? (signal ? 128 : 1)
@@ -170,6 +174,7 @@ async function executeShellJobAdmitted(job) {
             j.runCount = (j.runCount || 0) + 1
             j.updatedAt = j.lastRun
             await saveJobs(data)
+            cosEvents.emit('jobs:ran', { id: job.id, origin })
           }
         })
       }

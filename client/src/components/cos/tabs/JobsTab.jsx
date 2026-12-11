@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Plus, RefreshCw } from '../../icons';
 import toast from '../../ui/Toast';
 import { getApps } from '../../../services/apiApps.js';
-import { getCosJobs, createCosJob } from '../../../services/apiAgents.js';
+import { createCosJob } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { formatCount, formatDateTime } from '../../../lib/formatters';
 import { filterRunnableProviders } from '../../../lib/providers/providerSelection';
@@ -13,45 +13,20 @@ import { useJobActions } from '../useJobActions';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
-import { useSocketSubscription } from '../../../hooks/useSocketSubscription';
-import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import { ownWrite } from '../../../services/socketWriteOrigin.js';
+import { useCosJobsResource } from '../useCosJobsResource';
 
 const fetchApps = () => getApps({ silent: true }).then(data => data?.apps || data || []);
 
 export default function JobsTab() {
   const timezone = useUserTimezone();
-  const [jobs, setJobs] = useState([]);
+  const { jobs, stats, dataInputCatalog, loading, error: jobsError, refetch: fetchJobs, applyMutation } = useCosJobsResource();
   const { items: apps, state: appsState, error: appsError, retry: retryApps } = useListResource(fetchApps);
   const [rawProviders, setRawProviders] = useState([]);
   const [activeProviderId, setActiveProviderId] = useState('');
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [jobsError, setJobsError] = useState(null);
-  const jobsRequest = useRef(0);
   const [showCreate, setShowCreate] = useState(false);
   // Held here so closing and reopening the create form keeps a half-written draft; cleared after a create.
   const [draft, setDraft] = useState(null);
-  const [dataInputCatalog, setDataInputCatalog] = useState([]);
-
-  const fetchJobs = useCallback(async () => {
-    const request = ++jobsRequest.current;
-    await getCosJobs({ silent: true })
-      .then((data) => {
-        if (request !== jobsRequest.current) return;
-        setJobs(data.jobs || []);
-        setStats(data.stats || null);
-        setDataInputCatalog(data.dataInputCatalog || []);
-        setJobsError(null);
-      })
-      .catch((error) => { if (request === jobsRequest.current) setJobsError(error); })
-      .finally(() => { if (request === jobsRequest.current) setLoading(false); });
-  }, []);
-
-  useEffect(() => { fetchJobs(); }, [fetchJobs]);
-
-  // Incidents open, resolve and acknowledge server-side; refetch so the card badges stay live.
-  useSocketSubscription('cos', { onResubscribe: fetchJobs });
-  useSocketEvent('cos:jobs:incidents-changed', fetchJobs);
 
   // A failed read would otherwise hide every provider picker, leaving new and
   // edited agent jobs on the default provider with no sign anything went wrong.
@@ -75,19 +50,12 @@ export default function JobsTab() {
     [rawProviders, jobs]
   );
 
-  const adjustStats = useCallback(({ total, enabled }) => {
-    setStats(prev => prev && {
-      ...prev,
-      total: Math.max(0, (prev.total || 0) + total),
-      enabled: Math.max(0, (prev.enabled || 0) + enabled)
-    });
-  }, []);
   const { toggle, trigger, remove, triggering } = useJobActions({
-    jobs, setJobs, refresh: fetchJobs, onStats: adjustStats
+    applyMutation, refresh: fetchJobs
   });
 
   const handleCreate = async (payload) => {
-    const created = await createCosJob(payload, { silent: true });
+    const created = await createCosJob(payload, ownWrite());
     if (created) toast.success('Job created');
     return created;
   };

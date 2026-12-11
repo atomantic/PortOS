@@ -3,7 +3,7 @@ import { memo } from 'react';
 import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle, PlayCircle } from '../../../icons';
 import { timeAgo } from '../../../../lib/formatters';
 import useTaskModelPins from '../../../../hooks/useTaskModelPins';
-import { coverageTone, failureParkScope, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE } from './scheduleConstants';
+import { coverageTone, describeNextRun, failureParkScope, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE } from './scheduleConstants';
 import TaskHeader from './TaskHeader';
 import RunTaskButton from './RunTaskButton';
 import TaskModelQuickControls from './TaskModelQuickControls';
@@ -11,7 +11,7 @@ import ToggleSwitch from '../../../ToggleSwitch';
 import { isCronExpression } from '../../../../lib/cronHelpers';
 import Banner from '../../../ui/Banner';
 import BranchReconcileOutcome from './BranchReconcileOutcome';
-import useLiveNextRun from './useLiveNextRun.js';
+import useLiveNextRun from '../../../../hooks/useLiveNextRun.js';
 
 // One scheduled task rendered as a status-rich card. Browsing plus the common
 // "retarget the model and run it" loop happen here; the rest of the
@@ -213,7 +213,8 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
 
 
 function TaskNextRun({ config, appCadence, appScoped }) {
-  const scheduled = useLiveNextRun(appScoped ? null : config);
+  const scheduled = describeNextRun(appScoped ? null : config);
+  useLiveNextRun(scheduled.deadline);
   const nextRun = appScoped ? { text: appCadence, tone: 'text-gray-400' } : scheduled;
   return (
     <div className="flex items-center gap-1.5 text-xs min-w-0">

@@ -527,6 +527,20 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'Invalidate actionable insights after leftover-branch findings change.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'cos:jobs:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate the autonomous jobs list after a job changes or its execution is recorded.',
+    payloadSchema: {
+      type: 'object',
+      required: ['jobId', 'reason'],
+      additionalProperties: false,
+      properties: {
+        jobId: { type: 'string' },
+        reason: { enum: ['created', 'updated', 'deleted', 'toggled', 'ran'] },
+        origin: { type: 'string' },
+      },
+    },
+  },
   'cos:jobs:incidents-changed': {
     direction: 'server-to-client',
     summary: 'A failure incident for an autonomous job was opened, resolved or acknowledged; refetch the Jobs list.',
