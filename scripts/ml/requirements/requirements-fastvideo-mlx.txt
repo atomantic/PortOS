@@ -7,7 +7,7 @@
 # installed with `uv pip install --no-deps --no-build-isolation -e ~/.portos/fastvideo`
 # after the lock sync. Dependencies match the MLX video generation runtime stack
 # with OSV-clean pins (Pillow 13.0.0, torch 2.15.0, diffusers 0.42.1,
-# filelock 4.2.9, mlx 0.32.4). PortOS's scripts/ml/generate_fastvideo.py only
+# filelock 4.3.2, mlx 0.32.4). PortOS's scripts/ml/generate_fastvideo.py only
 # launches local MLX video scripts (never FastVideo's training, VBench eval,
 # CUDA audio, or OpenAI media-policy/streaming server entrypoints), so peft,
 # accelerate, loguru, timm, torchaudio, omegaconf, and duplicate httpx/httpcore
@@ -18,7 +18,7 @@ diffusers==0.42.1
 mlx==0.32.4
 mlx-metal==0.32.4
 pillow==13.0.0
-filelock==4.2.9
+filelock==4.3.2
 # Upstream's <0.23 guard addressed a CLIP RobertaProcessing keyword mismatch.
 # Transformers 5.22.x uses positional arguments; validated with actual CLIP
 # load/save, offsets and attention masks (see docs/RUNTIME_LOCKS.md#held-back-pins).

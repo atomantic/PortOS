@@ -1,3 +1,4 @@
+# Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
 # Legacy mlx_video + mlx_vlm inference lock for CPython 3.11+ on Apple Silicon.
 # The setup shell script and Python repair install with --require-hashes
 # --no-deps --only-binary :all:. mflux, mlx-video-with-audio, and mlx-vlm are
@@ -313,9 +314,9 @@ charset-normalizer==3.5.2 ; platform_machine == 'arm64' and sys_platform == 'dar
 click==8.5.0 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360 \
     --hash=sha256:ba0d2089de75ea0310e2dde03160e6ca10009947fb95a182f9b54021bb272e34
-filelock==4.2.9 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
-    --hash=sha256:96530b7c538d4ea08493ab067247aab7948c54d8cd622cce711c97cccc5d9896 \
-    --hash=sha256:a379c50a729e5b68c8519a4d26489f755d9769960a236ecd838190e2a78db2e9
+filelock==4.3.2 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
+    --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b \
+    --hash=sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3
 fsspec==2026.7.0 ; platform_machine == 'arm64' and sys_platform == 'darwin' \
     --hash=sha256:b57ddbafedfaef7018c1ecab32aa200a9d7ca26b77965f64e48b70061249d279 \
     --hash=sha256:c803c40f4cf860b49dea58ee3e1c33cb9c790520e233537e1340049f89b82a88

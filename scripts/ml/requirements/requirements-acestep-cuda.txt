@@ -33,7 +33,7 @@ num2words==0.5.14
 spacy>=3.8.4
 cutlet
 fugashi[unidic-lite]
-filelock==4.2.9
+filelock==4.3.2
 pillow==13.0.0
 wheel
 setuptools
