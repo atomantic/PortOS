@@ -120,11 +120,12 @@ def main():
                 try:
                     for segment in request['segments']:
                         text = json.dumps(segment['text'], ensure_ascii=False)
-                        description = json.dumps(request['instructions'], ensure_ascii=False)
-                        # The MLX port's verified instruct-TTS wording (upstream scripts/run_cookbook_mlx.py, case 1.2).
-                        # Other phrasing makes the runtime speak directions or wrapper words instead of the dialogue.
-                        instruction = (f'Say the following with the same voice: {text}' if reference else
-                                       f'Based on the following description: {description}, generate speech content {text}.')
+                        instruction = f'Say the following with the same voice: {text}'
+                        if not reference:
+                            description = json.dumps(request['instructions'], ensure_ascii=False)
+                            # The MLX port's verified instruct-TTS wording (upstream scripts/run_cookbook_mlx.py, case 1.2).
+                            # Other phrasing makes the runtime speak directions or wrapper words instead of the dialogue.
+                            instruction = f'Based on the following description: {description}, generate speech content {text}.'
                         opts = GenerateOptions(gen_seconds=segment['seconds'], seed=request['seed'])
                         audio, sr = engine.generate(instruction, audio_path=reference, opts=opts)
                         pitch = request.get('pitchSemitones', 0)
