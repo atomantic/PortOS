@@ -40,6 +40,7 @@ import LengthProfilePicker from '../components/pipeline/LengthProfilePicker';
 import ArcRolePicker from '../components/pipeline/ArcRolePicker';
 import CatalogCastPanel from '../components/CatalogCastPanel';
 import { VisualGenSettingsPanel } from '../components/pipeline/stages/VisualGenSettings';
+import { MANUSCRIPT_STAGE_IDS } from '../../../server/lib/pipelineStages.js';
 import { describePipelineIssueStatus } from '../lib/pipelineIssueStatus';
 
 const IdeaStage = lazyWithReload(() => import('../components/pipeline/stages/IdeaStage'));
@@ -544,7 +545,7 @@ export default function PipelineIssue() {
         )}
         {/* Calibrated quality judge (#2167) — qualityScore = judge − slop. Renders
             only for text stages with drafted content (the panel self-gates). */}
-        {['prose', 'comicScript', 'teleplay'].includes(stageId) ? (
+        {MANUSCRIPT_STAGE_IDS.includes(stageId) ? (
           <IssueJudgePanel issue={issue} stageId={stageId} />
         ) : null}
         {/* Raw auto-run progress frames — the only place JSON renders, collapsed. */}

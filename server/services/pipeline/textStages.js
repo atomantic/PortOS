@@ -37,6 +37,7 @@ import { composeStyleNotes } from '../../lib/styleGuide.js';
 import { renderTickingClock } from '../../lib/storyArc.js';
 import { filterCanonForIssue } from '../../lib/storyBible.js';
 import { usableInputTokens, trimContextToBudget, CHARS_PER_TOKEN } from '../../lib/contextBudget.js';
+import { MANUSCRIPT_STAGE_IDS } from '../../lib/pipelineStages.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
 
 // Separate from the advisory progress channel: overlapping runs each stay live.
@@ -597,7 +598,7 @@ function buildStageContext({ series, canon, world, issue, stageId, seedInput, so
 // Stages the calibrated judge (#2167) can score — the only stages the
 // multi-candidate draft gate (#2169) applies to. `idea` is an outline, not a
 // judged draft, so it's never gated.
-const JUDGEABLE_STAGES = new Set(['prose', 'comicScript', 'teleplay']);
+const JUDGEABLE_STAGES = new Set(MANUSCRIPT_STAGE_IDS);
 
 /**
  * Resolve the multi-candidate draft-gate config for a stage (#2169, CWQE

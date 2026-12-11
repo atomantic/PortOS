@@ -13,6 +13,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Scale, RefreshCw, AlertTriangle } from '../icons';
+import { MANUSCRIPT_STAGE_IDS, MANUSCRIPT_PICK_ORDER } from '../../../../server/lib/pipelineStages.js';
 import { getIssueJudge, judgeIssue } from '../../services/apiPipeline';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import ListLoadError from '../ui/ListLoadError';
@@ -33,7 +34,7 @@ const DIMENSION_LABELS = [
   ['engagement', 'Engagement'],
 ];
 
-const TEXT_STAGES = new Set(['prose', 'comicScript', 'teleplay']);
+const TEXT_STAGES = new Set(MANUSCRIPT_STAGE_IDS);
 
 const stageText = (stage) => (stage?.input?.trim() || stage?.output?.trim() || '');
 
@@ -42,7 +43,7 @@ const stageText = (stage) => (stage?.input?.trim() || stage?.output?.trim() || '
 function resolveJudgeStage(issue, stageId) {
   const stages = issue?.stages || {};
   if (TEXT_STAGES.has(stageId) && stageText(stages[stageId])) return stageId;
-  for (const id of ['prose', 'comicScript', 'teleplay']) {
+  for (const id of MANUSCRIPT_PICK_ORDER) {
     if (stageText(stages[id])) return id;
   }
   return null;

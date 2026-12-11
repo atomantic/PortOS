@@ -17,6 +17,7 @@
 
 import { clampNum } from './scoreClamps.js';
 import { join } from 'path';
+import { MANUSCRIPT_PICK_ORDER } from '../../lib/pipelineStages.js';
 import { contentHash } from './contentHash.js';
 import { assertValidIssueId } from '../../lib/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
@@ -60,7 +61,7 @@ const snapshotPath = (issueId) => join(editorialDir(), `${issueId}.json`);
 // null when the issue has no drafted content yet (only beats / visual stages).
 export function pickAnalyzableContent(issue) {
   const stages = issue?.stages || {};
-  for (const sourceStage of ['prose', 'comicScript', 'teleplay']) {
+  for (const sourceStage of MANUSCRIPT_PICK_ORDER) {
     const text = (stages[sourceStage]?.output || '').trim();
     if (text) return { text, sourceStage };
   }

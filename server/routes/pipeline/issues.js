@@ -29,6 +29,7 @@ import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
 import * as issuesSvc from '../../services/pipeline/issues.js';
+import { MANUSCRIPT_STAGE_IDS } from '../../lib/pipelineStages.js';
 import { generateStage } from '../../services/pipeline/textStages.js';
 import * as textStageProgress from '../../services/pipeline/textStageProgress.js';
 import * as autoRunner from '../../services/pipeline/autoRunner.js';
@@ -62,7 +63,7 @@ const router = Router();
 // Stages whose `output` can be mined for canon. `prose` is the conventional
 // source (auto-extracted post-generation); `comicScript`/`teleplay` let the
 // writer pull characters introduced only in panel directions / dialogue cues.
-const CANON_EXTRACT_STAGES = Object.freeze(['prose', 'comicScript', 'teleplay']);
+const CANON_EXTRACT_STAGES = MANUSCRIPT_STAGE_IDS;
 
 // Per-issue truncation budget for canon extraction. Decoupled from the
 // importer's source ceiling (which ingests a *whole book* — millions of

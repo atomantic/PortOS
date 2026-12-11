@@ -3,6 +3,7 @@
 import { z } from './schema/index.js';
 import { providerOverrideShape } from './arcValidation.js';
 import { STAGE_OUTPUT_MAX } from './pipelineIssueConfig.js';
+import { MANUSCRIPT_STAGE_IDS } from './pipelineStages.js';
 import { DISMISS_REASONS, MANUSCRIPT_TYPES, REVIEW_RUN_MODES } from './pipelineSeriesConfig.js';
 
 // Manuscript-completeness ("finish the draft") editor pass — override shape plus
@@ -81,7 +82,7 @@ export const manuscriptViewQuerySchema = z.object({ type: z.string().optional() 
 // optional (falls through to the active or stage-pinned provider).
 export const povRewriteSchema = z.object({
   povCharacterId: z.string().trim().min(1).max(120),
-  sourceStage: z.enum(['prose', 'comicScript', 'teleplay']).optional(),
+  sourceStage: z.enum(MANUSCRIPT_STAGE_IDS).optional(),
   providerId: z.string().trim().max(80).optional(),
   model: z.string().trim().max(200).optional(),
 });
