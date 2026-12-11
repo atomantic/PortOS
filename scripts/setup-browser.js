@@ -148,7 +148,7 @@ async function runCanarySetup() {
   const os = platform();
   if (os !== 'darwin' && os !== 'win32') {
     // Linux: no Canary build. Skip silently — the field is still
-    // editable from Settings → Browser if the user wants Chromium/Brave.
+    // editable from Dev Tools → Browser if the user wants Chromium/Brave.
     return;
   }
 
@@ -172,7 +172,7 @@ async function runCanarySetup() {
   if (!interactive && !envOptIn) {
     // Non-TTY (CI, update.sh under pm2) and no explicit opt-in: print a
     // one-liner hint and bail. The user can re-run setup interactively or
-    // toggle from Settings → Browser.
+    // toggle from Dev Tools → Browser.
     console.log('💡 Tip: PortOS can use Chrome Canary as its managed browser (run setup interactively or set PORTOS_USE_CANARY=1).');
     return;
   }
@@ -184,7 +184,7 @@ async function runCanarySetup() {
     if (ok) await applyCanaryToConfig(found);
     else {
       await markCanaryDeclined();
-      console.log('   Keeping the platform-default Chrome. You can switch later in Settings → Browser.');
+      console.log('   Keeping the platform-default Chrome. You can switch later in Dev Tools → Browser.');
     }
     return;
   }
@@ -204,7 +204,7 @@ async function runCanarySetup() {
   const ok = envOptIn ? true : await promptYesNo(`Install Chrome Canary via ${install.label} and use it as the PortOS-managed browser?`, true);
   if (!ok) {
     await markCanaryDeclined();
-    console.log('   Keeping the platform-default Chrome. You can switch later in Settings → Browser.');
+    console.log('   Keeping the platform-default Chrome. You can switch later in Dev Tools → Browser.');
     return;
   }
 
@@ -219,7 +219,7 @@ async function runCanarySetup() {
 
   const reFound = detectCanary();
   if (reFound) await applyCanaryToConfig(reFound);
-  else console.log('⚠️  Canary installed but the binary was not found at the expected path. You can set chromePath manually in Settings → Browser.');
+  else console.log('⚠️  Canary installed but the binary was not found at the expected path. You can set the Chrome path in Dev Tools → Browser.');
 }
 
 // A throw here (EACCES writing the config, install subprocess failure, etc.)
