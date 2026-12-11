@@ -15,7 +15,8 @@ import { applyConfidenceDimensions } from './digital-twin-analysis.js';
 // re-derive overall/gaps through the shared validated writer.
 function boostConfidenceDimension(meta, dimension) {
   const stored = meta.confidence?.dimensions?.[dimension];
-  const current = typeof stored === 'number' && Number.isFinite(stored) ? stored : 0;
+  // Clamp so an out-of-range stored value still climbs back into 0-1.
+  const current = typeof stored === 'number' && Number.isFinite(stored) ? Math.min(1, Math.max(0, stored)) : 0;
   applyConfidenceDimensions(meta, { [dimension]: Math.min(1, current + CONFIDENCE_BOOST) });
 }
 

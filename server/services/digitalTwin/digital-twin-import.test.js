@@ -132,7 +132,7 @@ describe('analyzeImportedData', () => {
 
 describe('analyzeAssessment', () => {
   it('records invalid suggestions and save failures while applying the rest of the assessment', async () => {
-    const traitsUpdated = { bigFive: { openness: 0.7 } };
+    const traitsUpdated = { bigFive: { O: 0.7 } };
     const document = filename => ({ filename, content: '# Synthetic assessment' });
     const gaps = [{ dimension: 'extraversion', confidence: 0.2 }];
     const documents = [{ id: 'existing-id', filename: 'existing.md' }];
@@ -157,6 +157,8 @@ describe('analyzeAssessment', () => {
     updateDocument.mockResolvedValue(document('existing.md'));
     calculateConfidence.mockResolvedValue({ confidence: { overall: 0.6 } });
     getGapRecommendations.mockResolvedValue(gaps);
+
+    updateTraits.mockResolvedValue({ ...traitsUpdated, communicationProfile: { formality: 5 } });
 
     const { analysisResult, gaps: returnedGaps } = await analyzeAssessment('Synthetic assessment', providerId, model);
 
