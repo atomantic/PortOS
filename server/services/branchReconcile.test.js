@@ -2603,6 +2603,61 @@ describe('formatInFlightForPrompt', () => {
     getIssueDispatchHintMock.mockResolvedValue({ status: 'unavailable', model: null, effort: null });
   });
 
+  it('renders each long instruction sentence once for four branches awaiting PRs', async () => {
+    const branches = Array.from({ length: 4 }, (_, i) => ({
+      branch: `feature/${i}`, state: 'NEEDS_PR', hasUpstream: false, behind: i + 1,
+      collisionPaths: [`server/services/feature-${i}.js`],
+    }));
+    const block = await formatInFlightForPrompt(branches, { defaultBranch: 'main', appId: 'app-x' });
+    const sentences = block.split(/(?<=[.!?])\s+|\n/).filter(sentence => sentence.length >= 120);
+    expect(sentences).toEqual([...new Set(sentences)]);
+    expect(block.indexOf('### Procedures')).toBeLessThan(block.indexOf('### `feature/0`'));
+    expect(block.match(/^- Do: .* → Verify before publishing → Open the PR → Drive to merge$/gm)).toHaveLength(4);
+    expect(block).not.toContain('**Uncommitted work**');
+  });
+
+  it.each([true, false])('preserves the instructions for all batched states with autoMerge=%s', async autoMerge => {
+    const branches = [
+      { branch: 'feature/wip', state: 'ABANDONED_WIP', worktreePath: '/wt/wip', collisionPaths: ['server/services/feature.js'], behind: 8 },
+      { branch: 'feature/ready', state: 'NEEDS_PR', behind: 3 },
+      { branch: 'feature/conflict', state: 'CONFLICTED', openPr: { number: 42, mergeable: 'CONFLICTING' } },
+      { branch: 'feature/review', state: 'IN_REVIEW', openPr: { number: 43, mergeable: 'MERGEABLE' } },
+    ];
+    const actions = { autoMerge };
+    const block = await formatInFlightForPrompt(branches, { defaultBranch: 'main', actions, mergeHandoff: true });
+    const [procedures] = block.split('### `feature/wip`');
+    for (const { state, collisionPaths } of branches) {
+      const inline = desiredEndState(state, actions, {
+        collisionPaths: collisionPaths?.length ? ['<collision-files>'] : [],
+        mergeHandoff: true,
+      });
+      for (const sentence of inline.split(/(?<=[.!?])\s+/)) {
+        expect(procedures, state).toContain(sentence);
+      }
+    }
+    const [, wip, , conflicted, review] = block.split(/^### `feature\/[^\n]+$/m);
+    expect(wip).toContain('Still needed? (with collisions) → Uncommitted work');
+    expect(wip).toContain('- Worktree: `/wt/wip`');
+    expect(wip).toContain('- Drift: 8 commit(s) behind');
+    expect(wip).toContain('`server/services/feature.js`');
+    expect(conflicted).toContain(autoMerge ? 'Drive to merge (PR #42)' : 'Stop after resolving conflicts');
+    expect(review).toContain(autoMerge ? 'Drive to merge (PR #43)' : 'Stop when ready to merge');
+    expect(procedures.includes('**Drive to merge**')).toBe(autoMerge);
+  });
+
+  it('keeps a single branch’s entire inline prompt', async () => {
+    const branch = { branch: 'feature/ready', state: 'NEEDS_PR', hasUpstream: false, behind: 3, ahead: 2 };
+    expect(await formatInFlightForPrompt([branch], { defaultBranch: 'main' })).toBe([
+      'Default branch: `main`. Branches to reconcile (1):',
+      '',
+      '### `feature/ready` [NEEDS_PR] — no PR',
+      '- Never pushed: no upstream on `origin` — the push that opens the PR must create one (`git push -u origin <branch>`).',
+      '- Drift: 3 commit(s) behind `main`, 2 ahead',
+      `- Do: ${desiredEndState(branch.state, {}, { behind: branch.behind })}`,
+      '',
+    ].join('\n'));
+  });
+
   it('gives each branch a pre-mutation ownership recheck when the app is known (#10089)', async () => {
     const block = await formatInFlightForPrompt([
       { branch: 'claim/issue-101', state: 'ABANDONED_WIP', worktreePath: '/wt/claim-issue-101' },
