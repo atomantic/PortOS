@@ -23,8 +23,7 @@ import { dayOfWeek } from '../constants';
 import { localDateKey } from '../../../lib/formatters';
 import DraftNumber from '../../ui/DraftNumber';
 import useSubstanceLog from '../useSubstanceLog';
-
-const ML_PER_OZ = 29.5735;
+import { ML_PER_OZ, computeStandardDrinks } from '../../../../../server/lib/alcoholUnits.js';
 
 const toOz = (value, unit) => unit === 'ml' ? value / ML_PER_OZ : value;
 
@@ -40,10 +39,7 @@ const RISK_BG = {
   high: 'bg-port-error/10 border-port-error/30'
 };
 
-function computeStdDrinks(oz, abv, count) {
-  const pureOz = (oz || 0) * (count || 1) * ((abv || 0) / 100);
-  return Math.round((pureOz / 0.6) * 100) / 100;
-}
+const computeStdDrinks = (oz, abv, count) => computeStandardDrinks((oz || 0) * (count || 1), abv || 0);
 
 const roundedOz = (value, unit) => Math.round(toOz(parseFloat(value), unit) * 100) / 100;
 const toDrinkPayload = ({ name, oz, abv, volumeUnit }) => ({ name, oz: roundedOz(oz, volumeUnit), abv: parseFloat(abv) });

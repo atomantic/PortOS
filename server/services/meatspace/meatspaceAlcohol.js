@@ -8,6 +8,7 @@
 import { join } from 'path';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { ymdShift } from '../../lib/postStreak.js';
+import { GRAMS_PER_STD_DRINK, GRAM_THRESHOLDS, computeStandardDrinks, drinkThresholds, drinksToGrams } from '../../lib/alcoholUnits.js';
 import { createSubstanceLog } from './meatspaceSubstanceLog.js';
 const MEATSPACE_DIR = PATHS.meatspace;
 const CONFIG_FILE = join(MEATSPACE_DIR, 'config.json');
@@ -22,24 +23,8 @@ const DEFAULT_DRINK_BUTTONS = [
 
 // === Pure Functions ===
 
-// 1 standard drink = 0.6 oz pure alcohol = ~14g pure alcohol
-export const GRAMS_PER_STD_DRINK = 14;
-
-/**
- * Calculate standard drinks from oz and ABV.
- * 1 standard drink = 0.6 oz pure alcohol.
- */
-export function computeStandardDrinks(oz, abv) {
-  const pureAlcoholOz = oz * (abv / 100);
-  return Math.round((pureAlcoholOz / 0.6) * 100) / 100;
-}
-
-/**
- * Convert standard drinks to grams of pure alcohol.
- */
-export function drinksToGrams(standardDrinks) {
-  return Math.round(standardDrinks * GRAMS_PER_STD_DRINK * 100) / 100;
-}
+// The unit math lives in lib/alcoholUnits.js (shared with the client); re-exported for existing importers.
+export { GRAMS_PER_STD_DRINK, computeStandardDrinks, drinksToGrams };
 
 /**
  * Compute rolling averages from daily entries.
@@ -85,10 +70,8 @@ export function computeRollingAverages(entries, today, now, sex = 'male') {
   }
 
   // NIAAA thresholds (drinks) + longevity thresholds (grams)
-  const thresholds = sex === 'female'
-    ? { dailyMax: 1, weeklyMax: 7 }
-    : { dailyMax: 2, weeklyMax: 14 };
-  const gramThresholds = { dailyTarget: 10, dailyDanger: 40, weeklyMax: drinksToGrams(thresholds.weeklyMax) };
+  const thresholds = drinkThresholds(sex);
+  const gramThresholds = { ...GRAM_THRESHOLDS, weeklyMax: drinksToGrams(thresholds.weeklyMax) };
 
   const avg7day = rollingAverage(7);
   const avg30day = rollingAverage(30);
