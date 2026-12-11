@@ -100,6 +100,34 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     expect(browser.executeXBrowserRead).toHaveBeenCalledTimes(1);
   });
 
+  it('retains independent frontiers, refreshes the bounded scan, and preserves existing saves', async () => {
+    const other = randomUUID();
+    const username = `cursor${Date.now().toString(36)}`.slice(0, 15);
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example cursor', $2)", [other, username]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['like', 'bookmark'], triage: 'manual' });
+      browser.executeXBrowserRead.mockImplementation(async (_name, { kind, frontier }) => ({
+        posts: (kind === 'like' ? ['113', '112', '111'] : ['213', '212', '211']).map(post),
+        matchedFrontier: !!frontier,
+      }));
+      await xSaved.checkSavedPosts(other);
+      browser.executeXBrowserRead.mockClear();
+      for (let i = 0; i < 7; i++) await xSaved.checkSavedPosts(other, { trigger: 'schedule' });
+      expect(browser.executeXBrowserRead).toHaveBeenCalledWith('saved', { kind: 'like', username, frontier: ['113', '112', '111'] });
+      expect(browser.executeXBrowserRead).toHaveBeenCalledWith('saved', { kind: 'bookmark', username, frontier: ['213', '212', '211'] });
+      browser.executeXBrowserRead.mockClear();
+      await xSaved.checkSavedPosts(other, { trigger: 'schedule' });
+      expect(browser.executeXBrowserRead.mock.calls.every(([, input]) => !input.frontier)).toBe(true);
+      browser.executeXBrowserRead.mockClear();
+      await xSaved.checkSavedPosts(other);
+      expect(browser.executeXBrowserRead.mock.calls.every(([, input]) => !input.frontier)).toBe(true);
+      expect((await xSaved.getSavedWatch(other)).baselines).not.toHaveProperty('scanFrontiers');
+      expect(await xSaved.listSavedPosts(other, { state: 'baseline' })).toHaveLength(6);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
   it('baselines each source on its own first successful read', async () => {
     const other = randomUUID();
     await query(`INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example two', $2)`, [other, `${handle}b`.slice(0, 15)]);

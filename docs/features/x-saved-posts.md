@@ -37,6 +37,8 @@ The suggestion is only a starting point. **Who handles new saves** decides who c
 - **A one-off CoS agent task per batch.** Each check that finds new posts queues one CoS task. It reads the posts through the API, chooses actions per post, and marks each one done with its reason. If it finishes without deciding a post, the post stays under **Needs a decision** and is not queued again.
 - **Only me, here.** Nothing runs until you press an action.
 
+Scheduled checks stop once they find the previous scan’s first three saves together in order. Likes and bookmarks have separate checkpoints. If the overlap is missing, the watcher scans its usual bounded window. **Check now** and every eighth consecutive scheduled check scan that window even if the feed appears unchanged.
+
 A check that starts while another check of the same account is running joins it instead of reading the pages again.
 
 Each agent that handles a post also files a GitHub issue on PortOS (after searching for an existing one) when it finds a missing feature, API or kind of data storage, or a redundancy or inconsistency in PortOS. Issues stay generic, unassigned and unlabeled as in progress.

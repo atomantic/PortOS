@@ -8,6 +8,8 @@ import { fixedXUrl, verifyFinalXPath } from '../../services/xBrowser.js';
 const SETTLE_MS = 1_500;
 const MAX_POSTS = 100;
 const MAX_SAVED_POSTS = 40;
+export const X_SAVED_FRONTIER_SIZE = 3;
+const SAVED_VIEWPORT_LIMIT = 6;
 const SAVED_READ_TIMEOUT_MS = 30_000;
 const MAX_BODY_LENGTH = 40_000;
 const MAX_BIO_LENGTH = 2_000;
@@ -85,7 +87,12 @@ export const SEARCH_EXPRESSION = `(() => {
 // The owner's likes or bookmarks timeline, newest first. A short bounded scroll
 // collects more than the first screen; a login wall reports itself instead of
 // returning an empty list that would read as "nothing saved".
-export const SAVED_EXPRESSION = `(() => new Promise(async (resolve) => {
+export const normalizeXSavedFrontier = (ids) => [...new Set(
+  (Array.isArray(ids) ? ids.slice(0, X_SAVED_FRONTIER_SIZE) : [])
+    .filter((id) => typeof id === 'string' && /^\d{1,80}$/.test(id)),
+)];
+
+export const savedExpression = (frontier) => `(() => new Promise(async (resolve) => {
   ${POST_HELPERS}
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const loginRequired = () => /^\\/(?:i\\/flow\\/login|login)(?:\\/|$)/i.test(location.pathname)
@@ -101,15 +108,21 @@ export const SAVED_EXPRESSION = `(() => new Promise(async (resolve) => {
     const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')?.innerText || '';
     return switcher.match(/@([A-Za-z0-9_]{1,15})/)?.[1] || '';
   };
+  // Only validated numeric post IDs enter the fixed expression; no caller text or selectors.
+  const frontier = ${JSON.stringify(normalizeXSavedFrontier(frontier))};
   const seen = new Map();
-  for (let i = 0; i < 6; i++) {
+  let matchedFrontier = false;
+  for (let i = 0; i < ${SAVED_VIEWPORT_LIMIT}; i++) {
     for (const post of postRows()) if (!seen.has(post.remoteId)) seen.set(post.remoteId, post);
-    if (seen.size >= ${MAX_SAVED_POSTS}) break;
+    const ids = [...seen.keys()];
+    matchedFrontier = frontier.length === ${X_SAVED_FRONTIER_SIZE}
+      && ids.some((id, offset) => id === frontier[0] && frontier.every((anchor, index) => ids[offset + index] === anchor));
+    if (matchedFrontier || seen.size >= ${MAX_SAVED_POSTS} || i + 1 === ${SAVED_VIEWPORT_LIMIT}) break;
     window.scrollBy(0, Math.max(600, Math.round(window.innerHeight * 0.9)));
     await sleep(600);
   }
   window.scrollTo(0, 0);
-  resolve({ loginRequired: false, activeHandle: activeHandle(), posts: [...seen.values()], url: location.href });
+  resolve({ loginRequired: false, activeHandle: activeHandle(), matchedFrontier, posts: [...seen.values()], url: location.href });
 }))()`;
 
 export const PEOPLE_EXPRESSION = `(() => ({
@@ -204,9 +217,9 @@ export async function readPeople(username) {
  * first. X shows likes only to their owner, so the managed browser must be
  * signed in as `username`; bookmarks always belong to the signed-in account.
  */
-export async function readSaved({ kind, username }) {
+export async function readSaved({ kind, username, frontier }) {
   const target = kind === 'bookmark' ? fixedXUrl('bookmarks') : fixedXUrl('likes', username);
-  const result = await readPage(target, SAVED_EXPRESSION, new URL(target).pathname, { evaluateTimeoutMs: SAVED_READ_TIMEOUT_MS })
+  const result = await readPage(target, savedExpression(frontier), new URL(target).pathname, { evaluateTimeoutMs: SAVED_READ_TIMEOUT_MS })
     .catch((error) => {
       // X redirects a signed-out browser to its login flow, which fails the
       // landed-path check; name the fix instead of the redirect.
@@ -223,7 +236,7 @@ export async function readSaved({ kind, username }) {
       ? `The PortOS browser is signed in to X as a different account. Switch it to @${username.trim()} and check again`
       : `Could not confirm the PortOS browser is signed in to X as @${username.trim()}`), { code: 'X_ACCOUNT_MISMATCH' });
   }
-  return { posts: normalizePosts(result.posts).slice(0, MAX_SAVED_POSTS) };
+  return { posts: normalizePosts(result.posts).slice(0, MAX_SAVED_POSTS), matchedFrontier: result.matchedFrontier === true };
 }
 
 const BROWSER_READS = Object.freeze({

@@ -30,6 +30,7 @@ import {
   suggestXSavedActions,
 } from '../lib/xSavedPosts.js';
 import { executeXBrowserRead } from '../integrations/x/index.js';
+import { normalizeXSavedFrontier, X_SAVED_FRONTIER_SIZE } from '../integrations/x/browserReader.js';
 import { buildXSavedResearchPrompt, buildXSavedStylePrompt, buildXSavedTriagePrompt } from './xSavedPrompts.js';
 
 const MAX_POSTS_PER_ACCOUNT = 1_000;
@@ -86,7 +87,9 @@ const watchView = (row) => ({
   ...normalizeXSavedWatch(row.saved_watch),
   checkedAt: row.saved_checked_at || null,
   lastError: row.saved_check_error || '',
-  baselines: row.saved_baselines || {},
+  baselines: Object.fromEntries(['like', 'bookmark']
+    .filter((source) => typeof row.saved_baselines?.[source] === 'string')
+    .map((source) => [source, row.saved_baselines[source]])),
 });
 
 async function getAccountRow(accountId) {
@@ -223,6 +226,7 @@ async function upsertSaved(accountId, post, source, state) {
      ON CONFLICT (account_id, remote_id) DO UPDATE SET
        sources = CASE WHEN $3::text = ANY(x_saved_posts.sources) THEN x_saved_posts.sources ELSE array_append(x_saved_posts.sources, $3::text) END,
        updated_at = NOW()
+     WHERE NOT ($3::text = ANY(x_saved_posts.sources))
      RETURNING (xmax = 0) AS inserted`,
     [accountId, post.remoteId, source, canonicalUrl(post.authorHandle, post.remoteId), post.authorHandle || '',
       (post.body || '').slice(0, 10_000), post.remoteCreatedAt && Number.isFinite(Date.parse(post.remoteCreatedAt)) ? post.remoteCreatedAt : null, state],
@@ -256,13 +260,25 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   const account = await requireAccountRow(accountId);
   const watch = normalizeXSavedWatch(account.saved_watch);
   const baselines = { ...(account.saved_baselines || {}) };
+  // Store the machine-local frontier alongside the baseline, but never expose it as a baseline date.
+  const checkpoints = { ...baselines.scanFrontiers };
+  baselines.scanFrontiers = checkpoints;
   const filtersReplyLikes = watch.ignoreReplyLikes || watch.ignoreOwnReplyLikes;
   const added = [];
   const recorded = [];
   const promoted = [];
   const errors = [];
   for (const source of watch.sources) {
-    const result = await executeXBrowserRead('saved', { kind: source, username: account.username })
+    const checkpoint = checkpoints[source];
+    // Manual checks and every eighth scheduled check use the full bounded read.
+    // A timestamp or post snowflake describes when a post was authored, not when it was saved.
+    const frontier = trigger === 'schedule' && baselines[source]
+      && Number.isInteger(checkpoint?.shortReads) && checkpoint.shortReads < 7
+      ? normalizeXSavedFrontier(checkpoint.ids) : [];
+    const result = await executeXBrowserRead('saved', {
+      kind: source, username: account.username,
+      ...(frontier.length === X_SAVED_FRONTIER_SIZE ? { frontier } : {}),
+    })
       .catch((error) => { errors.push(error?.message || String(error)); return null; });
     if (!result) continue;
     // Each source baselines on its own first successful read, so a source that
@@ -280,6 +296,14 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
       if (await upsertSaved(accountId, post, source, baseline ? 'baseline' : 'new')) (baseline ? recorded : added).push(post.remoteId);
     }
     if (baseline) baselines[source] = new Date().toISOString();
+    // Commit only after the browser identity check and this source's successful writes.
+    // An empty or partial top view does not suppress the next full scan.
+    const ids = normalizeXSavedFrontier(result.posts.map(({ remoteId }) => remoteId));
+    checkpoints[source] = {
+      ids,
+      shortReads: ids.length === X_SAVED_FRONTIER_SIZE
+        && frontier.length === X_SAVED_FRONTIER_SIZE && result.matchedFrontier === true ? checkpoint.shortReads + 1 : 0,
+    };
   }
   const succeeded = errors.length < watch.sources.length;
   await query(

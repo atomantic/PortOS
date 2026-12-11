@@ -1,9 +1,10 @@
+import { runInNewContext } from 'node:vm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const navigateToUrlPinned = vi.fn();
 vi.mock('../../services/browserService.js', () => ({ navigateToUrlPinned }));
 
-const { readLatest, readPeople, readProfile, readSaved } = await import('./browserReader.js');
+const { readLatest, readPeople, readProfile, readSaved, savedExpression } = await import('./browserReader.js');
 
 const page = (url, evalResult) => ({ id: 'page-1', url, evalResult });
 
@@ -92,4 +93,51 @@ describe('X browser read transport', () => {
     navigateToUrlPinned.mockResolvedValue(page('https://x.com/i/flow/login', { loginRequired: false, posts: [] }));
     await expect(readSaved({ kind: 'bookmark', username: 'example_user' })).rejects.toMatchObject({ code: 'X_LOGIN_REQUIRED' });
   });
+});
+
+function runSavedRead(frontier, viewports) {
+  let viewport = 0;
+  const scrollBy = vi.fn(() => { viewport = Math.min(viewport + 1, viewports.length - 1); });
+  const location = new URL('https://x.com/i/bookmarks');
+  const document = {
+    querySelectorAll: () => viewports[viewport].map((id) => ({
+      innerText: 'Fixture post',
+      querySelector: () => null,
+      querySelectorAll: (selector) => selector === 'a[href]' ? [{
+        getAttribute: () => `/example/status/${id}`,
+      }] : [],
+    })),
+    querySelector: (selector) => selector === 'article' ? {}
+      : selector.includes('AppTabBar_Profile_Link') ? { getAttribute: () => '/example' } : null,
+  };
+  const result = runInNewContext(savedExpression(frontier), {
+    document, location, URL, setTimeout: (fn) => fn(),
+    window: { scrollBy, scrollTo: vi.fn(), innerHeight: 800 },
+  });
+  return { result, scrollBy };
+}
+
+describe('saved timeline overlap', () => {
+  it('keeps new saves above the last successful frontier without scrolling', async () => {
+    const { result, scrollBy } = runSavedRead(['60', '50', '40'], [['70', '60', '50', '40']]);
+    const read = await result;
+    expect(read.matchedFrontier).toBe(true);
+    expect(read.posts.map(({ remoteId }) => remoteId)).toEqual(['70', '60', '50', '40']);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it('collects new saves across virtualized screens before accepting ordered overlap', async () => {
+    const { result, scrollBy } = runSavedRead(['60', '50', '40'], [['80', '79'], ['79', '75', '60'], ['60', '50', '40']]);
+    expect((await result).posts.map(({ remoteId }) => remoteId)).toEqual(['80', '79', '75', '60', '50', '40']);
+    expect(scrollBy).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([{ frontier: ['60', '50', '40'] }, { frontier: [] }, { frontier: ['bad input', '60', '50'] }])(
+    'still performs the bounded scan without ordered overlap (%j)',
+    async ({ frontier }) => {
+      const { result, scrollBy } = runSavedRead(frontier, [['50', '40', '60'], ['55', '45']]);
+      expect((await result).matchedFrontier).toBe(false);
+      expect(scrollBy).toHaveBeenCalledTimes(5);
+    },
+  );
 });
