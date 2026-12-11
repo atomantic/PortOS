@@ -10,7 +10,7 @@ import {
   matchPlacesInText,
   matchObjectsInText,
   buildScenePrompt,
-  __testing,
+  buildScenePromptParts,
 } from './scenePrompt.js';
 import { escapeRegExp } from './textUtils.js';
 
@@ -251,43 +251,37 @@ describe('scenePrompt — buildScenePrompt', () => {
     expect(out).not.toContain('Weather:');
   });
 
-  it('drops palette + recurringDetails before description when budget runs out', () => {
-    // Reserve space for `description` (20) + a separator + the prefix-less
-    // setting baseline, but NOT enough for `Palette: AMBER.` (15) on top.
-    const huge = 'X'.repeat(__testing.PROMPT_MAX - 30);
-    const out = buildScenePrompt(
-      '',
-      { visualPrompt: huge },
-      [],
-      '',
-      { description: 'baseline description', palette: 'AMBER', recurringDetails: 'broken jukebox' },
-    );
-    expect(out).toContain(huge);
-    expect(out).toContain('baseline description');
-    expect(out).not.toContain('Palette');
-    expect(out).not.toContain('broken jukebox');
+  it('returns a long style + title + visual prompt whole and in order', () => {
+    const style = 'S'.repeat(900);
+    const title = 'T'.repeat(500);
+    const visual = 'V'.repeat(1600) + ' END-OF-SCENE';
+    const out = buildScenePrompt(title, { visualPrompt: visual }, [], style, null);
+    expect(out).toBe(`${style}. ${title}. ${visual}`);
+    expect(out.length).toBeGreaterThan(3000);
   });
 
-  it('drops characters one-by-one to fit budget, in order', () => {
-    const cast = [
-      { name: 'A', physicalDescription: 'X'.repeat(800) },
-      { name: 'B', physicalDescription: 'short' },
-    ];
-    const out = buildScenePrompt('', baseScene, cast, '', null);
-    expect(out).toContain('A: ');
-    // 'B: short' is small enough to fit alongside A, so both should appear.
-    expect(out).toContain('B: short');
+  it('keeps every setting fragment and every character, in order', () => {
+    const cast = Array.from({ length: 12 }, (_, i) => ({ name: `Char${i}`, physicalDescription: `desc${i} ${'x'.repeat(300)}` }));
+    const out = buildScenePrompt('', baseScene, cast, '', {
+      description: 'baseline description', palette: 'AMBER', era: '1970s', weather: 'rain', recurringDetails: 'broken jukebox',
+    });
+    for (const needle of ['baseline description', 'Palette: AMBER', 'Era: 1970s', 'Weather: rain', 'broken jukebox']) expect(out).toContain(needle);
+    const positions = cast.map((c) => out.indexOf(`${c.name}: desc`));
+    expect(positions.every((p) => p >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((x, y) => x - y));
+    expect(out.endsWith(baseScene.visualPrompt)).toBe(true);
   });
 
-  it('caps total length at PROMPT_MAX', () => {
-    const out = buildScenePrompt(
-      'X'.repeat(500),
-      { visualPrompt: 'Y'.repeat(3000) },
-      [],
-      'Z'.repeat(500),
-      null,
+  it('lists the blocks it added as additions that are exact substrings of the prompt', () => {
+    const { prompt, additions } = buildScenePromptParts(
+      'Neon Tide', baseScene, [{ name: 'Aria', physicalDescription: 'tall' }], 'film noir',
+      { description: 'cramped bar', intExt: 'INT' },
     );
-    expect(out.length).toBeLessThanOrEqual(__testing.PROMPT_MAX);
+    expect(additions.map((item) => item.id)).toEqual(['scene-style', 'scene-title', 'scene-setting', 'scene-featuring']);
+    expect(additions.map((item) => item.text)).toEqual(['film noir.', 'Neon Tide.', 'Interior. cramped bar', 'Featuring — Aria: tall']);
+    for (const item of additions) expect(prompt).toContain(item.text);
+    expect(prompt.endsWith(baseScene.visualPrompt)).toBe(true);
+    expect(buildScenePromptParts('', baseScene, [], '', null).additions).toEqual([]);
   });
 
   it('falls back to scene.description when visualPrompt is missing (pipeline call shape)', () => {

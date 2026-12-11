@@ -16,7 +16,7 @@ import { getDefaultVideoModelId, getVideoModels } from '../../lib/mediaModels.js
 import { ASPECT_PRESETS } from '../../lib/creativeDirectorPresets.js';
 import { runPromptRefine, runImagePromptCandidates } from './refineHelpers.js';
 import {
-  composeVisualPrompt, resolveMode, enqueueImageJob, loadBibleContext,
+  composeVisualPrompt, composeVisualPromptParts, resolveMode, enqueueImageJob, loadBibleContext,
   seriesBibleCtx, issueCtx, neighborText, loadRefineContext, persistRenderOrCancel,
 } from './visualStageHelpers.js';
 
@@ -217,7 +217,7 @@ export async function enqueueStoryboardShotStartFrame(issueId, sceneIndex, shotI
     `${description} ${scene.slugline || ''}`,
     canon.characters,
   );
-  const prompt = composeVisualPrompt({
+  const { prompt, sceneAdditions } = composeVisualPromptParts({
     series,
     description,
     slugline: scene.slugline || '',
@@ -230,7 +230,7 @@ export async function enqueueStoryboardShotStartFrame(issueId, sceneIndex, shotI
   });
 
   const jobId = await enqueueImageJob({
-    prompt, world, settings, options, mode, series,
+    prompt, world, settings, options, mode, series, sceneAdditions,
     owner: buildStoryboardsShotOwner({
       issueId, sceneIndex: sIdx, shotIndex: tIdx,
       sceneId: scene.id || null, shotId: shot.id || null,

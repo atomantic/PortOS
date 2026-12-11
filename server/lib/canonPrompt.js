@@ -188,7 +188,7 @@ export function richCanonDescriptorFragments(kind, entry) {
  * When `trailingPeriod` is true, each prefixed fragment is rendered as
  * `${prefix}: ${value}.` so that a downstream caller can later join the array
  * with a single space and still preserve "Palette: red. Era: Victorian."
- * sentence boundaries (see `buildScenePrompt`'s budget-truncation join).
+ * sentence boundaries (see `buildScenePrompt`'s fragment join).
  * Bare-value fragments never get a trailing period — the caller controls
  * sentence punctuation when no prefix is involved.
  */
@@ -207,8 +207,8 @@ export function mapCanonDescriptorFragments(fragments, { trailingPeriod = false 
  * Shared by `descriptorForCanonEntry` (SHORT spec, `. ` separator),
  * `composeComicPagePrompt` (RICH spec, `. ` separator), and
  * `synthesizeCanonPrompt` (RICH spec, `. ` separator). The 4-arg
- * `mapCanonDescriptorFragments` companion supports the scene-prompt budget
- * truncator that needs the array form (`buildScenePrompt`).
+ * `mapCanonDescriptorFragments` companion supports the scene-prompt composer
+ * that needs the array form (`buildScenePrompt`).
  */
 export function flattenCanonDescriptorFragments(fragments, { separator = '. ', trailingPeriod = false } = {}) {
   return mapCanonDescriptorFragments(fragments, { trailingPeriod }).join(separator);

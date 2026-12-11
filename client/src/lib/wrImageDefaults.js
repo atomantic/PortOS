@@ -26,15 +26,19 @@ export const WR_IMAGE_DEFAULTS = Object.freeze({
 // the steps/seed parsing in one place means the two render entry points can't
 // drift on what "use the model default" means.
 //
+// `promptAdditions` lists the labelled blocks PortOS added around the scene's own
+// text (style, title, setting, Featuring) so the render shows them as chips.
+//
 // `writersRoom` ({ workId, analysisId, sceneId }), when provided, tags the
 // render so the server-side completion hook files it onto the analysis snapshot
 // durably — sparing the client a generate-then-attach round-trip on the async
 // local/Codex lanes (#1363).
-export function buildSceneRenderPayload({ prompt, negativePrompt = '', imageCfg = WR_IMAGE_DEFAULTS, writersRoom = null }) {
+export function buildSceneRenderPayload({ prompt, promptAdditions = [], negativePrompt = '', imageCfg = WR_IMAGE_DEFAULTS, writersRoom = null }) {
   const stepsNum = imageCfg.steps ? Number(imageCfg.steps) : undefined;
   const seedNum = imageCfg.seed && Number(imageCfg.seed) >= 0 ? Number(imageCfg.seed) : undefined;
   return {
     prompt,
+    ...(promptAdditions.length ? { promptAdditions } : {}),
     negativePrompt,
     ...(imageCfg.mode === IMAGE_GEN_MODE.EXTERNAL ? {} : { modelId: imageCfg.modelId }),
     mode: imageCfg.mode,
