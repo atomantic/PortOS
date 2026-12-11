@@ -38,9 +38,9 @@ export function compileRestrictedSongSynth(source) {
   const receivers = new WeakSet(bindings.values());
   let operations = 0;
 
-  function valueOf(node, depth = 0) {
+  function readExpression(node, depth = 0) {
     if (!node || depth > 64 || ++operations > 4096) reject(node, 'Synth source is too complex.');
-    const nested = (child) => valueOf(child, depth + 1);
+    const nested = (child) => readExpression(child, depth + 1);
     switch (node.type) {
       case 'StringLiteral':
       case 'BooleanLiteral': return node.value;
@@ -108,14 +108,14 @@ export function compileRestrictedSongSynth(source) {
     } else if (node.type === 'VariableDeclaration' && node.kind === 'const') {
       for (const { id, init } of node.declarations) {
         if (id.type !== 'Identifier' || callables.has(id.name) || bindings.has(id.name)) reject(id, 'Use a unique const name.');
-        bindings.set(id.name, valueOf(init));
+        bindings.set(id.name, readExpression(init));
       }
     } else if (node.type === 'ExportDefaultDeclaration' && index === program.body.length - 1) {
       const call = node.declaration;
       if (call.type !== 'CallExpression' || call.callee.type !== 'Identifier' || callables.get(call.callee.name) !== 'song' || call.arguments.length !== 2) {
         reject(node, 'The final statement must be export default song(settings, tracks).');
       }
-      const [settings, tracks] = call.arguments.map(arg => valueOf(arg));
+      const [settings, tracks] = call.arguments.map(arg => readExpression(arg));
       // Reject an oversized song before the language expands its notes.
       const seconds = settings?.bars * (60 / settings?.bpm) * (settings?.beats ?? 4);
       if (seconds > LOCAL_SYNTH_MAX_SECONDS) reject(node, `A local sketch must be at most ${LOCAL_SYNTH_MAX_SECONDS} seconds.`);
