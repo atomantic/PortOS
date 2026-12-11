@@ -132,6 +132,13 @@ it('prints `path — summary — exports` from the CLI and exits 1 on no match',
   expect(bad.status).toBe(2);
 });
 
+it.each(['--help', '-h'])('prints usage for %s and exits 0', (flag) => {
+  const help = spawnSync(process.execPath, [SCRIPT, flag], { encoding: 'utf8' });
+  expect(help.status, help.stderr).toBe(0);
+  expect(help.stdout).toMatch(/^Usage:/);
+  for (const mode of ['--routes', '--nav', '--area', '--dir', '--all']) expect(help.stdout).toContain(mode);
+});
+
 describe('repository discovery from the CLI', () => {
   const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
 

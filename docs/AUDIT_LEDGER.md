@@ -1,0 +1,76 @@
+# Audit ledger
+
+Structural proposals that were measured and declined, so the same ones are not measured again. Check this file before proposing a structural change.
+
+## Rules
+
+- A row records a proposal that was **measured and declined**, the evidence, and what would re-open it. It is not a ban: re-measure and delete the row when its reason no longer holds.
+- Add a row when you measure a structural proposal and decide against it. Do not add rows for bugs (those are issues) or for things nobody measured.
+- Keep live-install data, names and paths out of rows (root `AGENTS.md`, Sensitive Data).
+
+## CI and tests
+
+| Proposal | Measured | Why left | Re-open when |
+|---|---|---|---|
+| Delete the CI impact planner and always run the full plan | 2026-12-02: scoped PR runs 9 jobs, 2.7 min wall; full PR runs 29 jobs, 4.3 min | The planner buys job count, not wall time, and job count matters under the 20-concurrent-job cap | The cap goes away, or scoped and full wall times converge |
+| Stop starting browser shards that the test memo fully covers | 2026-12-11: 86 of 193 browser shard jobs ran no tests, about 35 s each, about 5% of all job-seconds; 83 of the 86 first install audio tools because a memo verdict depends on the ffmpeg version | Skipping them needs memo verdicts and the ffmpeg version inside the impact job; the saving is small | No-op shards pass 15% of job-seconds, or median runner queue wait passes 30 s |
+| Reduce job count to cut queueing | 2026-12-11, 80 runs: queue wait p50 3 s, p90 130-165 s during bursts of about 50 runs an hour; run wall p50 4.1 min, p90 6.7 min | Queueing only shows at p90 during swarm bursts | Median queue wait passes 30 s |
+| Drop full runs on push to `main` | 2026-12-04 | They seed the trusted memo that PR runs restore | The memo is seeded another way |
+| De-duplicate `ci.yml` (five save-memo blocks, three inline setup-node installs) | 2026-12-04 | Small; composite actions already hold the bulk | A sixth copy appears |
+| Trim the checkout (about 11 s per job) | 2026-12-11: tracked tree is 172 MB, almost all source | Nothing large to exclude | A large binary directory is added |
+| Speed up the guard suites | 2026-12-04: all three guard runners take 16 s together | Not a cost | - |
+| Replace hand-written `vi.mock` factories with shared fakes | 2026-12-04: about 14,000 factories; the failure they could cause appeared in 0 of 448 agent runs | Size cost only | That failure class starts appearing in runs |
+| Widen the test memo's static rule to catch under-keyed tests | 2026-12-04 | It would make most tests unmemoizable; the runtime read check (#21599) covers it | - |
+| Replace the Babel floating-async guard with Biome `noFloatingPromises` | 2026-12-04: only tried on a toy fixture | Needs a real-tree experiment first | Someone runs that experiment |
+
+## Server and data
+
+| Proposal | Measured | Why left | Re-open when |
+|---|---|---|---|
+| Tune server CPU or memory | 2026-12-04: 3.6% busy over a 60 s profile during normal agent activity; heap about 310 MB, no leak | Nothing to fix | A profile shows otherwise |
+| Add or drop Postgres indexes | 2026-12-11: 132 tables; no table is a hot spot at live rates; the never-used non-unique indexes total about 20 MB; the vector indexes are unused because a sequential scan is cheaper at a few thousand rows | Index use differs per install and every drop needs a migration | A table passes about 100,000 rows or a query shows up slow |
+| HTTP/2 or SSE connection limits | 2026-12-04 | Streams are open only while a job runs; no stall measured | A measured stall |
+| Response compression | 2026-12-03 | The server already brotli-compresses | - |
+| Scan for unused API routes by text | 2026-12-02: about 110 hits, all false (clients build paths from base variables) | The allowlist-based sweep (#19522) is the right tool | - |
+| Remove the `memory.js` file backend | 2026-12-02 | A faithful fake needs most of its exports; `MEMORY_BACKEND=file` is the documented test backend | - |
+| Replace the per-write backup lease | 2026-12-02 | No copy/dump ordering gives an exact snapshot for both creates and deletes; restore and maintenance use the same cut | - |
+| Move retired LoRA-training data onto the shared retired-feature registry | 2026-12-11 | The dedicated path adds rename, fingerprint and revalidate steps for adapters that cannot be regenerated | The shared registry gains those safeguards |
+| Delete dead settings keys (`privacy.recheck.autoSubmitWebForms`, `apiAccess.sdapi`, `imageGen.expose.a1111`, `voice.tts.kokoro.*`) | 2026-12-04 | Each needs a migration for almost no gain | They get in the way of a real change |
+| Merge the job queues (CoS, media queue core, AI runs, Music Video resume) or share an "interrupted on read" helper | 2026-12-03 | Different lifecycles; the helper would be speculative concurrency on regenerable state | - |
+| Merge the checkout lifecycle modules | 2026-12-03 | The paths differ in substance; the remote-branch delete paths were unified separately (#21593) | - |
+| Send Ask through the hub | 2026-12-03 | Its streaming contract is its own; the concrete gaps were filed separately | - |
+| Remove the autofixer daemon | 2026-12-03: never fired in five weeks | A deliberate out-of-process safety net | - |
+| Remove the headless-via-runner spawn path | 2026-12-04: 0 runs in 30 days | It gives restart durability for non-TUI CLI providers on other installs | Owner decision |
+| Merge the sharing per-kind tables into one descriptor | 2026-12-11 | A parity test already guards drift; merging risks import cycles | A new record kind is added and the edit list hurts |
+| Regroup the top-level `server/services` files | 2026-12-04 | Done as far as it pays (#21202) | - |
+
+## Process
+
+| Proposal | Measured | Why left | Re-open when |
+|---|---|---|---|
+| Reduce the registry-file tax on feature PRs | 2026-12-03 and 2026-12-11: about 74% of feature PRs touch no registry file; median 0, p90 1 | Not a real tax | The share passes one in two |
+| Shrink the "Local Review Before Opening the PR" prompt section | 2026-12-11: 21 KB in 8 of 42 prompts, 2-3 lifecycle fixes in 30 days | Stable and rarely wrong | It starts causing failed runs |
+| Server-owned CI wait from PR open | 2026-12-04: run slots idle 82% of the time; 15% of PRs need a post-PR fix | A blocking watch costs no tokens; a handoff path exists for measured backlog | Run slots become the bottleneck |
+| Stop the churn in `scripts/setup-image-video.sh` and `taskPromptDefaults/integrity.snapshot.json` | 2026-12-04 | Hash-pinned dependency refreshes and per-prompt versioning, both deliberate | - |
+| Prune path pins in `server/lib/importScoping.test.js` | 2026-12-04 | Edits follow file moves; the value of each pin could not be judged quickly | Someone audits the pins one by one |
+
+## Client
+
+| Proposal | Measured | Why left | Re-open when |
+|---|---|---|---|
+| Replace hand-rolled loaders (`setLoading(true)` in about 150 files) | 2026-12-04 | The files read had stale-response guards a regex cannot see; a count is not evidence here | A fix class traces to them |
+| Unify the `role="switch"` buttons in Music Video and Storyboards with `ui/ToggleChip` | 2026-12-11 | A different affordance | - |
+| Share `SourcePill` between its two users | 2026-12-04 | They close over different tooltip tables | - |
+| Unify `q` and `search` query parameters | 2026-12-11: 13 route files against 5 | A wrinkle; other query names are consistent | A shared list component needs one name |
+| Prune `client/dist/assets` | 2026-12-11 | Deliberate retention by `scripts/publish-client-build.js` | - |
+| Merge the CoS status colour tables | 2026-12-11 | Each describes a different entity (agent, task, run, session) | - |
+| Rewrite `useCosPageData.js` / `useCosSocketSync.js` | 2026-12-11 | Settled since the #18643 rework; no read-order fix since 2026-12-03 | New read-order fixes appear |
+| Replace per-tab stale-response counters with `useLatestRequest` | 2026-12-11 | Guards are present and the rule is in `client/src/AGENTS.md` | - |
+| Split the icons chunk; remove dead CSS; remove orphan modules | 2026-12-04 | One 23 KB chunk; scans came back clean | - |
+
+## Music Video
+
+| Proposal | Measured | Why left | Re-open when |
+|---|---|---|---|
+| Store storyboard rows once instead of scene plus draft row | 2026-12-04: 4 drift fixes in 7 weeks, 28 readers, approval hashes include the row | Migration risk outweighs it | Drift fixes continue |
+| Remove the code-rendered style or the manual production gates | 2026-12-04 | Existing projects render through them; the gates are documented as deliberate | Owner decision |

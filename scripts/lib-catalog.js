@@ -237,8 +237,19 @@ function runModuleSearch(args) {
   return matches.length ? 0 : 1;
 }
 
+const USAGE = `Usage:
+  lib-catalog.js [term ...] [--dir <search dir>] [--all]   search shared modules (all terms must match)
+  lib-catalog.js --routes [term ...]                       list HTTP mounts
+  lib-catalog.js --nav [term ...]                          list UI destinations
+  lib-catalog.js --area <id|file>                          show feature ownership
+  lib-catalog.js --help | -h                               print this usage`;
+
 if (isDirectlyInvoked(import.meta.url)) {
   const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(USAGE);
+    process.exit(0);
+  }
   process.exitCode = args.some((arg) => DISCOVERY_MODES.has(arg))
     ? await runDiscovery(args)
     : runModuleSearch(args);

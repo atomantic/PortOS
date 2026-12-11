@@ -9,6 +9,8 @@ description: PortOS conventions for filing GitHub issues and capturing deferred 
 
 - **Apply the platform support boundary before filing or claiming browser work** per the root [Platform support and issue triage](../../../AGENTS.md) section and [the support and triage policy](../../../CONTRIBUTING.md#platform-support-and-issue-triage), including its required report evidence fields.
 
+- **Check [the audit ledger](../../../docs/AUDIT_LEDGER.md) before filing a structural proposal**, and add a row when you measure one and decide against it.
+
 - **Severity is never a deferral reason**: follow the root [Resolve every accepted finding](../../../AGENTS.md) rule.
 
 - **Capture deferred work before finishing.** If during a task you identify a refactor, cleanup, abstraction, or enhancement that you decide *not* to do (out of scope, risk, time), file it as a GitHub issue labeled `plan` with enough specificity that it can be picked up cold — file paths, line numbers, why it was skipped. Examples: code-review findings rated "skip for this PR," `/simplify` items deferred for scope, "we should also do X but later." Don't end a session with these living only in chat — they evaporate.
