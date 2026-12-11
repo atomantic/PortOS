@@ -479,3 +479,40 @@ it('displays loading spinners while tasks are loading instead of empty messages'
   expect(screen.getAllByLabelText('Loading task queue…').length).toBeGreaterThanOrEqual(1);
   expect(screen.getByLabelText('Loading system tasks…')).toBeInTheDocument();
 });
+
+describe('a challenged task in the queue', () => {
+  const challenged = {
+    id: 'user-challenged',
+    description: 'Disputed user work',
+    status: 'challenged',
+    metadata: { challenge: { reason: 'reviewer misread the diff', reviewer: 'ollama' } },
+  };
+  const view = tasks => (
+    <MemoryRouter><TasksTab tasks={tasks} onRefresh={vi.fn()} providers={[]} apps={[]} /></MemoryRouter>
+  );
+
+  it('gets its own Challenged section with Resolve controls and no empty state', async () => {
+    renderTab({ tasks: { user: { tasks: [challenged] }, cos: { tasks: [{ ...challenged, id: 'sys-challenged', description: 'Disputed system work' }] } } });
+
+    expect(await screen.findByText('Disputed user work')).toBeInTheDocument();
+    expect(screen.getByText('Disputed system work')).toBeInTheDocument();
+    expect(screen.getAllByText('Challenged (1)')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Uphold' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Escalate' })).toHaveLength(2);
+    expect(screen.queryByText(/No user tasks/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No system tasks/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Queue status')).toHaveTextContent('2 challenged');
+    expect(screen.queryByRole('button', { name: /Drag to reorder task/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the same row element when a pending task becomes challenged', async () => {
+    const pending = { ...challenged, status: 'pending', metadata: {} };
+    const { rerender } = render(view({ user: { tasks: [pending] }, cos: { tasks: [] } }));
+    const before = (await screen.findByText('Disputed user work')).closest('[data-task-group]');
+    expect(before).not.toBeNull();
+
+    rerender(view({ user: { tasks: [challenged] }, cos: { tasks: [] } }));
+    await screen.findByRole('button', { name: 'Uphold' });
+    expect(screen.getByText('Disputed user work').closest('[data-task-group]')).toBe(before);
+  });
+});
