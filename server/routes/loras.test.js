@@ -100,6 +100,20 @@ describe('GET /api/loras', () => {
   });
 });
 
+describe('Civitai credential routes', () => {
+  it('keeps the read-only status route and removes legacy write methods', async () => {
+    const app = makeApp();
+    const status = await request(app).get('/api/loras/auth/civitai');
+    expect(status.status).toBe(200);
+    expect(status.body).toEqual({ hasKey: false, source: 'none' });
+
+    const post = await request(app).post('/api/loras/auth/civitai').send({ apiKey: 'example-key' });
+    const del = await request(app).delete('/api/loras/auth/civitai');
+    expect(post.status).toBe(404);
+    expect(del.status).toBe(404);
+  });
+});
+
 describe('POST /api/loras/install/huggingface/stream', () => {
   it('streams byte-progress frames then a complete frame carrying the sidecar', async () => {
     const res = await request(makeApp())

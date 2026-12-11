@@ -41,8 +41,6 @@ export const videoSearchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(24).optional(),
 });
 
-export const authPostSchema = z.object({ apiKey: z.string().min(1).max(256) });
-
 export const installSchema = z.object({
   url: z.string().min(1).max(1024),
   // Optional one-shot key override — useful if the user wants to test a

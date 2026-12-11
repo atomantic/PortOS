@@ -18,7 +18,7 @@ describe('voice client config projection', () => {
       vad: { endOfSpeechMs: 800, minUtteranceMs: 300 },
       stt: { engine: 'whisper', language: 'en' },
       llm: { provider: 'ollama', model: 'example-model:7b', fastPath: { enabled: true }, personality: { name: 'Example' } },
-      tts: { engine: 'qwen3-tts', voice: 'example-voice', rate: 1.1, qwen3: { voice: 'example-voice' } },
+      tts: { engine: 'qwen3-tts', voice: 'example-voice', rate: 1.1 },
     });
   });
 
@@ -27,14 +27,11 @@ describe('voice client config projection', () => {
     expect(projected.llm.personality).toBeNull();
   });
 
-  it('the change event is the projection plus the transitional flat fields', () => {
+  it('the change event matches the client projection without legacy fields', () => {
     const projected = projectVoiceClientConfig(CONFIG);
     const event = voiceConfigChangedPayload(CONFIG);
-    const { sttEngine, sttLanguage, ttsEngine, ttsVoice, ttsRate, fastPath, personality, llmProvider, llmModel, ...shared } = event;
-    expect(shared).toEqual(projected);
-    expect({ sttEngine, sttLanguage, ttsEngine, ttsVoice, ttsRate, fastPath, personality, llmProvider, llmModel }).toEqual({
-      sttEngine: 'whisper', sttLanguage: 'en', ttsEngine: 'qwen3-tts', ttsVoice: 'example-voice', ttsRate: 1.1,
-      fastPath: { enabled: true }, personality: { name: 'Example' }, llmProvider: 'ollama', llmModel: 'example-model:7b',
-    });
+    expect(event).toEqual(projected);
+    expect(event).not.toHaveProperty('sttEngine');
+    expect(event).not.toHaveProperty('llmModel');
   });
 });

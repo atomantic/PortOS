@@ -479,7 +479,7 @@ describe('Voice Routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.reconciliation).toEqual({ skipped: 'unchanged' });
       expect(bootstrap.reconcile).not.toHaveBeenCalled();
-      expect(emit).toHaveBeenLastCalledWith('voice:config:changed', expect.objectContaining({ ttsRate: 1.2 }));
+      expect(emit).toHaveBeenLastCalledWith('voice:config:changed', expect.objectContaining({ tts: expect.objectContaining({ rate: 1.2 }) }));
     });
 
     it('reconciles an stt change without setup', async () => {
@@ -539,10 +539,10 @@ describe('Voice Routes', () => {
       const personality = { name: 'Example', speechStyle: 'calm' };
       config.updateVoiceConfig.mockResolvedValue({ ...DEFAULT_CFG, llm: { usePersonality: true, personality } });
       await request(buildApp({ io: recordingOperatorIo(emit) })).put('/api/voice/config').send({ enabled: true });
-      expect(emit).toHaveBeenLastCalledWith('voice:config:changed', expect.objectContaining({ personality }));
+      expect(emit).toHaveBeenLastCalledWith('voice:config:changed', expect.objectContaining({ llm: expect.objectContaining({ personality }) }));
       config.updateVoiceConfig.mockResolvedValue({ ...DEFAULT_CFG, llm: { usePersonality: false, personality } });
       await request(buildApp({ io: recordingOperatorIo(emit) })).put('/api/voice/config').send({ enabled: true });
-      expect(emit).toHaveBeenLastCalledWith('voice:config:changed', expect.objectContaining({ personality: null }));
+      expect(emit).toHaveBeenLastCalledWith('voice:config:changed', expect.objectContaining({ llm: expect.objectContaining({ personality: null }) }));
     });
 
     it('accepts Qwen3-TTS engine and voice configuration and resolves ttsVoice on voice:config:changed', async () => {
@@ -568,8 +568,7 @@ describe('Voice Routes', () => {
       expect(res.status).toBe(200);
       expect(config.updateVoiceConfig).toHaveBeenCalledWith(patch, expect.anything());
       expect(emit).toHaveBeenLastCalledWith('voice:config:changed', expect.objectContaining({
-        ttsEngine: 'qwen3-tts',
-        ttsVoice: 'warm-narrator',
+        tts: expect.objectContaining({ engine: 'qwen3-tts', voice: 'warm-narrator' }),
       }));
     });
 

@@ -13,7 +13,6 @@ import { TTS_ENGINE_CONFIG_KEYS } from './voiceEngines.js';
 export const projectVoiceClientConfig = (config) => {
   const { enabled, hotkey, stt, llm, tts, vad } = config || {};
   const engine = tts?.engine;
-  // An engine's options live under its config key (qwen3-tts → qwen3).
   const ttsKey = TTS_ENGINE_CONFIG_KEYS[engine] ?? engine;
   return {
     enabled, hotkey,
@@ -25,34 +24,8 @@ export const projectVoiceClientConfig = (config) => {
       fastPath: llm?.fastPath || null,
       personality: llm?.usePersonality === false ? null : (llm?.personality || null),
     },
-    // The engine-keyed voice is the shape the bootstrap carried before `voice`
-    // was resolved here; a tab still running that client reads it.
-    // TODO(remove with the flat event fields below).
-    tts: {
-      engine, voice: ttsKey ? tts?.[ttsKey]?.voice : undefined, rate: tts?.rate,
-      ...(ttsKey && { [ttsKey]: { voice: tts?.[ttsKey]?.voice } }),
-    },
+    tts: { engine, voice: ttsKey ? tts?.[ttsKey]?.voice : undefined, rate: tts?.rate },
   };
 };
 
-/**
- * The `voice:config:changed` payload: the projection plus the flat fields
- * earlier builds read, so a tab opened before an update keeps working.
- * TODO(remove after the release after v2.139.0): drop the flat fields;
- * every tab then runs a client that reads the projection.
- */
-export const voiceConfigChangedPayload = (config) => {
-  const projected = projectVoiceClientConfig(config);
-  return {
-    ...projected,
-    sttEngine: projected.stt.engine,
-    sttLanguage: projected.stt.language,
-    ttsEngine: projected.tts.engine,
-    ttsVoice: projected.tts.voice,
-    ttsRate: projected.tts.rate,
-    fastPath: projected.llm.fastPath,
-    personality: projected.llm.personality,
-    llmProvider: projected.llm.provider,
-    llmModel: projected.llm.model,
-  };
-};
+export const voiceConfigChangedPayload = projectVoiceClientConfig;
