@@ -54,6 +54,11 @@ describe('buildFalVideoRequest — per-family wire bodies', () => {
     expect(build('fal-ai/kling-video/v3/pro/image-to-video', { generateAudio: true }).body.generate_audio).toBe(true);
   });
 
+  it('omits the negative prompt for a model whose catalog mode is null', () => {
+    expect(build('minimax/h3-max/lip-sync/image-to-video', { negativePrompt: 'blur', audioUrl: 'https://example.com/audio.wav' }).body)
+      .not.toHaveProperty('negative_prompt');
+  });
+
   it('Veo 3.1 Fast: "Ns" duration enum and the nearest of its two aspect ratios', () => {
     expect(build('fal-ai/veo3.1/fast/image-to-video', { seconds: 5, width: 1080, height: 1920 }).body).toMatchObject({
       duration: '6s', aspect_ratio: '9:16', resolution: '720p', generate_audio: false,

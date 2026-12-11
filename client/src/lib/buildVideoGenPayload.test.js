@@ -121,9 +121,14 @@ describe('buildVideoGenPayload — hosted image-mode source', () => {
     });
   }
 
-  it('fal and reactor never send a negative prompt; grok does', () => {
+  it('sends fal negative prompts only for catalogued fold and native models', () => {
     const args = { negativePrompt: 'blurry' };
-    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', ...args }))).not.toHaveProperty('negativePrompt');
+    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', ...picks('fal', { modelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video' }), ...args })))
+      .toMatchObject({ negativePrompt: 'blurry' });
+    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', ...picks('fal', { modelId: 'fal-ai/kling-video/v3/pro/image-to-video' }), ...args })))
+      .toMatchObject({ negativePrompt: 'blurry' });
+    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', ...picks('fal', { modelId: 'minimax/h3-max/lip-sync/image-to-video' }), ...args })))
+      .not.toHaveProperty('negativePrompt');
     expect(buildVideoGenPayload(baseArgs({ hostedLane: 'reactor', ...args }))).not.toHaveProperty('negativePrompt');
     expect(buildVideoGenPayload(baseArgs({ hostedLane: 'grok', ...args }))).toHaveProperty('negativePrompt');
   });
@@ -400,7 +405,7 @@ describe('buildVideoGenPayload — hosted clip fields keep their wire shape (#21
   const shared = { width: 768, height: 512, mode: 'image', sourceImageFile: 'start.png', sourceImage: '' };
   it.each([
     ['fal', { modelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video', duration: '6', resolution: '768P', generateAudio: true },
-      { backend: 'fal', prompt: 'a fox', falDuration: '6', falModelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video', falResolution: '768P', falGenerateAudio: true, ...shared }],
+      { backend: 'fal', prompt: 'a fox', negativePrompt: 'blur', falDuration: '6', falModelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video', falResolution: '768P', falGenerateAudio: true, ...shared }],
     ['fal', { modelId: '', duration: '', resolution: '', generateAudio: false },
       { backend: 'fal', prompt: 'a fox', falDuration: '', ...shared }],
     ['runway', { modelId: 'gen4_turbo', duration: '10', resolution: '720p' },

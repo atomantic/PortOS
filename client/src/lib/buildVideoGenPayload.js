@@ -115,13 +115,13 @@ function falVideoSubmission({
   composed, hostedClips = {}, referenceImageFiles = [], width, height, mode, sourceImageFile, sourceImageUpload,
 }) {
   const clip = hostedClips.fal || {};
+  const falModel = getFalVideoModel(clip.modelId);
   // A model without reference images never gets the rows a previous pick left behind (its panel is hidden).
-  const referenceFiles = referenceImageFiles.filter(Boolean).slice(0, falExtraReferenceLimit(getFalVideoModel(clip.modelId), mode));
+  const referenceFiles = referenceImageFiles.filter(Boolean).slice(0, falExtraReferenceLimit(falModel, mode));
   return {
     backend: 'fal',
     prompt: composed.prompt,
-    // No negativePrompt: fal's buildRequestBody never sends one, so posting it
-    // only stamped a promise on the history record that nothing honored.
+    ...(falModel?.negativePrompt ? { negativePrompt: composed.negativePrompt } : {}),
     // fal's length goes as picked, '' included; the schema reads '' as unset.
     ...hostedClipBodyFields('fal', { duration: clip.duration }),
     ...pickedClipFields('fal', { ...clip, duration: undefined }),
