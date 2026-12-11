@@ -1,4 +1,5 @@
-import { Mic, Star, X } from '../icons';
+import { Mic, Star, Telescope, X } from '../icons';
+import ExploreLink from '../explorer/ExploreLink';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import CatalogImagePreview from './CatalogImagePreview';
 
@@ -7,6 +8,7 @@ import CatalogImagePreview from './CatalogImagePreview';
 // surface the `missing` integrity flag warns about). Audio/video render inline
 // players (bytes served from /data/audio and /data/videos); a voice memo's
 // transcript rides in `caption`. Other kinds render a labeled chip.
+// Image tiles carry an Explore link that opens the image in the Explorer.
 // `onSetPortrait` is optional (sheet tiles omit it); `extraActions` adds
 // tab-specific buttons (Plates' mark/unmark) to the hover action row, and
 // `label` captions the tile (a sheet's variant); `contain` shows a wide image
@@ -66,6 +68,12 @@ export default function CatalogMediaTile({
       {m.readOnly && <p className="text-xs text-gray-500 p-2 break-words">Read-only provenance · {m.ingredientId || 'retained media'}</p>}
       {!m.readOnly && <div className={`port-media-overlay absolute top-1 right-1 flex gap-1 rounded transition-opacity ${pinActions ? 'opacity-100' : 'opacity-100 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100'}`}>
         {extraActions}
+        {isImage && (
+          <ExploreLink filename={m.mediaKey} title="Explore" aria-label="Explore"
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-media-overlay-item inline-flex items-center justify-center p-2 sm:p-1 rounded hover:text-port-accent">
+            <Telescope size={12} aria-hidden="true" />
+          </ExploreLink>
+        )}
         {onDetach && (armedDetach === tileKey ? (
           <ConfirmButtonPair prompt="Detach?" confirmText="Detach" cancelText="Cancel"
             ariaLabel="Confirm media detach" onConfirm={() => {
