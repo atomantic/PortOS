@@ -121,8 +121,23 @@ both. Recovery refuses if applied records or attachments have since changed.
 ## Environment greyboxes
 
 Open an Environment's **Greybox** tab and choose a starter or attach a
-Blender layout. Use coarse geometry, figure anchors and saved camera
-shots to preserve placement, scale and framing across shots. Dimensions
-are in metres with the floor at zero. Capture a view as a shot reference,
-or use the Photoreal tab to render through Blender. See the
-[offline sequence command](../SCRIPTS.md#offline-greybox-sequences).
+self-contained binary glTF (`.glb`) export from Blender or Three.js. PortOS
+keeps the export's scale and origin; the scene should use metres and sit on
+its floor at zero. Include cameras in the export if you want to start from
+an authored camera. For a Three.js scene, use a binary GLTFExporter export
+rather than uploading JavaScript. For Blender lighting, compositing, or
+procedural materials that don't export, render the plate in Blender instead.
+
+1. Choose an imported perspective camera as a starting point, or turn on
+   **Scout camera** to move around the set. Drag to look; use the movement
+   buttons or W/A/S/D and Q/E. Set the lens and frame aspect separately.
+2. Turn on **Scene materials** to use the export's colors and textures.
+   Turn off **Show stand-ins** for an empty plate. The crosshair and
+   editor guides are not rendered into the file.
+3. Name and **Save view**, then **Capture reference image**. The environment
+   retains the camera position, direction, lens and aspect along with its
+   captured PNG. Under a Music Video shot's **Greybox layout reference**,
+   pick that environment and camera. This does not replace a selected take.
+
+You can still use the Photoreal tab to render primitive layouts through
+Blender or use the [offline sequence command](../SCRIPTS.md#offline-greybox-sequences).

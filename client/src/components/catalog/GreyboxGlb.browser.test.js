@@ -34,15 +34,18 @@ describe.skipIf(!chrome)('Blender greybox in Chromium', () => {
             return `
               import React, {useRef, useState} from 'react';
               import {createRoot} from 'react-dom/client';
-              import {BoxGeometry, Mesh, MeshStandardMaterial, Scene} from 'three';
+              import {BoxGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene} from 'three';
               import {GLTFExporter} from 'three/examples/jsm/exporters/GLTFExporter.js';
               import GreyboxViewer from '/src/components/catalog/GreyboxViewer.jsx';
               import {blankGreybox} from '/src/lib/greybox.js';
               import '/src/index.css';
               const authored = new Scene();
-              const mesh = new Mesh(new BoxGeometry(8, 4, 2), new MeshStandardMaterial({color:'#ff0000', metalness:1, roughness:0}));
+              const mesh = new Mesh(new BoxGeometry(8, 4, 2), new MeshStandardMaterial({color:'#ff0000', emissive:'#ff0000', emissiveIntensity:.35, metalness:1, roughness:0}));
               mesh.position.y = 2;
               authored.add(mesh);
+              const camera = new PerspectiveCamera(35, 16/9, .1, 2000);
+              camera.name = 'Wide doorway'; camera.position.set(1, 2, 14);
+              camera.lookAt(1, 2, 0); authored.add(camera);
               const bytes = await new GLTFExporter().parseAsync(authored, {binary:true});
               const modelSrc = URL.createObjectURL(new Blob([bytes], {type:'model/gltf-binary'}));
               const scene = blankGreybox();
@@ -50,13 +53,16 @@ describe.skipIf(!chrome)('Blender greybox in Chromium', () => {
               scene.anchors = [{id:'figure', label:'Example figure', kind:'figure', position:[5,0,0], facingDegrees:0, heightMeters:1.7}];
               scene.landmarks = [{id:'mark', label:'Example landmark', position:[-5,0,0], note:''}];
               scene.shots = [{id:'front', label:'Front', position:[0,2,14], target:[0,2,0], focalLengthMm:35, aspect:'16:9', figures:[]}];
+              const publishCameras = (value) => { window.importedCameras = value?.cameras; };
               function Fixture() {
                 const ref = useRef(null);
                 const [source, setSource] = useState('glb');
+                const [sceneMaterials, setSceneMaterials] = useState(false);
+                window.setSceneMaterials = setSceneMaterials;
                 window.capture = () => ref.current?.capture();
                 window.view = () => ref.current?.getView();
                 window.setSource = setSource;
-                return React.createElement(GreyboxViewer, {ref, scene:{...scene,source}, modelSrc, shotView:scene.shots[0], activeShot:scene.shots[0]});
+                return React.createElement(GreyboxViewer, {ref, scene:{...scene,source}, modelSrc, shotView:scene.shots[0], activeShot:scene.shots[0],sceneMaterials,onModelCameras:publishCameras});
               }
               createRoot(document.getElementById('root')).render(React.createElement(Fixture));
             `;
@@ -71,8 +77,11 @@ describe.skipIf(!chrome)('Blender greybox in Chromium', () => {
       }),
       warmup: async (page, origin) => {
         await page.route('**/*', isolate(origin));
-        await page.goto(`${origin}greybox-glb-test`);
-        await page.waitForFunction(() => Boolean(window.capture?.()));
+        const runtimeError = new Promise((_, reject) => page.once('pageerror', reject));
+        await Promise.race([runtimeError, (async () => {
+          await page.goto(`${origin}greybox-glb-test`);
+          await page.waitForFunction(() => Boolean(window.importedCameras?.length && window.capture?.()));
+        })()]);
       },
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
@@ -89,7 +98,7 @@ describe.skipIf(!chrome)('Blender greybox in Chromium', () => {
       await page.getByText('Example figure', { exact: true }).waitFor();
       await page.getByText('Example landmark', { exact: true }).waitFor();
       expect(await page.evaluate(() => window.view())).toEqual({ position: [expect.closeTo(0), expect.closeTo(2), expect.closeTo(14)], target: [0, 2, 0] });
-      const pixels = await page.evaluate(async () => {
+      const pixels = () => page.evaluate(async () => {
         const png = await createImageBitmap(await (await fetch(window.capture())).blob());
         const canvas = document.createElement('canvas');
         canvas.width = png.width; canvas.height = png.height;
@@ -103,8 +112,17 @@ describe.skipIf(!chrome)('Blender greybox in Chromium', () => {
         }
         return {width:png.width, height:png.height, neutral, red};
       });
-      expect(pixels).toMatchObject({ width: 1280, height: 720, red: 0 });
-      expect(pixels.neutral).toBeGreaterThan(20000);
+      const neutral = await pixels();
+      expect(neutral).toMatchObject({ width: 1280, height: 720, red: 0 });
+      expect(neutral.neutral).toBeGreaterThan(20000);
+      const sources = await page.evaluate(() => window.importedCameras);
+      expect(sources).toEqual([expect.objectContaining({ label: 'Wide doorway', position: [1, 2, 14], target: [1, 2, 10], focalLengthMm: 38 })]);
+      await page.evaluate(() => window.setSceneMaterials(true));
+      await page.waitForFunction(() => Boolean(window.capture?.()));
+      expect((await pixels()).red).toBeGreaterThan(20000);
+      await page.evaluate(() => window.setSceneMaterials(false));
+      await page.waitForFunction(() => Boolean(window.capture?.()));
+      expect((await pixels()).red).toBe(0);
       const initial = await page.evaluate(() => window.capture());
       await page.evaluate(() => window.setSource('spec'));
       await page.waitForFunction(initial => window.capture?.() && window.capture() !== initial, initial);

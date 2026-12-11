@@ -54,7 +54,7 @@ describe('GreyboxPanel', () => {
     detachCatalogIngredientMedia.mockResolvedValue({});
     show();
     await screen.findByTestId('viewer');
-    fireEvent.change(screen.getByLabelText(/(?:Attach|Replace) Blender export \(.glb\)/), { target: { files: [new File(['fake model'], 'layout.glb', { type: 'model/gltf-binary' })] } });
+    fireEvent.change(screen.getByLabelText(/(?:Attach|Replace) 3D scene \(.glb\)/), { target: { files: [new File(['fake model'], 'layout.glb', { type: 'model/gltf-binary' })] } });
     await waitFor(() => expect(uploadCatalogIngredientMediaFile).toHaveBeenCalledWith('plc-1', expect.objectContaining({ filename: 'layout.glb', mimeType: 'model/gltf-binary', role: 'greybox-model' }), { silent: true }));
     await waitFor(() => expect(screen.getByTestId('viewer')).toHaveAttribute('data-model-src', '/data/models/example.glb'));
     expect(saveCatalogGreybox).toHaveBeenLastCalledWith('plc-1', { ...scene, source: 'glb' }, expect.anything());
@@ -136,7 +136,7 @@ describe('GreyboxPanel', () => {
     uploadCatalogIngredientMediaFile.mockResolvedValue({ ...old, mediaKey: 'new.glb' });
     show({ media: [old], record: { ...record, payload: { greybox: { ...scene, source: 'glb' } } } });
     await screen.findByTestId('viewer');
-    fireEvent.change(screen.getByLabelText(/(?:Attach|Replace) Blender export \(.glb\)/), { target: { files: [new File(['replacement'], 'new.glb')] } });
+    fireEvent.change(screen.getByLabelText(/(?:Attach|Replace) 3D scene \(.glb\)/), { target: { files: [new File(['replacement'], 'new.glb')] } });
     await waitFor(() => expect(detachCatalogIngredientMedia).toHaveBeenCalledWith('plc-1', { kind: 'model', mediaKey: 'old.glb' }, { silent: true }));
     expect(saveCatalogGreybox.mock.invocationCallOrder[0]).toBeLessThan(detachCatalogIngredientMedia.mock.invocationCallOrder[0]);
   });
@@ -152,7 +152,7 @@ describe('GreyboxPanel', () => {
     </MemoryRouter>;
     const { rerender } = render(panel([old]));
     await screen.findByTestId('viewer');
-    fireEvent.change(screen.getByLabelText(/Replace Blender export \(.glb\)/), { target: { files: [new File(['replacement'], 'new.glb')] } });
+    fireEvent.change(screen.getByLabelText(/Replace 3D scene \(.glb\)/), { target: { files: [new File(['replacement'], 'new.glb')] } });
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Retained attachment cannot be detached'));
     // Real identity reads group by ingredient id before creation time.
     rerender(panel([old, replacement]));

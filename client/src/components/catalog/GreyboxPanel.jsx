@@ -8,6 +8,7 @@ import FilePickerButton from '../ui/FilePickerButton';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import GreyboxEditor from './GreyboxEditor';
 import GreyboxShotsSidebar from './GreyboxShotsSidebar';
+import { SCOUT_STEPS } from './GreyboxScoutView.jsx';
 import GreyboxAiDraftCard, { GreyboxAiDraftPreview } from './GreyboxAiDraftCard';
 import useGreyboxActions from './useGreyboxActions';
 
@@ -35,7 +36,13 @@ function ModelRemoval({ disabled, removing, onRemove }) {
 export default function GreyboxPanel({ record, media, readOnly = false, disabled = false, onBusyChange, onSaved, onCaptured }) {
   const [params, setParams] = useSearchParams();
   const viewerRef = useRef(null);
+  const scoutButton = useRef(null);
   const id = useId();
+  const [scout, setScout] = useState(false);
+  const [sceneMaterials, setSceneMaterials] = useState(false);
+  const [showStandIns, setShowStandIns] = useState(true);
+  const [modelCameras, setModelCameras] = useState(null);
+  const [importedView, setImportedView] = useState(null);
   const [lens, setLens] = useState(DEFAULT_FOCAL_LENGTH_MM);
   const [aspect, setAspect] = useState('16:9');
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -45,7 +52,10 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
 
   const selectItem = (id) => setParams((prev) => { const next = new URLSearchParams(prev); if (id) next.set('greyboxItem', id); else next.delete('greyboxItem'); return next; }, { replace: true });
 
-  const selectShot = (id) => setParams((prev) => { const next = new URLSearchParams(prev); if (id) next.set('shot', id); else next.delete('shot'); return next; }, { replace: true });
+  const selectShot = (id) => {
+    setImportedView(null);
+    setParams((prev) => { const next = new URLSearchParams(prev); if (id) next.set('shot', id); else next.delete('shot'); return next; }, { replace: true });
+  };
 
   const {
     model, saved, scene, shot, editErrors, manual, setManual, busy, blocked,
@@ -72,8 +82,19 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
     setAspect(shot.aspect);
   }, [shot]);
 
-  // The viewer applies it once per framing, so a new object after a save is harmless.
-  const shotView = useMemo(() => (shot ? { id: shot.id, position: shot.position, target: shot.target } : null), [shot]);
+  const modelSrc = model ? `/data/models/${encodeURIComponent(model.mediaKey)}` : null;
+  const usesModel = scene?.source === 'glb';
+  const cameras = usesModel && modelCameras?.src === modelSrc ? modelCameras?.cameras : null;
+  const selectImportedCamera = (cameraId) => {
+    const camera = cameras?.find((item) => item.id === cameraId);
+    if (!camera) return;
+    selectShot('');
+    setLens(camera.focalLengthMm);
+    setImportedView({ ...camera, src: modelSrc });
+  };
+  // An imported camera is a starting point, not a saved camera or reference.
+  const shotView = useMemo(() => (shot ? { id: shot.id, position: shot.position, target: shot.target }
+    : usesModel && importedView?.src === modelSrc ? importedView : null), [shot, usesModel, importedView, modelSrc]);
 
   const confirmRemoveGreybox = async () => {
     if (await removeGreybox()) setConfirmRemove(false);
@@ -87,7 +108,7 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
       <div className="flex flex-wrap items-center gap-2 justify-between">
         <div>
           <h2 className="text-base font-semibold text-white">Greybox layout</h2>
-          <p className="text-xs text-gray-400">A coarse 3D layout of this place. Save camera angles as shots and capture them as reference images for shot generation.</p>
+          <p className="text-xs text-gray-400">Scout a 3D environment, save camera angles, and capture backplates for shot generation.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {counts && <span className="text-xs text-gray-400">{counts}</span>}
@@ -127,7 +148,7 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
       {!locked && <div className="flex flex-wrap items-center gap-2">
         <FilePickerButton accept=".glb,model/gltf-binary" className={actionButton} disabled={blocked || !!manual || !!draft}
           onChange={(event) => attachModel(event.target.files?.[0])}>
-          {model ? 'Replace Blender export (.glb)' : 'Attach Blender export (.glb)'}
+          {model ? 'Replace 3D scene (.glb)' : 'Attach 3D scene (.glb)'}
         </FilePickerButton>
         {model && <>
           <ModelRemoval key={`${record.id}:${model.mediaKey}`} disabled={blocked || !!manual || !!draft}
@@ -135,20 +156,40 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
           {saved && <label htmlFor={`${id}-source`} className="text-xs text-gray-400">Layout source
             <select id={`${id}-source`} value={saved.source} disabled={blocked || !!manual || !!draft} className="ml-2 min-h-[40px] rounded-lg bg-port-bg border border-port-border px-2 text-sm text-white"
               onChange={(event) => setSource(event.target.value)}>
-              <option value="spec">Layout parts</option><option value="glb">Blender model</option>
+              <option value="spec">Layout parts</option><option value="glb">Imported 3D scene</option>
             </select>
           </label>}
         </>}
       </div>}
-      {scene?.source === 'glb' && !model && <p role="status" className="text-sm text-port-warning">The Blender model is missing or has not synced yet. Attach the export to render this layout.</p>}
+      {scene?.source === 'glb' && !model && <p role="status" className="text-sm text-port-warning">The 3D scene is missing or hasn’t synced yet. Attach the GLB export to render this layout.</p>}
 
       {scene && (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="space-y-3 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <button type="button" ref={scoutButton} aria-pressed={scout} className={actionButton} onClick={() => setScout((value) => !value)}>Scout camera</button>
+              {usesModel && modelSrc && <label className="flex min-h-11 items-center gap-2 text-xs">
+                <input type="checkbox" checked={sceneMaterials} onChange={(event) => setSceneMaterials(event.target.checked)} /> Scene materials
+              </label>}
+              {scene.anchors.length > 0 && <label className="flex min-h-11 items-center gap-2 text-xs">
+                <input type="checkbox" checked={showStandIns} onChange={(event) => setShowStandIns(event.target.checked)} /> Show stand-ins
+              </label>}
+              {cameras?.length > 0 && <label className="flex max-w-full flex-wrap items-center gap-2 text-xs">
+                Imported camera
+                <select value={importedView?.id || ''} onChange={(event) => selectImportedCamera(event.target.value)} className="min-h-11 min-w-0 max-w-full rounded border border-port-border bg-port-bg px-2">
+                  <option value="" disabled>Choose a starting view</option>
+                  {cameras.map((camera) => <option key={camera.id} value={camera.id}>{camera.label}</option>)}
+                </select>
+              </label>}
+            </div>
             <Suspense fallback={<div className="h-64 flex items-center justify-center text-sm text-gray-400"><Loader2 size={16} className="animate-spin mr-2" aria-hidden="true" />Loading viewer…</div>}>
-              <GreyboxViewer key={record.id} ref={viewerRef} scene={editErrors.length ? saved : scene} modelSrc={model ? `/data/models/${encodeURIComponent(model.mediaKey)}` : null} aspect={aspect} focalLengthMm={lens} shotView={shotView}
+              <GreyboxViewer key={record.id} ref={viewerRef} scene={editErrors.length ? saved : scene} modelSrc={modelSrc} scout={scout} sceneMaterials={sceneMaterials} showStandIns={showStandIns} onModelCameras={setModelCameras}
+                onExitScout={() => { setScout(false); scoutButton.current?.focus(); }} aspect={aspect} focalLengthMm={lens} shotView={shotView}
                 activeShot={shot} selected={selected} onSelect={selectItem} onMoveAnchor={!locked && !blocked && !draft && !confirmRemove ? moveAnchor : undefined} />
             </Suspense>
+            {scout && <div role="group" aria-label="Move scout camera" className="flex flex-wrap gap-1.5">
+              {SCOUT_STEPS.map(([, label, step]) => <button key={label} type="button" className={actionButton} onClick={() => viewerRef.current?.moveScout(step)}>{label}</button>)}
+            </div>}
             <div className="grid gap-3 sm:grid-cols-2">
               <label htmlFor={`${id}-lens`} className="text-xs text-gray-400">
                 Lens: {Math.round(lens)} mm
@@ -161,7 +202,8 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
                 </select>
               </label>
             </div>
-            <p className="text-xs text-gray-500">Drag to orbit, scroll to zoom, right-drag to pan. Drag an anchor to move it on the floor in 0.1 m steps; numeric fields also support precise placement. Faded anchors are excluded from the selected shot’s capture. Grid, pins and selection highlights are editor guides only.</p>
+            <p className="text-xs text-gray-500">{scout ? 'Focus the view. Drag to look; use W/A/S/D to move and Q/E to lower or raise the camera. Esc exits. Lens changes framing without moving the camera.' : 'Drag to orbit, scroll to zoom, or right-drag to pan. Drag a stand-in to adjust its floor mark.'} Grid, pins and the crosshair are never captured.</p>
+            {usesModel && <p className="text-xs text-gray-500">Use a self-contained GLB export from Blender or Three.js. Scene materials preserve exported colors and textures; the preview does not reproduce Blender’s render engine.</p>}
           </div>
 
           <GreyboxShotsSidebar key={record.id} shots={scene.shots} shot={shot} saved={saved} media={media} canEdit={!draft && !manual && !locked}

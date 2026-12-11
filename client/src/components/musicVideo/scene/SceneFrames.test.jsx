@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render as renderInDom, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import SceneFrames from './SceneFrames.jsx';
 import { FAL_FEATURED_EDIT_MODEL_IDS } from '../../../lib/imageGenBackends';
 
@@ -13,6 +14,7 @@ vi.mock('../../../hooks/useFalImageCatalog.js', () => ({
 const scene = { sceneId: 's1', referenceImageId: 'start.png', endImageId: 'end.png', framePrompt: 'Door opens', endFramePrompt: 'Door shut', takes: [] };
 // A remembered frame service would add a Model control beside From.
 beforeEach(() => localStorage.clear());
+const render = (node) => renderInDom(node, { wrapper: MemoryRouter });
 const frames = (props) => render(<SceneFrames scene={scene} index={0} endFrames onEditLocal={vi.fn()} onSave={vi.fn()} {...props} />);
 
 it('wires imports to their frame slots and lets an empty end frame come from the next shot', () => {
