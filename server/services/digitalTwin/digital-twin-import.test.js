@@ -181,21 +181,28 @@ describe('analyzeAssessment', () => {
     expect(digitalTwinEvents.emit).toHaveBeenCalledWith('interview:analyzed', { analysisResult });
   });
 
-  it('bounds twinContent and pastedContent before invoking the LLM provider', async () => {
+  it('refuses an over-limit assessment before any provider call instead of trimming it', async () => {
+    loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
+    getAllTwinContent.mockResolvedValue('Bounded twin context');
+    await expect(analyzeAssessment('x'.repeat(MAX_ANALYSIS_INPUT_CHARS + 1), providerId, model))
+      .rejects.toThrow(`${MAX_ANALYSIS_INPUT_CHARS + 1} characters, over the ${MAX_ANALYSIS_INPUT_CHARS}-character`);
+    expect(buildPrompt).not.toHaveBeenCalled();
+    expect(callProviderAI).not.toHaveBeenCalled();
+  });
+
+  it('bounds twinContent and sends an at-limit pastedContent in full', async () => {
     loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
     getAllTwinContent.mockResolvedValue('Bounded twin context');
     callProviderAI.mockResolvedValue({ text: JSON.stringify({ summary: 'Bounded analysis.' }) });
     calculateConfidence.mockResolvedValue({ confidence: { overall: 0.5 } });
     getGapRecommendations.mockResolvedValue([]);
 
-    const oversizedAssessment = 'Line of assessment evidence.\n'.repeat(3_000);
-    expect(oversizedAssessment.length).toBeGreaterThan(MAX_ANALYSIS_INPUT_CHARS);
+    const atLimit = 'x'.repeat(MAX_ANALYSIS_INPUT_CHARS);
 
-    await analyzeAssessment(oversizedAssessment, providerId, model);
+    await analyzeAssessment(atLimit, providerId, model);
 
     expect(getAllTwinContent).toHaveBeenCalledWith({ maxChars: MAX_TWIN_CONTENT_CHARS });
     const [, promptVars] = buildPrompt.mock.calls[0];
-    expect(promptVars.pastedContent.length).toBeLessThanOrEqual(MAX_ANALYSIS_INPUT_CHARS);
-    expect(promptVars.pastedContent).toContain('[context trimmed to fit the model window]');
+    expect(promptVars.pastedContent).toBe(atLimit);
   });
 });

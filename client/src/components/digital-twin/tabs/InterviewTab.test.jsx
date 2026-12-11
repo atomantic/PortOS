@@ -109,4 +109,16 @@ describe('InterviewTab default model routing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
     await waitFor(() => expect(analyzeAssessment).toHaveBeenCalledWith(ASSESSMENT, undefined, undefined, { silent: true }));
   });
+
+  it('shows the limit in the counter and disables Analyze over it', async () => {
+    renderTab();
+    const box = await screen.findByLabelText('Personality assessment');
+    fireEvent.change(box, { target: { value: 'x'.repeat(32_000) } });
+    expect(screen.getByText(/32,000 \/ 32,000 characters/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Analyze' })).toBeEnabled();
+
+    fireEvent.change(box, { target: { value: 'x'.repeat(32_001) } });
+    expect(screen.getByText(/32,001 \/ 32,000 characters.*over the limit/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Analyze' })).toBeDisabled();
+  });
 });

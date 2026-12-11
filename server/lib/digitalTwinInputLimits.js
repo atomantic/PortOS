@@ -1,0 +1,19 @@
+/**
+ * Digital Twin analysis input limit and the exact joins the analyzers send, shared by the request schemas, the services and the client counters.
+ *
+ * Pure leaf (no imports) so the browser can import it. The limit is counted on the joined text the model receives, separators included, so a request is refused for exactly the text that would otherwise have been cut.
+ */
+
+export const MAX_ANALYSIS_INPUT_CHARS = 32_000;
+
+/** Writing-sample analyzer join: what `analyzeWritingSamples` sends as `samples`. */
+export const joinWritingSamples = (samples) =>
+  samples.map((s, i) => `--- Sample ${i + 1} ---\n${s}`).join('\n\n');
+
+/** Spoken-vs-written comparison join: what is sent as `writtenSamples` when the user supplies them. */
+export const joinWrittenSamples = (samples) =>
+  samples.map((s, i) => `--- Written Sample ${i + 1} ---\n${s}`).join('\n\n');
+
+/** Refusal text naming the count and the limit. */
+export const overAnalysisLimitMessage = (label, chars) =>
+  `${label} is ${chars} characters, over the ${MAX_ANALYSIS_INPUT_CHARS}-character limit; shorten it`;

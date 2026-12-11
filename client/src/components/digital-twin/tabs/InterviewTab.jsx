@@ -23,6 +23,7 @@ import { DefaultModelRunsOn } from '../../DefaultModelWidget';
 import InterviewAnalysisCard from '../InterviewAnalysisCard';
 import { ENRICHMENT_CATEGORIES } from '../constants';
 import { formatCount } from '../../../lib/formatters';
+import { MAX_ANALYSIS_INPUT_CHARS } from '../../../../../server/lib/digitalTwinInputLimits.js';
 
 // Module-level so the identity is stable for useListResource.
 const fetchGaps = () => getDigitalTwinGaps({ silent: true }).then((data) => data?.gaps ?? []);
@@ -53,9 +54,16 @@ export default function InterviewTab({ onRefresh }) {
     loadProgress();
   }, [loadProgress]);
 
+  const sentChars = content.trim().length;
+  const overLimit = sentChars > MAX_ANALYSIS_INPUT_CHARS;
+
   const handleAnalyze = async () => {
     if (!content.trim() || content.trim().length < 50) {
       toast.error('Assessment must be at least 50 characters');
+      return;
+    }
+    if (overLimit) {
+      toast.error(`Assessment is ${formatCount(sentChars)} characters, over the ${formatCount(MAX_ANALYSIS_INPUT_CHARS)} limit`);
       return;
     }
 
@@ -122,12 +130,12 @@ export default function InterviewTab({ onRefresh }) {
           />
 
           <div className="flex items-center justify-between">
-            <span className="text-xs text-gray-500">
-              {formatCount(content.length)} characters {content.length > 0 && content.length < 50 && '(need 50+)'}
+            <span className={`text-xs ${overLimit ? 'text-port-error' : 'text-gray-500'}`}>
+              {formatCount(sentChars)} / {formatCount(MAX_ANALYSIS_INPUT_CHARS)} characters {content.length > 0 && content.length < 50 && '(need 50+)'}{overLimit && ' (over the limit: shorten it)'}
             </span>
             <button
               onClick={handleAnalyze}
-              disabled={analyzing || content.trim().length < 50}
+              disabled={analyzing || content.trim().length < 50 || overLimit}
               className="flex items-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {analyzing ? (
