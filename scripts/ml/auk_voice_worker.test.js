@@ -55,6 +55,58 @@ describe.skipIf(!python)('AuK resident request protocol', () => {
     expect(result.stdout).not.toContain('private-fixture-token');
   });
 
+  it('uses the cookbook instruct-TTS wording for text-only design and keeps reference prompts', () => {
+    const captureHarness = String.raw`
+import importlib.util, json, os, sys, tempfile, types
+spec = importlib.util.spec_from_file_location("auk_worker", sys.argv[1])
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+calls = []
+soundfile = types.ModuleType("soundfile")
+soundfile.write = lambda *args: None
+sys.modules["soundfile"] = soundfile
+numpy = types.ModuleType("numpy")
+numpy.concatenate = lambda chunks, axis: chunks
+sys.modules["numpy"] = numpy
+infer = types.ModuleType("auk_mlx.infer")
+class Engine:
+    def __init__(self, *args, **kwargs):
+        pass
+    def generate(self, instruction, *args, **kwargs):
+        calls.append(instruction)
+        return [1], 24000
+infer.AukMLX = Engine
+infer.GenerateOptions = lambda **kwargs: kwargs
+sys.modules["auk_mlx.infer"] = infer
+original_cwd = os.getcwd()
+with tempfile.TemporaryDirectory() as root:
+    sys.argv = [sys.argv[1], root]
+    try:
+        os.chdir(root)
+        worker.main()
+    finally:
+        os.chdir(original_cwd)
+print(json.dumps({"calls": calls}, ensure_ascii=False))
+`;
+    const direction = 'A warm, curious storyteller with a slow, gently rising tone';
+    const alternateDirection = '一位温柔、好奇的讲述者，语速缓慢，语调上扬';
+    const dialogue = 'There is a bird in that tree, said "Sam".';
+    const request = (extra) => ({ output: 'fixture-output.wav', segments: [{ text: dialogue, seconds: 1 }],
+      instructions: direction, seed: 42, ...extra });
+    const input = [request({ referenceAudio: null }), request({ instructions: alternateDirection, referenceAudio: null }),
+      request({ referenceAudio: '/example/reference.wav' })].map(value => JSON.stringify(value)).join('\n') + '\n';
+    const result = spawnSync(python, ['-c', captureHarness, script], { encoding: 'utf8', input });
+    expect(result.status, result.stderr || result.error?.message).toBe(0);
+    expect(result.stderr).toBe('');
+    const lines = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+    expect(lines.slice(0, 3).map(line => line.ok)).toEqual([true, true, true]);
+    expect(lines[3].calls).toEqual([
+      `Based on the following description: ${JSON.stringify(direction)}, generate speech content ${JSON.stringify(dialogue)}.`,
+      `Based on the following description: ${JSON.stringify(alternateDirection)}, generate speech content ${JSON.stringify(dialogue)}.`,
+      `Say the following with the same voice: ${JSON.stringify(dialogue)}`,
+    ]);
+  });
+
   it('registers an audio-only qwen_omni_utils.process_mm_info shim over soundfile and soxr', () => {
     const shimHarness = String.raw`
 import importlib.util, json, sys, types
