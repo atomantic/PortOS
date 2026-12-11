@@ -594,8 +594,6 @@ export default function CodePanel({
       toast.error('Shorten the source to fit the mix in the 20,000 character limit.');
       return;
     }
-    const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
-    if (!targetTrackId || !mountedRef.current) return;
     // An untouched length field shows the song's length rounded up; the take itself is the
     // exact length, because rendering past the end would wrap into the opening bars.
     const songLength = Number(playback.score.seconds);
@@ -605,6 +603,8 @@ export default function CodePanel({
     setTakeSec(seconds);
     setRecordedSec(0);
     setSavePhase('recording');
+    // Capture the player in the same turn as mixSource. Resolving a new
+    // track first would let fader changes reach only the WAV.
     const wav = await playback.controls.record(seconds, (sec) => {
       if (mountedRef.current) setRecordedSec(sec);
     }).catch((err) => {
@@ -613,6 +613,12 @@ export default function CodePanel({
     });
     if (!mountedRef.current) return;
     if (!(wav instanceof ArrayBuffer)) {
+      setSavePhase(null);
+      return;
+    }
+    const targetTrackId = trackId || createdTrackRef.current || await ensureTrackId();
+    if (!mountedRef.current) return;
+    if (!targetTrackId || targetTrackId !== saveContextRef.current.trackId) {
       setSavePhase(null);
       return;
     }
@@ -1025,10 +1031,10 @@ export default function CodePanel({
             controls={scorePlayback?.controls}
             engineInfo={scorePlayback?.info ?? ''}
             onLocate={(name) => {
-              const section = findStudioSections(code, laneNames).find((item) => item.name === name);
+              const section = findStudioSections(shown, laneNames).find((item) => item.name === name);
               const editor = editorRef.current;
               if (!section || !editor) { toast.error('No separate declaration for this lane'); return; }
-              const lines = code.split('\n');
+              const lines = shown.split('\n');
               const start = lines.slice(0, section.startLine).reduce((sum, line) => sum + line.length + 1, 0);
               editor.focus();
               editor.setSelectionRange(start, start + lines[section.startLine].length);
