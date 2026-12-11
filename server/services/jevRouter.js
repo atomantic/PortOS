@@ -19,8 +19,8 @@
  * with an abstention.
  *
  * Storage: `ephemeral-file` — `data/local-llm/jev-shadow.json` agreement counters,
- * machine-local, never federated, holding only decision ids, engine ids and integer
- * counters. Written via `createCachedStore`'s serialized `mutate` because two
+ * machine-local, never federated, holding only ids, bounded skip reasons, timestamps
+ * and integer counters. Written via `createCachedStore`'s serialized `mutate` because two
  * schedules fold into it; absent is the empty state, so no seed. Schema 3 keys the
  * counters by decision and engine, each with ten margin bins. Older files are upgraded
  * on read, as 1 → 2 was: a schema 1 file is read as Jev's counters, a schema 1 or 2
@@ -103,7 +103,7 @@ export async function isJevFeatureEnabled() {
 
 /**
  * Whether the rung may be consulted for this policy, and how. `disabled` means no scoring,
- * no counter row and no event; `shadow` is the UI label for the legacy stored `off`.
+ * only a skip tally; `shadow` is the UI label for the legacy stored `off`.
  *
  * Three things must hold for anything but `disabled`: the per-source `jevMode` is open, the
  * feature is on, and an engine the engine pin allows is ready. The last is what keeps an
@@ -120,12 +120,16 @@ export async function isJevFeatureEnabled() {
  * The toggle is read before the engines so an install that turned the feature off reads
  * no engine status.
  */
-export async function resolveJevMode(policy) {
-  if (policy?.jevMode === 'disabled') return 'disabled';
-  if (!await isJevFeatureEnabled()) return 'disabled';
+export async function resolveJevMode(policy, decisionIds = []) {
+  const skip = async reason => {
+    await recordJevSkip(decisionIds, reason);
+    return 'disabled';
+  };
+  if (policy?.jevMode === 'disabled') return skip('integration-off');
+  if (!await isJevFeatureEnabled()) return skip('feature-off');
   if (policy?.jevMode === 'only') return 'only';
   const { getDecisionClassifierAvailability } = await import('./decisionEngines.js');
-  if (!(await getDecisionClassifierAvailability()).active) return 'disabled';
+  if (!(await getDecisionClassifierAvailability()).active) return skip('engine-unavailable');
   return policy?.jevMode === 'prefer' ? 'prefer' : 'shadow';
 }
 
@@ -235,6 +239,56 @@ export async function runJevTemplateDecision({ templateId, options, premise, pol
   return { ok: true, kind: 'decided', value, margin, confidence: scored.confidence, engine: scored.engine };
 }
 
+const SKIP_REASONS = ['feature-off', 'integration-off', 'no-chat-answer', 'input-over-limit', 'engine-unavailable'];
+
+// Optional schema-3 metadata lives outside the engine map. A skip creates no
+// engine, observation or agreement denominator. Legacy timestamps are unknown.
+function readActivity(stored) {
+  if (stored?.schemaVersion !== SHADOW_SCHEMA_VERSION || !isRecord(stored.activity)) return {};
+  return Object.fromEntries(Object.entries(stored.activity).filter(([id]) => countedDecision(id)).map(([id, row]) => {
+    const lastAskedAt = typeof row?.lastAskedAt === 'string' && Number.isFinite(Date.parse(row.lastAskedAt))
+      ? new Date(row.lastAskedAt).toISOString() : null;
+    const notAsked = Object.fromEntries(SKIP_REASONS.flatMap(reason => {
+      const count = row?.notAsked?.[reason];
+      return Number.isSafeInteger(count) && count > 0 ? [[reason, count]] : [];
+    }));
+    const detail = row?.lastChatSkip === 'classifier-unassigned' ? { lastChatSkip: row.lastChatSkip } : {};
+    return [id, { lastAskedAt, notAsked, ...detail }];
+  }));
+}
+
+/** One write per batch, counting repeated decision ids once per skipped item. */
+export function recordJevSkip(decisionId, reason, detail) {
+  if (!SKIP_REASONS.includes(reason)) return null;
+  const ids = [decisionId].flat().filter(id => typeof id === 'string' && countedDecision(id));
+  if (!ids.length) return null;
+  return updateCounters(({ activity }) => {
+    for (const id of ids) {
+      const { notAsked } = activity[id] ??= { lastAskedAt: null, notAsked: {} };
+      notAsked[reason] = (notAsked[reason] ?? 0) + 1;
+      if (reason === 'no-chat-answer') {
+        if (detail === 'classifier-unassigned') activity[id].lastChatSkip = detail;
+        else delete activity[id].lastChatSkip;
+      }
+    }
+  });
+}
+
+function updateCounters(update) {
+  return shadowStore().mutate((current) => {
+    const next = { schemaVersion: SHADOW_SCHEMA_VERSION, decisions: countersByEngine(current),
+      activity: readActivity(current), updatedAt: new Date().toISOString() };
+    update(next);
+    return next;
+  }).then((result) => {
+    notifyJevChanged('stats');
+    return result;
+  }).catch((error) => {
+    console.error(`❌ jev: could not record decision agreement counters: ${error.message}`);
+    return null;
+  });
+}
+
 /**
  * Fold observations into the per-decision, per-engine counters. COUNTS ONLY: decision id,
  * engine, bucket and whether it matched the chat model, never a premise, body, comment,
@@ -256,9 +310,10 @@ export async function recordJevObservations(observations, examples = []) {
   const rows = (Array.isArray(observations) ? observations : [observations])
     .filter((row) => row && countedDecision(row.decisionId));
   if (!rows.length) return null;
-  const recorded = await shadowStore().mutate((current) => {
-    const decisions = countersByEngine(current);
+  const recorded = await updateCounters(({ decisions, activity, updatedAt }) => {
     for (const row of rows) {
+      const entry = activity[row.decisionId] ??= { lastAskedAt: null, notAsked: {} };
+      entry.lastAskedAt = updatedAt;
       const engine = DECISION_ENGINE_ALL_IDS.includes(row.engine) ? row.engine : DECISION_ENGINE_JEV;
       const stored = decisions[row.decisionId]?.[engine] ?? emptyCounters();
       const counters = { ...stored, bins: stored.bins.map((bin) => ({ ...bin })) };
@@ -278,13 +333,6 @@ export async function recordJevObservations(observations, examples = []) {
       }
       decisions[row.decisionId] = { ...decisions[row.decisionId], [engine]: counters };
     }
-    return { schemaVersion: SHADOW_SCHEMA_VERSION, decisions, updatedAt: new Date().toISOString() };
-  }).then((result) => {
-    notifyJevChanged('stats');
-    return result;
-  }).catch((error) => {
-    console.error(`❌ jev: could not record decision agreement counters: ${error.message}`);
-    return null;
   });
   if (recorded && examples.length) {
     // Deferred: only a comparison with a label loads the example store. The write itself is not awaited.
@@ -336,6 +384,8 @@ function withBinRates(id, engine, counters) {
 export async function readJevDecisionStats() {
   const stored = await shadowStore().load().catch(() => null);
   const decisions = countersByEngine(stored);
+  const activity = readActivity(stored);
+  for (const id of Object.keys(activity)) decisions[id] ??= {};
   return {
     updatedAt: stored?.updatedAt || null,
     registry: JEV_DECISIONS,
@@ -346,6 +396,7 @@ export async function readJevDecisionStats() {
       }
       return {
         decisionId: id,
+        ...(activity[id] ?? { lastAskedAt: null, notAsked: {} }),
         label: countedDecision(id).label,
         profile: countedDecision(id).profile ?? null,
         ...withRates(totals),

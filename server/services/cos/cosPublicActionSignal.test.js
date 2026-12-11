@@ -47,11 +47,15 @@ const countersLanded = () => vi.waitFor(async () => {
   const engines = Object.values(await counters());
   expect(engines.reduce((total, engine) => total + engine.observed, 0)).toBe(1);
 });
-const nothingCounted = async () => {
+const nothingCounted = async (reason) => {
   await new Promise((resolve) => setImmediate(resolve));
   expect(mocks.decide).not.toHaveBeenCalled();
   expect(mocks.laya).not.toHaveBeenCalled();
-  await expect(readFile(shadowFile, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  if (reason) {
+    const stored = JSON.parse(await readFile(shadowFile, 'utf8'));
+    expect(stored.decisions).toEqual({});
+    expect(stored.activity[DECISION].notAsked).toEqual({ [reason]: 1 });
+  } else await expect(readFile(shadowFile, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
 };
 
 const withSettings = (settings = {}) => mocks.read.mockResolvedValue({ corrupt: false, settings });
@@ -101,7 +105,7 @@ describe('public-action signal', () => {
       const state = arrange();
       mocks.feature.mockResolvedValue(false);
       const withoutClassifier = await decide(state);
-      await nothingCounted();
+      await nothingCounted('feature-off');
 
       mocks.feature.mockResolvedValue(true);
       withSettings(settings);
@@ -152,14 +156,14 @@ describe('public-action signal', () => {
     ['a capability hint answered', () => decide(stateWith(), KEY, { ...METADATA, opensExternalPr: true })],
     ['the operator requires approval for the type', () => decide(stateWith(), KEY, { ...METADATA, requireApproval: true })],
     ['the safety-kind gate is off', () => decide(stateWith({ safety: { enabled: false } }))],
-    ['the feature is off', () => { mocks.feature.mockResolvedValue(false); return decide(); }],
-    ['no engine is ready', () => { enginesReady({ jev: false, laya: false }); return decide(); }],
+    ['the feature is off', () => { mocks.feature.mockResolvedValue(false); return decide(); }, 'feature-off'],
+    ['no engine is ready', () => { enginesReady({ jev: false, laya: false }); return decide(); }, 'engine-unavailable'],
     ['the task names no type', () => decide(stateWith(), KEY, {})],
     ['the type has no prompt of its own', () => { mocks.prompt.mockResolvedValue(null); return decide(); }],
-  ])('asks no engine when %s', async (_label, run) => {
+  ])('asks no engine when %s', async (_label, run, reason) => {
     jevSays('acts-in-public');
     await run();
-    await nothingCounted();
+    await nothingCounted(reason);
   });
 
   it('still resolves the approval when the prompt cannot be read', async () => {

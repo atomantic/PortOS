@@ -103,7 +103,8 @@ vi.mock('./importerSessions.js', async () => {
 const { classifierRung, settingsRead } = vi.hoisted(() => ({
   classifierRung: {
     isJevFeatureEnabled: vi.fn(async () => false),
-    resolveJevMode: vi.fn(async (policy) => (policy?.jevMode === 'prefer' ? 'prefer' : 'shadow')),
+    recordJevSkip: vi.fn(),
+    resolveJevMode: vi.fn(async (policy) => (policy?.jevMode === 'off' ? 'shadow' : policy.jevMode)),
     runJevDecision: vi.fn(),
     recordJevObservations: vi.fn(async () => null),
   },

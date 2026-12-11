@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const router = vi.hoisted(() => ({
   isJevFeatureEnabled: vi.fn(),
   resolveJevMode: vi.fn(),
+  recordJevSkip: vi.fn(),
   runJevDecision: vi.fn(),
   recordJevObservations: vi.fn(),
 }));
@@ -23,7 +24,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   router.isJevFeatureEnabled.mockResolvedValue(true);
   // The real rule: a feature that is on turns stored `off` into shadow and keeps `prefer`.
-  router.resolveJevMode.mockImplementation(async (policy) => (policy?.jevMode === 'prefer' ? 'prefer' : 'shadow'));
+  router.resolveJevMode.mockImplementation(async (policy) => (policy?.jevMode === 'off' ? 'shadow' : policy.jevMode));
   router.recordJevObservations.mockResolvedValue(null);
   settings.readSettingsStrict.mockResolvedValue({ corrupt: false, settings: {} });
 });
@@ -41,7 +42,7 @@ describe('resolveOwnTextMode', () => {
     expect(await resolveOwnTextMode('brain-destination')).toBe('shadow');
     storedMode('prefer');
     expect(await resolveOwnTextMode(DECISION)).toBe('prefer');
-    expect(router.resolveJevMode).toHaveBeenLastCalledWith({ jevMode: 'prefer' });
+    expect(router.resolveJevMode).toHaveBeenLastCalledWith({ jevMode: 'prefer' }, DECISION);
     storedMode('disabled');
     expect(await resolveOwnTextMode(DECISION)).toBe('disabled');
   });

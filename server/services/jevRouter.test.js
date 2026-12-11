@@ -19,7 +19,7 @@ vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../l
 import { JEV_DECISIONS, jevHypotheses } from '../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
 const {
-  isJevFeatureEnabled, readJevDecisionStats, recordJevObservations, resetJevShadowCache, resolveJevMode, runJevDecision, runJevTemplateDecision,
+  isJevFeatureEnabled, readJevDecisionStats, recordJevSkip, recordJevObservations, resetJevShadowCache, resolveJevMode, runJevDecision, runJevTemplateDecision,
 } = await import('./jevRouter.js');
 
 const shadowFile = join(tempRoot, 'local-llm', 'jev-shadow.json');
@@ -235,6 +235,25 @@ describe('per-engine agreement counters', () => {
     for (const text of ['Synthetic premise', 'archive', 'delete', '0.37']) expect(serialized).not.toContain(text);
   });
 
+  it('keeps concurrent skips and observations separate across cache reloads', async () => {
+    const id = 'issue-comment-reply';
+    await Promise.all([
+      recordJevSkip([id, id], 'integration-off'),
+      recordJevObservations({ decisionId: id, kind: 'abstained' }),
+      recordJevSkip(id, 'feature-off'),
+      recordJevSkip(id, 'unknown reason'),
+      recordJevSkip('unknown decision', 'feature-off'),
+    ]);
+    resetJevShadowCache();
+    const { decisions } = await readJevDecisionStats();
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0]).toMatchObject({ observed: 1, abstained: 1, lastAskedAt: expect.any(String),
+      notAsked: { 'integration-off': 2, 'feature-off': 1 } });
+    await recordJevSkip(id, 'input-over-limit');
+    expect((await readJevDecisionStats()).decisions[0].lastAskedAt).toBe(decisions[0].lastAskedAt);
+    expect(await readFile(shadowFile, 'utf8')).not.toContain('unknown');
+  });
+
   it('reports per-decision totals for the current client and the same figures per engine, with bins and floors per engine', async () => {
     await recordJevObservations([
       { decisionId: 'message-triage', kind: 'decided', engine: 'jev', agreed: true, bin: 6 },
@@ -247,6 +266,7 @@ describe('per-engine agreement counters', () => {
     const ratedBins = (counts = {}) => bins(counts).map((bin) => ({ ...bin, agreementRate: bin.compared ? bin.agreed / bin.compared : null }));
     expect(stats.decisions).toEqual([
       {
+        lastAskedAt: stats.updatedAt, notAsked: {},
         decisionId: 'message-triage', label: 'Message triage action', profile: 'accurate',
         observed: 3, decided: 2, abstained: 1, unavailable: 0, compared: 2, agreed: 1,
         agreementRate: 0.5, abstentionRate: 1 / 3,
@@ -263,6 +283,7 @@ describe('per-engine agreement counters', () => {
         },
       },
       {
+        lastAskedAt: stats.updatedAt, notAsked: {},
         decisionId: 'scope-adherence', label: 'Product scope adherence', profile: 'accurate',
         observed: 1, decided: 0, abstained: 1, unavailable: 0, compared: 0, agreed: 0,
         // No comparison yet is no evidence, not 0% agreement.

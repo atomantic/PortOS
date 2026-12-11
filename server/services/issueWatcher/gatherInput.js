@@ -407,6 +407,7 @@ async function jevIssueReplyGate(input, jevBatchGate) {
   return {
     items,
     measure: gate.measure,
+    noChatAnswer: gate.noChatAnswer,
     // `skipped` is populated only under the operator's hard zero-quota posture,
     // where a comment the scorer could not settle is left untouched for a human
     // rather than escalated to a provider. It is NOT recorded as `none` — that
@@ -453,8 +454,9 @@ async function runScheduledIssueIntake({ app, interval } = {}) {
   const analysis = gate.pending.length === 0
     ? { ok: true, value: { issueComments: [], pullRequests: [] } }
     : await analyzePendingIssueComments({ app, interval, input, pending: gate.pending });
-  if (analysis.skip) return analysis;
   if (!analysis.ok) {
+    await gate.noChatAnswer?.(analysis.code);
+    if (analysis.skip) return analysis;
     await persistState(app.id, { lastError: analysis.code, lastAnalysis: { ok: false, code: analysis.code } });
     return { skip: { reason: analysis.code } };
   }
