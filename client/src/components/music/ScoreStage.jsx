@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { checkRevision } from './studio/composer';
 import useMounted from '../../hooks/useMounted';
 import { SYNTH_FRAME_SOURCE, SYNTH_VERSION, buildSynthFrameDoc } from './synthFrame';
 
@@ -40,12 +41,14 @@ export const SYNTH_STAGE_ENGINE = {
   },
 };
 
-export default function ScoreStage({ code, disabled = false, onErrorLine, onPlayback, engine = SYNTH_STAGE_ENGINE, refreshKey = 0 }) {
+export default function ScoreStage({ code, revision = null, disabled = false, onErrorLine, onPlayback, engine = SYNTH_STAGE_ENGINE, refreshKey = 0 }) {
   const mountedRef = useMounted();
   const frameRef = useRef(null);
   const sessionRef = useRef(null);
   const playerModuleRef = useRef(null);
   const requestIdRef = useRef(0);
+  const latestCode = useRef(code);
+  latestCode.current = code;
   const pendingRef = useRef(null); // { requestId, mode: 'play' | 'update' | 'refresh', code }
   const updateTimerRef = useRef(null);
   const lastCompiledCodeRef = useRef(null);
@@ -154,6 +157,7 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
   useEffect(() => {
     onPlaybackRef.current?.({
       score: accepted?.score ?? null,
+      engineScore: accepted?.engineScore ?? null,
       source: accepted?.source ?? '',
       peaks,
       canPlay: frameReady && !disabled && !!code.trim(),
@@ -189,6 +193,10 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
       if (!pending || (msg.requestId !== null && msg.requestId !== pending.requestId)) return;
       pendingRef.current = null;
 
+      if (pending.code !== latestCode.current) {
+        setLoadingPlay(false);
+        return;
+      }
       if (msg.type === 'error') {
         const message = String(msg.message || `${engine.label} compile failed`);
         setPlayError(message);
@@ -201,7 +209,11 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
 
       try {
         const mod = await ensurePlayerModule();
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || requestIdRef.current !== pending.requestId) return;
+        if (pending.code !== latestCode.current) {
+          setLoadingPlay(false);
+          return;
+        }
         const validated = mod.validate(msg.result, pending.code);
         if (!validated.ok) {
           setPlayError(validated.error);
@@ -210,6 +222,14 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
           return;
         }
 
+        if (pending.revision) {
+          const issue = checkRevision(pending.revision.original, validated.engineScore, pending.revision);
+          if (issue) {
+            setPlayError(issue);
+            setLoadingPlay(false);
+            return;
+          }
+        }
         if (!sessionRef.current) {
           sessionRef.current = mod.createSession();
         }
@@ -222,9 +242,8 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
           await sessionRef.current.play(validated);
         }
         // A newer compile started while this one was loading: keep that one.
-        if (pendingRef.current && pendingRef.current.requestId !== pending.requestId) return;
-        if (!mountedRef.current) return;
-        setAccepted({ score: validated.score, source: pending.code });
+        if (requestIdRef.current !== pending.requestId || !mountedRef.current) return;
+        setAccepted({ score: validated.score, engineScore: validated.engineScore, source: pending.code });
         if (mod.renderPeaks) {
           const token = ++peaksTokenRef.current;
           mod.renderPeaks(validated)
@@ -258,7 +277,7 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
 
   const requestCompile = (sourceCode, mode) => {
     const requestId = ++requestIdRef.current;
-    pendingRef.current = { requestId, mode, code: sourceCode };
+    pendingRef.current = { requestId, mode, code: sourceCode, revision };
     lastCompiledCodeRef.current = sourceCode;
     frameRef.current?.contentWindow?.postMessage({ type: 'compile', code: sourceCode, requestId }, '*');
   };
@@ -281,7 +300,7 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
   // lanes and controls always show the code in the editor.
   useEffect(() => {
     if (!frameReady || disabled || !code.trim()) return;
-    if (code === lastCompiledCodeRef.current || pendingRef.current?.mode === 'play') return;
+    if (code === lastCompiledCodeRef.current) return;
     cancelPendingUpdate();
     requestCompile(code, 'refresh');
   }, [refreshKey, frameReady]);
@@ -300,6 +319,7 @@ export default function ScoreStage({ code, disabled = false, onErrorLine, onPlay
 
   const handleStop = () => {
     cancelPendingUpdate();
+    requestIdRef.current += 1;
     pendingRef.current = null;
     lastCompiledCodeRef.current = null;
     setLoadingPlay(false);

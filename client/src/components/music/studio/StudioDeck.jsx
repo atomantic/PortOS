@@ -283,6 +283,7 @@ export default function StudioDeck({
   onEditWindows = null,
   canEditWindows = null,
   onLocate = null,
+  onLoop = null,
 }) {
   const preview = useMemo(() => {
     const read = readScorePreview(score);
@@ -307,7 +308,8 @@ export default function StudioDeck({
   useEffect(() => {
     if (range && !loop) setRange(null);
     controls?.setLoop?.(loop);
-  }, [controls, loop, range]);
+    onLoop?.(loop);
+  }, [controls, loop, range, onLoop]);
   useEffect(() => {
     if (!controls?.setSilent) return;
     const names = preview.lanes.map((lane) => lane.name);
