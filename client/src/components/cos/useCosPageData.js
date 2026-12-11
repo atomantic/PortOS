@@ -99,6 +99,8 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   const sliceWaitersRef = useRef(new Set());
   const mountedRef = useMounted();
   const learningSeqRef = useRef(0);
+  // A failed durations read is silent; the next tab that shows estimates retries it.
+  const durationsFailedRef = useRef(false);
   const inFlight = useRef(null);
   const queuePending = useRef(null);
   const appsReadRef = useRef(null);
@@ -297,6 +299,16 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     ]);
     if (seq !== learningSeqRef.current || !mountedRef.current) return;
     if (data) setLearningSummary(data.value);
+    durationsFailedRef.current = !durations;
+    if (durations) setLearningDurations(durations.value);
+  }, [mountedRef]);
+
+  const retryLearningDurations = useCallback(async () => {
+    const seq = learningSeqRef.current;
+    const durations = await getCosLearningDurations({ silent: true }).then(value => ({ value }), () => null);
+    // A newer learning refresh owns the result and the failure flag.
+    if (seq !== learningSeqRef.current || !mountedRef.current) return;
+    durationsFailedRef.current = !durations;
     if (durations) setLearningDurations(durations.value);
   }, [mountedRef]);
 
@@ -398,6 +410,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       if (controller.signal.aborted) return;
       if (learningSeqRef.current === learningSeq) {
         setLearningSummary(learningSummaryData);
+        durationsFailedRef.current = !durationsRead;
         if (durationsRead) setLearningDurations(durationsRead.value);
       }
       // Apply a real insights payload (including a legitimately-empty []); a null
@@ -528,10 +541,11 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     // Leaving a tab ends the completion flash: derive the resting state locally,
     // with no read (the status summary kept the inputs current).
     if (tabChanged && ['coding', 'reviewing', 'thinking'].includes(agentStateRef.current)) settleAgentState({ ifChanged: true });
+    if (tabChanged && durationsFailedRef.current && ['dashboard', 'tasks', 'agents'].includes(activeTab)) retryLearningDurations();
     if (next.providers && (!prev.providers || (tabChanged && !providersCurrentRef.current))) readProviders();
     // `readApps` serves its cached snapshot, so this only re-reads after a failure.
     if (next.apps && (!prev.apps || tabChanged)) readApps();
-  }, [activeTab, needsTasks, needsAgents, needsProviders, needsApps, readTasksSlice, readAgentsSlice, readProviders, readApps, settleAgentState, agentStateRef]);
+  }, [activeTab, needsTasks, needsAgents, needsProviders, needsApps, readTasksSlice, readAgentsSlice, readProviders, readApps, settleAgentState, agentStateRef, retryLearningDurations]);
 
   // The selection-dependent read. The mount read already carries `selected`,
   // so a deep link costs nothing extra; a later selection that is not in the

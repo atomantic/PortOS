@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   getCosLearningDashboard: vi.fn(),
   getReviewerVerdictStats: vi.fn(),
   backfillCosLearning: vi.fn(),
+  dismissCosRecommendation: vi.fn(),
 }));
 
 const socket = vi.hoisted(() => {
@@ -26,6 +27,7 @@ const socket = vi.hoisted(() => {
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosLearningDashboard: api.getCosLearningDashboard,
   backfillCosLearning: api.backfillCosLearning,
+  dismissCosRecommendation: api.dismissCosRecommendation,
 }));
 vi.mock('../../../services/apiCodeReview.js', () => ({ getReviewerVerdictStats: api.getReviewerVerdictStats }));
 vi.mock('../../../services/socket', () => ({ default: socket }));
@@ -106,6 +108,24 @@ describe('LearningTab failed reads', () => {
     await act(async () => { socket.receive('cos:learning:changed', {}); });
     expect(await screen.findByText('Could not load learning analytics')).toBeInTheDocument();
     expect(screen.getByText('13')).toBeInTheDocument();
+  });
+
+  it('keeps a recommendation dismissed when a change-event read that started earlier lands afterwards', async () => {
+    dashboard.learning = { ...dashboard.learning, recommendations: [{ id: 'rec-1', message: 'Example recommendation', severity: 'info' }] };
+    renderTab();
+    expect(await screen.findByText('Example recommendation')).toBeInTheDocument();
+
+    let landStale;
+    const stale = { ...dashboard, learning: { ...dashboard.learning } };
+    api.getCosLearningDashboard.mockImplementationOnce(() => new Promise(resolve => { landStale = () => resolve(stale); }));
+    await act(async () => { socket.receive('cos:learning:changed', {}); });
+    api.dismissCosRecommendation.mockResolvedValue({ dismissed: true });
+    dashboard.learning = { ...dashboard.learning, recommendations: [] };
+    dashboard.dismissed = [{ id: 'rec-1' }];
+    await act(async () => { fireEvent.click(screen.getByTitle(/^Dismiss/)); });
+    await act(async () => { landStale(); });
+
+    expect(screen.queryByText('Example recommendation')).not.toBeInTheDocument();
   });
 
   it('reloads the dashboard once after backfilling history', async () => {

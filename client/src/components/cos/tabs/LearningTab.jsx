@@ -117,6 +117,8 @@ export default function LearningTab() {
         ...prev.dismissed.filter(item => item.id !== rec.id)],
     }));
     toast.success('Dismissed — won\'t alert again unless the situation worsens');
+    // Supersede any dashboard read already in flight, or its older snapshot restores the dismissed card.
+    await loadData();
   }, [loadData]);
 
   const handleRestoreRec = useCallback(async (id) => {
