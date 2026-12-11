@@ -303,3 +303,27 @@ it('places a previz camera spot from the keyboard without a pointer', async () =
   expect(savedCut.cameraSpot).toEqual([6, 0]);
   await settleWorldLoads();
 });
+
+// Catches Skip previz saving without a confirm, faking previz cuts, or Undo skip / a failed save leaving the step marked done.
+it('skips previz after a confirm, undoes the skip, and restores the mark when the save fails', async () => {
+  const board = { project, locked: false, editProjectLocal: vi.fn(), saveProjectFields: vi.fn(async () => ({})), seekToScene: vi.fn() };
+  const { rerender } = render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Skip previz' }));
+  expect(board.saveProjectFields).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm skip previz' })); });
+  expect(board.saveProjectFields).toHaveBeenCalledTimes(1);
+  const [patch] = board.saveProjectFields.mock.calls[0];
+  expect(Object.keys(patch)).toEqual(['previzSkippedAt']);
+  expect(Number.isNaN(Date.parse(patch.previzSkippedAt))).toBe(false);
+
+  const skipped = { ...project, previzSkippedAt: patch.previzSkippedAt };
+  rerender(<MemoryRouter><PrevizStage board={{ ...board, project: skipped }} /></MemoryRouter>);
+  expect(screen.getByText(/Previz skipped .*this step counts as done/)).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo skip' })); });
+  expect(board.saveProjectFields).toHaveBeenLastCalledWith({ previzSkippedAt: null });
+
+  board.saveProjectFields.mockResolvedValueOnce(false);
+  board.editProjectLocal.mockClear();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo skip' })); });
+  expect(board.editProjectLocal.mock.calls).toEqual([[{ previzSkippedAt: null }], [{ previzSkippedAt: patch.previzSkippedAt }]]);
+});

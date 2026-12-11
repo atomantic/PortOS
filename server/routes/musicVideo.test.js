@@ -522,6 +522,18 @@ describe('musicVideo routes', () => {
     expect(invalidKind.status).toBe(400);
   });
 
+  // Catches the Previz skip mark being refused by the strict schema or accepting a non-date.
+  it('PATCH /:id records and clears the previz skip mark, and refuses a non-date', async () => {
+    const skipped = await request(app).patch('/api/music-video/mv-1').send({ previzSkippedAt: '2026-12-11T05:00:00.000Z' });
+    expect(skipped.status).toBe(200);
+    expect(skipped.body.previzSkippedAt).toBe('2026-12-11T05:00:00.000Z');
+    const undone = await request(app).patch('/api/music-video/mv-1').send({ previzSkippedAt: null });
+    expect(undone.status).toBe(200);
+    expect(undone.body.previzSkippedAt).toBeNull();
+    const invalid = await request(app).patch('/api/music-video/mv-1').send({ previzSkippedAt: 'yesterday' });
+    expect(invalid.status).toBe(400);
+  });
+
   it('PATCH /:id updates', async () => {
     const r = await request(app).patch('/api/music-video/mv-1').send({ name: 'Renamed' });
     expect(r.status).toBe(200);

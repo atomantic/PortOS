@@ -509,6 +509,16 @@ describe('listPreviewSources', () => {
     expect(stateOf(project)).toBe('todo');
     expect(stateOf({ ...project, previz: { cuts: [cut('s1'), cut('s2')], tracks: [] } })).toBe('done');
   });
+
+  // Catches a skipped previz still reading as unfinished, or an undone skip still reading as done.
+  it('marks the Previz step done when the director skips it, and not done again after Undo skip', () => {
+    const project = { trackId: 't1', scenes: [{ sceneId: 's1', startSec: 0, endSec: 4 }] };
+    const stateOf = (p) => deriveStages(p, null).stages.find((stage) => stage.id === 'previz').state;
+    expect(stateOf(project)).toBe('todo');
+    expect(stateOf({ ...project, previzSkippedAt: '2026-12-11T05:00:00.000Z' })).toBe('done');
+    expect(stateOf({ ...project, previzSkippedAt: null })).toBe('todo');
+    expect(stepNotes({ ...project, previzSkippedAt: '2026-12-11T05:00:00.000Z' }).previz).toBe('Skipped');
+  });
 });
 
 describe('describeProjectStatus', () => {

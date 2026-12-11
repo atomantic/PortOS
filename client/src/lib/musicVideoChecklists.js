@@ -571,6 +571,6 @@ export function stepNotes(project, readiness = project?.productionReadiness, pub
   const posts = publishPlatformProgress(project, publish);
   const publishNote = posts.total ? `${formatCount(posts.posted)} of ${formatCount(posts.total)} posted` : posts.posted ? 'Posted' : '';
   const cuts = projectPreviz(project)?.cuts.length || 0;
-  const previz = cuts ? `${formatCount(cuts)} cut${cuts === 1 ? '' : 's'}` : '';
+  const previz = cuts ? `${formatCount(cuts)} cut${cuts === 1 ? '' : 's'}` : project?.previzSkippedAt ? 'Skipped' : '';
   return { setup: song, story: project.concept?.prompt?.trim() ? 'Concept written' : '', 'cast-sets': look, board, previz, produce: make, review, publish: publishNote };
 }

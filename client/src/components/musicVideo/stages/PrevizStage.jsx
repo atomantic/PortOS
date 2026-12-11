@@ -165,6 +165,37 @@ function PrevizJobStatus({ jobs }) {
   );
 }
 
+/**
+ * Previz is optional: "Skip previz" marks the step done without building one (`previzSkippedAt`),
+ * and "Undo skip" puts it back to waiting for cuts. Nothing is faked: the previz itself is untouched.
+ */
+function PrevizSkip({ skippedAt, hasCuts, locked, onChange }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const change = async (skipped) => {
+    setBusy(true);
+    // The page's save toasts its own failure and answers false.
+    const saved = await onChange(skipped);
+    setBusy(false);
+    if (saved !== false) setConfirming(false);
+  };
+  if (skippedAt) {
+    return (
+      <div role="status" className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
+        <span>Previz skipped {formatDateTime(skippedAt)}; this step counts as done.</span>
+        <button type="button" className={buttonCls} disabled={locked || busy} aria-busy={busy} onClick={() => change(false)}>Undo skip</button>
+      </div>
+    );
+  }
+  if (hasCuts) return null;
+  return confirming ? (
+    <ConfirmButtonPair prompt="Mark Previz done without building a greybox previz?" confirmText="Skip previz" tone="warning" busy={busy}
+      responsiveTouchTargets ariaLabel="Skip previz" confirmAriaLabel="Confirm skip previz" onConfirm={() => change(true)} onCancel={() => setConfirming(false)} />
+  ) : (
+    <button type="button" className={buttonCls} disabled={locked} onClick={() => setConfirming(true)}>Skip previz</button>
+  );
+}
+
 const worldIdMaker = () => {
   const stamp = Date.now().toString(36);
   let n = 0;
@@ -475,6 +506,15 @@ export default function PrevizStage({ board }) {
             </span>
           )}
         </fieldset>
+        <PrevizSkip skippedAt={project.previzSkippedAt} hasCuts={Boolean(previz?.cuts.length)} locked={locked} onChange={(skipped) => {
+          const before = project.previzSkippedAt ?? null;
+          const previzSkippedAt = skipped ? new Date().toISOString() : null;
+          editProjectLocal({ previzSkippedAt });
+          return saveProjectFields({ previzSkippedAt }).then((saved) => {
+            if (saved === false) editProjectLocal({ previzSkippedAt: before });
+            return saved;
+          });
+        }} />
         <PrevizJobStatus jobs={jobs} />
         <SetsWithoutGreybox
           sets={missingGreybox}

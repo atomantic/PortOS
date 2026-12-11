@@ -679,6 +679,8 @@ export const musicVideoProjectUpdateSchema = z.object({
   storyboardId: z.string().regex(STORYBOARD_ID_PATTERN, 'storyboardId must be a storyboard id').nullable().optional(),
   // When the storyboard was reopened for rework (the step reads not done); null = approved again.
   storyboardReopenedAt: z.string().datetime().nullable().optional(),
+  // When the director marked the optional Previz step done without building one; null = undo the skip.
+  previzSkippedAt: z.string().datetime().nullable().optional(),
   // Keep the shots 1:1 with the linked storyboard's panels after each board edit (lib/storyboardShotSync.js).
   storyboardSync: z.boolean().optional(),
   // Dismiss the note of shots that followed their words after re-alignment (#14820).
